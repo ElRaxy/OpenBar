@@ -181,6 +181,18 @@ export interface SessionPrefs extends SessionSoundPrefs {
   recentHidden: string[];
   /** Everything that ended before this (epoch seconds) is cleared from Recent. */
   recentClearedAt: number;
+  /** Phone approvals through a Telegram bot (#214; phone/ in Rust): on once
+   * a bot is linked; the minutes without input before requests go out,
+   * or always; quiet hours (minutes of the day) without a sound; messages
+   * without code; and a message when a session finishes or stops. */
+  phoneEnabled: boolean;
+  phoneAwayMinutes: number;
+  phoneSendAlways: boolean;
+  phoneQuietHours: boolean;
+  phoneQuietFrom: number;
+  phoneQuietTo: number;
+  phoneHideCode: boolean;
+  phoneTellEnds: boolean;
 }
 
 export const SESSIONS_PLACEMENTS = ["island", "tray", "both"] as const;
@@ -291,6 +303,14 @@ export const DEFAULT_SESSION_PREFS: SessionPrefs = {
   recentDays: 14,
   recentHidden: [],
   recentClearedAt: 0,
+  phoneEnabled: false,
+  phoneAwayMinutes: 5,
+  phoneSendAlways: false,
+  phoneQuietHours: false,
+  phoneQuietFrom: 22 * 60,
+  phoneQuietTo: 7 * 60,
+  phoneHideCode: false,
+  phoneTellEnds: true,
 };
 
 /** The days Recent can show, as Settings offers them. */

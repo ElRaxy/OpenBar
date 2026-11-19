@@ -40,6 +40,7 @@ import { SessionReminders } from "./SessionReminders";
 import { SessionQuiet } from "./SessionQuiet";
 import { SessionAutoMode } from "./SessionAutoMode";
 import { BatchApprovals } from "./BatchApprovals";
+import { PhoneApprovals } from "./PhoneApprovals";
 import { DiagnosticsSubRow } from "./DiagnosticsDialog";
 import { restartDone } from "./jetbrains";
 import { Containers } from "./Containers";
@@ -1101,6 +1102,7 @@ export function SessionsOptions() {
       <VoiceReplies prefs={prefs} set={set} />
       <RemoteHosts />
       <Containers />
+      <PhoneApprovals />
       <DiagnosticsSubRow />
     </>
   );
