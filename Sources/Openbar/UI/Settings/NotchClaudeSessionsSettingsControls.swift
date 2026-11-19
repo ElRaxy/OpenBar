@@ -67,6 +67,8 @@ struct NotchClaudeSessionsSettingsControls: View {
             jetbrains
             RemoteHostsSettings()
             ContainersSettings()
+            Divider()
+            PhoneApprovalsSettings()
         }
         .onAppear {
             service.checkHooks()

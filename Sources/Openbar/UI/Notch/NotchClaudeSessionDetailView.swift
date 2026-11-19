@@ -111,6 +111,7 @@ struct NotchClaudeSessionDetailView: View {
                     if !session.timeline.isEmpty { timeline }
                     if !session.subagents.isEmpty { subagents(now: context.date) }
                     if !session.letThrough.isEmpty { NotchSessionLetThroughList(session: session, text: text) }
+                    if !session.phoneAnswers.isEmpty { NotchSessionPhoneAnswerList(session: session) }
                     // What the last turn left behind, above what it said (#404).
                     if let handoff = NotchClaudeSessionFormat.shownHandoff(session) {
                         NotchSessionHandoffBlock(session: session, handoff: handoff, text: text,
