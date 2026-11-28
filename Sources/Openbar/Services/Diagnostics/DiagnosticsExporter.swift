@@ -155,7 +155,7 @@ enum DiagnosticsExporter {
             .timer: DefaultsKey.notchTimerEnabled, .camera: DefaultsKey.notchCameraEnabled,
             .calendar: DefaultsKey.notchCalendarEnabled, .notifications: DefaultsKey.notchNotificationsEnabled,
             .agents: DefaultsKey.notchAgentsEnabled, .watch: DefaultsKey.notchWatchEnabled,
-            .sessions: DefaultsKey.notchSessionsEnabled,
+            .sessions: DefaultsKey.notchSessionsEnabled, .rss: DefaultsKey.notchRSSEnabled,
         ]
         for module in NotchModule.allCases {
             var on = island && !hidden.contains(module.rawValue) && switched[module].map { defaults.bool(forKey: $0) } ?? true
