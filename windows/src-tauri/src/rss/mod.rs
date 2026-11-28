@@ -462,6 +462,15 @@ pub fn rss_set_read<R: Runtime>(app: AppHandle<R>, ids: Vec<String>, read: bool)
     changed(&app);
 }
 
+/// Dialogs start in Documents (the home folder without one), not wherever the app was started.
+fn dialog_folder<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
+    app.path()
+        .document_dir()
+        .ok()
+        .filter(|d| d.is_dir())
+        .or_else(|| app.path().home_dir().ok())
+}
+
 fn dialog_parent<R: Runtime>(app: &AppHandle<R>) -> Option<tauri::WebviewWindow<R>> {
     app.get_webview_window(crate::settings::LABEL)
         .filter(|w| w.is_visible().unwrap_or(false))
@@ -482,6 +491,9 @@ pub async fn rss_import_opml<R: Runtime>(
             .file()
             .set_title(title)
             .add_filter("OPML", &["opml", "xml"]);
+        if let Some(folder) = dialog_folder(&worker) {
+            dialog = dialog.set_directory(folder);
+        }
         if let Some(window) = dialog_parent(&worker) {
             dialog = dialog.set_parent(&window);
         }
@@ -543,6 +555,9 @@ pub async fn rss_export_opml<R: Runtime>(app: AppHandle<R>, title: String) -> bo
             .set_title(title)
             .set_file_name("Openbar RSS.opml")
             .add_filter("OPML", &["opml"]);
+        if let Some(folder) = dialog_folder(&app) {
+            dialog = dialog.set_directory(folder);
+        }
         if let Some(window) = dialog_parent(&app) {
             dialog = dialog.set_parent(&window);
         }

@@ -44,9 +44,11 @@ export function iconUrl(feed: RSSFeed | undefined): string | null {
   }
 }
 
-/** "5 min ago", "3 hr ago", "2 days ago" in the island's language. */
+/** "5 min ago", "3 hr ago", "2 days ago" in the island's language; never ahead of now. */
 export function ago(date: number, now: number, locale: string): string {
-  const seconds = Math.round((date - now) / 1000);
+  // A post dated ahead of this computer's clock (a feed's wrong zone, a clock
+  // running late) reads as just now, never "in 2 hours".
+  const seconds = Math.round((Math.min(date, now) - now) / 1000);
   const format = new Intl.RelativeTimeFormat(locale, { numeric: "auto", style: "short" });
   const steps: [Intl.RelativeTimeFormatUnit, number][] = [
     ["second", 60],

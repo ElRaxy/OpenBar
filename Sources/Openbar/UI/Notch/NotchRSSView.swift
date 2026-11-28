@@ -98,7 +98,8 @@ private struct NotchRSSCard: View {
                         NotchRSSFeedIcon(feed: feed, size: 12)
                         Text(feed?.displayName ?? "").lineLimit(1)
                         Text("·")
-                        Text(item.date, format: .relative(presentation: .numeric, unitsStyle: .abbreviated))
+                        // A post dated ahead of this Mac's clock reads as just now, never "in 2 hr".
+                        Text(min(item.date, Date()), format: .relative(presentation: .numeric, unitsStyle: .abbreviated))
                             .lineLimit(1).fixedSize()
                     }
                     .font(.system(size: 10.5))

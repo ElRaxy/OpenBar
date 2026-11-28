@@ -37,6 +37,7 @@ describe("RSS page", () => {
     expect(ago(now - 2 * 86_400_000, now, "en-US")).toBe("2 days ago");
     expect(ago(now - 86_400_000, now, "en-US")).toBe("yesterday");
     expect(ago(now - 5 * 60_000, now, "de")).toBe("vor 5 Min.");
+    expect(ago(now + 2 * 3_600_000, now, "en-US")).toBe("now");
   });
 
   it("is off until turned on, then takes its place among the sections", () => {
