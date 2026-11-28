@@ -184,6 +184,10 @@ struct NotchRSSActions: View {
 
     var body: some View {
         let text = FeatureStrings.notchRSS(l10n.language)
+        if !rss.feeds.isEmpty { actions(text) }
+    }
+
+    private func actions(_ text: NotchRSSStrings) -> some View {
         HStack(spacing: 2) {
             if rss.refreshing {
                 ProgressView().controlSize(.mini).frame(width: 28, height: 28)
@@ -302,9 +306,10 @@ private struct NotchRSSFeedRow: View {
         HStack(spacing: 8) {
             NotchRSSFeedIcon(feed: feed, size: 16)
             VStack(alignment: .leading, spacing: 2) {
+                // Shows the name in use; typing the feed's own title back clears the person's.
                 TextField(text.namePlaceholder, text: Binding(
-                    get: { feed.name },
-                    set: { NotchRSSService.shared.rename(feed.id, to: $0) }), prompt: Text(feed.title.isEmpty ? text.namePlaceholder : feed.title))
+                    get: { feed.name.isEmpty ? feed.title : feed.name },
+                    set: { NotchRSSService.shared.rename(feed.id, to: $0 == feed.title ? "" : $0) }))
                     .textFieldStyle(.plain)
                     .font(.body)
                 Text(feed.url).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
