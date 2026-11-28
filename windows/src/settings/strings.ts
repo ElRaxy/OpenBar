@@ -722,6 +722,9 @@ export const T = {
     get watch() {
       return t("notchEditor.watchSummary");
     },
+    get rss() {
+      return t("windows.rss.summary");
+    },
   },
   activity: {
     get downloadProgress() {

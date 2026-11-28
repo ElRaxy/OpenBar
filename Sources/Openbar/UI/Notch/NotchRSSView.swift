@@ -92,7 +92,7 @@ private struct NotchRSSCard: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     HStack(spacing: 5) {
                         if unread {
-                            Circle().fill(Color.accentColor).frame(width: 6, height: 6)
+                            Circle().fill(Color(nsColor: BrandPalette.accent)).frame(width: 6, height: 6)
                                 .accessibilityLabel(text.unread)
                         }
                         NotchRSSFeedIcon(feed: feed, size: 12)

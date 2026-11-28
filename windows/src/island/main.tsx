@@ -99,6 +99,11 @@ if (!inTauri && new URLSearchParams(location.search).has("watch")) {
   void import("../watch/demo").then((demo) => demo.startWatchDemo(new URLSearchParams(location.search).get("watch")));
 }
 
+// ?rss shows sample feeds; ?rss=empty or ?rss=loading; &open starts on the page.
+if (!inTauri && new URLSearchParams(location.search).has("rss")) {
+  void import("../rss/demo").then((demo) => demo.startRSSDemo(new URLSearchParams(location.search).get("rss")));
+}
+
 // ?mascot switches the companion on, out of the island; ?mascot=knit (or gummy, clay) in another material.
 if (!inTauri && new URLSearchParams(location.search).has("mascot")) {
   const asked = new URLSearchParams(location.search).get("mascot");

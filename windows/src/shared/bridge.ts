@@ -33,6 +33,7 @@ import type { ClipboardSnapshot, PasteResult } from "../clipboard/types";
 import type { DragPhase, FilesSnapshot, OpenWithApp, ZipStatus } from "../files/types";
 import type { AgentEvent, AgentSnapshot, CodexProfile, RedeemOutcome } from "../agents/types";
 import type { WatchCondition, WatchFinished, WatchSnapshot } from "../watch/types";
+import type { RSSAddProblem, RSSSnapshot } from "../rss/types";
 
 export interface MirrorFrame {
   html: string;
@@ -239,7 +240,8 @@ export const bridge = {
     return listen("island://display-changed", () => handler());
   },
   /** Opens Settings, on `page` when given ("about"). */
-  openSettings: (page?: string) => call("open_settings", { page }),
+  /** A page of Settings, and one of its sections brought into view. */
+  openSettings: (page?: string, section?: string) => call("open_settings", { page, section }),
   /** Lets the window take the keyboard (and takes it now when `take`), or gives it back. */
   setFocusable: (focusable: boolean, take: boolean) => call("island_set_focusable", { focusable, take }),
   sessions: {
@@ -755,6 +757,33 @@ export const bridge = {
     copyText: (text: string) => call<boolean>("clipboard_copy_text", { text }),
     copyImage: (dataUrl: string) => call<boolean>("clipboard_copy_image", { dataUrl }),
     beep: () => call("clipboard_beep"),
+  },
+  rss: {
+    snapshot: () => call<RSSSnapshot>("rss_snapshot"),
+    onSnapshot(handler: (snapshot: RSSSnapshot) => void): Promise<UnlistenFn> {
+      if (!inTauri) return Promise.resolve(() => {});
+      return listen<RSSSnapshot>("rss://snapshot", (event) => handler(event.payload));
+    },
+    /** The section is on: feeds are checked every `minutes` (15, 30 or 60). */
+    setActive: (active: boolean, minutes: number) => call("rss_set_active", { active, minutes }),
+    refresh: () => call("rss_refresh"),
+    /** Undefined when added; otherwise why not. */
+    add: (url: string) =>
+      call("rss_add", { url }).then(
+        () => undefined,
+        (problem: unknown) => problem as RSSAddProblem,
+      ),
+    remove: (id: string) => call("rss_remove", { id }),
+    rename: (id: string, name: string) => call("rss_rename", { id, name }),
+    move: (id: string, by: -1 | 1) => call("rss_move", { id, by }),
+    setRead: (ids: string[], read: boolean) => call("rss_set_read", { ids, read }),
+    /** Null when the person cancels; the number of feeds added; a problem when the file names none. */
+    importOpml: (title: string) =>
+      call<number | null>("rss_import_opml", { title }).then(
+        (added) => added ?? null,
+        (problem: unknown) => problem as RSSAddProblem,
+      ),
+    exportOpml: (title: string) => call<boolean>("rss_export_opml", { title }),
   },
   watch: {
     snapshot: () => call<WatchSnapshot>("watch_snapshot"),

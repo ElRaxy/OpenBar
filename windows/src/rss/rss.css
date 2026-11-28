@@ -1,0 +1,136 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* The RSS page (#339): cards in as many columns as the island is wide. */
+
+.rss-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  grid-auto-rows: 72px;
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+  align-content: start;
+}
+
+.rss-card {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 0 10px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  cursor: default;
+  transition:
+    background-color 150ms ease-out,
+    transform 0.2s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+.rss-card:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+.rss-card:active {
+  transform: scale(0.98);
+}
+.rss-card:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.7);
+  outline-offset: -2px;
+}
+
+.rss-picture {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  border-radius: 10px;
+  object-fit: cover;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.rss-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.rss-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 12.5px;
+  line-height: 1.25;
+  color: rgba(255, 255, 255, 0.62);
+}
+.rss-card.is-unread .rss-title {
+  color: #fff;
+  font-weight: 600;
+}
+
+.rss-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.5);
+  white-space: nowrap;
+}
+.rss-feed {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.rss-time {
+  flex: none;
+}
+.rss-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #f2f2f3;
+}
+.rss-feed-icon {
+  flex: none;
+  border-radius: 3px;
+  object-fit: contain;
+}
+.rss-feed-icon.is-fallback {
+  color: #ff9500;
+}
+
+.rss-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 100%;
+}
+.rss-empty .n-empty {
+  height: auto;
+}
+
+.rss-refreshing svg {
+  animation: rss-spin 0.9s linear infinite;
+}
+@keyframes rss-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rss-refreshing svg {
+    animation: none;
+    opacity: 0.5;
+  }
+  .rss-card {
+    transition: none;
+  }
+}

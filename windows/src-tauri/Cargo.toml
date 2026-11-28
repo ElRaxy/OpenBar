@@ -43,6 +43,10 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 # Watch folds accents and widths out of what it reads (both already in the tree via url/idna).
 icu_normalizer = { version = "2.4", default-features = false, features = ["compiled_data"] }
 icu_properties = { version = "2.4", default-features = false, features = ["compiled_data"] }
+# RSS (#339): RSS 2.0, RSS 1.0, Atom and JSON Feed; OPML on the same XML reader; url is already in the tree.
+feed-rs = "3.1"
+quick-xml = "0.42"
+url = "2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"
