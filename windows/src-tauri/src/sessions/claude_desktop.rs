@@ -889,6 +889,7 @@ fn session(
         tasks: None,
         tokens: Tokens::default(),
         cost: 0.0,
+        context: None,
         title,
         last_text: state.last_text.clone().filter(|_| previews),
         hooked: false,
