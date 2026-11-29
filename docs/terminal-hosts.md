@@ -319,7 +319,10 @@ compacted without finding its terminal.
 
 - **Stop** presses Escape in the session's terminal, which interrupts the turn
   the way Claude Code's own key does: the session stays alive and takes the next
-  prompt. The button is held for half a second, so a click does nothing; a
+  prompt. It sits in the reply bar on the session's page, where Send is, while
+  the session works and nothing is written; the list's rows and the page's
+  header only say "Stopped by you" afterwards. The button is held for half a
+  second, so a click does nothing; a
   screen reader's press (VoiceOver, Narrator) stops at once, since it can't be
   held and is never a stray one. It is shown only where the island can press
   Escape on its own: tmux, zellij, Herdr, WezTerm, kitty (with remote control

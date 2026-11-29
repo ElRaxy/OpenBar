@@ -73,34 +73,39 @@ export function useHold(onDone: () => void, ms = HOLD_MS) {
   return { holding, bind };
 }
 
-/** Hold to stop the session's turn. Nothing is drawn where the island can't. */
-export function StopButton({ session, variant }: { session: Session; variant: "row" | "page" }) {
+/** Whether Stop shows for the session: working, and the island can press Escape there. */
+export function stopShows(session: Session) {
+  return !!session.canStop && isWorking(session.phase);
+}
+
+/** Hold to stop the session's turn: the reply bar's round button, in place of
+ *  Send while the session works and nothing is written. */
+export function StopButton({
+  session,
+  large = false,
+  onFailed,
+}: {
+  session: Session;
+  large?: boolean;
+  onFailed?: (failed: boolean) => void;
+}) {
   useLocale();
-  const [failed, setFailed] = useState(false);
   const { holding, bind } = useHold(() => {
-    setFailed(false);
-    void bridge.sessions.stop(session.id).then((why) => setFailed(why !== null && why !== "idle"));
+    onFailed?.(false);
+    void bridge.sessions.stop(session.id).then((why) => onFailed?.(why !== null && why !== "idle"));
   });
-  if (!session.canStop || !isWorking(session.phase)) return null;
+  if (!stopShows(session)) return null;
   return (
-    <>
-      <button
-        type="button"
-        className={`s-stop is-${variant}${holding ? " is-holding" : ""}`}
-        style={{ "--hold-ms": `${HOLD_MS}ms` } as React.CSSProperties}
-        aria-label={S.stopHold}
-        title={S.stopHold}
-        {...bind}
-      >
-        <Square size={variant === "row" ? 9 : 10} fill="currentColor" strokeWidth={0} aria-hidden />
-        {variant === "page" ? <span>{S.stop}</span> : null}
-      </button>
-      {failed && variant === "page" ? (
-        <span className="s-stop-note is-failed" role="status">
-          {S.stopFailed}
-        </span>
-      ) : null}
-    </>
+    <button
+      type="button"
+      className={`s-stop${holding ? " is-holding" : ""}`}
+      style={{ "--hold-ms": `${HOLD_MS}ms` } as React.CSSProperties}
+      aria-label={S.stop}
+      title={S.stopHold}
+      {...bind}
+    >
+      <Square size={large ? 10 : 9} fill="currentColor" strokeWidth={0} aria-hidden />
+    </button>
   );
 }
 

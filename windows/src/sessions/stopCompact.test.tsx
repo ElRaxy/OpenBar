@@ -66,16 +66,10 @@ describe("holding to stop", () => {
 
 describe("what the page and the row show", () => {
   it("offers Stop only on a working session the island can stop", () => {
-    for (const variant of ["row", "page"] as const) {
-      expect(renderToStaticMarkup(<StopButton session={session({ canStop: true })} variant={variant} />)).toContain(
-        `s-stop is-${variant}`,
-      );
-      expect(renderToStaticMarkup(<StopButton session={session()} variant={variant} />)).toBe("");
-      expect(
-        renderToStaticMarkup(<StopButton session={session({ canStop: true, phase: "idle" })} variant={variant} />),
-      ).toBe("");
-    }
-    expect(renderToStaticMarkup(<StopButton session={session({ canStop: true })} variant="page" />)).toContain(
+    expect(renderToStaticMarkup(<StopButton session={session({ canStop: true })} />)).toContain('class="s-stop"');
+    expect(renderToStaticMarkup(<StopButton session={session()} />)).toBe("");
+    expect(renderToStaticMarkup(<StopButton session={session({ canStop: true, phase: "idle" })} />)).toBe("");
+    expect(renderToStaticMarkup(<StopButton session={session({ canStop: true })} />)).toContain(
       "Hold to stop this turn",
     );
   });

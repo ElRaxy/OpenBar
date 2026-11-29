@@ -194,7 +194,6 @@ struct NotchClaudeSessionLargeView: View {
                             .truncationMode(.middle)
                     }
                     NotchSessionStopNote(session: session, text: text, size: 13)
-                    NotchSessionStopButton(session: session, variant: .large, text: text)
                 }
                 HStack(spacing: 8) {
                     if let alias = session.host.remoteAlias { NotchRemoteHostBadge(alias: alias, size: 11) }
@@ -567,6 +566,7 @@ struct NotchClaudeSessionComposer: View {
     @State private var sending = false
     @State private var problem: String?
     @State private var dropping = false
+    @State private var stopFailed = false
     @ObservedObject private var voice = VoiceReplyRecorder.shared
     @ObservedObject private var l10n = L10n.shared
     @AppStorage(DefaultsKey.notchSessionsVoiceReplies) private var voiceReplies = true
@@ -588,6 +588,12 @@ struct NotchClaudeSessionComposer: View {
     private var canSend: Bool {
         unavailable == nil && !sending && !recording
             && (NotchClaudeSessionsSupport.reply(draft.wrappedValue) != nil || service.attachments[session.id] != nil)
+    }
+
+    /// Stop stands where Send was while the session works and nothing is written.
+    private var stopping: Bool {
+        NotchSessionStopButton.shows(session) && !sending && !recording
+            && draft.wrappedValue.isEmpty && service.attachments[session.id] == nil
     }
 
     var body: some View {
@@ -623,6 +629,10 @@ struct NotchClaudeSessionComposer: View {
                     NotchVoiceReplyButton(session: session, side: 38)
                         .disabled(unavailable != nil || sending)
                 }
+                if stopping {
+                    // While it works and nothing is written, Send makes way for Stop (#309).
+                    NotchSessionStopButton(session: session, side: 38, text: text) { stopFailed = $0 }
+                } else {
                 Button(action: send) {
                     Group {
                         if sending { ProgressView().controlSize(.small) } else {
@@ -638,10 +648,15 @@ struct NotchClaudeSessionComposer: View {
                 .disabled(!canSend)
                 .help(text.send + " · " + text.sendShortcut)
                 .accessibilityLabel(text.send)
+                }
             }
+            .animation(.easeOut(duration: 0.15), value: stopping)
             HStack {
                 if let problem {
                     Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                }
+                if stopFailed, stopping {
+                    Label(text.stopFailed, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                 }
                 NotchVoiceReplyProblemLabel(session: session, text: text, fontSize: 11)
                 NotchJetBrainsBridgeLink(session: session, text: text, fontSize: 11)

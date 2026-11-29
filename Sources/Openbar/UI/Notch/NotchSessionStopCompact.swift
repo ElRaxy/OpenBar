@@ -39,113 +39,85 @@ final class NotchHoldTimer: ObservableObject {
     }
 }
 
-/// Hold to stop the session's turn. Nothing is drawn where the island can't.
+/// Hold to stop the session's turn: the reply bar's round button, in place
+/// of Send while the session works and nothing is written. Nothing is drawn
+/// where the island can't stop it.
 struct NotchSessionStopButton: View {
-    enum Variant { case row, page, large }
-
     let session: ClaudeSession
-    let variant: Variant
+    /// The button's diameter, the size of Send beside which it stands.
+    var side: CGFloat = 24
     var text: NotchClaudeSessionStrings = .enUS
+    /// Told whether the last Stop failed, for the bar to say so under it.
+    var failed: (Bool) -> Void = { _ in }
     @StateObject private var hold = NotchHoldTimer()
     @State private var hovered = false
-    @State private var failed = false
     @FocusState private var focused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    var body: some View {
-        if session.canStop, session.phase.isWorking {
-            HStack(spacing: 6) {
-                button
-                if failed, variant != .row {
-                    Text(text.stopFailed)
-                        .font(.system(size: variant == .large ? 12 : 10.5))
-                        .foregroundStyle(NotchSessionStopCompact.failed)
-                        .lineLimit(1)
-                        .transition(.opacity)
-                }
-            }
-            .onChange(of: session.phase) { _, _ in hold.cancel() }
-            .onDisappear { hold.cancel() }
-        }
-    }
+    static func shows(_ session: ClaudeSession) -> Bool { session.canStop && session.phase.isWorking }
 
-    private var button: some View {
-        let shape = Capsule(style: .continuous)
-        return label
-            .frame(width: variant == .row ? 22 : nil, height: variant == .row ? 22 : variant == .large ? 26 : 22)
-            .padding(.horizontal, variant == .row ? 0 : variant == .large ? 11 : 9)
-            .background(.white.opacity(hovered || focused ? 0.15 : 0.09), in: shape)
-            .background(alignment: .leading) {
-                // The fill runs from the left for as long as Stop is held.
-                GeometryReader { box in
-                    NotchSessionStopCompact.fill.opacity(0.85)
-                        .frame(width: hold.holding ? box.size.width : 0)
+    var body: some View {
+        if Self.shows(session) {
+            Image(systemName: "stop.fill")
+                .font(.system(size: side * 0.36, weight: .bold))
+                .foregroundStyle(.white.opacity(hovered || hold.holding ? 1 : 0.8))
+                .frame(width: side, height: side)
+                .background(.white.opacity(hovered || focused ? 0.16 : 0.1), in: Circle())
+                .background(alignment: .bottom) {
+                    // The fill rises for as long as Stop is held.
+                    NotchSessionStopCompact.fill.opacity(0.9)
+                        .frame(height: hold.holding ? side : 0)
                         .animation(reduceMotion ? nil : .linear(duration: hold.holding ? NotchSessionStopCompact.hold : 0.12),
                                    value: hold.holding)
                 }
-            }
-            .clipShape(shape)
-            .overlay {
-                // With reduced motion the held state shows at once, without the run.
-                if reduceMotion, hold.holding { shape.strokeBorder(NotchSessionStopCompact.fill, lineWidth: 1.5) }
-            }
-            .contentShape(shape)
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { drag in
-                        // Dragged well off the button, the hold ends as a release would.
-                        if abs(drag.translation.width) > 24 || abs(drag.translation.height) > 16 {
-                            hold.cancel()
-                        } else {
-                            hold.start(stop)
+                .clipShape(Circle())
+                .overlay {
+                    // With reduced motion the held state shows at once, without the run.
+                    if reduceMotion, hold.holding { Circle().strokeBorder(NotchSessionStopCompact.fill, lineWidth: 1.5) }
+                }
+                .contentShape(Circle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { drag in
+                            // Dragged well off the button, the hold ends as a release would.
+                            if abs(drag.translation.width) > side || abs(drag.translation.height) > side {
+                                hold.cancel()
+                            } else {
+                                hold.start(stop)
+                            }
                         }
-                    }
-                    .onEnded { _ in hold.cancel() }
-            )
-            .onHover { hovering in
-                hovered = hovering
-                (hovering ? NSCursor.pointingHand : NSCursor.arrow).set()
-                if !hovering { hold.cancel() }
-            }
-            .focusable()
-            .focused($focused)
-            .focusEffectDisabled()
-            .onKeyPress(keys: [.return, .space], phases: [.down, .up]) { press in
-                if press.phase == .down { hold.start(stop) } else { hold.cancel() }
-                return .handled
-            }
-            .help(text.stopHold)
-            .accessibilityElement()
-            .accessibilityLabel(text.stop)
-            .accessibilityHint(text.stopHold)
-            .accessibilityAddTraits(.isButton)
-            // VoiceOver's press is deliberate, so it stops at once.
-            .accessibilityAction { stop() }
-    }
-
-    private var label: some View {
-        HStack(spacing: 5) {
-            Image(systemName: "stop.fill")
-                .font(.system(size: variant == .row ? 8 : variant == .large ? 10 : 8.5, weight: .bold))
-            if variant != .row {
-                Text(text.stop)
-                    .font(.system(size: variant == .large ? 12.5 : 10.5, weight: .semibold))
-                    .lineLimit(1)
-                    .fixedSize()
-            }
+                        .onEnded { _ in hold.cancel() }
+                )
+                .onHover { hovering in
+                    hovered = hovering
+                    (hovering ? NSCursor.pointingHand : NSCursor.arrow).set()
+                    if !hovering { hold.cancel() }
+                }
+                .focusable()
+                .focused($focused)
+                .focusEffectDisabled()
+                .onKeyPress(keys: [.return, .space], phases: [.down, .up]) { press in
+                    if press.phase == .down { hold.start(stop) } else { hold.cancel() }
+                    return .handled
+                }
+                .help(text.stopHold)
+                .accessibilityElement()
+                .accessibilityLabel(text.stop)
+                .accessibilityHint(text.stopHold)
+                .accessibilityAddTraits(.isButton)
+                // VoiceOver's press is deliberate, so it stops at once.
+                .accessibilityAction { stop() }
+                .transition(.opacity.combined(with: .scale(scale: 0.85)))
+                .onChange(of: session.phase) { _, _ in hold.cancel() }
+                .onDisappear { hold.cancel() }
         }
-        .foregroundStyle(.white.opacity(hovered || hold.holding ? 1 : 0.8))
     }
 
     private func stop() {
-        withAnimation(.easeOut(duration: 0.15)) { failed = false }
+        failed(false)
         ClaudeSessionService.shared.stop(session.id) { refusal in
             // A turn that ended by itself meanwhile needed no stop.
-            let didFail = refusal != nil && refusal != .idle
-            withAnimation(.easeOut(duration: 0.15)) { failed = didFail }
-            if didFail {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 4) { withAnimation(.easeOut(duration: 0.2)) { failed = false } }
-            }
+            failed(refusal != nil && refusal != .idle)
         }
     }
 }
