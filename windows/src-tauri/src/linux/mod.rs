@@ -13,6 +13,7 @@
 use x11rb::protocol::xproto::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 
+pub mod alacritty;
 pub mod atspi;
 pub mod autostart;
 pub mod battery;

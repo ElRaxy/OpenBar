@@ -57,7 +57,8 @@ first:
 | VS Code, Insiders, Cursor, Windsurf, VSCodium, Antigravity | window holding the folder, then the terminal | yes | the bridge extension (`Tools/AntigravityBridge`), installed per editor from Settings | the extension |
 | JetBrains IDEs (IntelliJ IDEA, PyCharm, WebStorm, GoLand, PhpStorm, RubyMine, CLion, Rider, RustRover, Android Studio …), with the bridge plugin | project window, then the terminal tab | yes | the bridge plugin (`Tools/JetBrainsBridge`) in the IDE, on `~/.openbar/terminals/<IDE pid>.sock` | the plugin, installed per IDE from Settings, and a restart of the IDE |
 | JetBrains IDEs without the plugin | project window | no: "Install the JetBrains bridge to reply", with a way to Settings | the project Claude Code's JetBrains plugin lists as open in that IDE, opened again through the IDE's launcher (`<IDE>.app/Contents/MacOS/<launcher> <folder>`), which brings its window forward (`open -a` doesn't); else the window whose title names the session's folder (Accessibility) | nothing |
-| Warp, Alacritty, anything else | app | no, says so ("Replies aren't available in Warp yet") | | |
+| Alacritty on Linux (X11) | window | yes | the window `ALACRITTY_WINDOW_ID` names, raised by `_NET_ACTIVE_WINDOW`, then a paste (Ctrl+Shift+V through XTEST) and Return ([below](#alacritty-on-linux-326)) | nothing |
+| Warp, Alacritty on the Mac and Windows, anything else | app | no, says so ("Replies aren't available in Warp yet") | | |
 
 The reply is always one bracketed paste per image path and one for the text,
 then Return, as `ClaudeTyping.steps` lays out, so line breaks stay text.
@@ -183,7 +184,41 @@ The sound when a session waits stays quiet when the session's own tab or pane is
 | Classic console (Windows) | its window is the foreground window and not minimised |
 | Windows Terminal | its window is in front, and the selected tab (UI Automation) bears the console's title (`GetConsoleTitleW`) and no other tab does |
 | JetBrains IDEs, with the bridge plugin | the IDE is in front, and the plugin says the session's project window is the active one, its terminal tool window is open and the session's tab is the one selected there |
-| Editors, JetBrains IDEs without the plugin, Warp, Alacritty, GNOME Terminal, Konsole, remote and background sessions | can't tell: the sound plays |
+| Alacritty (Linux, X11) | its window is the one the window manager calls active |
+| Editors, JetBrains IDEs without the plugin, Warp, Alacritty on the Mac and Windows, GNOME Terminal, Konsole, remote and background sessions | can't tell: the sound plays |
+
+## Alacritty on Linux (#326)
+
+One Alacritty process owns every window, and a window is one shell, so finding
+the right window is the whole job. Alacritty puts `ALACRITTY_WINDOW_ID` in the
+shell's environment, which on X11 is the X window itself (checked with
+Alacritty 0.17: the three windows of one process had three ids, and `xdotool`
+listed the same ones). `alacritty msg` only creates windows and changes the
+config; nothing in Alacritty types into one.
+
+- **Found** when the session's terminal is Alacritty, the environment names a
+  window, X has it, and a process above the session owns it (`_NET_WM_PID`).
+  Any other id (stale, or another terminal's) leaves the session as an app,
+  which Open raises as before and replies don't reach.
+- **Open** raises that window and waits until the window manager reports it
+  active and the X input focus is in it.
+- **Reply** does the same, then pastes through the clipboard (Ctrl+Shift+V,
+  Alacritty's default paste binding) as one paste per image path and one for
+  the text, then Return. Before each step the window must still be in front
+  with the keyboard: if not, nothing more is typed and the reply fails. Then
+  the clipboard is written back as it was and the keyboard goes back to the
+  window the island took it from, else the one in front before the reply.
+- **#210:** the session's window being the active one counts as "in front".
+- A remapped paste binding in `alacritty.toml` isn't read: a reply is sent
+  with Ctrl+Shift+V.
+
+Checked with Alacritty 0.17.0 on Xvfb with xfwm4, three windows in one
+process, each running a shell that logs what it reads: Open raised the right
+window from either of the others, and 6 replies to varying targets, with
+another window in front each time, each landed in the target only and gave
+the keyboard back to the window that had it. Not checked: Wayland, other
+window managers, and an empty clipboard (a reply sent while the clipboard
+held nothing leaves the reply in it).
 
 ## JetBrains IDEs (#329)
 
@@ -353,8 +388,10 @@ compared without spending tokens.
 - zellij on remote hosts: remote sessions are reached through tmux only.
 - Herdr on remote hosts (`herdr --remote`, saved machines): a session there
   is reached like any other remote one.
-- Typing into one tab of Warp, Alacritty, mintty: none of them offer a way
-  that targets one tab safely.
+- Typing into one tab of Warp or mintty: neither offers a way that targets
+  one tab safely. Alacritty has no tabs, and its window is found on Linux
+  (X11) only: on the Mac and Windows it is raised as an app, and on Wayland
+  its window id is no X window, so it stays an app too.
 - JetBrains on Windows and Linux with real IDEs (stand-ins and unit tests
   only), and WebStorm with the plugin loaded (its first start waited on
   macOS's "downloaded from the internet" prompt).

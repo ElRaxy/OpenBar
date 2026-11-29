@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 
-use super::{kitty, process, tmux};
+use super::{alacritty, kitty, process, tmux};
 use crate::hosts::process::Entry;
 use crate::hosts::{DeliveryError, Host, Located, wezterm, wezterm_host};
 
@@ -147,6 +147,18 @@ fn locate_with(pid: u32, tmux_program: &str, kitten_program: &str) -> Option<Loc
     if let Some(host) = kitty_in(&located, pid, &window, kitten_program) {
         located.host = host;
     }
+    // Alacritty is reached by the window its shell's environment names, once
+    // X shows that a process above the session owns it (#326).
+    if located.host
+        == (Host::App {
+            name: "Alacritty".into(),
+        })
+        && let Some(window) =
+            alacritty::window_of(&process::environment_values(pid, &[alacritty::WINDOW]))
+        && alacritty::holds(window, &located.ancestors)
+    {
+        located.host = Host::Alacritty { window };
+    }
     // A pane of zellij wins over the terminal around it, once its server runs the session.
     if let Some(host) = crate::hosts::zellij_host(
         &chain,
@@ -251,6 +263,8 @@ pub fn deliver(
         Host::Kitty { window, listen } => {
             kitty::send(listen, *window, pid, text, images).map_err(|_| DeliveryError::Unreachable)
         }
+        Host::Alacritty { window } => alacritty::send(*window, &located.ancestors, text, images)
+            .map_err(|_| DeliveryError::Unreachable),
         _ => Err(DeliveryError::Unreachable),
     }
 }
@@ -318,6 +332,8 @@ pub fn focus(pid: u32, located: &Located, cwd: &str) -> bool {
             let _ = kitty::focus(listen, *window, pid);
             super::x11::raise(&located.ancestors, cwd)
         }
+        // The exact window, not the first one of the program.
+        Host::Alacritty { window } => alacritty::focus(*window),
         _ => false,
     }
 }
@@ -329,6 +345,7 @@ pub fn focus(pid: u32, located: &Located, cwd: &str) -> bool {
 pub fn shown(pid: u32, located: &Located) -> Option<bool> {
     match &located.host {
         Host::Kitty { window, listen } => kitty::focused(listen, *window, pid),
+        Host::Alacritty { window } => alacritty::focused(*window),
         Host::Tmux { socket, pane } => {
             let client = match tmux::shown(socket, pane, process::terminal_of(pid).as_deref())? {
                 Ok(client) => client,
@@ -337,6 +354,7 @@ pub fn shown(pid: u32, located: &Located) -> Option<bool> {
             let outer = locate(client)?;
             match &outer.host {
                 Host::Kitty { .. }
+                | Host::Alacritty { .. }
                 | Host::Wezterm { .. }
                 | Host::Tmux { .. }
                 | Host::Zellij { .. }

@@ -1409,6 +1409,7 @@ impl Service {
                                     | HostKind::Zellij
                                     | HostKind::Herdr
                                     | HostKind::Kitty
+                                    | HostKind::Alacritty
                             )
                         }
                         _ => host.is_some_and(|l| l.host.accepts_replies()),
@@ -2463,6 +2464,10 @@ impl Service {
         let Some(located) = located else {
             return Some("unreachable");
         };
+        // Alacritty is typed into by raising its window, so the keyboard goes
+        // back to the window the island took it from (#326).
+        #[cfg(target_os = "linux")]
+        crate::linux::alacritty::remember_previous(crate::island::previous_foreground(&self.app));
         match hosts::deliver(pid as u32, &located, text, images) {
             Ok(()) => {
                 self.acknowledge(session);
@@ -2986,6 +2991,7 @@ fn host_kind(host: &hosts::Host) -> HostKind {
         hosts::Host::Zellij { .. } => HostKind::Zellij,
         hosts::Host::Herdr { .. } => HostKind::Herdr,
         hosts::Host::Kitty { .. } => HostKind::Kitty,
+        hosts::Host::Alacritty { .. } => HostKind::Alacritty,
         hosts::Host::App { .. } => HostKind::App,
         hosts::Host::Unknown => HostKind::Unknown,
     }

@@ -26,6 +26,7 @@ export type HostKind =
   | "zellij"
   | "herdr"
   | "kitty"
+  | "alacritty"
   | "app"
   | "background"
   | "remote"

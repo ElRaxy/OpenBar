@@ -79,6 +79,12 @@ pub enum Host {
         window: u32,
         listen: String,
     },
+    /// An Alacritty window, by the X window its shell's environment names
+    /// (Linux, X11; #326).
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    Alacritty {
+        window: u32,
+    },
     /// Some other terminal owns the session (no replies, Open only raises
     /// it), named so the island can say which.
     App {
@@ -99,6 +105,7 @@ impl Host {
                 | Host::Zellij { .. }
                 | Host::Herdr { .. }
                 | Host::Kitty { .. }
+                | Host::Alacritty { .. }
         ) || matches!(self, Host::JetBrains { ide_pid, .. } if jetbrains::listening(*ide_pid))
     }
 
@@ -134,6 +141,7 @@ impl Host {
             Host::Zellij { .. } => Some("zellij".into()),
             Host::Herdr { .. } => Some("Herdr".into()),
             Host::Kitty { .. } => Some("kitty".into()),
+            Host::Alacritty { .. } => Some("Alacritty".into()),
             Host::App { name } => Some(name.clone()),
             Host::Conhost | Host::Unknown => None,
         }
@@ -429,7 +437,7 @@ pub fn deliver(
             .map_err(|_| DeliveryError::Unreachable)
         }
         #[cfg(target_os = "linux")]
-        Host::Tmux { .. } | Host::Kitty { .. } => {
+        Host::Tmux { .. } | Host::Kitty { .. } | Host::Alacritty { .. } => {
             crate::linux::hosts::deliver(pid, located, text, images)
         }
         _ => Err(DeliveryError::Unreachable),
@@ -538,7 +546,8 @@ pub fn takes_keys(host: &Host) -> bool {
         Host::Tmux { .. } | Host::Kitty { .. } => cfg!(target_os = "linux"),
         // The JetBrains bridge types keys as they are (#329).
         Host::JetBrains { ide_pid, .. } => jetbrains::listening(*ide_pid),
-        Host::Vscode { .. } | Host::App { .. } | Host::Unknown => false,
+        // Alacritty takes a paste and a Return, not a key on its own.
+        Host::Vscode { .. } | Host::App { .. } | Host::Alacritty { .. } | Host::Unknown => false,
     }
 }
 
@@ -761,9 +770,11 @@ pub fn focus(pid: u32, located: &Located, cwd: &str) -> bool {
             }
         }
         #[cfg(target_os = "linux")]
-        Host::Tmux { .. } | Host::Kitty { .. } => crate::linux::hosts::focus(pid, located, cwd),
+        Host::Tmux { .. } | Host::Kitty { .. } | Host::Alacritty { .. } => {
+            crate::linux::hosts::focus(pid, located, cwd)
+        }
         #[cfg(not(target_os = "linux"))]
-        Host::Tmux { .. } | Host::Kitty { .. } => false,
+        Host::Tmux { .. } | Host::Kitty { .. } | Host::Alacritty { .. } => false,
         // A terminal the island can't type into still comes forward.
         Host::App { .. } => platform_raise_host(&located.ancestors, cwd),
         Host::Unknown => false,
@@ -835,7 +846,9 @@ pub fn shown(pid: u32, located: &Located) -> Option<bool> {
             shown(client, &outer)
         }
         #[cfg(target_os = "linux")]
-        Host::Tmux { .. } | Host::Kitty { .. } => crate::linux::hosts::shown(pid, located),
+        Host::Tmux { .. } | Host::Kitty { .. } | Host::Alacritty { .. } => {
+            crate::linux::hosts::shown(pid, located)
+        }
         // Only the bridge plugin knows which tab is selected (#329).
         Host::JetBrains { ide_pid, .. } if jetbrains::listening(*ide_pid) => {
             if !in_front(*ide_pid) {
@@ -889,6 +902,7 @@ fn focus_client(client: u32, outer: &Located, cwd: &str) -> bool {
         | Host::Zellij { .. }
         | Host::Herdr { .. }
         | Host::Kitty { .. }
+        | Host::Alacritty { .. }
         | Host::Wezterm { .. }
         | Host::JetBrains { .. } => focus(client, outer, cwd),
         _ => {
@@ -1035,6 +1049,7 @@ pub fn types_codex(host: &Host) -> bool {
                 | Host::Zellij { .. }
                 | Host::Herdr { .. }
                 | Host::Kitty { .. }
+                | Host::Alacritty { .. }
                 | Host::Wezterm { .. }
         )
     }

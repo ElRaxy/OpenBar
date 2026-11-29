@@ -173,6 +173,8 @@ pub enum HostKind {
     Herdr,
     /// A kitty window with remote control on.
     Kitty,
+    /// An Alacritty window, reached through its X window (#326).
+    Alacritty,
     App,
     /// No terminal at all: a whole session running in the background.
     Background,
