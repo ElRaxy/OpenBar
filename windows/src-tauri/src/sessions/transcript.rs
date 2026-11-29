@@ -598,8 +598,6 @@ fn typed(texts: &[String]) -> Option<String> {
     preview(Some(text), REPLY_LIMIT)
 }
 
-/// A token count: never negative, and capped so a damaged line cannot
-/// overflow the sums it joins.
 /// The tokens a reply read, by the formula Claude Code's own status line uses
 /// for its context figure: input plus both cache counts, output left out. A
 /// reply without usage, or an empty one, says nothing.
@@ -611,6 +609,8 @@ fn context_read(usage: Option<&Value>) -> Option<i64> {
     (read > 0).then_some(read)
 }
 
+/// A token count: never negative, and capped so a damaged line cannot
+/// overflow the sums it joins.
 fn count(value: Option<&Value>) -> i64 {
     match value.and_then(Value::as_f64) {
         Some(number) if number.is_finite() && number > 0.0 => number.min(1e12) as i64,

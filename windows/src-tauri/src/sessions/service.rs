@@ -3886,8 +3886,6 @@ pub fn sessions_acknowledge(service: tauri::State<'_, Shared>, session_id: Strin
     service.acknowledge(&session_id);
 }
 
-/// Why Codex refused a reply: "waiting" while the session waits on a
-/// prompt, otherwise "unreachable" (Codex went away, or the thread did).
 /// How long a model catalog read is kept before the folder is read again.
 const CATALOG_FRESH: Time = 60.0;
 
@@ -3923,6 +3921,8 @@ fn context_window(inner: &mut Inner, home: Option<&str>, model: &str, t: Time) -
         .and_then(|catalog| catalog.window_of(model))
 }
 
+/// Why Codex refused a reply: "waiting" while the session waits on a
+/// prompt, otherwise "unreachable" (Codex went away, or the thread did).
 fn codex_refusal(sessions: &[Session], session: &str) -> &'static str {
     let waiting = sessions
         .iter()
