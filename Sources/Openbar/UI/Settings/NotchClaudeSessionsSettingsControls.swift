@@ -15,6 +15,7 @@ struct NotchClaudeSessionsSettingsControls: View {
     @AppStorage(DefaultsKey.notchSessionsProgressStyle) private var progressStyle = NotchSessionProgressStyle.ring.rawValue
     @AppStorage(DefaultsKey.notchSessionsGrouping) private var grouping = NotchSessionGrouping.none.rawValue
     @AppStorage(DefaultsKey.notchSessionsAwayCard) private var awayCard = true
+    @AppStorage(DefaultsKey.notchSessionsContextUse) private var contextUse = true
     @AppStorage(DefaultsKey.notchSessionsAwayMinutes) private var awayMinutes = 10
     @AppStorage(DefaultsKey.notchSessionsRemindPermission) private var remindPermission = false
     @AppStorage(DefaultsKey.notchSessionsRemindQuestion) private var remindQuestion = false
@@ -130,6 +131,7 @@ struct NotchClaudeSessionsSettingsControls: View {
                 .labelsHidden()
                 .frame(maxWidth: 200)
             }
+            switchRow("gauge.with.needle", text.contextUse, caption: text.contextUseHint, isOn: $contextUse)
             switchRow("moon.stars", text.awayCard, caption: text.awayCardHint, isOn: $awayCard)
             if awayCard {
                 SettingsRow(symbol: "timer", title: text.awayMinutes) {
