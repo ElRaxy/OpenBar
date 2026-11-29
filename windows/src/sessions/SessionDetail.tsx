@@ -63,7 +63,7 @@ import {
   WorktreeBar,
 } from "./Background";
 import { AutoMark, LetThroughList } from "./AutoMode";
-import { QuietButton, QuietMark } from "./QuietMenu";
+import { QuietMark } from "./QuietMenu";
 import { S } from "./strings";
 import { useSessions } from "./store";
 import { setPrefs } from "../shared/prefs";
@@ -280,11 +280,6 @@ export function SessionDetail({ session, enlarged = false }: { session: Session;
               <span className="s-secondary">{meta.join(" · ")}</span>
             </div>
           </div>
-          <QuietButton
-            session={session}
-            className="s-more is-page"
-            onHidden={() => useSessions.getState().focus(null)}
-          />
           {enlarged ? (
             <div className="s-reading-controls">
               <button

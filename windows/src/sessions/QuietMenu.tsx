@@ -56,16 +56,18 @@ export function quietEntries(session: Session, onHidden?: () => void): MenuEntry
 export function QuietButton({
   session,
   className,
+  iconSize = 14,
   onHidden,
 }: {
   session: Session;
   className?: string;
+  iconSize?: number;
   onHidden?: () => void;
 }) {
   useLocale();
   return (
     <MenuButton label={S.quietMenu} className={className ?? "s-more"} entries={() => quietEntries(session, onHidden)}>
-      <MoreHorizontal size={14} strokeWidth={2.4} />
+      <MoreHorizontal size={iconSize} strokeWidth={2.4} />
     </MenuButton>
   );
 }

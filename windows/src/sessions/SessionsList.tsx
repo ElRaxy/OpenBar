@@ -255,8 +255,11 @@ function Row({
         <SessionAvatar session={session} now={now} lookedAt={lookedAt} size="row" agentMark ring />
         <div className="s-row-text">
           <div className="s-row-line1">
-            <span className="s-row-name">{name}</span>
-            <QuietMark session={session} />
+            {/* The mute or hide mark hugs the name: it says something about the session, not its timing. */}
+            <span className="s-row-title">
+              <span className="s-row-name">{name}</span>
+              <QuietMark session={session} />
+            </span>
             {session.background ? <BackgroundMark /> : null}
             {session.remote ? <RemoteHostMark alias={session.remote} /> : null}
             {session.origin ? <OriginMark origin={session.origin} /> : null}
@@ -267,13 +270,17 @@ function Row({
             <ModelLabel session={session} />
             <ContextRing session={session} />
             <TaskCount session={session} />
-            {time ? (
-              <span className="s-clock" style={{ color: tint }}>
-                {time}
+            {/* The ⋯ takes the clock's place under the pointer or the keyboard, so no row keeps an empty
+                column for it and the clocks of all rows end on one line. */}
+            <span className="s-row-end">
+              {time ? (
+                <span className="s-clock" style={{ color: tint }}>
+                  {time}
+                </span>
+              ) : null}
+              <span className="s-more-slot" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                <QuietButton session={session} />
               </span>
-            ) : null}
-            <span className="s-more-slot" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-              <QuietButton session={session} />
             </span>
           </div>
           <div className="s-row-line2">
