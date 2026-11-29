@@ -5,6 +5,7 @@
 // waiting on the person first (NotchClaudeSessionsView.swift; spec §4.3).
 
 import { ModelLabel } from "./progress/ModelLabel";
+import { ContextRing } from "./progress/ContextRing";
 import { RowBar, TaskCount } from "./progress/TaskProgress";
 import { useLocale } from "../i18n";
 
@@ -235,6 +236,7 @@ function Row({
           {session.accountLabel ? <AccountMark name={session.accountLabel} /> : null}
           {session.autoMode ? <AutoMark provider={session.provider} /> : null}
           <ModelLabel session={session} />
+          <ContextRing session={session} />
           <TaskCount session={session} />
           {time ? (
             <span className="s-clock" style={{ color: tint }}>

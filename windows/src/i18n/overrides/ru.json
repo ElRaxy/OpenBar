@@ -1067,5 +1067,11 @@
   "windows.settings.layout.fromRight": "Отступ справа",
   "windows.settings.layout.capsuleFitCaptionBottom": "Меняет размер капсулы и поднимает её от нижнего края экрана.",
   "windows.settings.layout.capsuleFitCaptionSide": "Меняет размер капсулы и отодвигает её от бокового края экрана.",
-  "windows.settings.layout.capsulePreviewCaptionEdge": "Предпросмотр ширины, высоты, скругления углов и отступа от края экрана."
+  "windows.settings.layout.capsulePreviewCaptionEdge": "Предпросмотр ширины, высоты, скругления углов и отступа от края экрана.",
+  "windows.sessions.contextLabel": "Контекст",
+  "windows.sessions.contextFull": "Контекст заполнен на %@%",
+  "windows.sessions.contextSoon": "%@ скоро сожмёт этот разговор",
+  "windows.sessions.compactedAt": "Сжато в %@",
+  "windows.settings.sessions.contextUse": "Показывать заполнение контекста",
+  "windows.settings.sessions.contextUseCaption": "Небольшое кольцо у каждой сессии показывает, насколько заполнен разговор, и становится жёлтым, а затем красным до того, как агент его сожмёт."
 }

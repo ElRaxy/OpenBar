@@ -1067,5 +1067,11 @@
   "windows.settings.layout.fromRight": "距右侧距离",
   "windows.settings.layout.capsuleFitCaptionBottom": "调整胶囊大小，并将其从屏幕底部向上抬起。",
   "windows.settings.layout.capsuleFitCaptionSide": "调整胶囊大小，并将其从屏幕侧边向内移动。",
-  "windows.settings.layout.capsulePreviewCaptionEdge": "宽度、高度、圆角和与屏幕边缘距离的预览。"
+  "windows.settings.layout.capsulePreviewCaptionEdge": "宽度、高度、圆角和与屏幕边缘距离的预览。",
+  "windows.sessions.contextLabel": "上下文",
+  "windows.sessions.contextFull": "上下文已用 %@%",
+  "windows.sessions.contextSoon": "%@ 即将压缩这段对话",
+  "windows.sessions.compactedAt": "已于 %@ 压缩",
+  "windows.settings.sessions.contextUse": "显示上下文用量",
+  "windows.settings.sessions.contextUseCaption": "每个会话上的小圆环显示对话有多满，在智能体压缩之前会先变为琥珀色，再变为红色。"
 }

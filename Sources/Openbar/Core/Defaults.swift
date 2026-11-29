@@ -947,6 +947,8 @@ enum DefaultsKey {
     static let notchSessionsLimits = "notchSessionsLimits"
     /// How a session's task list shows on its row: ring, dots or bar (#215).
     static let notchSessionsProgressStyle = "notchSessionsProgressStyle"
+    /// A small ring on each session for how full its context is (#308).
+    static let notchSessionsContextUse = "notchSessionsContextUse"
     /// The Sessions list as one list or grouped by project or agent (#233).
     static let notchSessionsGrouping = "notchSessionsGrouping"
     /// Folded groups' keys, one a line (NotchSessionGroupStore).
@@ -1682,6 +1684,7 @@ enum Defaults {
         DefaultsKey.notchSessionsBuddies: true,
         DefaultsKey.notchSessionsLimits: true,
         DefaultsKey.notchSessionsProgressStyle: "ring",
+        DefaultsKey.notchSessionsContextUse: true,
         DefaultsKey.notchSessionsGrouping: "none",
         DefaultsKey.notchSessionsCollapsedGroups: "",
         DefaultsKey.notchSessionsAwayCard: true,

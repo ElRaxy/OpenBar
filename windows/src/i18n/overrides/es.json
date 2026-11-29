@@ -1067,5 +1067,11 @@
   "windows.settings.layout.fromRight": "Distancia desde la derecha",
   "windows.settings.layout.capsuleFitCaptionBottom": "Redimensiona la cápsula y la eleva desde la parte inferior de la pantalla.",
   "windows.settings.layout.capsuleFitCaptionSide": "Redimensiona la cápsula y la separa del lateral de la pantalla.",
-  "windows.settings.layout.capsulePreviewCaptionEdge": "Vista previa del ancho, la altura, el redondeo de las esquinas y la distancia al borde de la pantalla."
+  "windows.settings.layout.capsulePreviewCaptionEdge": "Vista previa del ancho, la altura, el redondeo de las esquinas y la distancia al borde de la pantalla.",
+  "windows.sessions.contextLabel": "Contexto",
+  "windows.sessions.contextFull": "Contexto lleno al %@ %",
+  "windows.sessions.contextSoon": "%@ compactará pronto esta conversación",
+  "windows.sessions.compactedAt": "Compactada a las %@",
+  "windows.settings.sessions.contextUse": "Mostrar el uso del contexto",
+  "windows.settings.sessions.contextUseCaption": "Un pequeño anillo en cada sesión muestra lo llena que está su conversación y pasa a ámbar y luego a rojo antes de que el agente la compacte."
 }

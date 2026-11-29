@@ -2727,11 +2727,32 @@ final class ClaudeSessionService: ObservableObject {
         }
     }
 
+    /// Claude Code's model catalog of each config folder in use, and when it
+    /// was last read, for each model's context window (#308).
+    private var contextCatalogs: [String: (read: Date, catalog: NewSessionModels.ClaudeCatalog?)] = [:]
+    /// How long a catalog read is kept before the folder is read again.
+    private static let catalogFresh: TimeInterval = 60
+
+    /// How full a Claude session's context is, against its model's window
+    /// from the catalog Claude Code keeps in the config folder it runs under.
+    /// A session on a host has no catalog here, so it shows no ring.
+    private func withContextWindow(_ session: ClaudeSession, now: Date) -> ClaudeSession {
+        guard let context = session.context, session.host.remoteAlias == nil else { return session }
+        let key = session.account ?? ""
+        if contextCatalogs[key].map({ now.timeIntervalSince($0.read) > Self.catalogFresh || $0.read > now }) ?? true {
+            let files = NewSessionModels.claudeCatalogFiles(configHome: session.account)
+            contextCatalogs[key] = (now, NewSessionModels.claudeCatalog(files))
+        }
+        var session = session
+        session.context = context.with(window: session.model.flatMap { contextCatalogs[key]?.catalog?.window(of: $0) })
+        return session
+    }
+
     private func publish(now: Date) {
         let snapshot = engine.snapshot(now: now)
         // The Code tab's sessions follow the Claude app's switch (#246).
         let claude = snapshot.sessions.filter { desktopShown || $0.origin != .desktop }
-            .map { agentColors.decorate($0, now: now) }
+            .map { withContextWindow(agentColors.decorate($0, now: now), now: now) }
         let fromCowork = coworkRows
         coworkRows.events = []
         let fromCodex = codex?.snapshot(now: now, previews: engine.policy.previews) ?? (sessions: [], events: [])

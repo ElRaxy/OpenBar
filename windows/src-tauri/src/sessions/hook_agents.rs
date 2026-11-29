@@ -3572,6 +3572,7 @@ fn session(
         tasks: None,
         tokens,
         cost,
+        context: None,
         title: entry.title.clone().filter(|_| previews),
         last_text: entry.last_text.clone().filter(|_| previews),
         hooked: true,

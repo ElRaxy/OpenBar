@@ -539,6 +539,66 @@ struct ClaudeEditStats: Equatable {
     var touched: [Date] = []
 }
 
+/// How much of its context a session has used (#308). Nothing is drawn where
+/// the agent tells no figure, and no limit is guessed.
+struct ClaudeContextUse: Equatable {
+    /// Where the row turns amber, and where it turns red and the page warns.
+    static let warnShare = 0.75
+    static let dangerShare = 0.9
+
+    enum Level: Equatable { case ok, warn, danger }
+
+    /// Tokens the next request carries: what the last main-chain reply read.
+    var used = 0
+    /// The model's context window, from Claude Code's model catalog.
+    var window: Int? = nil
+    /// Where this session's auto-compaction fired last, in tokens: the real
+    /// point, whatever the settings say.
+    var compactAt: Int? = nil
+    /// When the conversation was last compacted.
+    var compactedAt: Date? = nil
+
+    /// What the figure is measured against: where it compacts (never beyond
+    /// the window), else the window.
+    var limit: Int? {
+        if let compactAt, compactAt > 0 { return window.map { min(compactAt, $0) } ?? compactAt }
+        return window
+    }
+
+    /// How much of the limit is used, 0 to 1, or nil with no limit to measure against.
+    var share: Double? {
+        guard used > 0, let limit, limit > 0 else { return nil }
+        return min(1, Double(used) / Double(limit))
+    }
+
+    static func level(_ share: Double) -> Level {
+        share >= dangerShare ? .danger : share >= warnShare ? .warn : .ok
+    }
+
+    /// "142K / 200K · 71%".
+    var figures: String? {
+        guard let share, let limit else { return nil }
+        return "\(Self.compact(used)) / \(Self.compact(limit)) · \(Int((share * 100).rounded()))%"
+    }
+
+    /// 16 800 → "16K", 1 000 000 → "1M", as the Windows page writes them.
+    static func compact(_ n: Int) -> String {
+        if n >= 1_000_000 {
+            let m = Double(n) / 1_000_000
+            return m == m.rounded() ? "\(Int(m))M" : String(format: "%.1fM", locale: .current, floor(m * 10) / 10)
+        }
+        if n >= 1000 { return "\(n / 1000)K" }
+        return "\(n)"
+    }
+
+    /// The figure with the window the model has.
+    func with(window: Int?) -> ClaudeContextUse {
+        var copy = self
+        copy.window = window.flatMap { $0 > 0 ? $0 : nil }
+        return copy
+    }
+}
+
 /// Everything the island shows about one session.
 struct ClaudeSession: Equatable, Identifiable {
     let id: String
@@ -586,6 +646,8 @@ struct ClaudeSession: Equatable, Identifiable {
     var turnCompleted = false
     var tokens: AgentTokens
     var cost: Double
+    /// How full the conversation's context is, where the agent says (#308).
+    var context: ClaudeContextUse? = nil
     /// Gated by content previews.
     var title: String?
     var lastText: String?
@@ -772,6 +834,12 @@ enum ClaudeTranscriptFact: Equatable {
     case backgroundTask(toolID: String, task: String)
     case subagentInfo(id: String, type: String, description: String?)
     case tasks(ClaudeTaskProgress)
+    /// What the last main-chain reply read: the context in use (#308).
+    case context(used: Int)
+    /// Claude Code compacted the conversation; `after` is what it kept and
+    /// `before` what it held, which for an automatic compaction is the point
+    /// it fired at (#308).
+    case compacted(at: Date, before: Int, after: Int, auto: Bool)
     /// The permission mode a prompt was typed in (#234).
     case permissionMode(String, at: Date)
     /// The plan's usage limit stopped the turn.

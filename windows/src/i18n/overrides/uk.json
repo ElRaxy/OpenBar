@@ -1067,5 +1067,11 @@
   "windows.settings.layout.fromRight": "Відступ справа",
   "windows.settings.layout.capsuleFitCaptionBottom": "Змінює розмір капсули та піднімає її від нижнього краю екрана.",
   "windows.settings.layout.capsuleFitCaptionSide": "Змінює розмір капсули та відсуває її від бічного краю екрана.",
-  "windows.settings.layout.capsulePreviewCaptionEdge": "Попередній перегляд ширини, висоти, заокруглення кутів і відступу від краю екрана."
+  "windows.settings.layout.capsulePreviewCaptionEdge": "Попередній перегляд ширини, висоти, заокруглення кутів і відступу від краю екрана.",
+  "windows.sessions.contextLabel": "Контекст",
+  "windows.sessions.contextFull": "Контекст заповнено на %@%",
+  "windows.sessions.contextSoon": "%@ незабаром стисне цю розмову",
+  "windows.sessions.compactedAt": "Стиснуто о %@",
+  "windows.settings.sessions.contextUse": "Показувати заповнення контексту",
+  "windows.settings.sessions.contextUseCaption": "Невелике кільце біля кожної сесії показує, наскільки заповнена розмова, і стає жовтим, а потім червоним, перш ніж агент її стисне."
 }

@@ -711,6 +711,17 @@ enum NewSessionModels {
         /// Each model's own default effort (`runtime.default_effort`, else the
         /// option marked Recommended).
         var defaultEfforts: [String: String] = [:]
+        /// Each model's context window in tokens (`runtime.max_input_tokens`),
+        /// for the context ring (#308). Absent where the catalog gives none.
+        var windows: [String: Int] = [:]
+
+        /// The window of a model as a transcript names it: the id itself, or
+        /// the longest catalog id it starts with (a dated id of a listed model).
+        func window(of model: String) -> Int? {
+            let model = String(model.split(separator: "[", maxSplits: 1, omittingEmptySubsequences: false).first ?? "")
+            if let window = windows[model] { return window }
+            return windows.filter { model.hasPrefix($0.key) }.max { $0.key.count < $1.key.count }?.value
+        }
     }
 
     /// The effort Claude Code's settings start each model at:
@@ -734,6 +745,10 @@ enum NewSessionModels {
             for case let model as [String: Any] in config["models"] as? [Any] ?? [] {
                 if let id = model["id"] as? String, let name = model["name"] as? String, !id.isEmpty, !name.isEmpty {
                     catalog.names[id] = name
+                }
+                if let id = model["id"] as? String, !id.isEmpty,
+                   let window = ((model["runtime"] as? [String: Any])?["max_input_tokens"] as? NSNumber)?.intValue, window > 0 {
+                    catalog.windows[id] = window
                 }
                 if let id = model["id"] as? String, !id.isEmpty, let thinking = model["thinking"] as? [String: Any] {
                     let (efforts, recommended) = claudeEfforts(thinking)
@@ -904,14 +919,22 @@ enum NewSessionModels {
         return codex(cache: cache, config: config, defaultName: defaultName)
     }
 
+    /// The model catalogs Claude Code cached in a config folder (the default
+    /// one when it names none).
+    static func claudeCatalogFiles(configHome: String?,
+                                   home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [Data] {
+        let folder = configHome.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? home.appending(path: ".claude")
+        let cache = folder.appending(path: "cache/model-catalog", directoryHint: .isDirectory)
+        return ((try? FileManager.default.contentsOfDirectory(at: cache, includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.pathExtension == "json" }
+            .compactMap { try? Data(contentsOf: $0) }
+    }
+
     static func readClaude(configHome: String?, defaultName: String,
                            home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [NewSessionModel] {
         let folder = configHome.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? home.appending(path: ".claude")
         let settings = try? Data(contentsOf: folder.appending(path: "settings.json"))
-        let cache = folder.appending(path: "cache/model-catalog", directoryHint: .isDirectory)
-        let files = ((try? FileManager.default.contentsOfDirectory(at: cache, includingPropertiesForKeys: nil)) ?? [])
-            .filter { $0.pathExtension == "json" }
-            .compactMap { try? Data(contentsOf: $0) }
+        let files = claudeCatalogFiles(configHome: configHome, home: home)
         return claude(defaultName: defaultName, current: settings.flatMap(claudeSetting), catalog: claudeCatalog(files),
                       effortSettings: settings.map(claudeEffortSetting))
     }
