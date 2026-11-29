@@ -1031,6 +1031,7 @@ pub fn tab_shown(tabs: &[(String, bool)], title: &str) -> Option<bool> {
 
 /// The one window titled `title` (windows' titles are lower case); none
 /// when no window or several are.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn only_titled(windows: &[(isize, String)], title: &str) -> Option<isize> {
     let title = title.trim().to_lowercase();
     if title.is_empty() {
@@ -1758,13 +1759,9 @@ mod tests {
         );
         assert!(!l.host.accepts_replies());
         assert_eq!(l.host.display_name().as_deref(), Some("Git Bash"));
+        // Alacritty is reached through its console (#326).
         let l = classify(&chain(&["claude.exe", "pwsh.exe", "Alacritty.exe"]));
-        assert_eq!(
-            l.host,
-            Host::App {
-                name: "Alacritty".into()
-            }
-        );
+        assert_eq!(l.host, Host::Alacritty { window: 0 });
         // Git Bash inside Windows Terminal is Windows Terminal's.
         let l = classify(&chain(&[
             "claude.exe",

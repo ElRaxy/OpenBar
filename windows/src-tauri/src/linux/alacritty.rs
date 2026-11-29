@@ -495,7 +495,10 @@ mod tests {
         };
 
         // Something on the clipboard comes back.
-        assert!(looping(|| native::write(&Payload::Text("live marker".into()), true)));
+        assert!(looping(|| native::write(
+            &Payload::Text("live marker".into()),
+            true
+        )));
         assert!(reply("live reply").is_ok());
         assert!(landed("live reply"), "the shell read it");
         let after = looping(|| native::read(false));
