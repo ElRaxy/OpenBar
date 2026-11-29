@@ -732,6 +732,14 @@ pub struct Session {
     pub turn_completed: bool,
     pub tokens: Tokens,
     pub cost: f64,
+    /// The island can stop this session's turn, or compact its conversation (#309).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub can_stop: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub can_compact: bool,
+    /// When the person stopped its turn from the island, until its next turn.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stopped_at: Option<Time>,
     /// Gated by content previews.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
@@ -1572,6 +1580,9 @@ mod tests {
             tasks: None,
             tokens: Tokens::default(),
             cost: 0.0,
+            can_stop: false,
+            can_compact: false,
+            stopped_at: None,
             title: None,
             last_text: None,
             hooked: false,

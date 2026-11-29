@@ -699,6 +699,9 @@ fn session(
         tasks,
         tokens,
         cost,
+        can_stop: false,
+        can_compact: false,
+        stopped_at: None,
         title: if previews { entry.title.clone() } else { None },
         last_text: if previews {
             entry.last_text.clone()
