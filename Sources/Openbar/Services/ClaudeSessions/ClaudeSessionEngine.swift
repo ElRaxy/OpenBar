@@ -45,6 +45,9 @@ final class ClaudeSessionEngine {
         /// The reasoning level, lines changed so far, when each file was last
         /// touched, and when a turn last failed (#215).
         var effort: String?
+        /// What the last main-chain reply read, and where the conversation
+        /// was last compacted (#308).
+        var context: ClaudeContextUse?
         var added = 0
         var removed = 0
         var touched: [String: Date] = [:]
@@ -367,7 +370,7 @@ final class ClaudeSessionEngine {
             timeline: entry.tools.suffix(Self.timelineLength).map(gated), subagents: subagents, tasks: tasks,
             edits: edits, failedAt: entry.failedAt,
             startedAt: record.started, turnEndedAt: entry.turnEnded, turnCompleted: entry.completed,
-            tokens: tokens, cost: cost,
+            tokens: tokens, cost: cost, context: entry.context.flatMap { $0.used > 0 ? $0 : nil },
             title: previews ? entry.title : nil, lastText: previews ? entry.lastText : nil,
             hooked: entry.hooked, chat: previews ? entry.chat : [],
             backgroundLabel: previews
@@ -441,6 +444,18 @@ final class ClaudeSessionEngine {
         case .tasks(var tasks):
             if !policy.previews { tasks = tasks.stripped() }
             entry.tasks = tasks.total > 0 ? tasks : nil
+        case .context(let used):
+            var known = entry.context ?? ClaudeContextUse()
+            known.used = used
+            entry.context = known
+        case .compacted(let at, let before, let after, let auto):
+            var known = entry.context ?? ClaudeContextUse()
+            // The summary is what the next request carries, until a reply says more.
+            if after > 0 { known.used = after }
+            // An automatic compaction fires at a real point: that is the limit.
+            if auto, before > 0 { known.compactAt = before }
+            known.compactedAt = max(known.compactedAt ?? at, at)
+            entry.context = known
         case .permissionMode(let mode, let date): Self.setMode(mode, at: date, in: &entry)
         case .limitReached(let stop):
             // A stop read late never replaces a newer one.

@@ -144,6 +144,7 @@ struct NotchClaudeSessionDetailView: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
+                NotchContextNote(session: session, text: text)
             }
             .accessibilityElement(children: .combine)
             Spacer(minLength: 0)

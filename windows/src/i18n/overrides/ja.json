@@ -1067,5 +1067,11 @@
   "windows.settings.layout.fromRight": "右からの距離",
   "windows.settings.layout.capsuleFitCaptionBottom": "カプセルのサイズを変更し、画面の下端から持ち上げます。",
   "windows.settings.layout.capsuleFitCaptionSide": "カプセルのサイズを変更し、画面の横端から内側へ移動します。",
-  "windows.settings.layout.capsulePreviewCaptionEdge": "幅、高さ、角の丸み、画面端からの距離のプレビュー。"
+  "windows.settings.layout.capsulePreviewCaptionEdge": "幅、高さ、角の丸み、画面端からの距離のプレビュー。",
+  "windows.sessions.contextLabel": "コンテキスト",
+  "windows.sessions.contextFull": "コンテキスト使用量 %@%",
+  "windows.sessions.contextSoon": "%@ はまもなくこの会話を圧縮します",
+  "windows.sessions.compactedAt": "%@ に圧縮",
+  "windows.settings.sessions.contextUse": "コンテキスト使用量を表示",
+  "windows.settings.sessions.contextUseCaption": "各セッションの小さなリングで会話の埋まり具合を示し、エージェントが圧縮する前に黄色、さらに赤に変わります。"
 }

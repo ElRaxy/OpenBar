@@ -1067,5 +1067,11 @@
   "windows.settings.layout.fromRight": "Abstand von rechts",
   "windows.settings.layout.capsuleFitCaptionBottom": "Ändert die Größe der Kapsel und hebt sie vom unteren Bildschirmrand an.",
   "windows.settings.layout.capsuleFitCaptionSide": "Ändert die Größe der Kapsel und rückt sie vom seitlichen Bildschirmrand ein.",
-  "windows.settings.layout.capsulePreviewCaptionEdge": "Vorschau von Breite, Höhe, Eckenrundung und Abstand zur Bildschirmkante."
+  "windows.settings.layout.capsulePreviewCaptionEdge": "Vorschau von Breite, Höhe, Eckenrundung und Abstand zur Bildschirmkante.",
+  "windows.sessions.contextLabel": "Kontext",
+  "windows.sessions.contextFull": "Kontext zu %@ % voll",
+  "windows.sessions.contextSoon": "%@ komprimiert dieses Gespräch bald",
+  "windows.sessions.compactedAt": "Komprimiert um %@",
+  "windows.settings.sessions.contextUse": "Kontextnutzung anzeigen",
+  "windows.settings.sessions.contextUseCaption": "Ein kleiner Ring an jeder Sitzung zeigt, wie voll ihr Gespräch ist, und wird gelb und dann rot, bevor der Agent es komprimiert."
 }
