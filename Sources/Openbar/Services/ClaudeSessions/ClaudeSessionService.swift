@@ -271,7 +271,9 @@ final class ClaudeSessionService: ObservableObject {
         queue.async { [self] in
             guard quietRules != rules else { return }
             quietRules = rules
-            if running { publish(now: Date()) }
+            guard running else { return }
+            publish(now: Date())
+            handBackHidden()
         }
         let policy = NotchClaudeSessionsSupport.policy()
         let agents = NotchClaudeSessionsSupport.shownAgents()
@@ -444,15 +446,18 @@ final class ClaudeSessionService: ObservableObject {
         queue.async { [self] in
             quietMarks.set(id, mode)
             publish(now: Date())
-            if published.first(where: { $0.id == id })?.isHidden == true { handBackHeld(of: id) }
+            handBackHidden()
         }
     }
 
-    /// Lets go the asks the island still holds for a session just hidden,
-    /// so none sits out of sight: the agent's own prompt asks (#310). Queue.
-    private func handBackHeld(of id: String) {
-        let held = pending.filter { $0.value.session == id }.map(\.key)
-        let agentHeld = agentPending.filter { $0.value.session == id }.map(\.key)
+    /// Lets go the asks the island still holds for sessions just hidden, one
+    /// by one or by folder, so none sits out of sight: each agent's own
+    /// prompt asks (#310). Queue.
+    private func handBackHidden() {
+        let hidden = Set(published.filter(\.isHidden).map(\.id))
+        guard !hidden.isEmpty else { return }
+        let held = pending.filter { hidden.contains($0.value.session) }.map(\.key)
+        let agentHeld = agentPending.filter { hidden.contains($0.value.session) }.map(\.key)
         guard !held.isEmpty || !agentHeld.isEmpty else { return }
         for key in held { pending.removeValue(forKey: key)?.connection.finish() }
         for key in agentHeld {

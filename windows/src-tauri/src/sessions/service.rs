@@ -2389,6 +2389,7 @@ impl Service {
         if super::quiet::set_rules(rules) {
             let mut inner = self.inner.lock().unwrap();
             self.publish(&mut inner, now());
+            release_hidden(&mut inner);
         }
     }
 
@@ -2397,17 +2398,7 @@ impl Service {
         let mut inner = self.inner.lock().unwrap();
         inner.quiet_marks.set(session, mode);
         self.publish(&mut inner, now());
-        // The asks the island still holds for a session just hidden are let
-        // go, so none sits out of sight: its terminal's own prompt asks.
-        let hidden = inner.sessions.iter().any(|s| {
-            s.id == session && s.quiet.is_some_and(|q| q.mode == super::quiet::Mode::Hide)
-        });
-        if hidden {
-            inner.pending.retain(|_, held| held.session != session);
-            inner
-                .agent_pending
-                .retain(|_, held| held.session != session);
-        }
+        release_hidden(&mut inner);
     }
 
     pub fn set_previews(&self, on: bool) {
@@ -4357,6 +4348,25 @@ fn hidden_session(inner: &Inner, id: &str, cwd: Option<&str>) -> bool {
     }
     let cwd = cwd.or_else(|| inner.engine.record(id).map(|r| r.cwd.as_str()));
     cwd.is_some_and(|cwd| folder_mode(&rules(), cwd, None) == Some(Mode::Hide))
+}
+
+/// Lets go of the asks the island still holds for sessions just hidden, one
+/// by one or by folder, so none sits out of sight: each terminal's own prompt
+/// asks (#310). Dropping a connection unanswered is that hand-back.
+fn release_hidden(inner: &mut Inner) {
+    let hidden: HashSet<String> = inner
+        .sessions
+        .iter()
+        .filter(|s| s.quiet.is_some_and(|q| q.mode == super::quiet::Mode::Hide))
+        .map(|s| s.id.clone())
+        .collect();
+    if hidden.is_empty() {
+        return;
+    }
+    inner.pending.retain(|_, held| !hidden.contains(&held.session));
+    inner
+        .agent_pending
+        .retain(|_, held| !hidden.contains(&held.session));
 }
 
 fn phase_of(inner: &Inner, id: &str) -> Option<models::SessionPhase> {

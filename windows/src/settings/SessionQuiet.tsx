@@ -68,12 +68,12 @@ export function SessionQuiet({
         <h3 className="st-group-title">{S.quietFolders}</h3>
         <p className="st-card-caption">{S.quietFoldersCaption}</p>
         {folders.length === 0 ? <p className="st-card-caption">{S.quietFoldersEmpty}</p> : null}
+        {/* Each folder as a row of the list, like the rows around it. */}
         {folders.map((folder) => (
-          <div key={`${folder.remote ?? ""}\n${folder.path}`} className="st-quiet-folder">
-            <span className="st-quiet-path" title={folder.path}>
-              {folder.remote ? <b>{folder.remote}</b> : null}
-              {folder.path}
-            </span>
+          <SubRow
+            key={`${folder.remote ?? ""}\n${folder.path}`}
+            title={folder.remote ? `${folder.remote}: ${folder.path}` : folder.path}
+          >
             <Select<string>
               label={`${S.quietFolders}: ${folder.path}`}
               value={folder.mode}
@@ -89,7 +89,7 @@ export function SessionQuiet({
             >
               <MinusCircle size={14} />
             </button>
-          </div>
+          </SubRow>
         ))}
         <SubRow title={S.quietAddFolder}>
           <input
