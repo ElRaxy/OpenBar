@@ -252,6 +252,8 @@ export function activityText(session: Session, name: string, resumes?: string | 
       break;
     case "finished":
     case "idle":
+      // Stopped from the island, until the session's next turn (#309).
+      if (session.stoppedAt) parts.push(S.stoppedByYou);
       parts.push(session.title !== name ? session.title : undefined);
       if (session.cost > 0) parts.push(cost(session.cost));
       break;

@@ -8,6 +8,7 @@
 import { ModelLabel, shortModel } from "./progress/ModelLabel";
 import { BranchChip } from "./SessionGroups";
 import { Checklist } from "./progress/TaskProgress";
+import { CompactControl, StopButton, StopNote, StoppedMark } from "./StopCompact";
 import { characterOf } from "./clawd/costume";
 import { useLocale, t, tf } from "../i18n";
 
@@ -252,6 +253,9 @@ export function SessionDetail({ session, enlarged = false }: { session: Session;
                     : session.currentTool.name}
                 </span>
               ) : null}
+              <StopButton session={session} variant="page" />
+              <StopNote session={session} />
+              <StoppedMark session={session} />
             </div>
             <div className="s-row-line2">
               {session.remote ? <RemoteHostMark alias={session.remote} /> : null}
@@ -387,6 +391,7 @@ export function SessionDetail({ session, enlarged = false }: { session: Session;
               {session.letThrough?.length ? (
                 <LetThroughList key={`${session.id}:let`} session={session} enlarged={enlarged} />
               ) : null}
+              <CompactControl session={session} />
             </aside>
           </div>
 

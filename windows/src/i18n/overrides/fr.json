@@ -1067,5 +1067,12 @@
   "windows.settings.layout.fromRight": "Distance depuis la droite",
   "windows.settings.layout.capsuleFitCaptionBottom": "Redimensionne la capsule et la remonte depuis le bas de l’écran.",
   "windows.settings.layout.capsuleFitCaptionSide": "Redimensionne la capsule et l’écarte du côté de l’écran.",
-  "windows.settings.layout.capsulePreviewCaptionEdge": "Aperçu de la largeur, de la hauteur, de l’arrondi des coins et de la distance au bord de l’écran."
+  "windows.settings.layout.capsulePreviewCaptionEdge": "Aperçu de la largeur, de la hauteur, de l’arrondi des coins et de la distance au bord de l’écran.",
+  "windows.sessions.stop": "Arrêter",
+  "windows.sessions.stopHold": "Maintenez pour arrêter ce tour",
+  "windows.sessions.stoppedByYou": "Arrêté par vous",
+  "windows.sessions.compact": "Compacter",
+  "windows.sessions.compactInstructions": "Ce qu’il faut garder dans le résumé (facultatif)",
+  "windows.sessions.stopFailed": "Impossible de l’atteindre. Faites-le dans son terminal.",
+  "windows.sessions.stopInTerminal": "Arrêtez-le dans son terminal"
 }

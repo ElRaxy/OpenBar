@@ -6,6 +6,7 @@
 
 import { ModelLabel } from "./progress/ModelLabel";
 import { RowBar, TaskCount } from "./progress/TaskProgress";
+import { StopButton } from "./StopCompact";
 import { useLocale } from "../i18n";
 
 import { Check, ChevronRight, X } from "lucide-react";
@@ -256,6 +257,7 @@ function Row({
         </div>
       </div>
       <RowBar session={session} />
+      <StopButton session={session} variant="row" />
       {quick ? <QuickDecision session={session} /> : <ChevronRight className="s-chevron" size={11} strokeWidth={2.5} />}
     </div>
   );

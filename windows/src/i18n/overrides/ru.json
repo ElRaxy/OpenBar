@@ -1067,5 +1067,12 @@
   "windows.settings.layout.fromRight": "Отступ справа",
   "windows.settings.layout.capsuleFitCaptionBottom": "Меняет размер капсулы и поднимает её от нижнего края экрана.",
   "windows.settings.layout.capsuleFitCaptionSide": "Меняет размер капсулы и отодвигает её от бокового края экрана.",
-  "windows.settings.layout.capsulePreviewCaptionEdge": "Предпросмотр ширины, высоты, скругления углов и отступа от края экрана."
+  "windows.settings.layout.capsulePreviewCaptionEdge": "Предпросмотр ширины, высоты, скругления углов и отступа от края экрана.",
+  "windows.sessions.stop": "Стоп",
+  "windows.sessions.stopHold": "Удерживайте, чтобы остановить ход",
+  "windows.sessions.stoppedByYou": "Остановлено вами",
+  "windows.sessions.compact": "Сжать",
+  "windows.sessions.compactInstructions": "Что сохранить в сводке (необязательно)",
+  "windows.sessions.stopFailed": "Не удалось достучаться. Сделайте это в её терминале.",
+  "windows.sessions.stopInTerminal": "Остановите в её терминале"
 }

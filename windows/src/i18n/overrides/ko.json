@@ -1067,5 +1067,12 @@
   "windows.settings.layout.fromRight": "오른쪽에서의 거리",
   "windows.settings.layout.capsuleFitCaptionBottom": "캡슐 크기를 조정하고 화면 아래쪽에서 올립니다.",
   "windows.settings.layout.capsuleFitCaptionSide": "캡슐 크기를 조정하고 화면 옆쪽에서 안쪽으로 옮깁니다.",
-  "windows.settings.layout.capsulePreviewCaptionEdge": "너비, 높이, 모서리 둥글기 및 화면 가장자리와의 거리 미리보기."
+  "windows.settings.layout.capsulePreviewCaptionEdge": "너비, 높이, 모서리 둥글기 및 화면 가장자리와의 거리 미리보기.",
+  "windows.sessions.stop": "중지",
+  "windows.sessions.stopHold": "길게 눌러 이 턴 중지",
+  "windows.sessions.stoppedByYou": "직접 중지함",
+  "windows.sessions.compact": "압축",
+  "windows.sessions.compactInstructions": "요약에 남길 내용(선택)",
+  "windows.sessions.stopFailed": "연결하지 못했습니다. 터미널에서 직접 하세요.",
+  "windows.sessions.stopInTerminal": "터미널에서 중지하세요"
 }

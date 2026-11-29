@@ -1067,5 +1067,12 @@
   "windows.settings.layout.fromRight": "右からの距離",
   "windows.settings.layout.capsuleFitCaptionBottom": "カプセルのサイズを変更し、画面の下端から持ち上げます。",
   "windows.settings.layout.capsuleFitCaptionSide": "カプセルのサイズを変更し、画面の横端から内側へ移動します。",
-  "windows.settings.layout.capsulePreviewCaptionEdge": "幅、高さ、角の丸み、画面端からの距離のプレビュー。"
+  "windows.settings.layout.capsulePreviewCaptionEdge": "幅、高さ、角の丸み、画面端からの距離のプレビュー。",
+  "windows.sessions.stop": "停止",
+  "windows.sessions.stopHold": "長押しでこのターンを停止",
+  "windows.sessions.stoppedByYou": "あなたが停止しました",
+  "windows.sessions.compact": "圧縮",
+  "windows.sessions.compactInstructions": "要約に残す内容（任意）",
+  "windows.sessions.stopFailed": "届きませんでした。ターミナルで操作してください。",
+  "windows.sessions.stopInTerminal": "ターミナルで停止してください"
 }

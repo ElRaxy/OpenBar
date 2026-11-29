@@ -1067,5 +1067,12 @@
   "windows.settings.layout.fromRight": "Abstand von rechts",
   "windows.settings.layout.capsuleFitCaptionBottom": "Ändert die Größe der Kapsel und hebt sie vom unteren Bildschirmrand an.",
   "windows.settings.layout.capsuleFitCaptionSide": "Ändert die Größe der Kapsel und rückt sie vom seitlichen Bildschirmrand ein.",
-  "windows.settings.layout.capsulePreviewCaptionEdge": "Vorschau von Breite, Höhe, Eckenrundung und Abstand zur Bildschirmkante."
+  "windows.settings.layout.capsulePreviewCaptionEdge": "Vorschau von Breite, Höhe, Eckenrundung und Abstand zur Bildschirmkante.",
+  "windows.sessions.stop": "Stopp",
+  "windows.sessions.stopHold": "Zum Stoppen halten",
+  "windows.sessions.stoppedByYou": "Von dir gestoppt",
+  "windows.sessions.compact": "Komprimieren",
+  "windows.sessions.compactInstructions": "Was die Zusammenfassung behalten soll (optional)",
+  "windows.sessions.stopFailed": "Nicht erreichbar. Mach es im Terminal.",
+  "windows.sessions.stopInTerminal": "Im Terminal stoppen"
 }

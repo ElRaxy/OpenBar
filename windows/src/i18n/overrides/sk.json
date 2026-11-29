@@ -1067,5 +1067,12 @@
   "windows.settings.layout.fromRight": "Vzdialenosť sprava",
   "windows.settings.layout.capsuleFitCaptionBottom": "Zmení veľkosť kapsuly a zdvihne ju od spodného okraja obrazovky.",
   "windows.settings.layout.capsuleFitCaptionSide": "Zmení veľkosť kapsuly a posunie ju od bočného okraja obrazovky.",
-  "windows.settings.layout.capsulePreviewCaptionEdge": "Náhľad šírky, výšky, zaoblenia rohov a vzdialenosti od okraja obrazovky."
+  "windows.settings.layout.capsulePreviewCaptionEdge": "Náhľad šírky, výšky, zaoblenia rohov a vzdialenosti od okraja obrazovky.",
+  "windows.sessions.stop": "Zastaviť",
+  "windows.sessions.stopHold": "Podržaním zastavíte toto kolo",
+  "windows.sessions.stoppedByYou": "Zastavené vami",
+  "windows.sessions.compact": "Skomprimovať",
+  "windows.sessions.compactInstructions": "Čo ponechať v zhrnutí (voliteľné)",
+  "windows.sessions.stopFailed": "Nepodarilo sa dosiahnuť. Urobte to v jej termináli.",
+  "windows.sessions.stopInTerminal": "Zastavte v jej termináli"
 }

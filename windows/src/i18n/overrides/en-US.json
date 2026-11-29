@@ -1067,5 +1067,12 @@
   "windows.settings.layout.fromRight": "Distance from right",
   "windows.settings.layout.capsuleFitCaptionBottom": "Resizes the capsule and raises it from the bottom of the screen.",
   "windows.settings.layout.capsuleFitCaptionSide": "Resizes the capsule and moves it in from the side of the screen.",
-  "windows.settings.layout.capsulePreviewCaptionEdge": "Preview of width, height, corner rounding and distance from the screen edge."
+  "windows.settings.layout.capsulePreviewCaptionEdge": "Preview of width, height, corner rounding and distance from the screen edge.",
+  "windows.sessions.stop": "Stop",
+  "windows.sessions.stopHold": "Hold to stop this turn",
+  "windows.sessions.stoppedByYou": "Stopped by you",
+  "windows.sessions.compact": "Compact",
+  "windows.sessions.compactInstructions": "What to keep in the summary (optional)",
+  "windows.sessions.stopFailed": "Couldn't reach it. Do it in its terminal.",
+  "windows.sessions.stopInTerminal": "Stop it in its terminal"
 }

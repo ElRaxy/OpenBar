@@ -1067,5 +1067,12 @@
   "windows.settings.layout.fromRight": "與右邊的距離",
   "windows.settings.layout.capsuleFitCaptionBottom": "調整膠囊大小，並將其由螢幕底部向上提起。",
   "windows.settings.layout.capsuleFitCaptionSide": "調整膠囊大小，並將其由螢幕側邊向內移動。",
-  "windows.settings.layout.capsulePreviewCaptionEdge": "闊度、高度、圓角及與螢幕邊緣距離的預覽。"
+  "windows.settings.layout.capsulePreviewCaptionEdge": "闊度、高度、圓角及與螢幕邊緣距離的預覽。",
+  "windows.sessions.stop": "停止",
+  "windows.sessions.stopHold": "長按以停止本輪",
+  "windows.sessions.stoppedByYou": "已由你停止",
+  "windows.sessions.compact": "壓縮",
+  "windows.sessions.compactInstructions": "摘要中要保留什麼（選填）",
+  "windows.sessions.stopFailed": "無法連線。請在它的終端機中操作。",
+  "windows.sessions.stopInTerminal": "請在它的終端機中停止"
 }

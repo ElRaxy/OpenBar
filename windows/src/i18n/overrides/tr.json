@@ -1067,5 +1067,12 @@
   "windows.settings.layout.fromRight": "Sağdan uzaklık",
   "windows.settings.layout.capsuleFitCaptionBottom": "Kapsülü yeniden boyutlandırır ve ekranın altından yukarı kaldırır.",
   "windows.settings.layout.capsuleFitCaptionSide": "Kapsülü yeniden boyutlandırır ve ekranın yanından içeri taşır.",
-  "windows.settings.layout.capsulePreviewCaptionEdge": "Genişlik, yükseklik, köşe yuvarlaklığı ve ekran kenarına uzaklık önizlemesi."
+  "windows.settings.layout.capsulePreviewCaptionEdge": "Genişlik, yükseklik, köşe yuvarlaklığı ve ekran kenarına uzaklık önizlemesi.",
+  "windows.sessions.stop": "Durdur",
+  "windows.sessions.stopHold": "Bu turu durdurmak için basılı tutun",
+  "windows.sessions.stoppedByYou": "Siz durdurdunuz",
+  "windows.sessions.compact": "Sıkıştır",
+  "windows.sessions.compactInstructions": "Özette neler kalsın (isteğe bağlı)",
+  "windows.sessions.stopFailed": "Ulaşılamadı. Terminalinde yapın.",
+  "windows.sessions.stopInTerminal": "Terminalinde durdurun"
 }

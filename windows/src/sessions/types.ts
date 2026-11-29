@@ -367,6 +367,11 @@ export interface Session {
   failedAt?: number;
   tokens: Tokens;
   cost: number;
+  /** The island can stop its turn, or compact its conversation (#309). */
+  canStop?: boolean;
+  canCompact?: boolean;
+  /** When the person stopped its turn from the island, until its next turn. */
+  stoppedAt?: number;
   title?: string;
   lastText?: string;
   hooked: boolean;

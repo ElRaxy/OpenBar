@@ -1067,5 +1067,12 @@
   "windows.settings.layout.fromRight": "Відступ справа",
   "windows.settings.layout.capsuleFitCaptionBottom": "Змінює розмір капсули та піднімає її від нижнього краю екрана.",
   "windows.settings.layout.capsuleFitCaptionSide": "Змінює розмір капсули та відсуває її від бічного краю екрана.",
-  "windows.settings.layout.capsulePreviewCaptionEdge": "Попередній перегляд ширини, висоти, заокруглення кутів і відступу від краю екрана."
+  "windows.settings.layout.capsulePreviewCaptionEdge": "Попередній перегляд ширини, висоти, заокруглення кутів і відступу від краю екрана.",
+  "windows.sessions.stop": "Стоп",
+  "windows.sessions.stopHold": "Утримуйте, щоб зупинити хід",
+  "windows.sessions.stoppedByYou": "Зупинено вами",
+  "windows.sessions.compact": "Стиснути",
+  "windows.sessions.compactInstructions": "Що залишити в підсумку (необов’язково)",
+  "windows.sessions.stopFailed": "Не вдалося зв’язатися. Зробіть це в її терміналі.",
+  "windows.sessions.stopInTerminal": "Зупиніть у її терміналі"
 }

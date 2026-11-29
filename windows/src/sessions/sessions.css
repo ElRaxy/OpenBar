@@ -4046,3 +4046,114 @@
     opacity: 0;
   }
 }
+
+/* ---------- Stop and Compact (#309) ---------- */
+.s-stop {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09);
+  color: rgba(255, 255, 255, 0.78);
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: none;
+}
+.s-stop.is-page {
+  padding: 3px 9px 3px 8px;
+}
+.s-stop.is-row {
+  width: 20px;
+  height: 20px;
+}
+.s-stop:hover,
+.s-stop:focus-visible {
+  background: rgba(255, 255, 255, 0.15);
+  color: #fff;
+}
+/* The fill that runs while the button is held. */
+.s-stop::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: #ff6b5e;
+  opacity: 0.85;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.12s linear;
+}
+.s-stop.is-holding::before {
+  transform: scaleX(1);
+  transition: transform var(--hold-ms) linear;
+}
+.s-stop > * {
+  position: relative;
+}
+.s-stop-note {
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.5);
+}
+.s-stop-note.is-failed {
+  color: #ff8a80;
+}
+.s-compact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 4px 0 6px;
+}
+.s-compact-form {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  min-width: 0;
+}
+.s-compact-input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+}
+.s-compact-open,
+.s-compact-go {
+  padding: 3px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09);
+  color: rgba(255, 255, 255, 0.78);
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.s-compact-open:hover,
+.s-compact-go:hover,
+.s-compact-open:focus-visible,
+.s-compact-go:focus-visible {
+  background: rgba(255, 255, 255, 0.15);
+  color: #fff;
+}
+.s-compact-go:disabled {
+  opacity: 0.5;
+}
+@media (prefers-reduced-motion: reduce) {
+  .s-stop::before,
+  .s-stop.is-holding::before {
+    transition-duration: 0.01ms;
+  }
+}

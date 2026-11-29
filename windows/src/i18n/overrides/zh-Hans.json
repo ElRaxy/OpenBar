@@ -1067,5 +1067,12 @@
   "windows.settings.layout.fromRight": "距右侧距离",
   "windows.settings.layout.capsuleFitCaptionBottom": "调整胶囊大小，并将其从屏幕底部向上抬起。",
   "windows.settings.layout.capsuleFitCaptionSide": "调整胶囊大小，并将其从屏幕侧边向内移动。",
-  "windows.settings.layout.capsulePreviewCaptionEdge": "宽度、高度、圆角和与屏幕边缘距离的预览。"
+  "windows.settings.layout.capsulePreviewCaptionEdge": "宽度、高度、圆角和与屏幕边缘距离的预览。",
+  "windows.sessions.stop": "停止",
+  "windows.sessions.stopHold": "长按以停止本轮",
+  "windows.sessions.stoppedByYou": "已由你停止",
+  "windows.sessions.compact": "压缩",
+  "windows.sessions.compactInstructions": "摘要中要保留什么（可选）",
+  "windows.sessions.stopFailed": "无法连接。请在它的终端中操作。",
+  "windows.sessions.stopInTerminal": "请在它的终端中停止"
 }
