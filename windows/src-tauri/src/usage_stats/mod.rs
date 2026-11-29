@@ -428,7 +428,7 @@ pub fn os_version(name: &str, version: &str, build: Option<&str>) -> String {
 
 /// The island sections that are on, in their order (`island/modules.ts`).
 pub fn enabled_sections(prefs: &Value) -> Vec<String> {
-    const MODULES: [&str; 17] = [
+    const MODULES: [&str; 18] = [
         "controls",
         "mixer",
         "music",
@@ -446,6 +446,7 @@ pub fn enabled_sections(prefs: &Value) -> Vec<String> {
         "agents",
         "sessions",
         "watch",
+        "rss",
     ];
     if prefs.pointer("/island/enabled").and_then(Value::as_bool) == Some(false) {
         return Vec::new();
@@ -479,7 +480,8 @@ pub fn enabled_sections(prefs: &Value) -> Vec<String> {
             prefs
                 .pointer(&format!("/island/sections/{id}"))
                 .and_then(Value::as_bool)
-                .unwrap_or(true)
+                // RSS is off until turned on (island/settings.ts OFF_BY_DEFAULT).
+                .unwrap_or(id != "rss")
         })
         .collect()
 }

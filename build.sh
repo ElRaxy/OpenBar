@@ -278,6 +278,8 @@ if (( TEST )); then
         Sources/Openbar/Core/NotchFilesStrings.swift
         Sources/Openbar/Core/NotchWatchStrings.swift
         Sources/Openbar/Services/Notch/NotchWatchSupport.swift
+        Sources/Openbar/Services/Notch/NotchRSSSupport.swift
+        Sources/Openbar/Core/NotchRSSStrings.swift
         Sources/Openbar/Core/NotchMascotStrings.swift
         Sources/Openbar/Services/Notch/NotchMascotSupport.swift
         Sources/Openbar/Services/Notch/NotchMascotArt.swift

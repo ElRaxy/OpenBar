@@ -23,12 +23,13 @@ import { ScratchpadOptions, ToolsOptions } from "./ToolsSettings";
 import { ClipboardOptions } from "./ClipboardSettings";
 import { AgentsOptions } from "./AgentsSettings";
 import { MusicOptions } from "./MusicSettings";
+import { RSSOptions } from "./RSSSettings";
 import { useSettings } from "./state";
 import { T } from "./strings";
 import { Expander, Group, Page, Row, Select, SubRow, Toggle } from "./ui";
 
 /** Sections with their own switch on the Mac (notchTimerEnabled and so on). */
-const OWN_SWITCH: ModuleId[] = ["timer", "camera", "calendar", "notifications", "agents", "sessions", "watch"];
+const OWN_SWITCH: ModuleId[] = ["timer", "camera", "calendar", "notifications", "agents", "sessions", "watch", "rss"];
 
 /** What the Windows island already has; the rest show "coming to Windows". */
 const ON_WINDOWS: ModuleId[] = [
@@ -47,6 +48,7 @@ const ON_WINDOWS: ModuleId[] = [
   "files",
   "agents",
   "watch",
+  "rss",
 ];
 
 function DownloadOptions() {
@@ -174,6 +176,8 @@ function Options({ id }: { id: ModuleId }) {
           <Toggle label={T.content.watchSound} checked={island.watchSound} onChange={(on) => set("watchSound", on)} />
         </SubRow>
       );
+    case "rss":
+      return <RSSOptions />;
     case "controls":
       return <ControlsOptions />;
     case "mixer":

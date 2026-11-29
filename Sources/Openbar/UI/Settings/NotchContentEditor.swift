@@ -184,6 +184,7 @@ struct NotchPagePreview: View {
             }
         // The live area belongs to the island; the preview explains it instead.
         case .watch: NotchWatchView(size: size)
+        case .rss: NotchRSSView(size: size)
         }
     }
 
@@ -413,6 +414,7 @@ extension NotchModule {
         case .agents: return Color(red: 0.85, green: 0.47, blue: 0.34)
         case .sessions: return Color(red: 0.72, green: 0.36, blue: 0.24)
         case .watch: return .purple
+        case .rss: return .orange
         }
     }
 
