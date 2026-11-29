@@ -4457,6 +4457,7 @@ final class NotchService: ObservableObject {
         switch event {
         case .needsPermission(let id, _), .needsInput(let id):
             guard let session = ClaudeSessionService.shared.sessions.first(where: { $0.id == id }),
+                  SessionQuiet.mayInterrupt(session, permission: session.phase == .waitingPermission),
                   let request = NotchSessionAttention.request(of: session),
                   sessionAttention.handle(id, request: request, allowed: sessionsMayPresent) else { return }
         case .finished: break
@@ -4570,7 +4571,11 @@ final class NotchService: ObservableObject {
     private func syncPendingSessions() {
         guard NotchSupport.routes(.sessions) else { return }
         let sessions = ClaudeSessionService.shared.sessions
-        let waiting = Dictionary(sessions.compactMap { session in
+        // Muted and hidden sessions, and quiet hours, bring nothing up (#310).
+        let hours = SessionQuiet.Hours.load()
+        let waiting = Dictionary(sessions.filter {
+            SessionQuiet.mayInterrupt($0, permission: $0.phase == .waitingPermission, hours: hours)
+        }.compactMap { session in
             NotchSessionAttention.request(of: session).map { (session.id, $0) }
         }, uniquingKeysWith: { first, _ in first })
         for id in sessionAttention.sync(waiting, allowed: sessionsMayPresent) {
@@ -4590,6 +4595,10 @@ final class NotchService: ObservableObject {
         case .needsPermission(let session, _), .needsInput(let session), .finished(let session, _): id = session
         }
         guard let session = sessions.sessions.first(where: { $0.id == id }) else { return }
+        // Quiet hours let a permission ask through at most (#310).
+        guard SessionQuiet.mayInterrupt(session, permission: {
+            if case .needsPermission = event { return true } else { return false }
+        }()) else { return }
         // The menu bar's panel open shows the sessions already, and the island
         // opening on them would close it: the island stays as it is (#331).
         if SessionsMenuBar.shared.panelShown { return }

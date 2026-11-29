@@ -39,6 +39,9 @@ import {
   multiplexerOf,
 } from "./Background";
 import { AutoMark } from "./AutoMode";
+import { HiddenFooter, QuietButton, QuietMark, quietEntries } from "./QuietMenu";
+import { useMenu } from "../shared/ui/Menu";
+import { isQuiet } from "./quiet";
 import { S } from "./strings";
 import { settled, useSessions } from "./store";
 import { isWaiting, PROVIDER_NAMES, type Session } from "./types";
@@ -82,15 +85,30 @@ export function SessionsList() {
   useLocale();
   const sessions = useSessions((s) => presentedSnapshot(s).sessions);
   const grouping = useSessions((s) => s.prefs.grouping);
+  const hiddenCount = useSessions((s) => s.snapshot.sessions.filter((x) => x.quiet?.mode === "hide").length);
   const now = useNow();
   if (sessions.length === 0) {
-    return <EmptyState icon={AgentFace} title={S.emptyTitle} detail={S.emptyDetail} />;
+    return (
+      <>
+        <EmptyState icon={AgentFace} title={S.emptyTitle} detail={S.emptyDetail} />
+        {hiddenCount > 0 ? <HiddenFooter /> : null}
+      </>
+    );
   }
   // More than one ask waiting: all of them first, in one queue (#269).
   const queue = permissionQueue(sessions);
   const top = queue.shows ? <PermissionQueue queue={queue} now={now} /> : null;
   if (grouping !== "none")
-    return <GroupedList sessions={sessions} by={grouping} now={now} top={top} quick={!queue.shows} />;
+    return (
+      <GroupedList
+        sessions={sessions}
+        by={grouping}
+        now={now}
+        top={top}
+        quick={!queue.shows}
+        footer={<HiddenFooter />}
+      />
+    );
   return (
     <div className="s-list">
       {top}
@@ -108,6 +126,7 @@ export function SessionsList() {
           </motion.div>
         ))}
       </AnimatePresence>
+      <HiddenFooter />
     </div>
   );
 }
@@ -119,12 +138,14 @@ function GroupedList({
   now,
   top,
   quick,
+  footer,
 }: {
   sessions: Session[];
   by: "project" | "agent";
   now: number;
   top: ReactNode;
   quick: boolean;
+  footer: ReactNode;
 }) {
   const collapsed = useSessions((s) => s.prefs.collapsedGroups);
   const groups = groupSessions(orderSessions(sessions), by);
@@ -170,6 +191,7 @@ function GroupedList({
           );
         })}
       </AnimatePresence>
+      {footer}
     </div>
   );
 }
@@ -206,60 +228,84 @@ function Row({
   // forward under the pointer or the keyboard, and keeps it whole with more
   // contrast asked for.
   const asleep = buddies && dozing(session, now, lookedAt);
+  const menu = useMenu();
 
   return (
-    <div
-      role="button"
-      tabIndex={0}
-      className={`s-row${waiting ? " is-waiting" : ""}${limited ? " is-limited" : ""}${asleep ? " is-dozing" : ""}`}
-      aria-label={[
-        name,
-        PROVIDER_NAMES[session.provider],
-        session.project,
-        branchLabel(session)?.full,
-        sessionPhaseLabel(session),
-      ]
-        .filter(Boolean)
-        .join(", ")}
-      onClick={() => useSessions.getState().focus(session.id)}
-      onKeyDown={(e) => e.key === "Enter" && useSessions.getState().focus(session.id)}
-    >
-      <SessionAvatar session={session} now={now} lookedAt={lookedAt} size="row" agentMark ring />
-      <div className="s-row-text">
-        <div className="s-row-line1">
-          <span className="s-row-name">{name}</span>
-          {session.background ? <BackgroundMark /> : null}
-          {session.remote ? <RemoteHostMark alias={session.remote} /> : null}
-          {session.origin ? <OriginMark origin={session.origin} /> : null}
-          {multiplexerOf(session) ? <MultiplexerMark name={multiplexerOf(session)!} /> : null}
-          {session.editor ? <EditorMark agent={PROVIDER_NAMES[session.provider]} editor={session.editor} /> : null}
-          {session.accountLabel ? <AccountMark name={session.accountLabel} /> : null}
-          {session.autoMode ? <AutoMark provider={session.provider} /> : null}
-          <ModelLabel session={session} />
-          <ContextRing session={session} />
-          <TaskCount session={session} />
-          {time ? (
-            <span className="s-clock" style={{ color: tint }}>
-              {time}
+    <>
+      <div
+        role="button"
+        tabIndex={0}
+        className={`s-row${waiting ? " is-waiting" : ""}${limited ? " is-limited" : ""}${asleep ? " is-dozing" : ""}${isQuiet(session) ? " is-quiet" : ""}`}
+        aria-label={[
+          name,
+          PROVIDER_NAMES[session.provider],
+          session.project,
+          branchLabel(session)?.full,
+          sessionPhaseLabel(session),
+        ]
+          .filter(Boolean)
+          .join(", ")}
+        onClick={() => useSessions.getState().focus(session.id)}
+        onKeyDown={(e) => e.key === "Enter" && useSessions.getState().focus(session.id)}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          menu.open({ x: e.clientX, y: e.clientY }, quietEntries(session));
+        }}
+      >
+        <SessionAvatar session={session} now={now} lookedAt={lookedAt} size="row" agentMark ring />
+        <div className="s-row-text">
+          <div className="s-row-line1">
+            {/* The mute or hide mark hugs the name: it says something about the session, not its timing. */}
+            <span className="s-row-title">
+              <span className="s-row-name">{name}</span>
+              <QuietMark session={session} />
             </span>
-          ) : null}
-        </div>
-        <div className="s-row-line2">
-          {/* In a project's group the header names the project; the row keeps its branch. */}
-          {inProject ? null : (
-            <span className="s-tag" style={{ color, background: `color-mix(in srgb, ${color} 16%, transparent)` }}>
-              {session.project}
+            {session.background ? <BackgroundMark /> : null}
+            {session.remote ? <RemoteHostMark alias={session.remote} /> : null}
+            {session.origin ? <OriginMark origin={session.origin} /> : null}
+            {multiplexerOf(session) ? <MultiplexerMark name={multiplexerOf(session)!} /> : null}
+            {session.editor ? <EditorMark agent={PROVIDER_NAMES[session.provider]} editor={session.editor} /> : null}
+            {session.accountLabel ? <AccountMark name={session.accountLabel} /> : null}
+            {session.autoMode ? <AutoMark provider={session.provider} /> : null}
+            <ModelLabel session={session} />
+            <ContextRing session={session} />
+            <TaskCount session={session} />
+            {/* The ⋯ takes the clock's place under the pointer or the keyboard, so no row keeps an empty
+                column for it and the clocks of all rows end on one line. */}
+            <span className="s-row-end">
+              {time ? (
+                <span className="s-clock" style={{ color: tint }}>
+                  {time}
+                </span>
+              ) : null}
+              <span className="s-more-slot" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                <QuietButton session={session} />
+              </span>
             </span>
-          )}
-          <BranchChip session={session} />
-          <span className="s-activity" style={waiting || limited ? { color: tint } : undefined}>
-            {activity}
-          </span>
+          </div>
+          <div className="s-row-line2">
+            {/* In a project's group the header names the project; the row keeps its branch. */}
+            {inProject ? null : (
+              <span className="s-tag" style={{ color, background: `color-mix(in srgb, ${color} 16%, transparent)` }}>
+                {session.project}
+              </span>
+            )}
+            <BranchChip session={session} />
+            <span className="s-activity" style={waiting || limited ? { color: tint } : undefined}>
+              {activity}
+            </span>
+          </div>
         </div>
+        <RowBar session={session} />
+        {quick ? (
+          <QuickDecision session={session} />
+        ) : (
+          <ChevronRight className="s-chevron" size={11} strokeWidth={2.5} />
+        )}
       </div>
-      <RowBar session={session} />
-      {quick ? <QuickDecision session={session} /> : <ChevronRight className="s-chevron" size={11} strokeWidth={2.5} />}
-    </div>
+      {/* Outside the row: a click in a portaled menu bubbles through React's tree, and would open the page. */}
+      {menu.menu}
+    </>
   );
 }
 

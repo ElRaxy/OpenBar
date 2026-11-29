@@ -47,6 +47,7 @@ struct NotchClaudeSessionsSettingsControls: View {
             }
             SessionSoundsSettings()
             reminders
+            SessionQuietSettings()
             SessionAutoModeSettings()
             SessionBatchApprovalsSettings()
             switchRow("text.bubble", text.contentPreview, caption: text.contentPreviewHint, isOn: $previews)

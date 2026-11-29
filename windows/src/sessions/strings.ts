@@ -654,6 +654,50 @@ export const S = {
     return t("windows.sessions.reminderStill");
   },
   reminderTitle: (n: number) => tf("windows.sessions.reminderTitle", n),
+  // #310: mute or hide a session or a folder.
+  get quietMenu() {
+    return t("windows.sessions.quietMenu");
+  },
+  get quietMute() {
+    return t("windows.sessions.quietMute");
+  },
+  get quietUnmute() {
+    return t("windows.sessions.quietUnmute");
+  },
+  get quietHide() {
+    return t("windows.sessions.quietHide");
+  },
+  get quietUnhide() {
+    return t("windows.sessions.quietUnhide");
+  },
+  get quietMuteFolder() {
+    return t("windows.sessions.quietMuteFolder");
+  },
+  get quietUnmuteFolder() {
+    return t("windows.sessions.quietUnmuteFolder");
+  },
+  get quietHideFolder() {
+    return t("windows.sessions.quietHideFolder");
+  },
+  get quietUnhideFolder() {
+    return t("windows.sessions.quietUnhideFolder");
+  },
+  get quietMuted() {
+    return t("windows.sessions.quietMuted");
+  },
+  get quietMutedByFolder() {
+    return t("windows.sessions.quietMutedByFolder");
+  },
+  get quietHidden() {
+    return t("windows.sessions.quietHidden");
+  },
+  get quietShowHidden() {
+    return t("windows.sessions.quietShowHidden");
+  },
+  get quietHideAgain() {
+    return t("windows.sessions.quietHideAgain");
+  },
+  quietHiddenCount: (n: number) => tf("windows.sessions.quietHiddenCount", n),
   // #331: the sessions' own tray icon and its menu.
   get trayName() {
     return t("windows.sessions.trayName");

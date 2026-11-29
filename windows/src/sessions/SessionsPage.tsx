@@ -7,6 +7,7 @@
 
 import { useLocale } from "../i18n";
 
+import { QuietButton } from "./QuietMenu";
 import { AppWindow, Check, ChevronLeft, ExternalLink, Maximize2, Minimize2, Pencil, Plus } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { PageDefinition } from "../island/views/Expanded";
@@ -126,6 +127,13 @@ function Trailing() {
       >
         {renaming ? <Check size={12} /> : <Pencil size={12} />}
       </button>
+      {/* Mute or hide (#310), beside the page's other tools; hiding leaves the page. */}
+      <QuietButton
+        session={session}
+        className="n-icon-button"
+        iconSize={12}
+        onHidden={() => useSessions.getState().focus(null)}
+      />
       <button
         type="button"
         className="n-icon-button"

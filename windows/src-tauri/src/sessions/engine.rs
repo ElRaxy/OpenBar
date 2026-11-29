@@ -767,6 +767,7 @@ fn session(
         .then_some(super::claude_desktop::Origin::Desktop),
         editor: None,
         served: false,
+        quiet: None,
     }
 }
 

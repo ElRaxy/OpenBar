@@ -110,6 +110,11 @@ final class ClaudeSessionService: ObservableObject {
     private var agentHookSummary: String?
     /// The page that starts a new session is open.
     @Published var composingSession = false
+    /// Hidden sessions (#310) show in the list for now.
+    @Published var showHidden = false
+
+    /// The sessions the list shows: hidden ones only while asked for (#310).
+    var listedSessions: [ClaudeSession] { showHidden ? sessions : sessions.filter { !$0.isHidden } }
     /// How the person answered the sample request onboarding showed, once
     /// they have (#168); nil while it waits or none was shown.
     @Published private(set) var sampleAnswer: ClaudeHookMessage.Decision?
@@ -165,6 +170,10 @@ final class ClaudeSessionService: ObservableObject {
     /// Codex sessions given Always, and the answers it has on their way.
     private var autoAllow = NotchSessionAutoAllow()
     private var autoAllowWork: [String: DispatchWorkItem] = [:]
+    /// Sessions the person muted or hid one by one, and the folder rules
+    /// Settings holds (#310). Queue.
+    private var quietMarks = SessionQuiet.Marks()
+    private var quietRules: [SessionQuiet.Rule] = []
     private var publishedAutoAllow: Set<String> = []
     /// Codex's sessions, from the app-server its terminal UIs share. They join
     /// the same list as Claude Code's (docs/codex-sessions.md).
@@ -258,6 +267,14 @@ final class ClaudeSessionService: ObservableObject {
 
     func syncWithPreferences() {
         SessionAutoMode.shared.settings = SessionAutoMode.Settings(defaults: .standard)
+        let rules = SessionQuiet.rules()
+        queue.async { [self] in
+            guard quietRules != rules else { return }
+            quietRules = rules
+            guard running else { return }
+            publish(now: Date())
+            handBackHidden()
+        }
         let policy = NotchClaudeSessionsSupport.policy()
         let agents = NotchClaudeSessionsSupport.shownAgents()
         let desktop = NotchClaudeSessionsSupport.showsClaudeDesktop()
@@ -422,6 +439,43 @@ final class ClaudeSessionService: ObservableObject {
     /// What the island calls a session.
     func displayName(_ session: ClaudeSession) -> String {
         NotchClaudeSessionsSupport.name(session, custom: names[session.id])
+    }
+
+    /// Mutes or hides one session, or with nil lets it be heard again (#310).
+    func setQuiet(_ id: String, _ mode: SessionQuiet.Mode?) {
+        queue.async { [self] in
+            quietMarks.set(id, mode)
+            publish(now: Date())
+            handBackHidden()
+        }
+    }
+
+    /// Lets go the asks the island still holds for sessions just hidden, one
+    /// by one or by folder, so none sits out of sight: each agent's own
+    /// prompt asks (#310). Queue.
+    private func handBackHidden() {
+        let hidden = Set(published.filter(\.isHidden).map(\.id))
+        guard !hidden.isEmpty else { return }
+        let held = pending.filter { hidden.contains($0.value.session) }.map(\.key)
+        let agentHeld = agentPending.filter { hidden.contains($0.value.session) }.map(\.key)
+        guard !held.isEmpty || !agentHeld.isEmpty else { return }
+        for key in held { pending.removeValue(forKey: key)?.connection.finish() }
+        for key in agentHeld {
+            agentPending.removeValue(forKey: key)?.connection.finish()
+            agentInputs[key] = nil
+        }
+        // The session still waits, now in its terminal's own prompt.
+        DiagnosticsLog.info("sessions", "hidden session: \(held.count + agentHeld.count) held ask(s) handed back")
+    }
+
+    /// Whether the person hid this session, one by one or by folder, so the
+    /// island must not hold its permission (#310). A session not listed yet
+    /// goes by its id and, on this Mac, its folder. Queue.
+    private func hiddenSession(_ id: String, cwd: String?, remote: Bool) -> Bool {
+        if let listed = published.first(where: { $0.id == id }) { return listed.isHidden }
+        if quietMarks.mode(of: id) == .hide { return true }
+        guard !remote, let cwd = cwd ?? engine.record(id)?.cwd else { return false }
+        return SessionQuiet.folderMode(quietRules, cwd: cwd, remote: nil) == .hide
     }
 
     /// Names a session, or with an empty name goes back to its own.
@@ -1828,7 +1882,12 @@ final class ClaudeSessionService: ObservableObject {
         }
         if !remote, let transcript = message.transcript, !transcript.isEmpty { transcripts[message.fact.sessionID] = transcript }
         let session = message.fact.sessionID
-        if let permission = message.letsThrough,
+        if message.isPermissionRequest, hiddenSession(session, cwd: nil, remote: remote) {
+            // A hidden session's ask goes back to Claude Code's own prompt:
+            // the hook is let go unanswered, and nothing waits on the island (#310).
+            connection.finish()
+            message = message.settled()
+        } else if let permission = message.letsThrough,
            let reason = SessionAutoMode.shared.settings.passes(
                .claude, autoMode: SessionAutoMode.isAuto(claudeMode: message.fact.mode ?? engine.mode(of: session))) {
             // A session that runs without asking is never held (#234): its
@@ -1890,7 +1949,14 @@ final class ClaudeSessionService: ObservableObject {
         }
         // A request the person chose Always proceed for goes ahead now (#234).
         var proceeded: String?
-        if let asked = decoded.permission, let reason = SessionAutoMode.shared.settings.passes(decoded.provider, autoMode: false),
+        if let asked = decoded.permission,
+           hiddenSession(AgentHookEvent.id(decoded.provider, asked.session),
+                         cwd: decoded.events.first?.cwd, remote: isRemotePeer(connection.peer)) {
+            // A hidden session's ask goes back to its own prompt (#310).
+            agentPending.removeValue(forKey: asked.request)?.connection.finish()
+            connection.finish()
+            proceeded = asked.request
+        } else if let asked = decoded.permission, let reason = SessionAutoMode.shared.settings.passes(decoded.provider, autoMode: false),
            let permission = Self.allowable(decoded.events, request: asked.request),
            let reply = decoded.provider == .vibe ? AgentHookMessage.vibeReply(.allow)
             : decoded.provider == .zcode ? AgentHookMessage.zcodeReply(.allow)
@@ -2855,17 +2921,22 @@ final class ClaudeSessionService: ObservableObject {
         let sorted = SessionAutoMode.log.decorate(NotchClaudeSessionsSupport.sorted(
             withBackground(claude, now: now) + codexSessions + agentSessions + fromCowork.sessions + (sample.map { [$0] } ?? [])
         ).map { withLiveBranch($0, now: now) })
-        let assessed = withStopAndCompact(risks.assess(sorted, now: now))
+        // Muted and hidden by the person, one by one or by folder (#310).
+        let assessed = SessionQuiet.decorate(withStopAndCompact(risks.assess(sorted, now: now)),
+                                             marks: quietMarks, rules: quietRules)
         inspection.retain(assessed)
         SessionAutoMode.log.prune(listed: Set(assessed.map(\.id)), now: now)
         let shown = autoAllowing(assessed, now: now)
         let allowed = autoAllow.sessions
         let hidden = Set(assessed.filter { NotchClaudeSessionsSupport.hidesAutoApproval($0, autoAllowed: allowed, now: now) }
             .map(\.id))
+        // A muted or hidden session brings no notice up by itself (#310).
+        let quiet = Set(assessed.filter { $0.quiet != nil }.map(\.id))
         let hiddenDesktop = desktopShown ? [] : Set(snapshot.sessions.filter { $0.origin == .desktop }.map(\.id))
         let events = (snapshot.events.filter { !hiddenDesktop.contains(Self.eventID($0)) }
                       + codexEvents + fromAgents.events + fromCowork.events)
-            .filter { NotchClaudeSessionsSupport.shows($0, hidden: hidden) } + sampleEvents
+            .filter { NotchClaudeSessionsSupport.shows($0, hidden: hidden) && !quiet.contains(Self.eventID($0)) }
+            + sampleEvents
         sampleEvents = []
         let changed = shown != published || allowed != publishedAutoAllow
         if changed {

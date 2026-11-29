@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Mute or hide a session or a whole folder, and quiet hours (#310). The ⋯ on a row (or a right-click) and on the session page: Mute, Hide, Mute this folder, Hide this folder. A muted session stays listed, still says "waiting", and makes no sound, opens no island, sends no reminder and adds nothing to the waiting count. A hidden one leaves the list ("3 hidden", with a Show button), and its permission ask goes straight back to the agent, so its terminal asks as usual. A folder rule covers subfolders, git worktrees, symlinks and, on a remote host, that host's path. Settings › Sessions has the folder list and Quiet hours: from, to, days, across midnight, with "Let permission asks through" and "Also when Focus or Do Not Disturb is on". An ask the island already held when you hide its session goes back to the terminal too. On Mac, Windows and Linux; on the Mac the row's menu is a right-click and the page's ⋯ sits beside rename. See [docs/session-quiet.md](docs/session-quiet.md).
+
 ## [3.8.0] - 2026-11-29
 
 Windows 1.5.0 and Linux 1.3.0 ship the same changes.
