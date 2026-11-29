@@ -63,7 +63,7 @@ enum ClaudeSessionHosts {
         if term == "xterm-kitty" || program == "kitty", let window = environment["KITTY_WINDOW_ID"].flatMap(Int.init) {
             return .kitty(window: window, socket: environment["KITTY_LISTEN_ON"].flatMap { $0.isEmpty ? nil : $0 })
         }
-        if term == "alacritty" { return .app(ClaudeTerminalApps.alacritty) }
+        if term == "alacritty" { return tty.map { .alacritty(tty: $0) } ?? .app(ClaudeTerminalApps.alacritty) }
         if term == "xterm-ghostty" { return tty.map { .ghostty(tty: $0) } ?? .app(ClaudeTerminalApps.ghostty) }
         // A JetBrains IDE's terminal (#329). Whatever is started from it
         // keeps the variable, so the app responsible for the process decides,
@@ -160,7 +160,7 @@ enum ClaudeSessionHosts {
         "__CFBundleIdentifier", "CLAUDE_CODE_SSE_PORT", "TERM", "TERM_PROGRAM", "TERMINAL_EMULATOR", "TMUX", "TMUX_PANE",
         "ZELLIJ", "ZELLIJ_SESSION_NAME", "ZELLIJ_PANE_ID",
         "HERDR_ENV", "HERDR_PANE_ID", "HERDR_SOCKET_PATH", "HERDR_SESSION",
-        "WEZTERM_PANE", "WEZTERM_UNIX_SOCKET", "KITTY_WINDOW_ID", "KITTY_LISTEN_ON",
+        "WEZTERM_PANE", "WEZTERM_UNIX_SOCKET", "KITTY_WINDOW_ID", "KITTY_LISTEN_ON", ClaudeAlacritty.windowVariable,
     ]
 
     /// The given variables of the environment a process of this user started with.

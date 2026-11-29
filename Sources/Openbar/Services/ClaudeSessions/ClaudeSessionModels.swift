@@ -288,6 +288,9 @@ enum ClaudeSessionHost: Equatable {
     case wezterm(pane: Int, socket: String?)
     /// A window of kitty, and the remote control socket when kitty has one.
     case kitty(window: Int, socket: String?)
+    /// A window of Alacritty, found by the terminal device its shell runs
+    /// on, which names the window for a moment (#326).
+    case alacritty(tty: String)
     /// The integrated terminal of an editor built on VS Code (Antigravity,
     /// VS Code, Cursor, Windsurf), with the port of the IDE connection when
     /// the session has one.
@@ -309,7 +312,7 @@ enum ClaudeSessionHost: Equatable {
 
     var acceptsReplies: Bool {
         switch self {
-        case .terminal, .iterm, .ghostty, .tmux, .zellij, .herdr, .wezterm, .ide, .background: return true
+        case .terminal, .iterm, .ghostty, .tmux, .zellij, .herdr, .wezterm, .alacritty, .ide, .background: return true
         // kitty only takes keys from outside with remote control on.
         case .kitty(_, let socket): return socket != nil
         case .remote(_, let tmux): return tmux
@@ -327,6 +330,7 @@ enum ClaudeSessionHost: Equatable {
         case .ghostty: return ClaudeTerminalApps.ghostty
         case .wezterm: return ClaudeTerminalApps.wezterm
         case .kitty: return ClaudeTerminalApps.kitty
+        case .alacritty: return ClaudeTerminalApps.alacritty
         case .ide(let bundle, _), .jetbrains(let bundle, _), .app(let bundle): return bundle
         case .tmux, .zellij, .herdr, .background, .remote, .unknown: return nil
         }

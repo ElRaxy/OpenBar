@@ -132,6 +132,7 @@ enum UsageStatsSupport {
         case .herdr: return "herdr"
         case .wezterm: return "wezterm"
         case .kitty: return "kitty"
+        case .alacritty: return "alacritty"
         case .ide(let bundle, _), .app(let bundle): return appIDs[bundle] ?? "other"
         case .jetbrains: return "jetbrains"
         case .background: return "background"
