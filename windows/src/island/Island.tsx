@@ -35,7 +35,14 @@ import { NotificationPreview, previewSize } from "../notifications/NotificationP
 import { useNotifications } from "../notifications/store";
 import { Expanded } from "./views/Expanded";
 import { QuickAccess } from "./views/QuickAccess";
-import { ActivityPicker, fitPortraitSize, portraitActivitySize, portraitPickerSize } from "./views/ActivityPicker";
+import {
+  ActivityPicker,
+  fitPortraitSize,
+  portraitActivitySize,
+  portraitPickerSize,
+  portraitSessionsHeight,
+} from "./views/ActivityPicker";
+import { useAgents } from "../agents/store";
 import { useSessions } from "../sessions/store";
 import { useVoice } from "../sessions/voice";
 import { presentedSnapshot } from "../sessions/presentation";
@@ -279,6 +286,9 @@ export function Island() {
   const mascot = useMascot();
   const mascotShown = mascotShows(state, geometry, mascot);
   const vertical = side;
+  // The upright sessions strip is as tall as its counts and limit: follow both.
+  useSessions(() => (vertical ? portraitSessionsHeight() : 0));
+  useAgents(() => (vertical ? portraitSessionsHeight() : 0));
   let shown = presentation(state, geometry, measured, idleContent, mascotShown);
   if (vertical) {
     const workHeight = usable.bottom - usable.top;
