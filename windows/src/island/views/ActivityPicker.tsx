@@ -16,6 +16,7 @@ import { MascotActivityVisit } from "../../mascot/MascotActivityVisit";
 import { countItems } from "../../sessions/SessionsStrip";
 import { presentedSnapshot } from "../../sessions/presentation";
 import { useSessions } from "../../sessions/store";
+import { currentStripLimit } from "../../sessions/stripLimit";
 
 /** Compact activities keep their own controls while stacking them along a side edge. */
 export function fitPortraitSize(size: Size, screen: Size): Size {
@@ -23,9 +24,20 @@ export function fitPortraitSize(size: Size, screen: Size): Size {
   return { width: Math.max(1, Math.min(size.width, screen.width - 24, height - 8)), height };
 }
 
+/** How tall the upright sessions strip needs to be: its mark, then each count and the limit beneath it. */
+export function portraitSessionsHeight(): number {
+  const counts = countItems(presentedSnapshot(useSessions.getState()).counts);
+  const stacked = counts.filter((c) => c.n >= 10).length;
+  // 14 and 16 px of padding at the ends (clear of a capsule's round end), the mark, then one 18 px line per count,
+  // a stacked count's second line, and the limit's ring with its share.
+  return Math.max(64, 44 + 18 * counts.length + 14 * stacked + (currentStripLimit() ? 30 : 0));
+}
+
 export function portraitActivitySize(size: Size, screen: Size, id?: ActivityId): Size {
-  const minimum = id === "sessions" ? 40 + 24 * countItems(presentedSnapshot(useSessions.getState()).counts).length : 0;
-  return fitPortraitSize({ width: size.height, height: Math.max(size.width, minimum) }, screen);
+  // The sessions strip is as tall as what it shows: the landscape strip's
+  // width, turned upright, left a tall black bar with nothing in its middle.
+  const height = id === "sessions" ? portraitSessionsHeight() : size.width;
+  return fitPortraitSize({ width: size.height, height }, screen);
 }
 
 export function portraitPickerSize(strips: Size[], screen: Size, ids: ActivityId[] = []): Size {
@@ -98,8 +110,10 @@ export function ActivityPicker({
   else if (Math.abs(drawn.width - size.width) < 0.5 && Math.abs(drawn.height - size.height) < 0.5)
     closingPicker.current = false;
   const naturalSize = visible || closingPicker.current;
-  const scaleX = vertical || naturalSize ? 1 : drawn.width / strip.width;
-  const scaleY = vertical || naturalSize ? 1 : drawn.height / strip.height;
+  // Hover grows the drawn strip a little; what it shows grows with it, upright
+  // strips on a side edge too, or the black would swell around still icons.
+  const scaleX = naturalSize ? 1 : drawn.width / strip.width;
+  const scaleY = naturalSize ? 1 : vertical ? scaleX : drawn.height / strip.height;
   return (
     <div
       className={`n-compact-activity${visible ? " is-choosing" : ""}${vertical ? " is-vertical" : ""}${edge === "bottom" ? " is-bottom" : ""}`}
@@ -140,7 +154,8 @@ export function ActivityPicker({
             <div
               style={{
                 transform: `scale(${scaleX}, ${scaleY})`,
-                transformOrigin: edge === "bottom" ? "50% 100%" : "50% 0",
+                transformOrigin:
+                  edge === "bottom" ? "50% 100%" : edge === "left" ? "0 50%" : edge === "right" ? "100% 50%" : "50% 0",
               }}
             >
               <DrawnSize.Provider value={strip}>
@@ -212,9 +227,11 @@ export function ActivityPicker({
                       if (element) buttons.current.set(id, element);
                       else buttons.current.delete(id);
                     }}
+                    // A choice opens its page, on every edge: picking alone
+                    // left the press without any visible answer.
                     onClick={() => {
                       state.selectCompactActivity(id);
-                      if (vertical) useIsland.getState().open(module);
+                      useIsland.getState().open(module);
                     }}
                   >
                     {id === selected ? (

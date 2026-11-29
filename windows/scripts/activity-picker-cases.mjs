@@ -48,9 +48,12 @@ export async function checkActivityPicker({ send, evaluate, base }) {
   const sizeBefore = await evaluate(
     `(()=>{const r=document.querySelector('.island-frame').getBoundingClientRect();return[r.width,r.height]})()`,
   );
-  await evaluate(`document.querySelector('.n-activity-choice[aria-label="Music"]').click()`);
+  // The arrow keys only choose the strip; a click opens the page (checked below).
+  await evaluate(`document.querySelector('.n-activity-choice[aria-label="Sessions"]').focus()`);
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowRight", code: "ArrowRight" });
   await frames();
   assert.equal(await evaluate(`island.getState().pickedActivity`), "music");
+  assert.equal(await evaluate(`island.getState().expanded`), false);
   assert(await evaluate(`!!document.querySelector('.n-activity-picker-header .m-strip')`));
   assert.deepEqual(
     await evaluate(
@@ -60,17 +63,17 @@ export async function checkActivityPicker({ send, evaluate, base }) {
   );
   assert.equal(
     await evaluate(`getComputedStyle(document.querySelector('.n-activity-choice[aria-pressed="true"]')).color`),
-    "rgb(255, 255, 255)",
+    "rgb(17, 17, 17)",
   );
   assert.equal(
     await evaluate(`getComputedStyle(document.querySelector('.n-activity-choice-highlight')).backgroundColor`),
-    "rgb(48, 48, 52)",
+    "rgb(243, 243, 243)",
   );
   await evaluate(`document.querySelector('.n-activity-choice[aria-label="Music"]').focus()`);
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowLeft", code: "ArrowLeft" });
   await frames();
   assert.equal(await evaluate(`island.getState().pickedActivity`), "sessions");
-  await evaluate(`document.querySelector('.n-activity-choice[aria-label="Music"]').click()`);
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowRight", code: "ArrowRight" });
   await frames();
   const screenshot = await send("Page.captureScreenshot", { format: "png" });
   await mkdir(resolve("../build"), { recursive: true });
@@ -171,7 +174,53 @@ export async function checkActivityPicker({ send, evaluate, base }) {
   await frames();
   assert.equal(await evaluate(`island.getState().activityPickerOpen`), false);
   assert.equal(await evaluate(`document.querySelectorAll('.n-activity-picker').length`), 0);
+  await evaluate(
+    `(async()=>{const{useDownloads}=await import('/src/downloads/Downloads.tsx');useDownloads.setState({items:[]})})()`,
+  );
+  // On every edge a choice answers its click by opening its page, and an
+  // upright side strip is as tall as its readings, which grow with the hover.
+  for (const [edge, position] of [
+    ["top", { x: 0.5, y: 0 }],
+    ["bottom", { x: 0.5, y: 1 }],
+    ["left", { x: 0, y: 0.5 }],
+    ["right", { x: 1, y: 0.5 }],
+  ]) {
+    await evaluate(
+      `island.setState(s=>({expanded:false,inside:false,hoverSuppressed:false,activityPickerOpen:false,pickedActivity:'sessions',notice:null,settings:{...s.settings,silhouette:'notch',position:${JSON.stringify(position)}}}))`,
+    );
+    await new Promise((r) => setTimeout(r, 250));
+    await frames();
+    if (edge === "left" || edge === "right") {
+      const fit = await evaluate(`(()=>{
+        const strip=document.querySelector('.s-strip').getBoundingClientRect();
+        const parts=[...document.querySelectorAll('.s-strip-wing > *')].map(e=>e.getBoundingClientRect());
+        return {height:strip.height,slack:strip.bottom-Math.max(...parts.map(r=>r.bottom)),inside:parts.every(r=>r.left>=strip.left-0.5&&r.right<=strip.right+0.5&&r.top>=strip.top&&r.bottom<=strip.bottom)};
+      })()`);
+      assert(fit.inside, `${edge}: the upright strip's readings leave it`);
+      assert(fit.slack < 24, `${edge}: the upright strip is taller than what it shows (${JSON.stringify(fit)})`);
+      await evaluate(`island.getState().pointerEnter()`);
+      await new Promise((r) => setTimeout(r, 300));
+      await frames();
+      const scale = await evaluate(
+        `new DOMMatrixReadOnly(getComputedStyle(document.querySelector('.n-activity-picker-strip').firstElementChild).transform).a`,
+      );
+      assert(scale > 1.01, `${edge}: hover grew the island but not its icons (${scale})`);
+      await evaluate(`document.querySelector('.n-activity-picker-header').click()`);
+    } else {
+      await evaluate(`island.getState().pointerEnter();island.getState().clickClosed()`);
+    }
+    await new Promise((r) => setTimeout(r, 300));
+    await frames();
+    await evaluate(`document.querySelector('.n-activity-choice[aria-label="Music"]').click()`);
+    await frames();
+    assert(
+      await evaluate(`island.getState().expanded && island.getState().selected==='music'`),
+      `${edge}: a choice did not open its page`,
+    );
+    await evaluate(`island.getState().collapse();island.getState().pointerExit()`);
+    await frames();
+  }
   console.log(
-    "Activity picker passed: real music and Codex/Claude sessions, first click chooser, stable size, selection and keyboard, full page opening, paused music, 12 contour variants, third live activity and Escape. Screenshot: build/activity-picker.png",
+    "Activity picker passed: real music and Codex/Claude sessions, first click chooser, stable size, selection and keyboard, full page opening, paused music, 12 contour variants, third live activity, Escape, a choice opens its page on every edge, upright strips fit their readings and grow on hover. Screenshot: build/activity-picker.png",
   );
 }
