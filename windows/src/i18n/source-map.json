@@ -8552,5 +8552,47 @@
     "key": "windows.sessions.riskUnfamiliar",
     "english": "Unfamiliar tool",
     "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.stop",
+    "english": "Stop",
+    "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.stopHold",
+    "english": "Hold to stop this turn",
+    "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.stoppedByYou",
+    "english": "Stopped by you",
+    "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.compact",
+    "english": "Compact",
+    "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.compactInstructions",
+    "english": "What to keep in the summary (optional)",
+    "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.stopFailed",
+    "english": "Couldn't reach it. Do it in its terminal.",
+    "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.stopInTerminal",
+    "english": "Stop it in its terminal",
+    "source": null
   }
 ]

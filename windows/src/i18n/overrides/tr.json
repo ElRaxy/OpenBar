@@ -1111,5 +1111,12 @@
   "windows.sessions.contextSoon": "%@ bu konuşmayı yakında sıkıştıracak",
   "windows.sessions.compactedAt": "%@ saatinde sıkıştırıldı",
   "windows.settings.sessions.contextUse": "Bağlam kullanımını göster",
-  "windows.settings.sessions.contextUseCaption": "Her oturumdaki küçük halka konuşmanın ne kadar dolduğunu gösterir ve ajan sıkıştırmadan önce önce sarıya, sonra kırmızıya döner."
+  "windows.settings.sessions.contextUseCaption": "Her oturumdaki küçük halka konuşmanın ne kadar dolduğunu gösterir ve ajan sıkıştırmadan önce önce sarıya, sonra kırmızıya döner.",
+  "windows.sessions.stop": "Durdur",
+  "windows.sessions.stopHold": "Bu turu durdurmak için basılı tutun",
+  "windows.sessions.stoppedByYou": "Siz durdurdunuz",
+  "windows.sessions.compact": "Sıkıştır",
+  "windows.sessions.compactInstructions": "Özette neler kalsın (isteğe bağlı)",
+  "windows.sessions.stopFailed": "Ulaşılamadı. Terminalinde yapın.",
+  "windows.sessions.stopInTerminal": "Terminalinde durdurun"
 }

@@ -573,6 +573,8 @@ enum NotchClaudeSessionFormat {
             if let label = session.backgroundLabel { parts.append(label) } else if showsTitle, let title = session.title { parts.append(title) }
             if session.cost > 0 { parts.append(AgentFormat.cost(session.cost)) }
         case .finished, .idle:
+            // Stopped from the island, until the session's next turn (#309).
+            if session.stoppedAt != nil { parts.append(text.stoppedByYou) }
             if showsTitle, let title = session.title { parts.append(title) }
             if session.cost > 0 { parts.append(AgentFormat.cost(session.cost)) }
         }

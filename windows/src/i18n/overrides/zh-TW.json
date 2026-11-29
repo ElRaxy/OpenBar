@@ -1111,5 +1111,12 @@
   "windows.sessions.contextSoon": "%@ 即將壓縮這段對話",
   "windows.sessions.compactedAt": "已於 %@ 壓縮",
   "windows.settings.sessions.contextUse": "顯示上下文用量",
-  "windows.settings.sessions.contextUseCaption": "每個工作階段上的小圓環顯示對話有多滿，在代理壓縮之前會先變成琥珀色，再變成紅色。"
+  "windows.settings.sessions.contextUseCaption": "每個工作階段上的小圓環顯示對話有多滿，在代理壓縮之前會先變成琥珀色，再變成紅色。",
+  "windows.sessions.stop": "停止",
+  "windows.sessions.stopHold": "長按以停止本輪",
+  "windows.sessions.stoppedByYou": "已由你停止",
+  "windows.sessions.compact": "壓縮",
+  "windows.sessions.compactInstructions": "摘要中要保留什麼（選填）",
+  "windows.sessions.stopFailed": "無法連線。請在它的終端機中操作。",
+  "windows.sessions.stopInTerminal": "請在它的終端機中停止"
 }

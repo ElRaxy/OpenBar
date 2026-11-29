@@ -419,6 +419,8 @@ pub fn run() {
             sessions::service::sessions_containers_change,
             island_shortcut::shortcut_registered,
             sessions::service::sessions_reply,
+            sessions::service::sessions_stop,
+            sessions::service::sessions_compact,
             sessions::service::sessions_open,
             sessions::service::sessions_claude_desktop_installed,
             sessions::service::sessions_attach,

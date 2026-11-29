@@ -704,6 +704,9 @@ fn session(
         tokens,
         cost,
         context: entry.context.filter(|c| c.used > 0),
+        can_stop: false,
+        can_compact: false,
+        stopped_at: None,
         title: if previews { entry.title.clone() } else { None },
         last_text: if previews {
             entry.last_text.clone()

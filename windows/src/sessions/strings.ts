@@ -629,6 +629,27 @@ export const S = {
   context: (percent: number) => tf("windows.sessions.contextFull", percent),
   contextSoon: (agent: string) => tf("windows.sessions.contextSoon", agent),
   compactedAt: (time: string) => tf("windows.sessions.compactedAt", time),
+  get stop() {
+    return t("windows.sessions.stop");
+  },
+  get stopHold() {
+    return t("windows.sessions.stopHold");
+  },
+  get stoppedByYou() {
+    return t("windows.sessions.stoppedByYou");
+  },
+  get compact() {
+    return t("windows.sessions.compact");
+  },
+  get compactInstructions() {
+    return t("windows.sessions.compactInstructions");
+  },
+  get stopFailed() {
+    return t("windows.sessions.stopFailed");
+  },
+  get stopInTerminal() {
+    return t("windows.sessions.stopInTerminal");
+  },
   get reminderStill() {
     return t("windows.sessions.reminderStill");
   },

@@ -1111,5 +1111,12 @@
   "windows.sessions.contextSoon": "%@ скоро сожмёт этот разговор",
   "windows.sessions.compactedAt": "Сжато в %@",
   "windows.settings.sessions.contextUse": "Показывать заполнение контекста",
-  "windows.settings.sessions.contextUseCaption": "Небольшое кольцо у каждой сессии показывает, насколько заполнен разговор, и становится жёлтым, а затем красным до того, как агент его сожмёт."
+  "windows.settings.sessions.contextUseCaption": "Небольшое кольцо у каждой сессии показывает, насколько заполнен разговор, и становится жёлтым, а затем красным до того, как агент его сожмёт.",
+  "windows.sessions.stop": "Стоп",
+  "windows.sessions.stopHold": "Удерживайте, чтобы остановить ход",
+  "windows.sessions.stoppedByYou": "Остановлено вами",
+  "windows.sessions.compact": "Сжать",
+  "windows.sessions.compactInstructions": "Что сохранить в сводке (необязательно)",
+  "windows.sessions.stopFailed": "Не удалось достучаться. Сделайте это в её терминале.",
+  "windows.sessions.stopInTerminal": "Остановите в её терминале"
 }

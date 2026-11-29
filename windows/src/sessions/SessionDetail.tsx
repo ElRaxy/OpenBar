@@ -9,6 +9,7 @@ import { ModelLabel, shortModel } from "./progress/ModelLabel";
 import { BranchChip } from "./SessionGroups";
 import { ContextNote } from "./progress/ContextRing";
 import { Checklist } from "./progress/TaskProgress";
+import { CompactControl, StopButton, StopNote, StoppedMark, stopShows } from "./StopCompact";
 import { characterOf } from "./clawd/costume";
 import { useLocale, t, tf } from "../i18n";
 
@@ -253,6 +254,8 @@ export function SessionDetail({ session, enlarged = false }: { session: Session;
                     : session.currentTool.name}
                 </span>
               ) : null}
+              <StopNote session={session} />
+              <StoppedMark session={session} />
             </div>
             <div className="s-row-line2">
               {session.remote ? <RemoteHostMark alias={session.remote} /> : null}
@@ -366,6 +369,8 @@ export function SessionDetail({ session, enlarged = false }: { session: Session;
               ) : null}
 
               <ContextNote session={session} />
+              {/* Compact beside how full the context is (#309). */}
+              <CompactControl session={session} />
 
               {session.tasks?.items?.length ? (
                 <Checklist session={session} />
@@ -722,6 +727,9 @@ function ReplyField({ session, enlarged = false }: { session: Session; enlarged?
     ? t("windows.sessions.voiceListening")
     : (reason ?? S.replyPlaceholderFor(session.provider));
   const sendable = !reason && !sending && !pasting && !recording && (draft.trim().length > 0 || !!images?.length);
+  // Stop stands where Send was while the session works and nothing is written (#309).
+  const stopping = stopShows(session) && !sending && !pasting && !recording && !draft && !images?.length;
+  const [stopFailed, setStopFailed] = useState(false);
 
   const paste = async (files?: File[]) => {
     if (reason || sending || pastingNow.current) return;
@@ -863,16 +871,27 @@ function ReplyField({ session, enlarged = false }: { session: Session; enlarged?
           />
         )}
         {mic ? <VoiceButton session={session} disabled={!!reason || sending} large={enlarged} /> : null}
-        <button
-          type="button"
-          className={`s-send${sendable ? " is-ready" : ""}`}
-          aria-label={S.send}
-          disabled={!sendable}
-          onClick={() => void send()}
-        >
-          <ArrowUp size={13} strokeWidth={3} />
-        </button>
+        {stopping ? (
+          // While it works and nothing is written, Send makes way for Stop (#309).
+          <StopButton session={session} large={enlarged} onFailed={setStopFailed} />
+        ) : (
+          <button
+            type="button"
+            className={`s-send${sendable ? " is-ready" : ""}`}
+            aria-label={S.send}
+            disabled={!sendable}
+            onClick={() => void send()}
+          >
+            <ArrowUp size={13} strokeWidth={3} />
+          </button>
+        )}
       </div>
+      {stopFailed && stopping ? (
+        <div className="s-error" role="status">
+          <TriangleAlert size={10} />
+          {S.stopFailed}
+        </div>
+      ) : null}
       {enlarged ? <div className="s-composer-hint">{S.sendShortcut}</div> : null}
       {pasting ? (
         <div className="s-composer-hint" role="status">

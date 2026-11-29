@@ -1111,5 +1111,12 @@
   "windows.sessions.contextSoon": "%@ はまもなくこの会話を圧縮します",
   "windows.sessions.compactedAt": "%@ に圧縮",
   "windows.settings.sessions.contextUse": "コンテキスト使用量を表示",
-  "windows.settings.sessions.contextUseCaption": "各セッションの小さなリングで会話の埋まり具合を示し、エージェントが圧縮する前に黄色、さらに赤に変わります。"
+  "windows.settings.sessions.contextUseCaption": "各セッションの小さなリングで会話の埋まり具合を示し、エージェントが圧縮する前に黄色、さらに赤に変わります。",
+  "windows.sessions.stop": "停止",
+  "windows.sessions.stopHold": "長押しでこのターンを停止",
+  "windows.sessions.stoppedByYou": "あなたが停止しました",
+  "windows.sessions.compact": "圧縮",
+  "windows.sessions.compactInstructions": "要約に残す内容（任意）",
+  "windows.sessions.stopFailed": "届きませんでした。ターミナルで操作してください。",
+  "windows.sessions.stopInTerminal": "ターミナルで停止してください"
 }

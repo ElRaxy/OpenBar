@@ -1111,5 +1111,12 @@
   "windows.sessions.contextSoon": "%@ komprimiert dieses Gespräch bald",
   "windows.sessions.compactedAt": "Komprimiert um %@",
   "windows.settings.sessions.contextUse": "Kontextnutzung anzeigen",
-  "windows.settings.sessions.contextUseCaption": "Ein kleiner Ring an jeder Sitzung zeigt, wie voll ihr Gespräch ist, und wird gelb und dann rot, bevor der Agent es komprimiert."
+  "windows.settings.sessions.contextUseCaption": "Ein kleiner Ring an jeder Sitzung zeigt, wie voll ihr Gespräch ist, und wird gelb und dann rot, bevor der Agent es komprimiert.",
+  "windows.sessions.stop": "Stopp",
+  "windows.sessions.stopHold": "Zum Stoppen halten",
+  "windows.sessions.stoppedByYou": "Von dir gestoppt",
+  "windows.sessions.compact": "Komprimieren",
+  "windows.sessions.compactInstructions": "Was die Zusammenfassung behalten soll (optional)",
+  "windows.sessions.stopFailed": "Nicht erreichbar. Mach es im Terminal.",
+  "windows.sessions.stopInTerminal": "Im Terminal stoppen"
 }

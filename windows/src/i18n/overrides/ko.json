@@ -1111,5 +1111,12 @@
   "windows.sessions.contextSoon": "%@이(가) 곧 이 대화를 압축합니다",
   "windows.sessions.compactedAt": "%@에 압축됨",
   "windows.settings.sessions.contextUse": "컨텍스트 사용량 표시",
-  "windows.settings.sessions.contextUseCaption": "각 세션의 작은 링이 대화가 얼마나 찼는지 보여 주며, 에이전트가 압축하기 전에 주황색에서 빨간색으로 바뀝니다."
+  "windows.settings.sessions.contextUseCaption": "각 세션의 작은 링이 대화가 얼마나 찼는지 보여 주며, 에이전트가 압축하기 전에 주황색에서 빨간색으로 바뀝니다.",
+  "windows.sessions.stop": "중지",
+  "windows.sessions.stopHold": "길게 눌러 이 턴 중지",
+  "windows.sessions.stoppedByYou": "직접 중지함",
+  "windows.sessions.compact": "압축",
+  "windows.sessions.compactInstructions": "요약에 남길 내용(선택)",
+  "windows.sessions.stopFailed": "연결하지 못했습니다. 터미널에서 직접 하세요.",
+  "windows.sessions.stopInTerminal": "터미널에서 중지하세요"
 }

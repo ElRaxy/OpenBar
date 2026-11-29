@@ -154,6 +154,8 @@ final class ClaudeSessionService: ObservableObject {
     private var server: ClaudeHookServer?
     /// The sessions as they came, before Always hid the waits it answers.
     private var latest: [ClaudeSession] = []
+    /// Sessions whose turn the person stopped from the island, and when (#309). Queue.
+    private var stopped: [String: Date] = [:]
     private var inspection = PermissionInspectionGate()
     /// The sample request onboarding shows, which no agent asked, and what
     /// it has to tell the island next. Queue.
@@ -960,6 +962,81 @@ final class ClaudeSessionService: ObservableObject {
                 }
                 finishSend(failure, session: session, completion: completion)
             }
+        }
+    }
+
+    // MARK: Stop and Compact (#309)
+
+    /// Interrupts the session's turn with Escape, the way Claude Code's own
+    /// key does: the session stays alive and waits for the next prompt.
+    /// Calls back on the main thread with nil once Escape went.
+    func stop(_ id: String, completion: @escaping (ClaudeSessionStop.Refusal?) -> Void) {
+        let done = { (refusal: ClaudeSessionStop.Refusal?) in DispatchQueue.main.async { completion(refusal) } }
+        let folders = ClaudeSessionRegistryReader.folders(home)
+        queue.async { [self] in
+            guard let session = latest.first(where: { $0.id == id }) else { return done(.unreachable) }
+            if let refusal = ClaudeSessionStop.refusal(session, asking: asking(id),
+                                                       takesEscape: ClaudeSessionStop.takesEscape(session.host)) {
+                return done(refusal)
+            }
+            actions.async { [self] in
+                // A dialog may have opened since the island last looked: Escape would answer it.
+                let now = ClaudeSessionRegistryReader.read(folders).first { $0.pid == session.pid }
+                if now?.sessionID != session.id { return done(.unreachable) }
+                if now?.status == .waiting { return done(.waiting) }
+                guard ClaudeTerminalReply.press([.keys([.escape])], to: session) == nil else { return done(.unreachable) }
+                queue.async { [self] in
+                    stopped[id] = Date()
+                    publish(now: Date())
+                    done(nil)
+                }
+            }
+        }
+    }
+
+    /// Types `/compact`, with the person's note after it, into a Claude
+    /// Code session that isn't working: a reply, by the same rules, which
+    /// leaves the reply being written alone.
+    func compact(_ id: String, note: String, completion: @escaping (ClaudeSessionStop.Refusal?) -> Void) {
+        let done = { (refusal: ClaudeSessionStop.Refusal?) in DispatchQueue.main.async { completion(refusal) } }
+        let folders = ClaudeSessionRegistryReader.folders(home)
+        let bridge = ClaudeTerminalBridge.folder(home: home)
+        let command = ClaudeSessionStop.command(note)
+        queue.async { [self] in
+            guard let session = latest.first(where: { $0.id == id }) else { return done(.unreachable) }
+            if let refusal = ClaudeSessionStop.compactRefusal(session, asking: asking(id)) { return done(refusal) }
+            actions.async { [self] in
+                if session.background == nil {
+                    let now = ClaudeSessionRegistryReader.read(folders).first { $0.pid == session.pid }
+                    if now?.sessionID != session.id { return done(.unreachable) }
+                    if now?.status == .waiting { return done(.waiting) }
+                    if now?.status == .busy { return done(.working) }
+                }
+                guard ClaudeTerminalReply.send(command, to: session, bridge: bridge) == nil else { return done(.unreachable) }
+                DispatchQueue.main.async { self.acknowledge(id) }
+                done(nil)
+            }
+        }
+    }
+
+    /// A permission the hooks hold opens a dialog the registry may not show yet. Queue.
+    private func asking(_ id: String) -> Bool {
+        engine.permission(of: id) != nil || pending.values.contains { $0.session == id }
+    }
+
+    /// Each session says whether the island can stop or compact it, and
+    /// when the person stopped it. Queue.
+    private func withStopAndCompact(_ sessions: [ClaudeSession]) -> [ClaudeSession] {
+        stopped = ClaudeSessionStop.stillStopped(stopped, in: sessions)
+        return sessions.map { session in
+            guard session.provider == .claude else { return session }
+            var session = session
+            let asking = asking(session.id)
+            session.canStop = ClaudeSessionStop.refusal(session, asking: asking,
+                                                        takesEscape: ClaudeSessionStop.takesEscape(session.host)) == nil
+            session.canCompact = ClaudeSessionStop.compactRefusal(session, asking: asking) == nil
+            session.stoppedAt = stopped[session.id]
+            return session
         }
     }
 
@@ -2778,7 +2855,7 @@ final class ClaudeSessionService: ObservableObject {
         let sorted = SessionAutoMode.log.decorate(NotchClaudeSessionsSupport.sorted(
             withBackground(claude, now: now) + codexSessions + agentSessions + fromCowork.sessions + (sample.map { [$0] } ?? [])
         ).map { withLiveBranch($0, now: now) })
-        let assessed = risks.assess(sorted, now: now)
+        let assessed = withStopAndCompact(risks.assess(sorted, now: now))
         inspection.retain(assessed)
         SessionAutoMode.log.prune(listed: Set(assessed.map(\.id)), now: now)
         let shown = autoAllowing(assessed, now: now)

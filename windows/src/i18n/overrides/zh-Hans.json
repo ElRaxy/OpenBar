@@ -1111,5 +1111,12 @@
   "windows.sessions.contextSoon": "%@ 即将压缩这段对话",
   "windows.sessions.compactedAt": "已于 %@ 压缩",
   "windows.settings.sessions.contextUse": "显示上下文用量",
-  "windows.settings.sessions.contextUseCaption": "每个会话上的小圆环显示对话有多满，在智能体压缩之前会先变为琥珀色，再变为红色。"
+  "windows.settings.sessions.contextUseCaption": "每个会话上的小圆环显示对话有多满，在智能体压缩之前会先变为琥珀色，再变为红色。",
+  "windows.sessions.stop": "停止",
+  "windows.sessions.stopHold": "长按以停止本轮",
+  "windows.sessions.stoppedByYou": "已由你停止",
+  "windows.sessions.compact": "压缩",
+  "windows.sessions.compactInstructions": "摘要中要保留什么（可选）",
+  "windows.sessions.stopFailed": "无法连接。请在它的终端中操作。",
+  "windows.sessions.stopInTerminal": "请在它的终端中停止"
 }

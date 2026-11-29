@@ -1420,6 +1420,9 @@ fn session(
         tokens: thread.tokens,
         cost: 0.0,
         context: None,
+        can_stop: false,
+        can_compact: false,
+        stopped_at: None,
         title: if previews {
             thread.preview.clone()
         } else {

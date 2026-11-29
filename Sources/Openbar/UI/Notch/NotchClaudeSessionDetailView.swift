@@ -74,6 +74,8 @@ struct NotchClaudeSessionDetailView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     header(now: context.date)
+                    // Compact under how full the context is (#309).
+                    NotchSessionCompactControl(session: session, text: text)
                     NotchClaudeAutoAllowBar(session: session, text: text)
                     if session.phase.isWaiting {
                         // An opened command brings its buttons into sight.
@@ -125,6 +127,7 @@ struct NotchClaudeSessionDetailView: View {
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
+                    NotchSessionStopNote(session: session, text: text)
                 }
                 HStack(spacing: 6) {
                     if let alias = session.host.remoteAlias { NotchRemoteHostBadge(alias: alias) }
@@ -911,6 +914,7 @@ struct NotchClaudeSessionReplyField: View {
     @State private var sending = false
     @State private var problem: String?
     @State private var dropping = false
+    @State private var stopFailed = false
     @ObservedObject private var voice = VoiceReplyRecorder.shared
     @ObservedObject private var l10n = L10n.shared
     @AppStorage(DefaultsKey.notchSessionsVoiceReplies) private var voiceReplies = true
@@ -951,6 +955,10 @@ struct NotchClaudeSessionReplyField: View {
                     NotchVoiceReplyButton(session: session, side: 24)
                         .disabled(unavailable != nil || sending)
                 }
+                if stopping {
+                    // While it works and nothing is written, Send makes way for Stop (#309).
+                    NotchSessionStopButton(session: session, side: 24, text: text) { stopFailed = $0 }
+                } else {
                 Button(action: send) {
                     Group {
                         if sending {
@@ -969,7 +977,9 @@ struct NotchClaudeSessionReplyField: View {
                 .disabled(!canSend)
                 .help(text.send + " · " + text.sendShortcut)
                 .accessibilityLabel(text.send)
+                }
             }
+            .animation(.easeOut(duration: 0.15), value: stopping)
             .padding(.leading, 10)
             .padding(.trailing, 4)
             .frame(height: 32)
@@ -985,10 +995,22 @@ struct NotchClaudeSessionReplyField: View {
                     .foregroundStyle(.orange)
                     .transition(.opacity)
             }
+            if stopFailed, stopping {
+                Label(text.stopFailed, systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.orange)
+                    .transition(.opacity)
+            }
             NotchVoiceReplyProblemLabel(session: session, text: text, fontSize: 10)
             NotchJetBrainsBridgeLink(session: session, text: text, fontSize: 10)
         }
-        .onChange(of: session.id) { _, _ in problem = nil }
+        .onChange(of: session.id) { _, _ in problem = nil; stopFailed = false }
+    }
+
+    /// Stop stands where Send was while the session works and nothing is written.
+    private var stopping: Bool {
+        NotchSessionStopButton.shows(session) && !sending && !recording
+            && draft.wrappedValue.isEmpty && service.attachments[session.id] == nil
     }
 
     private var canSend: Bool {

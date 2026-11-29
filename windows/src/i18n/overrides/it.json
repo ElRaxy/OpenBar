@@ -1111,5 +1111,12 @@
   "windows.sessions.contextSoon": "%@ comprimerà presto questa conversazione",
   "windows.sessions.compactedAt": "Compressa alle %@",
   "windows.settings.sessions.contextUse": "Mostra l’uso del contesto",
-  "windows.settings.sessions.contextUseCaption": "Un piccolo anello su ogni sessione mostra quanto è piena la conversazione e diventa ambra e poi rosso prima che l’agente la comprima."
+  "windows.settings.sessions.contextUseCaption": "Un piccolo anello su ogni sessione mostra quanto è piena la conversazione e diventa ambra e poi rosso prima che l’agente la comprima.",
+  "windows.sessions.stop": "Ferma",
+  "windows.sessions.stopHold": "Tieni premuto per fermare questo turno",
+  "windows.sessions.stoppedByYou": "Fermato da te",
+  "windows.sessions.compact": "Comprimi",
+  "windows.sessions.compactInstructions": "Cosa tenere nel riassunto (facoltativo)",
+  "windows.sessions.stopFailed": "Non raggiungibile. Fallo nel suo terminale.",
+  "windows.sessions.stopInTerminal": "Fermalo nel suo terminale"
 }

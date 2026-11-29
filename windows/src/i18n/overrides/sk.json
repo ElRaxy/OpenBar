@@ -1111,5 +1111,12 @@
   "windows.sessions.contextSoon": "%@ čoskoro skomprimuje túto konverzáciu",
   "windows.sessions.compactedAt": "Skomprimované o %@",
   "windows.settings.sessions.contextUse": "Zobraziť využitie kontextu",
-  "windows.settings.sessions.contextUseCaption": "Malý kruh pri každej relácii ukazuje, ako plná je jej konverzácia, a pred skomprimovaním agentom zožltne a potom očervenie."
+  "windows.settings.sessions.contextUseCaption": "Malý kruh pri každej relácii ukazuje, ako plná je jej konverzácia, a pred skomprimovaním agentom zožltne a potom očervenie.",
+  "windows.sessions.stop": "Zastaviť",
+  "windows.sessions.stopHold": "Podržaním zastavíte toto kolo",
+  "windows.sessions.stoppedByYou": "Zastavené vami",
+  "windows.sessions.compact": "Skomprimovať",
+  "windows.sessions.compactInstructions": "Čo ponechať v zhrnutí (voliteľné)",
+  "windows.sessions.stopFailed": "Nepodarilo sa dosiahnuť. Urobte to v jej termináli.",
+  "windows.sessions.stopInTerminal": "Zastavte v jej termináli"
 }

@@ -1111,5 +1111,12 @@
   "windows.sessions.contextSoon": "%@ will compact this conversation soon",
   "windows.sessions.compactedAt": "Compacted %@",
   "windows.settings.sessions.contextUse": "Show context use",
-  "windows.settings.sessions.contextUseCaption": "A small ring on each session shows how full its conversation is, and turns amber and then red before the agent compacts it."
+  "windows.settings.sessions.contextUseCaption": "A small ring on each session shows how full its conversation is, and turns amber and then red before the agent compacts it.",
+  "windows.sessions.stop": "Stop",
+  "windows.sessions.stopHold": "Hold to stop this turn",
+  "windows.sessions.stoppedByYou": "Stopped by you",
+  "windows.sessions.compact": "Compact",
+  "windows.sessions.compactInstructions": "What to keep in the summary (optional)",
+  "windows.sessions.stopFailed": "Couldn't reach it. Do it in its terminal.",
+  "windows.sessions.stopInTerminal": "Stop it in its terminal"
 }

@@ -1111,5 +1111,12 @@
   "windows.sessions.contextSoon": "%@ va bientôt compacter cette conversation",
   "windows.sessions.compactedAt": "Compactée à %@",
   "windows.settings.sessions.contextUse": "Afficher l’usage du contexte",
-  "windows.settings.sessions.contextUseCaption": "Un petit anneau sur chaque session montre à quel point sa conversation est pleine, et passe à l’orange puis au rouge avant que l’agent ne la compacte."
+  "windows.settings.sessions.contextUseCaption": "Un petit anneau sur chaque session montre à quel point sa conversation est pleine, et passe à l’orange puis au rouge avant que l’agent ne la compacte.",
+  "windows.sessions.stop": "Arrêter",
+  "windows.sessions.stopHold": "Maintenez pour arrêter ce tour",
+  "windows.sessions.stoppedByYou": "Arrêté par vous",
+  "windows.sessions.compact": "Compacter",
+  "windows.sessions.compactInstructions": "Ce qu’il faut garder dans le résumé (facultatif)",
+  "windows.sessions.stopFailed": "Impossible de l’atteindre. Faites-le dans son terminal.",
+  "windows.sessions.stopInTerminal": "Arrêtez-le dans son terminal"
 }
