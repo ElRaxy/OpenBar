@@ -2399,13 +2399,14 @@ impl Service {
         self.publish(&mut inner, now());
         // The asks the island still holds for a session just hidden are let
         // go, so none sits out of sight: its terminal's own prompt asks.
-        let hidden = inner
-            .sessions
-            .iter()
-            .any(|s| s.id == session && s.quiet.is_some_and(|q| q.mode == super::quiet::Mode::Hide));
+        let hidden = inner.sessions.iter().any(|s| {
+            s.id == session && s.quiet.is_some_and(|q| q.mode == super::quiet::Mode::Hide)
+        });
         if hidden {
             inner.pending.retain(|_, held| held.session != session);
-            inner.agent_pending.retain(|_, held| held.session != session);
+            inner
+                .agent_pending
+                .retain(|_, held| held.session != session);
         }
     }
 

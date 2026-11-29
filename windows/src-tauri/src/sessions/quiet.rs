@@ -425,8 +425,14 @@ mod tests {
         assert!(list.iter().all(|s| s.permission.is_some()));
         decorate(&mut list, &marks, &[]);
         assert!(list[0].permission.is_none() && list[0].later_asks.is_empty());
-        assert!(list[0].phase.is_waiting(), "it still waits, in its terminal");
-        assert!(list[1].permission.is_some(), "a muted session keeps its ask");
+        assert!(
+            list[0].phase.is_waiting(),
+            "it still waits, in its terminal"
+        );
+        assert!(
+            list[1].permission.is_some(),
+            "a muted session keeps its ask"
+        );
     }
 
     #[test]
