@@ -185,6 +185,26 @@ The sound when a session waits stays quiet when the session's own tab or pane is
 | JetBrains IDEs, with the bridge plugin | the IDE is in front, and the plugin says the session's project window is the active one, its terminal tool window is open and the session's tab is the one selected there |
 | Editors, JetBrains IDEs without the plugin, Warp, Alacritty, GNOME Terminal, Konsole, remote and background sessions | can't tell: the sound plays |
 
+## Stop and Compact (#309)
+
+A Claude Code session on the island's page, and its row, can be stopped and
+compacted without finding its terminal.
+
+- **Stop** presses Escape in the session's terminal, which interrupts the turn
+  the way Claude Code's own key does: the session stays alive and takes the next
+  prompt. The button is held for half a second, so a click does nothing. It is
+  shown only where the island can press a key (tmux, zellij, Herdr, WezTerm,
+  kitty on Linux, Windows Terminal and the console, a JetBrains terminal with the
+  plugin), only for a session that is working, and never while a permission
+  dialog or a question waits: there Escape would answer it, which is Deny's job.
+  Where it can't be shown, a working Claude Code session says "Stop it in its
+  terminal". The row then says "Stopped by you" until its next turn.
+- **Compact** types `/compact`, with the note you give after it, as a reply, so
+  it reaches the same places replies do, and only while the session isn't
+  working.
+- Claude Code only for now. Codex (`turn/interrupt`, `thread/compact/start`),
+  OpenCode and the other agents follow; so does the optional shortcut in Settings.
+
 ## JetBrains IDEs (#329)
 
 JetBrains has no outside scripting for its terminal, so Openbar carries a
