@@ -28,9 +28,9 @@ export function fitPortraitSize(size: Size, screen: Size): Size {
 export function portraitSessionsHeight(): number {
   const counts = countItems(presentedSnapshot(useSessions.getState()).counts);
   const stacked = counts.filter((c) => c.n >= 10).length;
-  // 12 px of padding at each end, the mark, then one 18 px line per count,
+  // 14 and 16 px of padding at the ends (clear of a capsule's round end), the mark, then one 18 px line per count,
   // a stacked count's second line, and the limit's ring with its share.
-  return Math.max(64, 38 + 18 * counts.length + 14 * stacked + (currentStripLimit() ? 30 : 0));
+  return Math.max(64, 44 + 18 * counts.length + 14 * stacked + (currentStripLimit() ? 30 : 0));
 }
 
 export function portraitActivitySize(size: Size, screen: Size, id?: ActivityId): Size {

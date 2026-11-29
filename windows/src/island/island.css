@@ -403,7 +403,7 @@ input:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: 12px 3px !important;
+  padding: 14px 3px 16px !important;
   text-align: center;
 }
 .n-activity-portrait :is(.m-strip-wing, .s-strip-wing, .ag-strip-wing) {
