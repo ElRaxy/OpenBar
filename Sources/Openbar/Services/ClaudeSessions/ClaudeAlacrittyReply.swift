@@ -38,7 +38,13 @@ extension ClaudeAlacritty {
 
     /// Types the steps into the session's window, then puts the clipboard
     /// and the app that was in front back.
+    /// One reply or key at a time: two at once would take the keyboard from
+    /// each other, and a paste could land in the other's window.
+    private static let typing = NSLock()
+
     static func send(_ steps: [ClaudeTypingStep], pid: Int32, tty: String) -> ClaudeReplyFailure? {
+        typing.lock()
+        defer { typing.unlock() }
         guard let app = app(above: pid), let window = window(tty: tty, app: app) else { return .unreachable }
         let previous = NSWorkspace.shared.frontmostApplication
         // A clipboard that can't be read whole is not pasted through: it couldn't be put back.
