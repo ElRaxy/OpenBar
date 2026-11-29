@@ -394,6 +394,38 @@ pub fn write(payload: &Payload, from_history: bool) -> bool {
     done
 }
 
+/// Empties the clipboard Openbar holds (X11): a paste that went through it
+/// leaves nothing behind when there was nothing before (#326).
+pub fn clear() -> bool {
+    if wl::available() {
+        return false;
+    }
+    on_main(|| {
+        clipboard().clear();
+        true
+    })
+    .unwrap_or(false)
+}
+
+/// Whether nothing at all is on the clipboard (X11): no window owns it.
+/// None when X can't be asked.
+pub fn empty() -> Option<bool> {
+    let (connection, _) = RustConnection::connect(None).ok()?;
+    let selection = connection
+        .intern_atom(false, b"CLIPBOARD")
+        .ok()?
+        .reply()
+        .ok()?
+        .atom;
+    let owner = connection
+        .get_selection_owner(selection)
+        .ok()?
+        .reply()
+        .ok()?
+        .owner;
+    Some(owner == 0)
+}
+
 // MARK: Listening, and who copied
 
 /// The window and program that own the clipboard and the one in front.

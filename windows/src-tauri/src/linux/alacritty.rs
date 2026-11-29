@@ -35,6 +35,10 @@ const PASTE_READ: Duration = Duration::from_millis(250);
 /// back after a reply (0 for none).
 static PREVIOUS: AtomicIsize = AtomicIsize::new(0);
 
+/// One reply or key at a time: two at once would take the keyboard from each
+/// other, and a paste could land in the other's window.
+static TYPING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub fn remember_previous(window: isize) {
     PREVIOUS.store(window, Ordering::SeqCst);
 }
@@ -267,9 +271,15 @@ fn payload_of(content: crate::clipboard::history::Content) -> Payload {
     }
 }
 
-/// Types a reply into the window as a paste, then Return, and leaves the
-/// clipboard and the keyboard as they were.
-pub fn send(window: u32, ancestors: &[u32], text: &str, images: &[String]) -> Result<(), ()> {
+/// Does `work` with the window in front and its keyboard, then gives the
+/// keyboard back to the window the person was in: the one the island took it
+/// from if it had it, else the one in front before.
+fn in_window<T>(
+    window: u32,
+    ancestors: &[u32],
+    work: impl FnOnce(&mut Keyboard<'_>) -> Result<T, ()>,
+) -> Result<T, ()> {
+    let _one_at_a_time = TYPING.lock().unwrap_or_else(|e| e.into_inner());
     let (connection, root) = connect().ok_or(())?;
     if !belongs(owner_of(&connection, window), ancestors) {
         return Err(());
@@ -277,23 +287,15 @@ pub fn send(window: u32, ancestors: &[u32], text: &str, images: &[String]) -> Re
     let previous = front(&connection, root)
         .map(isize::try_from)
         .and_then(Result::ok);
-    let saved = native::read(true);
-    if !bring_forward(&connection, root, window) {
-        return Err(());
-    }
-    let result = play(
-        &wezterm::steps(text, images),
-        &mut Keyboard {
+    let result = if bring_forward(&connection, root, window) {
+        work(&mut Keyboard {
             connection: &connection,
             root,
             window,
-        },
-    );
-    if let Some(content) = saved {
-        let _ = native::write(&payload_of(content), true);
-    }
-    // The window the person was in comes back: the one the island took the
-    // keyboard from if it had it, else the one in front before the reply.
+        })
+    } else {
+        Err(())
+    };
     let back = [PREVIOUS.swap(0, Ordering::SeqCst), previous.unwrap_or(0)]
         .into_iter()
         .filter_map(|w| Window::try_from(w).ok())
@@ -302,6 +304,54 @@ pub fn send(window: u32, ancestors: &[u32], text: &str, images: &[String]) -> Re
         let _ = bring_forward(&connection, root, back);
     }
     result
+}
+
+/// Types a reply into the window as a paste, then Return, and leaves the
+/// clipboard and the keyboard as they were. A clipboard that held nothing is
+/// emptied again.
+pub fn send(window: u32, ancestors: &[u32], text: &str, images: &[String]) -> Result<(), ()> {
+    let saved = native::read(true);
+    let was_empty = saved.is_none() && native::empty() == Some(true);
+    in_window(window, ancestors, |keyboard| {
+        let result = play(&wezterm::steps(text, images), keyboard);
+        match saved {
+            Some(content) => {
+                let _ = native::write(&payload_of(content), true);
+            }
+            None if was_empty => {
+                let _ = native::clear();
+            }
+            None => {}
+        }
+        result
+    })
+}
+
+/// The keys, held together, that press `key` in Alacritty.
+pub fn keysyms(key: crate::hosts::Key) -> Vec<u32> {
+    use crate::hosts::Key;
+    match key {
+        Key::Enter => vec![RETURN],
+        Key::Interrupt => vec![CONTROL, 0x63],
+        Key::Down => vec![0xff54],
+        Key::Space => vec![0x20],
+        Key::Escape => vec![0xff1b],
+        Key::Tab => vec![0xff09],
+        Key::Digit(n) => vec![0x30 + u32::from(n.min(9))],
+        Key::Letter(c) if c.is_ascii_uppercase() => vec![SHIFT, u32::from(c.to_ascii_lowercase())],
+        Key::Letter(c) => vec![u32::from(c)],
+    }
+}
+
+/// Presses one key in the window, the way a reply is typed (#243, #244).
+pub fn press(window: u32, ancestors: &[u32], key: crate::hosts::Key) -> Result<(), ()> {
+    in_window(window, ancestors, |keyboard| {
+        if keyboard.in_front() && chord(keyboard.connection, keyboard.root, &keysyms(key)) {
+            Ok(())
+        } else {
+            Err(())
+        }
+    })
 }
 
 #[cfg(test)]
@@ -357,6 +407,18 @@ mod tests {
     }
 
     #[test]
+    fn keys_are_the_ones_a_keyboard_would_press() {
+        use crate::hosts::Key;
+        assert_eq!(keysyms(Key::Enter), [RETURN]);
+        assert_eq!(keysyms(Key::Interrupt), [CONTROL, 0x63], "Ctrl+C");
+        assert_eq!(keysyms(Key::Digit(2)), [0x32]);
+        assert_eq!(keysyms(Key::Letter('n')), [0x6e]);
+        assert_eq!(keysyms(Key::Letter('N')), [SHIFT, 0x6e]);
+        assert_eq!(keysyms(Key::Down), [0xff54]);
+        assert_eq!(keysyms(Key::Escape), [0xff1b]);
+    }
+
+    #[test]
     fn a_reply_pastes_then_presses_return() {
         let mut fake = Fake::default();
         assert!(play(&wezterm::steps("run the tests", &[]), &mut fake).is_ok());
@@ -403,12 +465,66 @@ mod tests {
             holds(window, &ancestors),
             "X has the window and the shell's terminal owns it"
         );
-        assert!(send(window, &ancestors, "live reply", &[]).is_ok());
-        std::thread::sleep(Duration::from_millis(500));
-        let text = std::fs::read_to_string(&log).unwrap_or_default();
+        // The clipboard is GTK's, on the thread that set it up: this one
+        // runs its loop while the work runs on another.
+        gtk::init().expect("GTK on the display");
+        fn looping<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+            let worker = std::thread::spawn(work);
+            while !worker.is_finished() {
+                gtk::glib::MainContext::default().iteration(false);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            worker.join().unwrap()
+        }
+        let reply = |text: &'static str| {
+            let ancestors = ancestors.clone();
+            looping(move || send(window, &ancestors, text, &[]))
+        };
+        let landed = |text: &str| {
+            let deadline = Instant::now() + Duration::from_secs(3);
+            loop {
+                let read = std::fs::read_to_string(&log).unwrap_or_default();
+                if read.lines().any(|l| l.ends_with(text)) {
+                    return true;
+                }
+                if Instant::now() > deadline {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        };
+
+        // Something on the clipboard comes back.
+        assert!(looping(|| native::write(&Payload::Text("live marker".into()), true)));
+        assert!(reply("live reply").is_ok());
+        assert!(landed("live reply"), "the shell read it");
+        let after = looping(|| native::read(false));
         assert!(
-            text.lines().any(|l| l == "live reply"),
-            "the shell read it, got {text:?}"
+            matches!(&after, Some(crate::clipboard::history::Content::Text(t)) if t == "live marker"),
+            "the clipboard came back, got {after:?}"
         );
+
+        // An empty clipboard stays empty.
+        assert!(looping(native::clear));
+        assert_eq!(native::empty(), Some(true));
+        assert!(reply("live empty").is_ok());
+        assert!(landed("live empty"), "the shell read it");
+        assert_eq!(native::empty(), Some(true), "the reply didn't stay on it");
+    }
+
+    /// Like `live_reply_lands_in_its_own_window`, for keys: the shell's log
+    /// gets the down arrow, a digit and Ctrl+C.
+    #[test]
+    #[ignore = "needs a real Alacritty and an X display"]
+    fn live_keys_land_in_its_own_window() {
+        use crate::hosts::Key;
+        let spec = std::env::var("OPENBAR_LIVE_ALACRITTY").expect("OPENBAR_LIVE_ALACRITTY");
+        let mut parts = spec.split(',');
+        let window: u32 = parts.next().unwrap().parse().unwrap();
+        let _log = parts.next().unwrap();
+        let ancestors: Vec<u32> = parts.map(|p| p.parse().unwrap()).collect();
+        for key in [Key::Down, Key::Digit(2), Key::Letter('n'), Key::Interrupt] {
+            assert!(press(window, &ancestors, key).is_ok(), "{key:?}");
+        }
     }
 }

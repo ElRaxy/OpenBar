@@ -279,6 +279,10 @@ pub fn interrupt(pid: u32, located: &Located) -> Result<(), DeliveryError> {
         Host::Kitty { window, listen } => {
             kitty::interrupt(listen, *window, pid).map_err(|_| DeliveryError::Unreachable)
         }
+        Host::Alacritty { window } => {
+            alacritty::press(*window, &located.ancestors, crate::hosts::Key::Interrupt)
+                .map_err(|_| DeliveryError::Unreachable)
+        }
         _ => Err(DeliveryError::Unreachable),
     }
 }
@@ -295,6 +299,8 @@ pub fn keys(pid: u32, located: &Located, key: crate::hosts::Key) -> Result<(), D
         )
         .map_err(|_| DeliveryError::Unreachable),
         Host::Kitty { window, listen } => kitty::keys(listen, *window, pid, &key.kitty_name())
+            .map_err(|_| DeliveryError::Unreachable),
+        Host::Alacritty { window } => alacritty::press(*window, &located.ancestors, key)
             .map_err(|_| DeliveryError::Unreachable),
         _ => Err(DeliveryError::Unreachable),
     }
