@@ -4005,8 +4005,6 @@ fn context_window(inner: &mut Inner, home: Option<&str>, model: &str, t: Time) -
         .and_then(|catalog| catalog.window_of(model))
 }
 
-/// Why Codex refused a reply: "waiting" while the session waits on a
-/// prompt, otherwise "unreachable" (Codex went away, or the thread did).
 /// Why the island can't stop a session's turn (#309). Escape interrupts a
 /// Claude Code turn, so it goes only to one that is working, never while a
 /// dialog waits (there it would answer the dialog, which is Deny's job), and
@@ -4066,6 +4064,8 @@ fn compact_target(inner: &Inner, session: &Session) -> Result<(), &'static str> 
     compact_refusal(session, asking).map_or(Ok(()), Err)
 }
 
+/// Why Codex refused a reply: "waiting" while the session waits on a
+/// prompt, otherwise "unreachable" (Codex went away, or the thread did).
 fn codex_refusal(sessions: &[Session], session: &str) -> &'static str {
     let waiting = sessions
         .iter()
