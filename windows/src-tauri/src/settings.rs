@@ -34,9 +34,16 @@ fn show<R: Runtime>(app: &AppHandle<R>) {
 }
 
 #[tauri::command]
-pub async fn open_settings<R: Runtime>(app: AppHandle<R>, page: Option<String>) {
-    match page.filter(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_lowercase())) {
-        Some(page) => show_page(&app, &page, None),
+pub async fn open_settings<R: Runtime>(
+    app: AppHandle<R>,
+    page: Option<String>,
+    section: Option<String>,
+) {
+    // Both go into a script, so only plain lowercase names are taken.
+    let plain = |s: &String| !s.is_empty() && s.chars().all(|c| c.is_ascii_lowercase());
+    let section = section.filter(plain);
+    match page.filter(plain) {
+        Some(page) => show_page(&app, &page, section.as_deref()),
         None => show(&app),
     }
 }

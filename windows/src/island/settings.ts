@@ -13,6 +13,7 @@ import type { MonitorMetric, NetworkSpeedUnit } from "../system/types";
 import { DEFAULT_HIDDEN_CONTROLS, type ControlItem } from "../controls/types";
 import type { AgentCard, AgentPeriod, AgentReadout, CodexProfile, LimitDisplay, LimitFocus } from "../agents/types";
 import type { WatchCondition } from "../watch/types";
+import type { RSSInterval } from "../rss/types";
 import type { MascotFrequency, MascotPalette, MascotSide, MascotTexture, MascotItem } from "../mascot/model";
 
 export type QuickSide = "left" | "right" | "bottom";
@@ -228,6 +229,8 @@ export interface IslandSettings {
   watchSound: boolean;
   /** The rule a watch starts with (notchWatchCondition); typed text and numbers aren't kept. */
   watchCondition: WatchCondition;
+  /** RSS (#339): minutes between checks of the feeds, while the section is on (notchRSSInterval). */
+  rssInterval: RSSInterval;
   // The companion (spec 05 §12.1; the Mac's notchMascot* keys).
   mascotEnabled: boolean;
   /** Passes through the island now and then. */
@@ -390,6 +393,7 @@ export const DEFAULT_SETTINGS: IslandSettings = {
   agentsPriceUpdates: true,
   agentsCodexProfiles: [],
   watchSound: true,
+  rssInterval: 30,
   watchCondition: "changes",
   mascotEnabled: false,
   mascotVisits: true,
@@ -403,7 +407,8 @@ export const DEFAULT_SETTINGS: IslandSettings = {
 };
 
 /** Sections the Mac switches off by default; every other section starts on. */
-const OFF_BY_DEFAULT: ModuleId[] = [];
+/** RSS waits for the person to turn it on and add feeds (notchRSSEnabled, #339). */
+const OFF_BY_DEFAULT: ModuleId[] = ["rss"];
 
 export function sectionEnabled(settings: IslandSettings, id: ModuleId): boolean {
   return settings.sections[id] ?? !OFF_BY_DEFAULT.includes(id);

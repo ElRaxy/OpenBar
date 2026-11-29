@@ -214,6 +214,7 @@ struct NotchClaudeSessionLargeView: View {
                         .truncationMode(.middle)
                         .textSelection(.enabled)
                 }
+                NotchContextNote(session: session, text: text)
             }
             Spacer(minLength: 12)
             HStack(spacing: 2) {

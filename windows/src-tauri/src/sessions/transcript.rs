@@ -181,6 +181,11 @@ impl TranscriptReader {
                     {
                         facts.push(TranscriptFact::Effort(effort.to_owned()));
                     }
+                    // What this reply read is the context in use: a subagent's or a
+                    // sidechain's never reaches here, so never changes the parent's.
+                    if let Some(used) = context_read(message.get("usage")) {
+                        facts.push(TranscriptFact::Context { used });
+                    }
                 }
                 let empty = Map::new();
                 for block in dicts(message.get("content")) {
@@ -389,6 +394,20 @@ impl TranscriptReader {
                     }
                 }
             }
+            "system" => {
+                if str_of(json.get("subtype")) == Some("compact_boundary")
+                    && !is_true(json.get("isSidechain"))
+                {
+                    let meta = json.get("compactMetadata").and_then(Value::as_object);
+                    let number = |key: &str| meta.map_or(0, |m| count(m.get(key)));
+                    facts.push(TranscriptFact::Compacted {
+                        at: date,
+                        before: number("preTokens"),
+                        after: number("postTokens"),
+                        auto: meta.is_some_and(|m| str_of(m.get("trigger")) == Some("auto")),
+                    });
+                }
+            }
             "attachment" => {
                 // A prompt typed while Claude worked joins the running turn.
                 if !previews || is_true(json.get("isSidechain")) {
@@ -577,6 +596,17 @@ fn typed(texts: &[String]) -> Option<String> {
         return None;
     }
     preview(Some(text), REPLY_LIMIT)
+}
+
+/// The tokens a reply read, by the formula Claude Code's own status line uses
+/// for its context figure: input plus both cache counts, output left out. A
+/// reply without usage, or an empty one, says nothing.
+fn context_read(usage: Option<&Value>) -> Option<i64> {
+    let usage = usage?.as_object()?;
+    let read = count(usage.get("input_tokens"))
+        + count(usage.get("cache_creation_input_tokens"))
+        + count(usage.get("cache_read_input_tokens"));
+    (read > 0).then_some(read)
 }
 
 /// A token count: never negative, and capped so a damaged line cannot
@@ -1566,6 +1596,89 @@ mod tests {
                 .any(|f| matches!(f, TranscriptFact::Edited { .. })),
             "a refused edit changed nothing"
         );
+    }
+
+    #[test]
+    fn context_is_what_the_last_main_reply_read() {
+        let contexts = |lines: &[&str], path: &str| -> Vec<i64> {
+            parse_at(lines, false, path)
+                .into_iter()
+                .filter_map(|f| match f {
+                    TranscriptFact::Context { used } => Some(used),
+                    _ => None,
+                })
+                .collect()
+        };
+        // Input plus both cache counts, never the output (2 + 48651 + 28058).
+        assert_eq!(
+            contexts(&[TOOL_CALL, REPLY], "/x/projects/p/s1.jsonl"),
+            [76711, 76001]
+        );
+        let side = |line: &str| line.replace(r#""isSidechain":false"#, r#""isSidechain":true"#);
+        assert!(
+            contexts(&[&side(TOOL_CALL)], "/x/projects/p/s1.jsonl").is_empty(),
+            "a sidechain reply is another conversation's context"
+        );
+        assert!(
+            contexts(
+                &[TOOL_CALL, REPLY],
+                "/x/projects/p/s1/subagents/agent-a7.jsonl"
+            )
+            .is_empty(),
+            "a subagent's own file never moves the parent's figure"
+        );
+        let empty = REPLY.replace(
+            r#""usage":{"input_tokens":1,"cache_creation_input_tokens":0,"cache_read_input_tokens":76000,"output_tokens":40}"#,
+            r#""usage":null"#,
+        );
+        assert!(
+            contexts(&[&empty], "/x/projects/p/s1.jsonl").is_empty(),
+            "a reply without usage says nothing, and is not read as zero"
+        );
+        let zero = REPLY.replace(
+            r#""cache_read_input_tokens":76000"#,
+            r#""cache_read_input_tokens":0"#,
+        );
+        assert!(
+            contexts(
+                &[&zero.replace(r#""input_tokens":1,"#, r#""input_tokens":0,"#)],
+                "/p/s1.jsonl"
+            )
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_compaction_boundary_says_what_it_kept_and_where_it_fired() {
+        let boundary = |trigger: &str| {
+            format!(
+                r#"{{"isSidechain":false,"type":"system","subtype":"compact_boundary","content":"Conversation compacted","compactMetadata":{{"trigger":"{trigger}","preTokens":370643,"postTokens":16798}},"timestamp":"2026-11-05T22:45:55.432Z","sessionId":"s1"}}"#
+            )
+        };
+        let compacted = |trigger: &str| -> Vec<TranscriptFact> {
+            parse(&[&boundary(trigger)], false)
+                .into_iter()
+                .filter(|f| matches!(f, TranscriptFact::Compacted { .. }))
+                .collect()
+        };
+        assert_eq!(
+            compacted("auto"),
+            [TranscriptFact::Compacted {
+                at: date("2026-11-05T22:45:55.432Z"),
+                before: 370643,
+                after: 16798,
+                auto: true
+            }]
+        );
+        assert!(
+            matches!(
+                compacted("manual")[..],
+                [TranscriptFact::Compacted { auto: false, .. }]
+            ),
+            "/compact is a compaction, but not where the agent fires by itself"
+        );
+        let side = boundary("auto").replace(r#""isSidechain":false"#, r#""isSidechain":true"#);
+        assert!(parse(&[&side], false).is_empty());
     }
 
     #[test]

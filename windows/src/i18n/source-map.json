@@ -8207,6 +8207,18 @@
   },
   {
     "file": "src/settings/strings.ts",
+    "key": "windows.settings.sessions.contextUse",
+    "english": "Show context use",
+    "source": null
+  },
+  {
+    "file": "src/settings/strings.ts",
+    "key": "windows.settings.sessions.contextUseCaption",
+    "english": "A small ring on each session shows how full its conversation is, and turns amber and then red before the agent compacts it.",
+    "source": null
+  },
+  {
+    "file": "src/settings/strings.ts",
     "key": "windows.settings.sessions.progressRing",
     "english": "Ring",
     "source": null
@@ -8261,44 +8273,26 @@
   },
   {
     "file": "src/sessions/strings.ts",
-    "key": "windows.sessions.stop",
-    "english": "Stop",
+    "key": "windows.sessions.contextLabel",
+    "english": "Context",
     "source": null
   },
   {
     "file": "src/sessions/strings.ts",
-    "key": "windows.sessions.stopHold",
-    "english": "Hold to stop this turn",
+    "key": "windows.sessions.contextFull",
+    "english": "Context %@% full",
     "source": null
   },
   {
     "file": "src/sessions/strings.ts",
-    "key": "windows.sessions.stoppedByYou",
-    "english": "Stopped by you",
+    "key": "windows.sessions.contextSoon",
+    "english": "%@ will compact this conversation soon",
     "source": null
   },
   {
     "file": "src/sessions/strings.ts",
-    "key": "windows.sessions.compact",
-    "english": "Compact",
-    "source": null
-  },
-  {
-    "file": "src/sessions/strings.ts",
-    "key": "windows.sessions.compactInstructions",
-    "english": "What to keep in the summary (optional)",
-    "source": null
-  },
-  {
-    "file": "src/sessions/strings.ts",
-    "key": "windows.sessions.stopFailed",
-    "english": "Couldn't reach it. Do it in its terminal.",
-    "source": null
-  },
-  {
-    "file": "src/sessions/strings.ts",
-    "key": "windows.sessions.stopInTerminal",
-    "english": "Stop it in its terminal",
+    "key": "windows.sessions.compactedAt",
+    "english": "Compacted %@",
     "source": null
   },
   {
@@ -8557,6 +8551,48 @@
     "file": "src/sessions/strings.ts",
     "key": "windows.sessions.riskUnfamiliar",
     "english": "Unfamiliar tool",
+    "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.stop",
+    "english": "Stop",
+    "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.stopHold",
+    "english": "Hold to stop this turn",
+    "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.stoppedByYou",
+    "english": "Stopped by you",
+    "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.compact",
+    "english": "Compact",
+    "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.compactInstructions",
+    "english": "What to keep in the summary (optional)",
+    "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.stopFailed",
+    "english": "Couldn't reach it. Do it in its terminal.",
+    "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.stopInTerminal",
+    "english": "Stop it in its terminal",
     "source": null
   }
 ]

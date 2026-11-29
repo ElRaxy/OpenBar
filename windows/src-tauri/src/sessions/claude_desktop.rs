@@ -889,6 +889,7 @@ fn session(
         tasks: None,
         tokens: Tokens::default(),
         cost: 0.0,
+        context: None,
         can_stop: false,
         can_compact: false,
         stopped_at: None,

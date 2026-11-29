@@ -173,6 +173,8 @@ pub enum HostKind {
     Herdr,
     /// A kitty window with remote control on.
     Kitty,
+    /// An Alacritty window, reached through its X window (#326).
+    Alacritty,
     App,
     /// No terminal at all: a whole session running in the background.
     Background,
@@ -631,6 +633,41 @@ impl std::ops::AddAssign for Tokens {
     }
 }
 
+/// How much of its context a session has used (#308). Nothing is drawn where
+/// the agent tells no figure, and no limit is guessed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContextUse {
+    /// Tokens the next request carries: what the last main-chain reply read.
+    pub used: i64,
+    /// The model's context window, from Claude Code's model catalog.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window: Option<i64>,
+    /// Where this session's auto-compaction fired last, in tokens: the real
+    /// point, whatever the settings say.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compact_at: Option<i64>,
+    /// What the figure is measured against: where it compacts, else the window.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit: Option<i64>,
+    /// When the conversation was last compacted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compacted_at: Option<Time>,
+}
+
+impl ContextUse {
+    /// The figure with the window the model has, and the limit it gives.
+    pub fn with_window(mut self, window: Option<i64>) -> Self {
+        self.window = window.filter(|w| *w > 0);
+        self.limit = self
+            .compact_at
+            .filter(|at| *at > 0)
+            .map(|at| self.window.map_or(at, |w| at.min(w)))
+            .or(self.window);
+        self
+    }
+}
+
 /// One message of a session's conversation.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -732,6 +769,9 @@ pub struct Session {
     pub turn_completed: bool,
     pub tokens: Tokens,
     pub cost: f64,
+    /// How full the conversation's context is, where the agent says (#308).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context: Option<ContextUse>,
     /// The island can stop this session's turn, or compact its conversation (#309).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub can_stop: bool,
@@ -1032,6 +1072,19 @@ pub enum TranscriptFact {
         description: Option<String>,
     },
     Tasks(TaskProgress),
+    /// What the last main-chain reply read: the context in use (#308).
+    Context {
+        used: i64,
+    },
+    /// Claude Code compacted the conversation; `after` is what it kept and
+    /// `before` what it held, which for an automatic compaction is the point
+    /// it fired at.
+    Compacted {
+        at: Time,
+        before: i64,
+        after: i64,
+        auto: bool,
+    },
     /// The plan's usage limit stopped the turn.
     LimitReached(LimitStop),
     /// The permission mode a prompt was typed in (#234).
@@ -1580,6 +1633,7 @@ mod tests {
             tasks: None,
             tokens: Tokens::default(),
             cost: 0.0,
+            context: None,
             can_stop: false,
             can_compact: false,
             stopped_at: None,
@@ -2133,5 +2187,32 @@ mod tests {
             !ask.fits_on_a_line(),
             "a Windows line break makes two lines"
         );
+    }
+
+    #[test]
+    fn the_context_limit_is_where_it_compacts_else_the_window() {
+        let used = ContextUse {
+            used: 142_000,
+            ..ContextUse::default()
+        };
+        let window = Some(200_000);
+        assert_eq!(used.with_window(window).limit, window);
+        assert_eq!(used.with_window(None).limit, None, "no window, no guess");
+        let fired = ContextUse {
+            compact_at: Some(167_000),
+            ..used
+        };
+        assert_eq!(fired.with_window(window).limit, Some(167_000));
+        assert_eq!(fired.with_window(None).limit, Some(167_000));
+        let past = ContextUse {
+            compact_at: Some(900_000),
+            ..used
+        };
+        assert_eq!(
+            past.with_window(window).limit,
+            window,
+            "never beyond the window"
+        );
+        assert_eq!(used.with_window(Some(0)).window, None);
     }
 }

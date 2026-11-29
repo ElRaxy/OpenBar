@@ -33,6 +33,7 @@ import { LayoutSettings } from "./LayoutSettings";
 import { MascotSettings } from "./MascotSettings";
 import { OPEN_PAGE_EVENT } from "./navigation";
 import { startSettings, useSettings } from "./state";
+import { inTauri } from "../shared/bridge";
 import { T } from "./strings";
 import "./settings.css";
 import "../shared/controls.css";
@@ -202,6 +203,12 @@ function App() {
       </main>
     </div>
   );
+}
+
+// settings.html?rss#content shows sample feeds in Content › RSS, one failing.
+if (!inTauri && new URLSearchParams(location.search).has("rss")) {
+  window.__openbarSection = "rss";
+  void import("../rss/demo").then((demo) => demo.seedRSSDemo(null));
 }
 
 startSettings();

@@ -206,6 +206,9 @@ struct Inner {
     /// The config folder each local Claude session's record lives in, by
     /// session id, and the accounts on this PC (#216).
     session_homes: HashMap<String, String>,
+    /// Claude Code's model catalog of each config folder in use, and when it
+    /// was last read, for each model's context window (#308).
+    context_catalogs: HashMap<String, (Time, Option<background::ClaudeCatalog>)>,
     accounts: Vec<super::accounts::Account>,
     #[cfg(any(windows, target_os = "linux"))]
     local_codex: Vec<super::codex::local::LocalSession>,
@@ -318,6 +321,7 @@ impl Service {
             app,
             inner: Mutex::new(Inner {
                 session_homes: HashMap::new(),
+                context_catalogs: HashMap::new(),
                 accounts: Vec::new(),
                 #[cfg(any(windows, target_os = "linux"))]
                 local_codex: Vec::new(),
@@ -1412,6 +1416,7 @@ impl Service {
                                     | HostKind::Zellij
                                     | HostKind::Herdr
                                     | HostKind::Kitty
+                                    | HostKind::Alacritty
                             )
                         }
                         _ => host.is_some_and(|l| l.host.accepts_replies()),
@@ -1485,6 +1490,17 @@ impl Service {
                 .account
                 .as_deref()
                 .map(|a| super::accounts::canonical(Path::new(a)));
+        }
+        // How full each Claude session's context is, against its model's window (#308).
+        for session in &mut sessions {
+            let Some(context) = session.context else {
+                continue;
+            };
+            let window = session
+                .model
+                .as_deref()
+                .and_then(|model| context_window(inner, session.account.as_deref(), model, t));
+            session.context = Some(context.with_window(window));
         }
         super::accounts::note_in_use(&sessions, &inner.accounts);
         // What the island let through for each session (#234).
@@ -2479,6 +2495,10 @@ impl Service {
         let Some(located) = located else {
             return Some("unreachable");
         };
+        // Alacritty is typed into by raising its window, so the keyboard goes
+        // back to the window the island took it from (#326).
+        #[cfg(target_os = "linux")]
+        crate::linux::alacritty::remember_previous(crate::island::previous_foreground(&self.app));
         match hosts::deliver(pid as u32, &located, text, images) {
             Ok(()) => {
                 self.acknowledge(session);
@@ -3064,6 +3084,7 @@ fn host_kind(host: &hosts::Host) -> HostKind {
         hosts::Host::Zellij { .. } => HostKind::Zellij,
         hosts::Host::Herdr { .. } => HostKind::Herdr,
         hosts::Host::Kitty { .. } => HostKind::Kitty,
+        hosts::Host::Alacritty { .. } => HostKind::Alacritty,
         hosts::Host::App { .. } => HostKind::App,
         hosts::Host::Unknown => HostKind::Unknown,
     }
@@ -3947,6 +3968,41 @@ pub fn sessions_answer(
 #[tauri::command]
 pub fn sessions_acknowledge(service: tauri::State<'_, Shared>, session_id: String) {
     service.acknowledge(&session_id);
+}
+
+/// How long a model catalog read is kept before the folder is read again.
+const CATALOG_FRESH: Time = 60.0;
+
+/// A model's context window, from the model catalog Claude Code keeps in the
+/// config folder the session runs under (the default one when it names none).
+fn context_window(inner: &mut Inner, home: Option<&str>, model: &str, t: Time) -> Option<i64> {
+    let key = home.unwrap_or_default().to_owned();
+    let stale = inner
+        .context_catalogs
+        .get(&key)
+        .is_none_or(|(read, _)| t - read > CATALOG_FRESH);
+    if stale {
+        let folder = home
+            .map(std::path::PathBuf::from)
+            .or_else(|| hooks::installer::home_dir().map(|h| h.join(".claude")));
+        let files: Vec<Vec<u8>> = folder
+            .and_then(|f| std::fs::read_dir(f.join("cache").join("model-catalog")).ok())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|e| e == "json"))
+            .filter_map(|path| std::fs::read(path).ok())
+            .collect();
+        inner
+            .context_catalogs
+            .insert(key.clone(), (t, background::claude_catalog(&files)));
+    }
+    inner
+        .context_catalogs
+        .get(&key)
+        .and_then(|(_, catalog)| catalog.as_ref())
+        .and_then(|catalog| catalog.window_of(model))
 }
 
 /// Why Codex refused a reply: "waiting" while the session waits on a

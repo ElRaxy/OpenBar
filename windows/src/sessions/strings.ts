@@ -623,6 +623,12 @@ export const S = {
     minutes >= 60
       ? tf("windows.sessions.waitingHoursMinutes", Math.floor(minutes / 60), minutes % 60)
       : tf("windows.sessions.waitingMinutes", minutes),
+  get contextLabel() {
+    return t("windows.sessions.contextLabel");
+  },
+  context: (percent: number) => tf("windows.sessions.contextFull", percent),
+  contextSoon: (agent: string) => tf("windows.sessions.contextSoon", agent),
+  compactedAt: (time: string) => tf("windows.sessions.compactedAt", time),
   get stop() {
     return t("windows.sessions.stop");
   },

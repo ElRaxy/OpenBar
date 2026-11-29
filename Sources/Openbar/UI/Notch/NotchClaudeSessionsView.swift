@@ -311,6 +311,7 @@ struct NotchClaudeSessionRow: View {
                 if session.autoMode { NotchSessionAutoBadge(provider: session.provider, text: text) }
                 Spacer(minLength: 4)
                 NotchModelChip(session: session)
+                if let context = session.context { NotchContextRing(context: context, text: text) }
                 if let tasks { NotchTaskCount(tasks: tasks, tint: session.provider.tint, style: progressStyle, text: text) }
                 if let clock = NotchClaudeSessionFormat.clock(session, now: now) {
                     Text(clock)

@@ -15,6 +15,7 @@ import {
   type LucideIcon,
   Music,
   NotebookText,
+  Rss,
   ScanLine,
   SlidersHorizontal,
   Sparkles,
@@ -42,7 +43,8 @@ export type ModuleId =
   | "scratchpad"
   | "agents"
   | "sessions"
-  | "watch";
+  | "watch"
+  | "rss";
 
 /** How a page meets the top of the island (NotchPageTop). */
 export type PageTop = "row" | "wrapsCamera" | "none";
@@ -77,6 +79,7 @@ export const MODULES: readonly ModuleInfo[] = [
   { id: "agents", icon: Sparkles, shortcutKey: "g", pageTop: "row" },
   { id: "sessions", icon: AgentFace, shortcutKey: "l", pageTop: "row" },
   { id: "watch", icon: Eye, shortcutKey: "o", pageTop: "row" },
+  { id: "rss", icon: Rss, shortcutKey: "e", tint: "#ff9500", pageTop: "row" },
 ];
 
 export const moduleInfo = (id: ModuleId): ModuleInfo => MODULES.find((m) => m.id === id)!;

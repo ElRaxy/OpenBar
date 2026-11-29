@@ -3572,6 +3572,7 @@ fn session(
         tasks: None,
         tokens,
         cost,
+        context: None,
         can_stop: false,
         can_compact: false,
         stopped_at: None,

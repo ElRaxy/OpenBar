@@ -7,6 +7,7 @@
 
 import { ModelLabel, shortModel } from "./progress/ModelLabel";
 import { BranchChip } from "./SessionGroups";
+import { ContextNote } from "./progress/ContextRing";
 import { Checklist } from "./progress/TaskProgress";
 import { CompactControl, StopButton, StopNote, StoppedMark } from "./StopCompact";
 import { characterOf } from "./clawd/costume";
@@ -367,6 +368,8 @@ export function SessionDetail({ session, enlarged = false }: { session: Session;
                   />
                 </div>
               ) : null}
+
+              <ContextNote session={session} />
 
               {session.tasks?.items?.length ? (
                 <Checklist session={session} />

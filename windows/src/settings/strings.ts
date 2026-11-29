@@ -722,6 +722,9 @@ export const T = {
     get watch() {
       return t("notchEditor.watchSummary");
     },
+    get rss() {
+      return t("windows.rss.summary");
+    },
   },
   activity: {
     get downloadProgress() {
@@ -1020,6 +1023,12 @@ export const T = {
     },
     get progressStyleCaption() {
       return t("windows.settings.sessions.progressStyleCaption");
+    },
+    get contextUse() {
+      return t("windows.settings.sessions.contextUse");
+    },
+    get contextUseCaption() {
+      return t("windows.settings.sessions.contextUseCaption");
     },
     get grouping() {
       return t("windows.settings.sessions.grouping");

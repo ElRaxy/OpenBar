@@ -16,9 +16,9 @@
 use std::collections::{BTreeMap, HashMap};
 
 use super::models::{
-    ChatMessage, ChatRole, ContentPolicy, DISTANT_PAST, EditStats, HookEvent, HookFact, LimitStop,
-    Permission, Provider, RegistryStatus, Session, SessionEvent, SessionPhase, SessionRecord,
-    Subagent, TaskProgress, Time, Tokens, ToolUse, TranscriptFact, project_name,
+    ChatMessage, ChatRole, ContentPolicy, ContextUse, DISTANT_PAST, EditStats, HookEvent, HookFact,
+    LimitStop, Permission, Provider, RegistryStatus, Session, SessionEvent, SessionPhase,
+    SessionRecord, Subagent, TaskProgress, Time, Tokens, ToolUse, TranscriptFact, project_name,
 };
 
 /// How long an unread finished turn stays marked before it reads as idle.
@@ -87,6 +87,9 @@ struct Activity {
     background: BTreeMap<String, Background>,
     tasks: Option<TaskProgress>,
     usage: BTreeMap<String, (Tokens, f64)>,
+    /// What the last main-chain reply read, and where the conversation was
+    /// last compacted (#308).
+    context: Option<ContextUse>,
     title: Option<String>,
     last_text: Option<String>,
     chat: Vec<ChatMessage>,
@@ -130,6 +133,7 @@ impl Activity {
             background: BTreeMap::new(),
             tasks: None,
             usage: BTreeMap::new(),
+            context: None,
             title: None,
             last_text: None,
             chat: Vec::new(),
@@ -699,6 +703,7 @@ fn session(
         tasks,
         tokens,
         cost,
+        context: entry.context.filter(|c| c.used > 0),
         can_stop: false,
         can_compact: false,
         stopped_at: None,
@@ -942,6 +947,27 @@ fn apply_fact(fact: &TranscriptFact, previews: bool, entry: &mut Activity) {
                 tasks.items.clear();
             }
             entry.tasks = (tasks.total > 0).then_some(tasks);
+        }
+        TranscriptFact::Context { used } => {
+            let known = entry.context.get_or_insert_with(ContextUse::default);
+            known.used = *used;
+        }
+        TranscriptFact::Compacted {
+            at,
+            before,
+            after,
+            auto,
+        } => {
+            let known = entry.context.get_or_insert_with(ContextUse::default);
+            // The summary is what the next request carries, until a reply says more.
+            if *after > 0 {
+                known.used = *after;
+            }
+            // An automatic compaction fires at a real point: that is the limit.
+            if *auto && *before > 0 {
+                known.compact_at = Some(*before);
+            }
+            known.compacted_at = Some(known.compacted_at.map_or(*at, |t| t.max(*at)));
         }
         TranscriptFact::PermissionMode { mode, at } => set_mode(mode, *at, entry),
         TranscriptFact::LimitReached(stop) => {
@@ -2520,6 +2546,48 @@ mod tests {
         assert!(
             only(&mut talk, 12.0).unwrap().chat.is_empty(),
             "turning previews off clears the conversation"
+        );
+    }
+
+    #[test]
+    fn context_follows_the_last_reply_and_a_compaction_drops_it() {
+        let mut engine = Engine::default();
+        engine.ingest_records(vec![record(BUSY, 0.0)], at(0.0));
+        assert!(
+            only(&mut engine, 1.0).unwrap().context.is_none(),
+            "no figure where the transcript gave none"
+        );
+        let facts = |used| [TranscriptFact::Context { used }];
+        engine.ingest_facts("s1", &facts(142_000), at(1.0));
+        engine.ingest_facts("s1", &facts(150_500), at(2.0));
+        let state = only(&mut engine, 3.0).unwrap();
+        assert_eq!(
+            state.context.map(|c| c.used),
+            Some(150_500),
+            "the last reply's figure"
+        );
+        assert!(state.context.unwrap().compacted_at.is_none());
+
+        let compacted = |auto| TranscriptFact::Compacted {
+            at: at(4.0),
+            before: 370_000,
+            after: 16_800,
+            auto,
+        };
+        engine.ingest_facts("s1", &[compacted(true)], at(4.0));
+        let state = only(&mut engine, 5.0).unwrap().context.unwrap();
+        assert_eq!(
+            (state.used, state.compact_at, state.compacted_at),
+            (16_800, Some(370_000), Some(at(4.0))),
+            "after compaction the ring drops to what was kept, and the real point is learned"
+        );
+        // A /compact typed by the person fires nowhere in particular.
+        let mut manual = Engine::default();
+        manual.ingest_records(vec![record(BUSY, 0.0)], at(0.0));
+        manual.ingest_facts("s1", &[compacted(false)], at(4.0));
+        assert_eq!(
+            only(&mut manual, 5.0).unwrap().context.unwrap().compact_at,
+            None
         );
     }
 

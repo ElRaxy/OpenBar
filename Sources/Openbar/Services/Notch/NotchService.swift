@@ -1209,6 +1209,8 @@ final class NotchService: ObservableObject {
         // A watch keeps reading while the island is away, as on the lock
         // screen, and says so with a notification if it cannot show itself.
         NotchWatchService.shared.syncWithPreferences()
+        // Feeds are read only while the section is on (#339).
+        MainActor.assumeIsolated { NotchRSSService.shared.syncWithPreferences() }
         // Requested file work can continue while locked, but disabling its
         // feature must still cancel it before presentation resumes.
         NotchFileToolsService.shared.syncWithPreferences()
@@ -1353,6 +1355,7 @@ final class NotchService: ObservableObject {
         if shortcutRegistrationFailed { shortcutRegistrationFailed = false }
         NotchLyricsService.shared.stop()
         NotchFileToolsService.shared.stop()
+        MainActor.assumeIsolated { NotchRSSService.shared.stop() }
         // Sessions in the menu bar go on without the island (#331): the
         // menu bar keeps the sessions and the limits they show.
         if !SessionsMenuBar.shared.followsSessions {

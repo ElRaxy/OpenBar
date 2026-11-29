@@ -82,6 +82,9 @@ struct ClaudeTranscriptReader {
                 if let effort = (json["perTurnEffort"] as? String) ?? (json["effort"] as? String), !effort.isEmpty {
                     facts.append(.effort(effort))
                 }
+                // What this reply read is the context in use (#308): a
+                // subagent's or a sidechain's never reaches here.
+                if let used = Self.contextRead(message["usage"]) { facts.append(.context(used: used)) }
             }
             for block in message["content"] as? [[String: Any]] ?? [] {
                 switch block["type"] as? String {
@@ -193,6 +196,13 @@ struct ClaudeTranscriptReader {
                 ?? blocks.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }
             let images = ClaudeChatImage.claude(blocks)
             if let text = typed(texts) ?? (images.isEmpty ? nil : "") { facts.append(.prompt(text, at: date, images: images)) }
+        case "system":
+            // Where Claude Code compacted the conversation, and what it kept (#308).
+            guard json["subtype"] as? String == "compact_boundary", json["isSidechain"] as? Bool != true else { break }
+            let meta = json["compactMetadata"] as? [String: Any]
+            facts.append(.compacted(at: date, before: Self.tokenCount(meta?["preTokens"]),
+                                    after: Self.tokenCount(meta?["postTokens"]),
+                                    auto: meta?["trigger"] as? String == "auto"))
         case "ai-title":
             if policy.previews, let title = preview(json["aiTitle"] as? String) { facts.append(.title(title)) }
         default: break
@@ -201,6 +211,22 @@ struct ClaudeTranscriptReader {
     }
 
     static let finishedStatuses: Set<String> = ["completed", "failed", "killed", "stopped", "cancelled", "error"]
+
+    /// The tokens a reply read, by the formula Claude Code's own status line
+    /// uses for its context figure: input plus both cache counts, output left
+    /// out. A reply without usage, or an empty one, says nothing (#308).
+    static func contextRead(_ usage: Any?) -> Int? {
+        guard let usage = usage as? [String: Any] else { return nil }
+        let read = tokenCount(usage["input_tokens"]) + tokenCount(usage["cache_creation_input_tokens"])
+            + tokenCount(usage["cache_read_input_tokens"])
+        return read > 0 ? read : nil
+    }
+
+    /// A token count: never negative, and capped so a damaged line cannot overflow.
+    static func tokenCount(_ value: Any?) -> Int {
+        guard let number = (value as? NSNumber)?.doubleValue, number.isFinite, number > 0 else { return 0 }
+        return Int(min(number, 1e12))
+    }
 
     static func deliversNotification(_ json: [String: Any], type: String) -> Bool {
         switch type {
