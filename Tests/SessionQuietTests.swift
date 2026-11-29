@@ -87,6 +87,15 @@ enum SessionQuietTests {
         suite.expect(many.mode(of: "m0") == nil && many.mode(of: "m\(SessionQuiet.Marks.kept)") == .mute, "bounded marks")
         let decorated = SessionQuiet.decorate([plain, session("s2", cwd: "/y")], marks: marks, rules: [rule("/x")])
         suite.expect(decorated.map(\.quiet) == [.init(mode: .mute, byFolder: true), nil], "decorate marks each")
+        var asking = session()
+        asking.permission = ClaudePermission(requestID: "r1", tool: "Bash", summary: "npm test", offersAlways: false,
+                                             since: Date(timeIntervalSinceReferenceDate: 0))
+        marks.set("s1", .hide)
+        let hidden = SessionQuiet.decorate([asking], marks: marks, rules: [])[0]
+        suite.expect(hidden.permission == nil && hidden.phase == .waitingPermission,
+                     "a hidden session still waits, with no ask the island could answer")
+        marks.set("s1", .mute)
+        suite.expect(SessionQuiet.decorate([asking], marks: marks, rules: [])[0].permission != nil, "a muted one keeps its ask")
     }
 
     static func handBack(_ suite: TestSuite) {

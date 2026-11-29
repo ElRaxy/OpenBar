@@ -444,7 +444,23 @@ final class ClaudeSessionService: ObservableObject {
         queue.async { [self] in
             quietMarks.set(id, mode)
             publish(now: Date())
+            if published.first(where: { $0.id == id })?.isHidden == true { handBackHeld(of: id) }
         }
+    }
+
+    /// Lets go the asks the island still holds for a session just hidden,
+    /// so none sits out of sight: the agent's own prompt asks (#310). Queue.
+    private func handBackHeld(of id: String) {
+        let held = pending.filter { $0.value.session == id }.map(\.key)
+        let agentHeld = agentPending.filter { $0.value.session == id }.map(\.key)
+        guard !held.isEmpty || !agentHeld.isEmpty else { return }
+        for key in held { pending.removeValue(forKey: key)?.connection.finish() }
+        for key in agentHeld {
+            agentPending.removeValue(forKey: key)?.connection.finish()
+            agentInputs[key] = nil
+        }
+        // The session still waits, now in its terminal's own prompt.
+        DiagnosticsLog.info("sessions", "hidden session: \(held.count + agentHeld.count) held ask(s) handed back")
     }
 
     /// Whether the person hid this session, one by one or by folder, so the

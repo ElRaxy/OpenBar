@@ -232,6 +232,12 @@ pub fn quiet_of(session: &Session, marks: &Marks, rules: &[Rule]) -> Option<Quie
 pub fn decorate(sessions: &mut [Session], marks: &Marks, rules: &[Rule]) {
     for session in sessions {
         session.quiet = quiet_of(session, marks, rules);
+        // A hidden session's asks went back to its terminal: the island
+        // offers no answer it couldn't give, even with it shown.
+        if session.quiet.is_some_and(|q| q.mode == Mode::Hide) {
+            session.permission = None;
+            session.later_asks.clear();
+        }
     }
 }
 
@@ -408,6 +414,19 @@ mod tests {
         // Taking the rule away lets the session be heard again.
         decorate(&mut list, &marks, &[]);
         assert_eq!(list[1].quiet, None);
+    }
+
+    #[test]
+    fn a_hidden_session_offers_no_ask_the_island_cannot_answer() {
+        let mut marks = Marks::default();
+        marks.set("hidden", Some(Mode::Hide));
+        marks.set("muted", Some(Mode::Mute));
+        let mut list = vec![waiting("hidden", "/x"), waiting("muted", "/x")];
+        assert!(list.iter().all(|s| s.permission.is_some()));
+        decorate(&mut list, &marks, &[]);
+        assert!(list[0].permission.is_none() && list[0].later_asks.is_empty());
+        assert!(list[0].phase.is_waiting(), "it still waits, in its terminal");
+        assert!(list[1].permission.is_some(), "a muted session keeps its ask");
     }
 
     #[test]

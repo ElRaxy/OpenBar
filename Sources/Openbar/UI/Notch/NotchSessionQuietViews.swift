@@ -74,9 +74,8 @@ struct NotchSessionQuietMenuButton: View {
                 .frame(width: 28, height: 28)
                 .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
-        .menuStyle(.button)
+        .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
-        .buttonStyle(NotchButtonStyle(cornerRadius: 9))
         .fixedSize()
         .help(text.quietMenu)
         .accessibilityLabel(text.quietMenu)

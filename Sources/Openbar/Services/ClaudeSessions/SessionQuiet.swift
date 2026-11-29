@@ -213,6 +213,12 @@ enum SessionQuiet {
         sessions.map { session in
             var session = session
             session.quiet = state(of: session, marks: marks, rules: rules)
+            // A hidden session's asks went back to its terminal: the island
+            // offers no answer it couldn't give, even with it shown.
+            if session.isHidden {
+                session.permission = nil
+                session.laterAsks = []
+            }
             return session
         }
     }
