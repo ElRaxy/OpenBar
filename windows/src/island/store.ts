@@ -572,6 +572,11 @@ export function showsActivityPicker(s: IslandState): boolean {
   );
 }
 
+/** Taskbar menus remain explicit even while a notice or focus update arrives. */
+export function showsTaskbarActivityPicker(s: IslandState): boolean {
+  return !s.expanded && s.activityPickerOpen && compactActivities(s).length > 1;
+}
+
 /** The picked activity if it still runs, else the first in priority order. */
 export function visibleActivity(s: Pick<IslandState, "activities" | "pickedActivity">): ActivityId | null {
   if (s.pickedActivity && s.activities[s.pickedActivity]) return s.pickedActivity;

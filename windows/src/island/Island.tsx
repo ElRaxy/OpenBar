@@ -48,6 +48,7 @@ import { useIslandContextMenu } from "./contextMenu";
 import { mascotShows, useMascot } from "../mascot/service";
 import { MirrorSource } from "./MirrorSource";
 import { useGestures } from "./useGestures";
+import { TaskbarMode } from "../taskbar/TaskbarMode";
 
 function useWindowScreen() {
   const setScreen = useIsland((s) => s.setScreen);
@@ -70,11 +71,20 @@ function usePointer(frame: React.RefObject<HTMLDivElement | null>) {
     const { pointerEnter, pointerExit } = useIsland.getState();
     if (inTauri) {
       // The Rust pointer watcher knows when the pointer crosses the island's shape.
-      const unlisten = bridge.onPointer((e) => (e.inside ? pointerEnter() : pointerExit()));
+      const unlisten = bridge.onPointer((e) => {
+        if (useIsland.getState().settings.shellMode !== "taskbar") e.inside ? pointerEnter() : pointerExit();
+      });
       const toggle = bridge.onToggle(() => useIsland.getState().toggle());
       const openHere = bridge.onOpenHere(() => {
         const s = useIsland.getState();
-        if (!s.expanded) s.clickClosed();
+        if (!s.expanded) {
+          if (s.settings.shellMode === "taskbar") {
+            const choices = compactActivities(s);
+            if (choices.length > 1)
+              s.selectCompactActivity(s.pickedActivity && choices.includes(s.pickedActivity) ? s.pickedActivity : choices[0]!);
+            else s.open(choices[0] ? s.activities[choices[0]]?.opens : undefined);
+          } else s.clickClosed();
+        }
       });
       const outside = bridge.onOutsideClick(() => {
         const s = useIsland.getState();
@@ -130,7 +140,11 @@ function useKeyboard() {
         return;
       }
       if (!s.expanded) {
-        if (e.key === "Escape" && !e.isComposing && showsActivityPicker(s)) {
+        if (
+          e.key === "Escape" &&
+          !e.isComposing &&
+          (s.settings.shellMode === "taskbar" ? s.activityPickerOpen : showsActivityPicker(s))
+        ) {
           e.preventDefault();
           s.dismissActivityPicker();
         }
@@ -138,7 +152,8 @@ function useKeyboard() {
       }
       if (e.key === "Escape" && !e.isComposing) {
         e.preventDefault();
-        s.stepBack();
+        if (s.settings.shellMode === "taskbar") s.collapse();
+        else s.stepBack();
         return;
       }
       if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === "k") {
@@ -371,12 +386,13 @@ export function Island() {
   }, [shown.kind, shown.size.width, shown.size.height]);
 
   // Maximized windows start below the closed island (Settings › Behavior, Linux).
-  const room = roomHeight(state.settings, geometry);
+  const room = state.settings.shellMode === "taskbar" ? 0 : roomHeight(state.settings, geometry);
   useEffect(() => {
     void bridge.setRoom(room);
   }, [room]);
 
   if (!state.settings.enabled) return <Disabled />;
+  if (state.settings.shellMode === "taskbar") return <TaskbarMode />;
 
   let content;
   switch (shown.kind) {

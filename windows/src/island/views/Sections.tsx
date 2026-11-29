@@ -15,7 +15,9 @@ import { galleryColumns, modulesOf, useIsland } from "../store";
 const ROW = 86;
 const GAP = 8;
 
-export function SectionsGallery(props: { width: number; height: number }) {
+export function SectionsGallery(props: { width: number; height: number; large?: boolean }) {
+  const rowHeight = props.large ? 100 : ROW;
+  const gap = props.large ? 10 : GAP;
   const language = useLocale();
   const settings = useIsland((s) => s.settings);
   const selected = useIsland((s) => s.selected);
@@ -26,8 +28,8 @@ export function SectionsGallery(props: { width: number; height: number }) {
     const q = query.trim().toLocaleLowerCase(language);
     return q ? modules.filter((id) => t(`module.${id}`).toLocaleLowerCase(language).includes(q)) : modules;
   }, [modules, query, language]);
-  const columns = galleryColumns(props.width);
-  const visibleRows = Math.max(1, Math.min(3, Math.floor((props.height + GAP) / (ROW + GAP))));
+  const columns = galleryColumns(props.width - (props.large ? 24 : 0));
+  const visibleRows = Math.max(1, Math.min(3, Math.floor((props.height + gap) / (rowHeight + gap))));
   const rows = Math.ceil(shown.length / columns);
   const [row, setRow] = useState(0);
   const [highlight, setHighlight] = useState(0);
@@ -75,17 +77,26 @@ export function SectionsGallery(props: { width: number; height: number }) {
     <div className="n-gallery" onWheel={onWheel}>
       <div
         className="n-gallery-viewport"
-        style={{ height: Math.min(props.height, Math.max(0, Math.min(rows, visibleRows) * (ROW + GAP) - GAP)) }}
+        style={{ height: Math.min(props.height, Math.max(0, Math.min(rows, visibleRows) * (rowHeight + gap) - gap)) }}
       >
         <div
           className="n-gallery-grid"
           style={{
             gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
-            transform: `translateY(${-row * (ROW + GAP)}px)`,
+            gridAutoRows: rowHeight,
+            gap,
+            transform: `translateY(${-row * (rowHeight + gap)}px)`,
           }}
         >
           {shown.map((id, index) => (
-            <Tile key={id} id={id} current={id === selected} highlighted={index === highlight} onSelect={select} />
+            <Tile
+              key={id}
+              id={id}
+              current={id === selected}
+              highlighted={index === highlight}
+              onSelect={select}
+              large={props.large}
+            />
           ))}
         </div>
       </div>
@@ -106,7 +117,13 @@ export function SectionsGallery(props: { width: number; height: number }) {
   );
 }
 
-function Tile(props: { id: ModuleId; current: boolean; highlighted: boolean; onSelect: (id: ModuleId) => void }) {
+function Tile(props: {
+  id: ModuleId;
+  current: boolean;
+  highlighted: boolean;
+  onSelect: (id: ModuleId) => void;
+  large?: boolean;
+}) {
   useLocale();
   const info = moduleInfo(props.id);
   const Icon = info.icon;
@@ -117,7 +134,7 @@ function Tile(props: { id: ModuleId; current: boolean; highlighted: boolean; onS
       onClick={() => props.onSelect(props.id)}
     >
       {props.current ? <Check className="n-tile-check" size={10} strokeWidth={3} /> : null}
-      <Icon size={22} strokeWidth={1.75} style={{ color: info.tint ?? "rgba(255,255,255,0.85)" }} />
+      <Icon size={props.large ? 28 : 22} strokeWidth={1.75} style={{ color: info.tint ?? "rgba(255,255,255,0.85)" }} />
       <span className="n-tile-title">{t(`module.${props.id}`)}</span>
       <span className="n-tile-shortcut">
         {t("windows.island.ctrlAlt")}

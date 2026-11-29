@@ -45,12 +45,14 @@ export function ActivityPicker({
   visible,
   vertical = false,
   edge = "left",
+  openOnReselect = false,
 }: {
   geometry: Geometry;
   size: Size;
   visible: boolean;
   vertical?: boolean;
   edge?: "top" | "bottom" | "left" | "right";
+  openOnReselect?: boolean;
 }) {
   useLocale();
   const state = useIsland();
@@ -59,6 +61,7 @@ export function ActivityPicker({
   const selected = visible ? (active && choices.includes(active) ? active : choices[0]) : active;
   const highlight = useId();
   const buttons = useRef(new Map<ActivityId, HTMLButtonElement>());
+  const clickedChoice = useRef<ActivityId | null>(null);
   const reduce = useReducedMotion();
   const drawn = useContext(DrawnSize) ?? size;
   const closingPicker = useRef(false);
@@ -192,6 +195,7 @@ export function ActivityPicker({
                 else return;
                 event.preventDefault();
                 const choice = choices[next]!;
+                if (openOnReselect) clickedChoice.current = choice;
                 state.selectCompactActivity(choice);
                 buttons.current.get(choice)?.focus({ preventScroll: true });
               }}
@@ -213,6 +217,11 @@ export function ActivityPicker({
                       else buttons.current.delete(id);
                     }}
                     onClick={() => {
+                      if (openOnReselect && clickedChoice.current === id) {
+                        useIsland.getState().open(module);
+                        return;
+                      }
+                      clickedChoice.current = id;
                       state.selectCompactActivity(id);
                       if (vertical) useIsland.getState().open(module);
                     }}

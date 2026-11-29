@@ -474,14 +474,15 @@ pub fn shape_mirrors<R: Runtime>(app: &AppHandle<R>, state: &IslandState, mirror
         };
         let shapes: Vec<Drawn> = frame
             .iter()
-            .map(|frame: &MirrorFrame| {
+            .filter_map(|frame: &MirrorFrame| {
+                if frame.taskbar { return mirror.taskbar_hit.map(Into::into); }
                 let (left, top) = mirror.display.frame_origin(frame);
-                HitRect {
+                Some(HitRect {
                     x: frame.hit.x + left,
                     y: frame.hit.y + top,
                     ..frame.hit
                 }
-                .into()
+                .into())
             })
             .collect();
         set_shape(&window, &shapes, false);

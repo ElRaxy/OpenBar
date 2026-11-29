@@ -147,12 +147,18 @@ pub fn merge(target: &mut Value, patch: &Value) {
 /// re-reading transcripts on every slider step would be noticeable.
 pub fn apply<R: Runtime>(app: &AppHandle<R>, before: Option<&Value>, value: &Value) {
     let display = |v: &Value| v.pointer("/island/display").cloned();
-    if before.is_none_or(|b| display(b) != display(value)) {
+    let taskbar_mode = |v: &Value| v.pointer("/island/shellMode").and_then(Value::as_str) == Some("taskbar");
+    let in_taskbar = taskbar_mode(value);
+    if let Some(state) = app.try_state::<crate::island::IslandState>() {
+        state.set_taskbar_mode(in_taskbar);
+        state.set_taskbar_all(in_taskbar && value.pointer("/island/taskbarDisplay").and_then(Value::as_str) == Some("all"));
+    }
+    if before.is_none_or(|b| display(b) != display(value) || taskbar_mode(b) != in_taskbar) {
         let choice = display(value)
             .and_then(|v| serde_json::from_value(v).ok())
             .unwrap_or_default();
         if let Some(window) = app.get_webview_window(crate::island::LABEL) {
-            let _ = crate::island::place(&window, choice);
+            let _ = crate::island::place(&window, if in_taskbar { crate::island::DisplayChoice::Primary } else { choice });
         }
     }
     let flag = |pointer: &str, default: bool| {
@@ -164,7 +170,7 @@ pub fn apply<R: Runtime>(app: &AppHandle<R>, before: Option<&Value>, value: &Val
     if before.is_none() {
         crate::island_shortcut::start(app, value);
     }
-    crate::fullscreen::set_hides(flag("/island/hideInFullscreen", true));
+    crate::fullscreen::set_hides(in_taskbar || flag("/island/hideInFullscreen", true));
     let notifications_hidden = value
         .pointer("/island/hiddenModules")
         .and_then(Value::as_array)

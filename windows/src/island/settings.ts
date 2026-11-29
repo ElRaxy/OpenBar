@@ -30,6 +30,9 @@ export interface QuickButton {
 export type OpeningMode = "click" | "hoverPreview" | "hoverExpand" | "hiddenUntilHover";
 export type IdleContent = "none" | "battery" | "music" | "agents";
 export type DisplayChoice = "primary" | "cursor" | "all";
+export type ShellMode = "island" | "taskbar";
+export type TaskbarSide = "left" | "right";
+export type TaskbarDisplay = "primary" | "all";
 export type HomeDestination = ModuleId | "explore";
 export type ColorPickerFormat = "hex" | "rgb" | "hsl";
 export type ScratchpadRetention = "never" | "day" | "week" | "month";
@@ -38,6 +41,10 @@ export interface IslandSettings {
   /** Camera device chosen in the live preview; empty follows the system default. */
   cameraDeviceId: string;
   enabled: boolean;
+  shellMode: ShellMode;
+  taskbarSide: TaskbarSide;
+  taskbarDisplay: TaskbarDisplay;
+  taskbarOpenOnSessionAsk: boolean;
   /** Resting island position within the selected display, in fractions of its usable area. */
   position: { x: number; y: number };
   silhouette: Silhouette;
@@ -266,6 +273,10 @@ export const DEFAULT_SWITCHER_SHORTCUT = "Ctrl+Alt+Shift+KeyS";
 export const DEFAULT_SETTINGS: IslandSettings = {
   cameraDeviceId: "",
   enabled: true,
+  shellMode: "island",
+  taskbarSide: "left",
+  taskbarDisplay: "primary",
+  taskbarOpenOnSessionAsk: false,
   position: { x: 0.5, y: 0 },
   silhouette: "notch",
   layout: "spacious",

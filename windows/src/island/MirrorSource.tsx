@@ -45,7 +45,7 @@ export function markup(element: Element): string {
   return copy.outerHTML;
 }
 
-function pageStyles(): { styles: string[]; css: string } {
+export function pageStyles(): { styles: string[]; css: string } {
   const links = document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]');
   const tags = document.querySelectorAll("style");
   return {

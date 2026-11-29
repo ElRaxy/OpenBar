@@ -205,7 +205,10 @@ function presentSessionEvent(event: SessionEvent) {
   // The tray's panel open shows the sessions already, and the island opening
   // on them would close it: the island stays as it is (#331).
   if (panelVisible()) return;
-  if (event.kind !== "finished" && !island.expanded && sessions.prefs.autoExpand) {
+  if (island.settings.shellMode === "taskbar" && island.activityPickerOpen) return;
+  const autoOpen =
+    island.settings.shellMode === "taskbar" ? island.settings.taskbarOpenOnSessionAsk : sessions.prefs.autoExpand;
+  if (event.kind !== "finished" && !island.expanded && autoOpen) {
     island.open("sessions", { takeFocus: false, automatic: true });
     // More than one ask waiting opens on the queue, not on one of them (#269).
     sessions.focus(permissionQueue(presentedSnapshot(sessions).sessions).shows ? null : session.id);
@@ -258,7 +261,9 @@ function applyAttention(context: AttentionContext) {
   const island = useIsland.getState();
   useIsland.setState({ autoPresentAllowed: context.canAutoPresent, attentionFullscreen: context.fullscreen });
   if (context.busy) {
-    if (island.expanded && island.selected === "sessions") island.collapse();
+    // Taskbar panels are opened explicitly and stay open while the person
+    // works in another app, including when that app asks for approval.
+    if (island.settings.shellMode !== "taskbar" && island.expanded && island.selected === "sessions") island.collapse();
     const notice = island.notice;
     if (
       notice?.kind === "sessions" &&
@@ -358,7 +363,9 @@ async function presentReminder(waits: ReminderWait[]) {
     .then((context) => context.canAutoPresent)
     .catch(() => false);
   const one = waits.length === 1 ? waits[0].session : null;
-  if (allowed && sessions.prefs.autoExpand && !island.expanded) {
+  const autoOpen =
+    island.settings.shellMode === "taskbar" ? island.settings.taskbarOpenOnSessionAsk : sessions.prefs.autoExpand;
+  if (allowed && autoOpen && !island.expanded) {
     island.open("sessions", { takeFocus: false, automatic: true });
     useSessions.getState().focus(one);
     return;

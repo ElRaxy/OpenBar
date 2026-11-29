@@ -626,6 +626,10 @@ select {
 .st-select-option.is-active {
   background: var(--st-control-hover);
 }
+.st-select-option.is-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
 
 .st-select-option[aria-selected="true"] {
   background: var(--st-nav-selected);
