@@ -62,6 +62,8 @@ struct NotchClaudeSessionDetailView: View {
         }, trailing: {
             HStack(spacing: 2) {
                 renameButton
+                // Mute or hide (#310), beside the page's other tools; hiding leaves the page.
+                NotchSessionQuietMenuButton(session: session, text: text) { service.focus(nil) }
                 expandButton
                 openButton
             }
@@ -117,6 +119,8 @@ struct NotchClaudeSessionDetailView: View {
                     Text(NotchClaudeSessionFormat.phaseName(session, text: text))
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(session.tint)
+                    // Muted or hidden (#310): it still says what it waits for.
+                    if let quiet = session.quiet { NotchSessionQuietMark(quiet: quiet, text: text, size: 10.5) }
                     if let clock = NotchClaudeSessionFormat.clock(session, now: now) {
                         Text(clock).font(.system(size: 11, weight: .medium)).monospacedDigit().foregroundStyle(.secondary)
                     }

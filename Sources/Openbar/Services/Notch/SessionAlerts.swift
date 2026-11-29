@@ -113,6 +113,8 @@ final class SessionAlerts {
               SessionSoundPreferences.volume() > 0, SessionSoundPreferences.choice(event.kind) != "none",
               let session = ClaudeSessionService.shared.sessions.first(where: { $0.id == event.session }) else { return false }
         if inView(event.session) { return false }
+        // Muted and hidden sessions, and quiet hours, make no sound (#310).
+        guard SessionQuiet.mayInterrupt(session, permission: event.kind == .permission) else { return false }
         return NotchSessionWaitingSound.current(event, session)
     }
 
@@ -165,9 +167,11 @@ final class SessionAlerts {
     /// unless it was allowed; a session whose own tab is in front counts as
     /// seen. The terminals and Control Center are asked off the main thread.
     private func checkReminders() {
-        guard running, !reminderChecking, !suspended else { return }
+        // Quiet hours hold reminders until they end (#310).
+        guard running, !reminderChecking, !suspended, !SessionQuiet.holdsReminders() else { return }
         let settings = NotchSessionReminders.Settings.load()
-        let sessions = ClaudeSessionService.shared.sessions
+        // Muted and hidden sessions send none.
+        let sessions = ClaudeSessionService.shared.sessions.filter { $0.quiet == nil }
         let due = reminders.due(sessions, settings: settings, now: Date())
         guard !due.isEmpty else { return }
         reminderChecking = true
@@ -199,7 +203,7 @@ final class SessionAlerts {
         }
         // Answered while the terminals were asked: no reminder of it.
         let now = Date()
-        let sessions = ClaudeSessionService.shared.sessions
+        let sessions = ClaudeSessionService.shared.sessions.filter { $0.quiet == nil }
         let live = due.filter { wait in
             sessions.first { $0.id == wait.session }
                 .flatMap { NotchSessionReminders.wait(of: $0, now: now) }?.isSame(as: wait) == true

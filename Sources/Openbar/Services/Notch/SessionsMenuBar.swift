@@ -191,7 +191,11 @@ final class SessionsMenuBar: ObservableObject {
     /// in Openbar, under the island's own rule (#167).
     private func sessionsChanged(_ sessions: [ClaudeSession]) {
         refreshItem()
-        let waiting = Dictionary(sessions.compactMap { session in
+        // Muted and hidden sessions, and quiet hours, don't pulse it or open the panel (#310).
+        let hours = SessionQuiet.Hours.load()
+        let waiting = Dictionary(sessions.filter {
+            SessionQuiet.mayInterrupt($0, permission: $0.phase == .waitingPermission, hours: hours)
+        }.compactMap { session in
             NotchSessionAttention.request(of: session).map { (session.id, $0) }
         }, uniquingKeysWith: { first, _ in first })
         let fresh = pulseAttention.sync(waiting, allowed: true)
@@ -269,7 +273,7 @@ final class SessionsMenuBar: ObservableObject {
         let header = NSMenuItem(title: text.menuBarWaiting(service.counts.waiting), action: nil, keyEquivalent: "")
         header.isEnabled = false
         menu.addItem(header)
-        let asks = SessionsMenuBarSupport.menuAsks(service.sessions) { service.displayName($0) }
+        let asks = SessionsMenuBarSupport.menuAsks(service.sessions.filter { !$0.isHidden }) { service.displayName($0) }
         if !asks.isEmpty { menu.addItem(.separator()) }
         for ask in asks {
             let entry = NSMenuItem(title: SessionsMenuBarSupport.menuTitle(ask.title), action: nil, keyEquivalent: "")

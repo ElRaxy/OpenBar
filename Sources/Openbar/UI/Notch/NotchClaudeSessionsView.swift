@@ -26,7 +26,7 @@ struct NotchClaudeSessionsView: View {
         return service.focusedSession
     }
 
-    private var queue: NotchPermissionQueue { NotchPermissionQueue(service.sessions) }
+    private var queue: NotchPermissionQueue { NotchPermissionQueue(service.listedSessions) }
 
     /// The session whose Clawd is being dressed, over its own page.
     private var dressing: ClaudeSession? {
@@ -48,7 +48,7 @@ struct NotchClaudeSessionsView: View {
             } else if let focused {
                 NotchClaudeSessionDetailView(session: focused, size: size)
                     .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
-            } else if service.sessions.isEmpty {
+            } else if service.sessions.isEmpty || (preview && service.listedSessions.isEmpty) {
                 NotchEmptyView(symbol: NotchModule.sessions.symbol, message: text.emptyTitle + "\n" + text.emptyDetail)
                     .notchBand(trailing: { newSessionButton })
                     .preference(key: NotchSessionsListHeightKey.self, value: NotchSessionsListHeightKey.empty)
@@ -114,14 +114,16 @@ struct NotchClaudeSessionsView: View {
                     }
                     if grouping == .none {
                         LazyVStack(spacing: 6) {
-                            ForEach(service.sessions) { session in row(session, now: context.date) }
+                            ForEach(service.listedSessions) { session in row(session, now: context.date) }
                         }
                         .padding(.bottom, 4)
                         .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.85),
-                                   value: service.sessions.map(\.id))
+                                   value: service.listedSessions.map(\.id))
                     } else {
                         grouped(now: context.date)
                     }
+                    // "3 hidden" and Show (#310).
+                    if !preview { NotchHiddenSessionsFooter(text: text).padding(.bottom, 4) }
                 }
                 // The menu bar's panel fits itself to the list (#331).
                 .background(GeometryReader { proxy in
@@ -145,12 +147,14 @@ struct NotchClaudeSessionsView: View {
             guard !preview else { return }
             service.focus(session.id)
         }
+        // Mute or hide it or its folder (#310).
+        .contextMenu { if !preview { NotchSessionQuietMenuItems(session: session, text: text) } }
     }
 
     /// The list in groups (#233): groups with someone waiting on top, each
     /// folding its rows away.
     private func grouped(now: Date) -> some View {
-        let groups = NotchSessionGroups.groups(service.sessions, by: grouping)
+        let groups = NotchSessionGroups.groups(service.listedSessions, by: grouping)
         let collapsed = Set(NotchSessionGroupStore.keys(collapsedRaw))
         let spring: Animation? = reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.85)
         return LazyVStack(alignment: .leading, spacing: 10) {
@@ -176,7 +180,7 @@ struct NotchClaudeSessionsView: View {
         }
         .padding(.bottom, 4)
         .animation(spring, value: groups.map(\.key))
-        .animation(spring, value: service.sessions.map(\.id))
+        .animation(spring, value: service.listedSessions.map(\.id))
     }
 
     /// Starts a session from here, where Claude Code is there to start one.
@@ -260,7 +264,8 @@ struct NotchClaudeSessionRow: View {
             }
             .buttonStyle(NotchButtonStyle(cornerRadius: 14, lifts: false))
             .focused($focused)
-            .accessibilityLabel([name, text.agent(session.provider), session.project,
+            .accessibilityLabel([name, session.quiet.map { $0.mode == .hide ? text.quietHidden : text.quietMuted },
+                                 text.agent(session.provider), session.project,
                                  NotchSessionGroups.branchLabel(session)?.full, text.phase(session.phase)]
                 .compactMap { $0 }.joined(separator: ", "))
             .accessibilityValue(NotchClaudeSessionFormat.activity(session, text: text, title: session.title != name, now: now))
@@ -299,9 +304,11 @@ struct NotchClaudeSessionRow: View {
             HStack(spacing: 5) {
                 Text(name)
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.95))
+                    .foregroundStyle(.white.opacity(session.quiet == nil ? 0.95 : 0.78))
                     .lineLimit(1)
                     .truncationMode(.tail)
+                // Beside the name: it says something of the session, not its timing (#310).
+                if let quiet = session.quiet { NotchSessionQuietMark(quiet: quiet, text: text) }
                 if session.background != nil { NotchClaudeBackgroundMark(text: text) }
                 if let alias = session.host.remoteAlias { NotchRemoteHostBadge(alias: alias) }
                 if let origin = session.origin { NotchClaudeOriginBadge(origin: origin, text: text) }

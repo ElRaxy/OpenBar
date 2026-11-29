@@ -690,6 +690,11 @@ struct ClaudeSession: Equatable, Identifiable {
     var served = false
     /// Permissions the island allowed without asking, newest last (#234).
     var letThrough: [ClaudeLetThrough] = []
+    /// Muted or hidden by the person, one session or its folder (#310).
+    var quiet: SessionQuiet.State? = nil
+
+    var isMuted: Bool { quiet?.mode == .mute }
+    var isHidden: Bool { quiet?.mode == .hide }
 
     /// Codex heard through its app-server, which the island answers and
     /// replies through; a Codex session heard through hooks is not (#236).
@@ -780,12 +785,13 @@ struct ClaudeSessionCounts: Equatable {
     }
 
     init(_ sessions: [ClaudeSession]) {
-        for session in sessions {
+        // A hidden session is not listed, and a muted one never counts as waiting (#310).
+        for session in sessions where !session.isHidden {
             if session.phase.isActive {
                 working += 1
                 if session.provider != .claude { workingOthers[session.provider, default: 0] += 1 }
             }
-            if session.phase.isWaiting { waiting += 1 }
+            if session.phase.isWaiting, session.quiet == nil { waiting += 1 }
             if session.phase == .limited { limited += 1 }
             if session.phase == .finished { finished += 1 }
         }
