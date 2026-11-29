@@ -140,7 +140,7 @@ export function SessionsStrip({ geometry, size }: { geometry: Geometry; size: Si
 
   const open = () => {
     const waiting = presentedSnapshot(useSessions.getState()).sessions.find(
-      (s) => s.permission || s.phase.startsWith("waiting"),
+      (s) => !s.quiet && (s.permission || s.phase.startsWith("waiting")),
     );
     const opened = useIsland.getState().activateActivity("sessions");
     if (opened && waiting) useSessions.getState().focus(waiting.id);

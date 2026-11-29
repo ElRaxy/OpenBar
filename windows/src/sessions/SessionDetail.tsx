@@ -61,6 +61,7 @@ import {
   WorktreeBar,
 } from "./Background";
 import { AutoMark, LetThroughList } from "./AutoMode";
+import { QuietButton, QuietMark } from "./QuietMenu";
 import { S } from "./strings";
 import { useSessions } from "./store";
 import { setPrefs } from "../shared/prefs";
@@ -265,6 +266,7 @@ export function SessionDetail({ session, enlarged = false }: { session: Session;
               {session.editor ? <EditorMark agent={PROVIDER_NAMES[session.provider]} editor={session.editor} /> : null}
               {session.accountLabel ? <AccountMark name={session.accountLabel} /> : null}
               {session.autoMode ? <AutoMark provider={session.provider} /> : null}
+              <QuietMark session={session} />
               <span className="s-tag" style={{ color, background: `color-mix(in srgb, ${color} 16%, transparent)` }}>
                 {session.project}
               </span>
@@ -274,6 +276,11 @@ export function SessionDetail({ session, enlarged = false }: { session: Session;
               <span className="s-secondary">{meta.join(" · ")}</span>
             </div>
           </div>
+          <QuietButton
+            session={session}
+            className="s-more is-page"
+            onHidden={() => useSessions.getState().focus(null)}
+          />
           {enlarged ? (
             <div className="s-reading-controls">
               <button

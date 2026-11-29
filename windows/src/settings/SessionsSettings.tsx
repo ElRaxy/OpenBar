@@ -31,6 +31,7 @@ const AWAY_MINUTES = [5, 10, 15, 30, 60];
 import { T } from "./strings";
 import { SessionSounds } from "./SessionSounds";
 import { SessionReminders } from "./SessionReminders";
+import { SessionQuiet } from "./SessionQuiet";
 import { SessionAutoMode } from "./SessionAutoMode";
 import { BatchApprovals } from "./BatchApprovals";
 import { DiagnosticsSubRow } from "./DiagnosticsDialog";
@@ -1009,6 +1010,7 @@ export function SessionsOptions() {
       ) : null}
       <SessionSounds prefs={prefs} set={set} />
       <SessionReminders prefs={prefs} set={set} />
+      <SessionQuiet prefs={prefs} set={set} />
       <SessionAutoMode prefs={prefs} set={set} />
       <BatchApprovals />
       <SubRow title={T.sessions.previews} caption={T.sessions.previewsCaption}>

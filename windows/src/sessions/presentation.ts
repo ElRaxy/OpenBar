@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import { isHidden } from "./quiet";
 import { codexServer, type Session, type Snapshot } from "./types";
 
 type AutoAllow = Record<string, boolean>;
@@ -18,13 +19,46 @@ export function hidesAutoApproval(session: Session, autoAllow: AutoAllow): boole
 }
 
 // Selectors must return stable references until their inputs change.
-const cache = new WeakMap<Snapshot, WeakMap<AutoAllow, Snapshot>>();
+interface Presented {
+  /** Every session, hidden ones too. */
+  all: Snapshot;
+  /** Without the ones the person hid (#310), as the list shows them. */
+  listed?: Snapshot;
+}
+const cache = new WeakMap<Snapshot, WeakMap<AutoAllow, Presented>>();
 
-/** Keep authoritative requests intact; present automatic approvals as blue work. */
-export function presentedSnapshot({ snapshot, autoAllow }: { snapshot: Snapshot; autoAllow: AutoAllow }): Snapshot {
+/**
+ * Keep authoritative requests intact; present automatic approvals as blue
+ * work. The sessions the person hid are left out unless `showHidden` asks.
+ */
+export function presentedSnapshot({
+  snapshot,
+  autoAllow,
+  showHidden = false,
+}: {
+  snapshot: Snapshot;
+  autoAllow: AutoAllow;
+  showHidden?: boolean;
+}): Snapshot {
   let byMode = cache.get(snapshot);
-  const cached = byMode?.get(autoAllow);
-  if (cached) return cached;
+  let entry = byMode?.get(autoAllow);
+  if (!entry) {
+    entry = { all: present(snapshot, autoAllow) };
+    if (!byMode) {
+      byMode = new WeakMap();
+      cache.set(snapshot, byMode);
+    }
+    byMode.set(autoAllow, entry);
+  }
+  if (showHidden) return entry.all;
+  if (!entry.listed) {
+    const sessions = entry.all.sessions.filter((session) => !isHidden(session));
+    entry.listed = sessions.length === entry.all.sessions.length ? entry.all : { ...entry.all, sessions };
+  }
+  return entry.listed;
+}
+
+function present(snapshot: Snapshot, autoAllow: AutoAllow): Snapshot {
   let hidden = 0;
   const sessions = snapshot.sessions.map((session) => {
     if (!hidesAutoApproval(session, autoAllow)) return session;
@@ -38,7 +72,7 @@ export function presentedSnapshot({ snapshot, autoAllow }: { snapshot: Snapshot;
       waitingFor: undefined,
     };
   });
-  const result = hidden
+  return hidden
     ? {
         ...snapshot,
         sessions,
@@ -50,10 +84,4 @@ export function presentedSnapshot({ snapshot, autoAllow }: { snapshot: Snapshot;
         },
       }
     : snapshot;
-  if (!byMode) {
-    byMode = new WeakMap();
-    cache.set(snapshot, byMode);
-  }
-  byMode.set(autoAllow, result);
-  return result;
 }

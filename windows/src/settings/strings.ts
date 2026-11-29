@@ -1087,6 +1087,52 @@ export const T = {
     get remindDuringDndCaption() {
       return t("windows.settings.sessions.remindDuringDndCaption");
     },
+    // #310: muted and hidden folders, and quiet hours.
+    get quietFolders() {
+      return t("windows.settings.sessions.quietFolders");
+    },
+    get quietFoldersCaption() {
+      return t("windows.settings.sessions.quietFoldersCaption");
+    },
+    get quietFoldersEmpty() {
+      return t("windows.settings.sessions.quietFoldersEmpty");
+    },
+    get quietAddFolder() {
+      return t("windows.settings.sessions.quietAddFolder");
+    },
+    get quietFolderPlaceholder() {
+      return t("windows.settings.sessions.quietFolderPlaceholder");
+    },
+    get quietRemove() {
+      return t("windows.settings.sessions.quietRemove");
+    },
+    get quietHours() {
+      return t("windows.settings.sessions.quietHours");
+    },
+    get quietHoursCaption() {
+      return t("windows.settings.sessions.quietHoursCaption");
+    },
+    get quietFrom() {
+      return t("windows.settings.sessions.quietFrom");
+    },
+    get quietTo() {
+      return t("windows.settings.sessions.quietTo");
+    },
+    get quietDays() {
+      return t("windows.settings.sessions.quietDays");
+    },
+    get quietAsksThrough() {
+      return t("windows.settings.sessions.quietAsksThrough");
+    },
+    get quietAsksThroughCaption() {
+      return t("windows.settings.sessions.quietAsksThroughCaption");
+    },
+    get quietFocus() {
+      return t("windows.settings.sessions.quietFocus");
+    },
+    get quietFocusCaption() {
+      return t("windows.settings.sessions.quietFocusCaption");
+    },
     // #234: sessions in their agent's no-ask mode, and Always proceed.
     get autoMode() {
       return t("windows.settings.sessions.autoMode");

@@ -4046,3 +4046,72 @@
     opacity: 0;
   }
 }
+
+/* Mute or hide a session or its folder (#310). */
+.s-more-slot {
+  flex: none;
+  display: inline-flex;
+  margin-left: 2px;
+}
+.s-more {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.6);
+  opacity: 0;
+  transition:
+    opacity 0.12s,
+    background-color 0.12s;
+}
+.s-row:hover .s-more,
+.s-row:focus-within .s-more,
+.s-more[aria-expanded="true"],
+.s-more.is-page {
+  opacity: 1;
+}
+.s-more:hover,
+.s-more[aria-expanded="true"] {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+.s-more.is-page {
+  flex: none;
+  align-self: flex-start;
+  width: 26px;
+  height: 26px;
+}
+.s-quiet-mark {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  color: rgba(255, 255, 255, 0.55);
+}
+.s-row.is-quiet .s-row-name {
+  opacity: 0.8;
+}
+.s-hidden-footer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px 4px;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.55);
+}
+.s-hidden-toggle {
+  margin-left: auto;
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.85);
+  font: inherit;
+  font-weight: 600;
+}
+.s-hidden-toggle:hover {
+  background: rgba(255, 255, 255, 0.18);
+}

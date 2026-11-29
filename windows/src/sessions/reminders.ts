@@ -182,6 +182,8 @@ export interface ReminderDeps {
   quiet(): Promise<{ locked: boolean; dnd: boolean | null } | undefined>;
   /** The lock the away watcher heard (#215). */
   locked(): boolean;
+  /** Quiet hours are on (#310): they wait, as for Do Not Disturb, and come when the hours end. */
+  held?(): boolean;
   terminalShown(ids: string[]): Promise<boolean | undefined>;
   play(sound: string, volume: number): unknown;
   present(waits: ReminderWait[]): unknown;
@@ -202,7 +204,7 @@ export class ReminderRunner {
   /** The waits reminded of, for tests and the log. */
   async check(): Promise<ReminderWait[]> {
     const { deps } = this;
-    if (this.checking || !deps.enabled() || deps.locked()) return [];
+    if (this.checking || !deps.enabled() || deps.locked() || deps.held?.()) return [];
     const settings = reminderSettings(deps.prefs());
     const due = this.reminders.due(deps.sessions(), settings, deps.now());
     if (due.length === 0) return [];

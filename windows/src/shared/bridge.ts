@@ -318,6 +318,8 @@ export const bridge = {
     open: (sessionId: string) => call<"opened" | "missing" | "detached">("sessions_open", { sessionId }),
     /** Attaches that tmux, zellij or Herdr in a new terminal window. */
     attach: (sessionId: string) => call<boolean>("sessions_attach", { sessionId }),
+    /** Mutes or hides one session, or with null lets it be heard again (#310). */
+    quiet: (sessionId: string, mode: "mute" | "hide" | null) => call<void>("sessions_quiet", { sessionId, mode }),
     /** Whether every one of these sessions shows in front in its own terminal tab (#210). */
     terminalShown: (sessionIds: string[]) => call<boolean>("sessions_terminal_shown", { sessionIds }),
     /** What went wrong, or null. */

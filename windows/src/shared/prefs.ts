@@ -120,6 +120,19 @@ export interface SessionPrefs extends SessionSoundPrefs {
   alwaysProceedCodex: boolean;
   alwaysProceedOpencode: boolean;
   alwaysProceedVibe: boolean;
+  /** Folders muted or hidden, with their worktrees and subfolders (#310). */
+  quietFolders: QuietFolder[];
+  /** Quiet hours (#310): no sounds and no island opening by itself between
+   * `quietFrom` and `quietTo` ("HH:MM", across midnight when later), on the
+   * days named (0 is Sunday) that the period starts. */
+  quietHours: boolean;
+  quietFrom: string;
+  quietTo: string;
+  quietDays: number[];
+  /** A permission ask still opens the island and plays its sound. */
+  quietAsksThrough: boolean;
+  /** Focus or Do Not Disturb counts as quiet hours too. */
+  quietFocus: boolean;
   /** The list as one column, or grouped by project or by agent (#233). */
   grouping: Grouping;
   /** Groups the person folded, by their key (sessions/groups.ts). */
@@ -140,6 +153,15 @@ export type Grouping = (typeof GROUPINGS)[number];
 
 export const PROGRESS_STYLES = ["ring", "dots", "bar"] as const;
 export type ProgressStyle = (typeof PROGRESS_STYLES)[number];
+
+/** A folder whose sessions are muted or hidden (#310; sessions/quiet.rs). */
+export interface QuietFolder {
+  /** Its project's path, on this PC or on `remote`. */
+  path: string;
+  /** The SSH alias, for a folder on another machine. */
+  remote?: string;
+  mode: "mute" | "hide";
+}
 
 /** What the person changed about one Claude account. */
 export interface ClaudeAccountSetting {
@@ -195,6 +217,13 @@ export const DEFAULT_SESSION_PREFS: SessionPrefs = {
   remindAfter: 5,
   remindEvery: 0,
   remindDuringDnd: false,
+  quietFolders: [],
+  quietHours: false,
+  quietFrom: "22:00",
+  quietTo: "08:00",
+  quietDays: [0, 1, 2, 3, 4, 5, 6],
+  quietAsksThrough: true,
+  quietFocus: false,
   autoRunClaude: true,
   autoRunCodex: true,
   alwaysProceedClaude: false,
@@ -497,7 +526,25 @@ function sessionPrefs(stored: unknown): SessionPrefs {
     ...resolveSessionSounds(stored),
   };
   sessions.collapsedGroups = stringList(sessions.collapsedGroups) ?? [];
+  sessions.quietFolders = quietFolders(sessions.quietFolders);
+  sessions.quietDays = [...new Set(sessions.quietDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort();
   return sessions;
+}
+
+/** Folders with a path and a known mode, each once. */
+function quietFolders(value: unknown): QuietFolder[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const folders: QuietFolder[] = [];
+  for (const entry of value) {
+    if (!isObject(entry) || typeof entry.path !== "string" || !entry.path.trim()) continue;
+    const remote = typeof entry.remote === "string" && entry.remote ? entry.remote : undefined;
+    const key = `${remote ?? ""}\n${entry.path}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    folders.push({ path: entry.path, ...(remote ? { remote } : {}), mode: entry.mode === "hide" ? "hide" : "mute" });
+  }
+  return folders;
 }
 
 function sectionSwitches(value: unknown): Partial<Record<ModuleId, boolean>> {

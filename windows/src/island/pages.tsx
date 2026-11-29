@@ -12,7 +12,7 @@ import { currentStripLimit } from "../sessions/stripLimit";
 import { useAgents } from "../agents/store";
 import { displayName, duration } from "../sessions/format";
 import { S } from "../sessions/strings";
-import type { SessionEvent } from "../sessions/types";
+import type { Session, SessionEvent } from "../sessions/types";
 import { geometryOf, modulesOf, useIsland } from "./store";
 import { configuredIdleContent } from "./idle";
 import { subscribeBattery } from "./battery";
@@ -43,6 +43,7 @@ import {
   type ReminderWait,
 } from "../sessions/reminders";
 import { hidesAutoApproval, presentedSnapshot } from "../sessions/presentation";
+import { isQuiet, mayInterrupt, quietNow, type Attention } from "../sessions/quiet";
 import { permissionQueue } from "../sessions/queue";
 import { MicrophoneStrip, subscribeMicrophone } from "../microphone/Microphone";
 import "../timer/register";
@@ -192,6 +193,13 @@ function presentSessionEvent(event: SessionEvent) {
   const session = sessions.snapshot.sessions.find((s) => s.id === event.id);
   if (!session) return;
   if (hidesAutoApproval(session, sessions.autoAllow)) return;
+  if (
+    !mayAttract(
+      session,
+      event.kind === "needsInput" ? "question" : event.kind === "finished" ? "finished" : "permission",
+    )
+  )
+    return;
   const island = useIsland.getState();
   const name = displayName(session, sessions.names[session.id]);
   if (!shown("sessions")) {
@@ -232,12 +240,43 @@ function presentSessionEvent(event: SessionEvent) {
   });
 }
 
+// Quiet hours (#310): Focus or Do Not Disturb is read now and then, only while
+// the person asked for it to count.
+let focusOn: boolean | null = null;
+function readFocus() {
+  const prefs = useSessions.getState().prefs;
+  if (!prefs.quietHours || !prefs.quietFocus) {
+    focusOn = null;
+    return;
+  }
+  void bridge.session
+    .quiet()
+    .then((q) => {
+      focusOn = q?.dnd ?? null;
+    })
+    .catch(() => {
+      focusOn = null;
+    });
+}
+readFocus();
+const focusTimer = setInterval(readFocus, 30_000);
+useSessions.subscribe((s, prev) => {
+  if (s.prefs.quietHours !== prev.prefs.quietHours || s.prefs.quietFocus !== prev.prefs.quietFocus) readFocus();
+});
+if (import.meta.hot) import.meta.hot.dispose(() => clearInterval(focusTimer));
+
+/** Whether this session may make a sound or open the island by itself now: not muted or hidden, and not in quiet hours. */
+function mayAttract(session: Session, kind: Attention): boolean {
+  return !isQuiet(session) && mayInterrupt(useSessions.getState().prefs, new Date(), focusOn, kind);
+}
+
 const sessionAttention = new DeferredSessionAttention(
   async () => (await bridge.attention.current()).canAutoPresent,
   (event) => {
     const session = useSessions.getState().snapshot.sessions.find((s) => s.id === event.id);
     if (!session || !session.phase.startsWith("waiting")) return undefined;
     if (hidesAutoApproval(session, useSessions.getState().autoAllow)) return undefined;
+    if (!mayAttract(session, event.kind === "needsInput" ? "question" : "permission")) return undefined;
     return session.permission?.requestId ?? `${session.phase}:${session.phaseSince}`;
   },
   presentSessionEvent,
@@ -245,7 +284,7 @@ const sessionAttention = new DeferredSessionAttention(
 function syncPendingSessions() {
   const events: SessionEvent[] = useSessions
     .getState()
-    .snapshot.sessions.filter((session) => session.phase.startsWith("waiting"))
+    .snapshot.sessions.filter((session) => session.phase.startsWith("waiting") && !isQuiet(session))
     .map((session) =>
       session.phase === "waitingInput"
         ? { kind: "needsInput", id: session.id }
@@ -286,6 +325,7 @@ const soundQueue = new SessionSoundQueue(
       current: (event) => {
         const session = s.snapshot.sessions.find((row) => row.id === event.session);
         if (!session) return false;
+        if (!mayAttract(session, event.kind)) return false;
         if (event.kind === "started") return true;
         if (event.kind === "permission" || event.kind === "question") {
           return (
@@ -386,11 +426,13 @@ async function presentReminder(waits: ReminderWait[]) {
 const reminders = new ReminderRunner({
   sessions: () => {
     const s = useSessions.getState();
-    return s.snapshot.sessions.filter((session) => !hidesAutoApproval(session, s.autoAllow));
+    return s.snapshot.sessions.filter((session) => !hidesAutoApproval(session, s.autoAllow) && !isQuiet(session));
   },
   prefs: () => useSessions.getState().prefs,
   enabled: sessionsFollowed,
   quiet: () => bridge.session.quiet(),
+  // Quiet hours hold reminders back, whatever Do Not Disturb allows (#310).
+  held: () => quietNow(useSessions.getState().prefs, new Date(), focusOn),
   locked: () => awayState.locked,
   terminalShown: bridge.sessions.terminalShown,
   play: (sound, volume) => bridge.sound.play(sound, volume),
