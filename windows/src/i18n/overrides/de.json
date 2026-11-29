@@ -1105,5 +1105,11 @@
   "windows.rss.errorDuplicate": "Dieser Feed ist schon in der Liste",
   "windows.rss.errorAddress": "Gib eine Webadresse ein",
   "windows.rss.errorOPML": "In dieser Datei sind keine Feeds",
-  "windows.rss.unread": "Ungelesen"
+  "windows.rss.unread": "Ungelesen",
+  "windows.sessions.contextLabel": "Kontext",
+  "windows.sessions.contextFull": "Kontext zu %@ % voll",
+  "windows.sessions.contextSoon": "%@ komprimiert dieses Gespräch bald",
+  "windows.sessions.compactedAt": "Komprimiert um %@",
+  "windows.settings.sessions.contextUse": "Kontextnutzung anzeigen",
+  "windows.settings.sessions.contextUseCaption": "Ein kleiner Ring an jeder Sitzung zeigt, wie voll ihr Gespräch ist, und wird gelb und dann rot, bevor der Agent es komprimiert."
 }

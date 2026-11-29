@@ -1105,5 +1105,11 @@
   "windows.rss.errorDuplicate": "此訂閱來源已在列表中",
   "windows.rss.errorAddress": "請輸入網址",
   "windows.rss.errorOPML": "此檔案中沒有訂閱來源",
-  "windows.rss.unread": "未讀"
+  "windows.rss.unread": "未讀",
+  "windows.sessions.contextLabel": "上下文",
+  "windows.sessions.contextFull": "上下文已用 %@%",
+  "windows.sessions.contextSoon": "%@ 即將壓縮這段對話",
+  "windows.sessions.compactedAt": "已於 %@ 壓縮",
+  "windows.settings.sessions.contextUse": "顯示上下文用量",
+  "windows.settings.sessions.contextUseCaption": "每個工作階段上的小圓環顯示對話有多滿，在代理壓縮之前會先變成琥珀色，再變成紅色。"
 }

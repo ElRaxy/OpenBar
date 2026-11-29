@@ -56,6 +56,7 @@ pub fn waiting(round: u64, home: &str, t: Time) -> Session {
         tasks: None,
         tokens: Tokens::default(),
         cost: 0.0,
+        context: None,
         title: None,
         last_text: None,
         hooked: true,

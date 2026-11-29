@@ -1105,5 +1105,11 @@
   "windows.rss.errorDuplicate": "Tento kanál už je v zozname",
   "windows.rss.errorAddress": "Zadajte webovú adresu",
   "windows.rss.errorOPML": "V tomto súbore nie sú žiadne kanály",
-  "windows.rss.unread": "Neprečítané"
+  "windows.rss.unread": "Neprečítané",
+  "windows.sessions.contextLabel": "Kontext",
+  "windows.sessions.contextFull": "Kontext zaplnený na %@ %",
+  "windows.sessions.contextSoon": "%@ čoskoro skomprimuje túto konverzáciu",
+  "windows.sessions.compactedAt": "Skomprimované o %@",
+  "windows.settings.sessions.contextUse": "Zobraziť využitie kontextu",
+  "windows.settings.sessions.contextUseCaption": "Malý kruh pri každej relácii ukazuje, ako plná je jej konverzácia, a pred skomprimovaním agentom zožltne a potom očervenie."
 }

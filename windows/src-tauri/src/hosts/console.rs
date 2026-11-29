@@ -19,7 +19,7 @@ use windows::Win32::Storage::FileSystem::{
 };
 use windows::Win32::System::Console::{
     AttachConsole, FreeConsole, GetConsoleTitleW, GetConsoleWindow, INPUT_RECORD, INPUT_RECORD_0,
-    KEY_EVENT, KEY_EVENT_RECORD, KEY_EVENT_RECORD_0, WriteConsoleInputW,
+    KEY_EVENT, KEY_EVENT_RECORD, KEY_EVENT_RECORD_0, SetConsoleTitleW, WriteConsoleInputW,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_DOWN, VK_ESCAPE, VK_RETURN, VK_SPACE, VK_TAB,
@@ -56,6 +56,9 @@ pub enum Action {
     Window,
     /// Prints that window, then the console's title on the next line (#210).
     Tab,
+    /// Names the console `title` and prints the title it had: Alacritty shows
+    /// a console's title on its window, which tells its windows apart (#326).
+    Title { title: String },
 }
 
 /// Runs the helper for claude process `pid` and returns what it printed.
@@ -74,7 +77,11 @@ pub fn run_helper(pid: u32, action: Action) -> Result<String, String> {
     }
     let images = match &action {
         Action::Type { images, .. } => images.len(),
-        Action::Window | Action::Tab | Action::Key { .. } | Action::Press { .. } => 0,
+        Action::Window
+        | Action::Tab
+        | Action::Title { .. }
+        | Action::Key { .. }
+        | Action::Press { .. } => 0,
     };
     let deadline = Instant::now() + Duration::from_secs_f64(6.0 + 1.5 * images as f64);
     loop {
@@ -121,14 +128,15 @@ fn helper(pid: u32, action: Action) -> windows::core::Result<String> {
         AttachConsole(pid)?;
         let result = match action {
             Action::Window => Ok((console_window().0 as isize).to_string()),
-            Action::Tab => {
-                let mut title = [0u16; 1024];
-                let len = GetConsoleTitleW(&mut title) as usize;
-                Ok(format!(
-                    "{}\n{}",
-                    console_window().0 as isize,
-                    String::from_utf16_lossy(&title[..len.min(title.len())])
-                ))
+            Action::Tab => Ok(format!(
+                "{}\n{}",
+                console_window().0 as isize,
+                console_title()
+            )),
+            Action::Title { title } => {
+                let old = console_title();
+                let wide: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+                SetConsoleTitleW(windows::core::PCWSTR(wide.as_ptr())).map(|_| old)
             }
             Action::Key { interrupt } => press(interrupt).map(|_| String::new()),
             Action::Press { key } => press_key(&key).map(|_| String::new()),
@@ -146,6 +154,13 @@ fn helper(pid: u32, action: Action) -> windows::core::Result<String> {
         let _ = FreeConsole();
         result
     }
+}
+
+/// The attached console's title.
+unsafe fn console_title() -> String {
+    let mut title = [0u16; 1024];
+    let len = unsafe { GetConsoleTitleW(&mut title) } as usize;
+    String::from_utf16_lossy(&title[..len.min(title.len())])
 }
 
 /// The window that shows the attached console. Under Windows Terminal the
@@ -261,6 +276,69 @@ pub fn raise_host_window(pids: &[u32], cwd: &str) -> bool {
         }
     }
     false
+}
+
+/// Alacritty's window that shows the console of claude process `pid` (#326),
+/// among the windows of the processes above it. One Alacritty process owns
+/// every window, a window shows one console, and the window's title is the
+/// console's. The only window, else the one bearing the console's title when
+/// no other does; else the console is named with a mark for a moment, the
+/// window bearing it is the one, and the console gets its title back.
+pub fn alacritty_window(pid: u32, pids: &[u32]) -> Option<isize> {
+    let windows = host_windows(pids);
+    if windows.len() == 1 {
+        return Some(windows[0].0);
+    }
+    if windows.is_empty() {
+        return None;
+    }
+    let out = run_helper(pid, Action::Tab).ok()?;
+    let (_, title) = out.split_once('\n')?;
+    if let Some(window) = super::only_titled(&windows, title) {
+        return Some(window);
+    }
+    let mark = format!(
+        "openbar-{:x}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    );
+    let old = run_helper(
+        pid,
+        Action::Title {
+            title: mark.clone(),
+        },
+    )
+    .ok()?;
+    let deadline = Instant::now() + Duration::from_millis(800);
+    let found = loop {
+        if let Some(window) = super::only_titled(&host_windows(pids), &mark) {
+            break Some(window);
+        }
+        if Instant::now() > deadline {
+            break None;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let _ = run_helper(pid, Action::Title { title: old });
+    found
+}
+
+/// Whether the session's Alacritty window is the one in front (#210); None
+/// when it can't be told apart.
+pub fn alacritty_shown(pid: u32, pids: &[u32]) -> Option<bool> {
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    let front = unsafe { GetForegroundWindow() };
+    if front.0.is_null() || unsafe { IsIconic(front) }.as_bool() {
+        return Some(false);
+    }
+    let mut owner = 0;
+    unsafe { GetWindowThreadProcessId(front, Some(&mut owner)) };
+    if !pids.contains(&owner) {
+        return Some(false);
+    }
+    let window = alacritty_window(pid, pids)?;
+    Some(window == front.0 as isize)
 }
 
 /// Title fallback is confined to candidate hosts, never an arbitrary browser

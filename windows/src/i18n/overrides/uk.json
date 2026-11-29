@@ -1105,5 +1105,11 @@
   "windows.rss.errorDuplicate": "Ця стрічка вже є в списку",
   "windows.rss.errorAddress": "Введіть веб-адресу",
   "windows.rss.errorOPML": "У цьому файлі немає стрічок",
-  "windows.rss.unread": "Не прочитано"
+  "windows.rss.unread": "Не прочитано",
+  "windows.sessions.contextLabel": "Контекст",
+  "windows.sessions.contextFull": "Контекст заповнено на %@%",
+  "windows.sessions.contextSoon": "%@ незабаром стисне цю розмову",
+  "windows.sessions.compactedAt": "Стиснуто о %@",
+  "windows.settings.sessions.contextUse": "Показувати заповнення контексту",
+  "windows.settings.sessions.contextUseCaption": "Невелике кільце біля кожної сесії показує, наскільки заповнена розмова, і стає жовтим, а потім червоним, перш ніж агент її стисне."
 }

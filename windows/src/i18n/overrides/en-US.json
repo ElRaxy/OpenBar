@@ -1105,5 +1105,11 @@
   "windows.rss.errorDuplicate": "This feed is already on the list",
   "windows.rss.errorAddress": "Enter a web address",
   "windows.rss.errorOPML": "No feeds found in this file",
-  "windows.rss.unread": "Unread"
+  "windows.rss.unread": "Unread",
+  "windows.sessions.contextLabel": "Context",
+  "windows.sessions.contextFull": "Context %@% full",
+  "windows.sessions.contextSoon": "%@ will compact this conversation soon",
+  "windows.sessions.compactedAt": "Compacted %@",
+  "windows.settings.sessions.contextUse": "Show context use",
+  "windows.settings.sessions.contextUseCaption": "A small ring on each session shows how full its conversation is, and turns amber and then red before the agent compacts it."
 }

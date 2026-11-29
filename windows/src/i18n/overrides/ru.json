@@ -1105,5 +1105,11 @@
   "windows.rss.errorDuplicate": "Эта лента уже в списке",
   "windows.rss.errorAddress": "Введите веб-адрес",
   "windows.rss.errorOPML": "В этом файле нет лент",
-  "windows.rss.unread": "Не прочитано"
+  "windows.rss.unread": "Не прочитано",
+  "windows.sessions.contextLabel": "Контекст",
+  "windows.sessions.contextFull": "Контекст заполнен на %@%",
+  "windows.sessions.contextSoon": "%@ скоро сожмёт этот разговор",
+  "windows.sessions.compactedAt": "Сжато в %@",
+  "windows.settings.sessions.contextUse": "Показывать заполнение контекста",
+  "windows.settings.sessions.contextUseCaption": "Небольшое кольцо у каждой сессии показывает, насколько заполнен разговор, и становится жёлтым, а затем красным до того, как агент его сожмёт."
 }

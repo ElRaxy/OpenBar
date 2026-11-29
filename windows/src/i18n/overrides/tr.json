@@ -1105,5 +1105,11 @@
   "windows.rss.errorDuplicate": "Bu akış zaten listede",
   "windows.rss.errorAddress": "Bir web adresi girin",
   "windows.rss.errorOPML": "Bu dosyada akış bulunamadı",
-  "windows.rss.unread": "Okunmadı"
+  "windows.rss.unread": "Okunmadı",
+  "windows.sessions.contextLabel": "Bağlam",
+  "windows.sessions.contextFull": "Bağlam %@% dolu",
+  "windows.sessions.contextSoon": "%@ bu konuşmayı yakında sıkıştıracak",
+  "windows.sessions.compactedAt": "%@ saatinde sıkıştırıldı",
+  "windows.settings.sessions.contextUse": "Bağlam kullanımını göster",
+  "windows.settings.sessions.contextUseCaption": "Her oturumdaki küçük halka konuşmanın ne kadar dolduğunu gösterir ve ajan sıkıştırmadan önce önce sarıya, sonra kırmızıya döner."
 }

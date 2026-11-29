@@ -1105,5 +1105,11 @@
   "windows.rss.errorDuplicate": "このフィードはすでにリストにあります",
   "windows.rss.errorAddress": "Webアドレスを入力してください",
   "windows.rss.errorOPML": "このファイルにフィードはありません",
-  "windows.rss.unread": "未読"
+  "windows.rss.unread": "未読",
+  "windows.sessions.contextLabel": "コンテキスト",
+  "windows.sessions.contextFull": "コンテキスト使用量 %@%",
+  "windows.sessions.contextSoon": "%@ はまもなくこの会話を圧縮します",
+  "windows.sessions.compactedAt": "%@ に圧縮",
+  "windows.settings.sessions.contextUse": "コンテキスト使用量を表示",
+  "windows.settings.sessions.contextUseCaption": "各セッションの小さなリングで会話の埋まり具合を示し、エージェントが圧縮する前に黄色、さらに赤に変わります。"
 }

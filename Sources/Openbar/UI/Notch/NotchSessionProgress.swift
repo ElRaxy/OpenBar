@@ -355,3 +355,81 @@ private struct NotchTaskSpinner: View {
             }
     }
 }
+
+// MARK: Context use (#308)
+
+extension ClaudeContextUse {
+    static let warnTint = Color(red: 0.96, green: 0.72, blue: 0.24)
+    static let dangerTint = Color(red: 1, green: 0.42, blue: 0.37)
+
+    static func tint(_ level: Level) -> Color {
+        switch level {
+        case .ok: .white.opacity(0.5)
+        case .warn: warnTint
+        case .danger: dangerTint
+        }
+    }
+}
+
+/// How full a session's context is: a small ring beside the model on its
+/// row. Nothing is drawn where there is no figure or no limit.
+struct NotchContextRing: View {
+    let context: ClaudeContextUse
+    var text: NotchClaudeSessionStrings = .enUS
+    @AppStorage(DefaultsKey.notchSessionsContextUse) private var shown = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        if shown, let share = context.share {
+            let tint = ClaudeContextUse.tint(ClaudeContextUse.level(share))
+            let label = text.contextFull(Int((share * 100).rounded()))
+            ZStack {
+                Circle().stroke(.white.opacity(0.13), lineWidth: 1.6)
+                Circle()
+                    .trim(from: 0, to: share)
+                    .stroke(tint, style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+            .frame(width: 10, height: 10)
+            .padding(1)
+            .animation(reduceMotion ? nil : .spring(response: 0.6, dampingFraction: 0.85), value: share)
+            .help(label)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(label)
+        }
+    }
+}
+
+/// On the session's page: the figures, a warning near the limit, and when the
+/// conversation was last compacted.
+struct NotchContextNote: View {
+    let session: ClaudeSession
+    var text: NotchClaudeSessionStrings = .enUS
+    @AppStorage(DefaultsKey.notchSessionsContextUse) private var shown = true
+
+    var body: some View {
+        if shown, let context = session.context, let share = context.share, let figures = context.figures {
+            let level = ClaudeContextUse.level(share)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 10) {
+                    (Text(text.contextLabel).fontWeight(.semibold)
+                        .foregroundColor(level == .ok ? .white.opacity(0.8) : ClaudeContextUse.tint(level))
+                     + Text(" " + figures))
+                    if let at = context.compactedAt {
+                        Text(text.compactedAt(at.formatted(date: .omitted, time: .shortened)))
+                    }
+                }
+                .lineLimit(1)
+                // The warning gets a line of its own, so it is never cut short.
+                if level == .danger {
+                    Text(text.contextSoon(session.provider.displayName))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .font(.system(size: 11))
+            .monospacedDigit()
+            .foregroundStyle(.white.opacity(0.55))
+            .accessibilityElement(children: .combine)
+        }
+    }
+}

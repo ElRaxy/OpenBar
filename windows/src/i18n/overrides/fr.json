@@ -1105,5 +1105,11 @@
   "windows.rss.errorDuplicate": "Ce flux est déjà dans la liste",
   "windows.rss.errorAddress": "Saisissez une adresse web",
   "windows.rss.errorOPML": "Aucun flux dans ce fichier",
-  "windows.rss.unread": "Non lu"
+  "windows.rss.unread": "Non lu",
+  "windows.sessions.contextLabel": "Contexte",
+  "windows.sessions.contextFull": "Contexte rempli à %@ %",
+  "windows.sessions.contextSoon": "%@ va bientôt compacter cette conversation",
+  "windows.sessions.compactedAt": "Compactée à %@",
+  "windows.settings.sessions.contextUse": "Afficher l’usage du contexte",
+  "windows.settings.sessions.contextUseCaption": "Un petit anneau sur chaque session montre à quel point sa conversation est pleine, et passe à l’orange puis au rouge avant que l’agent ne la compacte."
 }

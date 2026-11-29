@@ -353,6 +353,7 @@ pub fn terminal_id(host: HostKind, name: Option<&str>) -> Option<&'static str> {
         HostKind::Zellij => "zellij",
         HostKind::Herdr => "herdr",
         HostKind::Kitty => "kitty",
+        HostKind::Alacritty => "alacritty",
         HostKind::Background => "background",
         HostKind::Remote => "remote",
         HostKind::Jetbrains => "jetbrains",

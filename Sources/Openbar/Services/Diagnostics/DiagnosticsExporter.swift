@@ -167,6 +167,7 @@ enum DiagnosticsExporter {
             ("previews", DefaultsKey.notchSessionsContentPreview), ("liveActivity", DefaultsKey.notchSessionsLiveActivity),
             ("autoExpand", DefaultsKey.notchSessionsAutoExpand), ("buddies", DefaultsKey.notchSessionsBuddies),
             ("limits", DefaultsKey.notchSessionsLimits), ("awayCard", DefaultsKey.notchSessionsAwayCard),
+            ("contextUse", DefaultsKey.notchSessionsContextUse),
             ("voiceReplies", DefaultsKey.notchSessionsVoiceReplies), ("waitingSound", DefaultsKey.notchSessionsWaitingSound),
             ("remoteHosts", DefaultsKey.notchSessionsRemoteHostsEnabled),
             ("containers", DefaultsKey.notchSessionsContainersEnabled),

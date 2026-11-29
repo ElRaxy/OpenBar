@@ -10,6 +10,7 @@ enum ClaudeSessionReaderTests {
         suite.run("sessions config folders") { configHomes(suite) }
         suite.run("sessions transcript") { transcript(suite) }
         suite.run("sessions progress, effort and edits") { progress(suite) }
+        suite.run("sessions context use") { context(suite) }
         suite.run("sessions prompt images") { promptImages(suite) }
         suite.run("sessions hosts") { hosts(suite) }
     }
@@ -352,6 +353,37 @@ enum ClaudeSessionReaderTests {
 
     /// #215: the reasoning level, a TodoWrite list, the lines an edit changed
     /// and a turn an API error stopped.
+    static func context(_ suite: TestSuite) {
+        let reply = #"{"type":"assistant","isSidechain":false,"timestamp":"2026-11-14T10:00:00Z","message":{"model":"claude-opus-5-5","content":[],"stop_reason":"tool_use","usage":{"input_tokens":2,"cache_creation_input_tokens":48651,"cache_read_input_tokens":28058,"output_tokens":900}}}"#
+        let used = { (lines: [String], path: String) in
+            parse(lines, previews: false, path: path).compactMap { if case .context(let used) = $0 { used } else { nil } }
+        }
+        suite.expect(used([reply], "/x/projects/p/s1.jsonl") == [76711], "input plus both cache counts, never the output")
+        suite.expect(used([reply.replacingOccurrences(of: #""isSidechain":false"#, with: #""isSidechain":true"#)], "/x/projects/p/s1.jsonl").isEmpty,
+                     "a sidechain reply is another conversation's context")
+        suite.expect(used([reply], "/x/projects/p/s1/subagents/agent-a7.jsonl").isEmpty, "a subagent never moves the parent's figure")
+        let noUsage = reply.replacingOccurrences(of: #""usage":{"input_tokens":2,"cache_creation_input_tokens":48651,"cache_read_input_tokens":28058,"output_tokens":900}"#,
+                                                 with: #""usage":null"#)
+        suite.expect(used([noUsage], "/x/projects/p/s1.jsonl").isEmpty, "a reply without usage says nothing, not zero")
+        let synthetic = reply.replacingOccurrences(of: "claude-opus-5-5", with: "<synthetic>")
+        suite.expect(used([synthetic], "/x/projects/p/s1.jsonl").isEmpty, "a line no model wrote says nothing")
+
+        let boundary = { (trigger: String) in
+            #"{"isSidechain":false,"type":"system","subtype":"compact_boundary","content":"Conversation compacted","compactMetadata":{"trigger":"\#(trigger)","preTokens":370643,"postTokens":16798},"timestamp":"2026-11-05T22:45:55.432Z","sessionId":"s1"}"#
+        }
+        let compactions = { (line: String) in
+            parse([line], previews: false).filter { if case .compacted = $0 { true } else { false } }
+        }
+        suite.expect(compactions(boundary("auto")) == [.compacted(at: AgentLogParser.timestamp("2026-11-05T22:45:55.432Z")!,
+                                                                  before: 370643, after: 16798, auto: true)],
+                     "a compaction says what it kept and where it fired")
+        suite.expect(compactions(boundary("manual")).first == .compacted(at: AgentLogParser.timestamp("2026-11-05T22:45:55.432Z")!,
+                                                                         before: 370643, after: 16798, auto: false),
+                     "/compact is a compaction, but not where the agent fires by itself")
+        suite.expect(compactions(boundary("auto").replacingOccurrences(of: #""isSidechain":false"#, with: #""isSidechain":true"#)).isEmpty,
+                     "a sidechain's compaction is not the session's")
+    }
+
     static func progress(_ suite: TestSuite) {
         let effort = #"{"type":"assistant","isSidechain":false,"effort":"high","perTurnEffort":"xhigh","timestamp":"2026-11-14T10:00:00Z","message":{"model":"claude-opus-5-5","content":[],"stop_reason":"tool_use"}}"#
         suite.expect(parse([effort], previews: false).contains(.effort("xhigh")), "the turn's own level wins over the session's")
@@ -671,7 +703,7 @@ enum ClaudeSessionReaderTests {
                      == .kitty(window: 1, socket: "unix:/tmp/vs-kitty-63317"), "kitty is kitty even with an editor's TERM_PROGRAM")
         suite.expect(ClaudeSessionHosts.classify(bundle: "com.microsoft.VSCode", tty: "/dev/ttys033", port: nil,
                                                  environment: ["TERM_PROGRAM": "vscode", "TERM": "alacritty"])
-                     == .app("org.alacritty")
+                     == .alacritty(tty: "/dev/ttys033")
                      && ClaudeSessionHosts.classify(bundle: "com.apple.Terminal", tty: "/dev/ttys033", port: nil,
                                                     environment: ["TERM_PROGRAM": "Apple_Terminal", "TERM": "xterm-ghostty"])
                      == .ghostty(tty: "/dev/ttys033"), "Alacritty and Ghostty are told by their TERM too")

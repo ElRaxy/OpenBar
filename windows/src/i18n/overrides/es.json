@@ -1105,5 +1105,11 @@
   "windows.rss.errorDuplicate": "Este feed ya está en la lista",
   "windows.rss.errorAddress": "Escribe una dirección web",
   "windows.rss.errorOPML": "No hay feeds en este archivo",
-  "windows.rss.unread": "No leído"
+  "windows.rss.unread": "No leído",
+  "windows.sessions.contextLabel": "Contexto",
+  "windows.sessions.contextFull": "Contexto lleno al %@ %",
+  "windows.sessions.contextSoon": "%@ compactará pronto esta conversación",
+  "windows.sessions.compactedAt": "Compactada a las %@",
+  "windows.settings.sessions.contextUse": "Mostrar el uso del contexto",
+  "windows.settings.sessions.contextUseCaption": "Un pequeño anillo en cada sesión muestra lo llena que está su conversación y pasa a ámbar y luego a rojo antes de que el agente la compacte."
 }

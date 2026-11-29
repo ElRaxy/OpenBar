@@ -242,6 +242,13 @@ enum ClaudeBackgroundSessionTests {
         suite.expect(NewSessionModels.claude(defaultName: "Default", current: "sonnet", catalog: catalog).first?.detail == "Sonnet 6",
                      "the setting wins over the catalog's state")
         suite.expect(NewSessionModels.claudeCatalog([]) == nil && NewSessionModels.claudeCatalog([json("[]")]) == nil, "no catalog")
+        // Each model's context window (#308).
+        let windows = NewSessionModels.claudeCatalog([json(#"{"catalog":{"config":{"models":[{"id":"claude-opus-5-5","name":"Opus 5.5","runtime":{"max_input_tokens":1000000}},{"id":"claude-haiku-4-5-20251001","name":"Haiku 4.5","runtime":{"max_input_tokens":200000}},{"id":"claude-sonnet-5","name":"Sonnet 5"},{"id":"claude-odd","name":"Odd","runtime":{"max_input_tokens":0}}]}}}"#)])
+        suite.expect(windows?.window(of: "claude-opus-5-5") == 1_000_000 && windows?.window(of: "claude-opus-5-5[1m]") == 1_000_000,
+                     "a model's window, a [1m] spelling too")
+        suite.expect(windows?.window(of: "claude-haiku-4-5-20251001-v2") == 200_000, "a longer id of a listed model")
+        suite.expect(windows?.window(of: "claude-sonnet-5") == nil && windows?.window(of: "claude-odd") == nil
+                     && windows?.window(of: "gpt-6") == nil, "none listed, none guessed")
         suite.expect(NewSessionModels.claudeSetting(json(#"{"model":"sonnet","env":{}}"#)) == "sonnet", "settings name a model")
         suite.expect(NewSessionModels.claudeSetting(json(#"{"model":""}"#)) == nil, "an empty one is none")
         suite.expect(NewSessionModels.claudeSetting(json("not json")) == nil, "a broken file is none")

@@ -2727,11 +2727,32 @@ final class ClaudeSessionService: ObservableObject {
         }
     }
 
+    /// Claude Code's model catalog of each config folder in use, and when it
+    /// was last read, for each model's context window (#308).
+    private var contextCatalogs: [String: (read: Date, catalog: NewSessionModels.ClaudeCatalog?)] = [:]
+    /// How long a catalog read is kept before the folder is read again.
+    private static let catalogFresh: TimeInterval = 60
+
+    /// How full a Claude session's context is, against its model's window
+    /// from the catalog Claude Code keeps in the config folder it runs under.
+    /// A session on a host has no catalog here, so it shows no ring.
+    private func withContextWindow(_ session: ClaudeSession, now: Date) -> ClaudeSession {
+        guard let context = session.context, session.host.remoteAlias == nil else { return session }
+        let key = session.account ?? ""
+        if contextCatalogs[key].map({ now.timeIntervalSince($0.read) > Self.catalogFresh || $0.read > now }) ?? true {
+            let files = NewSessionModels.claudeCatalogFiles(configHome: session.account)
+            contextCatalogs[key] = (now, NewSessionModels.claudeCatalog(files))
+        }
+        var session = session
+        session.context = context.with(window: session.model.flatMap { contextCatalogs[key]?.catalog?.window(of: $0) })
+        return session
+    }
+
     private func publish(now: Date) {
         let snapshot = engine.snapshot(now: now)
         // The Code tab's sessions follow the Claude app's switch (#246).
         let claude = snapshot.sessions.filter { desktopShown || $0.origin != .desktop }
-            .map { agentColors.decorate($0, now: now) }
+            .map { withContextWindow(agentColors.decorate($0, now: now), now: now) }
         let fromCowork = coworkRows
         coworkRows.events = []
         let fromCodex = codex?.snapshot(now: now, previews: engine.policy.previews) ?? (sessions: [], events: [])
@@ -2934,6 +2955,19 @@ extension ClaudeSessionHosts {
                 host = .tmux(target)
             }
         }
+        // Alacritty on the Mac rarely has its own TERM (its terminfo isn't
+        // installed with it), and one started from another terminal or an
+        // editor's keeps that one's TERM_PROGRAM, bundle identifier and pane
+        // variables: its own variable and the nearest app above the session
+        // tell (#326). A multiplexer inside it stays the inner terminal.
+        if environment[ClaudeAlacritty.windowVariable] != nil, let device {
+            switch host {
+            case .tmux, .zellij, .herdr, .background, .remote, .alacritty:
+                break
+            default:
+                if ClaudeAlacritty.app(above: pid) != nil { return .alacritty(tty: device) }
+            }
+        }
         return host
     }
 }
@@ -3019,6 +3053,14 @@ enum ClaudeHostFocus {
             // Without remote control kitty can only come forward as a whole.
             if let socket { _ = ClaudeKitty.focus(window: window, pid: pid, socket: socket) }
             return activate(ClaudeTerminalApps.kitty, window: nil)
+        case .alacritty(let tty):
+            // Its own window; without Accessibility, or when the window can't
+            // be told apart, the app as a whole.
+            if ClaudeAlacritty.focus(pid: pid, tty: tty) { return true }
+            guard let app = ClaudeAlacritty.app(above: pid).flatMap(NSRunningApplication.init(processIdentifier:)) else {
+                return activate(ClaudeTerminalApps.alacritty, window: nil)
+            }
+            return DispatchQueue.main.sync { app.activate() }
         case .ide(let bundle, let port):
             let ide = ClaudeIDE.find(bundle) ?? ClaudeIDE(bundle: bundle, name: bundle)
             let folders = port.map { ClaudeIDELock.folders(port: $0, homes: homes) } ?? []
@@ -3207,6 +3249,8 @@ enum ClaudeTerminalReply {
             return ClaudeWezTerm.send(steps, pane: pane, socket: socket, tty: ClaudeSessionHosts.tty(of: session.pid))
         case .kitty(let window, let socket?):
             return ClaudeKitty.send(steps, window: window, pid: session.pid, socket: socket)
+        case .alacritty(let tty):
+            return ClaudeAlacritty.send(steps, pid: session.pid, tty: tty)
         case .jetbrains:
             // The plugin types the steps as they are, a hook agent's later return included.
             guard let shell = ClaudeTerminalBridge.shell(of: session.pid) else { return .unreachable }
@@ -3241,6 +3285,8 @@ enum ClaudeTerminalReply {
             return ClaudeWezTerm.send(steps, pane: pane, socket: socket, tty: ClaudeSessionHosts.tty(of: session.pid))
         case .kitty(let window, let socket?):
             return ClaudeKitty.send(steps, window: window, pid: session.pid, socket: socket)
+        case .alacritty(let tty):
+            return ClaudeAlacritty.send(steps, pid: session.pid, tty: tty)
         case .jetbrains:
             guard let shell = ClaudeTerminalBridge.shell(of: session.pid) else { return .unreachable }
             return ClaudeTerminalBridge.steps(steps, shell: shell, folder: ClaudeTerminalBridge.folder()) ? nil : .unreachable

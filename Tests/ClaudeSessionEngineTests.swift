@@ -11,6 +11,7 @@ enum ClaudeSessionEngineTests {
         suite.run("sessions engine content") { content(suite) }
         suite.run("sessions engine images") { images(suite) }
         suite.run("sessions engine bookkeeping") { bookkeeping(suite) }
+        suite.run("sessions engine context use") { context(suite) }
         suite.run("sessions support") { support(suite) }
     }
 
@@ -35,6 +36,34 @@ enum ClaudeSessionEngineTests {
     static func tool(_ id: String, _ seconds: TimeInterval, _ name: String = "Bash",
                      summary: String? = "npm test") -> ClaudeToolUse {
         ClaudeToolUse(id: id, name: name, summary: summary, started: at(seconds))
+    }
+
+    static func context(_ suite: TestSuite) {
+        let engine = ClaudeSessionEngine()
+        engine.ingest(records: [record(status: .busy)], now: at(0))
+        suite.expect(only(engine, 1)?.context == nil, "no figure where the transcript gave none")
+        engine.ingest(sessionID: "s1", facts: [.context(used: 142_000)], now: at(1))
+        engine.ingest(sessionID: "s1", facts: [.context(used: 150_500)], now: at(2))
+        suite.expect(only(engine, 3)?.context == ClaudeContextUse(used: 150_500), "the last reply's figure")
+        engine.ingest(sessionID: "s1", facts: [.compacted(at: at(4), before: 370_000, after: 16_800, auto: true)], now: at(4))
+        suite.expect(only(engine, 5)?.context == ClaudeContextUse(used: 16_800, compactAt: 370_000, compactedAt: at(4)),
+                     "after compaction the ring drops to what was kept, and the real point is learned")
+        let manual = ClaudeSessionEngine()
+        manual.ingest(records: [record(status: .busy)], now: at(0))
+        manual.ingest(sessionID: "s1", facts: [.compacted(at: at(4), before: 370_000, after: 16_800, auto: false)], now: at(4))
+        suite.expect(only(manual, 5)?.context?.compactAt == nil, "a /compact typed by the person fires nowhere in particular")
+
+        let used = ClaudeContextUse(used: 142_000)
+        suite.expect(used.with(window: 200_000).limit == 200_000 && used.limit == nil && used.share == nil, "the window, and no guess without one")
+        suite.expect(ClaudeContextUse(used: 142_000, compactAt: 167_000).with(window: 200_000).limit == 167_000, "where it compacts")
+        suite.expect(ClaudeContextUse(used: 142_000, compactAt: 900_000).with(window: 200_000).limit == 200_000, "never beyond the window")
+        suite.expect(used.with(window: 0).window == nil, "an empty window is none")
+        suite.expect(ClaudeContextUse(used: 250_000, window: 200_000).share == 1, "capped at full")
+        suite.expect(ClaudeContextUse.level(0.5) == .ok && ClaudeContextUse.level(0.75) == .warn
+                     && ClaudeContextUse.level(0.89) == .warn && ClaudeContextUse.level(0.9) == .danger, "amber, then red")
+        suite.expect(ClaudeContextUse(used: 142_000, window: 200_000).figures == "142K / 200K · 71%"
+                     && ClaudeContextUse(used: 16_800, window: 1_000_000).figures == "16K / 1M · 2%"
+                     && ClaudeContextUse(used: 5).figures == nil, "the figures as the page writes them")
     }
 
     static func only(_ engine: ClaudeSessionEngine, _ seconds: TimeInterval) -> ClaudeSession? {
