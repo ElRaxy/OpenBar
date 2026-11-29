@@ -244,7 +244,7 @@ struct NotchClaudeSessionRow: View {
                             }
                         }
                     summary
-                    if !quickDecision {
+                    if !quickDecision && !stoppable {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 9, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.3))
@@ -254,7 +254,7 @@ struct NotchClaudeSessionRow: View {
                 .opacity(dimmed ? NotchClaudeSessionsSupport.dozingOpacity : 1)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: dimmed)
                 .padding(.leading, 11)
-                .padding(.trailing, quickDecision ? 0 : 11)
+                .padding(.trailing, quickDecision || stoppable ? 0 : 11)
                 .frame(maxWidth: .infinity, minHeight: 46, maxHeight: 46)
                 .contentShape(Rectangle())
             }
@@ -264,6 +264,11 @@ struct NotchClaudeSessionRow: View {
                                  NotchSessionGroups.branchLabel(session)?.full, text.phase(session.phase)]
                 .compactMap { $0 }.joined(separator: ", "))
             .accessibilityValue(NotchClaudeSessionFormat.activity(session, text: text, title: session.title != name, now: now))
+            if stoppable {
+                // Held for half a second to stop the turn (#309).
+                NotchSessionStopButton(session: session, variant: .row, text: text)
+                    .padding(.trailing, 11)
+            }
             if quickDecision, let permission = session.permission {
                 // A request short enough to read whole on the line beside is
                 // answered from the list too; a longer one opens its page.
@@ -293,6 +298,7 @@ struct NotchClaudeSessionRow: View {
     }
 
     private var quickDecision: Bool { quickDecisions && session.permission?.fitsOnALine == true }
+    private var stoppable: Bool { session.canStop && session.phase.isWorking && !quickDecision }
 
     private var summary: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -573,6 +579,8 @@ enum NotchClaudeSessionFormat {
             if let label = session.backgroundLabel { parts.append(label) } else if showsTitle, let title = session.title { parts.append(title) }
             if session.cost > 0 { parts.append(AgentFormat.cost(session.cost)) }
         case .finished, .idle:
+            // Stopped from the island, until the session's next turn (#309).
+            if session.stoppedAt != nil { parts.append(text.stoppedByYou) }
             if showsTitle, let title = session.title { parts.append(title) }
             if session.cost > 0 { parts.append(AgentFormat.cost(session.cost)) }
         }

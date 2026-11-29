@@ -37,6 +37,14 @@ struct NotchClaudeSessionStrings {
     func contextFull(_ percent: Int) -> String { "Context \(percent)% full" }
     func contextSoon(_ agent: String) -> String { "\(agent) will compact this conversation soon" }
     func compactedAt(_ time: String) -> String { "Compacted \(time)" }
+    // #309: stop a turn and compact a conversation from the island.
+    var stop = "Stop"
+    var stopHold = "Hold to stop this turn"
+    var stoppedByYou = "Stopped by you"
+    var compact = "Compact"
+    var compactInstructions = "What to keep in the summary (optional)"
+    var stopFailed = "Couldn’t reach it. Do it in its terminal."
+    var stopInTerminal = "Stop it in its terminal"
     // #235: a tmux or zellij with no terminal attached.
     var detachedAttach = "Attach"
     var detachedMark = "detached"

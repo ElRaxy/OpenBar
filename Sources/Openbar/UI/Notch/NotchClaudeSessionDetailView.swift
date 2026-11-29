@@ -74,6 +74,8 @@ struct NotchClaudeSessionDetailView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     header(now: context.date)
+                    // Compact under how full the context is (#309).
+                    NotchSessionCompactControl(session: session, text: text)
                     NotchClaudeAutoAllowBar(session: session, text: text)
                     if session.phase.isWaiting {
                         // An opened command brings its buttons into sight.
@@ -125,6 +127,7 @@ struct NotchClaudeSessionDetailView: View {
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
+                    NotchSessionStopNote(session: session, text: text)
                 }
                 HStack(spacing: 6) {
                     if let alias = session.host.remoteAlias { NotchRemoteHostBadge(alias: alias) }
@@ -148,6 +151,7 @@ struct NotchClaudeSessionDetailView: View {
             }
             .accessibilityElement(children: .combine)
             Spacer(minLength: 0)
+            NotchSessionStopButton(session: session, variant: .page, text: text)
         }
     }
 

@@ -648,6 +648,11 @@ struct ClaudeSession: Equatable, Identifiable {
     var cost: Double
     /// How full the conversation's context is, where the agent says (#308).
     var context: ClaudeContextUse? = nil
+    /// The island can stop its turn, or compact its conversation (#309).
+    var canStop = false
+    var canCompact = false
+    /// When the person stopped its turn from the island, until its next turn.
+    var stoppedAt: Date? = nil
     /// Gated by content previews.
     var title: String?
     var lastText: String?

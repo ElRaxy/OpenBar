@@ -193,6 +193,8 @@ struct NotchClaudeSessionLargeView: View {
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
+                    NotchSessionStopNote(session: session, text: text, size: 13)
+                    NotchSessionStopButton(session: session, variant: .large, text: text)
                 }
                 HStack(spacing: 8) {
                     if let alias = session.host.remoteAlias { NotchRemoteHostBadge(alias: alias, size: 11) }
@@ -215,6 +217,8 @@ struct NotchClaudeSessionLargeView: View {
                         .textSelection(.enabled)
                 }
                 NotchContextNote(session: session, text: text)
+                NotchSessionCompactControl(session: session, text: text, large: true)
+                    .padding(.top, 3)
             }
             Spacer(minLength: 12)
             HStack(spacing: 2) {
