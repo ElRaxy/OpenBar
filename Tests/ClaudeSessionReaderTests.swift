@@ -703,7 +703,7 @@ enum ClaudeSessionReaderTests {
                      == .kitty(window: 1, socket: "unix:/tmp/vs-kitty-63317"), "kitty is kitty even with an editor's TERM_PROGRAM")
         suite.expect(ClaudeSessionHosts.classify(bundle: "com.microsoft.VSCode", tty: "/dev/ttys033", port: nil,
                                                  environment: ["TERM_PROGRAM": "vscode", "TERM": "alacritty"])
-                     == .app("org.alacritty")
+                     == .alacritty(tty: "/dev/ttys033")
                      && ClaudeSessionHosts.classify(bundle: "com.apple.Terminal", tty: "/dev/ttys033", port: nil,
                                                     environment: ["TERM_PROGRAM": "Apple_Terminal", "TERM": "xterm-ghostty"])
                      == .ghostty(tty: "/dev/ttys033"), "Alacritty and Ghostty are told by their TERM too")

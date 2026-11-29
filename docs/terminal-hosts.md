@@ -27,7 +27,11 @@ first:
    variables too.
 4. `TERM`. kitty (`xterm-kitty`), Ghostty (`xterm-ghostty`) and Alacritty
    (`alacritty`) set it, and kitty and Alacritty leave a `TERM_PROGRAM` they
-   inherited alone.
+   inherited alone. Alacritty on the Mac seldom has its own `TERM` (its
+   terminfo isn't installed with the app), so `ALACRITTY_WINDOW_ID` counts
+   too, once the nearest app above the session is Alacritty: one started
+   from an editor's or another terminal's shell inherits that one's
+   `TERM_PROGRAM`, bundle identifier and pane variables (#326).
 5. `TERMINAL_EMULATOR=JetBrains-JediTerm`, set by a JetBrains IDE's
    terminal (#329), when no terminal named itself in `TERM_PROGRAM`. The IDE
    is the app macOS holds responsible for the process, as for `vscode`
@@ -57,7 +61,9 @@ first:
 | VS Code, Insiders, Cursor, Windsurf, VSCodium, Antigravity | window holding the folder, then the terminal | yes | the bridge extension (`Tools/AntigravityBridge`), installed per editor from Settings | the extension |
 | JetBrains IDEs (IntelliJ IDEA, PyCharm, WebStorm, GoLand, PhpStorm, RubyMine, CLion, Rider, RustRover, Android Studio …), with the bridge plugin | project window, then the terminal tab | yes | the bridge plugin (`Tools/JetBrainsBridge`) in the IDE, on `~/.openbar/terminals/<IDE pid>.sock` | the plugin, installed per IDE from Settings, and a restart of the IDE |
 | JetBrains IDEs without the plugin | project window | no: "Install the JetBrains bridge to reply", with a way to Settings | the project Claude Code's JetBrains plugin lists as open in that IDE, opened again through the IDE's launcher (`<IDE>.app/Contents/MacOS/<launcher> <folder>`), which brings its window forward (`open -a` doesn't); else the window whose title names the session's folder (Accessibility) | nothing |
-| Warp, Alacritty, anything else | app | no, says so ("Replies aren't available in Warp yet") | | |
+| Alacritty (Mac) | window | yes | the window bearing a mark the island puts in its title for a moment through the session's terminal device, raised through Accessibility, then a paste (⌘V sent to Alacritty's process) and Return ([below](#alacritty-326)) | Accessibility |
+| Alacritty on Linux (X11) | window | yes | the window `ALACRITTY_WINDOW_ID` names, raised by `_NET_ACTIVE_WINDOW`, then a paste (Ctrl+Shift+V through XTEST) and Return ([below](#alacritty-326)) | nothing |
+| Warp, anything else | app | no, says so ("Replies aren't available in Warp yet") | | |
 
 The reply is always one bracketed paste per image path and one for the text,
 then Return, as `ClaudeTyping.steps` lays out, so line breaks stay text.
@@ -166,7 +172,8 @@ found for Open or Reply.
 | zellij 0.44+ (native; zellij runs on Windows since 0.44) | tab and pane, then the console its client runs in | yes | `zellij.exe --session <name> action`, as on the Mac (`hosts/zellij.rs`) |
 | Herdr 0.9+ (native) | workspace, tab and pane, then the console or Windows Terminal its client runs in | yes | Herdr's socket API over its named pipe, as on Linux (`hosts/herdr.rs`) |
 | WezTerm | tab and pane, then the window | yes | `wezterm.exe` beside the session's `wezterm-gui.exe`, by `WEZTERM_PANE` and `WEZTERM_UNIX_SOCKET`; only those two variables are read from the session's environment block (`process::environment_values`) |
-| Git Bash (mintty), Alacritty, Warp, Tabby, Hyper, ConEmu, Rio | window | no, says so | named from the process tree |
+| Alacritty | window | yes | the session's console through Alacritty's ConPTY, as for Windows Terminal; the window by the console's title ([below](#alacritty-326)) |
+| Git Bash (mintty), Warp, Tabby, Hyper, ConEmu, Rio | window | no, says so | named from the process tree |
 
 ## Which tab is in front (#210)
 
@@ -183,7 +190,127 @@ The sound when a session waits stays quiet when the session's own tab or pane is
 | Classic console (Windows) | its window is the foreground window and not minimised |
 | Windows Terminal | its window is in front, and the selected tab (UI Automation) bears the console's title (`GetConsoleTitleW`) and no other tab does |
 | JetBrains IDEs, with the bridge plugin | the IDE is in front, and the plugin says the session's project window is the active one, its terminal tool window is open and the session's tab is the one selected there |
-| Editors, JetBrains IDEs without the plugin, Warp, Alacritty, GNOME Terminal, Konsole, remote and background sessions | can't tell: the sound plays |
+| Alacritty (Mac) | Alacritty is in front and the session's window is its focused one |
+| Alacritty (Windows) | the session's window is the foreground window and not minimised |
+| Alacritty (Linux, X11) | its window is the one the window manager calls active |
+| Editors, JetBrains IDEs without the plugin, Warp, GNOME Terminal, Konsole, remote and background sessions | can't tell: the sound plays |
+
+## Alacritty (#326)
+
+One Alacritty process owns every window, and a window is one shell, so finding
+the right window is the whole job. Alacritty puts `ALACRITTY_WINDOW_ID` in the
+shell's environment on the Mac and Linux (not on Windows), but only on X11 is
+it something another program can look up. `alacritty msg` only creates
+windows and changes the config; nothing in Alacritty types into one. On every
+system replies and keys reach the session, and Open raises its own window.
+
+### Mac
+
+`ALACRITTY_WINDOW_ID` is the address of the window object inside Alacritty
+(winit's `WindowId` on macOS), so the window is found by its title instead:
+
+- **Found** when the nearest app above the session is Alacritty and the
+  session has a terminal device. The island writes to that device, which is
+  what the terminal shows and not what the session reads: it saves the title
+  on Alacritty's title stack (`CSI 22 t`), names the window with a mark
+  (`OSC 2`), looks for the one window bearing the mark (Accessibility), and
+  gives the title back (`CSI 23 t`). No window or several bearing it, or no
+  Accessibility, and Open raises Alacritty as an app and the reply fails.
+- **Open** raises that window and waits until Alacritty is in front with that
+  window focused. Openbar takes the activation first and hands it over
+  (`ActivationHandoff`), since macOS refuses an app in the background that
+  activates another.
+- **Reply and keys:** the same, then a paste (⌘V, Alacritty's default) per
+  image path and one for the text, then Return; keys and Ctrl+C go one by one.
+  Every key goes to Alacritty's process only (`CGEvent.postToPid`), and before
+  each step Alacritty must still be in front with the session's window
+  focused, or nothing more is typed. The clipboard is put back as it was, every
+  type of every item, and emptied when it was empty; a clipboard that can't be
+  read whole isn't pasted through. The text goes on it marked
+  `org.nspasteboard.TransientType`, and Openbar's own history skips it. Then
+  the app that was in front comes back.
+- **#210:** Alacritty in front with the session's window focused.
+- A tmux in Alacritty: its client's window is found the same way.
+
+Checked with Alacritty 0.17.0 built from source (no terminfo, started from
+Antigravity's terminal, so it inherited `TERM_PROGRAM=vscode`), three windows
+in one process, each running a stand-in that logs what it reads: Open raised
+each window from the others and #210 said shown for it alone; replies landed
+in the target only as one bracketed paste with the line break kept, then
+Return; ↓, 2, n and Ctrl+C reached the right window; the clipboard came back
+as it was (a marker text, and an empty one stayed empty); with Chrome in front
+before the reply, Chrome was in front after it; a tmux in a fourth window was
+opened through its client.
+
+### Windows
+
+Alacritty runs each window's shell under ConPTY, as Windows Terminal does, so
+the session's console is reached the same way (`hosts/console.rs`):
+
+- **Reply, keys and Codex** go into the console's input, as for Windows
+  Terminal. Nothing comes to the front and the clipboard isn't used.
+- **Open** raises the window: the only one of the Alacritty process above the
+  session, else the one bearing the console's title when no other does, else
+  the console is named with a mark for a moment (`SetConsoleTitleW`, which
+  ConPTY passes on to Alacritty), the window bearing it is the one, and the
+  console gets its title back. Failing that, the window naming the session's
+  folder, as for other terminals.
+- **#210:** that window is the foreground window and not minimised.
+
+Checked with Alacritty 0.17.0 (x64, under the ARM64 VM's emulation, with
+Mesa's softpipe for OpenGL) and the island over WebView2's DevTools: two
+processes, one of them with two windows, every window titled alike: Open
+raised each window and #210 said shown for it alone, and a reply landed in
+its own console only (`ESC[200~hi …ESC[201~` and Return), the third untouched.
+
+### Linux (X11)
+
+`ALACRITTY_WINDOW_ID` is the X window itself (checked with Alacritty 0.17: the
+three windows of one process had three ids, and `xdotool` listed the same
+ones).
+
+- **Found** when the session's terminal is Alacritty, the environment names a
+  window, X has it, and a process above the session owns it (`_NET_WM_PID`).
+  Any other id (stale, or another terminal's) leaves the session as an app,
+  which Open raises as before and replies don't reach.
+- **Open** raises that window and waits until the window manager reports it
+  active and the X input focus is in it.
+- **Reply** does the same, then pastes through the clipboard (Ctrl+Shift+V,
+  Alacritty's default paste binding) as one paste per image path and one for
+  the text, then Return. Before each step the window must still be in front
+  with the keyboard: if not, nothing more is typed and the reply fails. Then
+  the clipboard is written back as it was, emptied when nothing was on it
+  (no window owned it), and the keyboard goes back to the window the island
+  took it from, else the one in front before the reply.
+- **Keys** (↓, digits, letters, Ctrl+C) are pressed through XTEST the same
+  way, one at a time.
+- **#210:** the session's window being the active one counts as "in front".
+
+Checked with Alacritty 0.17.0 on Xvfb with xfwm4, three windows in one
+process, each running a shell that logs what it reads: Open raised the right
+window from either of the others, and 6 replies to varying targets, with
+another window in front each time, each landed in the target only and gave
+the keyboard back to the window that had it. Then, with Alacritty 0.13.2 on
+Xvfb and xfwm4 and three windows in one process, the live tests
+(`linux::alacritty::tests::live_*`, which now run GTK's loop for the
+clipboard): ↓, 2, n and Ctrl+C reached the target only, a marker on the
+clipboard came back after a reply, an empty clipboard stayed empty, and the
+keyboard went back to the window in front. Run side by side, a reply and keys
+once took the keyboard from each other and a paste landed in the window in
+front, so replies and keys now go one at a time (on the Mac too).
+
+### What Alacritty still lacks
+
+- Wayland: there the window id is no X window and nothing outside the
+  compositor can raise or type into one window, so Alacritty stays an app
+  (raised, no replies).
+- A paste binding remapped in `alacritty.toml` isn't read: a reply is sent
+  with ⌘V on the Mac and Ctrl+Shift+V on Linux.
+- Alacritty with `window.dynamic_title = false` on the Mac and Windows keeps
+  its own title, so with several windows in one process none can be told
+  apart; Open then raises the app, and on the Mac the reply fails.
+- Mac tabs (`CreateNewTab`): a tab that isn't the selected one isn't among
+  Accessibility's windows, so it isn't found.
 
 ## JetBrains IDEs (#329)
 
@@ -353,8 +480,8 @@ compared without spending tokens.
 - zellij on remote hosts: remote sessions are reached through tmux only.
 - Herdr on remote hosts (`herdr --remote`, saved machines): a session there
   is reached like any other remote one.
-- Typing into one tab of Warp, Alacritty, mintty: none of them offer a way
-  that targets one tab safely.
+- Typing into one tab of Warp or mintty: neither offers a way that targets
+  one tab safely. Alacritty on Wayland: [above](#what-alacritty-still-lacks).
 - JetBrains on Windows and Linux with real IDEs (stand-ins and unit tests
   only), and WebStorm with the plugin loaded (its first start waited on
   macOS's "downloaded from the internet" prompt).

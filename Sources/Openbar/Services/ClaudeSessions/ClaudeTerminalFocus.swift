@@ -59,6 +59,13 @@ enum ClaudeTerminalFocus {
             // No terminal shows it at all.
             guard let client = ClaudeHerdr.lastUsed(clients) else { return .hidden }
             return state(hostOf(client.pid), pid: client.pid, depth: depth + 1, hostOf: hostOf)
+        case .alacritty(let tty):
+            // Alacritty's window is found by its title for a moment (#326).
+            switch ClaudeAlacritty.shown(pid: pid, tty: tty) {
+            case true?: return .shown
+            case false?: return .hidden
+            case nil: return .unknown
+            }
         case .jetbrains(let bundle, let ide):
             // Only the bridge plugin knows which tab is selected (#329).
             guard let ide, ClaudeJetBrains.listening(ide: ide), let shell = ClaudeTerminalBridge.shell(of: pid) else { return .unknown }
