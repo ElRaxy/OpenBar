@@ -7,7 +7,7 @@
 
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS } from "../island/settings";
-import { visibleModules } from "../island/modules";
+import { MODULES, visibleModules } from "../island/modules";
 import { mergePatch, resolve, type StoredPrefs } from "./prefs";
 
 const stored = (island: Record<string, unknown>) => ({ island }) as unknown as StoredPrefs;
@@ -30,7 +30,7 @@ describe("stored preferences of the wrong shape", () => {
   it("read a non-list hiddenModules or moduleOrder as the default", () => {
     const p = resolve(stored({ hiddenModules: 5, moduleOrder: null }));
     expect(p.island.hiddenModules).toEqual(DEFAULT_SETTINGS.hiddenModules);
-    expect(visibleModules(p.island.moduleOrder, [], () => true)).toHaveLength(17);
+    expect(visibleModules(p.island.moduleOrder, [], () => true)).toHaveLength(MODULES.length);
   });
 
   it("read unknown choices and wrong types as the default", () => {

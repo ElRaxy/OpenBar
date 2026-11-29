@@ -296,7 +296,12 @@ fn os_versions_and_sections() {
     let enabled = enabled_sections(&prefs);
     assert_eq!(&enabled[..3], ["sessions", "music", "controls"]);
     assert!(!enabled.contains(&"mixer".to_string()) && !enabled.contains(&"camera".to_string()));
-    assert_eq!(enabled.len(), 15);
+    assert_eq!(enabled.len(), 15, "RSS is off until turned on");
+    let rss = json!({"island": {"sections": {"rss": true}}});
+    assert_eq!(
+        enabled_sections(&rss).last().map(String::as_str),
+        Some("rss")
+    );
     assert!(enabled_sections(&json!({"island": {"enabled": false}})).is_empty());
     let id = new_id().unwrap();
     assert_eq!((id.len(), &id[14..15]), (36, "4"));

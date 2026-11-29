@@ -154,6 +154,8 @@ final class ClaudeSessionService: ObservableObject {
     private var server: ClaudeHookServer?
     /// The sessions as they came, before Always hid the waits it answers.
     private var latest: [ClaudeSession] = []
+    /// Sessions whose turn the person stopped from the island, and when (#309). Queue.
+    private var stopped: [String: Date] = [:]
     private var inspection = PermissionInspectionGate()
     /// The sample request onboarding shows, which no agent asked, and what
     /// it has to tell the island next. Queue.
@@ -960,6 +962,81 @@ final class ClaudeSessionService: ObservableObject {
                 }
                 finishSend(failure, session: session, completion: completion)
             }
+        }
+    }
+
+    // MARK: Stop and Compact (#309)
+
+    /// Interrupts the session's turn with Escape, the way Claude Code's own
+    /// key does: the session stays alive and waits for the next prompt.
+    /// Calls back on the main thread with nil once Escape went.
+    func stop(_ id: String, completion: @escaping (ClaudeSessionStop.Refusal?) -> Void) {
+        let done = { (refusal: ClaudeSessionStop.Refusal?) in DispatchQueue.main.async { completion(refusal) } }
+        let folders = ClaudeSessionRegistryReader.folders(home)
+        queue.async { [self] in
+            guard let session = latest.first(where: { $0.id == id }) else { return done(.unreachable) }
+            if let refusal = ClaudeSessionStop.refusal(session, asking: asking(id),
+                                                       takesEscape: ClaudeSessionStop.takesEscape(session.host)) {
+                return done(refusal)
+            }
+            actions.async { [self] in
+                // A dialog may have opened since the island last looked: Escape would answer it.
+                let now = ClaudeSessionRegistryReader.read(folders).first { $0.pid == session.pid }
+                if now?.sessionID != session.id { return done(.unreachable) }
+                if now?.status == .waiting { return done(.waiting) }
+                guard ClaudeTerminalReply.press([.keys([.escape])], to: session) == nil else { return done(.unreachable) }
+                queue.async { [self] in
+                    stopped[id] = Date()
+                    publish(now: Date())
+                    done(nil)
+                }
+            }
+        }
+    }
+
+    /// Types `/compact`, with the person's note after it, into a Claude
+    /// Code session that isn't working: a reply, by the same rules, which
+    /// leaves the reply being written alone.
+    func compact(_ id: String, note: String, completion: @escaping (ClaudeSessionStop.Refusal?) -> Void) {
+        let done = { (refusal: ClaudeSessionStop.Refusal?) in DispatchQueue.main.async { completion(refusal) } }
+        let folders = ClaudeSessionRegistryReader.folders(home)
+        let bridge = ClaudeTerminalBridge.folder(home: home)
+        let command = ClaudeSessionStop.command(note)
+        queue.async { [self] in
+            guard let session = latest.first(where: { $0.id == id }) else { return done(.unreachable) }
+            if let refusal = ClaudeSessionStop.compactRefusal(session, asking: asking(id)) { return done(refusal) }
+            actions.async { [self] in
+                if session.background == nil {
+                    let now = ClaudeSessionRegistryReader.read(folders).first { $0.pid == session.pid }
+                    if now?.sessionID != session.id { return done(.unreachable) }
+                    if now?.status == .waiting { return done(.waiting) }
+                    if now?.status == .busy { return done(.working) }
+                }
+                guard ClaudeTerminalReply.send(command, to: session, bridge: bridge) == nil else { return done(.unreachable) }
+                DispatchQueue.main.async { self.acknowledge(id) }
+                done(nil)
+            }
+        }
+    }
+
+    /// A permission the hooks hold opens a dialog the registry may not show yet. Queue.
+    private func asking(_ id: String) -> Bool {
+        engine.permission(of: id) != nil || pending.values.contains { $0.session == id }
+    }
+
+    /// Each session says whether the island can stop or compact it, and
+    /// when the person stopped it. Queue.
+    private func withStopAndCompact(_ sessions: [ClaudeSession]) -> [ClaudeSession] {
+        stopped = ClaudeSessionStop.stillStopped(stopped, in: sessions)
+        return sessions.map { session in
+            guard session.provider == .claude else { return session }
+            var session = session
+            let asking = asking(session.id)
+            session.canStop = ClaudeSessionStop.refusal(session, asking: asking,
+                                                        takesEscape: ClaudeSessionStop.takesEscape(session.host)) == nil
+            session.canCompact = ClaudeSessionStop.compactRefusal(session, asking: asking) == nil
+            session.stoppedAt = stopped[session.id]
+            return session
         }
     }
 
@@ -2727,11 +2804,32 @@ final class ClaudeSessionService: ObservableObject {
         }
     }
 
+    /// Claude Code's model catalog of each config folder in use, and when it
+    /// was last read, for each model's context window (#308).
+    private var contextCatalogs: [String: (read: Date, catalog: NewSessionModels.ClaudeCatalog?)] = [:]
+    /// How long a catalog read is kept before the folder is read again.
+    private static let catalogFresh: TimeInterval = 60
+
+    /// How full a Claude session's context is, against its model's window
+    /// from the catalog Claude Code keeps in the config folder it runs under.
+    /// A session on a host has no catalog here, so it shows no ring.
+    private func withContextWindow(_ session: ClaudeSession, now: Date) -> ClaudeSession {
+        guard let context = session.context, session.host.remoteAlias == nil else { return session }
+        let key = session.account ?? ""
+        if contextCatalogs[key].map({ now.timeIntervalSince($0.read) > Self.catalogFresh || $0.read > now }) ?? true {
+            let files = NewSessionModels.claudeCatalogFiles(configHome: session.account)
+            contextCatalogs[key] = (now, NewSessionModels.claudeCatalog(files))
+        }
+        var session = session
+        session.context = context.with(window: session.model.flatMap { contextCatalogs[key]?.catalog?.window(of: $0) })
+        return session
+    }
+
     private func publish(now: Date) {
         let snapshot = engine.snapshot(now: now)
         // The Code tab's sessions follow the Claude app's switch (#246).
         let claude = snapshot.sessions.filter { desktopShown || $0.origin != .desktop }
-            .map { agentColors.decorate($0, now: now) }
+            .map { withContextWindow(agentColors.decorate($0, now: now), now: now) }
         let fromCowork = coworkRows
         coworkRows.events = []
         let fromCodex = codex?.snapshot(now: now, previews: engine.policy.previews) ?? (sessions: [], events: [])
@@ -2757,7 +2855,7 @@ final class ClaudeSessionService: ObservableObject {
         let sorted = SessionAutoMode.log.decorate(NotchClaudeSessionsSupport.sorted(
             withBackground(claude, now: now) + codexSessions + agentSessions + fromCowork.sessions + (sample.map { [$0] } ?? [])
         ).map { withLiveBranch($0, now: now) })
-        let assessed = risks.assess(sorted, now: now)
+        let assessed = withStopAndCompact(risks.assess(sorted, now: now))
         inspection.retain(assessed)
         SessionAutoMode.log.prune(listed: Set(assessed.map(\.id)), now: now)
         let shown = autoAllowing(assessed, now: now)
@@ -2934,6 +3032,19 @@ extension ClaudeSessionHosts {
                 host = .tmux(target)
             }
         }
+        // Alacritty on the Mac rarely has its own TERM (its terminfo isn't
+        // installed with it), and one started from another terminal or an
+        // editor's keeps that one's TERM_PROGRAM, bundle identifier and pane
+        // variables: its own variable and the nearest app above the session
+        // tell (#326). A multiplexer inside it stays the inner terminal.
+        if environment[ClaudeAlacritty.windowVariable] != nil, let device {
+            switch host {
+            case .tmux, .zellij, .herdr, .background, .remote, .alacritty:
+                break
+            default:
+                if ClaudeAlacritty.app(above: pid) != nil { return .alacritty(tty: device) }
+            }
+        }
         return host
     }
 }
@@ -3019,6 +3130,14 @@ enum ClaudeHostFocus {
             // Without remote control kitty can only come forward as a whole.
             if let socket { _ = ClaudeKitty.focus(window: window, pid: pid, socket: socket) }
             return activate(ClaudeTerminalApps.kitty, window: nil)
+        case .alacritty(let tty):
+            // Its own window; without Accessibility, or when the window can't
+            // be told apart, the app as a whole.
+            if ClaudeAlacritty.focus(pid: pid, tty: tty) { return true }
+            guard let app = ClaudeAlacritty.app(above: pid).flatMap(NSRunningApplication.init(processIdentifier:)) else {
+                return activate(ClaudeTerminalApps.alacritty, window: nil)
+            }
+            return DispatchQueue.main.sync { app.activate() }
         case .ide(let bundle, let port):
             let ide = ClaudeIDE.find(bundle) ?? ClaudeIDE(bundle: bundle, name: bundle)
             let folders = port.map { ClaudeIDELock.folders(port: $0, homes: homes) } ?? []
@@ -3207,6 +3326,8 @@ enum ClaudeTerminalReply {
             return ClaudeWezTerm.send(steps, pane: pane, socket: socket, tty: ClaudeSessionHosts.tty(of: session.pid))
         case .kitty(let window, let socket?):
             return ClaudeKitty.send(steps, window: window, pid: session.pid, socket: socket)
+        case .alacritty(let tty):
+            return ClaudeAlacritty.send(steps, pid: session.pid, tty: tty)
         case .jetbrains:
             // The plugin types the steps as they are, a hook agent's later return included.
             guard let shell = ClaudeTerminalBridge.shell(of: session.pid) else { return .unreachable }
@@ -3241,6 +3362,8 @@ enum ClaudeTerminalReply {
             return ClaudeWezTerm.send(steps, pane: pane, socket: socket, tty: ClaudeSessionHosts.tty(of: session.pid))
         case .kitty(let window, let socket?):
             return ClaudeKitty.send(steps, window: window, pid: session.pid, socket: socket)
+        case .alacritty(let tty):
+            return ClaudeAlacritty.send(steps, pid: session.pid, tty: tty)
         case .jetbrains:
             guard let shell = ClaudeTerminalBridge.shell(of: session.pid) else { return .unreachable }
             return ClaudeTerminalBridge.steps(steps, shell: shell, folder: ClaudeTerminalBridge.folder()) ? nil : .unreachable

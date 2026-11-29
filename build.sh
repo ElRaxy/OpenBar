@@ -278,6 +278,8 @@ if (( TEST )); then
         Sources/Openbar/Core/NotchFilesStrings.swift
         Sources/Openbar/Core/NotchWatchStrings.swift
         Sources/Openbar/Services/Notch/NotchWatchSupport.swift
+        Sources/Openbar/Services/Notch/NotchRSSSupport.swift
+        Sources/Openbar/Core/NotchRSSStrings.swift
         Sources/Openbar/Core/NotchMascotStrings.swift
         Sources/Openbar/Services/Notch/NotchMascotSupport.swift
         Sources/Openbar/Services/Notch/NotchMascotArt.swift
@@ -322,9 +324,11 @@ if (( TEST )); then
         Sources/Openbar/Services/ClaudeSessions/ClaudeSessionHosts.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeTerminalHosts.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeJetBrains.swift
+        Sources/Openbar/Services/ClaudeSessions/ClaudeSessionStop.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeZellij.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeHerdr.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeTerminalFocus.swift
+        Sources/Openbar/Services/ClaudeSessions/ClaudeAlacritty.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeBackgroundSessions.swift
         Sources/Openbar/Services/ClaudeSessions/SessionWorktrees.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeImageAttachments.swift

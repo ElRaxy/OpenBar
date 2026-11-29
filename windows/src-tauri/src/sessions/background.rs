@@ -213,6 +213,10 @@ pub fn ended_session(job: &Job, ended: Time, branch: Option<String>) -> Session 
         tasks: None,
         tokens: Tokens::default(),
         cost: 0.0,
+        context: None,
+        can_stop: false,
+        can_compact: false,
+        stopped_at: None,
         title: None,
         last_text: None,
         hooked: false,
@@ -1145,6 +1149,24 @@ pub struct ClaudeCatalog {
     /// Each model's own default effort (`runtime.default_effort`, else the
     /// option marked Recommended).
     pub default_efforts: HashMap<String, String>,
+    /// Each model's context window in tokens (`runtime.max_input_tokens`), for
+    /// the context ring (#308). Absent where this Claude Code's catalog has none.
+    pub windows: HashMap<String, i64>,
+}
+
+impl ClaudeCatalog {
+    /// The window of a model as a transcript names it: the id itself, or the
+    /// longest catalog id it starts with (a dated id of a listed model).
+    pub fn window_of(&self, model: &str) -> Option<i64> {
+        let model = model.split('[').next().unwrap_or(model);
+        self.windows.get(model).copied().or_else(|| {
+            self.windows
+                .iter()
+                .filter(|(id, _)| model.starts_with(id.as_str()))
+                .max_by_key(|(id, _)| id.len())
+                .map(|(_, window)| *window)
+        })
+    }
 }
 
 /// The effort Claude Code's settings start each model at:
@@ -1258,6 +1280,13 @@ pub fn claude_catalog(files: &[Vec<u8>]) -> Option<ClaudeCatalog> {
                 let name = model.get("name").and_then(Value::as_str).unwrap_or("");
                 if !id.is_empty() && !name.is_empty() {
                     catalog.names.insert(id.to_owned(), name.to_owned());
+                }
+                if let Some(window) = model
+                    .pointer("/runtime/max_input_tokens")
+                    .and_then(Value::as_i64)
+                    .filter(|w| *w > 0 && !id.is_empty())
+                {
+                    catalog.windows.insert(id.to_owned(), window);
                 }
                 if let Some(thinking) = model.get("thinking").filter(|_| !id.is_empty()) {
                     let (efforts, recommended) = claude_efforts(thinking);
@@ -2100,5 +2129,33 @@ mod tests {
             ["-m", "gpt-a", "--", "-x"]
         );
         assert!(codex_start_arguments(" ", None, None).is_empty());
+    }
+
+    #[test]
+    fn context_windows_come_from_the_catalog() {
+        let file = br#"{"catalog":{"config":{"models":[
+          {"id":"claude-opus-5-5","name":"Opus 5.5","runtime":{"max_input_tokens":1000000}},
+          {"id":"claude-haiku-4-5-20251001","name":"Haiku 4.5","runtime":{"max_input_tokens":200000}},
+          {"id":"claude-sonnet-5","name":"Sonnet 5"},
+          {"id":"claude-odd","name":"Odd","runtime":{"max_input_tokens":0}}]}}}"#;
+        let catalog = claude_catalog(&[file.to_vec()]).unwrap();
+        assert_eq!(catalog.window_of("claude-opus-5-5"), Some(1_000_000));
+        assert_eq!(catalog.window_of("claude-opus-5-5[1m]"), Some(1_000_000));
+        assert_eq!(
+            catalog.window_of("claude-haiku-4-5-20251001"),
+            Some(200_000)
+        );
+        assert_eq!(
+            catalog.window_of("claude-haiku-4-5-20251001-v2"),
+            Some(200_000),
+            "a longer id of a listed model"
+        );
+        assert_eq!(
+            catalog.window_of("claude-sonnet-5"),
+            None,
+            "none listed, none guessed"
+        );
+        assert_eq!(catalog.window_of("claude-odd"), None);
+        assert_eq!(catalog.window_of("gpt-6"), None);
     }
 }

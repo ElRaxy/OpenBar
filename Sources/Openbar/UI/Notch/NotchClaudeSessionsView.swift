@@ -311,6 +311,7 @@ struct NotchClaudeSessionRow: View {
                 if session.autoMode { NotchSessionAutoBadge(provider: session.provider, text: text) }
                 Spacer(minLength: 4)
                 NotchModelChip(session: session)
+                if let context = session.context { NotchContextRing(context: context, text: text) }
                 if let tasks { NotchTaskCount(tasks: tasks, tint: session.provider.tint, style: progressStyle, text: text) }
                 if let clock = NotchClaudeSessionFormat.clock(session, now: now) {
                     Text(clock)
@@ -572,6 +573,8 @@ enum NotchClaudeSessionFormat {
             if let label = session.backgroundLabel { parts.append(label) } else if showsTitle, let title = session.title { parts.append(title) }
             if session.cost > 0 { parts.append(AgentFormat.cost(session.cost)) }
         case .finished, .idle:
+            // Stopped from the island, until the session's next turn (#309).
+            if session.stoppedAt != nil { parts.append(text.stoppedByYou) }
             if showsTitle, let title = session.title { parts.append(title) }
             if session.cost > 0 { parts.append(AgentFormat.cost(session.cost)) }
         }

@@ -49,6 +49,7 @@ mod onboarding;
 mod power_saver;
 mod prefs;
 mod recorder;
+mod rss;
 mod scratchpad;
 mod session_lock;
 mod session_quiet;
@@ -296,6 +297,7 @@ pub fn run() {
         .manage(clipboard::Shared::default())
         .manage(agent_usage::State::default())
         .manage(watch::Shared::default())
+        .manage(rss::Shared::default())
         .on_window_event(|window, event| {
             // A page can disappear without running React's cleanup. Do not
             // wait on a registration lock from the native event-loop thread.
@@ -418,6 +420,8 @@ pub fn run() {
             sessions::service::sessions_containers_change,
             island_shortcut::shortcut_registered,
             sessions::service::sessions_reply,
+            sessions::service::sessions_stop,
+            sessions::service::sessions_compact,
             sessions::service::sessions_open,
             sessions::service::sessions_claude_desktop_installed,
             sessions::service::sessions_attach,
@@ -535,6 +539,16 @@ pub fn run() {
             agent_usage::agents_claude_account_refresh,
             agent_usage::agents_codex_discover,
             agent_usage::agents_codex_choose_folder,
+            rss::rss_snapshot,
+            rss::rss_set_active,
+            rss::rss_refresh,
+            rss::rss_add,
+            rss::rss_remove,
+            rss::rss_rename,
+            rss::rss_move,
+            rss::rss_set_read,
+            rss::rss_import_opml,
+            rss::rss_export_opml,
             watch::watch_snapshot,
             watch::watch_choose,
             watch::watch_stop,
@@ -554,6 +568,7 @@ pub fn run() {
             app.manage(prefs::Prefs::load(app.handle()));
             locale::start(app.handle().clone());
             app.manage(scratchpad::Store::new(app.handle()));
+            rss::start(app.handle());
             app.manage(local_calendar::Store::new(app.handle()));
             app.manage(files::Files::load(app.handle()));
             // Followed before the island exists, so its first power_saver_on has it.

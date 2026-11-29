@@ -30,6 +30,21 @@ struct NotchClaudeSessionStrings {
     var awayCard = "While you were away"
     var awayCardHint = "Back from the lock screen or a break, one card shows what your sessions did."
     var awayMinutes = "Break after"
+    // #308: how full a session's context is.
+    var contextUse = "Show context use"
+    var contextUseHint = "A small ring on each session shows how full its conversation is, and turns amber and then red before the agent compacts it."
+    var contextLabel = "Context"
+    func contextFull(_ percent: Int) -> String { "Context \(percent)% full" }
+    func contextSoon(_ agent: String) -> String { "\(agent) will compact this conversation soon" }
+    func compactedAt(_ time: String) -> String { "Compacted \(time)" }
+    // #309: stop a turn and compact a conversation from the island.
+    var stop = "Stop"
+    var stopHold = "Hold to stop this turn"
+    var stoppedByYou = "Stopped by you"
+    var compact = "Compact"
+    var compactInstructions = "What to keep in the summary (optional)"
+    var stopFailed = "Couldn’t reach it. Do it in its terminal."
+    var stopInTerminal = "Stop it in its terminal"
     // #235: a tmux or zellij with no terminal attached.
     var detachedAttach = "Attach"
     var detachedMark = "detached"

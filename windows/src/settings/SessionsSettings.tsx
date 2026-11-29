@@ -1046,6 +1046,9 @@ export function SessionsOptions() {
           onChange={(v) => set("progressStyle", v)}
         />
       </SubRow>
+      <SubRow title={T.sessions.contextUse} caption={T.sessions.contextUseCaption}>
+        <Toggle label={T.sessions.contextUse} checked={prefs.contextUse} onChange={(on) => set("contextUse", on)} />
+      </SubRow>
       <SubRow title={T.sessions.awayCard} caption={T.sessions.awayCardCaption}>
         <Toggle label={T.sessions.awayCard} checked={prefs.awayCard} onChange={(on) => set("awayCard", on)} />
       </SubRow>

@@ -26,6 +26,7 @@ export type HostKind =
   | "zellij"
   | "herdr"
   | "kitty"
+  | "alacritty"
   | "app"
   | "background"
   | "remote"
@@ -321,6 +322,19 @@ export const PROVIDER_NAMES: Readonly<Record<Provider, string>> = {
   custom: "Other tool",
 };
 
+/** The tokens in a session's context against what it compacts at (#308). */
+export interface ContextUse {
+  used: number;
+  /** The model's context window. */
+  window?: number;
+  /** Where the agent last compacted by itself. */
+  compactAt?: number;
+  /** What `used` is measured against: where it compacts, else the window. */
+  limit?: number;
+  /** When the conversation was last compacted. */
+  compactedAt?: number;
+}
+
 export interface Session {
   id: string;
   /** Claude Code or Codex: each has its own figure and channel. */
@@ -367,6 +381,13 @@ export interface Session {
   failedAt?: number;
   tokens: Tokens;
   cost: number;
+  /** How full its context is, where the agent says (#308). */
+  context?: ContextUse;
+  /** The island can stop its turn, or compact its conversation (#309). */
+  canStop?: boolean;
+  canCompact?: boolean;
+  /** When the person stopped its turn from the island, until its next turn. */
+  stoppedAt?: number;
   title?: string;
   lastText?: string;
   hooked: boolean;

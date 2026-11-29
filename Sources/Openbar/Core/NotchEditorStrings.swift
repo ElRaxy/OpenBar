@@ -71,6 +71,8 @@ struct NotchEditorStrings {
     let scratchpadSummary: String
     let agentsSummary: String
     let watchSummary: String
+    /// The language the table is in, for the sections whose words live in their own tables.
+    var language: AppLanguage = .enUS
 
     func enableFeature(_ title: String) -> String { String(format: enableFeatureFormat, title) }
     func enableSetting(_ title: String) -> String { String(format: enableSettingFormat, title) }
@@ -96,12 +98,19 @@ struct NotchEditorStrings {
         case .agents: return agentsSummary
         case .sessions: return NotchClaudeSessionStrings.enUS.summary
         case .watch: return watchSummary
+        case .rss: return FeatureStrings.notchRSS(language).summary
         }
     }
 }
 
 extension FeatureStrings {
     static func notchEditor(_ language: AppLanguage) -> NotchEditorStrings {
+        var strings = notchEditorTable(for: language)
+        strings.language = language
+        return strings
+    }
+
+    private static func notchEditorTable(for language: AppLanguage) -> NotchEditorStrings {
         switch language {
         case .enUS: return NotchEditorStrings(
             layout: "Layout",
