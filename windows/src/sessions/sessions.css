@@ -4118,20 +4118,36 @@
   gap: 6px;
   min-width: 0;
 }
+/* As the field for an answer of one's own, ringed while typed in. */
 .s-compact-input {
+  box-sizing: border-box;
   flex: 1;
   min-width: 0;
-  padding: 4px 8px;
+  height: 26px;
+  padding: 0 10px;
   border: 0;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.08);
-  color: inherit;
+  outline: none;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
   font: inherit;
-  font-size: 11px;
+  font-size: 11.5px;
+}
+.s-compact-input:focus,
+.s-compact-input:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3);
+}
+.s-compact-input::placeholder {
+  color: rgba(255, 255, 255, 0.38);
 }
 .s-compact-open,
 .s-compact-go {
-  padding: 3px 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 10px;
   border: 0;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.09);
@@ -4151,9 +4167,21 @@
 .s-compact-go:disabled {
   opacity: 0.5;
 }
+.s-compact-form {
+  animation: s-compact-in 0.16s ease-out;
+}
+@keyframes s-compact-in {
+  from {
+    opacity: 0;
+    transform: translateX(-4px);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .s-stop::before,
   .s-stop.is-holding::before {
     transition-duration: 0.01ms;
+  }
+  .s-compact-form {
+    animation: none;
   }
 }

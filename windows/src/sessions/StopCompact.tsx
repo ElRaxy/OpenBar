@@ -5,7 +5,7 @@
 // Stop is held for half a second, so a stray click never stops anything.
 
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { Square } from "lucide-react";
+import { FoldVertical, Square } from "lucide-react";
 import { bridge } from "../shared/bridge";
 import { useLocale } from "../i18n";
 import { S } from "./strings";
@@ -44,8 +44,13 @@ export function useHold(onDone: () => void, ms = HOLD_MS) {
   useEffect(() => () => hold.current?.cancel(), []);
   const { start, cancel } = hold.current;
   const bind = {
-    // The row around the button opens the session on a click.
-    onClick: (e: { stopPropagation: () => void }) => e.stopPropagation(),
+    // The row around the button opens the session on a click. A click
+    // with no pointer behind it is a screen reader's Invoke, which can't
+    // be held and is never a stray one: it stops at once.
+    onClick: (e: { stopPropagation: () => void; detail: number }) => {
+      e.stopPropagation();
+      if (e.detail === 0) done.current();
+    },
     onPointerDown: (e: PointerEvent) => {
       e.stopPropagation();
       if (e.button === 0) start();
@@ -176,7 +181,8 @@ export function CompactControl({ session }: { session: Session }) {
             setOpen(true);
           }}
         >
-          {S.compact}
+          <FoldVertical size={11} strokeWidth={2.4} aria-hidden />
+          <span>{S.compact}</span>
         </button>
       )}
       {state === "failed" ? (

@@ -370,6 +370,8 @@ export function SessionDetail({ session, enlarged = false }: { session: Session;
               ) : null}
 
               <ContextNote session={session} />
+              {/* Compact beside how full the context is (#309). */}
+              <CompactControl session={session} />
 
               {session.tasks?.items?.length ? (
                 <Checklist session={session} />
@@ -394,7 +396,6 @@ export function SessionDetail({ session, enlarged = false }: { session: Session;
               {session.letThrough?.length ? (
                 <LetThroughList key={`${session.id}:let`} session={session} enlarged={enlarged} />
               ) : null}
-              <CompactControl session={session} />
             </aside>
           </div>
 

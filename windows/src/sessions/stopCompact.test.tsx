@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { demoSnapshot } from "./demo";
 import { activityText } from "./format";
-import { CompactControl, createHold, HOLD_MS, StopButton, StopNote, StoppedMark } from "./StopCompact";
+import { CompactControl, createHold, HOLD_MS, StopButton, StopNote, StoppedMark, useHold } from "./StopCompact";
 import type { Session } from "./types";
 
 const session = (over: Partial<Session> = {}): Session => ({
@@ -35,6 +35,22 @@ describe("holding to stop", () => {
     vi.advanceTimersByTime(HOLD_MS);
     expect(done).toHaveBeenCalledTimes(1);
     expect(held.at(-1)).toBe(false);
+  });
+
+  it("stops at once on a screen reader's Invoke, never on a pointer's click", () => {
+    const done = vi.fn();
+    let bind: ReturnType<typeof useHold>["bind"] | undefined;
+    function Probe() {
+      bind = useHold(done).bind;
+      return null;
+    }
+    renderToStaticMarkup(<Probe />);
+    const stop = { stopPropagation: vi.fn() };
+    bind!.onClick({ ...stop, detail: 1 });
+    expect(done).not.toHaveBeenCalled();
+    bind!.onClick({ ...stop, detail: 0 });
+    expect(done).toHaveBeenCalledTimes(1);
+    expect(stop.stopPropagation).toHaveBeenCalledTimes(2);
   });
 
   it("starts once however often the key repeats", () => {
