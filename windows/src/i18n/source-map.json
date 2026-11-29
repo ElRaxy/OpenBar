@@ -8207,6 +8207,18 @@
   },
   {
     "file": "src/settings/strings.ts",
+    "key": "windows.settings.sessions.contextUse",
+    "english": "Show context use",
+    "source": null
+  },
+  {
+    "file": "src/settings/strings.ts",
+    "key": "windows.settings.sessions.contextUseCaption",
+    "english": "A small ring on each session shows how full its conversation is, and turns amber and then red before the agent compacts it.",
+    "source": null
+  },
+  {
+    "file": "src/settings/strings.ts",
     "key": "windows.settings.sessions.progressRing",
     "english": "Ring",
     "source": null
@@ -8257,6 +8269,30 @@
     "file": "src/sessions/strings.ts",
     "key": "windows.sessions.waitingHoursMinutes",
     "english": "waiting %@h %@m",
+    "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.contextLabel",
+    "english": "Context",
+    "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.contextFull",
+    "english": "Context %@% full",
+    "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.contextSoon",
+    "english": "%@ will compact this conversation soon",
+    "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.compactedAt",
+    "english": "Compacted %@",
     "source": null
   },
   {

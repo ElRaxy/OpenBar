@@ -1067,5 +1067,11 @@
   "windows.settings.layout.fromRight": "Sağdan uzaklık",
   "windows.settings.layout.capsuleFitCaptionBottom": "Kapsülü yeniden boyutlandırır ve ekranın altından yukarı kaldırır.",
   "windows.settings.layout.capsuleFitCaptionSide": "Kapsülü yeniden boyutlandırır ve ekranın yanından içeri taşır.",
-  "windows.settings.layout.capsulePreviewCaptionEdge": "Genişlik, yükseklik, köşe yuvarlaklığı ve ekran kenarına uzaklık önizlemesi."
+  "windows.settings.layout.capsulePreviewCaptionEdge": "Genişlik, yükseklik, köşe yuvarlaklığı ve ekran kenarına uzaklık önizlemesi.",
+  "windows.sessions.contextLabel": "Bağlam",
+  "windows.sessions.contextFull": "Bağlam %@% dolu",
+  "windows.sessions.contextSoon": "%@ bu konuşmayı yakında sıkıştıracak",
+  "windows.sessions.compactedAt": "%@ saatinde sıkıştırıldı",
+  "windows.settings.sessions.contextUse": "Bağlam kullanımını göster",
+  "windows.settings.sessions.contextUseCaption": "Her oturumdaki küçük halka konuşmanın ne kadar dolduğunu gösterir ve ajan sıkıştırmadan önce önce sarıya, sonra kırmızıya döner."
 }

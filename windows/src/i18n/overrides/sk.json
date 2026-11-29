@@ -1067,5 +1067,11 @@
   "windows.settings.layout.fromRight": "Vzdialenosť sprava",
   "windows.settings.layout.capsuleFitCaptionBottom": "Zmení veľkosť kapsuly a zdvihne ju od spodného okraja obrazovky.",
   "windows.settings.layout.capsuleFitCaptionSide": "Zmení veľkosť kapsuly a posunie ju od bočného okraja obrazovky.",
-  "windows.settings.layout.capsulePreviewCaptionEdge": "Náhľad šírky, výšky, zaoblenia rohov a vzdialenosti od okraja obrazovky."
+  "windows.settings.layout.capsulePreviewCaptionEdge": "Náhľad šírky, výšky, zaoblenia rohov a vzdialenosti od okraja obrazovky.",
+  "windows.sessions.contextLabel": "Kontext",
+  "windows.sessions.contextFull": "Kontext zaplnený na %@ %",
+  "windows.sessions.contextSoon": "%@ čoskoro skomprimuje túto konverzáciu",
+  "windows.sessions.compactedAt": "Skomprimované o %@",
+  "windows.settings.sessions.contextUse": "Zobraziť využitie kontextu",
+  "windows.settings.sessions.contextUseCaption": "Malý kruh pri každej relácii ukazuje, ako plná je jej konverzácia, a pred skomprimovaním agentom zožltne a potom očervenie."
 }

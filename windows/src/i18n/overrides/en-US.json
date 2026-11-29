@@ -1067,5 +1067,11 @@
   "windows.settings.layout.fromRight": "Distance from right",
   "windows.settings.layout.capsuleFitCaptionBottom": "Resizes the capsule and raises it from the bottom of the screen.",
   "windows.settings.layout.capsuleFitCaptionSide": "Resizes the capsule and moves it in from the side of the screen.",
-  "windows.settings.layout.capsulePreviewCaptionEdge": "Preview of width, height, corner rounding and distance from the screen edge."
+  "windows.settings.layout.capsulePreviewCaptionEdge": "Preview of width, height, corner rounding and distance from the screen edge.",
+  "windows.sessions.contextLabel": "Context",
+  "windows.sessions.contextFull": "Context %@% full",
+  "windows.sessions.contextSoon": "%@ will compact this conversation soon",
+  "windows.sessions.compactedAt": "Compacted %@",
+  "windows.settings.sessions.contextUse": "Show context use",
+  "windows.settings.sessions.contextUseCaption": "A small ring on each session shows how full its conversation is, and turns amber and then red before the agent compacts it."
 }

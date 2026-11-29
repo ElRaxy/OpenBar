@@ -98,6 +98,8 @@ export interface SessionPrefs extends SessionSoundPrefs {
   claudeAccounts: ClaudeAccountSetting[];
   /** How a session's task list shows on its row (#215). */
   progressStyle: ProgressStyle;
+  /** How full each session's context is, as a ring on its row (#308). */
+  contextUse: boolean;
   /** A card of what sessions did, on return after the lock screen or a break. */
   awayCard: boolean;
   /** Minutes without input that count as a break. */
@@ -187,6 +189,7 @@ export const DEFAULT_SESSION_PREFS: SessionPrefs = {
   containers: [],
   claudeAccounts: [],
   progressStyle: "ring",
+  contextUse: true,
   awayCard: true,
   awayMinutes: 10,
   remindPermission: false,

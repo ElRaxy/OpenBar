@@ -1021,6 +1021,12 @@ export const T = {
     get progressStyleCaption() {
       return t("windows.settings.sessions.progressStyleCaption");
     },
+    get contextUse() {
+      return t("windows.settings.sessions.contextUse");
+    },
+    get contextUseCaption() {
+      return t("windows.settings.sessions.contextUseCaption");
+    },
     get grouping() {
       return t("windows.settings.sessions.grouping");
     },
