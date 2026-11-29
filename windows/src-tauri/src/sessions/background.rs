@@ -236,6 +236,7 @@ pub fn ended_session(job: &Job, ended: Time, branch: Option<String>) -> Session 
         origin: None,
         editor: None,
         served: false,
+        quiet: None,
     }
 }
 

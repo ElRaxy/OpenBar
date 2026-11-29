@@ -1460,6 +1460,7 @@ fn session(
         origin: None,
         editor: None,
         served: false,
+        quiet: None,
     }
 }
 

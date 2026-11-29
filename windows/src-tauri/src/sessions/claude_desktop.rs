@@ -910,6 +910,7 @@ fn session(
         origin: Some(Origin::Cowork),
         editor: None,
         served: false,
+        quiet: None,
     }
 }
 

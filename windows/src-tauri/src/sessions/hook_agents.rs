@@ -3594,6 +3594,7 @@ fn session(
         origin: None,
         editor,
         served: kimi_served,
+        quiet: None,
     }
 }
 

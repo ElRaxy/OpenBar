@@ -238,6 +238,8 @@ struct Inner {
     /// The Claude app's switches: its Code tab's sessions shown, Cowork's
     /// files read, and what Cowork last listed (#246).
     claude_desktop_shown: bool,
+    /// Sessions the person muted or hid one by one (#310).
+    quiet_marks: super::quiet::Marks,
     cowork_read: bool,
     cowork: super::claude_desktop::Cowork,
     cowork_rows: Vec<models::Session>,
@@ -345,6 +347,7 @@ impl Service {
                 proxied: HashMap::new(),
                 hidden_agents: HashSet::new(),
                 claude_desktop_shown: true,
+                quiet_marks: Default::default(),
                 cowork_read: false,
                 cowork: Default::default(),
                 cowork_rows: Vec::new(),
@@ -884,6 +887,18 @@ impl Service {
         let mut connection = Some(connection);
         // A request the person chose Always proceed for goes ahead now (#234).
         let mut proceeded: Option<String> = None;
+        // A hidden session's ask goes back to its own prompt: the hook is let
+        // go unanswered, and nothing waits on the island (#310).
+        if let Some((session, request)) = &decoded.permission
+            && hidden_session(
+                &inner,
+                &hook_agents::id(provider, session),
+                decoded.events.first().and_then(|e| e.cwd.as_deref()),
+            )
+        {
+            drop(connection.take());
+            proceeded = Some(request.clone());
+        }
         if let Some((session, request)) = &decoded.permission
             && let Some(reason) = super::auto_mode::settings().passes(provider, false)
             && let Some(asked) = allowable(&decoded.events, request)
@@ -1488,6 +1503,8 @@ impl Service {
         let listed: HashSet<String> = sessions.iter().map(|s| s.id.clone()).collect();
         super::auto_mode::LOG.prune(&listed, t);
         super::auto_mode::LOG.decorate(&mut sessions);
+        // Muted and hidden by the person, one by one or by folder (#310).
+        super::quiet::decorate(&mut sessions, &inner.quiet_marks, &super::quiet::rules());
         inner.risks.assess(&mut sessions, t);
         let live = sessions
             .iter()
@@ -1764,9 +1781,18 @@ impl Service {
             return;
         }
         let mut connection = Some(connection);
+        // A hidden session's permission goes back to Claude Code's own prompt:
+        // never held for the island (#310).
+        if message.is_permission_request() && hidden_session(&inner, &message.fact.session_id, None)
+        {
+            drop(connection.take());
+            message = message.settled();
+        }
         // A session that runs without asking is never held (#234): its tool
         // goes ahead now, and its page lists it.
-        if let Some(asked) = message.lets_through() {
+        if connection.is_some()
+            && let Some(asked) = message.lets_through()
+        {
             let mode = message.fact.mode.clone().or_else(|| {
                 inner
                     .engine
@@ -2324,6 +2350,21 @@ impl Service {
         inner.cowork.acknowledge(session, t);
         inner.engine.acknowledge(session, t);
         self.publish(&mut inner, t);
+    }
+
+    /// Folders the person muted or hid changed in Settings (#310).
+    pub fn set_quiet_folders(&self, rules: Vec<super::quiet::Rule>) {
+        if super::quiet::set_rules(rules) {
+            let mut inner = self.inner.lock().unwrap();
+            self.publish(&mut inner, now());
+        }
+    }
+
+    /// Mutes or hides one session, or lets it be heard again (#310).
+    fn set_quiet(&self, session: &str, mode: Option<super::quiet::Mode>) {
+        let mut inner = self.inner.lock().unwrap();
+        inner.quiet_marks.set(session, mode);
+        self.publish(&mut inner, now());
     }
 
     pub fn set_previews(&self, on: bool) {
@@ -3839,6 +3880,16 @@ pub fn sessions_dismiss_sample(service: tauri::State<'_, Shared>) {
     service.dismiss_sample();
 }
 
+/// Mute or hide a session (`mode` "mute" or "hide"), or with none let it be heard again.
+#[tauri::command]
+pub fn sessions_quiet(
+    service: tauri::State<'_, Shared>,
+    session_id: String,
+    mode: Option<super::quiet::Mode>,
+) {
+    service.set_quiet(&session_id, mode);
+}
+
 #[tauri::command]
 pub fn sessions_answer(
     service: tauri::State<'_, Shared>,
@@ -4087,6 +4138,21 @@ pub fn hermes_keys(decision: &Decision, asked: &models::Permission) -> Option<Ve
         Decision::Deny if !asks => Some(vec![Key::Down, Key::Down, Key::Down, Key::Enter]),
         _ => None,
     }
+}
+
+/// Whether the person hid this session, one by one or by folder, so the
+/// island must not hold a permission for it (#310). A session not listed yet
+/// goes by its id and, on this PC, its folder.
+fn hidden_session(inner: &Inner, id: &str, cwd: Option<&str>) -> bool {
+    use super::quiet::{Mode, folder_mode, rules};
+    if let Some(listed) = inner.sessions.iter().find(|s| s.id == id) {
+        return listed.quiet.is_some_and(|q| q.mode == Mode::Hide);
+    }
+    if inner.quiet_marks.get(id) == Some(Mode::Hide) {
+        return true;
+    }
+    let cwd = cwd.or_else(|| inner.engine.record(id).map(|r| r.cwd.as_str()));
+    cwd.is_some_and(|cwd| folder_mode(&rules(), cwd, None) == Some(Mode::Hide))
 }
 
 fn phase_of(inner: &Inner, id: &str) -> Option<models::SessionPhase> {
