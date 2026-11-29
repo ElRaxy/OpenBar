@@ -79,9 +79,10 @@ pub enum Host {
         window: u32,
         listen: String,
     },
-    /// An Alacritty window, by the X window its shell's environment names
-    /// (Linux, X11; #326).
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    /// An Alacritty window (#326). On Linux (X11), the X window its shell's
+    /// environment names. On Windows, 0: Alacritty runs the session's console
+    /// through ConPTY, so replies and keys go into that console, and its
+    /// window is found by the console's title when it is needed.
     Alacritty {
         window: u32,
     },
@@ -150,10 +151,9 @@ impl Host {
 
 /// Terminals the island can only bring forward, by their program's name.
 /// WezTerm is here too: without the variables of its pane it is one of them.
-const TERMINALS: [(&str, &str); 9] = [
+const TERMINALS: [(&str, &str); 8] = [
     ("wezterm-gui.exe", "WezTerm"),
     ("mintty.exe", "Git Bash"),
-    ("alacritty.exe", "Alacritty"),
     ("warp.exe", "Warp"),
     ("tabby.exe", "Tabby"),
     ("hyper.exe", "Hyper"),
@@ -307,6 +307,13 @@ pub fn classify(chain: &[process::Entry]) -> Located {
                 ancestors,
             };
         }
+        // Alacritty starts each window's shell itself, through ConPTY (#326).
+        if name == "alacritty.exe" {
+            return Located {
+                host: Host::Alacritty { window: 0 },
+                ancestors,
+            };
+        }
         if let Some((_, terminal)) = TERMINALS.iter().find(|(exe, _)| *exe == name) {
             return Located {
                 host: Host::App {
@@ -394,6 +401,8 @@ pub fn deliver(
             bridge::send(&located.ancestors, text, images).map_err(|_| DeliveryError::Unreachable)
         }
         Host::WindowsTerminal { .. } | Host::Conhost => console_type(pid, text, images),
+        #[cfg(windows)]
+        Host::Alacritty { .. } => console_type(pid, text, images),
         Host::Wezterm {
             gui_pid,
             pane,
@@ -544,10 +553,11 @@ pub fn takes_keys(host: &Host) -> bool {
         Host::WindowsTerminal { .. } | Host::Conhost => cfg!(windows),
         Host::Wezterm { .. } | Host::Zellij { .. } | Host::Herdr { .. } => true,
         Host::Tmux { .. } | Host::Kitty { .. } => cfg!(target_os = "linux"),
+        // Into its console on Windows, into its window on Linux (#326).
+        Host::Alacritty { .. } => cfg!(any(windows, target_os = "linux")),
         // The JetBrains bridge types keys as they are (#329).
         Host::JetBrains { ide_pid, .. } => jetbrains::listening(*ide_pid),
-        // Alacritty takes a paste and a Return, not a key on its own.
-        Host::Vscode { .. } | Host::App { .. } | Host::Alacritty { .. } | Host::Unknown => false,
+        Host::Vscode { .. } | Host::App { .. } | Host::Unknown => false,
     }
 }
 
@@ -558,33 +568,36 @@ pub fn press(pid: u32, located: &Located, key: Key) -> Result<(), DeliveryError>
     }
     match (key, &located.host) {
         #[cfg(windows)]
-        (Key::Enter | Key::Interrupt, Host::WindowsTerminal { .. } | Host::Conhost) => {
+        (
+            Key::Enter | Key::Interrupt,
+            Host::WindowsTerminal { .. } | Host::Conhost | Host::Alacritty { .. },
+        ) => console::run_helper(
+            pid,
+            console::Action::Key {
+                interrupt: key == Key::Interrupt,
+            },
+        )
+        .map(|_| ())
+        .map_err(|_| DeliveryError::Unreachable),
+        #[cfg(windows)]
+        (_, Host::WindowsTerminal { .. } | Host::Conhost | Host::Alacritty { .. }) => {
             console::run_helper(
                 pid,
-                console::Action::Key {
-                    interrupt: key == Key::Interrupt,
+                console::Action::Press {
+                    key: match key {
+                        Key::Down => "down".into(),
+                        Key::Space => "space".into(),
+                        Key::Escape => "escape".into(),
+                        Key::Tab => "tab".into(),
+                        Key::Digit(n) => n.to_string(),
+                        Key::Letter(c) => c.to_string(),
+                        Key::Enter | Key::Interrupt => unreachable!(),
+                    },
                 },
             )
             .map(|_| ())
             .map_err(|_| DeliveryError::Unreachable)
         }
-        #[cfg(windows)]
-        (_, Host::WindowsTerminal { .. } | Host::Conhost) => console::run_helper(
-            pid,
-            console::Action::Press {
-                key: match key {
-                    Key::Down => "down".into(),
-                    Key::Space => "space".into(),
-                    Key::Escape => "escape".into(),
-                    Key::Tab => "tab".into(),
-                    Key::Digit(n) => n.to_string(),
-                    Key::Letter(c) => c.to_string(),
-                    Key::Enter | Key::Interrupt => unreachable!(),
-                },
-            },
-        )
-        .map(|_| ())
-        .map_err(|_| DeliveryError::Unreachable),
         (_, Host::JetBrains { .. }) => bridge::steps(
             &located.ancestors,
             vec![serde_json::json!({ "text": key.bytes() })],
@@ -650,7 +663,7 @@ pub fn press(pid: u32, located: &Located, key: Key) -> Result<(), DeliveryError>
         #[cfg(target_os = "linux")]
         (
             Key::Down | Key::Space | Key::Escape | Key::Tab | Key::Digit(_) | Key::Letter(_),
-            Host::Tmux { .. } | Host::Kitty { .. },
+            Host::Tmux { .. } | Host::Kitty { .. } | Host::Alacritty { .. },
         ) => crate::linux::hosts::keys(pid, located, key),
         (
             Key::Interrupt,
@@ -680,7 +693,7 @@ pub fn press(pid: u32, located: &Located, key: Key) -> Result<(), DeliveryError>
             zellij::interrupt(&target, *pane).map_err(|_| DeliveryError::Unreachable)
         }
         #[cfg(target_os = "linux")]
-        (Key::Interrupt, Host::Tmux { .. } | Host::Kitty { .. }) => {
+        (Key::Interrupt, Host::Tmux { .. } | Host::Kitty { .. } | Host::Alacritty { .. }) => {
             crate::linux::hosts::interrupt(pid, located)
         }
         _ => Err(DeliveryError::Unreachable),
@@ -773,8 +786,17 @@ pub fn focus(pid: u32, located: &Located, cwd: &str) -> bool {
         Host::Tmux { .. } | Host::Kitty { .. } | Host::Alacritty { .. } => {
             crate::linux::hosts::focus(pid, located, cwd)
         }
+        // Its own window, found by the console's title; else whichever of
+        // Alacritty's windows names the session's folder.
+        #[cfg(windows)]
+        Host::Alacritty { .. } => {
+            console::alacritty_window(pid, &located.ancestors).is_some_and(console::raise)
+                || platform_raise_host(&located.ancestors, cwd)
+        }
+        #[cfg(not(any(windows, target_os = "linux")))]
+        Host::Alacritty { .. } => false,
         #[cfg(not(target_os = "linux"))]
-        Host::Tmux { .. } | Host::Kitty { .. } | Host::Alacritty { .. } => false,
+        Host::Tmux { .. } | Host::Kitty { .. } => false,
         // A terminal the island can't type into still comes forward.
         Host::App { .. } => platform_raise_host(&located.ancestors, cwd),
         Host::Unknown => false,
@@ -787,6 +809,8 @@ pub fn focus(pid: u32, located: &Located, cwd: &str) -> bool {
 pub fn shown(pid: u32, located: &Located) -> Option<bool> {
     match &located.host {
         Host::Conhost | Host::WindowsTerminal { .. } => console_shown(pid),
+        #[cfg(windows)]
+        Host::Alacritty { .. } => console::alacritty_shown(pid, &located.ancestors),
         Host::Wezterm {
             gui_pid,
             pane,
@@ -1005,6 +1029,20 @@ pub fn tab_shown(tabs: &[(String, bool)], title: &str) -> Option<bool> {
     (same == 1).then_some(true)
 }
 
+/// The one window titled `title` (windows' titles are lower case); none
+/// when no window or several are.
+pub fn only_titled(windows: &[(isize, String)], title: &str) -> Option<isize> {
+    let title = title.trim().to_lowercase();
+    if title.is_empty() {
+        return None;
+    }
+    let mut found = windows.iter().filter(|(_, t)| t.trim() == title);
+    match (found.next(), found.next()) {
+        (Some((window, _)), None) => Some(*window),
+        _ => None,
+    }
+}
+
 #[cfg(windows)]
 fn console_shown(pid: u32) -> Option<bool> {
     console::shown(pid)
@@ -1041,7 +1079,10 @@ fn console_type(pid: u32, text: &str, images: &[String]) -> Result<(), DeliveryE
 #[cfg(any(windows, target_os = "linux"))]
 pub fn types_codex(host: &Host) -> bool {
     if cfg!(windows) {
-        matches!(host, Host::Conhost | Host::WindowsTerminal { .. })
+        matches!(
+            host,
+            Host::Conhost | Host::WindowsTerminal { .. } | Host::Alacritty { .. }
+        )
     } else {
         matches!(
             host,
@@ -1077,7 +1118,9 @@ pub fn deliver_codex(
     images: &[String],
 ) -> Result<(), DeliveryError> {
     match &located.host {
-        Host::WindowsTerminal { .. } | Host::Conhost => console_type_as(pid, text, images, true),
+        Host::WindowsTerminal { .. } | Host::Conhost | Host::Alacritty { .. } => {
+            console_type_as(pid, text, images, true)
+        }
         _ => Err(DeliveryError::Unreachable),
     }
 }
@@ -1384,6 +1427,48 @@ mod tests {
         assert_eq!(tab_shown(&window, "  "), None);
         assert_eq!(tab_shown(&[], "✳ Fix sound"), None);
         assert_eq!(tab_shown(&tabs(&[("a", false)]), "a"), None);
+    }
+
+    #[test]
+    fn an_alacritty_window_is_the_only_one_bearing_the_title() {
+        let windows = vec![
+            (1, "claude code".to_owned()),
+            (2, "✳ fix the tests".to_owned()),
+            (3, "openbar-1f".to_owned()),
+        ];
+        assert_eq!(only_titled(&windows, "✳ Fix the tests "), Some(2));
+        assert_eq!(only_titled(&windows, "openbar-1f"), Some(3));
+        assert_eq!(only_titled(&windows, "zsh"), None);
+        assert_eq!(
+            only_titled(&windows, "  "),
+            None,
+            "an empty title names nothing"
+        );
+        let twice = vec![(1, "claude code".to_owned()), (2, "claude code".to_owned())];
+        assert_eq!(
+            only_titled(&twice, "Claude Code"),
+            None,
+            "two windows alike are not told apart"
+        );
+    }
+
+    #[test]
+    fn alacritty_on_windows_is_typed_into_through_its_console() {
+        let chain = [
+            ("claude.exe", 40),
+            ("pwsh.exe", 30),
+            ("alacritty.exe", 20),
+            ("explorer.exe", 10),
+        ]
+        .map(|(name, pid)| process::Entry {
+            pid,
+            name: name.into(),
+        });
+        let located = classify(&chain);
+        assert_eq!(located.host, Host::Alacritty { window: 0 });
+        assert_eq!(located.ancestors, [40, 30, 20]);
+        assert!(located.host.accepts_replies());
+        assert_eq!(located.host.display_name().as_deref(), Some("Alacritty"));
     }
 
     #[test]
