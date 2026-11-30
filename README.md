@@ -26,6 +26,8 @@
   <a href="docs/README.md">Features and guides</a>
   &nbsp;&nbsp;&nbsp;
   <a href="https://github.com/MF-DEEV/Openbar/discussions">Discussions</a>
+  &nbsp;&nbsp;&nbsp;
+  <a href="https://x.com/_Openbar_">X (Twitter)</a>
 </p>
 
 <p align="center">
