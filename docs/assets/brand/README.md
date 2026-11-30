@@ -6,6 +6,7 @@
 | `openbar-hero.png` | A still frame of the banner. |
 | `social-preview.png` | The repository's social preview, 1280 × 640. |
 | `../readme/download/*.png` | The README's download buttons for Mac, Windows and Linux, 1120 × 320, on a transparent background. |
+| `../readme/social/x.png` | The README's X button (follow @_Openbar_), 1120 × 320, same stone tablet as the download buttons (`buttons.py` variant `stone-x`; the X mark is from Simple Icons, CC0). |
 | `../readme/openbar-demo.gif` | The README demo: the island on a laptop by a campfire. |
 
 ## The dark fantasy set

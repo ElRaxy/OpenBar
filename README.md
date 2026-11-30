@@ -29,6 +29,10 @@
 </p>
 
 <p align="center">
+  <a href="https://x.com/_Openbar_"><img src="docs/assets/readme/social/x.png" width="210" alt="Follow @_Openbar_ on X"></a>
+</p>
+
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/agents/agents-dark.svg">
     <img src="docs/assets/readme/agents/agents-light.svg" width="640" alt="Works with Claude Code, Codex, OpenCode, Gemini CLI, Copilot CLI, Cursor, Pi, Mistral Vibe, Devin CLI, Google Antigravity, Grok CLI, ZCode, Hermes, Qwen Code, Factory Droid and Cline">
