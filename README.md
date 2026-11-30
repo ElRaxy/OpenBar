@@ -26,8 +26,10 @@
   <a href="docs/README.md">Features and guides</a>
   &nbsp;&nbsp;&nbsp;
   <a href="https://github.com/MF-DEEV/Openbar/discussions">Discussions</a>
-  &nbsp;&nbsp;&nbsp;
-  <a href="https://x.com/_Openbar_">X (Twitter)</a>
+</p>
+
+<p align="center">
+  <a href="https://x.com/_Openbar_"><img src="docs/assets/readme/social/x.png" width="210" alt="Follow @_Openbar_ on X"></a>
 </p>
 
 <p align="center">

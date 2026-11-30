@@ -22,9 +22,9 @@ STYLE, OS = VAR.split("-", 1)
 STYLE = STYLE.split("_", 1)[-1]
 W, H = 1120, 320
 ORTHO = 3.5                      # world units across the frame
-NAME = {"mac": "Mac", "windows": "Windows", "linux": "Linux"}[OS]
+NAME = {"mac": "Mac", "windows": "Windows", "linux": "Linux", "x": "Follow"}[OS]
 LINE = {"mac": "Download · macOS 14+", "windows": "Download · Windows 11",
-        "linux": "Download · deb, rpm, AppImage"}[OS]
+        "linux": "Download · deb, rpm, AppImage", "x": "@_Openbar_ on X"}[OS]
 K.LOGOS = R.MARKS
 
 
@@ -117,7 +117,7 @@ def build():
     gold = K.gold_mat("Gold", "#E0A840", 0.25)
     if STYLE == "stone":
         stone = R.lichen_stone("Tablet", scale=3.0, base=("#05050E", "#1A1A34", "#383A66", "#6A6CA0"), spots="#B0B8F0", crack=True)
-        bm = K.shard_tablet(3.3, 0.86, 0.22, seed={"mac": 1.0, "windows": 2.0, "linux": 4.0}[OS], jag=0.06, chips=5, segs=64)
+        bm = K.shard_tablet(3.3, 0.86, 0.22, seed={"mac": 1.0, "windows": 2.0, "linux": 4.0, "x": 3.0}[OS], jag=0.06, chips=5, segs=64)
         sl = K.mesh_object("Tablet", bm, stone)
         sl.location = (0, 0.11, 0)
         m, mw, mh = mark(0.5, rune, 0.04)
