@@ -36,7 +36,7 @@ describe("check", () => {
     expect(useUpdates.getState().latest).toMatchObject({
       version: "0.4.0",
       tag: "linux-v0.4.0",
-      url: "https://github.com/MF-DEEV/Openbar/releases/tag/linux-v0.4.0",
+      url: "https://github.com/wrr-studio/OpenBar/releases/tag/linux-v0.4.0",
     });
   });
 
@@ -46,7 +46,7 @@ describe("check", () => {
     expect(await useUpdates.getState().check()).toBe("available");
     expect(useUpdates.getState()).toMatchObject({
       status: "available",
-      latest: { version: "0.4.0", url: "https://github.com/MF-DEEV/Openbar/releases/tag/windows-v0.4.0" },
+      latest: { version: "0.4.0", url: "https://github.com/wrr-studio/OpenBar/releases/tag/windows-v0.4.0" },
       failure: null,
     });
     expect(useUpdates.getState().checkedAt).toBeGreaterThan(0);

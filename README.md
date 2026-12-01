@@ -17,15 +17,15 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/MF-DEEV/Openbar/releases?q=Mac&expanded=true"><img src="docs/assets/readme/download/mac.png" width="270" alt="Download for Mac, macOS 14 or later"></a>
-  <a href="https://github.com/MF-DEEV/Openbar/releases?q=windows&expanded=true"><img src="docs/assets/readme/download/windows.png" width="270" alt="Download for Windows 11"></a>
-  <a href="https://github.com/MF-DEEV/Openbar/releases?q=%22for+Linux%22&expanded=true"><img src="docs/assets/readme/download/linux.png" width="270" alt="Download for Linux: deb, rpm, AppImage"></a>
+  <a href="https://github.com/wrr-studio/OpenBar/releases?q=Mac&expanded=true"><img src="docs/assets/readme/download/mac.png" width="270" alt="Download for Mac, macOS 14 or later"></a>
+  <a href="https://github.com/wrr-studio/OpenBar/releases?q=windows&expanded=true"><img src="docs/assets/readme/download/windows.png" width="270" alt="Download for Windows 11"></a>
+  <a href="https://github.com/wrr-studio/OpenBar/releases?q=%22for+Linux%22&expanded=true"><img src="docs/assets/readme/download/linux.png" width="270" alt="Download for Linux: deb, rpm, AppImage"></a>
 </p>
 
 <p align="center">
   <a href="docs/README.md">Features and guides</a>
   &nbsp;&nbsp;&nbsp;
-  <a href="https://github.com/MF-DEEV/Openbar/discussions">Discussions</a>
+  <a href="https://github.com/wrr-studio/OpenBar/discussions">Discussions</a>
 </p>
 
 <p align="center">
@@ -71,7 +71,7 @@
 brew install --cask mf-deev/openbar/openbar
 ```
 
-Or get the DMG from the [latest Mac release](https://github.com/MF-DEEV/Openbar/releases?q=Mac&expanded=true) and drag Openbar to Applications. It isn't notarized yet, so the first time choose **Open Anyway** in System Settings › Privacy & Security.
+Or get the DMG from the [latest Mac release](https://github.com/wrr-studio/OpenBar/releases?q=Mac&expanded=true) and drag Openbar to Applications. It isn't notarized yet, so the first time choose **Open Anyway** in System Settings › Privacy & Security.
 
 **Windows 11**, with winget:
 
@@ -79,11 +79,11 @@ Or get the DMG from the [latest Mac release](https://github.com/MF-DEEV/Openbar/
 winget install MFDEV.Openbar
 ```
 
-Or run the installer from the [latest Windows release](https://github.com/MF-DEEV/Openbar/releases?q=windows&expanded=true).
+Or run the installer from the [latest Windows release](https://github.com/wrr-studio/OpenBar/releases?q=windows&expanded=true).
 
 On the Mac and on Windows, Openbar then updates itself: it checks once a day and asks before installing. `brew upgrade` and `winget upgrade` work too.
 
-**Linux** (X11): get the `.deb`, `.rpm` or AppImage from the [latest Linux release](https://github.com/MF-DEEV/Openbar/releases?q=%22for+Linux%22&expanded=true), for x86_64 or Arm64. On Wayland the island works on compositors with layer-shell and on GNOME through XWayland, with some features still X11 only; see the [Linux notes](windows/docs/linux.md).
+**Linux** (X11): get the `.deb`, `.rpm` or AppImage from the [latest Linux release](https://github.com/wrr-studio/OpenBar/releases?q=%22for+Linux%22&expanded=true), for x86_64 or Arm64. On Wayland the island works on compositors with layer-shell and on GNOME through XWayland, with some features still X11 only; see the [Linux notes](windows/docs/linux.md).
 
 On the Mac, turn sessions on in Openbar's Settings: install **AI Agents** in the Features hub, turn on **Sessions** under Dynamic Island and press **Install Hooks** for Claude Code. Then start `claude` or `codex`.
 

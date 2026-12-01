@@ -24,7 +24,7 @@ done
 PLATFORM="${args[1]}"
 VERSION="${args[2]}"
 [[ "$VERSION" =~ '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' ]] || { echo "✗ not a version: $VERSION" >&2; exit 2; }
-REPO="MF-DEEV/Openbar"
+REPO="wrr-studio/OpenBar"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 

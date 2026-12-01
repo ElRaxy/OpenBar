@@ -50,7 +50,7 @@ describe("diagnostics export", () => {
     const url = new URL(
       issueUrl("bug", { version: "0.4.0", system: "Windows 11 Pro 24H2", linux: false, attachment: "d.zip" }),
     );
-    expect(url.pathname).toBe("/MF-DEEV/Openbar/issues/new");
+    expect(url.pathname).toBe("/wrr-studio/OpenBar/issues/new");
     expect(url.searchParams.get("template")).toBe("bug_report.yml");
     expect(url.searchParams.get("version")).toBe("windows-v0.4.0");
     expect(url.searchParams.get("os_version")).toBe("Windows 11 Pro 24H2");

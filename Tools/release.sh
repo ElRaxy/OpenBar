@@ -33,7 +33,7 @@ done
 (( !MAC )) || [[ -f "$NOTES_MAC" ]] || { echo "✗ --notes-mac <file> is required" >&2; exit 2; }
 (( !WIN )) || [[ -f "$NOTES_WIN" ]] || { echo "✗ --notes-windows <file> is required" >&2; exit 2; }
 
-REPO="MF-DEEV/Openbar"
+REPO="wrr-studio/OpenBar"
 COMMIT="$(git rev-parse HEAD)"
 if (( !DRY )); then
     [[ -z "$(git status --porcelain --untracked-files=no)" ]] || { echo "✗ uncommitted changes" >&2; exit 1; }

@@ -75,7 +75,7 @@ export function request(chosen: ReadonlySet<PartId>, prefs: Prefs, language: str
   };
 }
 
-export const REPOSITORY = "https://github.com/MF-DEEV/Openbar";
+export const REPOSITORY = "https://github.com/wrr-studio/OpenBar";
 
 /**
  * The GitHub issue form for a bug, with the version and system filled in.

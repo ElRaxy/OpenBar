@@ -6,7 +6,7 @@ Openbar runs on your machine, talks to coding agents over local sockets and can 
 
 Report it privately. Don't open a public issue, pull request or discussion.
 
-**[Open a private security advisory](https://github.com/MF-DEEV/Openbar/security/advisories/new)**
+**[Open a private security advisory](https://github.com/wrr-studio/OpenBar/security/advisories/new)**
 
 Only you and the maintainers can see it. Please include:
 

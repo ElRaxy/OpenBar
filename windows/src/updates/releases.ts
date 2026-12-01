@@ -6,8 +6,8 @@
 // packages' `linux-v<version>`; every other tag belongs to the Mac app or to a
 // demo, and drafts are not public.
 
-export const FEED_URL = "https://api.github.com/repos/MF-DEEV/Openbar/releases?per_page=30";
-const PAGE = "https://github.com/MF-DEEV/Openbar/releases/tag/";
+export const FEED_URL = "https://api.github.com/repos/wrr-studio/OpenBar/releases?per_page=30";
+const PAGE = "https://github.com/wrr-studio/OpenBar/releases/tag/";
 
 /** The tag prefix of this platform's releases. */
 export const releasePrefix = (linux: boolean) => (linux ? "linux-v" : "windows-v");

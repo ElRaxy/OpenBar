@@ -244,7 +244,7 @@ The player height is `head + 14 + (playing ? 14 + 10 : 0) + 44 + 8`, where head 
   1. **LRCLIB.** `GET https://lrclib.net/api/get?track_name&artist_name[&album_name]&duration`. Duration must be 1–3600 s, fields ≤1024 bytes. The album is omitted when the player reports none (`Services/Notch/NotchLyricsSupport.swift:129-145`).
   2. Then `https://lrclib.net/api/search` fallbacks: normalized artist/title, primary artist, discovery query (:197-206, 316-330).
   3. Last resort: **MusicBrainz** artist/recording/release-group lookups (`https://musicbrainz.org/ws/2/...`, :499-571) to verify artist aliases, rate-limited to **one request per 1.05 s** (`Services/Notch/NotchLyricsService.swift:233-252`).
-  - Requests are ephemeral: no cookies, cache or credentials; **redirects refused**; timeouts 10 s per request / 15 s per resource; payload ≤128 KB (≤1 MB for search). Header `User-Agent: Openbar/<version> (https://github.com/MF-DEEV/Openbar)`, `Accept: application/json` (:356-410).
+  - Requests are ephemeral: no cookies, cache or credentials; **redirects refused**; timeouts 10 s per request / 15 s per resource; payload ≤128 KB (≤1 MB for search). Header `User-Agent: Openbar/<version> (https://github.com/wrr-studio/OpenBar)`, `Accept: application/json` (:356-410).
   - A match must agree on title, artist and album (when both have one), and duration within ±2 s (:147-160).
   - Results are cached: "no lyrics" 60 s, failure 15 s (:137), artist identities 15 s / 600 s / 3600 s (:262).
 - **Consent.** Online lookup runs only with `notchLyricsOnline`. Off, the view shows an explanation plus an "Find lyrics online" button that flips the pref (`UI/Notch/NotchLyricsView.swift:93-106`). Lookups run only while the lyrics view is visible.

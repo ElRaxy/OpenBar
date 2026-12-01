@@ -137,7 +137,7 @@ enum UpdateServiceSupport {
     // MARK: - Release Candidate Selection
 
     /// Where the app looks for newer releases: Openbar's, not upstream Openbar's.
-    static let releaseRepository = "MF-DEEV/Openbar"
+    static let releaseRepository = "wrr-studio/OpenBar"
 
     struct ReleaseCandidate {
         let tagName: String

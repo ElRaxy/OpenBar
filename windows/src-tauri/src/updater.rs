@@ -24,8 +24,8 @@ use crate::prefs::Prefs;
 /// Where releases live. `OPENBAR_UPDATE_SERVER` points both at a local
 /// server for testing; the signature is still required, so it cannot get an
 /// unsigned build installed.
-const GITHUB_FEED: &str = "https://api.github.com/repos/MF-DEEV/Openbar/releases?per_page=30";
-const GITHUB_DOWNLOADS: &str = "https://github.com/MF-DEEV/Openbar/releases/download";
+const GITHUB_FEED: &str = "https://api.github.com/repos/wrr-studio/OpenBar/releases?per_page=30";
+const GITHUB_DOWNLOADS: &str = "https://github.com/wrr-studio/OpenBar/releases/download";
 const TEST_SERVER: &str = "OPENBAR_UPDATE_SERVER";
 const REOPEN_SETTINGS: &str = "reopenSettingsAfterUpdate";
 
@@ -192,7 +192,7 @@ mod tests {
     fn only_windows_tags_name_a_manifest() {
         assert_eq!(
             manifest_url(GITHUB_DOWNLOADS, "windows-v0.4.0").unwrap(),
-            "https://github.com/MF-DEEV/Openbar/releases/download/windows-v0.4.0/latest.json"
+            "https://github.com/wrr-studio/OpenBar/releases/download/windows-v0.4.0/latest.json"
         );
         assert!(manifest_url(GITHUB_DOWNLOADS, "windows-v0.4.0-beta.1").is_ok());
         for bad in [

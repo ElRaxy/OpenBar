@@ -22,7 +22,8 @@ import { Button, Group, Page, Row, Toggle } from "./ui";
 const COPYRIGHT = "© 2026 MF DEV, Adrian and the Openbar contributors. Based on Vorssaint, © 2026 Vorssaint.";
 
 /** Every field the usage ping sends, in the privacy notes. */
-export const USAGE_STATS_DETAILS = "https://github.com/MF-DEEV/Openbar/blob/main/docs/PRIVACY.md#network-connections";
+export const USAGE_STATS_DETAILS =
+  "https://github.com/wrr-studio/OpenBar/blob/main/docs/PRIVACY.md#network-connections";
 
 function open(url: string) {
   if (inTauri) void openUrl(url);
