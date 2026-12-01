@@ -7,6 +7,7 @@ import { Island } from "./Island";
 import "./pages";
 import { inTauri } from "../shared/bridge";
 import { ClawdPreview } from "../sessions/clawd/ClawdPreview";
+import { SideLab } from "./sidelab/SideLab";
 import "./island.css";
 import "../shared/controls.css";
 import "../shared/ui/ui.css";
@@ -126,6 +127,8 @@ void initializeLocalization().then(() => {
     <React.StrictMode>
       {dev?.has("clawd") ? (
         <ClawdPreview />
+      ) : dev?.has("sidelab") ? (
+        <SideLab />
       ) : (
         <>
           {dev?.has("desktop") ? <DevDesktop /> : null}
