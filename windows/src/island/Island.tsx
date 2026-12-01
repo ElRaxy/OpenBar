@@ -10,13 +10,13 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } fro
 import { bridge, inTauri } from "../shared/bridge";
 import { roomHeight } from "./room";
 import { constrainIslandPosition, insetUsableEdge, islandEdge, placeIsland, usableDisplayArea } from "./placement";
-import { activitySize, alongInset, outlineGeometry, restingSize } from "./geometry";
+import { activitySize, alongInset, outlineGeometry, restingSize, stripEnds } from "./geometry";
 import { arrivalTime, type Size } from "./motion";
 import { MODULES } from "./modules";
 import { closeTopLayer } from "./pageLayer";
 import {
   type ContentTransition,
-  geometryOf,
+  edgeGeometryOf,
   modulesOf,
   type Presentation,
   presentation,
@@ -203,25 +203,27 @@ function Disabled() {
   return null;
 }
 
-const inner = (size: Size, along: number): Size => ({
-  width: size.width,
-  height: Math.max(0, size.height - 2 * along),
-});
+const inner = (size: Size, along: number, vertical = true): Size =>
+  vertical
+    ? { width: size.width, height: Math.max(0, size.height - 2 * along) }
+    : { width: Math.max(0, size.width - 2 * along), height: size.height };
 
-/** Lays landscape content out between the ears at a side panel's ends. */
-function AlongInset(props: { inset: number; children: React.ReactNode }) {
+/** Lays content out between the ears at the ends of a side panel, or along a bottom strip (`vertical` false). */
+function AlongInset(props: { inset: number; vertical?: boolean; children: React.ReactNode }) {
   const drawn = useContext(DrawnSize);
+  const vertical = props.vertical ?? true;
+  const within = drawn ? inner(drawn, props.inset, vertical) : drawn;
   return (
     <div
       style={{
         position: "absolute",
-        left: 0,
-        top: props.inset,
-        width: drawn?.width,
-        height: drawn ? Math.max(0, drawn.height - 2 * props.inset) : undefined,
+        left: vertical ? 0 : props.inset,
+        top: vertical ? props.inset : 0,
+        width: within?.width,
+        height: within?.height,
       }}
     >
-      <DrawnSize.Provider value={drawn ? inner(drawn, props.inset) : drawn}>{props.children}</DrawnSize.Provider>
+      <DrawnSize.Provider value={within}>{props.children}</DrawnSize.Provider>
     </div>
   );
 }
@@ -241,22 +243,14 @@ export function Island() {
   const position = constrainIslandPosition(state.settings.position, state.screen, usable);
   const edge = islandEdge(position, state.screen, usable);
   const side = edge === "left" || edge === "right";
-  // Content lays out as on a capsule away from the top edge (no camera strip
-  // beside the header); the outline keeps the chosen silhouette, turned onto the edge.
-  const attached = state.settings.silhouette === "notch";
+  // Content lays out without a camera strip beside it away from the top edge;
+  // the outline keeps the chosen silhouette, turned onto the edge.
   const geometry = useMemo(
     () =>
-      geometryOf({
-        ...state,
-        screen: { width: usable.right - usable.left, height: usable.bottom - usable.top },
-        settings: {
-          ...state.settings,
-          silhouette: edge === "top" ? state.settings.silhouette : "capsule",
-          // A notch hangs from its edge; only a capsule floats the saved distance away.
-          capsuleFit:
-            edge !== "top" && attached ? { ...state.settings.capsuleFit, drop: 0 } : state.settings.capsuleFit,
-        },
-      }),
+      edgeGeometryOf(
+        { ...state, screen: { width: usable.right - usable.left, height: usable.bottom - usable.top } },
+        edge,
+      ),
     [
       state.settings,
       state.screen.width,
@@ -267,7 +261,6 @@ export function Island() {
       usable.top,
       usable.bottom,
       edge,
-      attached,
     ],
   );
   const outline = useMemo(
@@ -287,8 +280,8 @@ export function Island() {
   const mascotShown = mascotShows(state, geometry, mascot);
   const vertical = side;
   // The upright sessions strip is as tall as its counts and limit: follow both.
-  useSessions(() => (vertical ? portraitSessionsHeight() : 0));
-  useAgents(() => (vertical ? portraitSessionsHeight() : 0));
+  useSessions(() => (vertical ? portraitSessionsHeight(geometry) : 0));
+  useAgents(() => (vertical ? portraitSessionsHeight(geometry) : 0));
   let shown = presentation(state, geometry, measured, idleContent, mascotShown);
   if (vertical) {
     const workHeight = usable.bottom - usable.top;
@@ -300,7 +293,7 @@ export function Island() {
         break;
       case "activity": {
         const activity = visibleActivity(state);
-        if (activity) shown = { ...shown, size: portraitActivitySize(shown.size, work, activity) };
+        if (activity) shown = { ...shown, size: portraitActivitySize(shown.size, work, activity, geometry) };
         break;
       }
       case "picker":
@@ -313,6 +306,7 @@ export function Island() {
             }),
             work,
             compactActivities(state),
+            geometry,
           ),
         };
         break;
@@ -321,13 +315,18 @@ export function Island() {
   // Only the closed strips stand upright on a side edge. Panels, notices and
   // previews keep their landscape layout and grow out of the edge, their ends
   // lengthened by the outline's ears so the content clears them.
-  const landscape = side && !["resting", "activity", "picker"].includes(shown.kind);
+  // On the bottom edge a notch's ears take the panel's left and right ends the same way.
+  const landscape = edge !== "top" && !["resting", "activity", "picker"].includes(shown.kind);
   let along = 0;
-  if (landscape) {
+  if (landscape && side) {
     const grown = { width: shown.size.width, height: shown.size.height + 28 };
     along = alongInset(outline, grown, edge);
     const height = Math.min(shown.size.height + 2 * along, usable.bottom - usable.top - 16);
     shown = { ...shown, size: { width: Math.min(shown.size.width, usable.right - usable.left - 72), height } };
+  } else if (landscape && outline.floatingGap === null) {
+    along = alongInset(outline, { width: shown.size.width + 28, height: shown.size.height }, edge);
+    const width = Math.min(shown.size.width + 2 * along, usable.right - usable.left - 16);
+    shown = { ...shown, size: { ...shown.size, width } };
   }
   const previousPlacement = useRef({ edge, size: shown.size, kind: shown.kind });
   const smoothPosition =
@@ -395,30 +394,48 @@ export function Island() {
       break;
     case "expanded":
       content = state.capturePreview ? (
-        <CapturePresentation id={state.capturePreview} geometry={geometry} size={inner(shown.size, along)} />
+        <CapturePresentation id={state.capturePreview} geometry={geometry} size={inner(shown.size, along, side)} />
       ) : (
-        <Expanded geometry={geometry} size={inner(shown.size, along)} hasRow={shown.hasRow} />
+        <Expanded geometry={geometry} size={inner(shown.size, along, side)} hasRow={shown.hasRow} />
       );
       break;
     case "notice":
-      content = <NoticeView notice={state.notice!} geometry={geometry} size={inner(shown.size, along)} />;
+      content = <NoticeView notice={state.notice!} geometry={geometry} size={inner(shown.size, along, side)} />;
       break;
     case "noticePreview":
-      content = <NotificationPreview notice={state.notice!} geometry={geometry} size={inner(shown.size, along)} />;
+      content = (
+        <NotificationPreview notice={state.notice!} geometry={geometry} size={inner(shown.size, along, side)} />
+      );
       break;
     case "peek":
-      content = <Peek geometry={geometry} size={inner(shown.size, along)} edge={edge} />;
+      content = <Peek geometry={geometry} size={inner(shown.size, along, side)} edge={edge} />;
       break;
     case "dropHint":
-      content = <DropHint geometry={geometry} size={inner(shown.size, along)} />;
+      content = <DropHint geometry={geometry} size={inner(shown.size, along, side)} />;
       break;
     case "activity":
       content = (
         <ActivityPicker geometry={geometry} size={shown.size} visible={false} vertical={vertical} edge={edge} />
       );
       break;
-    default:
-      content = <Resting size={shown.size} geometry={geometry} idleContent={idleContent} vertical={vertical} />;
+    default: {
+      // An edge notch keeps what rests in it between its ears too.
+      const ends = stripEnds(geometry);
+      content = (
+        <Resting
+          size={inner(shown.size, ends, vertical)}
+          geometry={geometry}
+          idleContent={idleContent}
+          vertical={vertical}
+        />
+      );
+      if (ends > 0)
+        content = (
+          <AlongInset inset={ends} vertical={vertical}>
+            {content}
+          </AlongInset>
+        );
+    }
   }
 
   // Hidden until hover: the closed island stays where it is (the pointer
@@ -431,7 +448,12 @@ export function Island() {
     (shown.kind === "resting" ||
       ((shown.kind === "activity" || shown.kind === "notice") && !state.settings.hiddenShowsActivity));
 
-  if (along > 0) content = <AlongInset inset={along}>{content}</AlongInset>;
+  if (along > 0)
+    content = (
+      <AlongInset inset={along} vertical={side}>
+        {content}
+      </AlongInset>
+    );
 
   return (
     <div className={`island-root${hidden ? " is-hidden" : ""}`} ref={frame} onContextMenu={contextMenu.onContextMenu}>

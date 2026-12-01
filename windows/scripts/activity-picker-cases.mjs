@@ -197,10 +197,27 @@ export async function checkActivityPicker({ send, evaluate, base }) {
       const fit = await evaluate(`(()=>{
         const strip=document.querySelector('.s-strip').getBoundingClientRect();
         const parts=[...document.querySelectorAll('.s-strip-wing > *')].map(e=>e.getBoundingClientRect());
-        return {height:strip.height,slack:strip.bottom-Math.max(...parts.map(r=>r.bottom)),inside:parts.every(r=>r.left>=strip.left-0.5&&r.right<=strip.right+0.5&&r.top>=strip.top&&r.bottom<=strip.bottom)};
+        return {height:strip.height,thickness:strip.width,lead:Math.min(...parts.map(r=>r.top))-strip.top,slack:strip.bottom-Math.max(...parts.map(r=>r.bottom)),inside:parts.every(r=>r.left>=strip.left-0.5&&r.right<=strip.right+0.5&&r.top>=strip.top&&r.bottom<=strip.bottom)};
       })()`);
       assert(fit.inside, `${edge}: the upright strip's readings leave it`);
-      assert(fit.slack < 24, `${edge}: the upright strip is taller than what it shows (${JSON.stringify(fit)})`);
+      // Notch fit holds on a side edge too (the loop above left a 64 px notch with 300 % ears):
+      // the strip is as thick as the notch and its readings stay between the ears.
+      const notchFit = await evaluate(`(()=>{
+        const frame=document.querySelector('.island-frame').getBoundingClientRect();
+        const parts=[...document.querySelectorAll('.s-strip-wing > *')].map(e=>e.getBoundingClientRect());
+        return {thickness:frame.width,first:Math.min(...parts.map(r=>r.top))-frame.top,last:frame.bottom-Math.max(...parts.map(r=>r.bottom))};
+      })()`);
+      const ears = Math.min(14, 64 * 0.19) * 3;
+      assert(
+        Math.abs(notchFit.thickness - 64) < 1 && notchFit.first > ears && notchFit.last > ears,
+        `${edge}: Notch fit is not followed on a side edge (${JSON.stringify(notchFit)})`,
+      );
+      // The room left at each end is the strip's own (portraitEnd), the same at both ends.
+      const end = Math.round(Math.min(24, Math.max(12, fit.thickness * 0.55)));
+      assert(
+        fit.slack <= end + 2 && Math.abs(fit.lead - fit.slack) <= 2,
+        `${edge}: the upright strip is taller than what it shows (${JSON.stringify(fit)})`,
+      );
     }
     await evaluate(`island.getState().pointerEnter()`);
     await new Promise((r) => setTimeout(r, 300));
