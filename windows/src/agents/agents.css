@@ -12,6 +12,18 @@
   scrollbar-width: thin;
 }
 
+.ag-page.fades-start {
+  mask-image: linear-gradient(to bottom, transparent, #000 16px);
+}
+
+.ag-page.fades-end {
+  mask-image: linear-gradient(to top, transparent, #000 16px);
+}
+
+.ag-page.fades-start.fades-end {
+  mask-image: linear-gradient(to bottom, transparent, #000 16px, #000 calc(100% - 16px), transparent);
+}
+
 .ag-row {
   display: flex;
   flex: none;

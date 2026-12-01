@@ -8,7 +8,7 @@
 import { useLocale, t } from "../i18n";
 
 import { ChevronDown, LayoutGrid, LoaderCircle, Sparkles } from "lucide-react";
-import { useEffect, useMemo } from "react";
+import { type UIEvent, useCallback, useEffect, useMemo, useState } from "react";
 
 import { contentBudget } from "../island/geometry";
 import { geometryOf, useIsland } from "../island/store";
@@ -83,6 +83,15 @@ export function AgentsPage({ width, height }: PageProps) {
   const now = useClock(15_000);
   const rows = useMemo(() => pairRows(list, width), [list, width]);
   const wanted = pageHeight(snapshot.loaded, providers.length, contentHeight(rows), budget);
+  const scrolls = contentHeight(rows) > height + 0.5;
+  // The page fades where more cards lie beyond an edge, as the Mac's does
+  // (NotchScrollEdgeFade), so the last row is never sliced by a hard line.
+  const [edges, setEdges] = useState({ start: false, end: true });
+  const onScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
+    const el = event.currentTarget;
+    const next = { start: el.scrollTop > 1, end: el.scrollTop + el.clientHeight < el.scrollHeight - 1 };
+    setEdges((now) => (now.start === next.start && now.end === next.end ? now : next));
+  }, []);
 
   useEffect(() => setPageContent("agents", wanted), [wanted, setPageContent]);
   // Claude's limits are checked every minute while the page shows, five otherwise.
@@ -114,7 +123,11 @@ export function AgentsPage({ width, height }: PageProps) {
     );
 
   return (
-    <div className="ag-page" style={{ height, overflowY: contentHeight(rows) > height + 0.5 ? "auto" : "hidden" }}>
+    <div
+      className={`ag-page${scrolls && edges.start ? " fades-start" : ""}${scrolls && edges.end ? " fades-end" : ""}`}
+      style={{ height, overflowY: scrolls ? "auto" : "hidden" }}
+      onScroll={onScroll}
+    >
       {rows.map((row, r) => (
         <div key={row[0]!.id} className="ag-row" style={{ height: rowHeight(row), gap: SPACING }}>
           {row.map((tile, c) => (
