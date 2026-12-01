@@ -12,7 +12,7 @@ dependencies. `Package.swift` supports editor indexing; it does not assemble or
 sign the app bundle.
 
 ```sh
-git clone https://github.com/MF-DEEV/Openbar.git
+git clone https://github.com/wrr-studio/OpenBar.git
 cd Openbar
 ./build.sh --dev
 ./build/OpenbarDeveloper --selftest
@@ -113,8 +113,8 @@ Avoid `Closes` or `Fixes` unless the change fully resolves the issue. If the PR
 addresses only part of an issue, say exactly which part.
 
 For agent-assisted work, see [contributing with an agent](docs/AI-CONTRIBUTIONS.md).
-Bug reports and feature requests use the [issue forms](https://github.com/MF-DEEV/Openbar/issues/new/choose);
-questions go to [Discussions](https://github.com/MF-DEEV/Openbar/discussions).
+Bug reports and feature requests use the [issue forms](https://github.com/wrr-studio/OpenBar/issues/new/choose);
+questions go to [Discussions](https://github.com/wrr-studio/OpenBar/discussions).
 Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
 Report vulnerabilities through [private security reporting](SECURITY.md).
 

@@ -49,7 +49,7 @@ final class NotchRSSService: ObservableObject {
         configuration.timeoutIntervalForResource = NotchRSSSupport.timeout * 3
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
         configuration.httpAdditionalHeaders = [
-            "User-Agent": "Openbar/\(version) (RSS; +https://github.com/MF-DEEV/Openbar)",
+            "User-Agent": "Openbar/\(version) (RSS; +https://github.com/wrr-studio/OpenBar)",
             "Accept": "application/rss+xml, application/atom+xml, application/feed+json, application/xml;q=0.9, text/xml;q=0.9, text/html;q=0.8, */*;q=0.5",
         ]
         session = URLSession(configuration: configuration)

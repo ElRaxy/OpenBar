@@ -68,7 +68,7 @@ struct UsageStatsPayload: Encodable, Equatable {
 enum UsageStatsSupport {
     static let productionEndpoint = URL(string: "https://openbar-stats.vercel.app/api/v1/ping")!
     /// Every field the ping sends, in the privacy notes.
-    static let detailsURL = URL(string: "https://github.com/MF-DEEV/Openbar/blob/main/docs/PRIVACY.md#network-connections")!
+    static let detailsURL = URL(string: "https://github.com/wrr-studio/OpenBar/blob/main/docs/PRIVACY.md#network-connections")!
     static let launchDelay: TimeInterval = 60
     static let launchThreshold: TimeInterval = 20 * 3_600
     static let runningThreshold: TimeInterval = 24 * 3_600

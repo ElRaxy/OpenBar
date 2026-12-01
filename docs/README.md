@@ -114,14 +114,14 @@ The same island, built with Tauri, hangs from the top of a Windows 11 screen. It
 
 <p align="center"><sub>Recorded from the Windows island's own interface with sample data.</sub></p>
 
-[Download the installer](https://github.com/MF-DEEV/Openbar/releases?q=windows&expanded=true) or [read the Windows notes](../windows/README.md) for timers, calendar, downloads, screen capture, Watch and the rest.
+[Download the installer](https://github.com/wrr-studio/OpenBar/releases?q=windows&expanded=true) or [read the Windows notes](../windows/README.md) for timers, calendar, downloads, screen capture, Watch and the rest.
 
 ## Build the Mac app from source
 
 You need Apple Silicon, macOS 14 or later and the Xcode Command Line Tools.
 
 ```sh
-git clone https://github.com/MF-DEEV/Openbar.git
+git clone https://github.com/wrr-studio/OpenBar.git
 cd Openbar
 ./build.sh --dev --install
 ```

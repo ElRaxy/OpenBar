@@ -20,7 +20,7 @@ describe("parseVersion", () => {
 });
 
 describe("newestRelease", () => {
-  const url = (tag: string) => `https://github.com/MF-DEEV/Openbar/releases/tag/${tag}`;
+  const url = (tag: string) => `https://github.com/wrr-studio/OpenBar/releases/tag/${tag}`;
 
   it("offers the newest windows release that is newer than this build", () => {
     const feed = [release("windows-v0.3.0"), release("windows-v0.5.1"), release("windows-v0.4.9")];

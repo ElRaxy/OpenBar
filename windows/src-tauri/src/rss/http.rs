@@ -23,7 +23,7 @@ const STEP_SECONDS: u32 = 20;
 
 fn agent() -> String {
     format!(
-        "Openbar/{} (RSS; +https://github.com/MF-DEEV/Openbar)",
+        "Openbar/{} (RSS; +https://github.com/wrr-studio/OpenBar)",
         env!("CARGO_PKG_VERSION")
     )
 }

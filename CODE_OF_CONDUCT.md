@@ -8,7 +8,7 @@ It applies in the repository's issues, pull requests and discussions, and wherev
 
 ## Reporting
 
-If someone's behavior makes you uncomfortable, tell a maintainer, [@MF-DEEV](https://github.com/MF-DEEV) or [@atekuu](https://github.com/atekuu), privately. Use the [private advisory form](https://github.com/MF-DEEV/Openbar/security/advisories/new) with "Conduct:" at the start of the title. Reports are kept confidential.
+If someone's behavior makes you uncomfortable, tell a maintainer, [@MF-DEEV](https://github.com/MF-DEEV) or [@atekuu](https://github.com/atekuu), privately. Use the [private advisory form](https://github.com/wrr-studio/OpenBar/security/advisories/new) with "Conduct:" at the start of the title. Reports are kept confidential.
 
 ## Enforcement
 

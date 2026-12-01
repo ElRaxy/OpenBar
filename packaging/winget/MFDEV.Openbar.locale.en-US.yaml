@@ -4,11 +4,11 @@ PackageVersion: "@VERSION@"
 PackageLocale: en-US
 Publisher: MF DEV
 PublisherUrl: https://github.com/MF-DEEV
-PublisherSupportUrl: https://github.com/MF-DEEV/Openbar/issues
+PublisherSupportUrl: https://github.com/wrr-studio/OpenBar/issues
 PackageName: Openbar
-PackageUrl: https://github.com/MF-DEEV/Openbar
+PackageUrl: https://github.com/wrr-studio/OpenBar
 License: GPL-3.0-or-later
-LicenseUrl: https://github.com/MF-DEEV/Openbar/blob/main/LICENSE
+LicenseUrl: https://github.com/wrr-studio/OpenBar/blob/main/LICENSE
 Copyright: Copyright (C) 2026 MF DEV, Adrian and the Openbar contributors
 ShortDescription: A Dynamic Island at the top of your screen with your AI coding agents' sessions.
 Description: >-
@@ -21,6 +21,6 @@ Tags:
   - codex
   - dynamic-island
   - productivity
-ReleaseNotesUrl: https://github.com/MF-DEEV/Openbar/releases/tag/windows-v@VERSION@
+ReleaseNotesUrl: https://github.com/wrr-studio/OpenBar/releases/tag/windows-v@VERSION@
 ManifestType: defaultLocale
 ManifestVersion: 1.10.0
