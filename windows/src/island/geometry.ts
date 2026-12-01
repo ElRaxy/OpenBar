@@ -59,6 +59,12 @@ export interface Geometry {
   safeContentTop: number;
   /** Free room either side of the camera in an empty bar. */
   compactSideRoom: number;
+  /**
+   * A notch on the bottom or a side edge (`edgeLayoutGeometry`): laid out as
+   * a capsule flush with the edge, with no camera beside its content, at the
+   * notch's own thickness and length, its ends clear of the notch's ears.
+   */
+  edgeNotch?: boolean;
 }
 
 export function makeGeometry(input: GeometryInput): Geometry {
@@ -90,6 +96,44 @@ export function makeGeometry(input: GeometryInput): Geometry {
     compactSideRoom: (input.screen.width - camera) / 2 - 8,
   };
 }
+
+/**
+ * The geometry content is laid out with on `edge`. At the top it is the
+ * chosen silhouette's. Elsewhere there is no camera beside the content, so it
+ * lays out as a capsule; a notch keeps Notch fit's thickness and length, sits
+ * flush against its edge and keeps its content between its ears.
+ */
+export function edgeLayoutGeometry(input: GeometryInput, edge: Edge): Geometry {
+  if (edge === "top") return makeGeometry(input);
+  if (input.silhouette !== "notch") return makeGeometry({ ...input, silhouette: "capsule" });
+  const notch = makeGeometry(input);
+  const capsule = makeGeometry({ ...input, silhouette: "capsule" });
+  return {
+    ...capsule,
+    floatingGap: 0,
+    floatingDrop: 0,
+    cameraWidth: notch.cameraWidth,
+    stripHeight: notch.stripHeight,
+    menuBarHeight: notch.menuBarHeight,
+    compactSideRoom: notch.compactSideRoom,
+    edgeNotch: true,
+  };
+}
+
+/**
+ * How far a closed strip's content keeps in from each end along the edge:
+ * an edge notch's ears take that much of its length (Notch fit's extension
+ * length); nothing on other shapes, whose content pads itself.
+ */
+export function stripEnds(geometry: Geometry): number {
+  return geometry.edgeNotch ? notchMetrics(Number.MAX_SAFE_INTEGER, geometry.stripHeight, geometry.input).s : 0;
+}
+
+/** Room at each end of an upright strip between its outline and what it shows; thicker strips keep more. */
+export const portraitEnd = (thickness: number) => Math.round(Math.min(24, Math.max(12, thickness * 0.55)));
+
+/** The counts' and readings' size on an upright strip, growing with its thickness. */
+export const portraitTextSize = (thickness: number) => Math.round(Math.min(15, Math.max(12, thickness * 0.45)));
 
 // MARK: Outlines
 
@@ -311,7 +355,7 @@ export function contentInsets(geometry: Geometry, size: Size) {
 /** The closed island with nothing to show. */
 export function restingSize(geometry: Geometry, showsIdleContent = false): Size {
   const strip = geometry.stripHeight;
-  if (geometry.floatingGap !== null) {
+  if (geometry.floatingGap !== null && !geometry.edgeNotch) {
     const body = strip - 2 * geometry.floatingGap;
     const fitWidth = geometry.input.capsuleFit?.width ?? 0;
     const width = Math.min(
@@ -463,8 +507,11 @@ export function activitySize(geometry: Geometry, wing: number, capsuleContent?: 
     const side = shoulder(geometry.stripHeight);
     const available = Math.min(geometry.screen.width - 24, geometry.cameraWidth + 2 * geometry.compactSideRoom);
     const content = capsuleContent ?? 2 * wing;
+    const body = Math.ceil(content + 8 + 8 + 2 * side);
     return {
-      width: Math.min(Math.max(Math.ceil(content + 8 + 8 + 2 * side), rest.width), available),
+      // An edge notch is at least Notch fit's width long, like the top's
+      // camera, and longer by its ears so the content clears them.
+      width: Math.min(Math.max(body + 2 * stripEnds(geometry), rest.width), available),
       height: geometry.stripHeight,
     };
   }

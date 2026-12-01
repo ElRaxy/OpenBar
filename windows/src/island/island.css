@@ -403,7 +403,8 @@ input:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: 14px 3px 16px !important;
+  /* The same room at both ends, set by the strip's thickness (portraitEnd). */
+  padding: var(--portrait-end, 14px) 3px !important;
   text-align: center;
 }
 .n-activity-portrait :is(.m-strip-wing, .s-strip-wing, .ag-strip-wing) {

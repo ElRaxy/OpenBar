@@ -10,6 +10,7 @@ import { useLocale } from "../i18n";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Maximize2, Shapes, Square, SquareDashed } from "lucide-react";
 import {
+  edgeLayoutGeometry,
   makeGeometry,
   restingSize,
   edgePath,
@@ -53,19 +54,21 @@ function PositionPreview({
   const edge = islandEdge(position, screen, usable);
   const side = edge === "left" || edge === "right";
   // The same shapes as the island: a notch stays flat against any edge, a capsule floats off it.
-  const notch = island.silhouette === "notch";
-  const geometry = makeGeometry({
-    screen,
-    devicePixelRatio: window.devicePixelRatio || 1,
-    silhouette: edge === "top" ? island.silhouette : "capsule",
-    layout: island.layout,
-    notchWidth: island.notchWidth,
-    notchHeight: island.notchHeight,
-    roundness: island.roundness,
-    shoulderWidth: island.shoulderWidth,
-    shoulderHeight: island.shoulderHeight,
-    capsuleFit: edge !== "top" && notch ? { ...island.capsuleFit, drop: 0 } : island.capsuleFit,
-  });
+  const geometry = edgeLayoutGeometry(
+    {
+      screen,
+      devicePixelRatio: window.devicePixelRatio || 1,
+      silhouette: island.silhouette,
+      layout: island.layout,
+      notchWidth: island.notchWidth,
+      notchHeight: island.notchHeight,
+      roundness: island.roundness,
+      shoulderWidth: island.shoulderWidth,
+      shoulderHeight: island.shoulderHeight,
+      capsuleFit: island.capsuleFit,
+    },
+    edge,
+  );
   const outline = edge === "top" ? geometry : outlineGeometry(geometry, island.silhouette);
   const horizontalSize = restingSize(geometry, island.idleContent !== "none");
   const size = side ? { width: horizontalSize.height, height: horizontalSize.width } : horizontalSize;

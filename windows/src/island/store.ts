@@ -11,9 +11,12 @@ import {
   activitySize,
   activityPickerLayout,
   contentInsets,
+  type Edge,
+  edgeLayoutGeometry,
   expandedHeight,
   expandedWidth,
   type Geometry,
+  type GeometryInput,
   hoverPulse,
   makeGeometry,
   notificationPreviewSize,
@@ -588,7 +591,16 @@ export interface Presentation {
 }
 
 export function geometryOf(s: Pick<IslandState, "settings" | "screen" | "devicePixelRatio">): Geometry {
-  return makeGeometry({
+  return makeGeometry(geometryInputOf(s));
+}
+
+/** The geometry content lays out with on `edge` (`edgeLayoutGeometry`). */
+export function edgeGeometryOf(s: Pick<IslandState, "settings" | "screen" | "devicePixelRatio">, edge: Edge): Geometry {
+  return edgeLayoutGeometry(geometryInputOf(s), edge);
+}
+
+function geometryInputOf(s: Pick<IslandState, "settings" | "screen" | "devicePixelRatio">): GeometryInput {
+  return {
     screen: s.screen,
     devicePixelRatio: s.devicePixelRatio,
     silhouette: s.settings.silhouette,
@@ -601,7 +613,7 @@ export function geometryOf(s: Pick<IslandState, "settings" | "screen" | "deviceP
     roundness: s.settings.roundness,
     shoulderWidth: s.settings.shoulderWidth,
     shoulderHeight: s.settings.shoulderHeight,
-  });
+  };
 }
 
 /** What the island draws, first match wins (NotchView.surface, spec §2.2). */
