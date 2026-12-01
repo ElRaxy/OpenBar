@@ -425,8 +425,14 @@ fn resync<R: Runtime>(window: &WebviewWindow<R>, state: &IslandState) {
 /// the island's, kept hidden rather than closed while the island is there.
 fn sync_mirrors<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>, state: &IslandState) {
     let choice = if state.taskbar_mode() {
-        if state.taskbar_all.load(Ordering::Relaxed) { DisplayChoice::All } else { DisplayChoice::Primary }
-    } else { *state.display.lock().unwrap() };
+        if state.taskbar_all.load(Ordering::Relaxed) {
+            DisplayChoice::All
+        } else {
+            DisplayChoice::Primary
+        }
+    } else {
+        *state.display.lock().unwrap()
+    };
     let displays: Vec<Display> = if choice == DisplayChoice::All {
         window
             .available_monitors()
@@ -556,25 +562,46 @@ fn mirror_under_pointer<R: Runtime>(
     mirrors
         .iter()
         .find(|m| {
-            m.shown && if frame.taskbar {
-                m.taskbar_hit.is_some_and(|hit| hit.contains(
-                    (pointer.x - m.display.x as f64) / m.display.scale,
-                    (pointer.y - m.display.y as f64) / m.display.scale,
-                ))
-            } else { m.display.over(&frame, pointer.x, pointer.y) }
+            m.shown
+                && if frame.taskbar {
+                    m.taskbar_hit.is_some_and(|hit| {
+                        hit.contains(
+                            (pointer.x - m.display.x as f64) / m.display.scale,
+                            (pointer.y - m.display.y as f64) / m.display.scale,
+                        )
+                    })
+                } else {
+                    m.display.over(&frame, pointer.x, pointer.y)
+                }
         })
         .map(|m| m.label.clone())
 }
 
 /// The taskbar mirror page reports only the safe visible widget rectangle.
 #[tauri::command]
-pub fn island_mirror_taskbar_hit<R: Runtime>(window: WebviewWindow<R>, state: tauri::State<'_, IslandState>, hit: Option<HitRect>) {
-    if !window.label().starts_with(MIRROR_LABEL) { return }
-    if let Some(mirror) = state.mirrors.lock().unwrap().iter_mut().find(|m| m.label == window.label()) {
+pub fn island_mirror_taskbar_hit<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: tauri::State<'_, IslandState>,
+    hit: Option<HitRect>,
+) {
+    if !window.label().starts_with(MIRROR_LABEL) {
+        return;
+    }
+    if let Some(mirror) = state
+        .mirrors
+        .lock()
+        .unwrap()
+        .iter_mut()
+        .find(|m| m.label == window.label())
+    {
         mirror.taskbar_hit = hit;
     }
     #[cfg(target_os = "linux")]
-    platform::shape_mirrors(window.app_handle(), &state, &state.mirrors.lock().unwrap().clone());
+    platform::shape_mirrors(
+        window.app_handle(),
+        &state,
+        &state.mirrors.lock().unwrap().clone(),
+    );
 }
 
 /// Watches the pointer: lets the island window take mouse input only while

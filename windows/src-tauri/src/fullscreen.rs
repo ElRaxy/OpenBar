@@ -187,7 +187,9 @@ mod imp {
                     let _ = handle.emit("island://attention-context", context);
                 }
                 drop(before);
-                let taskbar = handle.try_state::<island::IslandState>().is_some_and(|state| state.taskbar_mode());
+                let taskbar = handle
+                    .try_state::<island::IslandState>()
+                    .is_some_and(|state| state.taskbar_mode());
                 let hide = HIDES.load(Ordering::Relaxed)
                     && context.fullscreen
                     && (taskbar || !COMPACT_SESSIONS.load(Ordering::Relaxed));

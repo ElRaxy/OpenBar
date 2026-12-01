@@ -88,7 +88,9 @@ function usePointer(frame: React.RefObject<HTMLDivElement | null>) {
           if (s.settings.shellMode === "taskbar") {
             const choices = compactActivities(s);
             if (choices.length > 1)
-              s.selectCompactActivity(s.pickedActivity && choices.includes(s.pickedActivity) ? s.pickedActivity : choices[0]!);
+              s.selectCompactActivity(
+                s.pickedActivity && choices.includes(s.pickedActivity) ? s.pickedActivity : choices[0]!,
+              );
             else s.open(choices[0] ? s.activities[choices[0]]?.opens : undefined);
           } else s.clickClosed();
         }

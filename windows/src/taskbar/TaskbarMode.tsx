@@ -269,7 +269,9 @@ export function TaskbarMode() {
       const previous = previousPanelHit.current;
       if (
         previous &&
-        (previous.x !== panelHit.x || previous.y !== panelHit.y || previous.width !== panelHit.width ||
+        (previous.x !== panelHit.x ||
+          previous.y !== panelHit.y ||
+          previous.width !== panelHit.width ||
           previous.height !== panelHit.height)
       ) {
         // CSS animates the old and new bounds for 200ms. Keep both interactive
@@ -290,7 +292,10 @@ export function TaskbarMode() {
     } else previousPanelHit.current = null;
     void bridge.setHitRects(rects, rects);
     if (rects.length < 4) return;
-    const settled = window.setTimeout(() => void bridge.setHitRects([rects[0]!, rects[1]!, rects[3]!], [rects[0]!, rects[1]!, rects[3]!]), 220);
+    const settled = window.setTimeout(
+      () => void bridge.setHitRects([rects[0]!, rects[1]!, rects[3]!], [rects[0]!, rects[1]!, rects[3]!]),
+      220,
+    );
     return () => window.clearTimeout(settled);
   }, [visible, left, top, width, height, panelVisible, panelLeft, panelTop, panelWidth, panelHeight]);
 

@@ -94,7 +94,9 @@ pub async fn taskbar_probe<R: tauri::Runtime>(
             right: position.x + size.width as i32,
             bottom: position.y + size.height as i32,
         };
-        tauri::async_runtime::spawn_blocking(move || windows_probe(display))
+        // HWND is not Send; the raw value crosses to the blocking thread.
+        let own = window.hwnd().map(|hwnd| hwnd.0 as isize).unwrap_or(0);
+        tauri::async_runtime::spawn_blocking(move || windows_probe(display, own))
             .await
             .unwrap_or_default()
     }
@@ -260,7 +262,8 @@ fn linux_probe(display: (i32, i32, i32, i32)) -> Layout {
         if let Some(message) = a11y.call(&node, "org.a11y.atspi.Component", "GetExtents", &(0u32,))
             && let Ok((left, top, w, h)) = message.body().deserialize::<(i32, i32, i32, i32)>()
             && w >= 12
-            && w <= 400
+            // Scale the cap with the bar: a 200 % search box is ~440 px wide.
+            && w <= height * 6
             && h >= 12
             && h <= height + 12
             && left >= x
@@ -290,7 +293,7 @@ fn linux_probe(display: (i32, i32, i32, i32)) -> Layout {
 }
 
 #[cfg(windows)]
-fn windows_probe(display: windows::Win32::Foundation::RECT) -> Layout {
+fn windows_probe(display: windows::Win32::Foundation::RECT, own: isize) -> Layout {
     use windows::Win32::Foundation::RECT;
     use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
     use windows::Win32::UI::Accessibility::{
@@ -329,6 +332,7 @@ fn windows_probe(display: windows::Win32::Foundation::RECT) -> Layout {
     if bar.right - bar.left < 400 || bar.bottom - bar.top < 24 {
         return result;
     }
+    keep_above_taskbar(own, hwnd);
     if bar.top < display.bottom - 120 || bar.bottom < display.bottom - 4 {
         result.reason = "position";
         return result;
@@ -379,8 +383,10 @@ fn windows_probe(display: windows::Win32::Foundation::RECT) -> Layout {
         };
         let width = rect.right - rect.left;
         let height = rect.bottom - rect.top;
+        // The cap keeps containers out; it scales with the bar so a search
+        // box at 200 % (440 px on a 96 px bar) still counts as occupied.
         if width < 12
-            || width > 400
+            || width > (bar.bottom - bar.top) * 6
             || height < 12
             || height > bar.bottom - bar.top + 12
             || rect.left < bar.left
@@ -409,6 +415,43 @@ fn windows_probe(display: windows::Win32::Foundation::RECT) -> Layout {
     result.right_start = f64::from(right_start - display.left);
     result.right_end = f64::from(right_end - display.left);
     result
+}
+
+/// Explorer raises the (also topmost) taskbar whenever it is touched or
+/// refreshes, which leaves the widget drawn underneath it. Put our window back
+/// on top only when the taskbar sits above it, without activating it.
+#[cfg(windows)]
+fn keep_above_taskbar(own: isize, taskbar: windows::Win32::Foundation::HWND) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GW_HWNDPREV, GetWindow, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER,
+        SWP_NOSIZE, SetWindowPos,
+    };
+    if own == 0 {
+        return;
+    }
+    let own = HWND(own as *mut _);
+    let mut above = unsafe { GetWindow(own, GW_HWNDPREV) };
+    while let Ok(hwnd) = above {
+        if hwnd.is_invalid() {
+            return;
+        }
+        if hwnd == taskbar {
+            let _ = unsafe {
+                SetWindowPos(
+                    own,
+                    Some(HWND_TOPMOST),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+                )
+            };
+            return;
+        }
+        above = unsafe { GetWindow(hwnd, GW_HWNDPREV) };
+    }
 }
 
 #[cfg(test)]
@@ -450,6 +493,23 @@ mod tests {
             (945, 1000),
         ];
         assert_eq!(free_slots(0, 1024, buttons), Some((true, 8, 0, 238, 892)));
+    }
+
+    #[test]
+    fn wide_search_box_stays_in_the_app_cluster() {
+        // Windows 11 at 200 %: Widgets, Start, a 440 px search box, apps, tray.
+        let buttons = vec![
+            (12, 316),
+            (1299, 1389),
+            (1393, 1833),
+            (1837, 1925),
+            (1925, 2013),
+            (2013, 2101),
+            (3371, 3435),
+            (3435, 3499),
+        ];
+        let (_, _, left_end, _, _) = free_slots(0, 3840, buttons).unwrap();
+        assert_eq!(left_end, 1291);
     }
 
     #[test]
