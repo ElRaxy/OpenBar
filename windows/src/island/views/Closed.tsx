@@ -46,6 +46,7 @@ import {
 import { restingTrack, takesOnlyItsWing } from "../../mascot/motion";
 import { MascotFace, MascotTrackView } from "../../mascot/MascotView";
 import { NOTICE_SIZE } from "../../mascot/model";
+import { wrappedLines } from "../wrapText";
 
 export function Resting(props: { size: Size; geometry: Geometry; idleContent: IdleContent; vertical?: boolean }) {
   useLocale();
@@ -273,6 +274,185 @@ export function noticeWidth(notice: Notice, geometry: Geometry): number {
   const leading = Math.min(Math.max(Math.ceil(title + metrics.padding + 10), 36), Math.min(240, maxWing));
   const trailing = Math.min(Math.max(Math.ceil(detail + metrics.padding + 10), 36), Math.min(240, maxWing));
   return geometry.cameraWidth + 2 * Math.max(leading, trailing);
+}
+
+/**
+ * On a left or right edge a notice is a small card: its symbol beside a title
+ * and detail that wrap onto a second line, instead of one long line pushed
+ * out of the edge with no room above or below it.
+ */
+const TILE = {
+  padBlock: 14,
+  padInline: 16,
+  gap: 10,
+  minWidth: 132,
+  maxWidth: 240,
+  art: 36,
+  title: { size: 12, line: 16, weight: 600 },
+  detail: { size: 11, line: 15, weight: 500 },
+  lines: 2,
+  progress: 9,
+} as const;
+
+/** The symbol's box: a cover, the companion, a session's Clawd, a glyph or the microphone icons. */
+function tileMark(notice: Notice): Size | null {
+  if (notice.mascot && mascotEnabled(useIsland.getState().settings)) return { width: 26, height: 26 };
+  const marks: Size[] = [];
+  if (notice.audio) marks.push({ width: notice.audio.deafened ? 39 : 16, height: 16 });
+  if (notice.icon) marks.push({ width: 18, height: 18 });
+  if (notice.session) marks.push({ width: CLAWD_SIZES.notice.width + 6, height: CLAWD_SIZES.notice.height + 6 });
+  if (notice.image) marks.push({ width: TILE.art, height: TILE.art });
+  if (marks.length === 0) return null;
+  return {
+    width: marks.reduce((sum, mark) => sum + mark.width, 0) + 6 * (marks.length - 1),
+    height: Math.max(...marks.map((mark) => mark.height)),
+  };
+}
+
+function tileFont(text: { size: number; weight: number }) {
+  return `${text.weight} ${text.size}px 'Inter Variable', Inter, sans-serif`;
+}
+
+export interface NoticeTileLayout {
+  size: Size;
+  textWidth: number;
+  titleLines: number;
+  detailLines: number;
+}
+
+/** The card's size on a side edge; `gap` is the capsule's distance from the screen edge. */
+export function noticeTileLayout(notice: Notice, geometry: Geometry): NoticeTileLayout {
+  const ctx = measureContext();
+  const mark = tileMark(notice);
+  const gap = geometry.floatingGap ?? 0;
+  const chrome = 2 * TILE.padInline + gap + (mark ? mark.width + TILE.gap : 0);
+  const room = Math.max(60, Math.min(TILE.maxWidth, geometry.screen.width / 3) - chrome);
+  ctx.font = tileFont(TILE.title);
+  const titleNatural = ctx.measureText(notice.title).width;
+  ctx.font = tileFont(TILE.detail);
+  const detailNatural = notice.detail ? ctx.measureText(notice.detail).width : 0;
+  // A pixel over the measure, so subpixel layout never wraps a line that fits.
+  const textWidth = Math.ceil(Math.min(room, Math.max(titleNatural + 1, detailNatural + 1, TILE.minWidth - chrome)));
+  ctx.font = tileFont(TILE.title);
+  const titleLines = wrappedLines(ctx, notice.title, textWidth, TILE.lines);
+  ctx.font = tileFont(TILE.detail);
+  const detailLines = notice.detail ? wrappedLines(ctx, notice.detail, textWidth, TILE.lines) : 0;
+  const text =
+    titleLines * TILE.title.line +
+    (detailLines ? 2 + detailLines * TILE.detail.line : 0) +
+    (notice.progress !== undefined ? TILE.progress : 0);
+  return {
+    size: {
+      width: chrome + textWidth,
+      height: 2 * TILE.padBlock + Math.max(text, mark?.height ?? 0),
+    },
+    textWidth,
+    titleLines,
+    detailLines,
+  };
+}
+
+/** A notice on a left or right edge (see TILE). */
+export function NoticeTile(props: { notice: Notice; geometry: Geometry; size: Size; edge: IslandEdge }) {
+  useLocale();
+  const { notice, geometry, edge } = props;
+  const size = useContext(DrawnSize) ?? props.size;
+  const settings = useIsland((s) => s.settings);
+  const keepAwake = useMascot((s) => s.keepAwake);
+  const mascot = mascotEnabled(settings) ? notice.mascot : undefined;
+  const layout = noticeTileLayout(notice, geometry);
+  const gap = geometry.floatingGap ?? 0;
+  return (
+    <button
+      type="button"
+      className="n-notice n-notice-tile"
+      aria-label={[notice.title, notice.detail].filter(Boolean).join(": ")}
+      title={[notice.title, notice.detail].filter(Boolean).join("\n")}
+      style={{
+        width: size.width,
+        height: size.height,
+        paddingBlock: TILE.padBlock,
+        paddingLeft: TILE.padInline + (edge === "left" ? gap : 0),
+        paddingRight: TILE.padInline + (edge === "right" ? gap : 0),
+        columnGap: TILE.gap,
+      }}
+      onClick={() => useIsland.getState().clickClosed()}
+    >
+      {tileMark(notice) ? (
+        <span className="n-notice-tile-mark" style={{ color: notice.tint }}>
+          {mascot ? (
+            <MascotFace
+              key={notice.id}
+              look={mascotLook(settings)}
+              size={26}
+              mood={restingMood({ keepAwake })}
+              reaction={reactsOn(settings) ? mascot : undefined}
+            />
+          ) : null}
+          {notice.audio && !mascot ? <AudioIcons muted={notice.audio.muted} deafened={notice.audio.deafened} /> : null}
+          {notice.icon && !mascot ? <notice.icon size={18} strokeWidth={2} aria-hidden="true" /> : null}
+          {notice.session && !mascot ? (
+            <SessionNoticeMark
+              key={notice.session.id}
+              session={notice.session}
+              height={CLAWD_SIZES.notice.height + 6}
+            />
+          ) : null}
+          {notice.image && !mascot ? (
+            <img
+              key={notice.image}
+              className="n-notice-image"
+              src={notice.image}
+              alt=""
+              onError={(event) => {
+                const image = event.currentTarget;
+                if (notice.imageFallback && image.getAttribute("src") !== notice.imageFallback) {
+                  image.src = notice.imageFallback;
+                } else {
+                  image.style.visibility = "hidden";
+                }
+              }}
+              style={{ width: TILE.art, height: TILE.art, borderRadius: 7 }}
+            />
+          ) : null}
+        </span>
+      ) : null}
+      <span className="n-notice-tile-text" style={{ width: layout.textWidth }}>
+        <span
+          className="n-notice-tile-title"
+          style={{
+            color: notice.tint,
+            fontSize: TILE.title.size,
+            lineHeight: `${TILE.title.line}px`,
+            fontWeight: TILE.title.weight,
+          }}
+        >
+          {notice.title}
+        </span>
+        {notice.detail ? (
+          <span
+            className="n-notice-tile-detail"
+            style={{
+              fontSize: TILE.detail.size,
+              lineHeight: `${TILE.detail.line}px`,
+              fontWeight: TILE.detail.weight,
+              color: notice.audio?.muted ? "#ff453a" : undefined,
+            }}
+          >
+            {notice.detail}
+          </span>
+        ) : null}
+        {notice.progress !== undefined ? (
+          <span
+            className={`n-download-progress${notice.progress === null ? " is-indeterminate" : ""}`}
+            aria-hidden="true"
+          >
+            <span style={notice.progress === null ? undefined : { width: `${notice.progress * 100}%` }} />
+          </span>
+        ) : null}
+      </span>
+    </button>
+  );
 }
 
 let canvas: HTMLCanvasElement | undefined;

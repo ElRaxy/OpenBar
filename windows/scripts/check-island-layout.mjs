@@ -39,6 +39,7 @@ import { checkMusicQueue } from "./music-queue-cases.mjs";
 import { checkMusicQueueArtwork } from "./music-queue-artwork-cases.mjs";
 import { checkMusicStability } from "./music-stability-cases.mjs";
 import { checkCalendar } from "./calendar-cases.mjs";
+import { checkPreviewTaskbar, checkSideNotice } from "./side-notice-cases.mjs";
 
 const browserPath = [
   process.env.ISLAND_TEST_BROWSER,
@@ -119,7 +120,10 @@ try {
     mobile: false,
   });
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
-  if (process.argv.includes("--permission-queue")) {
+  if (process.argv.includes("--side-notice")) {
+    await checkSideNotice({ send, evaluate, base: server.resolvedUrls.local[0] });
+    await checkPreviewTaskbar({ send, evaluate, base: server.resolvedUrls.local[0] });
+  } else if (process.argv.includes("--permission-queue")) {
     await checkPermissionQueue({ send, evaluate, base: server.resolvedUrls.local[0] });
   } else if (process.argv.includes("--card-reveal")) {
     await checkCardReveal({ send, evaluate, base: server.resolvedUrls.local[0] });
