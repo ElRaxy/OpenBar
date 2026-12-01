@@ -143,6 +143,10 @@ enum ClaudeSessionProvider: String, Equatable, CaseIterable {
     /// island's own in `~/.kiro/hooks`, whose permission hook the island
     /// holds and answers (#238).
     case kiro
+    /// OpenClaw, the personal agent (`openclaw tui`, its Control UI and chat
+    /// apps), heard through a plugin of the island's own in its gateway,
+    /// which also answers its approvals and sends replies (#316).
+    case openclaw
     /// A tool with Claude Code style hooks the person added on the Hooks
     /// page (#236), shown with a plain mark and its own name.
     case custom
@@ -157,7 +161,7 @@ extension ClaudeSessionProvider {
         case .codex: return .codex
         case .opencode: return .opencode
         case .copilot: return .copilot
-        case .gemini, .cursor, .pi, .vibe, .devin, .antigravity, .grok, .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .custom: return nil
+        case .gemini, .cursor, .pi, .vibe, .devin, .antigravity, .grok, .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .custom: return nil
         }
     }
 
@@ -182,6 +186,7 @@ extension ClaudeSessionProvider {
         case .cline: return "Cline"
         case .kimi: return "Kimi Code"
         case .kiro: return "Kiro CLI"
+        case .openclaw: return "OpenClaw"
         case .custom: return "Other tool"
         }
     }
@@ -209,7 +214,7 @@ extension ClaudeSessionProvider {
 
     /// The agents that report through the island's hooks or plugin.
     static let hookAgents: [ClaudeSessionProvider] = [.gemini, .copilot, .opencode, .cursor, .pi, .vibe, .devin, .antigravity, .grok,
-                                                      .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro]
+                                                      .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw]
 
     /// The hook agents the island puts hooks or a plugin into. Cline is read
     /// from its own session store instead, and gets nothing (#241).
@@ -240,22 +245,27 @@ extension ClaudeSessionProvider {
     /// Kimi Code's hooks only tell of a request too: its terminal UI takes
     /// a choice's number, and its local server the answer itself. Kiro CLI's
     /// permission hook holds its request until the island answers, as Qwen
-    /// Code's does; once let go, its dialog takes Return and Down.
+    /// Code's does; once let go, its dialog takes Return and Down. OpenClaw's
+    /// plugin answers its gateway's approvals as an approval client of it.
     var answersPermissions: Bool {
         switch self {
-        case .claude, .codex, .opencode, .grok, .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro: return true
+        case .claude, .codex, .opencode, .grok, .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw: return true
         case .gemini, .copilot, .cursor, .pi, .vibe, .devin, .antigravity, .custom: return false
         }
     }
 
     /// Whether replies go to the agent itself rather than being typed into
-    /// its terminal: Codex through its server, OpenCode and Pi through the
-    /// island's plugin inside them.
-    var takesRepliesDirectly: Bool { self == .codex || self == .opencode || self == .pi }
+    /// its terminal: Codex through its server, OpenCode, Pi and OpenClaw
+    /// through the island's plugin inside them.
+    var takesRepliesDirectly: Bool { self == .codex || self == .opencode || self == .pi || self == .openclaw }
 
     /// Whether the agent's own plugin or extension, running inside it, tells
     /// the island of its sessions and takes replies back, rather than hooks.
-    var reportsThroughPlugin: Bool { self == .opencode || self == .pi }
+    var reportsThroughPlugin: Bool { self == .opencode || self == .pi || self == .openclaw }
+
+    /// Whether the plugin holds a permission request open until the island
+    /// answers it: OpenCode's, and OpenClaw's for its gateway's approvals.
+    var pluginWaitsForAnswers: Bool { self == .opencode || self == .openclaw }
 }
 
 /// What Open came to: the session's terminal in front, nothing found, or a

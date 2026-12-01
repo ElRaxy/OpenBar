@@ -577,6 +577,7 @@ export const AGENT_PREF = {
   cline: "agentCline",
   kimi: "agentKimi",
   kiro: "agentKiro",
+  openclaw: "agentOpenclaw",
 } as const;
 
 /** The model, picked from a menu that opens upward: Codex lists more than fit as chips. */

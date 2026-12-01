@@ -869,6 +869,7 @@ pub struct SessionCounts {
     pub working_qwen: i64,
     pub working_droid: i64,
     pub working_kiro: i64,
+    pub working_openclaw: i64,
     pub working_cline: i64,
     pub working_kimi: i64,
     /// Of `working`, the ones of tools added on the Hooks page (#236).
@@ -908,6 +909,7 @@ impl SessionCounts {
                     Provider::Cline => counts.working_cline += 1,
                     Provider::Kimi => counts.working_kimi += 1,
                     Provider::Kiro => counts.working_kiro += 1,
+                    Provider::Openclaw => counts.working_openclaw += 1,
                     Provider::Custom => counts.working_custom += 1,
                     Provider::Claude => {}
                 }
@@ -971,6 +973,10 @@ pub enum Provider {
     /// Amazon's Kiro CLI (`kiro-cli`), heard through hooks in `~/.kiro/hooks`;
     /// it asks in its own terminal, and the island only tells (#238).
     Kiro,
+    /// OpenClaw, the personal agent (`openclaw tui`, its Control UI and chat
+    /// apps), heard through a plugin of the island's own in its gateway,
+    /// which also answers its approvals and sends replies (#316).
+    Openclaw,
     /// A tool with Claude Code style hooks the person added on the Hooks
     /// page (#236), shown with a plain mark and its own name.
     Custom,
