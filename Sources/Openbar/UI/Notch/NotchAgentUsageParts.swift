@@ -246,12 +246,16 @@ struct NotchAgentUsageBar: View {
     var body: some View {
         let fraction = value.isFinite ? min(1, max(0, value)) : 0
         let shown = entered || reduceMotion ? fraction : 0
+        // Only the capsule takes room; the pace tick reaches past it, as on
+        // Windows and Linux, so the rows keep the card's height.
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
-                Capsule(style: .continuous).fill(.white.opacity(0.12)).frame(height: 5)
+                Capsule(style: .continuous).fill(.white.opacity(0.12))
                 Capsule(style: .continuous)
                     .fill(tint.opacity(dimmed ? 0.45 : 1))
-                    .frame(width: shown > 0 ? max(5, proxy.size.width * shown) : 0, height: 5)
+                    .frame(width: shown > 0 ? max(5, proxy.size.width * shown) : 0)
+            }
+            .overlay(alignment: .leading) {
                 if let pace, pace.isFinite, NotchAgentUsageLayout.paceRange.contains(pace) {
                     RoundedRectangle(cornerRadius: 0.75)
                         .fill(.white.opacity(0.7))
@@ -259,9 +263,8 @@ struct NotchAgentUsageBar: View {
                         .offset(x: proxy.size.width * pace - 0.75)
                 }
             }
-            .frame(height: proxy.size.height)
         }
-        .frame(height: 9)
+        .frame(height: 5)
         .animation(reduceMotion ? nil : .timingCurve(0.22, 1, 0.36, 1, duration: 1.0), value: shown)
         .onAppear {
             guard !entered else { return }

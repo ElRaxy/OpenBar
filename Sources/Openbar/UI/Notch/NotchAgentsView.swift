@@ -77,8 +77,13 @@ struct NotchAgentsView: View {
                 let rows = rows
                 TimelineView(.periodic(from: .now, by: 15)) { context in
                     if NotchAgentSupport.contentHeight(rows) > size.height + 0.5 {
+                        // The page fades where more cards lie beyond an edge, as
+                        // the island's other pages do; the system's own edge
+                        // would slice the top card's border at rest.
                         ScrollView { grid(rows, now: context.date) }
                             .scrollIndicators(.automatic)
+                            .modifier(NotchAgentsScrollEdge())
+                            .notchScrollEdgeFade()
                     } else {
                         grid(rows, now: context.date)
                     }
@@ -188,6 +193,21 @@ struct NotchAgentsView: View {
         return NotchAgentAccount(name: state.profile.name, limits: state.currentLimits(at: now), plan: state.plan,
                                  checking: state.checking, failure: failure, refreshHint: strings.refreshHint,
                                  checkLabel: strings.check) { accounts.refresh(id: id, force: true) }
+    }
+}
+
+/// Hides the system's scroll edge, which cuts across the first row of cards.
+private struct NotchAgentsScrollEdge: ViewModifier {
+    func body(content: Content) -> some View {
+#if compiler(>=6.2)
+        if #available(macOS 26, *) {
+            content.scrollEdgeEffectHidden(true, for: .vertical)
+        } else {
+            content
+        }
+#else
+        content
+#endif
     }
 }
 
@@ -407,9 +427,9 @@ struct NotchAgentLimitsCard: View {
     }
 
     private func line(_ window: AgentLimitWindow, reset: String, clock: Bool) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 0) {
             label(window, fixed: true)
-            Spacer(minLength: 4)
+            Spacer(minLength: 6)
             HStack(spacing: 4) {
                 if clock { Image(systemName: "clock").font(.system(size: 9, weight: .medium)) }
                 Text(reset).monospacedDigit()
