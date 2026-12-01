@@ -102,7 +102,7 @@ function Source({
       ? {
           ...original,
           size: original.activity
-            ? portraitActivitySize(original.size, geometry.screen, original.activity)
+            ? portraitActivitySize(original.size, geometry.screen, original.activity, geometry)
             : fitPortraitSize({ width: original.size.height, height: original.size.width }, geometry.screen),
         }
       : original;

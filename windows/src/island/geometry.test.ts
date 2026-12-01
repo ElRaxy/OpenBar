@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  activitySize,
   capsulePath,
   contentInsets,
+  edgeLayoutGeometry,
+  portraitEnd,
+  portraitTextSize,
+  stripEnds,
   notchMetrics,
   expandedHeight,
   expandedWidth,
@@ -201,5 +206,58 @@ describe("content fits the configured silhouette", () => {
     const insets = contentInsets(geometry, { width: 360, height: 260 });
     expect(insets.horizontal).toBe(42);
     expect(insets.bottom).toBe(30);
+  });
+});
+
+describe("a notch on the bottom and side edges follows Notch fit", () => {
+  const input = { ...notch.input, notchWidth: 265, notchHeight: 51 };
+
+  it("keeps the top's geometry at the top and a capsule's for a capsule", () => {
+    expect(edgeLayoutGeometry(notch.input, "top")).toEqual(notch);
+    const floating = edgeLayoutGeometry(capsule1x.input, "left");
+    expect(floating.edgeNotch).toBeUndefined();
+    expect(floating.floatingGap).toBe(capsule1x.floatingGap);
+  });
+
+  for (const edge of ["bottom", "left", "right"] as const) {
+    it(`takes its thickness and length from Notch fit on the ${edge} edge`, () => {
+      const geometry = edgeLayoutGeometry(input, edge);
+      expect(geometry.edgeNotch).toBe(true);
+      expect(geometry.floatingGap).toBe(0);
+      expect(geometry.floatingDrop).toBe(0);
+      expect(geometry.stripHeight).toBe(51);
+      expect(restingSize(geometry)).toEqual({ width: 265, height: 51 });
+      // A short activity is as long as the resting island; a long one grows past it.
+      expect(activitySize(geometry, 20, 40).width).toBe(265);
+      expect(activitySize(geometry, 200, 400).width).toBeGreaterThan(400);
+    });
+  }
+
+  it("keeps the content clear of ears of any length", () => {
+    for (const shoulderWidth of [0, 100, 300]) {
+      const geometry = edgeLayoutGeometry({ ...notch.input, shoulderWidth }, "right");
+      const { s } = notchMetrics(1000, geometry.stripHeight, geometry.input);
+      expect(stripEnds(geometry)).toBeCloseTo(s);
+      // The activity's content (40 wide) plus its padding fits between the ears.
+      const size = activitySize(
+        edgeLayoutGeometry({ ...notch.input, shoulderWidth, notchWidth: 100 }, "right"),
+        20,
+        160,
+      );
+      expect(size.width - 2 * stripEnds(geometry)).toBeGreaterThanOrEqual(160 + 16);
+    }
+    expect(stripEnds(edgeLayoutGeometry({ ...notch.input, shoulderWidth: 0 }, "left"))).toBe(0);
+    expect(stripEnds(notch)).toBe(0);
+  });
+
+  it("gives thicker upright strips more room and larger readings", () => {
+    expect(portraitEnd(24)).toBe(13);
+    expect(portraitEnd(64)).toBe(24);
+    expect(portraitTextSize(24)).toBe(12);
+    expect(portraitTextSize(51)).toBe(15);
+    for (let thickness = 20; thickness < 64; thickness++) {
+      expect(portraitEnd(thickness + 1)).toBeGreaterThanOrEqual(portraitEnd(thickness));
+      expect(portraitTextSize(thickness + 1)).toBeGreaterThanOrEqual(portraitTextSize(thickness));
+    }
   });
 });
