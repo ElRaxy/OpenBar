@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- OpenClaw (`openclaw tui`, its Control UI and chat apps) joins the Sessions list on Mac, Windows and Linux, with its own mark, color, pixel figure and switch, and its mark joins the closed island's stack (#316). A plugin of the island's own goes into its gateway, turned on in `openclaw.json` next to your own settings. Once OpenClaw's exec approvals are on, Allow, Always and Deny answer them from the island, and replies go straight into the session.
+
 ## [3.9.0] - 2026-12-01
 
 Windows 1.6.0 and Linux 1.4.0 ship the same changes.
