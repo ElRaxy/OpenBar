@@ -1,8 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 MF DEV, Adrian and the Openbar contributors
 
-import { BatteryLow, Bot, CircleAlert, Music2, Pause, Play, Sparkles, Timer } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  BatteryLow,
+  Bot,
+  CircleAlert,
+  Music2,
+  Pause,
+  Play,
+  SkipBack,
+  SkipForward,
+  Sparkles,
+  Timer,
+} from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { useLocale, t } from "../i18n";
 import { bridge } from "../shared/bridge";
 import {
@@ -26,7 +37,8 @@ import { useBattery } from "../island/battery";
 import { batteryWarning } from "../island/lowBattery";
 import { clearAreas } from "../island/surface/hits";
 import { pageStyles } from "../island/MirrorSource";
-import { probeTaskbar, unsupportedLayout, type TaskbarLayout } from "./probe";
+import { placeWidget, probeTaskbar, unsupportedLayout, type TaskbarLayout } from "./probe";
+import { taskbarShows } from "./shows";
 import "./taskbar.css";
 
 /** Room above the chooser's strip, which on the island sits against the screen edge. */
@@ -34,7 +46,11 @@ const PICKER_TOP = 8;
 /** The chooser strip's thickness in the panel, the Mac's compact strip. */
 const PICKER_STRIP = 32;
 
-export function TaskbarMode() {
+export function TaskbarMode({
+  contextMenu,
+}: {
+  contextMenu?: { onContextMenu: (event: MouseEvent) => void; menu: ReactNode };
+}) {
   useLocale();
   const state = useIsland();
   const widget = useRef<HTMLDivElement>(null);
@@ -100,39 +116,56 @@ export function TaskbarMode() {
   }, []);
 
   const scale = state.devicePixelRatio || 1;
-  const side = layout.leftAligned ? "right" : state.settings.taskbarSide;
-  const start = (side === "left" ? layout.leftStart : layout.rightStart) / scale;
-  const end = (side === "left" ? layout.leftEnd : layout.rightEnd) / scale;
-  const room = end - start;
   const y = layout.y / scale;
   const barHeight = layout.height / scale;
   const height = Math.max(24, barHeight - 8);
   const showSessions = sessionsLive && modulesOf(state).includes("sessions");
   const waiting = showSessions ? sessions.counts.waiting : 0;
   const working = showSessions ? sessions.counts.working : 0;
-  const agentsWorking = !!state.activities.agents;
-  const hasMusic = !!playback?.isPlaying;
-  const timerActive = !!state.activities.timer;
-  const batteryLow = batteryWarning(battery, state.settings) === "low";
-  const musicTop = hasMusic && !waiting && !working && !agentsWorking;
-  const label = waiting
-    ? `${waiting} ${t("windows.taskbar.waiting")}`
-    : working
-      ? `${working} ${t("windows.taskbar.working")}`
-      : agentsWorking
-        ? t("notchAgents.title")
-        : hasMusic
-          ? (playback?.title ?? t("windows.taskbar.brand"))
-          : timerActive
-            ? t("notchActivities.timer")
-            : batteryLow
-              ? t("notch.lowBattery")
-              : t("windows.taskbar.brand");
+  const shown = taskbarShows({
+    waiting,
+    working,
+    picked: state.pickedActivity && state.activities[state.pickedActivity] ? state.pickedActivity : null,
+    agents: !!state.activities.agents,
+    music: playback ? (playback.isPlaying ? "playing" : "paused") : null,
+    timer: !!state.activities.timer,
+    batteryLow: batteryWarning(battery, state.settings) === "low",
+  });
+  const musicTop = shown.kind === "music";
+  const otherModule = shown.kind === "activity" ? state.activities[shown.id]?.opens : undefined;
+  const label =
+    shown.kind === "waiting"
+      ? `${waiting} ${t("windows.taskbar.waiting")}`
+      : shown.kind === "sessions"
+        ? working
+          ? `${working} ${t("windows.taskbar.working")}`
+          : t("module.sessions")
+        : shown.kind === "agents"
+          ? t("notchAgents.title")
+          : shown.kind === "music"
+            ? playback?.title || t("activity.music")
+            : shown.kind === "timer"
+              ? t("notchActivities.timer")
+              : shown.kind === "battery"
+                ? t("notch.lowBattery")
+                : shown.kind === "activity" && otherModule
+                  ? shown.id === "music"
+                    ? t("activity.music")
+                    : t(`module.${otherModule}`)
+                  : t("windows.taskbar.brand");
+  const OtherIcon = otherModule ? moduleInfo(otherModule).icon : Sparkles;
   const textWidth = Array.from(label).reduce((sum, char) => sum + (char.codePointAt(0)! > 0x2e80 ? 12 : 7), 0);
   const artist = playback?.artist || playback?.album || playback?.sourceName || "";
   const artistWidth = Array.from(artist).reduce((sum, char) => sum + (char.codePointAt(0)! > 0x2e80 ? 11 : 6), 0);
-  const preferred = Math.min(320, musicTop ? 104 + Math.max(textWidth, artistWidth) : 46 + textWidth);
-  const availableWidth = Math.min(320, preferred, Math.max(0, room - 12));
+  const room = placeWidget(layout, scale, state.settings.taskbarSide, "apps", 0, 0).room;
+  const roomy = room - 12 >= 104 + Math.max(textWidth, artistWidth) + 64;
+  // Previous and next join Play/Pause when the free space allows all three.
+  const skipButtons = musicTop && roomy;
+  const preferred = Math.min(
+    skipButtons ? 384 : 320,
+    musicTop ? 104 + Math.max(textWidth, artistWidth) + (skipButtons ? 64 : 0) : 46 + textWidth,
+  );
+  const availableWidth = Math.min(preferred, Math.max(0, room - 12));
   const compact = availableWidth < 90;
   const width = compact ? 40 : availableWidth;
   const visible =
@@ -142,7 +175,14 @@ export function TaskbarMode() {
     width >= 40 &&
     y >= 0 &&
     y + barHeight <= state.screen.height;
-  const left = side === "left" ? end - width - 6 : start + 6;
+  const { left } = placeWidget(
+    layout,
+    scale,
+    state.settings.taskbarSide,
+    state.settings.taskbarAlign,
+    state.settings.taskbarOffset,
+    width,
+  );
   const top = y + Math.max(2, (barHeight - height) / 2);
   const naturalWidth = moduleInfo(state.selected).naturalWidth;
   // The chooser floats in the panel with no capsule outline around its strip:
@@ -212,24 +252,33 @@ export function TaskbarMode() {
   const tooltipWidth = Math.min(320, Math.max(80, Array.from(tooltipText).length * 7 + 24));
   const tooltipLeft = Math.max(8, Math.min(state.screen.width - tooltipWidth - 8, left + width / 2 - tooltipWidth / 2));
   const activeModule =
-    waiting || working
+    shown.kind === "waiting" || shown.kind === "sessions"
       ? "sessions"
-      : agentsWorking
+      : shown.kind === "agents"
         ? "agents"
-        : musicTop
+        : shown.kind === "music"
           ? "music"
-          : timerActive
+          : shown.kind === "timer"
             ? "timer"
-            : batteryLow
+            : shown.kind === "battery"
               ? "system"
-              : undefined;
+              : otherModule;
 
-  const mirrorInfo = useRef({ enabled: false, width: 0, height: 0, side: state.settings.taskbarSide });
+  const mirrorInfo = useRef({
+    enabled: false,
+    width: 0,
+    height: 0,
+    side: state.settings.taskbarSide,
+    align: state.settings.taskbarAlign,
+    offset: state.settings.taskbarOffset,
+  });
   mirrorInfo.current = {
     enabled: visible && state.settings.taskbarDisplay === "all",
     width,
     height,
     side: state.settings.taskbarSide,
+    align: state.settings.taskbarAlign,
+    offset: state.settings.taskbarOffset,
   };
   useEffect(() => {
     let last = "";
@@ -252,6 +301,8 @@ export function TaskbarMode() {
               },
               taskbar: true,
               taskbarSide: info.side,
+              taskbarAlign: info.align,
+              taskbarOffset: info.offset,
             }
           : null;
       const key = JSON.stringify(frame);
@@ -315,7 +366,7 @@ export function TaskbarMode() {
 
   if (!visible) return null;
   return (
-    <div className="tb-root">
+    <div className="tb-root" onContextMenu={contextMenu?.onContextMenu}>
       <div
         ref={widget}
         className="tb-widget"
@@ -343,22 +394,24 @@ export function TaskbarMode() {
             }
           }}
         >
-          {waiting ? (
+          {shown.kind === "waiting" ? (
             <CircleAlert size={18} className="tb-waiting" aria-hidden />
-          ) : working ? (
+          ) : shown.kind === "sessions" ? (
             <AgentFace size={18} aria-hidden />
-          ) : agentsWorking ? (
+          ) : shown.kind === "agents" ? (
             <Bot size={18} aria-hidden />
-          ) : musicTop ? (
-            <Cover src={playback?.artwork} size={compact ? 18 : Math.min(28, height - 8)} radius={5} />
-          ) : hasMusic ? (
-            <Music2 size={18} aria-hidden />
-          ) : timerActive ? (
+          ) : shown.kind === "music" ? (
+            playback?.artwork ? (
+              <Cover src={playback.artwork} size={compact ? 18 : Math.min(28, height - 8)} radius={5} />
+            ) : (
+              <Music2 size={18} aria-hidden />
+            )
+          ) : shown.kind === "timer" ? (
             <Timer size={18} aria-hidden />
-          ) : batteryLow ? (
+          ) : shown.kind === "battery" ? (
             <BatteryLow size={18} aria-hidden />
           ) : (
-            <Sparkles size={18} aria-hidden />
+            <OtherIcon size={18} aria-hidden />
           )}
           {!compact ? (
             musicTop ? (
@@ -372,19 +425,46 @@ export function TaskbarMode() {
           ) : null}
         </button>
         {musicTop && width >= 130 ? (
-          <button
-            type="button"
-            className="tb-play"
-            data-source={playback?.source}
-            aria-label={playback?.isPlaying ? t("windows.taskbar.pause") : t("windows.taskbar.play")}
-            onClick={() => void useMusic.getState().command("toggle")}
-          >
-            {playback?.isPlaying ? (
-              <Pause size={15} fill="currentColor" aria-hidden />
-            ) : (
-              <Play size={15} fill="currentColor" aria-hidden />
-            )}
-          </button>
+          <span className="tb-controls">
+            {skipButtons ? (
+              <button
+                type="button"
+                className="tb-play"
+                data-music-command="previous"
+                data-source={playback?.source}
+                aria-label={t("windows.taskbar.previous")}
+                onClick={() => void useMusic.getState().command("previous")}
+              >
+                <SkipBack size={14} fill="currentColor" aria-hidden />
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="tb-play"
+              data-music-command="toggle"
+              data-source={playback?.source}
+              aria-label={playback?.isPlaying ? t("windows.taskbar.pause") : t("windows.taskbar.play")}
+              onClick={() => void useMusic.getState().command("toggle")}
+            >
+              {playback?.isPlaying ? (
+                <Pause size={15} fill="currentColor" aria-hidden />
+              ) : (
+                <Play size={15} fill="currentColor" aria-hidden />
+              )}
+            </button>
+            {skipButtons ? (
+              <button
+                type="button"
+                className="tb-play"
+                data-music-command="next"
+                data-source={playback?.source}
+                aria-label={t("windows.taskbar.next")}
+                onClick={() => void useMusic.getState().command("next")}
+              >
+                <SkipForward size={14} fill="currentColor" aria-hidden />
+              </button>
+            ) : null}
+          </span>
         ) : null}
       </div>
       {showTooltip && !state.expanded && !state.activityPickerOpen && !panelMounted ? (
@@ -419,6 +499,7 @@ export function TaskbarMode() {
           </div>
         </div>
       ) : null}
+      {contextMenu?.menu}
     </div>
   );
 }

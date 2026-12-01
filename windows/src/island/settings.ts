@@ -32,6 +32,7 @@ export type IdleContent = "none" | "battery" | "music" | "agents";
 export type DisplayChoice = "primary" | "cursor" | "all";
 export type ShellMode = "island" | "taskbar";
 export type TaskbarSide = "left" | "right";
+export type TaskbarAlign = "apps" | "edge";
 export type TaskbarDisplay = "primary" | "all";
 export type HomeDestination = ModuleId | "explore";
 export type ColorPickerFormat = "hex" | "rgb" | "hsl";
@@ -43,6 +44,10 @@ export interface IslandSettings {
   enabled: boolean;
   shellMode: ShellMode;
   taskbarSide: TaskbarSide;
+  /** Against the app buttons, or at the far end of the free space (Widgets or the tray). */
+  taskbarAlign: TaskbarAlign;
+  /** CSS pixels the widget moves away from that anchor. */
+  taskbarOffset: number;
   taskbarDisplay: TaskbarDisplay;
   taskbarOpenOnSessionAsk: boolean;
   /** Resting island position within the selected display, in fractions of its usable area. */
@@ -275,6 +280,8 @@ export const DEFAULT_SETTINGS: IslandSettings = {
   enabled: true,
   shellMode: "island",
   taskbarSide: "left",
+  taskbarAlign: "apps",
+  taskbarOffset: 0,
   taskbarDisplay: "primary",
   taskbarOpenOnSessionAsk: false,
   position: { x: 0.5, y: 0 },

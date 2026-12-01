@@ -46,6 +46,8 @@ export interface MirrorFrame {
   hit: HitRect;
   taskbar?: boolean;
   taskbarSide?: "left" | "right";
+  taskbarAlign?: "apps" | "edge";
+  taskbarOffset?: number;
 }
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 

@@ -35,3 +35,40 @@ export async function probeTaskbar(primary = false): Promise<TaskbarLayout> {
     return unsupportedLayout;
   }
 }
+
+export type TaskbarSideChoice = "left" | "right";
+export type TaskbarAlign = "apps" | "edge";
+
+/** Most a widget may be shifted from its anchor, in CSS pixels. */
+export const TASKBAR_OFFSET_MAX = 400;
+
+/**
+ * Where the widget sits in the probed taskbar, in CSS pixels of the display.
+ * `side` picks the free space left or right of the app buttons; `align` puts
+ * the widget against the app buttons or against the far end of that space
+ * (Widgets on the left, the tray on the right); `offset` moves it away from
+ * that anchor, never out of the free space.
+ */
+export function placeWidget(
+  layout: TaskbarLayout,
+  scale: number,
+  side: TaskbarSideChoice,
+  align: TaskbarAlign,
+  offset: number,
+  width: number,
+) {
+  const effectiveSide = layout.leftAligned ? "right" : side;
+  const start = (effectiveSide === "left" ? layout.leftStart : layout.rightStart) / scale;
+  const end = (effectiveSide === "left" ? layout.leftEnd : layout.rightEnd) / scale;
+  const min = start + 6;
+  const max = end - width - 6;
+  // Against the apps: the slot's end on the left, its start on the right.
+  const fromEnd = (effectiveSide === "left") === (align === "apps");
+  const shift = Math.max(0, Math.min(TASKBAR_OFFSET_MAX, Number.isFinite(offset) ? offset : 0));
+  const left = fromEnd ? max - shift : min + shift;
+  return {
+    side: effectiveSide,
+    room: end - start,
+    left: Math.max(min, Math.min(max, left)),
+  };
+}

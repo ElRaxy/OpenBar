@@ -93,6 +93,10 @@ pub struct MirrorFrame {
     pub taskbar: bool,
     #[serde(default)]
     pub taskbar_side: Option<String>,
+    #[serde(default)]
+    pub taskbar_align: Option<String>,
+    #[serde(default)]
+    pub taskbar_offset: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]

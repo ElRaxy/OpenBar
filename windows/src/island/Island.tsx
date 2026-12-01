@@ -403,7 +403,7 @@ export function Island() {
   }, [room]);
 
   if (!state.settings.enabled) return <Disabled />;
-  if (state.settings.shellMode === "taskbar") return <TaskbarMode />;
+  if (state.settings.shellMode === "taskbar") return <TaskbarMode contextMenu={contextMenu} />;
 
   let content;
   switch (shown.kind) {

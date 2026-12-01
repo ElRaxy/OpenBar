@@ -11,9 +11,11 @@ import { launchAtLogin } from "../shared/prefs";
 import { useSettings } from "./state";
 import { T } from "./strings";
 import { UpdateRows } from "./UpdateRows";
-import { Group, Page, Row, Toggle, Select } from "./ui";
-import { probeTaskbar, type TaskbarLayout } from "../taskbar/probe";
-import type { ShellMode, TaskbarDisplay, TaskbarSide } from "../island/settings";
+import { Group, Page, Row, Toggle, Select, Slider } from "./ui";
+import { probeTaskbar, TASKBAR_OFFSET_MAX, type TaskbarLayout } from "../taskbar/probe";
+import type { ShellMode, TaskbarAlign, TaskbarDisplay, TaskbarSide } from "../island/settings";
+
+type TaskbarPosition = `${TaskbarSide}-${TaskbarAlign}`;
 
 export function GeneralSettings() {
   useLocale();
@@ -21,11 +23,14 @@ export function GeneralSettings() {
   const language = useSettings((s) => s.prefs.island.language);
   const mode = useSettings((s) => s.prefs.island.shellMode);
   const side = useSettings((s) => s.prefs.island.taskbarSide);
+  const align = useSettings((s) => s.prefs.island.taskbarAlign);
+  const offset = useSettings((s) => s.prefs.island.taskbarOffset);
   const display = useSettings((s) => s.prefs.island.taskbarDisplay);
   const openOnAsk = useSettings((s) => s.prefs.island.taskbarOpenOnSessionAsk);
   const [taskbar, setTaskbar] = useState<TaskbarLayout | null>(null);
   const loaded = useSettings((s) => s.loaded);
   const set = useSettings((s) => s.island);
+  const patch = useSettings((s) => s.patch);
   const [login, setLogin] = useState<boolean | null>(null);
   const [loginError, setLoginError] = useState<string | null>(null);
   useEffect(() => {
@@ -103,18 +108,35 @@ export function GeneralSettings() {
         {mode === "taskbar" ? (
           <>
             <Row
-              title={t("windows.taskbar.side")}
+              title={t("windows.taskbar.position")}
               caption={taskbar?.leftAligned ? t("windows.taskbar.leftUnavailable") : undefined}
             >
-              <Select<TaskbarSide>
-                label={t("windows.taskbar.side")}
-                value={taskbar?.leftAligned ? "right" : side}
+              <Select<TaskbarPosition>
+                label={t("windows.taskbar.position")}
+                value={`${taskbar?.leftAligned ? "right" : side}-${align}`}
                 disabled={!taskbar?.supported}
                 options={[
-                  { value: "left", label: t("windows.taskbar.left"), disabled: taskbar?.leftAligned },
-                  { value: "right", label: t("windows.taskbar.right") },
+                  { value: "left-edge", label: t("windows.taskbar.farLeft"), disabled: taskbar?.leftAligned },
+                  { value: "left-apps", label: t("windows.taskbar.leftOfApps"), disabled: taskbar?.leftAligned },
+                  { value: "right-apps", label: t("windows.taskbar.rightOfApps") },
+                  { value: "right-edge", label: t("windows.taskbar.farRight") },
                 ]}
-                onChange={(value) => set("taskbarSide", value)}
+                onChange={(value) => {
+                  const [nextSide, nextAlign] = value.split("-") as [TaskbarSide, TaskbarAlign];
+                  patch({ island: { taskbarSide: nextSide, taskbarAlign: nextAlign } });
+                }}
+              />
+            </Row>
+            <Row title={t("windows.taskbar.offset")} caption={t("windows.taskbar.offsetCaption")}>
+              <Slider
+                label={t("windows.taskbar.offset")}
+                value={offset}
+                min={0}
+                max={TASKBAR_OFFSET_MAX}
+                step={4}
+                format={(value) => `${value} px`}
+                disabled={!taskbar?.supported}
+                onChange={(value) => set("taskbarOffset", value)}
               />
             </Row>
             <Row title={t("windows.taskbar.display")}>

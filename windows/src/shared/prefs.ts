@@ -263,6 +263,7 @@ const CHOICES: Partial<Record<keyof IslandSettings | keyof SessionPrefs, readonl
   placement: SESSIONS_PLACEMENTS,
   shellMode: ["island", "taskbar"],
   taskbarSide: ["left", "right"],
+  taskbarAlign: ["apps", "edge"],
   taskbarDisplay: ["primary", "all"],
   language: ["auto", ...LANGUAGES.map((language) => language.value)],
   silhouette: ["notch", "capsule"],

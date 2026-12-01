@@ -67,11 +67,16 @@
 .tb-waiting {
   color: #fbbf24;
 }
+.tb-controls {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  margin-right: 6px;
+}
 .tb-play {
   width: 28px;
   height: 28px;
   flex: none;
-  margin-right: 6px;
   display: grid;
   place-items: center;
   border-radius: 5px;
