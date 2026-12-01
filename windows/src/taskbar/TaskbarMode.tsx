@@ -57,8 +57,8 @@ function useAppsLight() {
   return light;
 }
 
-/** Each further mark of several agents' makes: a 20 px disc and a 3 px gap. */
-const STACK_STEP = 23;
+/** Each further mark of several agents' makes: a 20 px disc overlapping 5 px. */
+const STACK_STEP = 15;
 
 /** Room above the chooser's strip, which on the island sits against the screen edge. */
 const PICKER_TOP = 8;
@@ -498,8 +498,13 @@ export function TaskbarMode({
                   <>
                     {shown.kind === "waiting" ? <span className="tb-halo" aria-hidden /> : null}
                     <span className="tb-stack">
-                      {brands.map((provider) => (
-                        <span key={provider} className="tb-stack-mark">
+                      {brands.map((provider, index) => (
+                        <span
+                          key={provider}
+                          className="tb-stack-mark"
+                          // The lead's mark on top, each next one beneath it.
+                          style={{ zIndex: brands.length - index }}
+                        >
                           <ProviderMark provider={provider} size={13} working={shown.kind === "sessions"} />
                         </span>
                       ))}

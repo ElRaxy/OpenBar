@@ -36,22 +36,30 @@
 .tb-icon > * {
   grid-area: 1 / 1;
 }
-/* Several makes of agent: their marks side by side, each on its own small
-   dark disc, so none covers another. */
+/* Several makes of agent: their discs overlap, the lead's on top (z-index
+   set per mark in TaskbarMode.tsx), each ringed in the taskbar's colour so
+   it reads cut out of the one beneath instead of blending into it. */
 .tb-icon.is-stack {
   width: auto;
 }
 .tb-stack {
   display: flex;
-  gap: 3px;
 }
 .tb-stack-mark {
+  position: relative;
   width: 20px;
   height: 20px;
   display: grid;
   place-items: center;
   border-radius: 50%;
   background: #2b2b2b;
+  box-shadow: 0 0 0 2px #1c1c1c;
+}
+.tb-stack-mark + .tb-stack-mark {
+  margin-left: -5px;
+}
+.tb-widget.is-waiting .tb-stack-mark {
+  box-shadow: 0 0 0 2px #3a3223;
 }
 .tb-icon.is-stack .tb-halo {
   justify-self: start;
@@ -327,6 +335,13 @@
 .tb-widget.is-light.is-waiting .tb-music-title,
 .tb-widget.is-light.is-waiting .tb-label {
   color: #b45309;
+}
+.tb-widget.is-light .tb-stack-mark {
+  box-shadow: 0 0 0 2px #eeeeee;
+}
+/* The amber glow behind an ask: the ring takes its colour there. */
+.tb-widget.is-light.is-waiting .tb-stack-mark {
+  box-shadow: 0 0 0 2px #f2e3bd;
 }
 .tb-widget.is-light .tb-icon.is-done {
   color: #059669;
