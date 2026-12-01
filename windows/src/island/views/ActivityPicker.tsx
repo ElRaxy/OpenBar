@@ -267,17 +267,13 @@ export function ActivityPicker({
                     className={`n-activity-choice${id === selected ? " is-selected" : ""}`}
                     aria-pressed={id === selected}
                     aria-label={label}
-                    title={label}
                     ref={(element) => {
                       if (element) buttons.current.set(id, element);
                       else buttons.current.delete(id);
                     }}
-                    // A choice opens its page, on every edge: picking alone
-                    // left the press without any visible answer.
-                    onClick={() => {
-                      state.selectCompactActivity(id);
-                      useIsland.getState().open(module);
-                    }}
+                    // A choice only picks what the strip shows, as on the Mac;
+                    // the strip itself opens its page.
+                    onClick={() => state.selectCompactActivity(id)}
                   >
                     {id === selected ? (
                       <motion.span
