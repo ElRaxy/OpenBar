@@ -24,16 +24,34 @@ func agentLimitTint(_ provider: AgentProvider, usedFraction: Double) -> Color {
     return provider.tint
 }
 
-/// A card on the AI page: the same surface as the island's system cards.
+/// A card on the AI page: a faint fill inside a hairline that brightens on
+/// hover, or the island's glass surface while Liquid Glass is on.
 struct NotchAgentCardChrome<Content: View>: View {
+    var padding = EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12)
     @ViewBuilder let content: Content
+    @AppStorage(DefaultsKey.notchLiquidGlassEnabled) private var glass = false
+    @State private var hovering = false
 
     var body: some View {
-        content
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        let framed = content
+            .padding(padding)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .modifier(NotchControlSurface(cornerRadius: 18, interactive: false))
+        Group {
+            if glass {
+                framed.modifier(NotchControlSurface(cornerRadius: 18, interactive: false))
+            } else {
+                framed
+                    .background(.white.opacity(hovering ? 0.045 : 0.028), in: shape)
+                    .overlay {
+                        shape.strokeBorder(.white.opacity(hovering ? 0.17 : 0.1), lineWidth: 1)
+                            .allowsHitTesting(false)
+                    }
+            }
+        }
+        .onHover { inside in
+            withAnimation(.easeOut(duration: 0.2)) { hovering = inside }
+        }
     }
 }
 
