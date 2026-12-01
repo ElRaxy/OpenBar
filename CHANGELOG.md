@@ -6,6 +6,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [3.9.0] - 2026-12-01
+
+Windows 1.6.0 and Linux 1.4.0 ship the same changes.
+
+### Added
+
+- Stop a Claude Code turn and compact a conversation from the island (#309). While a session works, Send in the reply bar on its page turns into Stop: hold it for half a second and the island presses Escape in its terminal; the row then says "Stopped by you". Compact on the page, under the context figures, types `/compact` with an optional note for the summary. Both appear only where the island can type into the terminal, never while a dialog waits, and Stop says "Stop it in its terminal" where it can't (Terminal on the Mac among them). Codex, `claude --bg` and the other agents follow. On Mac, Windows and Linux.
+- Mute or hide a session or a whole folder, and quiet hours (#310). The ⋯ on a row (or a right-click) and on the session page: Mute, Hide, Mute this folder, Hide this folder. A muted session stays listed, still says "waiting", and makes no sound, opens no island, sends no reminder and adds nothing to the waiting count. A hidden one leaves the list ("3 hidden", with a Show button), and its permission ask goes straight back to the agent, so its terminal asks as usual. A folder rule covers subfolders, git worktrees, symlinks and, on a remote host, that host's path. Settings › Sessions has the folder list and Quiet hours: from, to, days, across midnight, with "Let permission asks through" and "Also when Focus or Do Not Disturb is on". An ask the island already held when you hide its session goes back to the terminal too. On Mac, Windows and Linux; on the Mac the row's menu is a right-click and the page's ⋯ sits beside rename. See [docs/session-quiet.md](docs/session-quiet.md).
+
+### Changed
+
+- Windows and Linux: with two or more live activities, such as Sessions and Music, the choices now show as soon as the pointer is on the island, as on the Mac, instead of after a click (#356). A choice only switches what the strip shows, and clicking the strip opens its page. The chosen one is white with dark text, as on the Mac, on every edge (#353).
+
+### Fixed
+
+- Windows: on the bottom and side edges the island follows Notch fit (#355). Width and Height used to change nothing there, and the notch's ears were drawn over a strip with no room for them, so at 300 % they cut the agent's mark and the count, and at 0 % the ends were uneven. A notch on any edge is now as thick as its Height and at least as long as its Width; what it shows stays between the ears with the same room at both ends, and the counts grow with a thicker strip. Panels on the bottom edge no longer lose their left side to long ears, and the preview in Settings › Layout draws the same shape.
+- Windows: an upright strip on a side edge is as tall as its readings, and its last reading stays clear of a capsule's round end (#353).
+
 ## [3.8.0] - 2026-11-29
 
 Windows 1.5.0 and Linux 1.3.0 ship the same changes.

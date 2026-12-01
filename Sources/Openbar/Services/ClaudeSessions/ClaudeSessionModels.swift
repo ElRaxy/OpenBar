@@ -648,6 +648,11 @@ struct ClaudeSession: Equatable, Identifiable {
     var cost: Double
     /// How full the conversation's context is, where the agent says (#308).
     var context: ClaudeContextUse? = nil
+    /// The island can stop its turn, or compact its conversation (#309).
+    var canStop = false
+    var canCompact = false
+    /// When the person stopped its turn from the island, until its next turn.
+    var stoppedAt: Date? = nil
     /// Gated by content previews.
     var title: String?
     var lastText: String?
@@ -685,6 +690,11 @@ struct ClaudeSession: Equatable, Identifiable {
     var served = false
     /// Permissions the island allowed without asking, newest last (#234).
     var letThrough: [ClaudeLetThrough] = []
+    /// Muted or hidden by the person, one session or its folder (#310).
+    var quiet: SessionQuiet.State? = nil
+
+    var isMuted: Bool { quiet?.mode == .mute }
+    var isHidden: Bool { quiet?.mode == .hide }
 
     /// Codex heard through its app-server, which the island answers and
     /// replies through; a Codex session heard through hooks is not (#236).
@@ -775,12 +785,13 @@ struct ClaudeSessionCounts: Equatable {
     }
 
     init(_ sessions: [ClaudeSession]) {
-        for session in sessions {
+        // A hidden session is not listed, and a muted one never counts as waiting (#310).
+        for session in sessions where !session.isHidden {
             if session.phase.isActive {
                 working += 1
                 if session.provider != .claude { workingOthers[session.provider, default: 0] += 1 }
             }
-            if session.phase.isWaiting { waiting += 1 }
+            if session.phase.isWaiting, session.quiet == nil { waiting += 1 }
             if session.phase == .limited { limited += 1 }
             if session.phase == .finished { finished += 1 }
         }

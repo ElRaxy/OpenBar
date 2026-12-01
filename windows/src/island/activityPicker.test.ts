@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Vorssaint
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { activityPickerLayout, activitySize } from "./geometry";
-import { compactActivities, geometryOf, presentation, showsTaskbarActivityPicker, useIsland } from "./store";
+import { compactActivities, geometryOf, presentation, showsTaskbarActivityPicker, useIsland, visibleActivity } from "./store";
 
 const initial = useIsland.getState();
 beforeEach(() => useIsland.setState(initial, true));
@@ -39,20 +39,37 @@ describe("compact activity picker", () => {
     expect(state.activateActivity("music")).toBe(true);
     expect(useIsland.getState()).toMatchObject({ expanded: true, selected: "music", activityPickerOpen: false });
   });
-  it("only subtly grows on hover and waits for a click to show choices", () => {
+  it("shows the choices as soon as the pointer is on the island, as on the Mac", () => {
     vi.useFakeTimers();
     simultaneous();
     useIsland.setState((s) => ({ autoPresentAllowed: true, settings: { ...s.settings, opening: "hoverExpand" } }));
     useIsland.getState().pointerEnter();
+    let state = useIsland.getState();
+    expect(presentation(state, geometryOf(state)).kind).toBe("picker");
     vi.advanceTimersByTime(1000);
-    const state = useIsland.getState();
-    expect(presentation(state, geometryOf(state)).kind).toBe("activity");
-    expect(state.hoverEmphasized).toBe(true);
-    expect(state.activityPickerOpen).toBe(false);
+    state = useIsland.getState();
+    // Hovering never opens a page while there is a choice to make.
+    expect(presentation(state, geometryOf(state)).kind).toBe("picker");
     expect(state.expanded).toBe(false);
     state.pointerExit();
     expect(presentation(useIsland.getState(), geometryOf(state)).kind).toBe("activity");
     vi.useRealTimers();
+  });
+  it("switches the strip from a choice and opens only from the strip", () => {
+    simultaneous();
+    useIsland.getState().pointerEnter();
+    const shown = visibleActivity(useIsland.getState());
+    const other = compactActivities(useIsland.getState()).find((id) => id !== shown)!;
+    useIsland.getState().selectCompactActivity(other);
+    let state = useIsland.getState();
+    expect(visibleActivity(state)).toBe(other);
+    expect(state.expanded).toBe(false);
+    expect(presentation(state, geometryOf(state)).kind).toBe("picker");
+    // The strip opens what it shows.
+    expect(state.activateActivity(other)).toBe(true);
+    state = useIsland.getState();
+    expect(state.expanded).toBe(true);
+    expect(state.selected).toBe(state.activities[other]!.opens);
   });
   it("keeps ordinary opening with a single activity and ignores the microphone as a choice", () => {
     const state = useIsland.getState();
@@ -71,9 +88,8 @@ describe("compact activity picker", () => {
     state.setActivity("music", { wing: 56, opens: "music" });
     vi.advanceTimersByTime(1000);
     const current = useIsland.getState();
-    expect(presentation(current, geometryOf(current)).kind).toBe("activity");
-    expect(current.hoverEmphasized).toBe(true);
-    expect(current.activityPickerOpen).toBe(false);
+    // The second activity turns the hover into a choice instead of opening the first one's page.
+    expect(presentation(current, geometryOf(current)).kind).toBe("picker");
     expect(current.expanded).toBe(false);
     state.pointerExit();
     vi.useRealTimers();

@@ -10,7 +10,7 @@ import { useLocale } from "../i18n";
 import type { CSSProperties } from "react";
 
 import { CheckCircleFill, GaugeFill, HandFill, MARK_SCALE, markOf, SparkleFill } from "./glyphs";
-import { edgeInset, type Geometry, stripMarkRoom } from "../island/geometry";
+import { edgeInset, type Geometry, portraitTextSize, stripMarkRoom } from "../island/geometry";
 import type { Size } from "../island/motion";
 import { useIsland } from "../island/store";
 import { useAgents } from "../agents/store";
@@ -26,8 +26,6 @@ import { type Counts, PROVIDERS, type Provider, workingOf } from "./types";
 /** min(15, strip − 7): 15 pt in the Windows bar's 24 pt strip. */
 export const stripTextSize = (stripHeight: number) => Math.min(15, stripHeight - 7);
 const MARK = 14;
-/** On a side edge: the counts' size. */
-const PORTRAIT_TEXT = 12;
 
 /** Waiting, then each agent at work, then the ones a plan limit stopped,
  * then finished. The mark of who works shows once, beside the camera; the
@@ -129,7 +127,7 @@ export function SessionsStrip({ geometry, size }: { geometry: Geometry; size: Si
   // elsewhere: the mark keeps a margin from its rounded sides and the counts
   // stay readable, one per line beneath it.
   const portrait = size.height > size.width;
-  const textSize = portrait ? PORTRAIT_TEXT : stripTextSize(geometry.stripHeight);
+  const textSize = portrait ? portraitTextSize(size.width) : stripTextSize(geometry.stripHeight);
   // The mark, its tasks ring and the stacked pair keep a margin inside the
   // silhouette in every shape and on every edge.
   const room = stripMarkRoom(geometry, size);
@@ -140,7 +138,7 @@ export function SessionsStrip({ geometry, size }: { geometry: Geometry; size: Si
 
   const open = () => {
     const waiting = presentedSnapshot(useSessions.getState()).sessions.find(
-      (s) => s.permission || s.phase.startsWith("waiting"),
+      (s) => !s.quiet && (s.permission || s.phase.startsWith("waiting")),
     );
     const opened = useIsland.getState().activateActivity("sessions");
     if (opened && waiting) useSessions.getState().focus(waiting.id);
@@ -205,7 +203,7 @@ export function SessionsStrip({ geometry, size }: { geometry: Geometry; size: Si
           <span
             key={i}
             className={`s-strip-count${portrait && n >= 10 ? " is-stacked" : ""}`}
-            style={{ color: tint, fontSize: portrait && n >= 100 ? PORTRAIT_TEXT - 3 : textSize }}
+            style={{ color: tint, fontSize: portrait && n >= 100 ? textSize - 3 : textSize }}
           >
             <Icon size={Math.round(textSize * 0.7)} strokeWidth={3} />
             {n}

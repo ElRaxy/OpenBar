@@ -251,6 +251,18 @@ describe("session reminders (#231): the runner", () => {
     expect(await allowed.run.check()).toHaveLength(3);
   });
 
+  it("waits through quiet hours, even where Do Not Disturb is allowed, and comes after (#310)", async () => {
+    let held = true;
+    const { run, present } = runner({
+      held: () => held,
+      prefs: () => ({ ...prefs, remindDuringDnd: true }),
+    });
+    expect(await run.check()).toEqual([]);
+    expect(present).not.toHaveBeenCalled();
+    held = false;
+    expect(await run.check()).toHaveLength(3);
+  });
+
   it("counts a session whose own terminal tab is in front as seen", async () => {
     const { run, present } = runner({ terminalShown: async (ids) => ids[0] === "a" });
     expect((await run.check()).map((w) => w.session)).toEqual(["b", "c"]);

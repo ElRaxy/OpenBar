@@ -4,9 +4,18 @@
 import { useLocale, t } from "../../i18n";
 
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useContext, useId, useRef } from "react";
+import { type CSSProperties, useContext, useId, useRef } from "react";
 
-import { activityPickerLayout, activitySize, capsuleBody, shoulder, type Geometry } from "../geometry";
+import {
+  activityPickerLayout,
+  activitySize,
+  capsuleBody,
+  portraitEnd,
+  portraitTextSize,
+  shoulder,
+  stripEnds,
+  type Geometry,
+} from "../geometry";
 import { moduleInfo } from "../modules";
 import type { Size } from "../motion";
 import { compactActivities, useIsland, visibleActivity, type ActivityId } from "../store";
@@ -16,6 +25,7 @@ import { MascotActivityVisit } from "../../mascot/MascotActivityVisit";
 import { countItems } from "../../sessions/SessionsStrip";
 import { presentedSnapshot } from "../../sessions/presentation";
 import { useSessions } from "../../sessions/store";
+import { currentStripLimit } from "../../sessions/stripLimit";
 
 /** Compact activities keep their own controls while stacking them along a side edge. */
 export function fitPortraitSize(size: Size, screen: Size): Size {
@@ -23,13 +33,37 @@ export function fitPortraitSize(size: Size, screen: Size): Size {
   return { width: Math.max(1, Math.min(size.width, screen.width - 24, height - 8)), height };
 }
 
-export function portraitActivitySize(size: Size, screen: Size, id?: ActivityId): Size {
-  const minimum = id === "sessions" ? 40 + 24 * countItems(presentedSnapshot(useSessions.getState()).counts).length : 0;
-  return fitPortraitSize({ width: size.height, height: Math.max(size.width, minimum) }, screen);
+/** How tall the upright sessions strip needs to be: room at its ends, its mark, then each count and the limit
+ * beneath it, plus an edge notch's ears; never shorter than Notch fit's width, as at the top. */
+export function portraitSessionsHeight(geometry: Geometry): number {
+  const counts = countItems(presentedSnapshot(useSessions.getState()).counts);
+  const stacked = counts.filter((c) => c.n >= 10).length;
+  const thickness = geometry.stripHeight;
+  const text = portraitTextSize(thickness);
+  // A count's line, a stacked count's second line, and the limit's ring with its share, at the counts' size;
+  // the mark at most the Claude spark's 20 px.
+  const line = Math.round(text * 1.5);
+  const content =
+    2 * portraitEnd(thickness) +
+    20 +
+    line * counts.length +
+    (text + 2) * stacked +
+    (currentStripLimit() ? Math.round(text * 2.5) : 0);
+  return Math.max(64, content + 2 * stripEnds(geometry), geometry.edgeNotch ? geometry.cameraWidth : 0);
 }
 
-export function portraitPickerSize(strips: Size[], screen: Size, ids: ActivityId[] = []): Size {
-  const stripHeight = Math.max(0, ...strips.map((size, i) => portraitActivitySize(size, screen, ids[i]).height));
+export function portraitActivitySize(size: Size, screen: Size, id: ActivityId | undefined, geometry: Geometry): Size {
+  // The sessions strip is as tall as what it shows: the landscape strip's
+  // width, turned upright, left a tall black bar with nothing in its middle.
+  const height = id === "sessions" ? portraitSessionsHeight(geometry) : size.width;
+  return fitPortraitSize({ width: size.height, height }, screen);
+}
+
+export function portraitPickerSize(strips: Size[], screen: Size, ids: ActivityId[], geometry: Geometry): Size {
+  const stripHeight = Math.max(
+    0,
+    ...strips.map((size, i) => portraitActivitySize(size, screen, ids[i], geometry).height),
+  );
   const stripWidth = Math.max(0, ...strips.map((size) => size.height));
   const width = stripWidth + 10 + 104 + 2 * (shoulder(screen.height) + 8);
   return fitPortraitSize(
@@ -71,11 +105,21 @@ export function ActivityPicker({
   );
   const activity = state.activities[selected]!;
   const strip = vertical
-    ? portraitActivitySize(activitySize(geometry, activity.wing, activity.capsuleContent), geometry.screen, selected)
+    ? portraitActivitySize(
+        activitySize(geometry, activity.wing, activity.capsuleContent),
+        geometry.screen,
+        selected,
+        geometry,
+      )
     : activitySize(geometry, activity.wing, activity.capsuleContent);
   // The side strip must follow the surface's drawn size, not the menu's final
   // width. A flex row at the final width pushed it outside the growing capsule.
-  const pickerSize = vertical ? portraitPickerSize(strips, geometry.screen, choices) : size;
+  const pickerSize = vertical ? portraitPickerSize(strips, geometry.screen, choices, geometry) : size;
+  // An edge notch's ears take its ends: what the strip shows lies between them.
+  const ends = stripEnds(geometry);
+  const content = vertical
+    ? { width: strip.width, height: Math.max(0, strip.height - 2 * ends) }
+    : { width: Math.max(0, strip.width - 2 * ends), height: strip.height };
   const expansion = vertical
     ? Math.max(0, Math.min(1, (drawn.width - strip.width) / Math.max(1, pickerSize.width - strip.width)))
     : 1;
@@ -101,8 +145,10 @@ export function ActivityPicker({
   else if (Math.abs(drawn.width - size.width) < 0.5 && Math.abs(drawn.height - size.height) < 0.5)
     closingPicker.current = false;
   const naturalSize = visible || closingPicker.current;
-  const scaleX = vertical || naturalSize ? 1 : drawn.width / strip.width;
-  const scaleY = vertical || naturalSize ? 1 : drawn.height / strip.height;
+  // Hover grows the drawn strip a little; what it shows grows with it, upright
+  // strips on a side edge too, or the black would swell around still icons.
+  const scaleX = naturalSize ? 1 : drawn.width / strip.width;
+  const scaleY = naturalSize ? 1 : vertical ? scaleX : drawn.height / strip.height;
   return (
     <div
       className={`n-compact-activity${visible ? " is-choosing" : ""}${vertical ? " is-vertical" : ""}${edge === "bottom" ? " is-bottom" : ""}`}
@@ -142,14 +188,28 @@ export function ActivityPicker({
           >
             <div
               style={{
+                position: "relative",
+                width: strip.width,
+                height: strip.height,
                 transform: `scale(${scaleX}, ${scaleY})`,
-                transformOrigin: edge === "bottom" ? "50% 100%" : "50% 0",
+                transformOrigin:
+                  edge === "bottom" ? "50% 100%" : edge === "left" ? "0 50%" : edge === "right" ? "100% 50%" : "50% 0",
               }}
             >
-              <DrawnSize.Provider value={strip}>
+              <DrawnSize.Provider value={content}>
                 <MascotActivityVisit geometry={geometry} strip={strip}>
-                  <div className={vertical ? "n-activity-portrait" : undefined}>
-                    <ActivityStrip id={selected} geometry={geometry} size={strip} />
+                  <div
+                    className={vertical ? "n-activity-portrait" : undefined}
+                    style={
+                      {
+                        position: "absolute",
+                        left: vertical ? 0 : ends,
+                        top: vertical ? ends : 0,
+                        "--portrait-end": `${portraitEnd(strip.width)}px`,
+                      } as CSSProperties
+                    }
+                  >
+                    <ActivityStrip id={selected} geometry={geometry} size={content} />
                   </div>
                 </MascotActivityVisit>
               </DrawnSize.Provider>
@@ -211,11 +271,13 @@ export function ActivityPicker({
                     className={`n-activity-choice${id === selected ? " is-selected" : ""}`}
                     aria-pressed={id === selected}
                     aria-label={label}
-                    title={label}
                     ref={(element) => {
                       if (element) buttons.current.set(id, element);
                       else buttons.current.delete(id);
                     }}
+                    // A choice only picks what the strip shows, as on the Mac;
+                    // the strip itself opens its page. In the taskbar panel a
+                    // second click on the same choice opens its page.
                     onClick={() => {
                       if (openOnReselect && clickedChoice.current === id) {
                         useIsland.getState().open(module);
@@ -223,7 +285,6 @@ export function ActivityPicker({
                       }
                       clickedChoice.current = id;
                       state.selectCompactActivity(id);
-                      if (vertical) useIsland.getState().open(module);
                     }}
                   >
                     {id === selected ? (

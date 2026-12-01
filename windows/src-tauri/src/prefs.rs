@@ -211,6 +211,10 @@ pub fn apply<R: Runtime>(app: &AppHandle<R>, before: Option<&Value>, value: &Val
         crate::sessions::auto_mode::set_settings(crate::sessions::auto_mode::settings_from_prefs(
             value,
         ));
+        // Folders muted or hidden in Settings (#310).
+        service
+            .inner()
+            .set_quiet_folders(crate::sessions::quiet::rules_from_prefs(value));
         // Claude accounts the person named, hid or added (#216).
         crate::sessions::accounts::set_settings(crate::sessions::accounts::settings_from_prefs(
             value,

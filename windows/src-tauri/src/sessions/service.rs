@@ -226,6 +226,8 @@ struct Inner {
     cline_shown: Arc<Mutex<HashMap<String, i32>>>,
     cline_asking: Arc<std::sync::atomic::AtomicBool>,
     agent_pending: HashMap<String, AgentPending>,
+    /// Sessions whose turn the person stopped from the island, and when (#309).
+    stopped: HashMap<String, Time>,
     inspection: super::inspection::Gate,
     /// What each ask looks like it does, for the queue's Allow all (#269).
     risks: super::risk::Cache,
@@ -241,6 +243,8 @@ struct Inner {
     /// The Claude app's switches: its Code tab's sessions shown, Cowork's
     /// files read, and what Cowork last listed (#246).
     claude_desktop_shown: bool,
+    /// Sessions the person muted or hid one by one (#310).
+    quiet_marks: super::quiet::Marks,
     cowork_read: bool,
     cowork: super::claude_desktop::Cowork,
     cowork_rows: Vec<models::Session>,
@@ -331,6 +335,7 @@ impl Service {
                 cline_asking: Default::default(),
                 qwen_turns: Default::default(),
                 agent_pending: HashMap::new(),
+                stopped: HashMap::new(),
                 inspection: Default::default(),
                 risks: {
                     let home = hooks::installer::home_dir()
@@ -349,6 +354,7 @@ impl Service {
                 proxied: HashMap::new(),
                 hidden_agents: HashSet::new(),
                 claude_desktop_shown: true,
+                quiet_marks: Default::default(),
                 cowork_read: false,
                 cowork: Default::default(),
                 cowork_rows: Vec::new(),
@@ -888,6 +894,18 @@ impl Service {
         let mut connection = Some(connection);
         // A request the person chose Always proceed for goes ahead now (#234).
         let mut proceeded: Option<String> = None;
+        // A hidden session's ask goes back to its own prompt: the hook is let
+        // go unanswered, and nothing waits on the island (#310).
+        if let Some((session, request)) = &decoded.permission
+            && hidden_session(
+                &inner,
+                &hook_agents::id(provider, session),
+                decoded.events.first().and_then(|e| e.cwd.as_deref()),
+            )
+        {
+            drop(connection.take());
+            proceeded = Some(request.clone());
+        }
         if let Some((session, request)) = &decoded.permission
             && let Some(reason) = super::auto_mode::settings().passes(provider, false)
             && let Some(asked) = allowable(&decoded.events, request)
@@ -1504,6 +1522,8 @@ impl Service {
         let listed: HashSet<String> = sessions.iter().map(|s| s.id.clone()).collect();
         super::auto_mode::LOG.prune(&listed, t);
         super::auto_mode::LOG.decorate(&mut sessions);
+        // Muted and hidden by the person, one by one or by folder (#310).
+        super::quiet::decorate(&mut sessions, &inner.quiet_marks, &super::quiet::rules());
         inner.risks.assess(&mut sessions, t);
         let live = sessions
             .iter()
@@ -1521,6 +1541,19 @@ impl Service {
         let busy = sessions
             .iter()
             .any(|s| s.phase.is_active() || s.phase.is_waiting());
+        // What the island can stop or compact, and what it stopped (#309).
+        inner.stopped.retain(|id, at| {
+            sessions
+                .iter()
+                .find(|s| &s.id == id)
+                // A turn that began after the stop clears "stopped by you".
+                .is_some_and(|s| s.turn_started.is_none_or(|began| began <= *at + 1.0))
+        });
+        for session in &mut sessions {
+            session.can_stop = stop_target(inner, session).is_ok();
+            session.can_compact = compact_target(inner, session).is_ok();
+            session.stopped_at = inner.stopped.get(&session.id).copied();
+        }
         let published = Published {
             sessions: &sessions,
             counts,
@@ -1780,9 +1813,18 @@ impl Service {
             return;
         }
         let mut connection = Some(connection);
+        // A hidden session's permission goes back to Claude Code's own prompt:
+        // never held for the island (#310).
+        if message.is_permission_request() && hidden_session(&inner, &message.fact.session_id, None)
+        {
+            drop(connection.take());
+            message = message.settled();
+        }
         // A session that runs without asking is never held (#234): its tool
         // goes ahead now, and its page lists it.
-        if let Some(asked) = message.lets_through() {
+        if connection.is_some()
+            && let Some(asked) = message.lets_through()
+        {
             let mode = message.fact.mode.clone().or_else(|| {
                 inner
                     .engine
@@ -2342,6 +2384,23 @@ impl Service {
         self.publish(&mut inner, t);
     }
 
+    /// Folders the person muted or hid changed in Settings (#310).
+    pub fn set_quiet_folders(&self, rules: Vec<super::quiet::Rule>) {
+        if super::quiet::set_rules(rules) {
+            let mut inner = self.inner.lock().unwrap();
+            self.publish(&mut inner, now());
+            release_hidden(&mut inner);
+        }
+    }
+
+    /// Mutes or hides one session, or lets it be heard again (#310).
+    fn set_quiet(&self, session: &str, mode: Option<super::quiet::Mode>) {
+        let mut inner = self.inner.lock().unwrap();
+        inner.quiet_marks.set(session, mode);
+        self.publish(&mut inner, now());
+        release_hidden(&mut inner);
+    }
+
     pub fn set_previews(&self, on: bool) {
         let mut inner = self.inner.lock().unwrap();
         // Turning previews on re-reads every transcript: only when it changes.
@@ -2490,6 +2549,68 @@ impl Service {
             }
             Err(_) => Some("unreachable"),
         }
+    }
+
+    /// Interrupts the session's turn with Escape, the way Claude Code's own
+    /// key does; the session stays alive and waits for the next prompt (#309).
+    /// None when it was sent, else why not.
+    fn stop(&self, session: &str) -> Option<&'static str> {
+        let (pid, located) = {
+            let inner = self.inner.lock().unwrap();
+            let Some(current) = inner.sessions.iter().find(|s| s.id == session) else {
+                return Some("unreachable");
+            };
+            match stop_target(&inner, current) {
+                Ok(target) => target,
+                Err(why) => return Some(why),
+            }
+        };
+        // A dialog the registry already knows of is never answered with Escape.
+        if let Some(home) = hooks::installer::home_dir() {
+            let files = registry_files(&home);
+            let fresh = registry::scan(&files, pid_domains(), process_start);
+            match fresh.records.iter().find(|r| r.pid == pid) {
+                Some(r) if r.session_id != session => return Some("unreachable"),
+                Some(r) if r.status == Some(models::RegistryStatus::Waiting) => {
+                    return Some("waiting");
+                }
+                _ => {}
+            }
+        }
+        match hosts::press(pid as u32, &located, hosts::Key::Escape) {
+            Ok(()) => {
+                let t = now();
+                let mut inner = self.inner.lock().unwrap();
+                inner.stopped.insert(session.to_owned(), t);
+                self.publish(&mut inner, t);
+                None
+            }
+            Err(_) => Some("unreachable"),
+        }
+    }
+
+    /// Types `/compact`, with the person's instructions after it, into a
+    /// Claude Code session that isn't working: a reply, with the same rules.
+    fn compact(&self, session: &str, instructions: &str) -> Option<&'static str> {
+        {
+            let inner = self.inner.lock().unwrap();
+            let Some(current) = inner.sessions.iter().find(|s| s.id == session) else {
+                return Some("unreachable");
+            };
+            if let Err(why) = compact_target(&inner, current) {
+                return Some(why);
+            }
+        }
+        let instructions = instructions
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let text = if instructions.is_empty() {
+            "/compact".to_owned()
+        } else {
+            format!("/compact {instructions}")
+        };
+        self.reply(session, &text, &[])
     }
 
     /// A reply to OpenCode or Pi goes to its listening plugin; one to Gemini
@@ -3860,6 +3981,16 @@ pub fn sessions_dismiss_sample(service: tauri::State<'_, Shared>) {
     service.dismiss_sample();
 }
 
+/// Mute or hide a session (`mode` "mute" or "hide"), or with none let it be heard again.
+#[tauri::command]
+pub fn sessions_quiet(
+    service: tauri::State<'_, Shared>,
+    session_id: String,
+    mode: Option<super::quiet::Mode>,
+) {
+    service.set_quiet(&session_id, mode);
+}
+
 #[tauri::command]
 pub fn sessions_answer(
     service: tauri::State<'_, Shared>,
@@ -3925,6 +4056,65 @@ fn context_window(inner: &mut Inner, home: Option<&str>, model: &str, t: Time) -
         .get(&key)
         .and_then(|(_, catalog)| catalog.as_ref())
         .and_then(|catalog| catalog.window_of(model))
+}
+
+/// Why the island can't stop a session's turn (#309). Escape interrupts a
+/// Claude Code turn, so it goes only to one that is working, never while a
+/// dialog waits (there it would answer the dialog, which is Deny's job), and
+/// only where the island can press keys.
+fn stop_refusal(session: &Session, asking: bool, takes_keys: bool) -> Option<&'static str> {
+    if session.provider != models::Provider::Claude
+        || session.remote.is_some()
+        || session.background.is_some()
+        || session.pid <= 1
+    {
+        return Some("unreachable");
+    }
+    if session.phase.is_waiting() || session.waiting_for.is_some() || asking {
+        return Some("waiting");
+    }
+    if !session.phase.is_working() {
+        return Some("idle");
+    }
+    (!takes_keys).then_some("unreachable")
+}
+
+/// The process and terminal to press Escape in, or why not.
+fn stop_target(inner: &Inner, session: &Session) -> Result<(i32, Located), &'static str> {
+    let asking = inner.engine.permission(&session.id).is_some()
+        || inner.pending.values().any(|p| p.session == session.id);
+    let located = inner.hosts.get(&session.pid);
+    match stop_refusal(
+        session,
+        asking,
+        located.is_some_and(|l| hosts::takes_keys(&l.host)),
+    ) {
+        None => located
+            .map(|l| (session.pid, l.clone()))
+            .ok_or("unreachable"),
+        Some(why) => Err(why),
+    }
+}
+
+/// Why `/compact` can't be typed into a session: the ways a reply reaches
+/// it, while it isn't working (#309).
+fn compact_refusal(session: &Session, asking: bool) -> Option<&'static str> {
+    if session.provider != models::Provider::Claude || session.remote.is_some() {
+        return Some("unreachable");
+    }
+    if session.phase.is_active() {
+        return Some("working");
+    }
+    if !models::can_reply(session) {
+        return Some("unreachable");
+    }
+    asking.then_some("waiting")
+}
+
+fn compact_target(inner: &Inner, session: &Session) -> Result<(), &'static str> {
+    let asking = inner.engine.permission(&session.id).is_some()
+        || inner.pending.values().any(|p| p.session == session.id);
+    compact_refusal(session, asking).map_or(Ok(()), Err)
 }
 
 /// Why Codex refused a reply: "waiting" while the session waits on a
@@ -4143,6 +4333,40 @@ pub fn hermes_keys(decision: &Decision, asked: &models::Permission) -> Option<Ve
         Decision::Deny if !asks => Some(vec![Key::Down, Key::Down, Key::Down, Key::Enter]),
         _ => None,
     }
+}
+
+/// Whether the person hid this session, one by one or by folder, so the
+/// island must not hold a permission for it (#310). A session not listed yet
+/// goes by its id and, on this PC, its folder.
+fn hidden_session(inner: &Inner, id: &str, cwd: Option<&str>) -> bool {
+    use super::quiet::{Mode, folder_mode, rules};
+    if let Some(listed) = inner.sessions.iter().find(|s| s.id == id) {
+        return listed.quiet.is_some_and(|q| q.mode == Mode::Hide);
+    }
+    if inner.quiet_marks.get(id) == Some(Mode::Hide) {
+        return true;
+    }
+    let cwd = cwd.or_else(|| inner.engine.record(id).map(|r| r.cwd.as_str()));
+    cwd.is_some_and(|cwd| folder_mode(&rules(), cwd, None) == Some(Mode::Hide))
+}
+
+/// Lets go of the asks the island still holds for sessions just hidden, one
+/// by one or by folder, so none sits out of sight: each terminal's own prompt
+/// asks (#310). Dropping a connection unanswered is that hand-back.
+fn release_hidden(inner: &mut Inner) {
+    let hidden: HashSet<String> = inner
+        .sessions
+        .iter()
+        .filter(|s| s.quiet.is_some_and(|q| q.mode == super::quiet::Mode::Hide))
+        .map(|s| s.id.clone())
+        .collect();
+    if hidden.is_empty() {
+        return;
+    }
+    inner.pending.retain(|_, held| !hidden.contains(&held.session));
+    inner
+        .agent_pending
+        .retain(|_, held| !hidden.contains(&held.session));
 }
 
 fn phase_of(inner: &Inner, id: &str) -> Option<models::SessionPhase> {
@@ -4744,6 +4968,32 @@ pub async fn sessions_reply(
         .map_err(|_| ())
 }
 
+/// Stops the session's turn (#309). None when sent, else why not.
+#[tauri::command]
+pub async fn sessions_stop(
+    service: tauri::State<'_, Shared>,
+    session_id: String,
+) -> Result<Option<&'static str>, ()> {
+    let service = service.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || service.stop(&session_id))
+        .await
+        .map_err(|_| ())
+}
+
+/// Compacts the session's conversation, with optional instructions (#309).
+#[tauri::command]
+pub async fn sessions_compact(
+    service: tauri::State<'_, Shared>,
+    session_id: String,
+    instructions: String,
+) -> Result<Option<&'static str>, ()> {
+    let service = service.inner().clone();
+    let instructions: String = instructions.trim().chars().take(1000).collect();
+    tauri::async_runtime::spawn_blocking(move || service.compact(&session_id, &instructions))
+        .await
+        .map_err(|_| ())
+}
+
 /// Whether every one of these sessions shows in front in its own terminal
 /// tab or pane, so the waiting sound keeps quiet (#210). It asks the
 /// terminals, which takes a moment, so it runs off the main thread.
@@ -4870,6 +5120,7 @@ pub(super) fn image_format(bytes: &[u8]) -> Option<(&'static str, &'static str)>
 mod tests {
     use super::*;
     use crate::sessions::codex::state::State as CodexState;
+    use crate::sessions::models::SessionPhase;
     use serde_json::json;
 
     #[test]
@@ -4902,6 +5153,86 @@ mod tests {
         );
         assert_eq!(codex_refusal(&sessions, "gone"), "unreachable");
         assert_eq!(codex_refusal(&[], "idle"), "unreachable");
+    }
+
+    fn claude(phase: SessionPhase) -> Session {
+        let mut session = crate::sessions::sample::waiting(1, "/home/me", 1.0);
+        session.pid = 4242;
+        session.phase = phase;
+        session.permission = None;
+        session.accepts_replies = true;
+        session
+    }
+
+    #[test]
+    fn stop_goes_only_to_a_working_claude_turn_the_island_can_press_keys_in() {
+        for phase in [SessionPhase::Generating, SessionPhase::RunningTool] {
+            assert_eq!(stop_refusal(&claude(phase), false, true), None, "{phase:?}");
+        }
+        assert_eq!(
+            stop_refusal(&claude(SessionPhase::Generating), false, false),
+            Some("unreachable"),
+            "a terminal that takes no keys: no button"
+        );
+        for phase in [SessionPhase::WaitingPermission, SessionPhase::WaitingInput] {
+            assert_eq!(
+                stop_refusal(&claude(phase), false, true),
+                Some("waiting"),
+                "Escape would answer the dialog, which is Deny's job"
+            );
+        }
+        assert_eq!(
+            stop_refusal(&claude(SessionPhase::RunningTool), true, true),
+            Some("waiting"),
+            "a held ask the snapshot has not caught up with yet"
+        );
+        for phase in [
+            SessionPhase::Idle,
+            SessionPhase::Finished,
+            SessionPhase::Limited,
+        ] {
+            assert_eq!(stop_refusal(&claude(phase), false, true), Some("idle"));
+        }
+        let mut codex = claude(SessionPhase::Generating);
+        codex.provider = models::Provider::Codex;
+        assert_eq!(stop_refusal(&codex, false, true), Some("unreachable"));
+        let mut remote = claude(SessionPhase::Generating);
+        remote.remote = Some("box".into());
+        assert_eq!(stop_refusal(&remote, false, true), Some("unreachable"));
+        let mut gone = claude(SessionPhase::Generating);
+        gone.pid = 0;
+        assert_eq!(stop_refusal(&gone, false, true), Some("unreachable"));
+    }
+
+    #[test]
+    fn compact_goes_only_to_a_claude_session_that_is_not_working() {
+        for phase in [SessionPhase::Idle, SessionPhase::Finished] {
+            assert_eq!(compact_refusal(&claude(phase), false), None, "{phase:?}");
+        }
+        assert_eq!(
+            compact_refusal(&claude(SessionPhase::Generating), false),
+            Some("working")
+        );
+        assert_eq!(
+            compact_refusal(&claude(SessionPhase::Background), false),
+            Some("working"),
+            "work goes on behind the turn"
+        );
+        assert_eq!(
+            compact_refusal(&claude(SessionPhase::WaitingInput), false),
+            Some("unreachable"),
+            "a session that waits takes no typed reply"
+        );
+        assert_eq!(
+            compact_refusal(&claude(SessionPhase::Idle), true),
+            Some("waiting")
+        );
+        let mut deaf = claude(SessionPhase::Idle);
+        deaf.accepts_replies = false;
+        assert_eq!(compact_refusal(&deaf, false), Some("unreachable"));
+        let mut codex = claude(SessionPhase::Idle);
+        codex.provider = models::Provider::Codex;
+        assert_eq!(compact_refusal(&codex, false), Some("unreachable"));
     }
 }
 

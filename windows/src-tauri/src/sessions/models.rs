@@ -772,6 +772,14 @@ pub struct Session {
     /// How full the conversation's context is, where the agent says (#308).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub context: Option<ContextUse>,
+    /// The island can stop this session's turn, or compact its conversation (#309).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub can_stop: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub can_compact: bool,
+    /// When the person stopped its turn from the island, until its next turn.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stopped_at: Option<Time>,
     /// Gated by content previews.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
@@ -825,6 +833,9 @@ pub struct Session {
     /// and replies, wherever its window is: `kimi web` and the Kimi Code app (#240).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub served: bool,
+    /// Muted or hidden by the person, one session or its folder (#310).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quiet: Option<super::quiet::Quiet>,
 }
 
 impl Session {
@@ -872,6 +883,11 @@ impl SessionCounts {
     pub fn of(sessions: &[Session]) -> Self {
         let mut counts = Self::default();
         for session in sessions {
+            // A hidden session is not listed, and a muted one never counts as waiting (#310).
+            let quiet = session.quiet.map(|q| q.mode);
+            if quiet == Some(super::quiet::Mode::Hide) {
+                continue;
+            }
             if session.phase.is_active() {
                 counts.working += 1;
                 match session.provider {
@@ -896,7 +912,7 @@ impl SessionCounts {
                     Provider::Claude => {}
                 }
             }
-            if session.phase.is_waiting() {
+            if session.phase.is_waiting() && quiet.is_none() {
                 counts.waiting += 1;
             }
             if session.phase == SessionPhase::Limited {
@@ -1626,6 +1642,9 @@ mod tests {
             tokens: Tokens::default(),
             cost: 0.0,
             context: None,
+            can_stop: false,
+            can_compact: false,
+            stopped_at: None,
             title: None,
             last_text: None,
             hooked: false,
@@ -1644,6 +1663,7 @@ mod tests {
             origin: None,
             editor: None,
             served: false,
+            quiet: None,
         }
     }
 

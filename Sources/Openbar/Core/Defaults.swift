@@ -970,6 +970,16 @@ enum DefaultsKey {
     static let notchSessionsRemindAfter = "notchSessionsRemindAfter"
     static let notchSessionsRemindEvery = "notchSessionsRemindEvery"
     static let notchSessionsRemindDuringFocus = "notchSessionsRemindDuringFocus"
+    /// Folders muted or hidden (#310), each `["path", "remote"?, "mode"]`,
+    /// and quiet hours: on, from and to ("HH:MM"), the days the period
+    /// starts (0 is Sunday), asks let through, and Focus counted too.
+    static let notchSessionsQuietFolders = "notchSessionsQuietFolders"
+    static let notchSessionsQuietHours = "notchSessionsQuietHours"
+    static let notchSessionsQuietFrom = "notchSessionsQuietFrom"
+    static let notchSessionsQuietTo = "notchSessionsQuietTo"
+    static let notchSessionsQuietDays = "notchSessionsQuietDays"
+    static let notchSessionsQuietAsksThrough = "notchSessionsQuietAsksThrough"
+    static let notchSessionsQuietFocus = "notchSessionsQuietFocus"
     /// Sessions in their agent's no-ask mode run without the island (#234),
     /// per agent whose mode it tells; on by default.
     static let notchSessionsAutoRunClaude = "notchSessionsAutoRunClaude"
@@ -1699,6 +1709,12 @@ enum Defaults {
         DefaultsKey.notchSessionsRemindAfter: 5,
         DefaultsKey.notchSessionsRemindEvery: 0,
         DefaultsKey.notchSessionsRemindDuringFocus: false,
+        DefaultsKey.notchSessionsQuietHours: false,
+        DefaultsKey.notchSessionsQuietFrom: "22:00",
+        DefaultsKey.notchSessionsQuietTo: "08:00",
+        DefaultsKey.notchSessionsQuietDays: [0, 1, 2, 3, 4, 5, 6],
+        DefaultsKey.notchSessionsQuietAsksThrough: true,
+        DefaultsKey.notchSessionsQuietFocus: false,
         DefaultsKey.notchSessionsAutoRunClaude: true,
         DefaultsKey.notchSessionsAutoRunCodex: true,
         DefaultsKey.notchSessionsAlwaysProceedClaude: false,

@@ -11,9 +11,12 @@ import {
   activitySize,
   activityPickerLayout,
   contentInsets,
+  type Edge,
+  edgeLayoutGeometry,
   expandedHeight,
   expandedWidth,
   type Geometry,
+  type GeometryInput,
   hoverPulse,
   makeGeometry,
   notificationPreviewSize,
@@ -173,6 +176,19 @@ export interface IslandState {
 let hoverTimer: ReturnType<typeof setTimeout> | undefined;
 let exitTimer: ReturnType<typeof setTimeout> | undefined;
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Opens the activity choices on the strip that shows now, keeping the pointer's island where it is. */
+function showChoices() {
+  const s = useIsland.getState();
+  const choices = compactActivities(s);
+  const shown = visibleActivity(s);
+  useIsland.setState({
+    activityPickerOpen: true,
+    pickedActivity: shown && choices.includes(shown) ? shown : (choices[0] ?? null),
+    peeking: false,
+    hoverEmphasized: false,
+  });
+}
 
 function clearHoverTimers() {
   clearTimeout(hoverTimer);
@@ -420,8 +436,10 @@ export const useIsland = create<IslandState>()((set, get) => ({
     if (s.hoverSuppressed) return;
     if (s.attentionFullscreen) return;
     if (showsActivityPicker(get())) return;
+    // Two or more live activities: the pointer on the island shows the
+    // choices at once, as on the Mac (NotchService.showsCompactActivityPicker).
     if (!s.notice && compactActivities(get()).length > 1) {
-      set({ hoverEmphasized: true });
+      showChoices();
       return;
     }
     if (!s.autoPresentAllowed && visibleActivity(s) === "sessions") return;
@@ -439,7 +457,7 @@ export const useIsland = create<IslandState>()((set, get) => ({
       if (!now.inside || now.expanded || now.dropHint || now.held) return;
       if (showsActivityPicker(now)) return;
       if (!now.notice && compactActivities(now).length > 1) {
-        set({ hoverEmphasized: true });
+        showChoices();
         return;
       }
       if (now.attentionFullscreen || (!now.autoPresentAllowed && visibleActivity(now) === "sessions")) return;
@@ -593,7 +611,16 @@ export interface Presentation {
 }
 
 export function geometryOf(s: Pick<IslandState, "settings" | "screen" | "devicePixelRatio">): Geometry {
-  return makeGeometry({
+  return makeGeometry(geometryInputOf(s));
+}
+
+/** The geometry content lays out with on `edge` (`edgeLayoutGeometry`). */
+export function edgeGeometryOf(s: Pick<IslandState, "settings" | "screen" | "devicePixelRatio">, edge: Edge): Geometry {
+  return edgeLayoutGeometry(geometryInputOf(s), edge);
+}
+
+function geometryInputOf(s: Pick<IslandState, "settings" | "screen" | "devicePixelRatio">): GeometryInput {
+  return {
     screen: s.screen,
     devicePixelRatio: s.devicePixelRatio,
     silhouette: s.settings.silhouette,
@@ -606,7 +633,7 @@ export function geometryOf(s: Pick<IslandState, "settings" | "screen" | "deviceP
     roundness: s.settings.roundness,
     shoulderWidth: s.settings.shoulderWidth,
     shoulderHeight: s.settings.shoulderHeight,
-  });
+  };
 }
 
 /** What the island draws, first match wins (NotchView.surface, spec §2.2). */

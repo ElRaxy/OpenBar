@@ -31,6 +31,7 @@ pub mod kimi;
 pub mod kiro;
 pub mod models;
 pub mod plan_modes;
+pub mod quiet;
 pub mod qwen;
 pub mod registry;
 pub mod remote;

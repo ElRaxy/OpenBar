@@ -314,6 +314,10 @@ export const bridge = {
     /** null when delivered. */
     reply: (sessionId: string, text: string, images: string[]) =>
       call<ReplyFailure | null>("sessions_reply", { sessionId, text, images }),
+    /** null when Escape was sent: why not otherwise (#309). */
+    stop: (sessionId: string) => call<"waiting" | "unreachable" | "idle" | null>("sessions_stop", { sessionId }),
+    compact: (sessionId: string, instructions: string) =>
+      call<"waiting" | "unreachable" | "working" | null>("sessions_compact", { sessionId, instructions }),
     attachImage: (dataUrl: string) => call<ReplyAttachment>("sessions_attach_image", { dataUrl }),
     clipboardImages: () => call<ReplyAttachment[]>("sessions_clipboard_images"),
     /** Settings › Sessions, where the JetBrains bridge plugin goes in (#329). */
@@ -322,6 +326,8 @@ export const bridge = {
     open: (sessionId: string) => call<"opened" | "missing" | "detached">("sessions_open", { sessionId }),
     /** Attaches that tmux, zellij or Herdr in a new terminal window. */
     attach: (sessionId: string) => call<boolean>("sessions_attach", { sessionId }),
+    /** Mutes or hides one session, or with null lets it be heard again (#310). */
+    quiet: (sessionId: string, mode: "mute" | "hide" | null) => call<void>("sessions_quiet", { sessionId, mode }),
     /** Whether every one of these sessions shows in front in its own terminal tab (#210). */
     terminalShown: (sessionIds: string[]) => call<boolean>("sessions_terminal_shown", { sessionIds }),
     /** What went wrong, or null. */

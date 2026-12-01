@@ -383,6 +383,11 @@ export interface Session {
   cost: number;
   /** How full its context is, where the agent says (#308). */
   context?: ContextUse;
+  /** The island can stop its turn, or compact its conversation (#309). */
+  canStop?: boolean;
+  canCompact?: boolean;
+  /** When the person stopped its turn from the island, until its next turn. */
+  stoppedAt?: number;
   title?: string;
   lastText?: string;
   hooked: boolean;
@@ -411,6 +416,8 @@ export interface Session {
   editor?: string;
   /** Its agent's own local server holds it and takes the island's answers and replies: `kimi web` and the Kimi Code app (#240). */
   served?: boolean;
+  /** Muted or hidden by the person, one session or its folder (#310). */
+  quiet?: { mode: "mute" | "hide"; byFolder: boolean };
   /** Permissions the island allowed without asking, newest last (#234). */
   letThrough?: LetThrough[];
 }

@@ -214,6 +214,9 @@ pub fn ended_session(job: &Job, ended: Time, branch: Option<String>) -> Session 
         tokens: Tokens::default(),
         cost: 0.0,
         context: None,
+        can_stop: false,
+        can_compact: false,
+        stopped_at: None,
         title: None,
         last_text: None,
         hooked: false,
@@ -237,6 +240,7 @@ pub fn ended_session(job: &Job, ended: Time, branch: Option<String>) -> Session 
         origin: None,
         editor: None,
         served: false,
+        quiet: None,
     }
 }
 

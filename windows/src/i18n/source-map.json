@@ -8552,5 +8552,227 @@
     "key": "windows.sessions.riskUnfamiliar",
     "english": "Unfamiliar tool",
     "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.stop",
+    "english": "Stop",
+    "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.stopHold",
+    "english": "Hold to stop this turn",
+    "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.stoppedByYou",
+    "english": "Stopped by you",
+    "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.compact",
+    "english": "Compact",
+    "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.compactInstructions",
+    "english": "What to keep in the summary (optional)",
+    "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.stopFailed",
+    "english": "Couldn't reach it. Do it in its terminal.",
+    "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.stopInTerminal",
+    "english": "Stop it in its terminal",
+    "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.quietMenu",
+    "english": "Mute or hide",
+    "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.quietMute",
+    "english": "Mute",
+    "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.quietUnmute",
+    "english": "Unmute",
+    "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.quietHide",
+    "english": "Hide",
+    "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.quietUnhide",
+    "english": "Show again",
+    "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.quietMuteFolder",
+    "english": "Mute this folder",
+    "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.quietUnmuteFolder",
+    "english": "Unmute this folder",
+    "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.quietHideFolder",
+    "english": "Hide this folder",
+    "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.quietUnhideFolder",
+    "english": "Stop hiding this folder",
+    "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.quietMuted",
+    "english": "Muted",
+    "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.quietMutedByFolder",
+    "english": "Muted with its folder",
+    "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.quietHidden",
+    "english": "Hidden",
+    "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.quietShowHidden",
+    "english": "Show",
+    "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.quietHideAgain",
+    "english": "Hide again",
+    "source": null
+  },
+  {
+    "file": "src/sessions/strings.ts",
+    "key": "windows.sessions.quietHiddenCount",
+    "english": "%@ hidden",
+    "source": null
+  },
+  {
+    "file": "src/settings/strings.ts",
+    "key": "windows.settings.sessions.quietFolders",
+    "english": "Muted and hidden folders",
+    "source": null
+  },
+  {
+    "file": "src/settings/strings.ts",
+    "key": "windows.settings.sessions.quietFoldersCaption",
+    "english": "A folder covers its subfolders and git worktrees. Muted sessions stay in the list without sounds, island or reminders. Hidden ones leave the list, and their permission asks go to the terminal.",
+    "source": null
+  },
+  {
+    "file": "src/settings/strings.ts",
+    "key": "windows.settings.sessions.quietFoldersEmpty",
+    "english": "No folders yet. Use Mute this folder in a session's menu, or add one below.",
+    "source": null
+  },
+  {
+    "file": "src/settings/strings.ts",
+    "key": "windows.settings.sessions.quietAddFolder",
+    "english": "Add folder",
+    "source": null
+  },
+  {
+    "file": "src/settings/strings.ts",
+    "key": "windows.settings.sessions.quietFolderPlaceholder",
+    "english": "Folder path",
+    "source": null
+  },
+  {
+    "file": "src/settings/strings.ts",
+    "key": "windows.settings.sessions.quietRemove",
+    "english": "Remove folder",
+    "source": null
+  },
+  {
+    "file": "src/settings/strings.ts",
+    "key": "windows.settings.sessions.quietHours",
+    "english": "Quiet hours",
+    "source": null
+  },
+  {
+    "file": "src/settings/strings.ts",
+    "key": "windows.settings.sessions.quietHoursCaption",
+    "english": "No sounds, and the island does not open by itself. Sessions still update in the list, and reminders wait.",
+    "source": null
+  },
+  {
+    "file": "src/settings/strings.ts",
+    "key": "windows.settings.sessions.quietFrom",
+    "english": "From",
+    "source": null
+  },
+  {
+    "file": "src/settings/strings.ts",
+    "key": "windows.settings.sessions.quietTo",
+    "english": "To",
+    "source": null
+  },
+  {
+    "file": "src/settings/strings.ts",
+    "key": "windows.settings.sessions.quietDays",
+    "english": "Days",
+    "source": null
+  },
+  {
+    "file": "src/settings/strings.ts",
+    "key": "windows.settings.sessions.quietAsksThrough",
+    "english": "Let permission asks through",
+    "source": null
+  },
+  {
+    "file": "src/settings/strings.ts",
+    "key": "windows.settings.sessions.quietAsksThroughCaption",
+    "english": "An agent blocked on you still opens the island. Finished turns and questions stay quiet.",
+    "source": null
+  },
+  {
+    "file": "src/settings/strings.ts",
+    "key": "windows.settings.sessions.quietFocus",
+    "english": "Also when Focus or Do Not Disturb is on",
+    "source": null
+  },
+  {
+    "file": "src/settings/strings.ts",
+    "key": "windows.settings.sessions.quietFocusCaption",
+    "english": "Uses the same detection as reminders. Where the system does not tell, only the schedule counts.",
+    "source": null
   }
 ]

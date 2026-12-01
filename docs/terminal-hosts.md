@@ -312,6 +312,41 @@ front, so replies and keys now go one at a time (on the Mac too).
 - Mac tabs (`CreateNewTab`): a tab that isn't the selected one isn't among
   Accessibility's windows, so it isn't found.
 
+## Stop and Compact (#309)
+
+A Claude Code session on the island's page, and its row, can be stopped and
+compacted without finding its terminal.
+
+- **Stop** presses Escape in the session's terminal, which interrupts the turn
+  the way Claude Code's own key does: the session stays alive and takes the next
+  prompt. It sits in the reply bar on the session's page, where Send is, while
+  the session works and nothing is written; the list's rows and the page's
+  header only say "Stopped by you" afterwards. The button is held for half a
+  second, so a click does nothing; a
+  screen reader's press (VoiceOver, Narrator) stops at once, since it can't be
+  held and is never a stray one. It is shown only where the island can press
+  Escape on its own: tmux, zellij, Herdr, WezTerm, kitty (with remote control
+  on the Mac), Alacritty, iTerm2 on the Mac, Windows Terminal and the console,
+  and a JetBrains terminal with the plugin. Only for a session that is working,
+  and never while a permission dialog or a question waits: there Escape would
+  answer it, which is Deny's job. Where it can't be shown, a working Claude
+  Code session says "Stop it in its terminal". The row then says "Stopped by
+  you" until its next turn.
+- **Terminal on the Mac** gets no Stop: its `do script` always sends a return
+  after the text, and Escape with a return in one write reaches Claude Code as
+  Option-Return, which breaks the line in the prompt and leaves the turn
+  running (checked with Claude Code 2.1.318). Compact works there, as replies do.
+- **Compact** types `/compact`, with the note you give after it, as a reply, so
+  it reaches the same places replies do, and only while the session isn't
+  working. It sits under the context figures on the session's page.
+- Checked end to end with Claude Code 2.1.318 against a stand-in API: a turn
+  that only writes and a turn running a long Bash command both stop, the
+  command's process ends, and the session takes the next prompt; `/compact`
+  with a note compacts. On the Mac in tmux, on Windows in Windows Terminal.
+- Claude Code only for now. Codex (`turn/interrupt`, `thread/compact/start`),
+  `claude --bg`, OpenCode and the other agents follow; so does the optional
+  shortcut in Settings.
+
 ## JetBrains IDEs (#329)
 
 JetBrains has no outside scripting for its terminal, so Openbar carries a

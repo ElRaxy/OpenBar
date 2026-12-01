@@ -77,7 +77,7 @@ export function followTraySessions(): () => void {
       void bridge.tray.sessions(model);
     }
     if (inTray) void draw(model.waiting);
-    if (asks.arrived(presentedSnapshot(state).sessions)) pulseTray();
+    if (asks.arrived(presentedSnapshot(state).sessions.filter((s) => !s.quiet))) pulseTray();
   };
 
   const offSessions = useSessions.subscribe((state, previous) => {

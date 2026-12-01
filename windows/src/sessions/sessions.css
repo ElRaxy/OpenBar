@@ -4046,3 +4046,243 @@
     opacity: 0;
   }
 }
+
+/* ---------- Stop and Compact (#309) ---------- */
+/* Where Send stands in the reply bar, while the session works. */
+.s-stop {
+  position: absolute;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.8);
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: none;
+  animation: s-stop-in 0.15s ease-out;
+}
+/* At Send's place on the enlarged page too. */
+.s-detail-page.is-large .s-stop {
+  bottom: 8px;
+  right: 8px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+}
+.s-stop:hover,
+.s-stop:focus-visible {
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+/* The fill that rises while the button is held. */
+.s-stop::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: #ff6b5e;
+  opacity: 0.9;
+  transform: scaleY(0);
+  transform-origin: bottom;
+  transition: transform 0.12s linear;
+}
+.s-stop.is-holding::before {
+  transform: scaleY(1);
+  transition: transform var(--hold-ms) linear;
+}
+.s-stop > * {
+  position: relative;
+}
+@keyframes s-stop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+}
+.s-stop-note {
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.5);
+}
+.s-stop-note.is-failed {
+  color: #ff8a80;
+}
+.s-compact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 4px 0 6px;
+}
+.s-compact-form {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  min-width: 0;
+}
+/* As the field for an answer of one's own, ringed while typed in. */
+.s-compact-input {
+  box-sizing: border-box;
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  outline: none;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  font: inherit;
+  font-size: 11.5px;
+}
+.s-compact-input:focus,
+.s-compact-input:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3);
+}
+.s-compact-input::placeholder {
+  color: rgba(255, 255, 255, 0.38);
+}
+.s-compact-open,
+.s-compact-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09);
+  color: rgba(255, 255, 255, 0.78);
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.s-compact-open:hover,
+.s-compact-go:hover,
+.s-compact-open:focus-visible,
+.s-compact-go:focus-visible {
+  background: rgba(255, 255, 255, 0.15);
+  color: #fff;
+}
+.s-compact-go:disabled {
+  opacity: 0.5;
+}
+.s-compact-form {
+  animation: s-compact-in 0.16s ease-out;
+}
+@keyframes s-compact-in {
+  from {
+    opacity: 0;
+    transform: translateX(-4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .s-stop::before,
+  .s-stop.is-holding::before {
+    transition-duration: 0.01ms;
+  }
+  .s-compact-form,
+  .s-stop {
+    animation: none;
+  }
+}
+
+/* Mute or hide a session or its folder (#310). */
+.s-row-title {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.s-row-title .s-row-name {
+  flex: 0 1 auto;
+}
+.s-row-end {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  justify-content: flex-end;
+  min-width: 20px;
+}
+.s-row-end .s-clock {
+  transition: opacity 0.12s;
+}
+.s-more-slot {
+  position: absolute;
+  top: 50%;
+  right: -3px;
+  display: inline-flex;
+  transform: translateY(-50%);
+}
+.s-row:hover .s-row-end .s-clock,
+.s-row:focus-within .s-row-end .s-clock,
+.s-row-end:has(.s-more[aria-expanded="true"]) .s-clock {
+  opacity: 0;
+}
+.s-more {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.6);
+  opacity: 0;
+  transition:
+    opacity 0.12s,
+    background-color 0.12s;
+}
+.s-row:hover .s-more,
+.s-row:focus-within .s-more,
+.s-more[aria-expanded="true"] {
+  opacity: 1;
+}
+.s-more:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.7);
+  outline-offset: 1px;
+}
+.s-more:hover,
+.s-more[aria-expanded="true"] {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+.s-quiet-mark {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  color: rgba(255, 255, 255, 0.5);
+}
+.s-row.is-quiet .s-row-name {
+  opacity: 0.8;
+}
+.s-hidden-footer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px 4px;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.55);
+}
+.s-hidden-toggle {
+  margin-left: auto;
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.85);
+  font: inherit;
+  font-weight: 600;
+}
+.s-hidden-toggle:hover {
+  background: rgba(255, 255, 255, 0.18);
+}

@@ -399,20 +399,6 @@ input:focus-visible {
   height: 36px;
   justify-content: flex-start;
   border-radius: 11px;
-  transition:
-    color 160ms ease,
-    background-color 160ms ease,
-    transform 140ms ease;
-}
-.n-compact-activity.is-vertical .n-activity-choice:active {
-  transform: scale(0.97);
-}
-.n-compact-activity.is-vertical .n-activity-choice.is-selected {
-  color: #111;
-}
-.n-compact-activity.is-vertical .n-activity-choice-highlight {
-  background: #f3f3f3;
-  box-shadow: none;
 }
 .n-activity-portrait
   :is(.m-strip, .tm-strip, .s-strip, .ag-strip, .cal-strip, .wt-strip, .ct-strip, .dl-strip, .mic-strip, .n-recording) {
@@ -422,7 +408,8 @@ input:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: 12px 3px !important;
+  /* The same room at both ends, set by the strip's thickness (portraitEnd). */
+  padding: var(--portrait-end, 14px) 3px !important;
   text-align: center;
 }
 .n-activity-portrait :is(.m-strip-wing, .s-strip-wing, .ag-strip-wing) {
@@ -443,8 +430,8 @@ input:focus-visible {
 }
 /* The tasks ring keeps the same margin from the strip's sides as the mark. */
 
-/* Two digits are wider than the strip beside their icon. */
-.n-activity-portrait .s-strip-count.is-stacked {
+/* Two digits, or the limit's ring and its share, are wider than the strip side by side. */
+.n-activity-portrait :is(.s-strip-count.is-stacked, .s-strip-limit) {
   flex-direction: column;
   gap: 2px;
 }
@@ -547,7 +534,12 @@ input:focus-visible {
   font-weight: 500;
   transition:
     color 160ms ease,
-    background-color 160ms ease;
+    background-color 160ms ease,
+    transform 140ms ease;
+}
+
+.n-activity-choice:active {
+  transform: scale(0.97);
 }
 
 .n-activity-choice > svg {
@@ -565,7 +557,7 @@ input:focus-visible {
 }
 
 .n-activity-choice.is-selected {
-  color: #fff;
+  color: #111;
 }
 
 .n-activity-choice-highlight {
@@ -573,8 +565,7 @@ input:focus-visible {
   inset: 0;
   z-index: -1;
   border-radius: inherit;
-  background: #303034;
-  box-shadow: inset 0 0 0 1px #424246;
+  background: #f3f3f3;
 }
 
 @media (prefers-reduced-motion: reduce) {

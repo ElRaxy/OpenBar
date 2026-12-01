@@ -629,10 +629,75 @@ export const S = {
   context: (percent: number) => tf("windows.sessions.contextFull", percent),
   contextSoon: (agent: string) => tf("windows.sessions.contextSoon", agent),
   compactedAt: (time: string) => tf("windows.sessions.compactedAt", time),
+  get stop() {
+    return t("windows.sessions.stop");
+  },
+  get stopHold() {
+    return t("windows.sessions.stopHold");
+  },
+  get stoppedByYou() {
+    return t("windows.sessions.stoppedByYou");
+  },
+  get compact() {
+    return t("windows.sessions.compact");
+  },
+  get compactInstructions() {
+    return t("windows.sessions.compactInstructions");
+  },
+  get stopFailed() {
+    return t("windows.sessions.stopFailed");
+  },
+  get stopInTerminal() {
+    return t("windows.sessions.stopInTerminal");
+  },
   get reminderStill() {
     return t("windows.sessions.reminderStill");
   },
   reminderTitle: (n: number) => tf("windows.sessions.reminderTitle", n),
+  // #310: mute or hide a session or a folder.
+  get quietMenu() {
+    return t("windows.sessions.quietMenu");
+  },
+  get quietMute() {
+    return t("windows.sessions.quietMute");
+  },
+  get quietUnmute() {
+    return t("windows.sessions.quietUnmute");
+  },
+  get quietHide() {
+    return t("windows.sessions.quietHide");
+  },
+  get quietUnhide() {
+    return t("windows.sessions.quietUnhide");
+  },
+  get quietMuteFolder() {
+    return t("windows.sessions.quietMuteFolder");
+  },
+  get quietUnmuteFolder() {
+    return t("windows.sessions.quietUnmuteFolder");
+  },
+  get quietHideFolder() {
+    return t("windows.sessions.quietHideFolder");
+  },
+  get quietUnhideFolder() {
+    return t("windows.sessions.quietUnhideFolder");
+  },
+  get quietMuted() {
+    return t("windows.sessions.quietMuted");
+  },
+  get quietMutedByFolder() {
+    return t("windows.sessions.quietMutedByFolder");
+  },
+  get quietHidden() {
+    return t("windows.sessions.quietHidden");
+  },
+  get quietShowHidden() {
+    return t("windows.sessions.quietShowHidden");
+  },
+  get quietHideAgain() {
+    return t("windows.sessions.quietHideAgain");
+  },
+  quietHiddenCount: (n: number) => tf("windows.sessions.quietHiddenCount", n),
   // #331: the sessions' own tray icon and its menu.
   get trayName() {
     return t("windows.sessions.trayName");

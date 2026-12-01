@@ -890,6 +890,9 @@ fn session(
         tokens: Tokens::default(),
         cost: 0.0,
         context: None,
+        can_stop: false,
+        can_compact: false,
+        stopped_at: None,
         title,
         last_text: state.last_text.clone().filter(|_| previews),
         hooked: false,
@@ -911,6 +914,7 @@ fn session(
         origin: Some(Origin::Cowork),
         editor: None,
         served: false,
+        quiet: None,
     }
 }
 

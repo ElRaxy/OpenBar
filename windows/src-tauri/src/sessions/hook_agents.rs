@@ -3573,6 +3573,9 @@ fn session(
         tokens,
         cost,
         context: None,
+        can_stop: false,
+        can_compact: false,
+        stopped_at: None,
         title: entry.title.clone().filter(|_| previews),
         last_text: entry.last_text.clone().filter(|_| previews),
         hooked: true,
@@ -3595,6 +3598,7 @@ fn session(
         origin: None,
         editor,
         served: kimi_served,
+        quiet: None,
     }
 }
 

@@ -2036,3 +2036,29 @@ select {
     transition: none;
   }
 }
+
+/* Muted and hidden folders, and quiet hours (#310). */
+.st-quiet-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: flex-end;
+}
+.st-quiet-days button {
+  padding: 4px 9px;
+  border: 1px solid var(--st-control-stroke);
+  border-radius: 8px;
+  background: var(--st-control);
+  color: var(--st-text-3);
+  font: inherit;
+  font-size: 11px;
+}
+.st-quiet-days button:hover {
+  background: var(--st-control-hover);
+}
+.st-quiet-days button[aria-pressed="true"] {
+  border-color: transparent;
+  background: var(--st-accent);
+  color: var(--st-on-accent);
+  font-weight: 600;
+}

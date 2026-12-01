@@ -311,6 +311,8 @@ if (( TEST )); then
         Sources/Openbar/Services/Notch/NotchSessionReminders.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeSessionModels.swift
         Sources/Openbar/Services/ClaudeSessions/SessionAutoMode.swift
+        Sources/Openbar/Services/ClaudeSessions/SessionQuiet.swift
+        Sources/Openbar/Services/Notch/NotchFocusStatus.swift
         Sources/Openbar/Services/ClaudeSessions/PermissionInspection.swift
         Sources/Openbar/Services/ClaudeSessions/PermissionRisk.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeSessionSample.swift
@@ -324,6 +326,7 @@ if (( TEST )); then
         Sources/Openbar/Services/ClaudeSessions/ClaudeSessionHosts.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeTerminalHosts.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeJetBrains.swift
+        Sources/Openbar/Services/ClaudeSessions/ClaudeSessionStop.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeZellij.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeHerdr.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeTerminalFocus.swift

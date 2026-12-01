@@ -45,6 +45,8 @@ interface SessionsState {
   renaming: boolean;
   /** The page that starts a new session is open. */
   composing: boolean;
+  /** Hidden sessions (#310) show in the list for now. */
+  showHidden: boolean;
   /** The background session whose output shows in place of its work. Kept here: enlarging the page remounts it. */
   logsFor: string | null;
   /** The wardrobe is open on the focused session's page. */
@@ -134,6 +136,7 @@ export const useSessions = create<SessionsState>()((set, get) => ({
   lookedAt: {},
   renaming: false,
   composing: false,
+  showHidden: false,
   logsFor: null,
   wardrobe: false,
   away: null,
