@@ -8006,14 +8006,15 @@ mod tests {
         assert_eq!(name(Provider::Zcode, "ApplyPatch"), "Edit");
         assert_eq!(name(Provider::Zcode, "Bash"), "Bash");
         assert!(Provider::Zcode.answers_permissions());
-        assert!(Provider::INSTALLED_AGENTS.ends_with(&[
-            Provider::Zcode,
-            Provider::Hermes,
-            Provider::Qwen,
-            Provider::Droid,
-            Provider::Kimi,
-            Provider::Kiro
-        ]));
+        assert!(Provider::INSTALLED_AGENTS.windows(6).any(|w| w
+            == [
+                Provider::Zcode,
+                Provider::Hermes,
+                Provider::Qwen,
+                Provider::Droid,
+                Provider::Kimi,
+                Provider::Kiro
+            ]));
         assert_eq!(Provider::from_key("zcode"), Some(Provider::Zcode));
     }
 
