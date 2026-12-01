@@ -1148,5 +1148,10 @@
   "windows.settings.sessions.quietAsksThrough": "Let permission asks through",
   "windows.settings.sessions.quietAsksThroughCaption": "An agent blocked on you still opens the island. Finished turns and questions stay quiet.",
   "windows.settings.sessions.quietFocus": "Also when Focus or Do Not Disturb is on",
-  "windows.settings.sessions.quietFocusCaption": "Uses the same detection as reminders. Where the system does not tell, only the schedule counts."
+  "windows.settings.sessions.quietFocusCaption": "Uses the same detection as reminders. Where the system does not tell, only the schedule counts.",
+  "windows.settings.layout.sideFigures": "Agent figures",
+  "windows.settings.layout.sideFiguresCaption": "On a left or right edge, each session shows as its agent's figure.",
+  "windows.settings.layout.sideFiguresMoving": "Moving",
+  "windows.settings.layout.sideFiguresStill": "Still",
+  "windows.settings.layout.sideFiguresOff": "Off"
 }

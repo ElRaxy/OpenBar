@@ -9,7 +9,8 @@
 import { useLocale } from "../i18n";
 
 import { CircleCheck, CirclePause, Hourglass, type LucideIcon, Timer } from "lucide-react";
-import { edgeInset, type Geometry } from "../island/geometry";
+import { edgeInset, type Geometry, sideFrame } from "../island/geometry";
+import { readingLength, SideReading, SideStack, sideFrameOf, sideStackSize } from "../island/views/SideStack";
 import type { Size } from "../island/motion";
 import { useIsland } from "../island/store";
 import { RollingDigits } from "../shared/ui/RollingDigits";
@@ -52,12 +53,57 @@ export function capsuleContent(reading: string): number {
   return Math.min(CAPSULE.maximum - 2 * CAPSULE.endPadding, CAPSULE.slot + CAPSULE.spacing + text);
 }
 
-export function TimerStrip({ geometry, size }: { geometry: Geometry; size: Size }) {
+/** Upright on a side edge: the timer's mark, then its reading in lines. */
+const SIDE_MARK = 16;
+export function timerSideSize(geometry: Geometry) {
+  const { session, now } = useTimer.getState();
+  return sideStackSize(geometry, [
+    SIDE_MARK,
+    readingLength(model.compactText(session, now), sideFrameOf(geometry).text),
+  ]);
+}
+
+function TimerSide({ geometry, size }: { geometry: Geometry; size: Size }) {
   useLocale();
   const session = useTimer((s) => s.session);
   const now = useTimer((s) => s.now);
   const reading = model.compactText(session, now);
-  const portrait = size.height > size.width;
+  const frame = sideFrame(geometry, size);
+  const Mark = markIcon(session);
+  // The reading's room as the strip was measured; a line gained since shrinks it to fit.
+  const length = Math.max(0, size.height - 2 * frame.end - SIDE_MARK - frame.gap);
+  return (
+    <SideStack
+      geometry={geometry}
+      size={size}
+      frame={frame}
+      className="tm-side"
+      style={{ color: "var(--tm-orange)" }}
+      label={`${sessionTitle(session)}: ${model.clockTextFor(session, now)}`}
+      onClick={() => useIsland.getState().open("timer")}
+      items={[
+        { key: "mark", length: SIDE_MARK, node: <Mark size={SIDE_MARK} strokeWidth={2.25} aria-hidden /> },
+        {
+          key: "reading",
+          length: Math.min(length, readingLength(reading, frame.text)),
+          node: <SideReading text={reading} size={frame.text} width={frame.inner} length={length} />,
+        },
+      ]}
+    />
+  );
+}
+
+export function TimerStrip({ geometry, size }: { geometry: Geometry; size: Size }) {
+  useLocale();
+  if (size.height > size.width) return <TimerSide geometry={geometry} size={size} />;
+  return <TimerLandscape geometry={geometry} size={size} />;
+}
+
+function TimerLandscape({ geometry, size }: { geometry: Geometry; size: Size }) {
+  useLocale();
+  const session = useTimer((s) => s.session);
+  const now = useTimer((s) => s.now);
+  const reading = model.compactText(session, now);
   const Mark = markIcon(session);
   const label = `${sessionTitle(session)}: ${model.clockTextFor(session, now)}`;
   const open = () => useIsland.getState().open("timer");
@@ -75,12 +121,7 @@ export function TimerStrip({ geometry, size }: { geometry: Geometry; size: Size 
         <span className="tm-strip-mark" style={{ width: CAPSULE.slot }}>
           <Mark size={CAPSULE.symbol + 2} strokeWidth={2.25} aria-hidden />
         </span>
-        <Reading
-          text={reading}
-          size={portrait ? Math.min(10, CAPSULE.reading) : CAPSULE.reading}
-          weight={600}
-          vertical={portrait}
-        />
+        <Reading text={reading} size={CAPSULE.reading} weight={600} />
       </button>
     );
   }
@@ -115,29 +156,8 @@ export function TimerStrip({ geometry, size }: { geometry: Geometry; size: Size 
 }
 
 /** Only the part before the last colon rolls; the seconds change in place to save energy. */
-function Reading({
-  text,
-  size,
-  weight,
-  vertical = false,
-}: {
-  text: string;
-  size: number;
-  weight: number;
-  vertical?: boolean;
-}) {
+function Reading({ text, size, weight }: { text: string; size: number; weight: number }) {
   useLocale();
-  if (vertical)
-    return (
-      <span className="tm-strip-reading is-vertical" style={{ fontSize: size, fontWeight: weight }} aria-hidden>
-        {text.split(":").map((part, i, parts) => (
-          <span key={i}>
-            <RollingDigits text={part} />
-            {i < parts.length - 1 ? ":" : null}
-          </span>
-        ))}
-      </span>
-    );
   const [head, tail] = model.rollingSplit(text);
   return (
     <span className="tm-strip-reading" style={{ fontSize: size, fontWeight: weight }} aria-hidden>

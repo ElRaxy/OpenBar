@@ -1148,5 +1148,10 @@
   "windows.settings.sessions.quietAsksThrough": "Laisser passer les demandes d’autorisation",
   "windows.settings.sessions.quietAsksThroughCaption": "Un agent bloqué qui vous attend ouvre quand même l’île. Les tours terminés et les questions restent silencieux.",
   "windows.settings.sessions.quietFocus": "Aussi quand Concentration ou Ne pas déranger est actif",
-  "windows.settings.sessions.quietFocusCaption": "Utilise la même détection que les rappels. Si le système ne l’indique pas, seul l’horaire compte."
+  "windows.settings.sessions.quietFocusCaption": "Utilise la même détection que les rappels. Si le système ne l’indique pas, seul l’horaire compte.",
+  "windows.settings.layout.sideFigures": "Figurines des agents",
+  "windows.settings.layout.sideFiguresCaption": "Sur le bord gauche ou droit, chaque session apparaît sous la figurine de son agent.",
+  "windows.settings.layout.sideFiguresMoving": "Animées",
+  "windows.settings.layout.sideFiguresStill": "Fixes",
+  "windows.settings.layout.sideFiguresOff": "Désactivées"
 }

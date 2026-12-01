@@ -17,10 +17,11 @@ import { geometryOf, modulesOf, useIsland } from "./store";
 import { configuredIdleContent } from "./idle";
 import { subscribeBattery } from "./battery";
 import { followTrayBattery } from "./trayBattery";
-import { activityViews } from "./views/Activity";
+import { activitySideSizes, activityViews } from "./views/Activity";
 import { pages } from "./views/Expanded";
 import { MusicPage, useMusicHeight } from "../music/MusicPage";
-import { MUSIC_WING, MusicStrip } from "../music/MusicStrip";
+import { MUSIC_WING, MusicStrip, musicSideSize } from "../music/MusicStrip";
+import { sessionsSideSize } from "../sessions/SessionsSide";
 import { subscribeMusic, useMusic } from "../music/store";
 import "../music/music.css";
 import { NotificationsPage, NotificationsTrailing } from "../notifications/NotificationsPage";
@@ -115,11 +116,13 @@ pages.music = {
   },
 };
 activityViews.music = MusicStrip;
+activitySideSizes.music = musicSideSize;
 pages.notifications = { Page: NotificationsPage, Trailing: NotificationsTrailing };
 pages.downloads = { Page: DownloadsPage, Leading: DownloadsLeading };
 activityViews.downloads = DownloadStrip;
 void subscribeDownloads();
 activityViews.sessions = SessionsStrip;
+activitySideSizes.sessions = sessionsSideSize;
 subscribeAutoAllow();
 startAwayWatcher();
 // The sessions' own tray icon and panel (#331), and what the panel shares with the island.

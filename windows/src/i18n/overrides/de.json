@@ -1148,5 +1148,10 @@
   "windows.settings.sessions.quietAsksThrough": "Berechtigungsanfragen durchlassen",
   "windows.settings.sessions.quietAsksThroughCaption": "Ein Agent, der auf dich wartet, öffnet die Insel trotzdem. Beendete Runden und Fragen bleiben leise.",
   "windows.settings.sessions.quietFocus": "Auch bei Fokus oder „Nicht stören“",
-  "windows.settings.sessions.quietFocusCaption": "Nutzt dieselbe Erkennung wie die Erinnerungen. Wo das System nichts meldet, zählt nur der Zeitplan."
+  "windows.settings.sessions.quietFocusCaption": "Nutzt dieselbe Erkennung wie die Erinnerungen. Wo das System nichts meldet, zählt nur der Zeitplan.",
+  "windows.settings.layout.sideFigures": "Agentenfiguren",
+  "windows.settings.layout.sideFiguresCaption": "Am linken oder rechten Rand erscheint jede Sitzung als Figur ihres Agenten.",
+  "windows.settings.layout.sideFiguresMoving": "Bewegt",
+  "windows.settings.layout.sideFiguresStill": "Still",
+  "windows.settings.layout.sideFiguresOff": "Aus"
 }

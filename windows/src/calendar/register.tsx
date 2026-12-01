@@ -6,10 +6,10 @@
 // takes it in its lead window (priority #6, spec 04 §0.1, §3.6).
 
 import { geometryOf, useIsland } from "../island/store";
-import { activityViews } from "../island/views/Activity";
+import { activitySideSizes, activityViews } from "../island/views/Activity";
 import { pages } from "../island/views/Expanded";
 import { CalendarPage, MonthTitle, Navigation } from "./CalendarPage";
-import { CalendarStrip, stripSpec } from "./CalendarStrip";
+import { CalendarStrip, calendarSideSize, stripSpec } from "./CalendarStrip";
 import { type Countdown, countdownTransition } from "./model";
 import { registerTileReading } from "../controls/tiles";
 import { useCalendarTile } from "./tile";
@@ -17,6 +17,7 @@ import { calendarShown, currentCountdown, followOf, subscribeCalendar, useCalend
 
 pages.calendar = { Page: CalendarPage, Leading: MonthTitle, Trailing: Navigation };
 activityViews.calendar = CalendarStrip;
+activitySideSizes.calendar = calendarSideSize;
 
 /** A read gives new objects for the same event; only a different event or moment redraws. */
 const same = (a: Countdown | null, b: Countdown | null) => JSON.stringify(a) === JSON.stringify(b);

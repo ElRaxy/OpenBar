@@ -1148,5 +1148,10 @@
   "windows.settings.sessions.quietAsksThrough": "権限の確認は通す",
   "windows.settings.sessions.quietAsksThroughCaption": "あなたの対応を待つエージェントは、引き続きアイランドを開きます。完了したターンや質問は静かなままです。",
   "windows.settings.sessions.quietFocus": "集中モードまたはおやすみモード中も",
-  "windows.settings.sessions.quietFocusCaption": "リマインダーと同じ検出を使います。システムが教えてくれない環境では、スケジュールだけが対象です。"
+  "windows.settings.sessions.quietFocusCaption": "リマインダーと同じ検出を使います。システムが教えてくれない環境では、スケジュールだけが対象です。",
+  "windows.settings.layout.sideFigures": "エージェントのキャラクター",
+  "windows.settings.layout.sideFiguresCaption": "左右の端では、各セッションがエージェントのキャラクターで表示されます。",
+  "windows.settings.layout.sideFiguresMoving": "動く",
+  "windows.settings.layout.sideFiguresStill": "静止",
+  "windows.settings.layout.sideFiguresOff": "オフ"
 }

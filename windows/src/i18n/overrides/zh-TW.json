@@ -1148,5 +1148,10 @@
   "windows.settings.sessions.quietAsksThrough": "放行權限要求",
   "windows.settings.sessions.quietAsksThroughCaption": "卡在等你的代理仍會展開動態島。已完成的回合和問題則保持安靜。",
   "windows.settings.sessions.quietFocus": "專注模式或勿擾模式開啟時也適用",
-  "windows.settings.sessions.quietFocusCaption": "使用與提醒相同的偵測。系統沒有提供時，只依時段計算。"
+  "windows.settings.sessions.quietFocusCaption": "使用與提醒相同的偵測。系統沒有提供時，只依時段計算。",
+  "windows.settings.layout.sideFigures": "代理角色",
+  "windows.settings.layout.sideFiguresCaption": "在左側或右側邊緣，每個工作階段會顯示為其代理的角色。",
+  "windows.settings.layout.sideFiguresMoving": "動態",
+  "windows.settings.layout.sideFiguresStill": "靜止",
+  "windows.settings.layout.sideFiguresOff": "關閉"
 }

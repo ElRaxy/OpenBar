@@ -1468,6 +1468,52 @@ export function layout(
   return { pixel, devicePixels, x: roundHalfAway(x) / sc, y: roundHalfAway(y) / sc };
 }
 
+/** Where a figure can draw at all, in sprite pixels. */
+export interface SpriteExtent {
+  x: number;
+  y: number;
+  columns: number;
+  rows: number;
+}
+
+const extents = new Map<string, SpriteExtent>();
+
+/**
+ * Every sprite pixel a figure in `costume` may cover in any motion, with its
+ * hops and jumps and whatever it holds, bubbles aside: a box it never leaves,
+ * so a strip can fit it without it ever touching the outline.
+ */
+export function spriteExtent(costume: ClawdCostume, character: Character = "clawd"): SpriteExtent {
+  const key = `${character}|${JSON.stringify(costume)}`;
+  const known = extents.get(key);
+  if (known) return known;
+  let x0 = WIDTH;
+  let x1 = -1;
+  let y0 = HEIGHT;
+  let y1 = -1;
+  const take = (p: ClawdPose) => {
+    letters(costume, { ...p, bubble: null }, character).forEach((letter, index) => {
+      if (!letter) return;
+      const x = index % WIDTH;
+      const y = Math.floor(index / WIDTH);
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      y0 = Math.min(y0, y);
+      y1 = Math.max(y1, y);
+    });
+  };
+  for (const motion of MOTIONS) {
+    take(pose(motion, 0, 1n, { still: true, bubbles: false }));
+    for (let step = 0; step < RATE * 4; step++) {
+      take(pose(motion, step / RATE, 1n, { bubbles: false, cheer: motion === "done" ? step / RATE : null }));
+    }
+  }
+  const found =
+    x1 < 0 ? { x: 0, y: 0, columns: WIDTH, rows: HEIGHT } : { x: x0, y: y0, columns: x1 - x0 + 1, rows: y1 - y0 + 1 };
+  extents.set(key, found);
+  return found;
+}
+
 // MARK: Sizes (spec §5.6), in CSS px
 
 export const CLAWD_SIZES = {

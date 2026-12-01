@@ -10,7 +10,8 @@ import { useLocale } from "../i18n";
 import type { CSSProperties } from "react";
 
 import { CheckCircleFill, GaugeFill, HandFill, MARK_SCALE, markOf, SparkleFill } from "./glyphs";
-import { edgeInset, type Geometry, portraitTextSize, stripMarkRoom } from "../island/geometry";
+import { edgeInset, type Geometry, stripMarkRoom } from "../island/geometry";
+import { SessionsSide } from "./SessionsSide";
 import type { Size } from "../island/motion";
 import { useIsland } from "../island/store";
 import { useAgents } from "../agents/store";
@@ -115,7 +116,22 @@ function StackedMarks({ front, behind }: { front: Provider; behind: Provider }) 
   );
 }
 
+/** Opens the Sessions page, on the first waiting session when there is one. */
+export function openSessions() {
+  const waiting = presentedSnapshot(useSessions.getState()).sessions.find(
+    (s) => !s.quiet && (s.permission || s.phase.startsWith("waiting")),
+  );
+  const opened = useIsland.getState().activateActivity("sessions");
+  if (opened && waiting) useSessions.getState().focus(waiting.id);
+}
+
 export function SessionsStrip({ geometry, size }: { geometry: Geometry; size: Size }) {
+  useLocale();
+  if (size.height > size.width) return <SessionsSide geometry={geometry} size={size} />;
+  return <SessionsLandscape geometry={geometry} size={size} />;
+}
+
+function SessionsLandscape({ geometry, size }: { geometry: Geometry; size: Size }) {
   useLocale();
   const counts = useSessions((s) => presentedSnapshot(s).counts);
   // Read again when the limits, the settings or the sessions change.
@@ -123,11 +139,7 @@ export function SessionsStrip({ geometry, size }: { geometry: Geometry; size: Si
   useIsland((s) => s.settings);
   useSessions((s) => s.snapshot);
   const limit = currentStripLimit();
-  // Standing on a side edge the strip is only as wide as it is thick
-  // elsewhere: the mark keeps a margin from its rounded sides and the counts
-  // stay readable, one per line beneath it.
-  const portrait = size.height > size.width;
-  const textSize = portrait ? portraitTextSize(size.width) : stripTextSize(geometry.stripHeight);
+  const textSize = stripTextSize(geometry.stripHeight);
   // The mark, its tasks ring and the stacked pair keep a margin inside the
   // silhouette in every shape and on every edge.
   const room = stripMarkRoom(geometry, size);
@@ -135,14 +147,6 @@ export function SessionsStrip({ geometry, size }: { geometry: Geometry; size: Si
   const iconInset = capsule ? 0 : edgeInset(size, 18, 9, 5, geometry.input);
   const textInset = capsule ? 0 : edgeInset(size, textSize * 0.72, 0, 5, geometry.input);
   const wing = capsule ? undefined : (size.width - geometry.cameraWidth) / 2;
-
-  const open = () => {
-    const waiting = presentedSnapshot(useSessions.getState()).sessions.find(
-      (s) => !s.quiet && (s.permission || s.phase.startsWith("waiting")),
-    );
-    const opened = useIsland.getState().activateActivity("sessions");
-    if (opened && waiting) useSessions.getState().focus(waiting.id);
-  };
 
   // The mark of the first agent at work, in the agents' order; the first
   // two stacked while two or more agents work.
@@ -169,14 +173,14 @@ export function SessionsStrip({ geometry, size }: { geometry: Geometry; size: Si
         } as CSSProperties
       }
       aria-label={S.title}
-      onClick={open}
+      onClick={openSessions}
     >
       <span
         className="s-strip-wing"
         style={{ width: wing, paddingLeft: Math.round(iconInset), justifyContent: "flex-start" }}
       >
         {/* The strip is too narrow for two marks side by side; the counts name both agents. */}
-        {stacked && !portrait ? (
+        {stacked ? (
           <span
             className="s-strip-stack-fit"
             style={{ transform: `scale(${Math.min(1, room / (markSize(agents[0]!) + 2))})` }}
@@ -200,11 +204,7 @@ export function SessionsStrip({ geometry, size }: { geometry: Geometry; size: Si
         style={{ width: wing, paddingRight: textInset, justifyContent: "flex-end", fontSize: textSize }}
       >
         {countItems(counts).map(({ n, Icon, tint }, i) => (
-          <span
-            key={i}
-            className={`s-strip-count${portrait && n >= 10 ? " is-stacked" : ""}`}
-            style={{ color: tint, fontSize: portrait && n >= 100 ? textSize - 3 : textSize }}
-          >
+          <span key={i} className="s-strip-count" style={{ color: tint, fontSize: textSize }}>
             <Icon size={Math.round(textSize * 0.7)} strokeWidth={3} />
             {n}
           </span>

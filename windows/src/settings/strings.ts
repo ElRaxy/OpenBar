@@ -316,6 +316,21 @@ export const T = {
     get shapeCaption() {
       return t("windows.settings.layout.shapeCaption");
     },
+    get sideFigures() {
+      return t("windows.settings.layout.sideFigures");
+    },
+    get sideFiguresCaption() {
+      return t("windows.settings.layout.sideFiguresCaption");
+    },
+    get sideFiguresMoving() {
+      return t("windows.settings.layout.sideFiguresMoving");
+    },
+    get sideFiguresStill() {
+      return t("windows.settings.layout.sideFiguresStill");
+    },
+    get sideFiguresOff() {
+      return t("windows.settings.layout.sideFiguresOff");
+    },
     get notch() {
       return t("notch.notchShape");
     },

@@ -7,7 +7,8 @@
 
 import { useLocale } from "../i18n";
 
-import { edgeInset, type Geometry, stripMarkRoom } from "../island/geometry";
+import { edgeInset, type Geometry, sideFrame, stripMarkRoom } from "../island/geometry";
+import { readingLength, SideReading, SideStack, sideFrameOf, sideStackSize } from "../island/views/SideStack";
 import type { Size } from "../island/motion";
 import { useIsland } from "../island/store";
 import { PROVIDER_NAMES, PROVIDER_TINTS } from "./format";
@@ -29,8 +30,6 @@ const CAMERA_GAP = 6;
 
 let canvas: CanvasRenderingContext2D | null | undefined;
 /** The width the reading draws at `size`, measured on its shape so the strip never jitters. */
-/** The reading's size on a side edge, before it shrinks to fit. */
-const PORTRAIT_TEXT = 12;
 
 export function readingWidth(reading: string, size: number): number {
   const shape = readingShape(reading);
@@ -69,7 +68,22 @@ export function currentReading(snapshot: AgentSnapshot, now: number): string {
   return stripReading(snapshot, s.agentsReadout, s.agentsLimitDisplay, s.agentsLimitFocus, now);
 }
 
-export function AgentsStrip({ geometry, size }: { geometry: Geometry; size: Size }) {
+/** Upright on a side edge: each agent at work's glyph, then the reading in lines. */
+const SIDE_GLYPH = 14;
+const sideGlyphs = (count: number) => Math.max(1, Math.min(2, count));
+const sideGlyphsLength = (count: number, gap: number) =>
+  sideGlyphs(count) * Math.ceil(SIDE_GLYPH * 1.45) + (sideGlyphs(count) - 1) * gap;
+export function agentsSideSize(geometry: Geometry) {
+  const snapshot = useAgents.getState().snapshot;
+  const frame = sideFrameOf(geometry);
+  const reading = currentReading(snapshot, Date.now());
+  return sideStackSize(geometry, [
+    sideGlyphsLength(workingProviders(snapshot).length, frame.gap),
+    readingLength(reading, frame.text),
+  ]);
+}
+
+function AgentsSide({ geometry, size }: { geometry: Geometry; size: Size }) {
   useLocale();
   const snapshot = useAgents((s) => s.snapshot);
   const readout = useIsland((s) => s.settings.agentsReadout);
@@ -78,14 +92,64 @@ export function AgentsStrip({ geometry, size }: { geometry: Geometry; size: Size
   const ticking = useClock(advancesWithClock(readout) ? 1000 : 3_600_000);
   const working = workingProviders(snapshot);
   const reading = currentReading(snapshot, ticking);
-  const portrait = size.height > size.width;
-  // On a side edge the strip is as wide as it is thick elsewhere: a time
-  // stands as hours over minutes, anything else shrinks to one line.
-  const clock = portrait ? /^(\d+):(\d+)$/.exec(reading) : null;
-  const line = clock ? clock[1]! : reading;
-  const textSize = portrait
-    ? Math.min(PORTRAIT_TEXT, (PORTRAIT_TEXT * (size.width - 6)) / Math.max(1, readingWidth(line, PORTRAIT_TEXT)))
-    : stripTextSize(geometry.stripHeight);
+  const frame = sideFrame(geometry, size);
+  const glyphs = sideGlyphsLength(working.length, frame.gap);
+  const length = Math.max(0, size.height - 2 * frame.end - glyphs - frame.gap);
+  const icon = Math.min(SIDE_GLYPH, Math.floor(frame.inner / 1.45));
+  return (
+    <SideStack
+      geometry={geometry}
+      size={size}
+      frame={frame}
+      className="ag-side"
+      label={`${working.map((p: Provider) => PROVIDER_NAMES[p]).join(", ")}: ${reading}`}
+      onClick={() => useIsland.getState().open("agents")}
+      items={[
+        {
+          key: "glyphs",
+          length: glyphs,
+          node: (
+            <span className="ag-side-glyphs" style={{ gap: frame.gap }}>
+              {working.slice(0, 2).map((provider) => (
+                <Glyph key={provider} provider={provider} size={icon} />
+              ))}
+            </span>
+          ),
+        },
+        {
+          key: "reading",
+          length: Math.min(length, readingLength(reading, frame.text)),
+          node: (
+            <SideReading
+              text={reading}
+              size={frame.text}
+              width={frame.inner}
+              length={length}
+              color={working[0] ? PROVIDER_TINTS[working[0]] : "#ffffff"}
+            />
+          ),
+        },
+      ]}
+    />
+  );
+}
+
+export function AgentsStrip({ geometry, size }: { geometry: Geometry; size: Size }) {
+  useLocale();
+  if (size.height > size.width) return <AgentsSide geometry={geometry} size={size} />;
+  return <AgentsLandscape geometry={geometry} size={size} />;
+}
+
+function AgentsLandscape({ geometry, size }: { geometry: Geometry; size: Size }) {
+  useLocale();
+  const snapshot = useAgents((s) => s.snapshot);
+  const readout = useIsland((s) => s.settings.agentsReadout);
+  useIsland((s) => s.settings.agentsLimitDisplay);
+  useIsland((s) => s.settings.agentsLimitFocus);
+  const ticking = useClock(advancesWithClock(readout) ? 1000 : 3_600_000);
+  const working = workingProviders(snapshot);
+  const reading = currentReading(snapshot, ticking);
+  const textSize = stripTextSize(geometry.stripHeight);
   // A glyph draws in a frame of 1.45 × its size, which stays inside the silhouette.
   const icon = Math.min(
     stripIconSize(working.length, geometry.stripHeight),
@@ -121,19 +185,9 @@ export function AgentsStrip({ geometry, size }: { geometry: Geometry; size: Size
           justifyContent: "flex-end",
           fontSize: textSize,
           color: tint,
-          whiteSpace: portrait ? "nowrap" : undefined,
-          lineHeight: clock ? 1.05 : undefined,
-          gap: clock ? 0 : undefined,
         }}
       >
-        {wing !== undefined && wing < 42 ? null : clock ? (
-          <>
-            <span>{clock[1]}</span>
-            <span>{clock[2]}</span>
-          </>
-        ) : (
-          reading
-        )}
+        {wing !== undefined && wing < 42 ? null : reading}
       </span>
     </button>
   );

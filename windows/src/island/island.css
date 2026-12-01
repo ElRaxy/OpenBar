@@ -271,9 +271,7 @@ input:focus-visible {
 .n-activation.is-vertical.n-idle {
   flex-direction: column;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  padding-block: 14px;
+  justify-content: center;
 }
 .n-activation.is-vertical .n-idle-wing {
   justify-content: center;
@@ -395,90 +393,21 @@ input:focus-visible {
   justify-content: flex-start;
   border-radius: 11px;
 }
-.n-activity-portrait
-  :is(.m-strip, .tm-strip, .s-strip, .ag-strip, .cal-strip, .wt-strip, .ct-strip, .dl-strip, .mic-strip, .n-recording) {
+/* Upright strips without a side view of their own: what they show grouped
+   in the middle with the side frame's room from the outline (sideFrame),
+   never pushed out to the ends. */
+.n-activity-portrait :is(.wt-strip, .ct-strip, .dl-strip, .mic-strip, .n-recording) {
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  /* The same room at both ends, set by the strip's thickness (portraitEnd). */
-  padding: var(--portrait-end, 14px) 3px !important;
+  justify-content: center;
+  gap: var(--side-gap, 6px);
+  padding: var(--side-end, 14px) 0 !important;
   text-align: center;
 }
-.n-activity-portrait :is(.m-strip-wing, .s-strip-wing, .ag-strip-wing) {
-  width: 100% !important;
-  height: auto;
-  padding: 0 !important;
-  justify-content: center !important;
-}
-.n-activity-portrait :is(.s-strip-wing, .ag-strip-wing) {
-  flex-direction: column;
-  flex-wrap: nowrap;
-  gap: 6px;
-}
-.n-activity-portrait .s-strip-count {
-  justify-content: center;
-  gap: 1px;
-  line-height: 1;
-}
-/* The tasks ring keeps the same margin from the strip's sides as the mark. */
-
-/* Two digits, or the limit's ring and its share, are wider than the strip side by side. */
-.n-activity-portrait :is(.s-strip-count.is-stacked, .s-strip-limit) {
-  flex-direction: column;
-  gap: 2px;
-}
-.n-activity-portrait .ag-strip-reading {
-  white-space: normal;
-  overflow-wrap: anywhere;
-  text-align: center;
-}
-.n-activity-portrait .m-strip-wing {
-  flex: none;
-}
-.n-activity-portrait .m-strip-wing .m-cover {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  max-width: calc(100% - 2px);
-  aspect-ratio: 1;
-}
-.n-activity-portrait .m-strip-wing .m-cover img {
-  object-fit: cover;
-}
-.n-activity-portrait .m-strip > span:nth-child(2) {
-  flex: 1;
-}
-.n-activity-portrait .tm-strip-reading.is-vertical {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  line-height: 1.1;
-}
-.n-activity-portrait .cal-strip-title {
-  flex: none;
-  width: 100%;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-}
-.n-activity-portrait .cal-strip-reading {
-  flex-direction: column;
-  align-items: center;
-  margin: 0;
-}
-.n-activity-portrait .cal-strip.is-portrait .cal-strip-title {
-  font-size: 9px;
-}
-.n-activity-portrait .cal-strip-clock.is-vertical {
-  flex-direction: column;
-  align-items: center;
-  font-size: 9px;
-  line-height: 1.1;
+.n-activity-portrait :is(.wt-strip, .ct-strip, .dl-strip, .mic-strip, .n-recording) > * {
+  max-width: var(--side-inner, 100%);
 }
 .n-activity-portrait .wt-thumbnail {
   width: min(14px, calc(100% - 10px)) !important;
@@ -486,7 +415,7 @@ input:focus-visible {
   object-fit: contain;
 }
 .n-activity-portrait .wt-strip-reading {
-  max-width: 100%;
+  max-width: var(--side-inner, 100%);
   white-space: normal;
   overflow-wrap: anywhere;
   display: -webkit-box;
@@ -494,7 +423,7 @@ input:focus-visible {
   -webkit-box-orient: vertical;
 }
 .n-activity-portrait .dl-strip-name {
-  width: 100%;
+  width: var(--side-inner, 100%);
   flex: none;
   margin: 0;
   font-size: 9px;
@@ -505,11 +434,110 @@ input:focus-visible {
   overflow: hidden;
 }
 .n-activity-portrait .dl-mini-progress {
-  width: 100% !important;
+  width: var(--side-inner, 100%) !important;
 }
 .n-activity-portrait .n-recording .n-idle-wing {
   width: 100%;
   justify-content: center;
+}
+
+/* MARK: Side strips (SideStack) */
+
+.side-stack {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 0;
+  border: 0;
+  margin: 0;
+  background: none;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+.side-item {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.side-reading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.side-mark {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+.side-mark b {
+  font-weight: 650;
+}
+.side-figure {
+  position: relative;
+  display: block;
+  flex: none;
+}
+/* A session that waits glows amber behind its figure. */
+.side-figure.is-waiting::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--side-glow) 45%, transparent), transparent);
+  animation: side-glow 1.6s ease-in-out infinite;
+  pointer-events: none;
+}
+.side-figure-dot {
+  position: absolute;
+  right: -1px;
+  bottom: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px #000;
+}
+.side-more {
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1;
+  color: rgba(255, 255, 255, 0.72);
+  padding: 3px 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  font-variant-numeric: tabular-nums;
+}
+.cal-side-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+.ag-side-glyphs {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+@keyframes side-glow {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .side-figure.is-waiting::before {
+    animation: none;
+  }
 }
 
 .n-activity-choice {

@@ -1148,5 +1148,10 @@
   "windows.settings.sessions.quietAsksThrough": "Пропускати запити дозволів",
   "windows.settings.sessions.quietAsksThroughCaption": "Агент, що застряг в очікуванні вас, усе одно відкриває острів. Завершені ходи й питання лишаються тихими.",
   "windows.settings.sessions.quietFocus": "Також коли ввімкнено «Фокус» або «Не турбувати»",
-  "windows.settings.sessions.quietFocusCaption": "Використовує те саме визначення, що й нагадування. Якщо система його не повідомляє, враховується лише розклад."
+  "windows.settings.sessions.quietFocusCaption": "Використовує те саме визначення, що й нагадування. Якщо система його не повідомляє, враховується лише розклад.",
+  "windows.settings.layout.sideFigures": "Фігурки агентів",
+  "windows.settings.layout.sideFiguresCaption": "Біля лівого чи правого краю кожен сеанс показано фігуркою його агента.",
+  "windows.settings.layout.sideFiguresMoving": "Рухаються",
+  "windows.settings.layout.sideFiguresStill": "Нерухомі",
+  "windows.settings.layout.sideFiguresOff": "Вимк."
 }
