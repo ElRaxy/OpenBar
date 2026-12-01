@@ -112,6 +112,27 @@
   height: 100%;
   animation: tb-panel-content-in 180ms ease both;
 }
+.tb-panel .n-compact-activity {
+  /* PICKER_TOP in TaskbarMode.tsx */
+  top: 8px;
+}
+/* As on the island: a rectangular ring around a strip reads as a stray line. */
+.tb-panel
+  :is(
+    .n-activation,
+    .n-notice,
+    .m-strip,
+    .s-strip,
+    .ag-strip,
+    .cal-strip,
+    .wt-strip,
+    .ct-strip,
+    .dl-strip,
+    .mic-strip,
+    .tm-strip
+  ):focus-visible {
+  outline: none;
+}
 .tb-panel .n-gallery {
   padding-left: 24px;
 }

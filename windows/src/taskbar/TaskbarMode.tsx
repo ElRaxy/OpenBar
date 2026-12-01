@@ -29,6 +29,11 @@ import { pageStyles } from "../island/MirrorSource";
 import { probeTaskbar, unsupportedLayout, type TaskbarLayout } from "./probe";
 import "./taskbar.css";
 
+/** Room above the chooser's strip, which on the island sits against the screen edge. */
+const PICKER_TOP = 8;
+/** The chooser strip's thickness in the panel, the Mac's compact strip. */
+const PICKER_STRIP = 32;
+
 export function TaskbarMode() {
   useLocale();
   const state = useIsland();
@@ -140,10 +145,17 @@ export function TaskbarMode() {
   const left = side === "left" ? end - width - 6 : start + 6;
   const top = y + Math.max(2, (barHeight - height) / 2);
   const naturalWidth = moduleInfo(state.selected).naturalWidth;
-  const pickerGeometry = geometryOf({
-    ...state,
-    settings: { ...state.settings, silhouette: "capsule", layout: "custom", customWidth: 500 },
-  });
+  // The chooser floats in the panel with no capsule outline around its strip:
+  // give the strip the Mac's 32 pt thickness with no outline inset, so marks
+  // reach the Mac's share of it (20 of 32) beside the counts.
+  const pickerGeometry = {
+    ...geometryOf({
+      ...state,
+      settings: { ...state.settings, silhouette: "capsule", layout: "custom", customWidth: 500 },
+    }),
+    stripHeight: PICKER_STRIP,
+    floatingGap: 0,
+  };
   const pickerLayout = activityPickerLayout(
     pickerGeometry,
     compactActivities(state).map((id) => {
@@ -184,7 +196,9 @@ export function TaskbarMode() {
       : (state.pageContent[state.selected] ?? (state.selected === "sessions" ? 300 : 220));
   const header = headerMetrics(geometry, true);
   const panelHeight = Math.min(
-    displayPicker ? pickerLayout.size.height : header.headerTopInset + header.headerChromeHeight + contentHeight,
+    displayPicker
+      ? pickerLayout.size.height + PICKER_TOP
+      : header.headerTopInset + header.headerChromeHeight + contentHeight,
     Math.max(120, y - 20),
   );
   const fittedContentHeight = Math.min(
@@ -389,7 +403,7 @@ export function TaskbarMode() {
           >
             {displayPicker ? (
               <ActivityPicker
-                geometry={geometry}
+                geometry={pickerGeometry}
                 size={{ width: panelWidth, height: panelHeight }}
                 visible
                 openOnReselect
