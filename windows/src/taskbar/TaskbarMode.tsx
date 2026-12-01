@@ -37,12 +37,25 @@ import { useBattery } from "../island/battery";
 import { batteryWarning } from "../island/lowBattery";
 import { clearAreas } from "../island/surface/hits";
 import { pageStyles } from "../island/MirrorSource";
-import { placeWidget, probeTaskbar, unsupportedLayout, type TaskbarLayout } from "./probe";
+import { placeWidget, probeTaskbar, TASKBAR_MIN_ROOM, unsupportedLayout, type TaskbarLayout } from "./probe";
 import { taskbarShows } from "./shows";
 import { ProviderMark } from "../sessions/glyphs";
 import { S } from "../sessions/strings";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import "./taskbar.css";
+
+/** Whether apps use the light theme (the page's prefers-color-scheme). */
+function useAppsLight() {
+  const query = "(prefers-color-scheme: light)";
+  const [light, setLight] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const list = window.matchMedia(query);
+    const change = () => setLight(list.matches);
+    list.addEventListener("change", change);
+    return () => list.removeEventListener("change", change);
+  }, []);
+  return light;
+}
 
 /** Room above the chooser's strip, which on the island sits against the screen edge. */
 const PICKER_TOP = 8;
@@ -58,6 +71,7 @@ export function TaskbarMode({
   const state = useIsland();
   const widget = useRef<HTMLDivElement>(null);
   const reduce = useReducedMotion();
+  const appsLight = useAppsLight();
   const [layout, setLayout] = useState<TaskbarLayout>(unsupportedLayout);
   const sessions = useSessions((s) => presentedSnapshot(s));
   const sessionsLive = useSessions((s) => s.prefs.live);
@@ -120,6 +134,8 @@ export function TaskbarMode({
   }, []);
 
   const scale = state.devicePixelRatio || 1;
+  // The taskbar's theme where the shell tells it (Windows), else the apps'.
+  const lightTaskbar = layout.lightTaskbar ?? appsLight;
   const y = layout.y / scale;
   const barHeight = layout.height / scale;
   const height = Math.max(24, barHeight - 8);
@@ -172,7 +188,7 @@ export function TaskbarMode({
           ? `${working} ${t("windows.taskbar.working")}`
           : t("module.sessions")
         : shown.kind === "done"
-          ? S.finishedNotice
+          ? finished?.title || S.finishedNotice
           : shown.kind === "agents"
             ? t("notchAgents.title")
             : shown.kind === "music"
@@ -188,20 +204,21 @@ export function TaskbarMode({
                     : t("windows.taskbar.brand");
   // The second line: the artist, what the asking or working session does, or
   // how long the finished turn took.
-  const tool = lead?.permission ?? lead?.currentTool;
+  // An ask handed back to the terminal (Qwen's hook lets go after 60 s) keeps
+  // waiting with no request of its own: the running tool, else the session.
+  const toolLine = (use?: { tool?: string; name?: string; summary?: string }) =>
+    use ? [use.tool ?? use.name, use.summary].filter(Boolean).join(" · ") : "";
   const subtitle = musicTop
     ? playback?.artist || playback?.album || playback?.sourceName || ""
     : shown.kind === "waiting"
-      ? tool
-        ? [lead?.permission?.tool, lead?.permission?.summary].filter(Boolean).join(" · ")
-        : (lead?.name ?? "")
+      ? toolLine(lead?.permission) || toolLine(lead?.currentTool) || (lead?.name ?? "")
       : shown.kind === "sessions"
         ? lead?.currentTool
           ? [lead.currentTool.name, lead.currentTool.summary].filter(Boolean).join(" · ")
           : (lead?.name ?? "")
         : shown.kind === "done"
-          ? // How long it took first: a long session name is what gets cut.
-            [finished?.detail !== S.finishedNotice ? finished?.detail : "", finished?.title].filter(Boolean).join(" · ")
+          ? // The session's name above, "Done after 4m 24s" (or "Done") below.
+            finished?.detail || S.finishedNotice
           : "";
   // A new state slides in; a new song does too, a changing count does not.
   const stateKey = musicTop ? `music:${playback?.title ?? ""}` : shown.kind;
@@ -237,7 +254,7 @@ export function TaskbarMode({
   const visible =
     state.settings.enabled &&
     layout.supported &&
-    room >= 52 &&
+    room >= TASKBAR_MIN_ROOM &&
     width >= 40 &&
     y >= 0 &&
     y + barHeight <= state.screen.height;
@@ -435,7 +452,7 @@ export function TaskbarMode({
     <div className="tb-root" onContextMenu={contextMenu?.onContextMenu}>
       <div
         ref={widget}
-        className={`tb-widget is-${shown.kind}`}
+        className={`tb-widget is-${shown.kind}${lightTaskbar ? " is-light" : ""}`}
         style={{ left, top, width, height }}
         onMouseEnter={() => setShowTooltip(true)}
         onMouseLeave={() => setShowTooltip(false)}

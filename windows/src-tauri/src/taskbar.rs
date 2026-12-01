@@ -20,6 +20,10 @@ pub struct Layout {
     pub left_end: f64,
     pub right_start: f64,
     pub right_end: f64,
+    /// The taskbar's own theme (Windows mode), which can differ from the
+    /// apps' (app mode) that the page's prefers-color-scheme follows.
+    /// None where it is not known (Linux): the page falls back to its own.
+    pub light_taskbar: Option<bool>,
 }
 
 /// Occupied button rectangles already filtered to the bar, in physical pixels.
@@ -406,7 +410,25 @@ fn windows_probe(display: windows::Win32::Foundation::RECT, own: isize) -> Layou
         return result;
     };
     result.supported = true;
-    result.left_aligned = left_aligned;
+    result.light_taskbar = windows_light_taskbar();
+    // Many open windows push a centred app list to the left edge; the
+    // setting says where it really is (Taskbar behaviors › alignment).
+    result.left_aligned = windows_reg_dword(
+        r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced",
+        "TaskbarAl",
+    )
+    .map(|value| value == 0)
+    // Unset: centred on Windows 11 (build 22000 on), left on Windows 10;
+    // the buttons' place decides only when the build cannot be read.
+    .or_else(|| {
+        crate::diagnostics::registry(
+            r"SOFTWARE\Microsoft\Windows NT\CurrentVersion",
+            "CurrentBuild",
+        )
+        .and_then(|build| build.parse::<u32>().ok())
+        .map(|build| build < 22000)
+    })
+    .unwrap_or(left_aligned);
     result.x = f64::from(bar.left - display.left);
     result.y = f64::from(bar.top - display.top);
     result.height = f64::from(bar.bottom - bar.top);
@@ -415,6 +437,41 @@ fn windows_probe(display: windows::Win32::Foundation::RECT, own: isize) -> Layou
     result.right_start = f64::from(right_start - display.left);
     result.right_end = f64::from(right_end - display.left);
     result
+}
+
+/// Whether the taskbar is light: Settings › Personalization › Colors, "Choose
+/// your default Windows mode" (SystemUsesLightTheme; absent before 1903,
+/// when the taskbar was always dark).
+#[cfg(windows)]
+fn windows_light_taskbar() -> Option<bool> {
+    windows_reg_dword(
+        r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+        "SystemUsesLightTheme",
+    )
+    .map(|value| value != 0)
+}
+
+/// A DWORD under HKEY_CURRENT_USER, None when it is not set.
+#[cfg(windows)]
+fn windows_reg_dword(key: &str, name: &str) -> Option<u32> {
+    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+    use windows::core::HSTRING;
+    let mut value = 0u32;
+    let mut size = 4u32;
+    unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            &HSTRING::from(key),
+            &HSTRING::from(name),
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&mut value as *mut u32).cast()),
+            Some(&mut size),
+        )
+    }
+    .ok()
+    .ok()?;
+    Some(value)
 }
 
 /// Explorer raises the (also topmost) taskbar whenever it is touched or

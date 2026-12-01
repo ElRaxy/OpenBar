@@ -18,6 +18,7 @@
   "windows.taskbar.openOnAsk": "Open the panel when a session asks",
   "windows.taskbar.unavailable": "Taskbar Mode is unavailable: the system panel or its free space could not be identified safely.",
   "windows.taskbar.leftUnavailable": "Left positions are unavailable while taskbar icons are aligned to the left.",
+  "windows.taskbar.noRoom": "Not enough free space on the taskbar right now. The widget comes back when there is room for it.",
   "windows.taskbar.waiting": "waiting",
   "windows.taskbar.working": "working",
   "windows.taskbar.openPanel": "Open Openbar panel",

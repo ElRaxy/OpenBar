@@ -12,6 +12,8 @@ export interface TaskbarLayout {
   leftEnd: number;
   rightStart: number;
   rightEnd: number;
+  /** The taskbar's own theme on Windows; null where unknown. */
+  lightTaskbar?: boolean | null;
 }
 
 export const unsupportedLayout: TaskbarLayout = {
@@ -41,6 +43,8 @@ export type TaskbarAlign = "apps" | "edge";
 
 /** Most a widget may be shifted from its anchor, in CSS pixels. */
 export const TASKBAR_OFFSET_MAX = 400;
+/** The least free space that still takes the 40 px icon. */
+export const TASKBAR_MIN_ROOM = 44;
 
 /**
  * Where the widget sits in the probed taskbar, in CSS pixels of the display.
@@ -60,8 +64,11 @@ export function placeWidget(
   const effectiveSide = layout.leftAligned ? "right" : side;
   const start = (effectiveSide === "left" ? layout.leftStart : layout.rightStart) / scale;
   const end = (effectiveSide === "left" ? layout.leftEnd : layout.rightEnd) / scale;
-  const min = start + 6;
-  const max = end - width - 6;
+  // Six pixels from the buttons on each side, less when that alone would
+  // leave no room for the 40 px icon.
+  const margin = Math.max(2, Math.min(6, (end - start - width) / 2));
+  const min = start + margin;
+  const max = end - width - margin;
   // Against the apps: the slot's end on the left, its start on the right.
   const fromEnd = (effectiveSide === "left") === (align === "apps");
   const shift = Math.max(0, Math.min(TASKBAR_OFFSET_MAX, Number.isFinite(offset) ? offset : 0));

@@ -321,27 +321,28 @@
     animation-duration: 0ms;
   }
 }
-@media (prefers-color-scheme: light) {
-  /* The discs stay dark: several marks (Grok, Cursor) are drawn white. */
-  .tb-stack-mark {
-    box-shadow: 0 0 0 1.5px #eeeeee;
-  }
-  /* Darker amber and green keep their contrast on the light taskbar. */
-  .tb-widget.is-waiting .tb-music-title,
-  .tb-widget.is-waiting .tb-label {
-    color: #b45309;
-  }
-  .tb-icon.is-done {
-    color: #059669;
-  }
-  .tb-widget {
-    color: #202124;
-  }
-  .tb-widget:hover,
-  .tb-widget:focus-within {
-    background: rgba(0, 0, 0, 0.075);
-  }
-  .tb-play:hover {
-    background: rgba(0, 0, 0, 0.1);
-  }
+/* A light taskbar. Windows can pair a dark taskbar with light apps (and the
+   other way round), so this follows the taskbar's own theme, not the page's
+   prefers-color-scheme (TaskbarMode.tsx). */
+/* The discs stay dark: several marks (Grok, Cursor) are drawn white. */
+.tb-widget.is-light .tb-stack-mark {
+  box-shadow: 0 0 0 1.5px #eeeeee;
+}
+/* Darker amber and green keep their contrast on the light taskbar. */
+.tb-widget.is-light.is-waiting .tb-music-title,
+.tb-widget.is-light.is-waiting .tb-label {
+  color: #b45309;
+}
+.tb-widget.is-light .tb-icon.is-done {
+  color: #059669;
+}
+.tb-widget.is-light {
+  color: #202124;
+}
+.tb-widget.is-light:hover,
+.tb-widget.is-light:focus-within {
+  background: rgba(0, 0, 0, 0.075);
+}
+.tb-widget.is-light .tb-play:hover {
+  background: rgba(0, 0, 0, 0.1);
 }

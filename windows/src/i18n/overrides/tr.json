@@ -18,6 +18,7 @@
   "windows.taskbar.openOnAsk": "Oturum yanıt istediğinde paneli aç",
   "windows.taskbar.unavailable": "Görev çubuğu modu kullanılamıyor: panel veya boş alanı güvenle belirlenemedi.",
   "windows.taskbar.leftUnavailable": "Görev çubuğu simgeleri sola hizalıyken sol konumlar kullanılamaz.",
+  "windows.taskbar.noRoom": "Şu anda görev çubuğunda yeterli boş alan yok. Yer açıldığında widget geri gelir.",
   "windows.taskbar.waiting": "bekliyor",
   "windows.taskbar.working": "çalışıyor",
   "windows.taskbar.openPanel": "Openbar panelini aç",

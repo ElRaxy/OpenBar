@@ -18,6 +18,7 @@
   "windows.taskbar.openOnAsk": "Открывать панель, когда сеанс запрашивает ответ",
   "windows.taskbar.unavailable": "Режим панели задач недоступен: не удалось надёжно определить панель или свободное место.",
   "windows.taskbar.leftUnavailable": "Положения слева недоступны, когда значки панели задач выровнены по левому краю.",
+  "windows.taskbar.noRoom": "Сейчас на панели задач недостаточно свободного места. Виджет вернётся, когда место появится.",
   "windows.taskbar.waiting": "ожидают",
   "windows.taskbar.working": "работают",
   "windows.taskbar.openPanel": "Открыть панель Openbar",

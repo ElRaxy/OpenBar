@@ -18,6 +18,7 @@
   "windows.taskbar.openOnAsk": "Panel öffnen, wenn eine Sitzung eine Antwort benötigt",
   "windows.taskbar.unavailable": "Taskleistenmodus nicht verfügbar: Das Panel oder sein freier Bereich konnte nicht sicher erkannt werden.",
   "windows.taskbar.leftUnavailable": "Linke Positionen sind nicht verfügbar, wenn die Taskleistensymbole linksbündig sind.",
+  "windows.taskbar.noRoom": "Gerade ist auf der Taskleiste nicht genug Platz frei. Das Widget erscheint wieder, sobald Platz da ist.",
   "windows.taskbar.waiting": "warten",
   "windows.taskbar.working": "aktiv",
   "windows.taskbar.openPanel": "Openbar-Panel öffnen",

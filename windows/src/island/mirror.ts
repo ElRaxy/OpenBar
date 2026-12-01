@@ -9,7 +9,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { MirrorFrame } from "../shared/bridge";
 import { insetUsableEdge, islandEdge, placeIsland, usableDisplayArea } from "./placement";
-import { placeWidget, type TaskbarLayout } from "../taskbar/probe";
+import { placeWidget, TASKBAR_MIN_ROOM, type TaskbarLayout } from "../taskbar/probe";
 
 const root = document.getElementById("root")!;
 const inline = document.head.appendChild(document.createElement("style"));
@@ -41,7 +41,13 @@ async function placeTaskbar() {
   const y = (layout?.y ?? 0) / scale;
   const height = (layout?.height ?? 0) / scale - 8;
   const visible =
-    !!layout?.supported && !!placed && room >= 52 && width >= 40 && height >= 24 && y >= 0 && y + height <= innerHeight;
+    !!layout?.supported &&
+    !!placed &&
+    room >= TASKBAR_MIN_ROOM &&
+    width >= 40 &&
+    height >= 24 &&
+    y >= 0 &&
+    y + height <= innerHeight;
   element.style.display = visible ? "flex" : "none";
   const hit = visible
     ? {

@@ -4422,6 +4422,7 @@ export type CatalogKey =
   | "windows.taskbar.openOnAsk"
   | "windows.taskbar.unavailable"
   | "windows.taskbar.leftUnavailable"
+  | "windows.taskbar.noRoom"
   | "windows.taskbar.waiting"
   | "windows.taskbar.working"
   | "windows.taskbar.openPanel"

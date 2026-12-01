@@ -18,6 +18,7 @@
   "windows.taskbar.openOnAsk": "Otvoriť panel, keď relácia žiada odpoveď",
   "windows.taskbar.unavailable": "Režim panela úloh nie je dostupný: panel alebo jeho voľné miesto sa nepodarilo bezpečne určiť.",
   "windows.taskbar.leftUnavailable": "Polohy vľavo nie sú dostupné, keď sú ikony panela úloh zarovnané doľava.",
+  "windows.taskbar.noRoom": "Na paneli úloh teraz nie je dosť voľného miesta. Miniaplikácia sa vráti, keď bude miesto.",
   "windows.taskbar.waiting": "čakajú",
   "windows.taskbar.working": "pracujú",
   "windows.taskbar.openPanel": "Otvoriť panel Openbar",

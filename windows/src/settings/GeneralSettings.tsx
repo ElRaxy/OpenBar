@@ -12,7 +12,7 @@ import { useSettings } from "./state";
 import { T } from "./strings";
 import { UpdateRows } from "./UpdateRows";
 import { Group, Page, Row, Toggle, Select, Slider } from "./ui";
-import { probeTaskbar, TASKBAR_OFFSET_MAX, type TaskbarLayout } from "../taskbar/probe";
+import { placeWidget, probeTaskbar, TASKBAR_MIN_ROOM, TASKBAR_OFFSET_MAX, type TaskbarLayout } from "../taskbar/probe";
 import type { ShellMode, TaskbarAlign, TaskbarDisplay, TaskbarSide } from "../island/settings";
 
 type TaskbarPosition = `${TaskbarSide}-${TaskbarAlign}`;
@@ -109,7 +109,14 @@ export function GeneralSettings() {
           <>
             <Row
               title={t("windows.taskbar.position")}
-              caption={taskbar?.leftAligned ? t("windows.taskbar.leftUnavailable") : undefined}
+              caption={
+                taskbar?.supported &&
+                placeWidget(taskbar, window.devicePixelRatio || 1, side, align, 0, 0).room < TASKBAR_MIN_ROOM
+                  ? t("windows.taskbar.noRoom")
+                  : taskbar?.leftAligned
+                    ? t("windows.taskbar.leftUnavailable")
+                    : undefined
+              }
             >
               <Select<TaskbarPosition>
                 label={t("windows.taskbar.position")}

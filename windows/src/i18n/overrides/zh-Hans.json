@@ -18,6 +18,7 @@
   "windows.taskbar.openOnAsk": "会话请求回复时打开面板",
   "windows.taskbar.unavailable": "任务栏模式不可用：无法安全识别面板或其空闲区域。",
   "windows.taskbar.leftUnavailable": "任务栏图标左对齐时，无法使用左侧位置。",
+  "windows.taskbar.noRoom": "任务栏现在没有足够的空闲位置。有空间时小组件会重新出现。",
   "windows.taskbar.waiting": "等待中",
   "windows.taskbar.working": "工作中",
   "windows.taskbar.openPanel": "打开 Openbar 面板",

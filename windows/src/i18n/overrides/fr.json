@@ -18,6 +18,7 @@
   "windows.taskbar.openOnAsk": "Ouvrir le panneau lorsqu'une session demande une réponse",
   "windows.taskbar.unavailable": "Mode barre des tâches indisponible : le panneau ou son espace libre n'a pas pu être repéré avec certitude.",
   "windows.taskbar.leftUnavailable": "Les positions à gauche ne sont pas disponibles quand les icônes de la barre des tâches sont alignées à gauche.",
+  "windows.taskbar.noRoom": "Il n’y a pas assez de place libre dans la barre des tâches pour l’instant. Le widget revient dès qu’il y a de la place.",
   "windows.taskbar.waiting": "en attente",
   "windows.taskbar.working": "actives",
   "windows.taskbar.openPanel": "Ouvrir le panneau Openbar",

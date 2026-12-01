@@ -18,6 +18,7 @@
   "windows.taskbar.openOnAsk": "工作階段要求回覆時開啟面板",
   "windows.taskbar.unavailable": "工作列模式無法使用：無法安全辨識面板或其空白區域。",
   "windows.taskbar.leftUnavailable": "工作列圖示靠左對齊時，無法使用左側位置。",
+  "windows.taskbar.noRoom": "工作列目前沒有足夠的空間。有空間時小工具會再次出現。",
   "windows.taskbar.waiting": "等待中",
   "windows.taskbar.working": "處理中",
   "windows.taskbar.openPanel": "開啟 Openbar 面板",
