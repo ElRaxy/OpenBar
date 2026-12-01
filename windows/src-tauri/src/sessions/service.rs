@@ -258,6 +258,9 @@ struct Inner {
     /// Where each session's transcript is, as the hooks said or a scan found.
     transcripts: HashMap<String, PathBuf>,
     hosts: HashMap<i32, Located>,
+    /// OpenClaw's terminal UI and where it runs, looked for every few
+    /// seconds while its gateway reports (#316).
+    openclaw_terminal: (Time, Option<Located>),
     last_records: HashMap<i32, SessionRecord>,
     pending: HashMap<String, Pending>,
     metas_read: HashSet<PathBuf>,
@@ -366,6 +369,7 @@ impl Service {
                 tails: HashMap::new(),
                 transcripts: HashMap::new(),
                 hosts: HashMap::new(),
+                openclaw_terminal: (0.0, None),
                 last_records: HashMap::new(),
                 pending: HashMap::new(),
                 metas_read: HashSet::new(),
@@ -1362,12 +1366,25 @@ impl Service {
             let Inner {
                 hook_agents,
                 hosts: located,
+                openclaw_terminal,
                 branches,
                 hidden_agents,
                 engine,
                 ..
             } = &mut *inner;
             let policy = engine.policy();
+            // OpenClaw's sessions run in its gateway; its terminal UI is where they show (#316).
+            if !hook_agents
+                .entries()
+                .any(|e| e.provider == models::Provider::Openclaw)
+            {
+                *openclaw_terminal = (0.0, None);
+            } else if t - openclaw_terminal.0 >= 3.0 {
+                let found = super::openclaw::terminal(&super::openclaw::terminals())
+                    .and_then(hosts::locate);
+                *openclaw_terminal = (t, found);
+            }
+            let openclaw_host = openclaw_terminal.1.as_ref();
             for entry_pid in hook_agents.pids() {
                 if entry_pid > 0
                     && !located.contains_key(&entry_pid)
@@ -1388,7 +1405,11 @@ impl Service {
                 t,
                 policy,
                 |entry| {
-                    let host = located.get(&entry.pid);
+                    let host = if entry.provider == models::Provider::Openclaw {
+                        openclaw_host
+                    } else {
+                        located.get(&entry.pid)
+                    };
                     let kind = host
                         .map(|l| host_kind(&l.host))
                         .unwrap_or(HostKind::Unknown);
@@ -1396,7 +1417,9 @@ impl Service {
                     // Antigravity's apps keep their own chat, so only `cursor-agent`
                     // and `agy` in a terminal take one.
                     let accepts = match entry.provider {
-                        models::Provider::Opencode | models::Provider::Pi => true,
+                        models::Provider::Opencode
+                        | models::Provider::Pi
+                        | models::Provider::Openclaw => true,
                         // Cline's extension takes a reply only in its own panel;
                         // a session its hub runs takes one through the hub (#241).
                         models::Provider::Cline
@@ -4363,7 +4386,9 @@ fn release_hidden(inner: &mut Inner) {
     if hidden.is_empty() {
         return;
     }
-    inner.pending.retain(|_, held| !hidden.contains(&held.session));
+    inner
+        .pending
+        .retain(|_, held| !hidden.contains(&held.session));
     inner
         .agent_pending
         .retain(|_, held| !hidden.contains(&held.session));

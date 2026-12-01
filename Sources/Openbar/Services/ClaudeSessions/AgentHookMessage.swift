@@ -110,6 +110,7 @@ enum AgentHookMessage {
     /// listening. Every other hook is let go at once.
     static func waits(_ data: Data) -> Bool {
         guard isEnvelope(data), AgentLogParser.contains(data, "\"opencode\"") || AgentLogParser.contains(data, "\"pi\"")
+            || AgentLogParser.contains(data, "\"openclaw\"")
             || AgentLogParser.contains(data, "\"proxy\"") || AgentLogParser.contains(data, "\"zcode\"")
             || AgentLogParser.contains(data, "\"qwen\"") || AgentLogParser.contains(data, "\"kiro\"")
         else { return false }
@@ -129,7 +130,7 @@ enum AgentHookMessage {
         // So does Kiro CLI's: Kiro shows its dialog only once the hook answered nothing.
         if provider == .kiro { return json["hook"] as? String == "PermissionRequest" }
         guard provider.reportsThroughPlugin else { return false }
-        return kind == "listen" || (provider == .opencode && kind == "permission")
+        return kind == "listen" || (provider.pluginWaitsForAnswers && kind == "permission")
     }
 
     static func decode(_ data: Data, now: Date, policy: ClaudeContentPolicy) -> Decoded? {
@@ -147,7 +148,7 @@ enum AgentHookMessage {
         case .gemini: decoded.events = gemini(hook, event, pid: pid, now: now, policy: policy)
         case .copilot: decoded.events = copilot(hook, event, pid: pid, now: now, policy: policy)
         case .cursor: decoded.events = cursor(hook, event, pid: pid, now: now, policy: policy)
-        case .opencode, .pi: plugin(provider, event, pid: pid, now: now, policy: policy, into: &decoded)
+        case .opencode, .pi, .openclaw: plugin(provider, event, pid: pid, now: now, policy: policy, into: &decoded)
         case .vibe:
             if hook == "proxy" {
                 vibeProxy(event, pid: pid, now: now, policy: policy, into: &decoded)
@@ -1116,10 +1117,11 @@ enum AgentHookMessage {
         return events
     }
 
-    // MARK: OpenCode and Pi
+    // MARK: OpenCode, Pi and OpenClaw
 
-    /// What the island's OpenCode plugin (AgentOpenCodePlugin.swift) and Pi
-    /// extension (AgentPiExtension.swift) write.
+    /// What the island's OpenCode plugin (AgentOpenCodePlugin.swift), Pi
+    /// extension (AgentPiExtension.swift) and OpenClaw plugin
+    /// (AgentOpenClawPlugin.swift) write.
     private static func plugin(_ provider: ClaudeSessionProvider, _ json: [String: Any], pid: Int32, now: Date,
                                policy: ClaudeContentPolicy, into decoded: inout Decoded) {
         let kind = json["kind"] as? String ?? ""
@@ -1155,7 +1157,7 @@ enum AgentHookMessage {
                                   started: nil))
             default: break
             }
-        case "permission" where provider == .opencode:
+        case "permission" where provider.pluginWaitsForAnswers:
             guard let request = text(json, "id") else { return }
             let tool = AgentHookTools.name(provider, json["permission"] as? String ?? "")
             let metadata = json["metadata"] as? [String: Any] ?? [:]
@@ -1292,6 +1294,8 @@ enum AgentHookTools {
         .cursor: ["Shell": "Bash", "Read": "Read", "Write": "Write", "Edit": "Edit", "Grep": "Grep", "Glob": "Glob",
                   "Task": "Task", "Delete": "Delete"],
         .pi: ["bash": "Bash", "read": "Read", "write": "Write", "edit": "Edit", "grep": "Grep", "find": "Glob", "ls": "LS"],
+        .openclaw: ["exec": "Bash", "process": "Bash", "read": "Read", "write": "Write", "edit": "Edit", "apply_patch": "Edit",
+                    "ls": "LS", "web_fetch": "WebFetch", "web_search": "WebSearch", "subagents": "Task"],
         // Vibe names a tool with its group, as `file_system.bash`; the last part is matched.
         .vibe: ["bash": "Bash", "process_start": "Bash", "read_file": "Read", "write_file": "Write", "search_replace": "Edit",
                 "edit_file": "Edit", "grep": "Grep", "glob": "Glob", "list_dir": "LS", "web_fetch": "WebFetch",

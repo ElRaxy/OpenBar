@@ -5,7 +5,8 @@ import CryptoKit
 import Foundation
 
 /// Puts the island's hooks into Gemini CLI, Copilot CLI, Cursor, Mistral
-/// Vibe, Devin CLI, Grok CLI, ZCode, Qwen Code, Factory Droid, Kimi Code and Kiro CLI, and its plugin into OpenCode and Pi, and takes them
+/// Vibe, Devin CLI, Grok CLI, ZCode, Qwen Code, Factory Droid, Kimi Code and Kiro CLI, and its plugin into OpenCode, Pi and
+/// OpenClaw, and takes them
 /// out again, only when the person presses Install or Remove. Where the
 /// agent keeps every hook in one file (Gemini's settings, Cursor's
 /// hooks.json, Vibe's hooks.toml, Devin's and ZCode's config.json, Qwen Code's settings.json) the island's entries
@@ -212,6 +213,7 @@ enum AgentHookInstaller {
         case .cline: return AgentCline.folder(home: home, environment: environment)
         case .kimi: return AgentKimi.folder(home: home, environment: environment)
         case .kiro: return AgentKiro.folder(home: home, environment: environment)
+        case .openclaw: return AgentOpenClaw.folder(home: home, environment: environment)
         case .codex:
             return environment["CODEX_HOME"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) }
                 ?? home.appending(path: ".codex")
@@ -232,6 +234,10 @@ enum AgentHookInstaller {
             // Pi's and Droid's commands have names other tools take too; their own folders say whose they are.
             if provider == .pi { return exists(home.appending(path: ".pi/agent").path) }
             if provider == .droid { return exists(AgentDroid.folder(home: home).path) }
+            return true
+        }
+        // OpenClaw's command can sit where Node's version manager put it; the folder its setup makes says it's there.
+        if provider == .openclaw, exists(AgentOpenClaw.config(home: home).path) {
             return true
         }
         let apps: [String]
@@ -474,6 +480,9 @@ enum AgentHookInstaller {
                 return qwenState(try ClaudeHookInstaller.read(url), socket: socket, bundle: bundle)
             case .droid:
                 return try AgentDroid.state(folder: url.deletingLastPathComponent(), socket: socket, bundle: bundle)
+            case .openclaw:
+                let folder = url.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+                return try AgentOpenClaw.state(folder: folder, config: AgentOpenClaw.config(home: home), socket: socket, bundle: bundle)
             case .kimi:
                 return AgentKimi.state(try vibeText(url), socket: socket, bundle: bundle)
             case .hermes:
@@ -563,6 +572,9 @@ enum AgentHookInstaller {
             try ClaudeHookInstaller.update(url) { qwenInstalling(into: $0, socket: socket, bundle: bundle) }
         case .droid:
             try AgentDroid.install(folder: url.deletingLastPathComponent(), socket: socket, bundle: bundle)
+        case .openclaw:
+            let folder = url.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            try AgentOpenClaw.install(folder: folder, config: AgentOpenClaw.config(home: home), socket: socket, bundle: bundle)
         case .kimi:
             // Hooks kept as `hooks = [...]` can't take tables beside them: left to the person.
             if let text = try vibeText(url), vibeInline(text) { throw Failure.unreadable }
@@ -614,6 +626,9 @@ enum AgentHookInstaller {
             try ClaudeHookInstaller.update(url) { antigravityRemoving(from: $0, bundle: bundle) }
         case .droid:
             try AgentDroid.remove(folder: url.deletingLastPathComponent(), bundle: bundle)
+        case .openclaw:
+            let folder = url.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            try AgentOpenClaw.remove(folder: folder, config: AgentOpenClaw.config(home: home), bundle: bundle)
         case .kimi:
             guard try ClaudeHookInstaller.contents(url) != nil else { return }
             try updateVibe(url) { text in text.flatMap { vibeRemoving($0, bundle: bundle) } }

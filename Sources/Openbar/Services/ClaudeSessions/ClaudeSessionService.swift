@@ -191,6 +191,8 @@ final class ClaudeSessionService: ObservableObject {
     /// Codex's terminal UIs by working folder, refreshed each tick, so Open
     /// and the host of a Codex session find its terminal.
     private var codexTerminals: [(pid: Int32, cwd: String)] = []
+    /// OpenClaw's terminal UIs, looked for every few ticks while its gateway reports (#316).
+    private var openclawTerminals: [Int32] = []
     /// Gemini CLI's, Copilot CLI's, OpenCode's and Cursor's sessions, from
     /// their hooks and plugin. Queue.
     private let hookAgents = AgentHookSessions()
@@ -2683,7 +2685,14 @@ final class ClaudeSessionService: ObservableObject {
         releaseAgents(now: now)
         endCancelledKiroTurns(now: now)
         let agentPids = Set(hookAgents.entries.values.map(\.pid))
-        hosts = hosts.filter { alive.contains($0.key) || codexPids.contains($0.key) || agentPids.contains($0.key) }
+        if !hookAgents.entries.values.contains(where: { $0.provider == .openclaw }) {
+            openclawTerminals = []
+        } else if ticks % Self.sideFilesEvery == 0 {
+            openclawTerminals = AgentOpenClaw.terminals()
+        }
+        let openclawPids = Set(openclawTerminals)
+        hosts = hosts.filter { alive.contains($0.key) || codexPids.contains($0.key) || agentPids.contains($0.key)
+            || openclawPids.contains($0.key) }
         for index in records.indices {
             let pid = records[index].pid
             // A background session has no terminal to find.
@@ -2909,8 +2918,15 @@ final class ClaudeSessionService: ObservableObject {
             codexSessions += remote.sessions
             codexEvents += remote.events
         }
+        let gateways = Set(hookAgents.entries.values.filter { $0.provider == .openclaw }.map(\.pid))
         let fromAgents = hookAgents.snapshot(now: now, previews: engine.policy.previews, host: { [self] pid in
             guard pid > 0 else { return .unknown }
+            // OpenClaw's sessions run in its gateway; its terminal UI is where they show (#316).
+            if gateways.contains(pid) {
+                guard let terminal = AgentOpenClaw.terminal(among: openclawTerminals) else { return .unknown }
+                if hosts[terminal] == nil { hosts[terminal] = ClaudeSessionHosts.host(of: terminal) }
+                return hosts[terminal] ?? .unknown
+            }
             if hosts[pid] == nil {
                 // ZCode's app runs its agent itself, so its window shows the session.
                 hosts[pid] = ClaudeSessionHosts.agentApp(of: pid).map { .app($0) } ?? ClaudeSessionHosts.host(of: pid)

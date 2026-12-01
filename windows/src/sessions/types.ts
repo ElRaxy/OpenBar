@@ -202,6 +202,8 @@ export type Provider =
   | "kimi"
   /** Amazon's Kiro CLI, heard through hooks in ~/.kiro/hooks; it asks in its own terminal (#238). */
   | "kiro"
+  /** OpenClaw, the personal agent (openclaw tui, its Control UI and chat apps), heard through a plugin of the island's own in its gateway, which answers its approvals and takes replies (#316). */
+  | "openclaw"
   /** A tool with Claude Code style hooks added on the Hooks page (#236): never one of the named agents. */
   | "custom";
 
@@ -225,6 +227,7 @@ export const PROVIDERS: readonly Provider[] = [
   "cline",
   "kimi",
   "kiro",
+  "openclaw",
 ];
 
 /** The agents that report through the island's hooks or plugin
@@ -246,6 +249,7 @@ export const HOOK_AGENTS = [
   "cline",
   "kimi",
   "kiro",
+  "openclaw",
 ] as const;
 export type HookAgent = (typeof HOOK_AGENTS)[number];
 
@@ -269,6 +273,7 @@ export const SHORT_NAMES: Readonly<Record<Provider, string>> = {
   cline: "Cline",
   kimi: "Kimi",
   kiro: "Kiro",
+  openclaw: "OpenClaw",
   custom: "Other tool",
 };
 
@@ -319,6 +324,7 @@ export const PROVIDER_NAMES: Readonly<Record<Provider, string>> = {
   cline: "Cline",
   kimi: "Kimi Code",
   kiro: "Kiro CLI",
+  openclaw: "OpenClaw",
   custom: "Other tool",
 };
 
@@ -481,6 +487,7 @@ export interface Counts {
   workingCline?: number;
   workingKimi?: number;
   workingKiro?: number;
+  workingOpenclaw?: number;
   /** Of `working`, the tools added on the Hooks page (#236). */
   workingCustom?: number;
   waiting: number;
@@ -570,6 +577,7 @@ export function workingOf(counts: Counts, provider: Provider): number {
     cline: counts.workingCline ?? 0,
     kimi: counts.workingKimi ?? 0,
     kiro: counts.workingKiro ?? 0,
+    openclaw: counts.workingOpenclaw ?? 0,
     custom: counts.workingCustom ?? 0,
   };
   if (provider === "claude") {

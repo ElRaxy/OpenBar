@@ -16,6 +16,7 @@ import {
   CLINE_TINT,
   KIMI_TINT,
   KIRO_TINT,
+  OPENCLAW_TINT,
   ZCODE_TINT,
 } from "./format";
 import { MARK_SCALE, markOf } from "./glyphs";
@@ -34,7 +35,7 @@ const counts = (working: number, others: Partial<Counts> = {}): Counts => ({
 describe("Gemini CLI, Copilot CLI, OpenCode and Cursor in Sessions", () => {
   it("counts each agent's work apart, Claude's being what no other claims", () => {
     const c = counts(4, { workingGemini: 1, workingOpencode: 2 });
-    expect(PROVIDERS.map((p) => workingOf(c, p))).toEqual([1, 0, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(PROVIDERS.map((p) => workingOf(c, p))).toEqual([1, 0, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     expect(workingOf(counts(1, { workingCursor: 5 }), "cursor")).toBe(1);
     expect(workingOf(counts(-1, { workingGemini: -3 }), "gemini")).toBe(0);
   });
@@ -102,7 +103,7 @@ describe("Google Antigravity in Sessions (#247)", () => {
     const c = counts(3, { workingAntigravity: 2 });
     expect(workingOf(c, "antigravity")).toBe(2);
     expect(workingOf(c, "claude")).toBe(1);
-    expect(HOOK_AGENTS.at(-9)).toBe("antigravity");
+    expect(HOOK_AGENTS.at(-10)).toBe("antigravity");
     expect(PROVIDER_NAMES.antigravity).toBe("Google Antigravity");
     expect(SHORT_NAMES.antigravity).toBe("Antigravity");
     expect(stripAgents(counts(2, { workingAntigravity: 1, workingDevin: 1 }))).toEqual(["devin", "antigravity"]);
@@ -144,8 +145,8 @@ describe("ZCode in Sessions (#245)", () => {
     const c = counts(3, { workingZcode: 2 });
     expect(workingOf(c, "zcode")).toBe(2);
     expect(workingOf(c, "claude")).toBe(1);
-    expect(HOOK_AGENTS.at(-7)).toBe("zcode");
-    expect(PROVIDERS.at(-7)).toBe("zcode");
+    expect(HOOK_AGENTS.at(-8)).toBe("zcode");
+    expect(PROVIDERS.at(-8)).toBe("zcode");
     expect(isHookAgent("zcode")).toBe(true);
     expect(PROVIDER_NAMES.zcode).toBe("ZCode");
     expect(SHORT_NAMES.zcode).toBe("ZCode");
@@ -168,8 +169,8 @@ describe("Hermes in Sessions (#244)", () => {
     const c = counts(3, { workingHermes: 2 });
     expect(workingOf(c, "hermes")).toBe(2);
     expect(workingOf(c, "claude")).toBe(1);
-    expect(HOOK_AGENTS.at(-6)).toBe("hermes");
-    expect(PROVIDERS.at(-6)).toBe("hermes");
+    expect(HOOK_AGENTS.at(-7)).toBe("hermes");
+    expect(PROVIDERS.at(-7)).toBe("hermes");
     expect(isHookAgent("hermes")).toBe(true);
     expect(PROVIDER_NAMES.hermes).toBe("Hermes");
     expect(SHORT_NAMES.hermes).toBe("Hermes");
@@ -191,8 +192,8 @@ describe("Qwen Code in Sessions (#239)", () => {
     const c = counts(3, { workingQwen: 2 });
     expect(workingOf(c, "qwen")).toBe(2);
     expect(workingOf(c, "claude")).toBe(1);
-    expect(HOOK_AGENTS.at(-5)).toBe("qwen");
-    expect(PROVIDERS.at(-5)).toBe("qwen");
+    expect(HOOK_AGENTS.at(-6)).toBe("qwen");
+    expect(PROVIDERS.at(-6)).toBe("qwen");
     expect(isHookAgent("qwen")).toBe(true);
     expect(PROVIDER_NAMES.qwen).toBe("Qwen Code");
     expect(SHORT_NAMES.qwen).toBe("Qwen");
@@ -215,8 +216,8 @@ describe("Factory Droid in Sessions (#242)", () => {
     const c = counts(3, { workingDroid: 2 });
     expect(workingOf(c, "droid")).toBe(2);
     expect(workingOf(c, "claude")).toBe(1);
-    expect(HOOK_AGENTS.at(-4)).toBe("droid");
-    expect(PROVIDERS.at(-4)).toBe("droid");
+    expect(HOOK_AGENTS.at(-5)).toBe("droid");
+    expect(PROVIDERS.at(-5)).toBe("droid");
     expect(isHookAgent("droid")).toBe(true);
     expect(PROVIDER_NAMES.droid).toBe("Factory Droid");
     expect(SHORT_NAMES.droid).toBe("Droid");
@@ -239,8 +240,8 @@ describe("Cline in Sessions (#241)", () => {
     const c = counts(3, { workingCline: 2 });
     expect(workingOf(c, "cline")).toBe(2);
     expect(workingOf(c, "claude")).toBe(1);
-    expect(HOOK_AGENTS.at(-3)).toBe("cline");
-    expect(PROVIDERS.at(-3)).toBe("cline");
+    expect(HOOK_AGENTS.at(-4)).toBe("cline");
+    expect(PROVIDERS.at(-4)).toBe("cline");
     expect(isHookAgent("cline")).toBe(true);
     expect(PROVIDER_NAMES.cline).toBe("Cline");
     expect(SHORT_NAMES.cline).toBe("Cline");
@@ -263,8 +264,8 @@ describe("Kimi Code in Sessions (#240)", () => {
     const c = counts(3, { workingKimi: 2 });
     expect(workingOf(c, "kimi")).toBe(2);
     expect(workingOf(c, "claude")).toBe(1);
-    expect(HOOK_AGENTS.at(-2)).toBe("kimi");
-    expect(PROVIDERS.at(-2)).toBe("kimi");
+    expect(HOOK_AGENTS.at(-3)).toBe("kimi");
+    expect(PROVIDERS.at(-3)).toBe("kimi");
     expect(isHookAgent("kimi")).toBe(true);
     expect(PROVIDER_NAMES.kimi).toBe("Kimi Code");
     expect(SHORT_NAMES.kimi).toBe("Kimi");
@@ -288,8 +289,8 @@ describe("Kiro CLI in Sessions (#238)", () => {
     const c = counts(3, { workingKiro: 2 });
     expect(workingOf(c, "kiro")).toBe(2);
     expect(workingOf(c, "claude")).toBe(1);
-    expect(HOOK_AGENTS.at(-1)).toBe("kiro");
-    expect(PROVIDERS.at(-1)).toBe("kiro");
+    expect(HOOK_AGENTS.at(-2)).toBe("kiro");
+    expect(PROVIDERS.at(-2)).toBe("kiro");
     expect(isHookAgent("kiro")).toBe(true);
     expect(PROVIDER_NAMES.kiro).toBe("Kiro CLI");
     expect(SHORT_NAMES.kiro).toBe("Kiro");
@@ -304,5 +305,29 @@ describe("Kiro CLI in Sessions (#238)", () => {
   it("sends what the island can't answer to Kiro CLI", () => {
     expect(S.answerIn("kiro")).toBe("Answer this one in Kiro CLI.");
     expect(S.replyPlaceholderFor("kiro")).toBe("Reply to Kiro CLI…");
+  });
+});
+
+describe("OpenClaw in Sessions (#316)", () => {
+  it("counts, names and draws it as itself", () => {
+    const c = counts(3, { workingOpenclaw: 2 });
+    expect(workingOf(c, "openclaw")).toBe(2);
+    expect(workingOf(c, "claude")).toBe(1);
+    expect(HOOK_AGENTS.at(-1)).toBe("openclaw");
+    expect(PROVIDERS.at(-1)).toBe("openclaw");
+    expect(isHookAgent("openclaw")).toBe(true);
+    expect(PROVIDER_NAMES.openclaw).toBe("OpenClaw");
+    expect(SHORT_NAMES.openclaw).toBe("OpenClaw");
+    expect(stripAgents(counts(2, { workingKiro: 1, workingOpenclaw: 1 }))).toEqual(["kiro", "openclaw"]);
+    expect(characterOf("openclaw")).toBe("openclaw");
+    expect(FAVOURED_SHELL.openclaw).toBe("coral");
+    expect(providerTint("openclaw")).toBe(OPENCLAW_TINT);
+    expect(markOf("openclaw")).not.toBe(markOf("kiro"));
+    expect(MARK_SCALE.openclaw).toBe(1.1);
+  });
+
+  it("names OpenClaw where an answer or a reply has to go there", () => {
+    expect(S.answerIn("openclaw")).toBe("Answer this one in OpenClaw.");
+    expect(S.replyPlaceholderFor("openclaw")).toBe("Reply to OpenClaw…");
   });
 });

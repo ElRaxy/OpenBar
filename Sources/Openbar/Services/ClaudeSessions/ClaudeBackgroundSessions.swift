@@ -1010,6 +1010,7 @@ enum AgentCLI {
         case .cline: return "cline"
         case .kimi: return "kimi"
         case .kiro: return "kiro-cli"
+        case .openclaw: return "openclaw"
         case .claude, .codex, .custom: return nil
         }
     }
@@ -1033,9 +1034,10 @@ enum AgentCLI {
 
     /// The arguments that open the agent's terminal UI with a first prompt
     /// already sent: `gemini -i`, `copilot -i`, `agy -i`, `qwen -i`, `opencode --prompt`,
-    /// `devin --`, `grok --`, `droid --`, `kiro-cli chat`, and `cursor-agent`, `pi` and `vibe` take it as it is.
+    /// `devin --`, `grok --`, `droid --`, `kiro-cli chat`, `openclaw tui --message`, and `cursor-agent`, `pi` and
+    /// `vibe` take it as it is. OpenClaw's terminal UI is `openclaw tui` even without one.
     static func startArguments(_ provider: ClaudeSessionProvider, prompt: String?) -> [String] {
-        guard let prompt, !prompt.isEmpty else { return [] }
+        guard let prompt, !prompt.isEmpty else { return provider == .openclaw ? ["tui"] : [] }
         switch provider {
         case .gemini, .copilot, .antigravity, .qwen: return ["-i", prompt]
         case .opencode: return ["--prompt", prompt]
@@ -1048,6 +1050,7 @@ enum AgentCLI {
         case .hermes: return ["chat", "-q", prompt]
         // `kiro-cli chat <question>` opens its terminal UI with the question as the first turn.
         case .kiro: return ["chat", prompt]
+        case .openclaw: return ["tui", "--message", prompt]
         case .zcode, .kimi, .claude, .codex, .custom: return []
         }
     }

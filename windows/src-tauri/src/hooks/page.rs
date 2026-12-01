@@ -1248,6 +1248,7 @@ pub fn display_name(provider: Provider) -> &'static str {
         Provider::Cline => "Cline",
         Provider::Kimi => "Kimi Code",
         Provider::Kiro => "Kiro CLI",
+        Provider::Openclaw => "OpenClaw",
         Provider::Custom => "Other tool",
     }
 }

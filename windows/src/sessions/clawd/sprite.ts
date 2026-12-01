@@ -949,6 +949,12 @@ const LEGS: Readonly<Record<Character, readonly (readonly [number, boolean])[]>>
     [8, false],
     [9, false],
   ],
+  openclaw: [
+    [3, true],
+    [5, true],
+    [7, false],
+    [9, false],
+  ],
 };
 
 // MARK: The other agents' figures (NotchClawdSprite.swift)
@@ -1134,6 +1140,19 @@ export const KIRO_BODY = [
   "CC.CCC.CCC.CC",
 ];
 
+/** OpenClaw's figure: its mark's lobster, round in the shell and narrowing to
+ * its tail, its feelers curling up. */
+export const OPENCLAW_BODY = [
+  "...CCCCCCC...",
+  "..CCCCCCCCC..",
+  ".CCCCCCCCCCC.",
+  ".CCCCCCCCCCC.",
+  ".CCCCCCCCCCC.",
+  "..CCCCCCCCC..",
+  "...CCCCCCC...",
+  "....cc.cc....",
+];
+
 export const QWEN_BODY = [
   "...CCCCCCC...",
   "..CCCCCCCCC..",
@@ -1258,6 +1277,12 @@ function compose(
   } else if (character === "kiro") {
     put(s(0, 0, KIRO_BODY));
     CODEX_ARM_STAMPS[p.arms].forEach((stamp) => put(stamp));
+  } else if (character === "openclaw") {
+    // The feelers go first, so a hat simply covers them; the claws are Clawd's arms.
+    put(s(1, -3, ["A..", ".A.", "..c"]));
+    put(s(9, -3, ["..A", ".A.", "c.."]));
+    put(s(0, 0, OPENCLAW_BODY));
+    ARM_STAMPS[p.arms].forEach((stamp) => put(stamp));
   } else {
     put(s(0, 0, BODY_ROWS));
     ARM_STAMPS[p.arms].forEach((stamp) => put(stamp));
