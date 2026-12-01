@@ -68,7 +68,9 @@
 **Mac** (Apple Silicon, macOS 14 or later), with Homebrew:
 
 ```sh
-brew install --cask mf-deev/openbar/openbar
+brew tap wrr-studio/openbar
+brew trust wrr-studio/openbar
+brew install --cask wrr-studio/openbar/openbar
 ```
 
 Or get the DMG from the [latest Mac release](https://github.com/wrr-studio/OpenBar/releases?q=Mac&expanded=true) and drag Openbar to Applications. It isn't notarized yet, so the first time choose **Open Anyway** in System Settings › Privacy & Security.
