@@ -168,7 +168,13 @@ export function useIslandContextMenu() {
       if (!opened.current) previousHeld.current = useIsland.getState().held;
       opened.current = true;
       useIsland.getState().setHeld(true);
-      setAnchor({ x: event.clientX, y: event.clientY });
+      // On the taskbar the menu opens above the bar, as the system's own menus do.
+      const widget = (event.target as Element).closest(".tb-widget");
+      setAnchor({
+        x: event.clientX,
+        y: event.clientY,
+        above: widget ? widget.getBoundingClientRect().top - 4 : undefined,
+      });
     },
     menu:
       anchor && enabled ? (
