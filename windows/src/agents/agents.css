@@ -45,7 +45,7 @@
   color: rgba(255, 255, 255, 0.55);
 }
 
-/* Card chrome: padding 12 × 10 on the control surface, radius 18. */
+/* Card chrome: padding 12 × 10, radius 18, a faint fill inside a hairline that brightens on hover. */
 .ag-card {
   box-sizing: border-box;
   display: flex;
@@ -56,6 +56,257 @@
   border-radius: 18px;
   overflow: hidden;
   color: #fff;
+  background: rgba(255, 255, 255, 0.028);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  transition:
+    box-shadow 0.2s ease-out,
+    background-color 0.2s ease-out;
+}
+
+.ag-card:hover {
+  background: rgba(255, 255, 255, 0.045);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.17);
+}
+
+/* Cards come in one after another as the page opens: up, unblurred and to full size. */
+.ag-enter {
+  height: 100%;
+  animation: ag-enter 0.56s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--ag-i, 0) * 55ms);
+}
+
+@keyframes ag-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+/* MARK: Usage cards (NotchAgentUsageCard) */
+
+.ag-card.ag-usage {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 13px 12px 12px;
+  container-type: inline-size;
+}
+
+.ag-u-gauge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  transition: opacity 0.3s ease-out;
+}
+
+.ag-u-ring {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+
+.ag-u-ring > svg {
+  position: absolute;
+  inset: 0;
+}
+
+.ag-u-arc {
+  transition:
+    stroke-dashoffset 1.1s cubic-bezier(0.22, 1, 0.36, 1),
+    stroke 0.4s ease-out,
+    opacity 0.2s ease-out;
+}
+
+.ag-u-sphere {
+  display: block;
+}
+
+.ag-u-share {
+  font-size: 19px;
+  font-weight: 650;
+  line-height: 1;
+  letter-spacing: -0.2px;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+}
+
+.ag-u-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  align-self: stretch;
+  justify-content: center;
+}
+
+.ag-u-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 20px;
+  flex: none;
+}
+
+.ag-u-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+
+.ag-u-title {
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.1px;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.ag-u-accessory {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  margin-left: auto;
+  padding-left: 2px;
+  flex: none;
+}
+
+/* The plan's chip only where the title still has its room. */
+.ag-u-plan {
+  display: inline-flex;
+}
+
+@container (max-width: 290px) {
+  .ag-u-plan {
+    display: none;
+  }
+}
+
+.ag-u-reset-short {
+  display: none;
+}
+
+/* Narrow cards drop the clock first, then the weekday. */
+@container (max-width: 232px) {
+  .ag-u-reset > svg {
+    display: none;
+  }
+}
+
+@container (max-width: 206px) {
+  .ag-u-reset-long {
+    display: none;
+  }
+  .ag-u-reset-short {
+    display: inline;
+  }
+}
+
+.ag-u-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: opacity 0.3s ease-out;
+}
+
+.ag-u-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ag-u-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 14px;
+}
+
+.ag-u-label {
+  font-size: 11px;
+  font-weight: 550;
+  color: rgba(255, 255, 255, 0.92);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.ag-u-reset {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  flex: none;
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.62);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.ag-u-reset > svg {
+  opacity: 0.85;
+}
+
+.ag-u-bar {
+  position: relative;
+  display: block;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.ag-u-bar-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 999px;
+  transition:
+    width 1s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.4s ease-out;
+}
+
+.ag-u-bar-pace {
+  position: absolute;
+  top: -2px;
+  width: 1.5px;
+  height: 9px;
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.7);
+}
+
+.ag-u-used {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.78);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ag-enter {
+    animation: none;
+  }
+  .ag-u-arc,
+  .ag-u-bar-fill {
+    transition: none;
+  }
 }
 
 .ag-header {

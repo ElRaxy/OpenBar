@@ -115,10 +115,13 @@ export function AgentsPage({ width, height }: PageProps) {
 
   return (
     <div className="ag-page" style={{ height, overflowY: contentHeight(rows) > height + 0.5 ? "auto" : "hidden" }}>
-      {rows.map((row) => (
+      {rows.map((row, r) => (
         <div key={row[0]!.id} className="ag-row" style={{ height: rowHeight(row), gap: SPACING }}>
-          {row.map((tile) => (
-            <TileView key={tile.id} tile={tile} providers={providers} period={period} display={display} now={now} />
+          {row.map((tile, c) => (
+            // Cards come in row by row, left to right, as the page opens.
+            <div key={tile.id} className="ag-enter" style={{ ["--ag-i" as string]: r * 2 + c }}>
+              <TileView tile={tile} providers={providers} period={period} display={display} now={now} />
+            </div>
           ))}
         </div>
       ))}
