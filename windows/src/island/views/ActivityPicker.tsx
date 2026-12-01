@@ -222,7 +222,6 @@ export function ActivityPicker({
                     className={`n-activity-choice${id === selected ? " is-selected" : ""}`}
                     aria-pressed={id === selected}
                     aria-label={label}
-                    title={label}
                     ref={(element) => {
                       if (element) buttons.current.set(id, element);
                       else buttons.current.delete(id);
