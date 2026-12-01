@@ -93,6 +93,8 @@ if (!inTauri && new URLSearchParams(location.search).has("agents")) {
     ([demo, store, island]) => {
       store.useAgents.getState().receive(demo.demoSnapshot(Date.now(), accounts));
       if (new URLSearchParams(location.search).has("open")) island.useIsland.getState().open("agents");
+      // Recordings open and close the page again from the console.
+      Object.assign(window, { openbarIsland: island.useIsland });
     },
   );
 }

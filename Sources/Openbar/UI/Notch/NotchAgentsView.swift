@@ -316,7 +316,7 @@ struct NotchAgentLimitsCard: View {
         }
         return HStack(spacing: 5) {
             if let account {
-                titleView
+                titleView.layoutPriority(1)
                 Spacer(minLength: 2)
                 if let plan = account.plan {
                     ViewThatFits(in: .horizontal) {
