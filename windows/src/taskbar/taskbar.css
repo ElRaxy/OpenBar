@@ -36,12 +36,14 @@
 .tb-icon > * {
   grid-area: 1 / 1;
 }
-/* Several makes of agent: their marks overlap on small dark discs. */
+/* Several makes of agent: their marks side by side, each on its own small
+   dark disc, so none covers another. */
 .tb-icon.is-stack {
   width: auto;
 }
 .tb-stack {
   display: flex;
+  gap: 3px;
 }
 .tb-stack-mark {
   width: 20px;
@@ -50,11 +52,6 @@
   place-items: center;
   border-radius: 50%;
   background: #2b2b2b;
-  /* The taskbar's own colour, so the marks read as cut out of each other. */
-  box-shadow: 0 0 0 1.5px #202020;
-}
-.tb-stack-mark + .tb-stack-mark {
-  margin-left: -9px;
 }
 .tb-icon.is-stack .tb-halo {
   justify-self: start;
@@ -324,10 +321,8 @@
 /* A light taskbar. Windows can pair a dark taskbar with light apps (and the
    other way round), so this follows the taskbar's own theme, not the page's
    prefers-color-scheme (TaskbarMode.tsx). */
-/* The discs stay dark: several marks (Grok, Cursor) are drawn white. */
-.tb-widget.is-light .tb-stack-mark {
-  box-shadow: 0 0 0 1.5px #eeeeee;
-}
+/* The discs stay dark on a light taskbar: several marks (Grok, Cursor) are
+   drawn white. */
 /* Darker amber and green keep their contrast on the light taskbar. */
 .tb-widget.is-light.is-waiting .tb-music-title,
 .tb-widget.is-light.is-waiting .tb-label {

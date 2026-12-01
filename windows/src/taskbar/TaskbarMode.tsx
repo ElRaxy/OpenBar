@@ -57,6 +57,9 @@ function useAppsLight() {
   return light;
 }
 
+/** Each further mark of several agents' makes: a 20 px disc and a 3 px gap. */
+const STACK_STEP = 23;
+
 /** Room above the chooser's strip, which on the island sits against the screen edge. */
 const PICKER_TOP = 8;
 /** The chooser strip's thickness in the panel, the Mac's compact strip. */
@@ -237,14 +240,16 @@ export function TaskbarMode({
       : // A second line needs room to be read: at least 160 px.
         Math.max(
           subtitle ? 160 : 0,
-          46 + (brands.length > 1 ? 9 * (brands.length - 1) + 2 : 0) + Math.max(textWidth, Math.min(artistWidth, 220)),
+          46 +
+            (brands.length > 1 ? STACK_STEP * (brands.length - 1) : 0) +
+            Math.max(textWidth, Math.min(artistWidth, 220)),
         ),
   );
   const availableWidth = Math.min(preferred, Math.max(0, room - 12));
   const compact = availableWidth < 90;
   const width = compact ? 40 : availableWidth;
   // Too tight for "2 waiting": the count alone beside the marks.
-  const stackRoom = brands.length > 1 && !compact ? 9 * (brands.length - 1) + 2 : 0;
+  const stackRoom = brands.length > 1 && !compact ? STACK_STEP * (brands.length - 1) : 0;
   const shortLabel =
     (shown.kind === "waiting" || shown.kind === "sessions") &&
     !compact &&
