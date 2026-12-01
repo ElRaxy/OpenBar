@@ -883,14 +883,24 @@ export async function checkIslandPosition({ send, evaluate, base }) {
       button: "left",
       clickCount: 1,
     });
+    // A choice only switches the strip, as on the Mac; the strip opens its page.
+    const picked = await evaluate(`(async()=>{const {useIsland}=await import('/src/island/store.ts');
+      await new Promise(r=>setTimeout(r,240));
+      return {expanded:useIsland.getState().expanded,picked:useIsland.getState().pickedActivity};
+    })()`);
+    assert(
+      !picked.expanded && picked.picked === id,
+      `Side activity button must only switch the strip to ${id}: ${JSON.stringify(picked)}`,
+    );
     const opened = await evaluate(`(async()=>{const {useIsland}=await import('/src/island/store.ts');
+      document.querySelector('.n-activity-picker-strip :is(button,[role=button])').click();
       await new Promise(r=>setTimeout(r,240));
       return {expanded:useIsland.getState().expanded,selected:useIsland.getState().selected,
         picked:useIsland.getState().pickedActivity,landscape:(()=>{const r=document.querySelector('.island-frame').getBoundingClientRect();return !!document.querySelector('.n-expanded')&&r.width>r.height})()};
     })()`);
     assert(
       opened.expanded && opened.selected === id && opened.picked === id && opened.landscape,
-      `Side activity button did not open ${id}: ${JSON.stringify(opened)}`,
+      `Side activity strip did not open ${id}: ${JSON.stringify(opened)}`,
     );
   }
   const liveSessionsSide = await evaluate(`(async()=>{

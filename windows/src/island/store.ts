@@ -174,6 +174,19 @@ let hoverTimer: ReturnType<typeof setTimeout> | undefined;
 let exitTimer: ReturnType<typeof setTimeout> | undefined;
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
+/** Opens the activity choices on the strip that shows now, keeping the pointer's island where it is. */
+function showChoices() {
+  const s = useIsland.getState();
+  const choices = compactActivities(s);
+  const shown = visibleActivity(s);
+  useIsland.setState({
+    activityPickerOpen: true,
+    pickedActivity: shown && choices.includes(shown) ? shown : (choices[0] ?? null),
+    peeking: false,
+    hoverEmphasized: false,
+  });
+}
+
 function clearHoverTimers() {
   clearTimeout(hoverTimer);
   clearTimeout(exitTimer);
@@ -420,8 +433,10 @@ export const useIsland = create<IslandState>()((set, get) => ({
     if (s.hoverSuppressed) return;
     if (s.attentionFullscreen) return;
     if (showsActivityPicker(get())) return;
+    // Two or more live activities: the pointer on the island shows the
+    // choices at once, as on the Mac (NotchService.showsCompactActivityPicker).
     if (!s.notice && compactActivities(get()).length > 1) {
-      set({ hoverEmphasized: true });
+      showChoices();
       return;
     }
     if (!s.autoPresentAllowed && visibleActivity(s) === "sessions") return;
@@ -439,7 +454,7 @@ export const useIsland = create<IslandState>()((set, get) => ({
       if (!now.inside || now.expanded || now.dropHint || now.held) return;
       if (showsActivityPicker(now)) return;
       if (!now.notice && compactActivities(now).length > 1) {
-        set({ hoverEmphasized: true });
+        showChoices();
         return;
       }
       if (now.attentionFullscreen || (!now.autoPresentAllowed && visibleActivity(now) === "sessions")) return;

@@ -24,31 +24,19 @@ export async function checkActivityPicker({ send, evaluate, base }) {
   const restingSize = await evaluate(
     `(()=>{const r=document.querySelector('.island-frame').getBoundingClientRect();return[r.width,r.height]})()`,
   );
+  // As on the Mac, the pointer on the island shows the choices; no click is needed.
   await evaluate(`island.getState().pointerEnter()`);
   await frames();
-  assert.equal(
-    await evaluate(`document.querySelectorAll('.n-activity-choice').length`),
-    0,
-    "Hover must not reveal choices",
-  );
-  const hoverSize = await evaluate(
-    `(()=>{const r=document.querySelector('.island-frame').getBoundingClientRect();return[r.width,r.height]})()`,
-  );
-  assert(
-    Math.abs(hoverSize[0] / restingSize[0] - 1.03) < 0.001 && Math.abs(hoverSize[1] / restingSize[1] - 1.03) < 0.001,
-    "Hover should grow the strip by only 3%",
-  );
-  await evaluate(`document.querySelector('.s-strip').click()`);
-  await frames();
   assert.equal(await evaluate(`island.getState().expanded`), false);
-  assert.deepEqual(await evaluate(`[...document.querySelectorAll('.n-activity-choice')].map(e=>e.textContent)`), [
-    "Sessions",
-    "Music",
-  ]);
+  assert.deepEqual(
+    await evaluate(`[...document.querySelectorAll('.n-activity-choice')].map(e=>e.textContent)`),
+    ["Sessions", "Music"],
+    "Hover must reveal the choices",
+  );
   const sizeBefore = await evaluate(
     `(()=>{const r=document.querySelector('.island-frame').getBoundingClientRect();return[r.width,r.height]})()`,
   );
-  // The arrow keys only choose the strip; a click opens the page (checked below).
+  // The arrow keys and a click on a choice only choose the strip; the strip opens the page (checked below).
   await evaluate(`document.querySelector('.n-activity-choice[aria-label="Sessions"]').focus()`);
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowRight", code: "ArrowRight" });
   await frames();
@@ -105,8 +93,14 @@ export async function checkActivityPicker({ send, evaluate, base }) {
     "Closing ran the resize twice",
   );
   assert.equal(await evaluate(`document.querySelectorAll('.n-activity-picker').length`), 0);
+  // With one live activity there is nothing to choose: hover only grows the strip a little.
   for (const activity of ["music", "sessions"]) {
-    await evaluate(`island.setState({pickedActivity:${JSON.stringify(activity)}})`);
+    await evaluate(
+      activity === "music"
+        ? `sessions.getState().receive({...demoSessions(),sessions:[],counts:{working:0,workingCodex:0,waiting:0,finished:0}});music.getState().receive(demoMusic())`
+        : // Working sessions only: a waiting one would open the island by itself.
+          `music.setState({playback:null});const d=demoSessions();sessions.getState().receive({...d,sessions:d.sessions.filter(x=>!x.permission&&!x.phase.startsWith('waiting')),counts:{working:2,workingCodex:1,waiting:0,finished:0}})`,
+    );
     await new Promise((r) => setTimeout(r, 250));
     const hover = await evaluate(`(async()=>{
       const samples=[];
@@ -134,6 +128,15 @@ export async function checkActivityPicker({ send, evaluate, base }) {
     await new Promise((r) => setTimeout(r, 600));
   }
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  // A waiting session coming back would open the island by itself; keep it closed meanwhile.
+  await evaluate(
+    `island.setState({autoPresentAllowed:false});music.getState().receive(demoMusic());sessions.getState().receive(demoSessions())`,
+  );
+  await new Promise((r) => setTimeout(r, 400));
+  await evaluate(
+    `island.getState().collapse();island.getState().pointerExit();island.setState({notice:null,activityPickerOpen:false,autoPresentAllowed:true})`,
+  );
+  await frames();
   await evaluate(`island.getState().activateActivity('music')`);
   await frames();
   await evaluate(`document.querySelector('.n-activity-picker-header .m-strip').click()`);
@@ -177,8 +180,8 @@ export async function checkActivityPicker({ send, evaluate, base }) {
   await evaluate(
     `(async()=>{const{useDownloads}=await import('/src/downloads/Downloads.tsx');useDownloads.setState({items:[]})})()`,
   );
-  // On every edge a choice answers its click by opening its page, and an
-  // upright side strip is as tall as its readings, which grow with the hover.
+  // On every edge hover shows the choices, a choice only switches the strip
+  // and the strip opens its page; an upright side strip is as tall as its readings.
   for (const [edge, position] of [
     ["top", { x: 0.5, y: 0 }],
     ["bottom", { x: 0.5, y: 1 }],
@@ -198,29 +201,34 @@ export async function checkActivityPicker({ send, evaluate, base }) {
       })()`);
       assert(fit.inside, `${edge}: the upright strip's readings leave it`);
       assert(fit.slack < 24, `${edge}: the upright strip is taller than what it shows (${JSON.stringify(fit)})`);
-      await evaluate(`island.getState().pointerEnter()`);
-      await new Promise((r) => setTimeout(r, 300));
-      await frames();
-      const scale = await evaluate(
-        `new DOMMatrixReadOnly(getComputedStyle(document.querySelector('.n-activity-picker-strip').firstElementChild).transform).a`,
-      );
-      assert(scale > 1.01, `${edge}: hover grew the island but not its icons (${scale})`);
-      await evaluate(`document.querySelector('.n-activity-picker-header').click()`);
-    } else {
-      await evaluate(`island.getState().pointerEnter();island.getState().clickClosed()`);
     }
+    await evaluate(`island.getState().pointerEnter()`);
     await new Promise((r) => setTimeout(r, 300));
     await frames();
+    assert.equal(
+      await evaluate(`document.querySelectorAll('.n-activity-choice').length`),
+      2,
+      `${edge}: hover did not show the choices`,
+    );
     await evaluate(`document.querySelector('.n-activity-choice[aria-label="Music"]').click()`);
+    await new Promise((r) => setTimeout(r, 150));
+    await frames();
+    assert(
+      await evaluate(
+        `!island.getState().expanded && island.getState().pickedActivity==='music' && !!document.querySelector('.n-activity-picker-header .m-strip') && document.querySelectorAll('.n-activity-choice').length===2`,
+      ),
+      `${edge}: a choice must only switch the strip`,
+    );
+    await evaluate(`document.querySelector('.n-activity-picker-header .m-strip').click()`);
     await frames();
     assert(
       await evaluate(`island.getState().expanded && island.getState().selected==='music'`),
-      `${edge}: a choice did not open its page`,
+      `${edge}: the strip did not open its page`,
     );
     await evaluate(`island.getState().collapse();island.getState().pointerExit()`);
     await frames();
   }
   console.log(
-    "Activity picker passed: real music and Codex/Claude sessions, first click chooser, stable size, selection and keyboard, full page opening, paused music, 12 contour variants, third live activity, Escape, a choice opens its page on every edge, upright strips fit their readings and grow on hover. Screenshot: build/activity-picker.png",
+    "Activity picker passed: real music and Codex/Claude sessions, choices on hover, stable size, selection and keyboard, full page opening, paused music, 12 contour variants, third live activity, Escape, on every edge a choice switches the strip and the strip opens its page, upright strips fit their readings. Screenshot: build/activity-picker.png",
   );
 }
