@@ -216,12 +216,19 @@ enum AgentOpenClaw {
         var pids = [Int32](repeating: 0, count: Int(count) + 32)
         let filled = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<Int32>.size))
         guard filled > 0 else { return [] }
-        return pids.prefix(Int(filled)).filter { pid in
+        let found = pids.prefix(Int(filled)).filter { pid in
             guard pid > 1 else { return false }
             var name = [CChar](repeating: 0, count: 2 * Int(MAXCOMLEN) + 1)
             guard proc_name(pid, &name, UInt32(name.count)) > 0, String(cString: name).hasPrefix("node") else { return false }
             return title(of: pid) == "openclaw" && ClaudeSessionHosts.tty(of: pid) != nil
         }
+        return firstOfChains(Array(found), parent: AgentHookProcess.parent(of:))
+    }
+
+    /// `openclaw` may start itself again under the first process: one
+    /// terminal UI is then a chain of them, and only its first counts.
+    static func firstOfChains(_ found: [Int32], parent: (Int32) -> Int32?) -> [Int32] {
+        found.filter { pid in parent(pid).map { !found.contains($0) } ?? true }.sorted()
     }
 
     /// The terminal UI that shows the gateway's sessions: the only one

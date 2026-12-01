@@ -274,17 +274,32 @@ pub fn is_terminal(command_line: &str) -> bool {
     runs_openclaw && words.any(|w| w == "tui" || w == "terminal")
 }
 
-/// OpenClaw's terminal UIs running now.
+/// OpenClaw's terminal UIs running now. On Windows `openclaw` starts itself
+/// again under the first process with the same arguments, so one terminal
+/// UI is a chain of them: only the first of each counts.
 pub fn terminals() -> Vec<u32> {
     let image = if cfg!(windows) { "node.exe" } else { "node" };
-    let mut found: Vec<u32> = crate::hosts::process::pids_named(image)
+    let found: Vec<u32> = crate::hosts::process::pids_named(image)
         .into_iter()
         .filter(|&pid| {
             crate::hosts::process::metadata(pid).is_some_and(|m| is_terminal(&m.command_line))
         })
         .collect();
-    found.sort_unstable();
-    found
+    let parent = |pid: u32| {
+        crate::hosts::process::ancestors(pid).and_then(|chain| chain.get(1).map(|e| e.pid))
+    };
+    first_of_chains(&found, parent)
+}
+
+/// The processes in `found` whose parent is not one of them, in order.
+pub fn first_of_chains(found: &[u32], parent: impl Fn(u32) -> Option<u32>) -> Vec<u32> {
+    let mut first: Vec<u32> = found
+        .iter()
+        .copied()
+        .filter(|&pid| parent(pid).is_none_or(|up| !found.contains(&up)))
+        .collect();
+    first.sort_unstable();
+    first
 }
 
 /// The terminal UI that shows the gateway's sessions: the only one running.
@@ -315,6 +330,18 @@ mod tests {
         assert_eq!(terminal(&[7]), Some(7));
         assert_eq!(terminal(&[7, 8]), None);
         assert_eq!(terminal(&[]), None);
+        // Windows: the shim's node, then the one it started again, then its child.
+        let parents = |pid: u32| match pid {
+            8508 => Some(2660),
+            8296 => Some(8508),
+            2660 => Some(196),
+            _ => None,
+        };
+        assert_eq!(first_of_chains(&[2660, 8508, 8296], parents), vec![2660]);
+        assert_eq!(
+            first_of_chains(&[2660, 8508, 9000], parents),
+            vec![2660, 9000]
+        );
     }
 
     #[test]

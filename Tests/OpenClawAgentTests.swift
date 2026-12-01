@@ -166,6 +166,9 @@ enum OpenClawAgentTests {
         suite.expect(AgentOpenClaw.terminal(among: [42]) == 42 && AgentOpenClaw.terminal(among: [42, 43]) == nil
                      && AgentOpenClaw.terminal(among: []) == nil,
                      "the only terminal UI shows the gateway's sessions; with several none is guessed")
+        let parents: [Int32: Int32] = [8508: 2660, 8296: 8508, 2660: 196]
+        suite.expect(AgentOpenClaw.firstOfChains([8296, 2660, 8508], parent: { parents[$0] }) == [2660],
+                     "a terminal UI that started itself again counts once")
         let home = URL(fileURLWithPath: "/Users/someone")
         suite.expect(AgentHookInstaller.isPresent(.openclaw, home: home, path: nil, isExecutable: { _ in false },
                                                   exists: { $0.hasSuffix(".openclaw/openclaw.json") })
