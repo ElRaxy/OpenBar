@@ -75,7 +75,9 @@ export async function checkSideFit({ send, evaluate, base }) {
   await mkdir(resolve("../build"), { recursive: true });
   let checked = 0;
   const failures = [];
-  for (const scene of SCENES) {
+  // SIDE_FIT_SCENES=one,music runs only those scenes; =none only the width and hover check.
+  const only = process.env.SIDE_FIT_SCENES?.split(",");
+  for (const scene of SCENES.filter((s) => !only || only.includes(s.key))) {
     await send("Page.navigate", { url: `${base}island.html?${scene.query}` });
     for (let i = 0; i < 100; i++) {
       if (await evaluate(`!!document.querySelector('.island-frame')`).catch(() => false)) break;
@@ -167,7 +169,55 @@ export async function checkSideFit({ send, evaluate, base }) {
     }
   }
   assert.equal(failures.length, 0, `Side strips come too close to their outline:\n${failures.slice(0, 20).join("\n")}`);
+  await checkWidthAndHover({ send, evaluate, base });
   console.log(
     `Side fit passed: ${checked} strips (${SCENES.length} scenes × both side edges, notch and capsule, 4 scales, every Notch fit, ears, roundness and Capsule fit) keep ${MARGIN} px from their outline and from each other.`,
+  );
+}
+
+/** Notch fit's width lengthens a side strip (it must not only move it), and the pointer swells it a little. */
+async function checkWidthAndHover({ send, evaluate, base }) {
+  await send("Page.navigate", { url: `${base}island.html?sessions` });
+  for (let i = 0; i < 100; i++) {
+    if (await evaluate(`!!document.querySelector('.island-frame')`).catch(() => false)) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  const result = await evaluate(`(async () => {
+    const {useIsland}=await import('/src/island/store.ts');
+    const demo=await import('/src/sessions/demo.ts'); const {useSessions}=await import('/src/sessions/store.ts');
+    const t=Date.now()/1000; const tpl=demo.demoSnapshot().sessions[0];
+    const sessions=['claude','gemini'].map((provider,i)=>({...tpl,id:'w'+i,provider,phase:'runningTool',permission:undefined,phaseSince:t-60}));
+    useSessions.getState().receive({sessions,counts:{waiting:0,working:2,workingGemini:1,finished:0},previews:true,hooksInstalled:true});
+    const frame=document.querySelector('.island-frame');
+    const settle=async()=>{ let last='', r; for (let i=0;i<60;i++){ await new Promise(requestAnimationFrame); r=frame.getBoundingClientRect();
+      const k=[r.width,r.height].map(Math.round).join(); if (k===last && i>3) break; last=k; } return {width:r.width,height:r.height}; };
+    const out={lengths:[],hover:{}};
+    for (const notchWidth of [120,235,400]) {
+      useIsland.setState(s=>({expanded:false,notice:null,hoverEmphasized:false,activityPickerOpen:false,
+        settings:{...s.settings,silhouette:'notch',position:{x:1,y:0.5},notchWidth,notchHeight:24}}));
+      out.lengths.push({notchWidth, ...(await settle())});
+    }
+    useIsland.setState({hoverEmphasized:false}); out.hover.rest=await settle();
+    useIsland.setState({hoverEmphasized:true}); out.hover.over=await settle();
+    useIsland.setState({hoverEmphasized:false});
+    return out;
+  })()`);
+  for (const [i, l] of result.lengths.entries()) {
+    assert(
+      l.height >= l.notchWidth - 1,
+      `Notch fit width ${l.notchWidth} did not set the side strip's length: ${JSON.stringify(l)}`,
+    );
+    if (i)
+      assert(
+        l.height > result.lengths[i - 1].height,
+        `A wider notch did not lengthen the side strip: ${JSON.stringify(result.lengths)}`,
+      );
+  }
+  assert(
+    result.hover.over.height > result.hover.rest.height + 1 && result.hover.over.width >= result.hover.rest.width,
+    `The side strip did not swell under the pointer: ${JSON.stringify(result.hover)}`,
+  );
+  console.log(
+    `Side strip length follows Notch fit width (${result.lengths.map((l) => Math.round(l.height)).join(" < ")} px) and swells on hover.`,
   );
 }

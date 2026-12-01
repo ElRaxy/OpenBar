@@ -131,7 +131,6 @@ void initializeLocalization().then(() => {
     <React.StrictMode>
       {dev?.has("clawd") ? (
         <ClawdPreview />
-
       ) : (
         <>
           {dev?.has("desktop") ? <DevDesktop /> : null}

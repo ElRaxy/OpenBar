@@ -10,7 +10,7 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } fro
 import { bridge, inTauri } from "../shared/bridge";
 import { roomHeight } from "./room";
 import { constrainIslandPosition, insetUsableEdge, islandEdge, placeIsland, usableDisplayArea } from "./placement";
-import { activitySize, alongInset, outlineGeometry, restingSize, stripEnds } from "./geometry";
+import { activitySize, alongInset, hoverPulse, outlineGeometry, restingSize, stripEnds } from "./geometry";
 import { arrivalTime, type Size } from "./motion";
 import { MODULES } from "./modules";
 import { closeTopLayer } from "./pageLayer";
@@ -286,12 +286,17 @@ export function Island() {
     const workWidth = usable.right - usable.left;
     const work = { width: workWidth, height: workHeight };
     switch (shown.kind) {
-      case "resting":
-        shown = { ...shown, size: fitPortraitSize(restingSideSize(geometry, idleContent, shown.size), work) };
+      case "resting": {
+        const resting = restingSize(geometry, idleContent !== "none" || mascotShown);
+        shown = { ...shown, size: fitPortraitSize(restingSideSize(geometry, idleContent, resting), work) };
+        // The pointer on the closed island swells it a little, upright as well (hoverPulse).
+        if (state.hoverEmphasized) shown = { ...shown, size: hoverPulse(geometry, shown.size) };
         break;
+      }
       case "activity": {
         const activity = visibleActivity(state);
         if (activity) shown = { ...shown, size: portraitActivitySize(shown.size, work, activity, geometry) };
+        if (activity && state.hoverEmphasized) shown = { ...shown, size: hoverPulse(geometry, shown.size) };
         break;
       }
       case "picker":

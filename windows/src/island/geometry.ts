@@ -224,12 +224,18 @@ export function sideFrame(geometry: Geometry, size: Size): SideFrame {
   };
 }
 
-/** An upright strip: as thick as the geometry's strip, as long as `contentLength` with room at both ends. */
+/**
+ * An upright strip: as thick as the geometry's strip, as long as
+ * `contentLength` with room at both ends, and never shorter than the resting
+ * island, so Notch fit's width (or Capsule fit's) sets its length as at the
+ * top; what it shows stays in its middle.
+ */
 export function sideStripSize(geometry: Geometry, contentLength: number): Size {
   const thickness = geometry.stripHeight;
   // The ends stop growing past a short strip's length; measure them on a long one.
   const frame = sideFrame(geometry, { width: thickness, height: 1000 });
-  return { width: thickness, height: Math.max(Math.round(thickness * 1.4), Math.ceil(contentLength + 2 * frame.end)) };
+  const least = Math.max(Math.round(thickness * 1.4), Math.round(restingSize(geometry).width));
+  return { width: thickness, height: Math.max(least, Math.ceil(contentLength + 2 * frame.end)) };
 }
 
 /**

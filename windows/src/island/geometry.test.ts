@@ -337,3 +337,30 @@ describe("a strip standing on a side edge keeps its content clear of the outline
     }
   });
 });
+
+describe("Notch fit's width sets a side strip's length", () => {
+  it("lengthens the upright strip with the notch's width, the content staying in its middle", () => {
+    let last = 0;
+    for (const notchWidth of [100, 135, 235, 400]) {
+      const geometry = edgeLayoutGeometry({ ...notch.input, notchWidth }, "right");
+      const size = sideStripSize(geometry, 60);
+      expect(size.height).toBeGreaterThanOrEqual(notchWidth);
+      expect(size.height).toBeGreaterThan(last);
+      last = size.height;
+    }
+  });
+
+  it("follows Capsule fit's width the same way, and never cuts content short", () => {
+    const narrow = sideStripSize(
+      edgeLayoutGeometry({ ...capsule1x.input, capsuleFit: { width: -40, height: 0, drop: 0 } }, "left"),
+      10,
+    );
+    const wide = sideStripSize(
+      edgeLayoutGeometry({ ...capsule1x.input, capsuleFit: { width: 40, height: 0, drop: 0 } }, "left"),
+      10,
+    );
+    expect(wide.height).toBeGreaterThan(narrow.height);
+    const long = sideStripSize(edgeLayoutGeometry({ ...notch.input, notchWidth: 100 }, "right"), 500);
+    expect(long.height).toBeGreaterThan(500);
+  });
+});
