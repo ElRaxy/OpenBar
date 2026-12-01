@@ -149,6 +149,17 @@ export function TaskbarMode({
         : shown.kind === "done"
           ? sessions.sessions.find((x) => x.id === finished?.session?.id)
           : undefined;
+  // Several agents of different makes: up to three of their marks, the lead's first.
+  const inPhase = (x: (typeof sessions.sessions)[number]) =>
+    shown.kind === "waiting"
+      ? x.phase === "waitingPermission" || x.phase === "waitingInput"
+      : x.phase === "runningTool" || x.phase === "generating";
+  const brands =
+    shown.kind === "waiting" || shown.kind === "sessions"
+      ? [...new Set([lead?.provider, ...sessions.sessions.filter(inPhase).map((x) => x.provider)])]
+          .filter((x): x is NonNullable<typeof x> => !!x)
+          .slice(0, 3)
+      : [];
   const label =
     shown.kind === "waiting"
       ? waiting > 1
@@ -187,11 +198,10 @@ export function TaskbarMode({
       : shown.kind === "sessions"
         ? lead?.currentTool
           ? [lead.currentTool.name, lead.currentTool.summary].filter(Boolean).join(" · ")
-          : lead
-            ? S.generating
-            : ""
+          : (lead?.name ?? "")
         : shown.kind === "done"
-          ? [finished?.title, finished?.detail !== S.finishedNotice ? finished?.detail : ""].filter(Boolean).join(" · ")
+          ? // How long it took first: a long session name is what gets cut.
+            [finished?.detail !== S.finishedNotice ? finished?.detail : "", finished?.title].filter(Boolean).join(" · ")
           : "";
   // A new state slides in; a new song does too, a changing count does not.
   const stateKey = musicTop ? `music:${playback?.title ?? ""}` : shown.kind;
@@ -207,11 +217,23 @@ export function TaskbarMode({
     skipButtons ? 384 : subtitle ? 300 : 320,
     musicTop
       ? 104 + Math.max(textWidth, artistWidth) + (skipButtons ? 64 : 0)
-      : 46 + Math.max(textWidth, Math.min(artistWidth, 220)),
+      : // A second line needs room to be read: at least 160 px.
+        Math.max(
+          subtitle ? 160 : 0,
+          46 + (brands.length > 1 ? 9 * (brands.length - 1) + 2 : 0) + Math.max(textWidth, Math.min(artistWidth, 220)),
+        ),
   );
   const availableWidth = Math.min(preferred, Math.max(0, room - 12));
   const compact = availableWidth < 90;
   const width = compact ? 40 : availableWidth;
+  // Too tight for "2 waiting": the count alone beside the marks.
+  const stackRoom = brands.length > 1 && !compact ? 9 * (brands.length - 1) + 2 : 0;
+  const shortLabel =
+    (shown.kind === "waiting" || shown.kind === "sessions") &&
+    !compact &&
+    availableWidth < 46 + stackRoom + textWidth &&
+    (shown.kind === "waiting" ? waiting : working) > 0;
+  const widgetLabel = shortLabel ? String(shown.kind === "waiting" ? waiting : working) : label;
   const visible =
     state.settings.enabled &&
     layout.supported &&
@@ -449,8 +471,19 @@ export function TaskbarMode({
               exit={reduce ? { opacity: 0 } : { opacity: 0, y: -8 }}
               transition={{ duration: reduce ? 0 : 0.2, ease: [0.2, 0.8, 0.2, 1] }}
             >
-              <span className={`tb-icon is-${shown.kind}`}>
-                {shown.kind === "waiting" ? (
+              <span className={`tb-icon is-${shown.kind}${brands.length > 1 && !compact ? " is-stack" : ""}`}>
+                {brands.length > 1 && !compact ? (
+                  <>
+                    {shown.kind === "waiting" ? <span className="tb-halo" aria-hidden /> : null}
+                    <span className="tb-stack">
+                      {brands.map((provider) => (
+                        <span key={provider} className="tb-stack-mark">
+                          <ProviderMark provider={provider} size={13} working={shown.kind === "sessions"} />
+                        </span>
+                      ))}
+                    </span>
+                  </>
+                ) : shown.kind === "waiting" ? (
                   <>
                     <span className="tb-halo" aria-hidden />
                     <ProviderMark provider={lead?.provider ?? "claude"} size={17} />
@@ -482,11 +515,11 @@ export function TaskbarMode({
               {!compact ? (
                 subtitle && width >= 150 ? (
                   <span className="tb-music-meta">
-                    <span className="tb-music-title">{label}</span>
+                    <span className="tb-music-title">{widgetLabel}</span>
                     <span className="tb-music-artist">{subtitle}</span>
                   </span>
                 ) : (
-                  <span className="tb-label">{label}</span>
+                  <span className="tb-label">{widgetLabel}</span>
                 )
               ) : null}
             </motion.span>
