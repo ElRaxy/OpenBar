@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Openbar's cask in the MF-DEEV/homebrew-openbar tap. Tools/bump-packages.sh
+# Openbar's cask in the wrr-studio/homebrew-openbar tap. Tools/bump-packages.sh
 # fills in the version and checksum and pushes it to the tap on each release.
 
 cask "openbar" do

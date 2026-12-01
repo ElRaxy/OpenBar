@@ -31,5 +31,5 @@ The Mac installer also requires the new app to be signed by the same certificate
 
 `Tools/bump-packages.sh mac|windows <version>` runs at the end of a release and can be re-run by hand:
 
-- **Homebrew:** rewrites `Casks/openbar.rb` in [MF-DEEV/homebrew-openbar](https://github.com/MF-DEEV/homebrew-openbar) from `packaging/homebrew/openbar.rb`. The official homebrew/cask repository needs a notarized app; move there after notarization.
+- **Homebrew:** rewrites `Casks/openbar.rb` in [wrr-studio/homebrew-openbar](https://github.com/wrr-studio/homebrew-openbar) from `packaging/homebrew/openbar.rb`. The official homebrew/cask repository needs a notarized app; move there after notarization.
 - **winget:** fills `packaging/winget/` and opens a PR to microsoft/winget-pkgs with [komac](https://github.com/russellbanks/Komac) (`brew install komac`) using `gh auth token`. Microsoft reviews it, which takes a day or more.
