@@ -1177,5 +1177,10 @@
   "windows.settings.sessions.quietAsksThrough": "Пропускати запити дозволів",
   "windows.settings.sessions.quietAsksThroughCaption": "Агент, що застряг в очікуванні вас, усе одно відкриває острів. Завершені ходи й питання лишаються тихими.",
   "windows.settings.sessions.quietFocus": "Також коли ввімкнено «Фокус» або «Не турбувати»",
-  "windows.settings.sessions.quietFocusCaption": "Використовує те саме визначення, що й нагадування. Якщо система його не повідомляє, враховується лише розклад."
+  "windows.settings.sessions.quietFocusCaption": "Використовує те саме визначення, що й нагадування. Якщо система його не повідомляє, враховується лише розклад.",
+  "windows.agents.usageTitle": "Використання %@",
+  "windows.agents.currentSession": "Поточний сеанс",
+  "windows.agents.allModels": "Усі моделі",
+  "windows.agents.fiveHourLimit": "Ліміт на 5 годин",
+  "windows.agents.weeklyLimit": "Тижневий ліміт"
 }

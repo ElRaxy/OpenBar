@@ -455,7 +455,7 @@ Line types used (shapes observed on this Mac, Codex CLI 2026-09):
 ### 6.1 Sources and precedence
 1. **Bundled**: `Resources/agent-prices.json` (15.6 KB; `updated: 2026-10-09`; 25 Claude models, 73 OpenAI models).
 2. **Cached download**: `~/Library/Application Support/<bundle id>/agent-prices.json`, written atomically with mode 0600 (`AU/AgentPriceSource.swift:23-39`). On Windows: `%APPDATA%\<app id>\agent-prices.json`.
-3. **Remote**: `GET https://raw.githubusercontent.com/MF-DEEV/Openbar/main/Resources/agent-prices.json` (`:11`).
+3. **Remote**: `GET https://raw.githubusercontent.com/wrr-studio/OpenBar/main/Resources/agent-prices.json` (`:11`).
    * Header `User-Agent: Openbar/<version>`. Ephemeral session: no cookies, no cache. Timeouts: 15 s per request, 30 s per resource. Size ≤ 256 KiB. Status must be 200. Redirects are followed only to the same https host (`:53-101`).
    * The download runs only when `notchAgentsPriceUpdates` (default true) is on, at most every 24 h, and 6 h after a failure (`AU/AgentUsageService.swift:855-884`).
    * **The Windows port must decide whether to keep this URL**, because it is the upstream project's repository.
@@ -790,7 +790,7 @@ Path handling: project names are derived from `cwd`. On Windows `cwd` will look 
 7. **OpenCode and Copilot data dirs on Windows** (`~/.local/share/opencode`, `~/.copilot`) are inferred from their XDG-style code paths and need checking on a real install. Both may also honour `XDG_*` / `COPILOT_HOME` overrides that the Mac build ignores.
 8. **`CLAUDE_CONFIG_DIR` / `CODEX_HOME` overrides** are not honoured for log roots on Mac. Only the fixed home paths are read (`AU/AgentUsageStore.swift:475-481`). A Windows user with relocated dirs would see nothing; consider adding them.
 9. **Executable discovery on Windows** (npm `.cmd` shims, Volta, nvm-windows, Scoop `%USERPROFILE%\scoop\shims`, winget). This differs completely from the Mac list. The child env must keep `SystemRoot`, `PATHEXT` and `APPDATA`, or Node/Rust CLIs fail.
-10. **Price list URL** points at the upstream `MF-DEEV/Openbar` repo. Decide whether the Windows port fetches from there (licence and trust) or hosts its own copy. The bundled list will go stale: `updated` is 2026-10-09, and the notes flag promotional prices ending 2026-11-21.
+10. **Price list URL** points at the upstream `wrr-studio/OpenBar` repo. Decide whether the Windows port fetches from there (licence and trust) or hosts its own copy. The bundled list will go stale: `updated` is 2026-10-09, and the notes flag promotional prices ending 2026-11-21.
 11. **Model naming from Copilot and OpenCode** (provider prefixes such as `anthropic/claude-…`, dots in versions) relies on the normalizer. Gemini, Grok and other non-Anthropic/OpenAI models are always unpriced, so totals show `≥`.
 12. **Archive invalidation on every app update** causes a full re-read of 91 days of logs, which can be gigabytes. The Windows port should version its cache by parser version, not build number, to avoid long first loads after updates.
 13. **Vendor marks.** The Mac borrows icons from installed vendor apps at runtime. On Windows, extracting exe icons is possible but has trademark and UX implications. Consider neutral glyphs.

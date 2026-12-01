@@ -71,8 +71,10 @@ enum CodexAccountLimitsTests {
                      "each Codex account has a card of its own in place of the logs' one, and the Resets card stays")
         suite.expect(NotchAgentSupport.tiles(cards: [.limits, .resets], providers: [.claude, .codex], codexAccounts: [])
                         == NotchAgentSupport.tiles(cards: [.limits, .resets], providers: [.claude, .codex])
-                        && NotchAgentSupport.height(of: [tiles[1], tiles[2]]) == NotchAgentSupport.accountCardHeight
-                        && NotchAgentSupport.height(of: [tiles[0], tiles[3]]) == NotchAgentSupport.cardHeight,
+                        && NotchAgentSupport.height(of: [tiles[1], tiles[2]]) == NotchAgentSupport.accountLimitsCardHeight
+                        && NotchAgentSupport.height(of: [tiles[0], tiles[3]]) == NotchAgentSupport.limitsCardHeight
+                        && NotchAgentSupport.height(of: [NotchAgentTile(card: .spend, provider: nil)])
+                            == NotchAgentSupport.cardHeight,
                      "without accounts the page is unchanged, and a row with an account card makes room for its time")
         suite.expect(tiles.last?.namesDefaultAccount == true
                         && NotchAgentSupport.height(of: [tiles[4]]) == NotchAgentSupport.accountCardHeight,

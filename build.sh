@@ -294,6 +294,7 @@ if (( TEST )); then
         Sources/Openbar/Core/NotchGestureStrings.swift
         Sources/Openbar/Core/NotchAgentStrings.swift
         Sources/Openbar/Core/CodexAccountStrings.swift
+        Sources/Openbar/Core/NotchAgentUsageStrings.swift
         Sources/Openbar/Services/Notch/NotchAgentSupport.swift
         Sources/Openbar/Core/NotchClaudeSessionStrings.swift
         Sources/Openbar/Services/Notch/NotchClaudeSessionsSupport.swift
@@ -360,6 +361,7 @@ if (( TEST )); then
         Sources/Openbar/Services/ClaudeSessions/AgentCline.swift
         Sources/Openbar/Services/ClaudeSessions/AgentKimi.swift
         Sources/Openbar/Services/ClaudeSessions/AgentKiro.swift
+        Sources/Openbar/Services/ClaudeSessions/AgentOpenClaw.swift
         Sources/Openbar/Services/ClaudeSessions/HookTargets.swift
         Sources/Openbar/Services/ClaudeSessions/HookMaintenance.swift
         Sources/Openbar/Core/HooksPageStrings.swift
@@ -367,6 +369,7 @@ if (( TEST )); then
         Sources/Openbar/Services/ClaudeSessions/VibeLauncher.swift
         Sources/Openbar/Services/ClaudeSessions/AgentOpenCodePlugin.swift
         Sources/Openbar/Services/ClaudeSessions/AgentPiExtension.swift
+        Sources/Openbar/Services/ClaudeSessions/AgentOpenClawPlugin.swift
         Sources/Openbar/Services/ClaudeSessions/AgentHookSupport.swift
         Sources/Openbar/Services/Diagnostics/DiagnosticsRedactor.swift
         Sources/Openbar/Services/Diagnostics/DiagnosticsLog.swift

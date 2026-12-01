@@ -3,7 +3,7 @@
 # Copyright (C) 2026 MF DEV, Adrian and the Openbar contributors
 
 # Points the package managers at a published release (#213):
-#   Tools/bump-packages.sh mac <version>       Homebrew cask in MF-DEEV/homebrew-openbar
+#   Tools/bump-packages.sh mac <version>       Homebrew cask in wrr-studio/homebrew-openbar
 #   Tools/bump-packages.sh windows <version>   winget manifest, as a PR to microsoft/winget-pkgs
 # Both read the files GitHub serves for the release, so run it after the
 # release is published. --dry-run shows what would change and pushes nothing
@@ -24,7 +24,7 @@ done
 PLATFORM="${args[1]}"
 VERSION="${args[2]}"
 [[ "$VERSION" =~ '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' ]] || { echo "✗ not a version: $VERSION" >&2; exit 2; }
-REPO="MF-DEEV/Openbar"
+REPO="wrr-studio/OpenBar"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -37,7 +37,7 @@ sha_of() {
 case "$PLATFORM" in
 mac)
     SHA="$(sha_of "https://github.com/$REPO/releases/download/v$VERSION/Openbar-$VERSION.dmg")"
-    gh repo clone MF-DEEV/homebrew-openbar "$WORK/tap" -- -q
+    gh repo clone wrr-studio/homebrew-openbar "$WORK/tap" -- -q
     mkdir -p "$WORK/tap/Casks"
     sed -e "s/@VERSION@/$VERSION/" -e "s/@SHA256@/$SHA/" packaging/homebrew/openbar.rb > "$WORK/tap/Casks/openbar.rb"
     cd "$WORK/tap"

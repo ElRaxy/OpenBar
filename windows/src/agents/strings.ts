@@ -49,6 +49,20 @@ export const A = {
   get period() {
     return t("windows.agents.period");
   },
+  /** "Claude Usage": a usage card's title. */
+  usageTitle: (name: string) => tf("windows.agents.usageTitle", name),
+  get currentSession() {
+    return t("windows.agents.currentSession");
+  },
+  get allModels() {
+    return t("windows.agents.allModels");
+  },
+  get fiveHourLimit() {
+    return t("windows.agents.fiveHourLimit");
+  },
+  get weeklyLimit() {
+    return t("windows.agents.weeklyLimit");
+  },
   get session() {
     return t("notchAgents.session");
   },

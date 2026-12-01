@@ -332,6 +332,11 @@ enum NotchClawdSprite {
         case .kiro:
             put(Stamp(x: 0, y: 0, rows: kiroBody))
             codexArms(pose.arms).forEach { put($0) }
+        case .openclaw:
+            // The feelers go first, so a hat simply covers them; the claws are Clawd's arms.
+            openclawFeelers.forEach { put($0) }
+            put(Stamp(x: 0, y: 0, rows: openclawBody))
+            arms(pose.arms).forEach { put($0) }
         }
         put(eyes(pose.eyes, column: 3))
         put(eyes(pose.eyes, column: 9))
@@ -379,6 +384,7 @@ enum NotchClawdSprite {
         case .cline: return [(3, true), (4, true), (8, false), (9, false)]
         case .kimi: return [(3, true), (4, true), (8, false), (9, false)]
         case .kiro: return [(3, true), (4, true), (8, false), (9, false)]
+        case .openclaw: return [(3, true), (5, true), (7, false), (9, false)]
         }
     }
 
@@ -571,6 +577,20 @@ enum NotchClawdSprite {
         "CCCCCCCCCCCCC",
         "CC.CCC.CCC.CC",
     ]
+    /// OpenClaw's figure: its mark's lobster, round in the shell and
+    /// narrowing to its tail, its feelers curling up.
+    static let openclawBody = [
+        "...CCCCCCC...",
+        "..CCCCCCCCC..",
+        ".CCCCCCCCCCC.",
+        ".CCCCCCCCCCC.",
+        ".CCCCCCCCCCC.",
+        "..CCCCCCCCC..",
+        "...CCCCCCC...",
+        "....cc.cc....",
+    ]
+    private static let openclawFeelers = [Stamp(x: 1, y: -3, rows: ["A..", ".A.", "..c"]),
+                                          Stamp(x: 9, y: -3, rows: ["..A", ".A.", "c.."])]
     static let hermesBody = [
         "...AAAAAAA...",
         ".CCCCCCCCCCC.",
@@ -1169,7 +1189,7 @@ enum NotchClawdSprite {
             }
         case .hermes:
             if letter == "W" { return hermesWing }
-        case .vibe, .devin, .antigravity, .grok, .zcode, .qwen, .droid, .cline, .kimi, .kiro:
+        case .vibe, .devin, .antigravity, .grok, .zcode, .qwen, .droid, .cline, .kimi, .kiro, .openclaw:
             break
         case .clawd:
             break

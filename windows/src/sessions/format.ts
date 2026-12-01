@@ -51,6 +51,8 @@ export const CLINE_TINT = "#40D6BD";
 export const KIMI_TINT = "#78B5FF";
 /** Kiro CLI's violet, the one of its ghost's ground: deeper than Devin's orchid, redder than Qwen's indigo. */
 export const KIRO_TINT = "#9A5CFF";
+/** OpenClaw's lobster red, the one of its mark: redder than Droid's tangerine and Antigravity's coral. */
+export const OPENCLAW_TINT = "#FF4D4D";
 
 const PROVIDER_TINTS: Readonly<Record<Provider, string>> = {
   claude: CLAUDE_TINT,
@@ -71,6 +73,7 @@ const PROVIDER_TINTS: Readonly<Record<Provider, string>> = {
   cline: CLINE_TINT,
   kimi: KIMI_TINT,
   kiro: KIRO_TINT,
+  openclaw: OPENCLAW_TINT,
   // A tool added by hand has no color of its own (#236).
   custom: CURSOR_TINT,
 };

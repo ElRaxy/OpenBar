@@ -258,6 +258,10 @@ enum NotchAgentSupport {
     /// An account card also says when it was checked, and the Resets card
     /// beside account cards names the account its resets belong to.
     static let accountCardHeight: CGFloat = 116
+    /// A usage card: the ring and its share beside the title and two windows.
+    static let limitsCardHeight: CGFloat = 136
+    /// An account's usage card adds the line that says when it was checked.
+    static let accountLimitsCardHeight: CGFloat = 156
     /// An account card's reading, checked every five minutes, has missed two.
     static let accountStaleness: TimeInterval = 10 * 60
     /// Below this width every card takes a row of its own.
@@ -309,9 +313,15 @@ enum NotchAgentSupport {
         return rows
     }
 
+    /// How tall a card asks to be; a row is as tall as its tallest card.
+    static func height(of tile: NotchAgentTile) -> CGFloat {
+        if tile.card.fullWidth { return chartHeight }
+        if tile.card == .limits { return tile.accountID == nil ? limitsCardHeight : accountLimitsCardHeight }
+        return tile.namesDefaultAccount ? accountCardHeight : cardHeight
+    }
+
     static func height(of row: [NotchAgentTile]) -> CGFloat {
-        if row.contains(where: \.card.fullWidth) { return chartHeight }
-        return row.contains { $0.accountID != nil || $0.namesDefaultAccount } ? accountCardHeight : cardHeight
+        row.map { height(of: $0) }.max() ?? 0
     }
 
     /// An account card's line in place of its windows while it has none, or

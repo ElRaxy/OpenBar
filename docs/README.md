@@ -57,6 +57,7 @@ Every agent session on your machine, beside the camera. When one needs you, the 
 | Cline | ✓ | ✓ for the CLI, by keys or through Cline's hub; in Cline's panel for the extension | ✓ for the CLI |
 | Kimi Code | ✓ | ✓ by keys in its terminal, through its own server for `kimi web` and the Kimi Code app; in its panel for VS Code | ✓ except in VS Code |
 | Kiro CLI | ✓ | ✓ | ✓ |
+| OpenClaw | ✓ | ✓ once its exec approvals are on | ✓ |
 
 Background sessions (`claude --bg`), plan limits and **New session** are there too. Each session started from New session gets [its own git worktree](session-worktrees.md), so agents working on one repo don't change each other's files. Sessions on [machines you reach over SSH](remote-hosts.md) and [in Docker containers and devcontainers](containers.md) can show up too, with the host's or the container's name on them. See [what each agent allows](more-session-agents.md) and [which terminals replies reach](terminal-hosts.md).
 
@@ -114,14 +115,14 @@ The same island, built with Tauri, hangs from the top of a Windows 11 screen. It
 
 <p align="center"><sub>Recorded from the Windows island's own interface with sample data.</sub></p>
 
-[Download the installer](https://github.com/MF-DEEV/Openbar/releases?q=windows&expanded=true) or [read the Windows notes](../windows/README.md) for timers, calendar, downloads, screen capture, Watch and the rest.
+[Download the installer](https://github.com/wrr-studio/OpenBar/releases?q=windows&expanded=true) or [read the Windows notes](../windows/README.md) for timers, calendar, downloads, screen capture, Watch and the rest.
 
 ## Build the Mac app from source
 
 You need Apple Silicon, macOS 14 or later and the Xcode Command Line Tools.
 
 ```sh
-git clone https://github.com/MF-DEEV/Openbar.git
+git clone https://github.com/wrr-studio/OpenBar.git
 cd Openbar
 ./build.sh --dev --install
 ```
@@ -147,7 +148,7 @@ Then turn on Sessions as the [README](../README.md#install) describes.
 | [Troubleshooting](TROUBLESHOOTING.md) | The common fixes |
 | [Claude Code sessions](claude-sessions-spike.md) | What Claude Code exposes and how the island uses it |
 | [Codex sessions](codex-sessions.md) | How the island talks to Codex's app server |
-| [More agents](more-session-agents.md) | Gemini CLI, Copilot CLI, OpenCode, Cursor, Pi, Mistral Vibe, Devin CLI, Google Antigravity, Grok CLI, ZCode, Hermes, Qwen Code, Factory Droid, Cline, Kimi Code and Kiro CLI |
+| [More agents](more-session-agents.md) | Gemini CLI, Copilot CLI, OpenCode, Cursor, Pi, Mistral Vibe, Devin CLI, Google Antigravity, Grok CLI, ZCode, Hermes, Qwen Code, Factory Droid, Cline, Kimi Code, Kiro CLI and OpenClaw |
 | [Background sessions](background-sessions.md) | `claude --bg`, Agent View and New session |
 | [Session worktrees](session-worktrees.md) | A git worktree for each session started from New session |
 | [Terminals](terminal-hosts.md) | Every terminal and editor replies reach |

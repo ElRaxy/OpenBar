@@ -1177,5 +1177,10 @@
   "windows.settings.sessions.quietAsksThrough": "Prepúšťať žiadosti o povolenie",
   "windows.settings.sessions.quietAsksThroughCaption": "Agent, ktorý čaká na teba, ostrov aj tak otvorí. Dokončené kolá a otázky ostanú tiché.",
   "windows.settings.sessions.quietFocus": "Aj pri zapnutom Sústredení alebo Nerušiť",
-  "windows.settings.sessions.quietFocusCaption": "Používa rovnaké zisťovanie ako pripomenutia. Kde systém nič nepovie, platí iba rozvrh."
+  "windows.settings.sessions.quietFocusCaption": "Používa rovnaké zisťovanie ako pripomenutia. Kde systém nič nepovie, platí iba rozvrh.",
+  "windows.agents.usageTitle": "Využitie %@",
+  "windows.agents.currentSession": "Aktuálna relácia",
+  "windows.agents.allModels": "Všetky modely",
+  "windows.agents.fiveHourLimit": "5-hodinový limit",
+  "windows.agents.weeklyLimit": "Týždenný limit"
 }

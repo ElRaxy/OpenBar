@@ -88,12 +88,12 @@ it("offers an available update; outside the app it opens the release page", () =
     latest: {
       version: "0.4.0",
       tag: "windows-v0.4.0",
-      url: "https://github.com/MF-DEEV/Openbar/releases/tag/windows-v0.4.0",
+      url: "https://github.com/wrr-studio/OpenBar/releases/tag/windows-v0.4.0",
       notes: "",
     },
   });
   select("Update available: 0.4.0");
-  expect(open).toHaveBeenCalledWith("https://github.com/MF-DEEV/Openbar/releases/tag/windows-v0.4.0");
+  expect(open).toHaveBeenCalledWith("https://github.com/wrr-studio/OpenBar/releases/tag/windows-v0.4.0");
   useUpdates.setState({ status: "idle", latest: null });
   vi.unstubAllGlobals();
 });

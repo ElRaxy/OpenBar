@@ -10,7 +10,7 @@ use super::pricing::PriceList;
 use std::path::PathBuf;
 
 pub const HOST: &str = "raw.githubusercontent.com";
-pub const PATH: &str = "/MF-DEEV/Openbar/main/Resources/agent-prices.json";
+pub const PATH: &str = "/wrr-studio/OpenBar/main/Resources/agent-prices.json";
 /// Once a day; six hours after a failure.
 pub const INTERVAL: f64 = 24.0 * 3600.0;
 pub const RETRY: f64 = 6.0 * 3600.0;

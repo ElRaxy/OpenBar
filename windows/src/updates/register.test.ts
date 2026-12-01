@@ -56,7 +56,7 @@ describe("automaticCheck", () => {
       detail: "Update available: 0.4.0",
     });
     useIsland.getState().clickClosed();
-    expect(open).toHaveBeenCalledWith("https://github.com/MF-DEEV/Openbar/releases/tag/windows-v0.4.0");
+    expect(open).toHaveBeenCalledWith("https://github.com/wrr-studio/OpenBar/releases/tag/windows-v0.4.0");
     expect(useIsland.getState()).toMatchObject({ expanded: false, notice: null });
   });
 

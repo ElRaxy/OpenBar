@@ -467,6 +467,7 @@ extension ClaudeSessionProvider {
         case .cline: return Color(red: 0.25, green: 0.84, blue: 0.74)
         case .kimi: return Color(red: 0.47, green: 0.71, blue: 1.0)
         case .kiro: return Color(red: 0.60, green: 0.36, blue: 1.0)
+        case .openclaw: return Color(red: 1.0, green: 0.30, blue: 0.30)
         default: return Color(red: 0.80, green: 0.82, blue: 0.90)
         }
     }

@@ -709,6 +709,36 @@
   },
   {
     "file": "src/agents/strings.ts",
+    "key": "windows.agents.usageTitle",
+    "english": "%@ Usage",
+    "source": null
+  },
+  {
+    "file": "src/agents/strings.ts",
+    "key": "windows.agents.currentSession",
+    "english": "Current session",
+    "source": null
+  },
+  {
+    "file": "src/agents/strings.ts",
+    "key": "windows.agents.allModels",
+    "english": "All models",
+    "source": null
+  },
+  {
+    "file": "src/agents/strings.ts",
+    "key": "windows.agents.fiveHourLimit",
+    "english": "5-hour limit",
+    "source": null
+  },
+  {
+    "file": "src/agents/strings.ts",
+    "key": "windows.agents.weeklyLimit",
+    "english": "Weekly limit",
+    "source": null
+  },
+  {
+    "file": "src/agents/strings.ts",
     "key": "notchAgents.claudeCodeSignedOut",
     "english": "Sign in to Claude Code so it can check your account’s limits.",
     "source": "notchAgents.claudeCodeSignedOut"

@@ -274,11 +274,11 @@ enum KiroAgentTests {
                                                       exists: { $0.hasSuffix(".kiro") }),
                      "found by its command, never by ~/.kiro alone, which the Kiro IDE makes too")
         suite.expect(ClaudeSessionProvider.kiro.displayName == "Kiro CLI" && ClaudeSessionProvider.kiro.shortName == "Kiro"
-                     && ClaudeSessionProvider.hookAgents.last == .kiro && ClaudeSessionProvider.kiro.answersPermissions
+                     && ClaudeSessionProvider.hookAgents.contains(.kiro) && ClaudeSessionProvider.kiro.answersPermissions
                      && ClaudeSessionProvider.kiro.installsHooks && !ClaudeSessionProvider.kiro.takesRepliesDirectly
                      && AgentCLI.command(.kiro) == "kiro-cli" && AgentCLI.startArguments(.kiro, prompt: "go") == ["chat", "go"]
                      && AgentCLI.startsWithPrompt(.kiro) && AgentHookInstaller.foldersByHand.contains(.kiro),
-                     "named, listed last, answered here, started with its first prompt")
+                     "named, listed, answered here, started with its first prompt")
         let text = FeatureStrings.notchClaudeSessions(.enUS)
         suite.expect(text.agentHint(.kiro).contains("~/.kiro/hooks")
                      && text.answerIn(.kiro) == "Answer this one in Kiro CLI."

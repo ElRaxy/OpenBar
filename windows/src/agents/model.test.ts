@@ -74,10 +74,12 @@ describe("cards and rows (NotchAgentSupport)", () => {
     expect(rows(list, 389).every((row) => row.length === 1)).toBe(true);
   });
 
-  it("measures rows 96 tall, 118 for charts, 10 apart", () => {
-    const list = rows(tiles(["limits", "trend"], ["claude", "codex"]), 496);
-    expect(list.map(rowHeight)).toEqual([96, 118]);
-    expect(contentHeight(list)).toBe(96 + 118 + 10);
+  it("measures rows 96 tall, 136 for usage cards, 118 for charts, 10 apart", () => {
+    const list = rows(tiles(["limits", "trend", "spend", "live"], ["claude", "codex"]), 496);
+    expect(list.map(rowHeight)).toEqual([136, 118, 96]);
+    expect(contentHeight(list)).toBe(136 + 118 + 96 + 20);
+    // A usage card left alone, or paired with another card, keeps its height.
+    expect(rows(tiles(["limits", "spend"], ["claude"]), 496).map(rowHeight)).toEqual([136]);
     expect(contentHeight([])).toBe(0);
   });
 
@@ -97,10 +99,10 @@ describe("cards and rows (NotchAgentSupport)", () => {
     expect(tiles(["limits", "resets"], ["claude"], ["a"]).map((t) => t.id)).toEqual(["limits.claude"]);
   });
 
-  it("measures rows that hold an account card, or the Resets card beside them, 116 tall", () => {
+  it("measures rows with an account's usage card 156 tall, and the Resets card beside them 116", () => {
     const list = rows(tiles(["limits", "resets", "spend", "trend"], ["claude", "codex"], ["a"]), 496);
     expect(ids(list)).toEqual([["limits.claude", "limits.codex.a"], ["resets.codex", "spend"], ["trend"]]);
-    expect(list.map(rowHeight)).toEqual([116, 116, 118]);
+    expect(list.map(rowHeight)).toEqual([156, 116, 118]);
     expect(rowHeight(rows(tiles(["spend", "live"], []), 496)[0]!)).toBe(96);
   });
 

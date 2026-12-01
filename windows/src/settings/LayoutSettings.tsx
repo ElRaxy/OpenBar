@@ -30,6 +30,8 @@ import {
 } from "../island/placement";
 import type { IslandEdge, IslandPosition } from "../island/placement";
 import { T } from "./strings";
+import { PreviewTaskbars } from "./PreviewTaskbar";
+import { onLinux } from "../shared/platform";
 import { Button, Expander, Group, Page, Row, Segmented, Slider, SubRow, Toggle } from "./ui";
 
 const signed = (v: number) => (v > 0 ? `+${v}` : `${v}`);
@@ -157,6 +159,7 @@ function PositionPreview({
             opacity=".55"
           />
         </svg>
+        <PreviewTaskbars screen={screen} usable={usable} linux={onLinux()} />
         <button
           type="button"
           className={`st-island-drag${smoothPosition ? " is-position-moving" : ""}`}

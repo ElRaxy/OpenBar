@@ -8,8 +8,8 @@ enum AppInfo {
     static let name = "Openbar"
     /// Openbar is built on Vorssaint under the GPL; its notice stays beside ours.
     static let copyright = "© 2026 MF DEV, Adrian and the Openbar contributors. Based on Vorssaint, © 2026 Vorssaint."
-    static let websiteURL = URL(string: "https://github.com/MF-DEEV/Openbar")!
-    static let repositoryURL = URL(string: "https://github.com/MF-DEEV/Openbar")!
+    static let websiteURL = URL(string: "https://github.com/wrr-studio/OpenBar")!
+    static let repositoryURL = URL(string: "https://github.com/wrr-studio/OpenBar")!
     /// Openbar has no donation page or Discord server of its own yet; the
     /// buttons that would open them stay hidden while these are nil.
     static let coffeeURL: URL? = nil

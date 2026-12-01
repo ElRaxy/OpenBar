@@ -40,7 +40,7 @@ const TIMELINE_LENGTH: usize = 12;
 const CHAT_LENGTH: usize = 40;
 
 impl Provider {
-    pub const HOOK_AGENTS: [Provider; 16] = [
+    pub const HOOK_AGENTS: [Provider; 17] = [
         Provider::Gemini,
         Provider::Copilot,
         Provider::Opencode,
@@ -57,11 +57,12 @@ impl Provider {
         Provider::Cline,
         Provider::Kimi,
         Provider::Kiro,
+        Provider::Openclaw,
     ];
 
     /// The hook agents the island puts hooks or a plugin into. Cline is read
     /// from its own session store instead, and gets nothing (#241).
-    pub const INSTALLED_AGENTS: [Provider; 15] = [
+    pub const INSTALLED_AGENTS: [Provider; 16] = [
         Provider::Gemini,
         Provider::Copilot,
         Provider::Opencode,
@@ -77,6 +78,7 @@ impl Provider {
         Provider::Droid,
         Provider::Kimi,
         Provider::Kiro,
+        Provider::Openclaw,
     ];
 
     /// Whether the island puts hooks or a plugin into the agent.
@@ -105,7 +107,8 @@ impl Provider {
     /// number, and a session its hub runs is answered there too; its
     /// extension asks only in its own panel (#241). Kimi Code's hooks only
     /// tell of a request: its terminal UI takes a choice's number, and its
-    /// local server the answer itself (#240).
+    /// local server the answer itself (#240). OpenClaw's plugin answers its
+    /// gateway's approvals as an approval client of it (#316).
     pub fn answers_permissions(self) -> bool {
         matches!(
             self,
@@ -120,6 +123,7 @@ impl Provider {
                 | Provider::Cline
                 | Provider::Kimi
                 | Provider::Kiro
+                | Provider::Openclaw
         )
     }
 
@@ -143,6 +147,7 @@ impl Provider {
             Provider::Cline => "cline",
             Provider::Kimi => "kimi",
             Provider::Kiro => "kiro",
+            Provider::Openclaw => "openclaw",
             Provider::Custom => "custom",
         }
     }
@@ -150,7 +155,13 @@ impl Provider {
     /// Whether the agent's own plugin or extension, running inside it, tells
     /// the island of its sessions and takes replies back.
     pub fn reports_through_plugin(self) -> bool {
-        matches!(self, Provider::Opencode | Provider::Pi)
+        matches!(self, Provider::Opencode | Provider::Pi | Provider::Openclaw)
+    }
+
+    /// Whether the plugin holds a permission request open until the island
+    /// answers it: OpenCode's, and OpenClaw's for its gateway's approvals.
+    pub fn plugin_waits_for_answers(self) -> bool {
+        matches!(self, Provider::Opencode | Provider::Openclaw)
     }
 
     pub fn from_key(key: &str) -> Option<Provider> {
@@ -173,6 +184,7 @@ impl Provider {
             Provider::Cline,
             Provider::Kimi,
             Provider::Kiro,
+            Provider::Openclaw,
             Provider::Custom,
         ]
         .into_iter()
@@ -285,6 +297,7 @@ pub fn waits(data: &[u8]) -> bool {
     if !is_envelope(data)
         || !(contains(data, b"\"opencode\"")
             || contains(data, b"\"pi\"")
+            || contains(data, b"\"openclaw\"")
             || contains(data, b"\"proxy\"")
             || contains(data, b"\"zcode\"")
             || contains(data, b"\"qwen\"")
@@ -297,7 +310,7 @@ pub fn waits(data: &[u8]) -> bool {
     };
     let kind = json.pointer("/event/kind").and_then(Value::as_str);
     match json.get(KEY).and_then(Value::as_str) {
-        Some("opencode") => matches!(kind, Some("permission" | "listen")),
+        Some("opencode" | "openclaw") => matches!(kind, Some("permission" | "listen")),
         Some("pi") => kind == Some("listen"),
         // Vibe's proxy holds the connection of an approval or a question, which the island answers.
         Some("vibe") => {
@@ -376,7 +389,7 @@ pub fn decode(data: &[u8], now: Time, policy: ContentPolicy) -> Option<Decoded> 
         Provider::Gemini => decoded.events = gemini(&hook, event, pid, now, policy),
         Provider::Copilot => decoded.events = copilot(&hook, event, pid, now, policy),
         Provider::Cursor => decoded.events = cursor(&hook, event, pid, now, policy),
-        Provider::Opencode | Provider::Pi => {
+        Provider::Opencode | Provider::Pi | Provider::Openclaw => {
             plugin(provider, event, pid, now, policy, &mut decoded)
         }
         Provider::Vibe if hook == "proxy" => vibe_proxy(event, now, &mut decoded),
@@ -2510,14 +2523,11 @@ fn plugin(
                 _ => {}
             }
         }
-        "permission" if provider == Provider::Opencode => {
+        "permission" if provider.plugin_waits_for_answers() => {
             let Some(request) = text(json, "id") else {
                 return;
             };
-            let tool = name(
-                Provider::Opencode,
-                str_of(json.get("permission")).unwrap_or(""),
-            );
+            let tool = name(provider, str_of(json.get("permission")).unwrap_or(""));
             let metadata = json
                 .get("metadata")
                 .and_then(Value::as_object)
@@ -2775,6 +2785,18 @@ pub fn name(provider: Provider, tool: &str) -> String {
             ("notebook_read", "Read"),
             ("notebook_edit", "Edit"),
             ("exit_plan_mode", "ExitPlanMode"),
+        ],
+        Provider::Openclaw => &[
+            ("exec", "Bash"),
+            ("process", "Bash"),
+            ("read", "Read"),
+            ("write", "Write"),
+            ("edit", "Edit"),
+            ("apply_patch", "Edit"),
+            ("ls", "LS"),
+            ("web_fetch", "WebFetch"),
+            ("web_search", "WebSearch"),
+            ("subagents", "Task"),
         ],
         // ZCode's tools take Claude Code's names; its patch tool is an edit, its subagent a task.
         Provider::Zcode => &[("ApplyPatch", "Edit"), ("Agent", "Task")],
@@ -3658,6 +3680,7 @@ pub fn command_name(provider: Provider) -> Option<&'static str> {
         Provider::Cline => Some("cline"),
         Provider::Kimi => Some("kimi"),
         Provider::Kiro => Some("kiro-cli"),
+        Provider::Openclaw => Some("openclaw"),
         Provider::Claude | Provider::Codex | Provider::Custom => None,
     }
 }
@@ -3695,12 +3718,16 @@ pub fn starts_with_prompt(provider: Provider) -> bool {
 
 /// The arguments that open the agent's terminal UI with a first prompt
 /// already sent: `gemini -i`, `copilot -i`, `agy -i`, `qwen -i`, `opencode --prompt`, `devin --`, `grok --`,
-/// and `cursor-agent`, `pi` and `vibe` take it as it is (AgentCLI in
-/// ClaudeBackgroundSessions.swift).
+/// `openclaw tui --message`, and `cursor-agent`, `pi` and `vibe` take it as it is (AgentCLI in
+/// ClaudeBackgroundSessions.swift). OpenClaw's terminal UI is `openclaw tui` even without one.
 pub fn start_arguments(provider: Provider, prompt: &str) -> Vec<String> {
     let prompt = prompt.trim();
     if prompt.is_empty() {
-        return Vec::new();
+        return if provider == Provider::Openclaw {
+            vec!["tui".into()]
+        } else {
+            Vec::new()
+        };
     }
     match provider {
         Provider::Gemini | Provider::Copilot | Provider::Antigravity | Provider::Qwen => {
@@ -3714,6 +3741,7 @@ pub fn start_arguments(provider: Provider, prompt: &str) -> Vec<String> {
         Provider::Hermes => vec!["chat".into(), "-q".into(), prompt.into()],
         // `kiro-cli chat <question>` opens its terminal UI with the question as the first turn.
         Provider::Kiro => vec!["chat".into(), prompt.into()],
+        Provider::Openclaw => vec!["tui".into(), "--message".into(), prompt.into()],
         // A prompt alone runs Cline headless; `--tui` keeps its terminal UI with it as the first turn.
         Provider::Cline => vec!["--tui".into(), prompt.into()],
         Provider::Zcode
@@ -4136,6 +4164,7 @@ pub mod installer {
             Provider::Cline => super::super::cline::folder(home),
             Provider::Kimi => super::super::kimi::folder(home),
             Provider::Kiro => kiro_folder(home),
+            Provider::Openclaw => super::super::openclaw::folder(home),
             Provider::Claude | Provider::Custom => return None,
         })
     }
@@ -4235,6 +4264,10 @@ pub mod installer {
         }
         if provider == Provider::Antigravity {
             return antigravity_apps(home).iter().any(|p| p.is_file());
+        }
+        // OpenClaw's command can sit where Node's version manager put it; the config its setup makes says it's there.
+        if provider == Provider::Openclaw {
+            return super::super::openclaw::config(home).is_file();
         }
         if provider == Provider::Zcode {
             return zcode_apps(home).iter().any(|p| p.is_file());
@@ -4875,6 +4908,15 @@ pub mod installer {
             Provider::Copilot => own_state(&path, &copilot_file(exe, app)),
             Provider::Grok => own_state(&path, &grok_file(exe, app)),
             Provider::Kiro => own_state(&path, &kiro_file(exe, app)),
+            Provider::Openclaw => match openclaw_state_folder(&path) {
+                Some(folder) => super::super::openclaw::state(
+                    &folder,
+                    &super::super::openclaw::config(home),
+                    endpoint,
+                    app,
+                ),
+                None => State::Missing,
+            },
             Provider::Opencode => own_state(&path, &opencode_file(endpoint, app)),
             Provider::Pi => own_state(&path, &pi_file(endpoint, app)),
             Provider::Vibe => match vibe_text(&path) {
@@ -5111,6 +5153,15 @@ pub mod installer {
             Provider::Copilot => write_own(&path, &copilot_file(exe, app), app),
             Provider::Grok => write_own(&path, &grok_file(exe, app), app),
             Provider::Kiro => write_own(&path, &kiro_file(exe, app), app),
+            Provider::Openclaw => match openclaw_state_folder(&path) {
+                Some(folder) => super::super::openclaw::install(
+                    &folder,
+                    &super::super::openclaw::config(home),
+                    endpoint,
+                    app,
+                ),
+                None => Ok(()),
+            },
             Provider::Opencode => write_own(&path, &opencode_file(endpoint, app), app),
             Provider::Pi => write_own(&path, &pi_file(endpoint, app), app),
             Provider::Vibe => {
@@ -5195,6 +5246,14 @@ pub mod installer {
             | Provider::Pi
             | Provider::Grok
             | Provider::Kiro => remove_own(&path, app),
+            Provider::Openclaw => match openclaw_state_folder(&path) {
+                Some(folder) => super::super::openclaw::remove(
+                    &folder,
+                    &super::super::openclaw::config(home),
+                    app,
+                ),
+                None => Ok(()),
+            },
             // Its hooks.json may hold the island's entries without a settings.json.
             Provider::Droid => match path.parent() {
                 Some(folder) => super::super::droid::remove(folder, app).map_err(failure),
@@ -5487,6 +5546,12 @@ pub mod installer {
         text.contains(&marker)
             || (text.contains(claude::marker_name(app))
                 && (text.contains(&copilot) || text.contains(app)))
+    }
+
+    /// The state folder above OpenClaw's plugin code,
+    /// `<state>/extensions/<id>/index.js`.
+    fn openclaw_state_folder(code: &Path) -> Option<PathBuf> {
+        Some(code.parent()?.parent()?.parent()?.to_path_buf())
     }
 
     /// Writes a file of the island's own, never over one that is not, and
@@ -6295,6 +6360,134 @@ mod tests {
         let file = String::from_utf8(installer::pi_file(r"\\.\pipe\openbar-x", "app")).unwrap();
         assert!(file.contains(r#"const SOCKET = "\\\\.\\pipe\\openbar-x""#));
         assert!(file.contains("pi.sendUserMessage") && !file.contains("__OPENBAR"));
+    }
+
+    #[test]
+    fn the_openclaw_plugin_is_the_one_the_mac_installs() {
+        let mac = include_str!(
+            "../../../../Sources/Openbar/Services/ClaudeSessions/AgentOpenClawPlugin.swift"
+        );
+        assert!(mac.contains(include_str!("openclaw-plugin.js")));
+        let file = String::from_utf8(super::super::openclaw::source(r"\\.\pipe\openbar-x", "app"))
+            .unwrap();
+        assert!(file.contains(r#"const SOCKET = "\\\\.\\pipe\\openbar-x""#));
+        assert!(
+            file.contains("approval.resolve")
+                && file.contains("chat.send")
+                && !file.contains("__OPENBAR")
+        );
+    }
+
+    #[test]
+    fn an_openclaw_session_is_told_by_its_plugin_and_answered_here() {
+        let mut tracker = Tracker::default();
+        let send = |tracker: &mut Tracker, event: Value, policy| {
+            let mut event = event;
+            event["session"] = json!("agent:main:main");
+            event["directory"] = json!("C:/Users/a/.openclaw/workspace");
+            feed(tracker, &envelope("openclaw", "", event), policy);
+        };
+        send(&mut tracker, json!({ "kind": "created" }), ON);
+        send(
+            &mut tracker,
+            json!({ "kind": "model", "model": "gpt-5.5" }),
+            ON,
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "status", "status": "busy" }),
+            ON,
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "prompt", "text": "clean the build" }),
+            ON,
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "tool", "call": "c1", "tool": "exec", "status": "running", "input": { "command": "rm -rf build" } }),
+            ON,
+        );
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].provider, Provider::Openclaw);
+        assert_eq!(listed[0].id, "openclaw:agent:main:main");
+        assert_eq!(listed[0].phase, SessionPhase::RunningTool);
+        assert_eq!(listed[0].model.as_deref(), Some("gpt-5.5"));
+        // The gateway's exec approval, held open until the island answers.
+        let ask = envelope(
+            "openclaw",
+            "",
+            json!({ "kind": "permission", "session": "agent:main:main", "id": "ap1", "permission": "exec", "permissionContentComplete": true, "patterns": [], "metadata": { "command": "rm -rf build", "commandComplete": true, "commandLength": 12 }, "always": ["*"] }),
+        );
+        assert!(waits(&ask));
+        assert_eq!(
+            decode(&ask, NOW, OFF).unwrap().permission,
+            Some(("agent:main:main".into(), "ap1".into()))
+        );
+        feed(&mut tracker, &ask, OFF);
+        let s = &snap(&mut tracker, NOW, false).0[0];
+        assert_eq!(s.phase, SessionPhase::WaitingPermission);
+        let permission = s.permission.as_ref().unwrap();
+        assert_eq!(permission.tool, "Bash");
+        assert_eq!(permission.detail, "rm -rf build");
+        assert!(permission.offers_always);
+        // Answered in the Control UI or a chat app: the island lets it go.
+        send(
+            &mut tracker,
+            json!({ "kind": "permissionReplied", "id": "ap1" }),
+            ON,
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "tool", "call": "c1", "tool": "exec", "status": "completed" }),
+            ON,
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "reply", "text": "Cleaned." }),
+            ON,
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "status", "status": "idle" }),
+            ON,
+        );
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(listed[0].phase, SessionPhase::Finished);
+        assert_eq!(listed[0].last_text.as_deref(), Some("Cleaned."));
+        // A plugin approval with no Always offers none.
+        let plugin_ask = envelope(
+            "openclaw",
+            "",
+            json!({ "kind": "permission", "session": "agent:main:main", "id": "plugin:x", "permission": "browser", "permissionContentComplete": true, "permissionDetailLength": 11, "patterns": ["Open a page"], "metadata": {}, "always": [] }),
+        );
+        feed(&mut tracker, &plugin_ask, OFF);
+        let s = &snap(&mut tracker, NOW, false).0[0];
+        assert!(!s.permission.as_ref().unwrap().offers_always);
+        assert!(waits(&envelope(
+            "openclaw",
+            "",
+            json!({ "kind": "listen" })
+        )));
+        assert!(
+            Provider::Openclaw.reports_through_plugin()
+                && Provider::Openclaw.answers_permissions()
+                && Provider::Openclaw.plugin_waits_for_answers()
+        );
+        assert_eq!(Provider::from_key("openclaw"), Some(Provider::Openclaw));
+        assert_eq!(command_name(Provider::Openclaw), Some("openclaw"));
+        assert_eq!(
+            start_arguments(Provider::Openclaw, ""),
+            vec!["tui".to_string()]
+        );
+        assert_eq!(
+            start_arguments(Provider::Openclaw, "fix it"),
+            vec!["tui".to_string(), "--message".into(), "fix it".into()]
+        );
+        assert_eq!(name(Provider::Openclaw, "exec"), "Bash");
+        send(&mut tracker, json!({ "kind": "deleted" }), ON);
+        assert!(snap(&mut tracker, NOW, true).0.is_empty());
     }
 
     #[test]
@@ -7813,14 +8006,15 @@ mod tests {
         assert_eq!(name(Provider::Zcode, "ApplyPatch"), "Edit");
         assert_eq!(name(Provider::Zcode, "Bash"), "Bash");
         assert!(Provider::Zcode.answers_permissions());
-        assert!(Provider::INSTALLED_AGENTS.ends_with(&[
-            Provider::Zcode,
-            Provider::Hermes,
-            Provider::Qwen,
-            Provider::Droid,
-            Provider::Kimi,
-            Provider::Kiro
-        ]));
+        assert!(Provider::INSTALLED_AGENTS.windows(6).any(|w| w
+            == [
+                Provider::Zcode,
+                Provider::Hermes,
+                Provider::Qwen,
+                Provider::Droid,
+                Provider::Kimi,
+                Provider::Kiro
+            ]));
         assert_eq!(Provider::from_key("zcode"), Some(Provider::Zcode));
     }
 

@@ -83,11 +83,11 @@ export function Meter(props: { value: number; pace?: number | null; tint: string
   );
 }
 
-/** Padding 12 × 10 on the island's control surface, radius 18. */
+/** Padding 12 × 10 on a faint surface inside a hairline, radius 18. */
 export function Card(props: { children: ReactNode; title?: string; className?: string }) {
   useLocale();
   return (
-    <div className={`ag-card u-surface${props.className ? ` ${props.className}` : ""}`} title={props.title}>
+    <div className={`ag-card${props.className ? ` ${props.className}` : ""}`} title={props.title}>
       {props.children}
     </div>
   );

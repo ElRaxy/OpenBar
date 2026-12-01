@@ -1177,5 +1177,10 @@
   "windows.settings.sessions.quietAsksThrough": "権限の確認は通す",
   "windows.settings.sessions.quietAsksThroughCaption": "あなたの対応を待つエージェントは、引き続きアイランドを開きます。完了したターンや質問は静かなままです。",
   "windows.settings.sessions.quietFocus": "集中モードまたはおやすみモード中も",
-  "windows.settings.sessions.quietFocusCaption": "リマインダーと同じ検出を使います。システムが教えてくれない環境では、スケジュールだけが対象です。"
+  "windows.settings.sessions.quietFocusCaption": "リマインダーと同じ検出を使います。システムが教えてくれない環境では、スケジュールだけが対象です。",
+  "windows.agents.usageTitle": "%@ の使用量",
+  "windows.agents.currentSession": "現在のセッション",
+  "windows.agents.allModels": "すべてのモデル",
+  "windows.agents.fiveHourLimit": "5時間の上限",
+  "windows.agents.weeklyLimit": "週間の上限"
 }

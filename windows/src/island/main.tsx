@@ -86,12 +86,17 @@ if (!inTauri && new URLSearchParams(location.search).has("files")) {
   });
 }
 
-// ?agents shows sample usage; ?agents=accounts adds cards for added Codex homes.
+// ?agents shows sample usage; ?agents=accounts adds cards for added Codex homes; &open starts on the page.
 if (!inTauri && new URLSearchParams(location.search).has("agents")) {
   const accounts = new URLSearchParams(location.search).get("agents") === "accounts";
-  void Promise.all([import("../agents/demo"), import("../agents/store")]).then(([demo, store]) => {
-    store.useAgents.getState().receive(demo.demoSnapshot(Date.now(), accounts));
-  });
+  void Promise.all([import("../agents/demo"), import("../agents/store"), import("./store")]).then(
+    ([demo, store, island]) => {
+      store.useAgents.getState().receive(demo.demoSnapshot(Date.now(), accounts));
+      if (new URLSearchParams(location.search).has("open")) island.useIsland.getState().open("agents");
+      // Recordings open and close the page again from the console.
+      Object.assign(window, { openbarIsland: island.useIsland });
+    },
+  );
 }
 
 // ?watch=image|reading|hidden|denied|done|setup shows a sample watched area.

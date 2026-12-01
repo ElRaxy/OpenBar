@@ -939,6 +939,46 @@ input:focus-visible {
   text-overflow: ellipsis;
 }
 
+/* A notice on a left or right edge: a card whose texts wrap (NoticeTile). */
+.n-notice-tile {
+  justify-content: flex-start;
+  white-space: normal;
+  text-align: left;
+  /* As measured (noticeTileLayout): canvas text has proportional digits. */
+  font-variant-numeric: normal;
+}
+.n-notice-tile-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+.n-notice-tile-text {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.n-notice-tile-title,
+.n-notice-tile-detail {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.n-notice-tile-detail {
+  color: rgba(255, 255, 255, 0.62);
+}
+.n-notice-tile .n-download-progress {
+  position: relative;
+  inset: auto;
+  margin-top: 6px;
+  width: 100%;
+  flex: none;
+}
+
 .n-notice-image {
   width: 18px;
   height: 18px;

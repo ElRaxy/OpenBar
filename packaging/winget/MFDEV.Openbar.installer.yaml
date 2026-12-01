@@ -14,10 +14,10 @@ UpgradeBehavior: install
 ReleaseDate: "@DATE@"
 Installers:
   - Architecture: x64
-    InstallerUrl: https://github.com/MF-DEEV/Openbar/releases/download/windows-v@VERSION@/Openbar_@VERSION@_x64-setup.exe
+    InstallerUrl: https://github.com/wrr-studio/OpenBar/releases/download/windows-v@VERSION@/Openbar_@VERSION@_x64-setup.exe
     InstallerSha256: "@SHA256_X64@"
   - Architecture: arm64
-    InstallerUrl: https://github.com/MF-DEEV/Openbar/releases/download/windows-v@VERSION@/Openbar_@VERSION@_arm64-setup.exe
+    InstallerUrl: https://github.com/wrr-studio/OpenBar/releases/download/windows-v@VERSION@/Openbar_@VERSION@_arm64-setup.exe
     InstallerSha256: "@SHA256_ARM64@"
 ManifestType: installer
 ManifestVersion: 1.10.0

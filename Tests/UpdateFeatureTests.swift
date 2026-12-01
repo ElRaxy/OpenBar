@@ -60,13 +60,13 @@ enum UpdateFeatureTests {
 
     static func run(_ suite: TestSuite) {
         runSignatureAndMuting(suite)
-        suite.expect(UpdateServiceSupport.releaseRepository == "MF-DEEV/Openbar",
+        suite.expect(UpdateServiceSupport.releaseRepository == "wrr-studio/OpenBar",
                      "updates are looked up in Openbar's releases, not upstream Openbar's")
         suite.expect(UpdateServiceSupport.selectUpdate(
             from: [.init(tagName: "windows-v0.2.0", isPrerelease: true, isDraft: false,
                          dmgURL: nil, dmgExpectedBytes: nil, body: nil),
                    .init(tagName: "v3.5.0-beta.2", isPrerelease: true, isDraft: false,
-                         dmgURL: URL(string: "https://github.com/MF-DEEV/Openbar/releases/download/v3.5.0-beta.2/Openbar-3.5.0-beta.2.dmg"),
+                         dmgURL: URL(string: "https://github.com/wrr-studio/OpenBar/releases/download/v3.5.0-beta.2/Openbar-3.5.0-beta.2.dmg"),
                          dmgExpectedBytes: 1, body: nil)],
             currentVersion: "3.5.0-beta.1", includeBetas: true)?.tagName == "v3.5.0-beta.2",
                      "a Windows release beside a Mac one is never offered as a Mac update")
@@ -1215,8 +1215,8 @@ enum UpdateFeatureTests {
                "the beta channel offers the hotfix while the stable channel ignores it")
 
         // Release candidate selection
-        let dummyDMG = URL(string: "https://github.com/MF-DEEV/Openbar/releases/download/v3.3.4/Openbar.dmg")!
-        let dummyBetaDMG = URL(string: "https://github.com/MF-DEEV/Openbar/releases/download/v3.3.4-beta.1/Openbar.dmg")!
+        let dummyDMG = URL(string: "https://github.com/wrr-studio/OpenBar/releases/download/v3.3.4/Openbar.dmg")!
+        let dummyBetaDMG = URL(string: "https://github.com/wrr-studio/OpenBar/releases/download/v3.3.4-beta.1/Openbar.dmg")!
 
         let candidateList = [
             UpdateServiceSupport.ReleaseCandidate(tagName: "v3.3.4-beta.1", isPrerelease: true, isDraft: false, dmgURL: dummyBetaDMG, dmgExpectedBytes: 1000, body: "Beta notes"),
@@ -1336,7 +1336,7 @@ enum UpdateFeatureTests {
         ![Menu bar temperature metrics](Resources/Images/menu-bar-temperature-metrics.png)
 
         ### Website
-        - Official site: [github.com/MF-DEEV/Openbar](https://github.com/MF-DEEV/Openbar).
+        - Official site: [github.com/wrr-studio/OpenBar](https://github.com/wrr-studio/OpenBar).
 
         ## [2.17.1] - 2026-06-17
 

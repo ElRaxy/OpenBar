@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/MF-DEEV/Openbar/releases?q=windows&expanded=true"><b>Download</b></a>
+  <a href="https://github.com/wrr-studio/OpenBar/releases?q=windows&expanded=true"><b>Download</b></a>
   &nbsp;&nbsp;&nbsp;
   <a href="#install">Install</a>
   &nbsp;&nbsp;&nbsp;
@@ -32,7 +32,7 @@
 
 ## Install
 
-1. Download the installer for your PC from the [latest Windows release](https://github.com/MF-DEEV/Openbar/releases?q=windows&expanded=true):
+1. Download the installer for your PC from the [latest Windows release](https://github.com/wrr-studio/OpenBar/releases?q=windows&expanded=true):
    - `Openbar_<version>_x64-setup.exe` for most PCs (Intel and AMD).
    - `Openbar_<version>_arm64-setup.exe` for PCs with a Snapdragon or other ARM processor.
 2. Run it. The installer isn't signed yet, so Windows may say **Windows protected your PC**. Choose **More info**, then **Run anyway**.

@@ -173,6 +173,7 @@ extension AgentHookInstaller {
         case .droid: return (AgentDroid.settings(home: home), false)
         case .kimi: return (AgentKimi.config(home: home), false)
         case .kiro: return (AgentKiro.hooks(home: home, bundle: bundle), true)
+        case .openclaw: return (AgentOpenClaw.entry(folder: AgentOpenClaw.folder(home: home), bundle: bundle), true)
         // Cline gets no hooks: the island reads its own session store (#241).
         case .claude, .codex, .cline, .custom: return nil
         }

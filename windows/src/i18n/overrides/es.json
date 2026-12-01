@@ -1177,5 +1177,10 @@
   "windows.settings.sessions.quietAsksThrough": "Dejar pasar las solicitudes de permiso",
   "windows.settings.sessions.quietAsksThroughCaption": "Un agente bloqueado esperándote sigue abriendo la isla. Los turnos terminados y las preguntas siguen en silencio.",
   "windows.settings.sessions.quietFocus": "También con Concentración o No molestar",
-  "windows.settings.sessions.quietFocusCaption": "Usa la misma detección que los recordatorios. Si el sistema no informa, solo cuenta el horario."
+  "windows.settings.sessions.quietFocusCaption": "Usa la misma detección que los recordatorios. Si el sistema no informa, solo cuenta el horario.",
+  "windows.agents.usageTitle": "Uso de %@",
+  "windows.agents.currentSession": "Sesión actual",
+  "windows.agents.allModels": "Todos los modelos",
+  "windows.agents.fiveHourLimit": "Límite de 5 horas",
+  "windows.agents.weeklyLimit": "Límite semanal"
 }

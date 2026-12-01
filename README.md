@@ -17,15 +17,15 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/MF-DEEV/Openbar/releases?q=Mac&expanded=true"><img src="docs/assets/readme/download/mac.png" width="270" alt="Download for Mac, macOS 14 or later"></a>
-  <a href="https://github.com/MF-DEEV/Openbar/releases?q=windows&expanded=true"><img src="docs/assets/readme/download/windows.png" width="270" alt="Download for Windows 11"></a>
-  <a href="https://github.com/MF-DEEV/Openbar/releases?q=%22for+Linux%22&expanded=true"><img src="docs/assets/readme/download/linux.png" width="270" alt="Download for Linux: deb, rpm, AppImage"></a>
+  <a href="https://github.com/wrr-studio/OpenBar/releases?q=Mac&expanded=true"><img src="docs/assets/readme/download/mac.png" width="270" alt="Download for Mac, macOS 14 or later"></a>
+  <a href="https://github.com/wrr-studio/OpenBar/releases?q=windows&expanded=true"><img src="docs/assets/readme/download/windows.png" width="270" alt="Download for Windows 11"></a>
+  <a href="https://github.com/wrr-studio/OpenBar/releases?q=%22for+Linux%22&expanded=true"><img src="docs/assets/readme/download/linux.png" width="270" alt="Download for Linux: deb, rpm, AppImage"></a>
 </p>
 
 <p align="center">
   <a href="docs/README.md">Features and guides</a>
   &nbsp;&nbsp;&nbsp;
-  <a href="https://github.com/MF-DEEV/Openbar/discussions">Discussions</a>
+  <a href="https://github.com/wrr-studio/OpenBar/discussions">Discussions</a>
 </p>
 
 <p align="center">
@@ -35,7 +35,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/agents/agents-dark.svg">
-    <img src="docs/assets/readme/agents/agents-light.svg" width="640" alt="Works with Claude Code, Codex, OpenCode, Gemini CLI, Copilot CLI, Cursor, Pi, Mistral Vibe, Devin CLI, Google Antigravity, Grok CLI, ZCode, Hermes, Qwen Code, Factory Droid and Cline">
+    <img src="docs/assets/readme/agents/agents-light.svg" width="640" alt="Works with Claude Code, Codex, OpenCode, Gemini CLI, Copilot CLI, Cursor, Pi, Mistral Vibe, Devin CLI, Google Antigravity, Grok CLI, ZCode, Hermes, Qwen Code, Factory Droid, Cline, Kimi Code, Kiro CLI and OpenClaw">
   </picture>
 </p>
 
@@ -58,7 +58,7 @@
 
 - Permission requests, questions and plans open in the island with the full command or diff.
 - A reply you type or speak lands in the session's own terminal or editor.
-- Claude Code, Codex, OpenCode, Gemini CLI, Copilot CLI, Cursor, Pi, Mistral Vibe, Devin CLI, Google Antigravity, Grok CLI, ZCode, Hermes, Qwen Code, Factory Droid and Cline share one list.
+- Claude Code, Codex, OpenCode, Gemini CLI, Copilot CLI, Cursor, Pi, Mistral Vibe, Devin CLI, Google Antigravity, Grok CLI, ZCode, Hermes, Qwen Code, Factory Droid, Cline, Kimi Code, Kiro CLI and OpenClaw share one list.
 - Each session you start from the island gets its own git worktree.
 - Prompts, replies and files stay on your machine. Openbar sends one anonymous usage ping a day, which you can switch off ([privacy](docs/PRIVACY.md)).
 - A menu bar toolkit comes with it: a volume mixer, a system monitor, clipboard history and more.
@@ -68,10 +68,12 @@
 **Mac** (Apple Silicon, macOS 14 or later), with Homebrew:
 
 ```sh
-brew install --cask mf-deev/openbar/openbar
+brew tap wrr-studio/openbar
+brew trust wrr-studio/openbar
+brew install --cask wrr-studio/openbar/openbar
 ```
 
-Or get the DMG from the [latest Mac release](https://github.com/MF-DEEV/Openbar/releases?q=Mac&expanded=true) and drag Openbar to Applications. It isn't notarized yet, so the first time choose **Open Anyway** in System Settings › Privacy & Security.
+Or get the DMG from the [latest Mac release](https://github.com/wrr-studio/OpenBar/releases?q=Mac&expanded=true) and drag Openbar to Applications. It isn't notarized yet, so the first time choose **Open Anyway** in System Settings › Privacy & Security.
 
 **Windows 11**, with winget:
 
@@ -79,11 +81,11 @@ Or get the DMG from the [latest Mac release](https://github.com/MF-DEEV/Openbar/
 winget install MFDEV.Openbar
 ```
 
-Or run the installer from the [latest Windows release](https://github.com/MF-DEEV/Openbar/releases?q=windows&expanded=true).
+Or run the installer from the [latest Windows release](https://github.com/wrr-studio/OpenBar/releases?q=windows&expanded=true).
 
 On the Mac and on Windows, Openbar then updates itself: it checks once a day and asks before installing. `brew upgrade` and `winget upgrade` work too.
 
-**Linux** (X11): get the `.deb`, `.rpm` or AppImage from the [latest Linux release](https://github.com/MF-DEEV/Openbar/releases?q=%22for+Linux%22&expanded=true), for x86_64 or Arm64. On Wayland the island works on compositors with layer-shell and on GNOME through XWayland, with some features still X11 only; see the [Linux notes](windows/docs/linux.md).
+**Linux** (X11): get the `.deb`, `.rpm` or AppImage from the [latest Linux release](https://github.com/wrr-studio/OpenBar/releases?q=%22for+Linux%22&expanded=true), for x86_64 or Arm64. On Wayland the island works on compositors with layer-shell and on GNOME through XWayland, with some features still X11 only; see the [Linux notes](windows/docs/linux.md).
 
 On the Mac, turn sessions on in Openbar's Settings: install **AI Agents** in the Features hub, turn on **Sessions** under Dynamic Island and press **Install Hooks** for Claude Code. Then start `claude` or `codex`.
 

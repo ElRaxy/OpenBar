@@ -30,7 +30,7 @@ import { ContentStage } from "./surface/ContentStage";
 import { IslandSurface } from "./surface/IslandSurface";
 import { DrawnSize } from "./surface/DrawnSize";
 import { clearAreas } from "./surface/hits";
-import { NoticeView, noticeWidth, Peek, Resting } from "./views/Closed";
+import { NoticeTile, NoticeView, noticeTileLayout, noticeWidth, Peek, Resting } from "./views/Closed";
 import { NotificationPreview, previewSize } from "../notifications/NotificationPreview";
 import { useNotifications } from "../notifications/store";
 import { Expanded } from "./views/Expanded";
@@ -288,7 +288,9 @@ export function Island() {
   const measured: Size | undefined = state.notice
     ? state.noticeExpanded && state.notice.notification
       ? previewSize(state.notice.notification, geometry, replyTo === state.notice.notification.id)
-      : { width: noticeWidth(state.notice, geometry), height: geometry.stripHeight }
+      : side
+        ? noticeTileLayout(state.notice, geometry).size
+        : { width: noticeWidth(state.notice, geometry), height: geometry.stripHeight }
     : undefined;
   const battery = useBattery((s) => s.battery);
   const playing = useMusic((s) => s.playback?.isPlaying ?? false);
@@ -418,7 +420,11 @@ export function Island() {
       );
       break;
     case "notice":
-      content = <NoticeView notice={state.notice!} geometry={geometry} size={inner(shown.size, along, side)} />;
+      content = side ? (
+        <NoticeTile notice={state.notice!} geometry={geometry} size={inner(shown.size, along, side)} edge={edge} />
+      ) : (
+        <NoticeView notice={state.notice!} geometry={geometry} size={inner(shown.size, along, side)} />
+      );
       break;
     case "noticePreview":
       content = (

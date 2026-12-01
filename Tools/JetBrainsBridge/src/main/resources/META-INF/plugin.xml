@@ -3,7 +3,7 @@
   <id>com.openbar.terminal-bridge</id>
   <name>Openbar Terminal Bridge</name>
   <version>1.0.0</version>
-  <vendor url="https://github.com/MF-DEEV/Openbar">Openbar</vendor>
+  <vendor url="https://github.com/wrr-studio/OpenBar">Openbar</vendor>
   <idea-version since-build="251"/>
   <description><![CDATA[
     Lets the Openbar island bring a Claude Code terminal tab forward and type a reply into it.

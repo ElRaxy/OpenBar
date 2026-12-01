@@ -23,6 +23,7 @@
     "test:quick-access": "node scripts/check-island-layout.mjs --quick-access",
     "test:activity-picker": "node scripts/check-island-layout.mjs --activity-picker",
     "test:session-notice": "node scripts/check-island-layout.mjs --session-notice",
+    "test:side-notice": "node scripts/check-island-layout.mjs --side-notice",
     "test:permission-queue": "node scripts/check-island-layout.mjs --permission-queue",
     "test:card-reveal": "node scripts/check-island-layout.mjs --card-reveal",
     "test:downloads": "node scripts/check-island-layout.mjs --downloads",

@@ -144,6 +144,40 @@ export function limitTint(provider: Provider, usedFraction: number): string {
   return PROVIDER_TINTS[provider];
 }
 
+/**
+ * A usage card's ring and bars: Claude in amber, Codex in near-white, the
+ * others in their own color; red only once a window is all but spent.
+ */
+export const USAGE_TINTS: Record<Provider, string> = {
+  claude: "#E8B04B",
+  codex: "#E9E9EC",
+  opencode: PROVIDER_TINTS.opencode,
+  copilot: PROVIDER_TINTS.copilot,
+};
+
+/** The dots of the sphere inside the ring: a lighter shade of the ring. */
+export const USAGE_DOTS: Record<Provider, string> = {
+  claude: "#F6C99C",
+  codex: "#FFFFFF",
+  opencode: "#9FF0D2",
+  copilot: "#A8EEDD",
+};
+
+export function usageTint(provider: Provider, usedFraction: number): string {
+  return usedFraction >= 0.95 ? LIMIT_RED : USAGE_TINTS[provider];
+}
+
+/** When a window renews: the time on the same day, "1:35 PM", else with the weekday, "Fri 1:35 PM". */
+export function resetTime(ms: number, now: number = Date.now(), short = false): string {
+  const date = new Date(ms);
+  const sameDay = date.toDateString() === new Date(now).toDateString();
+  return dateTimeFormat(
+    sameDay || short
+      ? { hour: "numeric", minute: "2-digit" }
+      : { weekday: "short", hour: "numeric", minute: "2-digit" },
+  ).format(date);
+}
+
 /** Copilot never reports plan limits (AgentProvider.reportsLimits). */
 export const reportsLimits = (p: Provider) => p !== "copilot";
 

@@ -1177,5 +1177,10 @@
   "windows.settings.sessions.quietAsksThrough": "권한 요청은 통과시키기",
   "windows.settings.sessions.quietAsksThroughCaption": "당신을 기다리며 멈춘 에이전트는 계속 아일랜드를 엽니다. 끝난 턴과 질문은 조용히 유지됩니다.",
   "windows.settings.sessions.quietFocus": "집중 모드나 방해 금지 모드일 때도",
-  "windows.settings.sessions.quietFocusCaption": "알림과 같은 감지 방식을 씁니다. 시스템이 알려주지 않으면 일정만 적용됩니다."
+  "windows.settings.sessions.quietFocusCaption": "알림과 같은 감지 방식을 씁니다. 시스템이 알려주지 않으면 일정만 적용됩니다.",
+  "windows.agents.usageTitle": "%@ 사용량",
+  "windows.agents.currentSession": "현재 세션",
+  "windows.agents.allModels": "모든 모델",
+  "windows.agents.fiveHourLimit": "5시간 한도",
+  "windows.agents.weeklyLimit": "주간 한도"
 }

@@ -7,8 +7,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        Search the [open issues](https://github.com/MF-DEEV/Openbar/issues?q=is%3Aissue+is%3Aopen+label%3Aenhancement) first. A thumbs-up on an existing request counts for more than a second issue.
-        For a loose idea, [Discussions](https://github.com/MF-DEEV/Openbar/discussions/categories/ideas) is a better start.
+        Search the [open issues](https://github.com/wrr-studio/OpenBar/issues?q=is%3Aissue+is%3Aopen+label%3Aenhancement) first. A thumbs-up on an existing request counts for more than a second issue.
+        For a loose idea, [Discussions](https://github.com/wrr-studio/OpenBar/discussions/categories/ideas) is a better start.
 
   - type: textarea
     id: problem
