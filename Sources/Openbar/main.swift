@@ -14,6 +14,10 @@ if VibeProxy.isRequested(by: CommandLine.arguments) {
 if NotchCompanionProbe.isRequested(by: CommandLine.arguments) {
     NotchCompanionProbe.runAndExit()
 }
+// The AI page's cards on sample usage, in a window of their own.
+if NotchAgentsUsageProbe.isRequested(by: CommandLine.arguments) {
+    NotchAgentsUsageProbe.runAndExit()
+}
 #endif
 Defaults.register()
 NotchControlItem.keyboardLightIsSupported = { BrightnessService.keyboardLightIsSupported }

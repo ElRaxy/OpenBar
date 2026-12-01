@@ -30,6 +30,10 @@ export const CARD_HEIGHT = 96;
 export const CHART_HEIGHT = 118;
 /** An account card also says when it was checked, and the Resets card beside account cards names its account. */
 export const ACCOUNT_CARD_HEIGHT = 116;
+/** A usage card: the ring and its share beside the title and two windows. */
+export const LIMITS_CARD_HEIGHT = 136;
+/** An account's usage card adds the line that says when it was checked. */
+export const ACCOUNT_LIMITS_CARD_HEIGHT = 156;
 /** An account card's reading, checked every five minutes, has missed two. */
 export const ACCOUNT_STALENESS = 10 * 60_000;
 /** Below this width every card takes a row of its own. */
@@ -112,9 +116,15 @@ export function rows(list: readonly Tile[], width: number): Tile[][] {
   return out;
 }
 
+/** How tall a card asks to be; a row is as tall as its tallest card. */
+export function tileHeight(tile: Tile): number {
+  if (fullWidth(tile.card)) return CHART_HEIGHT;
+  if (tile.card === "limits") return tile.account !== undefined ? ACCOUNT_LIMITS_CARD_HEIGHT : LIMITS_CARD_HEIGHT;
+  return tile.namesDefaultAccount ? ACCOUNT_CARD_HEIGHT : CARD_HEIGHT;
+}
+
 export function rowHeight(row: readonly Tile[]): number {
-  if (row.some((t) => fullWidth(t.card))) return CHART_HEIGHT;
-  return row.some((t) => t.account !== undefined || t.namesDefaultAccount) ? ACCOUNT_CARD_HEIGHT : CARD_HEIGHT;
+  return Math.max(0, ...row.map(tileHeight));
 }
 
 export function contentHeight(list: readonly Tile[][]): number {

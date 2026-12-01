@@ -3179,9 +3179,11 @@ enum NotchAgentTests {
         suite.expect(NotchAgentCard.allCases.filter(\.followsPeriod) == [.spend, .trend, .models, .projects],
                      "the period in the island's top row covers spending, the trend, models and projects")
         suite.expect(NotchAgentSupport.contentHeight([[limits, codex], [trend]])
-                        == NotchAgentSupport.cardHeight + NotchAgentSupport.spacing + NotchAgentSupport.chartHeight
+                        == NotchAgentSupport.limitsCardHeight + NotchAgentSupport.spacing + NotchAgentSupport.chartHeight
+                        && NotchAgentSupport.contentHeight([[spend]]) == NotchAgentSupport.cardHeight
+                        && NotchAgentSupport.contentHeight([[limits, spend]]) == NotchAgentSupport.limitsCardHeight
                         && NotchAgentSupport.contentHeight([]) == 0,
-                     "the page is as tall as its rows")
+                     "the page is as tall as its rows, a usage card's row as tall as the usage card")
         let geometry = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1512, height: 982), safeAreaTop: 32,
                                      cameraWidth: 185, layout: .spacious, compactSideRoom: 200)
         suite.expect(geometry.expandedSize(module: .agents, agentsHeight: 96).height

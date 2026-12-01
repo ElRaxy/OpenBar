@@ -294,6 +294,7 @@ if (( TEST )); then
         Sources/Openbar/Core/NotchGestureStrings.swift
         Sources/Openbar/Core/NotchAgentStrings.swift
         Sources/Openbar/Core/CodexAccountStrings.swift
+        Sources/Openbar/Core/NotchAgentUsageStrings.swift
         Sources/Openbar/Services/Notch/NotchAgentSupport.swift
         Sources/Openbar/Core/NotchClaudeSessionStrings.swift
         Sources/Openbar/Services/Notch/NotchClaudeSessionsSupport.swift

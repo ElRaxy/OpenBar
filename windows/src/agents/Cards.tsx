@@ -10,6 +10,7 @@ import { dateTimeFormat, t, useLocale } from "../i18n";
 import {
   ArrowUpRight,
   ChartColumn,
+  Clock3,
   CircleDollarSign,
   Cpu,
   Flame,
@@ -19,7 +20,7 @@ import {
   RotateCw,
   Waves,
 } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { bridge } from "../shared/bridge";
 import {
   cacheHitRate,
@@ -32,11 +33,15 @@ import {
   PROVIDER_NAMES,
   PROVIDER_TINTS,
   LIMIT_ORANGE,
-  limitTint,
+  LIMIT_RED,
   relative,
+  resetTime,
   shortDate,
   tokens,
   tokenTotal,
+  USAGE_DOTS,
+  USAGE_TINTS,
+  usageTint,
 } from "./format";
 import {
   accountNotes,
@@ -56,7 +61,7 @@ import {
   weight,
   windowLabel,
 } from "./model";
-import { Card, CardHeader, Chip, Glyph, Meter, Pulse } from "./Parts";
+import { Card, CardHeader, Chip, Glyph, Mark, Meter, Pulse } from "./Parts";
 import { A, periodName } from "./strings";
 import type {
   AgentPeriod,
@@ -73,6 +78,7 @@ import type {
   Share,
   Totals,
 } from "./types";
+import { UsageBar, UsageRing } from "./UsageParts";
 import { useClock } from "./useClock";
 
 // MARK: Limits
@@ -105,32 +111,81 @@ export function LimitsCard(props: {
   const limits = snapshot.limits[provider];
   const windows = cardWindows(limits, now);
   const stale = limitsAreStale(limits, provider, now);
-  const tint = PROVIDER_TINTS[provider];
   const plan = snapshot.plans[provider];
   const working = snapshot.live.some((s) => s.provider === provider);
   const old = limits && now - limits.observedAt > 600_000 ? A.updated(relative(limits.observedAt, now)) : null;
   return (
-    <Card>
-      <CardHeader
-        title={accountName ? `${PROVIDER_NAMES[provider]} · ${accountName}` : PROVIDER_NAMES[provider]}
-        provider={provider}
-        tint={tint}
-      >
-        {plan ? <Chip tint={tint}>{plan.name}</Chip> : null}
-        {working ? <Pulse tint={tint} /> : null}
-      </CardHeader>
+    <UsageCard
+      provider={provider}
+      windows={windows}
+      display={display}
+      stale={stale}
+      working={working}
+      title={accountName ? `${PROVIDER_NAMES[provider]} · ${accountName}` : A.usageTitle(PROVIDER_NAMES[provider])}
+      accessory={
+        <>
+          {working ? <Pulse tint={PROVIDER_TINTS[provider]} /> : null}
+          {plan ? (
+            <span className="ag-u-plan">
+              <Chip tint={USAGE_TINTS[provider]}>{plan.name}</Chip>
+            </span>
+          ) : null}
+        </>
+      }
+    >
       {windows.length === 0 ? (
         <Estimate provider={provider} snapshot={snapshot} now={now} />
       ) : (
         <>
-          <div className="ag-meters" style={{ opacity: stale ? 0.6 : 1 }}>
+          <div className="ag-u-rows" style={{ opacity: stale ? 0.6 : 1 }}>
             {windows.map((w) => (
-              <LimitRow key={w.id} provider={provider} window={w} now={now} display={display} old={old} />
+              <UsageRow key={w.id} provider={provider} window={w} now={now} display={display} old={old} />
             ))}
           </div>
           {windows.length === 1 && old ? <div className="ag-caption is-tertiary">{old}</div> : null}
         </>
       )}
+    </UsageCard>
+  );
+}
+
+/**
+ * The usage card's frame (NotchAgentUsageCard): the ring on the leading
+ * side, filled by the first window, and the title above the rows.
+ */
+function UsageCard(props: {
+  provider: Provider;
+  windows: LimitWindow[];
+  display: LimitDisplay;
+  stale: boolean;
+  working: boolean;
+  title: string;
+  accessory: ReactNode;
+  children: ReactNode;
+}) {
+  useLocale();
+  const { provider, windows, display } = props;
+  const first = windows[0];
+  const used = first ? usedFraction(first) : 0;
+  return (
+    <Card className="ag-usage">
+      <UsageRing
+        value={first ? (display === "remaining" ? 1 - used : used) : null}
+        tint={usageTint(provider, used)}
+        dots={USAGE_DOTS[provider]}
+        working={props.working}
+        dimmed={props.stale}
+      />
+      <div className="ag-u-body">
+        <div className="ag-u-header">
+          <span className="ag-u-mark">
+            <Mark provider={provider} size={16} />
+          </span>
+          <span className="ag-u-title">{props.title}</span>
+          <span className="ag-u-accessory">{props.accessory}</span>
+        </div>
+        {props.children}
+      </div>
     </Card>
   );
 }
@@ -188,7 +243,6 @@ function AccountLimitsCard<F extends string>(props: {
   useLocale();
   const { account, now, display } = props;
   const provider = props.provider ?? "codex";
-  const tint = PROVIDER_TINTS[provider];
   // An expired window is unknown until the account is checked again, not a full allowance.
   const limits = account.limits && {
     ...account.limits,
@@ -206,29 +260,42 @@ function AccountLimitsCard<F extends string>(props: {
     limits ? A.updated(relative(limits.observedAt, now)) : null,
   );
   return (
-    <Card>
-      <CardHeader title={`${PROVIDER_NAMES[provider]} · ${account.name}`} provider={provider} tint={tint}>
-        {account.plan ? <Chip tint={tint}>{account.plan}</Chip> : null}
-        {/* A check waiting its turn shows as one under way. */}
-        {account.checking ? (
-          <LoaderCircle className="ag-spin ag-account-busy" size={11} aria-label={A.loading} />
-        ) : (
-          <button
-            type="button"
-            className="ag-account-refresh"
-            aria-label={`${A.accountCheck}: ${account.name}`}
-            title={A.accountCheck}
-            onClick={() => (props.refresh ? props.refresh() : void bridge.agents.refreshCodexAccount(account.id))}
-          >
-            <RotateCw size={10} strokeWidth={2.25} aria-hidden />
-          </button>
-        )}
-      </CardHeader>
+    <UsageCard
+      provider={provider}
+      windows={windows}
+      display={display}
+      stale={stale}
+      working={false}
+      title={`${PROVIDER_NAMES[provider]} · ${account.name}`}
+      accessory={
+        <>
+          {account.plan ? (
+            <span className="ag-u-plan">
+              <Chip tint={USAGE_TINTS[provider]}>{account.plan}</Chip>
+            </span>
+          ) : null}
+          {/* A check waiting its turn shows as one under way. */}
+          {account.checking ? (
+            <LoaderCircle className="ag-spin ag-account-busy" size={11} aria-label={A.loading} />
+          ) : (
+            <button
+              type="button"
+              className="ag-account-refresh"
+              aria-label={`${A.accountCheck}: ${account.name}`}
+              title={A.accountCheck}
+              onClick={() => (props.refresh ? props.refresh() : void bridge.agents.refreshCodexAccount(account.id))}
+            >
+              <RotateCw size={10} strokeWidth={2.25} aria-hidden />
+            </button>
+          )}
+        </>
+      }
+    >
       {notes.placeholder ? <div className="ag-note is-two-lines">{notes.placeholder}</div> : null}
       {windows.length > 0 ? (
-        <div className="ag-meters" style={{ opacity: stale ? 0.6 : 1 }}>
+        <div className="ag-u-rows" style={{ opacity: stale ? 0.6 : 1 }}>
           {windows.map((w) => (
-            <LimitRow key={w.id} provider={provider} window={w} now={now} display={display} old={null} />
+            <UsageRow key={w.id} provider={provider} window={w} now={now} display={display} old={null} />
           ))}
         </div>
       ) : null}
@@ -241,11 +308,25 @@ function AccountLimitsCard<F extends string>(props: {
           {notes.caption}
         </div>
       ) : null}
-    </Card>
+    </UsageCard>
   );
 }
 
-function LimitRow(props: {
+/** "Current session" and "All models" for Claude, "5-hour limit" and "Weekly limit" for Codex. */
+export function usageLabel(provider: Provider, window: LimitWindow): string {
+  if (window.kind === "session") {
+    if (provider === "claude") return A.currentSession;
+    if (provider === "codex" && window.minutes === 300) return A.fiveHourLimit;
+  }
+  if (window.kind === "weekly" && window.scope === null) {
+    if (provider === "claude") return A.allModels;
+    if (provider === "codex") return A.weeklyLimit;
+  }
+  return windowLabel(window);
+}
+
+/** A window: its name and when it renews, the bar, and the share under it. */
+function UsageRow(props: {
   provider: Provider;
   window: LimitWindow;
   now: number;
@@ -257,32 +338,37 @@ function LimitRow(props: {
   const used = usedFraction(window);
   const remaining = display === "remaining";
   const fraction = remaining ? 1 - used : used;
-  const tint = limitTint(provider, used);
+  const tint = usageTint(provider, used);
   const elapsed = pace(window, now);
   const resets = displayedReset(window, now);
-  const label = windowLabel(window);
+  const label = usageLabel(provider, window);
   const help = [label, A.used(percent(used)), A.left(percent(1 - used))];
   if (resets !== null) {
-    help.push(dateTime(resets));
+    help.push(`${dateTime(resets)} (${countdown(resets, now)})`);
     if (window.estimatedResetsAt !== null) help.push(A.estimated);
   }
   if (props.old) help.push(props.old);
   return (
-    <div className="ag-limit" title={help.join(" · ")}>
-      <div className="ag-limit-line">
-        <span className="ag-limit-label">{label}</span>
+    <div className="ag-u-row" title={help.join(" · ")}>
+      <div className="ag-u-line">
+        <span className="ag-u-label">{label}</span>
         {resets !== null ? (
-          <span className="ag-countdown">
-            <RotateCw size={8} strokeWidth={2.5} aria-hidden />
-            {(window.estimatedResetsAt !== null ? "≈ " : "") + countdown(resets, now)}
+          <span className="ag-u-reset">
+            <Clock3 size={10} strokeWidth={2.25} aria-hidden />
+            {/* The weekday goes first where the card is too narrow for it; the tooltip keeps the date. */}
+            <span className="ag-u-reset-long">
+              {(window.estimatedResetsAt !== null ? "≈ " : "") + resetTime(resets, now)}
+            </span>
+            <span className="ag-u-reset-short">
+              {(window.estimatedResetsAt !== null ? "≈ " : "") + resetTime(resets, now, true)}
+            </span>
           </span>
         ) : null}
-        <span className="ag-spacer" />
-        <span className="ag-percent" style={{ color: tint === PROVIDER_TINTS[provider] ? undefined : tint }}>
-          {percent(fraction)}
-        </span>
       </div>
-      <Meter value={fraction} pace={elapsed === null ? null : remaining ? 1 - elapsed : elapsed} tint={tint} />
+      <UsageBar value={fraction} pace={elapsed === null ? null : remaining ? 1 - elapsed : elapsed} tint={tint} />
+      <span className="ag-u-used" style={tint === LIMIT_RED ? { color: LIMIT_RED } : undefined}>
+        {remaining ? A.left(percent(fraction)) : A.used(percent(fraction))}
+      </span>
     </div>
   );
 }
