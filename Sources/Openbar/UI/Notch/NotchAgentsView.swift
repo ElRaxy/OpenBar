@@ -77,8 +77,13 @@ struct NotchAgentsView: View {
                 let rows = rows
                 TimelineView(.periodic(from: .now, by: 15)) { context in
                     if NotchAgentSupport.contentHeight(rows) > size.height + 0.5 {
+                        // The page fades where more cards lie beyond an edge, as
+                        // the island's other pages do; the system's own edge
+                        // would slice the top card's border at rest.
                         ScrollView { grid(rows, now: context.date) }
                             .scrollIndicators(.automatic)
+                            .modifier(NotchAgentsScrollEdge())
+                            .notchScrollEdgeFade()
                     } else {
                         grid(rows, now: context.date)
                     }
@@ -113,9 +118,12 @@ struct NotchAgentsView: View {
 
     private func grid(_ rows: [[NotchAgentTile]], now: Date) -> some View {
         VStack(spacing: NotchAgentSupport.spacing) {
-            ForEach(rows, id: \.first?.id) { row in
+            ForEach(Array(rows.enumerated()), id: \.element.first?.id) { index, row in
                 HStack(spacing: NotchAgentSupport.spacing) {
-                    ForEach(row) { tile in card(tile, now: now) }
+                    ForEach(Array(row.enumerated()), id: \.element.id) { column, tile in
+                        // Cards come in row by row, left to right, as the page opens.
+                        card(tile, now: now).modifier(NotchAgentEntrance(index: index * 2 + column))
+                    }
                 }
                 .frame(height: NotchAgentSupport.height(of: row))
             }
@@ -188,6 +196,21 @@ struct NotchAgentsView: View {
     }
 }
 
+/// Hides the system's scroll edge, which cuts across the first row of cards.
+private struct NotchAgentsScrollEdge: ViewModifier {
+    func body(content: Content) -> some View {
+#if compiler(>=6.2)
+        if #available(macOS 26, *) {
+            content.scrollEdgeEffectHidden(true, for: .vertical)
+        } else {
+            content
+        }
+#else
+        content
+#endif
+    }
+}
+
 private struct NotchAgentChip: View {
     let text: String
     var tint: Color = .white
@@ -207,7 +230,7 @@ private struct NotchAgentChip: View {
 
 /// An added Codex home's card: only its own checks, never the reading the
 /// logs give the provider's other account, even when its check failed.
-private struct NotchAgentAccount {
+struct NotchAgentAccount {
     let name: String
     let limits: AgentLimits?
     let plan: String?
@@ -218,7 +241,7 @@ private struct NotchAgentAccount {
     let refresh: () -> Void
 }
 
-private struct NotchAgentLimitsCard: View {
+struct NotchAgentLimitsCard: View {
     let provider: AgentProvider
     let snapshot: AgentUsageSnapshot
     let now: Date
@@ -248,63 +271,107 @@ private struct NotchAgentLimitsCard: View {
         return [session, longer].compactMap { $0 }
     }
 
+    private var usageText: NotchAgentUsageStrings { FeatureStrings.notchAgentUsage(L10n.shared.language) }
+
+    /// "Claude Usage", or the agent and the account while accounts have cards of their own.
+    private var title: String {
+        if let name = account?.name ?? accountName { return provider.displayName + " · " + name }
+        return usageText.title(provider.displayName)
+    }
+
     var body: some View {
         let windows = windows
-        NotchAgentCardChrome {
-            VStack(alignment: .leading, spacing: 6) {
-                NotchAgentCardHeader(title: (account?.name ?? accountName).map { provider.displayName + " · " + $0 }
-                                        ?? provider.displayName,
-                                     symbol: provider.symbol, tint: provider.tint, provider: provider) {
-                    HStack(spacing: 4) {
-                        if let account {
-                            if let plan = account.plan { NotchAgentChip(text: plan, tint: provider.tint) }
-                            // A check waiting its turn shows as one under way.
-                            if account.checking {
-                                ProgressView().controlSize(.mini).scaleEffect(0.65).frame(width: 12, height: 12)
-                            } else {
-                                Button(action: account.refresh) {
-                                    Image(systemName: "arrow.clockwise").font(.system(size: 10))
-                                }
-                                .buttonStyle(.plain)
-                                .help(account.checkLabel)
-                                .accessibilityLabel(account.checkLabel)
-                            }
-                        } else {
-                            if let plan = snapshot.plans[provider] { NotchAgentChip(text: plan.name, tint: provider.tint) }
-                            if !snapshot.working(provider).isEmpty { NotchAgentPulse(tint: provider.tint, size: 5) }
+        let first = windows.first
+        NotchAgentCardChrome(padding: EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 13)) {
+            HStack(spacing: 12) {
+                NotchAgentUsageGauge(
+                    value: first.map { display == .remaining ? $0.remainingFraction : $0.usedFraction },
+                    tint: agentUsageTint(provider, usedFraction: first?.usedFraction ?? 0),
+                    dots: provider.usageDots,
+                    working: account == nil && !snapshot.working(provider).isEmpty,
+                    dimmed: stale)
+                VStack(alignment: .leading, spacing: 6) {
+                    header
+                    if let account {
+                        let notes = NotchAgentSupport.accountNotes(
+                            hasWindows: !windows.isEmpty, checking: account.checking, failure: account.failure,
+                            hint: account.refreshHint, loading: text.loading,
+                            updated: limits.map { text.updated($0.observedAt.formatted(
+                                .relative(presentation: .named, unitsStyle: .abbreviated).locale(locale))) })
+                        if let placeholder = notes.placeholder {
+                            Text(placeholder).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(2)
                         }
+                        if !windows.isEmpty { meters(windows) }
+                        // What went wrong since the reading shown, or how old it is.
+                        if let note = notes.caption {
+                            Text(note)
+                                .font(.system(size: 8.5))
+                                .foregroundStyle(account.failure == nil && !stale ? Color.secondary : Color.orange)
+                                .lineLimit(1)
+                        }
+                    } else if windows.isEmpty {
+                        estimate
+                    } else {
+                        meters(windows)
+                        if windows.count == 1 { caption }
                     }
                 }
-                if let account {
-                    let notes = NotchAgentSupport.accountNotes(
-                        hasWindows: !windows.isEmpty, checking: account.checking, failure: account.failure,
-                        hint: account.refreshHint, loading: text.loading,
-                        updated: limits.map { text.updated($0.observedAt.formatted(
-                            .relative(presentation: .named, unitsStyle: .abbreviated).locale(locale))) })
-                    if let placeholder = notes.placeholder {
-                        Text(placeholder).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(2)
-                    }
-                    if !windows.isEmpty { meters(windows) }
-                    // What went wrong since the reading shown, or how old it is.
-                    if let note = notes.caption {
-                        Text(note)
-                            .font(.system(size: 8.5))
-                            .foregroundStyle(account.failure == nil && !stale ? Color.secondary : Color.orange)
-                            .lineLimit(1)
-                    }
-                } else if windows.isEmpty {
-                    estimate
-                } else {
-                    meters(windows)
-                    if windows.count == 1 { caption }
-                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             }
+            .frame(maxHeight: .infinity)
         }
         .accessibilityElement(children: .combine)
     }
 
+    /// The mark and title, then the working pulse and the plan where the
+    /// title still has its room, or the account's check.
+    private var header: some View {
+        let titleView = HStack(spacing: 6) {
+            NotchAgentMark(provider: provider, size: 16)
+                .frame(width: 20, height: 20)
+            Text(title)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+        }
+        return HStack(spacing: 5) {
+            if let account {
+                titleView.layoutPriority(1)
+                Spacer(minLength: 2)
+                if let plan = account.plan {
+                    ViewThatFits(in: .horizontal) {
+                        NotchAgentChip(text: plan, tint: provider.usageTint).fixedSize()
+                        Color.clear.frame(width: 0, height: 0)
+                    }
+                }
+                // A check waiting its turn shows as one under way.
+                if account.checking {
+                    ProgressView().controlSize(.mini).scaleEffect(0.65).frame(width: 12, height: 12)
+                } else {
+                    Button(action: account.refresh) {
+                        Image(systemName: "arrow.clockwise").font(.system(size: 10))
+                    }
+                    .buttonStyle(.plain)
+                    .help(account.checkLabel)
+                    .accessibilityLabel(account.checkLabel)
+                }
+            } else {
+                titleView.layoutPriority(1)
+                Spacer(minLength: 2)
+                if !snapshot.working(provider).isEmpty { NotchAgentPulse(tint: provider.tint, size: 5) }
+                if let plan = snapshot.plans[provider] {
+                    ViewThatFits(in: .horizontal) {
+                        NotchAgentChip(text: plan.name, tint: provider.usageTint).fixedSize()
+                        Color.clear.frame(width: 0, height: 0)
+                    }
+                }
+            }
+        }
+        .frame(height: 20)
+    }
+
     private func meters(_ windows: [AgentLimitWindow]) -> some View {
-        VStack(spacing: 5) {
+        VStack(alignment: .leading, spacing: 6) {
             ForEach(windows) { row($0) }
         }
         .opacity(stale ? 0.6 : 1)
@@ -321,42 +388,87 @@ private struct NotchAgentLimitsCard: View {
         }
     }
 
-    /// A usage-based forecast would read as a promise, so a row says only
+    /// A window: its name and when it renews, the bar, and the share under
+    /// it. A usage-based forecast would read as a promise, so a row says only
     /// what is spent and when the window renews.
     private func row(_ window: AgentLimitWindow) -> some View {
         let pace = AgentLimitSupport.pace(for: window, now: now)
-        let tint = agentLimitTint(provider, usedFraction: window.usedFraction)
+        let tint = agentUsageTint(provider, usedFraction: window.usedFraction)
         let remaining = display == .remaining
         let fraction = remaining ? window.remainingFraction : window.usedFraction
-        return VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 5) {
-                Text(label(window))
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.85))
-                    .lineLimit(1)
-                    .layoutPriority(1)
-                Group {
-                    if let resets = AgentLimitSupport.displayedReset(window, now: now) {
-                        Label((window.estimatedResetsAt == nil ? "" : "≈ ") + countdown(to: resets),
-                              systemImage: "arrow.clockwise")
-                            .labelStyle(NotchAgentInlineLabel())
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .font(.system(size: 9.5))
+        let share = AgentFormat.percent(fraction)
+        return VStack(alignment: .leading, spacing: 4) {
+            resetLine(window)
+            NotchAgentUsageBar(value: fraction, pace: pace.map { remaining ? 1 - $0.elapsed : $0.elapsed }, tint: tint)
+            Text(remaining ? text.left(share) : text.usedShare(share))
+                .font(.system(size: 10.5, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(window.usedFraction >= 0.95 ? Color.red : Color.white.opacity(0.78))
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                Spacer(minLength: 2)
-                Text(AgentFormat.percent(fraction))
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(tint == provider.tint ? Color.white : tint)
-                    .contentTransition(.numericText())
-            }
-            NotchAgentMeter(value: fraction, pace: pace.map { remaining ? 1 - $0.elapsed : $0.elapsed },
-                            tint: tint, height: 4)
         }
         .help(help(window))
+    }
+
+    /// The window's name, and when it renews: with the clock and weekday
+    /// while there is room, then without the clock, then the time alone.
+    @ViewBuilder private func resetLine(_ window: AgentLimitWindow) -> some View {
+        if let resets = AgentLimitSupport.displayedReset(window, now: now) {
+            let prefix = window.estimatedResetsAt == nil ? "" : "≈ "
+            let long = prefix + resetTime(resets, short: false)
+            let short = prefix + resetTime(resets, short: true)
+            ViewThatFits(in: .horizontal) {
+                line(window, reset: long, clock: true)
+                line(window, reset: long, clock: false)
+                line(window, reset: short, clock: false)
+            }
+        } else {
+            HStack { label(window, fixed: false); Spacer(minLength: 0) }.frame(height: 14)
+        }
+    }
+
+    private func line(_ window: AgentLimitWindow, reset: String, clock: Bool) -> some View {
+        HStack(spacing: 0) {
+            label(window, fixed: true)
+            Spacer(minLength: 6)
+            HStack(spacing: 4) {
+                if clock { Image(systemName: "clock").font(.system(size: 9, weight: .medium)) }
+                Text(reset).monospacedDigit()
+            }
+            .font(.system(size: 10))
+            .foregroundStyle(.white.opacity(0.62))
+            .lineLimit(1)
+            .fixedSize()
+        }
+        .frame(height: 14)
+    }
+
+    private func label(_ window: AgentLimitWindow, fixed: Bool) -> some View {
+        Text(usageLabel(window))
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(.white.opacity(0.92))
+            .lineLimit(1)
+            .fixedSize(horizontal: fixed, vertical: false)
+    }
+
+    /// The time a window renews on the same day, else with the weekday.
+    private func resetTime(_ date: Date, short: Bool) -> String {
+        var calendar = Calendar.current
+        calendar.locale = locale
+        let style = Date.FormatStyle(date: .omitted, time: .shortened).locale(locale)
+        if short || calendar.isDate(date, inSameDayAs: now) { return date.formatted(style) }
+        return date.formatted(style.weekday(.abbreviated))
+    }
+
+    /// "Current session" and "All models" for Claude, "5-hour limit" and
+    /// "Weekly limit" for Codex, the window's usual name otherwise.
+    private func usageLabel(_ window: AgentLimitWindow) -> String {
+        switch (provider, window.kind) {
+        case (.claude, .session): return usageText.currentSession
+        case (.codex, .session) where window.minutes == 300: return usageText.fiveHourLimit
+        case (.claude, .weekly) where window.scope == nil: return usageText.allModels
+        case (.codex, .weekly) where window.scope == nil: return usageText.weeklyLimit
+        default: return label(window)
+        }
     }
 
     /// What the window covers: its length, or the model it is kept for.
@@ -379,10 +491,11 @@ private struct NotchAgentLimitsCard: View {
     }
 
     private func help(_ window: AgentLimitWindow) -> String {
-        var parts = [label(window), text.usedShare(AgentFormat.percent(window.usedFraction)),
+        var parts = [usageLabel(window), text.usedShare(AgentFormat.percent(window.usedFraction)),
                      text.left(AgentFormat.percent(window.remainingFraction))]
         if let resets = AgentLimitSupport.displayedReset(window, now: now) {
-            parts.append(resets.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(locale)))
+            parts.append(resets.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(locale))
+                         + " (" + countdown(to: resets) + ")")
             if window.estimatedResetsAt != nil { parts.append(text.estimated) }
         }
         if let observed = limits?.observedAt, now.timeIntervalSince(observed) > 600 {
@@ -501,7 +614,7 @@ private struct NotchAgentInlineLabel: LabelStyle {
 
 /// The period it covers is chosen in the island's top row, which the trend,
 /// models and projects follow too; the plan multiples take its place here.
-private struct NotchAgentSpendCard: View {
+struct NotchAgentSpendCard: View {
     let snapshot: AgentUsageSnapshot
     let providers: [AgentProvider]
     let period: AgentPeriod
@@ -588,7 +701,7 @@ private struct NotchAgentSpendCard: View {
 
 // MARK: Now
 
-private struct NotchAgentLiveCard: View {
+struct NotchAgentLiveCard: View {
     let snapshot: AgentUsageSnapshot
     let providers: [AgentProvider]
     let text: NotchAgentStrings
@@ -666,7 +779,7 @@ private struct NotchAgentLiveCard: View {
 
 // MARK: Trend
 
-private struct NotchAgentTrendCard: View {
+struct NotchAgentTrendCard: View {
     let snapshot: AgentUsageSnapshot
     let providers: [AgentProvider]
     let period: AgentPeriod

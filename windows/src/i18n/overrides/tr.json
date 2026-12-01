@@ -1148,5 +1148,10 @@
   "windows.settings.sessions.quietAsksThrough": "İzin isteklerini geçir",
   "windows.settings.sessions.quietAsksThroughCaption": "Seni bekleyip takılan bir ajan yine de adayı açar. Biten turlar ve sorular sessiz kalır.",
   "windows.settings.sessions.quietFocus": "Odak veya Rahatsız Etme açıkken de",
-  "windows.settings.sessions.quietFocusCaption": "Hatırlatmalarla aynı algılamayı kullanır. Sistem bildirmiyorsa yalnızca zamanlama geçerlidir."
+  "windows.settings.sessions.quietFocusCaption": "Hatırlatmalarla aynı algılamayı kullanır. Sistem bildirmiyorsa yalnızca zamanlama geçerlidir.",
+  "windows.agents.usageTitle": "%@ Kullanımı",
+  "windows.agents.currentSession": "Geçerli oturum",
+  "windows.agents.allModels": "Tüm modeller",
+  "windows.agents.fiveHourLimit": "5 saatlik limit",
+  "windows.agents.weeklyLimit": "Haftalık limit"
 }

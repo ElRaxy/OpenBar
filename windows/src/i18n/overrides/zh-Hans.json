@@ -1148,5 +1148,10 @@
   "windows.settings.sessions.quietAsksThrough": "放行权限请求",
   "windows.settings.sessions.quietAsksThroughCaption": "卡在等你的代理仍会展开灵动岛。已完成的回合和问题保持安静。",
   "windows.settings.sessions.quietFocus": "专注模式或勿扰模式开启时也适用",
-  "windows.settings.sessions.quietFocusCaption": "使用与提醒相同的检测。系统没有提供时，只按时段计算。"
+  "windows.settings.sessions.quietFocusCaption": "使用与提醒相同的检测。系统没有提供时，只按时段计算。",
+  "windows.agents.usageTitle": "%@ 用量",
+  "windows.agents.currentSession": "当前会话",
+  "windows.agents.allModels": "所有模型",
+  "windows.agents.fiveHourLimit": "5 小时限额",
+  "windows.agents.weeklyLimit": "每周限额"
 }

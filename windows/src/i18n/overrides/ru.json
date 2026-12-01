@@ -1148,5 +1148,10 @@
   "windows.settings.sessions.quietAsksThrough": "Пропускать запросы разрешений",
   "windows.settings.sessions.quietAsksThroughCaption": "Агент, застрявший в ожидании вас, всё равно открывает остров. Завершённые ходы и вопросы остаются тихими.",
   "windows.settings.sessions.quietFocus": "Также при включённом режиме «Фокус» или «Не беспокоить»",
-  "windows.settings.sessions.quietFocusCaption": "Использует то же определение, что и напоминания. Если система его не сообщает, учитывается только расписание."
+  "windows.settings.sessions.quietFocusCaption": "Использует то же определение, что и напоминания. Если система его не сообщает, учитывается только расписание.",
+  "windows.agents.usageTitle": "Использование %@",
+  "windows.agents.currentSession": "Текущий сеанс",
+  "windows.agents.allModels": "Все модели",
+  "windows.agents.fiveHourLimit": "Лимит на 5 часов",
+  "windows.agents.weeklyLimit": "Недельный лимит"
 }
