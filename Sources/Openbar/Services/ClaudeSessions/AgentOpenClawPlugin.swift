@@ -81,6 +81,8 @@ function start(api) {
   const known = new Map();
   // The island's connections waiting on a person's answer, by approval id.
   const waiting = new Map();
+  // Approvals the gateway still waits on, asked again when the island comes back.
+  const asking = new Map();
   let stopped = false;
   let gateway;
   let config = api.config;
@@ -172,6 +174,8 @@ function start(api) {
   const approval = async (kind, payload) => {
     const id = payload && payload.id;
     if (!id || waiting.has(id)) return;
+    asking.set(id, { kind, payload });
+    if (asking.size > 50) asking.delete(asking.keys().next().value);
     const asked = payload.request || payload;
     const session = asked.sessionKey;
     if (!session) return;
@@ -216,12 +220,14 @@ function start(api) {
     const decision =
       reply === "once" ? "allow-once" : reply === "always" ? "allow-always" : reply === "reject" ? "deny" : null;
     if (!decision || !allowed.includes(decision)) return;
+    asking.delete(id);
     await request("approval.resolve", { id, decision, kind });
   };
 
   const settled = (payload) => {
     const id = payload && payload.id;
     if (!id) return;
+    asking.delete(id);
     const socket = waiting.get(id);
     waiting.delete(id);
     if (socket) socket.destroy();
@@ -319,7 +325,13 @@ function start(api) {
   const listen = async () => {
     let fresh = false;
     while (!stopped) {
-      if (fresh) for (const session of known.keys()) post(session, { kind: "created" });
+      if (fresh) {
+        for (const session of known.keys()) post(session, { kind: "created" });
+        for (const [id, { kind, payload }] of asking) {
+          if (payload.expiresAtMs && payload.expiresAtMs < Date.now()) asking.delete(id);
+          else void approval(kind, payload);
+        }
+      }
       const answer = await send({ kind: "listen" }, true, undefined, () => {
         islandUp = true;
         open();
