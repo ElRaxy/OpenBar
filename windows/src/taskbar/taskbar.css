@@ -13,7 +13,96 @@
   color: #f5f5f5;
   pointer-events: auto;
   overflow: hidden;
-  transition: background-color 150ms ease;
+  /* A state with a longer line grows the widget instead of jumping. */
+  transition:
+    background-color 150ms ease,
+    left 220ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    width 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.tb-state {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tb-icon {
+  position: relative;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+}
+.tb-icon > * {
+  grid-area: 1 / 1;
+}
+.tb-icon.is-music {
+  width: auto;
+  height: auto;
+}
+/* An ask: an amber ring breathes out of the agent's mark and the widget
+   glows with it, so it reads from across the screen. */
+.tb-halo {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(251, 191, 36, 0.35);
+  animation: tb-halo 1.6s ease-out infinite;
+}
+.tb-widget.is-waiting {
+  animation: tb-ask 1.6s ease-in-out infinite;
+}
+.tb-widget.is-waiting .tb-music-title,
+.tb-widget.is-waiting .tb-label {
+  color: #fbbf24;
+}
+/* A finished turn: a green check pops in, the widget flashes green once. */
+.tb-icon.is-done {
+  color: #34d399;
+  animation: tb-pop 420ms cubic-bezier(0.2, 0.8, 0.2, 1.2) both;
+}
+.tb-widget.is-done {
+  animation: tb-done 1.4s ease-out both;
+}
+@keyframes tb-halo {
+  from {
+    transform: scale(0.6);
+    opacity: 0.9;
+  }
+  to {
+    transform: scale(1.5);
+    opacity: 0;
+  }
+}
+@keyframes tb-ask {
+  0%,
+  100% {
+    background-color: rgba(251, 191, 36, 0.1);
+  }
+  50% {
+    background-color: rgba(251, 191, 36, 0.24);
+  }
+}
+@keyframes tb-pop {
+  0% {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.18);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes tb-done {
+  0% {
+    background-color: rgba(52, 211, 153, 0.3);
+  }
+  100% {
+    background-color: rgba(52, 211, 153, 0);
+  }
 }
 .tb-widget:hover,
 .tb-widget:focus-within {
@@ -191,6 +280,17 @@
   transform: translateY(0) scale(1);
 }
 @media (prefers-reduced-motion: reduce) {
+  .tb-widget,
+  .tb-widget.is-waiting,
+  .tb-widget.is-done,
+  .tb-icon.is-done,
+  .tb-halo {
+    animation: none;
+    transition: background-color 150ms ease;
+  }
+  .tb-widget.is-waiting {
+    background-color: rgba(251, 191, 36, 0.18);
+  }
   .tb-panel {
     transition-duration: 0ms;
   }
@@ -199,6 +299,14 @@
   }
 }
 @media (prefers-color-scheme: light) {
+  /* Darker amber and green keep their contrast on the light taskbar. */
+  .tb-widget.is-waiting .tb-music-title,
+  .tb-widget.is-waiting .tb-label {
+    color: #b45309;
+  }
+  .tb-icon.is-done {
+    color: #059669;
+  }
   .tb-widget {
     color: #202124;
   }

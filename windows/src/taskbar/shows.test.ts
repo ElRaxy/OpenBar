@@ -25,6 +25,11 @@ describe("taskbarShows", () => {
     expect(taskbarShows({ ...idle, waiting: 1, music: "playing", picked: "music" })).toEqual({ kind: "waiting" });
   });
 
+  it("shows a finished turn briefly, behind a waiting ask", () => {
+    expect(taskbarShows({ ...idle, finished: true, music: "playing", picked: "music" })).toEqual({ kind: "done" });
+    expect(taskbarShows({ ...idle, finished: true, waiting: 1 })).toEqual({ kind: "waiting" });
+  });
+
   it("falls back to the busiest activity when nothing is chosen", () => {
     expect(taskbarShows({ ...idle, working: 2, music: "playing" })).toEqual({ kind: "sessions" });
     expect(taskbarShows({ ...idle, music: "playing" })).toEqual({ kind: "music" });

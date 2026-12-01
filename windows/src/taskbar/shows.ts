@@ -5,6 +5,7 @@ import type { ActivityId } from "../island/store";
 export type TaskbarShows =
   | { kind: "waiting" }
   | { kind: "sessions" }
+  | { kind: "done" }
   | { kind: "agents" }
   | { kind: "music" }
   | { kind: "timer" }
@@ -20,6 +21,8 @@ export type TaskbarShows =
 export function taskbarShows(input: {
   waiting: number;
   working: number;
+  /** A session's turn just finished (its notice is still up). */
+  finished?: boolean;
   picked: ActivityId | null;
   agents: boolean;
   music: "playing" | "paused" | null;
@@ -27,6 +30,8 @@ export function taskbarShows(input: {
   batteryLow: boolean;
 }): TaskbarShows {
   if (input.waiting) return { kind: "waiting" };
+  // A finished turn is news: it shows briefly over the chosen activity.
+  if (input.finished) return { kind: "done" };
   switch (input.picked) {
     case null:
       break;

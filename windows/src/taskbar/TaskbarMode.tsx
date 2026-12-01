@@ -4,7 +4,7 @@
 import {
   BatteryLow,
   Bot,
-  CircleAlert,
+  CircleCheck,
   Music2,
   Pause,
   Play,
@@ -39,6 +39,9 @@ import { clearAreas } from "../island/surface/hits";
 import { pageStyles } from "../island/MirrorSource";
 import { placeWidget, probeTaskbar, unsupportedLayout, type TaskbarLayout } from "./probe";
 import { taskbarShows } from "./shows";
+import { ProviderMark } from "../sessions/glyphs";
+import { S } from "../sessions/strings";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import "./taskbar.css";
 
 /** Room above the chooser's strip, which on the island sits against the screen edge. */
@@ -54,6 +57,7 @@ export function TaskbarMode({
   useLocale();
   const state = useIsland();
   const widget = useRef<HTMLDivElement>(null);
+  const reduce = useReducedMotion();
   const [layout, setLayout] = useState<TaskbarLayout>(unsupportedLayout);
   const sessions = useSessions((s) => presentedSnapshot(s));
   const sessionsLive = useSessions((s) => s.prefs.live);
@@ -122,9 +126,12 @@ export function TaskbarMode({
   const showSessions = sessionsLive && modulesOf(state).includes("sessions");
   const waiting = showSessions ? sessions.counts.waiting : 0;
   const working = showSessions ? sessions.counts.working : 0;
+  // A finished turn shows for as long as its notice would on the island.
+  const finished = state.notice?.session?.event === "finished" ? state.notice : null;
   const shown = taskbarShows({
     waiting,
     working,
+    finished: showSessions && !!finished,
     picked: state.pickedActivity && state.activities[state.pickedActivity] ? state.pickedActivity : null,
     agents: !!state.activities.agents,
     music: playback ? (playback.isPlaying ? "playing" : "paused") : null,
@@ -133,37 +140,74 @@ export function TaskbarMode({
   });
   const musicTop = shown.kind === "music";
   const otherModule = shown.kind === "activity" ? state.activities[shown.id]?.opens : undefined;
+  // The session the widget speaks for: the one asking, else the one working.
+  const lead =
+    shown.kind === "waiting"
+      ? sessions.sessions.find((x) => x.phase === "waitingPermission" || x.phase === "waitingInput")
+      : shown.kind === "sessions"
+        ? sessions.sessions.find((x) => x.phase === "runningTool" || x.phase === "generating")
+        : shown.kind === "done"
+          ? sessions.sessions.find((x) => x.id === finished?.session?.id)
+          : undefined;
   const label =
     shown.kind === "waiting"
-      ? `${waiting} ${t("windows.taskbar.waiting")}`
+      ? waiting > 1
+        ? `${waiting} ${t("windows.taskbar.waiting")}`
+        : lead?.phase === "waitingInput"
+          ? S.waitingInput
+          : S.waitingPermission
       : shown.kind === "sessions"
         ? working
           ? `${working} ${t("windows.taskbar.working")}`
           : t("module.sessions")
-        : shown.kind === "agents"
-          ? t("notchAgents.title")
-          : shown.kind === "music"
-            ? playback?.title || t("activity.music")
-            : shown.kind === "timer"
-              ? t("notchActivities.timer")
-              : shown.kind === "battery"
-                ? t("notch.lowBattery")
-                : shown.kind === "activity" && otherModule
-                  ? shown.id === "music"
-                    ? t("activity.music")
-                    : t(`module.${otherModule}`)
-                  : t("windows.taskbar.brand");
+        : shown.kind === "done"
+          ? S.finishedNotice
+          : shown.kind === "agents"
+            ? t("notchAgents.title")
+            : shown.kind === "music"
+              ? playback?.title || t("activity.music")
+              : shown.kind === "timer"
+                ? t("notchActivities.timer")
+                : shown.kind === "battery"
+                  ? t("notch.lowBattery")
+                  : shown.kind === "activity" && otherModule
+                    ? shown.id === "music"
+                      ? t("activity.music")
+                      : t(`module.${otherModule}`)
+                    : t("windows.taskbar.brand");
+  // The second line: the artist, what the asking or working session does, or
+  // how long the finished turn took.
+  const tool = lead?.permission ?? lead?.currentTool;
+  const subtitle = musicTop
+    ? playback?.artist || playback?.album || playback?.sourceName || ""
+    : shown.kind === "waiting"
+      ? tool
+        ? [lead?.permission?.tool, lead?.permission?.summary].filter(Boolean).join(" · ")
+        : (lead?.name ?? "")
+      : shown.kind === "sessions"
+        ? lead?.currentTool
+          ? [lead.currentTool.name, lead.currentTool.summary].filter(Boolean).join(" · ")
+          : lead
+            ? S.generating
+            : ""
+        : shown.kind === "done"
+          ? [finished?.title, finished?.detail !== S.finishedNotice ? finished?.detail : ""].filter(Boolean).join(" · ")
+          : "";
+  // A new state slides in; a new song does too, a changing count does not.
+  const stateKey = musicTop ? `music:${playback?.title ?? ""}` : shown.kind;
   const OtherIcon = otherModule ? moduleInfo(otherModule).icon : Sparkles;
   const textWidth = Array.from(label).reduce((sum, char) => sum + (char.codePointAt(0)! > 0x2e80 ? 12 : 7), 0);
-  const artist = playback?.artist || playback?.album || playback?.sourceName || "";
+  const artist = subtitle;
   const artistWidth = Array.from(artist).reduce((sum, char) => sum + (char.codePointAt(0)! > 0x2e80 ? 11 : 6), 0);
   const room = placeWidget(layout, scale, state.settings.taskbarSide, "apps", 0, 0).room;
   const roomy = room - 12 >= 104 + Math.max(textWidth, artistWidth) + 64;
   // Previous and next join Play/Pause when the free space allows all three.
   const skipButtons = musicTop && roomy;
   const preferred = Math.min(
-    skipButtons ? 384 : 320,
-    musicTop ? 104 + Math.max(textWidth, artistWidth) + (skipButtons ? 64 : 0) : 46 + textWidth,
+    skipButtons ? 384 : subtitle ? 300 : 320,
+    musicTop
+      ? 104 + Math.max(textWidth, artistWidth) + (skipButtons ? 64 : 0)
+      : 46 + Math.max(textWidth, Math.min(artistWidth, 220)),
   );
   const availableWidth = Math.min(preferred, Math.max(0, room - 12));
   const compact = availableWidth < 90;
@@ -248,7 +292,7 @@ export function TaskbarMode({
   const panelLeft = Math.max(12, Math.min(state.screen.width - panelWidth - 12, left + width / 2 - panelWidth / 2));
   const panelTop = Math.max(8, y - panelHeight - 8);
   const panelVisible = visible && panelMounted && panelHeight >= (displayPicker ? 80 : 120);
-  const tooltipText = musicTop ? `${label} — ${artist}` : label;
+  const tooltipText = subtitle ? `${label} — ${subtitle}` : label;
   const tooltipWidth = Math.min(320, Math.max(80, Array.from(tooltipText).length * 7 + 24));
   const tooltipLeft = Math.max(8, Math.min(state.screen.width - tooltipWidth - 8, left + width / 2 - tooltipWidth / 2));
   const activeModule =
@@ -369,7 +413,7 @@ export function TaskbarMode({
     <div className="tb-root" onContextMenu={contextMenu?.onContextMenu}>
       <div
         ref={widget}
-        className="tb-widget"
+        className={`tb-widget is-${shown.kind}`}
         style={{ left, top, width, height }}
         onMouseEnter={() => setShowTooltip(true)}
         onMouseLeave={() => setShowTooltip(false)}
@@ -384,6 +428,8 @@ export function TaskbarMode({
           aria-label={`${t("windows.taskbar.openPanel")}: ${tooltipText}`}
           onClick={() => {
             if (state.expanded) state.collapse();
+            // An ask goes straight to its card, as the island's notice does.
+            else if (shown.kind === "waiting") state.open("sessions");
             else {
               const choices = compactActivities(state);
               if (choices.length > 1)
@@ -394,35 +440,57 @@ export function TaskbarMode({
             }
           }}
         >
-          {shown.kind === "waiting" ? (
-            <CircleAlert size={18} className="tb-waiting" aria-hidden />
-          ) : shown.kind === "sessions" ? (
-            <AgentFace size={18} aria-hidden />
-          ) : shown.kind === "agents" ? (
-            <Bot size={18} aria-hidden />
-          ) : shown.kind === "music" ? (
-            playback?.artwork ? (
-              <Cover src={playback.artwork} size={compact ? 18 : Math.min(28, height - 8)} radius={5} />
-            ) : (
-              <Music2 size={18} aria-hidden />
-            )
-          ) : shown.kind === "timer" ? (
-            <Timer size={18} aria-hidden />
-          ) : shown.kind === "battery" ? (
-            <BatteryLow size={18} aria-hidden />
-          ) : (
-            <OtherIcon size={18} aria-hidden />
-          )}
-          {!compact ? (
-            musicTop ? (
-              <span className="tb-music-meta">
-                <span className="tb-music-title">{label}</span>
-                {width >= 170 ? <span className="tb-music-artist">{artist}</span> : null}
+          <AnimatePresence mode="popLayout" initial={false}>
+            <motion.span
+              key={stateKey}
+              className="tb-state"
+              initial={reduce ? { opacity: 0 } : { opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={reduce ? { opacity: 0 } : { opacity: 0, y: -8 }}
+              transition={{ duration: reduce ? 0 : 0.2, ease: [0.2, 0.8, 0.2, 1] }}
+            >
+              <span className={`tb-icon is-${shown.kind}`}>
+                {shown.kind === "waiting" ? (
+                  <>
+                    <span className="tb-halo" aria-hidden />
+                    <ProviderMark provider={lead?.provider ?? "claude"} size={17} />
+                  </>
+                ) : shown.kind === "sessions" ? (
+                  lead ? (
+                    <ProviderMark provider={lead.provider} size={17} working />
+                  ) : (
+                    <AgentFace size={18} aria-hidden />
+                  )
+                ) : shown.kind === "done" ? (
+                  <CircleCheck size={18} aria-hidden />
+                ) : shown.kind === "agents" ? (
+                  <Bot size={18} aria-hidden />
+                ) : shown.kind === "music" ? (
+                  playback?.artwork ? (
+                    <Cover src={playback.artwork} size={compact ? 18 : Math.min(28, height - 8)} radius={5} />
+                  ) : (
+                    <Music2 size={18} aria-hidden />
+                  )
+                ) : shown.kind === "timer" ? (
+                  <Timer size={18} aria-hidden />
+                ) : shown.kind === "battery" ? (
+                  <BatteryLow size={18} aria-hidden />
+                ) : (
+                  <OtherIcon size={18} aria-hidden />
+                )}
               </span>
-            ) : (
-              <span className="tb-label">{label}</span>
-            )
-          ) : null}
+              {!compact ? (
+                subtitle && width >= 150 ? (
+                  <span className="tb-music-meta">
+                    <span className="tb-music-title">{label}</span>
+                    <span className="tb-music-artist">{subtitle}</span>
+                  </span>
+                ) : (
+                  <span className="tb-label">{label}</span>
+                )
+              ) : null}
+            </motion.span>
+          </AnimatePresence>
         </button>
         {musicTop && width >= 130 ? (
           <span className="tb-controls">
