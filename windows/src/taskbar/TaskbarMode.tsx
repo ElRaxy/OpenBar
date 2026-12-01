@@ -57,6 +57,9 @@ function useAppsLight() {
   return light;
 }
 
+/** Text room of a sessions widget, whatever its lines say right now. */
+const SESSION_TEXT = 150;
+
 /** Each further mark of several agents' makes: a 20 px disc overlapping 5 px. */
 const STACK_STEP = 15;
 
@@ -230,20 +233,20 @@ export function TaskbarMode({
   const artist = subtitle;
   const artistWidth = Array.from(artist).reduce((sum, char) => sum + (char.codePointAt(0)! > 0x2e80 ? 11 : 6), 0);
   const room = placeWidget(layout, scale, state.settings.taskbarSide, "apps", 0, 0).room;
+  const sessionLike = shown.kind === "waiting" || shown.kind === "sessions" || shown.kind === "done";
   const roomy = room - 12 >= 104 + Math.max(textWidth, artistWidth) + 64;
   // Previous and next join Play/Pause when the free space allows all three.
   const skipButtons = musicTop && roomy;
   const preferred = Math.min(
-    skipButtons ? 384 : subtitle ? 300 : 320,
+    skipButtons ? 384 : 320,
     musicTop
       ? 104 + Math.max(textWidth, artistWidth) + (skipButtons ? 64 : 0)
-      : // A second line needs room to be read: at least 160 px.
-        Math.max(
-          subtitle ? 160 : 0,
-          46 +
-            (brands.length > 1 ? STACK_STEP * (brands.length - 1) : 0) +
-            Math.max(textWidth, Math.min(artistWidth, 220)),
-        ),
+      : sessionLike
+        ? // The running tool changes every few seconds: a width that followed
+          // it moved the widget and the panel above it. Sessions and asks keep
+          // one width (three marks' worth); a longer line is cut.
+          46 + STACK_STEP * 2 + SESSION_TEXT
+        : 46 + Math.max(textWidth, Math.min(artistWidth, 220)),
   );
   const availableWidth = Math.min(preferred, Math.max(0, room - 12));
   const compact = availableWidth < 90;
@@ -333,7 +336,13 @@ export function TaskbarMode({
     contentHeight,
     Math.max(72, panelHeight - header.headerTopInset - header.headerChromeHeight),
   );
-  const panelLeft = Math.max(12, Math.min(state.screen.width - panelWidth - 12, left + width / 2 - panelWidth / 2));
+  // The panel stays where it opened while it is open, even if the widget
+  // under it changes width (a new song, an ask arriving).
+  const anchor = useRef<number | null>(null);
+  if (!panelMounted) anchor.current = null;
+  else anchor.current ??= left + width / 2;
+  const center = anchor.current ?? left + width / 2;
+  const panelLeft = Math.max(12, Math.min(state.screen.width - panelWidth - 12, center - panelWidth / 2));
   const panelTop = Math.max(8, y - panelHeight - 8);
   const panelVisible = visible && panelMounted && panelHeight >= (displayPicker ? 80 : 120);
   const tooltipText = subtitle ? `${label} — ${subtitle}` : label;
