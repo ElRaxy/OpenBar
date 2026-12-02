@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import AppKit
 import Foundation
 
 enum ClaudeSessionEngineTests {
@@ -967,23 +968,68 @@ enum ClaudeSessionEngineTests {
         suite.expect(glyphs == ["·", "✢", "✳", "✶", "✻", "✽", "✻", "✶", "✳", "✢", "·", "✢"]
                      && NotchClaudeSessionsSupport.thinkingGlyph(step: -3) != "",
                      "the star turns forward, then back: \(glyphs.joined())")
-        let fenced = NotchClaudeSessionsSupport.markdown("Here:\n```swift\nlet x = 1\nlet y = 2\n```\nDone **now**")
-        suite.expect(String(fenced.characters) == "Here:\nlet x = 1\nlet y = 2\nDone now",
-                     "a fenced block keeps its lines and drops its fence: \(String(fenced.characters).debugDescription)")
-        suite.expect(fenced.runs.contains { run in
-            run.inlinePresentationIntent?.contains(.code) == true && String(fenced[run.range].characters) == "let x = 1\nlet y = 2"
-        }, "and reads as code")
-        let linkedReply = NotchClaudeSessionsSupport.markdown("PR: https://github.com/MF-DEEV/x/pull/1, see [docs](https://a.dev) or `https://code.example`")
-        let links = linkedReply.runs.compactMap(\.link).map(\.absoluteString)
+        // #363: the agent's Markdown laid out as it means it.
+        func md(_ text: String) -> NSAttributedString {
+            NotchClaudeMarkdown.attributed(text, size: 15, color: .white)
+        }
+        /// The words shown, without the empty lines that make room between boxes.
+        func words(_ text: NSAttributedString) -> String { text.string.replacingOccurrences(of: "\u{200B}\n", with: "") }
+        func blocks(_ text: NSAttributedString, at word: String) -> [NSTextBlock] {
+            let at = (text.string as NSString).range(of: word).location
+            return (text.attribute(.paragraphStyle, at: at, effectiveRange: nil) as? NSParagraphStyle)?.textBlocks ?? []
+        }
+        func font(_ text: NSAttributedString, at word: String) -> NSFont? {
+            text.attribute(.font, at: (text.string as NSString).range(of: word).location, effectiveRange: nil) as? NSFont
+        }
+        let fenced = md("Here:\n```swift\nlet x = 1\nlet y = 2\n```\nDone **now**")
+        suite.expect(words(fenced) == "Here:\nlet x = 1\nlet y = 2\nDone now",
+                     "a fenced block keeps its lines and drops its fence: \(fenced.string.debugDescription)")
+        suite.expect(font(fenced, at: "let y")?.isFixedPitch == true && blocks(fenced, at: "let x").count == 1
+                     && blocks(fenced, at: "let x").first === blocks(fenced, at: "let y").first
+                     && blocks(fenced, at: "Done").isEmpty,
+                     "and reads as code, in one box, with the text after it outside")
+        let linkedReply = md("PR: https://github.com/MF-DEEV/x/pull/1, see [docs](https://a.dev) or `https://code.example`")
+        var links: [String] = []
+        linkedReply.enumerateAttribute(.link, in: NSRange(location: 0, length: linkedReply.length)) { value, _, _ in
+            if let url = value as? URL { links.append(url.absoluteString) }
+        }
         suite.expect(links == ["https://github.com/MF-DEEV/x/pull/1", "https://a.dev"],
                      "addresses written out become links beside Markdown ones, but not in code: \(links)")
-        let rendered = NotchClaudeSessionsSupport.markdown("Fixed **two bugs** in `NotchView`\n- *one* line")
-        suite.expect(String(rendered.characters) == "Fixed two bugs in NotchView\n- one line",
-                     "markdown marks leave the reply and its line breaks stay: \(String(rendered.characters))")
-        suite.expect(rendered.runs.contains { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true }
-                     && rendered.runs.contains { $0.inlinePresentationIntent?.contains(.code) == true },
+        let rendered = md("Fixed **two bugs** in `NotchView`\nsecond line")
+        suite.expect(rendered.string == "Fixed two bugs in NotchView\u{2028}second line",
+                     "markdown marks leave the reply and a line broken in a paragraph stays broken: \(rendered.string.debugDescription)")
+        suite.expect(font(rendered, at: "two bugs")?.fontDescriptor.symbolicTraits.contains(.bold) == true
+                     && font(rendered, at: "NotchView")?.isFixedPitch == true
+                     && font(rendered, at: "Fixed")?.fontDescriptor.symbolicTraits.contains(.bold) == false,
                      "bold reads as bold and code as code")
-        suite.expect(String(NotchClaudeSessionsSupport.markdown("half **open").characters).contains("half"),
+        let spaced = md("**a** **b**")
+        suite.expect(spaced.string == "a b", "a space between two marks stays a space: \(spaced.string.debugDescription)")
+        let document = md("# Title\n\n## Plan\n\n- one\n- two\n  1. inner\n- [x] done\n- [ ] open\n\n> said\n\n---\n\nend")
+        suite.expect(words(document) == "Title\nPlan\n•\tone\n•\ttwo\n1.\tinner\n☑\tdone\n☐\topen\nsaid\nend"
+                     && document.string.contains("open\n\u{200B}\nsaid"),
+                     "headings, lists, tasks, quotes and rules lose their marks, with room around the boxes: \(document.string.debugDescription)")
+        suite.expect((font(document, at: "Title")?.pointSize ?? 0) > (font(document, at: "Plan")?.pointSize ?? 0)
+                     && (font(document, at: "Plan")?.pointSize ?? 0) > (font(document, at: "end")?.pointSize ?? 0),
+                     "a heading reads larger, the first level most")
+        let inner = (document.attribute(.paragraphStyle, at: (document.string as NSString).range(of: "inner").location,
+                                        effectiveRange: nil) as? NSParagraphStyle)?.headIndent ?? 0
+        let outer = (document.attribute(.paragraphStyle, at: (document.string as NSString).range(of: "one").location,
+                                        effectiveRange: nil) as? NSParagraphStyle)?.headIndent ?? 0
+        suite.expect(inner > outer && outer > 0, "a nested list sits a step further in: \(outer) \(inner)")
+        suite.expect(document.attribute(.strikethroughStyle, at: (document.string as NSString).range(of: "done").location,
+                                        effectiveRange: nil) != nil
+                     && document.attribute(.strikethroughStyle, at: (document.string as NSString).range(of: "open").location,
+                                           effectiveRange: nil) == nil,
+                     "a checked task is struck through, an open one is not")
+        suite.expect(blocks(document, at: "said").first?.width(for: .border, edge: .minX) == 3,
+                     "a quote has its bar")
+        let table = md("| Name | Size |\n|---|---:|\n| a | **1** |\n| b | 2 |")
+        let cell = blocks(table, at: "2").first as? NSTextTableBlock
+        suite.expect(table.string == "Name\nSize\na\n1\nb\n2" && cell?.startingRow == 2 && cell?.startingColumn == 1
+                     && cell?.table.numberOfColumns == 2 && cell?.table === (blocks(table, at: "Name").first as? NSTextTableBlock)?.table
+                     && (table.attribute(.paragraphStyle, at: table.length - 1, effectiveRange: nil) as? NSParagraphStyle)?.alignment == .right,
+                     "a table's cells sit in one grid, by row and column, aligned as its rule says: \(table.string.debugDescription)")
+        suite.expect(md("half **open").string.contains("half") && md("").string.isEmpty && md("<b>x</b>").string.contains("x"),
                      "text that does not parse still shows")
 
         suite.expect(NotchClaudeSessionsSupport.largeTextSize(40) == 24 && NotchClaudeSessionsSupport.largeTextSize(3) == 12

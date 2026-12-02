@@ -349,7 +349,7 @@ struct NotchClaudeSessionDetailView: View {
         if let reply = session.lastText {
             VStack(alignment: .leading, spacing: 4) {
                 sectionTitle(text.lastReply)
-                NotchClaudeRichText(text: NotchClaudeSessionFormat.markdown(reply), size: 11,
+                NotchClaudeRichText(markdown: reply, size: 11,
                                     color: .white.withAlphaComponent(0.8), maxLines: 6)
             }
         } else if !previews {
