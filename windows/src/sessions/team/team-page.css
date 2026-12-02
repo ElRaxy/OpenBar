@@ -91,6 +91,7 @@
   padding: 3px 3px 3px 10px;
   border-radius: 9px;
   background: rgba(255, 255, 255, 0.06);
+  transition: box-shadow 0.15s;
 }
 
 .tp-reply-input {
@@ -99,6 +100,16 @@
   min-width: 0;
   font-size: 11px;
   color: rgba(255, 255, 255, 0.92);
+}
+
+/* The field shows focus as a whole, not the input's own ring. */
+.tp-reply:focus-within {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+
+.tp-reply-input:focus,
+.tp-reply-input:focus-visible {
+  outline: none;
 }
 
 .tp-reply-input::placeholder {
