@@ -337,6 +337,10 @@ enum NotchClawdSprite {
             openclawFeelers.forEach { put($0) }
             put(Stamp(x: 0, y: 0, rows: openclawBody))
             arms(pose.arms).forEach { put($0) }
+        case .goose:
+            // Its wings are Clawd's arms.
+            put(Stamp(x: 0, y: 0, rows: gooseBody))
+            arms(pose.arms).forEach { put($0) }
         case .aider:
             put(Stamp(x: 0, y: 0, rows: aiderBody))
             put(aiderCursor)
@@ -389,6 +393,7 @@ enum NotchClawdSprite {
         case .kimi: return [(3, true), (4, true), (8, false), (9, false)]
         case .kiro: return [(3, true), (4, true), (8, false), (9, false)]
         case .openclaw: return [(3, true), (5, true), (7, false), (9, false)]
+        case .goose: return [(3, true), (4, true), (8, false), (9, false)]
         // The terminal stands on its foot.
         case .aider: return [(4, true), (5, true), (7, false), (8, false)]
         }
@@ -594,6 +599,17 @@ enum NotchClawdSprite {
         "..CCCCCCCCC..",
         "...CCCCCCC...",
         "....cc.cc....",
+    ]
+    /// Goose's figure: its goose, round, with its beak (A) under the eyes.
+    static let gooseBody = [
+        "...CCCCCCC...",
+        ".CCCCCCCCCCC.",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        "CCCCCAAACCCCC",
+        "CCCCCCACCCCCC",
+        ".CCCCCCCCCCC.",
+        "..ccccccccc..",
     ]
     /// Aider's figure: the old terminal its mark's green "a" glows on, its
     /// screen over a narrower foot, the cursor (A) at the screen's lower right.
@@ -1208,7 +1224,7 @@ enum NotchClawdSprite {
             }
         case .hermes:
             if letter == "W" { return hermesWing }
-        case .vibe, .devin, .antigravity, .grok, .zcode, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .aider:
+        case .vibe, .devin, .antigravity, .grok, .zcode, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider:
             break
         case .clawd:
             break

@@ -331,13 +331,13 @@ struct NotchClaudeSessionLargeView: View {
             // on the way, under a rule of its own.
             VStack(alignment: .leading, spacing: size * 0.6) {
                 answerRule(message)
-                NotchClaudeRichText(text: NotchClaudeSessionFormat.markdown(message.text), size: size,
+                NotchClaudeRichText(markdown: message.text, size: size,
                                     color: .white.withAlphaComponent(0.96), lineSpacing: size * 0.25)
             }
             .padding(.top, size * 0.5)
             .frame(maxWidth: .infinity, alignment: .leading)
         case .assistant:
-            NotchClaudeRichText(text: NotchClaudeSessionFormat.markdown(message.text), size: size,
+            NotchClaudeRichText(markdown: message.text, size: size,
                                 color: .white.withAlphaComponent(onTheWay ? 0.6 : 0.88), lineSpacing: size * 0.25)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }

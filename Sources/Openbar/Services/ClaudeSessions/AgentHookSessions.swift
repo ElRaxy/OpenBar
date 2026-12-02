@@ -319,10 +319,14 @@ final class AgentHookSessions {
         let kimiServed = entry.provider == .kimi && entry.client == AgentKimi.kapClient
         let kimiAnswers = entry.provider == .kimi && entry.client != AgentKimi.vscodeClient
             && (kimiServed || ClaudeTyping.takesKeys(host))
+        // Goose's CLI takes keys where its terminal does; its app and
+        // editors ask in their own windows (#313).
+        let gooseAnswers = entry.provider == .goose && entry.client == AgentGoose.cliClient && ClaudeTyping.takesKeys(host)
         // Aider's questions take keys where the island reads its terminal's screen (#314).
         let aiderAnswers = entry.provider == .aider && ClaudeTyping.takesKeys(host) && AgentAider.readsScreen(host)
         let inAgent = entry.permission != nil
             && (!entry.answerable || (keyed && !ClaudeTyping.takesKeys(host))
+                || (entry.provider == .goose && !gooseAnswers)
                 || (entry.provider == .aider && !aiderAnswers)
                 || (entry.provider == .kimi && !kimiAnswers)
                 || (qwenKeys && entry.permission.map { !AgentQwen.keyable($0, oneBurst: AgentQwen.oneBurst(host)) } == true)
@@ -348,6 +352,7 @@ final class AgentHookSessions {
         session.via = entry.via
         if entry.provider == .cline, entry.client == AgentCline.extensionClient { session.editor = AgentCline.editorName(host) }
         if entry.provider == .kimi, entry.client == AgentKimi.vscodeClient { session.editor = AgentCline.editorName(host) }
+        if entry.provider == .goose, entry.client == AgentGoose.editorClient { session.editor = AgentCline.editorName(host) }
         session.served = kimiServed
         if inAgent { session.waitingDiffs = entry.permission?.diffs ?? [] }
         return session

@@ -174,7 +174,7 @@ enum OpenClawAgentTests {
                                                   exists: { $0.hasSuffix(".openclaw/openclaw.json") })
                      && !AgentHookInstaller.isPresent(.openclaw, home: home, path: nil, isExecutable: { _ in false }, exists: { _ in false }),
                      "found by its command or the config its setup makes")
-        suite.expect(ClaudeSessionProvider.openclaw.displayName == "OpenClaw" && ClaudeSessionProvider.installedAgents.last == .openclaw
+        suite.expect(ClaudeSessionProvider.openclaw.displayName == "OpenClaw" && ClaudeSessionProvider.hookAgents.contains(.openclaw)
                      && ClaudeSessionProvider.installedAgents.contains(.openclaw)
                      && AgentCLI.command(.openclaw) == "openclaw" && AgentCLI.startArguments(.openclaw, prompt: nil) == ["tui"]
                      && AgentCLI.startArguments(.openclaw, prompt: "go") == ["tui", "--message", "go"]

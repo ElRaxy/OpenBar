@@ -24,6 +24,7 @@ pub mod containers;
 pub mod droid;
 pub mod engine;
 pub mod file_diff;
+pub mod goose;
 pub mod hermes;
 pub mod hook_agents;
 pub mod hook_message;

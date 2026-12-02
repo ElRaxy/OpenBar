@@ -4,13 +4,15 @@
 import AppKit
 import SwiftUI
 
-/// What Claude wrote, laid out by AppKit so its links act as links: blue,
-/// a pointing hand over them and opened at a click, while the rest stays
-/// selectable. The island's panel never activates the app, so the cursor is
-/// set from the view's own tracking rather than cursor rectangles, which
-/// only an active app's key window gets.
+/// What Claude wrote, laid out by AppKit as its Markdown means it (#363), so
+/// headings, lists, quotes, code blocks and tables read as such and links
+/// act as links: blue, a pointing hand over them and opened at a click,
+/// while the rest stays selectable. The island's panel never activates the
+/// app, so the cursor is set from the view's own tracking rather than cursor
+/// rectangles, which only an active app's key window gets.
 struct NotchClaudeRichText: NSViewRepresentable {
-    let text: AttributedString
+    /// The agent's text as written.
+    let markdown: String
     let size: CGFloat
     var color: NSColor = .white.withAlphaComponent(0.88)
     var lineSpacing: CGFloat = 0
@@ -19,7 +21,16 @@ struct NotchClaudeRichText: NSViewRepresentable {
 
     static let linkColor = NSColor(red: 0.42, green: 0.66, blue: 1.0, alpha: 1)
 
+    /// What the view last laid out, so the page's every-second refresh
+    /// neither parses again nor drops a selection.
+    final class Coordinator {
+        var shown: (markdown: String, size: CGFloat, color: NSColor, lineSpacing: CGFloat)?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
     func makeNSView(context: Context) -> NotchLinkTextView {
+        // TextKit 1, which lays out the tables and boxes code and quotes sit in.
         let view = NotchLinkTextView(usingTextLayoutManager: false)
         view.isEditable = false
         view.isSelectable = true
@@ -36,8 +47,12 @@ struct NotchClaudeRichText: NSViewRepresentable {
     }
 
     func updateNSView(_ view: NotchLinkTextView, context: Context) {
-        let content = Self.attributed(text, size: size, color: color, lineSpacing: lineSpacing)
-        if view.textStorage?.isEqual(to: content) != true { view.textStorage?.setAttributedString(content) }
+        let shown = context.coordinator.shown
+        if shown?.markdown != markdown || shown?.size != size || shown?.color != color || shown?.lineSpacing != lineSpacing {
+            view.textStorage?.setAttributedString(
+                NotchClaudeMarkdown.attributed(markdown, size: size, color: color, lineSpacing: lineSpacing))
+            context.coordinator.shown = (markdown, size, color, lineSpacing)
+        }
         view.textContainer?.maximumNumberOfLines = maxLines
         view.textContainer?.lineBreakMode = maxLines > 0 ? .byTruncatingTail : .byWordWrapping
     }
@@ -48,30 +63,6 @@ struct NotchClaudeRichText: NSViewRepresentable {
         container.containerSize = CGSize(width: width, height: .greatestFiniteMagnitude)
         layout.ensureLayout(for: container)
         return CGSize(width: width, height: ceil(layout.usedRect(for: container).height))
-    }
-
-    /// The Markdown's runs as AppKit text: bold, italics and code in their
-    /// fonts, links kept for the view to color and open.
-    static func attributed(_ text: AttributedString, size: CGFloat, color: NSColor, lineSpacing: CGFloat) -> NSAttributedString {
-        let result = NSMutableAttributedString()
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineSpacing = lineSpacing
-        for run in text.runs {
-            let intent = run.inlinePresentationIntent ?? []
-            var font = intent.contains(.code) ? NSFont.monospacedSystemFont(ofSize: size - 1, weight: .regular)
-                : NSFont.systemFont(ofSize: size)
-            var traits: NSFontDescriptor.SymbolicTraits = []
-            if intent.contains(.stronglyEmphasized) { traits.insert(.bold) }
-            if intent.contains(.emphasized) { traits.insert(.italic) }
-            if !traits.isEmpty {
-                font = NSFont(descriptor: font.fontDescriptor.withSymbolicTraits(traits), size: font.pointSize) ?? font
-            }
-            var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color, .paragraphStyle: paragraph]
-            if intent.contains(.strikethrough) { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
-            if let link = run.link { attributes[.link] = link }
-            result.append(NSAttributedString(string: String(text[run.range].characters), attributes: attributes))
-        }
-        return result
     }
 }
 

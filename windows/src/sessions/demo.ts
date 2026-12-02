@@ -144,6 +144,23 @@ export function demoSnapshot(): Snapshot {
       cost: 0.17,
     }),
   ];
+  // ?sessions&markdown: a finished session whose reply is Markdown, as agents write it (#363).
+  if (typeof location !== "undefined" && new URLSearchParams(location.search).has("markdown")) {
+    const done = sessions.find((session) => session.id === "d4");
+    if (done) {
+      done.lastText = MARKDOWN_REPLY;
+      done.chat = [
+        {
+          id: 1,
+          role: "user",
+          text: "Fix the stale voice list and tell me what changed.",
+          at: t - 260,
+          endsTurn: false,
+        },
+        { id: 2, role: "assistant", text: MARKDOWN_REPLY, at: t - 200, endsTurn: true },
+      ];
+    }
+  }
   // ?sessions&groups: more sessions in the same projects, worktrees, another agent and a host (#233).
   if (typeof location !== "undefined" && new URLSearchParams(location.search).has("groups")) {
     const root = "C:\\Users\\vors\\Projekty";
@@ -250,3 +267,36 @@ export function demoAwayLines(): AwayLine[] {
     { id: "e5", outcome: "working", files: 0, added: 0, removed: 0, tasks: { from: 0, to: 1, total: 4 } },
   ];
 }
+
+const MARKDOWN_REPLY = `## What I changed
+
+Fixed the **stale tree** bug in \`DiscordVoiceService\`. The voice list now
+refreshes when a channel closes.
+
+### Steps
+
+1. Read the guild state on reconnect
+2. Drop members who left
+   - including *muted* ones
+   - and bots
+3. Re-render the list
+
+- [x] Unit tests pass
+- [ ] Windows parity
+
+> Note: the old cache is cleared once, at launch.
+
+| File | Lines | Status |
+|---|---:|:---:|
+| DiscordVoiceService.swift | 42 | ✅ |
+| DiscordVoiceTests.swift | 118 | ✅ |
+
+\`\`\`swift
+func refresh() {
+    members = guild.voiceMembers.filter { !$0.left }
+}
+\`\`\`
+
+---
+
+PR: https://github.com/wrr-studio/OpenBar/pull/370 and [the docs](https://example.com).`;
