@@ -25,6 +25,34 @@ export interface Release {
 /** Longer notes are cut; the prompt shows a short look, the page has the rest. */
 const NOTES_LIMIT = 8000;
 
+const INSTALL_HEADINGS = new Set(["install", "installation", "download", "downloads"]);
+
+/**
+ * The release body is written for its GitHub page: a centred HTML banner, a
+ * Download section with commands and an installer table, a link to the
+ * CHANGELOG. The prompt installs by itself, so it shows only what changed.
+ */
+export function promptNotes(body: string): string {
+  const kept: string[] = [];
+  let inFence = false;
+  let skipping = false;
+  for (const line of body.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    const fence = trimmed.startsWith("```") || trimmed.startsWith("~~~");
+    if (!inFence && /^#{1,2} /.test(trimmed)) {
+      skipping = INSTALL_HEADINGS.has(trimmed.replace(/^#+/, "").trim().toLowerCase());
+    }
+    if (fence) inFence = !inFence;
+    if (skipping) continue;
+    if (!inFence && !fence) {
+      if (trimmed.startsWith("<") || trimmed === "---" || trimmed === "***") continue;
+      if (trimmed.startsWith("The full list is in the [CHANGELOG]")) continue;
+    }
+    kept.push(line);
+  }
+  return kept.join("\n").trim();
+}
+
 interface Parsed {
   core: [number, number, number];
   /** The dot-separated parts after the hyphen ("beta.2"); none for a final release. */
@@ -97,7 +125,7 @@ export function newestRelease(
     if (!parsed || ((parsed.pre.length > 0 || prerelease === true) && !betas)) continue;
     if (compare(parsed, running) <= 0) continue;
     if (!best || compare(parsed, best.parsed) > 0) {
-      const notes = typeof body === "string" ? body.slice(0, NOTES_LIMIT).trim() : "";
+      const notes = typeof body === "string" ? promptNotes(body).slice(0, NOTES_LIMIT).trim() : "";
       best = { parsed, release: { version, tag, url: PAGE + tag, notes } };
     }
   }

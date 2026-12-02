@@ -53,13 +53,48 @@ struct ReleaseNotes {
         return body.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// Turns a GitHub release body into notes the update prompt can show. The
+    /// body is written for the release page: a centred HTML banner, an Install or
+    /// Download section with shell commands, a link to the CHANGELOG. None of that
+    /// helps inside the app, which installs by itself, so only what changed stays;
+    /// its `## ` headings become `### ` so the changelog parser keeps them as
+    /// sections instead of reading everything as one summary.
     static func inAppUpdateNotes(from releaseBody: String?) -> String? {
         guard let releaseBody else { return nil }
-        let lines = releaseBody
-            .components(separatedBy: .newlines)
-            .filter { !isDistributionFooter($0) }
-        let cleaned = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        var kept: [String] = []
+        var inFence = false
+        var skippingSection = false
+        for line in releaseBody.components(separatedBy: .newlines) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
+                inFence.toggle()
+                continue
+            }
+            if inFence { continue }
+            if trimmed.hasPrefix("## ") || trimmed.hasPrefix("# ") {
+                let title = trimmed.drop(while: { $0 == "#" }).trimmingCharacters(in: .whitespaces)
+                skippingSection = isInstallHeading(title)
+                if !skippingSection { kept.append("### " + title) }
+                continue
+            }
+            if skippingSection { continue }
+            if trimmed.hasPrefix("<") || trimmed == "---" || trimmed == "***"
+                || isDistributionFooter(line) || isChangelogPointer(trimmed) {
+                continue
+            }
+            kept.append(line)
+        }
+        let cleaned = kept.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         return cleaned.isEmpty ? nil : cleaned
+    }
+
+    private static func isInstallHeading(_ title: String) -> Bool {
+        let normalized = title.lowercased()
+        return ["install", "installation", "download", "downloads"].contains(normalized)
+    }
+
+    private static func isChangelogPointer(_ line: String) -> Bool {
+        line.hasPrefix("The full list is in the [CHANGELOG]")
     }
 
     static func bundledChangelog() -> String? {

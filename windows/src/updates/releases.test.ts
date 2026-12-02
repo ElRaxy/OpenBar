@@ -2,7 +2,7 @@
 // Copyright (C) 2026 MF DEV, Adrian and the Openbar contributors
 
 import { describe, expect, it } from "vitest";
-import { isNewer, newestRelease, parseVersion, promptAllowed, releasePrefix, SNOOZE } from "./releases";
+import { isNewer, newestRelease, parseVersion, promptAllowed, promptNotes, releasePrefix, SNOOZE } from "./releases";
 
 const release = (tag: string, extra: Record<string, unknown> = {}) => ({ tag_name: tag, ...extra });
 
@@ -137,6 +137,44 @@ describe("notes", () => {
     const long = newestRelease([release("windows-v0.4.0", { body: "x".repeat(20_000) })], "0.3.0");
     expect(long?.notes.length).toBe(8000);
     expect(newestRelease([release("windows-v0.4.0", { body: 7 })], "0.3.0")?.notes).toBe("");
+  });
+});
+
+describe("promptNotes", () => {
+  it("drops the release page's banner, download steps and changelog link", () => {
+    const body = [
+      '<p align="center"><img src="https://example.com/openbar-3.10.gif" width="860" alt="Openbar 3.10"></p>',
+      "",
+      "## Download",
+      "",
+      "```sh",
+      "winget install MFDEV.Openbar",
+      "```",
+      "",
+      "| Your PC | Installer |",
+      "|---|---|",
+      "| Intel or AMD | **Openbar_1.7.0_x64-setup.exe** |",
+      "",
+      "## New since 1.6.0",
+      "",
+      "- **Taskbar mode.** Openbar in the taskbar.",
+      "",
+      "```sh",
+      "## not a heading",
+      "```",
+      "",
+      "The full list is in the [CHANGELOG](https://github.com/wrr-studio/OpenBar/blob/v3.10.0/CHANGELOG.md).",
+    ].join("\r\n");
+    expect(promptNotes(body)).toBe(
+      "## New since 1.6.0\n\n- **Taskbar mode.** Openbar in the taskbar.\n\n```sh\n## not a heading\n```",
+    );
+    const found = newestRelease([release("windows-v0.4.0", { body })], "0.3.0");
+    expect(found?.notes.startsWith("## New since 1.6.0")).toBe(true);
+  });
+
+  it("leaves notes without a page layout as they are", () => {
+    expect(promptNotes("## Fixed\n- a thing")).toBe("## Fixed\n- a thing");
+    expect(promptNotes("## Install\n\nRun it.")).toBe("");
   });
 });
 
