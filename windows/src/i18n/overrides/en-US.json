@@ -1182,5 +1182,10 @@
   "windows.agents.currentSession": "Current session",
   "windows.agents.allModels": "All models",
   "windows.agents.fiveHourLimit": "5-hour limit",
-  "windows.agents.weeklyLimit": "Weekly limit"
+  "windows.agents.weeklyLimit": "Weekly limit",
+  "windows.settings.layout.sideFigures": "Agent figures",
+  "windows.settings.layout.sideFiguresCaption": "On a left or right edge, each session shows as its agent's figure.",
+  "windows.settings.layout.sideFiguresMoving": "Moving",
+  "windows.settings.layout.sideFiguresStill": "Still",
+  "windows.settings.layout.sideFiguresOff": "Off"
 }

@@ -144,3 +144,18 @@ describe("compact activity picker", () => {
         }
   });
 });
+
+describe("the hover pulse in click-to-open mode", () => {
+  it("swells the sessions strip under the pointer even while the island may not open by itself", () => {
+    const state = useIsland.getState();
+    state.setActivity("sessions", { wing: 44, opens: "sessions" });
+    // Windows holds automatic opening back while the agent's terminal is in front (canAutoPresent).
+    useIsland.setState((s) => ({ autoPresentAllowed: false, settings: { ...s.settings, opening: "click" } }));
+    useIsland.getState().pointerEnter();
+    const after = useIsland.getState();
+    expect(after.hoverEmphasized).toBe(true);
+    expect(after.expanded).toBe(false);
+    const g = geometryOf(after);
+    expect(presentation(after, g).size.width).toBeGreaterThan(activitySize(g, 44).width);
+  });
+});

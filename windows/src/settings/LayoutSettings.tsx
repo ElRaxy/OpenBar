@@ -8,7 +8,7 @@
 import { useLocale } from "../i18n";
 
 import { useLayoutEffect, useRef, useState } from "react";
-import { Maximize2, Shapes, Square, SquareDashed } from "lucide-react";
+import { Maximize2, PersonStanding, Shapes, Square, SquareDashed } from "lucide-react";
 import {
   edgeLayoutGeometry,
   makeGeometry,
@@ -21,6 +21,8 @@ import {
   type Silhouette,
 } from "../island/geometry";
 import { useSettings } from "./state";
+import type { SideFigures } from "../island/settings";
+import { restingSideSize } from "../island/views/SideStack";
 import {
   constrainIslandPosition,
   insetUsableEdge,
@@ -73,7 +75,8 @@ function PositionPreview({
   );
   const outline = edge === "top" ? geometry : outlineGeometry(geometry, island.silhouette);
   const horizontalSize = restingSize(geometry, island.idleContent !== "none");
-  const size = side ? { width: horizontalSize.height, height: horizontalSize.width } : horizontalSize;
+  // Upright on a side edge, as long as the island's own resting strip there.
+  const size = side ? restingSideSize(geometry, island.idleContent, horizontalSize) : horizontalSize;
   const previousPreview = useRef({ edge, size });
   const smoothPosition =
     previousPreview.current.edge === edge &&
@@ -474,6 +477,19 @@ export function LayoutSettings() {
 
         <Row icon={Square} title={T.layout.outline} caption={T.layout.outlineCaption}>
           <Toggle label={T.layout.outline} checked={island.outline} onChange={(on) => set("outline", on)} />
+        </Row>
+
+        <Row icon={PersonStanding} title={T.layout.sideFigures} caption={T.layout.sideFiguresCaption}>
+          <Segmented<SideFigures>
+            label={T.layout.sideFigures}
+            value={island.sideFigures}
+            onChange={(v) => set("sideFigures", v)}
+            options={[
+              { value: "moving", label: T.layout.sideFiguresMoving },
+              { value: "still", label: T.layout.sideFiguresStill },
+              { value: "off", label: T.layout.sideFiguresOff },
+            ]}
+          />
         </Row>
       </Group>
     </Page>

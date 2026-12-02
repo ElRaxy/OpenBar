@@ -105,7 +105,14 @@ export function makeGeometry(input: GeometryInput): Geometry {
  */
 export function edgeLayoutGeometry(input: GeometryInput, edge: Edge): Geometry {
   if (edge === "top") return makeGeometry(input);
-  if (input.silhouette !== "notch") return makeGeometry({ ...input, silhouette: "capsule" });
+  const side = edge === "left" || edge === "right";
+  if (input.silhouette !== "notch") {
+    const capsule = makeGeometry({ ...input, silhouette: "capsule" });
+    if (!side) return capsule;
+    // Standing on a side edge a capsule is as thick as a side strip must be; its float stays.
+    const gap = capsule.floatingGap ?? 0;
+    return { ...capsule, stripHeight: sideThickness(capsule.stripHeight - 2 * gap, input.devicePixelRatio) + 2 * gap };
+  }
   const notch = makeGeometry(input);
   const capsule = makeGeometry({ ...input, silhouette: "capsule" });
   return {
@@ -113,11 +120,122 @@ export function edgeLayoutGeometry(input: GeometryInput, edge: Edge): Geometry {
     floatingGap: 0,
     floatingDrop: 0,
     cameraWidth: notch.cameraWidth,
-    stripHeight: notch.stripHeight,
+    stripHeight: side ? sideThickness(notch.stripHeight, input.devicePixelRatio) : notch.stripHeight,
     menuBarHeight: notch.menuBarHeight,
     compactSideRoom: notch.compactSideRoom,
     edgeNotch: true,
   };
+}
+
+// MARK: Side edges
+
+/** Room a side strip keeps across, between its silhouette and what it shows, on each side. */
+export const SIDE_ACROSS = 6;
+/** The sprite columns a side strip is made thick enough for: a figure with its arms out. A
+ * figure holding something wider draws a step smaller rather than touch the outline. */
+export const SIDE_FIGURE_COLUMNS = 20;
+/** The most a side strip may be thick, as Notch fit's height at the top. */
+export const SIDE_MAX_THICKNESS = 64;
+
+/** Device pixels per sprite pixel on a side strip: whole device pixels, a figure's body about 24 px wide. */
+export const sideFigurePixel = (devicePixelRatio: number) =>
+  Math.max(1, Math.round((24 * Math.max(1, devicePixelRatio)) / 17));
+
+/**
+ * How thick a strip standing on a side edge is (its body, without a capsule's
+ * float): Notch fit's thickness, but never too thin for a figure with even
+ * room on both sides, whatever the display's scale; at most 64.
+ */
+export function sideThickness(base: number, devicePixelRatio: number): number {
+  const dpr = Math.max(1, devicePixelRatio);
+  const least = Math.ceil((SIDE_FIGURE_COLUMNS * sideFigurePixel(dpr)) / dpr) + 2 * SIDE_ACROSS;
+  return Math.min(SIDE_MAX_THICKNESS, Math.max(least, Math.round(base)));
+}
+
+/** The body of an upright strip in its own box: across from the screen edge, along from its ends. */
+export interface SideBody {
+  /** The body's thickness across, and where it starts across from the screen edge. */
+  thickness: number;
+  start: number;
+  /** Where the body starts along at each end: an edge notch's ears, a capsule's shoulders. */
+  ends: number;
+  /** Rounding of the body's corners away from the screen, and on the screen's side. */
+  farRadius: number;
+  edgeRadius: number;
+}
+
+/** The body of a strip of `size` (upright: width across, height along) standing on a side edge. */
+export function sideBody(geometry: Geometry, size: Size): SideBody {
+  const along = Math.max(size.width, size.height);
+  const across = Math.min(size.width, size.height);
+  if (geometry.edgeNotch) {
+    const { s, b } = notchMetrics(along, across, geometry.input);
+    return { thickness: across, start: 0, ends: s, farRadius: b, edgeRadius: 0 };
+  }
+  const body = capsuleBody(along, across, geometry.floatingGap ?? 0);
+  const c = Math.min(
+    capsuleRadius(body.height) * factor(geometry.input.roundness, 200),
+    body.height / 2,
+    body.width / 2,
+  );
+  return { thickness: body.height, start: body.y, ends: body.x, farRadius: c, edgeRadius: c };
+}
+
+/**
+ * How far along from the body's end a box `width` wide, centred across the
+ * body, must start to keep SIDE_ACROSS from a corner rounded by `radius`.
+ */
+function cornerRoom(body: SideBody, width: number, radius: number): number {
+  const r = Math.max(0, radius - SIDE_ACROSS);
+  const reach = width / 2 - (body.thickness / 2 - SIDE_ACROSS - r);
+  if (reach <= 0 || r <= 0) return SIDE_ACROSS;
+  return SIDE_ACROSS + r - Math.sqrt(Math.max(0, r * r - Math.min(r, reach) ** 2));
+}
+
+/** How a side strip lays out what it shows. */
+export interface SideFrame {
+  body: SideBody;
+  /** The widest thing it may show across, keeping SIDE_ACROSS on both sides. */
+  inner: number;
+  /** From each end of the strip to where its content starts, clear of ears and rounded corners. */
+  end: number;
+  /** Between items along the strip. */
+  gap: number;
+  /** The size of readings. */
+  text: number;
+  /** CSS px per sprite pixel for figures, in whole device pixels. */
+  pixel: number;
+}
+
+export function sideFrame(geometry: Geometry, size: Size): SideFrame {
+  const body = sideBody(geometry, size);
+  const inner = Math.max(0, body.thickness - 2 * SIDE_ACROSS);
+  const dpr = Math.max(1, geometry.input.devicePixelRatio);
+  // As many whole device pixels as fit the figure's columns in; a thicker strip grows its figures.
+  const devicePixels = Math.max(1, Math.floor((inner * dpr) / SIDE_FIGURE_COLUMNS));
+  const round = Math.max(cornerRoom(body, inner, body.farRadius), cornerRoom(body, inner, body.edgeRadius));
+  return {
+    body,
+    inner,
+    end: Math.ceil(body.ends + Math.max(round, Math.round(body.thickness * 0.22))),
+    gap: Math.max(5, Math.round(body.thickness * 0.14)),
+    text: Math.round(Math.min(15, Math.max(11, body.thickness * 0.3))),
+    pixel: devicePixels / dpr,
+  };
+}
+
+/**
+ * An upright strip: as thick as the geometry's strip, as long as
+ * `contentLength` with room at both ends, and never shorter than the resting
+ * island, so Notch fit's width (or Capsule fit's) sets its length as at the
+ * top; what it shows stays in its middle.
+ */
+export function sideStripSize(geometry: Geometry, contentLength: number): Size {
+  const thickness = geometry.stripHeight;
+  // The ends stop growing past a short strip's length; measure them on a long one.
+  const frame = sideFrame(geometry, { width: thickness, height: 1000 });
+  const least = Math.max(Math.round(thickness * 1.4), Math.round(restingSize(geometry).width));
+  return { width: thickness, height: Math.max(least, Math.ceil(contentLength + 2 * frame.end)) };
 }
 
 /**

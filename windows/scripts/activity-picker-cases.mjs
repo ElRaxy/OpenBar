@@ -42,7 +42,7 @@ export async function checkActivityPicker({ send, evaluate, base }) {
   await frames();
   assert.equal(await evaluate(`island.getState().pickedActivity`), "music");
   assert.equal(await evaluate(`island.getState().expanded`), false);
-  assert(await evaluate(`!!document.querySelector('.n-activity-picker-header .m-strip')`));
+  assert(await evaluate(`!!document.querySelector('.n-activity-picker-header :is(.m-strip,.m-side)')`));
   assert.deepEqual(
     await evaluate(
       `(()=>{const r=document.querySelector('.island-frame').getBoundingClientRect();return[r.width,r.height]})()`,
@@ -69,13 +69,13 @@ export async function checkActivityPicker({ send, evaluate, base }) {
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
   await new Promise((r) => setTimeout(r, 300));
   const closing = await evaluate(`(async()=>{
-    const original=document.querySelector('.n-activity-picker-header .m-strip');
+    const original=document.querySelector('.n-activity-picker-header :is(.m-strip,.m-side)');
     const top=original.getBoundingClientRect().top;
     island.getState().pointerExit();
     const samples=[];
     for(let i=0;i<50;i++){
       await new Promise(requestAnimationFrame);
-      const strip=document.querySelector('.n-activity-picker-header .m-strip');
+      const strip=document.querySelector('.n-activity-picker-header :is(.m-strip,.m-side)');
       samples.push({layers:document.querySelectorAll('.island-layer').length,strips:document.querySelectorAll('.m-strip').length,same:strip===original,top:strip?.getBoundingClientRect().top,height:document.querySelector('.island-layer').getBoundingClientRect().height});
     }
     return {top,samples};
@@ -139,7 +139,7 @@ export async function checkActivityPicker({ send, evaluate, base }) {
   await frames();
   await evaluate(`island.getState().activateActivity('music')`);
   await frames();
-  await evaluate(`document.querySelector('.n-activity-picker-header .m-strip').click()`);
+  await evaluate(`document.querySelector('.n-activity-picker-header :is(.m-strip,.m-side)').click()`);
   await frames();
   assert(
     await evaluate(
@@ -195,8 +195,8 @@ export async function checkActivityPicker({ send, evaluate, base }) {
     await frames();
     if (edge === "left" || edge === "right") {
       const fit = await evaluate(`(()=>{
-        const strip=document.querySelector('.s-strip').getBoundingClientRect();
-        const parts=[...document.querySelectorAll('.s-strip-wing > *')].map(e=>e.getBoundingClientRect());
+        const strip=document.querySelector('.s-side').getBoundingClientRect();
+        const parts=[...document.querySelectorAll('.s-side .side-item > *')].map(e=>e.getBoundingClientRect());
         return {height:strip.height,thickness:strip.width,lead:Math.min(...parts.map(r=>r.top))-strip.top,slack:strip.bottom-Math.max(...parts.map(r=>r.bottom)),inside:parts.every(r=>r.left>=strip.left-0.5&&r.right<=strip.right+0.5&&r.top>=strip.top&&r.bottom<=strip.bottom)};
       })()`);
       assert(fit.inside, `${edge}: the upright strip's readings leave it`);
@@ -204,7 +204,7 @@ export async function checkActivityPicker({ send, evaluate, base }) {
       // the strip is as thick as the notch and its readings stay between the ears.
       const notchFit = await evaluate(`(()=>{
         const frame=document.querySelector('.island-frame').getBoundingClientRect();
-        const parts=[...document.querySelectorAll('.s-strip-wing > *')].map(e=>e.getBoundingClientRect());
+        const parts=[...document.querySelectorAll('.s-side .side-item > *')].map(e=>e.getBoundingClientRect());
         return {thickness:frame.width,first:Math.min(...parts.map(r=>r.top))-frame.top,last:frame.bottom-Math.max(...parts.map(r=>r.bottom))};
       })()`);
       const ears = Math.min(14, 64 * 0.19) * 3;
@@ -212,8 +212,9 @@ export async function checkActivityPicker({ send, evaluate, base }) {
         Math.abs(notchFit.thickness - 64) < 1 && notchFit.first > ears && notchFit.last > ears,
         `${edge}: Notch fit is not followed on a side edge (${JSON.stringify(notchFit)})`,
       );
-      // The room left at each end is the strip's own (portraitEnd), the same at both ends.
-      const end = Math.round(Math.min(24, Math.max(12, fit.thickness * 0.55)));
+      // The room left at each end (sideFrame: the ears, then the rounded corner's room, at
+      // most half the thickness) is the same at both ends, and no more than that.
+      const end = ears + fit.thickness / 2;
       assert(
         fit.slack <= end + 2 && Math.abs(fit.lead - fit.slack) <= 2,
         `${edge}: the upright strip is taller than what it shows (${JSON.stringify(fit)})`,
@@ -232,11 +233,11 @@ export async function checkActivityPicker({ send, evaluate, base }) {
     await frames();
     assert(
       await evaluate(
-        `!island.getState().expanded && island.getState().pickedActivity==='music' && !!document.querySelector('.n-activity-picker-header .m-strip') && document.querySelectorAll('.n-activity-choice').length===2`,
+        `!island.getState().expanded && island.getState().pickedActivity==='music' && !!document.querySelector('.n-activity-picker-header :is(.m-strip,.m-side)') && document.querySelectorAll('.n-activity-choice').length===2`,
       ),
       `${edge}: a choice must only switch the strip`,
     );
-    await evaluate(`document.querySelector('.n-activity-picker-header .m-strip').click()`);
+    await evaluate(`document.querySelector('.n-activity-picker-header :is(.m-strip,.m-side)').click()`);
     await frames();
     assert(
       await evaluate(`island.getState().expanded && island.getState().selected==='music'`),

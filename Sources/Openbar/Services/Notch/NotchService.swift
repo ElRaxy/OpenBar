@@ -246,7 +246,11 @@ final class NotchService: ObservableObject {
     private var captureHover: ((Bool) -> Void)?
     private var captureClosesOnCollapse = false
     private var inside = false
-    private var hoverEmphasized = false
+    private(set) var hoverEmphasized = false
+    /// Set while a side edge's page measures the size it has at the top (sideSurfaceSize).
+    var sideMeasuring = false
+    /// A drag along a side edge just moved the island: the click that ends it opens nothing.
+    var sideDragMoved = false
     private var activitySelection = NotchActivitySelection()
     private var activityPickerMenuOpen = false
     private var hoverState = NotchHoverState()
@@ -517,7 +521,9 @@ final class NotchService: ObservableObject {
     func mascotShows(on geometry: NotchGeometry) -> Bool {
         // Resting means the island has no live activity to occupy its place.
         // Visits remain visible over content as intentional, temporary reactions.
-        (mascotRestsInView || mascotVisit != nil) && (geometry.floats || geometry.restingWingWidth > 0)
+        // On a side edge the upright strip has no wing for it to walk.
+        !geometry.edge.isSide
+            && (mascotRestsInView || mascotVisit != nil) && (geometry.floats || geometry.restingWingWidth > 0)
     }
 
     /// The companion needs the menu bar measured to know where its wings fit.
@@ -992,6 +998,7 @@ final class NotchService: ObservableObject {
     }
 
     var surfaceSize: CGSize {
+        if let side = sideSurfaceSize { return side }
         if let capsule = capsuleSurfaceSize { return capsule }
         if fullscreenCompact { return geometry.bareCutout }
         if captureControls != nil {
@@ -1028,6 +1035,7 @@ final class NotchService: ObservableObject {
     /// notice beside a camera, or the music strip naming its song, reaches
     /// further toward its wider side. A capsule runs its strips end to end.
     var surfaceShift: CGFloat {
+        if let side = sideSurfaceShift { return side }
         guard !geometry.floats, !fullscreenCompact, captureControls == nil, !expanded, !dragPlaceholder else { return 0 }
         if let notice { return noticeExpanded ? 0 : geometry.noticeShift(notice.wings(in: geometry)) }
         return namedMusicWings.map { ($0.trailing - $0.leading) / 2 } ?? 0
@@ -1756,7 +1764,7 @@ final class NotchService: ObservableObject {
                       self.captureControls == nil, (self.notice == nil || self.hiddenUntilHover), !self.dragPlaceholder,
                       UserDefaults.standard.bool(forKey: DefaultsKey.notchOpenOnHover),
                       self.windowHost?.blocksHoverReveal() == false,
-                      self.geometry.contains(NSEvent.mouseLocation, in: self.watchesHiddenHover ? self.geometry.collapsed : self.surfaceSize) else { return }
+                      self.geometry.contains(NSEvent.mouseLocation, in: self.watchesHiddenHover ? self.geometry.collapsed : self.geometry.edge.local(self.surfaceSize)) else { return }
                 // Following the closed island ends as it opens or peeks.
                 self.removeHoverExitMonitors()
                 if UserDefaults.standard.bool(forKey: DefaultsKey.notchHoverExpands) {
@@ -1850,7 +1858,7 @@ final class NotchService: ObservableObject {
             guard self.running, !self.suspended, self.inside, !self.hoverState.suppressed, !self.pinned, !self.heldDrag,
                   !self.keepsWorkingSurface, self.holdsNotification, self.notice?.notificationID == id, !self.noticeExpanded,
                   UserDefaults.standard.bool(forKey: DefaultsKey.notchOpenOnHover),
-                  self.geometry.contains(NSEvent.mouseLocation, in: self.surfaceSize) else { return }
+                  self.geometry.contains(NSEvent.mouseLocation, in: self.geometry.edge.local(self.surfaceSize)) else { return }
             self.mutatePresentation(transitionContent: .reveal) { self.peeking = false; self.noticeExpanded = true }
             self.provideHapticFeedback()
         }
@@ -2916,7 +2924,8 @@ final class NotchService: ObservableObject {
             return
         }
         let open = expanded || peeking || notice != nil || dragPlaceholder || captureControls != nil
-        guard open || (!hiddenAtRestInFullscreen && (geometry.isNotched || geometry.compactSideRoom != nil)) else {
+        guard open || (!hiddenAtRestInFullscreen
+                       && (geometry.isNotched || geometry.compactSideRoom != nil || geometry.edge.isSide)) else {
             finishMusicDeparture()
             presentedMusic = nil
             if heldMusic != nil { heldMusic = nil }
@@ -2934,7 +2943,7 @@ final class NotchService: ObservableObject {
         }
         // Preferences can change computed dimensions without publishing a
         // service property. Update SwiftUI's layout along with the native host.
-        if let windowHost, windowHost.targetSize != size { objectWillChange.send() }
+        if let windowHost, windowHost.presentedSize != size { objectWillChange.send() }
         windowHost?.setOutline(enabled: !fullscreenCompact && UserDefaults.standard.bool(forKey: DefaultsKey.notchOutlineEnabled),
                                color: compactActivityIsVisible && compactActivity == .timer ? .systemOrange : .white)
         // Something else took the place the stand-in was headed for, as music
@@ -3433,7 +3442,8 @@ final class NotchService: ObservableObject {
     }
 
     private var screenEdgeClickArea: CGRect? {
-        guard running, !suspended, !expanded, captureControls == nil, notice == nil,
+        // The menu bar owns the top row only: on a side edge the island's own window takes the edge's clicks.
+        guard running, !suspended, !expanded, captureControls == nil, notice == nil, !self.geometry.edge.isSide,
               !dragPlaceholder, !heldDrag, let panel, panel.isVisible, !panel.ignoresMouseEvents else { return nil }
         let geometry = compactActivityIsVisible ? compactActivityGeometry : self.geometry
         let area = geometry.activationArea(in: surfaceSize, hasHeader: peeking, compactActivity: compactActivityIsVisible)
@@ -3673,6 +3683,17 @@ final class NotchService: ObservableObject {
         fallback?()
     }
 
+    /// Drags the island along its side edge to `offset` (0 top, 1 bottom of
+    /// its room) at once; `save` keeps the place for the next launch.
+    func moveAlongSide(to offset: CGFloat, save: Bool) {
+        guard geometry.edge.isSide else { return }
+        let clamped = offset.isFinite ? min(1, max(0, offset)) : 0.5
+        UserDefaults.standard.set(Double(clamped), forKey: DefaultsKey.notchSideOffset)
+        updateScreen()
+        refreshPresentation(animated: false)
+        if save { UserDefaults.standard.synchronize() }
+    }
+
     private func updateScreen() {
         let screens = NSScreen.screens
         menuBarMeasurements.retainDisplays(screens.map(\.notchDisplayID))
@@ -3720,6 +3741,8 @@ final class NotchService: ObservableObject {
 
     /// The island's geometry on a display, before its menus are measured.
     private func baseGeometry(for screen: NSScreen) -> NotchGeometry {
+        let edge = NotchEdge.current()
+        if edge.isSide { return Self.sideGeometry(for: screen, edge: edge) }
         let cameraWidth: CGFloat
         if let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
             cameraWidth = max(0, right.minX - left.maxX)

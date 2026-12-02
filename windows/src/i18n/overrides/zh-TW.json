@@ -1182,5 +1182,10 @@
   "windows.agents.currentSession": "目前工作階段",
   "windows.agents.allModels": "所有模型",
   "windows.agents.fiveHourLimit": "5 小時限額",
-  "windows.agents.weeklyLimit": "每週限額"
+  "windows.agents.weeklyLimit": "每週限額",
+  "windows.settings.layout.sideFigures": "代理角色",
+  "windows.settings.layout.sideFiguresCaption": "在左側或右側邊緣，每個工作階段會顯示為其代理的角色。",
+  "windows.settings.layout.sideFiguresMoving": "動態",
+  "windows.settings.layout.sideFiguresStill": "靜止",
+  "windows.settings.layout.sideFiguresOff": "關閉"
 }

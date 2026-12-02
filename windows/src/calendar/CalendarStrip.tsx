@@ -9,7 +9,8 @@
 import { useLocale } from "../i18n";
 
 import { useEffect, useState } from "react";
-import { edgeInset, type Geometry, shoulder } from "../island/geometry";
+import { edgeInset, type Geometry, shoulder, sideFrame } from "../island/geometry";
+import { readingLength, SideReading, SideStack, sideFrameOf, sideStackSize } from "../island/views/SideStack";
 import type { ActivitySpec } from "../island/store";
 import { useIsland } from "../island/store";
 import type { ActivityViewProps } from "../island/views/Activity";
@@ -82,26 +83,23 @@ function useSecond(): number {
 }
 
 /** Only the minutes roll; the seconds change in place (everySecond: false). */
-function Clock({ text, ongoing, vertical = false }: { text: string; ongoing: boolean; vertical?: boolean }) {
+function Clock({ text, ongoing }: { text: string; ongoing: boolean }) {
   useLocale();
   const colon = text.lastIndexOf(":");
-  if (vertical)
-    return (
-      <span className={`cal-strip-clock is-vertical${ongoing ? " is-ongoing" : ""}`}>
-        {text.split(":").map((part, i) => (
-          <span key={i}>
-            {i ? null : <RollingDigits text={part} />}
-            {i ? part : null}
-          </span>
-        ))}
-      </span>
-    );
   return (
     <span className={`cal-strip-clock${ongoing ? " is-ongoing" : ""}`}>
       <RollingDigits text={text.slice(0, colon)} />
       <span>{text.slice(colon)}</span>
     </span>
   );
+}
+
+/** Upright on a side edge: the event's color, then the time left in lines. */
+const SIDE_DOT = 9;
+export function calendarSideSize(geometry: Geometry) {
+  const shown = useCalendar.getState().countdown ?? useCalendar.getState().lastCountdown;
+  const text = shown ? countdownText(countdownTarget(shown), Date.now()) : "00:00";
+  return sideStackSize(geometry, [SIDE_DOT, readingLength(text, sideFrameOf(geometry).text)]);
 }
 
 export function CalendarStrip({ geometry, size }: ActivityViewProps) {
@@ -128,23 +126,34 @@ export function CalendarStrip({ geometry, size }: ActivityViewProps) {
   };
 
   if (size.height > size.width) {
-    const initials = title
-      .trim()
-      .split(/\s+/)
-      .slice(0, 2)
-      .map((word) => word[0])
-      .join("")
-      .toUpperCase();
+    const frame = sideFrame(geometry, size);
+    const length = Math.max(0, size.height - 2 * frame.end - SIDE_DOT - frame.gap);
     return (
-      <button {...common} className="cal-strip is-portrait" style={{ width: size.width, height: size.height }}>
-        {dot}
-        <span className="cal-strip-title" aria-hidden="true">
-          {initials}
-        </span>
-        <span className="cal-strip-reading">
-          <Clock text={remaining} ongoing={ongoing} vertical />
-        </span>
-      </button>
+      <SideStack
+        geometry={geometry}
+        size={size}
+        frame={frame}
+        className="cal-side"
+        title={title}
+        label={common["aria-label"]}
+        onClick={open}
+        items={[
+          { key: "dot", length: SIDE_DOT, node: <span className="cal-side-dot" style={{ background: event.color }} /> },
+          {
+            key: "reading",
+            length: Math.min(length, readingLength(remaining, frame.text)),
+            node: (
+              <SideReading
+                text={remaining}
+                size={frame.text}
+                width={frame.inner}
+                length={length}
+                color={ongoing ? event.color : undefined}
+              />
+            ),
+          },
+        ]}
+      />
     );
   }
 

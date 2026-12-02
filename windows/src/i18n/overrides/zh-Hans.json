@@ -1182,5 +1182,10 @@
   "windows.agents.currentSession": "当前会话",
   "windows.agents.allModels": "所有模型",
   "windows.agents.fiveHourLimit": "5 小时限额",
-  "windows.agents.weeklyLimit": "每周限额"
+  "windows.agents.weeklyLimit": "每周限额",
+  "windows.settings.layout.sideFigures": "智能体形象",
+  "windows.settings.layout.sideFiguresCaption": "在左侧或右侧边缘，每个会话显示为其智能体的形象。",
+  "windows.settings.layout.sideFiguresMoving": "动态",
+  "windows.settings.layout.sideFiguresStill": "静止",
+  "windows.settings.layout.sideFiguresOff": "关闭"
 }

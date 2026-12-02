@@ -19,6 +19,9 @@ export interface ActivityViewProps {
 
 export const activityViews: Partial<Record<ActivityId, ComponentType<ActivityViewProps>>> = {};
 
+/** How long each activity's upright strip on a side edge is (sideStackSize of what it stacks). */
+export const activitySideSizes: Partial<Record<ActivityId, (geometry: Geometry) => Size>> = {};
+
 export function ActivityStrip({ id, geometry, size }: { id: ActivityId } & ActivityViewProps) {
   useLocale();
   const drawn = useContext(DrawnSize) ?? size;

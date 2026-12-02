@@ -13,6 +13,7 @@ import { bridge, type MirrorFrame } from "../shared/bridge";
 import { type Geometry, edgeHitShape, edgePath } from "./geometry";
 import type { IdleContent } from "./settings";
 import { mirrorSurface, useIsland } from "./store";
+import { restingSideSize } from "./views/SideStack";
 import { DrawnSize } from "./surface/DrawnSize";
 import { ActivityPicker } from "./views/ActivityPicker";
 import { Resting } from "./views/Closed";
@@ -103,7 +104,7 @@ function Source({
           ...original,
           size: original.activity
             ? portraitActivitySize(original.size, geometry.screen, original.activity, geometry)
-            : fitPortraitSize({ width: original.size.height, height: original.size.width }, geometry.screen),
+            : fitPortraitSize(restingSideSize(geometry, idleContent, original.size), geometry.screen),
         }
       : original;
   const holder = useRef<HTMLDivElement>(null);

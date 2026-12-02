@@ -1569,3 +1569,44 @@ extension FeatureStrings {
                                  playerVolume: words[6], unavailable: words[7])
     }
 }
+
+/// Where the island stands and how sessions show on a side edge (NotchEdge,
+/// NotchSideFigures), worded as the Windows island's Settings word them.
+struct NotchSideStrings {
+    let position: String
+    let top: String
+    let left: String
+    let right: String
+    let positionHint: String
+    let figures: String
+    let figuresHint: String
+    let moving: String
+    let still: String
+    let off: String
+}
+
+extension FeatureStrings {
+    static func notchSide(_ language: AppLanguage) -> NotchSideStrings {
+        let words: [String]
+        switch language {
+        case .enUS: words = ["Position", "Top", "Left", "Right", "On the left or right edge the island stands upright. Drag it up or down; at the top it stays under the camera.", "Agent figures", "On a left or right edge, each session shows as its agent’s figure.", "Moving", "Still", "Off"]
+        case .ptBR: words = ["Posição", "Topo", "Esquerda", "Direita", "Na borda esquerda ou direita a ilha fica de pé. Arraste-a para cima ou para baixo; no topo ela fica sob a câmera.", "Figuras dos agentes", "Na borda esquerda ou direita, cada sessão aparece como a figura do seu agente.", "Em movimento", "Paradas", "Desligadas"]
+        case .tr: words = ["Konum", "Üst", "Sol", "Sağ", "Sol veya sağ kenarda ada dik durur. Yukarı ya da aşağı sürükleyin; üstte kameranın altında kalır.", "Ajan figürleri", "Sol veya sağ kenarda her oturum, ajanının figürü olarak görünür.", "Hareketli", "Sabit", "Kapalı"]
+        case .ru: words = ["Положение", "Сверху", "Слева", "Справа", "У левого или правого края остров стоит вертикально. Перетащите его вверх или вниз; сверху он остаётся под камерой.", "Фигурки агентов", "У левого или правого края каждая сессия показана фигуркой своего агента.", "Двигаются", "Неподвижные", "Выкл."]
+        case .es: words = ["Posición", "Arriba", "Izquierda", "Derecha", "En el borde izquierdo o derecho la isla queda vertical. Arrástrala arriba o abajo; arriba queda bajo la cámara.", "Figuras de los agentes", "En el borde izquierdo o derecho, cada sesión aparece como la figura de su agente.", "En movimiento", "Quietas", "Desactivadas"]
+        case .sk: words = ["Poloha", "Hore", "Vľavo", "Vpravo", "Pri ľavom alebo pravom okraji stojí ostrov zvislo. Potiahnite ho hore alebo dole; hore zostane pod kamerou.", "Postavičky agentov", "Pri ľavom alebo pravom okraji sa každá relácia zobrazí ako postavička svojho agenta.", "Pohyblivé", "Nehybné", "Vypnuté"]
+        case .de: words = ["Position", "Oben", "Links", "Rechts", "Am linken oder rechten Rand steht die Insel aufrecht. Ziehe sie nach oben oder unten; oben bleibt sie unter der Kamera.", "Agentenfiguren", "Am linken oder rechten Rand erscheint jede Sitzung als Figur ihres Agenten.", "Bewegt", "Still", "Aus"]
+        case .fr: words = ["Position", "En haut", "À gauche", "À droite", "Sur le bord gauche ou droit, l’île se tient à la verticale. Faites-la glisser vers le haut ou le bas ; en haut, elle reste sous la caméra.", "Figurines des agents", "Sur le bord gauche ou droit, chaque session apparaît sous la figurine de son agent.", "Animées", "Fixes", "Désactivées"]
+        case .it: words = ["Posizione", "In alto", "A sinistra", "A destra", "Sul bordo sinistro o destro l’isola sta in verticale. Trascinala in su o in giù; in alto resta sotto la fotocamera.", "Figure degli agenti", "Sul bordo sinistro o destro, ogni sessione appare come la figura del suo agente.", "In movimento", "Ferme", "Disattivate"]
+        case .ja: words = ["位置", "上", "左", "右", "左右の端ではアイランドが縦向きになります。上下にドラッグできます。上ではカメラの下にとどまります。", "エージェントのキャラクター", "左右の端では、各セッションがエージェントのキャラクターで表示されます。", "動く", "静止", "オフ"]
+        case .ko: words = ["위치", "위", "왼쪽", "오른쪽", "왼쪽이나 오른쪽 가장자리에서는 아일랜드가 세로로 섭니다. 위아래로 끌 수 있으며, 위에서는 카메라 아래에 머뭅니다.", "에이전트 캐릭터", "왼쪽이나 오른쪽 가장자리에서는 각 세션이 에이전트 캐릭터로 표시됩니다.", "움직임", "정지", "끔"]
+        case .uk: words = ["Положення", "Зверху", "Ліворуч", "Праворуч", "Біля лівого чи правого краю острів стоїть вертикально. Перетягніть його вгору чи вниз; зверху він лишається під камерою.", "Фігурки агентів", "Біля лівого чи правого краю кожен сеанс показано фігуркою його агента.", "Рухаються", "Нерухомі", "Вимк."]
+        case .zhHans: words = ["位置", "顶部", "左侧", "右侧", "在左侧或右侧边缘，灵动岛会竖立显示。可上下拖动；在顶部时保持在摄像头下方。", "智能体形象", "在左侧或右侧边缘，每个会话显示为其智能体的形象。", "动态", "静止", "关闭"]
+        case .zhTW: words = ["位置", "頂部", "左側", "右側", "在左側或右側邊緣，動態島會直立顯示。可上下拖曳；在頂部時保持在攝影機下方。", "代理角色", "在左側或右側邊緣，每個工作階段會顯示為其代理的角色。", "動態", "靜止", "關閉"]
+        case .zhHK: words = ["位置", "頂部", "左側", "右側", "在左側或右側邊緣，動態島會直立顯示。可上下拖曳；在頂部時保持在相機下方。", "代理角色", "在左側或右側邊緣，每個工作階段會顯示為其代理的角色。", "動態", "靜止", "關閉"]
+        }
+        return NotchSideStrings(position: words[0], top: words[1], left: words[2], right: words[3],
+                                positionHint: words[4], figures: words[5], figuresHint: words[6],
+                                moving: words[7], still: words[8], off: words[9])
+    }
+}

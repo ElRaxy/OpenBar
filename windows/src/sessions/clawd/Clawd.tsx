@@ -163,9 +163,10 @@ function Canvas(props: {
   canvasRef: React.RefObject<HTMLCanvasElement | null>;
   className?: string;
   style?: CSSProperties;
+  fit?: ClawdFit;
 }) {
   useLocale();
-  const fit = layout({ width: props.width, height: props.height }, props.ratio);
+  const fit = props.fit ?? layout({ width: props.width, height: props.height }, props.ratio);
   return (
     <div
       className={props.className}
@@ -218,8 +219,17 @@ export interface ClawdProps {
   height: number;
   /** Forces one still pose; by default it follows prefers-reduced-motion. */
   still?: boolean;
+  /** Where the canvas goes in the box instead of fitting the frame: for strips that fit the whole extent. */
+  fit?: ClawdFit;
   className?: string;
   style?: CSSProperties;
+}
+
+/** A canvas pixel's size in CSS px and where the canvas's top-left sits in the box. */
+export interface ClawdFit {
+  pixel: number;
+  x: number;
+  y: number;
 }
 
 /** A Clawd fitted to a box, moving unless Reduce Motion is on. Decoration only: aria-hidden. */
@@ -281,6 +291,7 @@ export function Clawd(props: ClawdProps) {
       canvasRef={canvasRef}
       className={props.className}
       style={props.style}
+      fit={props.fit}
     />
   );
 }

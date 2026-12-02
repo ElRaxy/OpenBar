@@ -11,10 +11,10 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { geometryOf, modulesOf, useIsland } from "../island/store";
 import { reactMascot } from "../mascot/service";
-import { activityViews } from "../island/views/Activity";
+import { activitySideSizes, activityViews } from "../island/views/Activity";
 import { pages } from "../island/views/Expanded";
 import { AgentsLeading, AgentsPage } from "./AgentsPage";
-import { AgentsStrip, capsuleContent, currentReading, stripWing } from "./AgentsStrip";
+import { AgentsStrip, agentsSideSize, capsuleContent, currentReading, stripWing } from "./AgentsStrip";
 import { cost, duration, PROVIDER_NAMES, PROVIDER_TINTS } from "./format";
 import { advancesWithClock, limitShare, readingShape, windowLabel, workingProviders } from "./model";
 import { Mark } from "./Parts";
@@ -28,6 +28,7 @@ import "./agents.css";
 
 pages.agents = { Page: AgentsPage, Leading: AgentsLeading };
 activityViews.agents = AgentsStrip;
+activitySideSizes.agents = agentsSideSize;
 
 /** A section hidden in Settings › Content shows nothing anywhere: no page, strip or notice. */
 const shown = () => {

@@ -15,8 +15,9 @@ final class NotchQuickAccessMotion: ObservableObject {
     private var visible = false
     private var generation = 0
 
-    func configure(_ configuration: NotchQuickAccessConfiguration, body: CGRect, headerTop: CGFloat, animated: Bool) {
-        let values = NotchQuickAccessLayout.placements(configuration, body: body, headerTop: headerTop)
+    func configure(_ configuration: NotchQuickAccessConfiguration, body: CGRect, headerTop: CGFloat, animated: Bool,
+                   turn: NotchQuickAccessTurn? = nil) {
+        let values = NotchQuickAccessLayout.placements(configuration, body: body, headerTop: headerTop, turn: turn)
         guard self.configuration != configuration || placements != values else { return }
         let spring = NotchMotion.sideSpring(from: bodyFrame.size, to: body.size)
         let animation: Animation? = animated && visible ? .spring(duration: spring.duration, bounce: spring.bounce) : nil
@@ -31,7 +32,8 @@ final class NotchQuickAccessMotion: ObservableObject {
         NotchQuickAccessSide.allCases.compactMap { side in
             let values = placements.filter { $0.side == side }
             guard let first = values.first else { return nil }
-            return NotchQuickAccessLayout.hoverRect(count: values.count, edge: first.edge, top: first.top, side: side)
+            let rect = NotchQuickAccessLayout.hoverRect(count: values.count, edge: first.edge, top: first.top, side: side)
+            return first.turn?.apply(rect) ?? rect
         }
     }
 
@@ -170,7 +172,7 @@ private struct NotchQuickAccessDrops: View {
         ZStack {
             ForEach(placements) { placement in
                 NotchQuickAccessDrop(progress: progress, index: placement.index, edge: placement.edge,
-                                     top: placement.top, side: placement.side)
+                                     top: placement.top, side: placement.side, turn: placement.turn)
                     .fill(.black)
             }
         }
@@ -227,12 +229,23 @@ struct NotchQuickAccessDrop: Shape {
     var edge: CGFloat
     var top: CGFloat
     let side: NotchQuickAccessSide
+    /// On a side edge the drop is drawn as at the top, then turned onto it.
+    var turn: NotchQuickAccessTurn? = nil
     var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>> {
         get { AnimatablePair(progress, AnimatablePair(edge, top)) }
         set { progress = newValue.first; edge = newValue.second.first; top = newValue.second.second }
     }
 
     func path(in rect: CGRect) -> Path {
+        guard let turn else { return topPath(in: rect) }
+        // Along the edge and away from it, as the turn lays the buttons out.
+        let path = topPath(in: CGRect(x: 0, y: 0, width: rect.height, height: rect.width))
+        let right = turn.edge == .right
+        return path.applying(CGAffineTransform(a: 0, b: 1, c: right ? -1 : 1, d: 0,
+                                               tx: (right ? turn.width : 0) - turn.origin.x, ty: -turn.origin.y))
+    }
+
+    private func topPath(in rect: CGRect) -> Path {
         let phase = min(1.1, max(0, progress))
         guard phase > 0.001 else { return Path() }
         let anchor = side == .bottom ? rect.height - edge : side == .left ? edge : rect.width - edge

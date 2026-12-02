@@ -48,7 +48,10 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     private var concealedForFrameChange = false
     private var restoresKeyAfterFrameChange = false
     private var settledActions: [() -> Void] = []
+    /// As seen from the edge the island stands on (width along it).
     private(set) var targetSize: CGSize
+    /// The size the island is heading to on screen.
+    var presentedSize: CGSize { currentGeometry.edge.screen(targetSize) }
     private(set) var resizeCount = 0
     private(set) var concealedFrameChanges = 0
     private(set) var missionControlFrameProbeCount = 0
@@ -56,6 +59,8 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     init(content: AnyView, geometry: NotchGeometry, size: CGSize,
          background: (NotchBackdropPresentation) -> AnyView = { _ in AnyView(Color.black) },
          quickAccess: ((NotchQuickAccessMotion, NotchBackdropPresentation) -> AnyView)? = nil) {
+        // As seen from the edge the island stands on, as `present` keeps it.
+        let size = geometry.edge.local(size)
         targetSize = size
         currentGeometry = geometry
         panel = NotchPanel(contentRect: geometry.frame(for: size),
@@ -86,8 +91,19 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
             guard let self else { return nil }
             return self.currentGeometry.screen.midX - self.panel.frame.minX - self.canvas.convert(CGPoint.zero, to: nil).x
         }
+        // On a side edge the canvas is flipped below the window's top: its y
+        // runs down from there, the island's middle fixed at sideCentreY.
+        canvas.islandAlongStart = { [weak self] size in
+            guard let self else { return nil }
+            return self.canvasTopOnScreen - self.pixelAligned(self.currentGeometry.frame(for: size)).maxY
+        }
+        canvas.stageCentreAlong = { [weak self] in
+            guard let self else { return nil }
+            return self.canvasTopOnScreen - self.currentGeometry.sideCentreY
+        }
         canvas.setShapeFit(geometry.shapeFit)
         canvas.setFloatingGap(geometry.floatingGap)
+        canvas.setEdge(geometry.edge)
         canvas.layoutSubtreeIfNeeded()
         appliedFrame = panel.frame
         overlaySpace?.add(panel)
@@ -156,18 +172,26 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         guard isPresented else { return }
         let animate = animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         guard !hidesWhenSettled || !animate else { return }
-        present(size: CGSize(width: currentGeometry.collapsed.width, height: 0), geometry: currentGeometry,
+        present(size: currentGeometry.edge.screen(CGSize(width: currentGeometry.collapsed.width, height: 0)),
+                geometry: currentGeometry,
                 animated: animate, transitionContent: transitionContent == .depart ? .depart : .dismiss,
                 hideWhenSettled: true)
     }
 
-    func present(size: CGSize, geometry: NotchGeometry, animated: Bool, transitionContent: NotchContentTransition = .none,
+    /// `screenSize` is the island's size on screen. On a side edge it is
+    /// turned to the edge's terms here, and everything below works in them.
+    func present(size screenSize: CGSize, geometry: NotchGeometry, animated: Bool, transitionContent: NotchContentTransition = .none,
                  quickAccess: NotchQuickAccessConfiguration? = nil, revealFromHidden: Bool = false,
                  hideWhenSettled: Bool = false, usesGlass: Bool = false, steady: Bool = false) {
+        let size = geometry.edge.local(screenSize)
+        // On a side edge the island keeps its black, whose depth runs from the top.
+        let usesGlass = usesGlass && !geometry.edge.isSide
+        quickAccessContainer?.edge = geometry.edge
         // Choosing the capsule or the notch redraws the island at once, even
         // at a size it already has.
         canvas.setShapeFit(geometry.shapeFit)
         canvas.setFloatingGap(geometry.floatingGap)
+        canvas.setEdge(geometry.edge)
         hidesWhenSettled = hideWhenSettled
         if hideWhenSettled {
             if mouseEventsBeforeHide == nil {
@@ -258,7 +282,10 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
             return
         }
 
-        let drawn = revealing ? canvas.surfaceSize(of: previousPath) : canvas.visibleSize ?? canvas.surfaceSize(of: previousPath)
+        // The reveal's start is drawn at the top's origin, not turned onto a side edge: it has its size already.
+        let drawn = revealing
+            ? (geometry.edge.isSide ? CGSize(width: previousWidth, height: 0) : canvas.surfaceSize(of: previousPath))
+            : canvas.visibleSize ?? canvas.surfaceSize(of: previousPath)
         // Only a width change eases steadily; anything that also grows taller
         // keeps the island's usual springs.
         let steady = steady && drawn.height == size.height
@@ -412,10 +439,16 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         pixelAligned(currentGeometry.frame(for: size)).minX - panel.frame.minX - canvas.convert(CGPoint.zero, to: nil).x
     }
 
+    /// The canvas's top edge on screen: the window's, below the gutter the
+    /// floating buttons above a side island take.
+    private var canvasTopOnScreen: CGFloat { panel.frame.minY + canvas.convert(CGPoint.zero, to: nil).y }
+
     /// Short pages may end above the last side button. Keep its circle and
     /// hover margin inside the window without enlarging the island's surface.
     private func quickAccessBottomInset(for size: CGSize, geometry: NotchGeometry) -> CGFloat {
         guard let configuration = quickAccessConfiguration else { return 0 }
+        // On a side edge the "bottom" buttons stand beyond the island's far side.
+        if geometry.edge.isSide { return configuration.hasBottom ? NotchQuickAccessLayout.gutter : 0 }
         let sideCount = max(configuration.buttons.filter { $0.side == .left }.count,
                             configuration.buttons.filter { $0.side == .right }.count)
         let sideBottom = sideCount > 0
@@ -487,6 +520,21 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         // The silhouette's shoulders sit outside its vertical body.
         let shoulder = currentGeometry.floats ? NotchLayout.shoulder(height: targetSize.height)
             : currentGeometry.shapeFit.shoulder(height: targetSize.height, width: targetSize.width)
+        if currentGeometry.edge.isSide {
+            // Laid out as at the top, along the edge and away from it, then
+            // turned onto it: above, below and beyond the island's far side.
+            let along = canvas.islandRect(quickAccessNotchSize).minY + canvas.frame.minY
+            let body = CGRect(x: along + shoulder, y: 0, width: max(0, quickAccessNotchSize.width - shoulder * 2),
+                              height: quickAccessNotchSize.height)
+            let turn = NotchQuickAccessTurn(edge: currentGeometry.edge, width: container.bounds.width,
+                                            origin: container.quickView.frame.origin)
+            container.motion.configure(configuration, body: body, headerTop: NotchQuickAccessLayout.sideHeaderTop,
+                                       animated: quickAccessAnimate, turn: turn)
+            container.setHoverRects(container.motion.hoverRects.map {
+                container.convert($0, from: container.quickView).intersection(container.bounds)
+            })
+            return
+        }
         // Placed on the controls' own stage, so a resized window leaves them be.
         let islandX = canvas.convert(CGPoint(x: islandMinX(quickAccessNotchSize), y: 0), to: container.quickView).x
         let body = CGRect(x: islandX + shoulder, y: 0,
@@ -628,7 +676,9 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         // A moving island's centre may still be on its way to the new one;
         // pixel rounding of one at rest is not a shift.
         if let shift = canvas.visibleShift, abs(shift - currentGeometry.surfaceShift) >= 1 {
-            frame.origin.x += shift - currentGeometry.surfaceShift
+            // Along a side edge the canvas runs down while the screen runs up.
+            if currentGeometry.edge.isSide { frame.origin.y -= shift - currentGeometry.surfaceShift }
+            else { frame.origin.x += shift - currentGeometry.surfaceShift }
         }
         return frame
     }
@@ -929,6 +979,9 @@ private final class NotchQuickAccessContainer: NSView {
     var hoverChanged: ((Bool) -> Void)?
     var gutter: CGFloat = 0 { didSet { needsLayout = true } }
     var bottomInset: CGFloat = 0 { didSet { needsLayout = true } }
+    /// On a side edge the island stands against it, the gutters above and
+    /// below it and the "bottom" room beyond its far side.
+    var edge: NotchEdge = .top { didSet { if edge != oldValue { needsLayout = true } } }
     private var stage = CGSize.zero
 #if OPENBAR_DEVELOPMENT
     var nextProbeLayout: (() -> Void)?
@@ -967,6 +1020,14 @@ private final class NotchQuickAccessContainer: NSView {
     func updateFrames() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        if edge.isSide {
+            let frame = CGRect(x: edge == .right ? bottomInset : 0, y: gutter,
+                               width: max(0, bounds.width - bottomInset), height: max(0, bounds.height - gutter * 2))
+            if canvas.frame != frame { canvas.frame = frame }
+            if quickView.frame != bounds { quickView.frame = bounds }
+            CATransaction.commit()
+            return
+        }
         let frame = CGRect(x: gutter, y: 0, width: max(0, bounds.width - gutter * 2), height: max(0, bounds.height - bottomInset))
         if canvas.frame != frame { canvas.frame = frame }
         stage = NotchStage.size(including: CGSize(width: max(stage.width, bounds.width), height: max(stage.height, bounds.height)))
@@ -1052,6 +1113,10 @@ private final class NotchCanvas: NSView {
     private var dropActions: NotchFileDropActions?
     private var acceptingDrag = false
     private var contentSize: CGSize
+    /// The display edge the island stands on. Sizes here stay as seen from
+    /// it (width along, height away); on a side edge they are turned onto it
+    /// where they meet the canvas (edgeTransform).
+    private(set) var standsOn: NotchEdge = .top
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { false }
 
@@ -1161,6 +1226,60 @@ private final class NotchCanvas: NSView {
         backdropPresentation.floatingGap = gap ?? 0
         needsLayout = true
         layoutSubtreeIfNeeded()
+    }
+
+    /// Standing on another edge turns the drawing onto it at once.
+    func setEdge(_ next: NotchEdge) {
+        guard standsOn != next else { return }
+        standsOn = next
+        stopMotion()
+        if next == .top {
+            // The top's outline is open along the top edge, or all round a capsule.
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            edgeMask.frame = CGRect(x: -10_000, y: floatingGap == nil ? Self.outlineTopGap : -10_000,
+                                    width: 20_000, height: 20_000)
+            CATransaction.commit()
+        }
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+    }
+
+    /// Where along a side edge an island of local `size` starts in this canvas, from the window host.
+    var islandAlongStart: ((CGSize) -> CGFloat?)?
+    /// The island's fixed middle along a side edge in this canvas, from the window host.
+    var stageCentreAlong: (() -> CGFloat?)?
+
+    private func islandAlong(_ size: CGSize) -> CGFloat {
+        islandAlongStart?(size) ?? (bounds.height - size.width) / 2
+    }
+
+    /// Local coordinates (along the edge from the island's start, away from
+    /// the edge) to the canvas's, for an island of local `size` moved `offset` along.
+    private func edgeTransform(_ size: CGSize, offset: CGFloat) -> CGAffineTransform {
+        let along = islandAlong(size) + offset
+        switch standsOn {
+        case .top: return CGAffineTransform(translationX: islandX(size) + offset, y: 0)
+        case .right: return CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: bounds.width, ty: along)
+        case .left: return CGAffineTransform(a: 0, b: 1, c: 1, d: 0, tx: 0, ty: along)
+        }
+    }
+
+    /// Where the island of local `size` sits in this canvas, upright on a side edge.
+    func islandRect(_ size: CGSize) -> CGRect {
+        guard standsOn.isSide else { return CGRect(x: islandX(size), y: 0, width: size.width, height: size.height) }
+        let depth = size.height, along = islandAlong(size)
+        return CGRect(x: standsOn == .right ? bounds.width - depth : 0, y: along, width: depth, height: size.width)
+    }
+
+    /// A box drawn in this canvas, as seen from the side edge: along it from
+    /// its start, and how far from the edge it begins and ends.
+    private func localSpan(of box: CGRect) -> (length: CGFloat, near: CGFloat, far: CGFloat) {
+        switch standsOn {
+        case .top: return (box.width, box.minY, box.maxY)
+        case .right: return (box.height, bounds.width - box.maxX, bounds.width - box.minX)
+        case .left: return (box.height, box.minX, box.maxX)
+        }
     }
 
     /// The inner half of the widest outline stroke, left undrawn at the top.
@@ -1278,7 +1397,7 @@ private final class NotchCanvas: NSView {
 
     /// A mask path in the canvas's coordinates.
     private func inCanvas(_ path: CGPath) -> CGPath {
-        var offset = CGAffineTransform(translationX: silhouette.frame.minX, y: 0)
+        var offset = CGAffineTransform(translationX: silhouette.frame.minX, y: silhouette.frame.minY)
         return path.copy(using: &offset) ?? path
     }
 
@@ -1287,8 +1406,17 @@ private final class NotchCanvas: NSView {
     func surfaceSize(of path: CGPath) -> CGSize {
         let box = path.boundingBoxOfPath
         guard !box.isNull else { return .zero }
-        if let floatingGap { return NotchLayout.capsuleSurface(ofBody: box, gap: floatingGap) }
-        return CGSize(width: box.width, height: max(0, box.maxY))
+        guard standsOn.isSide else {
+            if let floatingGap { return NotchLayout.capsuleSurface(ofBody: box, gap: floatingGap) }
+            return CGSize(width: box.width, height: max(0, box.maxY))
+        }
+        // Seen from the side edge, as its sizes are.
+        let span = localSpan(of: box)
+        if let floatingGap {
+            return NotchLayout.capsuleSurface(ofBody: CGRect(x: 0, y: span.near, width: span.length, height: span.far - span.near),
+                                              gap: floatingGap)
+        }
+        return CGSize(width: span.length, height: max(0, span.far))
     }
 
     /// At rest, exactly the size the silhouette was drawn for.
@@ -1314,8 +1442,17 @@ private final class NotchCanvas: NSView {
         // of a hanging one is: a click at the screen's edge opens it.
         guard floatingGap != nil else { return false }
         let box = path.boundingBoxOfPath
-        guard !box.isNull, box.width > 0, point.x >= box.minX, point.x <= box.maxX else { return false }
-        return point.y >= 0 && point.y <= box.minY
+        switch standsOn {
+        case .top:
+            guard !box.isNull, box.width > 0, point.x >= box.minX, point.x <= box.maxX else { return false }
+            return point.y >= 0 && point.y <= box.minY
+        case .right:
+            guard !box.isNull, box.height > 0, point.y >= box.minY, point.y <= box.maxY else { return false }
+            return point.x >= box.maxX && point.x <= bounds.width
+        case .left:
+            guard !box.isNull, box.height > 0, point.y >= box.minY, point.y <= box.maxY else { return false }
+            return point.x >= 0 && point.x <= box.minX
+        }
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -1347,11 +1484,17 @@ private final class NotchCanvas: NSView {
     /// in the mask layer's own coordinates. A moving island whose centre is
     /// still on its way to the camera's, or away from it, is `offset` from there.
     func silhouettePath(for size: CGSize, offset: CGFloat = 0) -> CGPath {
-        var translation = CGAffineTransform(translationX: islandX(size) + offset - silhouette.frame.minX, y: 0)
         let path = NotchShape(attached: true, radius: shapeFit.radius(height: size.height),
                               floatingGap: floatingGap, shapeFit: shapeFit)
             .path(in: CGRect(origin: .zero, size: size)).cgPath
-        return path.copy(using: &translation) ?? path
+        guard standsOn.isSide else {
+            var translation = CGAffineTransform(translationX: islandX(size) + offset - silhouette.frame.minX, y: 0)
+            return path.copy(using: &translation) ?? path
+        }
+        // Drawn as at the top, then turned onto the side edge.
+        var turned = edgeTransform(size, offset: offset)
+            .concatenating(CGAffineTransform(translationX: -silhouette.frame.minX, y: -silhouette.frame.minY))
+        return path.copy(using: &turned) ?? path
     }
 
     /// The resize the silhouette is running, to draw the material for the
@@ -1436,6 +1579,13 @@ private final class NotchCanvas: NSView {
 
     /// How far the drawn island's centre sits right of the display's.
     var visibleShift: CGFloat? {
+        if standsOn.isSide {
+            // Along a side edge, how far below its middle the drawn island's is.
+            guard let path = visiblePath, let centre = stageCentreAlong?() else { return nil }
+            let box = path.boundingBoxOfPath
+            guard !box.isNull, box.height > 0 else { return nil }
+            return box.midY - centre
+        }
         guard let path = visiblePath, let centre = stageCentreX?() else { return nil }
         let box = path.boundingBoxOfPath
         guard !box.isNull, box.width > 0 else { return nil }
@@ -1452,7 +1602,7 @@ private final class NotchCanvas: NSView {
 
     /// A canvas path in the backdrop's own coordinates.
     private func backdropContour(_ path: CGPath) -> Path {
-        var offset = CGAffineTransform(translationX: -backdrop.frame.minX, y: 0)
+        var offset = CGAffineTransform(translationX: -backdrop.frame.minX, y: -backdrop.frame.minY)
         return Path(path.copy(using: &offset) ?? path)
     }
 
@@ -1636,7 +1786,14 @@ private final class NotchCanvas: NSView {
     private func arrivalTransform(scale: CGFloat, in layer: CALayer) -> CATransform3D {
         let anchor = CGPoint(x: layer.anchorPoint.x * layer.bounds.width, y: layer.anchorPoint.y * layer.bounds.height)
         let top = layer.contentsAreFlipped() ? layer.bounds.minY : layer.bounds.maxY
-        let offset = CGPoint(x: layer.bounds.midX - anchor.x, y: top - anchor.y)
+        // Content grows out of the edge the island stands on: the top's
+        // centre, or the middle of a side edge.
+        let origin = switch standsOn {
+        case .top: CGPoint(x: layer.bounds.midX, y: top)
+        case .right: CGPoint(x: layer.bounds.maxX, y: layer.bounds.midY)
+        case .left: CGPoint(x: layer.bounds.minX, y: layer.bounds.midY)
+        }
+        let offset = CGPoint(x: origin.x - anchor.x, y: origin.y - anchor.y)
         let transform = CATransform3DScale(CATransform3DMakeTranslation(offset.x, offset.y, 0), scale, scale, 1)
         return CATransform3DTranslate(transform, -offset.x, -offset.y, 0)
     }
@@ -1759,6 +1916,11 @@ private final class NotchCanvas: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         stage = NotchStage.size(including: CGSize(width: max(stage.width, bounds.width), height: max(stage.height, bounds.height)))
+        if standsOn.isSide {
+            updateSideGeometry()
+            CATransaction.commit()
+            return
+        }
         let centre = stageCentreX?() ?? bounds.midX
         // The mask keeps the stage's size too: resized with the window, it was
         // drawn anew for the new bounds and could come up empty for the frame
@@ -1793,6 +1955,45 @@ private final class NotchCanvas: NSView {
             addTrackingArea(area)
         }
         CATransaction.commit()
+    }
+
+    /// On a side edge the stages stand against it, their middles on the
+    /// island's fixed middle along it, so no resize moves what they show; the
+    /// outline leaves the edge's own side open, as the top's does.
+    private func updateSideGeometry() {
+        let centre = stageCentreAlong?() ?? bounds.midY
+        let stageFrame = CGRect(x: standsOn == .right ? bounds.width - stage.width : 0, y: centre - stage.height / 2,
+                                width: stage.width, height: stage.height)
+        if silhouette.frame != stageFrame {
+            silhouette.frame = stageFrame
+            edge.frame = stageFrame
+        }
+        let edgeX = (standsOn == .right ? bounds.width : 0) - stageFrame.minX
+        edgeMask.frame = floatingGap != nil
+            ? CGRect(x: -10_000, y: -10_000, width: 20_000, height: 20_000)
+            : standsOn == .right
+                ? CGRect(x: -10_000, y: -10_000, width: 10_000 + edgeX - Self.outlineTopGap, height: 20_000)
+                : CGRect(x: edgeX + Self.outlineTopGap, y: -10_000, width: 20_000, height: 20_000)
+        silhouetteSize = motionStart ?? contentSize
+        silhouette.path = silhouettePath(for: silhouetteSize, offset: motionStart == nil ? 0 : motionStartOffset)
+        self.edge.path = silhouette.path
+        updateContrast()
+        if host.frame != stageFrame { host.frame = stageFrame }
+        contentVisibility.frame = host.bounds
+        mascotBridge.isHidden = true
+        if let arrival, arrival.width != host.layer?.bounds.width { installArrivalScale() }
+        if backdrop.frame != stageFrame { backdrop.frame = stageFrame }
+        synchronizeBackdrop()
+        let island = islandRect(contentSize)
+        // The upright strip's own buttons open it and drag it along the edge.
+        activationButton.frame = .zero
+        if hoverTrackingArea?.rect != island {
+            if let hoverTrackingArea { removeTrackingArea(hoverTrackingArea) }
+            let area = NSTrackingArea(rect: island, options: [.mouseEnteredAndExited, .activeAlways, .enabledDuringMouseDrag],
+                                      owner: self, userInfo: nil)
+            hoverTrackingArea = area
+            addTrackingArea(area)
+        }
     }
 }
 

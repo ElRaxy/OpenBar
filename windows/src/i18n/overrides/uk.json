@@ -1182,5 +1182,10 @@
   "windows.agents.currentSession": "Поточний сеанс",
   "windows.agents.allModels": "Усі моделі",
   "windows.agents.fiveHourLimit": "Ліміт на 5 годин",
-  "windows.agents.weeklyLimit": "Тижневий ліміт"
+  "windows.agents.weeklyLimit": "Тижневий ліміт",
+  "windows.settings.layout.sideFigures": "Фігурки агентів",
+  "windows.settings.layout.sideFiguresCaption": "Біля лівого чи правого краю кожен сеанс показано фігуркою його агента.",
+  "windows.settings.layout.sideFiguresMoving": "Рухаються",
+  "windows.settings.layout.sideFiguresStill": "Нерухомі",
+  "windows.settings.layout.sideFiguresOff": "Вимк."
 }
