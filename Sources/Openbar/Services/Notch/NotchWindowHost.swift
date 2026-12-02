@@ -95,11 +95,11 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         // runs down from there, the island's middle fixed at sideCentreY.
         canvas.islandAlongStart = { [weak self] size in
             guard let self else { return nil }
-            return self.panel.frame.maxY - self.pixelAligned(self.currentGeometry.frame(for: size)).maxY
+            return self.canvasTopOnScreen - self.pixelAligned(self.currentGeometry.frame(for: size)).maxY
         }
         canvas.stageCentreAlong = { [weak self] in
             guard let self else { return nil }
-            return self.panel.frame.maxY - self.currentGeometry.sideCentreY
+            return self.canvasTopOnScreen - self.currentGeometry.sideCentreY
         }
         canvas.setShapeFit(geometry.shapeFit)
         canvas.setFloatingGap(geometry.floatingGap)
@@ -184,10 +184,9 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
                  quickAccess: NotchQuickAccessConfiguration? = nil, revealFromHidden: Bool = false,
                  hideWhenSettled: Bool = false, usesGlass: Bool = false, steady: Bool = false) {
         let size = geometry.edge.local(screenSize)
-        // On a side edge the island has no floating controls beside it and
-        // keeps its black, whose depth runs from the top.
-        let quickAccess = geometry.edge.isSide ? nil : quickAccess
+        // On a side edge the island keeps its black, whose depth runs from the top.
         let usesGlass = usesGlass && !geometry.edge.isSide
+        quickAccessContainer?.edge = geometry.edge
         // Choosing the capsule or the notch redraws the island at once, even
         // at a size it already has.
         canvas.setShapeFit(geometry.shapeFit)
@@ -440,10 +439,16 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         pixelAligned(currentGeometry.frame(for: size)).minX - panel.frame.minX - canvas.convert(CGPoint.zero, to: nil).x
     }
 
+    /// The canvas's top edge on screen: the window's, below the gutter the
+    /// floating buttons above a side island take.
+    private var canvasTopOnScreen: CGFloat { panel.frame.minY + canvas.convert(CGPoint.zero, to: nil).y }
+
     /// Short pages may end above the last side button. Keep its circle and
     /// hover margin inside the window without enlarging the island's surface.
     private func quickAccessBottomInset(for size: CGSize, geometry: NotchGeometry) -> CGFloat {
         guard let configuration = quickAccessConfiguration else { return 0 }
+        // On a side edge the "bottom" buttons stand beyond the island's far side.
+        if geometry.edge.isSide { return configuration.hasBottom ? NotchQuickAccessLayout.gutter : 0 }
         let sideCount = max(configuration.buttons.filter { $0.side == .left }.count,
                             configuration.buttons.filter { $0.side == .right }.count)
         let sideBottom = sideCount > 0
@@ -515,6 +520,21 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         // The silhouette's shoulders sit outside its vertical body.
         let shoulder = currentGeometry.floats ? NotchLayout.shoulder(height: targetSize.height)
             : currentGeometry.shapeFit.shoulder(height: targetSize.height, width: targetSize.width)
+        if currentGeometry.edge.isSide {
+            // Laid out as at the top, along the edge and away from it, then
+            // turned onto it: above, below and beyond the island's far side.
+            let along = canvas.islandRect(quickAccessNotchSize).minY + canvas.frame.minY
+            let body = CGRect(x: along + shoulder, y: 0, width: max(0, quickAccessNotchSize.width - shoulder * 2),
+                              height: quickAccessNotchSize.height)
+            let turn = NotchQuickAccessTurn(edge: currentGeometry.edge, width: container.bounds.width,
+                                            origin: container.quickView.frame.origin)
+            container.motion.configure(configuration, body: body, headerTop: NotchQuickAccessLayout.sideHeaderTop,
+                                       animated: quickAccessAnimate, turn: turn)
+            container.setHoverRects(container.motion.hoverRects.map {
+                container.convert($0, from: container.quickView).intersection(container.bounds)
+            })
+            return
+        }
         // Placed on the controls' own stage, so a resized window leaves them be.
         let islandX = canvas.convert(CGPoint(x: islandMinX(quickAccessNotchSize), y: 0), to: container.quickView).x
         let body = CGRect(x: islandX + shoulder, y: 0,
@@ -959,6 +979,9 @@ private final class NotchQuickAccessContainer: NSView {
     var hoverChanged: ((Bool) -> Void)?
     var gutter: CGFloat = 0 { didSet { needsLayout = true } }
     var bottomInset: CGFloat = 0 { didSet { needsLayout = true } }
+    /// On a side edge the island stands against it, the gutters above and
+    /// below it and the "bottom" room beyond its far side.
+    var edge: NotchEdge = .top { didSet { if edge != oldValue { needsLayout = true } } }
     private var stage = CGSize.zero
 #if OPENBAR_DEVELOPMENT
     var nextProbeLayout: (() -> Void)?
@@ -997,6 +1020,14 @@ private final class NotchQuickAccessContainer: NSView {
     func updateFrames() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        if edge.isSide {
+            let frame = CGRect(x: edge == .right ? bottomInset : 0, y: gutter,
+                               width: max(0, bounds.width - bottomInset), height: max(0, bounds.height - gutter * 2))
+            if canvas.frame != frame { canvas.frame = frame }
+            if quickView.frame != bounds { quickView.frame = bounds }
+            CATransaction.commit()
+            return
+        }
         let frame = CGRect(x: gutter, y: 0, width: max(0, bounds.width - gutter * 2), height: max(0, bounds.height - bottomInset))
         if canvas.frame != frame { canvas.frame = frame }
         stage = NotchStage.size(including: CGSize(width: max(stage.width, bounds.width), height: max(stage.height, bounds.height)))

@@ -169,3 +169,56 @@ enum NotchSideLayout {
         return max(8, min(size, (width / (CGFloat(longest) * 0.64)).rounded(.down)))
     }
 }
+
+/// A notice on a left or right edge (windows: NoticeTile): a small card, its
+/// mark beside a title and a detail that wrap onto a second line, instead of
+/// one long line pushed out of the edge with no room above or below it.
+enum NotchSideNotice {
+    static let padBlock: CGFloat = 14
+    static let padInline: CGFloat = 16
+    static let gap: CGFloat = 10
+    static let minWidth: CGFloat = 132
+    static let maxWidth: CGFloat = 240
+    static let art: CGFloat = 36
+    static let titleFont = NSFont.systemFont(ofSize: 12, weight: .semibold)
+    static let titleLine: CGFloat = 16
+    static let detailFont = NSFont.systemFont(ofSize: 11, weight: .medium)
+    static let detailLine: CGFloat = 15
+    static let lines = 2
+    /// Room for a level's meter under the text.
+    static let meter: CGFloat = 11
+
+    struct Layout: Equatable {
+        /// The card on screen, without the shape's ends along the edge.
+        var size: CGSize
+        var textWidth: CGFloat
+        var titleLines: Int
+        var detailLines: Int
+    }
+
+    /// How many lines `text` takes at `width`, at most `limit`.
+    static func lineCount(_ text: String, font: NSFont, width: CGFloat, line: CGFloat, limit: Int = lines) -> Int {
+        guard !text.isEmpty else { return 0 }
+        let box = (text as NSString).boundingRect(with: CGSize(width: max(1, width), height: .greatestFiniteMagnitude),
+                                                  options: [.usesLineFragmentOrigin, .usesFontLeading],
+                                                  attributes: [.font: font])
+        return min(limit, max(1, Int((box.height / max(1, font.ascender - font.descender + font.leading)).rounded())))
+    }
+
+    /// The card for a notice with this text and a mark of `mark` size (nil for none).
+    static func layout(title: String, detail: String, mark: CGSize?, level: Bool, geometry: NotchGeometry) -> Layout {
+        let floatGap = geometry.floatingGap ?? 0
+        let chrome = padInline * 2 + floatGap * 2 + (mark.map { $0.width + gap } ?? 0)
+        let room = max(60, min(maxWidth, geometry.screen.width / 3) - chrome)
+        func natural(_ text: String, _ font: NSFont) -> CGFloat {
+            text.isEmpty ? 0 : ceil((text as NSString).size(withAttributes: [.font: font]).width) + 1
+        }
+        let textWidth = ceil(min(room, max(natural(title, titleFont), natural(detail, detailFont), minWidth - chrome)))
+        let titleLines = lineCount(title, font: titleFont, width: textWidth, line: titleLine)
+        let detailLines = lineCount(detail, font: detailFont, width: textWidth, line: detailLine)
+        let text = CGFloat(titleLines) * titleLine + (detailLines > 0 ? 2 + CGFloat(detailLines) * detailLine : 0)
+            + (level ? meter : 0)
+        return Layout(size: CGSize(width: chrome + textWidth, height: padBlock * 2 + max(text, mark?.height ?? 0)),
+                      textWidth: textWidth, titleLines: titleLines, detailLines: detailLines)
+    }
+}

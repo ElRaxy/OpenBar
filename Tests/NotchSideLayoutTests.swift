@@ -18,6 +18,8 @@ enum NotchSideLayoutTests {
         frameContracts(suite)
         lengthContracts(suite)
         readingContracts(suite)
+        noticeContracts(suite)
+        quickAccessContracts(suite)
     }
 
     private static let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
@@ -159,6 +161,56 @@ enum NotchSideLayoutTests {
             suite.expect(NotchSideLayout.fittedSize("12.4k", size: 13, width: 20) < 13, "a long word shrinks")
             suite.expect(NotchSideLayout.fittedSize("12", size: 13, width: 40) == 13, "a short one keeps its size")
             suite.expect(NotchSideLayout.fittedSize("100000000", size: 13, width: 4) == 8, "never below 8")
+        }
+    }
+
+    private static func noticeContracts(_ suite: TestSuite) {
+        suite.run("A notice on a side edge is a card whose text wraps onto two lines at most") {
+            let g = geometry(.right)
+            let short = NotchSideNotice.layout(title: "Copied", detail: "", mark: CGSize(width: 18, height: 18), level: false, geometry: g)
+            suite.expect(short.titleLines == 1 && short.detailLines == 0, "a short title takes one line")
+            suite.expect(short.size.width >= NotchSideNotice.minWidth, "a card is never narrower than its least")
+            let long = NotchSideNotice.layout(
+                title: "Nothing Was the Same (Deluxe Edition) — Started From the Bottom, Extended Remix",
+                detail: "Drake, The Weeknd, Lil Wayne and a few more friends on the track",
+                mark: CGSize(width: NotchSideNotice.art, height: NotchSideNotice.art), level: false, geometry: g)
+            suite.expect(long.titleLines == NotchSideNotice.lines && long.detailLines == NotchSideNotice.lines,
+                         "long text wraps and stops at two lines")
+            suite.expect(long.size.width <= NotchSideNotice.maxWidth + 0.5, "the card is at most \(NotchSideNotice.maxWidth) wide")
+            let text = CGFloat(long.titleLines) * NotchSideNotice.titleLine + 2 + CGFloat(long.detailLines) * NotchSideNotice.detailLine
+            suite.expect(long.size.height == NotchSideNotice.padBlock * 2 + text, "with room above and below its text")
+            let level = NotchSideNotice.layout(title: "Volume", detail: "45%", mark: CGSize(width: 18, height: 18), level: true, geometry: g)
+            let plain = NotchSideNotice.layout(title: "Volume", detail: "45%", mark: CGSize(width: 18, height: 18), level: false, geometry: g)
+            suite.expect(level.size.height == plain.size.height + NotchSideNotice.meter, "a level keeps room for its meter")
+            let capsule = NotchSideNotice.layout(title: "Copied", detail: "", mark: nil, level: false,
+                                                 geometry: geometry(.right, silhouette: .capsule))
+            suite.expect(capsule.size.width >= short.size.width - 28 + (geometry(.right, silhouette: .capsule).floatingGap ?? 0) * 2,
+                         "a capsule's card keeps its float's room")
+        }
+    }
+
+    private static func quickAccessContracts(_ suite: TestSuite) {
+        suite.run("The floating buttons' layout turns onto a side edge: above, below and beyond the island") {
+            let right = NotchQuickAccessTurn(edge: .right, width: 500, origin: .zero)
+            let left = NotchQuickAccessTurn(edge: .left, width: 500, origin: .zero)
+            // Along the edge (x) and away from it (y), as at the top.
+            suite.expect(right.apply(CGPoint(x: 100, y: 30)) == CGPoint(x: 470, y: 100), "the right edge is the container's right side")
+            suite.expect(left.apply(CGPoint(x: 100, y: 30)) == CGPoint(x: 30, y: 100), "the left edge is its left side")
+            let rect = right.apply(CGRect(x: 10, y: 20, width: 40, height: 60))
+            suite.expect(rect == CGRect(x: 420, y: 10, width: 60, height: 40), "a hover rect turns with it")
+            let body = CGRect(x: 72, y: 0, width: 300, height: 400)
+            let configuration = NotchQuickAccessConfiguration(side: .left, actions: [.explore])
+            let placed = NotchQuickAccessLayout.placements(configuration, body: body,
+                                                           headerTop: NotchQuickAccessLayout.sideHeaderTop, turn: right)
+            for placement in placed {
+                let centre = placement.center(progress: 1)
+                switch placement.side {
+                case .left: suite.expect(centre.y < body.minX, "a top-left button stands above the island")
+                case .right: suite.expect(centre.y > body.maxX, "a top-right button stands below it")
+                case .bottom: suite.expect(centre.x < 500 - body.maxY, "a bottom button stands beyond its far side")
+                }
+            }
+            suite.expect(!placed.isEmpty, "the island's own button is placed")
         }
     }
 }

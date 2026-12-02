@@ -18,6 +18,11 @@ extension NotchService {
     var sideSurfaceSize: CGSize? {
         guard geometry.edge.isSide, !sideMeasuring else { return nil }
         guard showsSideStrip else {
+            // A notice stands out of the edge as a card, its text wrapped.
+            if let notice, !noticeExpanded, captureControls == nil, !expanded {
+                let card = NotchSideNoticeCard.layout(notice, geometry: geometry).size
+                return CGSize(width: card.width, height: card.height + geometry.sideAlongInset * 2)
+            }
             // A page keeps the size it has at the top, longer along the edge
             // by the shape's ends, so what it shows clears them.
             sideMeasuring = true
@@ -32,8 +37,27 @@ extension NotchService {
             ? NotchSidePicker.size(strip: resting, choices: compactActivities.count, geometry: geometry)
             : resting
         // The pointer swells the strip a little, upright as at the top.
+        // The shape swells as much as what it shows (NotchSideClosedView.pulse).
+        let pulse = NotchSideClosedView.pulse
         return hoverEmphasized && !showsCompactActivityPicker
-            ? CGSize(width: size.width + 3, height: size.height + 10) : size
+            ? CGSize(width: (size.width * pulse).rounded(), height: (size.height * pulse).rounded()) : size
+    }
+
+    /// On a side edge, how far down along it the island moves from the
+    /// strip's place so an open page, with the floating buttons above and
+    /// below it, stays on screen; nil at the top.
+    var sideSurfaceShift: CGFloat? {
+        guard geometry.edge.isSide else { return nil }
+        let buttons = expanded && captureControls == nil && !NotchQuickAccessConfiguration.current().buttons.isEmpty
+        let length = surfaceSize.height + (buttons ? NotchQuickAccessLayout.gutter * 2 : 0)
+        let area = geometry.sideArea.insetBy(dx: 0, dy: 8)
+        let centre = geometry.sideCentreY
+        let up: CGFloat
+        if length >= area.height { up = area.midY - centre }
+        else if centre + length / 2 > area.maxY { up = area.maxY - (centre + length / 2) }
+        else if centre - length / 2 < area.minY { up = area.minY - (centre - length / 2) }
+        else { up = 0 }
+        return -up
     }
 
     /// Where the island stands, read with the rest of its preferences.

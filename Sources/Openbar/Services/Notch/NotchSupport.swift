@@ -1631,10 +1631,36 @@ struct NotchQuickAccessPlacement: Equatable, Identifiable {
     let index: Int
     let edge: CGFloat
     let top: CGFloat
+    /// On a side edge the top's layout is turned onto it (windows: placeButtons).
+    var turn: NotchQuickAccessTurn? = nil
     var id: UUID { button.id }
     var side: NotchQuickAccessSide { button.side }
     func center(progress: CGFloat) -> CGPoint {
-        NotchQuickAccessLayout.center(index: index, progress: progress, edge: edge, top: top, side: side)
+        let point = NotchQuickAccessLayout.center(index: index, progress: progress, edge: edge, top: top, side: side)
+        return turn?.apply(point) ?? point
+    }
+}
+
+/// The floating buttons' layout at the top, turned onto a side edge: laid
+/// out along the edge (x) and away from it (y), then placed so the top's
+/// "left" buttons stand above the island, its "right" ones below and its
+/// "bottom" ones beyond its far side.
+struct NotchQuickAccessTurn: Equatable {
+    let edge: NotchEdge
+    /// The container's width on screen, whose right side is the screen's edge for `.right`.
+    let width: CGFloat
+    /// Where the buttons' view starts in the container.
+    let origin: CGPoint
+
+    func apply(_ point: CGPoint) -> CGPoint {
+        let x = edge == .right ? width - point.y : point.y
+        return CGPoint(x: x - origin.x, y: point.x - origin.y)
+    }
+
+    func apply(_ rect: CGRect) -> CGRect {
+        guard !rect.isNull, !rect.isEmpty else { return rect }
+        let a = apply(CGPoint(x: rect.minX, y: rect.minY)), b = apply(CGPoint(x: rect.maxX, y: rect.maxY))
+        return CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
     }
 }
 
@@ -1648,6 +1674,8 @@ enum NotchQuickAccessLayout {
     static let withdrawalDuration = 0.16
     static let hoverMargin: CGFloat = 16
     static let hoverExitDelay = 0.18
+    /// On a side edge, how far from the edge the first of the buttons above and below the island stands.
+    static let sideHeaderTop: CGFloat = 40
 
     static func center(index: Int, progress: CGFloat, edge: CGFloat, top: CGFloat,
                        side: NotchQuickAccessSide) -> CGPoint {
@@ -1675,7 +1703,8 @@ enum NotchQuickAccessLayout {
             .insetBy(dx: -hoverMargin, dy: -hoverMargin)
     }
 
-    static func placements(_ configuration: NotchQuickAccessConfiguration, body: CGRect, headerTop: CGFloat) -> [NotchQuickAccessPlacement] {
+    static func placements(_ configuration: NotchQuickAccessConfiguration, body: CGRect, headerTop: CGFloat,
+                           turn: NotchQuickAccessTurn? = nil) -> [NotchQuickAccessPlacement] {
         var indices: [NotchQuickAccessSide: Int] = [:]
         let count = { (side: NotchQuickAccessSide) in configuration.buttons.filter { $0.side == side }.count }
         // Short pages lift a crowded column to balance its top and bottom
@@ -1689,7 +1718,7 @@ enum NotchQuickAccessLayout {
             let edge = button.side == .bottom ? body.maxY : button.side == .left ? body.minX : body.maxX
             let span = CGFloat(count(button.side) - 1) * rowSpacing
             let top = button.side == .bottom ? body.midX - span / 2 : sideTop
-            return NotchQuickAccessPlacement(button: button, index: index, edge: edge, top: top)
+            return NotchQuickAccessPlacement(button: button, index: index, edge: edge, top: top, turn: turn)
         }
     }
 
@@ -3009,7 +3038,10 @@ struct NotchGeometry: Equatable {
         }
         let onScreen = edge.screen(size)
         let x = edge == .left ? screen.minX + floatingDrop : screen.maxX - floatingDrop - onScreen.width
-        return CGRect(x: x, y: sideCentreY - onScreen.height / 2, width: onScreen.width, height: onScreen.height)
+        // A page longer than the room left above or below the strip moves
+        // along the edge to stay on screen (surfaceShift, down along it).
+        return CGRect(x: x, y: sideCentreY - surfaceShift - onScreen.height / 2,
+                      width: onScreen.width, height: onScreen.height)
     }
 
     /// Where along a side edge the island's middle stands: `sideOffset` of
