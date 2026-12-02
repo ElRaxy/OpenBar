@@ -168,7 +168,8 @@ export default function openbarIsland(amp) {
       try {
         shell = amp.helpers.shellCommandFromToolCall(event);
       } catch {}
-      const input = shell && typeof shell.command === "string" ? { command: shell.command.slice(0, 400) } : summarize(event.input);
+      const input =
+        shell && typeof shell.command === "string" ? { command: shell.command.slice(0, 400) } : summarize(event.input);
       post(thread, { kind: "tool", call: event.toolUseID, tool: event.tool, status: "running", input });
     }
     // The island only watches: Amp, and the person's own rules and plugins, decide.
@@ -178,7 +179,12 @@ export default function openbarIsland(amp) {
   amp.on("tool.result", (event) => {
     const thread = track(event.thread && event.thread.id);
     if (thread)
-      post(thread, { kind: "tool", call: event.toolUseID, tool: event.tool, status: event.status === "done" ? "completed" : "error" });
+      post(thread, {
+        kind: "tool",
+        call: event.toolUseID,
+        tool: event.tool,
+        status: event.status === "done" ? "completed" : "error",
+      });
   });
 
   amp.on("agent.end", (event) => {
