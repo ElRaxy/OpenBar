@@ -166,8 +166,11 @@ export interface SideBody {
 
 /** The body of a strip of `size` (upright: width across, height along) standing on a side edge. */
 export function sideBody(geometry: Geometry, size: Size): SideBody {
-  const along = Math.max(size.width, size.height);
-  const across = Math.min(size.width, size.height);
+  return sideBodyAt(geometry, Math.max(size.width, size.height), Math.min(size.width, size.height));
+}
+
+/** The body of an island `along` long and `across` deep standing on a side edge, whichever is longer. */
+export function sideBodyAt(geometry: Geometry, along: number, across: number): SideBody {
   if (geometry.edgeNotch) {
     const { s, b } = notchMetrics(along, across, geometry.input);
     return { thickness: across, start: 0, ends: s, farRadius: b, edgeRadius: 0 };
@@ -190,6 +193,75 @@ function cornerRoom(body: SideBody, width: number, radius: number): number {
   const reach = width / 2 - (body.thickness / 2 - SIDE_ACROSS - r);
   if (reach <= 0 || r <= 0) return SIDE_ACROSS;
   return SIDE_ACROSS + r - Math.sqrt(Math.max(0, r * r - Math.min(r, reach) ** 2));
+}
+
+/**
+ * How far along from the body's end a box `inset` from one of its sides
+ * across starts, to keep `margin` inside that side's corner rounded by
+ * `radius`. A box closer than `margin` to that side waits out the whole corner.
+ */
+export function sideEndRoom(inset: number, radius: number, margin: number): number {
+  const r = Math.max(0, radius);
+  if (r <= margin || inset >= r) return margin;
+  const reach = r - margin;
+  const across = r - inset;
+  if (across >= reach) return r;
+  return Math.max(margin, r - Math.sqrt(reach * reach - across * across));
+}
+
+/** The chooser beside a strip on a side edge (Mac: NotchSidePickerLayout). */
+export const SIDE_PICKER = {
+  choiceHeight: 36,
+  choiceGap: 10,
+  /** Between the strip and the choices. */
+  spacing: 10,
+  /** From the choices to the outline: its far side and, along, its ends. */
+  farPad: 14,
+  /** The least room kept from a rounded corner's curve. */
+  cornerMargin: 12,
+  /** Inside a choice: the name's room from its ends, the icon and the gap after it. */
+  rowInset: 10,
+  icon: 14,
+  iconGap: 6,
+  minChoice: 116,
+  maxChoice: 220,
+} as const;
+
+export interface SidePickerLayout {
+  /** On screen: across the edge, along it. */
+  size: Size;
+  choiceWidth: number;
+  /** From the screen edge to the choices' near side. */
+  choicesFromEdge: number;
+  menuHeight: number;
+}
+
+/**
+ * The strip stays against the edge where it stood; the choices stand beside
+ * it, as wide as the longest name (`labelWidth`) needs, `farPad` from the
+ * outline's far side and, along, past its ends and rounded corners.
+ */
+export function sidePickerLayout(geometry: Geometry, strip: Size, count: number, labelWidth: number): SidePickerLayout {
+  const P = SIDE_PICKER;
+  const choiceWidth = Math.min(
+    P.maxChoice,
+    Math.max(P.minChoice, Math.ceil(P.rowInset * 2 + P.icon + P.iconGap + labelWidth)),
+  );
+  const n = Math.max(1, count);
+  const menuHeight = n * P.choiceHeight + (n - 1) * P.choiceGap;
+  const across = Math.ceil(strip.width + P.spacing + choiceWidth + P.farPad + (geometry.floatingGap ?? 0));
+  // The ends and corners stay the same at any length past both rounded ends.
+  const body = sideBodyAt(geometry, Math.max(1000, strip.height), across);
+  const far = body.start + body.thickness;
+  const menuRoom =
+    body.ends +
+    Math.max(P.farPad, sideEndRoom(far - (strip.width + P.spacing + choiceWidth), body.farRadius, P.cornerMargin));
+  // What the strip shows keeps its own room from its ends; the deeper shape's corner by the edge may ask for more.
+  const frame = sideFrame(geometry, strip);
+  const near = (strip.width - frame.inner) / 2;
+  const stripRoom = body.ends + sideEndRoom(near - body.start, body.edgeRadius, SIDE_ACROSS);
+  const height = Math.ceil(Math.max(strip.height + 2 * Math.max(0, stripRoom - frame.end), menuHeight + 2 * menuRoom));
+  return { size: { width: across, height }, choiceWidth, choicesFromEdge: strip.width + P.spacing, menuHeight };
 }
 
 /** How a side strip lays out what it shows. */

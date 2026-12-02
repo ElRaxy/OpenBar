@@ -34,7 +34,9 @@ extension NotchService {
         let figures = NotchSideFigures.current()
         let resting = NotchSideContent.size(activity: compactActivity, idle: idleContent, geometry: geometry, figures: figures)
         let size = showsCompactActivityPicker
-            ? NotchSidePicker.size(strip: resting, choices: compactActivities.count, geometry: geometry)
+            ? NotchSidePickerLayout.layout(strip: resting,
+                                           titles: NotchSidePicker.titles(compactActivities, language: L10n.shared.language),
+                                           geometry: geometry).size
             : resting
         // The pointer swells the strip a little, upright as at the top.
         // The shape swells as much as what it shows (NotchSideClosedView.pulse).

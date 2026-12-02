@@ -25,6 +25,7 @@
     "test:session-notice": "node scripts/check-island-layout.mjs --session-notice",
     "test:side-notice": "node scripts/check-island-layout.mjs --side-notice",
     "test:side-fit": "node scripts/check-island-layout.mjs --side-fit",
+    "test:side-picker": "node scripts/check-island-layout.mjs --side-picker",
     "test:permission-queue": "node scripts/check-island-layout.mjs --permission-queue",
     "test:card-reveal": "node scripts/check-island-layout.mjs --card-reveal",
     "test:downloads": "node scripts/check-island-layout.mjs --downloads",

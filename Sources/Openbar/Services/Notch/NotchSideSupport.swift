@@ -103,6 +103,17 @@ enum NotchSideLayout {
         return across + r - (max(0, r * r - x * x)).squareRoot()
     }
 
+    /// How far along from the body's end a box `inset` from one of its sides
+    /// across starts, to keep `margin` inside that side's corner rounded by
+    /// `radius`. A box closer than `margin` to that side waits out the whole corner.
+    static func endRoom(inset: CGFloat, radius: CGFloat, margin: CGFloat) -> CGFloat {
+        let r = max(0, radius)
+        guard r > margin, inset < r else { return margin }
+        let reach = r - margin, across = r - inset
+        guard across < reach else { return r }
+        return max(margin, r - (reach * reach - across * across).squareRoot())
+    }
+
     /// How a side strip lays out what it shows.
     struct Frame: Equatable {
         var body: Body
@@ -167,6 +178,67 @@ enum NotchSideLayout {
     static func fittedSize(_ text: String, size: CGFloat, width: CGFloat) -> CGFloat {
         let longest = max(1, text.split(separator: ":", omittingEmptySubsequences: false).map(\.count).max() ?? 1)
         return max(8, min(size, (width / (CGFloat(longest) * 0.64)).rounded(.down)))
+    }
+}
+
+/// Two or more activities on a side edge with the pointer on the island: the
+/// strip stays against the edge where it stood and the choices stand beside
+/// it, toward the screen (windows: sidePickerLayout). The choices are as wide
+/// as the longest name needs and kept clear of the outline: `farPad` from its
+/// far side and, along, past the shape's ends and its rounded corners.
+enum NotchSidePickerLayout {
+    static let choiceHeight: CGFloat = 32
+    static let choiceGap: CGFloat = 6
+    /// Between the strip and the choices.
+    static let spacing: CGFloat = 8
+    /// From the choices to the outline: its far side and, along, its ends,
+    /// so they never look cut off.
+    static let farPad: CGFloat = 14
+    /// The least room kept from a rounded corner's curve.
+    static let cornerMargin: CGFloat = 12
+    /// Inside a choice: the name's room from its ends, the symbol's box and gap.
+    static let rowInset: CGFloat = 10
+    static let symbolBox: CGFloat = 16
+    static let symbolGap: CGFloat = 7
+    static let minChoiceWidth: CGFloat = 116
+    static let maxChoiceWidth: CGFloat = 220
+    static let font = NSFont.systemFont(ofSize: 12, weight: .medium)
+
+    struct Layout: Equatable {
+        /// The island on screen: across the edge, along it.
+        var size: CGSize
+        var choiceWidth: CGFloat
+        /// From the screen edge to the choices' near side.
+        var choicesFromEdge: CGFloat
+        var menuLength: CGFloat
+    }
+
+    /// A choice wide enough for the longest of `titles`, within bounds.
+    static func choiceWidth(_ titles: [String]) -> CGFloat {
+        let text = titles.map { ceil(($0 as NSString).size(withAttributes: [.font: font]).width) + 1 }.max() ?? 0
+        return min(maxChoiceWidth, max(minChoiceWidth, (rowInset * 2 + symbolBox + symbolGap + text).rounded(.up)))
+    }
+
+    static func layout(strip: CGSize, titles: [String], geometry: NotchGeometry) -> Layout {
+        let choice = choiceWidth(titles)
+        let count = CGFloat(max(1, titles.count))
+        let menu = count * choiceHeight + (count - 1) * choiceGap
+        let depth = (strip.width + spacing + choice + farPad + (geometry.floatingGap ?? 0)).rounded(.up)
+        let margin = NotchSideLayout.across
+        // The body at this depth; its ends and corners stay the same at any
+        // length past both rounded ends.
+        let body = NotchSideLayout.body(length: max(1000, strip.height), depth: depth, geometry: geometry)
+        let far = body.start + body.thickness
+        let menuRoom = body.ends + max(farPad, NotchSideLayout.endRoom(inset: far - (strip.width + spacing + choice),
+                                                                       radius: body.farRadius, margin: cornerMargin))
+        // What the strip shows keeps its own room from its ends (frame.end);
+        // the wider shape's corner by the edge may ask for more.
+        let frame = NotchSideLayout.frame(length: strip.height, depth: strip.width, geometry: geometry, scale: geometry.scale)
+        let near = (strip.width - frame.inner) / 2
+        let stripRoom = body.ends + NotchSideLayout.endRoom(inset: near - body.start, radius: body.edgeRadius, margin: margin)
+        let length = max(strip.height + 2 * max(0, stripRoom - frame.end), menu + 2 * menuRoom).rounded(.up)
+        return Layout(size: CGSize(width: depth, height: length), choiceWidth: choice,
+                      choicesFromEdge: strip.width + spacing, menuLength: menu)
     }
 }
 

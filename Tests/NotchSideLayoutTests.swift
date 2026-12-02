@@ -16,6 +16,7 @@ enum NotchSideLayoutTests {
         thicknessContracts(suite)
         placementContracts(suite)
         frameContracts(suite)
+        pickerContracts(suite)
         lengthContracts(suite)
         readingContracts(suite)
         noticeContracts(suite)
@@ -126,6 +127,62 @@ enum NotchSideLayoutTests {
                         suite.expect(abs(devicePixels - devicePixels.rounded()) < 0.001
                                      && frame.pixel * NotchSideLayout.figureColumns <= frame.inner + 0.001,
                                      "\(label): figures in whole device pixels, inside the room")
+                    }
+                }
+            }
+        }
+    }
+
+    private static func pickerContracts(_ suite: TestSuite) {
+        suite.run("The side chooser reads whole names and keeps every choice well inside its outline") {
+            suite.expect(NotchSideLayout.endRoom(inset: 40, radius: 28, margin: 12) == 12,
+                         "a box past the corner keeps only the margin")
+            suite.expect(NotchSideLayout.endRoom(inset: 4, radius: 28, margin: 12) == 28,
+                         "a box closer to the side than the margin waits out the whole corner")
+            let names = [["Sessions", "Now Playing"], ["Timer", "Sitzungen", "Aktuelle Wiedergabe"],
+                         ["Сеансы", "Сейчас играет", "Календарь", "ИИ-агенты"]]
+            let margin = NotchSidePickerLayout.cornerMargin
+            for silhouette in [NotchSilhouette.notch, .capsule] {
+                for scale in [1.0, 2.0] as [CGFloat] {
+                    for shoulder in [0.0, 100, 300] {
+                        for roundness in [0.0, 100, 200] {
+                            for height in [20.0, 64] {
+                                let g = geometry(.right, silhouette: silhouette, scale: scale,
+                                                 shapeFit: NotchShapeFit(height: height, roundness: roundness, shoulderWidth: shoulder))
+                                for titles in names {
+                                    let strip = NotchSideLayout.stackSize([30, 30, 30], geometry: g)
+                                    let layout = NotchSidePickerLayout.layout(strip: strip, titles: titles, geometry: g)
+                                    let label = "\(silhouette) @\(scale) h\(height) shoulders \(shoulder) roundness \(roundness) \(titles)"
+                                    let widest = titles.map { ($0 as NSString).size(withAttributes: [.font: NotchSidePickerLayout.font]).width }.max() ?? 0
+                                    suite.expect(layout.choiceWidth - NotchSidePickerLayout.rowInset * 2 - NotchSidePickerLayout.symbolBox
+                                                 - NotchSidePickerLayout.symbolGap >= widest, "\(label): the longest name fits whole")
+                                    // Drawn as at the top: along is x, away from the edge is y.
+                                    let length = layout.size.height, depth = layout.size.width
+                                    let path = NotchShape(attached: true, radius: g.shapeFit.radius(height: depth),
+                                                          floatingGap: g.floatingGap, shapeFit: g.shapeFit)
+                                        .path(in: CGRect(x: 0, y: 0, width: length, height: depth)).cgPath
+                                    let start = (length - layout.menuLength) / 2
+                                    var inside = true
+                                    for row in 0..<titles.count {
+                                        let x0 = start + CGFloat(row) * (NotchSidePickerLayout.choiceHeight + NotchSidePickerLayout.choiceGap)
+                                        let box = CGRect(x: x0, y: layout.choicesFromEdge,
+                                                         width: NotchSidePickerLayout.choiceHeight, height: layout.choiceWidth)
+                                        for corner in [CGPoint(x: box.minX, y: box.maxY), CGPoint(x: box.maxX, y: box.maxY)] {
+                                            for degrees in stride(from: 0.0, through: 360, by: 15) {
+                                                let a = degrees * .pi / 180
+                                                let point = CGPoint(x: corner.x + margin * cos(a), y: corner.y + margin * sin(a))
+                                                if !path.contains(point) { inside = false }
+                                            }
+                                        }
+                                    }
+                                    suite.expect(inside, "\(label): every choice keeps \(margin) pt from the outline")
+                                    let frame = NotchSideLayout.frame(length: strip.height, depth: strip.width, geometry: g, scale: scale)
+                                    suite.expect(length >= strip.height && depth >= strip.width + layout.choiceWidth + NotchSidePickerLayout.farPad,
+                                                 "\(label): the strip and the choices both fit")
+                                    suite.expect(frame.inner > 0, "\(label): the strip keeps room for what it shows")
+                                }
+                            }
+                        }
                     }
                 }
             }

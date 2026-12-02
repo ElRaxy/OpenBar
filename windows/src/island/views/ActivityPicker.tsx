@@ -9,14 +9,14 @@ import { type CSSProperties, useContext, useId, useRef } from "react";
 import {
   activityPickerLayout,
   activitySize,
-  capsuleBody,
-  shoulder,
   sideFrame,
+  sidePickerLayout,
+  type SidePickerLayout,
   sideStripSize,
   stripEnds,
   type Geometry,
 } from "../geometry";
-import { moduleInfo } from "../modules";
+import { type ModuleId, moduleInfo } from "../modules";
 import type { Size } from "../motion";
 import { compactActivities, useIsland, visibleActivity, type ActivityId } from "../store";
 import { DrawnSize } from "../surface/DrawnSize";
@@ -37,17 +37,46 @@ export function portraitActivitySize(size: Size, screen: Size, id: ActivityId | 
   return fitPortraitSize(own ?? { width: least.width, height: Math.max(least.height, size.width) }, screen);
 }
 
-export function portraitPickerSize(strips: Size[], screen: Size, ids: ActivityId[], geometry: Geometry): Size {
+const CHOICE_FONT = "500 12px 'Inter Variable', Inter, sans-serif";
+let measureCanvas: HTMLCanvasElement | undefined;
+/** The widest of the choices' names, as drawn. */
+export function choiceLabelWidth(labels: string[]): number {
+  if (typeof document === "undefined") return Math.max(0, ...labels.map((label) => label.length * 7));
+  measureCanvas ??= document.createElement("canvas");
+  const ctx = measureCanvas.getContext("2d")!;
+  ctx.font = CHOICE_FONT;
+  return Math.max(0, ...labels.map((label) => Math.ceil(ctx.measureText(label).width) + 1));
+}
+
+/** The name a choice reads. */
+export function choiceLabel(id: ActivityId, module: ModuleId): string {
+  return id === "music" ? t("activity.music") : t(`module.${module}`);
+}
+
+/** The chooser on a side edge: the tallest strip against the edge, the choices beside it (sidePickerLayout). */
+export function portraitPicker(strips: Size[], ids: ActivityId[], geometry: Geometry): SidePickerLayout {
   const stripHeight = Math.max(
     0,
-    ...strips.map((size, i) => portraitActivitySize(size, screen, ids[i], geometry).height),
+    ...strips.map((size, i) => portraitActivitySize(size, geometry.screen, ids[i], geometry).height),
   );
-  const stripWidth = Math.max(0, ...strips.map((size) => size.height));
-  const width = stripWidth + 10 + 104 + 2 * (shoulder(screen.height) + 8);
-  return fitPortraitSize(
-    { width, height: Math.max(width + 8, stripHeight, 24 + strips.length * 36 + Math.max(0, strips.length - 1) * 10) },
-    screen,
+  const state = useIsland.getState();
+  const labels = ids.map((id) => choiceLabel(id, state.activities[id]!.opens));
+  return sidePickerLayout(
+    geometry,
+    { width: geometry.stripHeight, height: stripHeight },
+    ids.length,
+    choiceLabelWidth(labels),
   );
+}
+
+/** The chooser is deeper than it is long at times; only the screen bounds it. */
+const fitPickerSize = (size: Size, screen: Size): Size => ({
+  width: Math.max(1, Math.min(size.width, screen.width - 24)),
+  height: Math.max(1, Math.min(size.height, screen.height - 24)),
+});
+
+export function portraitPickerSize(strips: Size[], screen: Size, ids: ActivityId[], geometry: Geometry): Size {
+  return fitPickerSize(portraitPicker(strips, ids, geometry).size, screen);
 }
 
 /** Keep one strip mounted while the choices and the surrounding surface open or close. */
@@ -92,7 +121,8 @@ export function ActivityPicker({
     : activitySize(geometry, activity.wing, activity.capsuleContent);
   // The side strip must follow the surface's drawn size, not the menu's final
   // width. A flex row at the final width pushed it outside the growing capsule.
-  const pickerSize = vertical ? portraitPickerSize(strips, geometry.screen, choices, geometry) : size;
+  const picker = vertical ? portraitPicker(strips, choices, geometry) : null;
+  const pickerSize = picker ? fitPickerSize(picker.size, geometry.screen) : size;
   // An edge notch's ears take its ends: what the strip shows lies between them.
   // Upright, the strip keeps them clear itself (sideFrame).
   const ends = vertical ? 0 : stripEnds(geometry);
@@ -105,17 +135,12 @@ export function ActivityPicker({
     ? { size: drawn, headerHeight: drawn.height, horizontal: 0, columns: 1 }
     : activityPickerLayout(geometry, strips);
   const menuOpacity = Math.max(0, Math.min(1, (expansion - 0.82) / 0.18));
-  const fullSidePadding = vertical
-    ? capsuleBody(pickerSize.width, pickerSize.height, geometry.floatingGap ?? 0).x + 8
-    : 0;
-  const sidePadding = fullSidePadding * expansion;
-  const headerLeft = edge === "right" ? drawn.width - strip.width - sidePadding : sidePadding;
-  const menuHeight = Math.min(
-    choices.length * 36 + Math.max(0, choices.length - 1) * 10,
-    Math.max(1, pickerSize.height - 24),
-  );
+  // The strip stays against the edge where it stood; the choices open beside it.
+  const choiceWidth = picker?.choiceWidth ?? 0;
+  const headerLeft = edge === "right" ? drawn.width - strip.width : 0;
+  const menuHeight = Math.min(picker?.menuHeight ?? 0, Math.max(1, pickerSize.height - 24));
   const menuLeft =
-    edge === "right" ? drawn.width - strip.width - fullSidePadding - 114 : fullSidePadding + strip.width + 10;
+    edge === "right" ? drawn.width - (picker?.choicesFromEdge ?? 0) - choiceWidth : (picker?.choicesFromEdge ?? 0);
   // Keep the header at its natural size while the taller chooser closes.
   // Hover, however, rides the surface's actual springs on both axes instead
   // of running a second animation toward its destination size.
@@ -209,7 +234,7 @@ export function ActivityPicker({
             style={
               vertical
                 ? {
-                    width: 104,
+                    width: choiceWidth,
                     height: menuHeight,
                     left: menuLeft,
                     top: (drawn.height - menuHeight) / 2,
@@ -243,7 +268,7 @@ export function ActivityPicker({
               {choices.map((id) => {
                 const module = state.activities[id]!.opens;
                 const Icon = moduleInfo(module).icon;
-                const label = id === "music" ? t("activity.music") : t(`module.${module}`);
+                const label = choiceLabel(id, module);
                 return (
                   <button
                     key={id}
