@@ -137,8 +137,9 @@ enum AiderAgentTests {
         format.dateFormat = "yyyy-MM-dd HH:mm:ss"
         let start = format.date(from: "2026-12-02 01:30:36")!
         suite.expect(AgentAider.history(older, started: start).prompts == 1, "only the chat the process started")
-        suite.expect(AgentAider.history(older, started: format.date(from: "2026-12-01 09:00:01")!).prompts == 2,
-                     "an earlier process's chat goes on to the end")
+        suite.expect(AgentAider.history(older, started: format.date(from: "2026-12-01 09:00:01")!).prompts == 1
+                     && AgentAider.history(older, started: format.date(from: "2026-12-01 09:00:01")!).lastReply == "old reply",
+                     "an earlier process's chat ends where a later Aider in the same repository began its own")
         var out = AgentAider.History()
         AgentAider.add(tokens: "Tokens: 4.9k sent, 1.2k cache write, 3.4k cache hit, 120 received.", into: &out)
         AgentAider.add(tokens: "Cost: $0.01 message, $0.04 session.", into: &out)
@@ -162,6 +163,11 @@ enum AiderAgentTests {
         suite.expect(output?.question == "Add command output to the chat?" && output?.subject == [],
                      "a question printed over a command's output takes none of it")
         suite.expect(AgentAider.question(onScreen: promptScreen) == nil && AgentAider.atPrompt(promptScreen), "Aider's own prompt")
+        let answered = ["echo second", "Run shell command? (Y)es/(N)o/(S)kip all/(D)on't ask again [Yes]: n", "─────────", "diff>"]
+        suite.expect(AgentAider.question(onScreen: answered) == nil && AgentAider.atPrompt(answered),
+                     "an answered question over the prompt is no longer asked")
+        suite.expect(AgentAider.question(onScreen: ["", "x.py", "Create new file? (Y)es/(N)o [Yes]: ye"])?.question == "Create new file?",
+                     "a question with an answer being typed still is")
         suite.expect(AgentAider.atPrompt(["> fix the bug"]) && AgentAider.atPrompt(["architect multi> "]) && !AgentAider.atPrompt(["Running ls"]),
                      "its prompt with what's typed, in any mode")
         let wrapped = ["", "src/new_module_with_a_long_name.py", "Allow edits to file that has not been added to the chat? (Y)e",
@@ -256,6 +262,11 @@ enum AiderAgentTests {
                                  screen: { _ in reads += 1; return shellScreen }, text: { [file, size] _ in ([size], file) })
         suite.expect(reads == before + 1 && !again.contains { if case .permission = $0.kind { return true }; return false },
                      "nothing changed: the screen isn't read again, the card stays")
+        _ = watcher.scan([process], now: now.addingTimeInterval(2), policy: ClaudeContentPolicy(previews: true),
+                         historyFile: { _ in "/w/app/.aider.chat.history.md" },
+                         look: { _ in .init(input: .reading, runsCommand: false) }, readable: { _ in true },
+                         screen: { _ in reads += 1; return shellScreen }, text: { [file, size] _ in ([size], file) })
+        suite.expect(reads == before + 2, "a question on screen is looked at again a moment later: its answer may not be drawn yet")
         file = ran
         command = true
         let running = scan()
@@ -286,6 +297,24 @@ enum AiderAgentTests {
                                 look: { _ in .init(input: .unknown, runsCommand: false) }, readable: { _ in false }, screen: { _ in nil })
         suite.expect(gone.contains { if case .ended = $0.kind { return $0.sessionID == process.id }; return false } && watcher.sessions.isEmpty,
                      "quitting takes the row away")
+        // Two Aiders in one repository share its history; each reads its own chat.
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        let shared = AgentAiderWatcher()
+        let older = AgentAider.Running(pid: 1, cwd: "/w", arguments: [], started: format.date(from: "2026-12-02 01:30:36"), tty: "/dev/ttys2")
+        let newer = AgentAider.Running(pid: 2, cwd: "/w", arguments: [], started: format.date(from: "2026-12-02 02:03:16"), tty: "/dev/ttys3")
+        let both = replied + "\n# aider chat started at 2026-12-02 02:03:16\n\n"
+        func scanBoth(_ text: String, _ stamp: Int) -> [AgentHookEvent] {
+            shared.scan([older, newer], now: now, policy: ClaudeContentPolicy(previews: true), historyFile: { _ in "/w/h.md" },
+                        look: { _ in .init(input: .reading, runsCommand: false) }, readable: { _ in true }, screen: { _ in promptScreen },
+                        text: { _ in ([stamp], text) })
+        }
+        _ = scanBoth(both, 1)
+        let other = scanBoth(both + "#### only the newer one  \n\nok\n", 2)
+        suite.expect(other.contains { if case .prompt = $0.kind { return $0.pid == 2 }; return false }
+                     && !other.contains { if case .prompt = $0.kind { return $0.pid == 1 }; return false },
+                     "a message in the newer chat opens no turn in the older one")
         // Previews off: no prompt or reply text.
         let quiet = AgentAiderWatcher()
         file = started

@@ -264,12 +264,14 @@ enum AgentAider {
         return text.map { $0.components(separatedBy: .newlines) }
     }
 
+    /// Terminal's tab by its device. The tab is named by its indexes: of a
+    /// loop variable, `contents` would only be the tab itself.
     static func terminalScreenScript(tty: String) -> String {
         """
         tell application "Terminal"
-            repeat with theWindow in windows
-                repeat with theTab in tabs of theWindow
-                    if tty of theTab is \(AppleScriptRunner.literal(tty)) then return contents of theTab
+            repeat with w from 1 to count windows
+                repeat with t from 1 to count tabs of window w
+                    if tty of tab t of window w is \(AppleScriptRunner.literal(tty)) then return contents of tab t of window w
                 end repeat
             end repeat
         end tell
@@ -277,15 +279,16 @@ enum AgentAider {
         """
     }
 
+    /// iTerm2's session by its device, its visible text.
     static func itermScreenScript(tty: String) -> String {
         let short = tty.hasPrefix("/dev/") ? String(tty.dropFirst(5)) : tty
         return """
         set wanted to {\(AppleScriptRunner.literal("/dev/" + short)), \(AppleScriptRunner.literal(short))}
         tell application id "\(ClaudeTerminalApps.iterm)"
-            repeat with theWindow in windows
-                repeat with theTab in tabs of theWindow
-                    repeat with theSession in sessions of theTab
-                        if wanted contains (tty of theSession) then return contents of theSession
+            repeat with w from 1 to count windows
+                repeat with t from 1 to count tabs of window w
+                    repeat with s from 1 to count sessions of tab t of window w
+                        if wanted contains (tty of session s of tab t of window w) then return text of session s of tab t of window w
                     end repeat
                 end repeat
             end repeat
@@ -359,7 +362,10 @@ enum AgentAider {
             let label = String(key) + part[part.index(after: shut)...]
             choices.append(Question.Choice(label: label, key: Character(key.lowercased())))
         }
-        _ = close
+        // After the colon only what the person started typing: an answer, never
+        // what Aider drew next (its prompt, a rule) once the question went.
+        let typed = line[close.upperBound...].trimmingCharacters(in: .whitespaces)
+        guard typed.count <= 16, typed.allSatisfy({ $0.isLetter || $0 == "'" || $0 == " " }) else { return nil }
         guard choices.count >= 2 else { return nil }
         return (question, choices)
     }
@@ -465,7 +471,10 @@ enum AgentAider {
            let date = close.date, abs(date.timeIntervalSince(started)) < 30 {
             start = close.index
         }
-        return parse(Array(lines[start...]))
+        // A chat another Aider started later in the same repository writes
+        // after its own header: what comes after it is that one's.
+        let end = headers.first { $0.index > start }?.index ?? lines.count
+        return parse(Array(lines[start..<end]))
     }
 
     static func parse(_ lines: [String]) -> History {
@@ -631,13 +640,17 @@ final class AgentAiderWatcher {
         var client: String?
         /// What the last reading of the screen was taken on.
         var screenAt: [AnyHashable] = []
+        var readAt: Date = .distantPast
         var onScreen: AgentAider.Question?
         var atPrompt = false
         var serial = 0
     }
 
+    /// How often a question on the screen is looked at again.
+    static let questionReadEvery: TimeInterval = 1.5
+
     private var seen: [String: Seen] = [:]
-    private var read: [String: (stamp: [AnyHashable], history: AgentAider.History)] = [:]
+    private var read: [String: (path: String, stamp: [AnyHashable], history: AgentAider.History)] = [:]
 
     var sessions: Set<String> { Set(seen.keys) }
 
@@ -656,7 +669,6 @@ final class AgentAiderWatcher {
               text: (String) -> (stamp: [AnyHashable], text: String)? = AgentAiderWatcher.contents) -> [AgentHookEvent] {
         var events: [AgentHookEvent] = []
         var live: Set<String> = []
-        var files: Set<String> = []
         for process in running {
             let id = process.id
             live.insert(id)
@@ -668,16 +680,16 @@ final class AgentAiderWatcher {
                                              cwd: process.cwd.isEmpty ? nil : process.cwd, date: now, kind: kind))
             }
             let path = historyFile(process)
-            files.insert(path)
             let stamp: [AnyHashable]
             let history: AgentAider.History
             if let got = text(path) {
                 stamp = got.stamp
-                if let known = read[path], known.stamp == got.stamp {
+                // Each session reads its own part: two Aiders may share one history.
+                if let known = read[id], known.path == path, known.stamp == got.stamp {
                     history = known.history
                 } else {
                     history = AgentAider.history(got.text, started: process.started)
-                    read[path] = (got.stamp, history)
+                    read[id] = (path, got.stamp, history)
                 }
             } else {
                 stamp = []
@@ -731,10 +743,13 @@ final class AgentAiderWatcher {
                 break
             case .reading:
                 if readsScreen {
-                    // The screen is read again only when the history or the mode changed since.
+                    // The screen is read again when the history or the mode changed
+                    // since, and every moment while it shows a question: Aider writes
+                    // an answer to its history a moment before it draws what comes next.
                     let at: [AnyHashable] = stamp + [reading]
-                    if state.screenAt != at {
+                    if state.screenAt != at || (state.onScreen != nil && now.timeIntervalSince(state.readAt) >= Self.questionReadEvery) {
                         state.screenAt = at
+                        state.readAt = now
                         if let lines = screen(process) {
                             state.onScreen = AgentAider.question(onScreen: lines)
                             state.atPrompt = state.onScreen == nil && AgentAider.atPrompt(lines)
@@ -791,7 +806,7 @@ final class AgentAiderWatcher {
             events.append(AgentHookEvent(provider: .aider, sessionID: id, pid: state.pid, cwd: nil, date: now, kind: .ended))
             seen[id] = nil
         }
-        read = read.filter { files.contains($0.key) }
+        read = read.filter { live.contains($0.key) }
         return events
     }
 
