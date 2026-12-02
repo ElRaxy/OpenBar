@@ -2829,9 +2829,10 @@ impl Service {
             return Some(Some("unreachable"));
         };
         drop(inner);
-        // Mistral Vibe's, Devin CLI's and Grok CLI's terminal UIs read a console's keys,
-        // as Codex's does, so a paste's markers would reach them as text:
-        // their reply goes in as plain keys and one Return.
+        // Mistral Vibe's, Devin CLI's, Grok CLI's and Goose's terminal UIs read a
+        // console's keys, as Codex's does, so a paste's markers would reach them
+        // as text (Goose showed `[200~…[201~` in Windows Terminal, #313): their
+        // reply goes in as plain keys and one Return.
         // Codex heard through a second home's hooks runs its own terminal UI (#236).
         let plain = matches!(
             entry.provider,
@@ -2839,6 +2840,7 @@ impl Service {
                 | models::Provider::Devin
                 | models::Provider::Codex
                 | models::Provider::Grok
+                | models::Provider::Goose
         ) && matches!(
             located.host,
             hosts::Host::WindowsTerminal { .. } | hosts::Host::Conhost
