@@ -1388,37 +1388,33 @@ enum UpdateFeatureTests {
                                                     changelog: "## [2.17.4]\n\n" + inAppUpdateBody)
         suite.expect(githubPreviewNotes.sections.first?.bulletItems == ["Update preview stays focused on changes."],
                "in-app update notes keep release changes after removing the footer")
-        let githubPageReleaseBody = """
-        <p align="center"><img src="https://example.com/openbar-3.9.png" width="860" alt="Openbar 3.9"></p>
+        let releasePageBody = """
+        <p align="center"><img src="https://example.com/openbar-3.10.gif" width="860" alt="Openbar 3.10"></p>
 
-        ## Install
-
-        You need macOS 14 or later on a Mac with Apple silicon.
+        ## Download
 
         ```sh
         brew install --cask mf-deev/openbar/openbar
         ```
 
-        Or download **Openbar-3.9.0.dmg** from **Assets** below.
+        ```html
+        <p>kept inside code</p>
+        ```
 
-        ## New since 3.8.0
+        ![Taskbar mode](https://example.com/taskbar.png)
 
-        - **Stop a turn** from the island.
-        - **Mute or hide a session**, and quiet hours.
+        ## New since 3.9.0
 
-        The full list is in the [CHANGELOG](https://github.com/wrr-studio/OpenBar/blob/v3.9.0/CHANGELOG.md).
+        - **Taskbar mode.**
         """
-        let pageBody = ReleaseNotes.inAppUpdateNotes(from: githubPageReleaseBody) ?? ""
-        suite.expect(!pageBody.contains("<p") && !pageBody.contains("brew") && !pageBody.contains("```")
-                && !pageBody.contains("Install") && !pageBody.contains("CHANGELOG"),
-               "in-app update notes drop the release page's banner, install steps and changelog link")
-        let pageNotes = ReleaseNotes.notes(for: "3.9.0", changelog: "## [3.9.0]\n\n" + pageBody)
-        suite.expect(pageNotes.sections.map(\.title) == ["New since 3.8.0"]
-                && pageNotes.sections.first?.bulletItems == ["Stop a turn from the island.",
-                                                             "Mute or hide a session, and quiet hours."],
-               "in-app update notes keep the release page's changes as their own section")
-        suite.expect(ReleaseNotes.inAppUpdateNotes(from: "<p align=\"center\"><img src=\"x\"></p>\n\n## Install\n\nRun it.") == nil,
-               "in-app update notes with nothing but install steps fall back to no notes")
+        let parts = ReleaseNotes.updatePromptParts(from: releasePageBody)
+        suite.expect(parts.images == [ReleaseNoteImage(alt: "Openbar 3.10", path: "https://example.com/openbar-3.10.gif"),
+                                      ReleaseNoteImage(alt: "Taskbar mode", path: "https://example.com/taskbar.png")],
+               "update prompt takes the release page's HTML banner and image lines as pictures")
+        suite.expect(parts.markdown.hasPrefix("## Download") && !parts.markdown.contains("<img")
+                && parts.markdown.contains("```sh\nbrew install") && parts.markdown.contains("<p>kept inside code</p>")
+                && parts.markdown.hasSuffix("- **Taskbar mode.**"),
+               "update prompt keeps the rest of the release body as Markdown, code blocks untouched")
         let unreleasedChangelog = """
         ## [Unreleased]
 

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 MF DEV, Adrian and the Openbar contributors
 
 import { describe, expect, it } from "vitest";
-import { isNewer, newestRelease, parseVersion, promptAllowed, promptNotes, releasePrefix, SNOOZE } from "./releases";
+import { isNewer, markdownNotes, newestRelease, parseVersion, promptAllowed, releasePrefix, SNOOZE } from "./releases";
 
 const release = (tag: string, extra: Record<string, unknown> = {}) => ({ tag_name: tag, ...extra });
 
@@ -140,41 +140,37 @@ describe("notes", () => {
   });
 });
 
-describe("promptNotes", () => {
-  it("drops the release page's banner, download steps and changelog link", () => {
+describe("markdownNotes", () => {
+  it("turns the release page's HTML banner into a Markdown image and keeps the rest", () => {
     const body = [
-      '<p align="center"><img src="https://example.com/openbar-3.10.gif" width="860" alt="Openbar 3.10"></p>',
+      '<p align="center"><img src="https://example.com/openbar-3.10.gif" width="860" alt="Openbar 3.10: [new]"></p>',
       "",
       "## Download",
       "",
-      "```sh",
-      "winget install MFDEV.Openbar",
+      "```html",
+      "<p>kept inside code</p>",
       "```",
       "",
       "| Your PC | Installer |",
       "|---|---|",
-      "| Intel or AMD | **Openbar_1.7.0_x64-setup.exe** |",
-      "",
-      "## New since 1.6.0",
-      "",
-      "- **Taskbar mode.** Openbar in the taskbar.",
-      "",
-      "```sh",
-      "## not a heading",
-      "```",
-      "",
-      "The full list is in the [CHANGELOG](https://github.com/wrr-studio/OpenBar/blob/v3.10.0/CHANGELOG.md).",
+      "| Intel | **Openbar_1.7.0_x64-setup.exe** |",
     ].join("\r\n");
-    expect(promptNotes(body)).toBe(
-      "## New since 1.6.0\n\n- **Taskbar mode.** Openbar in the taskbar.\n\n```sh\n## not a heading\n```",
+    expect(markdownNotes(body)).toBe(
+      [
+        "![Openbar 3.10: new](https://example.com/openbar-3.10.gif)",
+        "",
+        "## Download",
+        "",
+        "```html",
+        "<p>kept inside code</p>",
+        "```",
+        "",
+        "| Your PC | Installer |",
+        "|---|---|",
+        "| Intel | **Openbar_1.7.0_x64-setup.exe** |",
+      ].join("\n"),
     );
-    const found = newestRelease([release("windows-v0.4.0", { body })], "0.3.0");
-    expect(found?.notes.startsWith("## New since 1.6.0")).toBe(true);
-  });
-
-  it("leaves notes without a page layout as they are", () => {
-    expect(promptNotes("## Fixed\n- a thing")).toBe("## Fixed\n- a thing");
-    expect(promptNotes("## Install\n\nRun it.")).toBe("");
+    expect(markdownNotes("<br>\n## Fixed\n- a thing")).toBe("## Fixed\n- a thing");
   });
 });
 

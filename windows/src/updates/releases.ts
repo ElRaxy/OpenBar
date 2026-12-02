@@ -25,30 +25,27 @@ export interface Release {
 /** Longer notes are cut; the prompt shows a short look, the page has the rest. */
 const NOTES_LIMIT = 8000;
 
-const INSTALL_HEADINGS = new Set(["install", "installation", "download", "downloads"]);
-
 /**
- * The release body is written for its GitHub page: a centred HTML banner, a
- * Download section with commands and an installer table, a link to the
- * CHANGELOG. The prompt installs by itself, so it shows only what changed.
+ * The release body as Markdown alone. The release page centres its banner
+ * with `<p align="center"><img …></p>`, which the prompt would otherwise
+ * leave out; each such picture becomes a Markdown image, and other HTML
+ * lines go. Code blocks stay as written.
  */
-export function promptNotes(body: string): string {
+export function markdownNotes(body: string): string {
   const kept: string[] = [];
   let inFence = false;
-  let skipping = false;
   for (const line of body.split(/\r?\n/)) {
     const trimmed = line.trim();
-    const fence = trimmed.startsWith("```") || trimmed.startsWith("~~~");
-    if (!inFence && /^#{1,2} /.test(trimmed)) {
-      skipping = INSTALL_HEADINGS.has(trimmed.replace(/^#+/, "").trim().toLowerCase());
+    if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) inFence = !inFence;
+    if (inFence || !trimmed.startsWith("<")) {
+      kept.push(line);
+      continue;
     }
-    if (fence) inFence = !inFence;
-    if (skipping) continue;
-    if (!inFence && !fence) {
-      if (trimmed.startsWith("<") || trimmed === "---" || trimmed === "***") continue;
-      if (trimmed.startsWith("The full list is in the [CHANGELOG]")) continue;
+    for (const tag of trimmed.match(/<img\b[^>]*>/gi) ?? []) {
+      const src = /\ssrc=["']([^"']+)["']/i.exec(tag)?.[1];
+      const alt = /\salt=["']([^"']*)["']/i.exec(tag)?.[1] ?? "";
+      if (src) kept.push(`![${alt.replace(/[[\]]/g, "")}](${src})`);
     }
-    kept.push(line);
   }
   return kept.join("\n").trim();
 }
@@ -125,7 +122,7 @@ export function newestRelease(
     if (!parsed || ((parsed.pre.length > 0 || prerelease === true) && !betas)) continue;
     if (compare(parsed, running) <= 0) continue;
     if (!best || compare(parsed, best.parsed) > 0) {
-      const notes = typeof body === "string" ? promptNotes(body).slice(0, NOTES_LIMIT).trim() : "";
+      const notes = typeof body === "string" ? markdownNotes(body).slice(0, NOTES_LIMIT).trim() : "";
       best = { parsed, release: { version, tag, url: PAGE + tag, notes } };
     }
   }
