@@ -426,6 +426,8 @@ pub fn run() {
             sessions::service::sessions_stop,
             sessions::service::sessions_compact,
             sessions::service::sessions_open,
+            sessions::service::sessions_teammate_open,
+            sessions::service::sessions_teammate_reply,
             sessions::service::sessions_claude_desktop_installed,
             sessions::service::sessions_attach,
             sessions::service::sessions_terminal_shown,

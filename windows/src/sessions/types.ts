@@ -159,6 +159,40 @@ export interface EditStats {
 export interface TaskItem {
   title: string;
   state: "done" | "current" | "pending";
+  /** The teammate that took it, in an agent team (#311). */
+  owner?: string;
+}
+
+/** A Claude Code agent team this session leads (#311). Only teams with at
+ *  least one teammate are sent; every session with teams on has one. */
+export interface Team {
+  name: string;
+  members: Teammate[];
+}
+
+/** How far a teammate is: on a turn, resting, held on the person, stopped
+ *  by an error, or gone after agreeing to shut down. */
+export type TeammateState = "working" | "idle" | "waiting" | "failed" | "shutDown";
+
+export interface Teammate {
+  name: string;
+  /** The agent it was spawned as: general-purpose, or a custom one. */
+  agentType: string;
+  /** Claude Code's color for it, as in an agent definition's `color:`. */
+  color?: string;
+  /** A pane of its own (tmux or iTerm2), or none: inside the lead. */
+  pane?: "tmux" | "iterm2";
+  state: TeammateState;
+  /** Since when it has been in that state. */
+  since: number;
+  /** The subject of the task it owns and is on. */
+  task?: string;
+  /** The tool it asks the person about, while waiting. */
+  asks?: string;
+  /** What its last tool call was, for a teammate on a team without tasks. */
+  activity?: string;
+  /** The held ask it waits on, when the island can answer it. */
+  requestId?: string;
 }
 
 export interface Tokens {
@@ -399,6 +433,8 @@ export interface Session {
   timeline: ToolUse[];
   subagents: Subagent[];
   tasks?: Tasks;
+  /** The agent team it leads, with its teammates (#311). */
+  team?: Team;
   /** Lines and files it changed so far (#215). */
   edits?: EditStats;
   /** When its last turn stopped on an error. */
@@ -530,6 +566,8 @@ export interface Snapshot {
   /** Gemini CLI, Copilot CLI, OpenCode and cursor-agent found on this PC, which New session starts in a console. */
   startableAgents?: HookAgent[];
   hooksInstalled: boolean;
+  /** The agent teams sessions lead, by session id (#311); joined to the sessions on arrival. */
+  teams?: Record<string, Team>;
 }
 
 export type SessionEvent =

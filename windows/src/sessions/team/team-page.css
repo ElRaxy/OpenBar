@@ -1,0 +1,333 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* The team on its lead's page (#311). */
+
+.tp-count {
+  margin-left: 4px;
+  color: rgba(255, 255, 255, 0.35);
+  font-variant-numeric: tabular-nums;
+}
+
+.tp-members {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tp-member {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 6px 9px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  transition:
+    background-color 0.2s,
+    box-shadow 0.2s,
+    opacity 0.3s;
+}
+
+.tp-member.is-waiting {
+  background: rgba(255, 199, 71, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(255, 199, 71, 0.4);
+}
+
+.tp-member.is-failed {
+  background: rgba(255, 117, 107, 0.06);
+}
+
+.tp-member.is-shutDown {
+  opacity: 0.55;
+}
+
+.tp-member-main {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.tp-actions {
+  flex: none;
+  display: inline-flex;
+  gap: 2px;
+  margin-left: 2px;
+}
+
+.tp-action {
+  all: unset;
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  color: rgba(255, 255, 255, 0.55);
+  cursor: default;
+  transition:
+    background-color 0.15s,
+    color 0.15s,
+    transform 0.12s;
+}
+
+.tp-action:hover,
+.tp-action:focus-visible,
+.tp-action.is-on {
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.95);
+}
+
+.tp-action:focus-visible {
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.5);
+}
+
+.tp-action:active {
+  transform: scale(0.92);
+}
+
+.tp-reply {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 0 31px;
+  padding: 3px 3px 3px 10px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.06);
+  transition: box-shadow 0.15s;
+}
+
+.tp-reply-input {
+  all: unset;
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+/* The field shows focus as a whole, not the input's own ring. */
+.tp-reply:focus-within {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+
+.tp-reply-input:focus,
+.tp-reply-input:focus-visible {
+  outline: none;
+}
+
+.tp-reply-input::placeholder {
+  color: rgba(255, 255, 255, 0.4);
+}
+
+.tp-reply-error {
+  flex: none;
+  font-size: 10px;
+  color: #ff756b;
+}
+
+.tp-reply-send {
+  all: unset;
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #f2f2f3;
+  color: #111113;
+  transition:
+    opacity 0.15s,
+    background-color 0.2s,
+    transform 0.12s;
+}
+
+.tp-reply-send:disabled {
+  opacity: 0.35;
+}
+
+.tp-reply-send.is-sent {
+  background: #5cd685;
+}
+
+.tp-reply-send:not(:disabled):active {
+  transform: scale(0.9);
+}
+
+.tp-note {
+  font-size: 10px;
+}
+
+.tp-member-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tp-member-line1 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tp-member-line2 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.tp-member.is-waiting .tp-member-line2 {
+  color: rgba(255, 199, 71, 0.9);
+}
+
+.tp-spacer {
+  flex: 1;
+}
+
+.tp-pane {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  color: rgba(255, 255, 255, 0.45);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+
+.tp-since {
+  margin-left: 6px;
+  flex: none;
+}
+
+.tp-bar {
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.tp-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--s-claude, #d97857);
+}
+
+.tp-tasks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.tp-task {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 22px;
+  font-size: 11px;
+}
+
+.tp-task-mark {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.22);
+  color: #0b0b0c;
+  transition:
+    background-color 0.25s,
+    border-color 0.25s;
+}
+
+.tp-task.is-done .tp-task-mark {
+  border-color: #5cd685;
+  background: #5cd685;
+}
+
+.tp-task.is-current .tp-task-mark {
+  border-color: transparent;
+  color: #d97857;
+}
+
+.tp-task-title {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: rgba(255, 255, 255, 0.85);
+  /* The strike sweeps across once a task is done. */
+  background: linear-gradient(currentColor, currentColor) no-repeat 0 55% / 0 1px;
+  transition:
+    background-size 0.35s ease-out,
+    color 0.25s;
+}
+
+.tp-task.is-done .tp-task-title {
+  color: rgba(255, 255, 255, 0.4);
+  background-size: 100% 1px;
+}
+
+.tp-task.is-pending .tp-task-title {
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.tp-owner {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--tm-color);
+}
+
+.tp-owner.is-none {
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.3);
+}
+
+.tp-owner-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* Who asks, above a permission card's title. */
+.tp-asker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.tp-asker-name {
+  font-weight: 600;
+  color: var(--tm-color);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tp-task-title,
+  .tp-task-mark,
+  .tp-member,
+  .tp-action,
+  .tp-reply-send {
+    transition: none;
+  }
+}

@@ -545,10 +545,19 @@ fn subagent_facts(
         && let Some(message) = json.get("message").and_then(Value::as_object)
         && str_of(message.get("stop_reason")).is_some_and(|s| TURN_ENDS.contains(&s))
     {
-        return vec![TranscriptFact::SubagentEnded {
+        let mut facts = vec![TranscriptFact::SubagentEnded {
             id: id.to_owned(),
             at: date,
         }];
+        // An agent team's teammate whose request failed fires no hook; its
+        // transcript ends on the error (#311).
+        if is_true(json.get("isApiErrorMessage")) {
+            facts.push(TranscriptFact::SubagentFailed {
+                id: id.to_owned(),
+                at: date,
+            });
+        }
+        return facts;
     }
     vec![TranscriptFact::SubagentActivity {
         id: id.to_owned(),
@@ -649,7 +658,9 @@ pub fn subagent_info(data: &[u8], id: &str, policy: ContentPolicy) -> Option<Tra
 /// Progress of the task list Claude Code keeps in `tasks/<session>/`, one
 /// file per task, in the order the tasks were made (their ids count up).
 pub fn tasks<D: AsRef<[u8]>>(files: &[D], policy: ContentPolicy) -> Option<TaskProgress> {
-    let mut found: Vec<(f64, String, (String, String, TaskState))> = Vec::new();
+    // (order, id, (subject, active form, state, owner))
+    type Found = (f64, String, (String, String, TaskState, Option<String>));
+    let mut found: Vec<Found> = Vec::new();
     for data in files {
         let Ok(Value::Object(json)) = serde_json::from_slice::<Value>(data.as_ref()) else {
             continue;
@@ -665,10 +676,13 @@ pub fn tasks<D: AsRef<[u8]>>(files: &[D], policy: ContentPolicy) -> Option<TaskP
         let order = id.parse::<f64>().unwrap_or(f64::MAX);
         let subject = str_of(json.get("subject")).unwrap_or("").to_owned();
         let active = str_of(json.get("activeForm")).unwrap_or("").to_owned();
-        found.push((order, id, (subject, active, task_state(status))));
+        let owner = str_of(json.get("owner"))
+            .filter(|o| !o.is_empty())
+            .map(str::to_owned);
+        found.push((order, id, (subject, active, task_state(status), owner)));
     }
     found.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-    TaskProgress::from_items(found.into_iter().map(|f| f.2).collect(), policy.previews)
+    TaskProgress::from_owned_items(found.into_iter().map(|f| f.2).collect(), policy.previews)
 }
 
 /// A TodoWrite call's list: `todos: [{content, status, activeForm}]`.
@@ -1205,15 +1219,18 @@ mod tests {
                 items: vec![
                     TaskItem {
                         title: "A".into(),
-                        state: TaskState::Done
+                        state: TaskState::Done,
+                        owner: None,
                     },
                     TaskItem {
                         title: "B".into(),
-                        state: TaskState::Current
+                        state: TaskState::Current,
+                        owner: None,
                     },
                     TaskItem {
                         title: "C".into(),
-                        state: TaskState::Pending
+                        state: TaskState::Pending,
+                        owner: None,
                     },
                 ],
             }),
@@ -1688,6 +1705,44 @@ mod tests {
             read_all(&[line], false)
                 .iter()
                 .any(|f| matches!(f, TranscriptFact::TurnFailed(_)))
+        );
+    }
+
+    /// An agent team's list says who took each task (#311).
+    #[test]
+    fn team_tasks_keep_their_owner() {
+        let files = [
+            br#"{"id":"1","subject":"Map the API","activeForm":"Mapping","owner":"researcher","status":"in_progress","blocks":[],"blockedBy":[]}"#.to_vec(),
+            br#"{"id":"2","subject":"Run the tests","status":"pending","blocks":[],"blockedBy":[]}"#.to_vec(),
+            br#"{"id":"3","subject":"Notes","owner":"writer","status":"completed"}"#.to_vec(),
+        ];
+        let progress = tasks(&files, ContentPolicy { previews: true }).unwrap();
+        assert_eq!((progress.done, progress.total), (1, 3));
+        let owners: Vec<Option<&str>> = progress.items.iter().map(|i| i.owner.as_deref()).collect();
+        assert_eq!(owners, vec![Some("researcher"), None, Some("writer")]);
+        assert_eq!(
+            super::super::teams::task_of(Some(&progress), "researcher").as_deref(),
+            Some("Map the API")
+        );
+        assert_eq!(
+            super::super::teams::task_of(Some(&progress), "writer"),
+            None,
+            "done, not on it"
+        );
+        // A failed teammate's transcript ends on the error.
+        let mut reader = TranscriptReader::new(
+            ContentPolicy { previews: true },
+            "/x/s1/subagents/agent-atester-1.jsonl",
+        );
+        let facts = reader.parse(
+            br#"{"type":"assistant","isApiErrorMessage":true,"error":"unknown","timestamp":"2026-12-02T11:30:00.000Z","message":{"role":"assistant","model":"<synthetic>","stop_reason":"stop_sequence","content":[{"type":"text","text":"API Error: 400"}]}}"#,
+            0.0,
+            &NoPricing,
+        );
+        assert!(
+            facts.iter().any(
+                |f| matches!(f, TranscriptFact::SubagentFailed { id, .. } if id == "atester-1")
+            )
         );
     }
 }

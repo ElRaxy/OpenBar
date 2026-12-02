@@ -6,6 +6,8 @@ import Foundation
 /// The Hooks page in Settings (#236).
 enum HooksPageStrings {
     static let title = "Hooks"
+    /// Under Claude Code's card: the agent-team events only listen (#311).
+    static let claudeTeamEvents = "Also hears agent teams: TeammateIdle, TaskCreated and TaskCompleted. Openbar lets each one through."
     static let intro = "Openbar adds a few small entries to each agent’s config so the island hears its sessions. Here you can see each file it touched, check that the entries still work, and fix or remove them. A copy of the file is saved next to it before every change."
     static let repairTitle = "Put lost hooks back"
     static let repairHint = "When Openbar starts, or a config file changes, entries that went missing come back. Entries you edited yourself are left alone."

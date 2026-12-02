@@ -5,6 +5,7 @@
 // Rust service, which session page is open, drafts kept while the island
 // closes, and the actions that go back to Rust.
 
+import { withTeams } from "./team/team";
 import { create } from "zustand";
 import { bridge } from "../shared/bridge";
 import { localCostumeStore } from "./clawd/costume";
@@ -161,7 +162,9 @@ export const useSessions = create<SessionsState>()((set, get) => ({
     set({ costumes: costumeStore.all() });
   },
 
-  receive(snapshot) {
+  receive(raw) {
+    // Teams come apart from the sessions they belong to (#311).
+    const snapshot = withTeams(raw);
     const previous = get();
     // Expire consent before subscribers can schedule approvals for a new turn.
     // Comparing turn starts also covers a completion missed between snapshots.

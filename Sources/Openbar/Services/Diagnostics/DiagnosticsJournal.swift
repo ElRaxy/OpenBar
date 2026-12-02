@@ -71,6 +71,9 @@ final class DiagnosticsJournal {
         case .stopped: return ("stopped", nil)
         case .subagentStarted(_, let type): return ("subagentStarted", safe(type))
         case .subagentStopped: return ("subagentStopped", nil)
+        case .workerAsk(_, let tool): return ("workerAsk", safe(tool))
+        case .teammateIdle: return ("teammateIdle", nil)
+        case .teamTasks: return ("teamTasks", nil)
         case .other(let name): return ("other", safe(name))
         }
     }

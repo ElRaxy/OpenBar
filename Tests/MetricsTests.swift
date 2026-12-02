@@ -126,6 +126,7 @@ struct MetricsTests {
             ("usage-stats", { UsageStatsTests.run(suite) }),
             ("sessions", {
                 ClaudeSessionEngineTests.run(suite)
+                ClaudeTeamTests.run(suite)
                 OnboardingAgentTests.run(suite)
                 SessionLimitsTests.run(suite)
                 ClaudeSessionReaderTests.run(suite)

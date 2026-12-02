@@ -67,3 +67,47 @@ Not run end to end: the Always answer, which hands back `permission_suggestions`
 - Claude Code's theme names Clawd's body `clawd_body: rgb(215,119,87)`, and a subagent's color one of `red`, `blue`, `green`, `yellow`, `purple`, `orange`, `pink` or `cyan` (`*_FOR_SUBAGENTS_ONLY`). An agent definition picks it with a `color:` line in its frontmatter. Claude Code strips a byte order mark, accepts any line ending (`/^---\s*\n([\s\S]*?)---\s*\n?/`) and reads the frontmatter as YAML, so a comment after the value is not part of it.
 - A subagent's `agent-<id>.meta.json` names its `agentType` but not its color. A plugin's agent is typed `<plugin>:<agent>`. Installed plugins are listed in `~/.claude/plugins/installed_plugins.json` (`{"version":2,"plugins":{"<plugin>@<marketplace>":[{"installPath":…}]}}`); plugins synced from the account sit in `~/.claude/plugins/synced/<account>/<folder>/`, naming themselves in `plugin.json` or `.claude-plugin/plugin.json`. The account's `manifest.json` lists the folder in use for each plugin, `<name>` or `<name>~g<generation>` when it gives a `generation`, and names older copies still on disk in `staleDirs`.
 - `claude --resume <id>` keeps the session's id under a new process, so its Clawd stays the same. Confirmed in a throwaway session.
+
+## Agent teams (2.1.318)
+
+A real `claude` 2.1.318 with `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` led a team of three (researcher, tester, writer) in a throwaway home, against a scripted stand-in for the API. The team ran once with `teammateMode: "in-process"` and once with `"tmux"`, inside a tmux server of its own.
+
+### Files
+
+- Every session with teams on has one team from its first moment: `<config>/teams/session-<first 8 characters of the session id>/config.json`, where `<config>` follows `CLAUDE_CONFIG_DIR`. At first the only member is the lead (`"agentType": "team-lead"`, `"tmuxPaneId": "leader"`). There is no tool for making or deleting a team any more.
+- A teammate's entry: `agentId` (`<name>@<team>`), `name`, `agentType` (the agent it was spawned as, such as `general-purpose`), `color`, `model`, `joinedAt`, `cwd`, `backendType` (`in-process` or `tmux`) and `tmuxPaneId` (`in-process`, or the pane's `%N`). Pane teammates also get `isActive`, which turns false when one rests or fails.
+- A teammate that agrees to shut down is taken out of `members`. When the lead exits, Claude Code closes the teammates' panes and removes the team's folder. Old `tasks/session-*` folders stay behind, most of them empty.
+- The team's task list is `<config>/tasks/<team>/<id>.json` (`id`, `subject`, `description`, `activeForm`, `owner`, `status`, `blocks`, `blockedBy`), beside `.lock` and `.highwatermark`. With teams on, the lead's own tasks are kept there too, never in `tasks/<session id>/`.
+- The task tools exist only for older models: `TaskCreate` and the others are offered when the model is one of `claude-3-*` … `claude-opus-4-7`, `claude-sonnet-4-*` or `claude-haiku-4-5`, when `CLAUDE_CODE_ENABLE_TODO_TOOLS` is set, or without a terminal. On the current models a team has no task list at all.
+
+### In-process teammates
+
+- Each one runs as a subagent of the lead with a steady `agent_id` of `a<name>-<16 hex digits>`. `SubagentStart` fires every time it takes up a message, and its hooks carry the lead's `session_id`, that `agent_id`, and `agent_type` set to the teammate's **name**. Its transcript is `subagents/agent-a<name>-<hex>.jsonl`; the `.meta.json` beside it says `"taskKind": "in_process_teammate"`, with `name`, `teamName`, `color` and `spawnedAgentType`.
+- After a turn: `SubagentStop`, then `TeammateIdle` (`teammate_name`, `team_name`). `TaskCompleted` (`task_id`, `task_subject`, `teammate_name`, `team_name`) fires when a teammate marks its task done with `TaskUpdate`. `TaskCreated` fires for each `TaskCreate`, from the lead too.
+- A teammate's permission ask is an ordinary `PermissionRequest` from the lead's session with the teammate's `agent_id` and `agent_type`. The lead's registry says `waiting` and `"permission prompt"`, and the terminal titles the dialog "Bash command · from the researcher agent". An answer from the hook lets the teammate carry on.
+- A teammate whose request fails (a 400 here) fires no hook at all. Its transcript ends on an assistant record with `isApiErrorMessage: true`, and the lead prints "Teammate @tester failed: API Error: …".
+- A teammate that shuts down ends with `SubagentStop` and no `TeammateIdle`, and is gone from `members`.
+- The lead's registry stays `busy` while teammates work. Each teammate going idle wakes the lead for a turn of its own: `Stop` again, with no `UserPromptSubmit` before it.
+
+### Teammates in tmux panes
+
+- Each one is its own `claude --agent-id <name>@<team> --agent-name <name> --team-name <team> --agent-color <color> --parent-session-id <lead session id> --agent-type <type> --permission-mode … --model …` in a pane split from the lead's. It has its own `session_id`, fires `SessionStart` and the rest from its own process (`TMUX_PANE` is its pane), with `agent_type` set to the agent type and no `agent_id`. It writes **no** `sessions/<pid>.json`.
+- Its permission asks never reach a hook. The teammate shows "Waiting for team lead approval", the dialog opens in the **lead's** terminal, the lead's registry says `waiting` and `"permission prompt"`, and the lead's hooks get only a `Notification` with `notification_type: "worker_permission_prompt"` and `message: "researcher needs permission for Bash"`. Only the lead's terminal can answer it.
+- A failed request leaves `isActive: false` and an API error record in the teammate's own transcript. Shutting down ends its process (`SessionEnd`) and closes its pane.
+
+### What Openbar showed before teams were supported (Mac, 3.10.0)
+
+- In-process: one row for the lead, "In background · writer teammate". The teammates were listed on its page as ordinary running subagents, and the one that failed later read "Done". There was no task count, because the team's task list sits under the team's name. The teammate's permission ask came to the island like any other, with nothing saying who asked.
+- tmux panes: the teammates were not listed at all, and the lead's row read "Done" while they still worked. A teammate's permission ask turned the lead's row into "Needs permission" with "Answer this one in the terminal", again without a name.
+- Neither mode left duplicate or stale rows. Once the lead exited, the list was empty.
+
+### What Openbar does with a team (#311)
+
+- `TeammateIdle`, `TaskCreated` and `TaskCompleted` join the Claude Code hooks. Openbar only listens to them: the hook always exits 0 and never answers, so it cannot block a teammate or a task. A team event makes Openbar read the team's task list again at once.
+- Openbar reads the team's config next to the lead's registry record, and the task list under the team's name. A team shows only once it has a teammate, and it goes when its folder goes, so no teammate outlives its lead.
+- In-process teammates are matched to the lead's subagents by name (`agent_type`, or the `a<name>-` id), and they are left out of the Subagents list. A teammate's held `PermissionRequest` carries its `agent_id`, so the card says who asks, and an answer from the island goes back through the hook (`"source":"hook"`).
+- A pane teammate's hooks come from its own process. Openbar reads that process's arguments (`--parent-session-id`, `--agent-name`) from the hook's parent processes while the hook still waits. The hooks then feed the lead's team, never a row of their own. The hook process and the shell running it end once they are let go, so this has to happen before then. A pane teammate's ask is named from the lead's `worker_permission_prompt` notice. Only the lead's terminal can answer it, so the card says so and Open goes there. The notice can come before the registry says the lead waits, so the name is kept for a few seconds.
+- A failed request leaves no hook behind. A teammate whose transcript ends on an API error shows as failed until a later hook or line says it went on.
+- While a pane teammate works, the lead's row reads "in the background", not "done". Open selects the teammate's own pane, and Reply types into it.
+
+Confirmed on macOS 26 with a real `claude` 2.1.318 and a scripted API, in-process and in tmux panes: teammates under the lead with their tasks, "Team · n of 7 tasks", a teammate's ask answered from the island with the teammate carrying on, a failed teammate, a teammate shut down, Open selecting the pane, Reply reaching the pane, and an empty list once the lead exits.

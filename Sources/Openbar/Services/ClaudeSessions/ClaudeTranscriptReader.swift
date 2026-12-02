@@ -256,7 +256,12 @@ struct ClaudeTranscriptReader {
         guard type == "assistant" || type == "user" else { return [] }
         if type == "assistant", let message = json["message"] as? [String: Any] {
             switch message["stop_reason"] as? String {
-            case "end_turn", "stop_sequence", "max_tokens", "refusal": return [.subagentEnded(id: id, at: date)]
+            case "end_turn", "stop_sequence", "max_tokens", "refusal":
+                // An agent team's teammate whose request failed fires no
+                // hook; its transcript ends on the error (#311).
+                return json["isApiErrorMessage"] as? Bool == true
+                    ? [.subagentEnded(id: id, at: date), .subagentFailed(id: id, at: date)]
+                    : [.subagentEnded(id: id, at: date)]
             default: break
             }
         }
@@ -291,16 +296,17 @@ struct ClaudeTranscriptReader {
     /// Progress of the task list Claude Code keeps in `tasks/<session>/`, one
     /// file per task, in the order the tasks were made (their ids count up).
     static func tasks(_ files: [Data], policy: ClaudeContentPolicy) -> ClaudeTaskProgress? {
-        var found: [(order: Double, id: String, item: (String, String, ClaudeTaskItem.State))] = []
+        var found: [(order: Double, id: String, item: (String, String, ClaudeTaskItem.State, String?))] = []
         for data in files {
             guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
                   let status = json["status"] as? String, status != "deleted" else { continue }
             let id = (json["id"] as? String) ?? (json["id"] as? NSNumber)?.stringValue ?? ""
             found.append((Double(id) ?? .greatestFiniteMagnitude, id,
-                          (json["subject"] as? String ?? "", json["activeForm"] as? String ?? "", ClaudeTaskItem.state(status))))
+                          (json["subject"] as? String ?? "", json["activeForm"] as? String ?? "", ClaudeTaskItem.state(status),
+                           (json["owner"] as? String).flatMap { $0.isEmpty ? nil : $0 })))
         }
         found.sort { $0.order != $1.order ? $0.order < $1.order : $0.id < $1.id }
-        return ClaudeTaskProgress.from(found.map(\.item), previews: policy.previews)
+        return ClaudeTaskProgress.from(owned: found.map(\.item), previews: policy.previews)
     }
 
     /// A TodoWrite call's list: `todos: [{content, status, activeForm}]`; an

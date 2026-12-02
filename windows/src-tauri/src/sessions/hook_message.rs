@@ -203,11 +203,21 @@ impl HookMessage {
                 permission.set_content(&full, complete, Some(full.chars().count()));
                 HookEvent::PermissionRequested(permission)
             }
-            "Notification" => HookEvent::Notification {
-                kind: str_of(json.get("notification_type"))
-                    .unwrap_or("")
-                    .to_owned(),
+            "Notification" => {
+                let kind = str_of(json.get("notification_type")).unwrap_or("");
+                HookEvent::Notification {
+                    kind: kind.to_owned(),
+                    // Only a teammate's ask says whose it is (#311); every
+                    // other notice's words stay out.
+                    message: (kind == super::teams::WORKER_ASK)
+                        .then(|| str_of(json.get("message")).map(tool_summary::clip))
+                        .flatten(),
+                }
+            }
+            "TeammateIdle" => HookEvent::TeammateIdle {
+                name: str_of(json.get("teammate_name")).unwrap_or("").to_owned(),
             },
+            "TaskCreated" | "TaskCompleted" => HookEvent::TeamTasks,
             "Stop" => {
                 let text = if policy.previews {
                     preview(str_of(json.get("last_assistant_message")), REPLY_LIMIT)
@@ -456,6 +466,55 @@ mod tests {
             .unwrap_or_default()
     }
 
+    /// Agent teams (#311): the three team events are read, and only a
+    /// teammate's ask keeps the words of its notice.
+    #[test]
+    fn decodes_agent_team_events() {
+        let idle = decode(
+            &format!(r#"{{{BASE},"hook_event_name":"TeammateIdle","teammate_name":"researcher","team_name":"session-s1"}}"#),
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            idle.fact.event,
+            HookEvent::TeammateIdle {
+                name: "researcher".into()
+            }
+        );
+        for name in ["TaskCreated", "TaskCompleted"] {
+            let task = decode(
+                &format!(r#"{{{BASE},"hook_event_name":"{name}","task_id":"1","task_subject":"Map the API","teammate_name":"researcher"}}"#),
+                false,
+            )
+            .unwrap();
+            assert_eq!(task.fact.event, HookEvent::TeamTasks);
+        }
+        let worker = decode(
+            &format!(r#"{{{BASE},"hook_event_name":"Notification","notification_type":"worker_permission_prompt","message":"researcher needs permission for Bash"}}"#),
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            worker.fact.event,
+            HookEvent::Notification {
+                kind: "worker_permission_prompt".into(),
+                message: Some("researcher needs permission for Bash".into())
+            }
+        );
+        let other = decode(
+            &format!(r#"{{{BASE},"hook_event_name":"Notification","notification_type":"permission_prompt","message":"Claude needs your permission to use Bash"}}"#),
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            other.fact.event,
+            HookEvent::Notification {
+                kind: "permission_prompt".into(),
+                message: None
+            }
+        );
+    }
+
     const QUESTIONS: &str = r#"{"questions":[{"question":"Which color?","header":"Color","options":[{"label":"Red","description":"Warm"},{"label":"Blue","description":"","preview":"[ blue ]"}],"multiSelect":false},{"question":"Which sizes?","header":"","options":[{"label":"S"},{"label":"M"},{"label":"L"}],"multiSelect":true}]}"#;
 
     fn question_message() -> HookMessage {
@@ -642,7 +701,7 @@ mod tests {
                 .unwrap()
                 .fact
                 .event,
-            HookEvent::Notification { kind: "idle_prompt".into() },
+            HookEvent::Notification { kind: "idle_prompt".into(), message: None },
             "notifications keep their type"
         );
         assert_eq!(

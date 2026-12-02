@@ -16,7 +16,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value, json};
 
-pub const EVENTS: [&str; 11] = [
+pub const EVENTS: [&str; 14] = [
     "SessionStart",
     "SessionEnd",
     "UserPromptSubmit",
@@ -28,6 +28,11 @@ pub const EVENTS: [&str; 11] = [
     "Stop",
     "SubagentStart",
     "SubagentStop",
+    // Agent teams (#311). These three can block with exit code 2; the hook
+    // only listens: it always exits 0 and never answers them.
+    "TeammateIdle",
+    "TaskCreated",
+    "TaskCompleted",
 ];
 /// Events matched against a tool name take a matcher.
 const TOOL_EVENTS: [&str; 4] = [

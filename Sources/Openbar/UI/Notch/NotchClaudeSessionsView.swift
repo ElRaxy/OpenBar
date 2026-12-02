@@ -140,15 +140,22 @@ struct NotchClaudeSessionsView: View {
     }
 
     private func row(_ session: ClaudeSession, now: Date, inProject: Bool = false) -> some View {
-        NotchClaudeSessionRow(session: session, name: service.displayName(session), now: now, text: text,
-                              account: service.accountLabels[session.id], inProject: inProject,
-                              // The queue above answers it; the row only says it waits.
-                              quickDecisions: preview || !queue.shows) {
-            guard !preview else { return }
-            service.focus(session.id)
+        VStack(alignment: .leading, spacing: 0) {
+            NotchClaudeSessionRow(session: session, name: service.displayName(session), now: now, text: text,
+                                  account: service.accountLabels[session.id], inProject: inProject,
+                                  // The queue above answers it; the row only says it waits.
+                                  quickDecisions: preview || !queue.shows) {
+                guard !preview else { return }
+                service.focus(session.id)
+            }
+            // Mute or hide it or its folder (#310).
+            .contextMenu { if !preview { NotchSessionQuietMenuItems(session: session, text: text) } }
+            // Its agent team's teammates, on a rail from its Clawd (#311).
+            NotchTeamRows(session: session, text: text) {
+                guard !preview else { return }
+                service.focus(session.id)
+            }
         }
-        // Mute or hide it or its folder (#310).
-        .contextMenu { if !preview { NotchSessionQuietMenuItems(session: session, text: text) } }
     }
 
     /// The list in groups (#233): groups with someone waiting on top, each
@@ -243,8 +250,9 @@ struct NotchClaudeSessionRow: View {
                     NotchClaudeSessionAvatar(session: session, now: now, agentMark: true)
                         .overlay {
                             if let tasks, progressStyle == .ring {
+                                // Clear of the row's edge, and of the border a waiting row gets.
                                 NotchTaskRing(tasks: tasks, tint: session.provider.tint, gapped: true)
-                                    .frame(width: 42, height: 42)
+                                    .frame(width: 38, height: 38)
                             }
                         }
                     summary
@@ -549,6 +557,10 @@ enum NotchClaudeSessionFormat {
     /// is already called by it.
     static func activity(_ session: ClaudeSession, text: NotchClaudeSessionStrings, title showsTitle: Bool = true,
                          now: Date = Date()) -> String {
+        // A team's lead says how far the team is, or which teammate asks (#311).
+        if let line = NotchClaudeTeam.activity(session, phaseName: phaseName(session, text: text), text: text) {
+            return line
+        }
         var parts = [phaseName(session, text: text)]
         switch session.phase {
         case .limited:

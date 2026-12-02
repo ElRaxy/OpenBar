@@ -326,6 +326,12 @@ export const bridge = {
     openBridgeSettings: () => call("sessions_open_bridge_settings"),
     /** What Open came to: "detached" when the session's tmux, zellij or Herdr has no terminal attached (#235, #328). */
     open: (sessionId: string) => call<"opened" | "missing" | "detached">("sessions_open", { sessionId }),
+    /** An agent team's teammate: its own pane, or its lead (#311). */
+    teammateOpen: (sessionId: string, name: string) =>
+      call<"opened" | "missing" | "detached">("sessions_teammate_open", { sessionId, name }),
+    /** Types into a teammate's own pane (#311); null when sent, else why not. */
+    teammateReply: (sessionId: string, name: string, text: string) =>
+      call<string | null>("sessions_teammate_reply", { sessionId, name, text }),
     /** Attaches that tmux, zellij or Herdr in a new terminal window. */
     attach: (sessionId: string) => call<boolean>("sessions_attach", { sessionId }),
     /** Mutes or hides one session, or with null lets it be heard again (#310). */

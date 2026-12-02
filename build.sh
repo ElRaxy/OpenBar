@@ -320,6 +320,8 @@ if (( TEST )); then
         Sources/Openbar/Services/ClaudeSessions/ClaudeSessionSample.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeFileDiff.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeSessionEngine.swift
+        Sources/Openbar/Services/ClaudeSessions/ClaudeTeams.swift
+        Sources/Openbar/Services/Notch/NotchClaudeTeamSupport.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeSessionRegistryReader.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeDesktop.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeAccounts.swift

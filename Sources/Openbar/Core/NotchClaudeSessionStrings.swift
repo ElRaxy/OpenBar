@@ -37,6 +37,32 @@ struct NotchClaudeSessionStrings {
     func contextFull(_ percent: Int) -> String { "Context \(percent)% full" }
     func contextSoon(_ agent: String) -> String { "\(agent) will compact this conversation soon" }
     func compactedAt(_ time: String) -> String { "Compacted \(time)" }
+    // #311: Claude Code agent teams under their lead.
+    var teamTitle = "Team"
+    var teamTasksTitle = "Tasks"
+    var teamWorking = "Working"
+    var teamIdle = "Idle"
+    var teamWaiting = "Needs you"
+    var teamFailed = "Failed"
+    var teamShutDown = "Shut down"
+    func teamTasks(_ done: Int, _ total: Int) -> String { "Team · \(done) of \(total) tasks" }
+    func teamMembers(_ count: Int) -> String { count == 1 ? "Team · 1 teammate" : "Team · \(count) teammates" }
+    func teamAsks(_ tool: String) -> String { "Asks to use \(tool)" }
+    var teamFailedDetail = "Stopped on an error"
+    var teamShutDownDetail = "Left the team"
+    var teamFree = "Waiting for a task"
+    var teamBusy = "Busy"
+    /// "researcher asks": the words around the teammate's name.
+    var teamAskerAfter = " asks"
+    func teamWantsToRun(_ name: String, _ what: String) -> String { "\(name) wants to run \(what)" }
+    var teamAnswerInLead = "Answer it in the lead’s terminal."
+    var teamReplyLeadOnly = "To reach a teammate inside the lead, reply to the lead."
+    func teamReplyTo(_ name: String) -> String { "Reply to \(name)…" }
+    func teamOpenPane(_ name: String) -> String { "Open \(name)’s pane" }
+    var teamReplyFailed = "Couldn’t reach its pane"
+    var teamUnowned = "Nobody yet"
+    var teamSend = "Send"
+    var hooksTeamEvents = "Also hears agent teams: TeammateIdle, TaskCreated and TaskCompleted. Openbar lets each one through."
     // #309: stop a turn and compact a conversation from the island.
     var stop = "Stop"
     var stopHold = "Hold to stop this turn"
