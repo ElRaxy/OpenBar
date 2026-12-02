@@ -44,6 +44,7 @@ enum AgentAmp {
     static let source = #"""
 // Openbar Dynamic Island: shows Amp's threads in the island's Sessions list.
 // Installed and removed from the island's settings. __OPENBAR_MARKER__
+import { execFile } from "node:child_process";
 import { connect } from "node:net";
 
 const SOCKET = "__OPENBAR_SOCKET__";
@@ -69,9 +70,28 @@ export default function openbarIsland(amp) {
   // Amp checks them after this plugin hears a tool call, and shows its own
   // prompt for one that says "ask", without telling plugins: the rule is how
   // the island knows Amp waits on the person.
+  // With rules of the person's own, Amp checks its built-in ones after them;
+  // without any it asks nothing. The built-in ones come from this Amp itself.
   let rules = [];
+  let builtin = null;
   const takeRules = (config) => {
     if (config && Array.isArray(config.permissions)) rules = config.permissions;
+    if (rules.length && builtin === null) {
+      builtin = [];
+      try {
+        execFile(
+          process.execPath,
+          ["permissions", "list", "--builtin", "--json"],
+          { timeout: 30000, maxBuffer: 4 << 20, windowsHide: true },
+          (error, stdout) => {
+            try {
+              const list = JSON.parse(stdout);
+              if (Array.isArray(list)) builtin = list;
+            } catch {}
+          },
+        );
+      } catch {}
+    }
   };
   try {
     amp.configuration.get().then(takeRules, () => {});
@@ -83,12 +103,13 @@ export default function openbarIsland(amp) {
     try {
       shell = amp.helpers.shellCommandFromToolCall(event);
     } catch {}
-    const rule = rules.find((rule) => {
+    if (!rules.length) return false;
+    const rule = rules.concat(builtin || []).find((rule) => {
       if (!rule || typeof rule !== "object" || !glob(rule.tool ?? "*", event.tool)) return false;
       const matches = rule.matches && typeof rule.matches === "object" ? rule.matches : {};
       return Object.entries(matches).every(([key, wanted]) => {
         let value = input[key];
-        if (value === undefined && key === "cmd" && shell) value = shell.command;
+        if (value === undefined && (key === "cmd" || key === "command") && shell) value = shell.command;
         if (value === undefined) return false;
         const text = typeof value === "string" ? value : JSON.stringify(value);
         return (Array.isArray(wanted) ? wanted : [wanted]).some((pattern) => glob(pattern, text));
@@ -345,9 +366,17 @@ export default function openbarIsland(amp) {
   });
 }
 
-// Whether a permission rule's pattern, where `*` stands for anything, takes the whole text.
+// Whether a permission rule's pattern takes the whole text: `*` stands for
+// anything, and a pattern written as /.../ is a regular expression.
 function glob(pattern, text) {
   if (typeof pattern !== "string" || typeof text !== "string") return false;
+  if (pattern.length > 2 && pattern.startsWith("/") && pattern.endsWith("/")) {
+    try {
+      return new RegExp(pattern.slice(1, -1)).test(text);
+    } catch {
+      return false;
+    }
+  }
   const source = pattern
     .split("*")
     .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
