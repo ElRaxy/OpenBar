@@ -1388,6 +1388,33 @@ enum UpdateFeatureTests {
                                                     changelog: "## [2.17.4]\n\n" + inAppUpdateBody)
         suite.expect(githubPreviewNotes.sections.first?.bulletItems == ["Update preview stays focused on changes."],
                "in-app update notes keep release changes after removing the footer")
+        let releasePageBody = """
+        <p align="center"><img src="https://example.com/openbar-3.10.gif" width="860" alt="Openbar 3.10"></p>
+
+        ## Download
+
+        ```sh
+        brew install --cask mf-deev/openbar/openbar
+        ```
+
+        ```html
+        <p>kept inside code</p>
+        ```
+
+        ![Taskbar mode](https://example.com/taskbar.png)
+
+        ## New since 3.9.0
+
+        - **Taskbar mode.**
+        """
+        let parts = ReleaseNotes.updatePromptParts(from: releasePageBody)
+        suite.expect(parts.images == [ReleaseNoteImage(alt: "Openbar 3.10", path: "https://example.com/openbar-3.10.gif"),
+                                      ReleaseNoteImage(alt: "Taskbar mode", path: "https://example.com/taskbar.png")],
+               "update prompt takes the release page's HTML banner and image lines as pictures")
+        suite.expect(parts.markdown.hasPrefix("## Download") && !parts.markdown.contains("<img")
+                && parts.markdown.contains("```sh\nbrew install") && parts.markdown.contains("<p>kept inside code</p>")
+                && parts.markdown.hasSuffix("- **Taskbar mode.**"),
+               "update prompt keeps the rest of the release body as Markdown, code blocks untouched")
         let unreleasedChangelog = """
         ## [Unreleased]
 

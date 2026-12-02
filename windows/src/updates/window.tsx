@@ -53,7 +53,12 @@ function Notes({ text }: { text: string }) {
               {children}
             </a>
           ),
-          img: ({ alt }) => <span>{alt}</span>,
+          img: ({ src, alt }) =>
+            typeof src === "string" && /^https:\/\//i.test(src) ? (
+              <img className="up-picture" src={src} alt={alt ?? ""} loading="lazy" />
+            ) : (
+              <span>{alt}</span>
+            ),
         }}
       >
         {text}

@@ -62,6 +62,49 @@ struct ReleaseNotes {
         return cleaned.isEmpty ? nil : cleaned
     }
 
+    /// A GitHub release body split for the update prompt: the pictures its
+    /// HTML or Markdown image lines show, and the Markdown around them. The
+    /// release page centres its banner with `<p align="center"><img …></p>`,
+    /// which Markdown alone would print as text.
+    static func updatePromptParts(from releaseBody: String) -> (images: [ReleaseNoteImage], markdown: String) {
+        var images: [ReleaseNoteImage] = []
+        var kept: [String] = []
+        var inFence = false
+        for line in releaseBody.components(separatedBy: .newlines) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") { inFence.toggle() }
+            if !inFence, trimmed.hasPrefix("<") {
+                images += htmlImages(in: trimmed)
+                continue
+            }
+            if !inFence, let image = image(in: trimmed), trimmed.hasSuffix(")") {
+                images.append(image)
+                continue
+            }
+            kept.append(line)
+        }
+        let markdown = kept.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        return (images, markdown)
+    }
+
+    /// Every `<img src="…" alt="…">` on an HTML line.
+    private static func htmlImages(in line: String) -> [ReleaseNoteImage] {
+        line.components(separatedBy: "<img").dropFirst().compactMap { tag in
+            let tag = tag.components(separatedBy: ">").first ?? tag
+            guard let src = attribute("src", in: tag), !src.isEmpty else { return nil }
+            return ReleaseNoteImage(alt: attribute("alt", in: tag) ?? "", path: src)
+        }
+    }
+
+    private static func attribute(_ name: String, in tag: String) -> String? {
+        for quote in ["\"", "'"] {
+            guard let start = tag.range(of: " \(name)=\(quote)") ?? tag.range(of: "\t\(name)=\(quote)"),
+                  let end = tag[start.upperBound...].range(of: quote) else { continue }
+            return String(tag[start.upperBound..<end.lowerBound])
+        }
+        return nil
+    }
+
     static func bundledChangelog() -> String? {
         guard let url = Bundle.main.url(forResource: "CHANGELOG", withExtension: "md") else { return nil }
         return try? String(contentsOf: url, encoding: .utf8)

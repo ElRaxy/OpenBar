@@ -2,7 +2,7 @@
 // Copyright (C) 2026 MF DEV, Adrian and the Openbar contributors
 
 import { describe, expect, it } from "vitest";
-import { isNewer, newestRelease, parseVersion, promptAllowed, releasePrefix, SNOOZE } from "./releases";
+import { isNewer, markdownNotes, newestRelease, parseVersion, promptAllowed, releasePrefix, SNOOZE } from "./releases";
 
 const release = (tag: string, extra: Record<string, unknown> = {}) => ({ tag_name: tag, ...extra });
 
@@ -137,6 +137,40 @@ describe("notes", () => {
     const long = newestRelease([release("windows-v0.4.0", { body: "x".repeat(20_000) })], "0.3.0");
     expect(long?.notes.length).toBe(8000);
     expect(newestRelease([release("windows-v0.4.0", { body: 7 })], "0.3.0")?.notes).toBe("");
+  });
+});
+
+describe("markdownNotes", () => {
+  it("turns the release page's HTML banner into a Markdown image and keeps the rest", () => {
+    const body = [
+      '<p align="center"><img src="https://example.com/openbar-3.10.gif" width="860" alt="Openbar 3.10: [new]"></p>',
+      "",
+      "## Download",
+      "",
+      "```html",
+      "<p>kept inside code</p>",
+      "```",
+      "",
+      "| Your PC | Installer |",
+      "|---|---|",
+      "| Intel | **Openbar_1.7.0_x64-setup.exe** |",
+    ].join("\r\n");
+    expect(markdownNotes(body)).toBe(
+      [
+        "![Openbar 3.10: new](https://example.com/openbar-3.10.gif)",
+        "",
+        "## Download",
+        "",
+        "```html",
+        "<p>kept inside code</p>",
+        "```",
+        "",
+        "| Your PC | Installer |",
+        "|---|---|",
+        "| Intel | **Openbar_1.7.0_x64-setup.exe** |",
+      ].join("\n"),
+    );
+    expect(markdownNotes("<br>\n## Fixed\n- a thing")).toBe("## Fixed\n- a thing");
   });
 });
 

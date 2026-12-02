@@ -24,10 +24,10 @@ struct UpdatePreviewView: View {
         ReleaseNotes.inAppUpdateNotes(from: notes)
     }
 
-    private var release: ReleaseNotes {
-        // The release body is the changelog section without its `## [..]` header;
-        // synthesize one so the existing parser can structure it.
-        ReleaseNotes.notes(for: version, changelog: "## [\(version)]\n\n" + (body_ ?? ""))
+    /// The release's own Markdown, laid out as GitHub shows it: its banner as
+    /// a picture, then headings, lists, code and tables.
+    private var parts: (images: [ReleaseNoteImage], markdown: String) {
+        ReleaseNotes.updatePromptParts(from: body_ ?? "")
     }
 
     var body: some View {
@@ -56,7 +56,15 @@ struct UpdatePreviewView: View {
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     } else {
-                        ReleaseNotesContent(releases: [release])
+                        VStack(alignment: .leading, spacing: 14) {
+                            ForEach(Array(parts.images.enumerated()), id: \.offset) { _, image in
+                                UpdateNotesBanner(image: image)
+                            }
+                            if !parts.markdown.isEmpty {
+                                NotchClaudeRichText(markdown: parts.markdown, size: 13,
+                                                    color: .labelColor, lineSpacing: 2)
+                            }
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -84,8 +92,64 @@ struct UpdatePreviewView: View {
             }
             .padding(16)
         }
-        .frame(width: 520, height: 480)
+        .frame(width: 560, height: 620)
         .background(Color(nsColor: .windowBackgroundColor))
+    }
+}
+
+/// A picture from the release body, loaded from its address and played when
+/// it is a GIF, as the release page shows it; while it loads, or if it
+/// cannot, a quiet box with its description holds the place.
+private struct UpdateNotesBanner: View {
+    let image: ReleaseNoteImage
+
+    @State private var picture: NSImage?
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        Group {
+            if let picture {
+                AnimatedPicture(image: picture)
+                    .aspectRatio(picture.size.width / max(1, picture.size.height), contentMode: .fit)
+            } else {
+                shape.fill(.quaternary)
+                    .aspectRatio(16 / 9, contentMode: .fit)
+                    .overlay {
+                        Text(image.alt)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .padding(16)
+                    }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .clipShape(shape)
+        .overlay(shape.stroke(.quaternary, lineWidth: 1))
+        .accessibilityLabel(image.alt)
+        .task(id: image.path) {
+            guard let url = URL(string: image.path), ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+                  let (data, _) = try? await URLSession.shared.data(from: url) else { return }
+            picture = NSImage(data: data)
+        }
+    }
+}
+
+/// An image view that plays an animated GIF and scales to the room it gets.
+private struct AnimatedPicture: NSViewRepresentable {
+    let image: NSImage
+
+    func makeNSView(context: Context) -> NSImageView {
+        let view = NSImageView()
+        view.animates = true
+        view.imageScaling = .scaleProportionallyUpOrDown
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        view.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+        return view
+    }
+
+    func updateNSView(_ view: NSImageView, context: Context) {
+        if view.image !== image { view.image = image }
     }
 }
 

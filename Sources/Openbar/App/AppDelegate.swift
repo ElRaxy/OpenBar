@@ -2498,6 +2498,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         host.sizingOptions = .preferredContentSize
         let window = NSWindow(contentViewController: host)
         window.title = L10n.shared.s.tabReleaseNotes
+        // The notes are laid out in the island's Markdown colours, made for a
+        // dark background.
+        window.appearance = NSAppearance(named: .darkAqua)
         window.styleMask = [.titled, .closable, .fullSizeContentView]
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden

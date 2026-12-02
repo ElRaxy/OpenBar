@@ -25,6 +25,31 @@ export interface Release {
 /** Longer notes are cut; the prompt shows a short look, the page has the rest. */
 const NOTES_LIMIT = 8000;
 
+/**
+ * The release body as Markdown alone. The release page centres its banner
+ * with `<p align="center"><img …></p>`, which the prompt would otherwise
+ * leave out; each such picture becomes a Markdown image, and other HTML
+ * lines go. Code blocks stay as written.
+ */
+export function markdownNotes(body: string): string {
+  const kept: string[] = [];
+  let inFence = false;
+  for (const line of body.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) inFence = !inFence;
+    if (inFence || !trimmed.startsWith("<")) {
+      kept.push(line);
+      continue;
+    }
+    for (const tag of trimmed.match(/<img\b[^>]*>/gi) ?? []) {
+      const src = /\ssrc=["']([^"']+)["']/i.exec(tag)?.[1];
+      const alt = /\salt=["']([^"']*)["']/i.exec(tag)?.[1] ?? "";
+      if (src) kept.push(`![${alt.replace(/[[\]]/g, "")}](${src})`);
+    }
+  }
+  return kept.join("\n").trim();
+}
+
 interface Parsed {
   core: [number, number, number];
   /** The dot-separated parts after the hyphen ("beta.2"); none for a final release. */
@@ -97,7 +122,7 @@ export function newestRelease(
     if (!parsed || ((parsed.pre.length > 0 || prerelease === true) && !betas)) continue;
     if (compare(parsed, running) <= 0) continue;
     if (!best || compare(parsed, best.parsed) > 0) {
-      const notes = typeof body === "string" ? body.slice(0, NOTES_LIMIT).trim() : "";
+      const notes = typeof body === "string" ? markdownNotes(body).slice(0, NOTES_LIMIT).trim() : "";
       best = { parsed, release: { version, tag, url: PAGE + tag, notes } };
     }
   }

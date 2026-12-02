@@ -69,6 +69,58 @@
   color: inherit;
 }
 
+.up-notes p:has(> .up-picture:only-child) {
+  margin: 0 0 12px;
+}
+
+.up-picture {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+  border: 1px solid var(--st-line, rgba(255, 255, 255, 0.08));
+}
+
+.up-notes code {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace;
+  font-size: 12px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(127, 127, 127, 0.16);
+}
+
+.up-notes pre {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(127, 127, 127, 0.14);
+  overflow-x: auto;
+}
+
+.up-notes pre code {
+  padding: 0;
+  background: none;
+  color: var(--st-text);
+}
+
+.up-notes table {
+  margin: 8px 0;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.up-notes th,
+.up-notes td {
+  padding: 4px 8px;
+  border: 1px solid rgba(127, 127, 127, 0.25);
+  text-align: left;
+}
+
+.up-notes th {
+  color: var(--st-text);
+  font-weight: 600;
+}
+
 .up-empty {
   margin: 0;
   color: var(--st-text-3);
