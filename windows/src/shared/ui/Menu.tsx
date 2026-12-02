@@ -35,6 +35,8 @@ export interface MenuAnchor {
   y: number;
   /** Open above/left of the point when there is no room (a button's bottom edge is the usual anchor). */
   alignRight?: boolean;
+  /** With viewport bounds: the menu stays above this y (the taskbar's top edge). */
+  above?: number;
 }
 
 interface MenuState {
@@ -96,7 +98,9 @@ export function Menu(props: {
     const el = ref.current;
     if (!el) return;
     const bounds =
-      props.bounds === "viewport" ? new DOMRect(0, 0, window.innerWidth, window.innerHeight) : frameBounds();
+      props.bounds === "viewport"
+        ? new DOMRect(0, 0, window.innerWidth, Math.min(window.innerHeight, props.anchor.above ?? Infinity))
+        : frameBounds();
     const w = el.offsetWidth;
     const h = el.offsetHeight;
     // A long list (every minute of a break) scrolls inside the island, its checked entry in view.
@@ -109,7 +113,7 @@ export function Menu(props: {
     left = Math.max(bounds.left + 8, left);
     top = Math.max(bounds.top + 8, top);
     setPos({ left, top, maxHeight });
-  }, [props.anchor.x, props.anchor.y, props.anchor.alignRight, props.bounds]);
+  }, [props.anchor.x, props.anchor.y, props.anchor.alignRight, props.anchor.above, props.bounds]);
 
   // A scrolling menu opens on its checked entry and follows the keyboard.
   useLayoutEffect(() => {

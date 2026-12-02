@@ -32,7 +32,7 @@ export interface PageDefinition {
 /** Section pages register here as they are built. */
 export const pages: Partial<Record<ModuleId, PageDefinition>> = {};
 
-export function Expanded(props: { geometry: Geometry; size: Size; hasRow: boolean }) {
+export function Expanded(props: { geometry: Geometry; size: Size; hasRow: boolean; contentHeightOverride?: number }) {
   useLocale();
   const { geometry, size, hasRow } = props;
   // Each layer keeps the page it opened with: its content key names that
@@ -41,24 +41,37 @@ export function Expanded(props: { geometry: Geometry; size: Size; hasRow: boolea
   const [showingSections] = useState(() => useIsland.getState().showingSections);
   const [selected] = useState(() => useIsland.getState().selected);
   const pinned = useIsland((s) => s.pinned);
-  const hasExploreBubble = useIsland((s) => s.settings.quickAccess.some((b) => b.action.kind === "explore"));
+  const taskbarMode = useIsland((s) => s.settings.shellMode === "taskbar");
+  const hasExploreBubble = useIsland(
+    (s) => s.settings.shellMode !== "taskbar" && s.settings.quickAccess.some((b) => b.action.kind === "explore"),
+  );
   const pageHeight = useIsland((s) => s.pageContent[selected]);
   const moduleCount = useIsland((s) => modulesOf(s).length);
   const enlarged = useIsland((s) => selected === "sessions" && s.sessionsEnlarged && !s.showingSections);
   const header = headerMetrics(geometry, hasRow);
-  const insets = contentInsets(geometry, size);
+  const baseInsets = contentInsets(geometry, size);
+  const insets = taskbarMode ? { horizontal: 16, bottom: 12 } : baseInsets;
   // Pages and header share one coordinate system. Fit that whole layout into
   // the usable contour, so fixed-size glyphs, gaps and controls scale together.
   const reference = { ...geometry, input: { ...geometry.input, layout: "spacious" as const } };
   const referenceWidth = expandedWidth(reference, {
     natural: showingSections ? undefined : moduleInfo(selected).naturalWidth,
   });
-  const contentWidth = enlarged ? Math.max(344, size.width - 2 * insets.horizontal) : referenceWidth - 56;
-  const contentHeight = enlarged
-    ? Math.max(264, size.height - header.pageTopInset - insets.bottom)
-    : showingSections
-      ? galleryHeight(moduleCount, contentWidth + 56)
-      : (pageHeight ?? 264);
+  const contentWidth = taskbarMode
+    ? Math.max(1, size.width - 2 * insets.horizontal)
+    : enlarged
+      ? Math.max(344, size.width - 2 * insets.horizontal)
+      : referenceWidth - 56;
+  // Move the whole page's scrollable edge inward. A wider scrollbar with a
+  // transparent border gets clipped by n-page and also eats into its content.
+  const pageWidth = taskbarMode && !showingSections ? Math.max(1, contentWidth - 8) : contentWidth;
+  const contentHeight =
+    props.contentHeightOverride ??
+    (enlarged
+      ? Math.max(264, size.height - header.pageTopInset - insets.bottom)
+      : showingSections
+        ? galleryHeight(moduleCount, contentWidth + 56)
+        : (pageHeight ?? 264));
   const layoutHeight = header.pageTopInset - header.headerTopInset + contentHeight;
   const fit = fitContent(
     {
@@ -79,7 +92,7 @@ export function Expanded(props: { geometry: Geometry; size: Size; hasRow: boolea
     );
   } else if (page?.Leading) {
     leading = <page.Leading />;
-  } else if (!hasExploreBubble) {
+  } else if (!hasExploreBubble && !taskbarMode) {
     leading = (
       <IconButton
         icon={LayoutGrid}
@@ -112,7 +125,16 @@ export function Expanded(props: { geometry: Geometry; size: Size; hasRow: boolea
               right: 0,
             }}
           >
-            <div className="n-row-leading">{leading}</div>
+            <div className="n-row-leading">
+              {taskbarMode && !showingSections ? (
+                <IconButton
+                  icon={LayoutGrid}
+                  label={t("island.sections")}
+                  onClick={() => useIsland.getState().toggleSections()}
+                />
+              ) : null}
+              {leading}
+            </div>
             <div className="n-row-trailing">
               {Trailing ? <Trailing /> : null}
               {pinned ? <Pin className="n-pin-mark" size={11} /> : null}
@@ -124,14 +146,18 @@ export function Expanded(props: { geometry: Geometry; size: Size; hasRow: boolea
           style={{
             top: header.pageTopInset - header.headerTopInset,
             left: 0,
-            width: contentWidth,
+            width: pageWidth,
             height: contentHeight,
           }}
         >
           {showingSections ? (
-            <SectionsGallery width={contentWidth + 56} height={contentHeight} />
+            <SectionsGallery
+              width={taskbarMode ? contentWidth : contentWidth + 56}
+              height={contentHeight}
+              large={taskbarMode}
+            />
           ) : page ? (
-            <page.Page width={contentWidth} height={contentHeight} />
+            <page.Page width={pageWidth} height={contentHeight} />
           ) : (
             <PlaceholderPage module={selected} />
           )}

@@ -3,7 +3,17 @@
 
 import { t } from "../i18n";
 
-import { Bell, BellOff, ChevronUp, Download, LayoutGrid, Pin, PinOff, Settings } from "lucide-react";
+import {
+  Bell,
+  BellOff,
+  ChevronUp,
+  Download,
+  LayoutGrid,
+  Pin,
+  PinOff,
+  RectangleHorizontal,
+  Settings,
+} from "lucide-react";
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 
 import { bridge } from "../shared/bridge";
@@ -48,6 +58,20 @@ export function islandMenuEntries(): MenuEntry[] {
         current.setPinned(!current.pinned);
       },
     },
+    ...(state.settings.shellMode === "taskbar"
+      ? [
+          {
+            label: t("windows.taskbar.showAsIsland"),
+            icon: RectangleHorizontal,
+            onSelect: () => {
+              useIsland.getState().collapse();
+              void setPrefs({ island: { shellMode: "island" } }).catch((error: unknown) =>
+                console.error("Could not switch to the island", error),
+              );
+            },
+          },
+        ]
+      : []),
     {
       label: t("island.settings"),
       icon: Settings,
@@ -77,8 +101,13 @@ export function islandMenuEntries(): MenuEntry[] {
           },
         ]
       : []),
-    { kind: "separator" },
-    { label: t("island.collapse"), icon: ChevronUp, onSelect: () => useIsland.getState().collapse() },
+    // On the taskbar there is nothing to collapse while the panel is closed.
+    ...(state.settings.shellMode !== "taskbar" || state.expanded
+      ? [
+          { kind: "separator" as const },
+          { label: t("island.collapse"), icon: ChevronUp, onSelect: () => useIsland.getState().collapse() },
+        ]
+      : []),
   ];
 }
 
@@ -129,13 +158,23 @@ export function useIslandContextMenu() {
     isOpen: anchor !== null,
     onContextMenu(event: MouseEvent) {
       // Page-specific menus (files, mixer, etc.) keep precedence.
-      if (event.defaultPrevented || !(event.target as Element).closest(".island-frame, .n-bubble")) return;
+      if (
+        event.defaultPrevented ||
+        !(event.target as Element).closest(".island-frame, .n-bubble, .tb-widget, .tb-panel")
+      )
+        return;
       event.preventDefault();
       event.stopPropagation();
       if (!opened.current) previousHeld.current = useIsland.getState().held;
       opened.current = true;
       useIsland.getState().setHeld(true);
-      setAnchor({ x: event.clientX, y: event.clientY });
+      // On the taskbar the menu opens above the bar, as the system's own menus do.
+      const widget = (event.target as Element).closest(".tb-widget");
+      setAnchor({
+        x: event.clientX,
+        y: event.clientY,
+        above: widget ? widget.getBoundingClientRect().top - 4 : undefined,
+      });
     },
     menu:
       anchor && enabled ? (

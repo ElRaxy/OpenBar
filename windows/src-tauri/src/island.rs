@@ -89,6 +89,14 @@ pub struct MirrorFrame {
     #[serde(default)]
     pub position: Option<MirrorPosition>,
     pub hit: HitRect,
+    #[serde(default)]
+    pub taskbar: bool,
+    #[serde(default)]
+    pub taskbar_side: Option<String>,
+    #[serde(default)]
+    pub taskbar_align: Option<String>,
+    #[serde(default)]
+    pub taskbar_offset: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
@@ -185,6 +193,7 @@ struct Mirror {
     display: Display,
     shown: bool,
     fresh: bool,
+    taskbar_hit: Option<HitRect>,
 }
 
 /// The displays that get a mirror: with "All displays", all but the island's.
@@ -230,6 +239,8 @@ impl DisplaySettle {
 
 #[derive(Default)]
 pub struct IslandState {
+    taskbar_mode: AtomicBool,
+    taskbar_all: AtomicBool,
     rects: Mutex<Vec<HitRect>>,
     /// What is on screen now (Linux), see `linux/island.rs`.
     #[cfg(target_os = "linux")]
@@ -257,6 +268,17 @@ pub struct IslandState {
 }
 
 impl IslandState {
+    pub fn set_taskbar_mode(&self, enabled: bool) {
+        self.taskbar_mode.store(enabled, Ordering::Relaxed);
+    }
+
+    pub fn taskbar_mode(&self) -> bool {
+        self.taskbar_mode.load(Ordering::Relaxed)
+    }
+
+    pub fn set_taskbar_all(&self, enabled: bool) {
+        self.taskbar_all.store(enabled, Ordering::Relaxed);
+    }
     /// Whether a point in the window's CSS pixels is on the island's shape.
     #[cfg_attr(not(windows), allow(dead_code))]
     pub fn contains(&self, x: f64, y: f64) -> bool {
@@ -406,7 +428,15 @@ fn resync<R: Runtime>(window: &WebviewWindow<R>, state: &IslandState) {
 /// Brings the mirror windows in line with the displays: one per display but
 /// the island's, kept hidden rather than closed while the island is there.
 fn sync_mirrors<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>, state: &IslandState) {
-    let choice = *state.display.lock().unwrap();
+    let choice = if state.taskbar_mode() {
+        if state.taskbar_all.load(Ordering::Relaxed) {
+            DisplayChoice::All
+        } else {
+            DisplayChoice::Primary
+        }
+    } else {
+        *state.display.lock().unwrap()
+    };
     let displays: Vec<Display> = if choice == DisplayChoice::All {
         window
             .available_monitors()
@@ -518,6 +548,7 @@ fn open_mirror<R: Runtime>(
         display: *display,
         shown: false,
         fresh: true,
+        taskbar_hit: None,
     })
 }
 
@@ -534,8 +565,47 @@ fn mirror_under_pointer<R: Runtime>(
     let pointer = window.cursor_position().ok()?;
     mirrors
         .iter()
-        .find(|m| m.shown && m.display.over(&frame, pointer.x, pointer.y))
+        .find(|m| {
+            m.shown
+                && if frame.taskbar {
+                    m.taskbar_hit.is_some_and(|hit| {
+                        hit.contains(
+                            (pointer.x - m.display.x as f64) / m.display.scale,
+                            (pointer.y - m.display.y as f64) / m.display.scale,
+                        )
+                    })
+                } else {
+                    m.display.over(&frame, pointer.x, pointer.y)
+                }
+        })
         .map(|m| m.label.clone())
+}
+
+/// The taskbar mirror page reports only the safe visible widget rectangle.
+#[tauri::command]
+pub fn island_mirror_taskbar_hit<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: tauri::State<'_, IslandState>,
+    hit: Option<HitRect>,
+) {
+    if !window.label().starts_with(MIRROR_LABEL) {
+        return;
+    }
+    if let Some(mirror) = state
+        .mirrors
+        .lock()
+        .unwrap()
+        .iter_mut()
+        .find(|m| m.label == window.label())
+    {
+        mirror.taskbar_hit = hit;
+    }
+    #[cfg(target_os = "linux")]
+    platform::shape_mirrors(
+        window.app_handle(),
+        &state,
+        &state.mirrors.lock().unwrap().clone(),
+    );
 }
 
 /// Watches the pointer: lets the island window take mouse input only while

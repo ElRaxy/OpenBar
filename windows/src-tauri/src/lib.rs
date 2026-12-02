@@ -60,6 +60,7 @@ mod shell;
 mod sound;
 mod speed_test;
 mod system_monitor;
+mod taskbar;
 mod timer;
 mod toggles;
 mod tray;
@@ -337,8 +338,10 @@ pub fn run() {
             island::island_mirror_frame,
             island::island_mirroring,
             island::island_mirror_open,
+            island::island_mirror_taskbar_hit,
             fullscreen::attention_context,
             fullscreen::attention_compact_sessions,
+            taskbar::taskbar_probe,
             settings::open_settings,
             diagnostics::diagnostics_export,
             diagnostics::diagnostics_system_line,

@@ -6,6 +6,11 @@ import { DEFAULT_SETTINGS } from "../island/settings";
 import { DEFAULT_SESSION_PREFS, loadPrefs, mergePatch, onPrefs, resolve, setPrefs } from "./prefs";
 
 describe("preferences", () => {
+  it("keeps older settings on Island and rejects unknown display modes", () => {
+    expect(resolve({ island: { enabled: true } }).island.shellMode).toBe("island");
+    expect(resolve({ island: { shellMode: "taskbar", taskbarSide: "right" } }).island.taskbarSide).toBe("right");
+    expect(resolve({ island: { shellMode: "other" as never } }).island.shellMode).toBe("island");
+  });
   it("bounds screenshot preview duration and preserves focus-loss behavior", () => {
     expect(resolve({ island: { screenshotPreviewDuration: -1 } }).island.screenshotPreviewDuration).toBe(0);
     expect(resolve({ island: { screenshotPreviewDuration: 900 } }).island.screenshotPreviewDuration).toBe(300);

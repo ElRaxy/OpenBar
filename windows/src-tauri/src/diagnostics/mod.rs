@@ -250,7 +250,7 @@ fn system<R: Runtime>(app: &AppHandle<R>, request: &ExportRequest) -> report::Sy
 }
 
 #[cfg(windows)]
-fn registry(path: &str, name: &str) -> Option<String> {
+pub(crate) fn registry(path: &str, name: &str) -> Option<String> {
     use windows::Win32::System::Registry::{
         HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW,
     };

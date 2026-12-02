@@ -21,6 +21,7 @@ export interface Option<T extends string> {
   value: T;
   label: string;
   icon?: LucideIcon;
+  disabled?: boolean;
 }
 
 /** Shared animated picker for settings rows and the preview's round shortcuts. */
@@ -71,7 +72,7 @@ export function Select<T extends string>({
   };
   const choose = (index: number) => {
     const option = options[index];
-    if (!option) return;
+    if (!option || option.disabled) return;
     setOpen(false);
     trigger.current?.focus({ preventScroll: true });
     if (option.value !== value) onChange(option.value);
@@ -241,7 +242,8 @@ export function Select<T extends string>({
                     id={`${id}-${index}`}
                     role="option"
                     aria-selected={option.value === value}
-                    className={`st-select-option${index === active ? " is-active" : ""}`}
+                    aria-disabled={option.disabled || undefined}
+                    className={`st-select-option${index === active ? " is-active" : ""}${option.disabled ? " is-disabled" : ""}`}
                     onPointerMove={() => setActive(index)}
                     onPointerDown={(event) => event.preventDefault()}
                     onClick={() => choose(index)}

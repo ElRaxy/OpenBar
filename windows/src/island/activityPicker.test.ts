@@ -2,7 +2,14 @@
 // Copyright (C) 2026 Vorssaint
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { activityPickerLayout, activitySize } from "./geometry";
-import { compactActivities, geometryOf, presentation, useIsland, visibleActivity } from "./store";
+import {
+  compactActivities,
+  geometryOf,
+  presentation,
+  showsTaskbarActivityPicker,
+  useIsland,
+  visibleActivity,
+} from "./store";
 
 const initial = useIsland.getState();
 beforeEach(() => useIsland.setState(initial, true));
@@ -14,6 +21,19 @@ const simultaneous = () => {
 };
 
 describe("compact activity picker", () => {
+  it("keeps an explicitly opened taskbar picker through permission notices and foreground changes", () => {
+    simultaneous().selectCompactActivity("sessions");
+    useIsland
+      .getState()
+      .showNotice({ id: "permission", kind: "sessions", title: "Permission", priority: 2, duration: 6 });
+    useIsland.setState({ attentionFullscreen: true, hoverSuppressed: true });
+    expect(showsTaskbarActivityPicker(useIsland.getState())).toBe(true);
+    useIsland.getState().selectCompactActivity("music");
+    expect(showsTaskbarActivityPicker(useIsland.getState())).toBe(true);
+    useIsland.getState().open("music");
+    expect(showsTaskbarActivityPicker(useIsland.getState())).toBe(false);
+    expect(useIsland.getState()).toMatchObject({ expanded: true, selected: "music", notice: null });
+  });
   it("opens the picker first when music and sessions coexist, then opens the chosen full page", () => {
     simultaneous();
     expect(useIsland.getState().activateActivity("sessions")).toBe(false);
