@@ -10,6 +10,11 @@ final class UsageStatsService {
     static let shared = UsageStatsService()
 
     let store: UsageStatsStore
+    /// The store writes the preferences under its lock, and every write
+    /// posts `UserDefaults.didChangeNotification` to observers on the main
+    /// queue and waits for them. So the main thread must never wait for
+    /// that lock: everything it asks of the store runs here instead.
+    private let queue = DispatchQueue(label: "com.openbar.usage-stats", qos: .utility)
     private var timer: Timer?
     private let session: URLSession
     private let redirects = RefuseRedirects()
@@ -44,7 +49,8 @@ final class UsageStatsService {
 
     /// The setting's switch. Off deletes the id and the counters at once.
     func settingChanged(_ on: Bool) {
-        if !on { store.optOut() }
+        guard !on else { return }
+        queue.async { [store] in store.optOut() }
     }
 
     /// From the sessions queue, whenever the list changes.
@@ -57,17 +63,23 @@ final class UsageStatsService {
 
     /// The person opened a section of the island.
     func noteOpened(_ module: NotchModule) {
-        store.noteOpened(module.rawValue)
+        queue.async { [store] in store.noteOpened(module.rawValue) }
     }
 
+    /// Main thread, from the timer. The due check takes the store's lock, so
+    /// it runs on the queue; only the context is gathered back on main.
     private func check(atLaunch: Bool) {
-        if !store.settingOn {
-            Task { await store.sendIfDue(atLaunch: atLaunch, context: context(), transport: send) }
-            return
+        queue.async { [weak self] in
+            guard let self else { return }
+            let store = self.store
+            // Off with leftovers still goes through sendIfDue, which cleans up.
+            guard !store.settingOn || store.isDue(atLaunch: atLaunch) else { return }
+            DispatchQueue.main.async {
+                let context = self.context()
+                // Detached: the send takes the lock too and must stay off main.
+                Task.detached { await store.sendIfDue(atLaunch: atLaunch, context: context, transport: self.send) }
+            }
         }
-        guard store.isDue(atLaunch: atLaunch) else { return }
-        let context = context()
-        Task { [store] in await store.sendIfDue(atLaunch: atLaunch, context: context, transport: send) }
     }
 
     private func send(_ request: URLRequest) async -> Int? {
