@@ -23,6 +23,8 @@
 </p>
 
 <p align="center">
+  <a href="https://openbar-site.vercel.app">Website</a>
+  &nbsp;&nbsp;&nbsp;
   <a href="docs/README.md">Features and guides</a>
   &nbsp;&nbsp;&nbsp;
   <a href="https://github.com/wrr-studio/OpenBar/discussions">Discussions</a>
