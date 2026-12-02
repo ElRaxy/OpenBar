@@ -442,14 +442,15 @@ export const useIsland = create<IslandState>()((set, get) => ({
       showChoices();
       return;
     }
-    if (!s.autoPresentAllowed && visibleActivity(s) === "sessions") return;
-    // Download details are opened explicitly by clicking the compact strip.
-    if (!s.notice && visibleActivity(s) === "downloads") return;
     if (!opensOnHover(s.settings)) {
-      // Click to open: the closed island only answers with a small pulse.
+      // Click to open: the closed island only answers with a small pulse. It
+      // opens nothing, so it comes before the checks that hold an opening back.
       if (!s.notice) set({ hoverEmphasized: true });
       return;
     }
+    if (!s.autoPresentAllowed && visibleActivity(s) === "sessions") return;
+    // Download details are opened explicitly by clicking the compact strip.
+    if (!s.notice && visibleActivity(s) === "downloads") return;
     if (s.notice && s.settings.opening !== "hiddenUntilHover") return;
     clearTimeout(hoverTimer);
     hoverTimer = setTimeout(() => {
