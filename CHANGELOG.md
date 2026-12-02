@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Aider joins the Sessions list on Mac, Windows and Linux, with its own mark, color, pixel figure and switch, and its mark joins the closed island's stack (#314). Nothing is added to Aider, which has no hooks: the island finds `aider` by its process and reads its chat history and its terminal. Its yes/no questions ("Run shell command?", "Create new file?", …) are answered from the island by their letter where the island can read the question off its terminal's screen (Terminal, iTerm2, tmux, WezTerm, kitty, a Windows console); elsewhere the row says to answer in Aider. Replies are typed into its terminal.
 - OpenClaw (`openclaw tui`, its Control UI and chat apps) joins the Sessions list on Mac, Windows and Linux, with its own mark, color, pixel figure and switch, and its mark joins the closed island's stack (#316). A plugin of the island's own goes into its gateway, turned on in `openclaw.json` next to your own settings. Once OpenClaw's exec approvals are on, Allow, Always and Deny answer them from the island, and replies go straight into the session.
 
 ## [3.9.0] - 2026-12-01
