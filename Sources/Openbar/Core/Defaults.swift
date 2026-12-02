@@ -937,6 +937,8 @@ enum DefaultsKey {
     static let notchSessionsAgentKiro = "notchSessionsAgentKiro"
     /// OpenClaw's sessions (#316).
     static let notchSessionsAgentOpenClaw = "notchSessionsAgentOpenClaw"
+    /// Amp's threads (#312).
+    static let notchSessionsAgentAmp = "notchSessionsAgentAmp"
     /// Hermes's sessions (#244): off until turned on, since Hermes asks the
     /// person to approve each new hook in its terminal.
     static let notchSessionsAgentHermes = "notchSessionsAgentHermes"
@@ -1693,6 +1695,7 @@ enum Defaults {
         DefaultsKey.notchSessionsAgentKimi: true,
         DefaultsKey.notchSessionsAgentKiro: true,
         DefaultsKey.notchSessionsAgentOpenClaw: true,
+        DefaultsKey.notchSessionsAgentAmp: true,
         DefaultsKey.notchSessionsAgentHermes: false,
         DefaultsKey.notchSessionsClaudeDesktop: true,
         DefaultsKey.notchSessionsClaudeCowork: false,

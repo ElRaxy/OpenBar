@@ -337,6 +337,11 @@ enum NotchClawdSprite {
             openclawFeelers.forEach { put($0) }
             put(Stamp(x: 0, y: 0, rows: openclawBody))
             arms(pose.arms).forEach { put($0) }
+        case .amp:
+            // The strokes go first, so the body hides the inner one's foot and a hat their top.
+            ampStrokes.forEach { put($0) }
+            put(Stamp(x: 0, y: 0, rows: ampBody))
+            codexArms(pose.arms).forEach { put($0) }
         }
         put(eyes(pose.eyes, column: 3))
         put(eyes(pose.eyes, column: 9))
@@ -385,6 +390,7 @@ enum NotchClawdSprite {
         case .kimi: return [(3, true), (4, true), (8, false), (9, false)]
         case .kiro: return [(3, true), (4, true), (8, false), (9, false)]
         case .openclaw: return [(3, true), (5, true), (7, false), (9, false)]
+        case .amp: return [(3, true), (4, true), (8, false), (9, false)]
         }
     }
 
@@ -589,6 +595,19 @@ enum NotchClawdSprite {
         "...CCCCCCC...",
         "....cc.cc....",
     ]
+    /// Amp's figure: a round body under its mark's nested strokes (A),
+    /// turned at the top right as the mark's are.
+    static let ampBody = [
+        "...CCCCCCC...",
+        ".CCCCCCCCCCC.",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        ".cCCCCCCCCCc.",
+        "...ccccccc...",
+    ]
+    private static let ampStrokes = [Stamp(x: 7, y: -3, rows: ["AAAAAA", ".....A", "AAAA.A", "...A.A"])]
     private static let openclawFeelers = [Stamp(x: 1, y: -3, rows: ["A..", ".A.", "..c"]),
                                           Stamp(x: 9, y: -3, rows: ["..A", ".A.", "c.."])]
     static let hermesBody = [
@@ -1189,7 +1208,7 @@ enum NotchClawdSprite {
             }
         case .hermes:
             if letter == "W" { return hermesWing }
-        case .vibe, .devin, .antigravity, .grok, .zcode, .qwen, .droid, .cline, .kimi, .kiro, .openclaw:
+        case .vibe, .devin, .antigravity, .grok, .zcode, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .amp:
             break
         case .clawd:
             break

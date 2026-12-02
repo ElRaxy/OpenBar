@@ -1011,6 +1011,7 @@ enum AgentCLI {
         case .kimi: return "kimi"
         case .kiro: return "kiro-cli"
         case .openclaw: return "openclaw"
+        case .amp: return "amp"
         case .claude, .codex, .custom: return nil
         }
     }
@@ -1018,15 +1019,16 @@ enum AgentCLI {
     /// Whether New session can start the agent with its first prompt.
     /// ZCode's terminal UI takes none (`--prompt` runs headless, without
     /// asking anything), so it is found and connected but not offered there.
-    /// Kimi Code's takes none either (`--prompt` runs headless too).
-    static func startsWithPrompt(_ provider: ClaudeSessionProvider) -> Bool { provider != .zcode && provider != .kimi }
+    /// Kimi Code's takes none either (`--prompt` runs headless too), nor
+    /// Amp's (`-x` runs headless; a prompt on its input leaves no terminal).
+    static func startsWithPrompt(_ provider: ClaudeSessionProvider) -> Bool { provider != .zcode && provider != .kimi && provider != .amp }
 
     /// The command on the person's `PATH`, then where its installers put it.
     static func locate(_ provider: ClaudeSessionProvider, path: String?, home: URL,
                        isExecutable: (String) -> Bool = FileManager.default.isExecutableFile(atPath:)) -> String? {
         guard let command = command(provider) else { return nil }
         let onPath = (path ?? "").split(separator: ":").map { "\($0)/\(command)" }
-        let usual = [".local/bin", ".npm-global/bin", ".bun/bin", ".volta/bin", ".opencode/bin", ".cursor/bin", ".grok/bin", ".kimi-code/bin"]
+        let usual = [".local/bin", ".npm-global/bin", ".bun/bin", ".volta/bin", ".opencode/bin", ".cursor/bin", ".grok/bin", ".kimi-code/bin", ".amp/bin"]
             .map { home.appending(path: "\($0)/\(command)").path }
             + ["/opt/homebrew/bin/\(command)", "/usr/local/bin/\(command)"]
         return (onPath + usual).first(where: isExecutable)
@@ -1051,7 +1053,7 @@ enum AgentCLI {
         // `kiro-cli chat <question>` opens its terminal UI with the question as the first turn.
         case .kiro: return ["chat", prompt]
         case .openclaw: return ["tui", "--message", prompt]
-        case .zcode, .kimi, .claude, .codex, .custom: return []
+        case .zcode, .kimi, .amp, .claude, .codex, .custom: return []
         }
     }
 }

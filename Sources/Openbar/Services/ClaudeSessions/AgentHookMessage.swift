@@ -110,7 +110,7 @@ enum AgentHookMessage {
     /// listening. Every other hook is let go at once.
     static func waits(_ data: Data) -> Bool {
         guard isEnvelope(data), AgentLogParser.contains(data, "\"opencode\"") || AgentLogParser.contains(data, "\"pi\"")
-            || AgentLogParser.contains(data, "\"openclaw\"")
+            || AgentLogParser.contains(data, "\"openclaw\"") || AgentLogParser.contains(data, "\"amp\"")
             || AgentLogParser.contains(data, "\"proxy\"") || AgentLogParser.contains(data, "\"zcode\"")
             || AgentLogParser.contains(data, "\"qwen\"") || AgentLogParser.contains(data, "\"kiro\"")
         else { return false }
@@ -148,7 +148,7 @@ enum AgentHookMessage {
         case .gemini: decoded.events = gemini(hook, event, pid: pid, now: now, policy: policy)
         case .copilot: decoded.events = copilot(hook, event, pid: pid, now: now, policy: policy)
         case .cursor: decoded.events = cursor(hook, event, pid: pid, now: now, policy: policy)
-        case .opencode, .pi, .openclaw: plugin(provider, event, pid: pid, now: now, policy: policy, into: &decoded)
+        case .opencode, .pi, .openclaw, .amp: plugin(provider, event, pid: pid, now: now, policy: policy, into: &decoded)
         case .vibe:
             if hook == "proxy" {
                 vibeProxy(event, pid: pid, now: now, policy: policy, into: &decoded)
@@ -1117,11 +1117,11 @@ enum AgentHookMessage {
         return events
     }
 
-    // MARK: OpenCode, Pi and OpenClaw
+    // MARK: OpenCode, Pi, OpenClaw and Amp
 
     /// What the island's OpenCode plugin (AgentOpenCodePlugin.swift), Pi
-    /// extension (AgentPiExtension.swift) and OpenClaw plugin
-    /// (AgentOpenClawPlugin.swift) write.
+    /// extension (AgentPiExtension.swift), OpenClaw plugin
+    /// (AgentOpenClawPlugin.swift) and Amp plugin (AgentAmp.swift) write.
     private static func plugin(_ provider: ClaudeSessionProvider, _ json: [String: Any], pid: Int32, now: Date,
                                policy: ClaudeContentPolicy, into decoded: inout Decoded) {
         let kind = json["kind"] as? String ?? ""
@@ -1294,6 +1294,11 @@ enum AgentHookTools {
         .cursor: ["Shell": "Bash", "Read": "Read", "Write": "Write", "Edit": "Edit", "Grep": "Grep", "Glob": "Glob",
                   "Task": "Task", "Delete": "Delete"],
         .pi: ["bash": "Bash", "read": "Read", "write": "Write", "edit": "Edit", "grep": "Grep", "find": "Glob", "ls": "LS"],
+        // Amp's shell is `Bash` or `shell_command`; its edits `edit_file` and `apply_patch`.
+        .amp: ["shell_command": "Bash", "async_shell_command": "Bash", "shell_command_status": "BashOutput",
+               "shell_command_kill": "KillShell", "create_file": "Write", "edit_file": "Edit", "apply_patch": "Edit",
+               "delete_file": "Delete", "glob": "Glob", "read_web_page": "WebFetch", "web_search": "WebSearch",
+               "todo_write": "TodoWrite", "view_media": "Read"],
         .openclaw: ["exec": "Bash", "process": "Bash", "read": "Read", "write": "Write", "edit": "Edit", "apply_patch": "Edit",
                     "ls": "LS", "web_fetch": "WebFetch", "web_search": "WebSearch", "subagents": "Task"],
         // Vibe names a tool with its group, as `file_system.bash`; the last part is matched.

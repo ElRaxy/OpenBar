@@ -451,6 +451,8 @@ extension ClaudeSessionProvider {
     /// the pale blue its mark's head fades to, lighter than Antigravity's
     /// and less green than Gemini's sky. Kiro CLI the violet of its ghost's
     /// ground, deeper than Devin's orchid and redder than Qwen's indigo.
+    /// Amp the coral of its mark, softer than OpenClaw's red and redder
+    /// than Droid's tangerine.
     var tint: Color {
         if let agent { return agent.tint }
         switch self {
@@ -468,6 +470,7 @@ extension ClaudeSessionProvider {
         case .kimi: return Color(red: 0.47, green: 0.71, blue: 1.0)
         case .kiro: return Color(red: 0.60, green: 0.36, blue: 1.0)
         case .openclaw: return Color(red: 1.0, green: 0.30, blue: 0.30)
+        case .amp: return Color(red: 0.96, green: 0.42, blue: 0.33)
         default: return Color(red: 0.80, green: 0.82, blue: 0.90)
         }
     }

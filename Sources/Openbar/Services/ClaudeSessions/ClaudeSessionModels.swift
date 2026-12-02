@@ -147,6 +147,10 @@ enum ClaudeSessionProvider: String, Equatable, CaseIterable {
     /// apps), heard through a plugin of the island's own in its gateway,
     /// which also answers its approvals and sends replies (#316).
     case openclaw
+    /// Sourcegraph's Amp (`amp`, its terminal UI and the runners that serve
+    /// its web and app threads), heard through a plugin of the island's own
+    /// in its plugins folder, which also sends replies (#312).
+    case amp
     /// A tool with Claude Code style hooks the person added on the Hooks
     /// page (#236), shown with a plain mark and its own name.
     case custom
@@ -161,7 +165,7 @@ extension ClaudeSessionProvider {
         case .codex: return .codex
         case .opencode: return .opencode
         case .copilot: return .copilot
-        case .gemini, .cursor, .pi, .vibe, .devin, .antigravity, .grok, .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .custom: return nil
+        case .gemini, .cursor, .pi, .vibe, .devin, .antigravity, .grok, .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .amp, .custom: return nil
         }
     }
 
@@ -187,6 +191,7 @@ extension ClaudeSessionProvider {
         case .kimi: return "Kimi Code"
         case .kiro: return "Kiro CLI"
         case .openclaw: return "OpenClaw"
+        case .amp: return "Amp"
         case .custom: return "Other tool"
         }
     }
@@ -214,7 +219,7 @@ extension ClaudeSessionProvider {
 
     /// The agents that report through the island's hooks or plugin.
     static let hookAgents: [ClaudeSessionProvider] = [.gemini, .copilot, .opencode, .cursor, .pi, .vibe, .devin, .antigravity, .grok,
-                                                      .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw]
+                                                      .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .amp]
 
     /// The hook agents the island puts hooks or a plugin into. Cline is read
     /// from its own session store instead, and gets nothing (#241).
@@ -247,21 +252,23 @@ extension ClaudeSessionProvider {
     /// permission hook holds its request until the island answers, as Qwen
     /// Code's does; once let go, its dialog takes Return and Down. OpenClaw's
     /// plugin answers its gateway's approvals as an approval client of it.
+    /// Amp asks nothing by default; what its own rules or plugins ask is
+    /// shown as a wait and answered in Amp, which plugins can't answer.
     var answersPermissions: Bool {
         switch self {
         case .claude, .codex, .opencode, .grok, .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw: return true
-        case .gemini, .copilot, .cursor, .pi, .vibe, .devin, .antigravity, .custom: return false
+        case .gemini, .copilot, .cursor, .pi, .vibe, .devin, .antigravity, .amp, .custom: return false
         }
     }
 
     /// Whether replies go to the agent itself rather than being typed into
-    /// its terminal: Codex through its server, OpenCode, Pi and OpenClaw
+    /// its terminal: Codex through its server, OpenCode, Pi, OpenClaw and Amp
     /// through the island's plugin inside them.
-    var takesRepliesDirectly: Bool { self == .codex || self == .opencode || self == .pi || self == .openclaw }
+    var takesRepliesDirectly: Bool { self == .codex || self == .opencode || self == .pi || self == .openclaw || self == .amp }
 
     /// Whether the agent's own plugin or extension, running inside it, tells
     /// the island of its sessions and takes replies back, rather than hooks.
-    var reportsThroughPlugin: Bool { self == .opencode || self == .pi || self == .openclaw }
+    var reportsThroughPlugin: Bool { self == .opencode || self == .pi || self == .openclaw || self == .amp }
 
     /// Whether the plugin holds a permission request open until the island
     /// answers it: OpenCode's, and OpenClaw's for its gateway's approvals.

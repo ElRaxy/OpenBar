@@ -470,6 +470,7 @@ struct NotchClaudeSessionStrings {
         case .kimi: return agentHintKimi
         case .kiro: return agentHintKiro
         case .openclaw: return agentHintOpenClaw
+        case .amp: return agentHintAmp
         case .claude, .codex, .custom: return ""
         }
     }
@@ -840,6 +841,10 @@ extension NotchClaudeSessionStrings {
 
     var agentHintOpenClaw: String {
         "A plugin of the island’s own in ~/.openclaw/extensions, turned on in openclaw.json next to your own settings. Sessions from openclaw tui, the Control UI and your chat apps show what runs and when OpenClaw waits on you. Allow, Always and Deny are answered on the island for the commands OpenClaw asks about once you turn its exec approvals on, and replies go straight into the session."
+    }
+
+    var agentHintAmp: String {
+        "A plugin of the island’s own in ~/.config/amp/plugins, for amp and the runners that serve your Amp threads. Threads show what runs and when Amp waits on you. Amp asks nothing by default; what your own rules or plugins ask is answered in Amp, where Open takes you. Replies go straight into the thread."
     }
 
     var agentHintKiro: String {

@@ -1,0 +1,235 @@
+// Openbar Dynamic Island: shows Amp's threads in the island's Sessions list.
+// Installed and removed from the island's settings. __OPENBAR_MARKER__
+import { connect } from "node:net";
+
+const SOCKET = "__OPENBAR_SOCKET__";
+const LIMIT = 4000;
+
+export const description = "Shows this Amp's threads in Openbar's Dynamic Island and sends its replies.";
+
+// Amp runs each plugin as a process of its own, whose output is how it talks
+// to Amp: nothing here may print.
+export default function openbarIsland(amp) {
+  // The Amp that runs this plugin: its terminal is where its threads show.
+  const pid = process.ppid;
+  let directory = process.env.PWD || undefined;
+  try {
+    const root = amp.system.workspaceRoot;
+    if (root) directory = amp.helpers.filePathFromURI(root) || directory;
+  } catch {}
+  // The threads this Amp told of, by id: what the island last heard of each.
+  const threads = new Map();
+  const clip = (text) => (typeof text === "string" ? text.slice(0, LIMIT) : undefined);
+  const sleep = (ms) =>
+    new Promise((resolve) => {
+      const timer = setTimeout(resolve, ms);
+      if (timer.unref) timer.unref();
+    });
+
+  // One event on its own connection. One that waits gets the island's answer back.
+  const send = (event, wait) =>
+    new Promise((resolve) => {
+      let reply = "";
+      let done = false;
+      const finish = (value) => {
+        if (done) return;
+        done = true;
+        resolve(value);
+      };
+      let socket;
+      try {
+        socket = connect(SOCKET);
+      } catch {
+        return finish(null);
+      }
+      // Amp stops its plugins when it quits, whether or not the island answered.
+      socket.unref();
+      socket.on("error", () => finish(null));
+      socket.on("connect", () => {
+        const data = JSON.stringify({ openbar: "amp", pid, event: { at: Date.now(), ...event } });
+        // A Windows pipe closes as a whole on end(), so one that waits for an answer only writes.
+        if (wait) socket.write(data);
+        else socket.end(data);
+      });
+      socket.on("data", (chunk) => {
+        reply += chunk;
+      });
+      socket.on("close", () => {
+        try {
+          finish(reply ? JSON.parse(reply) : null);
+        } catch {
+          finish(null);
+        }
+      });
+      if (!wait) socket.setTimeout(3000, () => socket.destroy());
+    });
+
+  const post = (thread, event) => {
+    void send({ session: thread.id, directory, ...event }, false);
+  };
+
+  // What Amp's state for a thread says to the island: working, waiting on
+  // the person in Amp (an approval), done, or stopped by an error.
+  const status = (thread, state) => {
+    const before = thread.state;
+    thread.state = state;
+    if (before === "awaiting-approval" && state !== "awaiting-approval") post(thread, { kind: "permissionReplied" });
+    if (state === "running") post(thread, { kind: "status", status: "busy" });
+    else if (state === "awaiting-approval") post(thread, { kind: "question" });
+    else if (state === "error") post(thread, { kind: "error" });
+    else if (state === "idle" && before && before !== "idle") post(thread, { kind: "status", status: "idle" });
+  };
+
+  // A thread the island hears of from here on, with its state and title as Amp streams them.
+  const track = (id) => {
+    if (typeof id !== "string" || !id) return undefined;
+    let thread = threads.get(id);
+    if (thread) return thread;
+    thread = { id, state: undefined, title: undefined, subscriptions: [] };
+    threads.set(id, thread);
+    post(thread, { kind: "created" });
+    try {
+      const handle = amp.threads.get(id);
+      thread.subscriptions.push(handle.state.subscribe((state) => status(thread, state)));
+      thread.subscriptions.push(
+        handle.title.subscribe((title) => {
+          thread.title = clip(title || undefined);
+          if (thread.title) post(thread, { kind: "title", title: thread.title });
+        }),
+      );
+    } catch {}
+    return thread;
+  };
+
+  const forget = (thread) => {
+    threads.delete(thread.id);
+    for (const subscription of thread.subscriptions) {
+      try {
+        subscription.unsubscribe();
+      } catch {}
+    }
+    post(thread, { kind: "deleted" });
+  };
+
+  // What the island needs to list these threads, told again whenever it is reached anew.
+  const announce = () => {
+    for (const thread of threads.values()) {
+      post(thread, { kind: "created" });
+      if (thread.title) post(thread, { kind: "title", title: thread.title });
+      if (thread.model) post(thread, { kind: "model", model: thread.model });
+      if (thread.state === "running") post(thread, { kind: "status", status: "busy" });
+      if (thread.state === "awaiting-approval") post(thread, { kind: "question" });
+    }
+  };
+
+  // Replies the person types in the island, for this Amp's threads.
+  const listen = async () => {
+    let fresh = false;
+    for (;;) {
+      if (fresh) announce();
+      const answer = await send({ kind: "listen" }, true);
+      fresh = !answer;
+      const prompt = answer && answer.prompt;
+      if (prompt && prompt.text && threads.has(prompt.session)) {
+        try {
+          await amp.threads.get(prompt.session).appendUserMessage({ type: "user-message", content: prompt.text });
+        } catch {}
+        continue;
+      }
+      await sleep(answer ? 1000 : 5000);
+    }
+  };
+  void listen();
+
+  amp.on("session.start", (event) => {
+    const thread = track(event.thread && event.thread.id);
+    if (!thread) return;
+    // In the terminal UI, the thread opened replaces the one shown before once that one rests.
+    const active = amp.activeThread.current;
+    if (!active || active.id !== thread.id) return;
+    for (const other of [...threads.values()]) {
+      if (other !== thread && (!other.state || other.state === "idle")) forget(other);
+    }
+  });
+
+  amp.on("agent.start", (event) => {
+    const thread = track(event.thread && event.thread.id);
+    if (thread) {
+      post(thread, { kind: "prompt", text: clip(event.message) });
+      post(thread, { kind: "status", status: "busy" });
+    }
+    return {};
+  });
+
+  amp.on("tool.call", (event) => {
+    const thread = track(event.thread && event.thread.id);
+    if (thread) {
+      let shell = null;
+      try {
+        shell = amp.helpers.shellCommandFromToolCall(event);
+      } catch {}
+      const input = shell && typeof shell.command === "string" ? { command: shell.command.slice(0, 400) } : summarize(event.input);
+      post(thread, { kind: "tool", call: event.toolUseID, tool: event.tool, status: "running", input });
+    }
+    // The island only watches: Amp, and the person's own rules and plugins, decide.
+    return { action: "allow" };
+  });
+
+  amp.on("tool.result", (event) => {
+    const thread = track(event.thread && event.thread.id);
+    if (thread)
+      post(thread, { kind: "tool", call: event.toolUseID, tool: event.tool, status: event.status === "done" ? "completed" : "error" });
+  });
+
+  amp.on("agent.end", (event) => {
+    const thread = track(event.thread && event.thread.id);
+    if (!thread) return;
+    const messages = Array.isArray(event.messages) ? event.messages : [];
+    let text = "";
+    for (const message of messages) {
+      if (!message || message.role !== "assistant") continue;
+      const usage = message.usage;
+      if (usage) {
+        if (usage.model) thread.model = usage.model;
+        post(thread, {
+          kind: "message",
+          id: `${thread.id}:${message.id}`,
+          model: usage.model,
+          tokens: {
+            input: usage.inputTokens || 0,
+            output: usage.outputTokens || 0,
+            cache: { read: usage.cacheReadInputTokens || 0, write: usage.cacheCreationInputTokens || 0 },
+          },
+        });
+      }
+      const said = Array.isArray(message.content)
+        ? message.content
+            .filter((part) => part && part.type === "text" && typeof part.text === "string")
+            .map((part) => part.text)
+            .join("\n")
+            .trim()
+        : "";
+      if (said) text = said;
+    }
+    if (text) post(thread, { kind: "reply", text: clip(text) });
+    if (event.status === "error") post(thread, { kind: "error" });
+    else post(thread, { kind: "status", status: "idle" });
+  });
+
+  // Amp stops its plugins when it quits or reloads them: the threads go with it.
+  amp.onDispose(async () => {
+    await Promise.all(
+      [...threads.values()].map((thread) => send({ session: thread.id, directory, kind: "deleted" }, false)),
+    );
+  });
+}
+
+// What a tool works on, without the whole of what it was given.
+function summarize(input) {
+  if (!input || typeof input !== "object") return undefined;
+  const out = {};
+  for (const key of ["path", "filePath", "file_path", "pattern", "url", "query", "description"]) {
+    if (typeof input[key] === "string") out[key] = input[key].slice(0, 400);
+  }
+  return out;
+}

@@ -5,14 +5,14 @@ import CryptoKit
 import Foundation
 
 /// Puts the island's hooks into Gemini CLI, Copilot CLI, Cursor, Mistral
-/// Vibe, Devin CLI, Grok CLI, ZCode, Qwen Code, Factory Droid, Kimi Code and Kiro CLI, and its plugin into OpenCode, Pi and
-/// OpenClaw, and takes them
+/// Vibe, Devin CLI, Grok CLI, ZCode, Qwen Code, Factory Droid, Kimi Code and Kiro CLI, and its plugin into OpenCode, Pi,
+/// OpenClaw and Amp, and takes them
 /// out again, only when the person presses Install or Remove. Where the
 /// agent keeps every hook in one file (Gemini's settings, Cursor's
 /// hooks.json, Vibe's hooks.toml, Devin's and ZCode's config.json, Qwen Code's settings.json) the island's entries
 /// go beside the person's own, carry its marker, and the file is copied
 /// aside first, as for Claude Code. Where the agent reads a folder of files
-/// (Copilot's, Grok's and Kiro's hooks, OpenCode's plugins, Pi's extensions) the
+/// (Copilot's, Grok's and Kiro's hooks, OpenCode's and Amp's plugins, Pi's extensions) the
 /// island writes a file of its own.
 ///
 /// Each hook is the system's `nc` writing the event, wrapped in an envelope
@@ -214,6 +214,7 @@ enum AgentHookInstaller {
         case .kimi: return AgentKimi.folder(home: home, environment: environment)
         case .kiro: return AgentKiro.folder(home: home, environment: environment)
         case .openclaw: return AgentOpenClaw.folder(home: home, environment: environment)
+        case .amp: return AgentAmp.folder(home: home, environment: environment)
         case .codex:
             return environment["CODEX_HOME"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) }
                 ?? home.appending(path: ".codex")
@@ -234,6 +235,8 @@ enum AgentHookInstaller {
             // Pi's and Droid's commands have names other tools take too; their own folders say whose they are.
             if provider == .pi { return exists(home.appending(path: ".pi/agent").path) }
             if provider == .droid { return exists(AgentDroid.folder(home: home).path) }
+            // So has Amp's: the folders it makes once it ran say it is Amp.
+            if provider == .amp { return AgentAmp.traces(home: home).contains { exists($0.path) } }
             return true
         }
         // OpenClaw's command can sit where Node's version manager put it; the folder its setup makes says it's there.
@@ -465,6 +468,9 @@ enum AgentHookInstaller {
             case .pi:
                 guard let data = try ClaudeHookInstaller.contents(url) else { return .missing }
                 return data == piFile(socket: socket, bundle: bundle) ? .installed : .outdated
+            case .amp:
+                guard let data = try ClaudeHookInstaller.contents(url) else { return .missing }
+                return data == AgentAmp.file(socket: socket, bundle: bundle) ? .installed : .outdated
             case .vibe:
                 guard let text = try vibeText(url) else { return .missing }
                 if text.contains(vibeBlock(socket: socket, bundle: bundle)) { return .installed }
@@ -553,6 +559,8 @@ enum AgentHookInstaller {
             try writeOwn(opencodeFile(socket: socket, bundle: bundle), to: url, bundle: bundle)
         case .pi:
             try writeOwn(piFile(socket: socket, bundle: bundle), to: url, bundle: bundle)
+        case .amp:
+            try writeOwn(AgentAmp.file(socket: socket, bundle: bundle), to: url, bundle: bundle)
         case .vibe:
             if let text = try vibeText(url), vibeInline(text) { throw Failure.unreadable }
             try updateVibe(url) { vibeInstalling($0, socket: socket, bundle: bundle) }
@@ -616,7 +624,7 @@ enum AgentHookInstaller {
         case .cursor:
             guard try ClaudeHookInstaller.contents(url) != nil else { return }
             try ClaudeHookInstaller.update(url) { flatRemoving(from: $0, bundle: bundle) }
-        case .copilot, .opencode, .pi, .grok, .kiro:
+        case .copilot, .opencode, .pi, .grok, .kiro, .amp:
             try removeOwn(url, bundle: bundle)
         case .vibe:
             guard try ClaudeHookInstaller.contents(url) != nil else { return }
