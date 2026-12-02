@@ -114,8 +114,39 @@ fn finds_aider_by_its_command_line() {
         arguments: Vec::new(),
         started: Some(100.0),
         tty: None,
+        worker: 42,
     };
     assert_eq!(running.id(), "aider-42-100");
+    // uv's launcher sits in the temp folder; the Python it starts in the project.
+    let at = |pid: u32, cwd: &str| Running {
+        pid,
+        cwd: cwd.into(),
+        arguments: Vec::new(),
+        started: None,
+        tty: None,
+        worker: pid,
+    };
+    let parents = |p: u32| match p {
+        11 => Some(10),
+        12 => Some(11),
+        10 => Some(1),
+        _ => None,
+    };
+    let found = chained(
+        vec![
+            at(10, r"C:\Temp"),
+            at(11, r"C:\work"),
+            at(12, r"C:\work\app"),
+            at(20, "/w"),
+        ],
+        &parents,
+    );
+    assert_eq!(found.len(), 2);
+    assert_eq!(
+        (found[0].pid, found[0].worker, found[0].cwd.as_str()),
+        (10, 12, r"C:\work\app")
+    );
+    assert_eq!((found[1].pid, found[1].worker), (20, 20));
 }
 
 #[test]
@@ -363,6 +394,7 @@ fn watches_a_session() {
         arguments: args(&["aider"]),
         started: None,
         tty: Some("/dev/pts/1".into()),
+        worker: 4242,
     };
     let file = RefCell::new(STARTED.to_owned());
     let size = Cell::new(0u64);
@@ -494,11 +526,13 @@ fn reads_only_its_own_chat_and_hides_text_without_previews() {
         arguments: Vec::new(),
         started: header_time("2026-12-02 01:30:36"),
         tty: Some("/dev/pts/2".into()),
+        worker: 1,
     };
     let newer = Running {
         pid: 2,
         started: header_time("2026-12-02 02:03:16"),
         tty: Some("/dev/pts/3".into()),
+        worker: 2,
         ..older.clone()
     };
     let mut watcher = Watcher::default();

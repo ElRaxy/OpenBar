@@ -195,6 +195,10 @@ pub struct Running {
     /// Its terminal's device on Linux; None on Windows, whose console is
     /// reached through the process.
     pub tty: Option<String>,
+    /// The process that does the work: the last of a launcher's chain (uv's
+    /// `aider.exe` starts a Python, which starts the one that runs Aider).
+    /// Its folder is the session's, and the commands Aider runs are its children.
+    pub worker: u32,
 }
 
 impl Running {
@@ -253,6 +257,39 @@ pub fn split_command_line(line: &str) -> Vec<String> {
 
 /// Of processes found together, the first of each chain: one Aider may
 /// start another (a launcher and the Python it runs).
+/// Of each chain, the first process with the folder and the worker of its
+/// last: a launcher keeps a folder of its own (uv's sits in the temp folder).
+pub fn chained(found: Vec<Running>, parent: &dyn Fn(u32) -> Option<u32>) -> Vec<Running> {
+    let pids: Vec<u32> = found.iter().map(|r| r.pid).collect();
+    let first = first_of_chains(&pids, parent);
+    let root = |mut pid: u32| {
+        for _ in 0..8 {
+            match parent(pid).filter(|p| pids.contains(p)) {
+                Some(up) => pid = up,
+                None => break,
+            }
+        }
+        pid
+    };
+    let mut out: Vec<Running> = found
+        .iter()
+        .filter(|r| first.contains(&r.pid))
+        .cloned()
+        .collect();
+    for session in &mut out {
+        // The deepest of its chain: one no other found process has as parent.
+        if let Some(last) = found.iter().find(|r| {
+            root(r.pid) == session.pid && !found.iter().any(|c| parent(c.pid) == Some(r.pid))
+        }) {
+            session.worker = last.pid;
+            if !last.cwd.is_empty() {
+                session.cwd = last.cwd.clone();
+            }
+        }
+    }
+    out
+}
+
 pub fn first_of_chains(found: &[u32], parent: &dyn Fn(u32) -> Option<u32>) -> Vec<u32> {
     found
         .iter()
@@ -298,6 +335,7 @@ pub fn running() -> Vec<Running> {
             arguments,
             started: crate::linux::process::started_at(pid),
             tty: Some(tty),
+            worker: pid,
         });
     }
     keep_first(found)
@@ -327,6 +365,7 @@ pub fn running() -> Vec<Running> {
             arguments,
             started: process::started_at(pid),
             tty: None,
+            worker: pid,
         });
     }
     keep_first(found)
@@ -339,15 +378,10 @@ pub fn running() -> Vec<Running> {
 
 #[cfg(any(windows, target_os = "linux"))]
 fn keep_first(found: Vec<Running>) -> Vec<Running> {
-    let pids: Vec<u32> = found.iter().map(|r| r.pid).collect();
     let parent = |pid: u32| {
         crate::hosts::process::ancestors(pid).and_then(|chain| chain.get(1).map(|e| e.pid))
     };
-    let first = first_of_chains(&pids, &parent);
-    found
-        .into_iter()
-        .filter(|r| first.contains(&r.pid))
-        .collect()
+    chained(found, &parent)
 }
 
 // MARK: Its terminal
@@ -529,7 +563,7 @@ pub fn screen(_pid: u32, _located: &crate::hosts::Located) -> Option<Vec<String>
 pub fn look(process: &Running) -> Look {
     Look {
         input: input(process.tty.as_deref()),
-        runs_command: runs_command(process.pid),
+        runs_command: runs_command(process.worker),
     }
 }
 
@@ -542,7 +576,7 @@ pub fn look(process: &Running) -> Look {
     };
     Look {
         input,
-        runs_command: runs_command(process.pid),
+        runs_command: runs_command(process.worker),
     }
 }
 
