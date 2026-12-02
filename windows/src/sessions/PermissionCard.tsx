@@ -7,6 +7,9 @@
 // cannot read. Every new request keeps its buttons off for 0.8 s so a click
 // meant for the previous one cannot answer it.
 
+import { AskerLine } from "./team/TeamSection";
+import { askerOf } from "./team/team";
+import { TS } from "./team/strings";
 import { PROVIDER_NAMES } from "./types";
 import { useLocale, t } from "../i18n";
 
@@ -70,6 +73,7 @@ export function PermissionCard({ session, onOpen }: { session: Session; onOpen: 
       ? S.plan
       : // "terminal": Codex waits on a request the island can't answer (an MCP form); the card says so.
         (p?.tool ??
+        askerOf(session)?.asks ??
         session.currentTool?.name ??
         (session.waitingFor === "terminal" ? undefined : session.waitingFor) ??
         S[session.phase]);
@@ -87,6 +91,7 @@ export function PermissionCard({ session, onOpen }: { session: Session; onOpen: 
         borderColor: `color-mix(in srgb, ${tint} 35%, transparent)`,
       }}
     >
+      <AskerLine session={session} />
       <div className="s-card-title" style={{ color: tint }}>
         <Icon size={11} strokeWidth={2.5} />
         <span>{title}</span>
@@ -96,7 +101,7 @@ export function PermissionCard({ session, onOpen }: { session: Session; onOpen: 
           {/* A file change only the agent can answer still shows what it changes. */}
           {session.waitingDiffs?.length ? <FileDiffView diffs={session.waitingDiffs} /> : null}
           <div className="s-card-terminal">
-            <span>{S.answerInSession(session)}</span>
+            <span>{askerOf(session) ? TS.answerInLead : S.answerInSession(session)}</span>
             <button type="button" className="s-button is-secondary" onClick={onOpen}>
               {S.open}
             </button>

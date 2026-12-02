@@ -303,6 +303,10 @@ function AgentCard(props: {
           <div className="st-card-caption">
             {present ? t("windows.hooks.installedApp") : t("windows.hooks.notInstalled")}
           </div>
+          {/* The agent-team events only listen, and never answer (#311). */}
+          {props.provider === "claude" && present ? (
+            <div className="st-card-caption">{t("windows.hooks.claudeTeamEvents")}</div>
+          ) : null}
           {props.failure ? <div className="st-error">{props.failure}</div> : null}
         </div>
         {props.onAddFolder ? (

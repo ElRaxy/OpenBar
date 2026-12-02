@@ -50,6 +50,8 @@ import { useAgents } from "../agents/store";
 import { limitReset, resetText } from "./limits";
 import { PermissionQueue } from "./PermissionQueue";
 import { permissionQueue } from "./queue";
+import { TeamRows } from "./team/TeamRows";
+import { teamActivity } from "./team/team";
 
 /** waitingPermission 0 · waitingInput 1 · working 2 · limited 3 · background 4 · finished 5 · idle 6 (§3.6). */
 const RANK: Record<Session["phase"], number> = {
@@ -123,6 +125,7 @@ export function SessionsList() {
             exit={{ opacity: 0 }}
           >
             <Row session={session} now={now} quickDecisions={!queue.shows} />
+            <TeamRows session={session} />
           </motion.div>
         ))}
       </AnimatePresence>
@@ -182,6 +185,7 @@ function GroupedList({
                         exit={{ opacity: 0 }}
                       >
                         <Row session={session} now={now} inProject={by === "project"} quickDecisions={quick} />
+                        <TeamRows session={session} />
                       </motion.div>
                     ))}
                   </AnimatePresence>
@@ -219,7 +223,9 @@ function Row({
   const agents = useAgents((s) => s.snapshot);
   const locale = useLocale();
   const resumes = session.phase === "limited" ? limitReset(session, agents, now) : null;
-  const activity = activityText(session, name, resumes ? resetText(resumes, now, locale) : null);
+  const activity =
+    teamActivity(session, sessionPhaseLabel(session)) ??
+    activityText(session, name, resumes ? resetText(resumes, now, locale) : null);
   const limited = session.phase === "limited";
   const quick = quickDecisions && session.permission?.fitsOnALine && session.permission.questions.length === 0;
   const color = projectColor(session.project);

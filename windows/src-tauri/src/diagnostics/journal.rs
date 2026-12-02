@@ -108,7 +108,9 @@ pub fn claude_label(event: &HookEvent) -> (&'static str, Option<String>) {
         HookEvent::PermissionRequested(permission) => {
             ("permissionRequested", safe(&permission.tool))
         }
-        HookEvent::Notification { kind } => ("notification", safe(kind)),
+        HookEvent::Notification { kind, .. } => ("notification", safe(kind)),
+        HookEvent::TeammateIdle { .. } => ("teammate-idle", None),
+        HookEvent::TeamTasks => ("team-tasks", None),
         HookEvent::Stopped { .. } => ("stopped", None),
         HookEvent::SubagentStarted { agent_type, .. } => ("subagentStarted", safe(agent_type)),
         HookEvent::SubagentStopped { .. } => ("subagentStopped", None),

@@ -5,6 +5,8 @@
 // it is and what it does, what it asks, its recent tools, subagents and
 // last reply, and a field that types a reply into its terminal.
 
+import { TeamSection } from "./team/TeamSection";
+import { teamOf } from "./team/team";
 import { ModelLabel, shortModel } from "./progress/ModelLabel";
 import { BranchChip } from "./SessionGroups";
 import { ContextNote } from "./progress/ContextRing";
@@ -374,7 +376,9 @@ export function SessionDetail({ session, enlarged = false }: { session: Session;
               {/* Compact beside how full the context is (#309). */}
               <CompactControl session={session} />
 
-              {session.tasks?.items?.length ? (
+              {teamOf(session) ? (
+                <TeamSection session={session} now={now} />
+              ) : session.tasks?.items?.length ? (
                 <Checklist session={session} />
               ) : session.tasks && session.tasks.total > 0 ? (
                 <div className="s-tasks">

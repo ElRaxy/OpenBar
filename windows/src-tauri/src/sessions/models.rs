@@ -473,6 +473,9 @@ pub struct Subagent {
     /// Filled in by the service, which reads the definitions.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+    /// Its last turn stopped on an API error (#311: a teammate that failed).
+    #[serde(skip)]
+    pub failed: bool,
 }
 
 impl Subagent {
@@ -487,6 +490,7 @@ impl Subagent {
             started,
             finished: None,
             color: None,
+            failed: false,
         }
     }
 
@@ -515,6 +519,9 @@ pub struct TaskProgress {
 pub struct TaskItem {
     pub title: String,
     pub state: TaskState,
+    /// The teammate that took it, in an agent team (#311).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -529,6 +536,17 @@ impl TaskProgress {
     /// A list from its items as the agent states them, `current` from the
     /// first one under way.
     pub fn from_items(items: Vec<(String, String, TaskState)>, previews: bool) -> Option<Self> {
+        Self::from_owned_items(
+            items.into_iter().map(|(t, a, s)| (t, a, s, None)).collect(),
+            previews,
+        )
+    }
+
+    /// The same, each task with the teammate that took it (#311).
+    pub fn from_owned_items(
+        items: Vec<(String, String, TaskState, Option<String>)>,
+        previews: bool,
+    ) -> Option<Self> {
         if items.is_empty() {
             return None;
         }
@@ -548,7 +566,11 @@ impl TaskProgress {
         let items = if previews {
             items
                 .into_iter()
-                .map(|(title, _, state)| TaskItem { title, state })
+                .map(|(title, _, state, owner)| TaskItem {
+                    title,
+                    state,
+                    owner,
+                })
                 .collect()
         } else {
             Vec::new()
@@ -1070,6 +1092,12 @@ pub enum TranscriptFact {
     },
     /// The turn stopped on an API error.
     TurnFailed(Time),
+    /// A subagent's transcript ended on an API error: a teammate that
+    /// failed (#311).
+    SubagentFailed {
+        id: String,
+        at: Time,
+    },
     /// Streamed replies repeat their usage per block; the key merges them.
     Usage {
         key: String,
@@ -1144,12 +1172,33 @@ pub enum HookEvent {
     SessionEnded,
     PromptSubmitted,
     ToolStarted(ToolUse),
-    ToolFinished { id: String, failed: bool },
+    ToolFinished {
+        id: String,
+        failed: bool,
+    },
     PermissionRequested(Permission),
-    Notification { kind: String },
-    Stopped { last_text: Option<String> },
-    SubagentStarted { id: String, agent_type: String },
-    SubagentStopped { id: String },
+    /// What it says is kept only for a teammate's ask waiting in the
+    /// lead's terminal ("researcher needs permission for Bash", #311).
+    Notification {
+        kind: String,
+        message: Option<String>,
+    },
+    /// An agent team's teammate went to rest (#311).
+    TeammateIdle {
+        name: String,
+    },
+    /// A task of an agent team's list was made or done (#311).
+    TeamTasks,
+    Stopped {
+        last_text: Option<String>,
+    },
+    SubagentStarted {
+        id: String,
+        agent_type: String,
+    },
+    SubagentStopped {
+        id: String,
+    },
     Other(String),
 }
 

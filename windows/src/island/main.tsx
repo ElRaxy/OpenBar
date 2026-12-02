@@ -16,8 +16,23 @@ if (dev?.has("screenshot-preview")) {
   void import("./store").then(({ useIsland }) => useIsland.getState().showCapturePreview("demo"));
 }
 
+// ?sessions&team[=work|ask|pane|fail|notasks|done|shutdown|play] shows a sample agent team (#311).
+const teamDemo = inTauri ? null : new URLSearchParams(location.search).get("team");
+if (teamDemo !== null) {
+  void Promise.all([import("../sessions/team/demo"), import("../sessions/store")]).then(([demo, store]) => {
+    if (teamDemo === "play") {
+      let i = 0;
+      const step = () => store.useSessions.getState().receive(demo.demoTeamSnapshot(demo.PLAY[i++ % demo.PLAY.length]));
+      step();
+      setInterval(step, 2400);
+    } else {
+      store.useSessions.getState().receive(demo.demoTeamSnapshot((teamDemo || "work") as never));
+    }
+  });
+}
+
 // Designing in a plain browser: ?sessions fills the Sessions section with samples.
-if (!inTauri && new URLSearchParams(location.search).has("sessions")) {
+if (!inTauri && teamDemo === null && new URLSearchParams(location.search).has("sessions")) {
   void Promise.all([import("../sessions/demo"), import("../sessions/store")]).then(([demo, store]) => {
     store.useSessions.getState().receive(demo.demoSnapshot());
   });

@@ -15,6 +15,8 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use super::teams::{self, MateState, Team, TeamState, Teammate};
+
 use super::models::{
     ChatMessage, ChatRole, ContentPolicy, ContextUse, DISTANT_PAST, EditStats, HookEvent, HookFact,
     LimitStop, Permission, Provider, RegistryStatus, Session, SessionEvent, SessionPhase,
@@ -114,6 +116,11 @@ struct Activity {
     /// The permission mode last heard of, and when (#234).
     mode: Option<(String, Time)>,
     first_seen: Time,
+    /// When each subagent last started, so an older end does not stop a
+    /// teammate that took up its next message (#311).
+    agent_starts: HashMap<String, Time>,
+    /// The agent team it leads (#311).
+    team: TeamState,
 }
 
 impl Activity {
@@ -152,6 +159,8 @@ impl Activity {
             limit: None,
             mode: None,
             first_seen,
+            agent_starts: HashMap::new(),
+            team: TeamState::default(),
         }
     }
 
@@ -377,16 +386,120 @@ impl Engine {
         {
             set_mode(mode, fact.date, entry);
         }
+        // Which subagent asked, for a teammate's ask (#311).
+        if let (Some(agent), HookEvent::PermissionRequested(asked)) = (&fact.agent_id, &fact.event)
+        {
+            entry
+                .team
+                .asks
+                .insert(asked.request_id.clone(), agent.clone());
+        }
         match &fact.agent_id {
             Some(_) => apply_subagent(fact.event, fact.date, previews, entry),
             None => apply_hook(fact.event, fact.date, previews, entry),
         }
     }
 
+    /// The session's agent team, as its config file reads now; none once
+    /// the file is gone, so no teammate outlives its lead (#311).
+    pub fn ingest_team(&mut self, session: &str, config: Option<teams::Config>, now: Time) {
+        let Some(entry) = self.activity.get_mut(session) else {
+            if config.is_some() {
+                let mut entry = Activity::new(now);
+                entry.team.read(config.unwrap(), now);
+                self.activity.insert(session.to_owned(), entry);
+            }
+            return;
+        };
+        match config {
+            Some(config) => entry.team.read(config, now),
+            None => entry.team = TeamState::default(),
+        }
+    }
+
+    /// A hook from a teammate in a pane of its own, told apart by its
+    /// process (#311). It is never a session of its own.
+    pub fn pane_hook(&mut self, lead: &str, name: &str, event: &HookEvent, now: Time) {
+        let previews = self.policy.previews;
+        let Some(entry) = self.activity.get_mut(lead) else {
+            return;
+        };
+        let mate = entry.team.panes.entry(name.to_owned()).or_default();
+        mate.last = now;
+        match event {
+            HookEvent::SessionStarted | HookEvent::PromptSubmitted => {
+                mate.working = true;
+                mate.failed = false;
+            }
+            HookEvent::ToolStarted(tool) => {
+                mate.working = true;
+                mate.failed = false;
+                mate.activity = previews.then(|| match &tool.summary {
+                    Some(summary) => format!("{}: {summary}", tool.name),
+                    None => tool.name.clone(),
+                });
+            }
+            HookEvent::ToolFinished { .. } => mate.working = true,
+            HookEvent::Stopped { .. } | HookEvent::TeammateIdle { .. } => {
+                mate.working = false;
+                mate.activity = None;
+            }
+            HookEvent::SessionEnded => {
+                mate.working = false;
+                mate.ended = true;
+            }
+            _ => {}
+        }
+        // Its tool going on means its ask was answered.
+        if matches!(
+            event,
+            HookEvent::ToolStarted(_) | HookEvent::ToolFinished { .. }
+        ) && entry
+            .team
+            .worker_ask
+            .as_ref()
+            .is_some_and(|(asker, _, _)| asker == name)
+        {
+            entry.team.worker_ask = None;
+        }
+    }
+
+    /// A pane teammate's transcript ended on an API error, or went on (#311).
+    pub fn pane_failed(&mut self, lead: &str, name: &str, failed: bool) {
+        if let Some(mate) = self
+            .activity
+            .get_mut(lead)
+            .and_then(|e| e.team.panes.get_mut(name))
+            && !mate.working
+        {
+            mate.failed = failed;
+        }
+    }
+
+    /// The agent teams of the listed sessions, by session id (#311).
+    pub fn teams(&mut self, now: Time) -> HashMap<String, Team> {
+        let previews = self.policy.previews;
+        let mut out = HashMap::new();
+        for (id, record) in &self.records {
+            let Some(entry) = self.activity.get_mut(id) else {
+                continue;
+            };
+            if !entry.team.has_members() {
+                continue;
+            }
+            let waiting = phase(record, entry, now) == SessionPhase::WaitingPermission;
+            if let Some(team) = build_team(entry, waiting, previews, now) {
+                out.insert(id.clone(), team);
+            }
+        }
+        out
+    }
+
     /// The person answered, or the hook stopped waiting for an answer.
     pub fn resolve_permission(&mut self, request_id: &str) {
         for entry in self.activity.values_mut() {
             entry.permissions.retain(|p| p.request_id != request_id);
+            entry.team.asks.remove(request_id);
         }
     }
 
@@ -591,6 +704,10 @@ fn phase(record: &SessionRecord, entry: &Activity, now: Time) -> SessionPhase {
     {
         return SessionPhase::Background;
     }
+    // Its team's teammates in panes of their own still at work (#311).
+    if entry.team.pane_working() {
+        return SessionPhase::Background;
+    }
     if let Some(ended) = entry.turn_ended
         && entry.completed
         && now - ended < FINISHED_FOR
@@ -599,6 +716,120 @@ fn phase(record: &SessionRecord, entry: &Activity, now: Time) -> SessionPhase {
         return SessionPhase::Finished;
     }
     SessionPhase::Idle
+}
+
+/// The team as the island shows it: each teammate's state from its own
+/// hooks, its transcript, the asks held for it and the team's files (#311).
+fn build_team(entry: &mut Activity, waiting: bool, previews: bool, now: Time) -> Option<Team> {
+    let config = entry.team.config.clone()?;
+    let worker_ask = entry
+        .team
+        .worker_ask
+        .clone()
+        .filter(|_| waiting && entry.permissions.is_empty());
+    if !waiting {
+        entry.team.worker_ask = None;
+    }
+    let mut members = Vec::new();
+    for member in &config.members {
+        let task = if previews {
+            teams::task_of(entry.tasks.as_ref(), &member.name)
+        } else {
+            None
+        };
+        let mut mate = Teammate {
+            name: member.name.clone(),
+            agent_type: member.agent_type.clone(),
+            color: member.color.clone(),
+            pane: member.pane,
+            state: MateState::Idle,
+            since: now,
+            task,
+            asks: None,
+            activity: None,
+            request_id: None,
+        };
+        match member.pane {
+            None => {
+                let agent = entry
+                    .subagents
+                    .values()
+                    .filter(|a| teams::is_teammate(a, &member.name))
+                    .max_by(|a, b| a.started.total_cmp(&b.started));
+                let held = agent.and_then(|agent| {
+                    entry
+                        .permissions
+                        .iter()
+                        .find(|p| entry.team.asks.get(&p.request_id) == Some(&agent.id))
+                });
+                mate.state = match (agent, held) {
+                    (_, Some(ask)) => {
+                        mate.request_id = Some(ask.request_id.clone());
+                        mate.asks = Some(ask.tool.clone());
+                        MateState::Waiting
+                    }
+                    (Some(agent), None) if agent.is_running() => MateState::Working,
+                    (Some(agent), None) if agent.failed => MateState::Failed,
+                    _ => MateState::Idle,
+                };
+            }
+            Some(_) => {
+                let pane = entry.team.panes.get(&member.name);
+                mate.state = if let Some((_, tool, _)) = worker_ask
+                    .as_ref()
+                    .filter(|(asker, _, _)| asker == &member.name)
+                {
+                    mate.asks = Some(tool.clone());
+                    MateState::Waiting
+                } else {
+                    match pane {
+                        Some(p) if p.ended => MateState::ShutDown,
+                        Some(p) if p.failed => MateState::Failed,
+                        Some(p) if p.working => {
+                            mate.activity = p.activity.clone();
+                            MateState::Working
+                        }
+                        Some(_) => MateState::Idle,
+                        None if member.active == Some(true) => MateState::Working,
+                        None => MateState::Idle,
+                    }
+                };
+            }
+        }
+        members.push(mate);
+    }
+    for (member, _) in entry.team.gone.values() {
+        members.push(Teammate {
+            name: member.name.clone(),
+            agent_type: member.agent_type.clone(),
+            color: member.color.clone(),
+            pane: member.pane,
+            state: MateState::ShutDown,
+            since: now,
+            task: None,
+            asks: None,
+            activity: None,
+            request_id: None,
+        });
+    }
+    // Each state is dated from when it began.
+    for mate in &mut members {
+        let known = entry
+            .team
+            .states
+            .entry(mate.name.clone())
+            .or_insert((mate.state, now));
+        if known.0 != mate.state {
+            *known = (mate.state, now);
+        }
+        mate.since = known.1;
+    }
+    let names: Vec<String> = members.iter().map(|m| m.name.clone()).collect();
+    entry.team.states.retain(|name, _| names.contains(name));
+    (!members.is_empty()).then(|| Team {
+        name: config.name.clone(),
+        members,
+    })
 }
 
 /// The limit that stopped the session's last turn, while it holds.
@@ -629,15 +860,22 @@ fn session(
         tokens += *used;
         cost += priced;
     }
-    let subagents = ordered(entry.subagents.values().cloned().collect())
-        .into_iter()
-        .map(|mut agent| {
-            if !previews {
-                agent.description = None;
-            }
-            agent
-        })
-        .collect();
+    let subagents = ordered(
+        entry
+            .subagents
+            .values()
+            .filter(|agent| !entry.team.is_mate(agent))
+            .cloned()
+            .collect(),
+    )
+    .into_iter()
+    .map(|mut agent| {
+        if !previews {
+            agent.description = None;
+        }
+        agent
+    })
+    .collect();
     let mut tasks = entry.tasks.clone();
     if !previews && let Some(tasks) = &mut tasks {
         tasks.current = None;
@@ -874,8 +1112,17 @@ fn apply_fact(fact: &TranscriptFact, previews: bool, entry: &mut Activity) {
                         && ended.unwrap_or(DISTANT_PAST) < *at
                     {
                         agent.finished = None;
+                        agent.failed = false;
                     }
                 }
+            }
+        }
+        TranscriptFact::SubagentFailed { id, at } => {
+            end_subagent(id, *at, entry);
+            if let Some(agent) = entry.subagents.get_mut(id)
+                && agent.finished.is_some()
+            {
+                agent.failed = true;
             }
         }
         TranscriptFact::SubagentEnded { id, at } => {
@@ -1019,7 +1266,10 @@ fn say(
 
 fn apply_hook(event: HookEvent, date: Time, previews: bool, entry: &mut Activity) {
     match event {
-        HookEvent::SessionStarted | HookEvent::Other(_) => {}
+        HookEvent::SessionStarted
+        | HookEvent::Other(_)
+        | HookEvent::TeammateIdle { .. }
+        | HookEvent::TeamTasks => {}
         HookEvent::SessionEnded => end(date, false, entry),
         HookEvent::PromptSubmitted => begin(date, entry),
         HookEvent::ToolStarted(tool) => start(tool, previews, entry),
@@ -1053,9 +1303,15 @@ fn apply_hook(event: HookEvent, date: Time, previews: bool, entry: &mut Activity
                 .retain(|p| p.request_id != permission.request_id);
             entry.permissions.push(permission);
         }
-        HookEvent::Notification { kind } => {
+        HookEvent::Notification { kind, message } => {
             if asks(&kind) {
                 entry.asked = Some(date);
+            }
+            // A pane teammate's ask waits in the lead's terminal (#311).
+            if kind == teams::WORKER_ASK
+                && let Some((name, tool)) = message.as_deref().and_then(teams::worker_ask)
+            {
+                entry.team.worker_ask = Some((name, tool, date));
             }
         }
         HookEvent::Stopped { last_text } => {
@@ -1066,11 +1322,18 @@ fn apply_hook(event: HookEvent, date: Time, previews: bool, entry: &mut Activity
         }
         HookEvent::SubagentStarted { id, agent_type } => {
             // The hook adds to what the transcript already told, never resets it.
+            let last = entry.agent_starts.entry(id.clone()).or_insert(date);
+            *last = last.max(date);
             match entry.subagents.get_mut(&id) {
                 Some(known) => {
                     known.started = known.started.min(date);
                     if known.agent_type == Subagent::UNTYPED && !agent_type.is_empty() {
                         known.agent_type = agent_type;
+                    }
+                    // A teammate takes up its next message under the same id.
+                    if known.finished.is_some_and(|finished| finished < date) {
+                        known.finished = None;
+                        known.failed = false;
                     }
                 }
                 None => {
@@ -1119,6 +1382,14 @@ fn apply_subagent(event: HookEvent, date: Time, previews: bool, entry: &mut Acti
 
 /// A subagent known to have run ends; one not seen yet ends as soon as it is.
 fn end_subagent(id: &str, date: Time, entry: &mut Activity) {
+    // An end older than its latest start is the run before's.
+    if entry
+        .agent_starts
+        .get(id)
+        .is_some_and(|started| *started > date)
+    {
+        return;
+    }
     let ended = entry
         .ended_agents
         .get(id)
@@ -1798,6 +2069,7 @@ mod tests {
             hook(
                 HookEvent::Notification {
                     kind: "idle_prompt".into(),
+                    message: None,
                 },
                 9.0,
             ),
@@ -1818,6 +2090,7 @@ mod tests {
             hook(
                 HookEvent::Notification {
                     kind: "agent_needs_input".into(),
+                    message: None,
                 },
                 12.0,
             ),
@@ -1839,6 +2112,7 @@ mod tests {
             hook(
                 HookEvent::Notification {
                     kind: String::new(),
+                    message: None,
                 },
                 28.0,
             ),
@@ -3371,6 +3645,270 @@ mod tests {
             phase_of(&mut unknown, 5.0 + LimitStop::UNKNOWN_RESET_HOLD + 1.0),
             Some(SessionPhase::Idle),
             "no reset known: a session window at most"
+        );
+    }
+
+    // MARK: Agent teams (#311)
+
+    fn team_config(members: &[(&str, Option<teams::Pane>)]) -> teams::Config {
+        teams::Config {
+            name: "session-s1".into(),
+            members: members
+                .iter()
+                .map(|(name, pane)| teams::Member {
+                    name: (*name).into(),
+                    agent_type: "general-purpose".into(),
+                    color: Some("blue".into()),
+                    pane: *pane,
+                    active: None,
+                })
+                .collect(),
+        }
+    }
+
+    fn mate<'a>(team: &'a Team, name: &str) -> &'a Teammate {
+        team.members.iter().find(|m| m.name == name).unwrap()
+    }
+
+    #[test]
+    fn in_process_teammates_follow_their_subagent_hooks() {
+        let mut engine = Engine::default();
+        engine.ingest_records(vec![record(BUSY, 0.0)], at(0.0));
+        engine.ingest_team(
+            "s1",
+            Some(team_config(&[("researcher", None), ("tester", None)])),
+            at(0.0),
+        );
+        // The start hook names the subagent it is about, not one it comes from.
+        let start = |name: &str| HookEvent::SubagentStarted {
+            id: format!("a{name}-4e7318a99cc837d6"),
+            agent_type: name.into(),
+        };
+        engine.ingest_hook(hook_in(start("researcher"), 1.0, "s1", None), at(1.0));
+        let team = engine.teams(at(2.0)).remove("s1").unwrap();
+        assert_eq!(mate(&team, "researcher").state, MateState::Working);
+        assert_eq!(
+            mate(&team, "tester").state,
+            MateState::Idle,
+            "not started yet"
+        );
+        // Teammates are not listed among the session's subagents.
+        assert!(only(&mut engine, 2.0).unwrap().subagents.is_empty());
+
+        // Its turn ends, then it takes up the next message under the same id.
+        let stop = HookEvent::SubagentStopped {
+            id: "aresearcher-4e7318a99cc837d6".into(),
+        };
+        engine.ingest_hook(hook_in(stop, 3.0, "s1", None), at(3.0));
+        assert_eq!(
+            mate(&engine.teams(at(3.5))["s1"], "researcher").state,
+            MateState::Idle
+        );
+        engine.ingest_hook(hook_in(start("researcher"), 4.0, "s1", None), at(4.0));
+        assert_eq!(
+            mate(&engine.teams(at(4.5))["s1"], "researcher").state,
+            MateState::Working
+        );
+        // The end of the run before, read late from the transcript, does not stop it.
+        engine.ingest_facts(
+            "s1",
+            &[TranscriptFact::SubagentEnded {
+                id: "aresearcher-4e7318a99cc837d6".into(),
+                at: at(3.0),
+            }],
+            at(5.0),
+        );
+        let team = engine.teams(at(5.0)).remove("s1").unwrap();
+        assert_eq!(mate(&team, "researcher").state, MateState::Working);
+        assert_eq!(
+            mate(&team, "researcher").since,
+            at(4.5),
+            "dated from when it went back to work"
+        );
+    }
+
+    #[test]
+    fn a_teammates_ask_names_it_and_a_failed_one_shows() {
+        let mut engine = Engine::default();
+        engine.ingest_records(vec![record(BUSY, 0.0)], at(0.0));
+        engine.ingest_team(
+            "s1",
+            Some(team_config(&[("researcher", None), ("tester", None)])),
+            at(0.0),
+        );
+        let id = "aresearcher-0123456789abcdef";
+        engine.ingest_hook(
+            hook_in(
+                HookEvent::SubagentStarted {
+                    id: id.into(),
+                    agent_type: "researcher".into(),
+                },
+                1.0,
+                "s1",
+                None,
+            ),
+            at(1.0),
+        );
+        engine.ingest_hook(
+            hook_in(
+                HookEvent::PermissionRequested(ask("r1", "npm test", true, 2.0)),
+                2.0,
+                "s1",
+                Some(id),
+            ),
+            at(2.0),
+        );
+        let team = engine.teams(at(2.5)).remove("s1").unwrap();
+        let researcher = mate(&team, "researcher");
+        assert_eq!(researcher.state, MateState::Waiting);
+        assert_eq!(researcher.request_id.as_deref(), Some("r1"));
+        assert_eq!(researcher.asks.as_deref(), Some("Bash"));
+        engine.resolve_permission("r1");
+        assert_eq!(
+            mate(&engine.teams(at(3.0))["s1"], "researcher").state,
+            MateState::Working
+        );
+
+        // A request that failed fires no hook: the transcript ends on the error.
+        let tester = "atester-6787aa00bb11cc22";
+        engine.ingest_hook(
+            hook_in(
+                HookEvent::SubagentStarted {
+                    id: tester.into(),
+                    agent_type: "tester".into(),
+                },
+                3.0,
+                "s1",
+                None,
+            ),
+            at(3.0),
+        );
+        engine.ingest_facts(
+            "s1",
+            &[
+                TranscriptFact::SubagentEnded {
+                    id: tester.into(),
+                    at: at(4.0),
+                },
+                TranscriptFact::SubagentFailed {
+                    id: tester.into(),
+                    at: at(4.0),
+                },
+            ],
+            at(4.0),
+        );
+        assert_eq!(
+            mate(&engine.teams(at(4.5))["s1"], "tester").state,
+            MateState::Failed
+        );
+    }
+
+    #[test]
+    fn a_teammate_that_shuts_down_stays_until_the_team_goes() {
+        let mut engine = Engine::default();
+        engine.ingest_records(vec![record(BUSY, 0.0)], at(0.0));
+        engine.ingest_team(
+            "s1",
+            Some(team_config(&[("researcher", None), ("writer", None)])),
+            at(0.0),
+        );
+        engine.ingest_team("s1", Some(team_config(&[("researcher", None)])), at(5.0));
+        let team = engine.teams(at(6.0)).remove("s1").unwrap();
+        assert_eq!(mate(&team, "writer").state, MateState::ShutDown);
+        // The lead exits: its team's folder is removed, and no teammate is left.
+        engine.ingest_team("s1", None, at(7.0));
+        assert!(engine.teams(at(8.0)).is_empty());
+    }
+
+    #[test]
+    fn a_team_with_only_its_lead_shows_nothing() {
+        let mut engine = Engine::default();
+        engine.ingest_records(vec![record(IDLE, 0.0)], at(0.0));
+        engine.ingest_team("s1", Some(team_config(&[])), at(0.0));
+        assert!(engine.teams(at(1.0)).is_empty());
+    }
+
+    #[test]
+    fn pane_teammates_keep_their_lead_at_work_and_ask_through_it() {
+        let mut engine = Engine::default();
+        let pane = Some(teams::Pane::Tmux);
+        engine.ingest_records(vec![record(IDLE, 0.0)], at(0.0));
+        engine.ingest_team(
+            "s1",
+            Some(team_config(&[("researcher", pane), ("writer", pane)])),
+            at(0.0),
+        );
+        engine.ingest_hook(hook(HookEvent::PromptSubmitted, 0.5), at(0.5));
+        engine.ingest_hook(hook(HookEvent::Stopped { last_text: None }, 1.0), at(1.0));
+        engine.pane_hook(
+            "s1",
+            "researcher",
+            &HookEvent::ToolStarted(bash("t9", 2.0)),
+            at(2.0),
+        );
+        assert_eq!(
+            phase_of(&mut engine, 2.5),
+            Some(SessionPhase::Background),
+            "its teammate still works, so the lead is not done"
+        );
+        let team = engine.teams(at(2.5)).remove("s1").unwrap();
+        assert_eq!(mate(&team, "researcher").state, MateState::Working);
+        assert_eq!(mate(&team, "writer").state, MateState::Idle);
+
+        // Its ask waits in the lead's terminal; the lead's notice names it.
+        engine.ingest_records(
+            vec![waiting(SessionRecord::PERMISSION_PROMPT, 3.0)],
+            at(3.0),
+        );
+        engine.ingest_hook(
+            hook(
+                HookEvent::Notification {
+                    kind: teams::WORKER_ASK.into(),
+                    message: Some("researcher needs permission for Bash".into()),
+                },
+                3.0,
+            ),
+            at(3.0),
+        );
+        assert_eq!(
+            phase_of(&mut engine, 3.5),
+            Some(SessionPhase::WaitingPermission)
+        );
+        let team = engine.teams(at(3.5)).remove("s1").unwrap();
+        assert_eq!(mate(&team, "researcher").state, MateState::Waiting);
+        assert_eq!(mate(&team, "researcher").asks.as_deref(), Some("Bash"));
+        assert_eq!(
+            mate(&team, "researcher").request_id,
+            None,
+            "only the terminal can answer it"
+        );
+
+        // Answered in the terminal: its tool goes on.
+        engine.ingest_records(vec![record(IDLE, 4.0)], at(4.0));
+        engine.pane_hook(
+            "s1",
+            "researcher",
+            &HookEvent::ToolFinished {
+                id: "t9".into(),
+                failed: false,
+            },
+            at(4.0),
+        );
+        engine.pane_hook(
+            "s1",
+            "researcher",
+            &HookEvent::Stopped { last_text: None },
+            at(5.0),
+        );
+        engine.pane_hook("s1", "writer", &HookEvent::SessionEnded, at(5.0));
+        let team = engine.teams(at(6.0)).remove("s1").unwrap();
+        assert_eq!(mate(&team, "researcher").state, MateState::Idle);
+        assert_eq!(mate(&team, "writer").state, MateState::ShutDown);
+        assert_ne!(phase_of(&mut engine, 6.0), Some(SessionPhase::Background));
+        engine.pane_failed("s1", "researcher", true);
+        assert_eq!(
+            mate(&engine.teams(at(7.0))["s1"], "researcher").state,
+            MateState::Failed
         );
     }
 }

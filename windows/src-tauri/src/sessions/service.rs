@@ -120,6 +120,49 @@ struct Published<'a> {
     /// Gemini CLI, Copilot CLI, OpenCode and `cursor-agent` found on this PC.
     startable_agents: Vec<&'static str>,
     hooks_installed: bool,
+    /// The agent teams sessions lead, by session id (#311).
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    teams: HashMap<String, super::teams::Team>,
+}
+
+/// A hook session that is a teammate in a pane of its own (#311).
+#[derive(Clone, Debug)]
+struct PaneLink {
+    lead: String,
+    name: String,
+    /// Its `claude` process, which Open and Reply reach.
+    pid: u32,
+    transcript: Option<PathBuf>,
+}
+
+/// The pane teammate a hook comes from, by the `claude` process that ran
+/// it: started with `--parent-session-id` and `--agent-name`. Looked up once
+/// per hook session.
+fn pane_link(inner: &mut Inner, session: &str, peer: Option<u32>) -> Option<PaneLink> {
+    if let Some(known) = inner.pane_links.get(session) {
+        return known.clone();
+    }
+    let found = peer
+        .and_then(hosts::process::ancestors)
+        .into_iter()
+        .flatten()
+        .find_map(|entry| {
+            let line = hosts::process::metadata(entry.pid)?.command_line;
+            let args: Vec<&str> = line.split_whitespace().collect();
+            let pane = super::teams::pane_args(&args)?;
+            Some(PaneLink {
+                lead: pane.lead_session,
+                name: pane.name,
+                pid: entry.pid,
+                transcript: None,
+            })
+        });
+    // Only a hook session with no record of its own gets here; most are a
+    // session whose record is not read yet, so a miss is kept until the next tick.
+    if found.is_some() || inner.pane_links.len() < 256 {
+        inner.pane_links.insert(session.to_owned(), found.clone());
+    }
+    found
 }
 
 /// A permission hook waiting on the person's answer.
@@ -271,6 +314,11 @@ struct Inner {
     pending: HashMap<String, Pending>,
     metas_read: HashSet<PathBuf>,
     task_stamps: HashMap<String, SystemTime>,
+    /// Each lead's team config file as last read: none once it is gone (#311).
+    team_stamps: HashMap<String, Option<SystemTime>>,
+    /// Hook sessions that are teammates in panes of their own, by their
+    /// process; None for a session that is not one (#311).
+    pane_links: HashMap<String, Option<PaneLink>>,
     sessions: Vec<Session>,
     ticks: u64,
     hooks_installed: bool,
@@ -383,6 +431,8 @@ impl Service {
                 pending: HashMap::new(),
                 metas_read: HashSet::new(),
                 task_stamps: HashMap::new(),
+                team_stamps: HashMap::new(),
+                pane_links: HashMap::new(),
                 sessions: Vec::new(),
                 ticks: 0,
                 hooks_installed: false,
@@ -558,7 +608,13 @@ impl Service {
             .collect();
         for id in &ids {
             self.read_transcript(&mut inner, id, home.as_deref(), t);
+            if let Some(home) = &home
+                && (inner.ticks % 3 == 1 || inner.team_stamps.get(id).is_some_and(Option::is_some))
+            {
+                Self::read_team(&mut inner, id, home, t);
+            }
         }
+        Self::read_pane_mates(&mut inner, &ids);
         if inner.ticks % 3 == 1 {
             for id in &ids {
                 self.read_subagents(&mut inner, id, t);
@@ -885,10 +941,56 @@ impl Service {
         }
     }
 
+    /// The agent team a session leads, from its config file; none once the
+    /// file is gone (#311).
+    fn read_team(inner: &mut Inner, id: &str, home: &Path, t: Time) {
+        let found = registry::homes(home)
+            .into_iter()
+            .map(|claude| super::teams::config_path(&claude, id))
+            .find_map(|path| {
+                let stamp = path.metadata().and_then(|m| m.modified()).ok()?;
+                Some((path, stamp))
+            });
+        let stamp = found.as_ref().map(|(_, stamp)| *stamp);
+        if inner.team_stamps.get(id) == Some(&stamp) {
+            return;
+        }
+        inner.team_stamps.insert(id.to_owned(), stamp);
+        let config = found.and_then(|(path, _)| {
+            let data = std::fs::read(&path)
+                .ok()
+                .filter(|d| d.len() <= 256 * 1024)?;
+            super::teams::parse_config(&data, id)
+        });
+        inner.engine.ingest_team(id, config, t);
+    }
+
+    /// Pane teammates' transcripts: one that ended on an API error failed
+    /// (#311). Links of leads no longer listed are let go.
+    fn read_pane_mates(inner: &mut Inner, ids: &[String]) {
+        // A miss is looked up again at the next hook of a session without a record.
+        inner
+            .pane_links
+            .retain(|_, link| link.as_ref().is_some_and(|l| ids.contains(&l.lead)));
+        let links: Vec<PaneLink> = inner.pane_links.values().flatten().cloned().collect();
+        for link in links {
+            if let Some(path) = &link.transcript {
+                let failed = super::teams::ends_on_error(path);
+                inner.engine.pane_failed(&link.lead, &link.name, failed);
+            }
+        }
+    }
+
     fn read_tasks(&self, inner: &mut Inner, id: &str, home: &Path, t: Time) {
         let policy = inner.engine.policy();
-        for claude in registry::homes(home) {
-            let folder = claude.join("tasks").join(id);
+        // With agent teams on, the list sits under the team's name (#311).
+        let folders = registry::homes(home).into_iter().flat_map(|claude| {
+            [
+                claude.join("tasks").join(id),
+                super::teams::tasks_folder(&claude, id),
+            ]
+        });
+        for folder in folders {
             let Ok(entries) = std::fs::read_dir(&folder) else {
                 continue;
             };
@@ -1741,8 +1843,10 @@ impl Service {
             session.can_compact = compact_target(inner, session).is_ok();
             session.stopped_at = inner.stopped.get(&session.id).copied();
         }
+        let teams = inner.engine.teams(t);
         let published = Published {
             sessions: &sessions,
+            teams,
             counts,
             previews: inner.engine.policy().previews,
             can_start: inner.can_start,
@@ -1987,6 +2091,30 @@ impl Service {
         else {
             return;
         };
+        // A teammate in a pane of its own keeps no registry record: its hooks
+        // tell its lead's team how it is, and it is never a row (#311).
+        if inner.engine.record(&message.fact.session_id).is_none()
+            && let Some(link) = pane_link(&mut inner, &message.fact.session_id, connection.peer_pid)
+        {
+            if let Some(path) = &message.transcript
+                && let Some(Some(known)) = inner.pane_links.get_mut(&message.fact.session_id)
+            {
+                known.transcript = Some(PathBuf::from(path));
+            }
+            inner
+                .engine
+                .pane_hook(&link.lead, &link.name, &message.fact.event, now());
+            if matches!(message.fact.event, HookEvent::TeamTasks) {
+                inner.task_stamps.remove(&link.lead);
+            }
+            return;
+        }
+        if matches!(
+            message.fact.event,
+            HookEvent::TeamTasks | HookEvent::TeammateIdle { .. }
+        ) {
+            inner.task_stamps.remove(&message.fact.session_id);
+        }
         // With the Claude app's switch off, its Code tab's sessions are left
         // to the app, which asks there as it would without the island (#246).
         if !inner.claude_desktop_shown
@@ -2691,6 +2819,7 @@ impl Service {
             inner.tails.clear();
             inner.metas_read.clear();
             inner.task_stamps.clear();
+            inner.team_stamps.clear();
             inner.remote.tails.clear();
             for link in inner.remote.links.values() {
                 link.reread_transcripts();
@@ -3040,6 +3169,63 @@ impl Service {
             return None;
         }
         hosts::shown(pid as u32, &located)
+    }
+
+    /// An agent team's teammate in a pane of its own: its process and the
+    /// terminal that shows it, and the folder it works in (#311).
+    fn teammate_host(&self, lead: &str, name: &str) -> Option<(u32, hosts::Located, String)> {
+        let (pid, cwd) = {
+            let inner = self.inner.lock().unwrap();
+            let link = inner
+                .pane_links
+                .values()
+                .flatten()
+                .find(|l| l.lead == lead && l.name == name)?;
+            let cwd = inner
+                .sessions
+                .iter()
+                .find(|s| s.id == lead)
+                .map(|s| s.cwd.clone())
+                .unwrap_or_default();
+            (link.pid, cwd)
+        };
+        if !hosts::process::is_running(pid) {
+            return None;
+        }
+        Some((pid, hosts::locate(pid)?, cwd))
+    }
+
+    /// Shows a teammate's own pane; one inside its lead shows the lead (#311).
+    fn open_teammate(&self, lead: &str, name: &str) -> OpenResult {
+        let Some((pid, located, cwd)) = self.teammate_host(lead, name) else {
+            return self.open(lead);
+        };
+        if hosts::focus(pid, &located, &cwd) {
+            self.acknowledge(lead);
+            OpenResult::Opened
+        } else if let Some((program, arguments)) = hosts::detached(pid, &located) {
+            // Claude Code's own tmux server for teams started outside tmux.
+            if background::agent_in_terminal(std::path::Path::new(&program), &arguments, None) {
+                OpenResult::Opened
+            } else {
+                OpenResult::Detached
+            }
+        } else {
+            OpenResult::Missing
+        }
+    }
+
+    /// Types a reply into a teammate's own pane (#311). Only a teammate at
+    /// rest takes one; its asks wait in the lead's terminal, never its own.
+    fn reply_teammate(&self, lead: &str, name: &str, text: &str) -> Option<&'static str> {
+        // Claude Code queues what is typed while it works, as for any session.
+        let Some((pid, located, _)) = self.teammate_host(lead, name) else {
+            return Some("unreachable");
+        };
+        match hosts::deliver(pid, &located, text, &[]) {
+            Ok(()) => None,
+            Err(_) => Some("unreachable"),
+        }
     }
 
     /// Open, telling a tmux or zellij with no terminal attached from a
@@ -5302,6 +5488,34 @@ pub async fn sessions_open(
 ) -> Result<OpenResult, ()> {
     let service = service.inner().clone();
     tauri::async_runtime::spawn_blocking(move || service.open(&session_id))
+        .await
+        .map_err(|_| ())
+}
+
+/// Shows an agent team's teammate: its own pane, or its lead (#311).
+#[tauri::command]
+pub async fn sessions_teammate_open(
+    service: tauri::State<'_, Shared>,
+    session_id: String,
+    name: String,
+) -> Result<OpenResult, ()> {
+    let service = service.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || service.open_teammate(&session_id, &name))
+        .await
+        .map_err(|_| ())
+}
+
+/// Types a reply into a teammate's own pane (#311). None when sent, else why not.
+#[tauri::command]
+pub async fn sessions_teammate_reply(
+    service: tauri::State<'_, Shared>,
+    session_id: String,
+    name: String,
+    text: String,
+) -> Result<Option<&'static str>, ()> {
+    let service = service.inner().clone();
+    let text: String = text.trim().chars().take(4000).collect();
+    tauri::async_runtime::spawn_blocking(move || service.reply_teammate(&session_id, &name, &text))
         .await
         .map_err(|_| ())
 }
