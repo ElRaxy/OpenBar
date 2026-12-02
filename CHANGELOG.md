@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Goose (`goose session`, `goose run`, its desktop app and `goose acp`) joins the Sessions list on Mac, Windows and Linux, with its own mark, color, pixel figure and switch, and its mark joins the closed island's stack (#313). Nothing is added to Goose: the island reads the session store Goose keeps for itself. The CLI's approvals (Allow, Always, Deny) are answered from the island by keys in its terminal, and replies go the same way; the app's and editors' rows show when Goose waits on you and open it.
 - OpenClaw (`openclaw tui`, its Control UI and chat apps) joins the Sessions list on Mac, Windows and Linux, with its own mark, color, pixel figure and switch, and its mark joins the closed island's stack (#316). A plugin of the island's own goes into its gateway, turned on in `openclaw.json` next to your own settings. Once OpenClaw's exec approvals are on, Allow, Always and Deny answer them from the island, and replies go straight into the session.
 
 ## [3.9.0] - 2026-12-01

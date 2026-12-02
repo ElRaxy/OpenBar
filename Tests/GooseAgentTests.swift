@@ -391,6 +391,10 @@ enum GooseAgentTests {
         suite.expect(AgentCLI.command(.goose) == "goose" && AgentCLI.startArguments(.goose, prompt: "hi") == ["run", "-s", "-t", "hi"]
                      && AgentCLI.startArguments(.goose, prompt: nil) == ["session"], "New session opens goose with the prompt")
         suite.expect(ClaudeSessionProvider.goose.character == .goose, "its own figure")
+        suite.expect(AgentHookInstaller.isPresent(.goose, home: home, path: nil, isExecutable: { _ in false },
+                                                  exists: { $0.hasSuffix(".local/share/goose/sessions/sessions.db") })
+                     && !AgentHookInstaller.isPresent(.goose, home: home, path: nil, isExecutable: { _ in false }, exists: { _ in false }),
+                     "found by its command, its app or the store it keeps")
         suite.expect(ClaudeTyping.enterDelay(.goose) == nil, "a reply sends on one return: a second would allow the next tool")
     }
 }

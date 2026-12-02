@@ -241,6 +241,10 @@ enum AgentHookInstaller {
         if provider == .openclaw, exists(AgentOpenClaw.config(home: home).path) {
             return true
         }
+        // Goose's app carries its own `goose`; the store either one keeps says Goose is here.
+        if provider == .goose, exists(AgentGoose.database(home: home).path) {
+            return true
+        }
         let apps: [String]
         switch provider {
         case .cursor: apps = ["Cursor.app"]
