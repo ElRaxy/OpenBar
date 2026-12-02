@@ -872,6 +872,7 @@ pub struct SessionCounts {
     pub working_openclaw: i64,
     pub working_cline: i64,
     pub working_kimi: i64,
+    pub working_goose: i64,
     /// Of `working`, the ones of tools added on the Hooks page (#236).
     pub working_custom: i64,
     pub waiting: i64,
@@ -910,6 +911,7 @@ impl SessionCounts {
                     Provider::Kimi => counts.working_kimi += 1,
                     Provider::Kiro => counts.working_kiro += 1,
                     Provider::Openclaw => counts.working_openclaw += 1,
+                    Provider::Goose => counts.working_goose += 1,
                     Provider::Custom => counts.working_custom += 1,
                     Provider::Claude => {}
                 }
@@ -977,6 +979,10 @@ pub enum Provider {
     /// apps), heard through a plugin of the island's own in its gateway,
     /// which also answers its approvals and sends replies (#316).
     Openclaw,
+    /// Block's Goose (its CLI, its desktop app and `goose acp`), read from
+    /// its own session store; its CLI's dialog takes keys, its app and
+    /// editors ask in their own windows (#313).
+    Goose,
     /// A tool with Claude Code style hooks the person added on the Hooks
     /// page (#236), shown with a plain mark and its own name.
     Custom,

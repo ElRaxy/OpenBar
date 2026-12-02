@@ -74,6 +74,8 @@ export interface SessionPrefs extends SessionSoundPrefs {
   agentKiro: boolean;
   /** OpenClaw's sessions (#316). */
   agentOpenclaw: boolean;
+  /** Goose's sessions (#313). */
+  agentGoose: boolean;
   /** The Claude app's Code tab sessions in the list (#246). */
   claudeDesktop: boolean;
   /** Cowork's sessions, read from the Claude app's files; off until turned on (#246). */
@@ -201,6 +203,7 @@ export const DEFAULT_SESSION_PREFS: SessionPrefs = {
   agentKimi: true,
   agentKiro: true,
   agentOpenclaw: true,
+  agentGoose: true,
   claudeDesktop: true,
   claudeCowork: false,
   voiceReplies: true,

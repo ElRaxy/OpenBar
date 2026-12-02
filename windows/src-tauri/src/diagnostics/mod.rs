@@ -426,6 +426,7 @@ fn agent_name(provider: Provider) -> &'static str {
         Provider::Kimi => "Kimi Code",
         Provider::Kiro => "Kiro CLI",
         Provider::Openclaw => "OpenClaw",
+        Provider::Goose => "Goose",
         Provider::Custom => "Other tool",
     }
 }

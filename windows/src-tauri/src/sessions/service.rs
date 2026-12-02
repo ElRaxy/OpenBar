@@ -225,6 +225,10 @@ struct Inner {
     /// The CLI that shows each session Cline's hub runs, as the hub last said.
     cline_shown: Arc<Mutex<HashMap<String, i32>>>,
     cline_asking: Arc<std::sync::atomic::AtomicBool>,
+    /// Goose's sessions, read from its own store (#313).
+    goose: super::goose::Watcher,
+    /// When Goose's store last changed, so it is read again only then.
+    goose_stamp: Vec<Option<std::time::SystemTime>>,
     agent_pending: HashMap<String, AgentPending>,
     /// Sessions whose turn the person stopped from the island, and when (#309).
     stopped: HashMap<String, Time>,
@@ -334,6 +338,8 @@ impl Service {
                 hermes_places: Default::default(),
                 cline: Default::default(),
                 cline_stamp: Vec::new(),
+                goose: Default::default(),
+                goose_stamp: Vec::new(),
                 cline_shown: Default::default(),
                 cline_asking: Default::default(),
                 qwen_turns: Default::default(),
@@ -563,8 +569,79 @@ impl Service {
         }
         Self::read_cowork(&mut inner, t);
         Self::read_cline(&mut inner, home.as_deref(), t);
+        Self::read_goose(&mut inner, home.as_deref(), t);
         self.release_stale_hooks(&mut inner, t);
         self.publish(&mut inner, t)
+    }
+
+    /// Reads Goose's session store while its switch is on (#313): every tick
+    /// while one of its sessions is listed, else when the store changed or
+    /// every few ticks. Its sessions are matched to the `goose` processes
+    /// that run them; one whose process is gone leaves the list.
+    fn read_goose(inner: &mut Inner, home: Option<&Path>, t: Time) {
+        let policy = inner.engine.policy();
+        let alive = |pid: i32| hosts::process::is_running(pid as u32);
+        let (Some(home), false) = (home, inner.hidden_agents.contains(&models::Provider::Goose))
+        else {
+            if !inner.goose.is_empty() {
+                let events = inner.goose.scan(
+                    &[],
+                    &HashMap::new(),
+                    &HashMap::new(),
+                    t,
+                    policy,
+                    &alive,
+                    &|_| Vec::new(),
+                    &|_, _| false,
+                );
+                for event in events {
+                    inner.hook_agents.ingest(event, t);
+                }
+            }
+            return;
+        };
+        let database = super::goose::database(home, &super::goose::process_env);
+        let stamp: Vec<Option<std::time::SystemTime>> = [
+            database.clone(),
+            PathBuf::from(format!("{}-wal", database.to_string_lossy())),
+        ]
+        .iter()
+        .map(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok())
+        .collect();
+        if inner.goose.is_empty() && stamp == inner.goose_stamp && !inner.ticks.is_multiple_of(3) {
+            return;
+        }
+        inner.goose_stamp = stamp.clone();
+        let processes = if stamp.iter().any(Option::is_some) {
+            super::goose::processes()
+        } else {
+            Vec::new()
+        };
+        let records = if processes.is_empty() {
+            Vec::new()
+        } else {
+            super::goose::records(&database)
+        };
+        let owners = super::goose::owners(&processes, &records, t, &super::goose::standard_path);
+        let listed: Vec<super::goose::Record> = records
+            .into_iter()
+            .filter(|r| owners.contains_key(&r.id))
+            .collect();
+        let ids: Vec<String> = listed.iter().map(|r| r.id.clone()).collect();
+        let newest = super::goose::newest(&database, &ids);
+        let events = inner.goose.scan(
+            &listed,
+            &owners,
+            &newest,
+            t,
+            policy,
+            &alive,
+            &|id| super::goose::messages(&database, id),
+            &super::goose::runs_child,
+        );
+        for event in events {
+            inner.hook_agents.ingest(event, t);
+        }
     }
 
     /// Reads Cline's session store while its switch is on (#241): every tick
@@ -1444,6 +1521,12 @@ impl Service {
                         {
                             false
                         }
+                        // Goose's app and editors keep their chat in their own window (#313).
+                        models::Provider::Goose
+                            if entry.client.as_deref() != Some(super::goose::CLI_CLIENT) =>
+                        {
+                            false
+                        }
                         models::Provider::Cursor | models::Provider::Antigravity => {
                             matches!(
                                 kind,
@@ -2103,6 +2186,38 @@ impl Service {
                     self.publish(&mut inner, t);
                     return true;
                 }
+                // Goose's CLI dialog takes Return for Allow, picked first, and
+                // arrows down to Always Allow and Deny; its store tells when it
+                // moved on, so a card whose keys didn't take stays. Its app and
+                // editors ask in their own windows (#313).
+                if let Some(entry) = inner
+                    .hook_agents
+                    .entry(session)
+                    .filter(|e| e.provider == models::Provider::Goose)
+                    .cloned()
+                {
+                    if entry.client.as_deref() != Some(super::goose::CLI_CLIENT) {
+                        return false;
+                    }
+                    let located = inner
+                        .hosts
+                        .get(&entry.pid)
+                        .cloned()
+                        .filter(|l| hosts::takes_keys(&l.host));
+                    let (Some(located), Some(keys)) = (located, super::goose::keys(&decision, p))
+                    else {
+                        return false;
+                    };
+                    drop(inner);
+                    if press_droid(entry.pid as u32, &located, &keys).is_err() {
+                        return false;
+                    }
+                    let mut inner = self.inner.lock().unwrap();
+                    let t = now();
+                    inner.hook_agents.acknowledge(session, t);
+                    self.publish(&mut inner, t);
+                    return true;
+                }
                 // Kimi Code's server takes the answer for `kimi web` and its
                 // app; its terminal UI takes a choice's number; its VS Code
                 // extension asks in its own panel. Its hooks tell when it
@@ -2434,6 +2549,7 @@ impl Service {
         if !on {
             inner.hook_agents.purge_content();
             inner.cline.forget_content();
+            inner.goose.forget_content();
             inner.cowork.purge_content();
             for row in &mut inner.cowork_rows {
                 row.title = None;
