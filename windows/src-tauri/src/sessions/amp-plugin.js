@@ -4,6 +4,8 @@ import { connect } from "node:net";
 
 const SOCKET = "__OPENBAR_SOCKET__";
 const LIMIT = 4000;
+// How long a thread that isn't the one shown rests before it leaves the list.
+const REST = 30 * 60 * 1000;
 
 export const description = "Shows this Amp's threads in Openbar's Dynamic Island and sends its replies.";
 
@@ -78,6 +80,16 @@ export default function openbarIsland(amp) {
     else if (state === "awaiting-approval") post(thread, { kind: "question" });
     else if (state === "error") post(thread, { kind: "error" });
     else if (state === "idle" && before && before !== "idle") post(thread, { kind: "status", status: "idle" });
+    // A runner serves many threads: one nobody looks at leaves the list after resting a while.
+    clearTimeout(thread.rest);
+    if (state === "idle") {
+      thread.rest = setTimeout(() => {
+        const active = amp.activeThread.current;
+        if (threads.get(thread.id) === thread && thread.state === "idle" && (!active || active.id !== thread.id))
+          forget(thread);
+      }, REST);
+      if (thread.rest.unref) thread.rest.unref();
+    }
   };
 
   // A thread the island hears of from here on, with its state and title as Amp streams them.
@@ -103,6 +115,7 @@ export default function openbarIsland(amp) {
 
   const forget = (thread) => {
     threads.delete(thread.id);
+    clearTimeout(thread.rest);
     for (const subscription of thread.subscriptions) {
       try {
         subscription.unsubscribe();
