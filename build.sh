@@ -359,6 +359,7 @@ if (( TEST )); then
         Sources/Openbar/Services/ClaudeSessions/AgentQwen.swift
         Sources/Openbar/Services/ClaudeSessions/AgentDroid.swift
         Sources/Openbar/Services/ClaudeSessions/AgentCline.swift
+        Sources/Openbar/Services/ClaudeSessions/AgentAider.swift
         Sources/Openbar/Services/ClaudeSessions/AgentKimi.swift
         Sources/Openbar/Services/ClaudeSessions/AgentKiro.swift
         Sources/Openbar/Services/ClaudeSessions/AgentOpenClaw.swift

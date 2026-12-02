@@ -87,6 +87,7 @@ enum NotchClaudeSessionsSupport {
         case .kimi: return DefaultsKey.notchSessionsAgentKimi
         case .kiro: return DefaultsKey.notchSessionsAgentKiro
         case .openclaw: return DefaultsKey.notchSessionsAgentOpenClaw
+        case .aider: return DefaultsKey.notchSessionsAgentAider
         case .hermes: return DefaultsKey.notchSessionsAgentHermes
         case .claude, .codex, .custom: return nil
         }

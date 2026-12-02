@@ -1011,6 +1011,7 @@ enum AgentCLI {
         case .kimi: return "kimi"
         case .kiro: return "kiro-cli"
         case .openclaw: return "openclaw"
+        case .aider: return "aider"
         case .claude, .codex, .custom: return nil
         }
     }
@@ -1018,8 +1019,9 @@ enum AgentCLI {
     /// Whether New session can start the agent with its first prompt.
     /// ZCode's terminal UI takes none (`--prompt` runs headless, without
     /// asking anything), so it is found and connected but not offered there.
-    /// Kimi Code's takes none either (`--prompt` runs headless too).
-    static func startsWithPrompt(_ provider: ClaudeSessionProvider) -> Bool { provider != .zcode && provider != .kimi }
+    /// Kimi Code's takes none either (`--prompt` runs headless too), nor
+    /// Aider's (`--message` sends it and quits).
+    static func startsWithPrompt(_ provider: ClaudeSessionProvider) -> Bool { provider != .zcode && provider != .kimi && provider != .aider }
 
     /// The command on the person's `PATH`, then where its installers put it.
     static func locate(_ provider: ClaudeSessionProvider, path: String?, home: URL,
@@ -1051,7 +1053,7 @@ enum AgentCLI {
         // `kiro-cli chat <question>` opens its terminal UI with the question as the first turn.
         case .kiro: return ["chat", prompt]
         case .openclaw: return ["tui", "--message", prompt]
-        case .zcode, .kimi, .claude, .codex, .custom: return []
+        case .zcode, .kimi, .aider, .claude, .codex, .custom: return []
         }
     }
 }

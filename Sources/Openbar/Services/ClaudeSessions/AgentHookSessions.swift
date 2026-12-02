@@ -319,8 +319,11 @@ final class AgentHookSessions {
         let kimiServed = entry.provider == .kimi && entry.client == AgentKimi.kapClient
         let kimiAnswers = entry.provider == .kimi && entry.client != AgentKimi.vscodeClient
             && (kimiServed || ClaudeTyping.takesKeys(host))
+        // Aider's questions take keys where the island reads its terminal's screen (#314).
+        let aiderAnswers = entry.provider == .aider && ClaudeTyping.takesKeys(host) && AgentAider.readsScreen(host)
         let inAgent = entry.permission != nil
             && (!entry.answerable || (keyed && !ClaudeTyping.takesKeys(host))
+                || (entry.provider == .aider && !aiderAnswers)
                 || (entry.provider == .kimi && !kimiAnswers)
                 || (qwenKeys && entry.permission.map { !AgentQwen.keyable($0, oneBurst: AgentQwen.oneBurst(host)) } == true)
                 || (entry.provider == .cline && !clineAnswers))

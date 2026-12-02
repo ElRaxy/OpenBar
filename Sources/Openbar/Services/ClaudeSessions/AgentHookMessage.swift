@@ -173,7 +173,7 @@ enum AgentHookMessage {
         case .kimi: kimi(hook, event, pid: pid, now: now, policy: policy, into: &decoded)
         case .kiro: kiro(hook, event, pid: pid, now: now, policy: policy, into: &decoded)
         // Cline is read from its own store, never through a hook (#241).
-        case .claude, .cline: return nil
+        case .claude, .cline, .aider: return nil
         }
         return decoded
     }
