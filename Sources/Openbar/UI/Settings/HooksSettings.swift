@@ -160,6 +160,12 @@ private struct HookAgentCard: View {
                     Text(present ? HooksPageStrings.installedApp : HooksPageStrings.notInstalled)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    if provider == .claude, present {
+                        Text(HooksPageStrings.claudeTeamEvents)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 Spacer(minLength: 12)
                 if provider == .claude || AgentHookInstaller.foldersByHand.contains(provider) {

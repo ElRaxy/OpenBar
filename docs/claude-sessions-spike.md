@@ -100,3 +100,14 @@ A real `claude` 2.1.318 with `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` led a team
 - In-process: one row for the lead, "In background · writer teammate". The teammates were listed on its page as ordinary running subagents, and the one that failed later read "Done". There was no task count, because the team's task list sits under the team's name. The teammate's permission ask came to the island like any other, with nothing saying who asked.
 - tmux panes: the teammates were not listed at all, and the lead's row read "Done" while they still worked. A teammate's permission ask turned the lead's row into "Needs permission" with "Answer this one in the terminal", again without a name.
 - Neither mode left duplicate or stale rows. Once the lead exited, the list was empty.
+
+### What Openbar does with a team (#311)
+
+- `TeammateIdle`, `TaskCreated` and `TaskCompleted` join the Claude Code hooks. Openbar only listens to them: the hook always exits 0 and never answers, so it cannot block a teammate or a task. A team event makes Openbar read the team's task list again at once.
+- Openbar reads the team's config next to the lead's registry record, and the task list under the team's name. A team shows only once it has a teammate, and it goes when its folder goes, so no teammate outlives its lead.
+- In-process teammates are matched to the lead's subagents by name (`agent_type`, or the `a<name>-` id), and they are left out of the Subagents list. A teammate's held `PermissionRequest` carries its `agent_id`, so the card says who asks, and an answer from the island goes back through the hook (`"source":"hook"`).
+- A pane teammate's hooks come from its own process. Openbar reads that process's arguments (`--parent-session-id`, `--agent-name`) from the hook's parent processes while the hook still waits. The hooks then feed the lead's team, never a row of their own. The hook process and the shell running it end once they are let go, so this has to happen before then. A pane teammate's ask is named from the lead's `worker_permission_prompt` notice. Only the lead's terminal can answer it, so the card says so and Open goes there. The notice can come before the registry says the lead waits, so the name is kept for a few seconds.
+- A failed request leaves no hook behind. A teammate whose transcript ends on an API error shows as failed until a later hook or line says it went on.
+- While a pane teammate works, the lead's row reads "in the background", not "done". Open selects the teammate's own pane, and Reply types into it.
+
+Confirmed on macOS 26 with a real `claude` 2.1.318 and a scripted API, in-process and in tmux panes: teammates under the lead with their tasks, "Team · n of 7 tasks", a teammate's ask answered from the island with the teammate carrying on, a failed teammate, a teammate shut down, Open selecting the pane, Reply reaching the pane, and an empty list once the lead exits.

@@ -109,7 +109,17 @@ struct ClaudeHookMessage {
                 inputKey: ClaudeToolSummary.inputKey(name: tool, input: input), questions: questions,
                 diffs: ClaudeFileDiffs.diffs(tool: tool, input: input, cwd: json["cwd"] as? String),
                 planModes: modes))
-        case "Notification": event = .notification(type: json["notification_type"] as? String ?? "")
+        case "Notification":
+            let type = json["notification_type"] as? String ?? ""
+            // Only a teammate's ask says whose it is (#311); every other
+            // notice's words stay out.
+            if type == ClaudeTeams.workerAsk, let ask = (json["message"] as? String).flatMap(ClaudeTeams.workerAsk) {
+                event = .workerAsk(name: ask.name, tool: ask.tool)
+            } else {
+                event = .notification(type: type)
+            }
+        case "TeammateIdle": event = .teammateIdle(name: json["teammate_name"] as? String ?? "")
+        case "TaskCreated", "TaskCompleted": event = .teamTasks
         case "Stop":
             let text = policy.previews ? (json["last_assistant_message"] as? String).map(preview) : nil
             event = .stopped(lastText: text ?? nil)

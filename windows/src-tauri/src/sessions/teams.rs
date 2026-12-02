@@ -22,6 +22,8 @@ use super::models::{Subagent, TaskProgress, TaskState, Time};
 const LEAD_TYPE: &str = "team-lead";
 /// The lead's notice when a pane teammate's ask waits in its terminal.
 pub const WORKER_ASK: &str = "worker_permission_prompt";
+/// How long a teammate's ask outlasts the lead's registry not yet saying it waits.
+pub const ASK_SLACK: f64 = 10.0;
 
 /// The team a session leads, named as Claude Code names it.
 pub fn team_name(session_id: &str) -> String {

@@ -10,8 +10,11 @@ import Foundation
 /// as if there were no hook. Only entries carrying this app's marker are
 /// ever changed, and the file is copied aside before every change.
 enum ClaudeHookInstaller {
+    /// The last three are agent teams' (#311). They can block with exit code
+    /// 2; the hook only listens: it always exits 0 and never answers them.
     static let events = ["SessionStart", "SessionEnd", "UserPromptSubmit", "PreToolUse", "PostToolUse",
-                         "PostToolUseFailure", "PermissionRequest", "Notification", "Stop", "SubagentStart", "SubagentStop"]
+                         "PostToolUseFailure", "PermissionRequest", "Notification", "Stop", "SubagentStart", "SubagentStop",
+                         "TeammateIdle", "TaskCreated", "TaskCompleted"]
     /// Events matched against a tool name take a matcher.
     static let toolEvents: Set<String> = ["PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest"]
     /// A permission waits on the person; everything else is answered at once.

@@ -91,7 +91,10 @@ struct NotchClaudeSessionDetailView: View {
                             .foregroundStyle(.white.opacity(0.95))
                             .lineLimit(2)
                     }
-                    if let tasks = session.tasks { tasksRow(tasks) }
+                    // A team lists its teammates and its tasks with who took each (#311).
+                    if NotchClaudeTeam.team(session) != nil {
+                        NotchTeamSection(session: session, text: text, now: context.date)
+                    } else if let tasks = session.tasks { tasksRow(tasks) }
                     if !session.timeline.isEmpty { timeline }
                     if !session.subagents.isEmpty { subagents(now: context.date) }
                     if !session.letThrough.isEmpty { NotchSessionLetThroughList(session: session, text: text) }
@@ -436,6 +439,8 @@ struct NotchClaudeSessionPermissionCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            // The teammate asking, in an agent team (#311).
+            NotchTeamAsker(session: session, text: text)
             HStack(spacing: 6) {
                 Image(systemName: NotchClaudeSessionsSupport.symbol(session.phase))
                     .font(.system(size: 11, weight: .semibold))
@@ -473,7 +478,8 @@ struct NotchClaudeSessionPermissionCard: View {
         // Codex waits on a request the island can't answer; the card's body says to answer it there.
         if session.waitingFor == CodexSessionState.answerInTerminal { return text.phase(session.phase) }
         if session.permission?.tool == ClaudeToolSummary.planTool { return text.plan }
-        return session.permission?.tool ?? session.currentTool?.name ?? session.waitingFor ?? text.phase(session.phase)
+        return session.permission?.tool ?? NotchClaudeTeam.asker(session)?.asks ?? session.currentTool?.name
+            ?? session.waitingFor ?? text.phase(session.phase)
     }
 
     /// A tool's request, read whole and allowed or denied.
@@ -581,7 +587,9 @@ struct NotchClaudeSessionPermissionCard: View {
                     .disabled(blocked)
                 }
             } else {
-                Text(text.answerIn(session)).font(.system(size: 10.5)).foregroundStyle(.secondary)
+                // A teammate's ask in a pane of its own waits in the lead's terminal (#311).
+                Text(NotchClaudeTeam.asker(session) != nil ? text.teamAnswerInLead : text.answerIn(session))
+                    .font(.system(size: 10.5)).foregroundStyle(.secondary)
                 Spacer(minLength: 0)
                 NotchClaudeDecisionButton(title: text.open, symbol: "arrow.up.forward.app", role: .secondary, action: open)
             }

@@ -464,15 +464,20 @@ impl Engine {
         }
     }
 
-    /// A pane teammate's transcript ended on an API error, or went on (#311).
+    /// A pane teammate's transcript ended on an API error, or went on
+    /// (#311). A failed request fires no hook, so the error ends the turn its
+    /// hooks last told of; a later hook or line starts the next.
     pub fn pane_failed(&mut self, lead: &str, name: &str, failed: bool) {
         if let Some(mate) = self
             .activity
             .get_mut(lead)
             .and_then(|e| e.team.panes.get_mut(name))
-            && !mate.working
+            && mate.failed != failed
         {
             mate.failed = failed;
+            if failed {
+                mate.working = false;
+            }
         }
     }
 
@@ -727,7 +732,15 @@ fn build_team(entry: &mut Activity, waiting: bool, previews: bool, now: Time) ->
         .worker_ask
         .clone()
         .filter(|_| waiting && entry.permissions.is_empty());
-    if !waiting {
+    // The registry says the lead waits a moment apart from its notice; once
+    // it no longer does, the ask was answered in its terminal.
+    if !waiting
+        && entry
+            .team
+            .worker_ask
+            .as_ref()
+            .is_some_and(|(_, _, at)| now - at > teams::ASK_SLACK)
+    {
         entry.team.worker_ask = None;
     }
     let mut members = Vec::new();
@@ -3909,6 +3922,52 @@ mod tests {
         assert_eq!(
             mate(&engine.teams(at(7.0))["s1"], "researcher").state,
             MateState::Failed
+        );
+    }
+
+    #[test]
+    fn a_teammates_ask_outlasts_the_registry_catching_up() {
+        let mut engine = Engine::default();
+        engine.ingest_records(vec![record(BUSY, 0.0)], at(0.0));
+        engine.ingest_team(
+            "s1",
+            Some(team_config(&[("researcher", Some(teams::Pane::Tmux))])),
+            at(0.0),
+        );
+        // The notice comes before the registry says the lead waits.
+        engine.ingest_hook(
+            hook(
+                HookEvent::Notification {
+                    kind: teams::WORKER_ASK.into(),
+                    message: Some("researcher needs permission for Bash".into()),
+                },
+                1.0,
+            ),
+            at(1.0),
+        );
+        assert_eq!(
+            mate(&engine.teams(at(1.0))["s1"], "researcher").state,
+            MateState::Idle
+        );
+        engine.ingest_records(
+            vec![waiting(SessionRecord::PERMISSION_PROMPT, 2.0)],
+            at(2.0),
+        );
+        assert_eq!(
+            mate(&engine.teams(at(2.0))["s1"], "researcher").state,
+            MateState::Waiting
+        );
+        // Answered in the terminal: the registry moves on, and the ask goes after a while.
+        engine.ingest_records(vec![record(BUSY, 20.0)], at(20.0));
+        engine.teams(at(20.0));
+        engine.ingest_records(
+            vec![waiting(SessionRecord::PERMISSION_PROMPT, 21.0)],
+            at(21.0),
+        );
+        assert_ne!(
+            mate(&engine.teams(at(21.0))["s1"], "researcher").state,
+            MateState::Waiting,
+            "a later wait of the lead's own is not the teammate's"
         );
     }
 }

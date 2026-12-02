@@ -71,6 +71,11 @@ final class ClaudeSessionEngine {
         /// The permission mode last heard of, and when (#234).
         var mode: (value: String, at: Date)?
         var firstSeen: Date
+        /// When each subagent last started, so an older end does not stop a
+        /// teammate that took up its next message (#311).
+        var agentStarts: [String: Date] = [:]
+        /// The agent team it leads (#311).
+        var team = ClaudeTeamState()
 
         init(firstSeen: Date) { self.firstSeen = firstSeen }
 
@@ -186,6 +191,10 @@ final class ClaudeSessionEngine {
         entry.hooked = true
         // A subagent's hooks name its own mode, not the session's.
         if fact.agentID == nil, let mode = fact.mode { Self.setMode(mode, at: fact.date, in: &entry) }
+        // Which subagent asked, for a teammate's ask (#311).
+        if let agent = fact.agentID, case .permissionRequested(let asked) = fact.event {
+            entry.team.asks[asked.requestID] = agent
+        }
         if let agent = fact.agentID {
             applySubagent(fact.event, agent: agent, date: fact.date, to: &entry)
         } else {
@@ -196,7 +205,117 @@ final class ClaudeSessionEngine {
 
     /// The person answered, or the hook stopped waiting for an answer.
     func resolvePermission(requestID: String) {
-        for id in activity.keys { activity[id]?.permissions.removeAll { $0.requestID == requestID } }
+        for id in activity.keys {
+            activity[id]?.permissions.removeAll { $0.requestID == requestID }
+            activity[id]?.team.asks[requestID] = nil
+        }
+    }
+
+    // MARK: Agent teams (#311)
+
+    /// The session's agent team, as its config file reads now; none once the
+    /// file is gone, so no teammate outlives its lead.
+    func ingest(team config: ClaudeTeams.Config?, for id: String, now: Date) {
+        guard config != nil || activity[id] != nil else { return }
+        var entry = activity[id] ?? Activity(firstSeen: now)
+        if let config { entry.team.read(config, now: now) } else { entry.team = ClaudeTeamState() }
+        activity[id] = entry
+    }
+
+    /// A hook from a teammate in a pane of its own, told apart by its
+    /// process. It is never a session of its own.
+    func ingest(paneHook event: ClaudeHookFact.Event, lead: String, name: String) {
+        guard var entry = activity[lead] else { return }
+        var mate = entry.team.panes[name] ?? ClaudePaneMate()
+        switch event {
+        case .sessionStarted, .promptSubmitted:
+            mate.working = true
+            mate.failed = false
+        case .toolStarted(let tool):
+            mate.working = true
+            mate.failed = false
+            mate.activity = policy.previews ? tool.summary.map { "\(tool.name): \($0)" } ?? tool.name : nil
+        case .toolFinished: mate.working = true
+        case .stopped, .teammateIdle:
+            mate.working = false
+            mate.activity = nil
+        case .sessionEnded:
+            mate.working = false
+            mate.ended = true
+        default: break
+        }
+        entry.team.panes[name] = mate
+        // Its tool going on means its ask was answered.
+        if entry.team.workerAsk?.name == name {
+            switch event {
+            case .toolStarted, .toolFinished: entry.team.workerAsk = nil
+            default: break
+            }
+        }
+        activity[lead] = entry
+    }
+
+    /// A pane teammate's transcript ended on an API error, or went on. A
+    /// failed request fires no hook, so the error ends the turn its hooks
+    /// last told of; a later hook or line starts the next.
+    func paneFailed(lead: String, name: String, failed: Bool) {
+        guard var mate = activity[lead]?.team.panes[name], mate.failed != failed else { return }
+        mate.failed = failed
+        if failed { mate.working = false }
+        activity[lead]?.team.panes[name] = mate
+    }
+
+    /// Each teammate's state from its own hooks, its transcript, the asks
+    /// held for it and the team's files. Dates each state from when it began.
+    private static func team(_ entry: inout Activity, waiting: Bool, previews: Bool, now: Date) -> ClaudeTeam? {
+        guard entry.team.hasMembers, let config = entry.team.config else { return nil }
+        let workerAsk = waiting && entry.permissions.isEmpty ? entry.team.workerAsk : nil
+        // The registry says the lead waits a moment apart from its notice;
+        // once it no longer does, the ask was answered in its terminal.
+        if !waiting, let ask = entry.team.workerAsk, now.timeIntervalSince(ask.at) > ClaudeTeams.askSlack {
+            entry.team.workerAsk = nil
+        }
+        var members: [ClaudeTeammate] = config.members.map { member in
+            var mate = ClaudeTeammate(name: member.name, agentType: member.agentType, color: member.color,
+                                      pane: member.pane, state: .idle, since: now,
+                                      task: previews ? ClaudeTeams.task(of: entry.tasks, name: member.name) : nil)
+            if member.pane == nil {
+                let agent = entry.subagents.values.filter { ClaudeTeams.isTeammate($0, name: member.name) }
+                    .max { $0.started < $1.started }
+                let held = agent.flatMap { agent in entry.permissions.first { entry.team.asks[$0.requestID] == agent.id } }
+                if let held {
+                    mate.state = .waiting
+                    mate.requestID = held.requestID
+                    mate.asks = held.tool
+                } else if let agent {
+                    mate.state = agent.isRunning ? .working : agent.failed ? .failed : .idle
+                }
+            } else if let ask = workerAsk, ask.name == member.name {
+                mate.state = .waiting
+                mate.asks = ask.tool
+            } else if let pane = entry.team.panes[member.name] {
+                mate.state = pane.ended ? .shutDown : pane.failed ? .failed : pane.working ? .working : .idle
+                if mate.state == .working { mate.activity = pane.activity }
+            } else {
+                mate.state = member.active == true ? .working : .idle
+            }
+            return mate
+        }
+        members += entry.team.gone.values.sorted { $0.at < $1.at }.map {
+            ClaudeTeammate(name: $0.member.name, agentType: $0.member.agentType, color: $0.member.color,
+                           pane: $0.member.pane, state: .shutDown, since: now)
+        }
+        for index in members.indices {
+            let name = members[index].name
+            if let known = entry.team.states[name], known.state == members[index].state {
+                members[index].since = known.since
+            } else {
+                entry.team.states[name] = (members[index].state, now)
+            }
+        }
+        let names = Set(members.map(\.name))
+        entry.team.states = entry.team.states.filter { names.contains($0.key) }
+        return members.isEmpty ? nil : ClaudeTeam(name: config.name, members: members)
     }
 
     /// The permission mode a session was last heard in (#234).
@@ -255,8 +374,11 @@ final class ClaudeSessionEngine {
         var sessions: [ClaudeSession] = []
         var events: [ClaudeSessionEvent] = []
         for (id, record) in records {
-            let entry = activity[id] ?? Activity(firstSeen: now)
+            var entry = activity[id] ?? Activity(firstSeen: now)
             let phase = Self.phase(record: record, activity: entry, now: now)
+            let team = entry.team.hasMembers
+                ? Self.team(&entry, waiting: phase == .waitingPermission, previews: policy.previews, now: now) : nil
+            if activity[id] != nil { activity[id] = entry }
             let previous = phases[id]
             let since = previous?.phase == phase ? previous?.since ?? now : now
             let busy = { (phase: ClaudeSessionPhase) in phase.isActive || phase.isWaiting }
@@ -279,7 +401,9 @@ final class ClaudeSessionEngine {
                 default: break
                 }
             }
-            sessions.append(session(id: id, record: record, entry: entry, phase: phase, since: since))
+            var session = session(id: id, record: record, entry: entry, phase: phase, since: since)
+            session.team = team
+            sessions.append(session)
         }
         return (sessions, events)
     }
@@ -321,6 +445,8 @@ final class ClaudeSessionEngine {
            running.contains(where: { !$0.service && $0.task != nil }) || !entry.runningSubagents.isEmpty {
             return .background
         }
+        // Its team's teammates in panes of their own still at work (#311).
+        if entry.team.paneWorking { return .background }
         if let ended = entry.turnEnded, entry.completed, now.timeIntervalSince(ended) < finishedFor,
            (entry.acknowledged ?? .distantPast) < ended {
             return .finished
@@ -349,7 +475,7 @@ final class ClaudeSessionEngine {
             tokens += usage.tokens
             cost += usage.cost
         }
-        let subagents = Self.ordered(Array(entry.subagents.values)).map { agent -> ClaudeSubagent in
+        let subagents = Self.ordered(entry.subagents.values.filter { !entry.team.isMate($0) }).map { agent -> ClaudeSubagent in
             var agent = agent
             if !previews { agent.description = nil }
             return agent
@@ -417,7 +543,11 @@ final class ClaudeSessionEngine {
             } else if entry.subagents[id]?.finished.map({ $0 < date }) == true,
                       (entry.endedAgents[id] ?? .distantPast) < date {
                 entry.subagents[id]?.finished = nil
+                entry.subagents[id]?.failed = false
             }
+        case .subagentFailed(let id, let date):
+            endSubagent(id, at: date, in: &entry)
+            if entry.subagents[id]?.finished != nil { entry.subagents[id]?.failed = true }
         case .subagentEnded(let id, let date):
             endSubagent(id, at: date, in: &entry)
             for (key, job) in entry.background where job.task == id && job.ended == nil { entry.background[key]?.ended = date }
@@ -500,7 +630,10 @@ final class ClaudeSessionEngine {
 
     private func apply(_ event: ClaudeHookFact.Event, date: Date, to entry: inout Activity) {
         switch event {
-        case .sessionStarted, .other: break
+        case .sessionStarted, .other, .teammateIdle, .teamTasks: break
+        case .workerAsk(let name, let tool):
+            if Self.asks(ClaudeTeams.workerAsk) { entry.asked = date }
+            entry.team.workerAsk = (name, tool, date)
         case .sessionEnded: end(at: date, completed: false, in: &entry)
         case .promptSubmitted: begin(at: date, in: &entry)
         case .toolStarted(let tool): start(tool, in: &entry)
@@ -523,9 +656,15 @@ final class ClaudeSessionEngine {
             end(at: date, completed: true, in: &entry)
         case .subagentStarted(let id, let type):
             // The hook adds to what the transcript already told, never resets it.
+            entry.agentStarts[id] = max(entry.agentStarts[id] ?? date, date)
             if var known = entry.subagents[id] {
                 known.started = min(known.started, date)
                 if known.type == ClaudeSubagent.untyped, !type.isEmpty { known.type = type }
+                // A teammate takes up its next message under the same id.
+                if let finished = known.finished, finished < date {
+                    known.finished = nil
+                    known.failed = false
+                }
                 entry.subagents[id] = known
             } else {
                 entry.subagents[id] = ClaudeSubagent(id: id, type: type.isEmpty ? ClaudeSubagent.untyped : type, started: date)
@@ -559,6 +698,8 @@ final class ClaudeSessionEngine {
 
     /// A subagent known to have run ends; one not seen yet ends as soon as it is.
     private func endSubagent(_ id: String, at date: Date, in entry: inout Activity) {
+        // An end older than its latest start is the run before's.
+        if let started = entry.agentStarts[id], started > date { return }
         entry.endedAgents[id] = max(entry.endedAgents[id] ?? date, date)
         guard let known = entry.subagents[id] else { return }
         entry.subagents[id]?.finished = max(known.finished ?? date, date, known.started)

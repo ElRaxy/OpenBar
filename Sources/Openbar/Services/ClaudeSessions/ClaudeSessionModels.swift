@@ -509,6 +509,8 @@ struct ClaudeSubagent: Equatable, Identifiable {
     var finished: Date?
     /// The color its definition gives it in Claude Code, as written there.
     var color: String? = nil
+    /// Its last turn stopped on an API error (#311: a teammate that failed).
+    var failed = false
 
     var isRunning: Bool { finished == nil }
 }
@@ -529,13 +531,18 @@ struct ClaudeTaskProgress: Equatable {
     /// A list from its items as the agent states them: (title, the words
     /// for it under way, state). `current` comes from the first under way.
     static func from(_ items: [(String, String, ClaudeTaskItem.State)], previews: Bool) -> ClaudeTaskProgress? {
+        from(owned: items.map { ($0.0, $0.1, $0.2, nil) }, previews: previews)
+    }
+
+    /// The same, each task with the teammate that took it (#311).
+    static func from(owned items: [(String, String, ClaudeTaskItem.State, String?)], previews: Bool) -> ClaudeTaskProgress? {
         guard !items.isEmpty else { return nil }
         var progress = ClaudeTaskProgress(done: items.filter { $0.2 == .done }.count, total: items.count)
         guard previews else { return progress }
         if let under = items.first(where: { $0.2 == .current }) {
             progress.current = under.1.isEmpty ? under.0 : under.1
         }
-        progress.items = items.map { ClaudeTaskItem(title: $0.0, state: $0.2) }
+        progress.items = items.map { ClaudeTaskItem(title: $0.0, state: $0.2, owner: $0.3) }
         return progress
     }
 
@@ -550,6 +557,8 @@ struct ClaudeTaskItem: Equatable {
     enum State: Equatable { case done, current, pending }
     var title: String
     var state: State
+    /// The teammate that took it, in an agent team (#311).
+    var owner: String? = nil
 
     /// A status as Claude Code and Codex write it.
     static func state(_ status: String) -> State {
@@ -713,6 +722,8 @@ struct ClaudeSession: Equatable, Identifiable {
     var autoMode = false
     /// The Claude app runs it, in its Code tab or Cowork, not a terminal (#246).
     var origin: ClaudeSessionOrigin? = nil
+    /// The agent team it leads, with its teammates (#311).
+    var team: ClaudeTeam? = nil
     /// The editor whose own panel runs it, by its short name ("VS Code"):
     /// Cline's extension, which asks and takes replies there (#241).
     var editor: String? = nil
@@ -868,6 +879,8 @@ enum ClaudeTranscriptFact: Equatable {
     case usage(key: String, tokens: AgentTokens, cost: Double)
     case subagentActivity(id: String, at: Date)
     case subagentEnded(id: String, at: Date)
+    /// A subagent's transcript ended on an API error: a teammate that failed (#311).
+    case subagentFailed(id: String, at: Date)
     /// A command the model left running in the background, or a subagent it
     /// sent there; a service, like a dev server or an emulator, is meant to
     /// keep running.
@@ -901,6 +914,13 @@ struct ClaudeHookFact: Equatable {
         case stopped(lastText: String?)
         case subagentStarted(id: String, type: String)
         case subagentStopped(id: String)
+        /// A pane teammate's ask waits in the lead's terminal: the lead's
+        /// notice names it ("researcher needs permission for Bash", #311).
+        case workerAsk(name: String, tool: String)
+        /// An agent team's teammate went to rest (#311).
+        case teammateIdle(name: String)
+        /// A task of an agent team's list was made or done (#311).
+        case teamTasks
         case other(String)
     }
 

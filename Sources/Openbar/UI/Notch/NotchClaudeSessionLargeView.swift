@@ -369,7 +369,10 @@ struct NotchClaudeSessionLargeView: View {
                     .foregroundStyle(.white.opacity(0.95))
                     .textSelection(.enabled)
             }
-            if let tasks = session.tasks { tasksRow(tasks) }
+            // A team lists its teammates and its tasks with who took each (#311).
+            if NotchClaudeTeam.team(session) != nil {
+                NotchTeamSection(session: session, text: text, now: now, large: true)
+            } else if let tasks = session.tasks { tasksRow(tasks) }
             if !session.timeline.isEmpty {
                 let tools = Array(session.timeline.reversed())
                 fold(text.recentTools, count: tools.count, expanded: $allTools) {

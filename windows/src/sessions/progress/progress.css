@@ -2,11 +2,12 @@
 /* Task progress, model label and the away card (#215). */
 
 /* ---------- Row: ring round the Clawd ---------- */
+/* Clear of the row's edge, and of the border a waiting row gets. */
 .s-avatar .p-avatar-ring {
   position: absolute;
-  inset: -6px -5px;
-  width: calc(100% + 10px);
-  height: calc(100% + 12px);
+  inset: -4px -3px;
+  width: calc(100% + 6px);
+  height: calc(100% + 8px);
   overflow: visible;
   pointer-events: none;
 }

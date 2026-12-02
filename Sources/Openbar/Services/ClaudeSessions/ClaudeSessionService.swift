@@ -152,6 +152,12 @@ final class ClaudeSessionService: ObservableObject {
     private var readers: [String: (cursor: AgentLogCursor, reader: ClaudeTranscriptReader)] = [:]
     private var subagentMeta: Set<String> = []
     private var taskStamps: [String: Date] = [:]
+    /// Each lead's team config file as last read: nil once it is gone (#311).
+    private var teamStamps: [String: Date?] = [:]
+    /// Hook sessions that are teammates in panes of their own, by their process (#311).
+    private var paneLinks: [String: ClaudePaneLink] = [:]
+    /// Hook sessions looked at this tick that are not, until the next tick.
+    private var notPanes: Set<String> = []
     private var hosts: [Int32: ClaudeSessionHost] = [:]
     private var published: [ClaudeSession] = []
     private var lastRecords: [Int32: ClaudeSessionRecord] = [:]
@@ -1901,11 +1907,14 @@ final class ClaudeSessionService: ObservableObject {
             // Only a permission waits for an answer; every other hook is let
             // go here, so a long read on the session queue never holds it.
             let delivered = Date()
+            // The hook's own process and the shell running it end once let
+            // go; the `claude` above them is read later (#311).
+            let chain = ClaudePaneLink.ancestry(of: connection.peer)
             let envelope = AgentHookMessage.isEnvelope(payload)
             if envelope ? !AgentHookMessage.waits(payload) : !ClaudeHookMessage.isPermissionRequest(payload) {
                 connection.finish()
             }
-            self?.queue.async { self?.receive(payload, from: connection, at: delivered) }
+            self?.queue.async { self?.receive(payload, from: connection, at: delivered, chain: chain) }
         }
         server = created.start() ? created : nil
         if server == nil {
@@ -1916,7 +1925,7 @@ final class ClaudeSessionService: ObservableObject {
     }
 
     /// One hook event, on the queue.
-    private func receive(_ payload: Data, from connection: ClaudeHookServer.Connection, at now: Date) {
+    private func receive(_ payload: Data, from connection: ClaudeHookServer.Connection, at now: Date, chain: [Int32] = []) {
         // A hook that arrived as the section stopped goes back to the terminal.
         guard timer != nil else { return connection.finish() }
         if AgentHookMessage.isEnvelope(payload) { return receiveAgent(payload, from: connection, at: now) }
@@ -1940,6 +1949,20 @@ final class ClaudeSessionService: ObservableObject {
         }
         if !remote, let transcript = message.transcript, !transcript.isEmpty { transcripts[message.fact.sessionID] = transcript }
         let session = message.fact.sessionID
+        // A teammate in a pane of its own keeps no registry record: its hooks
+        // tell its lead's team how it is, and it is never a row (#311).
+        if !remote, engine.record(session) == nil, let link = paneLink(session, chain: chain) {
+            connection.finish()
+            if let transcript = message.transcript, !transcript.isEmpty { paneLinks[session]?.transcript = transcript }
+            engine.ingest(paneHook: message.fact.event, lead: link.lead, name: link.name)
+            if case .teamTasks = message.fact.event { taskStamps[link.lead] = nil }
+            publish(now: now)
+            return
+        }
+        switch message.fact.event {
+        case .teamTasks, .teammateIdle: taskStamps[session] = nil
+        default: break
+        }
         if message.isPermissionRequest, hiddenSession(session, cwd: nil, remote: remote) {
             // A hidden session's ask goes back to Claude Code's own prompt:
             // the hook is let go unanswered, and nothing waits on the island (#310).
@@ -2494,6 +2517,51 @@ final class ClaudeSessionService: ObservableObject {
         openHostFocus(session, completion: completion)
     }
 
+    /// An agent team's teammate in a pane of its own, as a session the hosts
+    /// can reach: its lead's row with the teammate's process (#311).
+    private func teammateTarget(_ name: String, of lead: ClaudeSession) -> ClaudeSession? {
+        guard let link = paneLinks.values.first(where: { $0.lead == lead.id && $0.name == name }),
+              kill(link.pid, 0) == 0 else { return nil }
+        var target = lead
+        target.pid = link.pid
+        target.host = ClaudeSessionHosts.host(of: link.pid)
+        target.waitingFor = nil
+        target.phase = .idle
+        return target
+    }
+
+    /// Shows a teammate's own pane; one inside its lead shows the lead (#311).
+    func openTeammate(_ name: String, of lead: ClaudeSession, completion: @escaping (ClaudeHostOpen) -> Void) {
+        queue.async { [self] in
+            guard let target = teammateTarget(name, of: lead) else {
+                return DispatchQueue.main.async { self.openHost(lead, completion: completion) }
+            }
+            let homes = ClaudeSessionRegistryReader.homes(home)
+            actions.async {
+                let result = ClaudeHostFocus.open(target, homes: homes)
+                DispatchQueue.main.async { completion(result) }
+            }
+        }
+    }
+
+    /// Types a reply into a teammate's own pane (#311). Its asks wait in the
+    /// lead's terminal, never its own, so it takes one at any time.
+    func sendTeammate(_ text: String, to name: String, of lead: ClaudeSession,
+                      completion: @escaping (SendFailure?) -> Void) {
+        let reply = NotchClaudeSessionsSupport.reply(text) ?? ""
+        guard !reply.isEmpty else { return completion(.unreachable) }
+        queue.async { [self] in
+            guard let target = teammateTarget(name, of: lead) else {
+                return DispatchQueue.main.async { completion(.unreachable) }
+            }
+            let bridge = ClaudeTerminalBridge.folder(home: home)
+            actions.async {
+                let failure = ClaudeTerminalReply.send(reply, to: target, bridge: bridge)
+                DispatchQueue.main.async { completion(failure) }
+            }
+        }
+    }
+
     private func openHostFocus(_ session: ClaudeSession, completion: @escaping (ClaudeHostOpen) -> Void) {
         let homes = ClaudeSessionRegistryReader.homes(home)
         let terminal = ClaudeTerminalLauncher.preferred(from: sessions)
@@ -2775,6 +2843,8 @@ final class ClaudeSessionService: ObservableObject {
         let ids = Set(records.map(\.sessionID))
         readers = readers.filter { ids.contains(sessionID(ofReader: $0.key)) }
         for record in records where record.host.remoteAlias == nil {
+            // The team it leads, every tick while it has one (#311).
+            if sideFiles || teamStamps[record.sessionID].map({ $0 != nil }) == true { readTeam(record.sessionID, now: now) }
             guard let transcript = transcript(for: record) else { continue }
             read(transcript, session: record.sessionID, now: now)
             if sideFiles {
@@ -2782,6 +2852,7 @@ final class ClaudeSessionService: ObservableObject {
                 readTasks(record.sessionID, now: now)
             }
         }
+        readPaneMates(leads: ids)
         transcripts = transcripts.filter { ids.contains($0.key) }
         readCowork(now: now)
         readCline(now: now)
@@ -2979,9 +3050,61 @@ final class ClaudeSessionService: ObservableObject {
         }
     }
 
+    /// The agent team a session leads, from its config file; none once the
+    /// file is gone (#311).
+    private func readTeam(_ session: String, now: Date) {
+        let found = ClaudeSessionRegistryReader.homes(home).lazy
+            .map { ClaudeTeams.configURL(claude: $0, sessionID: session) }
+            .compactMap { url -> (URL, Date)? in
+                (try? FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate] as? Date).map { (url, $0) }
+            }
+            .first
+        let stamp = found?.1
+        if let known = teamStamps[session], known == stamp { return }
+        teamStamps[session] = stamp
+        let config = found.flatMap { url, _ -> ClaudeTeams.Config? in
+            guard let data = FileManager.default.contents(atPath: url.path), data.count <= 256 * 1024 else { return nil }
+            return ClaudeTeams.config(data, sessionID: session)
+        }
+        engine.ingest(team: config, for: session, now: now)
+    }
+
+    /// Pane teammates' transcripts: one that ended on an API error failed
+    /// (#311). Links of leads no longer listed are let go.
+    private func readPaneMates(leads: Set<String>) {
+        notPanes = []
+        teamStamps = teamStamps.filter { leads.contains($0.key) }
+        paneLinks = paneLinks.filter { leads.contains($0.value.lead) }
+        for link in paneLinks.values {
+            guard let transcript = link.transcript else { continue }
+            engine.paneFailed(lead: link.lead, name: link.name, failed: ClaudeTeams.endsOnError(URL(fileURLWithPath: transcript)))
+        }
+    }
+
+    /// The pane teammate a hook comes from, by the `claude` process that ran
+    /// it: started with `--parent-session-id` and `--agent-name` (#311).
+    private func paneLink(_ session: String, chain: [Int32]) -> ClaudePaneLink? {
+        if let known = paneLinks[session] { return known }
+        guard !chain.isEmpty, !notPanes.contains(session) else { return nil }
+        for pid in chain {
+            if let args = ClaudeTeams.paneArgs(AgentAider.arguments(of: pid)) {
+                let link = ClaudePaneLink(lead: args.leadSession, name: args.name, pid: pid)
+                paneLinks[session] = link
+                return link
+            }
+        }
+        notPanes.insert(session)
+        return nil
+    }
+
     private func readTasks(_ session: String, now: Date) {
-        for home in ClaudeSessionRegistryReader.homes(home) {
-            let folder = home.appending(path: "tasks/\(session)", directoryHint: .isDirectory).path
+        // With agent teams on, the list sits under the team's name (#311).
+        let folders = ClaudeSessionRegistryReader.homes(home).flatMap { home in
+            [home.appending(path: "tasks/\(session)", directoryHint: .isDirectory),
+             ClaudeTeams.tasksFolder(claude: home, sessionID: session)]
+        }
+        for url in folders {
+            let folder = url.path
             guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder) else { continue }
             let files = names.filter { $0.hasSuffix(".json") }.map { (folder as NSString).appendingPathComponent($0) }
             let stamp = files.compactMap { try? FileManager.default.attributesOfItem(atPath: $0)[.modificationDate] as? Date }.max()
@@ -3809,5 +3932,26 @@ extension ClaudeSessionService {
             }
         }
         after(allowed ? 7 : 2.5) { [self] in sample = nil }
+    }
+}
+
+
+/// A hook session that is a teammate in a pane of its own (#311).
+struct ClaudePaneLink: Equatable {
+    var lead: String
+    var name: String
+    /// Its `claude` process, which Open and Reply reach.
+    var pid: Int32
+    var transcript: String?
+
+    /// A hook's process and the ones above it, read while it still waits.
+    static func ancestry(of peer: pid_t) -> [Int32] {
+        var chain: [Int32] = []
+        var pid: Int32? = peer > 0 ? peer : nil
+        while let current = pid, chain.count < 5 {
+            chain.append(current)
+            pid = AgentHookProcess.parent(of: current)
+        }
+        return chain
     }
 }
