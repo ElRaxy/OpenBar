@@ -50,6 +50,7 @@ mod power_saver;
 mod prefs;
 mod recorder;
 mod rss;
+mod weather;
 mod scratchpad;
 mod session_lock;
 mod session_quiet;
@@ -544,6 +545,7 @@ pub fn run() {
             agent_usage::agents_claude_account_refresh,
             agent_usage::agents_codex_discover,
             agent_usage::agents_codex_choose_folder,
+            weather::weather_location,
             rss::rss_snapshot,
             rss::rss_set_active,
             rss::rss_refresh,

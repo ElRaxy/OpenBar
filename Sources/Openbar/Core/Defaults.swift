@@ -874,6 +874,10 @@ enum DefaultsKey {
     // Watch: any part of any window read live in the island.
     static let notchWatchEnabled = "notchWatchEnabled"
     /// RSS (#339): off until the person turns it on; the feeds and posts live in Application Support.
+    static let notchWeatherEnabled = "notchWeatherEnabled"
+    static let notchWeatherPlace = "notchWeatherPlace"
+    static let notchWeatherUnit = "notchWeatherUnit"
+    static let notchWeatherClock = "notchWeatherClock"
     static let notchRSSEnabled = "notchRSSEnabled"
     /// Minutes between checks: 15, 30 or 60.
     static let notchRSSInterval = "notchRSSInterval"
@@ -1756,6 +1760,9 @@ enum Defaults {
         DefaultsKey.notchQueueEnabled: true,
         DefaultsKey.notchDownloadsEnabled: true,
         DefaultsKey.notchWatchEnabled: true,
+        DefaultsKey.notchWeatherEnabled: false,
+        DefaultsKey.notchWeatherUnit: "system",
+        DefaultsKey.notchWeatherClock: "system",
         DefaultsKey.notchRSSEnabled: false,
         DefaultsKey.notchRSSInterval: NotchRSSInterval.default.rawValue,
         DefaultsKey.notchWatchSound: true,

@@ -39,6 +39,7 @@
     </Application>
   </Applications>
   <Capabilities>
+    <DeviceCapability Name="location" />
     <uap:Capability Name="appointments" />
     <uap3:Capability Name="userNotificationListener" />
     <rescap:Capability Name="runFullTrust" />

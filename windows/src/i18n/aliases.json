@@ -16,6 +16,7 @@
   "module.agents": "notchAgents.title",
   "module.sessions": "notchClaudeSessions.title",
   "module.watch": "notchWatch.title",
+  "module.weather": "windows.weather.title",
   "module.rss": "windows.rss.title",
   "island.sections": "s.panelFooterSections",
   "island.settings": "s.panelSettings",

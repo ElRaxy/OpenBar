@@ -7,7 +7,7 @@ import Foundation
 import CoreGraphics
 
 enum NotchModule: String, CaseIterable, Identifiable {
-    case controls, mixer, music, clipboard, captures, files, system, tools, calendar, notifications, timer, camera, downloads, scratchpad, agents, sessions, watch, rss
+    case controls, mixer, music, clipboard, captures, files, system, tools, calendar, notifications, timer, camera, downloads, scratchpad, agents, sessions, watch, rss, weather
     var id: String { rawValue }
 
     var symbol: String {
@@ -32,6 +32,7 @@ enum NotchModule: String, CaseIterable, Identifiable {
         case .agents: return "sparkles"
         case .sessions: return OpenbarSymbol.agentFace
         case .watch: return "eye"
+        case .weather: return "cloud.sun"
         case .rss: return "dot.radiowaves.up.forward"
         }
     }
@@ -56,13 +57,14 @@ enum NotchModule: String, CaseIterable, Identifiable {
         case .agents: return "g"
         case .sessions: return "l"
         case .watch: return "o"
+        case .weather: return "h"
         case .rss: return "e"
         }
     }
 
     func isAvailable(in defaults: UserDefaults = .standard) -> Bool {
         switch self {
-        case .controls, .music, .rss: return true
+        case .controls, .music, .rss, .weather: return true
         case .timer: return AppFeature.notchTimer.isAvailable(in: defaults)
         case .camera: return AppFeature.cameraPreview.isAvailable(in: defaults)
         case .downloads: return AppFeature.notchDownloads.isAvailable(in: defaults)
@@ -2002,6 +2004,7 @@ enum NotchSupport {
                 && ($0 != .sessions || NotchClaudeSessionsSupport.placement(in: defaults).inIsland)
                 && ($0 != .watch || defaults.bool(forKey: DefaultsKey.notchWatchEnabled))
                 && ($0 != .rss || defaults.bool(forKey: DefaultsKey.notchRSSEnabled))
+                && ($0 != .weather || defaults.bool(forKey: DefaultsKey.notchWeatherEnabled))
         }
     }
 
@@ -2990,7 +2993,7 @@ struct NotchGeometry: Equatable {
                 // Only the cards a person chose; a short set leaves a short island.
                 contentHeight = min(budget, agentsHeight.map { $0 > 0 ? $0 : NotchLayout.emptyHeight } ?? budget)
             // Lists and previews fill the chosen content budget.
-            case .mixer, .calendar, .clipboard, .captures, .files, .notifications, .downloads, .camera, .scratchpad, .sessions, .watch, .rss:
+            case .mixer, .calendar, .clipboard, .captures, .files, .notifications, .downloads, .camera, .scratchpad, .sessions, .watch, .rss, .weather:
                 contentHeight = budget
             }
         }

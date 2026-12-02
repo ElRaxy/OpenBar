@@ -60,6 +60,7 @@ import "../files/register";
 import "../agents/register";
 import "../watch/register";
 import "../rss/register";
+import "../weather/register";
 import "../screenshot-preview/register";
 import { startMascot } from "../mascot/register";
 import { subscribeVoiceShortcut, watchVoice } from "../sessions/voice";

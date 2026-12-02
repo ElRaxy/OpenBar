@@ -7,6 +7,7 @@
 import {
   Bell,
   Calendar,
+  CloudSun,
   CircleArrowDown,
   ClipboardList,
   Eye,
@@ -44,7 +45,8 @@ export type ModuleId =
   | "agents"
   | "sessions"
   | "watch"
-  | "rss";
+  | "rss"
+  | "weather";
 
 /** How a page meets the top of the island (NotchPageTop). */
 export type PageTop = "row" | "wrapsCamera" | "none";
@@ -79,6 +81,7 @@ export const MODULES: readonly ModuleInfo[] = [
   { id: "agents", icon: Sparkles, shortcutKey: "g", pageTop: "row" },
   { id: "sessions", icon: AgentFace, shortcutKey: "l", pageTop: "row" },
   { id: "watch", icon: Eye, shortcutKey: "o", pageTop: "row" },
+  { id: "weather", icon: CloudSun, shortcutKey: "h", tint: "#64d2ff", pageTop: "row" },
   { id: "rss", icon: Rss, shortcutKey: "e", tint: "#ff9500", pageTop: "row" },
 ];
 
