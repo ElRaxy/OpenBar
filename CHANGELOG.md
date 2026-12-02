@@ -6,12 +6,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [3.10.0] - 2026-12-02
+
+Windows 1.7.0 and Linux 1.5.0 ship the same changes.
+
 ### Added
 
 - Goose (`goose session`, `goose run`, its desktop app and `goose acp`) joins the Sessions list on Mac, Windows and Linux, with its own mark, color, pixel figure and switch, and its mark joins the closed island's stack (#313). Nothing is added to Goose: the island reads the session store Goose keeps for itself. The CLI's approvals (Allow, Always, Deny) are answered from the island by keys in its terminal, and replies go the same way; the app's and editors' rows show when Goose waits on you and open it.
 - Aider joins the Sessions list on Mac, Windows and Linux, with its own mark, color, pixel figure and switch, and its mark joins the closed island's stack (#314). Nothing is added to Aider, which has no hooks: the island finds `aider` by its process and reads its chat history and its terminal. Its yes/no questions ("Run shell command?", "Create new file?", …) are answered from the island by their letter where the island can read the question off its terminal's screen (Terminal, iTerm2, tmux, WezTerm, kitty, a Windows console); elsewhere the row says to answer in Aider. Replies are typed into its terminal.
 - Amp (`amp`, and the runners that serve its web and app threads) joins the Sessions list on Mac, Windows and Linux, with its own mark, color, pixel figure and switch, and its mark joins the closed island's stack (#312). A plugin of the island's own goes into `~/.config/amp/plugins`. Threads show their prompt, tools, model and last reply, replies go straight into the thread, and when Amp waits for an approval the row says so and Open takes you there.
 - OpenClaw (`openclaw tui`, its Control UI and chat apps) joins the Sessions list on Mac, Windows and Linux, with its own mark, color, pixel figure and switch, and its mark joins the closed island's stack (#316). A plugin of the island's own goes into its gateway, turned on in `openclaw.json` next to your own settings. Once OpenClaw's exec approvals are on, Allow, Always and Deny answer them from the island, and replies go straight into the session.
+- Taskbar mode on Windows and Linux (#336). Settings › General › Show Openbar as: Island or Taskbar. In the taskbar, Openbar is a small widget in free space (far left, left or right of the apps, or far right, with a shift of up to 400 px) that shows waiting and working sessions, music and other live activity, with the taskbar's own light or dark look. Click it to pick an activity, and click again to open its page in a panel above the taskbar; right-click for the menu, with Show as island. On Windows it reads the taskbar's buttons through UI Automation and never touches Explorer. On Linux it works on KDE Plasma and XFCE panels under X11; GNOME and Wayland say why it's unavailable.
+- The island on the left or right screen edge, on Mac, Windows and Linux (#364). Closed, it stands upright and shows one pixel figure per session, stacked down the middle and moving with what the session does: a waiting one glows amber, a finished one gets a green dot, and more than three show as +n. Music, the timer, the calendar and AI Agents fit the same upright strip, and nothing gets closer than 6 px to its outline whatever Notch fit or Capsule fit says. Settings › Layout › Agent figures: Moving, Still or Off. On the Mac, Settings › Dynamic Island › Layout › Position is Top, Left or Right, you can drag the island along the edge, and pages open out of it.
+- Agents' replies are formatted as Markdown on the Mac session page (#363): headings, numbered and nested lists, task boxes, quotes, code blocks, tables and rules, in the conversation and in the last reply, with no switch. Windows and Linux already formatted them and now use the same colours.
+
+### Changed
+
+- The AI Agents page's usage cards are redesigned on Mac, Windows and Linux (#361): a ring for the first window with a slowly turning sphere of dots and the share in large type, then each limit with its renewal time, a thicker bar and how much is used or left. The cards come in one after another and the rings and bars fill from empty; with Reduce Motion on, nothing moves.
+- Windows and Linux: on a left or right edge, a notice such as a track change is a card that wraps to two lines, instead of one long line sticking out of the edge (#360). Settings › Layout's preview also draws the taskbar, the top bar or the dock.
 
 ## [3.9.0] - 2026-12-01
 
