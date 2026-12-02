@@ -208,6 +208,8 @@ export type Provider =
   | "goose"
   /** Aider, read from its process, its terminal and its chat history; nothing is installed into it (#314). */
   | "aider"
+  /** Sourcegraph's Amp (amp and the runners that serve its web and app threads), heard through a plugin of the island's own in its plugins folder, which takes replies; its approvals are answered in Amp (#312). */
+  | "amp"
   /** A tool with Claude Code style hooks added on the Hooks page (#236): never one of the named agents. */
   | "custom";
 
@@ -234,6 +236,7 @@ export const PROVIDERS: readonly Provider[] = [
   "openclaw",
   "goose",
   "aider",
+  "amp",
 ];
 
 /** The agents that report through the island's hooks or plugin
@@ -258,6 +261,7 @@ export const HOOK_AGENTS = [
   "openclaw",
   "goose",
   "aider",
+  "amp",
 ] as const;
 export type HookAgent = (typeof HOOK_AGENTS)[number];
 
@@ -284,6 +288,7 @@ export const SHORT_NAMES: Readonly<Record<Provider, string>> = {
   openclaw: "OpenClaw",
   goose: "Goose",
   aider: "Aider",
+  amp: "Amp",
   custom: "Other tool",
 };
 
@@ -337,6 +342,7 @@ export const PROVIDER_NAMES: Readonly<Record<Provider, string>> = {
   openclaw: "OpenClaw",
   goose: "Goose",
   aider: "Aider",
+  amp: "Amp",
   custom: "Other tool",
 };
 
@@ -502,6 +508,7 @@ export interface Counts {
   workingOpenclaw?: number;
   workingGoose?: number;
   workingAider?: number;
+  workingAmp?: number;
   /** Of `working`, the tools added on the Hooks page (#236). */
   workingCustom?: number;
   waiting: number;
@@ -594,6 +601,7 @@ export function workingOf(counts: Counts, provider: Provider): number {
     openclaw: counts.workingOpenclaw ?? 0,
     goose: counts.workingGoose ?? 0,
     aider: counts.workingAider ?? 0,
+    amp: counts.workingAmp ?? 0,
     custom: counts.workingCustom ?? 0,
   };
   if (provider === "claude") {

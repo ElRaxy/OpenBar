@@ -1570,13 +1570,14 @@ impl Service {
                     let kind = host
                         .map(|l| host_kind(&l.host))
                         .unwrap_or(HostKind::Unknown);
-                    // OpenCode and Pi take replies through their plugin; Cursor's and
+                    // OpenCode, Pi, OpenClaw and Amp take replies through their plugin; Cursor's and
                     // Antigravity's apps keep their own chat, so only `cursor-agent`
                     // and `agy` in a terminal take one.
                     let accepts = match entry.provider {
                         models::Provider::Opencode
                         | models::Provider::Pi
-                        | models::Provider::Openclaw => true,
+                        | models::Provider::Openclaw
+                        | models::Provider::Amp => true,
                         // Cline's extension takes a reply only in its own panel;
                         // a session its hub runs takes one through the hub (#241).
                         models::Provider::Cline

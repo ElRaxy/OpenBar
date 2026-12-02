@@ -1013,6 +1013,7 @@ enum AgentCLI {
         case .openclaw: return "openclaw"
         case .goose: return "goose"
         case .aider: return "aider"
+        case .amp: return "amp"
         case .claude, .codex, .custom: return nil
         }
     }
@@ -1021,15 +1022,18 @@ enum AgentCLI {
     /// ZCode's terminal UI takes none (`--prompt` runs headless, without
     /// asking anything), so it is found and connected but not offered there.
     /// Kimi Code's takes none either (`--prompt` runs headless too), nor
-    /// Aider's (`--message` sends it and quits).
-    static func startsWithPrompt(_ provider: ClaudeSessionProvider) -> Bool { provider != .zcode && provider != .kimi && provider != .aider }
+    /// Aider's (`--message` sends it and quits), nor Amp's (`-x` runs
+    /// headless; a prompt on its input leaves no terminal).
+    static func startsWithPrompt(_ provider: ClaudeSessionProvider) -> Bool {
+        provider != .zcode && provider != .kimi && provider != .aider && provider != .amp
+    }
 
     /// The command on the person's `PATH`, then where its installers put it.
     static func locate(_ provider: ClaudeSessionProvider, path: String?, home: URL,
                        isExecutable: (String) -> Bool = FileManager.default.isExecutableFile(atPath:)) -> String? {
         guard let command = command(provider) else { return nil }
         let onPath = (path ?? "").split(separator: ":").map { "\($0)/\(command)" }
-        let usual = [".local/bin", ".npm-global/bin", ".bun/bin", ".volta/bin", ".opencode/bin", ".cursor/bin", ".grok/bin", ".kimi-code/bin"]
+        let usual = [".local/bin", ".npm-global/bin", ".bun/bin", ".volta/bin", ".opencode/bin", ".cursor/bin", ".grok/bin", ".kimi-code/bin", ".amp/bin"]
             .map { home.appending(path: "\($0)/\(command)").path }
             + ["/opt/homebrew/bin/\(command)", "/usr/local/bin/\(command)"]
         return (onPath + usual).first(where: isExecutable)
@@ -1062,7 +1066,7 @@ enum AgentCLI {
         case .openclaw: return ["tui", "--message", prompt]
         // `goose run -s` stays in its terminal UI once the first turn is done.
         case .goose: return ["run", "-s", "-t", prompt]
-        case .zcode, .kimi, .aider, .claude, .codex, .custom: return []
+        case .zcode, .kimi, .aider, .amp, .claude, .codex, .custom: return []
         }
     }
 }

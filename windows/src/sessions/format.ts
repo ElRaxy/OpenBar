@@ -57,6 +57,8 @@ export const OPENCLAW_TINT = "#FF4D4D";
 export const GOOSE_TINT = "#CCED4A";
 /** Aider's spring green, the one its "a" glows in: brighter and greener than Cline's sea green. */
 export const AIDER_TINT = "#00FF9B";
+/** Amp's coral, the one of its mark: softer than OpenClaw's red, redder than Droid's tangerine. */
+export const AMP_TINT = "#F56B54";
 
 const PROVIDER_TINTS: Readonly<Record<Provider, string>> = {
   claude: CLAUDE_TINT,
@@ -80,6 +82,7 @@ const PROVIDER_TINTS: Readonly<Record<Provider, string>> = {
   openclaw: OPENCLAW_TINT,
   goose: GOOSE_TINT,
   aider: AIDER_TINT,
+  amp: AMP_TINT,
   // A tool added by hand has no color of its own (#236).
   custom: CURSOR_TINT,
 };

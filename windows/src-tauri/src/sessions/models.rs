@@ -870,6 +870,7 @@ pub struct SessionCounts {
     pub working_droid: i64,
     pub working_kiro: i64,
     pub working_openclaw: i64,
+    pub working_amp: i64,
     pub working_cline: i64,
     pub working_kimi: i64,
     pub working_goose: i64,
@@ -914,6 +915,7 @@ impl SessionCounts {
                     Provider::Openclaw => counts.working_openclaw += 1,
                     Provider::Goose => counts.working_goose += 1,
                     Provider::Aider => counts.working_aider += 1,
+                    Provider::Amp => counts.working_amp += 1,
                     Provider::Custom => counts.working_custom += 1,
                     Provider::Claude => {}
                 }
@@ -989,6 +991,10 @@ pub enum Provider {
     /// terminal and its chat history; its yes/no questions take keys in its
     /// terminal where the island can read its screen (#314).
     Aider,
+    /// Sourcegraph's Amp (`amp`, its terminal UI and the runners that serve
+    /// its web and app threads), heard through a plugin of the island's own
+    /// in its plugins folder, which also sends replies (#312).
+    Amp,
     /// A tool with Claude Code style hooks the person added on the Hooks
     /// page (#236), shown with a plain mark and its own name.
     Custom,

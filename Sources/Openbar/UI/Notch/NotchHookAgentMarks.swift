@@ -4,12 +4,12 @@
 import SwiftUI
 
 /// The makers' own marks of Gemini CLI, GitHub Copilot, OpenCode, Cursor,
-/// Pi, Mistral Vibe, Devin CLI, Google Antigravity, Grok CLI, ZCode, Hermes, Qwen Code, Factory Droid, Cline, Kimi Code, Kiro CLI, OpenClaw, Goose and Aider, drawn by the app from
+/// Pi, Mistral Vibe, Devin CLI, Google Antigravity, Grok CLI, ZCode, Hermes, Qwen Code, Factory Droid, Cline, Kimi Code, Kiro CLI, OpenClaw, Goose, Aider and Amp, drawn by the app from
 /// the same paths the Windows island uses, so a session reads as its
 /// agent's whether that agent's app is on the Mac or not. Paths from
 /// @lobehub/icons-static-svg (MIT), Pi's colors from pi.dev's own logo; the
 /// marks belong to Google, GitHub, OpenCode, Anysphere, Earendil, Mistral AI,
-/// Cognition, xAI, Z.ai, Nous Research, Alibaba, Factory, Cline Bot, Moonshot AI, OpenClaw, Block and Aider AI and only name whose session it is; ZCode's comes from
+/// Cognition, xAI, Z.ai, Nous Research, Alibaba, Factory, Cline Bot, Moonshot AI, OpenClaw, Block, Aider AI and Sourcegraph and only name whose session it is; ZCode's comes from
 /// its own open-source app (zai-org/ZCode, Apache-2.0), Factory's from its site's icon
 /// (factory.com/icon.svg), Kimi Code's from its repository (MoonshotAI/kimi-code, MIT), Aider's pixel "a" redrawn from its site's icon (Aider-AI/aider, Apache-2.0). Gemini CLI's keeps its
 /// gradient, Antigravity's arch Google's four colors across it, and Pi's,
@@ -130,6 +130,11 @@ enum NotchHookAgentMarkPaths {
     static let openclawClaws = "M3.56 9.953C.396 8.898-.66 11.008.396 13.118c1.055 2.11 3.164 1.055 4.22-1.055.632-1.477 0-2.11-1.056-2.11zM20.44 9.953c3.164-1.055 4.22 1.055 3.164 3.165-1.055 2.11-3.164 1.055-4.22-1.055-.632-1.477 0-2.11 1.056-2.11z"
     static let openclawFeelers = "M5.507 1.875c.476-.285 1.036-.233 1.615.037.577.27 1.223.774 1.937 1.488a.316.316 0 01-.447.447c-.693-.693-1.279-1.138-1.757-1.361-.475-.222-.795-.205-1.022-.069a.317.317 0 01-.326-.542zM16.877 1.913c.58-.27 1.14-.323 1.616-.038a.317.317 0 01-.326.542c-.227-.136-.547-.153-1.022.069-.478.223-1.064.668-1.756 1.361a.316.316 0 11-.448-.447c.714-.714 1.36-1.218 1.936-1.487z"
     static let openclawEyes = "M8.835 9.109a1.266 1.266 0 100-2.532 1.266 1.266 0 000 2.532zM15.165 9.109a1.266 1.266 0 100-2.532 1.266 1.266 0 000 2.532z"
+    /// Amp's mark (@lobehub/icons-static-svg, amp-color): three nested
+    /// strokes, moved 0.107 right so the first one's tip stays in the square.
+    static let amp = "M15.194 23.18L12.137 24L10.04 16.177L4.302 21.915L2.051 19.664L7.769 13.945L0 11.863L0.82 8.806L12.114 11.886L15.194 23.181Z"
+        + "M19.612 18.762L16.555 19.582L13.991 10.009L4.419 7.445L5.238 4.388L16.533 7.467L19.613 18.762Z"
+        + "M24 14.374L20.943 15.194L18.378 5.622L8.807 3.057L9.627 0L20.922 3.08L24 14.374Z"
     static let openclawLights = "M9.046 8.16a.527.527 0 100-1.056.527.527 0 000 1.055zM15.376 8.16a.527.527 0 100-1.055.527.527 0 000 1.054z"
     /// Kiro's ghost from its site's icon (kiro.dev/icon.svg), its eyes cut out.
     /// Aider's mark: the pixel "a" of its icon, as its terminal font draws it.
@@ -212,6 +217,8 @@ enum NotchHookAgentMarkPaths {
         ]),
         // The goose white, as Block draws it on dark.
         .goose: Mark(layers: [Layer(path: path(goose), fill: .solid(light))]),
+        // The strokes in Amp's coral, as it draws them on dark.
+        .amp: Mark(layers: [Layer(path: path(amp), fill: .solid(Color(red: 0xF3 / 255, green: 0x4E / 255, blue: 0x3F / 255)))]),
         .hermes: Mark(layers: [Layer(path: path(hermes0), fill: .solid(light)), Layer(path: path(hermes1), fill: .solid(light))]),
         .devin: Mark(layers: [
             Layer(path: path(devin0), fill: .solid(Color(red: 0x39 / 255, green: 0x69 / 255, blue: 0xCA / 255))),

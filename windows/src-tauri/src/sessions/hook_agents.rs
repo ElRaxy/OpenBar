@@ -40,7 +40,7 @@ const TIMELINE_LENGTH: usize = 12;
 const CHAT_LENGTH: usize = 40;
 
 impl Provider {
-    pub const HOOK_AGENTS: [Provider; 19] = [
+    pub const HOOK_AGENTS: [Provider; 20] = [
         Provider::Gemini,
         Provider::Copilot,
         Provider::Opencode,
@@ -60,13 +60,14 @@ impl Provider {
         Provider::Openclaw,
         Provider::Goose,
         Provider::Aider,
+        Provider::Amp,
     ];
 
     /// The hook agents the island puts hooks or a plugin into. Cline and
     /// Goose are read from their own session stores instead, and Aider from
     /// its process, terminal and chat history: they get nothing (#241, #313,
     /// #314).
-    pub const INSTALLED_AGENTS: [Provider; 16] = [
+    pub const INSTALLED_AGENTS: [Provider; 17] = [
         Provider::Gemini,
         Provider::Copilot,
         Provider::Opencode,
@@ -83,6 +84,7 @@ impl Provider {
         Provider::Kimi,
         Provider::Kiro,
         Provider::Openclaw,
+        Provider::Amp,
     ];
 
     /// Whether the island puts hooks or a plugin into the agent.
@@ -115,7 +117,8 @@ impl Provider {
     /// gateway's approvals as an approval client of it (#316). Goose's CLI
     /// dialog takes Return and arrow keys (#313). Aider's questions take
     /// their letter and Return, where the island reads its terminal's screen
-    /// (#314).
+    /// (#314). Amp asks nothing by default; what its own rules or plugins ask
+    /// is shown as a wait and answered in Amp, which plugins can't answer (#312).
     pub fn answers_permissions(self) -> bool {
         matches!(
             self,
@@ -159,6 +162,7 @@ impl Provider {
             Provider::Openclaw => "openclaw",
             Provider::Goose => "goose",
             Provider::Aider => "aider",
+            Provider::Amp => "amp",
             Provider::Custom => "custom",
         }
     }
@@ -166,7 +170,10 @@ impl Provider {
     /// Whether the agent's own plugin or extension, running inside it, tells
     /// the island of its sessions and takes replies back.
     pub fn reports_through_plugin(self) -> bool {
-        matches!(self, Provider::Opencode | Provider::Pi | Provider::Openclaw)
+        matches!(
+            self,
+            Provider::Opencode | Provider::Pi | Provider::Openclaw | Provider::Amp
+        )
     }
 
     /// Whether the plugin holds a permission request open until the island
@@ -197,6 +204,7 @@ impl Provider {
             Provider::Kiro,
             Provider::Openclaw,
             Provider::Goose,
+            Provider::Amp,
             Provider::Custom,
         ]
         .into_iter()
@@ -310,6 +318,7 @@ pub fn waits(data: &[u8]) -> bool {
         || !(contains(data, b"\"opencode\"")
             || contains(data, b"\"pi\"")
             || contains(data, b"\"openclaw\"")
+            || contains(data, b"\"amp\"")
             || contains(data, b"\"proxy\"")
             || contains(data, b"\"zcode\"")
             || contains(data, b"\"qwen\"")
@@ -323,7 +332,7 @@ pub fn waits(data: &[u8]) -> bool {
     let kind = json.pointer("/event/kind").and_then(Value::as_str);
     match json.get(KEY).and_then(Value::as_str) {
         Some("opencode" | "openclaw") => matches!(kind, Some("permission" | "listen")),
-        Some("pi") => kind == Some("listen"),
+        Some("pi" | "amp") => kind == Some("listen"),
         // Vibe's proxy holds the connection of an approval or a question, which the island answers.
         Some("vibe") => {
             json.get("hook").and_then(Value::as_str) == Some("proxy")
@@ -401,7 +410,7 @@ pub fn decode(data: &[u8], now: Time, policy: ContentPolicy) -> Option<Decoded> 
         Provider::Gemini => decoded.events = gemini(&hook, event, pid, now, policy),
         Provider::Copilot => decoded.events = copilot(&hook, event, pid, now, policy),
         Provider::Cursor => decoded.events = cursor(&hook, event, pid, now, policy),
-        Provider::Opencode | Provider::Pi | Provider::Openclaw => {
+        Provider::Opencode | Provider::Pi | Provider::Openclaw | Provider::Amp => {
             plugin(provider, event, pid, now, policy, &mut decoded)
         }
         Provider::Vibe if hook == "proxy" => vibe_proxy(event, now, &mut decoded),
@@ -2799,6 +2808,22 @@ pub fn name(provider: Provider, tool: &str) -> String {
             ("notebook_edit", "Edit"),
             ("exit_plan_mode", "ExitPlanMode"),
         ],
+        // Amp's shell is `Bash` or `shell_command`; its edits `edit_file` and `apply_patch`.
+        Provider::Amp => &[
+            ("shell_command", "Bash"),
+            ("async_shell_command", "Bash"),
+            ("shell_command_status", "BashOutput"),
+            ("shell_command_kill", "KillShell"),
+            ("create_file", "Write"),
+            ("edit_file", "Edit"),
+            ("apply_patch", "Edit"),
+            ("delete_file", "Delete"),
+            ("glob", "Glob"),
+            ("read_web_page", "WebFetch"),
+            ("web_search", "WebSearch"),
+            ("todo_write", "TodoWrite"),
+            ("view_media", "Read"),
+        ],
         Provider::Openclaw => &[
             ("exec", "Bash"),
             ("process", "Bash"),
@@ -3720,6 +3745,7 @@ pub fn command_name(provider: Provider) -> Option<&'static str> {
         Provider::Openclaw => Some("openclaw"),
         Provider::Goose => Some("goose"),
         Provider::Aider => Some("aider"),
+        Provider::Amp => Some("amp"),
         Provider::Claude | Provider::Codex | Provider::Custom => None,
     }
 }
@@ -3759,9 +3785,13 @@ pub fn takes_one_return(provider: Provider) -> bool {
 /// terminal UI takes none (`--prompt` runs headless, without asking
 /// anything), so it is found and connected but not offered there.
 /// Kimi Code's takes none either (`--prompt` runs headless too), nor
-/// Aider's (`--message` sends it and quits).
+/// Aider's (`--message` sends it and quits), nor Amp's (`-x` runs headless;
+/// a prompt on its input leaves no terminal).
 pub fn starts_with_prompt(provider: Provider) -> bool {
-    !matches!(provider, Provider::Zcode | Provider::Kimi | Provider::Aider)
+    !matches!(
+        provider,
+        Provider::Zcode | Provider::Kimi | Provider::Aider | Provider::Amp
+    )
 }
 
 /// The arguments that open the agent's terminal UI with a first prompt
@@ -3797,6 +3827,7 @@ pub fn start_arguments(provider: Provider, prompt: &str) -> Vec<String> {
         Provider::Zcode
         | Provider::Kimi
         | Provider::Aider
+        | Provider::Amp
         | Provider::Claude
         | Provider::Codex
         | Provider::Custom => Vec::new(),
@@ -4111,6 +4142,27 @@ pub mod installer {
             .join(format!("{}.js", own_name(app)))
     }
 
+    /// Amp's config folder: `amp` in `XDG_CONFIG_HOME`, or in `~/.config`
+    /// (`%USERPROFILE%\.config` on Windows), as on every system Amp runs on (#312).
+    pub fn amp_folder(home: &Path) -> PathBuf {
+        env_dir("XDG_CONFIG_HOME")
+            .unwrap_or_else(|| home.join(".config"))
+            .join("amp")
+    }
+
+    /// The island's plugin in Amp's plugins folder, named after the app.
+    pub fn amp_plugin(home: &Path, app: &str) -> PathBuf {
+        amp_folder(home)
+            .join("plugins")
+            .join(format!("{}.js", own_name(app)))
+    }
+
+    /// The folders Amp makes once it ran, which say the `amp` found is Amp's.
+    pub fn amp_traces(home: &Path) -> Vec<PathBuf> {
+        let cache = env_dir("XDG_CACHE_HOME").unwrap_or_else(|| home.join(".cache"));
+        vec![amp_folder(home), cache.join("amp"), home.join(".amp")]
+    }
+
     pub fn vibe_hooks(home: &Path) -> PathBuf {
         env_dir("VIBE_HOME")
             .unwrap_or_else(|| home.join(".vibe"))
@@ -4221,6 +4273,7 @@ pub mod installer {
             Provider::Openclaw => super::super::openclaw::folder(home),
             // Aider keeps its caches and analytics in ~/.aider.
             Provider::Aider => home.join(".aider"),
+            Provider::Amp => amp_folder(home),
             Provider::Claude | Provider::Custom => return None,
         })
     }
@@ -4315,6 +4368,8 @@ pub mod installer {
             return match provider {
                 Provider::Pi => home.join(".pi").join("agent").is_dir(),
                 Provider::Droid => super::super::droid::folder(home).is_dir(),
+                // So has Amp's: the folders it makes once it ran say it is Amp.
+                Provider::Amp => amp_traces(home).iter().any(|p| p.is_dir()),
                 _ => true,
             };
         }
@@ -4675,6 +4730,16 @@ pub mod installer {
 
     const PLUGIN: &str = include_str!("opencode-plugin.js");
     const PI_EXTENSION: &str = include_str!("pi-extension.js");
+    const AMP_PLUGIN: &str = include_str!("amp-plugin.js");
+
+    /// Amp's plugin, with the endpoint written in (#312).
+    pub fn amp_file(endpoint: &str, app: &str) -> Vec<u8> {
+        let literal = serde_json::to_string(endpoint).unwrap_or_else(|_| "\"\"".into());
+        AMP_PLUGIN
+            .replace("\"__OPENBAR_SOCKET__\"", &literal)
+            .replace("__OPENBAR_MARKER__", &claude::marker(app))
+            .into_bytes()
+    }
 
     pub fn pi_file(endpoint: &str, app: &str) -> Vec<u8> {
         let literal = serde_json::to_string(endpoint).unwrap_or_else(|_| "\"\"".into());
@@ -4980,6 +5045,7 @@ pub mod installer {
             },
             Provider::Opencode => own_state(&path, &opencode_file(endpoint, app)),
             Provider::Pi => own_state(&path, &pi_file(endpoint, app)),
+            Provider::Amp => own_state(&path, &amp_file(endpoint, app)),
             Provider::Vibe => match vibe_text(&path) {
                 Ok(None) => State::Missing,
                 Ok(Some(text)) if text.contains(&vibe_block(exe, app)) => State::Installed,
@@ -5229,6 +5295,7 @@ pub mod installer {
             },
             Provider::Opencode => write_own(&path, &opencode_file(endpoint, app), app),
             Provider::Pi => write_own(&path, &pi_file(endpoint, app), app),
+            Provider::Amp => write_own(&path, &amp_file(endpoint, app), app),
             Provider::Vibe => {
                 if let Ok(Some(text)) = vibe_text(&path)
                     && vibe_inline(&text)
@@ -5314,7 +5381,8 @@ pub mod installer {
             | Provider::Opencode
             | Provider::Pi
             | Provider::Grok
-            | Provider::Kiro => remove_own(&path, app),
+            | Provider::Kiro
+            | Provider::Amp => remove_own(&path, app),
             Provider::Openclaw => match openclaw_state_folder(&path) {
                 Some(folder) => super::super::openclaw::remove(
                     &folder,
@@ -6433,6 +6501,160 @@ mod tests {
         let file = String::from_utf8(installer::pi_file(r"\\.\pipe\openbar-x", "app")).unwrap();
         assert!(file.contains(r#"const SOCKET = "\\\\.\\pipe\\openbar-x""#));
         assert!(file.contains("pi.sendUserMessage") && !file.contains("__OPENBAR"));
+    }
+
+    #[test]
+    fn the_amp_plugin_is_the_one_the_mac_installs() {
+        let mac =
+            include_str!("../../../../Sources/Openbar/Services/ClaudeSessions/AgentAmp.swift");
+        assert!(mac.contains(include_str!("amp-plugin.js")));
+        let file = String::from_utf8(installer::amp_file(r"\\.\pipe\openbar-x", "app")).unwrap();
+        assert!(file.contains(r#"const SOCKET = "\\\\.\\pipe\\openbar-x""#));
+        assert!(file.contains("appendUserMessage") && !file.contains("__OPENBAR"));
+        // Amp reads a plugin's output as its own: the plugin never prints.
+        assert!(!file.contains("console."));
+    }
+
+    #[test]
+    fn an_amp_thread_is_told_by_its_plugin() {
+        let mut tracker = Tracker::default();
+        let thread = "T-019a7c1e-5b0d-7d3a-9f1e-2c4b8a6d0e11";
+        let send = |tracker: &mut Tracker, event: Value, policy: ContentPolicy| {
+            let mut event = event;
+            event["session"] = json!(thread);
+            event["directory"] = json!("C:/w/amp-demo");
+            feed(tracker, &envelope("amp", "", event), policy);
+        };
+        send(&mut tracker, json!({ "kind": "created" }), ON);
+        send(
+            &mut tracker,
+            json!({ "kind": "prompt", "text": "list the files" }),
+            ON,
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "status", "status": "busy" }),
+            ON,
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "tool", "call": "toolu_1", "tool": "shell_command", "status": "running", "input": { "command": "dir" } }),
+            ON,
+        );
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].provider, Provider::Amp);
+        assert_eq!(listed[0].id, format!("amp:{thread}"));
+        assert_eq!(listed[0].phase, SessionPhase::RunningTool);
+        assert_eq!(listed[0].project, "amp-demo");
+        send(
+            &mut tracker,
+            json!({ "kind": "tool", "call": "toolu_1", "tool": "shell_command", "status": "completed" }),
+            ON,
+        );
+        // Amp's own approval: a wait, answered in Amp.
+        send(&mut tracker, json!({ "kind": "question" }), ON);
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(listed[0].phase, SessionPhase::WaitingInput);
+        assert!(listed[0].permission.is_none());
+        send(&mut tracker, json!({ "kind": "permissionReplied" }), ON);
+        send(
+            &mut tracker,
+            json!({ "kind": "message", "id": "m3", "model": "claude-opus-5-5", "tokens": { "input": 1200, "output": 80, "cache": { "read": 900, "write": 300 } } }),
+            ON,
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "reply", "text": "Two files." }),
+            ON,
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "status", "status": "idle" }),
+            ON,
+        );
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(listed[0].phase, SessionPhase::Finished);
+        assert_eq!(listed[0].last_text.as_deref(), Some("Two files."));
+        assert_eq!(listed[0].model.as_deref(), Some("claude-opus-5-5"));
+        // The plugin never holds a tool for the island.
+        assert!(!waits(&envelope(
+            "amp",
+            "",
+            json!({ "kind": "permission", "session": thread, "id": "x" })
+        )));
+        assert!(waits(&envelope("amp", "", json!({ "kind": "listen" }))));
+        assert!(
+            Provider::Amp.reports_through_plugin()
+                && !Provider::Amp.answers_permissions()
+                && !Provider::Amp.plugin_waits_for_answers()
+        );
+        assert_eq!(Provider::from_key("amp"), Some(Provider::Amp));
+        assert_eq!(command_name(Provider::Amp), Some("amp"));
+        assert!(!starts_with_prompt(Provider::Amp));
+        assert!(start_arguments(Provider::Amp, "fix it").is_empty());
+        assert_eq!(name(Provider::Amp, "Bash"), "Bash");
+        assert_eq!(name(Provider::Amp, "shell_command"), "Bash");
+        assert_eq!(name(Provider::Amp, "edit_file"), "Edit");
+        assert_eq!(name(Provider::Amp, "create_file"), "Write");
+        assert_eq!(name(Provider::Amp, "Read"), "Read");
+        assert_eq!(Provider::HOOK_AGENTS.last(), Some(&Provider::Amp));
+        assert!(Provider::Amp.installs_hooks());
+        send(&mut tracker, json!({ "kind": "deleted" }), ON);
+        assert!(snap(&mut tracker, NOW, true).0.is_empty());
+        // Without previews neither the prompt nor the reply nor the title is kept.
+        let mut quiet = Tracker::default();
+        send(&mut quiet, json!({ "kind": "created" }), OFF);
+        send(
+            &mut quiet,
+            json!({ "kind": "prompt", "text": "secret plan" }),
+            OFF,
+        );
+        send(
+            &mut quiet,
+            json!({ "kind": "reply", "text": "secret answer" }),
+            OFF,
+        );
+        let (listed, _) = snap(&mut quiet, NOW, false);
+        assert!(listed[0].chat.is_empty() && listed[0].last_text.is_none());
+    }
+
+    #[test]
+    fn amps_plugin_goes_in_and_out_of_its_plugins_folder() {
+        // The folder follows XDG_CONFIG_HOME; with one set this would write there.
+        if std::env::var_os("XDG_CONFIG_HOME").is_some() {
+            return;
+        }
+        let home = std::env::temp_dir().join(format!("ob-amp-{}", rand_id()));
+        let exe = Path::new("/opt/openbar");
+        let plugin = installer::amp_plugin(&home, "app");
+        assert!(plugin.ends_with(Path::new(".config/amp/plugins/openbar-app.js")));
+        let mine = plugin.with_file_name("mine.ts");
+        std::fs::create_dir_all(plugin.parent().unwrap()).unwrap();
+        std::fs::write(&mine, "export default function (amp) {}\n").unwrap();
+        assert_eq!(
+            installer::state(Provider::Amp, &home, exe, "/tmp/ob.sock", "app"),
+            installer::State::Missing
+        );
+        installer::install(Provider::Amp, &home, exe, "/tmp/ob.sock", "app").unwrap();
+        assert_eq!(
+            installer::state(Provider::Amp, &home, exe, "/tmp/ob.sock", "app"),
+            installer::State::Installed
+        );
+        assert_eq!(
+            installer::state(Provider::Amp, &home, exe, "/tmp/other.sock", "app"),
+            installer::State::Outdated
+        );
+        installer::remove(Provider::Amp, &home, "app").unwrap();
+        assert!(!plugin.exists() && mine.exists());
+        assert_eq!(
+            installer::state(Provider::Amp, &home, exe, "/tmp/ob.sock", "app"),
+            installer::State::Missing
+        );
+        // A file of that name that isn't the island's is left alone.
+        std::fs::write(&plugin, "export default function (amp) {}\n").unwrap();
+        assert!(installer::install(Provider::Amp, &home, exe, "/tmp/ob.sock", "app").is_err());
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]

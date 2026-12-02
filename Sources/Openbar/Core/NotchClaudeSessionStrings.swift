@@ -472,6 +472,7 @@ struct NotchClaudeSessionStrings {
         case .openclaw: return agentHintOpenClaw
         case .goose: return agentHintGoose
         case .aider: return agentHintAider
+        case .amp: return agentHintAmp
         case .claude, .codex, .custom: return ""
         }
     }
@@ -850,6 +851,10 @@ extension NotchClaudeSessionStrings {
 
     var agentHintAider: String {
         "Nothing is added to Aider: the island finds aider by its process and reads its chat history and its terminal. Its yes/no questions are answered on the island by keys typed into its terminal in Terminal, iTerm2, tmux, WezTerm or kitty, where the island can read the question off the screen; elsewhere you answer in Aider. Replies are typed there too."
+    }
+
+    var agentHintAmp: String {
+        "A plugin of the island’s own in ~/.config/amp/plugins, for amp and the runners that serve your Amp threads. Threads show what runs and when Amp waits on you. Amp asks nothing by default; what your own rules or plugins ask is answered in Amp, where Open takes you. Replies go straight into the thread."
     }
 
     var agentHintKiro: String {

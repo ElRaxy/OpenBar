@@ -180,7 +180,7 @@ enum OpenClawAgentTests {
                      && AgentCLI.startArguments(.openclaw, prompt: "go") == ["tui", "--message", "go"]
                      && ClaudeSessionProvider.openclaw.character == .openclaw
                      && AgentHookTools.name(.openclaw, "exec") == "Bash",
-                     "named, listed last, started in its terminal UI, drawn as itself")
+                     "named, listed, started in its terminal UI, drawn as itself")
         let text = FeatureStrings.notchClaudeSessions(.enUS)
         suite.expect(text.agentHint(.openclaw).contains("~/.openclaw/extensions"), "Settings says where its plugin goes")
     }

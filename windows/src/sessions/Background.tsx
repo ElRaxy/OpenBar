@@ -580,6 +580,7 @@ export const AGENT_PREF = {
   openclaw: "agentOpenclaw",
   goose: "agentGoose",
   aider: "agentAider",
+  amp: "agentAmp",
 } as const;
 
 /** The model, picked from a menu that opens upward: Codex lists more than fit as chips. */

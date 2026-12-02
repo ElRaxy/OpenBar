@@ -968,6 +968,12 @@ const LEGS: Readonly<Record<Character, readonly (readonly [number, boolean])[]>>
     [7, false],
     [8, false],
   ],
+  amp: [
+    [3, true],
+    [4, true],
+    [8, false],
+    [9, false],
+  ],
 };
 
 // MARK: The other agents' figures (NotchClawdSprite.swift)
@@ -1191,6 +1197,19 @@ export const GOOSE_BODY = [
   "..ccccccccc..",
 ];
 
+/** Amp's figure: a round body under its mark's nested strokes (A), turned at
+ * the top right as the mark's are. */
+export const AMP_BODY = [
+  "...CCCCCCC...",
+  ".CCCCCCCCCCC.",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  ".cCCCCCCCCCc.",
+  "...ccccccc...",
+];
+
 export const QWEN_BODY = [
   "...CCCCCCC...",
   "..CCCCCCCCC..",
@@ -1328,6 +1347,11 @@ function compose(
   } else if (character === "aider") {
     put(s(0, 0, AIDER_BODY));
     put(s(9, 5, ["AA"]));
+    CODEX_ARM_STAMPS[p.arms].forEach((stamp) => put(stamp));
+  } else if (character === "amp") {
+    // The strokes go first, so the body hides the inner one's foot and a hat their top.
+    put(s(7, -3, ["AAAAAA", ".....A", "AAAA.A", "...A.A"]));
+    put(s(0, 0, AMP_BODY));
     CODEX_ARM_STAMPS[p.arms].forEach((stamp) => put(stamp));
   } else {
     put(s(0, 0, BODY_ROWS));

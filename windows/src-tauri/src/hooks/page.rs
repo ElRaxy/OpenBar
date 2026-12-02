@@ -1251,6 +1251,7 @@ pub fn display_name(provider: Provider) -> &'static str {
         Provider::Openclaw => "OpenClaw",
         Provider::Goose => "Goose",
         Provider::Aider => "Aider",
+        Provider::Amp => "Amp",
         Provider::Custom => "Other tool",
     }
 }
