@@ -65,6 +65,37 @@ export default function openbarIsland(amp) {
   } catch {}
   // The threads this Amp told of, by id: what the island last heard of each.
   const threads = new Map();
+  // The person's permission rules (amp.permissions, the workspace's first).
+  // Amp checks them after this plugin hears a tool call, and shows its own
+  // prompt for one that says "ask", without telling plugins: the rule is how
+  // the island knows Amp waits on the person.
+  let rules = [];
+  const takeRules = (config) => {
+    if (config && Array.isArray(config.permissions)) rules = config.permissions;
+  };
+  try {
+    amp.configuration.get().then(takeRules, () => {});
+    amp.configuration.subscribe(takeRules);
+  } catch {}
+  const asks = (event) => {
+    const input = event.input && typeof event.input === "object" ? event.input : {};
+    let shell = null;
+    try {
+      shell = amp.helpers.shellCommandFromToolCall(event);
+    } catch {}
+    const rule = rules.find((rule) => {
+      if (!rule || typeof rule !== "object" || !glob(rule.tool ?? "*", event.tool)) return false;
+      const matches = rule.matches && typeof rule.matches === "object" ? rule.matches : {};
+      return Object.entries(matches).every(([key, wanted]) => {
+        let value = input[key];
+        if (value === undefined && key === "cmd" && shell) value = shell.command;
+        if (value === undefined) return false;
+        const text = typeof value === "string" ? value : JSON.stringify(value);
+        return (Array.isArray(wanted) ? wanted : [wanted]).some((pattern) => glob(pattern, text));
+      });
+    });
+    return Boolean(rule) && rule.action === "ask";
+  };
   const clip = (text) => (typeof text === "string" ? text.slice(0, LIMIT) : undefined);
   const sleep = (ms) =>
     new Promise((resolve) => {
@@ -119,6 +150,10 @@ export default function openbarIsland(amp) {
   const status = (thread, state) => {
     const before = thread.state;
     thread.state = state;
+    if (thread.asking && (state === "idle" || state === "error")) {
+      thread.asking = undefined;
+      post(thread, { kind: "permissionReplied" });
+    }
     if (before === "awaiting-approval" && state !== "awaiting-approval") post(thread, { kind: "permissionReplied" });
     if (state === "running") post(thread, { kind: "status", status: "busy" });
     else if (state === "awaiting-approval") post(thread, { kind: "question" });
@@ -227,7 +262,26 @@ export default function openbarIsland(amp) {
       } catch {}
       const input =
         shell && typeof shell.command === "string" ? { command: shell.command.slice(0, 400) } : summarize(event.input);
-      post(thread, { kind: "tool", call: event.toolUseID, tool: event.tool, status: "running", input });
+      const told = send(
+        {
+          session: thread.id,
+          directory,
+          kind: "tool",
+          call: event.toolUseID,
+          tool: event.tool,
+          status: "running",
+          input,
+        },
+        false,
+      );
+      // Amp asks the person in its own prompt now; the tool's result says it was answered.
+      // The wait is told after the tool, which would otherwise read as running over it.
+      if (asks(event)) {
+        thread.asking = event.toolUseID;
+        void told.then(() => {
+          if (thread.asking === event.toolUseID) post(thread, { kind: "question" });
+        });
+      }
     }
     // The island only watches: Amp, and the person's own rules and plugins, decide.
     return { action: "allow" };
@@ -235,6 +289,10 @@ export default function openbarIsland(amp) {
 
   amp.on("tool.result", (event) => {
     const thread = track(event.thread && event.thread.id);
+    if (thread && thread.asking === event.toolUseID) {
+      thread.asking = undefined;
+      post(thread, { kind: "permissionReplied" });
+    }
     if (thread)
       post(thread, {
         kind: "tool",
@@ -285,6 +343,16 @@ export default function openbarIsland(amp) {
       [...threads.values()].map((thread) => send({ session: thread.id, directory, kind: "deleted" }, false)),
     );
   });
+}
+
+// Whether a permission rule's pattern, where `*` stands for anything, takes the whole text.
+function glob(pattern, text) {
+  if (typeof pattern !== "string" || typeof text !== "string") return false;
+  const source = pattern
+    .split("*")
+    .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
+    .join(".*");
+  return new RegExp("^" + source + "$", "s").test(text);
 }
 
 // What a tool works on, without the whole of what it was given.

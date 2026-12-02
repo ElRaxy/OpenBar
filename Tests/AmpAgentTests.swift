@@ -125,7 +125,8 @@ enum AmpAgentTests {
         let code = (try? String(contentsOf: plugin, encoding: .utf8)) ?? ""
         suite.expect(code.contains(#"const SOCKET = "/tmp/ob.sock""#) && code.contains(AgentHookInstaller.marker(bundle: bundle))
                      && !code.contains("__OPENBAR") && code.contains("export default function openbarIsland(amp)")
-                     && code.contains("appendUserMessage") && !code.contains("console."),
+                     && code.contains("appendUserMessage") && !code.contains("console.")
+                     && code.contains("amp.configuration") && code.contains("rule.action === \"ask\""),
                      "the plugin carries the socket and the island's marker, and never prints")
         suite.expect(AgentHookInstaller.state(.amp, home: home, socket: "/tmp/other.sock", bundle: bundle) == .outdated,
                      "another socket makes it outdated")
