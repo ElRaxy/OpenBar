@@ -377,6 +377,14 @@ export const OpenclawMark = layeredMark([
   [OPENCLAW_LIGHTS_PATH, "#00E5CC"],
 ]);
 
+/** Amp's mark (@lobehub/icons-static-svg, amp-color): three nested strokes in
+ * its coral, moved 0.107 right so the first one's tip stays in the square. */
+export const AMP_PATH =
+  "M15.194 23.18L12.137 24L10.04 16.177L4.302 21.915L2.051 19.664L7.769 13.945L0 11.863L0.82 8.806L12.114 11.886L15.194 23.181Z" +
+  "M19.612 18.762L16.555 19.582L13.991 10.009L4.419 7.445L5.238 4.388L16.533 7.467L19.613 18.762Z" +
+  "M24 14.374L20.943 15.194L18.378 5.622L8.807 3.057L9.627 0L20.922 3.08L24 14.374Z";
+export const AmpMark = layeredMark([[AMP_PATH, "#F34E3F"]]);
+
 /** How much larger than a symbol each mark draws to look the same size: the
  * spark's thin rays need more of the box than the cloud (AgentProvider.markScale). */
 export const MARK_SCALE: Readonly<Record<Provider, number>> = {
@@ -399,6 +407,7 @@ export const MARK_SCALE: Readonly<Record<Provider, number>> = {
   kimi: 1.1,
   kiro: 1.1,
   openclaw: 1.1,
+  amp: 1.1,
   custom: 1.15,
 };
 
@@ -422,6 +431,7 @@ const MARKS: Readonly<Record<Provider, (props: MarkProps) => ReturnType<typeof C
   kimi: KimiMark,
   kiro: KiroMark,
   openclaw: OpenclawMark,
+  amp: AmpMark,
   custom: CustomMark,
 };
 

@@ -870,6 +870,7 @@ pub struct SessionCounts {
     pub working_droid: i64,
     pub working_kiro: i64,
     pub working_openclaw: i64,
+    pub working_amp: i64,
     pub working_cline: i64,
     pub working_kimi: i64,
     /// Of `working`, the ones of tools added on the Hooks page (#236).
@@ -910,6 +911,7 @@ impl SessionCounts {
                     Provider::Kimi => counts.working_kimi += 1,
                     Provider::Kiro => counts.working_kiro += 1,
                     Provider::Openclaw => counts.working_openclaw += 1,
+                    Provider::Amp => counts.working_amp += 1,
                     Provider::Custom => counts.working_custom += 1,
                     Provider::Claude => {}
                 }
@@ -977,6 +979,10 @@ pub enum Provider {
     /// apps), heard through a plugin of the island's own in its gateway,
     /// which also answers its approvals and sends replies (#316).
     Openclaw,
+    /// Sourcegraph's Amp (`amp`, its terminal UI and the runners that serve
+    /// its web and app threads), heard through a plugin of the island's own
+    /// in its plugins folder, which also sends replies (#312).
+    Amp,
     /// A tool with Claude Code style hooks the person added on the Hooks
     /// page (#236), shown with a plain mark and its own name.
     Custom,
