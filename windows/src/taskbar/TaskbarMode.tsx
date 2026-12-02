@@ -555,7 +555,7 @@ export function TaskbarMode({
                 )}
               </span>
               {!compact ? (
-                subtitle && width >= 150 ? (
+                subtitle && width >= 150 && height >= 34 ? (
                   <span className="tb-music-meta">
                     <span className="tb-music-title">{widgetLabel}</span>
                     <span className="tb-music-artist">{subtitle}</span>
