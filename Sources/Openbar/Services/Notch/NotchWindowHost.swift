@@ -1954,8 +1954,8 @@ private final class NotchCanvas: NSView {
         if backdrop.frame != stageFrame { backdrop.frame = stageFrame }
         synchronizeBackdrop()
         let island = islandRect(contentSize)
-        // The whole upright strip opens the island; open, nothing toggles it.
-        activationButton.frame = activationRect.isEmpty ? .zero : island
+        // The upright strip's own buttons open it and drag it along the edge.
+        activationButton.frame = .zero
         if hoverTrackingArea?.rect != island {
             if let hoverTrackingArea { removeTrackingArea(hoverTrackingArea) }
             let area = NSTrackingArea(rect: island, options: [.mouseEnteredAndExited, .activeAlways, .enabledDuringMouseDrag],

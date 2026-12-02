@@ -249,6 +249,8 @@ final class NotchService: ObservableObject {
     private(set) var hoverEmphasized = false
     /// Set while a side edge's page measures the size it has at the top (sideSurfaceSize).
     var sideMeasuring = false
+    /// A drag along a side edge just moved the island: the click that ends it opens nothing.
+    var sideDragMoved = false
     private var activitySelection = NotchActivitySelection()
     private var activityPickerMenuOpen = false
     private var hoverState = NotchHoverState()
@@ -3678,6 +3680,17 @@ final class NotchService: ObservableObject {
         if AppFeature.mixer.isAvailable { PreciseVolumeRollerService.shared.syncWithPreferences() }
         if AppFeature.brightness.isAvailable { BrightnessService.shared.syncWithPreferences() }
         fallback?()
+    }
+
+    /// Drags the island along its side edge to `offset` (0 top, 1 bottom of
+    /// its room) at once; `save` keeps the place for the next launch.
+    func moveAlongSide(to offset: CGFloat, save: Bool) {
+        guard geometry.edge.isSide else { return }
+        let clamped = offset.isFinite ? min(1, max(0, offset)) : 0.5
+        UserDefaults.standard.set(Double(clamped), forKey: DefaultsKey.notchSideOffset)
+        updateScreen()
+        refreshPresentation(animated: false)
+        if save { UserDefaults.standard.synchronize() }
     }
 
     private func updateScreen() {

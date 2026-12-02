@@ -100,6 +100,32 @@ enum NotchSideContent {
     }
 }
 
+/// Drags the closed island up or down its side edge; the place is saved as it ends.
+struct NotchSideDrag: ViewModifier {
+    @ObservedObject var service: NotchService
+    @State private var start: (y: CGFloat, offset: CGFloat)?
+
+    func body(content: Content) -> some View {
+        content.simultaneousGesture(
+            DragGesture(minimumDistance: 4, coordinateSpace: .global)
+                .onChanged { _ in
+                    let y = NSEvent.mouseLocation.y
+                    let geometry = service.geometry
+                    if start == nil { start = (y, geometry.sideOffset) }
+                    guard let start else { return }
+                    let room = max(1, geometry.sideArea.height - geometry.restingSize(showsContent: false).width)
+                    service.sideDragMoved = true
+                    service.moveAlongSide(to: start.offset + (start.y - y) / room, save: false)
+                }
+                .onEnded { _ in
+                    start = nil
+                    service.moveAlongSide(to: service.geometry.sideOffset, save: true)
+                    // The release that ends a drag is not a click.
+                    DispatchQueue.main.async { service.sideDragMoved = false }
+                })
+    }
+}
+
 /// Items stacked down the strip's middle with the frame's room around them.
 struct NotchSideStack<Content: View>: View {
     let size: CGSize
@@ -171,7 +197,7 @@ struct NotchSideStrip: View {
     var body: some View {
         let geometry = service.geometry
         let frame = NotchSideLayout.frame(length: size.height, depth: size.width, geometry: geometry, scale: geometry.scale)
-        Button { service.openActivity(activity.module) } label: {
+        Button { if !service.sideDragMoved { service.openActivity(activity.module) } } label: {
             NotchSideStack(size: size, frame: frame) {
                 switch activity {
                 case .sessions: NotchSideSessions(geometry: geometry, frame: frame)
@@ -185,6 +211,7 @@ struct NotchSideStrip: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .modifier(NotchSideDrag(service: service))
         .accessibilityLabel(activity.module.title(L10n.shared.language))
     }
 }
@@ -379,7 +406,7 @@ struct NotchSideResting: View {
         let reading = (frame.text * NotchSideLayout.line).rounded(.up)
         let tint = NotchRestingBattery.tint(for: service.power, tint: lowBatteryTint, threshold: lowBatteryThreshold,
                                             early: earlyBatteryWarning, earlyThreshold: earlyBatteryThreshold)
-        Button { service.toggle() } label: {
+        Button { if !service.sideDragMoved { service.toggle() } } label: {
             NotchSideStack(size: size, frame: frame) {
                 switch service.idleContent {
                 case .battery:
@@ -411,6 +438,7 @@ struct NotchSideResting: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .modifier(NotchSideDrag(service: service))
         .accessibilityLabel(FeatureStrings.notch(L10n.shared.language).open)
     }
 }

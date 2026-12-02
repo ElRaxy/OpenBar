@@ -41,6 +41,8 @@ struct NotchSettings: View {
     @AppStorage(DefaultsKey.notchMascotSide) private var mascotSide = NotchMascotSide.left.rawValue
     @AppStorage(DefaultsKey.notchDisplay) private var display = NotchDisplay.automatic.rawValue
     @AppStorage(DefaultsKey.notchSilhouette) private var silhouette = NotchSilhouette.capsule.rawValue
+    @AppStorage(DefaultsKey.notchEdge) private var islandEdge = NotchEdge.top.rawValue
+    @AppStorage(DefaultsKey.notchSideFigures) private var sideFigures = NotchSideFigures.moving.rawValue
     @AppStorage(DefaultsKey.notchOpenOnHover) private var hover = false
     @AppStorage(DefaultsKey.notchShortcutEnabled) private var shortcutEnabled = false
     @AppStorage(DefaultsKey.notchHideInFullscreen) private var hideInFullscreen = false
@@ -118,6 +120,7 @@ struct NotchSettings: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     private var text: NotchStrings { FeatureStrings.notch(l10n.language) }
+    private var sideText: NotchSideStrings { FeatureStrings.notchSide(l10n.language) }
     private var editor: NotchEditorStrings { FeatureStrings.notchEditor(l10n.language) }
 
     private var configuration: [String] {
@@ -132,7 +135,7 @@ struct NotchSettings: View {
          String(capsuleFitWidth), String(capsuleFitHeight), String(capsuleFitDrop), String(hapticFeedback),
          String(shelfWindow), String(dragReveal), String(captureControls), String(quickPanel), String(appPanel),
          String(hoverExpand), String(hideUntilHover), String(hiddenShowsActivity), String(hideInFullscreen), String(coversMenus),
-         display, silhouette, String(hover), hidden, order, String(volume), String(inputSource),
+         display, silhouette, islandEdge, sideFigures, String(hover), hidden, order, String(volume), String(inputSource),
          String(brightness), String(keyboardLight),
          String(microphone), String(battery), String(clipboard), String(clipboardWindow), clipboardCardSize,
          String(capture), String(trackChange), captureAction, String(showInCaptures),
@@ -234,6 +237,31 @@ struct NotchSettings: View {
         VStack(alignment: .leading, spacing: 20) {
             NotchLayoutEditor(configuration: access, size: $size, width: $customWidth, height: $customHeight) {
                 selectedModule = .controls; tab = .content
+            }
+            SettingsCard(title: sideText.position) {
+                HStack(spacing: 10) {
+                    // An edge this version does not offer reads as the top, as the island does.
+                    choice(sideText.top, symbol: "arrow.up.to.line",
+                           selected: (NotchEdge(rawValue: islandEdge) ?? .top) == .top) { islandEdge = NotchEdge.top.rawValue }
+                    choice(sideText.left, symbol: "arrow.left.to.line",
+                           selected: islandEdge == NotchEdge.left.rawValue) { islandEdge = NotchEdge.left.rawValue }
+                    choice(sideText.right, symbol: "arrow.right.to.line",
+                           selected: islandEdge == NotchEdge.right.rawValue) { islandEdge = NotchEdge.right.rawValue }
+                }
+                Text(sideText.positionHint).font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 12) {
+                    Label(sideText.figures, systemImage: "figure.stand")
+                    Spacer(minLength: 8)
+                    Picker(sideText.figures, selection: $sideFigures) {
+                        Text(sideText.moving).tag(NotchSideFigures.moving.rawValue)
+                        Text(sideText.still).tag(NotchSideFigures.still.rawValue)
+                        Text(sideText.off).tag(NotchSideFigures.off.rawValue)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                }
+                Text(sideText.figuresHint).font(.caption).foregroundStyle(.secondary)
             }
             SettingsCard(title: text.size) {
                 HStack(spacing: 10) {
