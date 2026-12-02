@@ -22,7 +22,8 @@ pub struct Layout {
     pub right_end: f64,
     /// The taskbar's own theme (Windows mode), which can differ from the
     /// apps' (app mode) that the page's prefers-color-scheme follows.
-    /// None where it is not known (Linux): the page falls back to its own.
+    /// On Linux it is read from the panel's pixels; None where neither works:
+    /// the page falls back to its own.
     pub light_taskbar: Option<bool>,
 }
 
@@ -243,10 +244,10 @@ fn linux_probe(display: (i32, i32, i32, i32)) -> Layout {
         let Some(pid) = pid_reply.value32().and_then(|mut ids| ids.next()) else {
             continue;
         };
-        panel = Some((x, y, width, height, pid));
+        panel = Some((window, x, y, width, height, pid));
         break;
     }
-    let Some((x, y, width, height, pid)) = panel else {
+    let Some((panel_window, x, y, width, height, pid)) = panel else {
         return result;
     };
     let Some(a11y) = crate::linux::atspi::Accessibility::open() else {
@@ -266,8 +267,9 @@ fn linux_probe(display: (i32, i32, i32, i32)) -> Layout {
         if let Some(message) = a11y.call(&node, "org.a11y.atspi.Component", "GetExtents", &(0u32,))
             && let Ok((left, top, w, h)) = message.body().deserialize::<(i32, i32, i32, i32)>()
             && w >= 12
-            // Scale the cap with the bar: a 200 % search box is ~440 px wide.
-            && w <= height * 6
+            // A 40 px XFCE panel's workspace pager is 284 px wide: the cap
+            // never drops below 400 px, and grows with a scaled bar.
+            && w <= (height * 6).max(400)
             && h >= 12
             && h <= height + 12
             && left >= x
@@ -285,6 +287,19 @@ fn linux_probe(display: (i32, i32, i32, i32)) -> Layout {
         return result;
     };
     result.supported = true;
+    // The panel's theme can differ from the apps' (a light panel under a dark
+    // GTK theme): read it from the panel's own pixels in the free space.
+    let (free_start, free_end) = if right_end > right_start {
+        (right_start, right_end)
+    } else {
+        (left_start, left_end)
+    };
+    result.light_taskbar = panel_pixel_light(
+        &connection,
+        panel_window,
+        (free_start + free_end) / 2 - x,
+        height / 2,
+    );
     result.left_aligned = left_aligned;
     result.x = f64::from(x - display.0);
     result.y = f64::from(y - display.1);
@@ -294,6 +309,37 @@ fn linux_probe(display: (i32, i32, i32, i32)) -> Layout {
     result.right_start = f64::from(right_start - display.0);
     result.right_end = f64::from(right_end - display.0);
     result
+}
+
+/// Whether the panel window is light at (x, y) of its own: one pixel read
+/// from the window (its own contents, under a compositor too).
+#[cfg(target_os = "linux")]
+fn panel_pixel_light(
+    connection: &x11rb::rust_connection::RustConnection,
+    window: u32,
+    x: i32,
+    y: i32,
+) -> Option<bool> {
+    use x11rb::protocol::xproto::{ConnectionExt as _, ImageFormat};
+    let image = connection
+        .get_image(
+            ImageFormat::Z_PIXMAP,
+            window,
+            i16::try_from(x).ok()?,
+            i16::try_from(y).ok()?,
+            1,
+            1,
+            !0,
+        )
+        .ok()?
+        .reply()
+        .ok()?;
+    // 24- and 32-bit visuals store a pixel as blue, green, red (and pad).
+    let [blue, green, red, ..] = image.data[..] else {
+        return None;
+    };
+    let luma = 0.2126 * f64::from(red) + 0.7152 * f64::from(green) + 0.0722 * f64::from(blue);
+    Some(luma > 128.0)
 }
 
 #[cfg(windows)]
@@ -387,10 +433,11 @@ fn windows_probe(display: windows::Win32::Foundation::RECT, own: isize) -> Layou
         };
         let width = rect.right - rect.left;
         let height = rect.bottom - rect.top;
-        // The cap keeps containers out; it scales with the bar so a search
-        // box at 200 % (440 px on a 96 px bar) still counts as occupied.
+        // The cap keeps containers out. It is at least 400 px and grows with
+        // the bar, so a search box at 200 % (440 px on a 96 px bar) still
+        // counts as occupied.
         if width < 12
-            || width > (bar.bottom - bar.top) * 6
+            || width > ((bar.bottom - bar.top) * 6).max(400)
             || height < 12
             || height > bar.bottom - bar.top + 12
             || rect.left < bar.left

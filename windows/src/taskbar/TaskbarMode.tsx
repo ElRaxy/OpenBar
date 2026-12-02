@@ -42,6 +42,7 @@ import { taskbarShows } from "./shows";
 import { ProviderMark } from "../sessions/glyphs";
 import { S } from "../sessions/strings";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { onLinux } from "../shared/platform";
 import "./taskbar.css";
 
 /** Whether apps use the light theme (the page's prefers-color-scheme). */
@@ -77,6 +78,7 @@ export function TaskbarMode({
   const state = useIsland();
   const widget = useRef<HTMLDivElement>(null);
   const reduce = useReducedMotion();
+  const linux = onLinux();
   const appsLight = useAppsLight();
   const [layout, setLayout] = useState<TaskbarLayout>(unsupportedLayout);
   const sessions = useSessions((s) => presentedSnapshot(s));
@@ -417,6 +419,7 @@ export function TaskbarMode({
   }, []);
 
   useLayoutEffect(() => {
+    let gap: (typeof rects)[number] | null = null;
     const rects = visible ? [{ x: left, y: top, width, height, topRadius: 8, bottomRadius: 8 }] : [];
     if (panelVisible) {
       const panelHit = {
@@ -443,27 +446,30 @@ export function TaskbarMode({
       previousPanelHit.current = panelHit;
       // The visible 8px gap belongs to the same interaction. Crossing it must
       // not briefly hand pointer input to the window behind the panel.
-      rects.push({
+      gap = {
         x: left,
         y: panelTop + panelHeight,
         width,
         height: Math.max(0, top - panelTop - panelHeight),
         topRadius: 0,
         bottomRadius: 0,
-      });
+      };
+      rects.push(gap);
     } else previousPanelHit.current = null;
-    void bridge.setHitRects(rects, rects);
+    // On X11 the window is cut to what is drawn, and the transparent gap would
+    // show as a band (black without a compositor): it answers to the pointer
+    // but is not drawn.
+    const drawn = (list: typeof rects) => (linux ? list.filter((rect) => rect !== gap) : list);
+    void bridge.setHitRects(rects, drawn(rects));
     if (rects.length < 4) return;
-    const settled = window.setTimeout(
-      () => void bridge.setHitRects([rects[0]!, rects[1]!, rects[3]!], [rects[0]!, rects[1]!, rects[3]!]),
-      220,
-    );
+    const settledRects = [rects[0]!, rects[1]!, rects[3]!];
+    const settled = window.setTimeout(() => void bridge.setHitRects(settledRects, drawn(settledRects)), 220);
     return () => window.clearTimeout(settled);
   }, [visible, left, top, width, height, panelVisible, panelLeft, panelTop, panelWidth, panelHeight]);
 
   if (!visible) return null;
   return (
-    <div className="tb-root" onContextMenu={contextMenu?.onContextMenu}>
+    <div className={`tb-root${linux ? " is-linux" : ""}`} onContextMenu={contextMenu?.onContextMenu}>
       <div
         ref={widget}
         className={`tb-widget is-${shown.kind}${lightTaskbar ? " is-light" : ""}`}
