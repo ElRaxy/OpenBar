@@ -233,11 +233,14 @@ enum GooseAgentTests {
         let app = AgentGoose.Process(pid: 200, kind: .serve, cwd: "/Users/a", started: now.addingTimeInterval(-600))
         let used = record("acp-1", type: "acp", cwd: "/q", updated: now.addingTimeInterval(-5))
         let stale = record("acp-0", type: "acp", cwd: "/q", updated: now.addingTimeInterval(-7200))
-        found = AgentGoose.owners([app], [used, stale], standard: { $0 })
+        found = AgentGoose.owners([app], [used, stale], now: now, standard: { $0 })
         suite.expect(found["acp-1"]?.pid == 200 && found["acp-1"]?.client == AgentGoose.desktopClient && found["acp-0"] == nil,
                      "the app owns the sessions used since it started")
         let editor = AgentGoose.Process(pid: 300, kind: .acp, cwd: "/q", started: now.addingTimeInterval(-300))
-        found = AgentGoose.owners([app, editor], [used], standard: { $0 })
+        found = AgentGoose.owners([app, editor], [used], now: now, standard: { $0 })
+        let quiet = record("acp-2", type: "acp", cwd: "/q", updated: now.addingTimeInterval(-AgentHookSessions.quietFor - 1))
+        suite.expect(AgentGoose.owners([AgentGoose.Process(pid: 200, kind: .serve, cwd: nil, started: now.addingTimeInterval(-7200))],
+                                       [quiet], now: now, standard: { $0 }).isEmpty, "an app session quiet for half an hour leaves")
         suite.expect(found["acp-1"]?.pid == 300 && found["acp-1"]?.client == AgentGoose.editorClient,
                      "an editor's goose acp owns those in its folder")
         suite.expect(AgentGoose.owners([], [mine, used]).isEmpty, "no process, no session")
@@ -308,6 +311,9 @@ enum GooseAgentTests {
                           child: true).isEmpty, "a command still running keeps the turn open")
         events = scan(watcher, stopped, records: [record(name: "Echo things", updated: now.addingTimeInterval(-10))], at: later)
         suite.expect(kinds(events) == ["stopped"], "quiet with nothing running: stopped: \(kinds(events))")
+        if case .stopped(let text, let failed) = events.first?.kind {
+            suite.expect(text == nil && failed, "a stopped turn didn't finish: idle, no reply")
+        }
         events = scan(watcher, [], records: [])
         suite.expect(kinds(events) == ["ended"], "its process gone: ended")
 

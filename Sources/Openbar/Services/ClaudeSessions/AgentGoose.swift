@@ -385,7 +385,9 @@ enum AgentGoose {
     /// its session (named by its command line, or the one it made in its
     /// folder as it started), an editor's `goose acp` those in its folder,
     /// the app's `goose serve` the rest of the app's used since it started.
-    static func owners(_ processes: [Process], _ records: [Record],
+    /// The app and an editor keep many sessions open: one quiet for half an
+    /// hour leaves the list, as Cursor's conversations do.
+    static func owners(_ processes: [Process], _ records: [Record], now: Date = Date(),
                        standard: (String) -> String = standardPath) -> [String: (pid: Int32, client: String)] {
         var out: [String: (pid: Int32, client: String)] = [:]
         var claimed: Set<String> = []
@@ -424,6 +426,7 @@ enum AgentGoose {
         let apps = byStart.filter { $0.kind == .serve }
         for record in records where !record.isCLI && !claimed.contains(record.id) {
             let updated = record.updated ?? .distantPast
+            guard now.timeIntervalSince(updated) < AgentHookSessions.quietFor else { continue }
             let folder = standard(record.cwd)
             if let editor = editors.last(where: { $0.cwd.map(standard) == folder && updated >= ($0.started ?? .distantPast).addingTimeInterval(-5) }) {
                 claim(record, editor, editorClient)
@@ -567,9 +570,13 @@ final class AgentGooseWatcher {
             }
             // A turn that went quiet with nothing running was stopped.
             var turnOpen = talk.turnOpen
+            var interrupted = false
             if turnOpen, talk.asked == nil, talk.elicitation == nil {
                 let last = [talk.lastAt, record.updated].compactMap { $0 }.max() ?? now
-                if now.timeIntervalSince(last) > Self.stoppedAfter, !runsChild(owner.pid, last) { turnOpen = false }
+                if now.timeIntervalSince(last) > Self.stoppedAfter, !runsChild(owner.pid, last) {
+                    turnOpen = false
+                    interrupted = true
+                }
             }
             if fresh {
                 add(.started)
@@ -617,7 +624,9 @@ final class AgentGooseWatcher {
             }
             if !turnOpen, state.turnOpen {
                 state.turnOpen = false
-                add(.stopped(lastText: policy.previews ? talk.lastText.flatMap { AgentHookMessage.preview($0) } : nil, failed: false))
+                // A turn the person stopped didn't finish: the row goes idle, with no "done".
+                add(.stopped(lastText: interrupted ? nil : policy.previews ? talk.lastText.flatMap { AgentHookMessage.preview($0) } : nil,
+                             failed: interrupted))
             }
             seen[record.id] = state
         }
