@@ -5,14 +5,14 @@
 // figure per session, stacked, each moving with its phase; a session that
 // waits glows amber, a finished one wears a green dot. Past three, a "+n".
 // With Settings › Layout › Agent figures off, each agent's mark and how many
-// of its sessions run take their place. Each figure is fitted, in whole
-// device pixels, to everything it may ever draw (spriteExtent), so no hat,
+// of its sessions run take their place. Each figure is fitted
+// to everything it may ever draw (spriteExtent), so no hat,
 // held item or hop reaches the outline.
 
 import { useLocale } from "../i18n";
 
 import type { CSSProperties } from "react";
-import { type Geometry, SIDE_ACROSS, sideFrame, type SideFrame } from "../island/geometry";
+import { type Geometry, SIDE_ACROSS, SIDE_FIGURE_COLUMNS, sideFrame, type SideFrame } from "../island/geometry";
 import type { Size } from "../island/motion";
 import { useIsland } from "../island/store";
 import { SIDE_LINE, type SideItem, SideStack, sideFrameOf, sideStackSize } from "../island/views/SideStack";
@@ -52,12 +52,20 @@ export function sideSessions(sessions: readonly Session[]): Session[] {
  * across, at most half of it; wider, the figure draws a step smaller, so
  * nothing it does comes closer to the outline than SIDE_ACROSS / 2.
  */
-export function figureBox(costume: ClawdCostume, character: Character, frame: SideFrame, devicePixelRatio: number) {
+export function figureBox(
+  costume: ClawdCostume,
+  character: Character,
+  frame: SideFrame,
+  devicePixelRatio: number,
+  capsule = false,
+) {
   const extent = spriteExtent(costume, character);
   const dpr = Math.max(1, devicePixelRatio);
   const room = frame.inner + SIDE_ACROSS;
   const devicePixels = Math.max(1, Math.min(Math.round(frame.pixel * dpr), Math.floor((room * dpr) / extent.columns)));
-  const pixel = devicePixels / dpr;
+  // The capsule uses the animated frame width. Snapping it to whole pixels
+  // would turn a small width change into a large step in sprite size.
+  const pixel = capsule ? Math.min(frame.inner / SIDE_FIGURE_COLUMNS, room / extent.columns) : devicePixels / dpr;
   return {
     width: extent.columns * pixel,
     height: extent.rows * pixel,
@@ -85,24 +93,29 @@ function markGroups(list: Session[]) {
 }
 
 const MARK = 16;
+const isCapsule = (geometry: Geometry) => geometry.floatingGap !== null && !geometry.edgeNotch;
+const markSize = (frame: SideFrame, capsule: boolean) =>
+  capsule ? Math.min(frame.inner, frame.body.thickness * 0.4) : MARK;
 const countLength = (frame: SideFrame) => Math.ceil(frame.text * SIDE_LINE);
 
 /** How long the upright sessions strip is for what it shows now. */
 export function sessionsSideSize(geometry: Geometry): Size {
   const frame = sideFrameOf(geometry);
+  const capsule = isCapsule(geometry);
+  const mark = markSize(frame, capsule);
   const state = useSessions.getState();
   const list = sideSessions(presentedSnapshot(state).sessions);
   const lengths: number[] = [];
   if (useIsland.getState().settings.sideFigures === "off" || list.length === 0) {
-    for (const _ of markGroups(list)) lengths.push(MARK + 3 + countLength(frame));
+    for (const _ of markGroups(list)) lengths.push(mark + 3 + countLength(frame));
   } else {
     for (const s of list.slice(0, SIDE_FIGURES_SHOWN)) {
       const { character, costume } = costumeOf(s, state.costumes[s.id]);
-      lengths.push(figureBox(costume, character, frame, geometry.input.devicePixelRatio).height);
+      lengths.push(figureBox(costume, character, frame, geometry.input.devicePixelRatio, capsule).height);
     }
     if (list.length > SIDE_FIGURES_SHOWN) lengths.push(MORE);
   }
-  if (lengths.length === 0) lengths.push(MARK);
+  if (lengths.length === 0) lengths.push(mark);
   if (currentStripLimit()) lengths.push(limitLength(frame));
   return sideStackSize(geometry, lengths);
 }
@@ -118,6 +131,8 @@ export function SessionsSide({ geometry, size }: { geometry: Geometry; size: Siz
   useAgents((s) => s.snapshot);
   const limit = currentStripLimit();
   const frame = sideFrame(geometry, size);
+  const capsule = isCapsule(geometry);
+  const mark = markSize(frame, capsule);
   const list = sideSessions(sessions);
   const items: SideItem[] = [];
 
@@ -128,10 +143,10 @@ export function SessionsSide({ geometry, size }: { geometry: Geometry; size: Siz
       const scale = g.waits || g.limited ? 1 : MARK_SCALE[g.provider];
       items.push({
         key: g.key,
-        length: MARK + 3 + countLength(frame),
+        length: mark + 3 + countLength(frame),
         node: (
           <span className="side-mark" style={{ color: tint, gap: 3 }}>
-            <Mark size={Math.min(frame.inner, Math.round(MARK * scale))} working={!g.waits && !g.limited} />
+            <Mark size={Math.min(frame.inner, mark * scale)} working={!g.waits && !g.limited} />
             <b style={{ fontSize: frame.text, lineHeight: SIDE_LINE }}>{g.n}</b>
           </span>
         ),
@@ -140,7 +155,7 @@ export function SessionsSide({ geometry, size }: { geometry: Geometry; size: Siz
   } else {
     for (const s of list.slice(0, SIDE_FIGURES_SHOWN)) {
       const { character, costume } = costumeOf(s, costumes[s.id]);
-      const box = figureBox(costume, character, frame, geometry.input.devicePixelRatio);
+      const box = figureBox(costume, character, frame, geometry.input.devicePixelRatio, capsule);
       const done = s.phase === "finished";
       items.push({
         key: s.id,
@@ -163,7 +178,15 @@ export function SessionsSide({ geometry, size }: { geometry: Geometry; size: Siz
               height={box.height}
               fit={box.fit}
             />
-            {done ? <span className="side-figure-dot" style={{ background: FINISHED_TINT }} /> : null}
+            {done ? (
+              <span
+                className="side-figure-dot"
+                style={{
+                  background: FINISHED_TINT,
+                  ...(capsule ? { width: box.fit.pixel * 3, height: box.fit.pixel * 3 } : {}),
+                }}
+              />
+            ) : null}
           </span>
         ),
       });

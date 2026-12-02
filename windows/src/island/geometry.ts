@@ -111,7 +111,10 @@ export function edgeLayoutGeometry(input: GeometryInput, edge: Edge): Geometry {
     if (!side) return capsule;
     // Standing on a side edge a capsule is as thick as a side strip must be; its float stays.
     const gap = capsule.floatingGap ?? 0;
-    return { ...capsule, stripHeight: sideThickness(capsule.stripHeight - 2 * gap, input.devicePixelRatio) + 2 * gap };
+    const heightOffset = input.capsuleFit?.height ?? 0;
+    const base = makeGeometry({ ...input, silhouette: "capsule", capsuleFit: undefined });
+    const thickness = sideThickness(base.stripHeight - 2 * gap, input.devicePixelRatio);
+    return { ...capsule, stripHeight: Math.min(SIDE_MAX_THICKNESS, thickness + heightOffset) + 2 * gap };
   }
   const notch = makeGeometry(input);
   const capsule = makeGeometry({ ...input, silhouette: "capsule" });

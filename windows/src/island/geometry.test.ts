@@ -350,6 +350,12 @@ describe("Notch fit's width sets a side strip's length", () => {
     }
   });
 
+  it.each(["left", "right"] as const)("applies capsule thickness adjustments on the %s edge", (edge) => {
+    const size = (height: number) =>
+      sideStripSize(edgeLayoutGeometry({ ...capsule1x.input, capsuleFit: { width: 0, height, drop: 0 } }, edge), 0);
+    expect(size(4).width - size(-4).width).toBe(8);
+  });
+
   it("follows Capsule fit's width the same way, and never cuts content short", () => {
     const narrow = sideStripSize(
       edgeLayoutGeometry({ ...capsule1x.input, capsuleFit: { width: -40, height: 0, drop: 0 } }, "left"),

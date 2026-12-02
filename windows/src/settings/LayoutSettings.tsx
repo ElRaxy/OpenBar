@@ -11,7 +11,6 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { Maximize2, PersonStanding, Shapes, Square, SquareDashed } from "lucide-react";
 import {
   edgeLayoutGeometry,
-  makeGeometry,
   restingSize,
   edgePath,
   outlineGeometry,
@@ -221,28 +220,32 @@ export function LayoutSettings() {
     right: T.layout.fromRight,
   }[edge];
   const ears = notchMetrics(island.notchWidth, island.notchHeight, island);
-  const capsuleGeometry = makeGeometry({
-    screen: { width: 1920, height: 1080 },
-    devicePixelRatio: window.devicePixelRatio || 1,
-    silhouette: "capsule",
-    layout: island.layout,
-    capsuleFit: fit,
-    roundness: island.roundness,
-  });
+  const capsuleGeometry = edgeLayoutGeometry(
+    {
+      screen: { width: 1920, height: 1080 },
+      devicePixelRatio: window.devicePixelRatio || 1,
+      silhouette: "capsule",
+      layout: island.layout,
+      capsuleFit: fit,
+      roundness: island.roundness,
+    },
+    edge,
+  );
   const capsuleSize = restingSize(capsuleGeometry);
-  const previewSize = side ? { width: capsuleSize.height, height: capsuleSize.width } : capsuleSize;
+  const previewSize = side ? restingSideSize(capsuleGeometry, island.idleContent, capsuleSize) : capsuleSize;
+  const previewScale = side ? 0.36 : 1;
   const previewX =
     edge === "left"
-      ? 8 + fit.drop
+      ? 8 + fit.drop * previewScale
       : edge === "right"
-        ? 192 - fit.drop - previewSize.width
+        ? 192 - fit.drop * previewScale - previewSize.width * previewScale
         : (200 - previewSize.width) / 2;
   const previewY =
     edge === "top"
-      ? 8 + fit.drop
+      ? 8 + fit.drop * previewScale
       : edge === "bottom"
         ? 56 - fit.drop - previewSize.height
-        : (96 - previewSize.height) / 2;
+        : (96 - previewSize.height * previewScale) / 2;
 
   return (
     <Page title={T.nav.layout}>
@@ -359,7 +362,7 @@ export function LayoutSettings() {
                     strokeWidth="0.5"
                   />
                 )}
-                <g transform={`translate(${previewX} ${previewY})`}>
+                <g transform={`translate(${previewX} ${previewY}) scale(${previewScale})`}>
                   <path d={edgePath(capsuleGeometry, previewSize, edge)} fill="#000" />
                 </g>
               </svg>
@@ -368,23 +371,23 @@ export function LayoutSettings() {
             <SubRow title={T.layout.width}>
               <Slider
                 label={`${T.layout.capsuleFit}, ${T.layout.width}`}
-                min={-40}
-                max={40}
-                step={2}
-                value={fit.width}
+                min={side ? -4 : -40}
+                max={side ? 4 : 40}
+                step={side ? 1 : 2}
+                value={side ? fit.height : fit.width}
                 format={signed}
-                onChange={(v) => set("capsuleFit", { ...fit, width: v })}
+                onChange={(v) => set("capsuleFit", { ...fit, [side ? "height" : "width"]: v })}
               />
             </SubRow>
             <SubRow title={T.layout.height}>
               <Slider
                 label={`${T.layout.capsuleFit}, ${T.layout.height}`}
-                min={-4}
-                max={4}
-                step={1}
-                value={fit.height}
+                min={side ? -40 : -4}
+                max={side ? 40 : 4}
+                step={side ? 2 : 1}
+                value={side ? fit.width : fit.height}
                 format={signed}
-                onChange={(v) => set("capsuleFit", { ...fit, height: v })}
+                onChange={(v) => set("capsuleFit", { ...fit, [side ? "width" : "height"]: v })}
               />
             </SubRow>
             <SubRow title={distanceLabel}>
