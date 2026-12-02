@@ -546,7 +546,10 @@ pub fn transcript(messages: &[Message]) -> Transcript {
             a.at.unwrap_or(f64::MIN)
                 .total_cmp(&b.at.unwrap_or(f64::MIN))
         });
-    out.elicitation = elicitations.into_iter().rev().find(|e| !elicited.contains(e));
+    out.elicitation = elicitations
+        .into_iter()
+        .rev()
+        .find(|e| !elicited.contains(e));
     if out.asked.is_some() || out.elicitation.is_some() {
         out.turn_open = true;
     }
@@ -911,7 +914,10 @@ pub fn claude_tool(name: &str, input: &Map<String, Value>) -> (String, Map<Strin
             .collect()
     };
     match name {
-        "shell" | "developer__shell" => ("Bash".into(), map(&[("command", text_of(input, "command"))])),
+        "shell" | "developer__shell" => (
+            "Bash".into(),
+            map(&[("command", text_of(input, "command"))]),
+        ),
         "write" => (
             "Write".into(),
             map(&[
@@ -933,7 +939,10 @@ pub fn claude_tool(name: &str, input: &Map<String, Value>) -> (String, Map<Strin
                 Some("view") => ("Read".into(), map(&[("file_path", path)])),
                 Some("write") => (
                     "Write".into(),
-                    map(&[("file_path", path), ("content", text_of(input, "file_text"))]),
+                    map(&[
+                        ("file_path", path),
+                        ("content", text_of(input, "file_text")),
+                    ]),
                 ),
                 _ => (
                     "Edit".into(),
@@ -946,7 +955,10 @@ pub fn claude_tool(name: &str, input: &Map<String, Value>) -> (String, Map<Strin
             }
         }
         "tree" => ("LS".into(), map(&[("path", text_of(input, "path"))])),
-        "read_image" => ("Read".into(), map(&[("file_path", text_of(input, "source"))])),
+        "read_image" => (
+            "Read".into(),
+            map(&[("file_path", text_of(input, "source"))]),
+        ),
         _ => (
             super::hook_agents::name(Provider::Goose, name),
             input.clone(),

@@ -4196,7 +4196,9 @@ pub mod installer {
             Provider::Qwen => qwen_folder(home),
             Provider::Droid => super::super::droid::folder(home),
             Provider::Cline => super::super::cline::folder(home),
-            Provider::Goose => super::super::goose::data_folder(home, &super::super::goose::process_env),
+            Provider::Goose => {
+                super::super::goose::data_folder(home, &super::super::goose::process_env)
+            }
             Provider::Kimi => super::super::kimi::folder(home),
             Provider::Kiro => kiro_folder(home),
             Provider::Openclaw => super::super::openclaw::folder(home),
@@ -4309,7 +4311,8 @@ pub mod installer {
         }
         // Goose's app carries its own `goose`; the store either one keeps says Goose is here.
         if provider == Provider::Goose {
-            return super::super::goose::database(home, &super::super::goose::process_env).is_file();
+            return super::super::goose::database(home, &super::super::goose::process_env)
+                .is_file();
         }
         if provider == Provider::Hermes {
             return hermes_apps(home).iter().any(|p| p.is_file());
@@ -5015,7 +5018,9 @@ pub mod installer {
                     Err(_) => State::Unreadable,
                 }
             }
-            Provider::Claude | Provider::Cline | Provider::Goose | Provider::Custom => State::Missing,
+            Provider::Claude | Provider::Cline | Provider::Goose | Provider::Custom => {
+                State::Missing
+            }
         }
     }
 

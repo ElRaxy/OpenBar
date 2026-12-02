@@ -66,7 +66,9 @@ fn prompt(words: &str) -> Vec<Message> {
         said("user", json!([text(words)])),
         message(
             "user",
-            json!([text("<turn-context>\n<working-directory>/p</working-directory>\n</turn-context>")]),
+            json!([text(
+                "<turn-context>\n<working-directory>/p</working-directory>\n</turn-context>"
+            )]),
             false,
             true,
         ),
@@ -78,11 +80,20 @@ fn asking() -> Vec<Message> {
     out.extend(prompt("tool echo hi"));
     out.push(said(
         "assistant",
-        json!([request("call_48f1071692", "shell", json!({"command": "echo hi"}))]),
+        json!([request(
+            "call_48f1071692",
+            "shell",
+            json!({"command": "echo hi"})
+        )]),
     ));
     out.push(said(
         "assistant",
-        json!([confirmation("call_48f1071692", "shell", json!({"command": "echo hi"}), None)]),
+        json!([confirmation(
+            "call_48f1071692",
+            "shell",
+            json!({"command": "echo hi"}),
+            None
+        )]),
     ));
     out
 }
@@ -93,10 +104,16 @@ fn allowed() -> Vec<Message> {
 
 fn allowed_after(asked: Vec<Message>) -> Vec<Message> {
     let mut out = asked;
-    out.push(said("user", json!([response("call_48f1071692", "allow_once")])));
+    out.push(said(
+        "user",
+        json!([response("call_48f1071692", "allow_once")]),
+    ));
     out.push(said("user", json!([])));
     out.push(said("user", json!([result("call_48f1071692", "hi")])));
-    out.push(said("assistant", json!([text("Done. The command finished.")])));
+    out.push(said(
+        "assistant",
+        json!([text("Done. The command finished.")]),
+    ));
     out
 }
 
@@ -148,8 +165,10 @@ fn scan(
     at: Time,
     child: bool,
 ) -> Vec<AgentEvent> {
-    let owners: HashMap<String, (i32, &'static str)> =
-        records.iter().map(|r| (r.id.clone(), (4242, client))).collect();
+    let owners: HashMap<String, (i32, &'static str)> = records
+        .iter()
+        .map(|r| (r.id.clone(), (4242, client)))
+        .collect();
     let newest: HashMap<String, i64> = records
         .iter()
         .map(|r| (r.id.clone(), messages.last().map_or(0, |m| m.row)))
@@ -178,7 +197,8 @@ fn places() {
     assert_eq!(data_folder(home, &root), PathBuf::from("/r/data"));
     let relative = |name: &str| (name == "GOOSE_PATH_ROOT").then(|| "rel".to_owned());
     if cfg!(windows) {
-        let appdata = |name: &str| (name == "APPDATA").then(|| r"C:\Users\a\AppData\Roaming".to_owned());
+        let appdata =
+            |name: &str| (name == "APPDATA").then(|| r"C:\Users\a\AppData\Roaming".to_owned());
         assert_eq!(
             database(home, &appdata),
             PathBuf::from(r"C:\Users\a\AppData\Roaming")
@@ -221,18 +241,32 @@ fn ids_and_titles() {
 fn conversation() {
     let talk = transcript(&asking());
     assert!(talk.turn_open);
-    assert_eq!(talk.asked.as_ref().map(|a| a.id.as_str()), Some("call_48f1071692"));
+    assert_eq!(
+        talk.asked.as_ref().map(|a| a.id.as_str()),
+        Some("call_48f1071692")
+    );
     assert_eq!(talk.last_user.as_deref(), Some("tool echo hi"));
     let done = transcript(&allowed());
     assert!(!done.turn_open && done.asked.is_none() && done.failed.is_empty());
-    assert_eq!(done.last_text.as_deref(), Some("Done. The command finished."));
+    assert_eq!(
+        done.last_text.as_deref(),
+        Some("Done. The command finished.")
+    );
     let mut flagged = prompt("x");
     flagged.push(said(
         "assistant",
-        json!([confirmation("c2", "shell", json!({"command": "x"}), Some("Security warning"))]),
+        json!([confirmation(
+            "c2",
+            "shell",
+            json!({"command": "x"}),
+            Some("Security warning")
+        )]),
     ));
     assert_eq!(
-        transcript(&flagged).asked.and_then(|a| a.warning).as_deref(),
+        transcript(&flagged)
+            .asked
+            .and_then(|a| a.warning)
+            .as_deref(),
         Some("Security warning")
     );
     let mut elicited = prompt("x");
@@ -242,7 +276,10 @@ fn conversation() {
     ));
     assert_eq!(transcript(&elicited).elicitation.as_deref(), Some("e1"));
     let mut failed = prompt("x");
-    failed.push(said("assistant", json!([request("c3", "shell", json!({"command": "false"}))])));
+    failed.push(said(
+        "assistant",
+        json!([request("c3", "shell", json!({"command": "false"}))]),
+    ));
     failed.push(said(
         "user",
         json!([{"type": "toolResponse", "id": "c3", "toolResult": {"status": "error", "error": "boom"}}]),
@@ -264,21 +301,42 @@ fn processes_by_command_line() {
     assert_eq!(run_of(&args(&["goose", "session"])), cli(false, None, None));
     assert_eq!(run_of(&args(&["goose", "s", "-r"])), cli(true, None, None));
     assert_eq!(
-        run_of(&args(&["goose", "session", "--resume", "--session-id", "20261202_3"])),
+        run_of(&args(&[
+            "goose",
+            "session",
+            "--resume",
+            "--session-id",
+            "20261202_3"
+        ])),
         cli(true, Some("20261202_3"), None)
     );
     assert_eq!(
         run_of(&args(&["goose", "session", "-r", "--id=20261202_3"])),
         cli(true, Some("20261202_3"), None)
     );
-    assert_eq!(run_of(&args(&["goose", "session", "-n", "proj-x"])), cli(false, None, Some("proj-x")));
-    assert_eq!(run_of(&args(&["goose", "run", "-s", "-t", "hello there"])), cli(false, None, None));
-    assert_eq!(run_of(&args(&["goose", "serve", "--platform", "desktop"])), Some(Run::Serve));
+    assert_eq!(
+        run_of(&args(&["goose", "session", "-n", "proj-x"])),
+        cli(false, None, Some("proj-x"))
+    );
+    assert_eq!(
+        run_of(&args(&["goose", "run", "-s", "-t", "hello there"])),
+        cli(false, None, None)
+    );
+    assert_eq!(
+        run_of(&args(&["goose", "serve", "--platform", "desktop"])),
+        Some(Run::Serve)
+    );
     assert_eq!(run_of(&args(&["goose", "acp"])), Some(Run::Acp));
     assert_eq!(run_of(&args(&["goose", "configure"])), None);
     assert_eq!(
         split_command_line(r#""C:\Program Files\goose\goose.exe" session -n "my proj" --id=a\"b"#),
-        vec![r"C:\Program Files\goose\goose.exe", "session", "-n", "my proj", "--id=a\"b"]
+        vec![
+            r"C:\Program Files\goose\goose.exe",
+            "session",
+            "-n",
+            "my proj",
+            "--id=a\"b"
+        ]
     );
 }
 
@@ -292,11 +350,20 @@ fn owners_of_sessions() {
         cwd: Some(cwd.into()),
         started: Some(started),
     };
-    let new = || Run::Cli { resume: false, id: None, name: None };
+    let new = || Run::Cli {
+        resume: false,
+        id: None,
+        name: None,
+    };
     let one = cli(100, new(), "/p", start);
     let mine = record(SESSION, "user", "/p", start + 1.0, NOW - 10.0);
     let older = record("20261202_1", "user", "/p", start - 3600.0, start - 3000.0);
-    let found = owners(std::slice::from_ref(&one), &[older.clone(), mine.clone()], NOW, &same);
+    let found = owners(
+        std::slice::from_ref(&one),
+        &[older.clone(), mine.clone()],
+        NOW,
+        &same,
+    );
     assert_eq!(found.get(SESSION), Some(&(100, CLI_CLIENT)));
     assert!(!found.contains_key("20261202_1"));
     let elsewhere = record(SESSION, "user", "/other", start + 1.0, NOW);
@@ -306,12 +373,37 @@ fn owners_of_sessions() {
     let found = owners(&[two, one.clone()], &[theirs, mine.clone()], NOW, &same);
     assert_eq!(found.get(SESSION).map(|o| o.0), Some(100));
     assert_eq!(found.get("20261202_4").map(|o| o.0), Some(101));
-    let resumed = cli(102, Run::Cli { resume: true, id: None, name: None }, "/p", NOW);
+    let resumed = cli(
+        102,
+        Run::Cli {
+            resume: true,
+            id: None,
+            name: None,
+        },
+        "/p",
+        NOW,
+    );
     assert_eq!(
-        owners(std::slice::from_ref(&resumed), &[mine.clone(), older.clone()], NOW, &same).get(SESSION).map(|o| o.0),
+        owners(
+            std::slice::from_ref(&resumed),
+            &[mine.clone(), older.clone()],
+            NOW,
+            &same
+        )
+        .get(SESSION)
+        .map(|o| o.0),
         Some(102)
     );
-    let by_id = cli(103, Run::Cli { resume: true, id: Some("20261202_1".into()), name: None }, "/x", NOW);
+    let by_id = cli(
+        103,
+        Run::Cli {
+            resume: true,
+            id: Some("20261202_1".into()),
+            name: None,
+        },
+        "/x",
+        NOW,
+    );
     let found = owners(&[by_id, resumed], &[mine.clone(), older], NOW, &same);
     assert_eq!(found.get("20261202_1").map(|o| o.0), Some(103));
     assert_eq!(found.get(SESSION).map(|o| o.0), Some(102));
@@ -319,7 +411,12 @@ fn owners_of_sessions() {
     let app = cli(200, Run::Serve, "/home/a", NOW - 600.0);
     let used = record("acp-1", "acp", "/q", NOW - 30.0, NOW - 5.0);
     let stale = record("acp-0", "acp", "/q", NOW - 9000.0, NOW - 7200.0);
-    let found = owners(std::slice::from_ref(&app), &[used.clone(), stale], NOW, &same);
+    let found = owners(
+        std::slice::from_ref(&app),
+        &[used.clone(), stale],
+        NOW,
+        &same,
+    );
     assert_eq!(found.get("acp-1"), Some(&(200, DESKTOP_CLIENT)));
     assert!(!found.contains_key("acp-0"));
     let quiet = record("acp-2", "acp", "/q", NOW - 9000.0, NOW - QUIET_FOR - 1.0);
@@ -336,8 +433,14 @@ fn owners_of_sessions() {
 #[test]
 fn tools_and_asks() {
     let input = |v: Value| v.as_object().unwrap().clone();
-    assert_eq!(claude_tool("shell", &input(json!({"command": "ls"}))).0, "Bash");
-    let (name, edit) = claude_tool("edit", &input(json!({"path": "/p/a", "before": "a", "after": "b"})));
+    assert_eq!(
+        claude_tool("shell", &input(json!({"command": "ls"}))).0,
+        "Bash"
+    );
+    let (name, edit) = claude_tool(
+        "edit",
+        &input(json!({"path": "/p/a", "before": "a", "after": "b"})),
+    );
     assert_eq!(name, "Edit");
     assert_eq!(edit["file_path"], json!("/p/a"));
     assert_eq!(edit["old_string"], json!("a"));
@@ -359,11 +462,20 @@ fn tools_and_asks() {
     assert_eq!(asked.tool, "Bash");
     assert!(asked.detail.contains("rm -rf junk") && asked.offers_always);
     assert_eq!(keys(&Decision::Allow, &asked), Some(vec![Key::Enter]));
-    assert_eq!(keys(&Decision::AllowAlways, &asked), Some(vec![Key::Down, Key::Enter]));
-    assert_eq!(keys(&Decision::Deny, &asked), Some(vec![Key::Down, Key::Down, Key::Enter]));
+    assert_eq!(
+        keys(&Decision::AllowAlways, &asked),
+        Some(vec![Key::Down, Key::Enter])
+    );
+    assert_eq!(
+        keys(&Decision::Deny, &asked),
+        Some(vec![Key::Down, Key::Down, Key::Enter])
+    );
     let mut flagged = asked.clone();
     flagged.offers_always = false;
-    assert_eq!(keys(&Decision::Deny, &flagged), Some(vec![Key::Down, Key::Enter]));
+    assert_eq!(
+        keys(&Decision::Deny, &flagged),
+        Some(vec![Key::Down, Key::Enter])
+    );
     assert_eq!(keys(&Decision::AllowAlways, &flagged), None);
 }
 
@@ -374,7 +486,15 @@ fn watcher_tells_what_the_store_says() {
     let events = simple(&mut watcher, &[mine()], asked.clone());
     assert_eq!(
         kinds(&events),
-        ["started", "client", "model", "title", "prompt", "tool", "permission"]
+        [
+            "started",
+            "client",
+            "model",
+            "title",
+            "prompt",
+            "tool",
+            "permission"
+        ]
     );
     assert!(simple(&mut watcher, &[mine()], asked.clone()).is_empty());
     let done = allowed_after(asked);
@@ -387,27 +507,81 @@ fn watcher_tells_what_the_store_says() {
     let mut quick = done;
     quick.extend(prompt("hello"));
     quick.push(said("assistant", json!([text("Hi there.")])));
-    assert_eq!(kinds(&simple(&mut watcher, &[mine()], quick.clone())), ["prompt", "stopped"]);
+    assert_eq!(
+        kinds(&simple(&mut watcher, &[mine()], quick.clone())),
+        ["prompt", "stopped"]
+    );
     let mut stopped = quick;
     stopped.extend(prompt("slow"));
-    assert_eq!(kinds(&simple(&mut watcher, &[mine()], stopped.clone())), ["prompt"]);
+    assert_eq!(
+        kinds(&simple(&mut watcher, &[mine()], stopped.clone())),
+        ["prompt"]
+    );
     let later = NOW + STOPPED_AFTER + 30.0;
-    assert!(scan(&mut watcher, &[mine()], stopped.clone(), CLI_CLIENT, ON, true, later, true).is_empty());
-    let events = scan(&mut watcher, &[mine()], stopped, CLI_CLIENT, ON, true, later, false);
+    assert!(
+        scan(
+            &mut watcher,
+            &[mine()],
+            stopped.clone(),
+            CLI_CLIENT,
+            ON,
+            true,
+            later,
+            true
+        )
+        .is_empty()
+    );
+    let events = scan(
+        &mut watcher,
+        &[mine()],
+        stopped,
+        CLI_CLIENT,
+        ON,
+        true,
+        later,
+        false,
+    );
     assert_eq!(kinds(&events), ["stopped"]);
-    assert_eq!(events[0].kind, Kind::Stopped { last_text: None, failed: true });
+    assert_eq!(
+        events[0].kind,
+        Kind::Stopped {
+            last_text: None,
+            failed: true
+        }
+    );
     assert_eq!(kinds(&simple(&mut watcher, &[], vec![])), ["ended"]);
 
     let mut quiet = Watcher::default();
-    let events = scan(&mut quiet, &[mine()], asking(), CLI_CLIENT, OFF, true, NOW, false);
+    let events = scan(
+        &mut quiet,
+        &[mine()],
+        asking(),
+        CLI_CLIENT,
+        OFF,
+        true,
+        NOW,
+        false,
+    );
     assert!(!kinds(&events).contains(&"title"));
     assert!(events.iter().any(|e| e.kind == Kind::Prompt(None)));
 
     let mut late = Watcher::default();
     let history = allowed();
-    assert_eq!(kinds(&simple(&mut late, &[mine()], history.clone())), ["started", "client", "model", "title"]);
     assert_eq!(
-        kinds(&scan(&mut late, &[mine()], history, CLI_CLIENT, ON, false, NOW, false)),
+        kinds(&simple(&mut late, &[mine()], history.clone())),
+        ["started", "client", "model", "title"]
+    );
+    assert_eq!(
+        kinds(&scan(
+            &mut late,
+            &[mine()],
+            history,
+            CLI_CLIENT,
+            ON,
+            false,
+            NOW,
+            false
+        )),
         ["ended"]
     );
     let mut asks = Watcher::default();
@@ -422,7 +596,16 @@ fn watcher_tells_what_the_store_says() {
 fn snapshot(client: &'static str, host: HostKind, takes_keys: bool) -> Session {
     let mut tracker = Tracker::default();
     let mut watcher = Watcher::default();
-    for event in scan(&mut watcher, &[mine()], asking(), client, ON, true, NOW, false) {
+    for event in scan(
+        &mut watcher,
+        &[mine()],
+        asking(),
+        client,
+        ON,
+        true,
+        NOW,
+        false,
+    ) {
         tracker.ingest(event, NOW);
     }
     let (sessions, _) = tracker.snapshot(
@@ -444,7 +627,10 @@ fn answers_where_goose_takes_them() {
     let cli = snapshot(CLI_CLIENT, HostKind::Tmux, true);
     assert_eq!(cli.phase, SessionPhase::WaitingPermission);
     assert_eq!(cli.provider, Provider::Goose);
-    assert_eq!(cli.permission.as_ref().map(|p| p.request_id.as_str()), Some("call_48f1071692"));
+    assert_eq!(
+        cli.permission.as_ref().map(|p| p.request_id.as_str()),
+        Some("call_48f1071692")
+    );
     let app = snapshot(DESKTOP_CLIENT, HostKind::Unknown, false);
     assert!(app.permission.is_none());
     assert_eq!(
@@ -462,11 +648,17 @@ fn nothing_is_installed() {
     assert!(!Provider::Goose.installs_hooks());
     assert!(Provider::Goose.answers_permissions());
     assert_eq!(Provider::from_key("goose"), Some(Provider::Goose));
-    assert_eq!(super::super::hook_agents::command_name(Provider::Goose), Some("goose"));
+    assert_eq!(
+        super::super::hook_agents::command_name(Provider::Goose),
+        Some("goose")
+    );
     assert_eq!(
         super::super::hook_agents::start_arguments(Provider::Goose, "hi"),
         ["run", "-s", "-t", "hi"]
     );
-    assert_eq!(super::super::hook_agents::start_arguments(Provider::Goose, ""), ["session"]);
+    assert_eq!(
+        super::super::hook_agents::start_arguments(Provider::Goose, ""),
+        ["session"]
+    );
     assert!(super::super::hook_agents::takes_one_return(Provider::Goose));
 }
