@@ -1097,6 +1097,7 @@
   "windows.settings.layout.capsuleFitCaptionBottom": "캡슐 크기를 조정하고 화면 아래쪽에서 올립니다.",
   "windows.settings.layout.capsuleFitCaptionSide": "캡슐 크기를 조정하고 화면 옆쪽에서 안쪽으로 옮깁니다.",
   "windows.settings.layout.capsulePreviewCaptionEdge": "너비, 높이, 모서리 둥글기 및 화면 가장자리와의 거리 미리보기.",
+  "windows.weather.title": "날씨",
   "windows.rss.title": "RSS",
   "windows.rss.description": "피드의 최신 글을 카드로 보여 줍니다. 카드를 클릭하면 브라우저에서 열립니다.",
   "windows.rss.summary": "피드의 최신 글",

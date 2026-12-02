@@ -1218,7 +1218,10 @@ final class NotchService: ObservableObject {
         // screen, and says so with a notification if it cannot show itself.
         NotchWatchService.shared.syncWithPreferences()
         // Feeds are read only while the section is on (#339).
-        MainActor.assumeIsolated { NotchRSSService.shared.syncWithPreferences() }
+        MainActor.assumeIsolated {
+            NotchRSSService.shared.syncWithPreferences()
+            WeatherStore.shared.sync()
+        }
         // Requested file work can continue while locked, but disabling its
         // feature must still cancel it before presentation resumes.
         NotchFileToolsService.shared.syncWithPreferences()

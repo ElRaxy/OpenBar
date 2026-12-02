@@ -1097,6 +1097,7 @@
   "windows.settings.layout.capsuleFitCaptionBottom": "調整膠囊大小，並將其由螢幕底部向上提起。",
   "windows.settings.layout.capsuleFitCaptionSide": "調整膠囊大小，並將其由螢幕側邊向內移動。",
   "windows.settings.layout.capsulePreviewCaptionEdge": "闊度、高度、圓角及與螢幕邊緣距離的預覽。",
+  "windows.weather.title": "天氣",
   "windows.rss.title": "RSS",
   "windows.rss.description": "以卡片顯示訂閱來源的最新文章。按一下即可在瀏覽器中閱讀。",
   "windows.rss.summary": "訂閱來源的最新文章",

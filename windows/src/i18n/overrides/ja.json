@@ -1097,6 +1097,7 @@
   "windows.settings.layout.capsuleFitCaptionBottom": "カプセルのサイズを変更し、画面の下端から持ち上げます。",
   "windows.settings.layout.capsuleFitCaptionSide": "カプセルのサイズを変更し、画面の横端から内側へ移動します。",
   "windows.settings.layout.capsulePreviewCaptionEdge": "幅、高さ、角の丸み、画面端からの距離のプレビュー。",
+  "windows.weather.title": "天気",
   "windows.rss.title": "RSS",
   "windows.rss.description": "フィードの最新記事をカードで表示します。クリックするとブラウザで開きます。",
   "windows.rss.summary": "フィードの最新記事",

@@ -23,13 +23,14 @@ import { ScratchpadOptions, ToolsOptions } from "./ToolsSettings";
 import { ClipboardOptions } from "./ClipboardSettings";
 import { AgentsOptions } from "./AgentsSettings";
 import { MusicOptions } from "./MusicSettings";
+import { WeatherOptions } from "./WeatherSettings";
 import { RSSOptions } from "./RSSSettings";
 import { useSettings } from "./state";
 import { T } from "./strings";
 import { Expander, Group, Page, Row, Select, SubRow, Toggle } from "./ui";
 
 /** Sections with their own switch on the Mac (notchTimerEnabled and so on). */
-const OWN_SWITCH: ModuleId[] = ["timer", "camera", "calendar", "notifications", "agents", "sessions", "watch", "rss"];
+const OWN_SWITCH: ModuleId[] = ["timer", "camera", "calendar", "notifications", "agents", "sessions", "watch", "rss", "weather"];
 
 /** What the Windows island already has; the rest show "coming to Windows". */
 const ON_WINDOWS: ModuleId[] = [
@@ -49,6 +50,7 @@ const ON_WINDOWS: ModuleId[] = [
   "agents",
   "watch",
   "rss",
+  "weather",
 ];
 
 function DownloadOptions() {
@@ -176,6 +178,8 @@ function Options({ id }: { id: ModuleId }) {
           <Toggle label={T.content.watchSound} checked={island.watchSound} onChange={(on) => set("watchSound", on)} />
         </SubRow>
       );
+    case "weather":
+      return <WeatherOptions />;
     case "rss":
       return <RSSOptions />;
     case "controls":
@@ -249,7 +253,7 @@ export function ContentSettings() {
               icon={info.icon}
               title={title}
               caption={T.summaries[id]}
-              defaultOpen={id === "sessions"}
+              defaultOpen={id === "sessions" || id === "weather"}
               section={id}
               control={<Toggle label={`${title}: ${T.content.show}`} checked={on} onChange={(v) => setShown(id, v)} />}
             >

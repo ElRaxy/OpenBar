@@ -248,6 +248,9 @@ export interface IslandSettings {
   watchCondition: WatchCondition;
   /** RSS (#339): minutes between checks of the feeds, while the section is on (notchRSSInterval). */
   rssInterval: RSSInterval;
+  weatherPlace: string;
+  weatherUnit: string;
+  weatherClock: string;
   // The companion (spec 05 §12.1; the Mac's notchMascot* keys).
   mascotEnabled: boolean;
   /** Passes through the island now and then. */
@@ -418,6 +421,9 @@ export const DEFAULT_SETTINGS: IslandSettings = {
   agentsCodexProfiles: [],
   watchSound: true,
   rssInterval: 30,
+  weatherPlace: "",
+  weatherUnit: "system",
+  weatherClock: "system",
   watchCondition: "changes",
   mascotEnabled: false,
   mascotVisits: true,
@@ -432,7 +438,7 @@ export const DEFAULT_SETTINGS: IslandSettings = {
 
 /** Sections the Mac switches off by default; every other section starts on. */
 /** RSS waits for the person to turn it on and add feeds (notchRSSEnabled, #339). */
-const OFF_BY_DEFAULT: ModuleId[] = ["rss"];
+const OFF_BY_DEFAULT: ModuleId[] = ["rss", "weather"];
 
 export function sectionEnabled(settings: IslandSettings, id: ModuleId): boolean {
   return settings.sections[id] ?? !OFF_BY_DEFAULT.includes(id);

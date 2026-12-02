@@ -1097,6 +1097,7 @@
   "windows.settings.layout.capsuleFitCaptionBottom": "Ändert die Größe der Kapsel und hebt sie vom unteren Bildschirmrand an.",
   "windows.settings.layout.capsuleFitCaptionSide": "Ändert die Größe der Kapsel und rückt sie vom seitlichen Bildschirmrand ein.",
   "windows.settings.layout.capsulePreviewCaptionEdge": "Vorschau von Breite, Höhe, Eckenrundung und Abstand zur Bildschirmkante.",
+  "windows.weather.title": "Wetter",
   "windows.rss.title": "RSS",
   "windows.rss.description": "Die neuesten Beiträge deiner Feeds als Karten. Klicke auf eine, um sie im Browser zu lesen.",
   "windows.rss.summary": "Die neuesten Beiträge deiner Feeds",

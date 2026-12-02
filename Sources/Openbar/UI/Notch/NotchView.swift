@@ -630,6 +630,7 @@ struct NotchView: View {
             case .agents: NotchAgentsView(size: pageSize)
             case .sessions: NotchClaudeSessionsView(size: pageSize)
             case .watch: NotchWatchView(size: pageSize)
+            case .weather: NotchWeatherView()
             case .rss:
                 NotchRSSView(size: pageSize)
                     .notchBand(leading: { NotchRSSFilterMenu() }, trailing: { NotchRSSActions() })
@@ -872,6 +873,7 @@ extension NotchModule: PanelOrderItem {
         case .agents: return FeatureStrings.notchAgents(language).title
         case .sessions: return FeatureStrings.notchClaudeSessions(language).title
         case .watch: return FeatureStrings.notchWatch(language).title
+        case .weather: return "Weather"
         case .rss: return FeatureStrings.notchRSS(language).title
         }
     }

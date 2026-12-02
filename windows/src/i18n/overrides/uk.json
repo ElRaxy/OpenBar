@@ -1097,6 +1097,7 @@
   "windows.settings.layout.capsuleFitCaptionBottom": "Змінює розмір капсули та піднімає її від нижнього краю екрана.",
   "windows.settings.layout.capsuleFitCaptionSide": "Змінює розмір капсули та відсуває її від бічного краю екрана.",
   "windows.settings.layout.capsulePreviewCaptionEdge": "Попередній перегляд ширини, висоти, заокруглення кутів і відступу від краю екрана.",
+  "windows.weather.title": "Погода",
   "windows.rss.title": "RSS",
   "windows.rss.description": "Найсвіжіші дописи з ваших стрічок у вигляді карток. Натисніть картку, щоб відкрити її в браузері.",
   "windows.rss.summary": "Найсвіжіші дописи з ваших стрічок",

@@ -1097,6 +1097,7 @@
   "windows.settings.layout.capsuleFitCaptionBottom": "Redimensionne la capsule et la remonte depuis le bas de l’écran.",
   "windows.settings.layout.capsuleFitCaptionSide": "Redimensionne la capsule et l’écarte du côté de l’écran.",
   "windows.settings.layout.capsulePreviewCaptionEdge": "Aperçu de la largeur, de la hauteur, de l’arrondi des coins et de la distance au bord de l’écran.",
+  "windows.weather.title": "Météo",
   "windows.rss.title": "RSS",
   "windows.rss.description": "Les derniers articles de vos flux, en cartes. Cliquez sur l’une d’elles pour la lire dans le navigateur.",
   "windows.rss.summary": "Les derniers articles de vos flux",

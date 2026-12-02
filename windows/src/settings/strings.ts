@@ -737,6 +737,9 @@ export const T = {
     get watch() {
       return t("notchEditor.watchSummary");
     },
+    get weather() {
+      return "Current conditions and forecast from Open-Meteo";
+    },
     get rss() {
       return t("windows.rss.summary");
     },

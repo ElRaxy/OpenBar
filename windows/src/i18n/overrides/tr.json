@@ -1097,6 +1097,7 @@
   "windows.settings.layout.capsuleFitCaptionBottom": "Kapsülü yeniden boyutlandırır ve ekranın altından yukarı kaldırır.",
   "windows.settings.layout.capsuleFitCaptionSide": "Kapsülü yeniden boyutlandırır ve ekranın yanından içeri taşır.",
   "windows.settings.layout.capsulePreviewCaptionEdge": "Genişlik, yükseklik, köşe yuvarlaklığı ve ekran kenarına uzaklık önizlemesi.",
+  "windows.weather.title": "Hava durumu",
   "windows.rss.title": "RSS",
   "windows.rss.description": "Akışlarınızdaki en yeni gönderiler kartlar halinde. Tarayıcıda okumak için birine tıklayın.",
   "windows.rss.summary": "Akışlarınızdaki en yeni gönderiler",
