@@ -8,6 +8,7 @@
 
 import { useLocale } from "../../i18n";
 
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type { CSSProperties, ReactNode } from "react";
 import { type Geometry, SIDE_ACROSS, sideFrame, type SideFrame, sideStripSize } from "../geometry";
 import type { Size } from "../motion";
@@ -45,6 +46,7 @@ export function SideStack(props: {
   frame?: SideFrame;
 }) {
   useLocale();
+  const reduce = useReducedMotion();
   const frame = props.frame ?? sideFrame(props.geometry, props.size);
   return (
     <button
@@ -61,14 +63,32 @@ export function SideStack(props: {
       title={props.title}
       onClick={props.onClick}
     >
-      {props.items.map((item) => (
-        <span key={item.key} className="side-item" style={{ height: item.length, maxWidth: frame.inner + SIDE_ACROSS }}>
-          {item.node}
-        </span>
-      ))}
+      {/* An item joining the stack grows in from its feet and opens its room,
+          so the rest slide apart on the spring the strip grows on; one leaving
+          shrinks away. What is there when the strip appears does not animate. */}
+      <AnimatePresence initial={false}>
+        {props.items.map((item) => (
+          <motion.span
+            key={item.key}
+            className="side-item"
+            style={{ maxWidth: frame.inner + SIDE_ACROSS, transformOrigin: "50% 100%" }}
+            initial={reduce ? false : { opacity: 0, scale: 0.2, height: 0 }}
+            animate={{ opacity: 1, scale: 1, height: item.length }}
+            exit={
+              reduce ? { opacity: 0, height: 0, transition: { duration: 0 } } : { opacity: 0, scale: 0.5, height: 0 }
+            }
+            transition={reduce ? { duration: 0 } : SIDE_ITEM_SPRING}
+          >
+            {item.node}
+          </motion.span>
+        ))}
+      </AnimatePresence>
     </button>
   );
 }
+
+/** As the island's sides grow (motion.ts growingWidth): a little bounce, never a swing. */
+const SIDE_ITEM_SPRING = { type: "spring", visualDuration: 0.44, bounce: 0.22 } as const;
 
 /** The size a reading's longest line takes to fit `width` across: `size` at most, 8 at least. */
 export function fittedSize(text: string, size: number, width: number): number {

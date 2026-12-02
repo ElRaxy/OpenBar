@@ -30,6 +30,19 @@ enum NotchSideContent {
             .map(\.element)
     }
 
+    /// What the strip stacks, as a key: a session joining, leaving or changing
+    /// its place animates the strip (NotchSideClosedView.arrival).
+    static func stackKey(_ all: [ClaudeSession]) -> [String] {
+        let list = sessions(all)
+        return list.prefix(figuresShown).map { "\($0.id)" } + markGroups(list).map(\.id) + ["\(list.count)"]
+    }
+
+    /// A figure joins the stack growing out of nothing and fading in, from
+    /// its feet, and leaves the same way back.
+    static let figureTransition: AnyTransition = .asymmetric(
+        insertion: .scale(scale: 0.2, anchor: .bottom).combined(with: .opacity),
+        removal: .scale(scale: 0.5, anchor: .bottom).combined(with: .opacity))
+
     /// Each agent's sessions in one group, waiting and stopped ones in their own, for figures off.
     struct MarkGroup: Identifiable {
         let id: String
@@ -167,17 +180,24 @@ struct NotchSideReading: View {
 struct NotchSideClosedView: View {
     @ObservedObject var service: NotchService
     @ObservedObject private var music = NotchMusicService.shared
+    @ObservedObject private var sessions = ClaudeSessionService.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The pointer on the strip swells it a little; what it shows grows with
     /// it, on the same spring as the shape, rather than jumping to its place.
     static let pulse: CGFloat = 1.06
 
+    /// A figure joining or leaving, or the strip's length changing with it,
+    /// moves on the spring the shape grows on, so what is already there
+    /// slides to its new place and a new figure pops in instead of appearing.
+    static let arrival = Animation.spring(duration: NotchMotion.growingWidth.duration, bounce: 0.22)
+
     var body: some View {
         content
             .scaleEffect(service.hoverEmphasized && !service.showsCompactActivityPicker ? Self.pulse : 1)
             .animation(reduceMotion ? nil : .spring(duration: NotchMotion.steadyWidth.duration, bounce: 0.2),
                        value: service.hoverEmphasized)
+            .animation(reduceMotion ? nil : Self.arrival, value: NotchSideContent.stackKey(sessions.sessions))
     }
 
     @ViewBuilder private var content: some View {
@@ -254,6 +274,7 @@ struct NotchSideSessions: View {
                 }
                 .frame(height: NotchSideContent.markSize + 3 + reading)
                 .foregroundStyle(group.phase.tint(for: group.provider))
+                .transition(NotchSideContent.figureTransition)
             }
         } else {
             ForEach(list.prefix(NotchSideContent.figuresShown)) { session in
@@ -276,16 +297,20 @@ struct NotchSideSessions: View {
                             Circle().fill(session.phase.tint).frame(width: 6, height: 6)
                                 .overlay(Circle().strokeBorder(.black, lineWidth: 1.5).padding(-1.5))
                                 .offset(x: 1)
+                                .transition(.scale.combined(with: .opacity))
                         }
                     }
+                    .transition(NotchSideContent.figureTransition)
             }
             if list.count > NotchSideContent.figuresShown {
                 Text("+\(list.count - NotchSideContent.figuresShown)")
+                    .contentTransition(.numericText())
                     .font(.system(size: 11, weight: .semibold)).monospacedDigit()
                     .foregroundStyle(.white.opacity(0.72))
                     .padding(.horizontal, 5).padding(.vertical, 3)
                     .background(Capsule().fill(.white.opacity(0.1)))
                     .frame(height: NotchSideContent.moreLength)
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
             }
         }
     }
@@ -395,7 +420,7 @@ struct NotchSideGeneric: View {
     let frame: NotchSideLayout.Frame
 
     var body: some View {
-        Image(systemName: activity.module.symbol).font(.system(size: 14, weight: .semibold))
+        SymbolImage(activity.module.symbol).font(.system(size: 14, weight: .semibold))
             .frame(height: NotchSideContent.markLength)
         Color.clear.frame(height: (frame.text * NotchSideLayout.line).rounded(.up))
     }
@@ -456,49 +481,53 @@ struct NotchSideResting: View {
 }
 
 /// Two or more activities with the pointer on the island: the strip stays
-/// against the edge and the choices stand beside it, toward the screen.
+/// against the edge where it stood and the choices stand beside it, toward
+/// the screen, as wide as their longest name and clear of the outline
+/// (NotchSidePickerLayout).
 struct NotchSidePicker: View {
     @ObservedObject var service: NotchService
     let activity: NotchCompactActivity
     @ObservedObject private var l10n = L10n.shared
 
-    static let choiceWidth: CGFloat = 116
-    static let choiceHeight: CGFloat = 32
-    static let spacing: CGFloat = 8
-
-    /// The strip and the choices beside it, on screen.
-    static func size(strip: CGSize, choices: Int, geometry: NotchGeometry) -> CGSize {
-        let menu = CGFloat(choices) * choiceHeight + CGFloat(max(0, choices - 1)) * 6 + spacing * 2
-        return CGSize(width: strip.width + spacing + choiceWidth + spacing * 2,
-                      height: max(strip.height, menu + geometry.sideAlongInset * 2))
+    /// The names the choices read, in their order.
+    static func titles(_ activities: [NotchCompactActivity], language: AppLanguage) -> [String] {
+        activities.map { $0.module.title(language) }
     }
 
     var body: some View {
         let geometry = service.geometry
         let strip = NotchSideContent.size(activity: activity, idle: service.idleContent, geometry: geometry,
                                           figures: NotchSideFigures.current())
-        let choices = VStack(spacing: 6) {
-            ForEach(service.compactActivities, id: \.self) { choice in
-                Button { service.selectCompactActivity(choice) } label: {
-                    Label(choice.module.title(l10n.language), systemImage: choice.module.symbol)
-                        .font(.system(size: 12, weight: .medium))
-                        .lineLimit(1)
-                        .frame(width: Self.choiceWidth, height: Self.choiceHeight, alignment: .leading)
-                        .padding(.leading, 10)
+        let activities = service.compactActivities
+        let layout = NotchSidePickerLayout.layout(strip: strip, titles: Self.titles(activities, language: l10n.language),
+                                                  geometry: geometry)
+        let edge: Alignment = geometry.edge == .right ? .trailing : .leading
+        ZStack(alignment: edge) {
+            NotchSideStrip(service: service, activity: activity, size: strip)
+            VStack(spacing: NotchSidePickerLayout.choiceGap) {
+                ForEach(activities, id: \.self) { choice in
+                    Button { service.selectCompactActivity(choice) } label: {
+                        HStack(spacing: NotchSidePickerLayout.symbolGap) {
+                            SymbolImage(choice.module.symbol)
+                                .font(.system(size: 12, weight: .medium))
+                                .frame(width: NotchSidePickerLayout.symbolBox)
+                            Text(choice.module.title(l10n.language))
+                                .font(Font(NotchSidePickerLayout.font))
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
+                        .padding(.horizontal, NotchSidePickerLayout.rowInset)
+                        .frame(width: layout.choiceWidth, height: NotchSidePickerLayout.choiceHeight, alignment: .leading)
                         .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .fill(.white.opacity(choice == activity ? 0.16 : 0.06)))
                         .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
+            .padding(geometry.edge == .right ? .trailing : .leading, layout.choicesFromEdge)
         }
-        HStack(spacing: Self.spacing) {
-            if geometry.edge == .right { choices }
-            NotchSideStrip(service: service, activity: activity, size: strip)
-            if geometry.edge == .left { choices }
-        }
-        .padding(.horizontal, Self.spacing)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: geometry.edge == .right ? .trailing : .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: edge)
     }
 }
 
