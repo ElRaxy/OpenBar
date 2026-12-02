@@ -282,8 +282,14 @@ pub fn hook_file(provider: Provider, home: &Path, app: &str) -> Option<(PathBuf,
             crate::sessions::openclaw::entry(&crate::sessions::openclaw::folder(home), app),
             true,
         ),
-        // Cline gets no hooks: the island reads its own session store (#241).
-        Provider::Claude | Provider::Codex | Provider::Cline | Provider::Custom => return None,
+        // Cline and Aider get no hooks: the island reads what they keep and show (#241, #314).
+        Provider::Claude
+        | Provider::Codex
+        | Provider::Cline
+        | Provider::Aider
+        | Provider::Custom => {
+            return None;
+        }
     })
 }
 

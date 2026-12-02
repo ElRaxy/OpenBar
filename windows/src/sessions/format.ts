@@ -53,6 +53,8 @@ export const KIMI_TINT = "#78B5FF";
 export const KIRO_TINT = "#9A5CFF";
 /** OpenClaw's lobster red, the one of its mark: redder than Droid's tangerine and Antigravity's coral. */
 export const OPENCLAW_TINT = "#FF4D4D";
+/** Aider's spring green, the one its "a" glows in: brighter and greener than Cline's sea green. */
+export const AIDER_TINT = "#00FF9B";
 
 const PROVIDER_TINTS: Readonly<Record<Provider, string>> = {
   claude: CLAUDE_TINT,
@@ -74,6 +76,7 @@ const PROVIDER_TINTS: Readonly<Record<Provider, string>> = {
   kimi: KIMI_TINT,
   kiro: KIRO_TINT,
   openclaw: OPENCLAW_TINT,
+  aider: AIDER_TINT,
   // A tool added by hand has no color of its own (#236).
   custom: CURSOR_TINT,
 };

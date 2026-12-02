@@ -225,6 +225,8 @@ struct Inner {
     /// The CLI that shows each session Cline's hub runs, as the hub last said.
     cline_shown: Arc<Mutex<HashMap<String, i32>>>,
     cline_asking: Arc<std::sync::atomic::AtomicBool>,
+    /// Aider's sessions, read from its processes, terminals and chat histories (#314).
+    aider: super::aider::Watcher,
     agent_pending: HashMap<String, AgentPending>,
     /// Sessions whose turn the person stopped from the island, and when (#309).
     stopped: HashMap<String, Time>,
@@ -336,6 +338,7 @@ impl Service {
                 cline_stamp: Vec::new(),
                 cline_shown: Default::default(),
                 cline_asking: Default::default(),
+                aider: Default::default(),
                 qwen_turns: Default::default(),
                 agent_pending: HashMap::new(),
                 stopped: HashMap::new(),
@@ -563,6 +566,7 @@ impl Service {
         }
         Self::read_cowork(&mut inner, t);
         Self::read_cline(&mut inner, home.as_deref(), t);
+        Self::read_aider(&mut inner, home.as_deref(), t);
         self.release_stale_hooks(&mut inner, t);
         self.publish(&mut inner, t)
     }
@@ -654,6 +658,82 @@ impl Service {
                 }
             },
             &alive,
+            &read,
+        );
+        for event in events {
+            inner.hook_agents.ingest(event, t);
+        }
+    }
+
+    /// Looks for Aider while its switch is on (#314): its processes, each
+    /// one's terminal and chat history, every tick. A terminal's screen is
+    /// read only when Aider waits on the person and something changed.
+    fn read_aider(inner: &mut Inner, home: Option<&Path>, t: Time) {
+        let policy = inner.engine.policy();
+        let read = |path: &Path| super::aider::contents(path);
+        let (Some(home), false) = (home, inner.hidden_agents.contains(&models::Provider::Aider))
+        else {
+            if !inner.aider.is_empty() {
+                let events = inner.aider.scan(
+                    &[],
+                    t,
+                    policy,
+                    &|_| PathBuf::new(),
+                    &|_| super::aider::Look {
+                        input: super::aider::Input::Unknown,
+                        runs_command: false,
+                    },
+                    &|_| false,
+                    &|_| None,
+                    &read,
+                );
+                for event in events {
+                    inner.hook_agents.ingest(event, t);
+                }
+            }
+            return;
+        };
+        let running = super::aider::running();
+        if running.is_empty() && inner.aider.is_empty() {
+            return;
+        }
+        for process in &running {
+            let pid = process.pid as i32;
+            if !inner.hosts.contains_key(&pid)
+                && let Some(found) = hosts::locate(process.pid)
+            {
+                inner.hosts.insert(pid, found);
+            }
+        }
+        let located = inner.hosts.clone();
+        let readable = |process: &super::aider::Running| {
+            located
+                .get(&(process.pid as i32))
+                .is_some_and(|l| hosts::takes_keys(&l.host) && super::aider::reads_screen(&l.host))
+        };
+        let events = inner.aider.scan(
+            &running,
+            t,
+            policy,
+            &|process| {
+                let environment =
+                    hosts::process::environment_values(process.pid, &["AIDER_CHAT_HISTORY_FILE"]);
+                super::aider::history_file(
+                    &process.arguments,
+                    &process.cwd,
+                    &environment,
+                    home,
+                    &|path| std::fs::read_to_string(path).ok(),
+                    &|path| path.exists(),
+                )
+            },
+            &super::aider::look,
+            &readable,
+            &|process| {
+                located
+                    .get(&(process.pid as i32))
+                    .and_then(|l| super::aider::screen(process.pid, l))
+            },
             &read,
         );
         for event in events {
@@ -2100,6 +2180,53 @@ impl Service {
                     let mut inner = self.inner.lock().unwrap();
                     let t = now();
                     inner.hook_agents.acknowledge(session, t);
+                    self.publish(&mut inner, t);
+                    return true;
+                }
+                // Aider's question takes its letter and Return in its terminal,
+                // once its screen, read again just before, still shows it: one
+                // answered there meanwhile, or another, is never answered blind (#314).
+                if let Some(entry) = inner
+                    .hook_agents
+                    .entry(session)
+                    .filter(|e| e.provider == models::Provider::Aider)
+                    .cloned()
+                {
+                    let Some(located) = inner.hosts.get(&entry.pid).cloned().filter(|l| {
+                        hosts::takes_keys(&l.host) && super::aider::reads_screen(&l.host)
+                    }) else {
+                        return false;
+                    };
+                    let Some((asked_id, asked)) = inner.aider.asked(&entry.session_id) else {
+                        return false;
+                    };
+                    let Some(keys) = super::aider::keys(&decision, p) else {
+                        return false;
+                    };
+                    if asked_id != request {
+                        return false;
+                    }
+                    drop(inner);
+                    let still = super::aider::screen(entry.pid as u32, &located)
+                        .and_then(|lines| super::aider::question_on_screen(&lines))
+                        .is_some_and(|shown| super::aider::same(&shown, &asked));
+                    if !still {
+                        crate::diagnostics::log::info(
+                            "sessions",
+                            "aider: the question on screen isn't the card's",
+                        );
+                        let mut inner = self.inner.lock().unwrap();
+                        inner.aider.look_again(&entry.session_id);
+                        return false;
+                    }
+                    if press_droid(entry.pid as u32, &located, &keys).is_err() {
+                        return false;
+                    }
+                    let mut inner = self.inner.lock().unwrap();
+                    let t = now();
+                    inner.hook_agents.resolve(session, request);
+                    inner.hook_agents.acknowledge(session, t);
+                    inner.aider.look_again(&entry.session_id);
                     self.publish(&mut inner, t);
                     return true;
                 }

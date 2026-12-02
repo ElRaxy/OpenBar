@@ -377,6 +377,11 @@ export const OpenclawMark = layeredMark([
   [OPENCLAW_LIGHTS_PATH, "#00E5CC"],
 ]);
 
+/** Aider's mark: the pixel "a" of its icon (Aider-AI/aider, Apache-2.0), as
+ * its terminal font draws it, in the spring green it glows in. */
+export const AIDER_PATH = "M5 2h10v4H5zM15 6h4v12h-4zM5 10h10v4H5zM2 14h3v4H2zM5 18h11v4H5zM19 18h3v4h-3z";
+export const AiderMark = layeredMark([[AIDER_PATH, "#00FF9B"]]);
+
 /** How much larger than a symbol each mark draws to look the same size: the
  * spark's thin rays need more of the box than the cloud (AgentProvider.markScale). */
 export const MARK_SCALE: Readonly<Record<Provider, number>> = {
@@ -399,6 +404,7 @@ export const MARK_SCALE: Readonly<Record<Provider, number>> = {
   kimi: 1.1,
   kiro: 1.1,
   openclaw: 1.1,
+  aider: 1.05,
   custom: 1.15,
 };
 
@@ -422,6 +428,7 @@ const MARKS: Readonly<Record<Provider, (props: MarkProps) => ReturnType<typeof C
   kimi: KimiMark,
   kiro: KiroMark,
   openclaw: OpenclawMark,
+  aider: AiderMark,
   custom: CustomMark,
 };
 

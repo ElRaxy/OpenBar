@@ -40,7 +40,7 @@ const TIMELINE_LENGTH: usize = 12;
 const CHAT_LENGTH: usize = 40;
 
 impl Provider {
-    pub const HOOK_AGENTS: [Provider; 17] = [
+    pub const HOOK_AGENTS: [Provider; 18] = [
         Provider::Gemini,
         Provider::Copilot,
         Provider::Opencode,
@@ -58,10 +58,12 @@ impl Provider {
         Provider::Kimi,
         Provider::Kiro,
         Provider::Openclaw,
+        Provider::Aider,
     ];
 
     /// The hook agents the island puts hooks or a plugin into. Cline is read
-    /// from its own session store instead, and gets nothing (#241).
+    /// from its own session store instead, and Aider from its process,
+    /// terminal and chat history: they get nothing (#241, #314).
     pub const INSTALLED_AGENTS: [Provider; 16] = [
         Provider::Gemini,
         Provider::Copilot,
@@ -108,7 +110,9 @@ impl Provider {
     /// extension asks only in its own panel (#241). Kimi Code's hooks only
     /// tell of a request: its terminal UI takes a choice's number, and its
     /// local server the answer itself (#240). OpenClaw's plugin answers its
-    /// gateway's approvals as an approval client of it (#316).
+    /// gateway's approvals as an approval client of it (#316). Aider's
+    /// questions take their letter and Return, where the island reads its
+    /// terminal's screen (#314).
     pub fn answers_permissions(self) -> bool {
         matches!(
             self,
@@ -124,6 +128,7 @@ impl Provider {
                 | Provider::Kimi
                 | Provider::Kiro
                 | Provider::Openclaw
+                | Provider::Aider
         )
     }
 
@@ -148,6 +153,7 @@ impl Provider {
             Provider::Kimi => "kimi",
             Provider::Kiro => "kiro",
             Provider::Openclaw => "openclaw",
+            Provider::Aider => "aider",
             Provider::Custom => "custom",
         }
     }
@@ -417,8 +423,8 @@ pub fn decode(data: &[u8], now: Time, policy: ContentPolicy) -> Option<Decoded> 
             decoded.events = grok(&hook, event, pid, now, policy);
             decoded.transcript = text(event, "transcriptPath");
         }
-        // Cline is read from its own store, never through a hook (#241).
-        Provider::Claude | Provider::Cline => return None,
+        // Cline and Aider are read from what they keep and show, never through a hook (#241, #314).
+        Provider::Claude | Provider::Cline | Provider::Aider => return None,
     }
     Some(decoded)
 }
@@ -2891,7 +2897,7 @@ pub fn name(provider: Provider, tool: &str) -> String {
             ("view_image", "Read"),
             ("web_search", "WebSearch"),
         ],
-        Provider::Claude | Provider::Cline | Provider::Custom => &[],
+        Provider::Claude | Provider::Cline | Provider::Aider | Provider::Custom => &[],
     };
     if let Some((_, name)) = known.iter().find(|(k, _)| *k == tool) {
         return (*name).to_owned();
@@ -3533,11 +3539,16 @@ fn session(
     let kimi_answers = entry.provider == Provider::Kimi
         && client != Some(super::kimi::VSCODE_CLIENT)
         && (kimi_served || place.takes_keys);
+    // Aider's questions take keys where the island reads its terminal's screen (#314).
+    let aider_answers = entry.provider == Provider::Aider
+        && client == Some(super::aider::SCREEN_CLIENT)
+        && place.takes_keys;
     let in_agent = entry.permission.is_some()
         && (!entry.answerable
             || (keyed && !place.takes_keys)
             || (entry.provider == Provider::Cline && !cline_answers)
-            || (entry.provider == Provider::Kimi && !kimi_answers));
+            || (entry.provider == Provider::Kimi && !kimi_answers)
+            || (entry.provider == Provider::Aider && !aider_answers));
     let editor = ((entry.provider == Provider::Cline
         && client == Some(super::cline::EXTENSION_CLIENT))
         || (entry.provider == Provider::Kimi && client == Some(super::kimi::VSCODE_CLIENT)))
@@ -3681,6 +3692,7 @@ pub fn command_name(provider: Provider) -> Option<&'static str> {
         Provider::Kimi => Some("kimi"),
         Provider::Kiro => Some("kiro-cli"),
         Provider::Openclaw => Some("openclaw"),
+        Provider::Aider => Some("aider"),
         Provider::Claude | Provider::Codex | Provider::Custom => None,
     }
 }
@@ -3701,19 +3713,26 @@ pub fn takes_one_return(provider: Provider) -> bool {
     // Cline sends on the first return; a second would approve the tool it
     // may ask about next (#241). So does Kimi Code, where a second picks
     // "Approve once" in the dialog its reply may open at once (#240), and
-    // Kiro CLI, whose "Allow once" a second would take (#238).
+    // Kiro CLI, whose "Allow once" a second would take (#238), and Aider,
+    // whose next question takes its Yes on a Return (#314).
     matches!(
         provider,
-        Provider::Zcode | Provider::Hermes | Provider::Cline | Provider::Kimi | Provider::Kiro
+        Provider::Zcode
+            | Provider::Hermes
+            | Provider::Cline
+            | Provider::Kimi
+            | Provider::Kiro
+            | Provider::Aider
     )
 }
 
 /// Whether New session can start the agent with its first prompt. ZCode's
 /// terminal UI takes none (`--prompt` runs headless, without asking
 /// anything), so it is found and connected but not offered there.
-/// Kimi Code's takes none either (`--prompt` runs headless too).
+/// Kimi Code's takes none either (`--prompt` runs headless too), nor
+/// Aider's (`--message` sends it and quits).
 pub fn starts_with_prompt(provider: Provider) -> bool {
-    provider != Provider::Zcode && provider != Provider::Kimi
+    !matches!(provider, Provider::Zcode | Provider::Kimi | Provider::Aider)
 }
 
 /// The arguments that open the agent's terminal UI with a first prompt
@@ -3746,6 +3765,7 @@ pub fn start_arguments(provider: Provider, prompt: &str) -> Vec<String> {
         Provider::Cline => vec!["--tui".into(), prompt.into()],
         Provider::Zcode
         | Provider::Kimi
+        | Provider::Aider
         | Provider::Claude
         | Provider::Codex
         | Provider::Custom => Vec::new(),
@@ -4165,6 +4185,8 @@ pub mod installer {
             Provider::Kimi => super::super::kimi::folder(home),
             Provider::Kiro => kiro_folder(home),
             Provider::Openclaw => super::super::openclaw::folder(home),
+            // Aider keeps its caches and analytics in ~/.aider.
+            Provider::Aider => home.join(".aider"),
             Provider::Claude | Provider::Custom => return None,
         })
     }
@@ -4976,7 +4998,9 @@ pub mod installer {
                     Err(_) => State::Unreadable,
                 }
             }
-            Provider::Claude | Provider::Cline | Provider::Custom => State::Missing,
+            Provider::Claude | Provider::Cline | Provider::Aider | Provider::Custom => {
+                State::Missing
+            }
         }
     }
 
@@ -5222,7 +5246,7 @@ pub mod installer {
                     .map_err(failure),
                 None => Ok(()),
             },
-            Provider::Claude | Provider::Cline | Provider::Custom => Ok(()),
+            Provider::Claude | Provider::Cline | Provider::Aider | Provider::Custom => Ok(()),
         }
     }
 
@@ -5282,7 +5306,7 @@ pub mod installer {
                 })
                 .map_err(failure)
             }
-            Provider::Claude | Provider::Cline | Provider::Custom => Ok(()),
+            Provider::Claude | Provider::Cline | Provider::Aider | Provider::Custom => Ok(()),
         }
     }
 

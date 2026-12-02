@@ -92,6 +92,15 @@ fn is_focused(json: &str, window: u32) -> Option<bool> {
 /// Presses Ctrl-C in the window, as a key (Grok CLI's no, #243).
 /// Presses a key in the window by kitty's name for it (`down`, `2`), for
 /// Hermes's menu (#244).
+/// The window's text: Aider's questions are read off it (#314).
+pub fn text(listen: &str, window: u32, pid: u32) -> Option<String> {
+    if !holds_with("kitten", listen, window, pid) {
+        return None;
+    }
+    let matched = format!("id:{window}");
+    kitten("kitten", listen, &["get-text", "--match", &matched], None)
+}
+
 pub fn keys(listen: &str, window: u32, pid: u32, name: &str) -> Result<(), ()> {
     if !holds_with("kitten", listen, window, pid) {
         return Err(());
