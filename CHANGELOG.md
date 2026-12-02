@@ -10,6 +10,19 @@ All notable changes to this project are documented here. The format follows
 
 - The Mac app could freeze with an empty island: opening a section while the session list was being counted for the usage stats made both wait for each other. The stats no longer hold up the app.
 
+## [3.11.0] - 2026-12-02
+
+Windows 1.8.0 and Linux 1.6.0 ship the same changes.
+
+### Added
+
+- Claude Code agent teams show under their lead in Sessions, on Mac, Windows and Linux (#311). Each teammate sits on a rail under the lead's row in its own Claude Code color, with its name, agent type, task and state (Working, Idle, Needs you, Failed, Shut down), and teammates that need you go first. The lead's second line reads "Team · 3 of 7 tasks" (or "Team · 3 teammates" when Claude Code keeps no task list), and its page has a Team section and the team's task list. A teammate's permission card names it. Teammates in their own tmux or iTerm2 panes get Open and Reply on the lead's page. The Claude hooks gain `TeammateIdle`, `TaskCreated` and `TaskCompleted`, which only listen; the Hooks page marks old installs Outdated and auto-repair adds them.
+
+### Fixed
+
+- The update prompt lays out a release's notes as Markdown (#370). On the Mac the banner shows as a picture (a GIF plays), and headings, lists, code blocks, tables and links are formatted in an always-dark window; Windows and Linux show the banner and style code and tables. It shows from the release after this one, because the prompt is drawn by the version already installed.
+- On a left or right edge, the chooser beside the strip no longer runs into its outline, on Mac, Windows and Linux (#372). The strip stays against the edge, the choices are as wide as the longest name with room around them, and the Mac's Sessions choice has its mark. A new session on the side strip grows in while the others slide apart, and one that leaves shrinks away; with Reduce Motion it just appears.
+
 ## [3.10.0] - 2026-12-02
 
 Windows 1.7.0 and Linux 1.5.0 ship the same changes.
