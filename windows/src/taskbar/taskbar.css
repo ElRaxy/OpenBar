@@ -163,7 +163,6 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  line-height: 1.1;
   text-align: left;
 }
 .tb-music-title,
@@ -174,11 +173,12 @@
 }
 .tb-music-title {
   font-size: 12px;
+  line-height: 16px;
   font-weight: 500;
 }
 .tb-music-artist {
-  margin-top: 2px;
   font-size: 10px;
+  line-height: 14px;
   opacity: 0.72;
 }
 .tb-waiting {
