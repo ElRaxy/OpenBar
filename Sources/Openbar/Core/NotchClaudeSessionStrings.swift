@@ -470,6 +470,7 @@ struct NotchClaudeSessionStrings {
         case .kimi: return agentHintKimi
         case .kiro: return agentHintKiro
         case .openclaw: return agentHintOpenClaw
+        case .goose: return agentHintGoose
         case .claude, .codex, .custom: return ""
         }
     }
@@ -836,6 +837,10 @@ extension NotchClaudeSessionStrings {
 
     var agentHintKimi: String {
         "Hooks in ~/.kimi-code/config.toml, next to your own, for kimi, kimi web and the Kimi Code app. Sessions show what runs and when Kimi Code waits on you. Allow, Always, Deny, its questions and its plans are answered on the island: by keys typed into its terminal in Terminal, iTerm2, tmux, zellij, WezTerm or kitty, and through Kimi’s own server in kimi web and the app. Replies go the same way. Kimi Code for VS Code asks in its own panel, where Open takes you."
+    }
+
+    var agentHintGoose: String {
+        "Nothing is added to Goose: the island reads the sessions Goose keeps in ~/.local/share/goose, from goose session, goose run, its desktop app and goose acp in your editor. In the CLI, Allow, Always and Deny are answered on the island by keys typed into its terminal, and replies go the same way. The desktop app and editors ask in their own windows, where Open takes you."
     }
 
     var agentHintOpenClaw: String {

@@ -363,6 +363,7 @@ if (( TEST )); then
         Sources/Openbar/Services/ClaudeSessions/AgentKimi.swift
         Sources/Openbar/Services/ClaudeSessions/AgentKiro.swift
         Sources/Openbar/Services/ClaudeSessions/AgentOpenClaw.swift
+        Sources/Openbar/Services/ClaudeSessions/AgentGoose.swift
         Sources/Openbar/Services/ClaudeSessions/HookTargets.swift
         Sources/Openbar/Services/ClaudeSessions/HookMaintenance.swift
         Sources/Openbar/Core/HooksPageStrings.swift

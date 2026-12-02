@@ -337,6 +337,10 @@ enum NotchClawdSprite {
             openclawFeelers.forEach { put($0) }
             put(Stamp(x: 0, y: 0, rows: openclawBody))
             arms(pose.arms).forEach { put($0) }
+        case .goose:
+            // Its wings are Clawd's arms.
+            put(Stamp(x: 0, y: 0, rows: gooseBody))
+            arms(pose.arms).forEach { put($0) }
         }
         put(eyes(pose.eyes, column: 3))
         put(eyes(pose.eyes, column: 9))
@@ -385,6 +389,7 @@ enum NotchClawdSprite {
         case .kimi: return [(3, true), (4, true), (8, false), (9, false)]
         case .kiro: return [(3, true), (4, true), (8, false), (9, false)]
         case .openclaw: return [(3, true), (5, true), (7, false), (9, false)]
+        case .goose: return [(3, true), (4, true), (8, false), (9, false)]
         }
     }
 
@@ -588,6 +593,17 @@ enum NotchClawdSprite {
         "..CCCCCCCCC..",
         "...CCCCCCC...",
         "....cc.cc....",
+    ]
+    /// Goose's figure: its goose, round, with its beak (A) under the eyes.
+    static let gooseBody = [
+        "...CCCCCCC...",
+        ".CCCCCCCCCCC.",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        "CCCCCAAACCCCC",
+        "CCCCCCACCCCCC",
+        ".CCCCCCCCCCC.",
+        "..ccccccccc..",
     ]
     private static let openclawFeelers = [Stamp(x: 1, y: -3, rows: ["A..", ".A.", "..c"]),
                                           Stamp(x: 9, y: -3, rows: ["..A", ".A.", "c.."])]
@@ -1189,7 +1205,7 @@ enum NotchClawdSprite {
             }
         case .hermes:
             if letter == "W" { return hermesWing }
-        case .vibe, .devin, .antigravity, .grok, .zcode, .qwen, .droid, .cline, .kimi, .kiro, .openclaw:
+        case .vibe, .devin, .antigravity, .grok, .zcode, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose:
             break
         case .clawd:
             break

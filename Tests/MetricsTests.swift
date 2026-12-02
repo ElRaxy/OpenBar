@@ -166,6 +166,7 @@ struct MetricsTests {
                 KimiAgentTests.run(suite)
                 KiroAgentTests.run(suite)
                 OpenClawAgentTests.run(suite)
+                GooseAgentTests.run(suite)
                 ClaudeDesktopTests.run(suite)
                 AlacrittyHostTests.run(suite)
                 HookPageTests.run(suite)
@@ -195,6 +196,7 @@ struct MetricsTests {
                 KimiAgentTests.run(suite)
                 KiroAgentTests.run(suite)
                 OpenClawAgentTests.run(suite)
+                GooseAgentTests.run(suite)
                 HookPageTests.run(suite)
             }),
             ("claude-desktop", { ClaudeDesktopTests.run(suite) }),

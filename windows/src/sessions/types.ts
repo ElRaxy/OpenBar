@@ -204,6 +204,8 @@ export type Provider =
   | "kiro"
   /** OpenClaw, the personal agent (openclaw tui, its Control UI and chat apps), heard through a plugin of the island's own in its gateway, which answers its approvals and takes replies (#316). */
   | "openclaw"
+  /** Block's Goose (its CLI, its desktop app and goose acp), read from its own session store; nothing is installed into it, its CLI takes the island's keys (#313). */
+  | "goose"
   /** A tool with Claude Code style hooks added on the Hooks page (#236): never one of the named agents. */
   | "custom";
 
@@ -228,6 +230,7 @@ export const PROVIDERS: readonly Provider[] = [
   "kimi",
   "kiro",
   "openclaw",
+  "goose",
 ];
 
 /** The agents that report through the island's hooks or plugin
@@ -250,6 +253,7 @@ export const HOOK_AGENTS = [
   "kimi",
   "kiro",
   "openclaw",
+  "goose",
 ] as const;
 export type HookAgent = (typeof HOOK_AGENTS)[number];
 
@@ -274,6 +278,7 @@ export const SHORT_NAMES: Readonly<Record<Provider, string>> = {
   kimi: "Kimi",
   kiro: "Kiro",
   openclaw: "OpenClaw",
+  goose: "Goose",
   custom: "Other tool",
 };
 
@@ -325,6 +330,7 @@ export const PROVIDER_NAMES: Readonly<Record<Provider, string>> = {
   kimi: "Kimi Code",
   kiro: "Kiro CLI",
   openclaw: "OpenClaw",
+  goose: "Goose",
   custom: "Other tool",
 };
 
@@ -488,6 +494,7 @@ export interface Counts {
   workingKimi?: number;
   workingKiro?: number;
   workingOpenclaw?: number;
+  workingGoose?: number;
   /** Of `working`, the tools added on the Hooks page (#236). */
   workingCustom?: number;
   waiting: number;
@@ -578,6 +585,7 @@ export function workingOf(counts: Counts, provider: Provider): number {
     kimi: counts.workingKimi ?? 0,
     kiro: counts.workingKiro ?? 0,
     openclaw: counts.workingOpenclaw ?? 0,
+    goose: counts.workingGoose ?? 0,
     custom: counts.workingCustom ?? 0,
   };
   if (provider === "claude") {

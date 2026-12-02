@@ -24,8 +24,9 @@ enum ClawdCharacter: String, CaseIterable {
     /// head with the ball of its antenna above it and Kimi Code's round head
     /// over its terminal bar, with the dot its mark says it speaks by, and
     /// Kiro CLI's ghost with its scalloped hem, and OpenClaw's lobster with
-    /// its feelers up and its claws out.
-    case gemini, copilot, opencode, cursor, pi, vibe, devin, antigravity, grok, zcode, hermes, qwen, droid, cline, kimi, kiro, openclaw
+    /// its feelers up and its claws out, and Goose's goose, round, its beak
+    /// under the eyes and its wings out.
+    case gemini, copilot, opencode, cursor, pi, vibe, devin, antigravity, grok, zcode, hermes, qwen, droid, cline, kimi, kiro, openclaw, goose
 
     /// The shell this character's lots come up in most: Claude's clay, for
     /// Codex the iris closest to its violet-blue, and for the others the
@@ -51,6 +52,7 @@ enum ClawdCharacter: String, CaseIterable {
         case .kimi: return .sky
         case .kiro: return .orchid
         case .openclaw: return .coral
+        case .goose: return .moss
         }
     }
 }
@@ -78,6 +80,7 @@ extension ClaudeSessionProvider {
         case .kimi: return .kimi
         case .kiro: return .kiro
         case .openclaw: return .openclaw
+        case .goose: return .goose
         // A tool added by hand wears Claude's figure: its hooks are Claude Code's.
         case .custom: return .clawd
         }

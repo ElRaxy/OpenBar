@@ -211,6 +211,7 @@ enum AgentHookInstaller {
         case .qwen: return AgentQwen.folder(home: home, environment: environment)
         case .droid: return AgentDroid.folder(home: home, environment: environment)
         case .cline: return AgentCline.folder(home: home, environment: environment)
+        case .goose: return AgentGoose.dataFolder(home: home, environment: environment)
         case .kimi: return AgentKimi.folder(home: home, environment: environment)
         case .kiro: return AgentKiro.folder(home: home, environment: environment)
         case .openclaw: return AgentOpenClaw.folder(home: home, environment: environment)
@@ -240,6 +241,10 @@ enum AgentHookInstaller {
         if provider == .openclaw, exists(AgentOpenClaw.config(home: home).path) {
             return true
         }
+        // Goose's app carries its own `goose`; the store either one keeps says Goose is here.
+        if provider == .goose, exists(AgentGoose.database(home: home).path) {
+            return true
+        }
         let apps: [String]
         switch provider {
         case .cursor: apps = ["Cursor.app"]
@@ -247,6 +252,7 @@ enum AgentHookInstaller {
         case .antigravity: apps = ["Antigravity.app", "Antigravity IDE.app"]
         case .zcode: apps = ["ZCode.app"]
         case .hermes: apps = ["Hermes.app", "Hermes Agent.app"]
+        case .goose: apps = ["Goose.app"]
         default: apps = []
         }
         return apps.contains { app in ["/Applications", home.appending(path: "Applications").path].contains { exists("\($0)/\(app)") } }
@@ -501,7 +507,7 @@ enum AgentHookInstaller {
                 return groupsState(try ClaudeHookInstaller.read(url), events: codexEvents, bundle: bundle) {
                     command(.codex, event: $0, socket: socket, bundle: bundle, via: tag)
                 }
-            case .claude, .cline, .custom:
+            case .claude, .cline, .goose, .custom:
                 return .missing
             }
         } catch {
@@ -602,7 +608,7 @@ enum AgentHookInstaller {
                      "command": command(.codex, event: event, socket: socket, bundle: bundle, via: tag)]
                 }
             }
-        case .claude, .cline, .custom:
+        case .claude, .cline, .goose, .custom:
             break
         }
     }
@@ -639,7 +645,7 @@ enum AgentHookInstaller {
         case .hermes:
             guard try ClaudeHookInstaller.contents(url) != nil else { return }
             try updateVibe(url) { text in text.flatMap { AgentHermesConfig.removing($0, marker: marker(bundle: bundle)) } }
-        case .claude, .cline, .custom:
+        case .claude, .cline, .goose, .custom:
             break
         }
     }

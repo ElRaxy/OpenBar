@@ -40,7 +40,7 @@ const TIMELINE_LENGTH: usize = 12;
 const CHAT_LENGTH: usize = 40;
 
 impl Provider {
-    pub const HOOK_AGENTS: [Provider; 17] = [
+    pub const HOOK_AGENTS: [Provider; 18] = [
         Provider::Gemini,
         Provider::Copilot,
         Provider::Opencode,
@@ -58,10 +58,12 @@ impl Provider {
         Provider::Kimi,
         Provider::Kiro,
         Provider::Openclaw,
+        Provider::Goose,
     ];
 
-    /// The hook agents the island puts hooks or a plugin into. Cline is read
-    /// from its own session store instead, and gets nothing (#241).
+    /// The hook agents the island puts hooks or a plugin into. Cline and
+    /// Goose are read from their own session stores instead, and get
+    /// nothing (#241, #313).
     pub const INSTALLED_AGENTS: [Provider; 16] = [
         Provider::Gemini,
         Provider::Copilot,
@@ -108,7 +110,8 @@ impl Provider {
     /// extension asks only in its own panel (#241). Kimi Code's hooks only
     /// tell of a request: its terminal UI takes a choice's number, and its
     /// local server the answer itself (#240). OpenClaw's plugin answers its
-    /// gateway's approvals as an approval client of it (#316).
+    /// gateway's approvals as an approval client of it (#316). Goose's CLI
+    /// dialog takes Return and arrow keys (#313).
     pub fn answers_permissions(self) -> bool {
         matches!(
             self,
@@ -124,6 +127,7 @@ impl Provider {
                 | Provider::Kimi
                 | Provider::Kiro
                 | Provider::Openclaw
+                | Provider::Goose
         )
     }
 
@@ -148,6 +152,7 @@ impl Provider {
             Provider::Kimi => "kimi",
             Provider::Kiro => "kiro",
             Provider::Openclaw => "openclaw",
+            Provider::Goose => "goose",
             Provider::Custom => "custom",
         }
     }
@@ -185,6 +190,7 @@ impl Provider {
             Provider::Kimi,
             Provider::Kiro,
             Provider::Openclaw,
+            Provider::Goose,
             Provider::Custom,
         ]
         .into_iter()
@@ -417,8 +423,8 @@ pub fn decode(data: &[u8], now: Time, policy: ContentPolicy) -> Option<Decoded> 
             decoded.events = grok(&hook, event, pid, now, policy);
             decoded.transcript = text(event, "transcriptPath");
         }
-        // Cline is read from its own store, never through a hook (#241).
-        Provider::Claude | Provider::Cline => return None,
+        // Cline and Goose are read from their own stores, never through a hook (#241, #313).
+        Provider::Claude | Provider::Cline | Provider::Goose => return None,
     }
     Some(decoded)
 }
@@ -2891,6 +2897,18 @@ pub fn name(provider: Provider, tool: &str) -> String {
             ("view_image", "Read"),
             ("web_search", "WebSearch"),
         ],
+        // Goose's own tools come bare; an extension's as `<extension>__<tool>`.
+        Provider::Goose => &[
+            ("shell", "Bash"),
+            ("developer__shell", "Bash"),
+            ("write", "Write"),
+            ("edit", "Edit"),
+            ("tree", "LS"),
+            ("read_image", "Read"),
+            ("delegate", "Task"),
+            ("load_skill", "Skill"),
+            ("todo__todo_write", "TodoWrite"),
+        ],
         Provider::Claude | Provider::Cline | Provider::Custom => &[],
     };
     if let Some((_, name)) = known.iter().find(|(k, _)| *k == tool) {
@@ -3533,14 +3551,21 @@ fn session(
     let kimi_answers = entry.provider == Provider::Kimi
         && client != Some(super::kimi::VSCODE_CLIENT)
         && (kimi_served || place.takes_keys);
+    // Goose's CLI takes keys where its terminal does; its app and editors
+    // ask in their own windows (#313).
+    let goose_answers = entry.provider == Provider::Goose
+        && client == Some(super::goose::CLI_CLIENT)
+        && place.takes_keys;
     let in_agent = entry.permission.is_some()
         && (!entry.answerable
             || (keyed && !place.takes_keys)
+            || (entry.provider == Provider::Goose && !goose_answers)
             || (entry.provider == Provider::Cline && !cline_answers)
             || (entry.provider == Provider::Kimi && !kimi_answers));
     let editor = ((entry.provider == Provider::Cline
         && client == Some(super::cline::EXTENSION_CLIENT))
-        || (entry.provider == Provider::Kimi && client == Some(super::kimi::VSCODE_CLIENT)))
+        || (entry.provider == Provider::Kimi && client == Some(super::kimi::VSCODE_CLIENT))
+        || (entry.provider == Provider::Goose && client == Some(super::goose::EDITOR_CLIENT)))
     .then(|| super::cline::editor_name(place.host_name.as_deref()));
     Session {
         id: id.to_owned(),
@@ -3681,6 +3706,7 @@ pub fn command_name(provider: Provider) -> Option<&'static str> {
         Provider::Kimi => Some("kimi"),
         Provider::Kiro => Some("kiro-cli"),
         Provider::Openclaw => Some("openclaw"),
+        Provider::Goose => Some("goose"),
         Provider::Claude | Provider::Codex | Provider::Custom => None,
     }
 }
@@ -3701,10 +3727,16 @@ pub fn takes_one_return(provider: Provider) -> bool {
     // Cline sends on the first return; a second would approve the tool it
     // may ask about next (#241). So does Kimi Code, where a second picks
     // "Approve once" in the dialog its reply may open at once (#240), and
-    // Kiro CLI, whose "Allow once" a second would take (#238).
+    // Kiro CLI, whose "Allow once" a second would take (#238), and Goose,
+    // whose dialog takes Return for Allow (#313).
     matches!(
         provider,
-        Provider::Zcode | Provider::Hermes | Provider::Cline | Provider::Kimi | Provider::Kiro
+        Provider::Zcode
+            | Provider::Hermes
+            | Provider::Cline
+            | Provider::Kimi
+            | Provider::Kiro
+            | Provider::Goose
     )
 }
 
@@ -3723,10 +3755,10 @@ pub fn starts_with_prompt(provider: Provider) -> bool {
 pub fn start_arguments(provider: Provider, prompt: &str) -> Vec<String> {
     let prompt = prompt.trim();
     if prompt.is_empty() {
-        return if provider == Provider::Openclaw {
-            vec!["tui".into()]
-        } else {
-            Vec::new()
+        return match provider {
+            Provider::Openclaw => vec!["tui".into()],
+            Provider::Goose => vec!["session".into()],
+            _ => Vec::new(),
         };
     }
     match provider {
@@ -3744,6 +3776,8 @@ pub fn start_arguments(provider: Provider, prompt: &str) -> Vec<String> {
         Provider::Openclaw => vec!["tui".into(), "--message".into(), prompt.into()],
         // A prompt alone runs Cline headless; `--tui` keeps its terminal UI with it as the first turn.
         Provider::Cline => vec!["--tui".into(), prompt.into()],
+        // `goose run -s` stays in its terminal UI once the first turn is done.
+        Provider::Goose => vec!["run".into(), "-s".into(), "-t".into(), prompt.into()],
         Provider::Zcode
         | Provider::Kimi
         | Provider::Claude
@@ -4162,6 +4196,9 @@ pub mod installer {
             Provider::Qwen => qwen_folder(home),
             Provider::Droid => super::super::droid::folder(home),
             Provider::Cline => super::super::cline::folder(home),
+            Provider::Goose => {
+                super::super::goose::data_folder(home, &super::super::goose::process_env)
+            }
             Provider::Kimi => super::super::kimi::folder(home),
             Provider::Kiro => kiro_folder(home),
             Provider::Openclaw => super::super::openclaw::folder(home),
@@ -4271,6 +4308,11 @@ pub mod installer {
         }
         if provider == Provider::Zcode {
             return zcode_apps(home).iter().any(|p| p.is_file());
+        }
+        // Goose's app carries its own `goose`; the store either one keeps says Goose is here.
+        if provider == Provider::Goose {
+            return super::super::goose::database(home, &super::super::goose::process_env)
+                .is_file();
         }
         if provider == Provider::Hermes {
             return hermes_apps(home).iter().any(|p| p.is_file());
@@ -4976,7 +5018,9 @@ pub mod installer {
                     Err(_) => State::Unreadable,
                 }
             }
-            Provider::Claude | Provider::Cline | Provider::Custom => State::Missing,
+            Provider::Claude | Provider::Cline | Provider::Goose | Provider::Custom => {
+                State::Missing
+            }
         }
     }
 
@@ -5222,7 +5266,7 @@ pub mod installer {
                     .map_err(failure),
                 None => Ok(()),
             },
-            Provider::Claude | Provider::Cline | Provider::Custom => Ok(()),
+            Provider::Claude | Provider::Cline | Provider::Goose | Provider::Custom => Ok(()),
         }
     }
 
@@ -5282,7 +5326,7 @@ pub mod installer {
                 })
                 .map_err(failure)
             }
-            Provider::Claude | Provider::Cline | Provider::Custom => Ok(()),
+            Provider::Claude | Provider::Cline | Provider::Goose | Provider::Custom => Ok(()),
         }
     }
 

@@ -955,6 +955,12 @@ const LEGS: Readonly<Record<Character, readonly (readonly [number, boolean])[]>>
     [7, false],
     [9, false],
   ],
+  goose: [
+    [3, true],
+    [4, true],
+    [8, false],
+    [9, false],
+  ],
 };
 
 // MARK: The other agents' figures (NotchClawdSprite.swift)
@@ -1153,6 +1159,18 @@ export const OPENCLAW_BODY = [
   "....cc.cc....",
 ];
 
+/** Goose's figure: its goose, round, with its beak (A) under the eyes. */
+export const GOOSE_BODY = [
+  "...CCCCCCC...",
+  ".CCCCCCCCCCC.",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  "CCCCCAAACCCCC",
+  "CCCCCCACCCCCC",
+  ".CCCCCCCCCCC.",
+  "..ccccccccc..",
+];
+
 export const QWEN_BODY = [
   "...CCCCCCC...",
   "..CCCCCCCCC..",
@@ -1282,6 +1300,10 @@ function compose(
     put(s(1, -3, ["A..", ".A.", "..c"]));
     put(s(9, -3, ["..A", ".A.", "c.."]));
     put(s(0, 0, OPENCLAW_BODY));
+    ARM_STAMPS[p.arms].forEach((stamp) => put(stamp));
+  } else if (character === "goose") {
+    // Its wings are Clawd's arms.
+    put(s(0, 0, GOOSE_BODY));
     ARM_STAMPS[p.arms].forEach((stamp) => put(stamp));
   } else {
     put(s(0, 0, BODY_ROWS));
