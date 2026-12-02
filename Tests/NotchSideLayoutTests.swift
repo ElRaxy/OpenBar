@@ -32,7 +32,7 @@ enum NotchSideLayoutTests {
 
     private static func preferenceContracts(_ suite: TestSuite) {
         suite.run("Side edge preferences default to the top, the middle and moving figures") {
-            let defaults = UserDefaults(suiteName: "side-edge-tests-\(UUID().uuidString)")!
+            let defaults = UserDefaults(suiteName: "com.openbar.tests.side-edge-\(UUID().uuidString)")!
             suite.expect(NotchEdge.current(in: defaults) == .top, "a new install keeps the island at the top")
             suite.expect(NotchEdge.sideOffset(in: defaults) == 0.5, "a side island starts in the middle")
             suite.expect(NotchSideFigures.current(in: defaults) == .moving, "figures move by default")

@@ -16,11 +16,15 @@ struct NotchClawd: View {
     var cheer: Date? = nil
     var bubbles = true
     let size: CGSize
+    /// Where the canvas goes in the box instead of fitting its frame, and
+    /// whether it stands still whatever Reduce Motion says.
+    var fit: (pixel: CGFloat, origin: CGPoint)? = nil
+    var still = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         NotchClawdBridge(costume: costume, character: character, motion: motion, seed: seed, since: since, cheer: cheer,
-                         still: reduceMotion, bubbles: bubbles)
+                         still: reduceMotion || still, bubbles: bubbles, fit: fit)
             .frame(width: size.width, height: size.height)
             .accessibilityHidden(true)
             .allowsHitTesting(false)
@@ -36,9 +40,11 @@ private struct NotchClawdBridge: NSViewRepresentable {
     let cheer: Date?
     let still: Bool
     let bubbles: Bool
+    var fit: (pixel: CGFloat, origin: CGPoint)? = nil
 
     func makeNSView(context: Context) -> NotchClawdView { NotchClawdView() }
     func updateNSView(_ view: NotchClawdView, context: Context) {
+        view.fixedFit = fit
         view.configure(costume: costume, character: character, motion: motion, seed: seed, since: since, cheer: cheer,
                        still: still, bubbles: bubbles)
     }

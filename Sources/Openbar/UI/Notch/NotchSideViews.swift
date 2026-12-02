@@ -1,0 +1,463 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Vorssaint
+
+import AppKit
+import SwiftUI
+
+/// The closed island standing on a left or right edge ("Totem", as on Windows
+/// and Linux): what it shows stacked down its middle, NotchSideLayout's room
+/// from the outline across and clear of the shape's ends along it. Sessions
+/// stand as one figure each, moving with their phase.
+enum NotchSideContent {
+    /// Figures stacked at most; the rest show as "+n".
+    static let figuresShown = 3
+    static let moreLength: CGFloat = 18
+    static let markSize: CGFloat = 16
+    static let coverSide: CGFloat = 28
+    static let barsHeight: CGFloat = 14
+    static let markLength: CGFloat = 16
+    static let dot: CGFloat = 9
+
+    /// The sessions the strip stands up for, most pressing first: waiting,
+    /// at work, stopped by a limit, done. Idle and hidden ones stay out.
+    static func sessions(_ sessions: [ClaudeSession]) -> [ClaudeSession] {
+        func rank(_ session: ClaudeSession) -> Int {
+            session.phase.isWaiting ? 0 : session.phase.isActive ? 1 : session.phase == .limited ? 2 : 3
+        }
+        return sessions.enumerated()
+            .filter { $0.element.phase != .idle && $0.element.quiet?.mode != .hide }
+            .sorted { rank($0.element) != rank($1.element) ? rank($0.element) < rank($1.element) : $0.offset < $1.offset }
+            .map(\.element)
+    }
+
+    /// Each agent's sessions in one group, waiting and stopped ones in their own, for figures off.
+    struct MarkGroup: Identifiable {
+        let id: String
+        let provider: ClaudeSessionProvider
+        let phase: ClaudeSessionPhase
+        var count: Int
+    }
+
+    static func markGroups(_ list: [ClaudeSession]) -> [MarkGroup] {
+        var groups: [MarkGroup] = []
+        for session in list {
+            let key = session.phase.isWaiting ? "waiting" : session.phase == .limited ? "limited" : session.provider.rawValue
+            if let index = groups.firstIndex(where: { $0.id == key }) { groups[index].count += 1 }
+            else { groups.append(MarkGroup(id: key, provider: session.provider, phase: session.phase, count: 1)) }
+        }
+        return groups
+    }
+
+    /// A session's figure box in a strip of `frame` on a display of `scale`.
+    static func figure(_ session: ClaudeSession, kept: [String: String], frame: NotchSideLayout.Frame,
+                       scale: CGFloat) -> (size: CGSize, pixel: CGFloat, origin: CGPoint) {
+        NotchClawdSprite.sideBox(NotchClaudeSessionsSupport.costume(for: session, kept: kept),
+                                 character: session.provider.character, inner: frame.inner, pixel: frame.pixel, scale: scale)
+    }
+
+    /// What the upright strip stacks for `activity`, or, with none, for what rests in it.
+    static func lengths(activity: NotchCompactActivity?, idle: NotchIdleContent, geometry: NotchGeometry,
+                        figures: NotchSideFigures) -> [CGFloat] {
+        let frame = NotchSideLayout.frame(geometry: geometry)
+        let reading = (frame.text * NotchSideLayout.line).rounded(.up)
+        switch activity {
+        case .sessions:
+            let list = sessions(ClaudeSessionService.shared.sessions)
+            if figures == .off || list.isEmpty {
+                return Array(repeating: markSize + 3 + reading, count: max(1, markGroups(list).count))
+            }
+            let kept = ClaudeSessionService.shared.costumes
+            var lengths = list.prefix(figuresShown).map { figure($0, kept: kept, frame: frame, scale: geometry.scale).size.height }
+            if list.count > figuresShown { lengths.append(moreLength) }
+            return lengths
+        case .music: return [min(coverSide, frame.inner), barsHeight]
+        case .timer:
+            let timer = NotchTimerService.shared
+            let text = NotchTimerSupport.compactText(for: timer.session, at: timer.now, locale: Locale(identifier: L10n.shared.language.rawValue))
+            return [markLength, NotchSideLayout.readingLength(text, size: frame.text)]
+        case .calendar:
+            let text = NotchCalendarService.shared.countdown.map {
+                NotchCalendarSupport.countdownText(until: $0.target, now: Date())
+            } ?? "00:00"
+            return [dot, NotchSideLayout.readingLength(text, size: frame.text)]
+        case .agents: return [markLength, reading * 2]
+        case .some: return [markLength, reading]
+        case nil:
+            switch idle {
+            case .battery: return [min(18, frame.inner), reading]
+            case .music: return [min(26, frame.inner), barsHeight]
+            case .agents: return [14, reading]
+            case .none: return []
+            }
+        }
+    }
+
+    /// The upright strip's size on screen.
+    static func size(activity: NotchCompactActivity?, idle: NotchIdleContent, geometry: NotchGeometry,
+                     figures: NotchSideFigures) -> CGSize {
+        NotchSideLayout.stackSize(lengths(activity: activity, idle: idle, geometry: geometry, figures: figures),
+                                  geometry: geometry)
+    }
+}
+
+/// Items stacked down the strip's middle with the frame's room around them.
+struct NotchSideStack<Content: View>: View {
+    let size: CGSize
+    let frame: NotchSideLayout.Frame
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(spacing: frame.gap) { content() }
+            .frame(maxWidth: frame.inner + NotchSideLayout.across)
+            .padding(.vertical, frame.end)
+            .frame(width: size.width, height: size.height)
+    }
+}
+
+/// A reading standing in lines down the strip, "12:34" as 12 over 34, shrunk to fit.
+struct NotchSideReading: View {
+    let text: String
+    let size: CGFloat
+    let width: CGFloat
+    var tint: Color = .white
+
+    var body: some View {
+        let parts = text.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+        let font = NotchSideLayout.fittedSize(text, size: size, width: width)
+        VStack(spacing: 0) {
+            ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
+                Text(part).font(.system(size: font, weight: .semibold)).monospacedDigit()
+                    .lineLimit(1).fixedSize()
+                    .frame(height: (font * NotchSideLayout.line).rounded(.up))
+            }
+        }
+        .foregroundStyle(tint)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The closed island on a side edge: the strip of the activity shown, the
+/// chooser beside it while the pointer is on it, or what rests there.
+struct NotchSideClosedView: View {
+    @ObservedObject var service: NotchService
+    @ObservedObject private var music = NotchMusicService.shared
+
+    var body: some View {
+        let geometry = service.geometry
+        if service.showsCompactActivityPicker, let activity = service.compactActivity {
+            NotchSidePicker(service: service, activity: activity)
+        } else if let activity = service.compactActivity {
+            strip(activity, size: NotchSideContent.size(activity: activity, idle: service.idleContent, geometry: geometry,
+                                                        figures: NotchSideFigures.current()))
+        } else {
+            NotchSideResting(service: service,
+                             size: NotchSideContent.size(activity: nil, idle: service.idleContent, geometry: geometry,
+                                                         figures: NotchSideFigures.current()))
+        }
+    }
+
+    @ViewBuilder func strip(_ activity: NotchCompactActivity, size: CGSize) -> some View {
+        NotchSideStrip(service: service, activity: activity, size: size)
+    }
+}
+
+/// One activity's upright strip, as large as its stack; the hover pulse
+/// draws it a little larger, its content scaled along.
+struct NotchSideStrip: View {
+    @ObservedObject var service: NotchService
+    let activity: NotchCompactActivity
+    let size: CGSize
+
+    var body: some View {
+        let geometry = service.geometry
+        let frame = NotchSideLayout.frame(length: size.height, depth: size.width, geometry: geometry, scale: geometry.scale)
+        Button { service.openActivity(activity.module) } label: {
+            NotchSideStack(size: size, frame: frame) {
+                switch activity {
+                case .sessions: NotchSideSessions(geometry: geometry, frame: frame)
+                case .music: NotchSideMusic(frame: frame)
+                case .timer: NotchSideTimer(frame: frame)
+                case .calendar: NotchSideCalendar(frame: frame)
+                case .agents: NotchSideAgents(frame: frame)
+                default: NotchSideGeneric(activity: activity, frame: frame)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(activity.module.title(L10n.shared.language))
+    }
+}
+
+struct NotchSideSessions: View {
+    let geometry: NotchGeometry
+    let frame: NotchSideLayout.Frame
+    @ObservedObject private var sessions = ClaudeSessionService.shared
+    @AppStorage(DefaultsKey.notchSideFigures) private var figures = NotchSideFigures.moving.rawValue
+
+    var body: some View {
+        let list = NotchSideContent.sessions(sessions.sessions)
+        let mode = NotchSideFigures(rawValue: figures) ?? .moving
+        let reading = (frame.text * NotchSideLayout.line).rounded(.up)
+        if mode == .off || list.isEmpty {
+            ForEach(NotchSideContent.markGroups(list)) { group in
+                VStack(spacing: 3) {
+                    if group.phase.isWaiting {
+                        Image(systemName: "hand.raised.fill").font(.system(size: 13, weight: .semibold))
+                    } else if group.phase == .limited {
+                        Image(systemName: "gauge.with.dots.needle.100percent").font(.system(size: 13, weight: .semibold))
+                    } else {
+                        NotchSessionAgentGlyph(provider: group.provider, size: min(frame.inner, NotchSideContent.markSize),
+                                               working: group.phase.isActive)
+                    }
+                    Text("\(group.count)").font(.system(size: frame.text, weight: .semibold)).monospacedDigit()
+                        .frame(height: reading)
+                }
+                .frame(height: NotchSideContent.markSize + 3 + reading)
+                .foregroundStyle(group.phase.tint(for: group.provider))
+            }
+        } else {
+            ForEach(list.prefix(NotchSideContent.figuresShown)) { session in
+                let box = NotchSideContent.figure(session, kept: sessions.costumes, frame: frame, scale: geometry.scale)
+                NotchClawd(costume: NotchClaudeSessionsSupport.costume(for: session, kept: sessions.costumes),
+                           character: session.provider.character,
+                           motion: NotchClaudeSessionsSupport.motion(session, now: Date()),
+                           seed: ClawdCostume.seed(session.id), since: session.phaseSince,
+                           cheer: NotchClaudeSessionsSupport.cheer(session), bubbles: false,
+                           size: box.size, fit: (box.pixel, box.origin), still: mode == .still)
+                    .background {
+                        // A session that waits glows amber behind its figure.
+                        if session.phase.isWaiting {
+                            NotchSideGlow(tint: session.phase.tint(for: session.provider))
+                                .padding(-4)
+                        }
+                    }
+                    .overlay(alignment: .bottomTrailing) {
+                        if session.phase == .finished {
+                            Circle().fill(session.phase.tint).frame(width: 6, height: 6)
+                                .overlay(Circle().strokeBorder(.black, lineWidth: 1.5).padding(-1.5))
+                                .offset(x: 1)
+                        }
+                    }
+            }
+            if list.count > NotchSideContent.figuresShown {
+                Text("+\(list.count - NotchSideContent.figuresShown)")
+                    .font(.system(size: 11, weight: .semibold)).monospacedDigit()
+                    .foregroundStyle(.white.opacity(0.72))
+                    .padding(.horizontal, 5).padding(.vertical, 3)
+                    .background(Capsule().fill(.white.opacity(0.1)))
+                    .frame(height: NotchSideContent.moreLength)
+            }
+        }
+    }
+}
+
+/// Amber behind a waiting figure, breathing unless Reduce Motion is on.
+struct NotchSideGlow: View {
+    let tint: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var bright = false
+
+    var body: some View {
+        Circle()
+            .fill(RadialGradient(colors: [tint.opacity(0.45), tint.opacity(0)], center: .center, startRadius: 0, endRadius: 22))
+            .scaleEffect(bright ? 1.06 : 0.92)
+            .opacity(bright ? 1 : 0.55)
+            .onAppear {
+                guard !reduceMotion else { bright = true; return }
+                withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { bright = true }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+struct NotchSideMusic: View {
+    let frame: NotchSideLayout.Frame
+    @ObservedObject private var music = NotchMusicService.shared
+
+    var body: some View {
+        let side = min(NotchSideContent.coverSide, frame.inner)
+        Group {
+            if let artwork = music.artwork {
+                Image(nsImage: artwork).resizable().scaledToFill()
+            } else {
+                Image(systemName: "music.note").font(.system(size: side * 0.5, weight: .semibold))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.white.opacity(0.12))
+            }
+        }
+        .frame(width: side, height: side)
+        .clipShape(RoundedRectangle(cornerRadius: side * 0.27, style: .continuous))
+        NotchLiveEqualizerBars(isPlaying: music.playback?.isPlaying == true, bars: 4, barWidth: 2.5,
+                               height: NotchSideContent.barsHeight, tint: music.artworkTint?.color ?? .white)
+            .frame(height: NotchSideContent.barsHeight)
+    }
+}
+
+struct NotchSideTimer: View {
+    let frame: NotchSideLayout.Frame
+    @ObservedObject private var timer = NotchTimerService.shared
+    @ObservedObject private var l10n = L10n.shared
+
+    var body: some View {
+        let text = NotchTimerSupport.compactText(for: timer.session, at: timer.now, locale: Locale(identifier: l10n.language.rawValue))
+        Image(systemName: timer.session.completed ? "checkmark.circle"
+              : timer.session.isPaused ? "pause.circle" : timer.session.countsUp ? "stopwatch" : "timer")
+            .font(.system(size: 14, weight: .semibold))
+            .frame(height: NotchSideContent.markLength)
+        NotchSideReading(text: text, size: frame.text, width: frame.inner)
+    }
+}
+
+struct NotchSideCalendar: View {
+    let frame: NotchSideLayout.Frame
+    @ObservedObject private var calendar = NotchCalendarService.shared
+
+    var body: some View {
+        if let countdown = calendar.countdown {
+            Circle().fill(countdown.event.color.color).frame(width: NotchSideContent.dot, height: NotchSideContent.dot)
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                NotchSideReading(text: NotchCalendarSupport.countdownText(until: countdown.target, now: context.date),
+                                 size: frame.text, width: frame.inner,
+                                 tint: countdown.ongoing ? countdown.event.color.color : .white)
+            }
+        }
+    }
+}
+
+struct NotchSideAgents: View {
+    let frame: NotchSideLayout.Frame
+    @ObservedObject private var usage = AgentUsageService.shared
+    @AppStorage(DefaultsKey.notchAgentsReadout) private var readout = NotchAgentReadout.elapsed.rawValue
+    @AppStorage(DefaultsKey.notchAgentsLimitDisplay) private var display = NotchAgentLimitDisplay.remaining.rawValue
+    @AppStorage(DefaultsKey.notchAgentsLimitFocus) private var focus = NotchAgentLimitFocus.mostUsed.rawValue
+
+    var body: some View {
+        let working = AgentProvider.allCases.filter { provider in usage.snapshot.live.contains { $0.provider == provider } }
+        HStack(spacing: 1) {
+            ForEach(working.prefix(2)) { NotchAgentGlyph(provider: $0, size: min(12, frame.inner / 2)) }
+        }
+        .frame(height: NotchSideContent.markLength)
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            NotchSideReading(text: NotchAgentSupport.stripReading(usage.snapshot,
+                                                                  readout: NotchAgentReadout(rawValue: readout) ?? .elapsed,
+                                                                  display: NotchAgentLimitDisplay(rawValue: display) ?? .remaining,
+                                                                  focus: NotchAgentLimitFocus(rawValue: focus) ?? .mostUsed,
+                                                                  now: context.date),
+                             size: frame.text, width: frame.inner, tint: working.first?.tint ?? .white)
+        }
+    }
+}
+
+/// An activity without a side layout of its own: its symbol, centred.
+struct NotchSideGeneric: View {
+    let activity: NotchCompactActivity
+    let frame: NotchSideLayout.Frame
+
+    var body: some View {
+        Image(systemName: activity.module.symbol).font(.system(size: 14, weight: .semibold))
+            .frame(height: NotchSideContent.markLength)
+        Color.clear.frame(height: (frame.text * NotchSideLayout.line).rounded(.up))
+    }
+}
+
+/// What rests in the island on a side edge: the battery, the cover and its
+/// bars, or the agents' allowance; nothing at all.
+struct NotchSideResting: View {
+    @ObservedObject var service: NotchService
+    let size: CGSize
+    @ObservedObject private var music = NotchMusicService.shared
+    @AppStorage(DefaultsKey.notchLowBatteryTint) private var lowBatteryTint = false
+    @AppStorage(DefaultsKey.notchLowBatteryThreshold) private var lowBatteryThreshold = NotchSupport.defaultLowBatteryThreshold
+    @AppStorage(DefaultsKey.notchLowBatteryEarly) private var earlyBatteryWarning = false
+    @AppStorage(DefaultsKey.notchLowBatteryEarlyThreshold) private var earlyBatteryThreshold = NotchSupport.defaultEarlyBatteryThreshold
+
+    var body: some View {
+        let geometry = service.geometry
+        let frame = NotchSideLayout.frame(length: size.height, depth: size.width, geometry: geometry, scale: geometry.scale)
+        let reading = (frame.text * NotchSideLayout.line).rounded(.up)
+        let tint = NotchRestingBattery.tint(for: service.power, tint: lowBatteryTint, threshold: lowBatteryThreshold,
+                                            early: earlyBatteryWarning, earlyThreshold: earlyBatteryThreshold)
+        Button { service.toggle() } label: {
+            NotchSideStack(size: size, frame: frame) {
+                switch service.idleContent {
+                case .battery:
+                    Image(systemName: NotchRestingBattery.symbol(for: service.power))
+                        .font(.system(size: 13)).foregroundStyle(tint)
+                        .frame(height: min(18, frame.inner))
+                    if let percent = service.power.chargePercent {
+                        Text("\(percent)")
+                            .font(.system(size: NotchSideLayout.fittedSize("\(percent)", size: frame.text, width: frame.inner),
+                                          weight: .medium))
+                            .monospacedDigit().foregroundStyle(tint).frame(height: reading)
+                    }
+                case .music:
+                    let side = min(26, frame.inner)
+                    if let artwork = music.artwork {
+                        Image(nsImage: artwork).resizable().scaledToFill().frame(width: side, height: side)
+                            .clipShape(RoundedRectangle(cornerRadius: side * 0.27, style: .continuous))
+                    } else { Color.clear.frame(width: side, height: side) }
+                    NotchLiveEqualizerBars(isPlaying: music.playback?.isPlaying == true, bars: 4, barWidth: 2.5,
+                                           height: NotchSideContent.barsHeight, tint: music.artworkTint?.color ?? .white)
+                        .frame(height: NotchSideContent.barsHeight)
+                case .agents:
+                    NotchAgentRestingWing(leading: true).frame(height: 14)
+                    NotchAgentRestingWing(leading: false).frame(height: reading)
+                case .none:
+                    EmptyView()
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(FeatureStrings.notch(L10n.shared.language).open)
+    }
+}
+
+/// Two or more activities with the pointer on the island: the strip stays
+/// against the edge and the choices stand beside it, toward the screen.
+struct NotchSidePicker: View {
+    @ObservedObject var service: NotchService
+    let activity: NotchCompactActivity
+    @ObservedObject private var l10n = L10n.shared
+
+    static let choiceWidth: CGFloat = 116
+    static let choiceHeight: CGFloat = 32
+    static let spacing: CGFloat = 8
+
+    /// The strip and the choices beside it, on screen.
+    static func size(strip: CGSize, choices: Int, geometry: NotchGeometry) -> CGSize {
+        let menu = CGFloat(choices) * choiceHeight + CGFloat(max(0, choices - 1)) * 6 + spacing * 2
+        return CGSize(width: strip.width + spacing + choiceWidth + spacing * 2,
+                      height: max(strip.height, menu + geometry.sideAlongInset * 2))
+    }
+
+    var body: some View {
+        let geometry = service.geometry
+        let strip = NotchSideContent.size(activity: activity, idle: service.idleContent, geometry: geometry,
+                                          figures: NotchSideFigures.current())
+        let choices = VStack(spacing: 6) {
+            ForEach(service.compactActivities, id: \.self) { choice in
+                Button { service.selectCompactActivity(choice) } label: {
+                    Label(choice.module.title(l10n.language), systemImage: choice.module.symbol)
+                        .font(.system(size: 12, weight: .medium))
+                        .lineLimit(1)
+                        .frame(width: Self.choiceWidth, height: Self.choiceHeight, alignment: .leading)
+                        .padding(.leading, 10)
+                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(.white.opacity(choice == activity ? 0.16 : 0.06)))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        HStack(spacing: Self.spacing) {
+            if geometry.edge == .right { choices }
+            NotchSideStrip(service: service, activity: activity, size: strip)
+            if geometry.edge == .left { choices }
+        }
+        .padding(.horizontal, Self.spacing)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: geometry.edge == .right ? .trailing : .leading)
+    }
+}

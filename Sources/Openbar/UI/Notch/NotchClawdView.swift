@@ -121,9 +121,15 @@ final class NotchClawdView: NSView {
 
     private var backingScale: CGFloat { window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2 }
 
+    /// Where the canvas goes instead of fitting its frame to the view: a side
+    /// strip fits the whole extent a figure may draw (NotchClawdSprite.sideBox).
+    var fixedFit: (pixel: CGFloat, origin: CGPoint)? {
+        didSet { if fixedFit?.pixel != oldValue?.pixel || fixedFit?.origin != oldValue?.origin { placeSprite() } }
+    }
+
     /// The canvas fitted to the view, on whole device pixels.
     private func placeSprite() {
-        let fit = NotchClawdSprite.layout(box: bounds.size, scale: backingScale)
+        let fit = fixedFit ?? NotchClawdSprite.layout(box: bounds.size, scale: backingScale)
         let frame = CGRect(x: fit.origin.x, y: fit.origin.y,
                            width: CGFloat(NotchClawdSprite.width) * fit.pixel,
                            height: CGFloat(NotchClawdSprite.height) * fit.pixel)

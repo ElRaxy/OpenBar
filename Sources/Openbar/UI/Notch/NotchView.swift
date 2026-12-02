@@ -18,6 +18,8 @@ struct NotchView: View {
 
     var body: some View {
         surface
+            // A page on a side edge keeps clear of the shape's ends along it.
+            .padding(.vertical, sideEdge && !service.showsSideStrip ? service.geometry.sideAlongInset : 0)
             // An activity arriving over the resting companion fades in as the
             // companion fades out, and one ending fades back into it, instead
             // of cutting from one to the other in a frame. A song leaving has its
@@ -42,8 +44,9 @@ struct NotchView: View {
             // stops scrolling between cards and the island loses focus. A fill
             // too faint to see takes hit tests and keeps the surface in this
             // window, as the opaque black of a black island does.
-            .background(shape.offset(x: service.surfaceShift).fill(Color.black.opacity(0.01)))
-            .contentShape(shape.offset(x: service.surfaceShift))
+            .background(sideEdge ? AnyShape(Rectangle()).fill(Color.black.opacity(0.01))
+                        : AnyShape(shape.offset(x: service.surfaceShift)).fill(Color.black.opacity(0.01)))
+            .contentShape(sideEdge ? AnyShape(Rectangle()) : AnyShape(shape.offset(x: service.surfaceShift)))
             // The backdrop is a separate, non-interactive hosting view. Claim
             // empty space here so SwiftUI keeps the taps that land on it. This
             // draws nothing, so it does not hold a click in this window at the
@@ -55,13 +58,19 @@ struct NotchView: View {
             .onChange(of: contrast) {
                 DispatchQueue.main.async { service.refreshPresentation(animated: false) }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            // At the top the island hangs from the stage's top; on a side edge
+            // the stage stands against that edge, its middle on the island's.
+            .frame(maxWidth: .infinity, maxHeight: .infinity,
+                   alignment: service.geometry.edge == .right ? .trailing : service.geometry.edge == .left ? .leading : .top)
             .environment(\.colorScheme, .dark)
             .environment(\.notchPresentation, true)
             .environment(\.notchGlassSurface, usesGlassSurface)
             .tint(.white)
             .accessibilityIdentifier("notch.surface")
     }
+
+    /// The island stands on the left or right edge of the display.
+    private var sideEdge: Bool { service.geometry.edge.isSide }
 
     private var usesGlassSurface: Bool {
 #if compiler(>=6.2)
@@ -171,6 +180,9 @@ struct NotchView: View {
                 NotchIconButton(symbol: "chevron.down", title: text.open) { service.open() }
             }
             .padding(.horizontal, service.geometry.horizontalInset).padding(.top, service.geometry.safeContentTop)
+        } else if service.showsSideStrip {
+            NotchSideClosedView(service: service)
+                .transition(.opacity)
         } else if let activity = service.compactActivity {
             if service.showsCompactActivityPicker {
                 let layout = service.compactActivityPickerLayout
