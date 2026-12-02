@@ -404,9 +404,9 @@ impl Engine {
     /// the file is gone, so no teammate outlives its lead (#311).
     pub fn ingest_team(&mut self, session: &str, config: Option<teams::Config>, now: Time) {
         let Some(entry) = self.activity.get_mut(session) else {
-            if config.is_some() {
+            if let Some(config) = config {
                 let mut entry = Activity::new(now);
-                entry.team.read(config.unwrap(), now);
+                entry.team.read(config, now);
                 self.activity.insert(session.to_owned(), entry);
             }
             return;

@@ -658,7 +658,9 @@ pub fn subagent_info(data: &[u8], id: &str, policy: ContentPolicy) -> Option<Tra
 /// Progress of the task list Claude Code keeps in `tasks/<session>/`, one
 /// file per task, in the order the tasks were made (their ids count up).
 pub fn tasks<D: AsRef<[u8]>>(files: &[D], policy: ContentPolicy) -> Option<TaskProgress> {
-    let mut found: Vec<(f64, String, (String, String, TaskState, Option<String>))> = Vec::new();
+    // (order, id, (subject, active form, state, owner))
+    type Found = (f64, String, (String, String, TaskState, Option<String>));
+    let mut found: Vec<Found> = Vec::new();
     for data in files {
         let Ok(Value::Object(json)) = serde_json::from_slice::<Value>(data.as_ref()) else {
             continue;

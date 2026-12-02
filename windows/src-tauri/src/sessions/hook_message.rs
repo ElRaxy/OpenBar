@@ -210,7 +210,7 @@ impl HookMessage {
                     // Only a teammate's ask says whose it is (#311); every
                     // other notice's words stay out.
                     message: (kind == super::teams::WORKER_ASK)
-                        .then(|| str_of(json.get("message")).map(|m| tool_summary::clip(m)))
+                        .then(|| str_of(json.get("message")).map(tool_summary::clip))
                         .flatten(),
                 }
             }
