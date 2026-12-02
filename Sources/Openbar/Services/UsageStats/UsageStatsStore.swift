@@ -4,7 +4,9 @@
 import Foundation
 
 /// The usage ping's state in the preferences, safe to use from any thread
-/// (#333). Nothing is counted or sent while the setting is off, with
+/// but the main one (#333): writes happen under the lock and post
+/// `UserDefaults.didChangeNotification`, which waits for main-queue
+/// observers, so a main thread waiting for the lock deadlocks the app. Nothing is counted or sent while the setting is off, with
 /// `DO_NOT_TRACK` set, or in a Developer build.
 final class UsageStatsStore {
     /// Sends one request and returns its status code, or nil when it failed.

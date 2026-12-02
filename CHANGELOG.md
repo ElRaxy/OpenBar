@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The Mac app could freeze with an empty island: opening a section while the session list was being counted for the usage stats made both wait for each other. The stats no longer hold up the app.
+
 ## [3.11.0] - 2026-12-02
 
 Windows 1.8.0 and Linux 1.6.0 ship the same changes.
