@@ -59,6 +59,7 @@ Every agent session on your machine, beside the camera. When one needs you, the 
 | Kiro CLI | ✓ | ✓ | ✓ |
 | OpenClaw | ✓ | ✓ once its exec approvals are on | ✓ |
 | Goose | ✓ | ✓ for the CLI, by keys in its terminal; in the app or editor for theirs | ✓ for the CLI |
+| Aider | ✓ | ✓ where the island reads its terminal's screen; in Aider otherwise | ✓ |
 
 Background sessions (`claude --bg`), plan limits and **New session** are there too. Each session started from New session gets [its own git worktree](session-worktrees.md), so agents working on one repo don't change each other's files. Sessions on [machines you reach over SSH](remote-hosts.md) and [in Docker containers and devcontainers](containers.md) can show up too, with the host's or the container's name on them. See [what each agent allows](more-session-agents.md) and [which terminals replies reach](terminal-hosts.md).
 
@@ -149,7 +150,7 @@ Then turn on Sessions as the [README](../README.md#install) describes.
 | [Troubleshooting](TROUBLESHOOTING.md) | The common fixes |
 | [Claude Code sessions](claude-sessions-spike.md) | What Claude Code exposes and how the island uses it |
 | [Codex sessions](codex-sessions.md) | How the island talks to Codex's app server |
-| [More agents](more-session-agents.md) | Gemini CLI, Copilot CLI, OpenCode, Cursor, Pi, Mistral Vibe, Devin CLI, Google Antigravity, Grok CLI, ZCode, Hermes, Qwen Code, Factory Droid, Cline, Kimi Code, Kiro CLI, OpenClaw and Goose |
+| [More agents](more-session-agents.md) | Gemini CLI, Copilot CLI, OpenCode, Cursor, Pi, Mistral Vibe, Devin CLI, Google Antigravity, Grok CLI, ZCode, Hermes, Qwen Code, Factory Droid, Cline, Kimi Code, Kiro CLI, OpenClaw, Goose and Aider |
 | [Background sessions](background-sessions.md) | `claude --bg`, Agent View and New session |
 | [Session worktrees](session-worktrees.md) | A git worktree for each session started from New session |
 | [Terminals](terminal-hosts.md) | Every terminal and editor replies reach |

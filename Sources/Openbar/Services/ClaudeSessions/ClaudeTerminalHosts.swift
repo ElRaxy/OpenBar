@@ -235,9 +235,11 @@ enum ClaudeTyping {
     /// would take the reply it suggests next into its prompt (#239). Cline's
     /// sends on the first return too, and a second one would approve the
     /// tool it may ask about next (#241). Goose's takes Return for Allow
-    /// at its dialog too, so it gets one return as well (#313).
+    /// at its dialog too, so it gets one return as well (#313). So does
+    /// Aider's, where a second Return takes the Yes its next question offers
+    /// first (#314).
     static func enterDelay(_ provider: ClaudeSessionProvider) -> Double? {
-        provider.reportsThroughHooks && provider != .qwen && provider != .cline && provider != .goose ? 0.5 : nil
+        provider.reportsThroughHooks && provider != .qwen && provider != .cline && provider != .goose && provider != .aider ? 0.5 : nil
     }
 
     /// Whether the session's terminal takes keys from the island as keys,

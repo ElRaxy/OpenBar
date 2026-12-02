@@ -471,6 +471,7 @@ struct NotchClaudeSessionStrings {
         case .kiro: return agentHintKiro
         case .openclaw: return agentHintOpenClaw
         case .goose: return agentHintGoose
+        case .aider: return agentHintAider
         case .claude, .codex, .custom: return ""
         }
     }
@@ -845,6 +846,10 @@ extension NotchClaudeSessionStrings {
 
     var agentHintOpenClaw: String {
         "A plugin of the island’s own in ~/.openclaw/extensions, turned on in openclaw.json next to your own settings. Sessions from openclaw tui, the Control UI and your chat apps show what runs and when OpenClaw waits on you. Allow, Always and Deny are answered on the island for the commands OpenClaw asks about once you turn its exec approvals on, and replies go straight into the session."
+    }
+
+    var agentHintAider: String {
+        "Nothing is added to Aider: the island finds aider by its process and reads its chat history and its terminal. Its yes/no questions are answered on the island by keys typed into its terminal in Terminal, iTerm2, tmux, WezTerm or kitty, where the island can read the question off the screen; elsewhere you answer in Aider. Replies are typed there too."
     }
 
     var agentHintKiro: String {

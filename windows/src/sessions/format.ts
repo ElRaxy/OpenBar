@@ -55,6 +55,8 @@ export const KIRO_TINT = "#9A5CFF";
 export const OPENCLAW_TINT = "#FF4D4D";
 /** Goose's lime: its mark is black and white, so a color no other agent wears, yellower and lighter than Grok's moss. */
 export const GOOSE_TINT = "#CCED4A";
+/** Aider's spring green, the one its "a" glows in: brighter and greener than Cline's sea green. */
+export const AIDER_TINT = "#00FF9B";
 
 const PROVIDER_TINTS: Readonly<Record<Provider, string>> = {
   claude: CLAUDE_TINT,
@@ -77,6 +79,7 @@ const PROVIDER_TINTS: Readonly<Record<Provider, string>> = {
   kiro: KIRO_TINT,
   openclaw: OPENCLAW_TINT,
   goose: GOOSE_TINT,
+  aider: AIDER_TINT,
   // A tool added by hand has no color of its own (#236).
   custom: CURSOR_TINT,
 };

@@ -433,6 +433,7 @@ const AGENT_PREF = {
   kiro: "agentKiro",
   openclaw: "agentOpenclaw",
   goose: "agentGoose",
+  aider: "agentAider",
 } as const satisfies Record<HookAgent, keyof SessionPrefs>;
 
 /** Gemini CLI, Copilot CLI, OpenCode, Cursor, Pi, Mistral Vibe, Devin CLI,

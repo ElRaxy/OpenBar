@@ -452,7 +452,8 @@ extension ClaudeSessionProvider {
     /// and less green than Gemini's sky. Kiro CLI the violet of its ghost's
     /// ground, deeper than Devin's orchid and redder than Qwen's indigo.
     /// Goose, black and white as well, a lime no other agent wears,
-    /// yellower and lighter than Grok's moss.
+    /// yellower and lighter than Grok's moss. Aider the spring green its "a"
+    /// glows in, brighter and greener than Cline's sea green.
     var tint: Color {
         if let agent { return agent.tint }
         switch self {
@@ -471,6 +472,7 @@ extension ClaudeSessionProvider {
         case .kiro: return Color(red: 0.60, green: 0.36, blue: 1.0)
         case .openclaw: return Color(red: 1.0, green: 0.30, blue: 0.30)
         case .goose: return Color(red: 0.80, green: 0.93, blue: 0.29)
+        case .aider: return Color(red: 0.0, green: 1.0, blue: 0.61)
         default: return Color(red: 0.80, green: 0.82, blue: 0.90)
         }
     }

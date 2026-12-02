@@ -227,6 +227,9 @@ final class ClaudeSessionService: ObservableObject {
     private let gooseWatcher = AgentGooseWatcher()
     /// When Goose's store last changed, so it is read again only then.
     private var gooseStamp: [Date] = []
+    /// Aider's sessions, read from its processes, terminals and chat
+    /// histories (#314). Queue.
+    private let aiderWatcher = AgentAiderWatcher()
     /// Each OpenCode's plugin listening for replies, by its process.
     private var listeners: [Int32: ClaudeHookServer.Connection] = [:]
     /// The Mistral Vibe sessions a New session runs through the island's
@@ -580,6 +583,37 @@ final class ClaudeSessionService: ObservableObject {
             case .deny, .answer: break
             default:
                 guard inspection.allows(id, current, revision: revision, token: inspectionToken) else { return }
+            }
+            if hookAgents.owns(id), let entry = hookAgents.entry(id), entry.provider == .aider {
+                // Aider's question takes its letter and Return in its terminal,
+                // once its screen, read again just before, still shows it: one
+                // answered there meanwhile, or another, is never answered blind (#314).
+                guard let shown = latest.first(where: { $0.id == id }), ClaudeTyping.takesKeys(shown.host),
+                      AgentAider.readsScreen(shown.host), let keys = AgentAider.keys(decision, current),
+                      let asked = aiderWatcher.asked(entry.sessionID), asked.id == request else { return }
+                let session = entry.sessionID
+                actions.async { [self] in
+                    let lines = AgentAider.screen(shown.host, pid: shown.pid, ask: true)
+                    guard let onScreen = lines.flatMap(AgentAider.question(onScreen:)),
+                          AgentAider.same(onScreen, asked.question) else {
+                        DiagnosticsLog.info("sessions", "aider: the question on screen isn't the card's")
+                        queue.async { [self] in
+                            aiderWatcher.lookAgain(session)
+                            readAider(now: Date())
+                            publish(now: Date())
+                        }
+                        return
+                    }
+                    guard ClaudeTerminalReply.press(keys, to: shown) == nil else { return }
+                    queue.async { [self] in
+                        hookAgents.resolve(id, request: request)
+                        landed()
+                        hookAgents.acknowledge(id, now: Date())
+                        aiderWatcher.lookAgain(session)
+                        publish(now: Date())
+                    }
+                }
+                return
             }
             if hookAgents.owns(id), let entry = hookAgents.entry(id), entry.provider == .hermes {
                 // Hermes's classic prompt takes Return for the Allow once it
@@ -2752,6 +2786,7 @@ final class ClaudeSessionService: ObservableObject {
         readCowork(now: now)
         readCline(now: now)
         readGoose(now: now)
+        readAider(now: now)
         releaseSettled(now: now)
         publish(now: now)
         for heard in clineHeard {
@@ -2834,6 +2869,41 @@ final class ClaudeSessionService: ObservableObject {
         let newest = AgentGoose.newest(database: database, sessions: listed.map(\.id))
         let events = gooseWatcher.scan(listed, owners: owners, newest: newest, now: now, policy: engine.policy,
                                        messages: { AgentGoose.messages(database: database, session: $0) })
+        ingestCline(events, now: now)
+    }
+
+    /// Looks for Aider while its switch is on (#314): its processes, each
+    /// one's terminal and chat history, every tick. A terminal's screen is
+    /// read only when Aider waits on the person and something changed.
+    private func readAider(now: Date) {
+        guard shownAgents.contains(.aider) else {
+            if !aiderWatcher.sessions.isEmpty {
+                ingestCline(aiderWatcher.scan([], now: now, policy: engine.policy, historyFile: { _ in "" },
+                                              look: { _ in .init(input: .unknown, runsCommand: false) },
+                                              readable: { _ in false }, screen: { _ in nil }), now: now)
+            }
+            return
+        }
+        let running = AgentAider.running()
+        guard !running.isEmpty || !aiderWatcher.sessions.isEmpty else { return }
+        let home = home
+        func host(_ pid: Int32) -> ClaudeSessionHost {
+            if hosts[pid] == nil { hosts[pid] = ClaudeSessionHosts.host(of: pid) }
+            return hosts[pid] ?? .unknown
+        }
+        let events = aiderWatcher.scan(
+            running, now: now, policy: engine.policy,
+            historyFile: { process in
+                AgentAider.historyFile(arguments: process.arguments, cwd: process.cwd,
+                                       environment: ClaudeSessionHosts.environment(of: process.pid, keys: ["AIDER_CHAT_HISTORY_FILE"]),
+                                       home: home)
+            },
+            look: { process in .init(input: AgentAider.input(tty: process.tty), runsCommand: AgentAider.runsCommand(process.pid)) },
+            readable: { process in
+                let shown = host(process.pid)
+                return ClaudeTyping.takesKeys(shown) && AgentAider.readsScreen(shown)
+            },
+            screen: { process in AgentAider.screen(host(process.pid), pid: process.pid) })
         ingestCline(events, now: now)
     }
 

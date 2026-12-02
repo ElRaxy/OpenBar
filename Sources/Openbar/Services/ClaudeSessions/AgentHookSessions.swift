@@ -322,9 +322,12 @@ final class AgentHookSessions {
         // Goose's CLI takes keys where its terminal does; its app and
         // editors ask in their own windows (#313).
         let gooseAnswers = entry.provider == .goose && entry.client == AgentGoose.cliClient && ClaudeTyping.takesKeys(host)
+        // Aider's questions take keys where the island reads its terminal's screen (#314).
+        let aiderAnswers = entry.provider == .aider && ClaudeTyping.takesKeys(host) && AgentAider.readsScreen(host)
         let inAgent = entry.permission != nil
             && (!entry.answerable || (keyed && !ClaudeTyping.takesKeys(host))
                 || (entry.provider == .goose && !gooseAnswers)
+                || (entry.provider == .aider && !aiderAnswers)
                 || (entry.provider == .kimi && !kimiAnswers)
                 || (qwenKeys && entry.permission.map { !AgentQwen.keyable($0, oneBurst: AgentQwen.oneBurst(host)) } == true)
                 || (entry.provider == .cline && !clineAnswers))

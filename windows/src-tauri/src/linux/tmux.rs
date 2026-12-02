@@ -101,6 +101,19 @@ fn send_with(
 
 /// Presses Ctrl-C in the pane, as a key (Grok CLI's no, #243).
 /// Presses a key in the pane by its name (`Down`, `2`), for Hermes's menu (#244).
+/// The pane's text, its wrapped lines joined: Aider's questions are read off it (#314).
+pub fn text(socket: &str, pane: &str, terminal: Option<&str>) -> Option<String> {
+    if !holds_with("tmux", socket, pane, terminal) {
+        return None;
+    }
+    tmux_with(
+        "tmux",
+        socket,
+        &["capture-pane", "-p", "-J", "-t", pane],
+        None,
+    )
+}
+
 pub fn keys(socket: &str, pane: &str, terminal: Option<&str>, name: &str) -> Result<(), ()> {
     if !holds_with("tmux", socket, pane, terminal) {
         return Err(());

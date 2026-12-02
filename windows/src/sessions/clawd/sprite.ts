@@ -961,6 +961,13 @@ const LEGS: Readonly<Record<Character, readonly (readonly [number, boolean])[]>>
     [8, false],
     [9, false],
   ],
+  // The terminal stands on its foot.
+  aider: [
+    [4, true],
+    [5, true],
+    [7, false],
+    [8, false],
+  ],
 };
 
 // MARK: The other agents' figures (NotchClawdSprite.swift)
@@ -1146,6 +1153,19 @@ export const KIRO_BODY = [
   "CC.CCC.CCC.CC",
 ];
 
+/** Aider's figure: the old terminal its mark's green "a" glows on, its screen
+ * over a narrower foot, the cursor (A) at the screen's lower right. */
+export const AIDER_BODY = [
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  "ccccccccccccc",
+  "...ccccccc...",
+];
+
 /** OpenClaw's figure: its mark's lobster, round in the shell and narrowing to
  * its tail, its feelers curling up. */
 export const OPENCLAW_BODY = [
@@ -1305,6 +1325,10 @@ function compose(
     // Its wings are Clawd's arms.
     put(s(0, 0, GOOSE_BODY));
     ARM_STAMPS[p.arms].forEach((stamp) => put(stamp));
+  } else if (character === "aider") {
+    put(s(0, 0, AIDER_BODY));
+    put(s(9, 5, ["AA"]));
+    CODEX_ARM_STAMPS[p.arms].forEach((stamp) => put(stamp));
   } else {
     put(s(0, 0, BODY_ROWS));
     ARM_STAMPS[p.arms].forEach((stamp) => put(stamp));

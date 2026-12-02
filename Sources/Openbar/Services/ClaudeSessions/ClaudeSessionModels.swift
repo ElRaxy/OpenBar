@@ -151,6 +151,10 @@ enum ClaudeSessionProvider: String, Equatable, CaseIterable {
     /// its own session store; its CLI's dialog takes keys, its app and
     /// editors ask in their own windows (#313).
     case goose
+    /// Aider (`aider`), which has no hooks: read from its process, its
+    /// terminal and its chat history; its yes/no questions take keys in its
+    /// terminal where the island can read its screen (#314).
+    case aider
     /// A tool with Claude Code style hooks the person added on the Hooks
     /// page (#236), shown with a plain mark and its own name.
     case custom
@@ -165,7 +169,7 @@ extension ClaudeSessionProvider {
         case .codex: return .codex
         case .opencode: return .opencode
         case .copilot: return .copilot
-        case .gemini, .cursor, .pi, .vibe, .devin, .antigravity, .grok, .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .custom: return nil
+        case .gemini, .cursor, .pi, .vibe, .devin, .antigravity, .grok, .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider, .custom: return nil
         }
     }
 
@@ -192,6 +196,7 @@ extension ClaudeSessionProvider {
         case .kiro: return "Kiro CLI"
         case .openclaw: return "OpenClaw"
         case .goose: return "Goose"
+        case .aider: return "Aider"
         case .custom: return "Other tool"
         }
     }
@@ -219,15 +224,16 @@ extension ClaudeSessionProvider {
 
     /// The agents that report through the island's hooks or plugin.
     static let hookAgents: [ClaudeSessionProvider] = [.gemini, .copilot, .opencode, .cursor, .pi, .vibe, .devin, .antigravity, .grok,
-                                                      .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose]
+                                                      .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider]
 
     /// The hook agents the island puts hooks or a plugin into. Cline and
-    /// Goose are read from their own session stores instead, and get
-    /// nothing (#241, #313).
+    /// Goose are read from their own session stores instead, and Aider from
+    /// its process, terminal and chat history: they get nothing (#241, #313,
+    /// #314).
     static let installedAgents: [ClaudeSessionProvider] = hookAgents.filter(\.installsHooks)
 
     /// Whether the island puts hooks or a plugin into the agent.
-    var installsHooks: Bool { self != .cline && self != .goose }
+    var installsHooks: Bool { self != .cline && self != .goose && self != .aider }
 
     var reportsThroughHooks: Bool { Self.hookAgents.contains(self) }
 
@@ -253,10 +259,11 @@ extension ClaudeSessionProvider {
     /// permission hook holds its request until the island answers, as Qwen
     /// Code's does; once let go, its dialog takes Return and Down. OpenClaw's
     /// plugin answers its gateway's approvals as an approval client of it.
-    /// Goose's CLI dialog takes Return and arrow keys.
+    /// Goose's CLI dialog takes Return and arrow keys. Aider's questions take
+    /// their letter and Return, where the island reads its terminal's screen.
     var answersPermissions: Bool {
         switch self {
-        case .claude, .codex, .opencode, .grok, .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose: return true
+        case .claude, .codex, .opencode, .grok, .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider: return true
         case .gemini, .copilot, .cursor, .pi, .vibe, .devin, .antigravity, .custom: return false
         }
     }

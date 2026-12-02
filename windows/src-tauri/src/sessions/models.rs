@@ -873,6 +873,7 @@ pub struct SessionCounts {
     pub working_cline: i64,
     pub working_kimi: i64,
     pub working_goose: i64,
+    pub working_aider: i64,
     /// Of `working`, the ones of tools added on the Hooks page (#236).
     pub working_custom: i64,
     pub waiting: i64,
@@ -912,6 +913,7 @@ impl SessionCounts {
                     Provider::Kiro => counts.working_kiro += 1,
                     Provider::Openclaw => counts.working_openclaw += 1,
                     Provider::Goose => counts.working_goose += 1,
+                    Provider::Aider => counts.working_aider += 1,
                     Provider::Custom => counts.working_custom += 1,
                     Provider::Claude => {}
                 }
@@ -983,6 +985,10 @@ pub enum Provider {
     /// its own session store; its CLI's dialog takes keys, its app and
     /// editors ask in their own windows (#313).
     Goose,
+    /// Aider (`aider`), which has no hooks: read from its process, its
+    /// terminal and its chat history; its yes/no questions take keys in its
+    /// terminal where the island can read its screen (#314).
+    Aider,
     /// A tool with Claude Code style hooks the person added on the Hooks
     /// page (#236), shown with a plain mark and its own name.
     Custom,

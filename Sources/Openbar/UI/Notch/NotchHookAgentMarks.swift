@@ -4,14 +4,14 @@
 import SwiftUI
 
 /// The makers' own marks of Gemini CLI, GitHub Copilot, OpenCode, Cursor,
-/// Pi, Mistral Vibe, Devin CLI, Google Antigravity, Grok CLI, ZCode, Hermes, Qwen Code, Factory Droid, Cline, Kimi Code, Kiro CLI, OpenClaw and Goose, drawn by the app from
+/// Pi, Mistral Vibe, Devin CLI, Google Antigravity, Grok CLI, ZCode, Hermes, Qwen Code, Factory Droid, Cline, Kimi Code, Kiro CLI, OpenClaw, Goose and Aider, drawn by the app from
 /// the same paths the Windows island uses, so a session reads as its
 /// agent's whether that agent's app is on the Mac or not. Paths from
 /// @lobehub/icons-static-svg (MIT), Pi's colors from pi.dev's own logo; the
 /// marks belong to Google, GitHub, OpenCode, Anysphere, Earendil, Mistral AI,
-/// Cognition, xAI, Z.ai, Nous Research, Alibaba, Factory, Cline Bot, Moonshot AI, OpenClaw and Block and only name whose session it is; ZCode's comes from
+/// Cognition, xAI, Z.ai, Nous Research, Alibaba, Factory, Cline Bot, Moonshot AI, OpenClaw, Block and Aider AI and only name whose session it is; ZCode's comes from
 /// its own open-source app (zai-org/ZCode, Apache-2.0), Factory's from its site's icon
-/// (factory.com/icon.svg), Kimi Code's from its repository (MoonshotAI/kimi-code, MIT). Gemini CLI's keeps its
+/// (factory.com/icon.svg), Kimi Code's from its repository (MoonshotAI/kimi-code, MIT), Aider's pixel "a" redrawn from its site's icon (Aider-AI/aider, Apache-2.0). Gemini CLI's keeps its
 /// gradient, Antigravity's arch Google's four colors across it, and Pi's,
 /// Mistral's and Devin's their colors, Qwen's and Kimi's their blue lifted for the dark
 /// island; the other three are one color, as
@@ -132,6 +132,8 @@ enum NotchHookAgentMarkPaths {
     static let openclawEyes = "M8.835 9.109a1.266 1.266 0 100-2.532 1.266 1.266 0 000 2.532zM15.165 9.109a1.266 1.266 0 100-2.532 1.266 1.266 0 000 2.532z"
     static let openclawLights = "M9.046 8.16a.527.527 0 100-1.056.527.527 0 000 1.055zM15.376 8.16a.527.527 0 100-1.055.527.527 0 000 1.054z"
     /// Kiro's ghost from its site's icon (kiro.dev/icon.svg), its eyes cut out.
+    /// Aider's mark: the pixel "a" of its icon, as its terminal font draws it.
+    static let aider = "M5 2h10v4H5z" + "M15 6h4v12h-4z" + "M5 10h10v4H5z" + "M2 14h3v4H2z" + "M5 18h11v4H5z" + "M19 18h3v4h-3z"
     static let kiro = "M6.28 18.22C3.94 23.39 8.92 24.69 12.59 21.66C13.67 25.05 17.71 22.52 19.16 19.89C22.36 14.09 21.07 8.18 20.74 6.96C18.46 -1.36 7.11 -1.38 5.15 7C4.69 8.47 4.69 10.13 4.43 11.86C4.3 12.73 4.21 13.29 3.87 14.21C3.68 14.74 3.42 15.2 2.99 15.99C2.34 17.22 2.62 19.58 5.98 18.36L6.29 18.22H6.28ZM13.03 10.56C12.09 10.56 11.95 9.45 11.95 8.78C11.95 8.18 12.06 7.71 12.26 7.41C12.44 7.14 12.7 7.01 13.03 7.01C13.35 7.01 13.63 7.14 13.83 7.42C14.06 7.73 14.18 8.2 14.18 8.78C14.18 9.9 13.75 10.56 13.03 10.56H13.03ZM16.86 10.56C15.93 10.56 15.79 9.45 15.79 8.78C15.79 8.18 15.9 7.71 16.1 7.41C16.28 7.14 16.54 7.01 16.86 7.01C17.19 7.01 17.47 7.14 17.67 7.42C17.89 7.73 18.01 8.2 18.01 8.78C18.01 9.9 17.58 10.56 16.87 10.56H16.86Z"
     static let kimiDot = "M21.79 1.372C22.74 1.372 23.51 2.142 23.51 3.092C23.51 4.042 22.74 4.812 21.79 4.812L20.272 4.812C20.16 4.812 20.07 4.722 20.07 4.61L20.07 3.092C20.07 2.142 20.84 1.372 21.79 1.372Z"
     static let zcode = "M12.525 3.085L11.055 5.175C10.824 5.5 10.446 5.7 10.037 5.7H2.025V3.075C2.025 3.085 12.525 3.085 12.525 3.085Z"
@@ -196,6 +198,8 @@ enum NotchHookAgentMarkPaths {
                              Layer(path: path(kimiBar), fill: .solid(light))]),
         // The ghost white, as Kiro draws it on its violet.
         .kiro: Mark(layers: [Layer(path: path(kiro), fill: .solid(light))]),
+        // The "a" in the spring green it glows in on Aider's site.
+        .aider: Mark(layers: [Layer(path: path(aider), fill: .solid(Color(red: 0x00 / 255, green: 0xFF / 255, blue: 0x9B / 255)))]),
         // The lobster in OpenClaw's red, darker toward its tail as OpenClaw draws it.
         .openclaw: Mark(layers: [
             Layer(path: path(openclawBody + openclawClaws),

@@ -399,6 +399,10 @@ enum NotchClawdSprite {
             // Its wings are Clawd's arms.
             put(Stamp(x: 0, y: 0, rows: gooseBody))
             arms(pose.arms).forEach { put($0) }
+        case .aider:
+            put(Stamp(x: 0, y: 0, rows: aiderBody))
+            put(aiderCursor)
+            codexArms(pose.arms).forEach { put($0) }
         }
         put(eyes(pose.eyes, column: 3))
         put(eyes(pose.eyes, column: 9))
@@ -448,6 +452,8 @@ enum NotchClawdSprite {
         case .kiro: return [(3, true), (4, true), (8, false), (9, false)]
         case .openclaw: return [(3, true), (5, true), (7, false), (9, false)]
         case .goose: return [(3, true), (4, true), (8, false), (9, false)]
+        // The terminal stands on its foot.
+        case .aider: return [(4, true), (5, true), (7, false), (8, false)]
         }
     }
 
@@ -663,6 +669,19 @@ enum NotchClawdSprite {
         ".CCCCCCCCCCC.",
         "..ccccccccc..",
     ]
+    /// Aider's figure: the old terminal its mark's green "a" glows on, its
+    /// screen over a narrower foot, the cursor (A) at the screen's lower right.
+    static let aiderBody = [
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        "ccccccccccccc",
+        "...ccccccc...",
+    ]
+    private static let aiderCursor = Stamp(x: 9, y: 5, rows: ["AA"])
     private static let openclawFeelers = [Stamp(x: 1, y: -3, rows: ["A..", ".A.", "..c"]),
                                           Stamp(x: 9, y: -3, rows: ["..A", ".A.", "c.."])]
     static let hermesBody = [
@@ -1263,7 +1282,7 @@ enum NotchClawdSprite {
             }
         case .hermes:
             if letter == "W" { return hermesWing }
-        case .vibe, .devin, .antigravity, .grok, .zcode, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose:
+        case .vibe, .devin, .antigravity, .grok, .zcode, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider:
             break
         case .clawd:
             break

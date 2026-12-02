@@ -180,6 +180,20 @@ pub fn send(
 
 /// Sends keys to the pane as typed, not as a paste: an arrow's escape
 /// sequence or a number at Hermes's menu (#244).
+/// The pane's text: Aider's questions are read off it (#314).
+pub fn text(gui_pid: u32, pane: u32, socket: &str) -> Option<String> {
+    let cli = cli(gui_pid)?;
+    if !listed(&cli, socket, pane) {
+        return None;
+    }
+    run(
+        &cli,
+        socket,
+        &["get-text", "--pane-id", &pane.to_string()],
+        None,
+    )
+}
+
 pub fn keys(gui_pid: u32, pane: u32, socket: &str, bytes: &str) -> Result<(), ()> {
     let cli = cli(gui_pid).ok_or(())?;
     if !listed(&cli, socket, pane) {

@@ -59,6 +59,10 @@ pub enum Action {
     /// Names the console `title` and prints the title it had: Alacritty shows
     /// a console's title on its window, which tells its windows apart (#326).
     Title { title: String },
+    /// Prints whether the console reads keys one by one (line input off, as
+    /// a program's prompt sets it) and its last `rows` lines up to the
+    /// cursor, as JSON: Aider's questions are read off the screen (#314).
+    Screen { rows: u16 },
 }
 
 /// Runs the helper for claude process `pid` and returns what it printed.
@@ -80,6 +84,7 @@ pub fn run_helper(pid: u32, action: Action) -> Result<String, String> {
         Action::Window
         | Action::Tab
         | Action::Title { .. }
+        | Action::Screen { .. }
         | Action::Key { .. }
         | Action::Press { .. } => 0,
     };
@@ -140,6 +145,7 @@ fn helper(pid: u32, action: Action) -> windows::core::Result<String> {
             }
             Action::Key { interrupt } => press(interrupt).map(|_| String::new()),
             Action::Press { key } => press_key(&key).map(|_| String::new()),
+            Action::Screen { rows } => screen(rows),
             Action::Type {
                 text,
                 images,
@@ -153,6 +159,66 @@ fn helper(pid: u32, action: Action) -> windows::core::Result<String> {
         };
         let _ = FreeConsole();
         result
+    }
+}
+
+/// What the console reads and shows: its input mode and the lines up to its cursor.
+#[derive(Debug, Deserialize, Serialize, PartialEq)]
+pub struct Screen {
+    /// Line input is off: a program reads keys one by one, at its prompt.
+    pub reading: bool,
+    pub lines: Vec<String>,
+}
+
+/// The console's mode and last lines, through the helper.
+pub fn screen_of(pid: u32, rows: u16) -> Option<Screen> {
+    let out = run_helper(pid, Action::Screen { rows }).ok()?;
+    serde_json::from_str(&out).ok()
+}
+
+unsafe fn screen(rows: u16) -> windows::core::Result<String> {
+    use windows::Win32::System::Console::{
+        CONSOLE_MODE, CONSOLE_SCREEN_BUFFER_INFO, COORD, ENABLE_LINE_INPUT, GetConsoleMode,
+        GetConsoleScreenBufferInfo, ReadConsoleOutputCharacterW,
+    };
+    unsafe {
+        let input = console_input()?;
+        let mut mode = CONSOLE_MODE::default();
+        let got = GetConsoleMode(input, &mut mode);
+        let _ = CloseHandle(input);
+        got?;
+        let output = CreateFileW(
+            w!("CONOUT$"),
+            (GENERIC_READ | GENERIC_WRITE).0,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            None,
+            OPEN_EXISTING,
+            Default::default(),
+            None,
+        )?;
+        let mut info = CONSOLE_SCREEN_BUFFER_INFO::default();
+        let mut lines = Vec::new();
+        if GetConsoleScreenBufferInfo(output, &mut info).is_ok() {
+            let width = info.dwSize.X.max(1) as usize;
+            let last = info.dwCursorPosition.Y;
+            let first = (i32::from(last) - i32::from(rows) + 1).max(0) as i16;
+            for y in first..=last {
+                let mut units = vec![0u16; width];
+                let mut read = 0u32;
+                if ReadConsoleOutputCharacterW(output, &mut units, COORD { X: 0, Y: y }, &mut read)
+                    .is_ok()
+                {
+                    let text = String::from_utf16_lossy(&units[..(read as usize).min(width)]);
+                    lines.push(text.trim_end().to_owned());
+                }
+            }
+        }
+        let _ = CloseHandle(output);
+        let screen = Screen {
+            reading: mode.0 & ENABLE_LINE_INPUT.0 == 0,
+            lines,
+        };
+        Ok(serde_json::to_string(&screen).unwrap_or_default())
     }
 }
 
