@@ -223,6 +223,10 @@ final class ClaudeSessionService: ObservableObject {
     /// Cline's events since the last publish, with each session's state
     /// before them, for the diagnostics journal.
     private var clineHeard: [(event: AgentHookEvent, before: ClaudeSessionPhase?)] = []
+    /// Goose's sessions, read from its own store (#313). Queue.
+    private let gooseWatcher = AgentGooseWatcher()
+    /// When Goose's store last changed, so it is read again only then.
+    private var gooseStamp: [Date] = []
     /// Each OpenCode's plugin listening for replies, by its process.
     private var listeners: [Int32: ClaudeHookServer.Connection] = [:]
     /// The Mistral Vibe sessions a New session runs through the island's
@@ -301,6 +305,7 @@ final class ClaudeSessionService: ObservableObject {
                     ClaudeChatImage.forget()
                     hookAgents.purgeContent()
                     clineWatcher.forgetContent()
+                    gooseWatcher.forgetContent()
                     cowork.purgeContent()
                 }
                 for key in readers.keys { readers[key]?.reader.policy = policy }
@@ -732,6 +737,23 @@ final class ClaudeSessionService: ObservableObject {
                         DiagnosticsLog.info("sessions", "cline: the hub took no answer")
                         return
                     }
+                    queue.async { [self] in
+                        landed()
+                        hookAgents.acknowledge(id, now: Date())
+                        publish(now: Date())
+                    }
+                }
+                return
+            }
+            if hookAgents.owns(id), let entry = hookAgents.entry(id), entry.provider == .goose {
+                // Goose's CLI dialog takes Return for Allow, picked first, and
+                // arrows down to Always Allow and Deny; its store tells when it
+                // moved on, so a card whose keys didn't take stays. Its app
+                // and editors ask in their own windows (#313).
+                guard entry.client == AgentGoose.cliClient, let shown = latest.first(where: { $0.id == id }),
+                      ClaudeTyping.takesKeys(shown.host), let keys = AgentGoose.keys(decision, current) else { return }
+                actions.async { [self] in
+                    guard ClaudeTerminalReply.press(keys, to: shown) == nil else { return }
                     queue.async { [self] in
                         landed()
                         hookAgents.acknowledge(id, now: Date())
@@ -2729,6 +2751,7 @@ final class ClaudeSessionService: ObservableObject {
         transcripts = transcripts.filter { ids.contains($0.key) }
         readCowork(now: now)
         readCline(now: now)
+        readGoose(now: now)
         releaseSettled(now: now)
         publish(now: now)
         for heard in clineHeard {
@@ -2784,6 +2807,33 @@ final class ClaudeSessionService: ObservableObject {
                                            record.isExtension ? AgentCline.extensionClient
                                                : onHub.contains(record.id) ? AgentCline.hubClient : AgentCline.cliClient
                                        })
+        ingestCline(events, now: now)
+    }
+
+    /// Reads Goose's session store while its switch is on (#313): every tick
+    /// while one of its sessions is listed, else when the store changed or
+    /// every few ticks. Its sessions are matched to the `goose` processes
+    /// that run them; one whose process is gone leaves the list.
+    private func readGoose(now: Date) {
+        guard shownAgents.contains(.goose) else {
+            if !gooseWatcher.sessions.isEmpty {
+                ingestCline(gooseWatcher.scan([], owners: [:], newest: [:], now: now, policy: engine.policy, messages: { _ in [] }), now: now)
+            }
+            return
+        }
+        let database = AgentGoose.database(home: home)
+        let stamp = [database.path, database.path + "-wal"].map {
+            (try? FileManager.default.attributesOfItem(atPath: $0))?[.modificationDate] as? Date ?? .distantPast
+        }
+        guard !gooseWatcher.sessions.isEmpty || stamp != gooseStamp || ticks % Self.sideFilesEvery == 0 else { return }
+        gooseStamp = stamp
+        let processes = stamp.contains { $0 != .distantPast } ? AgentGoose.processes() : []
+        let records = processes.isEmpty ? [] : AgentGoose.records(database: database)
+        let owners = AgentGoose.owners(processes, records)
+        let listed = records.filter { owners[$0.id] != nil }
+        let newest = AgentGoose.newest(database: database, sessions: listed.map(\.id))
+        let events = gooseWatcher.scan(listed, owners: owners, newest: newest, now: now, policy: engine.policy,
+                                       messages: { AgentGoose.messages(database: database, session: $0) })
         ingestCline(events, now: now)
     }
 
