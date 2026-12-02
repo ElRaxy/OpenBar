@@ -1182,5 +1182,10 @@
   "windows.agents.currentSession": "현재 세션",
   "windows.agents.allModels": "모든 모델",
   "windows.agents.fiveHourLimit": "5시간 한도",
-  "windows.agents.weeklyLimit": "주간 한도"
+  "windows.agents.weeklyLimit": "주간 한도",
+  "windows.settings.layout.sideFigures": "에이전트 캐릭터",
+  "windows.settings.layout.sideFiguresCaption": "왼쪽이나 오른쪽 가장자리에서는 각 세션이 에이전트 캐릭터로 표시됩니다.",
+  "windows.settings.layout.sideFiguresMoving": "움직임",
+  "windows.settings.layout.sideFiguresStill": "정지",
+  "windows.settings.layout.sideFiguresOff": "끔"
 }

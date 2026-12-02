@@ -10,9 +10,9 @@ import {
   activityPickerLayout,
   activitySize,
   capsuleBody,
-  portraitEnd,
-  portraitTextSize,
   shoulder,
+  sideFrame,
+  sideStripSize,
   stripEnds,
   type Geometry,
 } from "../geometry";
@@ -20,12 +20,8 @@ import { moduleInfo } from "../modules";
 import type { Size } from "../motion";
 import { compactActivities, useIsland, visibleActivity, type ActivityId } from "../store";
 import { DrawnSize } from "../surface/DrawnSize";
-import { ActivityStrip } from "./Activity";
+import { activitySideSizes, ActivityStrip } from "./Activity";
 import { MascotActivityVisit } from "../../mascot/MascotActivityVisit";
-import { countItems } from "../../sessions/SessionsStrip";
-import { presentedSnapshot } from "../../sessions/presentation";
-import { useSessions } from "../../sessions/store";
-import { currentStripLimit } from "../../sessions/stripLimit";
 
 /** Compact activities keep their own controls while stacking them along a side edge. */
 export function fitPortraitSize(size: Size, screen: Size): Size {
@@ -33,30 +29,12 @@ export function fitPortraitSize(size: Size, screen: Size): Size {
   return { width: Math.max(1, Math.min(size.width, screen.width - 24, height - 8)), height };
 }
 
-/** How tall the upright sessions strip needs to be: room at its ends, its mark, then each count and the limit
- * beneath it, plus an edge notch's ears; never shorter than Notch fit's width, as at the top. */
-export function portraitSessionsHeight(geometry: Geometry): number {
-  const counts = countItems(presentedSnapshot(useSessions.getState()).counts);
-  const stacked = counts.filter((c) => c.n >= 10).length;
-  const thickness = geometry.stripHeight;
-  const text = portraitTextSize(thickness);
-  // A count's line, a stacked count's second line, and the limit's ring with its share, at the counts' size;
-  // the mark at most the Claude spark's 20 px.
-  const line = Math.round(text * 1.5);
-  const content =
-    2 * portraitEnd(thickness) +
-    20 +
-    line * counts.length +
-    (text + 2) * stacked +
-    (currentStripLimit() ? Math.round(text * 2.5) : 0);
-  return Math.max(64, content + 2 * stripEnds(geometry), geometry.edgeNotch ? geometry.cameraWidth : 0);
-}
-
+/** An activity's strip standing on a side edge: as long as what its side view stacks; an
+ * activity without one is at least as long as its landscape strip is wide. */
 export function portraitActivitySize(size: Size, screen: Size, id: ActivityId | undefined, geometry: Geometry): Size {
-  // The sessions strip is as tall as what it shows: the landscape strip's
-  // width, turned upright, left a tall black bar with nothing in its middle.
-  const height = id === "sessions" ? portraitSessionsHeight(geometry) : size.width;
-  return fitPortraitSize({ width: size.height, height }, screen);
+  const own = id ? activitySideSizes[id]?.(geometry) : undefined;
+  const least = sideStripSize(geometry, 0);
+  return fitPortraitSize(own ?? { width: least.width, height: Math.max(least.height, size.width) }, screen);
 }
 
 export function portraitPickerSize(strips: Size[], screen: Size, ids: ActivityId[], geometry: Geometry): Size {
@@ -116,10 +94,10 @@ export function ActivityPicker({
   // width. A flex row at the final width pushed it outside the growing capsule.
   const pickerSize = vertical ? portraitPickerSize(strips, geometry.screen, choices, geometry) : size;
   // An edge notch's ears take its ends: what the strip shows lies between them.
-  const ends = stripEnds(geometry);
-  const content = vertical
-    ? { width: strip.width, height: Math.max(0, strip.height - 2 * ends) }
-    : { width: Math.max(0, strip.width - 2 * ends), height: strip.height };
+  // Upright, the strip keeps them clear itself (sideFrame).
+  const ends = vertical ? 0 : stripEnds(geometry);
+  const content = vertical ? strip : { width: Math.max(0, strip.width - 2 * ends), height: strip.height };
+  const frame = vertical ? sideFrame(geometry, strip) : null;
   const expansion = vertical
     ? Math.max(0, Math.min(1, (drawn.width - strip.width) / Math.max(1, pickerSize.width - strip.width)))
     : 1;
@@ -205,7 +183,9 @@ export function ActivityPicker({
                         position: "absolute",
                         left: vertical ? 0 : ends,
                         top: vertical ? ends : 0,
-                        "--portrait-end": `${portraitEnd(strip.width)}px`,
+                        "--side-end": frame ? `${frame.end}px` : undefined,
+                        "--side-gap": frame ? `${frame.gap}px` : undefined,
+                        "--side-inner": frame ? `${frame.inner}px` : undefined,
                       } as CSSProperties
                     }
                   >

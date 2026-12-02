@@ -18,6 +18,8 @@ struct NotchView: View {
 
     var body: some View {
         surface
+            // A page on a side edge keeps clear of the shape's ends along it.
+            .padding(.vertical, sideEdge && !service.showsSideStrip ? service.geometry.sideAlongInset : 0)
             // An activity arriving over the resting companion fades in as the
             // companion fades out, and one ending fades back into it, instead
             // of cutting from one to the other in a frame. A song leaving has its
@@ -32,7 +34,10 @@ struct NotchView: View {
                 guard arrives || leaves else { return }
                 transaction.animation = .easeInOut(duration: NotchMascotMotion.restCrossfade)
             }
-            .frame(width: service.surfaceSize.width, height: service.surfaceSize.height, alignment: .top)
+            // An upright strip stays centred in its shape as the pointer swells it
+            // at both ends; top-aligned, its figures jumped as the shape grew.
+            .frame(width: service.surfaceSize.width, height: service.surfaceSize.height,
+                   alignment: sideEdge && service.showsSideStrip ? .center : .top)
             .foregroundStyle(.white)
             // The window server leaves SwiftUI content that ignores hit tests
             // out of its own hit test unless it is fully opaque. The backdrop
@@ -42,8 +47,12 @@ struct NotchView: View {
             // stops scrolling between cards and the island loses focus. A fill
             // too faint to see takes hit tests and keeps the surface in this
             // window, as the opaque black of a black island does.
-            .background(shape.offset(x: service.surfaceShift).fill(Color.black.opacity(0.01)))
-            .contentShape(shape.offset(x: service.surfaceShift))
+            .background(sideEdge ? AnyShape(Rectangle()).fill(Color.black.opacity(0.01))
+                        : AnyShape(shape.offset(x: service.surfaceShift)).fill(Color.black.opacity(0.01)))
+            .contentShape(sideEdge ? AnyShape(Rectangle()) : AnyShape(shape.offset(x: service.surfaceShift)))
+            // On a side edge the stage stays on the strip's place; a page moved
+            // along the edge to stay on screen is drawn where it went.
+            .offset(y: sideEdge ? service.surfaceShift : 0)
             // The backdrop is a separate, non-interactive hosting view. Claim
             // empty space here so SwiftUI keeps the taps that land on it. This
             // draws nothing, so it does not hold a click in this window at the
@@ -55,13 +64,19 @@ struct NotchView: View {
             .onChange(of: contrast) {
                 DispatchQueue.main.async { service.refreshPresentation(animated: false) }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            // At the top the island hangs from the stage's top; on a side edge
+            // the stage stands against that edge, its middle on the island's.
+            .frame(maxWidth: .infinity, maxHeight: .infinity,
+                   alignment: service.geometry.edge == .right ? .trailing : service.geometry.edge == .left ? .leading : .top)
             .environment(\.colorScheme, .dark)
             .environment(\.notchPresentation, true)
             .environment(\.notchGlassSurface, usesGlassSurface)
             .tint(.white)
             .accessibilityIdentifier("notch.surface")
     }
+
+    /// The island stands on the left or right edge of the display.
+    private var sideEdge: Bool { service.geometry.edge.isSide }
 
     private var usesGlassSurface: Bool {
 #if compiler(>=6.2)
@@ -139,7 +154,10 @@ struct NotchView: View {
                     service.activateNotice(notice)
                 } label: {
                     Group {
-                        if floats {
+                        if sideEdge {
+                            // On a side edge, a card standing out of the edge.
+                            NotchSideNoticeCard(notice: notice, geometry: service.geometry)
+                        } else if floats {
                             // A departing notice keeps its own row while the capsule closes.
                             NotchCapsuleNoticeView(notice: notice, geometry: service.geometry,
                                                    size: service.notice == nil ? service.capsuleNoticeSurface(notice)
@@ -150,7 +168,7 @@ struct NotchView: View {
                     }
                     // Beside a camera the notice reaches further toward its
                     // wider side, and takes clicks all the way to its end.
-                    .contentShape(Rectangle().offset(x: floats ? 0
+                    .contentShape(Rectangle().offset(x: floats || sideEdge ? 0
                         : service.geometry.noticeShift(notice.wings(in: service.geometry))))
                 }
                 // A floating capsule lights up under the pointer. Beside a
@@ -171,6 +189,9 @@ struct NotchView: View {
                 NotchIconButton(symbol: "chevron.down", title: text.open) { service.open() }
             }
             .padding(.horizontal, service.geometry.horizontalInset).padding(.top, service.geometry.safeContentTop)
+        } else if service.showsSideStrip {
+            NotchSideClosedView(service: service)
+                .transition(.opacity)
         } else if let activity = service.compactActivity {
             if service.showsCompactActivityPicker {
                 let layout = service.compactActivityPickerLayout

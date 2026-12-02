@@ -1182,5 +1182,10 @@
   "windows.agents.currentSession": "Aktuálna relácia",
   "windows.agents.allModels": "Všetky modely",
   "windows.agents.fiveHourLimit": "5-hodinový limit",
-  "windows.agents.weeklyLimit": "Týždenný limit"
+  "windows.agents.weeklyLimit": "Týždenný limit",
+  "windows.settings.layout.sideFigures": "Postavičky agentov",
+  "windows.settings.layout.sideFiguresCaption": "Pri ľavom alebo pravom okraji sa každá relácia zobrazí ako postavička svojho agenta.",
+  "windows.settings.layout.sideFiguresMoving": "Pohyblivé",
+  "windows.settings.layout.sideFiguresStill": "Nehybné",
+  "windows.settings.layout.sideFiguresOff": "Vypnuté"
 }

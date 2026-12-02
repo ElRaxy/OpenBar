@@ -10,7 +10,7 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } fro
 import { bridge, inTauri } from "../shared/bridge";
 import { roomHeight } from "./room";
 import { constrainIslandPosition, insetUsableEdge, islandEdge, placeIsland, usableDisplayArea } from "./placement";
-import { activitySize, alongInset, outlineGeometry, restingSize, stripEnds } from "./geometry";
+import { activitySize, alongInset, hoverPulse, outlineGeometry, restingSize, stripEnds } from "./geometry";
 import { arrivalTime, type Size } from "./motion";
 import { MODULES } from "./modules";
 import { closeTopLayer } from "./pageLayer";
@@ -31,17 +31,13 @@ import { IslandSurface } from "./surface/IslandSurface";
 import { DrawnSize } from "./surface/DrawnSize";
 import { clearAreas } from "./surface/hits";
 import { NoticeTile, NoticeView, noticeTileLayout, noticeWidth, Peek, Resting } from "./views/Closed";
+import { restingSideSize } from "./views/SideStack";
+import { activitySideSizes } from "./views/Activity";
 import { NotificationPreview, previewSize } from "../notifications/NotificationPreview";
 import { useNotifications } from "../notifications/store";
 import { Expanded } from "./views/Expanded";
 import { QuickAccess } from "./views/QuickAccess";
-import {
-  ActivityPicker,
-  fitPortraitSize,
-  portraitActivitySize,
-  portraitPickerSize,
-  portraitSessionsHeight,
-} from "./views/ActivityPicker";
+import { ActivityPicker, fitPortraitSize, portraitActivitySize, portraitPickerSize } from "./views/ActivityPicker";
 import { useAgents } from "../agents/store";
 import { useSessions } from "../sessions/store";
 import { useVoice } from "../sessions/voice";
@@ -299,20 +295,25 @@ export function Island() {
   const mascotShown = mascotShows(state, geometry, mascot);
   const vertical = side;
   // The upright sessions strip is as tall as its counts and limit: follow both.
-  useSessions(() => (vertical ? portraitSessionsHeight(geometry) : 0));
-  useAgents(() => (vertical ? portraitSessionsHeight(geometry) : 0));
+  useSessions(() => (vertical ? (activitySideSizes.sessions?.(geometry).height ?? 0) : 0));
+  useAgents(() => (vertical ? (activitySideSizes.agents?.(geometry).height ?? 0) : 0));
   let shown = presentation(state, geometry, measured, idleContent, mascotShown);
   if (vertical) {
     const workHeight = usable.bottom - usable.top;
     const workWidth = usable.right - usable.left;
     const work = { width: workWidth, height: workHeight };
     switch (shown.kind) {
-      case "resting":
-        shown = { ...shown, size: fitPortraitSize({ width: shown.size.height, height: shown.size.width }, work) };
+      case "resting": {
+        const resting = restingSize(geometry, idleContent !== "none" || mascotShown);
+        shown = { ...shown, size: fitPortraitSize(restingSideSize(geometry, idleContent, resting), work) };
+        // The pointer on the closed island swells it a little, upright as well (hoverPulse).
+        if (state.hoverEmphasized) shown = { ...shown, size: hoverPulse(geometry, shown.size) };
         break;
+      }
       case "activity": {
         const activity = visibleActivity(state);
         if (activity) shown = { ...shown, size: portraitActivitySize(shown.size, work, activity, geometry) };
+        if (activity && state.hoverEmphasized) shown = { ...shown, size: hoverPulse(geometry, shown.size) };
         break;
       }
       case "picker":
@@ -361,7 +362,7 @@ export function Island() {
   });
   const resting = restingSize(geometry, idleContent !== "none");
   const closedAnchorSize = vertical
-    ? fitPortraitSize({ width: resting.height, height: resting.width }, geometry.screen)
+    ? fitPortraitSize(restingSideSize(geometry, idleContent, resting), geometry.screen)
     : resting;
   const placement = placeIsland(
     position,
@@ -443,8 +444,9 @@ export function Island() {
       );
       break;
     default: {
-      // An edge notch keeps what rests in it between its ears too.
-      const ends = stripEnds(geometry);
+      // An edge notch keeps what rests in it between its ears too; upright,
+      // the resting strip keeps clear of them itself (sideFrame).
+      const ends = vertical ? 0 : stripEnds(geometry);
       content = (
         <Resting
           size={inner(shown.size, ends, vertical)}

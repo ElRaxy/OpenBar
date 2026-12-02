@@ -1182,5 +1182,10 @@
   "windows.agents.currentSession": "Geçerli oturum",
   "windows.agents.allModels": "Tüm modeller",
   "windows.agents.fiveHourLimit": "5 saatlik limit",
-  "windows.agents.weeklyLimit": "Haftalık limit"
+  "windows.agents.weeklyLimit": "Haftalık limit",
+  "windows.settings.layout.sideFigures": "Ajan figürleri",
+  "windows.settings.layout.sideFiguresCaption": "Sol veya sağ kenarda her oturum, ajanının figürü olarak görünür.",
+  "windows.settings.layout.sideFiguresMoving": "Hareketli",
+  "windows.settings.layout.sideFiguresStill": "Sabit",
+  "windows.settings.layout.sideFiguresOff": "Kapalı"
 }

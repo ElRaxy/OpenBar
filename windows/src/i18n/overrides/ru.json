@@ -1182,5 +1182,10 @@
   "windows.agents.currentSession": "Текущий сеанс",
   "windows.agents.allModels": "Все модели",
   "windows.agents.fiveHourLimit": "Лимит на 5 часов",
-  "windows.agents.weeklyLimit": "Недельный лимит"
+  "windows.agents.weeklyLimit": "Недельный лимит",
+  "windows.settings.layout.sideFigures": "Фигурки агентов",
+  "windows.settings.layout.sideFiguresCaption": "У левого или правого края каждая сессия показана фигуркой своего агента.",
+  "windows.settings.layout.sideFiguresMoving": "Двигаются",
+  "windows.settings.layout.sideFiguresStill": "Неподвижные",
+  "windows.settings.layout.sideFiguresOff": "Выкл."
 }

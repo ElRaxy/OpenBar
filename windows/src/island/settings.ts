@@ -29,6 +29,9 @@ export interface QuickButton {
 
 export type OpeningMode = "click" | "hoverPreview" | "hoverExpand" | "hiddenUntilHover";
 export type IdleContent = "none" | "battery" | "music" | "agents";
+/** How the agents' figures show on a side edge: moving, standing still, or the agents' marks instead. */
+export type SideFigures = "moving" | "still" | "off";
+export const SIDE_FIGURES: readonly SideFigures[] = ["moving", "still", "off"];
 export type DisplayChoice = "primary" | "cursor" | "all";
 export type ShellMode = "island" | "taskbar";
 export type TaskbarSide = "left" | "right";
@@ -109,6 +112,8 @@ export interface IslandSettings {
   includeOtherPlayers: boolean;
   /** What rests beside the camera (macOS notchIdleContent). */
   idleContent: IdleContent;
+  /** On a left or right edge, each session's figure stands in the strip (Windows and Linux only). */
+  sideFigures: SideFigures;
   lowBatteryTint: boolean;
   lowBatteryThreshold: number;
   lowBatteryEarly: boolean;
@@ -328,6 +333,7 @@ export const DEFAULT_SETTINGS: IslandSettings = {
   preferredPlayer: "",
   includeOtherPlayers: true,
   idleContent: "music",
+  sideFigures: "moving",
   lowBatteryTint: false,
   lowBatteryThreshold: 10,
   lowBatteryEarly: false,

@@ -17,6 +17,13 @@ import {
   notchPath,
   peekSize,
   restingSize,
+  SIDE_ACROSS,
+  SIDE_FIGURE_COLUMNS,
+  SIDE_MAX_THICKNESS,
+  sideFigurePixel,
+  sideFrame,
+  sideStripSize,
+  sideThickness,
 } from "./geometry";
 
 const screen = { width: 1920, height: 1080 };
@@ -259,5 +266,101 @@ describe("a notch on the bottom and side edges follows Notch fit", () => {
       expect(portraitEnd(thickness + 1)).toBeGreaterThanOrEqual(portraitEnd(thickness));
       expect(portraitTextSize(thickness + 1)).toBeGreaterThanOrEqual(portraitTextSize(thickness));
     }
+  });
+});
+
+describe("a strip standing on a side edge keeps its content clear of the outline", () => {
+  const sides = ["left", "right"] as const;
+
+  it("is never thinner than a figure with even room needs, at any scale, and at most 64", () => {
+    for (const dpr of [1, 1.25, 1.5, 1.75, 2, 2.5, 3]) {
+      const least = sideThickness(0, dpr);
+      const pixel = sideFigurePixel(dpr) / dpr;
+      expect(least).toBeGreaterThanOrEqual(SIDE_FIGURE_COLUMNS * pixel + 2 * SIDE_ACROSS);
+      expect(least).toBeLessThanOrEqual(SIDE_MAX_THICKNESS);
+      // Notch fit only ever makes it thicker, up to the most a strip may be.
+      expect(sideThickness(40, dpr)).toBe(Math.max(least, 40));
+      expect(sideThickness(200, dpr)).toBe(SIDE_MAX_THICKNESS);
+    }
+  });
+
+  it("thickens a thin notch and capsule on the side edges only", () => {
+    const thin = { ...notch.input, notchHeight: 20, devicePixelRatio: 1.25 };
+    for (const edge of sides) expect(edgeLayoutGeometry(thin, edge).stripHeight).toBe(sideThickness(20, 1.25));
+    expect(edgeLayoutGeometry(thin, "bottom").stripHeight).toBe(20);
+    const floating = { ...capsule1x.input, devicePixelRatio: 1.25 };
+    const gap = makeGeometry(floating).floatingGap ?? 0;
+    for (const edge of sides) {
+      const g = edgeLayoutGeometry(floating, edge);
+      expect(g.floatingGap).toBe(gap);
+      expect(g.stripHeight - 2 * gap).toBe(sideThickness(makeGeometry(floating).stripHeight - 2 * gap, 1.25));
+    }
+  });
+
+  it("starts the content past the ears and clear of rounded corners, with even room across", () => {
+    for (const shoulderWidth of [0, 100, 300])
+      for (const roundness of [0, 100, 200])
+        for (const silhouette of ["notch", "capsule"] as const) {
+          const geometry = edgeLayoutGeometry(
+            { ...notch.input, silhouette, shoulderWidth, roundness, notchHeight: 64 },
+            "right",
+          );
+          const size = sideStripSize(geometry, 120);
+          const frame = sideFrame(geometry, size);
+          expect(frame.inner).toBe(frame.body.thickness - 2 * SIDE_ACROSS);
+          // Past a notch's ears or a capsule's shoulders, and at least the room across.
+          expect(frame.end).toBeGreaterThanOrEqual(frame.body.ends + SIDE_ACROSS);
+          // The content's corner, SIDE_ACROSS in, lies inside the rounded corner's circle.
+          const r = Math.max(0, frame.body.farRadius - SIDE_ACROSS);
+          const along = frame.end - frame.body.ends - SIDE_ACROSS;
+          const across = frame.inner / 2 - (frame.body.thickness / 2 - SIDE_ACROSS - r);
+          if (r > 0 && across > 0) expect(Math.hypot(Math.max(0, r - along), across)).toBeLessThanOrEqual(r + 0.01);
+          expect(size.height).toBe(Math.max(Math.round(geometry.stripHeight * 1.4), Math.ceil(120 + 2 * frame.end)));
+        }
+  });
+
+  it("draws figures in whole device pixels and grows them with a thicker strip", () => {
+    for (const dpr of [1, 1.25, 1.5, 2]) {
+      const thin = sideFrame(edgeLayoutGeometry({ ...notch.input, notchHeight: 20, devicePixelRatio: dpr }, "left"), {
+        width: 0,
+        height: 0,
+      });
+      const at = (t: number) =>
+        sideFrame(edgeLayoutGeometry({ ...notch.input, notchHeight: t, devicePixelRatio: dpr }, "left"), {
+          width: sideThickness(t, dpr),
+          height: 200,
+        });
+      expect(Number.isInteger(Math.round(at(20).pixel * dpr * 1000) / 1000)).toBe(true);
+      expect(at(20).pixel * SIDE_FIGURE_COLUMNS).toBeLessThanOrEqual(at(20).inner + 0.001);
+      expect(at(64).pixel).toBeGreaterThanOrEqual(at(20).pixel);
+      expect(thin.inner).toBe(0);
+    }
+  });
+});
+
+describe("Notch fit's width sets a side strip's length", () => {
+  it("lengthens the upright strip with the notch's width, the content staying in its middle", () => {
+    let last = 0;
+    for (const notchWidth of [100, 135, 235, 400]) {
+      const geometry = edgeLayoutGeometry({ ...notch.input, notchWidth }, "right");
+      const size = sideStripSize(geometry, 60);
+      expect(size.height).toBeGreaterThanOrEqual(notchWidth);
+      expect(size.height).toBeGreaterThan(last);
+      last = size.height;
+    }
+  });
+
+  it("follows Capsule fit's width the same way, and never cuts content short", () => {
+    const narrow = sideStripSize(
+      edgeLayoutGeometry({ ...capsule1x.input, capsuleFit: { width: -40, height: 0, drop: 0 } }, "left"),
+      10,
+    );
+    const wide = sideStripSize(
+      edgeLayoutGeometry({ ...capsule1x.input, capsuleFit: { width: 40, height: 0, drop: 0 } }, "left"),
+      10,
+    );
+    expect(wide.height).toBeGreaterThan(narrow.height);
+    const long = sideStripSize(edgeLayoutGeometry({ ...notch.input, notchWidth: 100 }, "right"), 500);
+    expect(long.height).toBeGreaterThan(500);
   });
 });

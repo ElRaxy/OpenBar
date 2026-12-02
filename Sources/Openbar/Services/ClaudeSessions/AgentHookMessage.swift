@@ -173,7 +173,7 @@ enum AgentHookMessage {
         case .kimi: kimi(hook, event, pid: pid, now: now, policy: policy, into: &decoded)
         case .kiro: kiro(hook, event, pid: pid, now: now, policy: policy, into: &decoded)
         // Cline is read from its own store, never through a hook (#241).
-        case .claude, .cline: return nil
+        case .claude, .cline, .goose, .aider: return nil
         }
         return decoded
     }
@@ -1329,6 +1329,9 @@ enum AgentHookTools {
                 "replace_text": "Edit", "append_lines": "Edit", "edit_code": "Edit", "grep_search": "Grep",
                 "file_search": "Glob", "find_files": "Glob", "web_fetch": "WebFetch", "web_search": "WebSearch",
                 "invoke_sub_agent": "Task", "task_update": "TodoWrite"],
+        // Goose's own tools come bare; an extension's as `<extension>__<tool>`.
+        .goose: ["shell": "Bash", "developer__shell": "Bash", "write": "Write", "edit": "Edit", "tree": "LS",
+                 "read_image": "Read", "delegate": "Task", "load_skill": "Skill", "todo__todo_write": "TodoWrite"],
         .kimi: ["FetchURL": "WebFetch", "TodoList": "TodoWrite", "Agent": "Task", "ReadMediaFile": "Read",
                 "TaskOutput": "BashOutput", "TaskStop": "KillShell"],
         .droid: ["Execute": "Bash", "Create": "Write", "ApplyPatch": "Edit", "FetchUrl": "WebFetch",

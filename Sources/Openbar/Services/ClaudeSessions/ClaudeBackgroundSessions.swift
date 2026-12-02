@@ -1011,6 +1011,8 @@ enum AgentCLI {
         case .kimi: return "kimi"
         case .kiro: return "kiro-cli"
         case .openclaw: return "openclaw"
+        case .goose: return "goose"
+        case .aider: return "aider"
         case .amp: return "amp"
         case .claude, .codex, .custom: return nil
         }
@@ -1020,8 +1022,11 @@ enum AgentCLI {
     /// ZCode's terminal UI takes none (`--prompt` runs headless, without
     /// asking anything), so it is found and connected but not offered there.
     /// Kimi Code's takes none either (`--prompt` runs headless too), nor
-    /// Amp's (`-x` runs headless; a prompt on its input leaves no terminal).
-    static func startsWithPrompt(_ provider: ClaudeSessionProvider) -> Bool { provider != .zcode && provider != .kimi && provider != .amp }
+    /// Aider's (`--message` sends it and quits), nor Amp's (`-x` runs
+    /// headless; a prompt on its input leaves no terminal).
+    static func startsWithPrompt(_ provider: ClaudeSessionProvider) -> Bool {
+        provider != .zcode && provider != .kimi && provider != .aider && provider != .amp
+    }
 
     /// The command on the person's `PATH`, then where its installers put it.
     static func locate(_ provider: ClaudeSessionProvider, path: String?, home: URL,
@@ -1036,10 +1041,16 @@ enum AgentCLI {
 
     /// The arguments that open the agent's terminal UI with a first prompt
     /// already sent: `gemini -i`, `copilot -i`, `agy -i`, `qwen -i`, `opencode --prompt`,
-    /// `devin --`, `grok --`, `droid --`, `kiro-cli chat`, `openclaw tui --message`, and `cursor-agent`, `pi` and
+    /// `devin --`, `grok --`, `droid --`, `kiro-cli chat`, `openclaw tui --message`, `goose run -s -t`, and `cursor-agent`, `pi` and
     /// `vibe` take it as it is. OpenClaw's terminal UI is `openclaw tui` even without one.
     static func startArguments(_ provider: ClaudeSessionProvider, prompt: String?) -> [String] {
-        guard let prompt, !prompt.isEmpty else { return provider == .openclaw ? ["tui"] : [] }
+        guard let prompt, !prompt.isEmpty else {
+            switch provider {
+            case .openclaw: return ["tui"]
+            case .goose: return ["session"]
+            default: return []
+            }
+        }
         switch provider {
         case .gemini, .copilot, .antigravity, .qwen: return ["-i", prompt]
         case .opencode: return ["--prompt", prompt]
@@ -1053,7 +1064,9 @@ enum AgentCLI {
         // `kiro-cli chat <question>` opens its terminal UI with the question as the first turn.
         case .kiro: return ["chat", prompt]
         case .openclaw: return ["tui", "--message", prompt]
-        case .zcode, .kimi, .amp, .claude, .codex, .custom: return []
+        // `goose run -s` stays in its terminal UI once the first turn is done.
+        case .goose: return ["run", "-s", "-t", prompt]
+        case .zcode, .kimi, .aider, .amp, .claude, .codex, .custom: return []
         }
     }
 }

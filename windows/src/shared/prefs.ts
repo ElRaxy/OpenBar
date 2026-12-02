@@ -13,6 +13,7 @@ import {
   CLIPBOARD_LIMITS,
   CLIPBOARD_RETENTION_DAYS,
   DEFAULT_SETTINGS,
+  SIDE_FIGURES,
   type IslandSettings,
   type QuickButton,
 } from "../island/settings";
@@ -74,6 +75,10 @@ export interface SessionPrefs extends SessionSoundPrefs {
   agentKiro: boolean;
   /** OpenClaw's sessions (#316). */
   agentOpenclaw: boolean;
+  /** Goose's sessions (#313). */
+  agentGoose: boolean;
+  /** Aider's sessions (#314). */
+  agentAider: boolean;
   /** Amp's threads (#312). */
   agentAmp: boolean;
   /** The Claude app's Code tab sessions in the list (#246). */
@@ -203,6 +208,8 @@ export const DEFAULT_SESSION_PREFS: SessionPrefs = {
   agentKimi: true,
   agentKiro: true,
   agentOpenclaw: true,
+  agentGoose: true,
+  agentAider: true,
   agentAmp: true,
   claudeDesktop: true,
   claudeCowork: false,
@@ -276,6 +283,7 @@ const CHOICES: Partial<Record<keyof IslandSettings | keyof SessionPrefs, readonl
   layout: ["compact", "spacious", "custom"],
   opening: ["click", "hoverPreview", "hoverExpand", "hiddenUntilHover"],
   idleContent: ["none", "battery", "music", "agents"],
+  sideFigures: SIDE_FIGURES,
   display: ["primary", "cursor", "all"],
   timerMode: ["timer", "pomodoro", "stopwatch"],
   networkSpeedUnit: ["bytes", "bits"],

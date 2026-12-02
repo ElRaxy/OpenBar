@@ -955,6 +955,19 @@ const LEGS: Readonly<Record<Character, readonly (readonly [number, boolean])[]>>
     [7, false],
     [9, false],
   ],
+  goose: [
+    [3, true],
+    [4, true],
+    [8, false],
+    [9, false],
+  ],
+  // The terminal stands on its foot.
+  aider: [
+    [4, true],
+    [5, true],
+    [7, false],
+    [8, false],
+  ],
   amp: [
     [3, true],
     [4, true],
@@ -1146,6 +1159,19 @@ export const KIRO_BODY = [
   "CC.CCC.CCC.CC",
 ];
 
+/** Aider's figure: the old terminal its mark's green "a" glows on, its screen
+ * over a narrower foot, the cursor (A) at the screen's lower right. */
+export const AIDER_BODY = [
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  "ccccccccccccc",
+  "...ccccccc...",
+];
+
 /** OpenClaw's figure: its mark's lobster, round in the shell and narrowing to
  * its tail, its feelers curling up. */
 export const OPENCLAW_BODY = [
@@ -1157,6 +1183,18 @@ export const OPENCLAW_BODY = [
   "..CCCCCCCCC..",
   "...CCCCCCC...",
   "....cc.cc....",
+];
+
+/** Goose's figure: its goose, round, with its beak (A) under the eyes. */
+export const GOOSE_BODY = [
+  "...CCCCCCC...",
+  ".CCCCCCCCCCC.",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  "CCCCCAAACCCCC",
+  "CCCCCCACCCCCC",
+  ".CCCCCCCCCCC.",
+  "..ccccccccc..",
 ];
 
 /** Amp's figure: a round body under its mark's nested strokes (A), turned at
@@ -1302,6 +1340,14 @@ function compose(
     put(s(9, -3, ["..A", ".A.", "c.."]));
     put(s(0, 0, OPENCLAW_BODY));
     ARM_STAMPS[p.arms].forEach((stamp) => put(stamp));
+  } else if (character === "goose") {
+    // Its wings are Clawd's arms.
+    put(s(0, 0, GOOSE_BODY));
+    ARM_STAMPS[p.arms].forEach((stamp) => put(stamp));
+  } else if (character === "aider") {
+    put(s(0, 0, AIDER_BODY));
+    put(s(9, 5, ["AA"]));
+    CODEX_ARM_STAMPS[p.arms].forEach((stamp) => put(stamp));
   } else if (character === "amp") {
     // The strokes go first, so the body hides the inner one's foot and a hat their top.
     put(s(7, -3, ["AAAAAA", ".....A", "AAAA.A", "...A.A"]));
@@ -1490,6 +1536,52 @@ export function layout(
   const x = (w / 2 - midX * pixel) * sc;
   const y = (h / 2 - midY * pixel) * sc;
   return { pixel, devicePixels, x: roundHalfAway(x) / sc, y: roundHalfAway(y) / sc };
+}
+
+/** Where a figure can draw at all, in sprite pixels. */
+export interface SpriteExtent {
+  x: number;
+  y: number;
+  columns: number;
+  rows: number;
+}
+
+const extents = new Map<string, SpriteExtent>();
+
+/**
+ * Every sprite pixel a figure in `costume` may cover in any motion, with its
+ * hops and jumps and whatever it holds, bubbles aside: a box it never leaves,
+ * so a strip can fit it without it ever touching the outline.
+ */
+export function spriteExtent(costume: ClawdCostume, character: Character = "clawd"): SpriteExtent {
+  const key = `${character}|${JSON.stringify(costume)}`;
+  const known = extents.get(key);
+  if (known) return known;
+  let x0 = WIDTH;
+  let x1 = -1;
+  let y0 = HEIGHT;
+  let y1 = -1;
+  const take = (p: ClawdPose) => {
+    letters(costume, { ...p, bubble: null }, character).forEach((letter, index) => {
+      if (!letter) return;
+      const x = index % WIDTH;
+      const y = Math.floor(index / WIDTH);
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      y0 = Math.min(y0, y);
+      y1 = Math.max(y1, y);
+    });
+  };
+  for (const motion of MOTIONS) {
+    take(pose(motion, 0, 1n, { still: true, bubbles: false }));
+    for (let step = 0; step < RATE * 4; step++) {
+      take(pose(motion, step / RATE, 1n, { bubbles: false, cheer: motion === "done" ? step / RATE : null }));
+    }
+  }
+  const found =
+    x1 < 0 ? { x: 0, y: 0, columns: WIDTH, rows: HEIGHT } : { x: x0, y: y0, columns: x1 - x0 + 1, rows: y1 - y0 + 1 };
+  extents.set(key, found);
+  return found;
 }
 
 // MARK: Sizes (spec §5.6), in CSS px

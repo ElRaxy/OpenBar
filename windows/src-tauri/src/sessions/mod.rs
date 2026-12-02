@@ -12,6 +12,7 @@
 
 pub mod accounts;
 pub mod agent_colors;
+pub mod aider;
 pub mod attachments;
 pub mod auto_mode;
 pub mod background;
@@ -23,6 +24,7 @@ pub mod containers;
 pub mod droid;
 pub mod engine;
 pub mod file_diff;
+pub mod goose;
 pub mod hermes;
 pub mod hook_agents;
 pub mod hook_message;

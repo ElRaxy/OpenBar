@@ -1631,10 +1631,36 @@ struct NotchQuickAccessPlacement: Equatable, Identifiable {
     let index: Int
     let edge: CGFloat
     let top: CGFloat
+    /// On a side edge the top's layout is turned onto it (windows: placeButtons).
+    var turn: NotchQuickAccessTurn? = nil
     var id: UUID { button.id }
     var side: NotchQuickAccessSide { button.side }
     func center(progress: CGFloat) -> CGPoint {
-        NotchQuickAccessLayout.center(index: index, progress: progress, edge: edge, top: top, side: side)
+        let point = NotchQuickAccessLayout.center(index: index, progress: progress, edge: edge, top: top, side: side)
+        return turn?.apply(point) ?? point
+    }
+}
+
+/// The floating buttons' layout at the top, turned onto a side edge: laid
+/// out along the edge (x) and away from it (y), then placed so the top's
+/// "left" buttons stand above the island, its "right" ones below and its
+/// "bottom" ones beyond its far side.
+struct NotchQuickAccessTurn: Equatable {
+    let edge: NotchEdge
+    /// The container's width on screen, whose right side is the screen's edge for `.right`.
+    let width: CGFloat
+    /// Where the buttons' view starts in the container.
+    let origin: CGPoint
+
+    func apply(_ point: CGPoint) -> CGPoint {
+        let x = edge == .right ? width - point.y : point.y
+        return CGPoint(x: x - origin.x, y: point.x - origin.y)
+    }
+
+    func apply(_ rect: CGRect) -> CGRect {
+        guard !rect.isNull, !rect.isEmpty else { return rect }
+        let a = apply(CGPoint(x: rect.minX, y: rect.minY)), b = apply(CGPoint(x: rect.maxX, y: rect.maxY))
+        return CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
     }
 }
 
@@ -1648,6 +1674,8 @@ enum NotchQuickAccessLayout {
     static let withdrawalDuration = 0.16
     static let hoverMargin: CGFloat = 16
     static let hoverExitDelay = 0.18
+    /// On a side edge, how far from the edge the first of the buttons above and below the island stands.
+    static let sideHeaderTop: CGFloat = 40
 
     static func center(index: Int, progress: CGFloat, edge: CGFloat, top: CGFloat,
                        side: NotchQuickAccessSide) -> CGPoint {
@@ -1675,7 +1703,8 @@ enum NotchQuickAccessLayout {
             .insetBy(dx: -hoverMargin, dy: -hoverMargin)
     }
 
-    static func placements(_ configuration: NotchQuickAccessConfiguration, body: CGRect, headerTop: CGFloat) -> [NotchQuickAccessPlacement] {
+    static func placements(_ configuration: NotchQuickAccessConfiguration, body: CGRect, headerTop: CGFloat,
+                           turn: NotchQuickAccessTurn? = nil) -> [NotchQuickAccessPlacement] {
         var indices: [NotchQuickAccessSide: Int] = [:]
         let count = { (side: NotchQuickAccessSide) in configuration.buttons.filter { $0.side == side }.count }
         // Short pages lift a crowded column to balance its top and bottom
@@ -1689,7 +1718,7 @@ enum NotchQuickAccessLayout {
             let edge = button.side == .bottom ? body.maxY : button.side == .left ? body.minX : body.maxX
             let span = CGFloat(count(button.side) - 1) * rowSpacing
             let top = button.side == .bottom ? body.midX - span / 2 : sideTop
-            return NotchQuickAccessPlacement(button: button, index: index, edge: edge, top: top)
+            return NotchQuickAccessPlacement(button: button, index: index, edge: edge, top: top, turn: turn)
         }
     }
 
@@ -2364,8 +2393,18 @@ struct NotchGeometry: Equatable {
     let cameraWidth: CGFloat
     /// The island's camera region, including optional menu-bar coverage,
     /// manual fit and outline clearance, rather than just the hardware inset.
-    let cameraHeight: CGFloat
+    private(set) var cameraHeight: CGFloat
     let isNotched: Bool
+    /// The display edge the island stands on (NotchEdge). Every size here
+    /// is as seen from that edge for the top; on a side edge the closed
+    /// island stands upright and opens out of the edge (NotchSideLayout).
+    private(set) var edge: NotchEdge = .top
+    /// The display's backing scale, for figures drawn in whole pixels on a side edge.
+    private(set) var scale: CGFloat = 2
+    /// On a side edge: the room the island may stand in (the display without
+    /// the menu bar and the Dock) and where in it, from its top (0) to its bottom (1).
+    private(set) var sideArea: CGRect = .zero
+    private(set) var sideOffset: CGFloat = 0.5
     let shapeFit: NotchShapeFit
     let layout: NotchSize
     let customWidth: CGFloat
@@ -2460,6 +2499,37 @@ struct NotchGeometry: Equatable {
     /// The island floats in the menu bar instead of hanging from the top edge.
     var floats: Bool { floatingGap != nil }
 
+    /// The island on the `edge` side of the display: no camera there, so the
+    /// shape and fits chosen for a display without one, thick enough for a
+    /// figure whatever Shape fit's height (NotchSideLayout.thickness).
+    static func side(_ edge: NotchEdge, screen: CGRect, visibleFrame: CGRect, scale: CGFloat, offset: CGFloat,
+                     layout: NotchSize = .compact, customWidth: Double = NotchSize.defaultWidth,
+                     customHeight: Double = NotchSize.defaultHeight, silhouette: NotchSilhouette = .notch,
+                     capsuleFit: NotchCapsuleFit = .zero, shapeFit: NotchShapeFit = .standard) -> NotchGeometry {
+        var geometry = NotchGeometry(screen: screen, safeAreaTop: 0, cameraWidth: 0, layout: layout,
+                                     customWidth: customWidth, customHeight: customHeight,
+                                     silhouette: silhouette, capsuleFit: capsuleFit, shapeFit: shapeFit)
+        guard edge.isSide else { return geometry }
+        geometry.edge = edge
+        geometry.scale = max(1, scale.isFinite ? scale : 2)
+        geometry.sideArea = visibleFrame.isEmpty ? screen : visibleFrame
+        geometry.sideOffset = offset.isFinite ? min(1, max(0, offset)) : 0.5
+        let gap = geometry.floatingGap ?? 0
+        geometry.cameraHeight = NotchSideLayout.thickness(base: geometry.cameraHeight - gap * 2, scale: geometry.scale) + gap * 2
+        return geometry
+    }
+
+    /// On a side edge the island has no camera or menu bar to keep clear of:
+    /// its pages lay out as a capsule's do, from even margins.
+    var laysOutAsCapsule: Bool { floats || edge.isSide }
+
+    /// How far a page's ends along a side edge keep from the shape's own ends
+    /// (a notch's shoulders, a capsule's), so what it shows clears them.
+    var sideAlongInset: CGFloat {
+        guard edge.isSide else { return 0 }
+        return floats ? NotchLayout.shoulder(height: stripHeight) : shapeFit.shoulder(height: stripHeight)
+    }
+
     func hasSameMenuBar(as other: NotchGeometry) -> Bool {
         screen == other.screen && cameraWidth == other.cameraWidth
             && menuBarHeight == other.menuBarHeight && isNotched == other.isNotched
@@ -2467,7 +2537,7 @@ struct NotchGeometry: Equatable {
 
     /// Below a camera, or below the space it would take. A capsule has
     /// neither, so what it shows keeps even margins inside it.
-    var safeContentTop: CGFloat { floats ? NotchLayout.bottomInset : cameraHeight + 10 }
+    var safeContentTop: CGFloat { laysOutAsCapsule ? NotchLayout.bottomInset : cameraHeight + 10 }
     /// The top row wraps the camera, a page's own controls on either side,
     /// when each side keeps its wing: 100 points, which the compact preset
     /// leaves, or the player's cover. Narrower layouts keep a full row below
@@ -2501,7 +2571,7 @@ struct NotchGeometry: Equatable {
     var headerTopInset: CGFloat {
         if isNotched, !floats { return headerCameraGap > 0 ? 0 : safeContentTop }
         guard headerRowHeight > 0 else { return NotchLayout.bottomInset }
-        return floats ? NotchLayout.bottomInset - (NotchLayout.headerHeight - 28) / 2 : 0
+        return laysOutAsCapsule ? NotchLayout.bottomInset - (NotchLayout.headerHeight - 28) / 2 : 0
     }
     /// The row beside a camera is there whatever the page, as the camera is;
     /// elsewhere only a page with something to put in it has one, or a page
@@ -2957,17 +3027,41 @@ struct NotchGeometry: Equatable {
                height: max(0, size.height - headerTopInset - headerChromeHeight))
     }
     var appPanelSize: CGSize { contentSize(for: expandedSize(module: .tools, panel: true)) }
+    /// The window for a shape of `size` as seen from the edge (width along
+    /// it, height away from it): centred under the camera at the top; on a
+    /// side edge flush with it, centred on the island's place along it.
     func frame(for size: CGSize) -> CGRect {
-        CGRect(x: screen.midX + surfaceShift - size.width / 2,
-               y: screen.maxY - floatingDrop - size.height,
-               width: size.width, height: size.height)
+        guard edge.isSide else {
+            return CGRect(x: screen.midX + surfaceShift - size.width / 2,
+                          y: screen.maxY - floatingDrop - size.height,
+                          width: size.width, height: size.height)
+        }
+        let onScreen = edge.screen(size)
+        let x = edge == .left ? screen.minX + floatingDrop : screen.maxX - floatingDrop - onScreen.width
+        // A page longer than the room left above or below the strip moves
+        // along the edge to stay on screen (surfaceShift, down along it).
+        return CGRect(x: x, y: sideCentreY - surfaceShift - onScreen.height / 2,
+                      width: onScreen.width, height: onScreen.height)
+    }
+
+    /// Where along a side edge the island's middle stands: `sideOffset` of
+    /// the way down the room it has, with the closed island inside it.
+    var sideCentreY: CGFloat {
+        let resting = restingSize(showsContent: false).width
+        let room = max(0, sideArea.height - resting)
+        return sideArea.maxY - resting / 2 - room * sideOffset
     }
 
     func contains(_ point: CGPoint, in size: CGSize) -> Bool {
         let frame = self.frame(for: size)
         // Match the flipped native view: the top edge belongs to the island.
-        return CGRect(origin: .zero, size: size).contains(
-            CGPoint(x: point.x - frame.minX, y: frame.maxY - point.y))
+        guard edge.isSide else {
+            return CGRect(origin: .zero, size: size).contains(
+                CGPoint(x: point.x - frame.minX, y: frame.maxY - point.y))
+        }
+        // On a side edge the edge's column belongs to it.
+        return CGRect(x: frame.minX - (edge == .left ? 1 : 0), y: frame.minY, width: frame.width + 1,
+                      height: frame.height).contains(point)
     }
 }
 

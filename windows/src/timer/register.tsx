@@ -6,12 +6,12 @@
 // after sleep, hiding or Rust's wake-up at the deadline.
 
 import { geometryOf, useIsland } from "../island/store";
-import { activityViews } from "../island/views/Activity";
+import { activitySideSizes, activityViews } from "../island/views/Activity";
 import { pages } from "../island/views/Expanded";
 import { bridge } from "../shared/bridge";
 import * as model from "./model";
 import { onTimerDrafts } from "./prefs";
-import { capsuleContent, stripWing, TimerStrip } from "./TimerStrip";
+import { capsuleContent, stripWing, TimerStrip, timerSideSize } from "./TimerStrip";
 import { syncPageHeight, timerPage } from "./TimerPage";
 import { catchUp, timer, timerEnabled, useTimer } from "./store";
 import { registerTileReading } from "../controls/tiles";
@@ -19,6 +19,7 @@ import { useTimerTile } from "./tile";
 
 pages.timer = timerPage;
 activityViews.timer = TimerStrip;
+activitySideSizes.timer = timerSideSize;
 
 /** The strip shows while a session exists, unless its countdown is hidden; a finished one always shows. */
 function syncActivity() {

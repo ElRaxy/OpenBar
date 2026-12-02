@@ -342,15 +342,15 @@ export async function checkIslandPosition({ send, evaluate, base }) {
     useMusic.getState().receive(demoNowPlaying());
     await new Promise(r=>setTimeout(r,350));
     const frame=document.querySelector('.island-frame').getBoundingClientRect();
-    const portrait=document.querySelector('.n-activity-portrait .m-strip');
+    const portrait=document.querySelector('.n-activity-portrait .m-side');
     const cover=portrait?.querySelector('.m-cover')?.getBoundingClientRect();
-    const bars=portrait?.querySelector('.m-strip-wing.is-end')?.getBoundingClientRect();
+    const bars=portrait?.querySelector('.side-item:last-child')?.getBoundingClientRect();
     return {width:frame.width,height:frame.height,portrait:!!portrait,
       frame:{left:frame.left,right:frame.right},
       cover:cover&&{left:cover.left,right:cover.right,bottom:cover.bottom,width:cover.width},bars:bars&&{top:bars.top}};
   })()`);
   assert(
-    musicSide.portrait && musicSide.width <= 32 && musicSide.height > musicSide.width,
+    musicSide.portrait && musicSide.width <= 64 && musicSide.height > musicSide.width,
     `Playing music did not get a vertical capsule: ${JSON.stringify(musicSide)}`,
   );
   assert(musicSide.cover.bottom < musicSide.bars.top, "Album artwork and visualizer did not stack vertically");
@@ -367,9 +367,14 @@ export async function checkIslandPosition({ send, evaluate, base }) {
         hoverSuppressed:false,activities:{sessions:{wing:44,opens:'sessions'},music:{wing:56,capsuleContent:56,opens:'music'}},
         settings:{...s.settings,position:{x:${x},y:0.5},opening:'click'}}));
       await new Promise(r=>setTimeout(r,500));
-      const r=document.querySelector('.n-activity-portrait .m-strip').getBoundingClientRect();
+      const r=document.querySelector('.n-activity-portrait .m-side').getBoundingClientRect();
       return {x:r.left+r.width/2,y:r.top+r.height/2};
     })()`);
+    // Rest the pointer on the strip first: entering it shows the choices, which the click must not stack on.
+    await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: musicClick.x, y: musicClick.y });
+    await evaluate(`(async()=>{const {useIsland}=await import('/src/island/store.ts');
+      useIsland.setState({activityPickerOpen:false,expanded:false,inside:true});
+      await new Promise(r=>setTimeout(r,100));})()`);
     await send("Input.dispatchMouseEvent", {
       type: "mousePressed",
       x: musicClick.x,
@@ -430,7 +435,7 @@ export async function checkIslandPosition({ send, evaluate, base }) {
     })()`);
     assert.equal(result.errors.length, 0, `Activity ${activity} logged an error: ${result.errors.join("; ")}`);
     assert(
-      result.portrait && result.frame.width <= 32 && result.frame.height > result.frame.width,
+      result.portrait && result.frame.width <= 64 && result.frame.height > result.frame.width,
       `Activity ${activity} did not turn vertical: ${JSON.stringify(result)}`,
     );
     assert.equal(
@@ -453,7 +458,7 @@ export async function checkIslandPosition({ send, evaluate, base }) {
       activityPickerOpen:false,activities:{music:{wing:56,capsuleContent:80,opens:'music'}},
       pickedActivity:'music',settings:{...s.settings,position:{x:0,y:0.5}}}));
     await new Promise(r=>setTimeout(r,300));
-    const r=document.querySelector('.n-activity-portrait .m-strip').getBoundingClientRect();
+    const r=document.querySelector('.n-activity-portrait .m-side').getBoundingClientRect();
     return{x:r.left+r.width/2,y:r.top+r.height/2};
   })()`);
   await send("Input.dispatchMouseEvent", {
@@ -493,6 +498,14 @@ export async function checkIslandPosition({ send, evaluate, base }) {
     })()`);
       await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y });
       await new Promise((r) => setTimeout(r, 250));
+      // The pointer showed the choices; click the chooser's surface beside the strip (the strip
+      // itself opens its page), between the strip and the screen edge.
+      const beside = await evaluate(`(()=>{
+        const strip=document.querySelector('.n-activity-picker-strip').getBoundingClientRect();
+        const frame=document.querySelector('.island-frame').getBoundingClientRect();
+        return ${x} === 0 ? Math.max(1, strip.left / 2) : Math.min(innerWidth - 1, (strip.right + frame.right) / 2);
+      })()`);
+      point.x = beside;
       await send("Input.dispatchMouseEvent", {
         type: "mousePressed",
         x: point.x,
@@ -916,14 +929,15 @@ export async function checkIslandPosition({ send, evaluate, base }) {
       settings:{...s.settings,position:{x:0,y:0.5}}}));
     await new Promise(r=>setTimeout(r,350));
     const frame=document.querySelector('.island-frame').getBoundingClientRect();
-    const values=[...document.querySelectorAll('.s-strip-count')].map(el=>el.getBoundingClientRect());
+    // One figure per session, stacked down the strip (Totem).
+    const values=[...document.querySelectorAll('.s-side .side-item')].map(el=>el.getBoundingClientRect());
     return {state:{expanded:useIsland.getState().expanded,selected:useIsland.getState().selected,
       picker:useIsland.getState().activityPickerOpen,notice:!!useIsland.getState().notice},
       frame:{left:frame.left,right:frame.right,top:frame.top,bottom:frame.bottom,width:frame.width},
       values:values.map(r=>({left:r.left,right:r.right,top:r.top,bottom:r.bottom}))};
   })()`);
   assert(
-    liveSessionsSide.frame.width <= 32 && liveSessionsSide.values.length >= 2,
+    liveSessionsSide.frame.width <= 64 && liveSessionsSide.values.length >= 2,
     `Real Sessions activity did not remain slim: ${JSON.stringify(liveSessionsSide)}`,
   );
   for (const [i, value] of liveSessionsSide.values.entries())
@@ -1094,14 +1108,14 @@ export async function checkIslandPosition({ send, evaluate, base }) {
       settings:{...s.settings,position:{x:1,y:0.5}}}));
     await new Promise(r=>setTimeout(r,350));
     const frame=document.querySelector('.island-frame').getBoundingClientRect();
-    const reading=document.querySelector('.tm-strip-reading.is-vertical');
+    const reading=document.querySelector('.tm-side .side-reading');
     const lines=[...reading.children].map(el=>el.getBoundingClientRect());
     return {width:frame.width,reading:reading.textContent,
       lines:lines.map(r=>({left:r.left,right:r.right,top:r.top,bottom:r.bottom})),
       frame:{left:frame.left,right:frame.right,top:frame.top,bottom:frame.bottom}};
   })()`);
   assert(
-    liveTimerSide.width <= 32 &&
+    liveTimerSide.width <= 64 &&
       liveTimerSide.lines.length === 2 &&
       liveTimerSide.lines.every(
         (r, i) =>
@@ -1128,9 +1142,9 @@ export async function checkIslandPosition({ send, evaluate, base }) {
       settings:{...s.settings,position:{x:0,y:0.5},agentsReadout:'limit'}}));
     await new Promise(r=>setTimeout(r,350));
     const frame=document.querySelector('.island-frame').getBoundingClientRect();
-    const mark=document.querySelector('.ag-strip-wing:first-child').getBoundingClientRect();
+    const mark=document.querySelector('.ag-side .side-item:first-child').getBoundingClientRect();
     const glyph=document.querySelector('.ag-glyph')?.getBoundingClientRect();
-    const readingElement=document.querySelector('.ag-strip-reading');
+    const readingElement=document.querySelector('.ag-side .side-reading');
     const reading=readingElement.getBoundingClientRect();
     return {frame:{left:frame.left,right:frame.right,top:frame.top,bottom:frame.bottom,width:frame.width},
       mark:{left:mark.left,right:mark.right,bottom:mark.bottom},
@@ -1139,7 +1153,7 @@ export async function checkIslandPosition({ send, evaluate, base }) {
         scrollWidth:readingElement.scrollWidth,clientWidth:readingElement.clientWidth}};
   })()`);
   assert(
-    liveAgentsSide.frame.width <= 32 &&
+    liveAgentsSide.frame.width <= 64 &&
       liveAgentsSide.mark.bottom < liveAgentsSide.reading.top &&
       (!liveAgentsSide.glyph ||
         (liveAgentsSide.glyph.left >= liveAgentsSide.frame.left - 1 &&
@@ -1165,18 +1179,19 @@ export async function checkIslandPosition({ send, evaluate, base }) {
     useIsland.setState({activities:{calendar:{wing:56,capsuleContent:80,opens:'calendar'}},pickedActivity:'calendar'});
     await new Promise(r=>setTimeout(r,350));
     const frame=document.querySelector('.island-frame').getBoundingClientRect();
-    const title=document.querySelector('.cal-strip-title');
-    const clock=document.querySelector('.cal-strip-clock.is-vertical');
+    // The event's color over the time left in lines; the title is on the page, not in initials.
+    const title=document.querySelector('.cal-side-dot');
+    const clock=document.querySelector('.cal-side .side-reading');
     const parts=[title,...(clock?.children??[])].filter(Boolean).map(el=>el.getBoundingClientRect());
     return {state:{expanded:useIsland.getState().expanded,notice:!!useIsland.getState().notice,
-      picked:useIsland.getState().pickedActivity},width:frame.width,title:title?.textContent,
+      picked:useIsland.getState().pickedActivity},width:frame.width,title:!!title,
       lines:clock?.children.length??0,
       frame:{left:frame.left,right:frame.right,top:frame.top,bottom:frame.bottom},
       parts:parts.map(r=>({left:r.left,right:r.right,top:r.top,bottom:r.bottom}))};
   })()`);
   assert(
-    liveCalendarSide.width <= 32 &&
-      liveCalendarSide.title === "DR" &&
+    liveCalendarSide.width <= 64 &&
+      liveCalendarSide.title &&
       liveCalendarSide.lines === 2 &&
       liveCalendarSide.parts.every(
         (r) =>
@@ -1207,7 +1222,7 @@ export async function checkIslandPosition({ send, evaluate, base }) {
       frame:{left:frame.left,right:frame.right},name:{left:name.left,right:name.right}};
   })()`);
   assert(
-    liveDownloadsSide.width <= 32 &&
+    liveDownloadsSide.width <= 64 &&
       liveDownloadsSide.label === "ZIP" &&
       liveDownloadsSide.name.left >= liveDownloadsSide.frame.left - 1 &&
       liveDownloadsSide.name.right <= liveDownloadsSide.frame.right + 1,

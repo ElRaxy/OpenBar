@@ -4,14 +4,14 @@
 import SwiftUI
 
 /// The makers' own marks of Gemini CLI, GitHub Copilot, OpenCode, Cursor,
-/// Pi, Mistral Vibe, Devin CLI, Google Antigravity, Grok CLI, ZCode, Hermes, Qwen Code, Factory Droid, Cline, Kimi Code, Kiro CLI, OpenClaw and Amp, drawn by the app from
+/// Pi, Mistral Vibe, Devin CLI, Google Antigravity, Grok CLI, ZCode, Hermes, Qwen Code, Factory Droid, Cline, Kimi Code, Kiro CLI, OpenClaw, Goose, Aider and Amp, drawn by the app from
 /// the same paths the Windows island uses, so a session reads as its
 /// agent's whether that agent's app is on the Mac or not. Paths from
 /// @lobehub/icons-static-svg (MIT), Pi's colors from pi.dev's own logo; the
 /// marks belong to Google, GitHub, OpenCode, Anysphere, Earendil, Mistral AI,
-/// Cognition, xAI, Z.ai, Nous Research, Alibaba, Factory, Cline Bot, Moonshot AI, OpenClaw and Sourcegraph and only name whose session it is; ZCode's comes from
+/// Cognition, xAI, Z.ai, Nous Research, Alibaba, Factory, Cline Bot, Moonshot AI, OpenClaw, Block, Aider AI and Sourcegraph and only name whose session it is; ZCode's comes from
 /// its own open-source app (zai-org/ZCode, Apache-2.0), Factory's from its site's icon
-/// (factory.com/icon.svg), Kimi Code's from its repository (MoonshotAI/kimi-code, MIT). Gemini CLI's keeps its
+/// (factory.com/icon.svg), Kimi Code's from its repository (MoonshotAI/kimi-code, MIT), Aider's pixel "a" redrawn from its site's icon (Aider-AI/aider, Apache-2.0). Gemini CLI's keeps its
 /// gradient, Antigravity's arch Google's four colors across it, and Pi's,
 /// Mistral's and Devin's their colors, Qwen's and Kimi's their blue lifted for the dark
 /// island; the other three are one color, as
@@ -122,6 +122,8 @@ enum NotchHookAgentMarkPaths {
     /// bar under it with its prompt, and the dot it speaks by.
     static let kimiHead = "M10.92 1.64C16.71 1.64 21.403 6.334 21.403 12.124C21.403 12.858 21.328 13.575 21.185 14.266H0.654C0.511 13.575 0.435 12.858 0.435 12.124C0.435 6.334 5.129 1.64 10.92 1.64ZM12.303 7.655C12.202 6.924 11.532 6.411 10.806 6.511C10.081 6.611 9.574 7.284 9.674 8.016L9.98 10.244C10.081 10.976 10.751 11.488 11.476 11.388C12.202 11.289 12.709 10.615 12.609 9.883L12.303 7.655ZM17.555 6.989C17.46 6.293 16.853 5.803 16.2 5.892C15.546 5.982 15.094 6.618 15.19 7.313L15.48 9.43C15.576 10.125 16.183 10.616 16.836 10.526C17.489 10.436 17.941 9.8 17.846 9.105L17.555 6.989Z"
     static let kimiBar = "M23.129 14.776C23.61 14.776 24 15.166 24 15.646V21.757C24 22.237 23.61 22.628 23.129 22.628H0.871C0.39 22.628 0 22.237 0 21.757V15.646C0 15.166 0.39 14.776 0.871 14.776H23.129ZM6.568 20.01C6.295 20.01 6.074 20.231 6.074 20.504C6.074 20.777 6.295 20.998 6.568 20.998H8.745C9.018 20.998 9.239 20.777 9.239 20.504C9.239 20.231 9.018 20.01 8.745 20.01H6.568ZM2.222 16.768C1.986 16.632 1.684 16.712 1.548 16.949C1.411 17.185 1.492 17.487 1.728 17.623L3.6 18.704L1.728 19.785C1.492 19.921 1.411 20.223 1.548 20.459C1.684 20.695 1.986 20.776 2.222 20.64L4.427 19.367C4.937 19.073 4.937 18.336 4.427 18.041L2.222 16.768Z"
+    /// Goose's goose, its head and neck (lobehub, MIT).
+    static let goose = "M21.595 23.61c1.167-.254 2.405-.944 2.405-.944l-2.167-1.784a12.124 12.124 0 01-2.695-3.131 12.127 12.127 0 00-3.97-4.049l-.794-.462a1.115 1.115 0 01-.488-.815.844.844 0 01.154-.575c.413-.582 2.548-3.115 2.94-3.44.503-.416 1.065-.762 1.586-1.159.074-.056.148-.112.221-.17.003-.002.007-.004.009-.007.167-.131.325-.272.45-.438.453-.524.563-.988.59-1.193-.061-.197-.244-.639-.753-1.148.319.02.705.272 1.056.569.235-.376.481-.773.727-1.171.165-.266-.08-.465-.086-.471h-.001V3.22c-.007-.007-.206-.25-.471-.086-.567.35-1.134.702-1.639 1.021 0 0-.597-.012-1.305.599a2.464 2.464 0 00-.438.45l-.007.009c-.058.072-.114.147-.17.221-.397.521-.743 1.083-1.16 1.587-.323.391-2.857 2.526-3.44 2.94a.842.842 0 01-.574.153 1.115 1.115 0 01-.815-.488l-.462-.794a12.123 12.123 0 00-4.049-3.97 12.133 12.133 0 01-3.13-2.695L1.332 0S.643 1.238.39 2.405c.352.428 1.27 1.49 2.34 2.302C1.58 4.167.73 3.75.06 3.4c-.103.765-.063 1.92.043 2.816.726.317 1.961.806 3.219 1.066-1.006.236-2.11.278-2.961.262.15.554.358 1.119.64 1.688.119.263.25.52.39.77.452.125 2.222.383 3.164.171l-2.51.897a27.776 27.776 0 002.544 2.726c2.031-1.092 2.494-1.241 4.018-2.238-2.467 2.008-3.108 2.828-3.8 3.67l-.483.678c-.25.351-.469.725-.65 1.117-.61 1.31-1.47 4.1-1.47 4.1-.154.486.202.842.674.674 0 0 2.79-.861 4.1-1.47.392-.182.766-.4 1.118-.65l.677-.483c.227-.187.453-.37.701-.586 0 0 1.705 2.02 3.458 3.349l.896-2.511c-.211.942.046 2.712.17 3.163.252.142.509.272.772.392.569.28 1.134.49 1.688.64-.016-.853.026-1.956.261-2.962.26 1.258.75 2.493 1.067 3.219.895.106 2.051.146 2.816.043a73.87 73.87 0 01-1.308-2.67c.811 1.07 1.874 1.988 2.302 2.34h-.001z"
     /// OpenClaw's lobster (@lobehub/icons-static-svg, openclaw-color): its
     /// body and claws in its red, its feelers, its dark eyes and their teal lights.
     static let openclawBody = "M12 2.568c-6.33 0-9.495 5.275-9.495 9.495 0 4.22 3.165 8.44 6.33 9.494v2.11h2.11v-2.11s1.055.422 2.11 0v2.11h2.11v-2.11c3.165-1.055 6.33-5.274 6.33-9.494S18.33 2.568 12 2.568z"
@@ -135,6 +137,8 @@ enum NotchHookAgentMarkPaths {
         + "M24 14.374L20.943 15.194L18.378 5.622L8.807 3.057L9.627 0L20.922 3.08L24 14.374Z"
     static let openclawLights = "M9.046 8.16a.527.527 0 100-1.056.527.527 0 000 1.055zM15.376 8.16a.527.527 0 100-1.055.527.527 0 000 1.054z"
     /// Kiro's ghost from its site's icon (kiro.dev/icon.svg), its eyes cut out.
+    /// Aider's mark: the pixel "a" of its icon, as its terminal font draws it.
+    static let aider = "M5 2h10v4H5z" + "M15 6h4v12h-4z" + "M5 10h10v4H5z" + "M2 14h3v4H2z" + "M5 18h11v4H5z" + "M19 18h3v4h-3z"
     static let kiro = "M6.28 18.22C3.94 23.39 8.92 24.69 12.59 21.66C13.67 25.05 17.71 22.52 19.16 19.89C22.36 14.09 21.07 8.18 20.74 6.96C18.46 -1.36 7.11 -1.38 5.15 7C4.69 8.47 4.69 10.13 4.43 11.86C4.3 12.73 4.21 13.29 3.87 14.21C3.68 14.74 3.42 15.2 2.99 15.99C2.34 17.22 2.62 19.58 5.98 18.36L6.29 18.22H6.28ZM13.03 10.56C12.09 10.56 11.95 9.45 11.95 8.78C11.95 8.18 12.06 7.71 12.26 7.41C12.44 7.14 12.7 7.01 13.03 7.01C13.35 7.01 13.63 7.14 13.83 7.42C14.06 7.73 14.18 8.2 14.18 8.78C14.18 9.9 13.75 10.56 13.03 10.56H13.03ZM16.86 10.56C15.93 10.56 15.79 9.45 15.79 8.78C15.79 8.18 15.9 7.71 16.1 7.41C16.28 7.14 16.54 7.01 16.86 7.01C17.19 7.01 17.47 7.14 17.67 7.42C17.89 7.73 18.01 8.2 18.01 8.78C18.01 9.9 17.58 10.56 16.87 10.56H16.86Z"
     static let kimiDot = "M21.79 1.372C22.74 1.372 23.51 2.142 23.51 3.092C23.51 4.042 22.74 4.812 21.79 4.812L20.272 4.812C20.16 4.812 20.07 4.722 20.07 4.61L20.07 3.092C20.07 2.142 20.84 1.372 21.79 1.372Z"
     static let zcode = "M12.525 3.085L11.055 5.175C10.824 5.5 10.446 5.7 10.037 5.7H2.025V3.075C2.025 3.085 12.525 3.085 12.525 3.085Z"
@@ -199,6 +203,8 @@ enum NotchHookAgentMarkPaths {
                              Layer(path: path(kimiBar), fill: .solid(light))]),
         // The ghost white, as Kiro draws it on its violet.
         .kiro: Mark(layers: [Layer(path: path(kiro), fill: .solid(light))]),
+        // The "a" in the spring green it glows in on Aider's site.
+        .aider: Mark(layers: [Layer(path: path(aider), fill: .solid(Color(red: 0x00 / 255, green: 0xFF / 255, blue: 0x9B / 255)))]),
         // The lobster in OpenClaw's red, darker toward its tail as OpenClaw draws it.
         .openclaw: Mark(layers: [
             Layer(path: path(openclawBody + openclawClaws),
@@ -209,6 +215,8 @@ enum NotchHookAgentMarkPaths {
             Layer(path: path(openclawEyes), fill: .solid(Color(red: 0x05 / 255, green: 0x08 / 255, blue: 0x10 / 255))),
             Layer(path: path(openclawLights), fill: .solid(Color(red: 0x00 / 255, green: 0xE5 / 255, blue: 0xCC / 255))),
         ]),
+        // The goose white, as Block draws it on dark.
+        .goose: Mark(layers: [Layer(path: path(goose), fill: .solid(light))]),
         // The strokes in Amp's coral, as it draws them on dark.
         .amp: Mark(layers: [Layer(path: path(amp), fill: .solid(Color(red: 0xF3 / 255, green: 0x4E / 255, blue: 0x3F / 255)))]),
         .hermes: Mark(layers: [Layer(path: path(hermes0), fill: .solid(light)), Layer(path: path(hermes1), fill: .solid(light))]),

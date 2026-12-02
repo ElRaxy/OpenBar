@@ -432,6 +432,8 @@ const AGENT_PREF = {
   kimi: "agentKimi",
   kiro: "agentKiro",
   openclaw: "agentOpenclaw",
+  goose: "agentGoose",
+  aider: "agentAider",
   amp: "agentAmp",
 } as const satisfies Record<HookAgent, keyof SessionPrefs>;
 

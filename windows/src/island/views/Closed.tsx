@@ -19,7 +19,8 @@ import {
   LayoutGrid,
 } from "lucide-react";
 import { useContext } from "react";
-import { contentInsets, edgeInset, capsuleBody, capsuleRadius, type Geometry } from "../geometry";
+import { contentInsets, edgeInset, capsuleBody, capsuleRadius, type Geometry, sideFrame } from "../geometry";
+import { fittedSize, RESTING_SIDE_BARS, restingSideCover, restingSideIcon, SIDE_LINE } from "./SideStack";
 import type { Size } from "../motion";
 import { type Notice, useIsland } from "../store";
 import { IconButton } from "./Controls";
@@ -65,8 +66,11 @@ export function Resting(props: { size: Size; geometry: Geometry; idleContent: Id
   const aside = (leading: boolean) =>
     mascot.stepsAside && !rests && (!ownWing || leading === (mascot.side === "left")) ? 0 : 1;
   const capsule = geometry.floatingGap !== null;
-  const hasWings = capsule || (size.width - geometry.cameraWidth) / 2 >= 44;
-  const side = Math.max(0, Math.min(22, geometry.stripHeight - 6));
+  const hasWings = capsule || props.vertical || (size.width - geometry.cameraWidth) / 2 >= 44;
+  // Standing on a side edge, what rests keeps the side strip's room from the outline (sideFrame).
+  const frame = props.vertical ? sideFrame(geometry, size) : null;
+  const side = frame ? restingSideCover(frame.inner) : Math.max(0, Math.min(22, geometry.stripHeight - 6));
+  const icon = frame ? restingSideIcon(frame.inner) : 14;
   const BatteryIcon =
     battery?.charging || battery?.pluggedIn
       ? BatteryCharging
@@ -78,9 +82,9 @@ export function Resting(props: { size: Size; geometry: Geometry; idleContent: Id
             ? BatteryMedium
             : BatteryFull;
   const warningColor = BATTERY_WARNING_COLORS[batteryWarning(battery, island.settings)];
-  const inset = props.vertical ? 6 : capsule ? 12 : Math.min(16, edgeInset(size, 12, 0, 4, geometry.input));
-  const readingWidth = props.vertical
-    ? size.width - 2 * inset
+  const inset = frame ? 0 : capsule ? 12 : Math.min(16, edgeInset(size, 12, 0, 4, geometry.input));
+  const readingWidth = frame
+    ? frame.inner
     : capsule
       ? (size.width - 2 * inset - 5) / 2
       : (size.width - geometry.cameraWidth) / 2 - inset;
@@ -101,6 +105,7 @@ export function Resting(props: { size: Size; geometry: Geometry; idleContent: Id
         height: size.height,
         columnGap: props.vertical ? 0 : capsule ? 5 : geometry.cameraWidth,
         paddingInline: inset,
+        ...(frame ? { paddingBlock: frame.end, rowGap: frame.gap } : null),
       }}
       aria-label={[t("island.open"), label].filter(Boolean).join(": ")}
       title={label}
@@ -109,14 +114,14 @@ export function Resting(props: { size: Size; geometry: Geometry; idleContent: Id
       {idleContent !== "none" && hasWings ? (
         <>
           <span className="n-idle-wing is-leading" style={{ opacity: aside(true) }}>
-            {idleContent === "battery" && battery ? <BatteryIcon size={14} color={warningColor} aria-hidden /> : null}
+            {idleContent === "battery" && battery ? <BatteryIcon size={icon} color={warningColor} aria-hidden /> : null}
             {idleContent === "agents" ? <IdleAgents leading width={readingWidth} /> : null}
             {idleContent === "music" && playback?.artwork ? (
               <img
                 key={playback.artwork}
                 src={playback.artwork}
                 alt=""
-                style={{ width: side, height: side, borderRadius: 5 }}
+                style={{ width: side, height: side, borderRadius: frame ? Math.round(side * 0.27) : 5 }}
                 onError={(event) => {
                   event.currentTarget.style.visibility = "hidden";
                 }}
@@ -125,11 +130,30 @@ export function Resting(props: { size: Size; geometry: Geometry; idleContent: Id
           </span>
           <span className="n-idle-wing" style={{ opacity: aside(false) }}>
             {idleContent === "battery" && battery?.percent != null ? (
-              <span style={{ color: warningColor }}>{battery.percent}%</span>
+              frame ? (
+                // Upright, the number alone, as large as fits across; the label says it is a percentage.
+                <span
+                  style={{
+                    color: warningColor,
+                    fontSize: fittedSize(String(battery.percent), frame.text, frame.inner),
+                    lineHeight: SIDE_LINE,
+                  }}
+                >
+                  {battery.percent}
+                </span>
+              ) : (
+                <span style={{ color: warningColor }}>{battery.percent}%</span>
+              )
             ) : null}
             {idleContent === "agents" ? <IdleAgents leading={false} width={readingWidth} /> : null}
             {idleContent === "music" && playback?.isPlaying ? (
-              <EqualizerBars count={3} width={2} height={11} color={tint} moving />
+              <EqualizerBars
+                count={frame ? 4 : 3}
+                width={frame ? 2.5 : 2}
+                height={frame ? RESTING_SIDE_BARS : 11}
+                color={tint}
+                moving
+              />
             ) : null}
           </span>
         </>

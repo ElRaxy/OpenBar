@@ -120,6 +120,8 @@ enum NotchPresentationRefreshContract {
             panel.orderOut(nil)
         }
         var targetSize: CGSize = .zero
+        /// At the top, the size on screen is the size seen from the edge.
+        var presentedSize: CGSize { targetSize }
         var frame: CGRect = .zero
         var animatingFrame: CGRect?
         var activationRect = CGRect.zero

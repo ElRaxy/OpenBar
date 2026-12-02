@@ -451,6 +451,9 @@ extension ClaudeSessionProvider {
     /// the pale blue its mark's head fades to, lighter than Antigravity's
     /// and less green than Gemini's sky. Kiro CLI the violet of its ghost's
     /// ground, deeper than Devin's orchid and redder than Qwen's indigo.
+    /// Goose, black and white as well, a lime no other agent wears,
+    /// yellower and lighter than Grok's moss. Aider the spring green its "a"
+    /// glows in, brighter and greener than Cline's sea green.
     /// Amp the coral of its mark, softer than OpenClaw's red and redder
     /// than Droid's tangerine.
     var tint: Color {
@@ -470,6 +473,8 @@ extension ClaudeSessionProvider {
         case .kimi: return Color(red: 0.47, green: 0.71, blue: 1.0)
         case .kiro: return Color(red: 0.60, green: 0.36, blue: 1.0)
         case .openclaw: return Color(red: 1.0, green: 0.30, blue: 0.30)
+        case .goose: return Color(red: 0.80, green: 0.93, blue: 0.29)
+        case .aider: return Color(red: 0.0, green: 1.0, blue: 0.61)
         case .amp: return Color(red: 0.96, green: 0.42, blue: 0.33)
         default: return Color(red: 0.80, green: 0.82, blue: 0.90)
         }
@@ -491,15 +496,6 @@ extension NotchClaudeSessionsSupport.StripItem {
 }
 
 enum NotchClaudeSessionFormat {
-    /// Links read as links: blue, in Markdown or written out.
-    static let linkColor = Color(red: 0.42, green: 0.66, blue: 1.0)
-
-    static func markdown(_ text: String) -> AttributedString {
-        var result = NotchClaudeSessionsSupport.markdown(text)
-        for run in result.runs where run.link != nil { result[run.range].foregroundColor = linkColor }
-        return result
-    }
-
     /// The time the turn under way has run, or how long the session has
     /// waited; nothing for a quiet one.
     static func clock(_ session: ClaudeSession, now: Date) -> String? {

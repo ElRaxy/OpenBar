@@ -283,8 +283,15 @@ pub fn hook_file(provider: Provider, home: &Path, app: &str) -> Option<(PathBuf,
             true,
         ),
         Provider::Amp => (agents::amp_plugin(home, app), true),
-        // Cline gets no hooks: the island reads its own session store (#241).
-        Provider::Claude | Provider::Codex | Provider::Cline | Provider::Custom => return None,
+        // Cline and Goose get no hooks: the island reads their own session
+        // stores; nor does Aider: the island reads what it keeps and shows
+        // (#241, #313, #314).
+        Provider::Claude
+        | Provider::Codex
+        | Provider::Cline
+        | Provider::Goose
+        | Provider::Aider
+        | Provider::Custom => return None,
     })
 }
 

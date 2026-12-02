@@ -1182,5 +1182,10 @@
   "windows.agents.currentSession": "Sessione corrente",
   "windows.agents.allModels": "Tutti i modelli",
   "windows.agents.fiveHourLimit": "Limite di 5 ore",
-  "windows.agents.weeklyLimit": "Limite settimanale"
+  "windows.agents.weeklyLimit": "Limite settimanale",
+  "windows.settings.layout.sideFigures": "Figure degli agenti",
+  "windows.settings.layout.sideFiguresCaption": "Sul bordo sinistro o destro, ogni sessione appare come la figura del suo agente.",
+  "windows.settings.layout.sideFiguresMoving": "In movimento",
+  "windows.settings.layout.sideFiguresStill": "Ferme",
+  "windows.settings.layout.sideFiguresOff": "Disattivate"
 }

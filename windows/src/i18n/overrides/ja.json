@@ -1182,5 +1182,10 @@
   "windows.agents.currentSession": "現在のセッション",
   "windows.agents.allModels": "すべてのモデル",
   "windows.agents.fiveHourLimit": "5時間の上限",
-  "windows.agents.weeklyLimit": "週間の上限"
+  "windows.agents.weeklyLimit": "週間の上限",
+  "windows.settings.layout.sideFigures": "エージェントのキャラクター",
+  "windows.settings.layout.sideFiguresCaption": "左右の端では、各セッションがエージェントのキャラクターで表示されます。",
+  "windows.settings.layout.sideFiguresMoving": "動く",
+  "windows.settings.layout.sideFiguresStill": "静止",
+  "windows.settings.layout.sideFiguresOff": "オフ"
 }

@@ -204,6 +204,10 @@ export type Provider =
   | "kiro"
   /** OpenClaw, the personal agent (openclaw tui, its Control UI and chat apps), heard through a plugin of the island's own in its gateway, which answers its approvals and takes replies (#316). */
   | "openclaw"
+  /** Block's Goose (its CLI, its desktop app and goose acp), read from its own session store; nothing is installed into it, its CLI takes the island's keys (#313). */
+  | "goose"
+  /** Aider, read from its process, its terminal and its chat history; nothing is installed into it (#314). */
+  | "aider"
   /** Sourcegraph's Amp (amp and the runners that serve its web and app threads), heard through a plugin of the island's own in its plugins folder, which takes replies; its approvals are answered in Amp (#312). */
   | "amp"
   /** A tool with Claude Code style hooks added on the Hooks page (#236): never one of the named agents. */
@@ -230,6 +234,8 @@ export const PROVIDERS: readonly Provider[] = [
   "kimi",
   "kiro",
   "openclaw",
+  "goose",
+  "aider",
   "amp",
 ];
 
@@ -253,6 +259,8 @@ export const HOOK_AGENTS = [
   "kimi",
   "kiro",
   "openclaw",
+  "goose",
+  "aider",
   "amp",
 ] as const;
 export type HookAgent = (typeof HOOK_AGENTS)[number];
@@ -278,6 +286,8 @@ export const SHORT_NAMES: Readonly<Record<Provider, string>> = {
   kimi: "Kimi",
   kiro: "Kiro",
   openclaw: "OpenClaw",
+  goose: "Goose",
+  aider: "Aider",
   amp: "Amp",
   custom: "Other tool",
 };
@@ -330,6 +340,8 @@ export const PROVIDER_NAMES: Readonly<Record<Provider, string>> = {
   kimi: "Kimi Code",
   kiro: "Kiro CLI",
   openclaw: "OpenClaw",
+  goose: "Goose",
+  aider: "Aider",
   amp: "Amp",
   custom: "Other tool",
 };
@@ -494,6 +506,8 @@ export interface Counts {
   workingKimi?: number;
   workingKiro?: number;
   workingOpenclaw?: number;
+  workingGoose?: number;
+  workingAider?: number;
   workingAmp?: number;
   /** Of `working`, the tools added on the Hooks page (#236). */
   workingCustom?: number;
@@ -585,6 +599,8 @@ export function workingOf(counts: Counts, provider: Provider): number {
     kimi: counts.workingKimi ?? 0,
     kiro: counts.workingKiro ?? 0,
     openclaw: counts.workingOpenclaw ?? 0,
+    goose: counts.workingGoose ?? 0,
+    aider: counts.workingAider ?? 0,
     amp: counts.workingAmp ?? 0,
     custom: counts.workingCustom ?? 0,
   };

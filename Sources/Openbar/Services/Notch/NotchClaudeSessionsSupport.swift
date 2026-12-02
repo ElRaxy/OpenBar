@@ -87,6 +87,8 @@ enum NotchClaudeSessionsSupport {
         case .kimi: return DefaultsKey.notchSessionsAgentKimi
         case .kiro: return DefaultsKey.notchSessionsAgentKiro
         case .openclaw: return DefaultsKey.notchSessionsAgentOpenClaw
+        case .goose: return DefaultsKey.notchSessionsAgentGoose
+        case .aider: return DefaultsKey.notchSessionsAgentAider
         case .amp: return DefaultsKey.notchSessionsAgentAmp
         case .hermes: return DefaultsKey.notchSessionsAgentHermes
         case .claude, .codex, .custom: return nil
@@ -564,51 +566,6 @@ enum NotchClaudeSessionsSupport {
     static func largeTextSize(_ size: Double) -> Double {
         guard size.isFinite else { return largeTextSizes.lowerBound + 3 }
         return min(max(size.rounded(), largeTextSizes.lowerBound), largeTextSizes.upperBound)
-    }
-
-    /// Claude writes Markdown; bold, italics, code and links read as such,
-    /// and line breaks stay. A fenced block keeps its lines as written, in
-    /// code type; anything else that does not parse shows as written.
-    static func markdown(_ text: String) -> AttributedString {
-        var result = AttributedString()
-        for (index, part) in text.components(separatedBy: "```").enumerated() {
-            guard !index.isMultiple(of: 2) else {
-                result += inlineMarkdown(part)
-                continue
-            }
-            var code = Substring(part)
-            // The fence's own line names the language, which is not shown.
-            if let line = code.firstIndex(of: "\n"), !code[..<line].contains(" ") { code = code[code.index(after: line)...] }
-            if code.hasSuffix("\n") { code = code.dropLast() }
-            var block = AttributedString(code)
-            block.inlinePresentationIntent = .code
-            result += block
-        }
-        return linked(result)
-    }
-
-    /// Addresses written out, which Markdown leaves as text, become links;
-    /// code keeps them as written.
-    static func linked(_ text: AttributedString) -> AttributedString {
-        var result = text
-        let string = String(result.characters)
-        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return result }
-        for match in detector.matches(in: string, range: NSRange(string.startIndex..., in: string)) {
-            guard let url = match.url, ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
-                  let range = Range(match.range, in: string) else { continue }
-            let start = result.index(result.startIndex, offsetByCharacters: string.distance(from: string.startIndex, to: range.lowerBound))
-            let end = result.index(start, offsetByCharacters: string.distance(from: range.lowerBound, to: range.upperBound))
-            let piece = result[start..<end]
-            let taken = piece.runs.contains { $0.link != nil || $0.inlinePresentationIntent?.contains(.code) == true }
-            if !taken { result[start..<end].link = url }
-        }
-        return result
-    }
-
-    private static func inlineMarkdown(_ text: String) -> AttributedString {
-        let options = AttributedString.MarkdownParsingOptions(
-            interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible)
-        return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
     }
 
     /// The request a key answers with this decision where the Sessions page

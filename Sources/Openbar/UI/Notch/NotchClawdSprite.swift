@@ -101,6 +101,64 @@ enum NotchClawdSprite {
         return (pixel, CGPoint(x: x.rounded() / scale, y: y.rounded() / scale))
     }
 
+    // MARK: Extent
+
+    /// Where a figure can draw at all, in canvas pixels.
+    struct Extent: Equatable {
+        var x: Int
+        var y: Int
+        var columns: Int
+        var rows: Int
+    }
+
+    private static var extents: [String: Extent] = [:]
+
+    /// Every canvas pixel a figure in `costume` may cover in any motion, with
+    /// its hops and whatever it holds, bubbles aside (windows: spriteExtent):
+    /// a box it never leaves, so a side strip can fit it without it ever
+    /// reaching the outline.
+    static func extent(_ costume: ClawdCostume, character: ClawdCharacter = .clawd) -> Extent {
+        let key = "\(character)|\(costume)"
+        if let known = extents[key] { return known }
+        var minX = width, maxX = -1, minY = height, maxY = -1
+        func take(_ pose: NotchClawdPose) {
+            var pose = pose
+            pose.bubble = nil
+            for (index, letter) in letters(costume, pose, character: character).enumerated() where letter != nil {
+                let x = index % width, y = index / width
+                minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
+            }
+        }
+        let motions: [NotchClawdMotion] = [.rest, .content, .doze, .think, .work, .slow, .alert, .ask, .done]
+        for motion in motions {
+            take(pose(motion, at: 0, seed: 1, still: true, bubbles: false))
+            for step in 0..<Int(rate) * 4 {
+                let time = TimeInterval(step) / TimeInterval(rate)
+                take(pose(motion, at: time, seed: 1, bubbles: false))
+                // A finished session's hop, from any motion it ends in.
+                take(pose(motion, at: time, seed: 1, cheer: time, bubbles: false))
+            }
+        }
+        let found = maxX < 0 ? Extent(x: 0, y: 0, columns: width, rows: height)
+            : Extent(x: minX, y: minY, columns: maxX - minX + 1, rows: maxY - minY + 1)
+        extents[key] = found
+        return found
+    }
+
+    /// A figure in a side strip (windows: figureBox): its whole extent at
+    /// `pixel` points per canvas pixel, a whole device pixel step smaller
+    /// when what it holds reaches more than half the room kept across.
+    static func sideBox(_ costume: ClawdCostume, character: ClawdCharacter, inner: CGFloat, pixel: CGFloat,
+                        scale: CGFloat) -> (size: CGSize, pixel: CGFloat, origin: CGPoint) {
+        let extent = extent(costume, character: character)
+        let s = max(1, scale.isFinite ? scale : 1)
+        let room = inner + NotchSideLayout.across
+        let devicePixels = max(1, min((pixel * s).rounded(), (room * s / CGFloat(extent.columns)).rounded(.down)))
+        let fitted = devicePixels / s
+        return (CGSize(width: CGFloat(extent.columns) * fitted, height: CGFloat(extent.rows) * fitted), fitted,
+                CGPoint(x: -CGFloat(extent.x) * fitted, y: -CGFloat(extent.y) * fitted))
+    }
+
     // MARK: Motion
 
     /// How long the hop a Clawd gives at the end of its work lasts.
@@ -337,6 +395,14 @@ enum NotchClawdSprite {
             openclawFeelers.forEach { put($0) }
             put(Stamp(x: 0, y: 0, rows: openclawBody))
             arms(pose.arms).forEach { put($0) }
+        case .goose:
+            // Its wings are Clawd's arms.
+            put(Stamp(x: 0, y: 0, rows: gooseBody))
+            arms(pose.arms).forEach { put($0) }
+        case .aider:
+            put(Stamp(x: 0, y: 0, rows: aiderBody))
+            put(aiderCursor)
+            codexArms(pose.arms).forEach { put($0) }
         case .amp:
             // The strokes go first, so the body hides the inner one's foot and a hat their top.
             ampStrokes.forEach { put($0) }
@@ -390,6 +456,9 @@ enum NotchClawdSprite {
         case .kimi: return [(3, true), (4, true), (8, false), (9, false)]
         case .kiro: return [(3, true), (4, true), (8, false), (9, false)]
         case .openclaw: return [(3, true), (5, true), (7, false), (9, false)]
+        case .goose: return [(3, true), (4, true), (8, false), (9, false)]
+        // The terminal stands on its foot.
+        case .aider: return [(4, true), (5, true), (7, false), (8, false)]
         case .amp: return [(3, true), (4, true), (8, false), (9, false)]
         }
     }
@@ -595,6 +664,30 @@ enum NotchClawdSprite {
         "...CCCCCCC...",
         "....cc.cc....",
     ]
+    /// Goose's figure: its goose, round, with its beak (A) under the eyes.
+    static let gooseBody = [
+        "...CCCCCCC...",
+        ".CCCCCCCCCCC.",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        "CCCCCAAACCCCC",
+        "CCCCCCACCCCCC",
+        ".CCCCCCCCCCC.",
+        "..ccccccccc..",
+    ]
+    /// Aider's figure: the old terminal its mark's green "a" glows on, its
+    /// screen over a narrower foot, the cursor (A) at the screen's lower right.
+    static let aiderBody = [
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        "ccccccccccccc",
+        "...ccccccc...",
+    ]
+    private static let aiderCursor = Stamp(x: 9, y: 5, rows: ["AA"])
     /// Amp's figure: a round body under its mark's nested strokes (A),
     /// turned at the top right as the mark's are.
     static let ampBody = [
@@ -1208,7 +1301,7 @@ enum NotchClawdSprite {
             }
         case .hermes:
             if letter == "W" { return hermesWing }
-        case .vibe, .devin, .antigravity, .grok, .zcode, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .amp:
+        case .vibe, .devin, .antigravity, .grok, .zcode, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider, .amp:
             break
         case .clawd:
             break

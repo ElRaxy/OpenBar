@@ -937,6 +937,10 @@ enum DefaultsKey {
     static let notchSessionsAgentKiro = "notchSessionsAgentKiro"
     /// OpenClaw's sessions (#316).
     static let notchSessionsAgentOpenClaw = "notchSessionsAgentOpenClaw"
+    /// Goose's sessions (#313).
+    static let notchSessionsAgentGoose = "notchSessionsAgentGoose"
+    /// Aider's sessions (#314).
+    static let notchSessionsAgentAider = "notchSessionsAgentAider"
     /// Amp's threads (#312).
     static let notchSessionsAgentAmp = "notchSessionsAgentAmp"
     /// Hermes's sessions (#244): off until turned on, since Hermes asks the
@@ -1083,6 +1087,12 @@ enum DefaultsKey {
     static let notchCapsuleFitWidth = "notchCapsuleFitWidth"
     static let notchCapsuleFitHeight = "notchCapsuleFitHeight"
     static let notchCapsuleFitDrop = "notchCapsuleFitDrop"
+    /// top, left or right (NotchEdge); a side edge stands the closed island upright.
+    static let notchEdge = "notchEdge"
+    /// Where along a side edge the island stands, 0 (top) to 1 (bottom).
+    static let notchSideOffset = "notchSideOffset"
+    /// moving, still or off (NotchSideFigures): the sessions' figures on a side edge.
+    static let notchSideFigures = "notchSideFigures"
     static let notchOpenOnHover = "notchOpenOnHover"
     static let notchShortcutEnabled = "notchShortcutEnabled"
     static let notchShortcut = "notchShortcut"
@@ -1695,6 +1705,8 @@ enum Defaults {
         DefaultsKey.notchSessionsAgentKimi: true,
         DefaultsKey.notchSessionsAgentKiro: true,
         DefaultsKey.notchSessionsAgentOpenClaw: true,
+        DefaultsKey.notchSessionsAgentGoose: true,
+        DefaultsKey.notchSessionsAgentAider: true,
         DefaultsKey.notchSessionsAgentAmp: true,
         DefaultsKey.notchSessionsAgentHermes: false,
         DefaultsKey.notchSessionsClaudeDesktop: true,
@@ -1754,6 +1766,9 @@ enum Defaults {
         DefaultsKey.notchCapsuleFitWidth: 0.0,
         DefaultsKey.notchCapsuleFitHeight: 0.0,
         DefaultsKey.notchCapsuleFitDrop: 0.0,
+        DefaultsKey.notchEdge: NotchEdge.top.rawValue,
+        DefaultsKey.notchSideOffset: 0.5,
+        DefaultsKey.notchSideFigures: NotchSideFigures.moving.rawValue,
         DefaultsKey.notchOpenOnHover: false,
         DefaultsKey.notchShortcutEnabled: false,
         DefaultsKey.notchShortcut: GlobalShortcut.notchDefault.storageValue,

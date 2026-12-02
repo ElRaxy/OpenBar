@@ -298,6 +298,7 @@ if (( TEST )); then
         Sources/Openbar/Services/Notch/NotchAgentSupport.swift
         Sources/Openbar/Core/NotchClaudeSessionStrings.swift
         Sources/Openbar/Services/Notch/NotchClaudeSessionsSupport.swift
+        Sources/Openbar/Services/Notch/NotchClaudeMarkdown.swift
         Sources/Openbar/Services/Notch/NotchPermissionQueue.swift
         Sources/Openbar/Services/Notch/SessionsMenuBarSupport.swift
         Sources/Openbar/Services/ClaudeSessions/BatchApprovalLog.swift
@@ -359,9 +360,11 @@ if (( TEST )); then
         Sources/Openbar/Services/ClaudeSessions/AgentQwen.swift
         Sources/Openbar/Services/ClaudeSessions/AgentDroid.swift
         Sources/Openbar/Services/ClaudeSessions/AgentCline.swift
+        Sources/Openbar/Services/ClaudeSessions/AgentAider.swift
         Sources/Openbar/Services/ClaudeSessions/AgentKimi.swift
         Sources/Openbar/Services/ClaudeSessions/AgentKiro.swift
         Sources/Openbar/Services/ClaudeSessions/AgentOpenClaw.swift
+        Sources/Openbar/Services/ClaudeSessions/AgentGoose.swift
         Sources/Openbar/Services/ClaudeSessions/HookTargets.swift
         Sources/Openbar/Services/ClaudeSessions/HookMaintenance.swift
         Sources/Openbar/Core/HooksPageStrings.swift
@@ -410,6 +413,7 @@ if (( TEST )); then
         Sources/Openbar/Services/Notch/NotchCalendarSupport.swift
         Sources/Openbar/Services/Notch/NotchKeepAwakeSupport.swift
         Sources/Openbar/Services/Notch/NotchSupport.swift
+        Sources/Openbar/Services/Notch/NotchSideSupport.swift
         Sources/Openbar/UI/Notch/NotchSymbol.swift
         Sources/Openbar/Services/Notch/NotchAudioLevelSupport.swift
         Sources/Openbar/Services/Notch/NotchVolumeKeyGate.swift
