@@ -244,6 +244,8 @@ export type Provider =
   | "aider"
   /** Sourcegraph's Amp (amp and the runners that serve its web and app threads), heard through a plugin of the island's own in its plugins folder, which takes replies; its approvals are answered in Amp (#312). */
   | "amp"
+  /** DeepSeek Harness (dsh web, its Desktop app, dsh headless and dsh acp), heard through a plugin of the island's own that every dsh profile loads; it answers its approvals and questions, racing the Web UI's card, and takes replies (#321). */
+  | "deepseek"
   /** A tool with Claude Code style hooks added on the Hooks page (#236): never one of the named agents. */
   | "custom";
 
@@ -271,6 +273,7 @@ export const PROVIDERS: readonly Provider[] = [
   "goose",
   "aider",
   "amp",
+  "deepseek",
 ];
 
 /** The agents that report through the island's hooks or plugin
@@ -296,6 +299,7 @@ export const HOOK_AGENTS = [
   "goose",
   "aider",
   "amp",
+  "deepseek",
 ] as const;
 export type HookAgent = (typeof HOOK_AGENTS)[number];
 
@@ -323,6 +327,7 @@ export const SHORT_NAMES: Readonly<Record<Provider, string>> = {
   goose: "Goose",
   aider: "Aider",
   amp: "Amp",
+  deepseek: "DeepSeek",
   custom: "Other tool",
 };
 
@@ -377,6 +382,7 @@ export const PROVIDER_NAMES: Readonly<Record<Provider, string>> = {
   goose: "Goose",
   aider: "Aider",
   amp: "Amp",
+  deepseek: "DeepSeek Harness",
   custom: "Other tool",
 };
 
@@ -545,6 +551,7 @@ export interface Counts {
   workingGoose?: number;
   workingAider?: number;
   workingAmp?: number;
+  workingDeepseek?: number;
   /** Of `working`, the tools added on the Hooks page (#236). */
   workingCustom?: number;
   waiting: number;
@@ -640,6 +647,7 @@ export function workingOf(counts: Counts, provider: Provider): number {
     goose: counts.workingGoose ?? 0,
     aider: counts.workingAider ?? 0,
     amp: counts.workingAmp ?? 0,
+    deepseek: counts.workingDeepseek ?? 0,
     custom: counts.workingCustom ?? 0,
   };
   if (provider === "claude") {

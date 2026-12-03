@@ -40,7 +40,7 @@ const TIMELINE_LENGTH: usize = 12;
 const CHAT_LENGTH: usize = 40;
 
 impl Provider {
-    pub const HOOK_AGENTS: [Provider; 20] = [
+    pub const HOOK_AGENTS: [Provider; 21] = [
         Provider::Gemini,
         Provider::Copilot,
         Provider::Opencode,
@@ -61,13 +61,14 @@ impl Provider {
         Provider::Goose,
         Provider::Aider,
         Provider::Amp,
+        Provider::Deepseek,
     ];
 
     /// The hook agents the island puts hooks or a plugin into. Cline and
     /// Goose are read from their own session stores instead, and Aider from
     /// its process, terminal and chat history: they get nothing (#241, #313,
     /// #314).
-    pub const INSTALLED_AGENTS: [Provider; 17] = [
+    pub const INSTALLED_AGENTS: [Provider; 18] = [
         Provider::Gemini,
         Provider::Copilot,
         Provider::Opencode,
@@ -85,6 +86,7 @@ impl Provider {
         Provider::Kiro,
         Provider::Openclaw,
         Provider::Amp,
+        Provider::Deepseek,
     ];
 
     /// Whether the island puts hooks or a plugin into the agent.
@@ -119,6 +121,8 @@ impl Provider {
     /// their letter and Return, where the island reads its terminal's screen
     /// (#314). Amp asks nothing by default; what its own rules or plugins ask
     /// is shown as a wait and answered in Amp, which plugins can't answer (#312).
+    /// DeepSeek Harness's plugin answers its approvals and questions inside
+    /// it, whichever of the island and the Web UI answers first (#321).
     pub fn answers_permissions(self) -> bool {
         matches!(
             self,
@@ -136,6 +140,7 @@ impl Provider {
                 | Provider::Openclaw
                 | Provider::Goose
                 | Provider::Aider
+                | Provider::Deepseek
         )
     }
 
@@ -163,6 +168,7 @@ impl Provider {
             Provider::Goose => "goose",
             Provider::Aider => "aider",
             Provider::Amp => "amp",
+            Provider::Deepseek => "deepseek",
             Provider::Custom => "custom",
         }
     }
@@ -172,14 +178,22 @@ impl Provider {
     pub fn reports_through_plugin(self) -> bool {
         matches!(
             self,
-            Provider::Opencode | Provider::Pi | Provider::Openclaw | Provider::Amp
+            Provider::Opencode
+                | Provider::Pi
+                | Provider::Openclaw
+                | Provider::Amp
+                | Provider::Deepseek
         )
     }
 
     /// Whether the plugin holds a permission request open until the island
-    /// answers it: OpenCode's, and OpenClaw's for its gateway's approvals.
+    /// answers it: OpenCode's, OpenClaw's for its gateway's approvals, and
+    /// DeepSeek Harness's for its approvals and questions (#321).
     pub fn plugin_waits_for_answers(self) -> bool {
-        matches!(self, Provider::Opencode | Provider::Openclaw)
+        matches!(
+            self,
+            Provider::Opencode | Provider::Openclaw | Provider::Deepseek
+        )
     }
 
     pub fn from_key(key: &str) -> Option<Provider> {
@@ -205,6 +219,7 @@ impl Provider {
             Provider::Openclaw,
             Provider::Goose,
             Provider::Amp,
+            Provider::Deepseek,
             Provider::Custom,
         ]
         .into_iter()
@@ -319,6 +334,7 @@ pub fn waits(data: &[u8]) -> bool {
             || contains(data, b"\"pi\"")
             || contains(data, b"\"openclaw\"")
             || contains(data, b"\"amp\"")
+            || contains(data, b"\"deepseek\"")
             || contains(data, b"\"proxy\"")
             || contains(data, b"\"zcode\"")
             || contains(data, b"\"qwen\"")
@@ -332,6 +348,8 @@ pub fn waits(data: &[u8]) -> bool {
     let kind = json.pointer("/event/kind").and_then(Value::as_str);
     match json.get(KEY).and_then(Value::as_str) {
         Some("opencode" | "openclaw") => matches!(kind, Some("permission" | "listen")),
+        // DeepSeek Harness's plugin holds its questions open too (#321).
+        Some("deepseek") => matches!(kind, Some("permission" | "ask" | "listen")),
         Some("pi" | "amp") => kind == Some("listen"),
         // Vibe's proxy holds the connection of an approval or a question, which the island answers.
         Some("vibe") => {
@@ -410,9 +428,11 @@ pub fn decode(data: &[u8], now: Time, policy: ContentPolicy) -> Option<Decoded> 
         Provider::Gemini => decoded.events = gemini(&hook, event, pid, now, policy),
         Provider::Copilot => decoded.events = copilot(&hook, event, pid, now, policy),
         Provider::Cursor => decoded.events = cursor(&hook, event, pid, now, policy),
-        Provider::Opencode | Provider::Pi | Provider::Openclaw | Provider::Amp => {
-            plugin(provider, event, pid, now, policy, &mut decoded)
-        }
+        Provider::Opencode
+        | Provider::Pi
+        | Provider::Openclaw
+        | Provider::Amp
+        | Provider::Deepseek => plugin(provider, event, pid, now, policy, &mut decoded),
         Provider::Vibe if hook == "proxy" => vibe_proxy(event, now, &mut decoded),
         Provider::Vibe => {
             decoded.events = vibe(&hook, event, pid, now, policy);
@@ -931,45 +951,7 @@ fn vibe_proxy(json: &Map<String, Value>, now: Time, decoded: &mut Decoded) {
             add(Kind::HeldPermission(permission));
         }
         "question" => {
-            let questions: Vec<Question> = json
-                .get("questions")
-                .and_then(Value::as_array)
-                .map(|list| {
-                    list.iter()
-                        .filter_map(|item| {
-                            let item = item.as_object()?;
-                            let asked = text(item, "question").filter(|s| !s.is_empty())?;
-                            Some(Question {
-                                question: asked,
-                                header: text(item, "header"),
-                                options: item
-                                    .get("options")
-                                    .and_then(Value::as_array)
-                                    .map(|options| {
-                                        options
-                                            .iter()
-                                            .filter_map(|option| {
-                                                let option = option.as_object()?;
-                                                let label = text(option, "label")
-                                                    .filter(|s| !s.is_empty())?;
-                                                Some(QuestionOption {
-                                                    label,
-                                                    description: text(option, "description"),
-                                                    preview: None,
-                                                })
-                                            })
-                                            .collect()
-                                    })
-                                    .unwrap_or_default(),
-                                multi_select: item
-                                    .get("multiSelect")
-                                    .and_then(Value::as_bool)
-                                    .unwrap_or(false),
-                            })
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
+            let questions = questions_of(json);
             let Some(first) = questions.first() else {
                 return;
             };
@@ -983,6 +965,49 @@ fn vibe_proxy(json: &Map<String, Value>, now: Time, decoded: &mut Decoded) {
         }
         _ => {}
     }
+}
+
+/// The questions a plugin or proxy names, each with its options (Vibe's
+/// proxy, DeepSeek Harness's plugin).
+fn questions_of(json: &Map<String, Value>) -> Vec<Question> {
+    json.get("questions")
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .filter_map(|item| {
+                    let item = item.as_object()?;
+                    let asked = text(item, "question").filter(|s| !s.is_empty())?;
+                    Some(Question {
+                        question: asked,
+                        header: text(item, "header"),
+                        options: item
+                            .get("options")
+                            .and_then(Value::as_array)
+                            .map(|options| {
+                                options
+                                    .iter()
+                                    .filter_map(|option| {
+                                        let option = option.as_object()?;
+                                        let label =
+                                            text(option, "label").filter(|s| !s.is_empty())?;
+                                        Some(QuestionOption {
+                                            label,
+                                            description: text(option, "description"),
+                                            preview: None,
+                                        })
+                                    })
+                                    .collect()
+                            })
+                            .unwrap_or_default(),
+                        multi_select: item
+                            .get("multiSelect")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// What the proxy passes on to Vibe for the person's decision on a request.
@@ -2619,6 +2644,28 @@ fn plugin(
             add(Kind::Permission(permission));
         }
         "permissionReplied" => add(Kind::PermissionSettled(text(json, "id"))),
+        // DeepSeek Harness's questions, held open by its plugin until the island or its Web UI answers (#321).
+        "ask" if provider == Provider::Deepseek => {
+            let Some(request) = text(json, "id") else {
+                return;
+            };
+            let questions = questions_of(json);
+            let Some(first) = questions.first() else {
+                return;
+            };
+            decoded.permission = Some((session.clone(), request.clone()));
+            let mut permission =
+                waiting_permission(Question::TOOL, String::new(), false, date, &request);
+            permission.summary = Some(tool_summary::clip(&first.question));
+            permission.questions = questions;
+            add(Kind::Permission(permission));
+        }
+        // Where the person sees a DeepSeek Harness session: its Web UI's page, its app or a terminal.
+        "client" if provider == Provider::Deepseek => {
+            if let Some(client) = text(json, "client") {
+                add(Kind::Client(client));
+            }
+        }
         "question" => add(Kind::Question),
         "reply" => {
             if let Some(text) = reply_preview(json.get("text")).filter(|_| policy.previews) {
@@ -2806,6 +2853,28 @@ pub fn name(provider: Provider, tool: &str) -> String {
             ("run_subagent", "Task"),
             ("notebook_read", "Read"),
             ("notebook_edit", "Edit"),
+            ("exit_plan_mode", "ExitPlanMode"),
+        ],
+        // DeepSeek Harness's tools (docs/tool-catalog.md): its shell is `bash`, or `pwsh` on Windows (#321).
+        Provider::Deepseek => &[
+            ("bash", "Bash"),
+            ("pwsh", "PowerShell"),
+            ("read", "Read"),
+            ("read_image", "Read"),
+            ("write", "Write"),
+            ("edit", "Edit"),
+            ("apply_patch", "Edit"),
+            ("str_replace_editor", "Edit"),
+            ("glob", "Glob"),
+            ("grep", "Grep"),
+            ("web_fetch", "WebFetch"),
+            ("web_search", "WebSearch"),
+            ("subagent", "Task"),
+            ("subagent_fork", "Task"),
+            ("todo_write", "TodoWrite"),
+            ("job_output", "BashOutput"),
+            ("job_kill", "KillShell"),
+            ("ask_user_question", "AskUserQuestion"),
             ("exit_plan_mode", "ExitPlanMode"),
         ],
         // Amp's shell is `Bash` or `shell_command`; its edits `edit_file` and `apply_patch`.
@@ -3746,6 +3815,7 @@ pub fn command_name(provider: Provider) -> Option<&'static str> {
         Provider::Goose => Some("goose"),
         Provider::Aider => Some("aider"),
         Provider::Amp => Some("amp"),
+        Provider::Deepseek => Some("dsh"),
         Provider::Claude | Provider::Codex | Provider::Custom => None,
     }
 }
@@ -3790,7 +3860,7 @@ pub fn takes_one_return(provider: Provider) -> bool {
 pub fn starts_with_prompt(provider: Provider) -> bool {
     !matches!(
         provider,
-        Provider::Zcode | Provider::Kimi | Provider::Aider | Provider::Amp
+        Provider::Zcode | Provider::Kimi | Provider::Aider | Provider::Amp | Provider::Deepseek
     )
 }
 
@@ -3828,6 +3898,7 @@ pub fn start_arguments(provider: Provider, prompt: &str) -> Vec<String> {
         | Provider::Kimi
         | Provider::Aider
         | Provider::Amp
+        | Provider::Deepseek
         | Provider::Claude
         | Provider::Codex
         | Provider::Custom => Vec::new(),
@@ -4274,6 +4345,7 @@ pub mod installer {
             // Aider keeps its caches and analytics in ~/.aider.
             Provider::Aider => home.join(".aider"),
             Provider::Amp => amp_folder(home),
+            Provider::Deepseek => super::super::deepseek::folder(home),
             Provider::Claude | Provider::Custom => return None,
         })
     }
@@ -4375,6 +4447,11 @@ pub mod installer {
         }
         if provider == Provider::Antigravity {
             return antigravity_apps(home).iter().any(|p| p.is_file());
+        }
+        // dsh can sit where Node's version manager put it, and its Desktop app carries its own;
+        // the home every dsh makes says it's here (#321).
+        if provider == Provider::Deepseek {
+            return super::super::deepseek::folder(home).is_dir();
         }
         // OpenClaw's command can sit where Node's version manager put it; the config its setup makes says it's there.
         if provider == Provider::Openclaw {
@@ -5046,6 +5123,10 @@ pub mod installer {
             Provider::Opencode => own_state(&path, &opencode_file(endpoint, app)),
             Provider::Pi => own_state(&path, &pi_file(endpoint, app)),
             Provider::Amp => own_state(&path, &amp_file(endpoint, app)),
+            Provider::Deepseek => match path.parent() {
+                Some(folder) => super::super::deepseek::state(folder, endpoint, app),
+                None => State::Missing,
+            },
             Provider::Vibe => match vibe_text(&path) {
                 Ok(None) => State::Missing,
                 Ok(Some(text)) if text.contains(&vibe_block(exe, app)) => State::Installed,
@@ -5296,6 +5377,10 @@ pub mod installer {
             Provider::Opencode => write_own(&path, &opencode_file(endpoint, app), app),
             Provider::Pi => write_own(&path, &pi_file(endpoint, app), app),
             Provider::Amp => write_own(&path, &amp_file(endpoint, app), app),
+            Provider::Deepseek => match path.parent() {
+                Some(folder) => super::super::deepseek::install(folder, endpoint, app),
+                None => Ok(()),
+            },
             Provider::Vibe => {
                 if let Ok(Some(text)) = vibe_text(&path)
                     && vibe_inline(&text)
@@ -5383,6 +5468,10 @@ pub mod installer {
             | Provider::Grok
             | Provider::Kiro
             | Provider::Amp => remove_own(&path, app),
+            Provider::Deepseek => match path.parent() {
+                Some(folder) => super::super::deepseek::remove(folder, app),
+                None => Ok(()),
+            },
             Provider::Openclaw => match openclaw_state_folder(&path) {
                 Some(folder) => super::super::openclaw::remove(
                     &folder,
@@ -6516,6 +6605,156 @@ mod tests {
     }
 
     #[test]
+    fn the_deepseek_plugin_is_the_one_the_mac_installs() {
+        let mac =
+            include_str!("../../../../Sources/Openbar/Services/ClaudeSessions/AgentDeepSeek.swift");
+        assert!(mac.contains(include_str!("deepseek-plugin.mjs")));
+        let file = String::from_utf8(super::super::deepseek::source(r"\\.\pipe\openbar-x", "app"))
+            .unwrap();
+        assert!(file.contains(r#"const SOCKET = "\\\\.\\pipe\\openbar-x""#));
+        assert!(
+            file.contains("\"approval/request\"")
+                && file.contains("\"user-questions/request\"")
+                && file.contains("followup")
+                && !file.contains("__OPENBAR")
+                && !file.contains("console.")
+        );
+    }
+
+    #[test]
+    fn a_deepseek_session_is_told_by_its_plugin_and_answered_here() {
+        let mut tracker = Tracker::default();
+        let session = "session-6b827d3e-a166-4c6b-954d-e60c4a5910cb";
+        let send = |tracker: &mut Tracker, event: Value, policy: ContentPolicy| {
+            let mut event = event;
+            event["session"] = json!(session);
+            event["directory"] = json!("C:/w/dsh-demo");
+            feed(tracker, &envelope("deepseek", "", event), policy);
+        };
+        send(&mut tracker, json!({ "kind": "created" }), ON);
+        send(
+            &mut tracker,
+            json!({ "kind": "client", "client": "web http://127.0.0.1:3080/" }),
+            ON,
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "status", "status": "busy" }),
+            ON,
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "prompt", "text": "run the tests" }),
+            ON,
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "model", "model": "deepseek-flash" }),
+            ON,
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "tool", "call": "c1", "tool": "pwsh", "status": "running", "input": { "command": "npm test" } }),
+            ON,
+        );
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].provider, Provider::Deepseek);
+        assert_eq!(listed[0].id, format!("deepseek:{session}"));
+        assert_eq!(listed[0].phase, SessionPhase::RunningTool);
+        assert_eq!(listed[0].project, "dsh-demo");
+        assert_eq!(listed[0].model.as_deref(), Some("deepseek-flash"));
+        let id = format!("deepseek:{session}");
+        assert_eq!(
+            super::super::deepseek::page(tracker.entry(&id).and_then(|e| e.client.as_deref()))
+                .as_deref(),
+            Some("http://127.0.0.1:3080/")
+        );
+        // An approval, held open until the island or the Web UI answers.
+        let ask = envelope(
+            "deepseek",
+            "",
+            json!({ "kind": "permission", "session": session, "id": "dsh-1", "permission": "pwsh", "permissionContentComplete": true, "patterns": [], "metadata": { "command": "Remove-Item build", "commandComplete": true, "commandLength": 17 }, "always": [] }),
+        );
+        assert!(waits(&ask));
+        assert_eq!(
+            decode(&ask, NOW, OFF).unwrap().permission,
+            Some((session.into(), "dsh-1".into()))
+        );
+        feed(&mut tracker, &ask, OFF);
+        let s = &snap(&mut tracker, NOW, false).0[0];
+        assert_eq!(s.phase, SessionPhase::WaitingPermission);
+        let permission = s.permission.as_ref().unwrap();
+        assert_eq!(permission.tool, "PowerShell");
+        assert_eq!(permission.detail, "Remove-Item build");
+        assert!(!permission.offers_always);
+        // Answered in the Web UI first: the card goes.
+        send(
+            &mut tracker,
+            json!({ "kind": "permissionReplied", "id": "dsh-1" }),
+            ON,
+        );
+        assert!(snap(&mut tracker, NOW, true).0[0].permission.is_none());
+        // A question, with its options.
+        let question = envelope(
+            "deepseek",
+            "",
+            json!({ "kind": "ask", "session": session, "id": "dsh-2", "questions": [{ "question": "Which color?", "header": "Color", "multiSelect": false, "options": [{ "label": "Red" }, { "label": "Blue", "description": "cool" }] }] }),
+        );
+        assert!(waits(&question));
+        feed(&mut tracker, &question, OFF);
+        let s = &snap(&mut tracker, NOW, false).0[0];
+        let permission = s.permission.as_ref().unwrap();
+        assert!(permission.asks_questions());
+        assert_eq!(permission.questions[0].question, "Which color?");
+        assert_eq!(permission.questions[0].options.len(), 2);
+        send(
+            &mut tracker,
+            json!({ "kind": "permissionReplied", "id": "dsh-2" }),
+            ON,
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "reply", "text": "All pass." }),
+            ON,
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "status", "status": "idle" }),
+            ON,
+        );
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(listed[0].phase, SessionPhase::Finished);
+        assert_eq!(listed[0].last_text.as_deref(), Some("All pass."));
+        assert!(waits(&envelope(
+            "deepseek",
+            "",
+            json!({ "kind": "listen" })
+        )));
+        assert!(!waits(&envelope(
+            "deepseek",
+            "",
+            json!({ "kind": "client", "session": session, "client": "desktop" })
+        )));
+        assert!(
+            Provider::Deepseek.reports_through_plugin()
+                && Provider::Deepseek.answers_permissions()
+                && Provider::Deepseek.plugin_waits_for_answers()
+                && Provider::Deepseek.installs_hooks()
+        );
+        assert_eq!(Provider::from_key("deepseek"), Some(Provider::Deepseek));
+        assert_eq!(command_name(Provider::Deepseek), Some("dsh"));
+        assert!(!starts_with_prompt(Provider::Deepseek));
+        assert!(start_arguments(Provider::Deepseek, "fix it").is_empty());
+        assert_eq!(name(Provider::Deepseek, "bash"), "Bash");
+        assert_eq!(name(Provider::Deepseek, "apply_patch"), "Edit");
+        assert_eq!(name(Provider::Deepseek, "subagent"), "Task");
+        assert_eq!(Provider::HOOK_AGENTS.last(), Some(&Provider::Deepseek));
+        send(&mut tracker, json!({ "kind": "deleted" }), ON);
+        assert!(snap(&mut tracker, NOW, true).0.is_empty());
+    }
+
+    #[test]
     fn an_amp_thread_is_told_by_its_plugin() {
         let mut tracker = Tracker::default();
         let thread = "T-019a7c1e-5b0d-7d3a-9f1e-2c4b8a6d0e11";
@@ -6598,7 +6837,7 @@ mod tests {
         assert_eq!(name(Provider::Amp, "edit_file"), "Edit");
         assert_eq!(name(Provider::Amp, "create_file"), "Write");
         assert_eq!(name(Provider::Amp, "Read"), "Read");
-        assert_eq!(Provider::HOOK_AGENTS.last(), Some(&Provider::Amp));
+        assert!(Provider::HOOK_AGENTS.contains(&Provider::Amp));
         assert!(Provider::Amp.installs_hooks());
         send(&mut tracker, json!({ "kind": "deleted" }), ON);
         assert!(snap(&mut tracker, NOW, true).0.is_empty());
