@@ -175,6 +175,7 @@ extension AgentHookInstaller {
         case .kiro: return (AgentKiro.hooks(home: home, bundle: bundle), true)
         case .openclaw: return (AgentOpenClaw.entry(folder: AgentOpenClaw.folder(home: home), bundle: bundle), true)
         case .amp: return (AgentAmp.plugin(home: home, bundle: bundle), true)
+        case .deepseek: return (AgentDeepSeek.plugin(home: home, bundle: bundle), true)
         // Cline and Goose get no hooks: the island reads their own session stores;
         // nor does Aider: the island reads what it keeps and shows (#241, #313, #314).
         case .claude, .codex, .cline, .goose, .aider, .custom: return nil

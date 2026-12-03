@@ -408,6 +408,11 @@ enum NotchClawdSprite {
             ampStrokes.forEach { put($0) }
             put(Stamp(x: 0, y: 0, rows: ampBody))
             codexArms(pose.arms).forEach { put($0) }
+        case .deepseek:
+            // The flukes go first, so a hat covers them; the fins are Clawd's arms.
+            put(deepseekFlukes)
+            put(Stamp(x: 0, y: 0, rows: deepseekBody))
+            arms(pose.arms).forEach { put($0) }
         }
         put(eyes(pose.eyes, column: 3))
         put(eyes(pose.eyes, column: 9))
@@ -460,6 +465,7 @@ enum NotchClawdSprite {
         // The terminal stands on its foot.
         case .aider: return [(4, true), (5, true), (7, false), (8, false)]
         case .amp: return [(3, true), (4, true), (8, false), (9, false)]
+        case .deepseek: return [(3, true), (4, true), (8, false), (9, false)]
         }
     }
 
@@ -700,6 +706,19 @@ enum NotchClawdSprite {
         ".cCCCCCCCCCc.",
         "...ccccccc...",
     ]
+    /// DeepSeek Harness's figure: its mark's whale, round in the body and
+    /// rising at the back to the flukes of its tail.
+    static let deepseekBody = [
+        "..CCCCCCCC...",
+        ".CCCCCCCCCCC.",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        ".cCCCCCCCCCc.",
+        "..ccccccccc..",
+    ]
+    private static let deepseekFlukes = Stamp(x: 10, y: -3, rows: ["C..C", ".CC.", ".C.."])
     private static let ampStrokes = [Stamp(x: 7, y: -3, rows: ["AAAAAA", ".....A", "AAAA.A", "...A.A"])]
     private static let openclawFeelers = [Stamp(x: 1, y: -3, rows: ["A..", ".A.", "..c"]),
                                           Stamp(x: 9, y: -3, rows: ["..A", ".A.", "c.."])]
@@ -1301,7 +1320,7 @@ enum NotchClawdSprite {
             }
         case .hermes:
             if letter == "W" { return hermesWing }
-        case .vibe, .devin, .antigravity, .grok, .zcode, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider, .amp:
+        case .vibe, .devin, .antigravity, .grok, .zcode, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider, .amp, .deepseek:
             break
         case .clawd:
             break

@@ -501,6 +501,7 @@ struct NotchClaudeSessionStrings {
         case .goose: return agentHintGoose
         case .aider: return agentHintAider
         case .amp: return agentHintAmp
+        case .deepseek: return agentHintDeepSeek
         case .claude, .codex, .custom: return ""
         }
     }
@@ -883,6 +884,10 @@ extension NotchClaudeSessionStrings {
 
     var agentHintAmp: String {
         "A plugin of the island’s own in ~/.config/amp/plugins, for amp and the runners that serve your Amp threads. Threads show what runs and when Amp waits on you. Amp asks nothing by default; what your own rules or plugins ask is answered in Amp, where Open takes you. Replies go straight into the thread."
+    }
+
+    var agentHintDeepSeek: String {
+        "A plugin of the island’s own in ~/.dsh, loaded by one row in ~/.dsh/cordis.patch.yml next to your own, for dsh web, the DeepSeek Harness app, dsh headless and dsh acp. Sessions show what runs and when DeepSeek Harness waits on you. Allow, Deny and its questions are answered on the island or in its own window, whichever comes first, and replies go straight into the session. A change to the plugin reaches a dsh already running once it restarts."
     }
 
     var agentHintKiro: String {

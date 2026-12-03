@@ -218,6 +218,7 @@ enum AgentHookInstaller {
         // Aider keeps its caches and analytics in ~/.aider.
         case .aider: return home.appending(path: ".aider")
         case .amp: return AgentAmp.folder(home: home, environment: environment)
+        case .deepseek: return AgentDeepSeek.folder(home: home, environment: environment)
         case .codex:
             return environment["CODEX_HOME"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) }
                 ?? home.appending(path: ".codex")
@@ -244,6 +245,10 @@ enum AgentHookInstaller {
         }
         // OpenClaw's command can sit where Node's version manager put it; the folder its setup makes says it's there.
         if provider == .openclaw, exists(AgentOpenClaw.config(home: home).path) {
+            return true
+        }
+        // dsh can sit where Node's version manager put it, and its Desktop app carries its own; the home every dsh makes says it's here.
+        if provider == .deepseek, exists(AgentDeepSeek.folder(home: home).path) {
             return true
         }
         // Goose's app carries its own `goose`; the store either one keeps says Goose is here.
@@ -479,6 +484,8 @@ enum AgentHookInstaller {
             case .amp:
                 guard let data = try ClaudeHookInstaller.contents(url) else { return .missing }
                 return data == AgentAmp.file(socket: socket, bundle: bundle) ? .installed : .outdated
+            case .deepseek:
+                return try AgentDeepSeek.state(folder: url.deletingLastPathComponent(), socket: socket, bundle: bundle)
             case .vibe:
                 guard let text = try vibeText(url) else { return .missing }
                 if text.contains(vibeBlock(socket: socket, bundle: bundle)) { return .installed }
@@ -569,6 +576,8 @@ enum AgentHookInstaller {
             try writeOwn(piFile(socket: socket, bundle: bundle), to: url, bundle: bundle)
         case .amp:
             try writeOwn(AgentAmp.file(socket: socket, bundle: bundle), to: url, bundle: bundle)
+        case .deepseek:
+            try AgentDeepSeek.install(folder: url.deletingLastPathComponent(), socket: socket, bundle: bundle)
         case .vibe:
             if let text = try vibeText(url), vibeInline(text) { throw Failure.unreadable }
             try updateVibe(url) { vibeInstalling($0, socket: socket, bundle: bundle) }
@@ -642,6 +651,8 @@ enum AgentHookInstaller {
             try ClaudeHookInstaller.update(url) { antigravityRemoving(from: $0, bundle: bundle) }
         case .droid:
             try AgentDroid.remove(folder: url.deletingLastPathComponent(), bundle: bundle)
+        case .deepseek:
+            try AgentDeepSeek.remove(folder: url.deletingLastPathComponent(), bundle: bundle)
         case .openclaw:
             let folder = url.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             try AgentOpenClaw.remove(folder: folder, config: AgentOpenClaw.config(home: home), bundle: bundle)

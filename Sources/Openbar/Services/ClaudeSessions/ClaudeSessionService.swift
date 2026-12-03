@@ -823,7 +823,8 @@ final class ClaudeSessionService: ObservableObject {
                 // wait for the answer; the other agents ask in their own terminal.
                 let provider = hookAgents.entry(id)?.provider
                 let vibe = provider == .vibe, zcode = provider == .zcode, qwen = provider == .qwen || provider == .kiro
-                if vibe || zcode || qwen {
+                let deepseek = provider == .deepseek
+                if vibe || zcode || qwen || deepseek {
                     // A question is answered or skipped, never allowed; answers go only to a question.
                     switch decision {
                     case .allow, .allowAlways, .approvePlan: if current.asksQuestions { return }
@@ -833,6 +834,7 @@ final class ClaudeSessionService: ObservableObject {
                 }
                 guard let asked = agentPending[request], asked.session == id,
                       let reply = vibe ? AgentHookMessage.vibeReply(decision, questions: current.questions)
+                        : deepseek ? AgentDeepSeek.reply(decision, questions: current.questions)
                         : zcode ? AgentHookMessage.zcodeReply(decision, input: agentInputs[request])
                         : provider == .kiro ? AgentKiro.reply(decision)
                         : qwen ? AgentQwen.reply(decision)
@@ -2040,6 +2042,7 @@ final class ClaudeSessionService: ObservableObject {
         } else if let asked = decoded.permission, let reason = SessionAutoMode.shared.settings.passes(decoded.provider, autoMode: false),
            let permission = Self.allowable(decoded.events, request: asked.request),
            let reply = decoded.provider == .vibe ? AgentHookMessage.vibeReply(.allow)
+            : decoded.provider == .deepseek ? AgentDeepSeek.reply(.allow)
             : decoded.provider == .zcode ? AgentHookMessage.zcodeReply(.allow)
             : decoded.provider == .qwen ? AgentQwen.reply(.allow)
             : decoded.provider == .kiro ? AgentKiro.reply(.allow) : AgentHookMessage.opencodeReply(.allow) {
@@ -2490,6 +2493,18 @@ final class ClaudeSessionService: ObservableObject {
                 let opened = ClaudeDesktop.open(session)
                 DispatchQueue.main.async { completion(opened ? .opened : .missing) }
             }
+        }
+        if session.provider == .deepseek {
+            // `dsh web` shows its sessions on its own page in the browser; the
+            // Desktop app and a terminal come forward as any app's (#321).
+            queue.async { [self] in
+                let page = hookAgents.entry(session.id).flatMap { AgentDeepSeek.page(client: $0.client) }
+                DispatchQueue.main.async { [self] in
+                    guard let page else { return openHostFocus(session, completion: completion) }
+                    completion(NSWorkspace.shared.open(page) ? .opened : .missing)
+                }
+            }
+            return
         }
         if session.provider == .kimi, session.served {
             // `kimi web` shows it in the browser, at its own page; the Kimi

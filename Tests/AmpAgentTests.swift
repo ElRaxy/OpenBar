@@ -154,7 +154,7 @@ enum AmpAgentTests {
                      && !AgentHookInstaller.isPresent(.amp, home: home, path: nil, isExecutable: { _ in false },
                                                       exists: { _ in true }),
                      "found by its command where its installer puts it, once Amp ran")
-        suite.expect(ClaudeSessionProvider.amp.displayName == "Amp" && ClaudeSessionProvider.hookAgents.last == .amp
+        suite.expect(ClaudeSessionProvider.amp.displayName == "Amp" && ClaudeSessionProvider.hookAgents.contains(.amp)
                      && ClaudeSessionProvider.installedAgents.contains(.amp)
                      && AgentCLI.command(.amp) == "amp" && !AgentCLI.startsWithPrompt(.amp)
                      && AgentCLI.startArguments(.amp, prompt: "go").isEmpty
@@ -162,7 +162,7 @@ enum AmpAgentTests {
                      && AgentHookTools.name(.amp, "shell_command") == "Bash" && AgentHookTools.name(.amp, "Bash") == "Bash"
                      && AgentHookTools.name(.amp, "create_file") == "Write" && AgentHookTools.name(.amp, "apply_patch") == "Edit"
                      && AgentHookTools.name(.amp, "Read") == "Read" && AgentHookTools.name(.amp, "read_web_page") == "WebFetch",
-                     "named, listed last, started in its terminal UI, drawn as itself, its tools named as Claude Code's")
+                     "named, listed, started in its terminal UI, drawn as itself, its tools named as Claude Code's")
         suite.expect(NotchClaudeSessionsSupport.agentKey(.amp) == DefaultsKey.notchSessionsAgentAmp,
                      "it has its own switch")
         let text = FeatureStrings.notchClaudeSessions(.enUS)

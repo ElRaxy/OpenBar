@@ -1014,6 +1014,7 @@ enum AgentCLI {
         case .goose: return "goose"
         case .aider: return "aider"
         case .amp: return "amp"
+        case .deepseek: return "dsh"
         case .claude, .codex, .custom: return nil
         }
     }
@@ -1023,9 +1024,11 @@ enum AgentCLI {
     /// asking anything), so it is found and connected but not offered there.
     /// Kimi Code's takes none either (`--prompt` runs headless too), nor
     /// Aider's (`--message` sends it and quits), nor Amp's (`-x` runs
-    /// headless; a prompt on its input leaves no terminal).
+    /// headless; a prompt on its input leaves no terminal), nor DeepSeek
+    /// Harness's, which has no terminal UI (`dsh headless` answers one task
+    /// and quits; `dsh web` serves its page).
     static func startsWithPrompt(_ provider: ClaudeSessionProvider) -> Bool {
-        provider != .zcode && provider != .kimi && provider != .aider && provider != .amp
+        provider != .zcode && provider != .kimi && provider != .aider && provider != .amp && provider != .deepseek
     }
 
     /// The command on the person's `PATH`, then where its installers put it.
@@ -1066,7 +1069,7 @@ enum AgentCLI {
         case .openclaw: return ["tui", "--message", prompt]
         // `goose run -s` stays in its terminal UI once the first turn is done.
         case .goose: return ["run", "-s", "-t", prompt]
-        case .zcode, .kimi, .aider, .amp, .claude, .codex, .custom: return []
+        case .zcode, .kimi, .aider, .amp, .deepseek, .claude, .codex, .custom: return []
         }
     }
 }

@@ -272,8 +272,9 @@ struct NotchClaudeSessionDetailView: View {
             .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
         .buttonStyle(NotchButtonStyle(cornerRadius: 9))
-        .disabled(session.host == .unknown)
+        .disabled(session.host == .unknown && session.page == nil)
         .help(detachedLine != nil ? text.detachedHelp(session.host.multiplexer ?? "tmux")
+              : session.page != nil ? text.openIn("browser")
               : session.host.displayName.map(text.openIn) ?? text.open)
         .animation(.easeOut(duration: 0.15), value: detachedLine)
     }

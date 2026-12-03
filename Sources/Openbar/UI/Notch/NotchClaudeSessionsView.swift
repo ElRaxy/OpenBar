@@ -484,6 +484,7 @@ extension ClaudeSessionProvider {
         case .goose: return Color(red: 0.80, green: 0.93, blue: 0.29)
         case .aider: return Color(red: 0.0, green: 1.0, blue: 0.61)
         case .amp: return Color(red: 0.96, green: 0.42, blue: 0.33)
+        case .deepseek: return Color(red: 0.30, green: 0.42, blue: 1.0)
         default: return Color(red: 0.80, green: 0.82, blue: 0.90)
         }
     }
