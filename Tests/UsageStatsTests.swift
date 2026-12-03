@@ -4,7 +4,8 @@
 import Foundation
 
 /// The anonymous daily usage ping (#333): what it sends, when, and that it
-/// sends nothing while switched off, under DO_NOT_TRACK or in a Developer build.
+/// sends nothing while switched off, under DO_NOT_TRACK, on a test machine
+/// marked with ~/.openbar-no-stats, or in a Developer build.
 enum UsageStatsTests {
     static func run(_ suite: TestSuite) {
         suite.run("usage stats: payload fields") { payload(suite) }
@@ -92,6 +93,22 @@ enum UsageStatsTests {
                                                 environment: ["OPENBAR_STATS_URL": "http://127.0.0.1:1/"]),
                      "a Developer build never sends, even with an override")
         suite.expect(!UsageStatsSupport.allowed(enabled: true, developerBuild: false, environment: ["DO_NOT_TRACK": "1"]), "DNT")
+        suite.expect(!UsageStatsSupport.allowed(enabled: true, developerBuild: false, environment: [:], testMachine: true),
+                     "a marked test machine never sends")
+        let home = URL(fileURLWithPath: "/Users/tester")
+        suite.expect(UsageStatsSupport.isTestMachine(home: home) { $0 == "/Users/tester/.openbar-no-stats" },
+                     "the marker in the home folder")
+        suite.expect(!UsageStatsSupport.isTestMachine(home: home) { _ in false }, "no marker, a normal machine")
+        let real = FileManager.default.temporaryDirectory.appendingPathComponent("openbar-marker-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: real, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: real) }
+        let marker = real.appendingPathComponent(UsageStatsSupport.testMachineMarker)
+        suite.expect(!UsageStatsSupport.isTestMachine(home: real), "an empty home is no test machine")
+        try? FileManager.default.createDirectory(at: marker, withIntermediateDirectories: true)
+        suite.expect(!UsageStatsSupport.isTestMachine(home: real), "a folder by that name is not the marker")
+        try? FileManager.default.removeItem(at: marker)
+        FileManager.default.createFile(atPath: marker.path, contents: Data())
+        suite.expect(UsageStatsSupport.isTestMachine(home: real), "the marker file on disk")
         suite.expect(UsageStatsSupport.outcome(status: 204) == .delivered && UsageStatsSupport.outcome(status: 429) == .delivered
                      && UsageStatsSupport.outcome(status: 400) == .delivered, "stored, over the limit or refused end the day")
         suite.expect(UsageStatsSupport.outcome(status: 503) == .failed && UsageStatsSupport.outcome(status: nil) == .failed
@@ -283,6 +300,21 @@ enum UsageStatsTests {
                     suite.expect(defaults.object(forKey: DefaultsKey.usageStatsState) == nil, "\(name): nothing counted")
                 }
             }
+        }
+        withDefaults("testmachine") { defaults in
+            var marked = true
+            let store = UsageStatsStore(defaults: defaults, environment: [:], developerBuild: false,
+                                        testMachine: { marked })
+            store.note(sessions: [.init(id: "a", provider: "claude", terminal: nil)])
+            store.noteOpened("mixer")
+            let recorder = Recorder(status: 204)
+            let result = wait { await store.sendIfDue(atLaunch: true, context: context, transport: recorder.transport) }
+            suite.expect(result == nil && recorder.requests.isEmpty && store.installId == nil
+                         && defaults.object(forKey: DefaultsKey.usageStatsState) == nil,
+                         "a marked test machine counts nothing, makes no id and sends nothing")
+            marked = false
+            let unmarked = wait { await store.sendIfDue(atLaunch: true, context: context, transport: recorder.transport) }
+            suite.expect(unmarked == .delivered && recorder.requests.count == 1, "the marker is read again before each ping")
         }
     }
 

@@ -103,10 +103,25 @@ enum UsageStatsSupport {
         return nil
     }
 
-    /// Whether anything may be counted or sent. Developer builds never send,
-    /// not even to an override.
-    static func allowed(enabled: Bool, developerBuild: Bool, environment: [String: String]) -> Bool {
-        enabled && !developerBuild && !doNotTrack(environment)
+    /// A file in the home folder that marks a machine the team tests on: its
+    /// fresh installs would each count as a new user, so it never sends.
+    static let testMachineMarker = ".openbar-no-stats"
+
+    /// Only a file counts, not a folder of that name, as on Windows and Linux.
+    static func isTestMachine(home: URL, fileExists: (String) -> Bool = isFile) -> Bool {
+        fileExists(home.appendingPathComponent(testMachineMarker).path)
+    }
+
+    private static func isFile(_ path: String) -> Bool {
+        var folder: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &folder) && !folder.boolValue
+    }
+
+    /// Whether anything may be counted or sent. Developer builds and marked
+    /// test machines never send, not even to an override.
+    static func allowed(enabled: Bool, developerBuild: Bool, environment: [String: String],
+                        testMachine: Bool = false) -> Bool {
+        enabled && !developerBuild && !testMachine && !doNotTrack(environment)
     }
 
     /// A minute after launch the ping goes when the last one is 20 hours old,

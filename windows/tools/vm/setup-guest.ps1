@@ -41,5 +41,8 @@ reg add 'HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU' /v NoAutoReb
 reg add 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' /v HideFileExt /t REG_DWORD /d 0 /f | Out-Null
 reg add 'HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager' /v SubscribedContent-310093Enabled /t REG_DWORD /d 0 /f | Out-Null
 
+# A test machine: Openbar sends no usage ping from here (docs/PRIVACY.md).
+New-Item -ItemType File -Force -Path "$env:USERPROFILE\.openbar-no-stats" | Out-Null
+
 New-Item -ItemType File -Force -Path C:\vors-setup.done | Out-Null
 Stop-Transcript

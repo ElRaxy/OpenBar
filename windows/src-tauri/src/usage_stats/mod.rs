@@ -8,7 +8,8 @@
 //! the app and system versions, and counts of sessions per agent, terminals
 //! and island sections; docs/PRIVACY.md lists every field. Nothing is
 //! counted or sent with Share anonymous usage stats off, with
-//! `DO_NOT_TRACK=1`, or from a debug build. The id lives in settings.json
+//! `DO_NOT_TRACK=1`, on a test machine marked with `~/.openbar-no-stats`, or
+//! from a debug build. The id lives in settings.json
 //! (`statsInstallId`), the counts in `usage-stats.json` beside it.
 
 use std::collections::BTreeMap;
@@ -120,6 +121,14 @@ pub fn is_key(value: &str) -> bool {
 /// `DO_NOT_TRACK=1` (or true/yes) turns the ping off whatever the setting says.
 pub fn do_not_track(value: Option<&str>) -> bool {
     value.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+}
+
+/// A file in the home folder that marks a machine the team tests on: its
+/// fresh installs would each count as a new user, so it never sends.
+pub const TEST_MACHINE_MARKER: &str = ".openbar-no-stats";
+
+pub fn is_test_machine(home: Option<&Path>) -> bool {
+    home.is_some_and(|h| h.join(TEST_MACHINE_MARKER).is_file())
 }
 
 /// `OPENBAR_STATS_URL` for tests, the dashboard otherwise. An override that
@@ -642,8 +651,10 @@ fn save(path: Option<&Path>, state: &State) {
 
 static STORE: OnceLock<Store> = OnceLock::new();
 
+/// `DO_NOT_TRACK`, or a marked test machine.
 fn dnt() -> bool {
     do_not_track(std::env::var("DO_NOT_TRACK").ok().as_deref())
+        || is_test_machine(crate::hooks::installer::home_dir().as_deref())
 }
 
 /// At launch, before the preferences are applied: opens the counts and
