@@ -16,6 +16,8 @@ struct NotchClaudeSessionsView: View {
     @AppStorage(DefaultsKey.notchSessionsBuddies) private var buddies = true
     @AppStorage(DefaultsKey.notchSessionsGrouping) private var groupingRaw = NotchSessionGrouping.none.rawValue
     @AppStorage(DefaultsKey.notchSessionsCollapsedGroups) private var collapsedRaw = ""
+    @AppStorage(DefaultsKey.notchSessionsRecentEnabled) private var recentEnabled = true
+    @ObservedObject private var recent = NotchRecentModel.shared
 
     private var text: NotchClaudeSessionStrings { FeatureStrings.notchClaudeSessions(l10n.language) }
     private var grouping: NotchSessionGrouping { NotchSessionGrouping(rawValue: groupingRaw) ?? .none }
@@ -48,9 +50,14 @@ struct NotchClaudeSessionsView: View {
             } else if let focused {
                 NotchClaudeSessionDetailView(session: focused, size: size)
                     .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
+            } else if recentShown {
+                // Sessions that ended (#332), in place of the running ones.
+                NotchRecentPage(text: text)
+                    .notchBand(leading: { bandLeading }, trailing: { NotchRecentClearButton(text: text) })
+                    .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
             } else if service.sessions.isEmpty || (preview && service.listedSessions.isEmpty) {
                 NotchEmptyView(symbol: NotchModule.sessions.symbol, message: text.emptyTitle + "\n" + text.emptyDetail)
-                    .notchBand(trailing: { newSessionButton })
+                    .notchBand(leading: { if !preview { NotchRecentToggle(text: text) } }, trailing: { newSessionButton })
                     .preference(key: NotchSessionsListHeightKey.self, value: NotchSessionsListHeightKey.empty)
             } else {
                 list.transition(reduceMotion ? .opacity : .move(edge: .leading).combined(with: .opacity))
@@ -60,12 +67,24 @@ struct NotchClaudeSessionsView: View {
         .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86), value: dressing?.id)
         .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86), value: service.composingSession)
         .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.82), value: away.isShown)
+        .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86), value: recentShown)
+        .onAppear { if !preview { service.refreshRecent() } }
+        .onChange(of: recentEnabled) { _, on in
+            if !on { recent.open = false }
+            service.refreshRecent()
+        }
         .frame(width: size.width, height: size.height, alignment: .top)
         .environment(\.locale, l10n.language.formattingLocale())
-        .onChange(of: [focused?.id, dressing?.id, service.composingSession ? "new" : nil], initial: true) { _, _ in
+        .onChange(of: [focused?.id, dressing?.id, service.composingSession ? "new" : nil, recentShown ? "recent" : nil],
+                  initial: true) { _, _ in
             guard !preview else { return }
             if service.composingSession {
                 NotchSessionsHost.setPageLayer(inPanel: inPanel, close: { service.composingSession = false })
+                return
+            }
+            // Escape goes back from Recent to the running sessions.
+            if recentShown, focused == nil {
+                NotchSessionsHost.setPageLayer(inPanel: inPanel, close: { recent.open = false })
                 return
             }
             // Escape steps back from the wardrobe to the page, and from the
@@ -98,6 +117,18 @@ struct NotchClaudeSessionsView: View {
             // choose a session after the page appears.
             service.focus(nil)
             service.composingSession = false
+            recent.open = false
+        }
+    }
+
+    /// Recent shows in place of the list: asked for, on, and nothing else in front.
+    private var recentShown: Bool { recent.open && recentEnabled && !preview }
+
+    /// How the list is laid out, and the clock that turns to Recent (#233, #332).
+    private var bandLeading: some View {
+        HStack(spacing: 6) {
+            NotchSessionGroupingSwitch(text: text)
+            if !preview { NotchRecentToggle(text: text) }
         }
     }
 
@@ -135,7 +166,7 @@ struct NotchClaudeSessionsView: View {
         }
         // The open island shows every session, so the band leads with how
         // they're laid out rather than counting them again (#233).
-        .notchBand(leading: { NotchSessionGroupingSwitch(text: text) },
+        .notchBand(leading: { bandLeading },
                    trailing: { newSessionButton })
     }
 

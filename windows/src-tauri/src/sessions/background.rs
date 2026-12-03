@@ -748,11 +748,23 @@ mod platform {
     }
 
     pub fn codex_in_terminal(arguments: &[String], folder: Option<&str>) -> bool {
+        codex_in_terminal_with(arguments, folder, &[])
+    }
+
+    /// Codex in a console, with variables of its own (`CODEX_HOME`, #332).
+    pub fn codex_in_terminal_with(
+        arguments: &[String],
+        folder: Option<&str>,
+        variables: &[(String, String)],
+    ) -> bool {
         let Some(executable) = crate::agent_usage::codex_executable() else {
             return false;
         };
         let mut command = Command::new(executable);
-        command.args(arguments).creation_flags(CREATE_NEW_CONSOLE);
+        command
+            .args(arguments)
+            .envs(variables.iter().map(|(k, v)| (k, v)))
+            .creation_flags(CREATE_NEW_CONSOLE);
         if let Some(folder) = folder {
             command.current_dir(folder);
         }
@@ -1038,6 +1050,9 @@ mod platform {
     pub fn codex_in_terminal(_: &[String], _: Option<&str>) -> bool {
         false
     }
+    pub fn codex_in_terminal_with(_: &[String], _: Option<&str>, _: &[(String, String)]) -> bool {
+        false
+    }
     pub fn agent_in_terminal(_: &std::path::Path, _: &[String], _: Option<&str>) -> bool {
         false
     }
@@ -1050,7 +1065,8 @@ mod platform {
 }
 
 pub use platform::{
-    agent_in_terminal, claude, codex, codex_in_terminal, executable, in_terminal, reply, screen,
+    agent_in_terminal, claude, codex, codex_in_terminal, codex_in_terminal_with, executable,
+    in_terminal, reply, screen,
 };
 
 /// A model a new session can start with. `id` None keeps the agent's own

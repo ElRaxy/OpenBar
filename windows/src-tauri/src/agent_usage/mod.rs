@@ -57,7 +57,7 @@ mod parse;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod prices;
 mod pricing;
-mod profiles;
+pub(crate) mod profiles;
 mod store;
 mod summary;
 

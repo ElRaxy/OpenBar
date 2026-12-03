@@ -76,6 +76,9 @@ enum Waiting {
     /// A thread the island asked for, its first prompt, the effort it starts
     /// at, and who waits: None once Codex has it, else Codex's words.
     Started(Value, Vec<String>, Option<String>, Sender<Option<String>>),
+    /// An ended thread the island brings back from Recent (#332), the prompt
+    /// it goes on with, and who waits: None once Codex has it.
+    Revived(Value, Sender<Option<String>>),
     Other,
 }
 
@@ -137,7 +140,7 @@ impl Shared {
         self.outbox = None;
         // A start the daemon never answered failed.
         for (_, waiting) in self.waiting.drain() {
-            if let Waiting::Started(_, _, _, done) = waiting {
+            if let Waiting::Started(_, _, _, done) | Waiting::Revived(_, done) = waiting {
                 let _ = done.send(Some(String::new()));
             }
         }
@@ -423,6 +426,24 @@ impl CodexClient {
             "thread/start",
             thread_start_params(cwd, model),
             Waiting::Started(input, safe_commands, effort.map(str::to_owned), done),
+        );
+        Some(receiver)
+    }
+
+    /// Loads a thread that ended back into Codex's app server and goes on
+    /// with `prompt` (Recent, #332). No overrides: it runs as it did.
+    pub fn revive_thread(&self, thread: &str, prompt: &str) -> Option<Receiver<Option<String>>> {
+        let mut s = self.shared.lock().unwrap();
+        if !s.connected || prompt.trim().is_empty() {
+            return None;
+        }
+        let input = json!([{"type": "text", "text": prompt.trim(), "text_elements": []}]);
+        let (done, receiver) = channel();
+        let previews = s.state.previews;
+        s.call(
+            "thread/resume",
+            json!({"threadId": thread, "excludeTurns": !previews}),
+            Waiting::Revived(input, done),
         );
         Some(receiver)
     }
@@ -731,6 +752,34 @@ fn handle_at(text: &str, s: &mut Shared, now: Time) -> bool {
         (None, Some(id)) => {
             let waiting = id.as_i64().and_then(|id| s.waiting.remove(&id));
             let result = message.get("result").cloned().unwrap_or(Value::Null);
+            if let Some(Waiting::Revived(input, done)) = &waiting {
+                let thread = result.get("thread").filter(|t| t.is_object());
+                let id = thread
+                    .and_then(|t| t.get("id"))
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                if let (Some(thread), Some(id)) = (thread, id) {
+                    s.state.upsert_thread(thread);
+                    s.state
+                        .set_approval_policy(&id, result.get("approvalPolicy"));
+                    if let Some(t) = s.state.threads.get_mut(&id) {
+                        t.subscribed = true;
+                    }
+                    s.call(
+                        "turn/start",
+                        first_turn_params(&id, input, None),
+                        Waiting::Other,
+                    );
+                    let _ = done.send(None);
+                } else {
+                    let words = message
+                        .pointer("/error/message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    let _ = done.send(Some(words.to_owned()));
+                }
+                return true;
+            }
             if let Some(Waiting::Started(input, safe, effort, done)) = &waiting {
                 let thread = result.pointer("/thread/id").and_then(Value::as_str);
                 if let Some(thread) = thread {

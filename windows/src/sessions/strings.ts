@@ -484,6 +484,86 @@ export const S = {
     return t("windows.sessions.groupByAgent");
   },
   groupCount: (n: number) => tf("windows.sessions.groupCount", String(n)),
+  get recentShow() {
+    return t("windows.sessions.recentShow");
+  },
+  get recentBack() {
+    return t("windows.sessions.recentBack");
+  },
+  get recentSearch() {
+    return t("windows.sessions.recentSearch");
+  },
+  get recentResume() {
+    return t("windows.sessions.recentResume");
+  },
+  get recentBackground() {
+    return t("windows.sessions.recentBackground");
+  },
+  get recentFork() {
+    return t("windows.sessions.recentFork");
+  },
+  get recentFolder() {
+    return t("windows.sessions.recentFolder");
+  },
+  get recentCopy() {
+    return t("windows.sessions.recentCopy");
+  },
+  get recentCopied() {
+    return t("windows.sessions.recentCopied");
+  },
+  get recentHide() {
+    return t("windows.sessions.recentHide");
+  },
+  get recentHidden() {
+    return t("windows.sessions.recentHidden");
+  },
+  get recentUndo() {
+    return t("windows.sessions.recentUndo");
+  },
+  get recentClear() {
+    return t("windows.sessions.recentClear");
+  },
+  get recentEmptyTitle() {
+    return t("windows.sessions.recentEmptyTitle");
+  },
+  get recentEmptyDetail() {
+    return t("windows.sessions.recentEmptyDetail");
+  },
+  get recentNoMatches() {
+    return t("windows.sessions.recentNoMatches");
+  },
+  get recentFinished() {
+    return t("windows.sessions.recentFinished");
+  },
+  get recentStopped() {
+    return t("windows.sessions.recentStopped");
+  },
+  get recentLimit() {
+    return t("windows.sessions.recentLimit");
+  },
+  get recentWorktreeGone() {
+    return t("windows.sessions.recentWorktreeGone");
+  },
+  get recentRecreate() {
+    return t("windows.sessions.recentRecreate");
+  },
+  get recentMainFolder() {
+    return t("windows.sessions.recentMainFolder");
+  },
+  get recentFolderGone() {
+    return t("windows.sessions.recentFolderGone");
+  },
+  get recentFailed() {
+    return t("windows.sessions.recentFailed");
+  },
+  get recentMore() {
+    return t("windows.sessions.recentMore");
+  },
+  get recentAskPlaceholder() {
+    return t("windows.sessions.recentAskPlaceholder");
+  },
+  recentClearConfirm: (n: number) => tf("windows.sessions.recentClearConfirm", String(n)),
+  recentLimitResets: (when: string) => tf("windows.sessions.recentLimitResets", when),
   groupWaiting: (n: number) => tf("windows.sessions.groupWaiting", String(n)),
   get containerReplyNeedsTmux() {
     return t("windows.sessions.containerReplyNeedsTmux");

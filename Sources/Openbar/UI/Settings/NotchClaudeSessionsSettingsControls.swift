@@ -15,6 +15,8 @@ struct NotchClaudeSessionsSettingsControls: View {
     @AppStorage(DefaultsKey.notchSessionsProgressStyle) private var progressStyle = NotchSessionProgressStyle.ring.rawValue
     @AppStorage(DefaultsKey.notchSessionsGrouping) private var grouping = NotchSessionGrouping.none.rawValue
     @AppStorage(DefaultsKey.notchSessionsAwayCard) private var awayCard = true
+    @AppStorage(DefaultsKey.notchSessionsRecentEnabled) private var recentEnabled = true
+    @AppStorage(DefaultsKey.notchSessionsRecentDays) private var recentDays = RecentSessions.defaultDays
     @AppStorage(DefaultsKey.notchSessionsContextUse) private var contextUse = true
     @AppStorage(DefaultsKey.notchSessionsAwayMinutes) private var awayMinutes = 10
     @AppStorage(DefaultsKey.notchSessionsRemindPermission) private var remindPermission = false
@@ -133,6 +135,19 @@ struct NotchClaudeSessionsSettingsControls: View {
                 .frame(maxWidth: 200)
             }
             switchRow("gauge.with.needle", text.contextUse, caption: text.contextUseHint, isOn: $contextUse)
+            switchRow("clock.arrow.circlepath", text.recentSetting, caption: text.recentSettingHelp, isOn: $recentEnabled)
+            if recentEnabled {
+                SettingsRow(symbol: "calendar", title: text.recentDays) {
+                    Picker(text.recentDays, selection: $recentDays) {
+                        // A value set elsewhere stays in the list.
+                        ForEach(Array(Set(RecentSessions.dayChoices + [RecentSessions.clampDays(recentDays)])).sorted(), id: \.self) {
+                            Text(text.recentDaysValue($0)).tag($0)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 120)
+                }
+            }
             switchRow("moon.stars", text.awayCard, caption: text.awayCardHint, isOn: $awayCard)
             if awayCard {
                 SettingsRow(symbol: "timer", title: text.awayMinutes) {

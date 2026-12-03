@@ -30,7 +30,17 @@ import { T } from "./strings";
 import { Expander, Group, Page, Row, Select, SubRow, Toggle } from "./ui";
 
 /** Sections with their own switch on the Mac (notchTimerEnabled and so on). */
-const OWN_SWITCH: ModuleId[] = ["timer", "camera", "calendar", "notifications", "agents", "sessions", "watch", "rss", "weather"];
+const OWN_SWITCH: ModuleId[] = [
+  "timer",
+  "camera",
+  "calendar",
+  "notifications",
+  "agents",
+  "sessions",
+  "watch",
+  "rss",
+  "weather",
+];
 
 /** What the Windows island already has; the rest show "coming to Windows". */
 const ON_WINDOWS: ModuleId[] = [

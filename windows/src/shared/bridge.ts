@@ -19,6 +19,7 @@ import type {
   Snapshot,
 } from "../sessions/types";
 import type { MusicCommand, NowPlaying } from "../music/types";
+import type { RecentSession } from "../sessions/recent";
 import type { Access, Inbox, Item } from "../notifications/types";
 import type { DownloadSnapshot } from "../downloads/types";
 import type { MicrophoneSnapshot } from "../microphone/model";
@@ -275,6 +276,17 @@ export const bridge = {
       return listen<SessionEvent>("sessions://event", (e) => handler(e.payload));
     },
     acknowledge: (sessionId: string) => call("sessions_acknowledge", { sessionId }),
+    /** Sessions that ended in the last `days` days (#332). */
+    recent: (days: number) => call<RecentSession[]>("sessions_recent", { days }),
+    /** Brings one back; None once started, else why not (service.rs sessions_recent_resume). */
+    recentResume: (
+      key: string,
+      mode: "terminal" | "background" | "fork",
+      folder?: "recreate" | "root",
+      prompt?: string,
+    ) => call<string | null>("sessions_recent_resume", { key, mode, folder: folder ?? null, prompt: prompt ?? null }),
+    recentOpenFolder: (key: string) => call<boolean>("sessions_recent_open_folder", { key }),
+    recentCommand: (key: string) => call<string | null>("sessions_recent_command", { key }),
     /** The open session page (null for the list), so Codex keeps that thread joined. */
     focus: (sessionId: string | null) => call("sessions_focus", { sessionId }),
     /** A plan's allow can name the mode it is approved into. */

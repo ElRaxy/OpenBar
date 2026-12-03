@@ -971,6 +971,14 @@ enum DefaultsKey {
     static let notchSessionsContextUse = "notchSessionsContextUse"
     /// The Sessions list as one list or grouped by project or agent (#233).
     static let notchSessionsGrouping = "notchSessionsGrouping"
+    /// Recent (#332): sessions that ended, how many days back (1–90), and
+    /// what the person hid (keys, one per line) or cleared (before a time).
+    /// The hidden keys and the time belong to this Mac's sessions, so they
+    /// stay out of settings backups (not registered).
+    static let notchSessionsRecentEnabled = "notchSessionsRecentEnabled"
+    static let notchSessionsRecentDays = "notchSessionsRecentDays"
+    static let notchSessionsRecentHidden = "notchSessionsRecentHidden"
+    static let notchSessionsRecentClearedAt = "notchSessionsRecentClearedAt"
     /// Folded groups' keys, one a line (NotchSessionGroupStore).
     static let notchSessionsCollapsedGroups = "notchSessionsCollapsedGroups"
     /// A card of what sessions did, on return after the lock screen or a break.
@@ -1728,6 +1736,8 @@ enum Defaults {
         DefaultsKey.notchSessionsProgressStyle: "ring",
         DefaultsKey.notchSessionsContextUse: true,
         DefaultsKey.notchSessionsGrouping: "none",
+        DefaultsKey.notchSessionsRecentEnabled: true,
+        DefaultsKey.notchSessionsRecentDays: 14,
         DefaultsKey.notchSessionsCollapsedGroups: "",
         DefaultsKey.notchSessionsAwayCard: true,
         DefaultsKey.notchSessionsAwayMinutes: 10,

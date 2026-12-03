@@ -470,6 +470,67 @@ pub fn create(root: &str, name: &str) -> Result<String, String> {
     Err(said)
 }
 
+/// Makes again a worktree that was removed (#162), for a session Recent
+/// brings back (#332): on its branch when the branch is still there, else on
+/// a new one from `HEAD`. The folder the session works in, or what git said.
+pub fn recreate(cwd: &str, branch: Option<&str>) -> Result<String, String> {
+    let (Some(folder), Some(name)) = (worktree_folder(cwd), worktree_name(cwd)) else {
+        return Err(String::new());
+    };
+    let root = repository_of(cwd).trim_end_matches(['/', '\\']).to_owned();
+    if !Path::new(&root).is_dir() {
+        return Err(String::new());
+    }
+    let own = is_own(cwd);
+    if own {
+        exclude_own_folder(&root);
+    }
+    let branch = branch
+        .map(str::trim)
+        .filter(|b| !b.is_empty() && *b != "HEAD")
+        .map(str::to_owned)
+        .unwrap_or_else(|| {
+            let prefix = if own {
+                BRANCH_PREFIX
+            } else {
+                CLAUDE_BRANCH_PREFIX
+            };
+            format!("{prefix}{name}")
+        });
+    // git still lists a worktree whose folder is gone until it's pruned.
+    let _ = git(&["worktree", "prune"], &root, Duration::from_secs(30));
+    let known = git(
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("refs/heads/{branch}"),
+        ],
+        &root,
+        Duration::from_secs(10),
+    )
+    .is_some_and(|o| o.ok);
+    let folder = folder.replace('\\', "/");
+    let output = if known {
+        git(
+            &["worktree", "add", &folder, &branch],
+            &root,
+            Duration::from_secs(300),
+        )
+    } else {
+        git(
+            &["worktree", "add", "-b", &branch, &folder, "HEAD"],
+            &root,
+            Duration::from_secs(300),
+        )
+    };
+    match output {
+        Some(o) if o.ok => Ok(cwd.to_owned()),
+        Some(o) => Err(last_line(&o.error)),
+        None => Err(String::new()),
+    }
+}
+
 /// Keeps the island's folder out of `git status` without touching any file
 /// the repository shares.
 pub fn exclude_own_folder(root: &str) {
@@ -835,6 +896,20 @@ mod tests {
         let branches =
             text(git(&["branch", "--list", "openbar/*"], &real, QUICK)).unwrap_or_default();
         assert!(branches.contains("openbar/fix-login"));
+        // Recent brings the removed worktree back on its kept branch (#332),
+        // the folder inside it included.
+        assert_eq!(recreate(&deeper, None), Ok(deeper.clone()));
+        assert!(Path::new(&deeper).is_dir());
+        assert_eq!(branch(&path).as_deref(), Some("openbar/fix-login"));
+        assert!(
+            recreate(&deeper, None).is_err(),
+            "a worktree that's there isn't made twice"
+        );
+        // A Claude Code worktree whose branch went with it starts from HEAD.
+        let claude = format!("{real}/.claude/worktrees/promo");
+        assert_eq!(recreate(&claude, None), Ok(claude.clone()));
+        assert_eq!(branch(&claude).as_deref(), Some("worktree-promo"));
+        assert!(recreate("/not/a/worktree", None).is_err());
         assert_eq!(remove(&again, false), Removal::Done);
         assert_eq!(remove(&again, false), Removal::Done);
         assert_eq!(

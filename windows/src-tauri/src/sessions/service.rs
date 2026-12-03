@@ -5511,30 +5511,307 @@ pub async fn sessions_worktree_open(
 ) -> Result<bool, ()> {
     let service = service.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let Some(folder) = worktree_of(&service, &session_id) else {
+        worktree_of(&service, &session_id).is_some_and(|folder| open_folder(&folder))
+    })
+    .await
+    .map_err(|_| ())
+}
+
+/// Opens a folder in Explorer or the desktop's file manager.
+fn open_folder(folder: &str) -> bool {
+    if !std::path::Path::new(folder).is_dir() {
+        return false;
+    }
+    #[cfg(windows)]
+    {
+        std::process::Command::new("explorer.exe")
+            .arg(folder)
+            .spawn()
+            .is_ok()
+    }
+    #[cfg(target_os = "linux")]
+    {
+        crate::linux::files::open_folder(folder)
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        std::process::Command::new("open")
+            .arg(folder)
+            .spawn()
+            .is_ok()
+    }
+}
+
+// MARK: Recent (#332)
+
+/// Files Recent read, and the rows it last listed, which actions look up by key.
+static RECENT_CACHE: Mutex<Option<super::recent::Cache>> = Mutex::new(None);
+static RECENT_ROWS: Mutex<Vec<super::recent::Recent>> = Mutex::new(Vec::new());
+
+/// Codex's homes: the usual one and those saved for its accounts.
+fn recent_codex_homes(prefs: &Value) -> Vec<PathBuf> {
+    let mut homes: Vec<PathBuf> = super::codex::client::codex_home().into_iter().collect();
+    let saved = crate::agent_usage::profiles::decode(prefs.pointer("/island/agentsCodexProfiles"));
+    homes.extend(saved.into_iter().map(|p| PathBuf::from(p.directory)));
+    let mut seen = HashSet::new();
+    homes.retain(|h| seen.insert(super::accounts::canonical(h)));
+    homes
+}
+
+/// Sessions that ended in the last `days` days, newest first (#332).
+#[tauri::command]
+pub async fn sessions_recent(
+    service: tauri::State<'_, Shared>,
+    prefs: tauri::State<'_, crate::prefs::Prefs>,
+    days: Option<f64>,
+) -> Result<Vec<super::recent::Recent>, ()> {
+    let service = service.inner().clone();
+    let prefs = prefs.get();
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(user) = crate::hooks::installer::home_dir() else {
+            return vec![];
+        };
+        let (previews, live) = {
+            let inner = service.inner.lock().unwrap();
+            let live: HashSet<String> = inner.sessions.iter().map(|s| s.id.clone()).collect();
+            (inner.engine.policy().previews, live)
+        };
+        let claude = registry::homes(&user);
+        let codex = recent_codex_homes(&prefs);
+        let mut rows = {
+            let mut cache = RECENT_CACHE.lock().unwrap();
+            super::recent::scan(
+                &claude,
+                &codex,
+                super::recent::clamp_days(days),
+                previews,
+                &live,
+                cache.get_or_insert_with(Default::default),
+                SystemTime::now(),
+            )
+        };
+        // An account's name beside the row, only when more than one shows (#216).
+        let claude_homes: HashSet<String> = rows
+            .iter()
+            .filter(|r| r.provider == super::recent::Agent::Claude)
+            .map(|r| super::accounts::canonical(Path::new(&r.home)))
+            .collect();
+        if claude_homes.len() > 1 {
+            let accounts = super::accounts::current(&user);
+            for row in rows
+                .iter_mut()
+                .filter(|r| r.provider == super::recent::Agent::Claude)
+            {
+                row.account_label = Some(
+                    super::accounts::find(&row.home, &accounts)
+                        .map(|a| a.name.clone())
+                        .unwrap_or_else(|| super::accounts::name_for(Path::new(&row.home), &user)),
+                );
+            }
+        }
+        *RECENT_ROWS.lock().unwrap() = rows.clone();
+        rows
+    })
+    .await
+    .map_err(|_| ())
+}
+
+fn recent_row(key: &str) -> Option<super::recent::Recent> {
+    RECENT_ROWS
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|r| r.key == key)
+        .cloned()
+}
+
+/// The `CODEX_HOME` a Codex home needs; none for the usual one.
+fn codex_variable(home: &str) -> Option<(String, String)> {
+    let user = crate::hooks::installer::home_dir()?;
+    (!super::recent::is_usual_codex_home(Path::new(home), &user))
+        .then(|| ("CODEX_HOME".to_owned(), home.to_owned()))
+}
+
+/// Brings back a session Recent lists (#332): in the person's terminal, in
+/// the background, or as a fork. `folder` is "recreate" to make its removed
+/// worktree again, or "root" to go on in the repository's own folder. None
+/// once started, else "folderGone", "notTrusted", "needsPrompt",
+/// "codexNotStarted", "unavailable", "worktreeFailed[: what git said]" or
+/// the agent's own words.
+#[tauri::command]
+pub async fn sessions_recent_resume(
+    service: tauri::State<'_, Shared>,
+    key: String,
+    mode: String,
+    folder: Option<String>,
+    prompt: Option<String>,
+) -> Result<Option<String>, ()> {
+    use super::recent::{Agent, Mode};
+    let service = service.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (Some(row), Some(mode)) = (recent_row(&key), Mode::from_key(&mode)) else {
+            return Some("unavailable".to_owned());
+        };
+        let mut place = row.cwd.clone();
+        match folder.as_deref() {
+            Some("recreate") => {
+                if let Err(said) = super::worktree::recreate(&row.cwd, row.branch.as_deref()) {
+                    return Some(if said.is_empty() {
+                        "worktreeFailed".to_owned()
+                    } else {
+                        format!("worktreeFailed: {said}")
+                    });
+                }
+            }
+            Some("root") => place = super::worktree::repository_of(&row.cwd).to_owned(),
+            _ => {}
+        }
+        if !Path::new(&place).is_dir() {
+            return Some("folderGone".to_owned());
+        }
+        let failure = match (row.provider, mode) {
+            (Agent::Claude, Mode::Background) => {
+                let arguments = super::recent::arguments(
+                    Agent::Claude,
+                    &row.id,
+                    Mode::Background,
+                    None,
+                    prompt.as_deref(),
+                );
+                let output = self::background::claude(
+                    &arguments,
+                    Some(&row.home),
+                    Some(&place),
+                    Duration::from_secs(30),
+                );
+                let untrusted = output
+                    .as_ref()
+                    .is_some_and(|o| !o.ok && o.error.contains("not trusted"));
+                let failure = if untrusted {
+                    Some("notTrusted".to_owned())
+                } else {
+                    command_failure(output)
+                };
+                Service::list_background_jobs(&service, true);
+                failure
+            }
+            (Agent::Codex, Mode::Background) => {
+                if !row.can_background {
+                    return Some("unavailable".to_owned());
+                }
+                let prompt = prompt.unwrap_or_default();
+                if prompt.trim().is_empty() {
+                    return Some("needsPrompt".to_owned());
+                }
+                revive_codex(&service, &row.id, &prompt)
+            }
+            (Agent::Claude, mode) => {
+                // A fork of a session in its own worktree gets one of its own.
+                let root = super::worktree::repository_of(&row.cwd).to_owned();
+                let fork_worktree = (mode == Mode::Fork
+                    && super::worktree::worktree_name(&row.cwd).is_some()
+                    && Path::new(&root).is_dir())
+                .then(|| {
+                    let base = super::worktree::worktree_name(&row.cwd).unwrap_or_default();
+                    super::worktree::reserve_name(Some(&format!("{base}-fork")), "", &root)
+                });
+                if fork_worktree.is_some() {
+                    place = root;
+                }
+                let arguments = super::recent::arguments(
+                    Agent::Claude,
+                    &row.id,
+                    mode,
+                    fork_worktree.as_deref(),
+                    None,
+                );
+                (!self::background::in_terminal(&arguments, Some(&row.home), Some(&place)))
+                    .then(|| "unavailable".to_owned())
+            }
+            (Agent::Codex, mode) => {
+                let arguments = super::recent::arguments(Agent::Codex, &row.id, mode, None, None);
+                let variables: Vec<(String, String)> =
+                    codex_variable(&row.home).into_iter().collect();
+                (!self::background::codex_in_terminal_with(&arguments, Some(&place), &variables))
+                    .then(|| "unavailable".to_owned())
+            }
+        };
+        if failure.is_none() && mode != Mode::Fork {
+            RECENT_ROWS.lock().unwrap().retain(|r| r.key != key);
+        }
+        failure
+    })
+    .await
+    .map_err(|_| ())
+}
+
+/// Starts Codex's app server when it isn't running and waits for the island to join it.
+fn codex_ready(service: &Shared) -> Option<Arc<CodexClient>> {
+    let client = service.codex()?;
+    if !client.connected() {
+        let arguments = self::background::CODEX_DAEMON_START.map(str::to_owned);
+        let started = self::background::codex(&arguments, Duration::from_secs(30));
+        if !started.is_some_and(|o| o.ok) {
+            return None;
+        }
+        // The client looks for the daemon's socket every few seconds.
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while !client.connected() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
+    client.connected().then_some(client)
+}
+
+/// A Codex thread the island ran, loaded back into Codex's app server with a prompt.
+fn revive_codex(service: &Shared, thread: &str, prompt: &str) -> Option<String> {
+    let Some(client) = codex_ready(service) else {
+        return Some("codexNotStarted".to_owned());
+    };
+    let Some(answer) = client.revive_thread(thread, prompt) else {
+        return Some("codexNotStarted".to_owned());
+    };
+    match answer.recv_timeout(Duration::from_secs(30)) {
+        Ok(None) => None,
+        Ok(Some(words)) if !words.is_empty() => Some(words),
+        _ => Some("unavailable".to_owned()),
+    }
+}
+
+/// Opens the folder a session Recent lists worked in, or its repository's
+/// when its worktree is gone.
+#[tauri::command]
+pub async fn sessions_recent_open_folder(key: String) -> Result<bool, ()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(row) = recent_row(&key) else {
             return false;
         };
-        if !std::path::Path::new(&folder).is_dir() {
-            return false;
-        }
-        #[cfg(windows)]
-        {
-            std::process::Command::new("explorer.exe")
-                .arg(&folder)
-                .spawn()
-                .is_ok()
-        }
-        #[cfg(target_os = "linux")]
-        {
-            crate::linux::files::open_folder(&folder)
-        }
-        #[cfg(not(any(windows, target_os = "linux")))]
-        {
-            std::process::Command::new("open")
-                .arg(&folder)
-                .spawn()
-                .is_ok()
-        }
+        open_folder(&row.cwd) || open_folder(super::worktree::repository_of(&row.cwd))
+    })
+    .await
+    .map_err(|_| ())
+}
+
+/// The command that brings a session back by hand, for Copy.
+#[tauri::command]
+pub async fn sessions_recent_command(key: String) -> Result<Option<String>, ()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let row = recent_row(&key)?;
+        let user = crate::hooks::installer::home_dir()?;
+        let variable = match row.provider {
+            super::recent::Agent::Claude => {
+                self::background::config_variable(Some(&row.home), &user)
+                    .map(|v| (registry::CONFIG_VARIABLE.to_owned(), v))
+            }
+            super::recent::Agent::Codex => codex_variable(&row.home),
+        };
+        Some(super::recent::command_line(
+            row.provider,
+            &row.id,
+            &row.cwd,
+            variable.as_ref().map(|(k, v)| (k.as_str(), v.as_str())),
+            cfg!(windows),
+        ))
     })
     .await
     .map_err(|_| ())
@@ -5565,19 +5842,10 @@ fn start_codex(
     if prompt.trim().is_empty() {
         return Some("needsPrompt".to_owned());
     }
-    let client = service.codex()?;
-    if !client.connected() {
-        let arguments = self::background::CODEX_DAEMON_START.map(str::to_owned);
-        let started = self::background::codex(&arguments, Duration::from_secs(30));
-        if !started.is_some_and(|o| o.ok) {
-            return Some("codexNotStarted".to_owned());
-        }
-        // The client looks for the daemon's socket every few seconds.
-        let deadline = std::time::Instant::now() + Duration::from_secs(10);
-        while !client.connected() && std::time::Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(200));
-        }
-    }
+    service.codex()?;
+    let Some(client) = codex_ready(service) else {
+        return Some("codexNotStarted".to_owned());
+    };
     let Some(answer) = client.start_thread(folder, model, effort, prompt.trim(), safe_commands)
     else {
         return Some("codexNotStarted".to_owned());

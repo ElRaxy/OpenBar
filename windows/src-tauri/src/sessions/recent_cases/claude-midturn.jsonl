@@ -1,0 +1,2 @@
+{"type": "user", "cwd": "/repo/app", "entrypoint": "cli", "isSidechain": false, "gitBranch": "main", "timestamp": "2026-11-20T10:01:00.000Z", "sessionId": "S", "message": {"role": "user", "content": "run the tests"}}
+{"type": "assistant", "cwd": "/repo/app", "entrypoint": "cli", "isSidechain": false, "gitBranch": "main", "timestamp": "2026-11-20T10:02:00.000Z", "sessionId": "S", "message": {"role": "assistant", "stop_reason": "tool_use", "content": [{"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": {"command": "ls"}}]}}

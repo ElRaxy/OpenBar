@@ -14,6 +14,7 @@ import { type HookRow, linkCaption, summary } from "./hooks";
 import { openSettingsPage } from "./navigation";
 import { ProviderMark } from "../sessions/glyphs";
 import type { ClaudeAccountSetting, Grouping, ProgressStyle, SessionPrefs, SessionsPlacement } from "../shared/prefs";
+import { RECENT_DAYS } from "../shared/prefs";
 import { Eye, EyeOff, MinusCircle } from "lucide-react";
 
 import { invoke } from "@tauri-apps/api/core";
@@ -28,6 +29,11 @@ import { Button, Segmented, Status, SubRow, Toggle } from "./ui";
 
 /** Minutes without input the away card counts as a break (#215). */
 const AWAY_MINUTES = [5, 10, 15, 30, 60];
+
+/** Recent's days (#332), with a value set elsewhere kept in the list. */
+function recentDayChoices(current: number): number[] {
+  return [...new Set<number>([...RECENT_DAYS, current])].sort((a, b) => a - b);
+}
 import { T } from "./strings";
 import { SessionSounds } from "./SessionSounds";
 import { SessionReminders } from "./SessionReminders";
@@ -1040,6 +1046,22 @@ export function SessionsOptions() {
           onChange={(v) => set("grouping", v)}
         />
       </SubRow>
+      <SubRow title={T.sessions.recent} caption={T.sessions.recentCaption}>
+        <Toggle label={T.sessions.recent} checked={prefs.recentEnabled} onChange={(on) => set("recentEnabled", on)} />
+      </SubRow>
+      {prefs.recentEnabled ? (
+        <SubRow title={T.sessions.recentDays}>
+          <Select<string>
+            label={T.sessions.recentDays}
+            value={String(prefs.recentDays)}
+            options={recentDayChoices(prefs.recentDays).map((n) => ({
+              value: String(n),
+              label: T.sessions.recentDaysValue(n),
+            }))}
+            onChange={(v) => set("recentDays", Number(v))}
+          />
+        </SubRow>
+      ) : null}
       <SubRow title={T.sessions.progressStyle} caption={T.sessions.progressStyleCaption}>
         <Segmented<ProgressStyle>
           label={T.sessions.progressStyle}

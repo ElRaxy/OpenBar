@@ -219,12 +219,25 @@ struct NotchSessionFaceStack: View {
 /// The row's branch, cut in the middle, with the worktree's name when the
 /// branch doesn't carry it. The whole of it shows under the pointer.
 struct NotchSessionBranchChip: View {
-    let session: ClaudeSession
+    let branch: String?
+    let cwd: String
     var size: CGFloat = 10.5
     var maxWidth: CGFloat = 150
 
+    init(session: ClaudeSession, size: CGFloat = 10.5, maxWidth: CGFloat = 150) {
+        self.init(branch: session.branch, cwd: session.cwd, size: size, maxWidth: maxWidth)
+    }
+
+    /// For a session that isn't running, as Recent lists it (#332).
+    init(branch: String?, cwd: String, size: CGFloat = 10.5, maxWidth: CGFloat = 150) {
+        self.branch = branch
+        self.cwd = cwd
+        self.size = size
+        self.maxWidth = maxWidth
+    }
+
     var body: some View {
-        if let label = NotchSessionGroups.branchLabel(session) {
+        if let label = NotchSessionGroups.branchLabel(branch: branch, cwd: cwd) {
             HStack(spacing: 3) {
                 Image(systemName: label.inWorktree ? "folder" : "arrow.triangle.branch")
                     .font(.system(size: size - 1.5, weight: .semibold))

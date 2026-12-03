@@ -1,0 +1,521 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Recent (#332): ended sessions and what brings one back. Sizes are the Mac's points. */
+
+.r-page {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+}
+
+.r-list {
+  flex: 1;
+  min-height: 0;
+  padding-bottom: 40px;
+}
+
+/* The clock beside the grouping switch: its own pill, the same look. */
+.r-toggle {
+  margin-left: 6px;
+}
+
+/* ——— search ——— */
+.r-search {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 6px 0 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.42);
+  transition:
+    background-color 0.15s,
+    box-shadow 0.15s;
+}
+
+.r-search:focus-within {
+  background: rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.r-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.95);
+  font: inherit;
+  font-size: 11.5px;
+}
+
+.r-search input::placeholder {
+  color: rgba(255, 255, 255, 0.38);
+}
+
+.r-search-clear {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16);
+  color: rgba(255, 255, 255, 0.85);
+}
+
+/* ——— a row and its tray ——— */
+.r-card {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  transition: background-color 0.2s;
+}
+
+.r-card.is-open {
+  background: rgba(255, 255, 255, 0.085);
+}
+
+.r-row {
+  height: 44px;
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.r-card.is-open .r-row,
+.r-card.is-open .r-row:hover {
+  background: transparent;
+}
+
+.r-row:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.55);
+  outline-offset: -2px;
+}
+
+/* The agent's mark on a dim disc: an ended session has no Clawd at work. */
+.r-face {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.r-ending {
+  position: absolute;
+  right: -3px;
+  bottom: -2px;
+  width: 14px;
+  height: 14px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #000;
+  box-shadow: 0 0 0 1.5px rgb(14, 14, 14);
+}
+
+.r-stop {
+  width: 6px;
+  height: 6px;
+  border-radius: 1.5px;
+}
+
+.r-ago {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.42);
+  white-space: nowrap;
+}
+
+.r-gone-mark {
+  flex: none;
+  color: #ffc747;
+}
+
+.r-row.is-gone .s-branch-chip {
+  text-decoration: line-through;
+  text-decoration-color: rgba(255, 255, 255, 0.3);
+}
+
+/* ▶: quiet until the pointer comes, then the brand's light disc. */
+.r-resume {
+  flex: none;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  transition:
+    background-color 0.16s,
+    color 0.16s,
+    transform 0.16s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+
+.r-resume:hover:not(:disabled),
+.r-row:focus-visible .r-resume {
+  background: #f2f2f3;
+  color: #111113;
+  transform: scale(1.08);
+}
+
+.r-resume:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.r-resume:disabled {
+  cursor: default;
+}
+
+.r-resume:disabled:not(.is-done) {
+  opacity: 0.6;
+}
+
+.r-resume.is-done {
+  background: #5cd685;
+  color: #0b1a10;
+  opacity: 1;
+}
+
+.r-resume.is-big {
+  width: auto;
+  height: 28px;
+  padding: 0 13px 0 11px;
+  background: #f2f2f3;
+  color: #111113;
+  font-size: 11.5px;
+  font-weight: 650;
+}
+
+.r-resume.is-big:hover:not(:disabled) {
+  transform: scale(1.04);
+}
+
+.r-resume-icon {
+  display: grid;
+  place-items: center;
+}
+
+/* A triangle looks centered a hair right of the middle. */
+.r-play {
+  transform: translateX(1px);
+}
+
+.r-spin {
+  animation: r-spin 0.8s linear infinite;
+}
+
+@keyframes r-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.r-tray {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px 10px 51px;
+}
+
+.r-tray-buttons {
+  display: flex;
+  gap: 5px;
+}
+
+.r-tray-button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 28px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(255, 255, 255, 0.82);
+  transition:
+    background-color 0.15s,
+    color 0.15s;
+}
+
+.r-tray-button:hover:not(:disabled),
+.r-tray-button:focus-visible {
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+
+.r-tray-button:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.55);
+  outline-offset: 1px;
+}
+
+.r-tray-button.is-done {
+  color: #5cd685;
+}
+
+.r-tray-button.is-quiet {
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.r-tray-caption {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.r-tray-caption.is-done {
+  color: #5cd685;
+}
+
+.r-tray.is-warning {
+  gap: 6px;
+  padding-left: 51px;
+}
+
+.r-warning {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  line-height: 1;
+  color: #ffc747;
+  white-space: nowrap;
+}
+
+.r-warning > svg {
+  flex: none;
+  display: block;
+}
+
+/* ——— Clear, Undo, nothing found ——— */
+/* "Clear 8": the bin's second press, coral as on the Mac. */
+.r-clear-ask {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 9px;
+  background: rgba(255, 117, 107, 0.16);
+  color: #ff756b;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.r-clear-ask > svg {
+  flex: none;
+  display: block;
+}
+
+.r-undo-wrap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 6px;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.r-undo {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 4px 0 11px;
+  border-radius: 999px;
+  background: rgba(32, 32, 34, 0.97);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+    0 8px 24px rgba(0, 0, 0, 0.55);
+  color: rgba(255, 255, 255, 0.75);
+  font-size: 11px;
+}
+
+.r-undo button {
+  height: 22px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font-weight: 600;
+  font-size: 11px;
+}
+
+.r-undo button:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.r-nomatch {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 28px 0;
+  color: rgba(255, 255, 255, 0.4);
+  font-size: 11px;
+}
+
+/* ——— the newest session, large ——— */
+.r-hero {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 10px;
+  padding: 12px 12px 12px 13px;
+  border-radius: 16px;
+  background:
+    radial-gradient(120% 160% at 0% 0%, color-mix(in srgb, var(--r-tint) 16%, transparent), transparent 55%),
+    rgba(255, 255, 255, 0.075);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
+.r-hero-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.r-hero-name {
+  font-size: 14px;
+  font-weight: 650;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.r-hero-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .r-card,
+  .r-resume,
+  .r-search,
+  .r-tray-button,
+  .r-pill {
+    transition: none;
+  }
+  .r-pill:active:not(:disabled) {
+    transform: none;
+  }
+  .r-resume:hover:not(:disabled),
+  .r-resume:active:not(:disabled),
+  .r-resume.is-big:hover:not(:disabled) {
+    transform: none;
+  }
+  .r-spin {
+    animation-duration: 1.6s;
+  }
+}
+
+/* The page Recent and the running sessions swap in (SessionsPage). */
+.r-page-enter {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.r-page-enter > .s-list,
+.r-page-enter > .r-page {
+  flex: 1;
+  min-height: 0;
+}
+
+.r-band {
+  display: inline-flex;
+  align-items: center;
+}
+
+.r-tray-caption.is-failed {
+  color: #ff756b;
+  white-space: normal;
+}
+
+.r-resume.is-failed {
+  background: rgba(255, 117, 107, 0.2);
+  color: #ff756b;
+}
+
+.r-resume.is-ready {
+  background: #f2f2f3;
+  color: #111113;
+}
+
+.r-ask {
+  gap: 8px;
+}
+
+.r-ask-field {
+  flex: 1;
+  min-width: 0;
+}
+
+/* A removed worktree or Codex's question, across the large card. */
+.r-hero-wide {
+  grid-column: 1 / -1;
+}
+
+.r-hero-wide .r-tray {
+  padding: 0;
+}
+
+/* Recreate and Main folder: the Mac's capsules (NotchRecentTray.pill). */
+.r-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  transition:
+    background-color 0.15s,
+    transform 0.2s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+
+.r-pill > svg {
+  flex: none;
+  display: block;
+}
+
+.r-pill:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.r-pill:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.r-pill:disabled {
+  opacity: 0.5;
+}
