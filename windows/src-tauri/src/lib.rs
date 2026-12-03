@@ -50,7 +50,6 @@ mod power_saver;
 mod prefs;
 mod recorder;
 mod rss;
-mod weather;
 mod scratchpad;
 mod session_lock;
 mod session_quiet;
@@ -70,6 +69,7 @@ mod updater;
 mod usage_stats;
 mod voice;
 mod watch;
+mod weather;
 
 use tauri::{Emitter, Manager, RunEvent};
 use tauri_plugin_global_shortcut::ShortcutState;
