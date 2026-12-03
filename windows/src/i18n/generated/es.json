@@ -595,7 +595,7 @@
     "saving": "Guardando…",
     "settingsCaption": "Guarda un archivo con versiones, estado de los hooks y registros para adjuntarlo a un informe de error.",
     "settingsTitle": "Diagnóstico",
-    "statsCaption": "Una vez al día envía un ID aleatorio, las versiones de la app y del sistema, y cuántas sesiones, terminales y secciones usaste. Nunca envía instrucciones, archivos ni nombres.",
+    "statsCaption": "Una vez al día envía un ID anónimo, las versiones de la app y del sistema, y cuántas sesiones, terminales y secciones usaste. Nunca envía instrucciones, archivos ni nombres.",
     "statsDetails": "Qué se envía",
     "statsTitle": "Compartir estadísticas de uso anónimas",
     "systemCaption": "Versión de Openbar, canal de actualizaciones, versión del sistema, tipo de CPU y pantallas",

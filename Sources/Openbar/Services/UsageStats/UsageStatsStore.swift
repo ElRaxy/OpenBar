@@ -17,16 +17,19 @@ final class UsageStatsStore {
     private let developerBuild: Bool
     /// Asked each time, so a marker made while the app runs stops the next ping.
     private let testMachine: () -> Bool
+    /// The computer's own id, hashed into the install id of a new install.
+    private let machineID: () -> String?
     private let now: () -> Date
     private let lock = NSLock()
     private var sending = false
 
     init(defaults: UserDefaults, environment: [String: String], developerBuild: Bool, testMachine: @escaping () -> Bool = { false },
-         now: @escaping () -> Date = Date.init) {
+         machineID: @escaping () -> String? = { nil }, now: @escaping () -> Date = Date.init) {
         self.defaults = defaults
         self.environment = environment
         self.developerBuild = developerBuild
         self.testMachine = testMachine
+        self.machineID = machineID
         self.now = now
     }
 
@@ -62,11 +65,12 @@ final class UsageStatsStore {
     }
 
     /// Switching stats off deletes the id and everything counted; switching
-    /// them on again starts with a new id.
+    /// them on again starts with a new id, through a new salt.
     func optOut() {
         lock.withLock {
             defaults.removeObject(forKey: DefaultsKey.usageStatsInstallId)
             defaults.removeObject(forKey: DefaultsKey.usageStatsState)
+            defaults.set(UUID().uuidString.lowercased(), forKey: DefaultsKey.usageStatsIdSalt)
         }
     }
 
@@ -91,7 +95,8 @@ final class UsageStatsStore {
             guard UsageStatsSupport.isDue(now: started, state: state, atLaunch: atLaunch) else { return nil }
             UsageStatsSupport.prune(&state, now: started)
             let id = defaults.string(forKey: DefaultsKey.usageStatsInstallId) ?? {
-                let fresh = UUID().uuidString.lowercased()
+                let salt = defaults.string(forKey: DefaultsKey.usageStatsIdSalt) ?? ""
+                let fresh = UsageStatsSupport.derivedID(machine: machineID(), salt: salt) ?? UUID().uuidString.lowercased()
                 defaults.set(fresh, forKey: DefaultsKey.usageStatsInstallId)
                 return fresh
             }()

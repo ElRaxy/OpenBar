@@ -8,9 +8,11 @@
 //! the app and system versions, and counts of sessions per agent, terminals
 //! and island sections; docs/PRIVACY.md lists every field. Nothing is
 //! counted or sent with Share anonymous usage stats off, with
-//! `DO_NOT_TRACK=1`, on a test machine marked with `~/.openbar-no-stats`, or
-//! from a debug build. The id lives in settings.json
-//! (`statsInstallId`), the counts in `usage-stats.json` beside it.
+//! `DO_NOT_TRACK=1`, on a test machine marked with `~/.openbar-no-stats` (or
+//! a Lima VM), or from a debug build. A new install's id is a one-way hash
+//! of the computer's own id, so every copy on one computer is one user. The
+//! id lives in settings.json (`statsInstallId`), the counts in
+//! `usage-stats.json` beside it.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -43,6 +45,9 @@ pub const MAX_BYTES: usize = 4_096;
 pub const MAX_COUNT: u32 = 100_000;
 /// The settings.json key of the id, and the setting itself.
 pub const ID_KEY: &str = "statsInstallId";
+/// Made new when stats are switched off, so switching them on again gives a
+/// new id on the same computer (see `derived_id`).
+pub const SALT_KEY: &str = "statsIdSalt";
 pub const SETTING: &str = "/island/shareUsageStats";
 /// Plain http is accepted only for these hosts: this PC, and the Mac as a
 /// QEMU or Lima test machine sees it.
@@ -129,6 +134,34 @@ pub const TEST_MACHINE_MARKER: &str = ".openbar-no-stats";
 
 pub fn is_test_machine(home: Option<&Path>) -> bool {
     home.is_some_and(|h| h.join(TEST_MACHINE_MARKER).is_file())
+}
+
+/// A Lima VM, which is where the Linux app is tested from a Mac: each new
+/// one has a new machine id, so it would count as a new user every time.
+/// Lima puts its guest agent and its cloud-init disk at these paths.
+pub fn is_lima_guest(root: &Path) -> bool {
+    root.join("usr/local/bin/lima-guestagent").is_file() || root.join("mnt/lima-cidata").is_dir()
+}
+
+/// The home folder of the account the app runs as, whatever `HOME` says: a
+/// test run with a made-up `HOME` still sees the account's marker.
+#[cfg(target_os = "linux")]
+fn account_home() -> Option<PathBuf> {
+    // SAFETY: getpwuid returns a pointer into static storage or null; the
+    // directory is copied out before anything else can call it again here.
+    unsafe {
+        let entry = libc::getpwuid(libc::getuid());
+        if entry.is_null() || (*entry).pw_dir.is_null() {
+            return None;
+        }
+        let dir = std::ffi::CStr::from_ptr((*entry).pw_dir).to_str().ok()?;
+        (!dir.is_empty()).then(|| PathBuf::from(dir))
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn account_home() -> Option<PathBuf> {
+    None
 }
 
 /// `OPENBAR_STATS_URL` for tests, the dashboard otherwise. An override that
@@ -507,17 +540,85 @@ pub fn setting_on(prefs: &Value) -> bool {
 pub fn new_id() -> Option<String> {
     let mut b = [0u8; 16];
     getrandom::fill(&mut b).ok()?;
-    b[6] = (b[6] & 0x0f) | 0x40;
+    Some(uuid(b, 4))
+}
+
+fn uuid(mut b: [u8; 16], version: u8) -> String {
+    b[6] = (b[6] & 0x0f) | (version << 4);
     b[8] = (b[8] & 0x3f) | 0x80;
     let h: String = b.iter().map(|x| format!("{x:02x}")).collect();
-    Some(format!(
+    format!(
         "{}-{}-{}-{}-{}",
         &h[..8],
         &h[8..12],
         &h[12..16],
         &h[16..20],
         &h[20..]
-    ))
+    )
+}
+
+/// The id a new install starts with, as on the Mac: a one-way hash of the
+/// computer's own id, so every copy of Openbar on one computer (a reinstall,
+/// a test copy with fresh settings) is one user on the dashboard, not a new
+/// one each time. The salt is empty until stats are switched off; then it is
+/// made new, so switching them on again gives a new id. A UUID (version 8),
+/// the shape the dashboard takes. None without a computer id.
+pub fn derived_id(machine: Option<&str>, salt: &str) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let machine = machine?.trim().to_ascii_lowercase();
+    if machine.is_empty() {
+        return None;
+    }
+    let digest = Sha256::digest(format!("openbar-stats-id-v1\n{machine}\n{salt}").as_bytes());
+    let mut b = [0u8; 16];
+    b.copy_from_slice(&digest[..16]);
+    Some(uuid(b, 8))
+}
+
+/// The computer's own id, which never leaves it: Windows' MachineGuid, or
+/// Linux's machine-id. Only its hash goes out, as the install id.
+#[cfg(windows)]
+fn machine_id() -> Option<String> {
+    use windows::Win32::System::Registry::{
+        HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RRF_SUBKEY_WOW6464KEY, RegGetValueW,
+    };
+    use windows::core::w;
+    let mut buffer = [0u16; 128];
+    let mut size = (buffer.len() * 2) as u32;
+    unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            w!("SOFTWARE\\Microsoft\\Cryptography"),
+            w!("MachineGuid"),
+            RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY,
+            None,
+            Some(buffer.as_mut_ptr().cast()),
+            Some(&mut size),
+        )
+    }
+    .ok()
+    .ok()?;
+    let len = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
+    Some(String::from_utf16_lossy(&buffer[..len]))
+}
+
+#[cfg(target_os = "linux")]
+fn machine_id() -> Option<String> {
+    ["/etc/machine-id", "/var/lib/dbus/machine-id"]
+        .iter()
+        .find_map(|path| usable_machine_id(&std::fs::read_to_string(path).ok()?))
+}
+
+/// An empty file, or systemd's `uninitialized` placeholder in an image not
+/// yet booted, names no computer: the next file is asked, then a random id.
+pub fn usable_machine_id(raw: &str) -> Option<String> {
+    let id = raw.trim();
+    (!id.is_empty() && !id.eq_ignore_ascii_case("uninitialized")).then(|| id.to_string())
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn machine_id() -> Option<String> {
+    None
 }
 
 fn now() -> f64 {
@@ -655,6 +756,8 @@ static STORE: OnceLock<Store> = OnceLock::new();
 fn dnt() -> bool {
     do_not_track(std::env::var("DO_NOT_TRACK").ok().as_deref())
         || is_test_machine(crate::hooks::installer::home_dir().as_deref())
+        || is_test_machine(account_home().as_deref())
+        || (cfg!(target_os = "linux") && is_lima_guest(Path::new("/")))
 }
 
 /// At launch, before the preferences are applied: opens the counts and
@@ -701,7 +804,8 @@ fn opt_out<R: Runtime>(app: &AppHandle<R>) {
     std::thread::spawn(move || {
         let prefs = app.state::<crate::prefs::Prefs>();
         if prefs.get().get(ID_KEY).is_some() {
-            let _ = prefs.set(&json!({ ID_KEY: null }));
+            // A new salt with it, so switching stats on again gives a new id.
+            let _ = prefs.set(&json!({ ID_KEY: null, SALT_KEY: new_id() }));
         }
     });
 }
@@ -749,7 +853,13 @@ fn check<R: Runtime>(app: &AppHandle<R>, at_launch: bool) {
         {
             return Some(id.to_string());
         }
-        let id = new_id()?;
+        let salt = prefs
+            .get()
+            .get(SALT_KEY)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let id = derived_id(machine_id().as_deref(), &salt).or_else(new_id)?;
         prefs.set(&json!({ ID_KEY: id })).ok()?;
         Some(id)
     };

@@ -595,7 +595,7 @@
     "saving": "Salvataggio…",
     "settingsCaption": "Salva un file con versioni, stato degli hook e log da allegare a una segnalazione di bug.",
     "settingsTitle": "Diagnostica",
-    "statsCaption": "Una volta al giorno invia un ID casuale, le versioni dell’app e del sistema e quante sessioni, terminali e sezioni hai usato. Prompt, file e nomi non vengono mai inviati.",
+    "statsCaption": "Una volta al giorno invia un ID anonimo, le versioni dell’app e del sistema e quante sessioni, terminali e sezioni hai usato. Prompt, file e nomi non vengono mai inviati.",
     "statsDetails": "Cosa viene inviato",
     "statsTitle": "Condividi statistiche d’uso anonime",
     "systemCaption": "Versione di Openbar, canale di aggiornamento, versione del sistema, tipo di CPU e schermi",

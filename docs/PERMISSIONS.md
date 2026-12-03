@@ -13,6 +13,7 @@ You can review or change every grant in System Settings, under Privacy and Secur
 | Speech Recognition | Yes | Turning a reply you speak to a session into text, on this Mac only |
 | Camera | Yes | The camera preview mirror, floating or inside the notch |
 | Calendars | Yes | Upcoming appointments in the notch |
+| Location | Yes | Weather for your current location, only when you choose it |
 | Bluetooth | Yes | Accessory battery levels in Monitor, optional accessory alerts in the notch and Bluetooth on sleep |
 | Files and Folders | Yes | Monitoring downloads in your Downloads folder, your browsers' download folders and folders you add |
 | Notifications | Yes | Keep awake, battery, Monitor and update alerts |
@@ -102,6 +103,10 @@ The color picker also uses this permission for Openbar's magnifier and keyboard 
 ## Calendars
 
 The optional notch calendar asks for access when you press its permission button. macOS calls this full calendar access; Openbar uses it only to read appointments and never modifies them. If access is denied, the calendar shows a System Settings shortcut while the rest of the notch remains available. Event content stays on this Mac.
+
+## Location
+
+The optional Weather section asks for your location only when you press Use my location in its settings. Openbar asks macOS for one position at about a kilometre's accuracy and uses it as the forecast's place; a city you search for needs no permission. If access is denied, pick a city instead. What the forecast request sends is in [PRIVACY.md](PRIVACY.md#network-connections), item 15.
 
 ## Bluetooth
 

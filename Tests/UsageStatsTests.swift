@@ -12,6 +12,7 @@ enum UsageStatsTests {
         suite.run("usage stats: schedule") { schedule(suite) }
         suite.run("usage stats: endpoint and gates") { gates(suite) }
         suite.run("usage stats: counting") { counting(suite) }
+        suite.run("usage stats: one id per computer") { machineIDs(suite) }
         suite.run("usage stats: terminals") { terminals(suite) }
         suite.run("usage stats: size cap") { sizeCap(suite) }
         suite.run("usage stats: store sends and settles") { store(suite) }
@@ -109,10 +110,73 @@ enum UsageStatsTests {
         try? FileManager.default.removeItem(at: marker)
         FileManager.default.createFile(atPath: marker.path, contents: Data())
         suite.expect(UsageStatsSupport.isTestMachine(home: real), "the marker file on disk")
+        let fake = URL(fileURLWithPath: "/tmp/fake-home")
+        suite.expect(UsageStatsSupport.isTestMachine(homes: [fake, home]) { $0 == "/Users/tester/.openbar-no-stats" },
+                     "a made-up home (CFFIXED_USER_HOME) still sees the account's marker")
+        suite.expect(!UsageStatsSupport.isTestMachine(homes: [fake, home]) { _ in false }
+                     && !UsageStatsSupport.isTestMachine(homes: []) { _ in true }, "no marker in any home, or no home")
+        var folder: ObjCBool = false
+        suite.expect(UsageStatsSupport.accountHome.map {
+            FileManager.default.fileExists(atPath: $0.path, isDirectory: &folder) && folder.boolValue
+        } == true, "the account's home is a real folder, whatever CFFIXED_USER_HOME says")
         suite.expect(UsageStatsSupport.outcome(status: 204) == .delivered && UsageStatsSupport.outcome(status: 429) == .delivered
                      && UsageStatsSupport.outcome(status: 400) == .delivered, "stored, over the limit or refused end the day")
         suite.expect(UsageStatsSupport.outcome(status: 503) == .failed && UsageStatsSupport.outcome(status: nil) == .failed
                      && UsageStatsSupport.outcome(status: 404) == .failed, "server or network trouble retries")
+    }
+
+    static func machineIDs(_ suite: TestSuite) {
+        let machine = "6A1B3C2D-0000-4E5F-8A9B-0123456789AB"
+        let id = UsageStatsSupport.derivedID(machine: machine, salt: "")
+        let shape = "^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        suite.expect(id?.range(of: shape, options: .regularExpression) != nil, "a version 8 UUID, the shape the dashboard takes")
+        suite.expect(id == UsageStatsSupport.derivedID(machine: machine.lowercased(), salt: "")
+                     && id == UsageStatsSupport.derivedID(machine: " \(machine)\n", salt: ""), "the same computer, the same id")
+        suite.expect(id?.lowercased().contains("6a1b3c2d") == false, "the computer's id can't be read from it")
+        // windows/src-tauri/src/usage_stats/tests.rs checks the same input: one hash on every platform.
+        suite.expect(id == "2beed96a-fed2-8bbd-95c5-331f6b4e75e6", "the same id as Windows and Linux make")
+        suite.expect(id != UsageStatsSupport.derivedID(machine: "6A1B3C2D-0000-4E5F-8A9B-0123456789AC", salt: ""),
+                     "another computer, another id")
+        suite.expect(id != UsageStatsSupport.derivedID(machine: machine, salt: "x"), "a new salt, a new id")
+        suite.expect(UsageStatsSupport.derivedID(machine: nil, salt: "") == nil
+                     && UsageStatsSupport.derivedID(machine: "  ", salt: "") == nil, "no computer id, nothing derived")
+        suite.expect(UsageStatsSupport.platformUUID?.isEmpty == false, "this Mac has a hardware id")
+
+        // Two installs on one computer (a reinstall, a test copy with fresh
+        // preferences) send the same id: one user on the dashboard.
+        var sent: [String] = []
+        for name in ["first-copy", "second-copy"] {
+            withDefaults(name) { defaults in
+                let store = UsageStatsStore(defaults: defaults, environment: [:], developerBuild: false,
+                                            machineID: { machine })
+                let recorder = Recorder(status: 204)
+                _ = wait { await store.sendIfDue(atLaunch: true, context: context, transport: recorder.transport) }
+                if let id = store.installId { sent.append(id) }
+            }
+        }
+        suite.expect(sent.count == 2 && sent[0] == sent[1] && sent[0] == id, "fresh preferences on one computer, one id")
+
+        withDefaults("kept") { defaults in
+            defaults.set("11111111-2222-4333-8444-555555555555", forKey: DefaultsKey.usageStatsInstallId)
+            let store = UsageStatsStore(defaults: defaults, environment: [:], developerBuild: false, machineID: { machine })
+            let recorder = Recorder(status: 204)
+            _ = wait { await store.sendIfDue(atLaunch: true, context: context, transport: recorder.transport) }
+            suite.expect(store.installId == "11111111-2222-4333-8444-555555555555",
+                         "an install that already has an id keeps it, so nobody counts twice")
+        }
+
+        withDefaults("rotate") { defaults in
+            let store = UsageStatsStore(defaults: defaults, environment: [:], developerBuild: false, machineID: { machine })
+            let recorder = Recorder(status: 204)
+            _ = wait { await store.sendIfDue(atLaunch: true, context: context, transport: recorder.transport) }
+            let first = store.installId
+            defaults.set(false, forKey: DefaultsKey.shareUsageStats)
+            store.optOut()
+            defaults.set(true, forKey: DefaultsKey.shareUsageStats)
+            _ = wait { await store.sendIfDue(atLaunch: true, context: context, transport: recorder.transport) }
+            suite.expect(first == id && store.installId != nil && store.installId != first,
+                         "switching stats off and on again gives a new id on the same computer")
+        }
     }
 
     static func counting(_ suite: TestSuite) {
@@ -322,6 +386,8 @@ enum UsageStatsTests {
         let keys = SettingsBackupSupport.exportKeys()
         suite.expect(!keys.contains(DefaultsKey.usageStatsInstallId), "a settings export leaves the install id out")
         suite.expect(!keys.contains(DefaultsKey.usageStatsState), "and the counters")
+        suite.expect(!keys.contains(DefaultsKey.usageStatsIdSalt)
+                     && SettingsBackupSupport.machineStateKeys.contains(DefaultsKey.usageStatsIdSalt), "and the id's salt")
         suite.expect(SettingsBackupSupport.machineStateKeys.contains(DefaultsKey.usageStatsInstallId), "listed as machine state")
         suite.expect(keys.contains(DefaultsKey.shareUsageStats), "the switch itself travels")
         suite.expect(Defaults.registeredDefaults[DefaultsKey.shareUsageStats] as? Bool == true, "on by default")

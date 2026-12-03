@@ -595,7 +595,7 @@
     "saving": "Ukladá sa…",
     "settingsCaption": "Uložte jeden súbor s verziami, stavom hookov a záznamami a priložte ho k hláseniu chyby.",
     "settingsTitle": "Diagnostika",
-    "statsCaption": "Raz denne odošle náhodné ID, verziu aplikácie a systému a počty použitých relácií, terminálov a sekcií. Prompty, súbory ani názvy sa nikdy neodosielajú.",
+    "statsCaption": "Raz denne odošle anonymné ID, verziu aplikácie a systému a počty použitých relácií, terminálov a sekcií. Prompty, súbory ani názvy sa nikdy neodosielajú.",
     "statsDetails": "Čo sa odosiela",
     "statsTitle": "Zdieľať anonymné štatistiky používania",
     "systemCaption": "Verzia Openbaru, kanál aktualizácií, verzia systému, typ procesora a displeje",
