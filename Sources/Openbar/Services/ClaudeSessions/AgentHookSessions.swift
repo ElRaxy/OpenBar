@@ -360,7 +360,7 @@ final class AgentHookSessions {
         if entry.provider == .cline, entry.client == AgentCline.extensionClient { session.editor = AgentCline.editorName(host) }
         if entry.provider == .kimi, entry.client == AgentKimi.vscodeClient { session.editor = AgentCline.editorName(host) }
         if entry.provider == .goose, entry.client == AgentGoose.editorClient { session.editor = AgentCline.editorName(host) }
-        if codebuddyIDE { session.editor = AgentCodeBuddy.ideName }
+        if codebuddyIDE { session.editor = AgentCodeBuddy.editorName(host) }
         session.served = kimiServed
         if entry.provider == .deepseek { session.page = AgentDeepSeek.page(client: entry.client) }
         if inAgent { session.waitingDiffs = entry.permission?.diffs ?? [] }

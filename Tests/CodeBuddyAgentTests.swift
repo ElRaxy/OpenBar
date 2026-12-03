@@ -360,12 +360,13 @@ enum CodeBuddyAgentTests {
     // MARK: IDE
 
     static func ide(_ suite: TestSuite) {
-        let client = "CodeBuddyIDE"
+        // The IDE's agent names the kind of editor it runs in.
+        let client = "VSCode"
         let tracker = AgentHookSessions()
         send(tracker, "SessionStart", client: client)
         send(tracker, "UserPromptSubmit", ["prompt": "go"], client: client)
         var listed = T.snapshot(tracker, host: .app("com.tencent.codebuddy")).sessions
-        suite.expect(listed[0].editor == AgentCodeBuddy.ideName && listed[0].phase == .generating,
+        suite.expect(listed[0].editor == "CodeBuddy" && listed[0].phase == .generating,
                      "the IDE's agent is listed, in its editor: \(listed[0].editor as Any)")
         let noted = AgentHookMessage.decode(envelope("Notification", note("AskUserQuestion"), client: client), now: now, policy: T.on)
         suite.expect(noted?.dialogTool == nil, "the IDE's question isn't read: the IDE asks it")

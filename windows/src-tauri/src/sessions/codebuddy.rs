@@ -50,8 +50,18 @@ pub const PLAN_TOOL: &str = tool_summary::PLAN_TOOL;
 /// What CodeBuddy Code's hooks name as their client; the IDE's agent names another.
 pub const CLI_CLIENT: &str = "CLI";
 
-/// What a session of the IDE's own agent is shown as running in.
-pub const IDE_NAME: &str = "CodeBuddy IDE";
+/// What a session of CodeBuddy's agent in an editor is shown as running in
+/// when the editor can't be told: the CodeBuddy IDE, or VS Code or a
+/// JetBrains IDE with CodeBuddy's plugin, all of which run the same hooks.
+pub const IDE_NAME: &str = "CodeBuddy";
+
+/// The editor a session of CodeBuddy's agent runs in, by its window's app.
+pub fn editor_name(host_name: Option<&str>) -> String {
+    match host_name {
+        Some(name) if !name.is_empty() => name.replace("Visual Studio Code", "VS Code"),
+        _ => IDE_NAME.to_owned(),
+    }
+}
 
 /// Whether CodeBuddy asks about the tool in its own dialog, never through the hook.
 pub fn asked_in_dialog(tool: &str) -> bool {

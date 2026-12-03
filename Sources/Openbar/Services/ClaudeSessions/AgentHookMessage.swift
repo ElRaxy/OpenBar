@@ -677,8 +677,9 @@ enum AgentHookMessage {
     // MARK: CodeBuddy
 
     /// CodeBuddy's hooks, in Claude Code's format with Claude Code's tools,
-    /// from CodeBuddy Code and the IDE's agent alike, which `client` tells
-    /// apart. A tool's permission hook runs before CodeBuddy Code's dialog
+    /// from CodeBuddy Code and its agent in an editor alike (the CodeBuddy
+    /// IDE, or CodeBuddy's VS Code and JetBrains plugins), which `client`
+    /// tells apart: `CLI`, or the editor's kind. A tool's permission hook runs before CodeBuddy Code's dialog
     /// shows and is held for the island; a question or a plan is only told
     /// by a `permission_prompt` note, and read from the transcript
     /// (`AgentCodeBuddy`). Its own tools' hooks come once they were answered.

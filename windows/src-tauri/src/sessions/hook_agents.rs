@@ -3790,8 +3790,9 @@ fn session(
                     .as_ref()
                     .is_some_and(super::qwen::answered_by_keys)));
     // CodeBuddy Code's tools through the hook the island holds; its
-    // questions, plans and tools once let go by keys in its dialog. The IDE's
-    // agent asks in its own window (#319).
+    // questions, plans and tools once let go by keys in its dialog. Its agent
+    // in an editor (the CodeBuddy IDE, its VS Code and JetBrains plugins)
+    // asks in the editor's own window (#319).
     let codebuddy_ide = entry.provider == Provider::Codebuddy
         && entry
             .client
@@ -3844,7 +3845,7 @@ fn session(
         || (entry.provider == Provider::Kimi && client == Some(super::kimi::VSCODE_CLIENT))
         || (entry.provider == Provider::Goose && client == Some(super::goose::EDITOR_CLIENT)))
     .then(|| super::cline::editor_name(place.host_name.as_deref()))
-    .or_else(|| codebuddy_ide.then(|| super::codebuddy::IDE_NAME.to_owned()));
+    .or_else(|| codebuddy_ide.then(|| super::codebuddy::editor_name(place.host_name.as_deref())));
     Session {
         id: id.to_owned(),
         provider: entry.provider,
@@ -6549,7 +6550,7 @@ mod tests {
         let mut tracker = Tracker::default();
         let ide = |hook: &str, extra: Value| {
             let mut extra = extra;
-            extra["client"] = json!("CodeBuddyIDE");
+            extra["client"] = json!("VSCode");
             codebuddy_event(hook, extra)
         };
         feed(

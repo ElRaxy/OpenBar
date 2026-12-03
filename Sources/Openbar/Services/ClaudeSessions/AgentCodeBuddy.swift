@@ -34,8 +34,18 @@ enum AgentCodeBuddy {
 
     /// The IDE, built on VS Code: its integrated terminal runs `codebuddy` too.
     static let ide = ClaudeIDE(bundle: "com.tencent.codebuddy", name: "CodeBuddy")
-    /// What a session of the IDE's own agent is shown as running in.
-    static let ideName = "CodeBuddy IDE"
+    /// What a session of CodeBuddy's agent in an editor is shown as running
+    /// in: the editor itself (the CodeBuddy IDE, or VS Code or a JetBrains
+    /// IDE with CodeBuddy's plugin), CodeBuddy when it can't be told.
+    static let ideName = "CodeBuddy"
+
+    static func editorName(_ host: ClaudeSessionHost) -> String {
+        switch host {
+        case .jetbrains(let bundle, let ide): return ClaudeJetBrains.name(bundle: bundle, ide: ide)
+        case .ide, .app: return AgentCline.editorName(host)
+        default: return ideName
+        }
+    }
 
     /// The model as CodeBuddy shows it: its "Auto" choice is named
     /// `default-model` in its hooks.
