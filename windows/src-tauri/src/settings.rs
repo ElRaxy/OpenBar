@@ -22,7 +22,7 @@ fn show<R: Runtime>(app: &AppHandle<R>) {
         let _ = window.set_focus();
         return;
     }
-    let _ = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("settings.html".into()))
+    let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("settings.html".into()))
         .title(format!(
             "Openbar — {}",
             crate::locale::text(app, "settings").trim_end_matches('…')
@@ -31,6 +31,9 @@ fn show<R: Runtime>(app: &AppHandle<R>) {
         .min_inner_size(720.0, 480.0)
         .center()
         .build();
+    if let Ok(window) = window {
+        set_taskbar_identity(&window);
+    }
 }
 
 #[tauri::command]
@@ -79,7 +82,7 @@ fn show_page<R: Runtime>(app: &AppHandle<R>, page: &str, section: Option<&str>) 
         let _ = window.set_focus();
         return;
     }
-    let _ = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("settings.html".into()))
+    let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("settings.html".into()))
         .initialization_script(format!(
             "if (!location.hash) location.hash = '#{page}'; {}",
             section
@@ -94,4 +97,46 @@ fn show_page<R: Runtime>(app: &AppHandle<R>, page: &str, section: Option<&str>) 
         .min_inner_size(720.0, 480.0)
         .center()
         .build();
+    if let Ok(window) = window {
+        set_taskbar_identity(&window);
+    }
+}
+
+fn set_taskbar_identity<R: Runtime>(window: &tauri::WebviewWindow<R>) {
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::PROPERTYKEY;
+        use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
+        use windows::Win32::System::Variant::VT_LPWSTR;
+        use windows::Win32::UI::Shell::PropertiesSystem::{
+            IPropertyStore, SHGetPropertyStoreForWindow,
+        };
+        use windows::Win32::UI::Shell::SHStrDupW;
+        use windows::core::{GUID, HSTRING};
+
+        const APP_ID: PROPERTYKEY = PROPERTYKEY {
+            fmtid: GUID::from_u128(0x9f4c2855_9f79_4b39_a8d0_e1d42de1d5f3),
+            pid: 5,
+        };
+        let settings = window.clone();
+        let _ = window.run_on_main_thread(move || {
+            // Group Settings with the desktop shortcut. The process keeps its
+            // sparse-package identity for Windows notification and calendar APIs.
+            let Ok(hwnd) = settings.hwnd() else { return };
+            let identifier = HSTRING::from(settings.app_handle().config().identifier.as_str());
+            let _ = unsafe {
+                (|| {
+                    let store: IPropertyStore = SHGetPropertyStoreForWindow(hwnd)?;
+                    let mut value = PROPVARIANT::default();
+                    let entry = &mut *value.Anonymous.Anonymous;
+                    entry.Anonymous.pwszVal = SHStrDupW(&identifier)?;
+                    entry.vt = VT_LPWSTR;
+                    store.SetValue(&APP_ID, &value)?;
+                    store.Commit()
+                })()
+            };
+        });
+    }
+    #[cfg(not(windows))]
+    let _ = window;
 }
