@@ -110,7 +110,7 @@ export function clockAt(at: number, now: number): string {
   const sameDay = new Date(now * 1000).toDateString() === date.toDateString();
   return new Intl.DateTimeFormat(formattingLocale(), {
     ...(sameDay ? {} : { weekday: "short" }),
-    hour: "2-digit",
+    hour: "numeric",
     minute: "2-digit",
   }).format(date);
 }

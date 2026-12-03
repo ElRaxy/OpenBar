@@ -1215,7 +1215,6 @@
   "windows.sessions.teamUnowned": "Nobody yet",
   "windows.sessions.teamSend": "Send",
   "windows.hooks.claudeTeamEvents": "Also hears agent teams: TeammateIdle, TaskCreated and TaskCompleted. Openbar lets each one through.",
-  "windows.sessions.recentTitle": "Recent",
   "windows.sessions.recentShow": "Recent sessions",
   "windows.sessions.recentBack": "Running sessions",
   "windows.sessions.recentSearch": "Search",
@@ -1231,7 +1230,7 @@
   "windows.sessions.recentClear": "Clear Recent",
   "windows.sessions.recentClearConfirm": "Clear %@",
   "windows.sessions.recentEmptyTitle": "Nothing recent",
-  "windows.sessions.recentEmptyDetail": "Sessions you end wait here.",
+  "windows.sessions.recentEmptyDetail": "Sessions show up here when they end.",
   "windows.sessions.recentNoMatches": "No matches",
   "windows.sessions.recentFinished": "Finished",
   "windows.sessions.recentStopped": "Stopped",
@@ -1244,9 +1243,9 @@
   "windows.sessions.recentFailed": "Didn't work",
   "windows.sessions.recentMore": "More",
   "windows.sessions.recentAskPlaceholder": "What should it do next?",
-  "windows.sessions.recentDays": "Recent sessions",
-  "windows.sessions.recentDaysHelp": "Sessions that ended, with Resume. Only Openbar hides or clears them; the agents' own files stay.",
-  "windows.sessions.recentDaysOff": "Off",
-  "windows.sessions.recentDaysCount": "%@ days",
-  "windows.sessions.recentDaysOne": "1 day"
+  "windows.settings.sessions.recent": "Recent sessions",
+  "windows.settings.sessions.recentCaption": "Sessions that ended, ready to resume. Hiding or clearing one never touches the agent's own files.",
+  "windows.settings.sessions.recentDays": "Keep for",
+  "windows.settings.sessions.recentDaysValue": "%@ days",
+  "windows.settings.sessions.recentDaysOne": "1 day"
 }

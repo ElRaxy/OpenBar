@@ -1085,6 +1085,17 @@ export const T = {
       return t("windows.settings.sessions.awayMinutes");
     },
     awayMinutesValue: (n: number) => tf("windows.settings.sessions.awayMinutesValue", n),
+    get recent() {
+      return t("windows.settings.sessions.recent");
+    },
+    get recentCaption() {
+      return t("windows.settings.sessions.recentCaption");
+    },
+    get recentDays() {
+      return t("windows.settings.sessions.recentDays");
+    },
+    recentDaysValue: (n: number) =>
+      n === 1 ? t("windows.settings.sessions.recentDaysOne") : tf("windows.settings.sessions.recentDaysValue", n),
     get reminders() {
       return t("windows.settings.sessions.reminders");
     },

@@ -55,3 +55,9 @@ export function demoRecent(): RecentSession[] {
     at(9 * d, "notes", { id: "n1", title: "Weekly summary", ending: "unknown" }),
   ];
 }
+
+/** Browser samples have no app behind them: the command a person would type. */
+export function demoCommand(session: RecentSession): string {
+  const quoted = `'${session.cwd.replaceAll("'", "''")}'`;
+  return `Set-Location -LiteralPath ${quoted}; ${session.provider === "claude" ? "claude --resume" : "codex resume"} ${session.id}`;
+}

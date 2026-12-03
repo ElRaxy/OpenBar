@@ -484,9 +484,6 @@ export const S = {
     return t("windows.sessions.groupByAgent");
   },
   groupCount: (n: number) => tf("windows.sessions.groupCount", String(n)),
-  get recentTitle() {
-    return t("windows.sessions.recentTitle");
-  },
   get recentShow() {
     return t("windows.sessions.recentShow");
   },

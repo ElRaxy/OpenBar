@@ -49,6 +49,7 @@ import {
 import { S } from "./strings";
 import { useSessions } from "./store";
 import { useNow } from "./useNow";
+import { demoCommand } from "./recentDemo";
 import { PROVIDER_NAMES, type Provider } from "./types";
 import "./recent.css";
 
@@ -105,12 +106,6 @@ export function useRecentFeed() {
 // ———————————————————————————————————————— actions
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-/** Browser samples (?recent) have no app behind them: the command a person would type. */
-function demoCommand(session: RecentSession): string {
-  const quoted = `'${session.cwd.replaceAll("'", "''")}'`;
-  return `Set-Location -LiteralPath ${quoted}; ${session.provider === "claude" ? "claude --resume" : "codex resume"} ${session.id}`;
-}
 
 /** What a press asks the app to do; null once done, else why not. */
 async function perform(
