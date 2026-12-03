@@ -502,6 +502,7 @@ struct NotchClaudeSessionStrings {
         case .aider: return agentHintAider
         case .amp: return agentHintAmp
         case .deepseek: return agentHintDeepSeek
+        case .codebuddy: return agentHintCodeBuddy
         case .claude, .codex, .custom: return ""
         }
     }
@@ -888,6 +889,10 @@ extension NotchClaudeSessionStrings {
 
     var agentHintDeepSeek: String {
         "A plugin of the island’s own in ~/.dsh, loaded by one row in ~/.dsh/cordis.patch.yml next to your own, for dsh web, the DeepSeek Harness app, dsh headless and dsh acp. Sessions show what runs and when DeepSeek Harness waits on you. Allow, Deny and its questions are answered on the island or in its own window, whichever comes first, and replies go straight into the session. A change to the plugin reaches a dsh already running once it restarts."
+    }
+
+    var agentHintCodeBuddy: String {
+        "Hooks in ~/.codebuddy/settings.json, next to your own, for codebuddy and the CodeBuddy IDE. Sessions show what runs and when CodeBuddy waits on you. Allow and Deny are answered on the island, which holds CodeBuddy Code’s request until you answer: press Open to answer in CodeBuddy instead. Its questions and plans are answered on the island too, by keys in iTerm2, tmux, zellij, WezTerm, kitty or Alacritty; replies are typed into its terminal. The IDE asks in its own window."
     }
 
     var agentHintKiro: String {

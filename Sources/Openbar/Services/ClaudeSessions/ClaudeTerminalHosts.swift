@@ -91,6 +91,7 @@ struct ClaudeIDE: Equatable, Identifiable {
         ClaudeIDE(bundle: "com.todesktop.230313mzl4w4u92", name: "Cursor"),
         ClaudeIDE(bundle: "com.exafunction.windsurf", name: "Windsurf"),
         ClaudeIDE(bundle: "com.vscodium", name: "VSCodium"),
+        AgentCodeBuddy.ide,
     ]
 
     static func find(_ bundle: String?) -> ClaudeIDE? { all.first { $0.bundle == bundle } }
@@ -237,9 +238,12 @@ enum ClaudeTyping {
     /// tool it may ask about next (#241). Goose's takes Return for Allow
     /// at its dialog too, so it gets one return as well (#313). So does
     /// Aider's, where a second Return takes the Yes its next question offers
-    /// first (#314).
+    /// first (#314). CodeBuddy Code's sends on the first return as well,
+    /// and a second one at its empty prompt would send the reply it
+    /// suggests next (#319).
     static func enterDelay(_ provider: ClaudeSessionProvider) -> Double? {
-        provider.reportsThroughHooks && provider != .qwen && provider != .cline && provider != .goose && provider != .aider ? 0.5 : nil
+        provider.reportsThroughHooks && provider != .qwen && provider != .cline && provider != .goose && provider != .aider
+            && provider != .codebuddy ? 0.5 : nil
     }
 
     /// Whether the session's terminal takes keys from the island as keys,

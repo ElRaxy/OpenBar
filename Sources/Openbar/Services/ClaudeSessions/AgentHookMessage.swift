@@ -96,6 +96,9 @@ enum AgentHookMessage {
         /// The reply a Factory Droid `Stop` names, read from its transcript
         /// with previews on (#242).
         var replyID: String? = nil
+        /// The question or plan a CodeBuddy note says its dialog asks, read
+        /// from the session's transcript by the service (#319).
+        var dialogTool: String? = nil
         let provider: ClaudeSessionProvider
         let pid: Int32
     }
@@ -114,6 +117,7 @@ enum AgentHookMessage {
             || AgentLogParser.contains(data, "\"deepseek\"")
             || AgentLogParser.contains(data, "\"proxy\"") || AgentLogParser.contains(data, "\"zcode\"")
             || AgentLogParser.contains(data, "\"qwen\"") || AgentLogParser.contains(data, "\"kiro\"")
+            || AgentLogParser.contains(data, "\"codebuddy\"")
         else { return false }
         guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let name = json[key] as? String, let provider = ClaudeSessionProvider(rawValue: name),
@@ -130,6 +134,8 @@ enum AgentHookMessage {
         }
         // So does Kiro CLI's: Kiro shows its dialog only once the hook answered nothing.
         if provider == .kiro { return json["hook"] as? String == "PermissionRequest" }
+        // So does CodeBuddy Code's: it asks in its dialog only once the hook answered nothing (#319).
+        if provider == .codebuddy { return json["hook"] as? String == "PermissionRequest" }
         guard provider.reportsThroughPlugin else { return false }
         // DeepSeek Harness's plugin holds its questions open too (#321).
         return kind == "listen" || (provider.pluginWaitsForAnswers && kind == "permission")
@@ -175,6 +181,7 @@ enum AgentHookMessage {
         case .droid: droid(hook, event, pid: pid, now: now, policy: policy, into: &decoded)
         case .kimi: kimi(hook, event, pid: pid, now: now, policy: policy, into: &decoded)
         case .kiro: kiro(hook, event, pid: pid, now: now, policy: policy, into: &decoded)
+        case .codebuddy: codebuddy(hook, event, pid: pid, now: now, policy: policy, into: &decoded)
         // Cline is read from its own store, never through a hook (#241).
         case .claude, .cline, .goose, .aider: return nil
         }
@@ -663,6 +670,82 @@ enum AgentHookMessage {
             decoded.qwen = .stopped
             let failed = (text(json, "hook_event_name") ?? hook) == "StopFailure"
             add(.stopped(lastText: policy.previews ? preview(json["last_assistant_message"]) : nil, failed: failed))
+        default: break
+        }
+    }
+
+    // MARK: CodeBuddy
+
+    /// CodeBuddy's hooks, in Claude Code's format with Claude Code's tools,
+    /// from CodeBuddy Code and the IDE's agent alike, which `client` tells
+    /// apart. A tool's permission hook runs before CodeBuddy Code's dialog
+    /// shows and is held for the island; a question or a plan is only told
+    /// by a `permission_prompt` note, and read from the transcript
+    /// (`AgentCodeBuddy`). Its own tools' hooks come once they were answered.
+    private static func codebuddy(_ hook: String, _ json: [String: Any], pid: Int32, now: Date,
+                                  policy: ClaudeContentPolicy, into decoded: inout Decoded) {
+        guard let session = text(json, "session_id") else { return }
+        let cwd = text(json, "cwd")
+        func add(_ kind: AgentHookEvent.Kind) {
+            decoded.events.append(AgentHookEvent(provider: .codebuddy, sessionID: session, pid: pid, cwd: cwd, date: now, kind: kind))
+        }
+        decoded.transcript = text(json, "transcript_path")
+        let client = text(json, "client")
+        if let client { add(.client(client)) }
+        let raw = json["tool_name"] as? String ?? ""
+        let input = arguments(json["tool_input"])
+        let call = text(json, "tool_use_id") ?? text(json, "call_id")
+        let inDialog = AgentCodeBuddy.askedInDialog.contains(raw)
+        let event = text(json, "hook_event_name") ?? hook
+        switch event {
+        case "SessionStart":
+            add(.started)
+            if let model = text(json, "model") { add(.model(AgentCodeBuddy.modelName(model))) }
+        case "SessionEnd":
+            add(.ended)
+        case "UserPromptSubmit":
+            guard let prompt = json["prompt"] as? String, !prompt.isEmpty else { return }
+            add(.prompt(policy.previews ? preview(prompt) : nil))
+            if let model = text(json, "model") { add(.model(AgentCodeBuddy.modelName(model))) }
+        case "PreToolUse":
+            // A question or a plan was answered already: its card went with it.
+            if inDialog { break }
+            var use = toolUse(raw, input: input, at: now, policy: policy)
+            if let call { use = ClaudeToolUse(id: call, name: use.name, summary: use.summary, started: now, inputKey: use.inputKey) }
+            add(.toolStarted(use))
+        case "PermissionRequest":
+            guard !inDialog else { break }
+            let request = UUID().uuidString
+            // Claude Code's tools: the request reads as Claude Code's, whatever the previews.
+            let full = ClaudeToolSummary.permissionDetail(name: raw, input: input)
+            let content = PermissionContent(full: full, complete: raw != "Bash" || (input["command"] as? String).map { !$0.isEmpty } == true,
+                                            originalLength: full.unicodeScalars.count)
+            let permission = ClaudePermission(
+                requestID: request, tool: raw.isEmpty ? "Tool" : raw,
+                summary: ClaudeToolSummary.summary(name: raw, input: input),
+                detail: content.preview, content: content, offersAlways: false, since: now,
+                inputKey: ClaudeToolSummary.inputKey(name: raw, input: input),
+                diffs: ClaudeFileDiffs.diffs(tool: raw, input: input, cwd: cwd))
+            decoded.permission = (session, request)
+            add(.heldPermission(permission))
+        case "PostToolUse", "PostToolUseFailure":
+            // The tool ran or failed: its request, if any, was answered, here or in CodeBuddy.
+            add(.permissionSettled(nil))
+            if inDialog { break }
+            add(.toolFinished(id: call, name: raw, inputKey: ClaudeToolSummary.inputKey(name: raw, input: input),
+                              failed: event == "PostToolUseFailure", started: nil))
+        case "Notification":
+            guard text(json, "notification_type") == "permission_prompt" else { break }
+            // CodeBuddy Code's own dialog is up: a question or plan the
+            // island reads from the transcript, or a tool's the island let
+            // go. The IDE's is answered in the IDE.
+            if let tool = AgentCodeBuddy.notedTool(text(json, "message")), AgentCodeBuddy.askedInDialog.contains(tool),
+               client == nil || client == AgentCodeBuddy.cliClient {
+                decoded.dialogTool = tool
+            }
+            add(.question)
+        case "Stop", "StopFailure":
+            add(.stopped(lastText: policy.previews ? preview(json["last_assistant_message"]) : nil, failed: event == "StopFailure"))
         default: break
         }
     }
