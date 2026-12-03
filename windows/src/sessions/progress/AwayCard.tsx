@@ -10,8 +10,9 @@ import { motion, useReducedMotion } from "motion/react";
 import { type CSSProperties, type ReactElement, useEffect } from "react";
 import { create } from "zustand";
 import { useLocale } from "../../i18n";
-import { useIsland } from "../../island/store";
+import { modulesOf, useIsland } from "../../island/store";
 import type { AwayLine, Outcome } from "../away";
+import { opensBySelf } from "../opensBySelf";
 import { CheckCircleFill, GaugeFill, HandFill } from "../glyphs";
 import { displayName, FINISHED_TINT, LIMITED_TINT, providerTint, WAITING_TINT } from "../format";
 import { SessionAvatar } from "../SessionAvatar";
@@ -44,11 +45,42 @@ export const CLOSE_AFTER = 15;
 
 const useClock = create<{ left: number; held: boolean }>(() => ({ left: CLOSE_AFTER, held: false }));
 
-/** Shows the card: the island opens on it, and closes again with it. */
+let unseen: ReturnType<typeof setTimeout> | undefined;
+
+/** Shows the card: the island opens on it, and closes again with it. Set not
+ *  to open by itself for the sessions (#382), a notice says the card is there
+ *  and a click on it, or on the island, shows it; unseen, it goes after the
+ *  time it would have stayed on screen. */
 export function presentAway(lines: AwayLine[], since: number) {
   useClock.setState({ left: CLOSE_AFTER, held: false });
   useSessions.setState({ away: { lines, since }, focused: null, composing: false, wardrobe: false });
-  useIsland.getState().open("sessions", { takeFocus: false });
+  clearTimeout(unseen);
+  const island = useIsland.getState();
+  if (opensBySelf()) {
+    island.open("sessions", { takeFocus: false });
+    return;
+  }
+  if (!modulesOf(island).includes("sessions")) return;
+  const sessions = useSessions.getState();
+  const changed = lines
+    .map((line) => sessions.snapshot.sessions.find((s) => s.id === line.id))
+    .filter((s): s is Session => s !== undefined);
+  island.showNotice({
+    id: `away:${since}`,
+    kind: "sessions",
+    title: S.awayTitle,
+    detail: changed.map((s) => displayName(s, sessions.names[s.id])).join(", "),
+    priority: 2,
+    duration: 6,
+    opens: "sessions",
+    icon: MoonStar,
+    // No onOpen: focusing even no session would take the card away.
+  });
+  unseen = setTimeout(() => {
+    const now = useIsland.getState();
+    if (useSessions.getState().away?.since !== since || (now.expanded && now.selected === "sessions")) return;
+    useSessions.setState({ away: null });
+  }, CLOSE_AFTER * 1000);
 }
 
 export function closeAway() {

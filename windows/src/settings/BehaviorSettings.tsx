@@ -11,6 +11,7 @@ import {
   Eye,
   Hand,
   Maximize,
+  Maximize2,
   Monitor,
   MousePointerClick,
   PanelTop,
@@ -34,6 +35,10 @@ export function BehaviorSettings() {
   const island = useSettings((s) => s.prefs.island);
   const set = useSettings((s) => s.island);
   const patch = useSettings((s) => s.patch);
+  const sessions = useSettings((s) => s.prefs.sessions);
+  const setSessions = useSettings((s) => s.sessions);
+  const sessionsInIsland =
+    island.shellMode !== "taskbar" && sessions.placement !== "tray" && sectionEnabled(island, "sessions");
   const hover = island.opening !== "click";
   const expands = island.opening === "hoverExpand" || island.opening === "hiddenUntilHover";
 
@@ -97,6 +102,18 @@ export function BehaviorSettings() {
               value={island.closeDelay}
               format={seconds}
               onChange={(v) => set("closeDelay", Math.round(v * 100) / 100)}
+            />
+          </Row>
+        ) : null}
+        {/* What opens the island by itself sits beside how it opens, so Click
+            to open can mean a click alone (#382). The same switch as on the
+            Sessions page; the taskbar widget keeps its own in General. */}
+        {sessionsInIsland ? (
+          <Row icon={Maximize2} title={T.sessions.autoExpand} caption={T.behavior.sessionsOpenCaption}>
+            <Toggle
+              label={T.sessions.autoExpand}
+              checked={sessions.autoExpand}
+              onChange={(on) => setSessions("autoExpand", on)}
             />
           </Row>
         ) : null}

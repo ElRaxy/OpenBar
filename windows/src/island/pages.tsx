@@ -67,6 +67,7 @@ import { subscribeVoiceShortcut, watchVoice } from "../sessions/voice";
 import { applyPlacement, islandSettings, sessionsFollowed, usePlacement } from "../sessions/placement";
 import { followTraySessions, openPanelByItself, panelShows, panelVisible, pulseTray } from "../sessions/traySessions";
 import { startSharedState } from "../sessions/sharedState";
+import { opensBySelf } from "../sessions/opensBySelf";
 
 activityViews.microphone = MicrophoneStrip;
 void subscribeMicrophone();
@@ -218,8 +219,7 @@ function presentSessionEvent(event: SessionEvent) {
   // on them would close it: the island stays as it is (#331).
   if (panelVisible()) return;
   if (island.settings.shellMode === "taskbar" && island.activityPickerOpen) return;
-  const autoOpen =
-    island.settings.shellMode === "taskbar" ? island.settings.taskbarOpenOnSessionAsk : sessions.prefs.autoExpand;
+  const autoOpen = opensBySelf();
   if (event.kind !== "finished" && !island.expanded && autoOpen) {
     island.open("sessions", { takeFocus: false, automatic: true });
     // More than one ask waiting opens on the queue, not on one of them (#269).
@@ -407,8 +407,7 @@ async function presentReminder(waits: ReminderWait[]) {
     .then((context) => context.canAutoPresent)
     .catch(() => false);
   const one = waits.length === 1 ? waits[0].session : null;
-  const autoOpen =
-    island.settings.shellMode === "taskbar" ? island.settings.taskbarOpenOnSessionAsk : sessions.prefs.autoExpand;
+  const autoOpen = opensBySelf();
   if (allowed && autoOpen && !island.expanded) {
     island.open("sessions", { takeFocus: false, automatic: true });
     useSessions.getState().focus(one);

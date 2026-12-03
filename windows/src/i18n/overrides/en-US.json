@@ -462,6 +462,7 @@
   "windows.settings.activity.agents": "AI agent at work",
   "windows.settings.activity.agentsCaption": "While Claude Code, Codex, OpenCode or GitHub Copilot works, its mark and the reading you chose beside the camera.",
   "windows.settings.behavior.openingCaption": "How the island opens from the top of the screen.",
+  "windows.settings.behavior.sessionsOpenCaption": "When this is off, sessions only show a notice, the “While you were away” card included. The island opens when you click it.",
   "windows.settings.behavior.shortcutCaption": "Opens and closes the island from any app.",
   "windows.settings.behavior.shortcutTaken": "The configured shortcut is unavailable. Another app may be using it; record a different combination.",
   "windows.settings.behavior.shortcutChange": "Change shortcut",

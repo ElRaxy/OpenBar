@@ -7,6 +7,20 @@ import Foundation
 enum NotchAwayTests {
     static func run(_ suite: TestSuite) {
         suite.run("away card lines") { lines(suite) }
+        suite.run("away card arrival") { arrival(suite) }
+    }
+
+    /// #382: Click to open means a click alone once the island may not open
+    /// by itself for the sessions; the card then comes as a notice.
+    static func arrival(_ suite: TestSuite) {
+        typealias Support = NotchClaudeSessionsSupport
+        suite.expect(Support.awayArrival(inIsland: true, autoExpands: true) == .opens,
+                     "set to open by itself, the island opens on the card")
+        suite.expect(Support.awayArrival(inIsland: true, autoExpands: false) == .notice,
+                     "set not to, only a notice comes and the island stays closed")
+        suite.expect(Support.awayArrival(inIsland: false, autoExpands: true) == .waits
+                        && Support.awayArrival(inIsland: false, autoExpands: false) == .waits,
+                     "in the menu bar the card waits in the panel either way")
     }
 
     static let at = Date(timeIntervalSince1970: 1000)

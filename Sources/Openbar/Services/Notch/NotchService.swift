@@ -4552,6 +4552,19 @@ final class NotchService: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + NotchClaudeSessionsSupport.presentingDelay, execute: work)
     }
 
+    /// The away card (#215) waiting for a click, as the island does not open
+    /// by itself for the sessions (#382): a notice names the sessions that
+    /// changed, and clicking it opens the island on the card.
+    func showAwayNotice(_ lines: [NotchAway.Line]) {
+        let service = ClaudeSessionService.shared
+        let text = FeatureStrings.notchClaudeSessions(L10n.shared.language)
+        let sessions = lines.compactMap { line in service.sessions.first { $0.id == line.id } }
+        guard !sessions.isEmpty else { return }
+        show(NotchNotice(event: .sessions, title: text.awayCard,
+                         detail: sessions.map { service.displayName($0) }.joined(separator: ", "),
+                         symbol: "moon.stars"))
+    }
+
     /// A reminder (#231), after its sound (`SessionAlerts`): the island on
     /// the one session, or on the list of them. While another app is in
     /// front, or the island is open on something else, a notice instead,
