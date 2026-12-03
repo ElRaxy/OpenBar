@@ -523,11 +523,14 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
         if currentGeometry.edge.isSide {
             // Laid out as at the top, along the edge and away from it, then
             // turned onto it: above, below and beyond the island's far side.
-            let along = canvas.islandRect(quickAccessNotchSize).minY + canvas.frame.minY
+            // Measured on the buttons' own stage, which no resize moves, so the
+            // turn stays the same and only a real move of the island animates.
+            // Turned in window terms, a drop springing between two layouts was
+            // drawn with the new turn over the old place, apart from its button.
+            let along = canvas.islandRect(quickAccessNotchSize).minY + canvas.frame.minY - container.quickView.frame.minY
             let body = CGRect(x: along + shoulder, y: 0, width: max(0, quickAccessNotchSize.width - shoulder * 2),
                               height: quickAccessNotchSize.height)
-            let turn = NotchQuickAccessTurn(edge: currentGeometry.edge, width: container.bounds.width,
-                                            origin: container.quickView.frame.origin)
+            let turn = NotchQuickAccessTurn(edge: currentGeometry.edge, width: container.quickView.frame.width, origin: .zero)
             container.motion.configure(configuration, body: body, headerTop: NotchQuickAccessLayout.sideHeaderTop,
                                        animated: quickAccessAnimate, turn: turn)
             container.setHoverRects(container.motion.hoverRects.map {
@@ -752,6 +755,12 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
 
     var quickAccessProbeTrackingAreas: Int { quickAccessContainer?.trackingAreas.count ?? 0 }
     var quickAccessProbeInteractive: Bool { quickAccessContainer?.motion.interactive == true }
+    /// Where the floating buttons' view stands on screen.
+    var quickAccessProbeStage: CGRect? {
+        guard let view = quickAccessContainer?.quickView else { return nil }
+        return panel.convertToScreen(view.convert(view.bounds, to: nil))
+    }
+    var quickAccessProbeTurns: [NotchQuickAccessTurn?] { quickAccessContainer?.motion.placements.map(\.turn) ?? [] }
     var quickAccessProbeCenters: [CGPoint] {
         guard let container = quickAccessContainer else { return [] }
         let motion = container.motion
@@ -811,7 +820,8 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
 /// material and its floating controls a frame out of place whenever the
 /// window grew or shrank around a transition. Each hosting view instead
 /// keeps one stage, as large as the largest display and centred on the
-/// island, which no resize of the window changes.
+/// island, which no resize of the window changes. On a side edge the stages
+/// stand against the edge instead, centred on the island's middle along it.
 enum NotchStage {
     static func size(including size: CGSize) -> CGSize {
         let largest = NSScreen.screens.reduce(CGSize.zero) {
@@ -1024,7 +1034,16 @@ private final class NotchQuickAccessContainer: NSView {
             let frame = CGRect(x: edge == .right ? bottomInset : 0, y: gutter,
                                width: max(0, bounds.width - bottomInset), height: max(0, bounds.height - gutter * 2))
             if canvas.frame != frame { canvas.frame = frame }
-            if quickView.frame != bounds { quickView.frame = bounds }
+            // Sized with the window, the buttons' view moved under them each
+            // time a resize began or settled: they jumped away and sprang back
+            // as SwiftUI caught up. Its stage stands against the edge like the
+            // island's, its middle on the island's fixed middle along it, and
+            // reaches a whole display either way, wherever along it the island is.
+            stage = NotchStage.size(including: CGSize(width: max(stage.width, bounds.width), height: max(stage.height, bounds.height)))
+            let centre = (canvas.stageCentreAlong?() ?? canvas.bounds.midY) + canvas.frame.minY
+            let stageFrame = CGRect(x: edge == .right ? bounds.width - stage.width : 0, y: centre - stage.height,
+                                    width: stage.width, height: stage.height * 2)
+            if quickView.frame != stageFrame { quickView.frame = stageFrame }
             CATransaction.commit()
             return
         }
