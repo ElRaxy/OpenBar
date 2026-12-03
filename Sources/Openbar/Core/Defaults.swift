@@ -1093,6 +1093,8 @@ enum DefaultsKey {
     static let shareUsageStats = "shareUsageStats"
     /// The random id the usage ping carries; deleted when stats are switched off.
     static let usageStatsInstallId = "usageStatsInstallId"
+    /// Set anew when stats are switched off, so the next id differs from the last.
+    static let usageStatsIdSalt = "usageStatsIdSalt"
     /// The usage counters since the last ping, and when it was sent (JSON).
     static let usageStatsState = "usageStatsState"
     static let notchEnabled = "notchEnabled"

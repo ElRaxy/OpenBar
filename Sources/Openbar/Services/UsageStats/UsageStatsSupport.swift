@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 MF DEV, Adrian and the Openbar contributors
 
+import CryptoKit
 import Foundation
+import IOKit
 
 /// A session the ping may count: its agent and, once known, the terminal it
 /// runs in, as one of the fixed ids below. The id never leaves the Mac.
@@ -110,6 +112,50 @@ enum UsageStatsSupport {
     /// Only a file counts, not a folder of that name, as on Windows and Linux.
     static func isTestMachine(home: URL, fileExists: (String) -> Bool = isFile) -> Bool {
         fileExists(home.appendingPathComponent(testMachineMarker).path)
+    }
+
+    /// The marker in any of these homes counts. A test copy launched with
+    /// `CFFIXED_USER_HOME` sees a made-up home folder, so the account's own
+    /// one is asked too: the marker there covers every copy on this Mac.
+    static func isTestMachine(homes: [URL], fileExists: (String) -> Bool = isFile) -> Bool {
+        homes.contains { isTestMachine(home: $0, fileExists: fileExists) }
+    }
+
+    /// The home folder of the account the app runs as, whatever
+    /// `CFFIXED_USER_HOME` or `HOME` say.
+    static var accountHome: URL? {
+        guard let entry = getpwuid(getuid()), let dir = entry.pointee.pw_dir else { return nil }
+        let path = String(cString: dir)
+        return path.isEmpty ? nil : URL(fileURLWithPath: path, isDirectory: true)
+    }
+
+    /// The Mac's own hardware id, which never leaves it: only a one-way
+    /// hash of it does, as the install id (see `derivedID`).
+    static var platformUUID: String? {
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPlatformExpertDevice"))
+        guard service != 0 else { return nil }
+        defer { IOObjectRelease(service) }
+        return IORegistryEntryCreateCFProperty(service, "IOPlatformUUID" as CFString, kCFAllocatorDefault, 0)?
+            .takeRetainedValue() as? String
+    }
+
+    /// The id a new install starts with: a one-way hash of the computer's own
+    /// id, so every copy of Openbar on one computer (a reinstall, a test copy
+    /// with fresh preferences) is one user on the dashboard, not a new one
+    /// each time. The salt is empty until stats are switched off; then it is
+    /// made new, so switching them on again gives a new id. Formatted as a
+    /// UUID (version 8), the shape the dashboard takes. nil without a
+    /// computer id, and a random id is used instead.
+    static func derivedID(machine: String?, salt: String) -> String? {
+        guard let machine = machine?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !machine.isEmpty
+        else { return nil }
+        var bytes = Array(SHA256.hash(data: Data("openbar-stats-id-v1\n\(machine)\n\(salt)".utf8)).prefix(16))
+        bytes[6] = (bytes[6] & 0x0f) | 0x80
+        bytes[8] = (bytes[8] & 0x3f) | 0x80
+        let hex = bytes.map { String(format: "%02x", $0) }.joined()
+        let parts = [hex.prefix(8), hex.dropFirst(8).prefix(4), hex.dropFirst(12).prefix(4), hex.dropFirst(16).prefix(4),
+                     hex.dropFirst(20)]
+        return parts.joined(separator: "-")
     }
 
     private static func isFile(_ path: String) -> Bool {

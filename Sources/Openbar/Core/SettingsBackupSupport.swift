@@ -104,6 +104,7 @@ enum SettingsBackupSupport {
         // The usage ping's id and counters belong to this install (#333): a
         // second Mac restored from this file must not report as the first.
         DefaultsKey.usageStatsInstallId,
+        DefaultsKey.usageStatsIdSalt,
         DefaultsKey.usageStatsState,
         DefaultsKey.displaysSwitchedOff,
         DefaultsKey.displaysSwitchedOffFingerprints,

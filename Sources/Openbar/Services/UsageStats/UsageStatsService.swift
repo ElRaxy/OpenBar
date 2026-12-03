@@ -22,7 +22,11 @@ final class UsageStatsService {
     private init() {
         store = UsageStatsStore(defaults: .standard, environment: ProcessInfo.processInfo.environment,
                                 developerBuild: AppInfo.isDeveloperBuild,
-                                testMachine: { UsageStatsSupport.isTestMachine(home: FileManager.default.homeDirectoryForCurrentUser) })
+                                testMachine: {
+                                    UsageStatsSupport.isTestMachine(homes: [FileManager.default.homeDirectoryForCurrentUser]
+                                        + [UsageStatsSupport.accountHome].compactMap { $0 })
+                                },
+                                machineID: { UsageStatsSupport.platformUUID })
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData

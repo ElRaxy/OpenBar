@@ -314,6 +314,61 @@ fn os_versions_and_sections() {
     assert_ne!(new_id(), new_id());
 }
 
+#[test]
+fn one_id_per_computer() {
+    let machine = "6A1B3C2D-0000-4E5F-8A9B-0123456789AB";
+    let id = derived_id(Some(machine), "").unwrap();
+    assert_eq!((id.len(), &id[14..15]), (36, "8"), "a version 8 UUID");
+    assert!(matches!(&id[19..20], "8" | "9" | "a" | "b"), "RFC variant");
+    assert_eq!(
+        Some(id.clone()),
+        derived_id(Some(&format!(" {} \n", machine.to_lowercase())), ""),
+        "the same computer, the same id, whatever the case or spacing"
+    );
+    assert!(
+        !id.contains("6a1b3c2d"),
+        "the computer's id can't be read from it"
+    );
+    assert_ne!(
+        Some(id.clone()),
+        derived_id(Some("6A1B3C2D-0000-4E5F-8A9B-0123456789AC"), "")
+    );
+    assert_ne!(
+        Some(id.clone()),
+        derived_id(Some(machine), "x"),
+        "a new salt, a new id"
+    );
+    assert_eq!(derived_id(None, ""), None);
+    assert_eq!(derived_id(Some("  "), ""), None);
+    // The same input as the Mac's test (Tests/UsageStatsTests.swift) gives
+    // the same id there: one hash on every platform.
+    assert_eq!(id, MAC_ID_FOR_SAMPLE);
+}
+
+const MAC_ID_FOR_SAMPLE: &str = "2beed96a-fed2-8bbd-95c5-331f6b4e75e6";
+
+#[test]
+fn lima_guests_and_account_homes_are_test_machines() {
+    let root = std::env::temp_dir().join(format!("openbar-lima-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("usr/local/bin")).unwrap();
+    assert!(!is_lima_guest(&root), "an ordinary machine");
+    std::fs::create_dir_all(root.join("usr/local/bin/lima-guestagent")).unwrap();
+    assert!(
+        !is_lima_guest(&root),
+        "a folder by that name is not the agent"
+    );
+    std::fs::remove_dir_all(root.join("usr/local/bin/lima-guestagent")).unwrap();
+    std::fs::write(root.join("usr/local/bin/lima-guestagent"), "").unwrap();
+    assert!(is_lima_guest(&root), "Lima's guest agent");
+    std::fs::remove_file(root.join("usr/local/bin/lima-guestagent")).unwrap();
+    std::fs::create_dir_all(root.join("mnt/lima-cidata")).unwrap();
+    assert!(is_lima_guest(&root), "Lima's cloud-init disk");
+    let _ = std::fs::remove_dir_all(&root);
+    #[cfg(target_os = "linux")]
+    assert!(account_home().is_some(), "the account's own home");
+}
+
 fn temp_store(name: &str) -> (Store, PathBuf) {
     let path =
         std::env::temp_dir().join(format!("openbar-usage-{name}-{}.json", std::process::id()));
