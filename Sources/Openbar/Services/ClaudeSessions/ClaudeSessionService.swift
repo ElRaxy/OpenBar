@@ -1433,6 +1433,162 @@ final class ClaudeSessionService: ObservableObject {
         }
     }
 
+    // MARK: Recent (#332)
+
+    /// Sessions that ended in the last days, newest first, read from the
+    /// agents' own files when Recent is wanted.
+    @Published private(set) var recent: [RecentSessions.Row] = []
+    private let recentCache = RecentSessions.Cache()
+    private let recentQueue = DispatchQueue(label: "com.openbar.recent", qos: .utility)
+
+    /// Where a session Recent brings back runs.
+    enum RecentPlace { case keep, recreate, root }
+
+    /// Reads the agents' files again; the cache keeps what didn't change.
+    func refreshRecent() {
+        let defaults = UserDefaults.standard
+        guard defaults.object(forKey: DefaultsKey.notchSessionsRecentEnabled) as? Bool ?? true else {
+            if !recent.isEmpty { recent = [] }
+            return
+        }
+        let stored = defaults.integer(forKey: DefaultsKey.notchSessionsRecentDays)
+        let days = RecentSessions.clampDays(stored == 0 ? RecentSessions.defaultDays : stored)
+        let previews = defaults.bool(forKey: DefaultsKey.notchSessionsContentPreview)
+        let live = Set(sessions.map(\.id))
+        let profiles = CodexAccountProfile.decode(defaults.string(forKey: DefaultsKey.notchAgentsCodexProfiles) ?? "")
+        let accounts = accounts
+        recentQueue.async { [self] in
+            let user = FileManager.default.homeDirectoryForCurrentUser
+            var codexHomes = [CodexSessionClient.home()].compactMap { $0 } + profiles.map { URL(fileURLWithPath: $0.directory) }
+            var seen = Set<String>()
+            codexHomes = codexHomes.filter { seen.insert($0.standardizedFileURL.resolvingSymlinksInPath().path).inserted }
+            var rows = RecentSessions.scan(claudeHomes: ClaudeSessionRegistryReader.homes(), codexHomes: codexHomes, days: days,
+                                           previews: previews, live: live, cache: recentCache)
+            // An account's name beside the row, only when more than one shows (#216).
+            let homes = Set(rows.filter { $0.agent == .claude }.map { URL(fileURLWithPath: $0.home).standardizedFileURL.path })
+            if homes.count > 1 {
+                for index in rows.indices where rows[index].agent == .claude {
+                    let home = rows[index].home
+                    rows[index].accountLabel = ClaudeAccounts.account(for: home, in: accounts)?.name
+                        ?? ClaudeAccounts.name(for: home, home: user)
+                }
+            }
+            DispatchQueue.main.async { [self] in
+                // Sessions that started again meanwhile stay out.
+                let running = Set(sessions.map(\.id))
+                let shown = rows.filter { !running.contains($0.id) }
+                if recent != shown { recent = shown }
+            }
+        }
+    }
+
+    /// Brings back a session Recent lists: in the person's terminal, in the
+    /// background, or as a fork. Calls back on the main thread with what
+    /// went wrong.
+    func resumeRecent(_ row: RecentSessions.Row, mode: RecentSessions.Mode, place: RecentPlace = .keep,
+                      prompt: String? = nil, completion: @escaping (String?) -> Void) {
+        let text = FeatureStrings.notchClaudeSessions(L10n.shared.language)
+        let terminal = ClaudeTerminalLauncher.preferred(from: sessions)
+        commands.async { [self] in
+            let finish: (String?) -> Void = { problem in
+                DispatchQueue.main.async { [self] in
+                    if problem == nil, mode != .fork { recent.removeAll { $0.key == row.key } }
+                    completion(problem)
+                }
+            }
+            var folder = row.cwd
+            switch place {
+            case .keep: break
+            case .root: folder = SessionWorktrees.repository(of: row.cwd)
+            case .recreate:
+                if case .failure(let failure) = SessionWorktrees.recreate(cwd: row.cwd, branch: row.branch) {
+                    return finish(failure.message.isEmpty ? text.worktreeFailed : "\(text.worktreeFailed): \(failure.message)")
+                }
+            }
+            var isFolder: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: folder, isDirectory: &isFolder), isFolder.boolValue else {
+                return finish(text.recentFolderGone)
+            }
+            switch (row.agent, mode) {
+            case (.claude, .background):
+                let arguments = RecentSessions.arguments(.claude, id: row.id, mode: .background, prompt: prompt)
+                let output = ClaudeCLI.claude(arguments, configHome: row.home, in: folder, timeout: 30)
+                var problem = failure(of: output)
+                // Claude Code asks only in a terminal whether a folder can be trusted.
+                if let error = output?.error, output?.status != 0, error.contains("not trusted") { problem = text.folderNotTrusted }
+                queue.async { [self] in listBackgroundJobs(now: Date(), force: true) }
+                finish(problem)
+            case (.codex, .background):
+                let prompt = prompt?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                guard row.canBackground else { return finish(text.commandFailed) }
+                guard !prompt.isEmpty else { return finish(text.backgroundNeedsPrompt) }
+                reviveCodexThread(row.id, prompt: prompt, text: text, completion: finish)
+            case (.claude, let mode):
+                // A fork of a session in its own worktree gets one of its own.
+                let root = SessionWorktrees.repository(of: row.cwd)
+                var forkWorktree: String?
+                if mode == .fork, let base = SessionWorktrees.worktreeName(row.cwd), FileManager.default.fileExists(atPath: root) {
+                    forkWorktree = SessionWorktrees.reserveName(custom: "\(base)-fork", prompt: "", root: root)
+                    folder = root
+                }
+                guard let executable = ClaudeCLI.shell().executable else { return finish(text.commandFailed) }
+                let arguments = RecentSessions.arguments(.claude, id: row.id, mode: mode, forkWorktree: forkWorktree)
+                let line = ClaudeCLI.line(executable: executable, arguments: arguments, configHome: row.home, folder: folder)
+                finish(ClaudeTerminalLauncher.open(line, terminal: terminal) ? nil : text.commandFailed)
+            case (.codex, let mode):
+                guard let executable = CodexCLI.executable() else { return finish(text.codexFailed) }
+                var parts = ["cd \(ClaudeCLI.quoted(folder)) &&"]
+                if let (name, value) = RecentSessions.codexVariable(row.home) { parts.append("\(name)=\(ClaudeCLI.quoted(value))") }
+                parts.append(ClaudeCLI.quoted(executable))
+                parts += RecentSessions.arguments(.codex, id: row.id, mode: mode).map(ClaudeCLI.quoted)
+                finish(ClaudeTerminalLauncher.open(parts.joined(separator: " "), terminal: terminal) ? nil : text.codexFailed)
+            }
+        }
+    }
+
+    /// A Codex thread the island ran, loaded back into Codex's shared
+    /// app-server with a prompt, the server started first when it isn't
+    /// running. On `commands`.
+    private func reviveCodexThread(_ thread: String, prompt: String, text: NotchClaudeSessionStrings,
+                                   completion: @escaping (String?) -> Void) {
+        guard let client = queue.sync(execute: { codex }) else { return completion(text.codexFailed) }
+        if !client.connected {
+            guard let output = CodexCLI.run(CodexCLI.daemonStart), output.status == 0 else { return completion(text.codexNotStarted) }
+            // The client looks for the daemon's socket every few seconds.
+            let deadline = Date().addingTimeInterval(CodexSessionClient.retry * 3)
+            while !client.connected, Date() < deadline { Thread.sleep(forTimeInterval: 0.2) }
+        }
+        let asked = client.reviveThread(thread, prompt: prompt) { error in
+            completion(error.map { $0.isEmpty ? text.codexFailed : $0 })
+        }
+        if !asked { completion(text.codexNotStarted) }
+    }
+
+    /// Opens the folder a session Recent lists worked in, or its
+    /// repository's when its worktree is gone.
+    func openRecentFolder(_ row: RecentSessions.Row) -> Bool {
+        for folder in [row.cwd, SessionWorktrees.repository(of: row.cwd)] {
+            var isFolder: ObjCBool = false
+            if FileManager.default.fileExists(atPath: folder, isDirectory: &isFolder), isFolder.boolValue {
+                return NSWorkspace.shared.open(URL(fileURLWithPath: folder))
+            }
+        }
+        return false
+    }
+
+    /// The command that brings a session back by hand, for Copy.
+    func recentCommand(_ row: RecentSessions.Row) -> String {
+        let variable: (String, String)?
+        switch row.agent {
+        case .claude:
+            variable = ClaudeCLI.configVariable(row.home, home: FileManager.default.homeDirectoryForCurrentUser)
+                .map { (ClaudeConfigHomes.variable, $0) }
+        case .codex:
+            variable = RecentSessions.codexVariable(row.home)
+        }
+        return RecentSessions.commandLine(row.agent, id: row.id, folder: row.cwd, variable: variable)
+    }
+
     /// Whether a folder is in a git repository, and whether its checkout has
     /// changes a new worktree won't start with, for the New session page.
     func repositoryState(of folder: String, completion: @escaping (SessionWorktrees.RepoState) -> Void) {

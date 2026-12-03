@@ -972,3 +972,42 @@ extension NotchClaudeSessionStrings {
     func jetbrainsRestartRemoved(_ ide: String) -> String { "Restart \(ide) to unload it" }
     var jetbrainsMissing: String { "This build of Openbar has no JetBrains bridge." }
 }
+
+extension NotchClaudeSessionStrings {
+    // MARK: Recent (#332)
+
+    var recentShow: String { "Recent sessions" }
+    var recentBack: String { "Running sessions" }
+    var recentSearch: String { "Search" }
+    var recentResume: String { "Resume" }
+    var recentBackground: String { "Resume in background" }
+    var recentFork: String { "Fork" }
+    var recentFolder: String { "Open folder" }
+    var recentCopy: String { "Copy resume command" }
+    var recentCopied: String { "Copied" }
+    var recentHide: String { "Hide" }
+    var recentHidden: String { "Hidden" }
+    var recentUndo: String { "Undo" }
+    var recentClear: String { "Clear Recent" }
+    func recentClearConfirm(_ count: Int) -> String { "Clear \(count)" }
+    var recentEmptyTitle: String { "Nothing recent" }
+    var recentEmptyDetail: String { "Sessions show up here when they end." }
+    var recentNoMatches: String { "No matches" }
+    var recentFinished: String { "Finished" }
+    var recentStopped: String { "Stopped" }
+    var recentLimit: String { "Hit the limit" }
+    func recentLimitResets(_ when: String) -> String { "Limit resets \(when)" }
+    var recentWorktreeGone: String { "Worktree removed" }
+    var recentRecreate: String { "Recreate" }
+    var recentMainFolder: String { "Main folder" }
+    var recentFolderGone: String { "Folder is gone" }
+    var recentFailed: String { "Didn’t work" }
+    var recentMore: String { "More" }
+    var recentAskPlaceholder: String { "What should it do next?" }
+    var recentSetting: String { "Recent sessions" }
+    var recentSettingHelp: String {
+        "Sessions that ended, ready to resume. Hiding or clearing one never touches the agent’s own files."
+    }
+    var recentDays: String { "Keep for" }
+    func recentDaysValue(_ days: Int) -> String { days == 1 ? "1 day" : "\(days) days" }
+}

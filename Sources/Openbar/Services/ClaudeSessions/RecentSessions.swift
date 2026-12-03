@@ -438,9 +438,10 @@ enum RecentSessions {
             // sessions/YYYY/MM/DD/rollout-*.jsonl; a resumed thread's old file changes too.
             for url in recentFiles(in: home.appending(path: "sessions"), depth: 3, since: since) {
                 seen.insert(url.path)
-                guard var (facts, modified) = cache.facts(url, previews: previews, read: {
+                guard let (read, modified) = cache.facts(url, previews: previews, read: {
                     codexFacts(head: $0, tail: $1, previews: previews)
                 }) else { continue }
+                var facts = read
                 if facts.id.isEmpty, let id = rolloutID(url.lastPathComponent) { facts.id = id }
                 if let row = row(.codex, facts: facts, home: home.path, modified: modified,
                                  agentTitle: names[facts.id], exists: exists) {
