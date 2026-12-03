@@ -17,6 +17,9 @@ import { NewSession } from "./NewSession";
 import { SessionDetail } from "./SessionDetail";
 import { SessionsList } from "./SessionsList";
 import { GroupingSwitch } from "./SessionGroups";
+import { RecentClear, RecentPage, RecentToggle, recentVariant, useRecentCount } from "./RecentSessions";
+import { useRecent } from "./recentStore";
+import { PageEnter } from "../shared/ui/motionKit";
 import { displayName } from "./format";
 import { S } from "./strings";
 import { useSessions } from "./store";
@@ -47,9 +50,16 @@ function Page() {
   useEffect(() => {
     if (focused && !session) useSessions.getState().focus(null);
   }, [focused, session]);
+  const recent = useRecent((s) => s.open) && recentVariant() !== "b";
   if (away) return <AwayPage />;
   if (composing) return <NewSession />;
-  return session ? <SessionDetail session={session} enlarged={enlarged} /> : <SessionsList />;
+  if (session) return <SessionDetail session={session} enlarged={enlarged} />;
+  // Recent slides in from the right, the running sessions back from the left (#332).
+  return (
+    <PageEnter key={recent ? "recent" : "live"} direction={recent ? 1 : -1} className="r-page-enter">
+      {recent ? <RecentPage /> : <SessionsList />}
+    </PageEnter>
+  );
 }
 
 function Leading() {
@@ -59,6 +69,8 @@ function Leading() {
   const composing = useSessions((s) => s.composing);
   const away = useSessions((s) => s.away !== null);
   const listed = useSessions((s) => presentedSnapshot(s).sessions.length);
+  const recentCount = useRecentCount();
+  const recentOpen = useRecent((s) => s.open);
   if (away) return <AwayLeading />;
   if (composing) {
     return (
@@ -70,7 +82,16 @@ function Leading() {
   }
   // The open island shows every session, so the band leads with how they're
   // laid out rather than counting them again (#233).
-  if (!session) return listed > 0 ? <GroupingSwitch /> : null;
+  if (!session) {
+    const recent = recentCount > 0 || recentOpen;
+    if (listed === 0 && !recent) return null;
+    return (
+      <span className="r-band">
+        <GroupingSwitch />
+        {recentVariant() === "b" ? null : <RecentToggle />}
+      </span>
+    );
+  }
   return (
     <button type="button" className="s-back" onClick={() => useSessions.getState().focus(null)}>
       <ChevronLeft size={13} strokeWidth={2.5} />
@@ -103,8 +124,10 @@ function Trailing() {
     const t = setTimeout(() => tick((n) => n + 1), wait + 20);
     return () => clearTimeout(t);
   }, [detached]);
+  const recentOpen = useRecent((s) => s.open) && recentVariant() !== "b";
   if (away) return <AwayTrailing />;
   if (composing) return null;
+  if (!session && recentOpen) return <RecentClear />;
   if (!session) {
     return canStart ? (
       <button type="button" className="n-pill-button s-open" onClick={() => useSessions.setState({ composing: true })}>

@@ -34,8 +34,24 @@ if (teamDemo !== null) {
 // Designing in a plain browser: ?sessions fills the Sessions section with samples.
 if (!inTauri && teamDemo === null && new URLSearchParams(location.search).has("sessions")) {
   void Promise.all([import("../sessions/demo"), import("../sessions/store")]).then(([demo, store]) => {
-    store.useSessions.getState().receive(demo.demoSnapshot());
+    const snapshot = demo.demoSnapshot();
+    // Recent's samples sit beside two calm running sessions, so the designs compare on their own.
+    if (new URLSearchParams(location.search).has("recent")) {
+      snapshot.sessions = snapshot.sessions
+        .filter((s) => s.phase === "generating" || s.phase === "runningTool" || s.phase === "idle")
+        .slice(0, 2);
+      snapshot.canStart = true;
+    }
+    store.useSessions.getState().receive(snapshot);
   });
+}
+
+// ?sessions&recent[=a|b|c] fills Recent with ended samples (#332).
+if (!inTauri && new URLSearchParams(location.search).has("recent")) {
+  void Promise.all([import("../sessions/recentDemo"), import("../sessions/recentStore")]).then(([demo, store]) => {
+    store.useRecent.getState().receive(demo.demoRecent());
+  });
+  void import("./store").then(({ useIsland }) => setTimeout(() => useIsland.getState().open("sessions"), 500));
 }
 
 // ?sessions&away opens the "while you were away" card on the samples (#215).
