@@ -595,7 +595,7 @@
     "saving": "Saving…",
     "settingsCaption": "Save one file with versions, hook states and logs to attach to a bug report.",
     "settingsTitle": "Diagnostics",
-    "statsCaption": "Sends a random ID, the app and system versions, and counts of the sessions, terminals and sections you used, once a day. Prompts, files and names are never sent.",
+    "statsCaption": "Sends an anonymous ID, the app and system versions, and counts of the sessions, terminals and sections you used, once a day. Prompts, files and names are never sent.",
     "statsDetails": "What’s sent",
     "statsTitle": "Share anonymous usage stats",
     "systemCaption": "Openbar version, update channel, system version, CPU type and displays",

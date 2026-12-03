@@ -595,7 +595,7 @@
     "saving": "Wird gesichert…",
     "settingsCaption": "Sichere eine Datei mit Versionen, Hook-Zuständen und Protokollen für einen Fehlerbericht.",
     "settingsTitle": "Diagnose",
-    "statsCaption": "Sendet einmal am Tag eine zufällige ID, die App- und Systemversion und wie viele Sitzungen, Terminals und Bereiche du genutzt hast. Prompts, Dateien und Namen werden nie gesendet.",
+    "statsCaption": "Sendet einmal am Tag eine anonyme ID, die App- und Systemversion und wie viele Sitzungen, Terminals und Bereiche du genutzt hast. Prompts, Dateien und Namen werden nie gesendet.",
     "statsDetails": "Was gesendet wird",
     "statsTitle": "Anonyme Nutzungsstatistiken teilen",
     "systemCaption": "Openbar-Version, Update-Kanal, Systemversion, CPU-Typ und Bildschirme",

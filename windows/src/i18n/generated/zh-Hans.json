@@ -595,7 +595,7 @@
     "saving": "正在存储…",
     "settingsCaption": "把版本、钩子状态和日志存成一个文件，附到问题报告中。",
     "settingsTitle": "诊断",
-    "statsCaption": "每天一次，发送一个随机 ID、App 与系统版本，以及你使用的会话、终端和栏目数量。绝不发送提示、文件或名称。",
+    "statsCaption": "每天一次，发送一个匿名 ID、App 与系统版本，以及你使用的会话、终端和栏目数量。绝不发送提示、文件或名称。",
     "statsDetails": "发送的内容",
     "statsTitle": "共享匿名使用统计",
     "systemCaption": "Openbar 版本、更新渠道、系统版本、CPU 类型和显示器",

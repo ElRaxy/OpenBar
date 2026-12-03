@@ -94,7 +94,7 @@ extension DiagnosticsStrings {
         attachCaption: "Reporting a bug first saves the file and shows it in its folder, so you can drag it into the issue.",
         reportHint: "After saving, the bug report form opens. Drag the file into it.",
         statsTitle: "Share anonymous usage stats",
-        statsCaption: "Sends a random ID, the app and system versions, and counts of the sessions, terminals and sections you used, once a day. Prompts, files and names are never sent.",
+        statsCaption: "Sends an anonymous ID, the app and system versions, and counts of the sessions, terminals and sections you used, once a day. Prompts, files and names are never sent.",
         statsDetails: "What’s sent"
     )
 
@@ -129,7 +129,7 @@ extension DiagnosticsStrings {
         attachCaption: "Ao relatar um bug, o arquivo é salvo antes e mostrado na pasta, para você arrastá-lo para a issue.",
         reportHint: "Depois de salvar, o formulário de bug abre. Arraste o arquivo para ele.",
         statsTitle: "Compartilhar estatísticas de uso anônimas",
-        statsCaption: "Uma vez por dia, envia um ID aleatório, as versões do app e do sistema e quantas sessões, terminais e seções você usou. Prompts, arquivos e nomes nunca são enviados.",
+        statsCaption: "Uma vez por dia, envia um ID anônimo, as versões do app e do sistema e quantas sessões, terminais e seções você usou. Prompts, arquivos e nomes nunca são enviados.",
         statsDetails: "O que é enviado"
     )
 
@@ -164,7 +164,7 @@ extension DiagnosticsStrings {
         attachCaption: "Hata bildirirken önce dosya kaydedilir ve klasöründe gösterilir; onu kayda sürükleyebilirsiniz.",
         reportHint: "Kaydettikten sonra hata bildirim formu açılır. Dosyayı içine sürükleyin.",
         statsTitle: "Anonim kullanım istatistiklerini paylaş",
-        statsCaption: "Günde bir kez rastgele bir kimlik, uygulama ve sistem sürümleri ile kullandığınız oturum, terminal ve bölüm sayılarını gönderir. İstemler, dosyalar ve adlar asla gönderilmez.",
+        statsCaption: "Günde bir kez anonim bir kimlik, uygulama ve sistem sürümleri ile kullandığınız oturum, terminal ve bölüm sayılarını gönderir. İstemler, dosyalar ve adlar asla gönderilmez.",
         statsDetails: "Neler gönderilir"
     )
 
@@ -199,7 +199,7 @@ extension DiagnosticsStrings {
         attachCaption: "При отчёте об ошибке файл сначала сохраняется и показывается в папке, чтобы перетащить его в issue.",
         reportHint: "После сохранения откроется форма отчёта. Перетащите в неё файл.",
         statsTitle: "Отправлять анонимную статистику",
-        statsCaption: "Раз в день отправляет случайный ID, версии приложения и системы и число использованных сеансов, терминалов и разделов. Запросы, файлы и имена не отправляются никогда.",
+        statsCaption: "Раз в день отправляет анонимный ID, версии приложения и системы и число использованных сеансов, терминалов и разделов. Запросы, файлы и имена не отправляются никогда.",
         statsDetails: "Что отправляется"
     )
 
@@ -234,7 +234,7 @@ extension DiagnosticsStrings {
         attachCaption: "Al informar de un error, primero se guarda el archivo y se muestra en su carpeta para que lo arrastres a la incidencia.",
         reportHint: "Al guardar se abre el formulario del informe. Arrastra el archivo dentro.",
         statsTitle: "Compartir estadísticas de uso anónimas",
-        statsCaption: "Una vez al día envía un ID aleatorio, las versiones de la app y del sistema, y cuántas sesiones, terminales y secciones usaste. Nunca envía instrucciones, archivos ni nombres.",
+        statsCaption: "Una vez al día envía un ID anónimo, las versiones de la app y del sistema, y cuántas sesiones, terminales y secciones usaste. Nunca envía instrucciones, archivos ni nombres.",
         statsDetails: "Qué se envía"
     )
 
@@ -269,7 +269,7 @@ extension DiagnosticsStrings {
         attachCaption: "Pri hlásení chyby sa súbor najprv uloží a zobrazí v priečinku, aby ste ho mohli pretiahnuť do issue.",
         reportHint: "Po uložení sa otvorí formulár hlásenia. Pretiahnite doň súbor.",
         statsTitle: "Zdieľať anonymné štatistiky používania",
-        statsCaption: "Raz denne odošle náhodné ID, verziu aplikácie a systému a počty použitých relácií, terminálov a sekcií. Prompty, súbory ani názvy sa nikdy neodosielajú.",
+        statsCaption: "Raz denne odošle anonymné ID, verziu aplikácie a systému a počty použitých relácií, terminálov a sekcií. Prompty, súbory ani názvy sa nikdy neodosielajú.",
         statsDetails: "Čo sa odosiela"
     )
 
@@ -304,7 +304,7 @@ extension DiagnosticsStrings {
         attachCaption: "Beim Melden eines Fehlers wird die Datei zuerst gesichert und in ihrem Ordner gezeigt, damit du sie ins Issue ziehen kannst.",
         reportHint: "Nach dem Sichern öffnet sich das Formular für den Fehlerbericht. Zieh die Datei hinein.",
         statsTitle: "Anonyme Nutzungsstatistiken teilen",
-        statsCaption: "Sendet einmal am Tag eine zufällige ID, die App- und Systemversion und wie viele Sitzungen, Terminals und Bereiche du genutzt hast. Prompts, Dateien und Namen werden nie gesendet.",
+        statsCaption: "Sendet einmal am Tag eine anonyme ID, die App- und Systemversion und wie viele Sitzungen, Terminals und Bereiche du genutzt hast. Prompts, Dateien und Namen werden nie gesendet.",
         statsDetails: "Was gesendet wird"
     )
 
@@ -339,7 +339,7 @@ extension DiagnosticsStrings {
         attachCaption: "Signaler un bug enregistre d’abord le fichier et l’affiche dans son dossier, pour le glisser dans l’issue.",
         reportHint: "Après l’enregistrement, le formulaire de bug s’ouvre. Glissez-y le fichier.",
         statsTitle: "Partager des statistiques d’usage anonymes",
-        statsCaption: "Une fois par jour, envoie un identifiant aléatoire, les versions de l’app et du système, et le nombre de sessions, terminaux et sections utilisés. Jamais de requêtes, de fichiers ni de noms.",
+        statsCaption: "Une fois par jour, envoie un identifiant anonyme, les versions de l’app et du système, et le nombre de sessions, terminaux et sections utilisés. Jamais de requêtes, de fichiers ni de noms.",
         statsDetails: "Ce qui est envoyé"
     )
 
@@ -374,7 +374,7 @@ extension DiagnosticsStrings {
         attachCaption: "Segnalando un bug, il file viene prima salvato e mostrato nella sua cartella, così puoi trascinarlo nella issue.",
         reportHint: "Dopo il salvataggio si apre il modulo della segnalazione. Trascinaci il file.",
         statsTitle: "Condividi statistiche d’uso anonime",
-        statsCaption: "Una volta al giorno invia un ID casuale, le versioni dell’app e del sistema e quante sessioni, terminali e sezioni hai usato. Prompt, file e nomi non vengono mai inviati.",
+        statsCaption: "Una volta al giorno invia un ID anonimo, le versioni dell’app e del sistema e quante sessioni, terminali e sezioni hai usato. Prompt, file e nomi non vengono mai inviati.",
         statsDetails: "Cosa viene inviato"
     )
 
@@ -409,7 +409,7 @@ extension DiagnosticsStrings {
         attachCaption: "不具合を報告するとき、先にファイルを保存してフォルダで表示します。Issueにドラッグしてください。",
         reportHint: "保存すると不具合報告のフォームが開きます。ファイルをそこへドラッグしてください。",
         statsTitle: "匿名の使用統計を共有",
-        statsCaption: "1日に1回、ランダムなID、アプリとシステムのバージョン、使ったセッション・ターミナル・セクションの数を送信します。プロンプト、ファイル、名前は送信しません。",
+        statsCaption: "1日に1回、匿名のID、アプリとシステムのバージョン、使ったセッション・ターミナル・セクションの数を送信します。プロンプト、ファイル、名前は送信しません。",
         statsDetails: "送信される内容"
     )
 
@@ -444,7 +444,7 @@ extension DiagnosticsStrings {
         attachCaption: "버그를 보고할 때 먼저 파일을 저장하고 폴더에서 보여 줍니다. 이슈로 끌어다 놓으세요.",
         reportHint: "저장하면 버그 보고 양식이 열립니다. 파일을 그곳으로 끌어다 놓으세요.",
         statsTitle: "익명 사용 통계 공유",
-        statsCaption: "하루에 한 번 무작위 ID, 앱과 시스템 버전, 사용한 세션·터미널·섹션 수를 보냅니다. 프롬프트, 파일, 이름은 보내지 않습니다.",
+        statsCaption: "하루에 한 번 익명 ID, 앱과 시스템 버전, 사용한 세션·터미널·섹션 수를 보냅니다. 프롬프트, 파일, 이름은 보내지 않습니다.",
         statsDetails: "보내는 정보"
     )
 
@@ -479,7 +479,7 @@ extension DiagnosticsStrings {
         attachCaption: "Під час звіту про помилку файл спершу зберігається й показується в папці, щоб перетягнути його в issue.",
         reportHint: "Після збереження відкриється форма звіту. Перетягніть у неї файл.",
         statsTitle: "Надсилати анонімну статистику",
-        statsCaption: "Раз на день надсилає випадковий ID, версії програми й системи та кількість використаних сеансів, терміналів і розділів. Запити, файли й імена не надсилаються ніколи.",
+        statsCaption: "Раз на день надсилає анонімний ID, версії програми й системи та кількість використаних сеансів, терміналів і розділів. Запити, файли й імена не надсилаються ніколи.",
         statsDetails: "Що надсилається"
     )
 
@@ -514,7 +514,7 @@ extension DiagnosticsStrings {
         attachCaption: "报告问题时会先存储文件并在其文件夹中显示，方便你把它拖进 issue。",
         reportHint: "存储后会打开问题报告表单。把文件拖进去即可。",
         statsTitle: "共享匿名使用统计",
-        statsCaption: "每天一次，发送一个随机 ID、App 与系统版本，以及你使用的会话、终端和栏目数量。绝不发送提示、文件或名称。",
+        statsCaption: "每天一次，发送一个匿名 ID、App 与系统版本，以及你使用的会话、终端和栏目数量。绝不发送提示、文件或名称。",
         statsDetails: "发送的内容"
     )
 
@@ -549,7 +549,7 @@ extension DiagnosticsStrings {
         attachCaption: "回報問題時會先儲存檔案並在其資料夾中顯示，方便你把它拖進 issue。",
         reportHint: "儲存後會開啟問題回報表單。把檔案拖進去即可。",
         statsTitle: "分享匿名使用統計",
-        statsCaption: "每天一次，傳送一個隨機 ID、App 與系統版本，以及你使用的工作階段、終端機和區塊數量。絕不傳送提示、檔案或名稱。",
+        statsCaption: "每天一次，傳送一個匿名 ID、App 與系統版本，以及你使用的工作階段、終端機和區塊數量。絕不傳送提示、檔案或名稱。",
         statsDetails: "傳送的內容"
     )
 
@@ -584,7 +584,7 @@ extension DiagnosticsStrings {
         attachCaption: "報告問題時會先儲存檔案並在其資料夾中顯示，方便你把它拖進 issue。",
         reportHint: "儲存後會開啟問題報告表單。把檔案拖進去即可。",
         statsTitle: "分享匿名使用統計",
-        statsCaption: "每日一次，傳送一個隨機 ID、App 與系統版本，以及你使用的工作階段、終端機和區塊數量。絕不傳送提示、檔案或名稱。",
+        statsCaption: "每日一次，傳送一個匿名 ID、App 與系統版本，以及你使用的工作階段、終端機和區塊數量。絕不傳送提示、檔案或名稱。",
         statsDetails: "傳送的內容"
     )
 }

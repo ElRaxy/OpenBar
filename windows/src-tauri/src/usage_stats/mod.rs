@@ -606,9 +606,14 @@ fn machine_id() -> Option<String> {
 fn machine_id() -> Option<String> {
     ["/etc/machine-id", "/var/lib/dbus/machine-id"]
         .iter()
-        .find_map(|path| std::fs::read_to_string(path).ok())
-        .map(|id| id.trim().to_string())
-        .filter(|id| !id.is_empty())
+        .find_map(|path| usable_machine_id(&std::fs::read_to_string(path).ok()?))
+}
+
+/// An empty file, or systemd's `uninitialized` placeholder in an image not
+/// yet booted, names no computer: the next file is asked, then a random id.
+pub fn usable_machine_id(raw: &str) -> Option<String> {
+    let id = raw.trim();
+    (!id.is_empty() && !id.eq_ignore_ascii_case("uninitialized")).then(|| id.to_string())
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]

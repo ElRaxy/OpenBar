@@ -595,7 +595,7 @@
     "saving": "Kaydediliyor…",
     "settingsCaption": "Hata bildirimine eklemek için sürümleri, hook durumlarını ve günlükleri tek dosyaya kaydedin.",
     "settingsTitle": "Tanılama",
-    "statsCaption": "Günde bir kez rastgele bir kimlik, uygulama ve sistem sürümleri ile kullandığınız oturum, terminal ve bölüm sayılarını gönderir. İstemler, dosyalar ve adlar asla gönderilmez.",
+    "statsCaption": "Günde bir kez anonim bir kimlik, uygulama ve sistem sürümleri ile kullandığınız oturum, terminal ve bölüm sayılarını gönderir. İstemler, dosyalar ve adlar asla gönderilmez.",
     "statsDetails": "Neler gönderilir",
     "statsTitle": "Anonim kullanım istatistiklerini paylaş",
     "systemCaption": "Openbar sürümü, güncelleme kanalı, sistem sürümü, işlemci türü ve ekranlar",

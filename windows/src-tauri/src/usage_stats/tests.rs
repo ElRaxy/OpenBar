@@ -340,6 +340,16 @@ fn one_id_per_computer() {
     );
     assert_eq!(derived_id(None, ""), None);
     assert_eq!(derived_id(Some("  "), ""), None);
+    assert_eq!(
+        usable_machine_id(" 0123abcd\n").as_deref(),
+        Some("0123abcd")
+    );
+    assert_eq!(
+        usable_machine_id("uninitialized\n"),
+        None,
+        "an image not yet booted"
+    );
+    assert_eq!(usable_machine_id("\n"), None);
     // The same input as the Mac's test (Tests/UsageStatsTests.swift) gives
     // the same id there: one hash on every platform.
     assert_eq!(id, MAC_ID_FOR_SAMPLE);

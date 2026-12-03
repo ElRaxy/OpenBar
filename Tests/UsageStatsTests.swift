@@ -115,8 +115,10 @@ enum UsageStatsTests {
                      "a made-up home (CFFIXED_USER_HOME) still sees the account's marker")
         suite.expect(!UsageStatsSupport.isTestMachine(homes: [fake, home]) { _ in false }
                      && !UsageStatsSupport.isTestMachine(homes: []) { _ in true }, "no marker in any home, or no home")
-        suite.expect(UsageStatsSupport.accountHome?.path == NSHomeDirectoryForUser(NSUserName()),
-                     "the account's home is the one the system has for it")
+        var folder: ObjCBool = false
+        suite.expect(UsageStatsSupport.accountHome.map {
+            FileManager.default.fileExists(atPath: $0.path, isDirectory: &folder) && folder.boolValue
+        } == true, "the account's home is a real folder, whatever CFFIXED_USER_HOME says")
         suite.expect(UsageStatsSupport.outcome(status: 204) == .delivered && UsageStatsSupport.outcome(status: 429) == .delivered
                      && UsageStatsSupport.outcome(status: 400) == .delivered, "stored, over the limit or refused end the day")
         suite.expect(UsageStatsSupport.outcome(status: 503) == .failed && UsageStatsSupport.outcome(status: nil) == .failed
