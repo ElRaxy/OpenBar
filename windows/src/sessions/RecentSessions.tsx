@@ -34,6 +34,7 @@ import { useMenu } from "../shared/ui/Menu";
 import { EmptyState } from "../island/views/Controls";
 import { bridge, inTauri } from "../shared/bridge";
 import { BranchChip } from "./SessionGroups";
+import { AccountMark } from "./Background";
 import { FINISHED_TINT, IDLE_TINT, LIMITED_TINT, problemText, projectColor, providerTint } from "./format";
 import { CheckCircleFill, GaugeFill, markOf, ProviderMark } from "./glyphs";
 import { ago, clockAt, groupRecent, orderRecent, recentName, searchRecent, type RecentSession } from "./recent";
@@ -214,7 +215,7 @@ export function RecentClear() {
         <motion.button
           key="ask"
           type="button"
-          className="n-pill-button r-clear-ask"
+          className="r-clear-ask"
           initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.85 }}
           animate={{ opacity: 1, scale: 1 }}
           exit={{ opacity: 0, scale: 0.9 }}
@@ -224,7 +225,7 @@ export function RecentClear() {
             clearRecent(Date.now() / 1000);
           }}
         >
-          <Trash2 size={11} />
+          <Trash2 size={12} strokeWidth={2.2} aria-hidden />
           {S.recentClearConfirm(count)}
         </motion.button>
       ) : (
@@ -502,20 +503,20 @@ function WorktreeGone({ session }: { session: RecentSession }) {
       <span className="s-group-fill" />
       <button
         type="button"
-        className="n-pill-button"
+        className="r-pill"
         disabled={busy?.phase === "working"}
         onClick={() => void act(session, "resume", { folder: "recreate" })}
       >
-        <RotateCcw size={11} />
+        <RotateCcw size={11} strokeWidth={2.4} aria-hidden />
         {S.recentRecreate}
       </button>
       <button
         type="button"
-        className="n-pill-button"
+        className="r-pill"
         disabled={busy?.phase === "working"}
         onClick={() => void act(session, "resume", { folder: "root" })}
       >
-        <House size={11} />
+        <House size={11} strokeWidth={2.4} aria-hidden />
         {S.recentMainFolder}
       </button>
     </div>
@@ -599,7 +600,7 @@ function RecentRow({
               </span>
             )}
             <BranchChip session={session} />
-            {session.accountLabel ? <span className="r-account">{session.accountLabel}</span> : null}
+            {session.accountLabel ? <AccountMark name={session.accountLabel} /> : null}
             {session.folder === "worktreeGone" ? <TriangleAlert size={10} className="r-gone-mark" /> : null}
           </div>
         </div>
