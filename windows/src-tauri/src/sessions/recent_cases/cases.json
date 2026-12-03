@@ -1,149 +1,149 @@
 [
- {
-  "file": "claude-finished.jsonl",
-  "agent": "claude",
-  "included": true,
-  "ending": "finished",
-  "cwd": "/repo/app",
-  "branch": "main",
-  "project": "app",
-  "titleOff": null,
-  "titleOn": "Pelican memory"
- },
- {
-  "file": "claude-stopped.jsonl",
-  "agent": "claude",
-  "included": true,
-  "ending": "stopped",
-  "cwd": "/repo/app",
-  "branch": "main",
-  "project": "app",
-  "titleOff": null,
-  "titleOn": "delete the build folder"
- },
- {
-  "file": "claude-limit.jsonl",
-  "agent": "claude",
-  "included": true,
-  "ending": "limit",
-  "resetsAt": 1792508400,
-  "cwd": "/repo/app",
-  "project": "app",
-  "titleOff": null,
-  "titleOn": "refactor the parser"
- },
- {
-  "file": "claude-named.jsonl",
-  "agent": "claude",
-  "included": true,
-  "ending": "finished",
-  "branch": "release/3.12",
-  "titleOff": "Release notes",
-  "titleOn": "Release notes"
- },
- {
-  "file": "claude-scripted.jsonl",
-  "agent": "claude",
-  "included": false
- },
- {
-  "file": "claude-mixed.jsonl",
-  "agent": "claude",
-  "included": true,
-  "ending": "finished",
-  "titleOff": null,
-  "titleOn": "first via print"
- },
- {
-  "file": "claude-sidechain.jsonl",
-  "agent": "claude",
-  "included": false
- },
- {
-  "file": "claude-empty.jsonl",
-  "agent": "claude",
-  "included": false
- },
- {
-  "file": "claude-midturn.jsonl",
-  "agent": "claude",
-  "included": true,
-  "ending": "unknown"
- },
- {
-  "file": "claude-moved.jsonl",
-  "agent": "claude",
-  "included": true,
-  "ending": "finished",
-  "cwd": "/repo/other",
-  "branch": "dev",
-  "project": "other"
- },
- {
-  "file": "claude-worktree.jsonl",
-  "agent": "claude",
-  "included": true,
-  "cwd": "/repo/app/.claude/worktrees/fix-login",
-  "project": "app",
-  "branch": "worktree-fix-login"
- },
- {
-  "file": "claude-messy.jsonl",
-  "agent": "claude",
-  "included": true,
-  "ending": "finished",
-  "cwd": "/repo/app",
-  "titleOn": "messy file"
- },
- {
-  "file": "rollout-2026-11-20T10-00-00-01a23c69-114c-77b1-880d-287069dd0cf4.jsonl",
-  "agent": "codex",
-  "id": "01a23c69-114c-77b1-880d-287069dd0cf4",
-  "included": true,
-  "ending": "finished",
-  "cwd": "/repo/api",
-  "branch": "main",
-  "project": "api",
-  "titleOff": null,
-  "titleOn": "Remember otter",
-  "canBackground": false
- },
- {
-  "file": "rollout-2026-11-20T10-00-00-01a23c69-a9a8-7813-88ec-442087b8893b.jsonl",
-  "agent": "codex",
-  "id": "01a23c69-a9a8-7813-88ec-442087b8893b",
-  "included": true,
-  "ending": "limit",
-  "titleOff": null,
-  "titleOn": "first then LIMIT please"
- },
- {
-  "file": "rollout-2026-11-20T10-00-00-01a23c6c-887b-7401-882d-89ad35ca9946.jsonl",
-  "agent": "codex",
-  "id": "01a23c6c-887b-7401-882d-89ad35ca9946",
-  "included": true,
-  "ending": "stopped",
-  "cwd": "/repo/api/web",
-  "branch": "feat/x",
-  "project": "web",
-  "titleOn": "Long task"
- },
- {
-  "file": "rollout-2026-11-20T10-00-00-01a23c6d-0000-7000-8000-000000000001.jsonl",
-  "agent": "codex",
-  "included": false
- },
- {
-  "file": "rollout-2026-11-20T10-00-00-01a23c6d-0000-7000-8000-000000000002.jsonl",
-  "agent": "codex",
-  "included": false
- },
- {
-  "file": "rollout-2026-11-20T10-00-00-01a23c6d-0000-7000-8000-000000000003.jsonl",
-  "agent": "codex",
-  "id": "01a23c6d-0000-7000-8000-000000000003",
-  "included": true,
-  "ending": "finished",
-  "canBackground": true
- }
+  {
+    "file": "claude-finished.jsonl",
+    "agent": "claude",
+    "included": true,
+    "ending": "finished",
+    "cwd": "/repo/app",
+    "branch": "main",
+    "project": "app",
+    "titleOff": null,
+    "titleOn": "Pelican memory"
+  },
+  {
+    "file": "claude-stopped.jsonl",
+    "agent": "claude",
+    "included": true,
+    "ending": "stopped",
+    "cwd": "/repo/app",
+    "branch": "main",
+    "project": "app",
+    "titleOff": null,
+    "titleOn": "delete the build folder"
+  },
+  {
+    "file": "claude-limit.jsonl",
+    "agent": "claude",
+    "included": true,
+    "ending": "limit",
+    "resetsAt": 1792508400,
+    "cwd": "/repo/app",
+    "project": "app",
+    "titleOff": null,
+    "titleOn": "refactor the parser"
+  },
+  {
+    "file": "claude-named.jsonl",
+    "agent": "claude",
+    "included": true,
+    "ending": "finished",
+    "branch": "release/3.12",
+    "titleOff": "Release notes",
+    "titleOn": "Release notes"
+  },
+  {
+    "file": "claude-scripted.jsonl",
+    "agent": "claude",
+    "included": false
+  },
+  {
+    "file": "claude-mixed.jsonl",
+    "agent": "claude",
+    "included": true,
+    "ending": "finished",
+    "titleOff": null,
+    "titleOn": "first via print"
+  },
+  {
+    "file": "claude-sidechain.jsonl",
+    "agent": "claude",
+    "included": false
+  },
+  {
+    "file": "claude-empty.jsonl",
+    "agent": "claude",
+    "included": false
+  },
+  {
+    "file": "claude-midturn.jsonl",
+    "agent": "claude",
+    "included": true,
+    "ending": "unknown"
+  },
+  {
+    "file": "claude-moved.jsonl",
+    "agent": "claude",
+    "included": true,
+    "ending": "finished",
+    "cwd": "/repo/other",
+    "branch": "dev",
+    "project": "other"
+  },
+  {
+    "file": "claude-worktree.jsonl",
+    "agent": "claude",
+    "included": true,
+    "cwd": "/repo/app/.claude/worktrees/fix-login",
+    "project": "app",
+    "branch": "worktree-fix-login"
+  },
+  {
+    "file": "claude-messy.jsonl",
+    "agent": "claude",
+    "included": true,
+    "ending": "finished",
+    "cwd": "/repo/app",
+    "titleOn": "messy file"
+  },
+  {
+    "file": "rollout-2026-11-20T10-00-00-01a23c69-114c-77b1-880d-287069dd0cf4.jsonl",
+    "agent": "codex",
+    "id": "01a23c69-114c-77b1-880d-287069dd0cf4",
+    "included": true,
+    "ending": "finished",
+    "cwd": "/repo/api",
+    "branch": "main",
+    "project": "api",
+    "titleOff": null,
+    "titleOn": "Remember otter",
+    "canBackground": false
+  },
+  {
+    "file": "rollout-2026-11-20T10-00-00-01a23c69-a9a8-7813-88ec-442087b8893b.jsonl",
+    "agent": "codex",
+    "id": "01a23c69-a9a8-7813-88ec-442087b8893b",
+    "included": true,
+    "ending": "limit",
+    "titleOff": null,
+    "titleOn": "first then LIMIT please"
+  },
+  {
+    "file": "rollout-2026-11-20T10-00-00-01a23c6c-887b-7401-882d-89ad35ca9946.jsonl",
+    "agent": "codex",
+    "id": "01a23c6c-887b-7401-882d-89ad35ca9946",
+    "included": true,
+    "ending": "stopped",
+    "cwd": "/repo/api/web",
+    "branch": "feat/x",
+    "project": "web",
+    "titleOn": "Long task"
+  },
+  {
+    "file": "rollout-2026-11-20T10-00-00-01a23c6d-0000-7000-8000-000000000001.jsonl",
+    "agent": "codex",
+    "included": false
+  },
+  {
+    "file": "rollout-2026-11-20T10-00-00-01a23c6d-0000-7000-8000-000000000002.jsonl",
+    "agent": "codex",
+    "included": false
+  },
+  {
+    "file": "rollout-2026-11-20T10-00-00-01a23c6d-0000-7000-8000-000000000003.jsonl",
+    "agent": "codex",
+    "id": "01a23c6d-0000-7000-8000-000000000003",
+    "included": true,
+    "ending": "finished",
+    "canBackground": true
+  }
 ]
