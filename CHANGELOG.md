@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- DeepSeek Harness (`dsh web`, the DSH Desktop app, `dsh headless` and `dsh acp`) joins the Sessions list on Mac, Windows and Linux, with its own mark, color, pixel figure and switch, and its mark joins the closed island's stack (#321). A plugin of the island's own goes into `~/.dsh`, loaded by one row in `~/.dsh/cordis.patch.yml` next to your own entries. Allow, Deny and its questions are answered from the island, whichever of the island and dsh's own Web UI answers first, replies go straight into the session, and Open takes you to `dsh web`'s page.
+
 ### Fixed
 
 - The Mac app could freeze with an empty island: opening a section while the session list was being counted for the usage stats made both wait for each other. The stats no longer hold up the app.
