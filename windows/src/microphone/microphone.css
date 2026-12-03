@@ -2,6 +2,7 @@
 /* Copyright (C) 2026 Vorssaint */
 
 .mic-strip {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -16,6 +17,15 @@
   gap: 7px;
   color: #46df95;
 }
+.mic-strip .mic-icons {
+  flex: none;
+  gap: inherit;
+}
+.mic-strip.is-vertical,
+.mic-strip.is-vertical .mic-icons {
+  flex-direction: column;
+  justify-content: center;
+}
 .mic-strip.is-muted,
 .mic-icons.is-muted {
   color: #ff453a;
@@ -25,8 +35,7 @@
   flex-shrink: 0;
 }
 .mic-muted-dot {
-  width: 5px;
-  height: 5px;
+  flex: none;
   border-radius: 50%;
   background: currentColor;
   box-shadow: 0 0 8px #ff453a55;

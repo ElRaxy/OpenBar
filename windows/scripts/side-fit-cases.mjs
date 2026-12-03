@@ -49,14 +49,16 @@ const SCENES = [
   { key: "timer", query: "timer=stopwatch" },
   { key: "calendar", query: "calendar" },
   { key: "battery", query: "", battery: 100 },
+  { key: "muted", query: "", microphone: { muted: true, deafened: false } },
+  { key: "deafened", query: "", microphone: { muted: true, deafened: true } },
 ];
 
 /** Every setting that shapes a side strip, at its ends and in between, on both side edges and scales. */
-function configs() {
+function configs(scales = [1, 1.25, 1.5, 2]) {
   const list = [];
   for (const x of [0, 1])
     for (const silhouette of ["notch", "capsule"])
-      for (const dpr of [1, 1.25, 1.5, 2])
+      for (const dpr of scales)
         for (const notchHeight of silhouette === "notch" ? [20, 24, 40, 64] : [24])
           for (const shoulderWidth of silhouette === "notch" ? [0, 100, 300] : [100])
             for (const roundness of [0, 100, 200])
@@ -87,6 +89,15 @@ export async function checkSideFit({ send, evaluate, base }) {
       const {useIsland}=await import('/src/island/store.ts');
       await document.fonts.ready;
       ${
+        scene.microphone
+          ? `const {bridge}=await import('/src/shared/bridge.ts');
+             const {subscribeMicrophone}=await import('/src/microphone/Microphone.tsx');
+             bridge.microphone.snapshot=async()=>({recording:true,systemMuted:false,level:0,
+               discord:${JSON.stringify(scene.microphone)}});
+             await subscribeMicrophone();`
+          : ""
+      }
+      ${
         scene.sessions
           ? `const demo=await import('/src/sessions/demo.ts'); const {useSessions}=await import('/src/sessions/store.ts');
              const t=Date.now()/1000; const tpl=demo.demoSnapshot().sessions[0];
@@ -109,13 +120,14 @@ export async function checkSideFit({ send, evaluate, base }) {
           const k=[r.left,r.top,r.width,r.height].map(Math.round).join(); if (k===last && i>3) break; last=k; }
         return r;
       };
-      const all=${JSON.stringify(configs())};
+      const all=${JSON.stringify(configs(scene.microphone ? [1, 1.25, 1.5, 2, 2.5, 3, 4, 5] : undefined))};
       const out=[];
       // The first layout after loading still settles; measure it twice.
       for (const c of [all[0], ...all]) {
         useIsland.setState(s=>({expanded:false,notice:null,peeking:false,activityPickerOpen:false,devicePixelRatio:c.dpr,
           settings:{...s.settings,silhouette:c.silhouette,position:{x:c.x,y:0.5},notchHeight:c.notchHeight,
-            shoulderWidth:c.shoulderWidth,roundness:c.roundness,capsuleFit:{...s.settings.capsuleFit,height:c.fitHeight},
+            shoulderWidth:c.shoulderWidth,roundness:c.roundness,capsuleFit:{...s.settings.capsuleFit,height:c.fitHeight,
+              ${scene.microphone ? "width:c.fitHeight*10,drop:c.roundness/10," : ""}},
             sideFigures:${JSON.stringify(scene.figures ?? "moving")},
             idleContent:${scene.battery ? "'battery'" : scene.idle ? `'${scene.idle}'` : "'none'"}}}));
         let fr=await settle();
@@ -141,6 +153,22 @@ export async function checkSideFit({ send, evaluate, base }) {
             && !el.matches('.side-stack,.n-activation')) take(el.getBoundingClientRect(),'box '+el.className);
         }
         const bad=[];
+        ${
+          scene.microphone
+            ? `const marks=[...content.querySelectorAll('.mic-strip svg, .mic-strip .mic-muted-dot')];
+               const expected=${scene.microphone.deafened ? 3 : 2};
+               if(marks.length!==expected) bad.push('missing microphone status marks');
+               for(const mark of marks) {
+                 const r=mark.getBoundingClientRect();
+                 if(Math.abs((r.left+r.right)/2-(fr.left+fr.right)/2)>1)
+                   bad.push('microphone status mark is off center');
+               }
+               for(let i=1;i<marks.length;i++) {
+                 if(marks[i-1].getBoundingClientRect().bottom>=marks[i].getBoundingClientRect().top)
+                   bad.push('microphone status marks are not stacked with a gap');
+               }`
+            : ""
+        }
         const M=${MARGIN};
         for (const {r,what} of boxes) {
           const points=[[r.left-M,r.top-M],[r.right+M,r.top-M],[r.left-M,r.bottom+M],[r.right+M,r.bottom+M],
@@ -171,7 +199,7 @@ export async function checkSideFit({ send, evaluate, base }) {
   assert.equal(failures.length, 0, `Side strips come too close to their outline:\n${failures.slice(0, 20).join("\n")}`);
   await checkWidthAndHover({ send, evaluate, base });
   console.log(
-    `Side fit passed: ${checked} strips (${SCENES.length} scenes × both side edges, notch and capsule, 4 scales, every Notch fit, ears, roundness and Capsule fit) keep ${MARGIN} px from their outline and from each other.`,
+    `Side fit passed: ${checked} strips across both side edges, notch and capsule shapes, display scales, and fit settings keep ${MARGIN} px from their outline and from each other.`,
   );
 }
 

@@ -401,7 +401,7 @@ input:focus-visible {
 /* Upright strips without a side view of their own: what they show grouped
    in the middle with the side frame's room from the outline (sideFrame),
    never pushed out to the ends. */
-.n-activity-portrait :is(.wt-strip, .ct-strip, .dl-strip, .mic-strip, .n-recording) {
+.n-activity-portrait :is(.wt-strip, .ct-strip, .dl-strip, .n-recording) {
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -411,7 +411,7 @@ input:focus-visible {
   padding: var(--side-end, 14px) 0 !important;
   text-align: center;
 }
-.n-activity-portrait :is(.wt-strip, .ct-strip, .dl-strip, .mic-strip, .n-recording) > * {
+.n-activity-portrait :is(.wt-strip, .ct-strip, .dl-strip, .n-recording) > * {
   max-width: var(--side-inner, 100%);
 }
 .n-activity-portrait .wt-thumbnail {
