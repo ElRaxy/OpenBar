@@ -29,8 +29,9 @@ struct NotchSessionAttention {
 
     /// Requests held back while another app was in front, by session.
     private(set) var deferred: [String: Request] = [:]
-    /// The request each session last had presented, so a repeated reading
-    /// does not bring back what the person already saw or dismissed.
+    /// The request each session last had presented, so neither a repeated
+    /// reading nor a return to the desktop brings back what the person
+    /// already saw or dismissed.
     private var presented: [String: Request] = [:]
 
     static func request(of session: ClaudeSession) -> Request? {
@@ -44,21 +45,22 @@ struct NotchSessionAttention {
     }
 
     /// Whether the request is to be presented now. One that may not be is
-    /// held until presenting is allowed again.
+    /// held until presenting is allowed again. One already presented stays
+    /// presented: shown again on each return to the desktop, it opened the
+    /// island on every Cmd-Tab to Finder and after each unlock (#382).
     mutating func handle(_ id: String, request: Request, allowed: Bool) -> Bool {
-        guard allowed else {
-            deferred[id] = request
-            // Back at the desktop, a request still waiting is shown again.
-            presented[id] = nil
-            return false
-        }
-        deferred[id] = nil
         if let shown = presented[id], shown.isSame(as: request) {
+            deferred[id] = nil
             // The hook's name for a prompt already shown is kept, so the
             // next prompt in the same wait is told apart from it.
             if shown.id == nil { presented[id] = request }
             return false
         }
+        guard allowed else {
+            deferred[id] = request
+            return false
+        }
+        deferred[id] = nil
         presented[id] = request
         return true
     }

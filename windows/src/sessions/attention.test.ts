@@ -22,22 +22,34 @@ describe("session attention", () => {
     await attention.sync([event]);
     expect(present).toHaveBeenCalledExactlyOnceWith(event);
   });
-  it("does not reopen a dismissed desktop prompt on each polling snapshot, but shows it after game return", async () => {
+  it("does not reopen a dismissed desktop prompt on each polling snapshot, nor after a return to the desktop (#382)", async () => {
     let allowed = true;
+    let request = "request1";
     const present = vi.fn();
     const attention = new DeferredSessionAttention(
       async () => allowed,
-      () => "request1",
+      () => request,
       present,
     );
     await attention.sync([event]);
     await attention.handle(event);
     await attention.sync([event]);
     expect(present).toHaveBeenCalledTimes(1);
+    for (let round = 0; round < 2; round++) {
+      allowed = false;
+      await attention.sync([event]);
+      allowed = true;
+      await attention.sync([event]);
+      await attention.resume();
+    }
+    expect(present).toHaveBeenCalledTimes(1);
+    // The session's next prompt, asked while away, is still shown on return, once.
+    request = "request2";
     allowed = false;
     await attention.sync([event]);
     allowed = true;
     await attention.sync([event]);
+    await attention.resume();
     expect(present).toHaveBeenCalledTimes(2);
   });
   it("keeps game prompts queued and presents a still-pending prompt once on desktop return", async () => {
