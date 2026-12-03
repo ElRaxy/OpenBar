@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- CodeBuddy (Tencent's `codebuddy`, and its agent in the CodeBuddy IDE) joins the Sessions list on Mac, Windows and Linux, with its own mark, color, pixel figure and switch, and its mark joins the closed island's stack (#319). Allow and Deny answer its permission requests from the island, which holds them until you answer or press Open; after Open the card answers CodeBuddy's own dialog with keys. Its questions (several at once, multiple choices, an answer of your own) and plans are read from the session's transcript and answered from the island by keys in its terminal, except in the Mac's Terminal, where the row says to answer in CodeBuddy. A no given in CodeBuddy's dialog ends the turn on the island too. Replies are typed into its terminal. Sessions of its agent in the IDE are listed with the editor's name and answered there.
 - DeepSeek Harness (`dsh web`, the DSH Desktop app, `dsh headless` and `dsh acp`) joins the Sessions list on Mac, Windows and Linux, with its own mark, color, pixel figure and switch, and its mark joins the closed island's stack (#321). A plugin of the island's own goes into `~/.dsh`, loaded by one row in `~/.dsh/cordis.patch.yml` next to your own entries. Allow, Deny and its questions are answered from the island, whichever of the island and dsh's own Web UI answers first, replies go straight into the session, and Open takes you to `dsh web`'s page.
 
 ### Fixed

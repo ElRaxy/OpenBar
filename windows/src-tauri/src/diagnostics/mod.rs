@@ -384,7 +384,7 @@ fn model() -> Option<String> {
 
 // MARK: Agents
 
-const AGENTS: [Provider; 20] = [
+const AGENTS: [Provider; 21] = [
     Provider::Claude,
     Provider::Codex,
     Provider::Gemini,
@@ -405,6 +405,7 @@ const AGENTS: [Provider; 20] = [
     Provider::Openclaw,
     Provider::Amp,
     Provider::Deepseek,
+    Provider::Codebuddy,
 ];
 
 fn agent_name(provider: Provider) -> &'static str {
@@ -432,6 +433,7 @@ fn agent_name(provider: Provider) -> &'static str {
         Provider::Aider => "Aider",
         Provider::Amp => "Amp",
         Provider::Deepseek => "DeepSeek Harness",
+        Provider::Codebuddy => "CodeBuddy",
         Provider::Custom => "Other tool",
     }
 }

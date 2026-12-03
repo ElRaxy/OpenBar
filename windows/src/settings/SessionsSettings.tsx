@@ -436,6 +436,7 @@ const AGENT_PREF = {
   aider: "agentAider",
   amp: "agentAmp",
   deepseek: "agentDeepseek",
+  codebuddy: "agentCodebuddy",
 } as const satisfies Record<HookAgent, keyof SessionPrefs>;
 
 /** Gemini CLI, Copilot CLI, OpenCode, Cursor, Pi, Mistral Vibe, Devin CLI,

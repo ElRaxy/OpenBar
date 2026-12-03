@@ -980,6 +980,12 @@ const LEGS: Readonly<Record<Character, readonly (readonly [number, boolean])[]>>
     [8, false],
     [9, false],
   ],
+  codebuddy: [
+    [3, true],
+    [4, true],
+    [8, false],
+    [9, false],
+  ],
 };
 
 // MARK: The other agents' figures (NotchClawdSprite.swift)
@@ -1229,6 +1235,19 @@ export const DEEPSEEK_BODY = [
   "..ccccccccc..",
 ];
 
+/** CodeBuddy's figure: the cat head of its mark, square with round corners,
+ * its two ears pointing up (NotchClawdSprite.codebuddyBody). */
+export const CODEBUDDY_BODY = [
+  ".CCCCCCCCCCC.",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  ".cCCCCCCCCCc.",
+  "..ccccccccc..",
+];
+
 export const QWEN_BODY = [
   "...CCCCCCC...",
   "..CCCCCCCCC..",
@@ -1376,6 +1395,12 @@ function compose(
     // The flukes go first, so a hat covers them; the fins are Clawd's arms.
     put(s(10, -3, ["C..C", ".CC.", ".C.."]));
     put(s(0, 0, DEEPSEEK_BODY));
+    ARM_STAMPS[p.arms].forEach((stamp) => put(stamp));
+  } else if (character === "codebuddy") {
+    // The ears go first, so a hat covers them.
+    put(s(1, -2, ["C.", "CC"]));
+    put(s(10, -2, [".C", "CC"]));
+    put(s(0, 0, CODEBUDDY_BODY));
     ARM_STAMPS[p.arms].forEach((stamp) => put(stamp));
   } else {
     put(s(0, 0, BODY_ROWS));
