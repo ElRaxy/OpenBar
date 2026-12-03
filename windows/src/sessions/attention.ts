@@ -12,7 +12,11 @@ export function noticeLeavesWhenBusy(about: string | undefined, sessions: readon
   return !about || sessions.some((session) => session.id === about && session.phase.startsWith("waiting"));
 }
 
-/** Defer pending prompts while another app is in use; never replay resolved requests. */
+/**
+ * Defer pending prompts while another app is in use; never replay resolved
+ * requests, nor one already shown: brought back on each return to the
+ * desktop, it opened the island again on every switch there (#382).
+ */
 export class DeferredSessionAttention {
   private pending = new Map<string, { event: SessionEvent; request: string }>();
   private presented = new Map<string, string>();
@@ -26,18 +30,16 @@ export class DeferredSessionAttention {
     if (event.kind !== "finished" && request === undefined) return;
     const allowed = await this.allowed().catch(() => false);
     if (event.kind !== "finished" && this.request(event) !== request) return;
+    if (event.kind !== "finished" && this.presented.get(event.id) === request) {
+      this.pending.delete(event.id);
+      return;
+    }
     if (!allowed) {
-      if (event.kind !== "finished") {
-        this.pending.set(event.id, { event, request: request! });
-        this.presented.delete(event.id);
-      }
+      if (event.kind !== "finished") this.pending.set(event.id, { event, request: request! });
       return;
     }
     this.pending.delete(event.id);
-    if (event.kind !== "finished") {
-      if (this.presented.get(event.id) === request) return;
-      this.presented.set(event.id, request!);
-    }
+    if (event.kind !== "finished") this.presented.set(event.id, request!);
     this.present(event);
   }
   /** Snapshots are authoritative even if an event was missed or the app restarted. */

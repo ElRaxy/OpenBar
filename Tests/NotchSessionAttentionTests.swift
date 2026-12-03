@@ -245,9 +245,20 @@ enum NotchSessionAttentionTests {
                      && attention.sync(["a": r("r1")], allowed: true).isEmpty,
                      "the same request is not presented twice while the person stays")
         suite.expect(attention.handle("a", request: r("r2"), allowed: true), "the session's next request is")
-        // Leaving and coming back brings a request that still waits back.
+        // #382: leaving and coming back, as with Cmd-Tab to Finder or an
+        // unlock, does not bring back a request the person already saw.
         suite.expect(attention.sync(["a": r("r2")], allowed: false).isEmpty, "leaving presents nothing")
-        suite.expect(attention.sync(["a": r("r2")], allowed: true) == ["a"], "returning presents what still waits")
+        suite.expect(attention.deferred.isEmpty, "and holds nothing already shown")
+        suite.expect(attention.sync(["a": r("r2")], allowed: true).isEmpty, "returning does not present it again")
+        suite.expect(attention.sync(["a": r("r2")], allowed: false).isEmpty
+                     && attention.sync(["a": r("r2")], allowed: true).isEmpty,
+                     "nor the time after")
+        // A request that came while away was never shown, so it still is, once.
+        suite.expect(attention.sync(["a": r("r3")], allowed: false).isEmpty, "a new request while away waits")
+        suite.expect(attention.sync(["a": r("r3")], allowed: true) == ["a"], "returning presents it")
+        suite.expect(attention.sync(["a": r("r3")], allowed: false).isEmpty
+                     && attention.sync(["a": r("r3")], allowed: true).isEmpty,
+                     "and only that once")
     }
 
     static func reconciles(_ suite: TestSuite) {

@@ -14,6 +14,7 @@ All notable changes to this project are documented here. The format follows
 
 - The Mac app could freeze with an empty island: opening a section while the session list was being counted for the usage stats made both wait for each other. The stats no longer hold up the app.
 - The "While you were away" card no longer opens the island when "Open the island when a session needs you" is off, on Mac, Windows and Linux (#382). It shows a short notice instead, and a click opens the card. The same switch now also sits next to Click to open in Behavior.
+- A session's request no longer opens the island again each time you come back to the desktop, with Cmd-Tab to Finder, say, or after unlocking, on Mac, Windows and Linux (#382). It opens the island once; after that the closed island keeps the waiting count, and the session's next request opens it as before.
 
 ## [3.11.0] - 2026-12-02
 
