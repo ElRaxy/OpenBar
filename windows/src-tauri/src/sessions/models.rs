@@ -855,6 +855,10 @@ pub struct Session {
     /// and replies, wherever its window is: `kimi web` and the Kimi Code app (#240).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub served: bool,
+    /// The agent's own page in the browser, where Open takes the person:
+    /// `dsh web`'s, whatever terminal runs it (#321).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page: Option<String>,
     /// Muted or hidden by the person, one session or its folder (#310).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quiet: Option<super::quiet::Quiet>,
@@ -1743,6 +1747,7 @@ mod tests {
             origin: None,
             editor: None,
             served: false,
+            page: None,
             quiet: None,
         }
     }

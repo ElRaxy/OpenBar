@@ -3751,6 +3751,9 @@ fn session(
         origin: None,
         editor,
         served: kimi_served,
+        page: (entry.provider == Provider::Deepseek)
+            .then(|| super::deepseek::page(entry.client.as_deref()))
+            .flatten(),
         quiet: None,
     }
 }
@@ -6664,6 +6667,7 @@ mod tests {
         assert_eq!(listed[0].phase, SessionPhase::RunningTool);
         assert_eq!(listed[0].project, "dsh-demo");
         assert_eq!(listed[0].model.as_deref(), Some("deepseek-flash"));
+        assert_eq!(listed[0].page.as_deref(), Some("http://127.0.0.1:3080/"));
         let id = format!("deepseek:{session}");
         assert_eq!(
             super::super::deepseek::page(tracker.entry(&id).and_then(|e| e.client.as_deref()))

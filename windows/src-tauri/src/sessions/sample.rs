@@ -78,6 +78,7 @@ pub fn waiting(round: u64, home: &str, t: Time) -> Session {
         origin: None,
         editor: None,
         served: false,
+        page: None,
         quiet: None,
     }
 }

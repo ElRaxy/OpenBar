@@ -482,6 +482,8 @@ export interface Session {
   editor?: string;
   /** Its agent's own local server holds it and takes the island's answers and replies: `kimi web` and the Kimi Code app (#240). */
   served?: boolean;
+  /** The agent's own page in the browser, where Open takes the person: `dsh web`'s (#321). */
+  page?: string;
   /** Muted or hidden by the person, one session or its folder (#310). */
   quiet?: { mode: "mute" | "hide"; byFolder: boolean };
   /** Permissions the island allowed without asking, newest last (#234). */

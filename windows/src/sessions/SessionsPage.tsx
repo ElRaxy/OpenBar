@@ -146,10 +146,17 @@ function Trailing() {
       <button
         type="button"
         className="n-pill-button is-prominent s-open"
-        // A session Kimi Code's server holds opens in its app or page, whatever its host (#240).
-        disabled={session.host === "unknown" && !session.served}
+        // A session Kimi Code's server holds opens in its app or page, whatever its host (#240);
+        // so does one `dsh web` shows, on its own page (#321).
+        disabled={session.host === "unknown" && !session.served && !session.page}
         title={
-          offersAttach ? S.detachedHelp(multiplexer ?? "tmux") : session.hostName ? S.openIn(session.hostName) : S.open
+          offersAttach
+            ? S.detachedHelp(multiplexer ?? "tmux")
+            : session.page
+              ? S.openIn("browser")
+              : session.hostName
+                ? S.openIn(session.hostName)
+                : S.open
         }
         onClick={() =>
           void (offersAttach
