@@ -4357,6 +4357,7 @@ export type CatalogKey =
   | "windows.settings.behavior.makeRoomCaption"
   | "windows.settings.behavior.openingCaption"
   | "windows.settings.behavior.reopeningCaption"
+  | "windows.settings.behavior.sessionsOpenCaption"
   | "windows.settings.behavior.shortcutCaption"
   | "windows.settings.behavior.shortcutChange"
   | "windows.settings.behavior.shortcutInvalid"

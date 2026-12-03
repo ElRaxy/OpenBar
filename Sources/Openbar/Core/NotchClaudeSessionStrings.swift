@@ -30,6 +30,8 @@ struct NotchClaudeSessionStrings {
     var awayCard = "While you were away"
     var awayCardHint = "Back from the lock screen or a break, one card shows what your sessions did."
     var awayMinutes = "Break after"
+    // #382: what may open the island by itself, beside how it opens.
+    var autoExpandOpeningHint = "When this is off, sessions only show a notice, the “While you were away” card included. The island opens when you click it."
     // #308: how full a session's context is.
     var contextUse = "Show context use"
     var contextUseHint = "A small ring on each session shows how full its conversation is, and turns amber and then red before the agent compacts it."

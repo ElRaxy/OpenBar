@@ -798,6 +798,9 @@ export const T = {
     get openingCaption() {
       return t("windows.settings.behavior.openingCaption");
     },
+    get sessionsOpenCaption() {
+      return t("windows.settings.behavior.sessionsOpenCaption");
+    },
     get click() {
       return t("notchEditor.clickOpen");
     },

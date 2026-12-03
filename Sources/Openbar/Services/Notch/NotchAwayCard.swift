@@ -17,6 +17,8 @@ final class NotchAwayCard: ObservableObject {
     @Published private(set) var left: TimeInterval = closeAfter
     var held = false
     private var timer: Timer?
+    /// The card came into view since it was presented.
+    private var seen = false
 
     var isShown: Bool { since != nil }
 
@@ -25,12 +27,16 @@ final class NotchAwayCard: ObservableObject {
         self.since = since
         left = Self.closeAfter
         held = false
+        seen = false
         ClaudeSessionService.shared.focus(nil)
         ClaudeSessionService.shared.composingSession = false
-        // The island opens on the card where it shows the sessions; in the
-        // menu bar the card waits in the panel, which never opens by itself
-        // for it (#331).
-        if NotchService.shared.presentsSessions { NotchService.shared.open(.sessions, takeFocus: false) }
+        let notch = NotchService.shared
+        switch NotchClaudeSessionsSupport.awayArrival(inIsland: notch.presentsSessions,
+                                                      autoExpands: NotchClaudeSessionsSupport.autoExpands()) {
+        case .opens: notch.open(.sessions, takeFocus: false)
+        case .notice: notch.showAwayNotice(lines)
+        case .waits: break
+        }
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
             MainActor.assumeIsolated {
@@ -42,6 +48,14 @@ final class NotchAwayCard: ObservableObject {
         }
     }
 
+    /// The card is on screen: its whole time runs from now, so one that
+    /// waited for a click is not cut short by the wait.
+    func appeared() {
+        guard isShown, !seen else { return }
+        seen = true
+        left = Self.closeAfter
+    }
+
     /// Closes the card, and the island with it unless a tile opened a session.
     func close(collapse: Bool = true) {
         guard isShown else { return }
@@ -49,8 +63,10 @@ final class NotchAwayCard: ObservableObject {
         timer = nil
         since = nil
         lines = []
-        // Only the island the card opened, never a page it shows instead.
-        if collapse, NotchService.shared.selected == .sessions { NotchService.shared.collapse() }
+        // Only the island the card opened, never a page it shows instead,
+        // and nothing when it waited unseen with the island closed.
+        let notch = NotchService.shared
+        if collapse, notch.expanded, notch.selected == .sessions { notch.collapse() }
     }
 
     func open(_ id: String) {

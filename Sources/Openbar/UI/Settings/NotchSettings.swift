@@ -25,6 +25,8 @@ struct NotchSettings: View {
     @AppStorage(DefaultsKey.notchCalendarWeekNumbers) private var calendarWeekNumbers = false
     @AppStorage(DefaultsKey.notchAgentsEnabled) private var agentsEnabled = false
     @AppStorage(DefaultsKey.notchSessionsEnabled) private var sessionsEnabled = false
+    @AppStorage(DefaultsKey.notchSessionsAutoExpand) private var sessionsAutoExpand = true
+    @AppStorage(DefaultsKey.notchSessionsPlacement) private var sessionsPlacement = NotchSessionsPlacement.island.rawValue
     @AppStorage(DefaultsKey.notchWatchEnabled) private var watchEnabled = true
     @AppStorage(DefaultsKey.notchWeatherEnabled) private var weatherEnabled = false
     @AppStorage(DefaultsKey.notchRSSEnabled) private var rssEnabled = false
@@ -674,6 +676,14 @@ struct NotchSettings: View {
                 if hover {
                     hoverDelayControl
                     if hoverExpand { closeDelayControl }
+                }
+                // What opens the island by itself sits beside how it opens,
+                // so Click to open can mean a click alone (#382). The same
+                // switch as on the Sessions page.
+                if sessionsEnabled, NotchSessionsPlacement(rawValue: sessionsPlacement)?.inIsland ?? true {
+                    let sessionsText = FeatureStrings.notchClaudeSessions(l10n.language)
+                    switchRow("rectangle.expand.vertical", sessionsText.autoExpand,
+                              caption: sessionsText.autoExpandOpeningHint, isOn: $sessionsAutoExpand)
                 }
                 switchRow("keyboard", l10n.s.quickToolShortcutToggle, isOn: $shortcutEnabled)
                 if shortcutEnabled {

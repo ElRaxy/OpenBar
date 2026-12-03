@@ -171,6 +171,24 @@ enum NotchClaudeSessionsSupport {
         }
     }
 
+    /// How the away card (#215) comes up on return.
+    enum AwayArrival: Equatable {
+        /// The island opens on it.
+        case opens
+        /// A notice says it is there; a click on it, or on the island, shows it.
+        case notice
+        /// It waits in the menu bar's panel, which never opens by itself (#331).
+        case waits
+    }
+
+    /// The island opens by itself on the card only as it does for a session
+    /// that needs the person: with that switch off, Click to open means a
+    /// click alone (#382).
+    static func awayArrival(inIsland: Bool, autoExpands: Bool) -> AwayArrival {
+        guard inIsland else { return .waits }
+        return autoExpands ? .opens : .notice
+    }
+
     /// How long the buttons wait after the request on screen changes.
     static let settleDelay: TimeInterval = 0.8
 

@@ -27,6 +27,7 @@ struct NotchAwayCardView: View {
         }
         .scrollIndicators(.automatic)
         .onHover { card.held = $0 }
+        .onAppear { card.appeared() }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(text.awayCard)
         .notchBand(leading: { NotchAwayHeader(text: text) }, trailing: { NotchAwayClose(text: text) })
