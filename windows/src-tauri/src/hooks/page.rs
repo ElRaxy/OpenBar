@@ -1253,6 +1253,7 @@ pub fn display_name(provider: Provider) -> &'static str {
         Provider::Aider => "Aider",
         Provider::Amp => "Amp",
         Provider::Deepseek => "DeepSeek Harness",
+        Provider::Codebuddy => "CodeBuddy",
         Provider::Custom => "Other tool",
     }
 }

@@ -261,6 +261,8 @@ struct Inner {
     hermes_places: super::hermes::Places,
     /// Which of Qwen Code's events end or carry on its turns (#239).
     qwen_turns: super::qwen::Turns,
+    /// Each CodeBuddy session's transcript, as its hooks name it (#319).
+    codebuddy_transcripts: HashMap<String, String>,
     /// Cline's sessions, read from its own store (#241).
     cline: super::cline::Watcher,
     /// When Cline's store last changed, so it is read again only then.
@@ -394,6 +396,7 @@ impl Service {
                 cline_asking: Default::default(),
                 aider: Default::default(),
                 qwen_turns: Default::default(),
+                codebuddy_transcripts: HashMap::new(),
                 agent_pending: HashMap::new(),
                 stopped: HashMap::new(),
                 inspection: Default::default(),
@@ -1033,19 +1036,25 @@ impl Service {
             .collect();
         inner.hermes_places.keep(&hermes);
         self.end_cancelled_kiro_turns(inner, t);
+        self.end_declined_codebuddy_turns(inner, t);
         // Qwen Code stops waiting for its hook after a minute and asks in its
-        // own dialog, which the island then answers with keys (#239).
+        // own dialog, which the island then answers with keys (#239). The
+        // island lets CodeBuddy's go a little before its hook times out (#319).
         let dialogs: Vec<(String, String)> = inner
             .agent_pending
             .iter()
             .filter(|(request, p)| {
-                t - p.since > super::qwen::HOLD_LIMIT
-                    && inner.hook_agents.entry(&p.session).is_some_and(|e| {
-                        e.provider == models::Provider::Qwen
-                            && e.permission
-                                .as_ref()
-                                .is_some_and(|q| &q.request_id == *request)
-                    })
+                inner.hook_agents.entry(&p.session).is_some_and(|e| {
+                    let limit = match e.provider {
+                        models::Provider::Qwen => super::qwen::HOLD_LIMIT,
+                        models::Provider::Codebuddy => super::codebuddy::HOLD_LIMIT,
+                        _ => return false,
+                    };
+                    t - p.since > limit
+                        && e.permission
+                            .as_ref()
+                            .is_some_and(|q| &q.request_id == *request)
+                })
             })
             .map(|(r, p)| (r.clone(), p.session.clone()))
             .collect();
@@ -1113,6 +1122,12 @@ impl Service {
                 return;
             }
         }
+        if provider == models::Provider::Codebuddy
+            && let Some(session) = decoded.events.first().map(|e| e.id())
+            && let Some(path) = decoded.transcript.clone().filter(|p| !p.is_empty())
+        {
+            inner.codebuddy_transcripts.insert(session, path);
+        }
         // The agent is the process above the hook and its shells; OpenCode's
         // plugin writes from inside it.
         let chain: Vec<(u32, String)> = connection
@@ -1177,6 +1192,7 @@ impl Service {
                 models::Provider::Zcode => hook_agents::zcode_reply(&Decision::Allow, None),
                 models::Provider::Qwen => super::qwen::reply(&Decision::Allow),
                 models::Provider::Kiro => super::kiro::reply(&Decision::Allow),
+                models::Provider::Codebuddy => super::codebuddy::reply(&Decision::Allow),
                 models::Provider::Deepseek => super::deepseek::reply(&Decision::Allow, &[]),
                 _ => hook_agents::opencode_reply(&Decision::Allow),
             }
@@ -1233,6 +1249,40 @@ impl Service {
                     .hook_agents
                     .entry(&event.id())
                     .is_some_and(|e| e.permission.is_some())
+            {
+                continue;
+            }
+            // CodeBuddy Code's dialog: for a tool the island let go, its card
+            // stays; a question or a plan is read from the transcript and
+            // shown as one (#319).
+            if provider == models::Provider::Codebuddy
+                && matches!(event.kind, hook_agents::Kind::Question)
+            {
+                if inner
+                    .hook_agents
+                    .entry(&event.id())
+                    .is_some_and(|e| e.permission.is_some())
+                {
+                    continue;
+                }
+                if let Some(tool) = decoded.dialog_tool.as_deref()
+                    && let Some(path) = decoded.transcript.as_deref()
+                    && let Some(asked) =
+                        super::codebuddy::asked(tool, Path::new(path), event.cwd.as_deref(), t)
+                {
+                    event.kind = hook_agents::Kind::Permission(asked);
+                }
+            }
+            // CodeBuddy tells its client and model with every event: only a change is news.
+            if provider == models::Provider::Codebuddy
+                && inner
+                    .hook_agents
+                    .entry(&event.id())
+                    .is_some_and(|e| match &event.kind {
+                        hook_agents::Kind::Client(c) => e.client.as_deref() == Some(c.as_str()),
+                        hook_agents::Kind::Model(m) => e.model() == Some(m.as_str()),
+                        _ => false,
+                    })
             {
                 continue;
             }
@@ -2532,6 +2582,55 @@ impl Service {
                     self.publish(&mut inner, t);
                     return true;
                 }
+                // CodeBuddy Code's own dialog: a question's or a plan's, or a
+                // tool's the island let go, answered by keys where its
+                // terminal takes them (#319).
+                if let Some(entry) = inner
+                    .hook_agents
+                    .entry(session)
+                    .filter(|e| e.provider == models::Provider::Codebuddy)
+                    .cloned()
+                    && (entry.in_dialog || super::codebuddy::answered_by_keys(p))
+                {
+                    let Some(steps) = super::codebuddy::keys(&decision, p, entry.in_dialog) else {
+                        return false;
+                    };
+                    let Some(located) = inner
+                        .hosts
+                        .get(&entry.pid)
+                        .cloned()
+                        .filter(|l| hosts::takes_keys(&l.host))
+                    else {
+                        return false;
+                    };
+                    drop(inner);
+                    if press_qwen(entry.pid as u32, &located, &steps).is_err() {
+                        return false;
+                    }
+                    let mut inner = self.inner.lock().unwrap();
+                    let t = now();
+                    inner.hook_agents.resolve(session, request);
+                    // A no in its dialog ends the turn, and CodeBuddy runs no hook for that.
+                    if matches!(decision, Decision::Deny) {
+                        inner.hook_agents.ingest(
+                            hook_agents::AgentEvent {
+                                provider: models::Provider::Codebuddy,
+                                session_id: entry.session_id.clone(),
+                                pid: entry.pid,
+                                cwd: Some(entry.cwd.clone()),
+                                date: t,
+                                kind: hook_agents::Kind::Stopped {
+                                    last_text: None,
+                                    failed: false,
+                                },
+                            },
+                            t,
+                        );
+                    }
+                    inner.hook_agents.acknowledge(session, t);
+                    self.publish(&mut inner, t);
+                    return true;
+                }
                 // Kiro CLI's own dialog, once the island let its hook go:
                 // Return allows, Down and Return deny (#238).
                 if let Some(entry) = inner
@@ -2632,6 +2731,7 @@ impl Service {
                 let zcode = provider == Some(models::Provider::Zcode);
                 let qwen = provider == Some(models::Provider::Qwen);
                 let kiro = provider == Some(models::Provider::Kiro);
+                let codebuddy = provider == Some(models::Provider::Codebuddy);
                 let deepseek = provider == Some(models::Provider::Deepseek);
                 if vibe || zcode || deepseek {
                     // A question is answered or skipped, never allowed; answers go only to a question.
@@ -2668,6 +2768,8 @@ impl Service {
                     super::qwen::reply(&decision)
                 } else if kiro {
                     super::kiro::reply(&decision)
+                } else if codebuddy {
+                    super::codebuddy::reply(&decision)
                 } else {
                     hook_agents::opencode_reply(&decision)
                 };
@@ -3275,15 +3377,17 @@ impl Service {
         ok
     }
 
-    /// Lets Qwen Code's and Kiro CLI's held requests go unanswered, so they
-    /// ask in their own dialog: the person went to answer there (#239, #238).
+    /// Lets Qwen Code's, Kiro CLI's and CodeBuddy's held requests go
+    /// unanswered, so they ask in their own dialog: the person went to answer
+    /// there (#239, #238, #319).
     fn release_held(&self, session: &str) {
         let mut inner = self.inner.lock().unwrap();
-        if inner
-            .hook_agents
-            .entry(session)
-            .is_none_or(|e| !matches!(e.provider, models::Provider::Qwen | models::Provider::Kiro))
-        {
+        if inner.hook_agents.entry(session).is_none_or(|e| {
+            !matches!(
+                e.provider,
+                models::Provider::Qwen | models::Provider::Kiro | models::Provider::Codebuddy
+            )
+        }) {
             return;
         }
         let held: Vec<String> = inner
@@ -3410,6 +3514,58 @@ impl Service {
                 t,
             );
         }
+    }
+
+    /// CodeBuddy Code's turns the person ended by saying no in its own
+    /// dialog, or by cancelling its question or plan there: CodeBuddy runs no
+    /// hook for that, its transcript tells (#319).
+    fn end_declined_codebuddy_turns(&self, inner: &mut Inner, t: Time) {
+        let waiting: Vec<hook_agents::Entry> = inner
+            .hook_agents
+            .entries()
+            .filter(|e| {
+                e.provider == models::Provider::Codebuddy
+                    && e.turn_open_since().is_some()
+                    && t - e.heard > KIRO_QUIET
+                    && (e.is_asking()
+                        || e.in_dialog
+                        || e.permission
+                            .as_ref()
+                            .is_some_and(super::codebuddy::answered_by_keys))
+            })
+            .cloned()
+            .collect();
+        for entry in waiting {
+            let id = hook_agents::id(models::Provider::Codebuddy, &entry.session_id);
+            let Some(path) = inner.codebuddy_transcripts.get(&id) else {
+                continue;
+            };
+            if !super::codebuddy::declined(Path::new(path)) {
+                continue;
+            }
+            inner.hook_agents.ingest(
+                hook_agents::AgentEvent {
+                    provider: models::Provider::Codebuddy,
+                    session_id: entry.session_id.clone(),
+                    pid: entry.pid,
+                    cwd: Some(entry.cwd.clone()),
+                    date: t,
+                    kind: hook_agents::Kind::Stopped {
+                        last_text: None,
+                        failed: false,
+                    },
+                },
+                t,
+            );
+        }
+        let alive: std::collections::HashSet<String> = inner
+            .hook_agents
+            .entries()
+            .map(|e| hook_agents::id(e.provider, &e.session_id))
+            .collect();
+        inner
+            .codebuddy_transcripts
+            .retain(|id, _| alive.contains(id));
     }
 
     /// A Kimi Code session its own server holds (#240).
