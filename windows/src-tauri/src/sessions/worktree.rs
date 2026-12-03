@@ -490,20 +490,33 @@ pub fn recreate(cwd: &str, branch: Option<&str>) -> Result<String, String> {
         .filter(|b| !b.is_empty() && *b != "HEAD")
         .map(str::to_owned)
         .unwrap_or_else(|| {
-            let prefix = if own { BRANCH_PREFIX } else { CLAUDE_BRANCH_PREFIX };
+            let prefix = if own {
+                BRANCH_PREFIX
+            } else {
+                CLAUDE_BRANCH_PREFIX
+            };
             format!("{prefix}{name}")
         });
     // git still lists a worktree whose folder is gone until it's pruned.
     let _ = git(&["worktree", "prune"], &root, Duration::from_secs(30));
     let known = git(
-        &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}")],
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("refs/heads/{branch}"),
+        ],
         &root,
         Duration::from_secs(10),
     )
     .is_some_and(|o| o.ok);
     let folder = folder.replace('\\', "/");
     let output = if known {
-        git(&["worktree", "add", &folder, &branch], &root, Duration::from_secs(300))
+        git(
+            &["worktree", "add", &folder, &branch],
+            &root,
+            Duration::from_secs(300),
+        )
     } else {
         git(
             &["worktree", "add", "-b", &branch, &folder, "HEAD"],

@@ -53,7 +53,9 @@ fn facts_of(case: &Value, previews: bool) -> (Agent, Facts) {
 fn row_of(case: &Value, previews: bool) -> Option<Recent> {
     let (agent, mut facts) = facts_of(case, previews);
     if facts.id.is_empty() {
-        facts.id = rollout_id(case["file"].as_str().unwrap()).unwrap_or("").to_owned();
+        facts.id = rollout_id(case["file"].as_str().unwrap())
+            .unwrap_or("")
+            .to_owned();
     }
     let names = if previews {
         codex_names(&std::fs::read(cases_folder().join("session_index.jsonl")).unwrap())
@@ -113,7 +115,14 @@ fn no_prompt_text_without_previews() {
         assert_eq!(facts.agent_title, None, "{}", case["file"]);
         if let Some(row) = row_of(&case, false) {
             let shown = serde_json::to_string(&row).unwrap();
-            for word in ["PELICAN", "OTTER", "delete the build", "refactor", "LIMIT please", "long task"] {
+            for word in [
+                "PELICAN",
+                "OTTER",
+                "delete the build",
+                "refactor",
+                "LIMIT please",
+                "long task",
+            ] {
                 assert!(!shown.contains(word), "{} shows {word}", case["file"]);
             }
         }
@@ -142,8 +151,14 @@ fn reads_only_the_start_and_the_end_of_a_long_file() {
     assert_eq!(facts.first_prompt.as_deref(), Some("first words"));
     assert_eq!(facts.cwd.as_deref(), Some("/repo/big"));
     assert_eq!(facts.ending, Ending::Finished);
-    assert_eq!(facts.started, super::super::transcript::timestamp(Some(&json!("2026-11-20T10:00:00Z"))));
-    assert_eq!(facts.ended, super::super::transcript::timestamp(Some(&json!("2026-11-21T10:00:05Z"))));
+    assert_eq!(
+        facts.started,
+        super::super::transcript::timestamp(Some(&json!("2026-11-20T10:00:00Z")))
+    );
+    assert_eq!(
+        facts.ended,
+        super::super::transcript::timestamp(Some(&json!("2026-11-21T10:00:05Z")))
+    );
 }
 
 #[test]
@@ -189,10 +204,22 @@ fn folders() {
     let there: HashSet<&str> = ["/repo/app", "C:\\code\\app"].into_iter().collect();
     let exists = |p: &Path| there.contains(p.to_str().unwrap());
     assert_eq!(folder_state("/repo/app", exists), Folder::Ok);
-    assert_eq!(folder_state("/repo/app/.claude/worktrees/fix", exists), Folder::WorktreeGone);
-    assert_eq!(folder_state("/repo/app/.openbar/worktrees/fix/web", exists), Folder::WorktreeGone);
-    assert_eq!(folder_state("C:\\code\\app\\.openbar\\worktrees\\fix", exists), Folder::WorktreeGone);
-    assert_eq!(folder_state("/repo/gone/.claude/worktrees/fix", exists), Folder::Missing);
+    assert_eq!(
+        folder_state("/repo/app/.claude/worktrees/fix", exists),
+        Folder::WorktreeGone
+    );
+    assert_eq!(
+        folder_state("/repo/app/.openbar/worktrees/fix/web", exists),
+        Folder::WorktreeGone
+    );
+    assert_eq!(
+        folder_state("C:\\code\\app\\.openbar\\worktrees\\fix", exists),
+        Folder::WorktreeGone
+    );
+    assert_eq!(
+        folder_state("/repo/gone/.claude/worktrees/fix", exists),
+        Folder::Missing
+    );
     assert_eq!(folder_state("/elsewhere", exists), Folder::Missing);
 }
 
@@ -201,7 +228,11 @@ fn sample(key: &str, ended: Time) -> Recent {
     Recent {
         key: key.to_owned(),
         id: id.to_owned(),
-        provider: if agent == "codex" { Agent::Codex } else { Agent::Claude },
+        provider: if agent == "codex" {
+            Agent::Codex
+        } else {
+            Agent::Claude
+        },
         home: "/h".into(),
         account_label: None,
         cwd: "/r".into(),
@@ -232,7 +263,10 @@ fn settle_orders_drops_live_and_keeps_the_newer_copy() {
         &live,
     );
     let keys: Vec<(&str, Time)> = rows.iter().map(|r| (r.key.as_str(), r.ended_at)).collect();
-    assert_eq!(keys, vec![("claude:b", 30.0), ("codex:c", 30.0), ("claude:a", 20.0)]);
+    assert_eq!(
+        keys,
+        vec![("claude:b", 30.0), ("codex:c", 30.0), ("claude:a", 20.0)]
+    );
 }
 
 #[test]
@@ -248,19 +282,34 @@ fn days() {
 #[test]
 fn arguments_for_each_mode() {
     let a = |agent, mode, wt, p| arguments(agent, "S1", mode, wt, p);
-    assert_eq!(a(Agent::Claude, Mode::Terminal, None, None), ["--resume", "S1"]);
-    assert_eq!(a(Agent::Claude, Mode::Background, None, None), ["--bg", "--resume", "S1"]);
+    assert_eq!(
+        a(Agent::Claude, Mode::Terminal, None, None),
+        ["--resume", "S1"]
+    );
+    assert_eq!(
+        a(Agent::Claude, Mode::Background, None, None),
+        ["--bg", "--resume", "S1"]
+    );
     assert_eq!(
         a(Agent::Claude, Mode::Background, None, Some("  go on ")),
         ["--bg", "--resume", "S1", "--", "go on"]
     );
-    assert_eq!(a(Agent::Claude, Mode::Background, None, Some("  ")), ["--bg", "--resume", "S1"]);
-    assert_eq!(a(Agent::Claude, Mode::Fork, None, None), ["--resume", "S1", "--fork-session"]);
+    assert_eq!(
+        a(Agent::Claude, Mode::Background, None, Some("  ")),
+        ["--bg", "--resume", "S1"]
+    );
+    assert_eq!(
+        a(Agent::Claude, Mode::Fork, None, None),
+        ["--resume", "S1", "--fork-session"]
+    );
     assert_eq!(
         a(Agent::Claude, Mode::Fork, Some("fix-2"), None),
         ["--resume", "S1", "--fork-session", "--worktree", "fix-2"]
     );
-    assert_eq!(a(Agent::Codex, Mode::Terminal, None, None), ["resume", "S1"]);
+    assert_eq!(
+        a(Agent::Codex, Mode::Terminal, None, None),
+        ["resume", "S1"]
+    );
     assert_eq!(a(Agent::Codex, Mode::Fork, None, None), ["fork", "S1"]);
     assert!(a(Agent::Codex, Mode::Background, None, None).is_empty());
     assert_eq!(Mode::from_key("fork"), Some(Mode::Fork));
@@ -274,19 +323,43 @@ fn command_lines_are_quoted_for_their_shell() {
         "cd '/Users/me/My Project' && claude --resume abc-1"
     );
     assert_eq!(
-        command_line(Agent::Claude, "abc-1", "/r/it's", Some(("CLAUDE_CONFIG_DIR", "/Users/me/.claude 2")), false),
+        command_line(
+            Agent::Claude,
+            "abc-1",
+            "/r/it's",
+            Some(("CLAUDE_CONFIG_DIR", "/Users/me/.claude 2")),
+            false
+        ),
         r"cd '/r/it'\''s' && CLAUDE_CONFIG_DIR='/Users/me/.claude 2' claude --resume abc-1"
     );
     assert_eq!(
-        command_line(Agent::Codex, "t1", "/r/zażółć", Some(("CODEX_HOME", "/h/.codex-work")), false),
+        command_line(
+            Agent::Codex,
+            "t1",
+            "/r/zażółć",
+            Some(("CODEX_HOME", "/h/.codex-work")),
+            false
+        ),
         "cd '/r/zażółć' && CODEX_HOME=/h/.codex-work codex resume t1"
     );
     assert_eq!(
-        command_line(Agent::Claude, "abc-1", r"C:\Users\me\O'Brien app", None, true),
+        command_line(
+            Agent::Claude,
+            "abc-1",
+            r"C:\Users\me\O'Brien app",
+            None,
+            true
+        ),
         r"Set-Location -LiteralPath 'C:\Users\me\O''Brien app'; claude '--resume' 'abc-1'"
     );
     assert_eq!(
-        command_line(Agent::Codex, "t1", r"\\server\share\app", Some(("CODEX_HOME", r"C:\codex work")), true),
+        command_line(
+            Agent::Codex,
+            "t1",
+            r"\\server\share\app",
+            Some(("CODEX_HOME", r"C:\codex work")),
+            true
+        ),
         r"Set-Location -LiteralPath '\\server\share\app'; $env:CODEX_HOME = 'C:\codex work'; codex 'resume' 't1'"
     );
 }
@@ -305,7 +378,11 @@ fn scanning_changes_nothing() {
     for case in cases() {
         let file = case["file"].as_str().unwrap();
         let from = cases_folder().join(file);
-        let to = if case["agent"] == "codex" { day.join(file) } else { project.join(file) };
+        let to = if case["agent"] == "codex" {
+            day.join(file)
+        } else {
+            project.join(file)
+        };
         std::fs::copy(from, to).unwrap();
     }
     // A subagent's transcript, a level deeper, is never listed.
@@ -314,16 +391,42 @@ fn scanning_changes_nothing() {
         project.join("S1/subagents/agent-1.jsonl"),
     )
     .unwrap();
-    std::fs::copy(cases_folder().join("session_index.jsonl"), codex.join("session_index.jsonl")).unwrap();
+    std::fs::copy(
+        cases_folder().join("session_index.jsonl"),
+        codex.join("session_index.jsonl"),
+    )
+    .unwrap();
     let before = snapshot(home.path());
     let mut cache = Cache::default();
     let live = HashSet::new();
-    let rows = scan(&[claude.clone()], &[codex.clone()], 30, true, &live, &mut cache, fixture_now());
+    let rows = scan(
+        &[claude.clone()],
+        &[codex.clone()],
+        30,
+        true,
+        &live,
+        &mut cache,
+        fixture_now(),
+    );
     let included = cases().iter().filter(|c| c["included"] == true).count();
     assert_eq!(rows.len(), included);
-    assert!(rows.iter().all(|r| r.folder == Folder::Missing), "fixture folders don't exist here");
+    assert!(
+        rows.iter().all(|r| r.folder == Folder::Missing),
+        "fixture folders don't exist here"
+    );
     // A second scan reads from the cache and gives the same rows.
-    assert_eq!(scan(&[claude], &[codex], 30, true, &live, &mut cache, fixture_now()), rows);
+    assert_eq!(
+        scan(
+            &[claude],
+            &[codex],
+            30,
+            true,
+            &live,
+            &mut cache,
+            fixture_now()
+        ),
+        rows
+    );
     assert_eq!(snapshot(home.path()), before);
 }
 
@@ -337,7 +440,11 @@ fn snapshot(root: &Path) -> Vec<(PathBuf, u64, SystemTime, Vec<u8>)> {
             if meta.is_dir() {
                 stack.push(path.clone());
             }
-            let data = if meta.is_file() { std::fs::read(&path).unwrap() } else { vec![] };
+            let data = if meta.is_file() {
+                std::fs::read(&path).unwrap()
+            } else {
+                vec![]
+            };
             out.push((path, meta.len(), meta.modified().unwrap(), data));
         }
     }
@@ -355,20 +462,48 @@ fn the_window_goes_by_when_a_session_ended() {
     let home = TempDir::new();
     let project = home.path().join("projects/-repo");
     std::fs::create_dir_all(&project).unwrap();
-    std::fs::copy(cases_folder().join("claude-finished.jsonl"), project.join("s.jsonl")).unwrap();
+    std::fs::copy(
+        cases_folder().join("claude-finished.jsonl"),
+        project.join("s.jsonl"),
+    )
+    .unwrap();
     let mut cache = Cache::default();
     let live = HashSet::new();
     let homes = [home.path().to_owned()];
     // Ended 2026-11-20 10:02: inside a 2-day window from the 21st, outside 1 day from the 22nd.
-    assert_eq!(scan(&homes, &[], 2, false, &live, &mut cache, fixture_now()).len(), 1);
+    assert_eq!(
+        scan(&homes, &[], 2, false, &live, &mut cache, fixture_now()).len(),
+        1
+    );
     let later = fixture_now() + std::time::Duration::from_secs(86_400);
     assert!(scan(&homes, &[], 1, false, &live, &mut cache, later).is_empty());
     // A file whose time is older than the window isn't even opened.
     let old = fixture_now() - std::time::Duration::from_secs(5 * 86_400);
-    File::options().write(true).open(project.join("s.jsonl")).unwrap().set_modified(old).unwrap();
-    assert!(scan(&homes, &[], 2, false, &live, &mut Cache::default(), fixture_now()).is_empty());
+    File::options()
+        .write(true)
+        .open(project.join("s.jsonl"))
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
+    assert!(
+        scan(
+            &homes,
+            &[],
+            2,
+            false,
+            &live,
+            &mut Cache::default(),
+            fixture_now()
+        )
+        .is_empty()
+    );
     // Running again: left out.
     let running: HashSet<String> = ["s".to_owned()].into();
-    File::options().write(true).open(project.join("s.jsonl")).unwrap().set_modified(fixture_now()).unwrap();
+    File::options()
+        .write(true)
+        .open(project.join("s.jsonl"))
+        .unwrap()
+        .set_modified(fixture_now())
+        .unwrap();
     assert!(scan(&homes, &[], 2, false, &running, &mut cache, fixture_now()).is_empty());
 }

@@ -1065,8 +1065,8 @@ mod platform {
 }
 
 pub use platform::{
-    agent_in_terminal, claude, codex, codex_in_terminal, codex_in_terminal_with, executable, in_terminal,
-    reply, screen,
+    agent_in_terminal, claude, codex, codex_in_terminal, codex_in_terminal_with, executable,
+    in_terminal, reply, screen,
 };
 
 /// A model a new session can start with. `id` None keeps the agent's own

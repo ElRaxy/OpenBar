@@ -754,14 +754,22 @@ fn handle_at(text: &str, s: &mut Shared, now: Time) -> bool {
             let result = message.get("result").cloned().unwrap_or(Value::Null);
             if let Some(Waiting::Revived(input, done)) = &waiting {
                 let thread = result.get("thread").filter(|t| t.is_object());
-                let id = thread.and_then(|t| t.get("id")).and_then(Value::as_str).map(str::to_owned);
+                let id = thread
+                    .and_then(|t| t.get("id"))
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
                 if let (Some(thread), Some(id)) = (thread, id) {
                     s.state.upsert_thread(thread);
-                    s.state.set_approval_policy(&id, result.get("approvalPolicy"));
+                    s.state
+                        .set_approval_policy(&id, result.get("approvalPolicy"));
                     if let Some(t) = s.state.threads.get_mut(&id) {
                         t.subscribed = true;
                     }
-                    s.call("turn/start", first_turn_params(&id, input, None), Waiting::Other);
+                    s.call(
+                        "turn/start",
+                        first_turn_params(&id, input, None),
+                        Waiting::Other,
+                    );
                     let _ = done.send(None);
                 } else {
                     let words = message

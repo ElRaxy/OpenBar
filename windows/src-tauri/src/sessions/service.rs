@@ -5573,7 +5573,8 @@ pub async fn sessions_recent_resume(
             }
             (Agent::Codex, mode) => {
                 let arguments = super::recent::arguments(Agent::Codex, &row.id, mode, None, None);
-                let variables: Vec<(String, String)> = codex_variable(&row.home).into_iter().collect();
+                let variables: Vec<(String, String)> =
+                    codex_variable(&row.home).into_iter().collect();
                 (!self::background::codex_in_terminal_with(&arguments, Some(&place), &variables))
                     .then(|| "unavailable".to_owned())
             }

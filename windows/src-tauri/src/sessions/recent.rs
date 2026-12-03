@@ -178,7 +178,10 @@ pub fn records(data: &[u8]) -> impl Iterator<Item = Map<String, Value>> + '_ {
 }
 
 fn text(value: Option<&Value>) -> Option<&str> {
-    value.and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty())
+    value
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
 }
 
 /// A prompt as a one-line title.
@@ -201,7 +204,8 @@ fn typed(text: &str) -> bool {
 }
 
 fn is_interruption(text: &str) -> bool {
-    text.trim_start().starts_with("[Request interrupted by user")
+    text.trim_start()
+        .starts_with("[Request interrupted by user")
 }
 
 // MARK: Claude Code
@@ -371,7 +375,8 @@ pub fn codex_facts(head: &[u8], tail: &[u8], previews: bool) -> Facts {
             }
             "response_item" => {
                 let Some(item) = payload else { continue };
-                if text(item.get("type")) != Some("message") || text(item.get("role")) != Some("user")
+                if text(item.get("type")) != Some("message")
+                    || text(item.get("role")) != Some("user")
                 {
                     continue;
                 }
@@ -597,7 +602,9 @@ fn recent_files(folder: &Path, depth: usize, since: SystemTime, out: &mut Vec<Pa
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        let Ok(kind) = entry.file_type() else { continue };
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
         if depth > 0 {
             if kind.is_dir() {
                 recent_files(&path, depth - 1, since, out);
@@ -715,9 +722,7 @@ pub fn scan(
     now: SystemTime,
 ) -> Vec<Recent> {
     let window = std::time::Duration::from_secs(u64::from(days.clamp(1, MAX_DAYS)) * 86_400);
-    let since = now
-        .checked_sub(window)
-        .unwrap_or(SystemTime::UNIX_EPOCH);
+    let since = now.checked_sub(window).unwrap_or(SystemTime::UNIX_EPOCH);
     let mut seen = HashSet::new();
     let mut rows = scan_claude(claude_homes, since, previews, cache, &mut seen);
     rows.extend(scan_codex(codex_homes, since, previews, cache, &mut seen));
