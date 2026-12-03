@@ -354,6 +354,7 @@ final class AgentHookSessions {
         if entry.provider == .kimi, entry.client == AgentKimi.vscodeClient { session.editor = AgentCline.editorName(host) }
         if entry.provider == .goose, entry.client == AgentGoose.editorClient { session.editor = AgentCline.editorName(host) }
         session.served = kimiServed
+        if entry.provider == .deepseek { session.page = AgentDeepSeek.page(client: entry.client) }
         if inAgent { session.waitingDiffs = entry.permission?.diffs ?? [] }
         return session
     }

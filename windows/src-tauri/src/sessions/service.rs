@@ -1177,6 +1177,7 @@ impl Service {
                 models::Provider::Zcode => hook_agents::zcode_reply(&Decision::Allow, None),
                 models::Provider::Qwen => super::qwen::reply(&Decision::Allow),
                 models::Provider::Kiro => super::kiro::reply(&Decision::Allow),
+                models::Provider::Deepseek => super::deepseek::reply(&Decision::Allow, &[]),
                 _ => hook_agents::opencode_reply(&Decision::Allow),
             }
             && let Some(connection) = connection.take()
@@ -1672,14 +1673,15 @@ impl Service {
                     let kind = host
                         .map(|l| host_kind(&l.host))
                         .unwrap_or(HostKind::Unknown);
-                    // OpenCode, Pi, OpenClaw and Amp take replies through their plugin; Cursor's and
-                    // Antigravity's apps keep their own chat, so only `cursor-agent`
-                    // and `agy` in a terminal take one.
+                    // OpenCode, Pi, OpenClaw, Amp and DeepSeek Harness take replies through
+                    // their plugin; Cursor's and Antigravity's apps keep their own chat, so
+                    // only `cursor-agent` and `agy` in a terminal take one.
                     let accepts = match entry.provider {
                         models::Provider::Opencode
                         | models::Provider::Pi
                         | models::Provider::Openclaw
-                        | models::Provider::Amp => true,
+                        | models::Provider::Amp
+                        | models::Provider::Deepseek => true,
                         // Cline's extension takes a reply only in its own panel;
                         // a session its hub runs takes one through the hub (#241).
                         models::Provider::Cline
@@ -2630,7 +2632,8 @@ impl Service {
                 let zcode = provider == Some(models::Provider::Zcode);
                 let qwen = provider == Some(models::Provider::Qwen);
                 let kiro = provider == Some(models::Provider::Kiro);
-                if vibe || zcode {
+                let deepseek = provider == Some(models::Provider::Deepseek);
+                if vibe || zcode || deepseek {
                     // A question is answered or skipped, never allowed; answers go only to a question.
                     let asks = p.asks_questions();
                     match &decision {
@@ -2643,14 +2646,18 @@ impl Service {
                         _ => {}
                     }
                 }
-                let reply = if vibe {
-                    let questions = inner
+                let questions = || {
+                    inner
                         .hook_agents
                         .entry(session)
                         .and_then(|e| e.permission.as_ref())
                         .map(|p| p.questions.clone())
-                        .unwrap_or_default();
-                    hook_agents::vibe_reply(&decision, &questions)
+                        .unwrap_or_default()
+                };
+                let reply = if vibe {
+                    hook_agents::vibe_reply(&decision, &questions())
+                } else if deepseek {
+                    super::deepseek::reply(&decision, &questions())
                 } else if zcode {
                     let input = inner
                         .agent_pending
@@ -3440,6 +3447,22 @@ impl Service {
                 self.acknowledge(session);
             }
             return ok;
+        }
+        // `dsh web` shows its sessions on its own page in the browser; the
+        // Desktop app and a terminal come forward as any app's (#321).
+        let deepseek_page = {
+            let inner = self.inner.lock().unwrap();
+            inner
+                .hook_agents
+                .entry(session)
+                .filter(|e| e.provider == models::Provider::Deepseek)
+                .and_then(|e| super::deepseek::page(e.client.as_deref()))
+        };
+        if let Some(page) = deepseek_page
+            && tauri_plugin_opener::open_url(page, None::<&str>).is_ok()
+        {
+            self.acknowledge(session);
+            return true;
         }
         if let Some(entry) = self.kimi_served(session) {
             // `kimi web` shows it in the browser, at its own page; the Kimi

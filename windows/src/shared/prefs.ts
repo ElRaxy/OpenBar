@@ -81,6 +81,8 @@ export interface SessionPrefs extends SessionSoundPrefs {
   agentAider: boolean;
   /** Amp's threads (#312). */
   agentAmp: boolean;
+  /** DeepSeek Harness's sessions (#321). */
+  agentDeepseek: boolean;
   /** The Claude app's Code tab sessions in the list (#246). */
   claudeDesktop: boolean;
   /** Cowork's sessions, read from the Claude app's files; off until turned on (#246). */
@@ -211,6 +213,7 @@ export const DEFAULT_SESSION_PREFS: SessionPrefs = {
   agentGoose: true,
   agentAider: true,
   agentAmp: true,
+  agentDeepseek: true,
   claudeDesktop: true,
   claudeCowork: false,
   voiceReplies: true,

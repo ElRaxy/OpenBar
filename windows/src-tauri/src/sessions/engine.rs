@@ -1018,6 +1018,7 @@ fn session(
         .then_some(super::claude_desktop::Origin::Desktop),
         editor: None,
         served: false,
+        page: None,
         quiet: None,
     }
 }

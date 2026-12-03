@@ -974,6 +974,12 @@ const LEGS: Readonly<Record<Character, readonly (readonly [number, boolean])[]>>
     [8, false],
     [9, false],
   ],
+  deepseek: [
+    [3, true],
+    [4, true],
+    [8, false],
+    [9, false],
+  ],
 };
 
 // MARK: The other agents' figures (NotchClawdSprite.swift)
@@ -1210,6 +1216,19 @@ export const AMP_BODY = [
   "...ccccccc...",
 ];
 
+/** DeepSeek Harness's figure: its mark's whale, round in the body and rising
+ * at the back to the flukes of its tail. */
+export const DEEPSEEK_BODY = [
+  "..CCCCCCCC...",
+  ".CCCCCCCCCCC.",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  ".cCCCCCCCCCc.",
+  "..ccccccccc..",
+];
+
 export const QWEN_BODY = [
   "...CCCCCCC...",
   "..CCCCCCCCC..",
@@ -1353,6 +1372,11 @@ function compose(
     put(s(7, -3, ["AAAAAA", ".....A", "AAAA.A", "...A.A"]));
     put(s(0, 0, AMP_BODY));
     CODEX_ARM_STAMPS[p.arms].forEach((stamp) => put(stamp));
+  } else if (character === "deepseek") {
+    // The flukes go first, so a hat covers them; the fins are Clawd's arms.
+    put(s(10, -3, ["C..C", ".CC.", ".C.."]));
+    put(s(0, 0, DEEPSEEK_BODY));
+    ARM_STAMPS[p.arms].forEach((stamp) => put(stamp));
   } else {
     put(s(0, 0, BODY_ROWS));
     ARM_STAMPS[p.arms].forEach((stamp) => put(stamp));

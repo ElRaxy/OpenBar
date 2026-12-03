@@ -111,6 +111,7 @@ enum AgentHookMessage {
     static func waits(_ data: Data) -> Bool {
         guard isEnvelope(data), AgentLogParser.contains(data, "\"opencode\"") || AgentLogParser.contains(data, "\"pi\"")
             || AgentLogParser.contains(data, "\"openclaw\"") || AgentLogParser.contains(data, "\"amp\"")
+            || AgentLogParser.contains(data, "\"deepseek\"")
             || AgentLogParser.contains(data, "\"proxy\"") || AgentLogParser.contains(data, "\"zcode\"")
             || AgentLogParser.contains(data, "\"qwen\"") || AgentLogParser.contains(data, "\"kiro\"")
         else { return false }
@@ -130,7 +131,9 @@ enum AgentHookMessage {
         // So does Kiro CLI's: Kiro shows its dialog only once the hook answered nothing.
         if provider == .kiro { return json["hook"] as? String == "PermissionRequest" }
         guard provider.reportsThroughPlugin else { return false }
+        // DeepSeek Harness's plugin holds its questions open too (#321).
         return kind == "listen" || (provider.pluginWaitsForAnswers && kind == "permission")
+            || (provider == .deepseek && kind == "ask")
     }
 
     static func decode(_ data: Data, now: Date, policy: ClaudeContentPolicy) -> Decoded? {
@@ -148,7 +151,7 @@ enum AgentHookMessage {
         case .gemini: decoded.events = gemini(hook, event, pid: pid, now: now, policy: policy)
         case .copilot: decoded.events = copilot(hook, event, pid: pid, now: now, policy: policy)
         case .cursor: decoded.events = cursor(hook, event, pid: pid, now: now, policy: policy)
-        case .opencode, .pi, .openclaw, .amp: plugin(provider, event, pid: pid, now: now, policy: policy, into: &decoded)
+        case .opencode, .pi, .openclaw, .amp, .deepseek: plugin(provider, event, pid: pid, now: now, policy: policy, into: &decoded)
         case .vibe:
             if hook == "proxy" {
                 vibeProxy(event, pid: pid, now: now, policy: policy, into: &decoded)
@@ -1117,11 +1120,12 @@ enum AgentHookMessage {
         return events
     }
 
-    // MARK: OpenCode, Pi, OpenClaw and Amp
+    // MARK: OpenCode, Pi, OpenClaw, Amp and DeepSeek Harness
 
     /// What the island's OpenCode plugin (AgentOpenCodePlugin.swift), Pi
     /// extension (AgentPiExtension.swift), OpenClaw plugin
-    /// (AgentOpenClawPlugin.swift) and Amp plugin (AgentAmp.swift) write.
+    /// (AgentOpenClawPlugin.swift), Amp plugin (AgentAmp.swift) and DeepSeek
+    /// Harness plugin (AgentDeepSeek.swift) write.
     private static func plugin(_ provider: ClaudeSessionProvider, _ json: [String: Any], pid: Int32, now: Date,
                                policy: ClaudeContentPolicy, into decoded: inout Decoded) {
         let kind = json["kind"] as? String ?? ""
@@ -1198,6 +1202,26 @@ enum AgentHookMessage {
                 detail: content.preview, content: content, offersAlways: always, since: date,
                 diffs: tool == "Edit" && !shell ? ClaudeFileDiffs.opencode(metadata) : [])))
         case "permissionReplied": add(.permissionSettled(text(json, "id")))
+        // DeepSeek Harness's questions, held open by its plugin until the island or its Web UI answers.
+        case "ask" where provider == .deepseek:
+            guard let request = text(json, "id") else { return }
+            let questions = (json["questions"] as? [[String: Any]] ?? []).compactMap { item -> ClaudeQuestion? in
+                guard let asked = item["question"] as? String, !asked.isEmpty else { return nil }
+                let options = (item["options"] as? [[String: Any]] ?? []).compactMap { option -> ClaudeQuestion.Option? in
+                    guard let label = option["label"] as? String, !label.isEmpty else { return nil }
+                    return ClaudeQuestion.Option(label: label, description: (option["description"] as? String).flatMap { $0.isEmpty ? nil : $0 })
+                }
+                return ClaudeQuestion(question: asked, header: (item["header"] as? String).flatMap { $0.isEmpty ? nil : $0 },
+                                      options: options, multiSelect: item["multiSelect"] as? Bool ?? false)
+            }
+            guard !questions.isEmpty else { return }
+            decoded.permission = (session, request)
+            add(.permission(ClaudePermission(
+                requestID: request, tool: ClaudeQuestion.tool, summary: ClaudeToolSummary.clip(questions[0].question),
+                offersAlways: false, since: date, questions: questions)))
+        // Where the person sees a DeepSeek Harness session: its Web UI's page, its Desktop app or a terminal.
+        case "client" where provider == .deepseek:
+            if let client = text(json, "client") { add(.client(client)) }
         case "question": add(.question)
         case "reply":
             if policy.previews, let text = preview(json["text"]) { add(.reply(text)) }
@@ -1299,6 +1323,12 @@ enum AgentHookTools {
                "shell_command_kill": "KillShell", "create_file": "Write", "edit_file": "Edit", "apply_patch": "Edit",
                "delete_file": "Delete", "glob": "Glob", "read_web_page": "WebFetch", "web_search": "WebSearch",
                "todo_write": "TodoWrite", "view_media": "Read"],
+        // DeepSeek Harness's tools (docs/tool-catalog.md): its shell is `bash`, or `pwsh` on Windows.
+        .deepseek: ["bash": "Bash", "pwsh": "PowerShell", "read": "Read", "read_image": "Read", "write": "Write", "edit": "Edit",
+                    "apply_patch": "Edit", "str_replace_editor": "Edit", "glob": "Glob", "grep": "Grep", "web_fetch": "WebFetch",
+                    "web_search": "WebSearch", "subagent": "Task", "subagent_fork": "Task", "todo_write": "TodoWrite",
+                    "job_output": "BashOutput", "job_kill": "KillShell", "ask_user_question": "AskUserQuestion",
+                    "exit_plan_mode": "ExitPlanMode"],
         .openclaw: ["exec": "Bash", "process": "Bash", "read": "Read", "write": "Write", "edit": "Edit", "apply_patch": "Edit",
                     "ls": "LS", "web_fetch": "WebFetch", "web_search": "WebSearch", "subagents": "Task"],
         // Vibe names a tool with its group, as `file_system.bash`; the last part is matched.

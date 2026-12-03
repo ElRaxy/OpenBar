@@ -90,6 +90,7 @@ enum NotchClaudeSessionsSupport {
         case .goose: return DefaultsKey.notchSessionsAgentGoose
         case .aider: return DefaultsKey.notchSessionsAgentAider
         case .amp: return DefaultsKey.notchSessionsAgentAmp
+        case .deepseek: return DefaultsKey.notchSessionsAgentDeepSeek
         case .hermes: return DefaultsKey.notchSessionsAgentHermes
         case .claude, .codex, .custom: return nil
         }

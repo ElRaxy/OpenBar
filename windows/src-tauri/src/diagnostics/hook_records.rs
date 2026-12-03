@@ -283,6 +283,10 @@ pub fn hook_file(provider: Provider, home: &Path, app: &str) -> Option<(PathBuf,
             true,
         ),
         Provider::Amp => (agents::amp_plugin(home, app), true),
+        Provider::Deepseek => (
+            crate::sessions::deepseek::plugin(&crate::sessions::deepseek::folder(home), app),
+            true,
+        ),
         // Cline and Goose get no hooks: the island reads their own session
         // stores; nor does Aider: the island reads what it keeps and shows
         // (#241, #313, #314).
