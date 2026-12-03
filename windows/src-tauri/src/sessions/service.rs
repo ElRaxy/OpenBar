@@ -1371,9 +1371,10 @@ impl Service {
                     .entry(&event.id())
                     .is_none_or(|e| e.cwd.is_empty())
             {
+                // The root is no folder: a process an app started sits there (#319).
                 event.cwd = hosts::process::metadata(event.pid as u32)
                     .map(|m| m.cwd)
-                    .filter(|c| !c.is_empty());
+                    .filter(|c| !c.is_empty() && c != "/");
             }
             // A Qwen Code session heard first after its start: its log names the model (#239).
             if provider == models::Provider::Qwen

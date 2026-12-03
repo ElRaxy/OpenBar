@@ -230,7 +230,9 @@ final class AgentHookSessions {
             // A Hermes session whose client wasn't found lives in its gateway:
             // it goes when its client closes, or once long quiet.
             // So does a session Kimi Code's server holds: the server outlives it.
+            // So does the CodeBuddy IDE's process, which outlives its agent's conversations (#319).
             let outlived = Self.outlived.contains(entry.provider) || (entry.provider == .hermes && entry.pid <= 0)
+                || (entry.provider == .codebuddy && entry.client != nil && entry.client != AgentCodeBuddy.cliClient)
                 || (entry.provider == .kimi && (entry.client == AgentKimi.kapClient || entry.client == AgentKimi.vscodeClient))
             let quiet = outlived && !entry.turnOpen && entry.permission == nil
                 && now.timeIntervalSince(entry.heard) > Self.quietFor

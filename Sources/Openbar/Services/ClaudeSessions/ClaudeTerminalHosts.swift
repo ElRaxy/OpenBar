@@ -49,6 +49,7 @@ enum ClaudeTerminalApps {
         kitty: "kitty", warp: "Warp", alacritty: "Alacritty",
         // Its app may be anywhere, as a copy LaunchServices doesn't name.
         ClaudeSessionHosts.zcode: "ZCode",
+        AgentCodeBuddy.ide.bundle: AgentCodeBuddy.ide.name,
     ]
 }
 

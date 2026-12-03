@@ -47,8 +47,16 @@ pub const EVENTS: [&str; 10] = [
 pub const QUESTION_TOOL: &str = "AskUserQuestion";
 pub const PLAN_TOOL: &str = tool_summary::PLAN_TOOL;
 
-/// What CodeBuddy Code's hooks name as their client; the IDE's agent names another.
+/// What CodeBuddy Code's hooks name as their client; the IDE's agent names
+/// itself `CodeBuddyIDE`.
 pub const CLI_CLIENT: &str = "CLI";
+
+/// The IDE agent's question tool (AgentCodeBuddy.ideQuestionTools). It shows
+/// the question and returns at once, both its tool hooks with it, and the IDE
+/// then waits: the answer comes as the next prompt, with no `Stop` between.
+pub fn ide_question(tool: &str) -> bool {
+    tool == "ask_followup_question" || tool == QUESTION_TOOL
+}
 
 /// What a session of CodeBuddy's agent in an editor is shown as running in
 /// when the editor can't be told: the CodeBuddy IDE, or VS Code or a

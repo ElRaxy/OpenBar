@@ -2129,8 +2129,9 @@ final class ClaudeSessionService: ObservableObject {
                 }
             }
             // Devin CLI names no folder: the agent's own is the session's.
+            // The root is no folder: a process an app started sits there (the CodeBuddy IDE's agent, #319).
             if cwd == nil, agent > 0, (hookAgents.entry(event.id)?.cwd ?? "").isEmpty {
-                cwd = ClaudeSessionHosts.cwd(of: agent)
+                cwd = ClaudeSessionHosts.cwd(of: agent).flatMap { $0 == "/" ? nil : $0 }
             }
             var kind = event.kind
             switch kind {

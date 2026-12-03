@@ -29,8 +29,14 @@ enum AgentCodeBuddy {
     /// The tools CodeBuddy asks about in its own dialog, never through the hook.
     static let askedInDialog: Set<String> = [questionTool, planTool]
 
-    /// What CodeBuddy Code's hooks name as their client; the IDE's agent names another.
+    /// What CodeBuddy Code's hooks name as their client; the IDE's agent
+    /// names itself `CodeBuddyIDE`.
     static let cliClient = "CLI"
+
+    /// The IDE agent's question tool. It shows the question and returns at
+    /// once, both its tool hooks with it, and the IDE then waits: the answer
+    /// comes as the next prompt, with no `Stop` between.
+    static let ideQuestionTools: Set<String> = ["ask_followup_question", ClaudeQuestion.tool]
 
     /// The IDE, built on VS Code: its integrated terminal runs `codebuddy` too.
     static let ide = ClaudeIDE(bundle: "com.tencent.codebuddy", name: "CodeBuddy")

@@ -1786,7 +1786,8 @@ fn codebuddy(
     let Some(session) = text(json, "session_id") else {
         return;
     };
-    let cwd = text(json, "cwd");
+    // The IDE's tool hooks name its extension host's folder, the root: no folder at all.
+    let cwd = text(json, "cwd").filter(|c| c != "/");
     decoded.transcript = text(json, "transcript_path");
     let mut events = Vec::new();
     let mut add = |kind| {
@@ -1807,7 +1808,17 @@ fn codebuddy(
     let input = arguments(json.get("tool_input"));
     let call = text(json, "tool_use_id").or_else(|| text(json, "call_id"));
     let in_dialog = asked_in_dialog(&raw);
+    let editor = client.as_deref().is_some_and(|c| c != CLI_CLIENT);
     let event = text(json, "hook_event_name").unwrap_or_else(|| hook.to_owned());
+    // The IDE's question: shown and returned at once, then answered in the IDE as the next prompt.
+    if editor
+        && super::codebuddy::ide_question(&raw)
+        && matches!(event.as_str(), "PreToolUse" | "PostToolUse")
+    {
+        add(Kind::Question);
+        decoded.events = events;
+        return;
+    }
     match event.as_str() {
         "SessionStart" => {
             add(Kind::Started);
@@ -3645,7 +3656,12 @@ impl Tracker {
                             && matches!(
                                 e.client.as_deref(),
                                 Some(super::kimi::KAP_CLIENT | super::kimi::VSCODE_CLIENT)
-                            )))
+                            ))
+                        // So does the CodeBuddy IDE's process (#319).
+                        || (e.provider == Provider::Codebuddy
+                            && e.client
+                                .as_deref()
+                                .is_some_and(|c| c != super::codebuddy::CLI_CLIENT)))
                         && !e.turn_open
                         && e.permission.is_none()
                         && now - e.heard > QUIET_FOR)
@@ -6550,7 +6566,7 @@ mod tests {
         let mut tracker = Tracker::default();
         let ide = |hook: &str, extra: Value| {
             let mut extra = extra;
-            extra["client"] = json!("VSCode");
+            extra["client"] = json!("CodeBuddyIDE");
             codebuddy_event(hook, extra)
         };
         feed(
@@ -6582,6 +6598,31 @@ mod tests {
             Some(super::super::codebuddy::IDE_NAME)
         );
         assert!(sessions[0].waiting_for.is_some() && sessions[0].permission.is_none());
+        // Its question shows and returns at once; the answer is the next prompt.
+        let mut asking = Tracker::default();
+        feed(
+            &mut asking,
+            &ide("UserPromptSubmit", json!({"prompt": "ask me"})),
+            ON,
+        );
+        let question = json!({"tool_name": "ask_followup_question", "tool_input": {"title": "Which size?"}, "call_id": "q1"});
+        feed(&mut asking, &ide("PreToolUse", question.clone()), ON);
+        feed(&mut asking, &ide("PostToolUse", question), ON);
+        let (sessions, _) = snap(&mut asking, NOW, true);
+        assert_eq!(sessions[0].phase, SessionPhase::WaitingInput);
+        assert!(sessions[0].timeline.is_empty());
+        feed(
+            &mut asking,
+            &ide("UserPromptSubmit", json!({"prompt": "Small"})),
+            ON,
+        );
+        assert_eq!(
+            snap(&mut asking, NOW, true).0[0].phase,
+            SessionPhase::Generating
+        );
+        feed(&mut asking, &ide("Stop", json!({})), ON);
+        asking.prune(NOW + QUIET_FOR + 1.0, |_| true);
+        assert!(snap(&mut asking, NOW + QUIET_FOR + 1.0, true).0.is_empty());
     }
 
     #[test]

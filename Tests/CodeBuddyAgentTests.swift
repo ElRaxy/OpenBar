@@ -360,8 +360,8 @@ enum CodeBuddyAgentTests {
     // MARK: IDE
 
     static func ide(_ suite: TestSuite) {
-        // The IDE's agent names the kind of editor it runs in.
-        let client = "VSCode"
+        // The IDE's agent, as its hooks name it (CodeBuddy IDE 4.12.2).
+        let client = "CodeBuddyIDE"
         let tracker = AgentHookSessions()
         send(tracker, "SessionStart", client: client)
         send(tracker, "UserPromptSubmit", ["prompt": "go"], client: client)
@@ -385,8 +385,30 @@ enum CodeBuddyAgentTests {
         suite.expect(text.replyUnavailable(for: listed[0]).contains("CodeBuddy")
                      && !NotchClaudeSessionsSupport.repliesReach(listed[0]),
                      "replies are written in the IDE")
-        suite.expect(ClaudeIDE.find("com.tencent.codebuddy")?.name == "CodeBuddy",
-                     "its integrated terminal is one the bridge reaches")
+        suite.expect(ClaudeIDE.find("com.tencent.codebuddy")?.name == "CodeBuddy"
+                     && ClaudeTerminalApps.name(of: "com.tencent.codebuddy") == "CodeBuddy",
+                     "its integrated terminal is one the bridge reaches, and Open names it")
+        // Its tool hooks name the root as their folder: the prompt's folder stays.
+        let rooted = AgentHookMessage.decode(envelope("PreToolUse", tool("Bash", ["command": "ls"]).merging(["cwd": "/"]) { _, b in b },
+                                                      client: client), now: now, policy: T.on)
+        suite.expect(rooted?.events.allSatisfy { $0.cwd == nil } == true, "the root is no folder")
+        // Its question shows and returns at once, both tool hooks together; the answer is the next prompt.
+        let asking = AgentHookSessions()
+        send(asking, "UserPromptSubmit", ["prompt": "ask me"], client: client)
+        let question = tool("ask_followup_question", ["title": "Which size?"], call: "q1")
+        send(asking, "PreToolUse", question, client: client)
+        send(asking, "PostToolUse", question.merging(["tool_response": ["type": "multi_question_result"]]) { a, _ in a }, client: client)
+        listed = T.snapshot(asking, host: .app("com.tencent.codebuddy")).sessions
+        suite.expect(listed[0].phase == .waitingInput && listed[0].waitingFor == CodexSessionState.answerInTerminal
+                     && listed[0].timeline.isEmpty,
+                     "the IDE's question waits on the person, in the IDE: \(listed[0].phase)")
+        send(asking, "UserPromptSubmit", ["prompt": "Small"], client: client)
+        suite.expect(T.snapshot(asking).sessions[0].phase == .generating, "the answer, the next prompt, carries on")
+        let quiet = AgentHookSessions()
+        send(quiet, "UserPromptSubmit", ["prompt": "go"], client: client)
+        send(quiet, "Stop", [:], client: client)
+        quiet.prune(now: now.addingTimeInterval(AgentHookSessions.quietFor + 1), alive: { _ in true })
+        suite.expect(quiet.entries.isEmpty, "a quiet IDE conversation leaves the list, its process outliving it")
     }
 
     // MARK: Installer

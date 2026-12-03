@@ -686,7 +686,8 @@ enum AgentHookMessage {
     private static func codebuddy(_ hook: String, _ json: [String: Any], pid: Int32, now: Date,
                                   policy: ClaudeContentPolicy, into decoded: inout Decoded) {
         guard let session = text(json, "session_id") else { return }
-        let cwd = text(json, "cwd")
+        // The IDE's tool hooks name its extension host's folder, the root: no folder at all.
+        let cwd = text(json, "cwd").flatMap { $0 == "/" ? nil : $0 }
         func add(_ kind: AgentHookEvent.Kind) {
             decoded.events.append(AgentHookEvent(provider: .codebuddy, sessionID: session, pid: pid, cwd: cwd, date: now, kind: kind))
         }
@@ -697,7 +698,13 @@ enum AgentHookMessage {
         let input = arguments(json["tool_input"])
         let call = text(json, "tool_use_id") ?? text(json, "call_id")
         let inDialog = AgentCodeBuddy.askedInDialog.contains(raw)
+        let editor = client != nil && client != AgentCodeBuddy.cliClient
         let event = text(json, "hook_event_name") ?? hook
+        // The IDE's question: shown and returned at once, then answered in the IDE as the next prompt.
+        if editor, AgentCodeBuddy.ideQuestionTools.contains(raw), event == "PreToolUse" || event == "PostToolUse" {
+            add(.question)
+            return
+        }
         switch event {
         case "SessionStart":
             add(.started)
