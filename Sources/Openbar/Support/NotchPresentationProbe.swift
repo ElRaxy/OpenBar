@@ -1092,6 +1092,42 @@ enum NotchPresentationProbe {
         if bubbles.panel.isVisible || bubbles.quickAccessProbeInteractive || bubbles.quickAccessProbeTrackingAreas != 0 {
             failures.append("closing left a floating control alive")
         }
+        // On a side edge the buttons stand on a stage fixed on screen. Sized
+        // with the window, it moved each time a resize began or settled, and
+        // the buttons and their drops jumped away and sprang back.
+        for edge: NotchEdge in [.left, .right] {
+            let sideGeometry = NotchGeometry.side(edge, screen: screen.frame, visibleFrame: screen.visibleFrame,
+                                                  scale: screen.backingScaleFactor, offset: 0.5)
+            let tall = edge.screen(sideGeometry.expanded)
+            let short = edge.screen(sideGeometry.expandedSize(module: .system, systemCards: 3))
+            let side = NotchWindowHost(content: AnyView(Color.clear), geometry: sideGeometry,
+                                       size: edge.screen(sideGeometry.collapsed), background: surface, quickAccess: quickAccess)
+            side.panel.alphaValue = 0
+            side.panel.ignoresMouseEvents = true
+            side.panel.orderFrontRegardless()
+            side.present(size: tall, geometry: sideGeometry, animated: false, quickAccess: .initial)
+            advance(0.6)
+            let stage = side.quickAccessProbeStage ?? .null
+            let turns = side.quickAccessProbeTurns
+            var moved = false, turned = false
+            for size in [short, tall, short] {
+                side.present(size: size, geometry: sideGeometry, animated: true, quickAccess: .initial)
+                let end = Date().addingTimeInterval(0.9)
+                while Date() < end {
+                    RunLoop.current.run(until: min(end, Date().addingTimeInterval(0.008)))
+                    let now = side.quickAccessProbeStage ?? .null
+                    if abs(now.minX - stage.minX) > 0.5 || abs(now.minY - stage.minY) > 0.5 { moved = true }
+                    if side.quickAccessProbeTurns != turns { turned = true }
+                }
+            }
+            if moved { failures.append("a resize moved the \(edge) edge's floating buttons with the window") }
+            if turned { failures.append("a resize turned the \(edge) edge's floating buttons anew") }
+            if side.quickAccessProbeCenters.count != NotchQuickAccessConfiguration.initial.buttons.count
+                || !side.quickAccessProbeCenters.allSatisfy(side.contains) {
+                failures.append("the \(edge) edge's floating buttons lost their hit targets after a resize")
+            }
+            side.close()
+        }
         var timerTransitions = 0
         for barHeight: CGFloat in [32, 40, 64] {
             for downloads in [false, true] {

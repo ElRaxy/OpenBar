@@ -251,7 +251,7 @@ enum NotchSideLayoutTests {
             let right = NotchQuickAccessTurn(edge: .right, width: 500, origin: .zero)
             let left = NotchQuickAccessTurn(edge: .left, width: 500, origin: .zero)
             // Along the edge (x) and away from it (y), as at the top.
-            suite.expect(right.apply(CGPoint(x: 100, y: 30)) == CGPoint(x: 470, y: 100), "the right edge is the container's right side")
+            suite.expect(right.apply(CGPoint(x: 100, y: 30)) == CGPoint(x: 470, y: 100), "the right edge is the buttons' view's right side")
             suite.expect(left.apply(CGPoint(x: 100, y: 30)) == CGPoint(x: 30, y: 100), "the left edge is its left side")
             let rect = right.apply(CGRect(x: 10, y: 20, width: 40, height: 60))
             suite.expect(rect == CGRect(x: 420, y: 10, width: 60, height: 40), "a hover rect turns with it")

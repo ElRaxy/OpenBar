@@ -1649,9 +1649,10 @@ struct NotchQuickAccessPlacement: Equatable, Identifiable {
 /// "bottom" ones beyond its far side.
 struct NotchQuickAccessTurn: Equatable {
     let edge: NotchEdge
-    /// The container's width on screen, whose right side is the screen's edge for `.right`.
+    /// The width of the buttons' view, whose right side is the screen's edge for `.right`.
     let width: CGFloat
-    /// Where the buttons' view starts in the container.
+    /// Where the layout's coordinates start in the buttons' view; the host
+    /// lays them out on the view's own stage, so it passes zero.
     let origin: CGPoint
 
     func apply(_ point: CGPoint) -> CGPoint {
