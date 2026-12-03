@@ -132,6 +132,12 @@ fn switched_off_dnt_and_debug_builds_are_quiet() {
     assert!(!allowed(true, false, true));
     assert!(do_not_track(Some("1")) && do_not_track(Some("true")) && do_not_track(Some(" YES ")));
     assert!(!do_not_track(Some("0")) && !do_not_track(None));
+    let home = std::env::temp_dir().join(format!("openbar-marker-{}", std::process::id()));
+    std::fs::create_dir_all(&home).unwrap();
+    assert!(!is_test_machine(Some(&home)) && !is_test_machine(None));
+    std::fs::write(home.join(TEST_MACHINE_MARKER), "").unwrap();
+    assert!(is_test_machine(Some(&home)));
+    let _ = std::fs::remove_dir_all(&home);
     assert!(setting_on(&json!({})), "on by default");
     assert!(!setting_on(&json!({"island": {"shareUsageStats": false}})));
 }

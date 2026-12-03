@@ -15,6 +15,9 @@ export PATH="/opt/homebrew/opt/rustup/bin:/opt/homebrew/opt/llvm/bin:$HOME/.carg
 (cd "$root/src-tauri" && XWIN_ACCEPT_LICENSE=1 "$root/tools/xwin-cargo.sh" cargo xwin build --release --target aarch64-pc-windows-msvc \
   --features tauri/custom-protocol 2>&1 | grep -E "^(error|warning: unused)|Finished" || true)
 
+# The build is a release one, so it would send the usage ping; the marker keeps
+# the test VM's fresh installs off the stats (also made by setup-guest.ps1).
+"$vm/ssh.sh" 'New-Item -ItemType File -Force -Path "$env:USERPROFILE\.openbar-no-stats" | Out-Null' || true
 "$vm/ssh.sh" 'Stop-Process -Name Openbar -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 500' || true
 "$vm/scp.sh" "$root/src-tauri/target/aarch64-pc-windows-msvc/release/openbar-windows.exe" "vors@127.0.0.1:$app_dir/Openbar.exe"
 "$vm/ssh.sh" "schtasks /Run /TN $task | Out-Null; Start-Sleep 3; (Get-Process Openbar -ErrorAction SilentlyContinue).Id"

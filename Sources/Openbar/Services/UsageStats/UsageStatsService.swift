@@ -21,7 +21,8 @@ final class UsageStatsService {
 
     private init() {
         store = UsageStatsStore(defaults: .standard, environment: ProcessInfo.processInfo.environment,
-                                developerBuild: AppInfo.isDeveloperBuild)
+                                developerBuild: AppInfo.isDeveloperBuild,
+                                testMachine: { UsageStatsSupport.isTestMachine(home: FileManager.default.homeDirectoryForCurrentUser) })
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData

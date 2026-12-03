@@ -7,7 +7,7 @@ import Foundation
 /// but the main one (#333): writes happen under the lock and post
 /// `UserDefaults.didChangeNotification`, which waits for main-queue
 /// observers, so a main thread waiting for the lock deadlocks the app. Nothing is counted or sent while the setting is off, with
-/// `DO_NOT_TRACK` set, or in a Developer build.
+/// `DO_NOT_TRACK` set, on a marked test machine, or in a Developer build.
 final class UsageStatsStore {
     /// Sends one request and returns its status code, or nil when it failed.
     typealias Transport = (URLRequest) async -> Int?
@@ -15,21 +15,26 @@ final class UsageStatsStore {
     private let defaults: UserDefaults
     private let environment: [String: String]
     private let developerBuild: Bool
+    /// Asked each time, so a marker made while the app runs stops the next ping.
+    private let testMachine: () -> Bool
     private let now: () -> Date
     private let lock = NSLock()
     private var sending = false
 
-    init(defaults: UserDefaults, environment: [String: String], developerBuild: Bool, now: @escaping () -> Date = Date.init) {
+    init(defaults: UserDefaults, environment: [String: String], developerBuild: Bool, testMachine: @escaping () -> Bool = { false },
+         now: @escaping () -> Date = Date.init) {
         self.defaults = defaults
         self.environment = environment
         self.developerBuild = developerBuild
+        self.testMachine = testMachine
         self.now = now
     }
 
     var settingOn: Bool { defaults.bool(forKey: DefaultsKey.shareUsageStats) }
 
     var isActive: Bool {
-        UsageStatsSupport.allowed(enabled: settingOn, developerBuild: developerBuild, environment: environment)
+        UsageStatsSupport.allowed(enabled: settingOn, developerBuild: developerBuild, environment: environment,
+                                  testMachine: testMachine())
     }
 
     var state: UsageStatsState { lock.withLock { load() } }
