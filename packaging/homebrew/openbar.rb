@@ -9,7 +9,7 @@ cask "openbar" do
   url "https://github.com/wrr-studio/OpenBar/releases/download/v#{version}/Openbar-#{version}.dmg"
   name "Openbar"
   desc "Dynamic Island for the notch with your AI coding agents' sessions"
-  homepage "https://github.com/wrr-studio/OpenBar"
+  homepage "https://openbar.run"
 
   # Every Mac release so far is a GitHub pre-release, which the default
   # strategy skips; Mac tags are v<version>, Windows and Linux tags differ.
