@@ -23,7 +23,7 @@
 </p>
 
 <p align="center">
-  <a href="https://openbar-site.vercel.app">Website</a>
+  <a href="https://openbar.run">Website</a>
   &nbsp;&nbsp;&nbsp;
   <a href="docs/README.md">Features and guides</a>
   &nbsp;&nbsp;&nbsp;
