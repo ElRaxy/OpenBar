@@ -156,6 +156,13 @@ export interface SessionPrefs extends SessionSoundPrefs {
   /** In the tray, the panel opens by itself when a session waits, under
    * the island's own rule (#167); off by default. */
   trayOpensPanel: boolean;
+  /** Recent (#332): sessions that ended, and how many days back they go (1–90). */
+  recentEnabled: boolean;
+  recentDays: number;
+  /** Sessions hidden from Recent, by key (`claude:<id>`); the agents' files stay. */
+  recentHidden: string[];
+  /** Everything that ended before this (epoch seconds) is cleared from Recent. */
+  recentClearedAt: number;
 }
 
 export const SESSIONS_PLACEMENTS = ["island", "tray", "both"] as const;
@@ -253,7 +260,16 @@ export const DEFAULT_SESSION_PREFS: SessionPrefs = {
   collapsedGroups: [],
   placement: "island",
   trayOpensPanel: false,
+  recentEnabled: true,
+  recentDays: 14,
+  recentHidden: [],
+  recentClearedAt: 0,
 };
+
+/** The days Recent can show, as Settings offers them. */
+export const RECENT_DAYS = [1, 3, 7, 14, 30, 60, 90] as const;
+/** How many hidden sessions are remembered; the oldest go first. */
+export const RECENT_HIDDEN_LIMIT = 500;
 
 /** What is stored: only what differs from the defaults. */
 export interface StoredPrefs {
@@ -550,6 +566,11 @@ function sessionPrefs(stored: unknown): SessionPrefs {
     ...resolveSessionSounds(stored),
   };
   sessions.collapsedGroups = stringList(sessions.collapsedGroups) ?? [];
+  sessions.recentHidden = (stringList(sessions.recentHidden) ?? []).slice(-RECENT_HIDDEN_LIMIT);
+  sessions.recentDays = Number.isFinite(sessions.recentDays)
+    ? Math.min(90, Math.max(1, Math.round(sessions.recentDays)))
+    : DEFAULT_SESSION_PREFS.recentDays;
+  if (!Number.isFinite(sessions.recentClearedAt) || sessions.recentClearedAt < 0) sessions.recentClearedAt = 0;
   sessions.quietFolders = quietFolders(sessions.quietFolders);
   sessions.quietDays = [...new Set(sessions.quietDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort();
   return sessions;

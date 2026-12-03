@@ -358,8 +358,18 @@ pub fn agent_in_terminal(executable: &Path, arguments: &[String], folder: Option
 }
 
 pub fn codex_in_terminal(arguments: &[String], folder: Option<&str>) -> bool {
-    crate::agent_usage::codex_executable()
-        .is_some_and(|executable| agent_in_terminal(&executable, arguments, folder))
+    codex_in_terminal_with(arguments, folder, &[])
+}
+
+/// Codex in a terminal, with variables of its own (`CODEX_HOME`, #332).
+pub fn codex_in_terminal_with(
+    arguments: &[String],
+    folder: Option<&str>,
+    variables: &[(String, String)],
+) -> bool {
+    crate::agent_usage::codex_executable().is_some_and(|executable| {
+        spawn_terminal(&terminal_line(&executable, arguments, variables), folder)
+    })
 }
 
 /// `claude` in a terminal of its own, with this config folder.

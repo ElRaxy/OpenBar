@@ -562,6 +562,9 @@ export const S = {
   get recentMore() {
     return t("windows.sessions.recentMore");
   },
+  get recentAskPlaceholder() {
+    return t("windows.sessions.recentAskPlaceholder");
+  },
   recentClearConfirm: (n: number) => tf("windows.sessions.recentClearConfirm", String(n)),
   recentLimitResets: (when: string) => tf("windows.sessions.recentLimitResets", when),
   groupWaiting: (n: number) => tf("windows.sessions.groupWaiting", String(n)),

@@ -1242,5 +1242,11 @@
   "windows.sessions.recentMainFolder": "Main folder",
   "windows.sessions.recentFolderGone": "Folder is gone",
   "windows.sessions.recentFailed": "Didn't work",
-  "windows.sessions.recentMore": "More"
+  "windows.sessions.recentMore": "More",
+  "windows.sessions.recentAskPlaceholder": "What should it do next?",
+  "windows.sessions.recentDays": "Recent sessions",
+  "windows.sessions.recentDaysHelp": "Sessions that ended, with Resume. Only Openbar hides or clears them; the agents' own files stay.",
+  "windows.sessions.recentDaysOff": "Off",
+  "windows.sessions.recentDaysCount": "%@ days",
+  "windows.sessions.recentDaysOne": "1 day"
 }

@@ -1,0 +1,6 @@
+{"timestamp": "2026-11-20T10:00:00.000Z", "type": "session_meta", "payload": {"id": "01a23c6c-887b-7401-882d-89ad35ca9946", "session_id": "01a23c6c-887b-7401-882d-89ad35ca9946", "timestamp": "2026-11-20T10:00:00.000Z", "cwd": "/repo/api", "originator": "codex-tui", "cli_version": "0.170.0", "source": "vscode", "thread_source": "user", "model_provider": "openai", "git": {"commit_hash": "abc", "branch": "feat/x"}}}
+{"timestamp": "2026-11-20T10:01:00.000Z", "type": "event_msg", "payload": {"type": "task_started", "turn_id": "t1"}}
+{"timestamp": "2026-11-20T10:00:00.000Z", "type": "turn_context", "payload": {"cwd": "/repo/api", "model": "gpt-5.5"}}
+{"timestamp": "2026-11-20T10:01:00.000Z", "type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "long task"}]}}
+{"timestamp": "2026-11-20T10:03:00.000Z", "type": "event_msg", "payload": {"type": "turn_aborted", "reason": "interrupted"}}
+{"timestamp": "2026-11-20T10:04:00.000Z", "type": "turn_context", "payload": {"cwd": "/repo/api/web", "model": "gpt-5.5"}}

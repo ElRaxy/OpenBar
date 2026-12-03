@@ -156,6 +156,7 @@ export function problemText(failure: string | null | undefined): string | null {
   if (failure === "codexNotStarted") return S.codexNotStarted;
   if (failure === "worktreeFailed") return S.worktreeFailed;
   if (failure.startsWith("worktreeFailed: ")) return `${S.worktreeFailed}: ${failure.slice("worktreeFailed: ".length)}`;
+  if (failure === "folderGone") return S.recentFolderGone;
   return failure === "notTrusted" ? S.folderNotTrusted : failure;
 }
 

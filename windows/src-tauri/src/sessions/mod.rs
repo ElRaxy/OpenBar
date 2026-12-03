@@ -37,6 +37,7 @@ pub mod openclaw;
 pub mod plan_modes;
 pub mod quiet;
 pub mod qwen;
+pub mod recent;
 pub mod registry;
 pub mod remote;
 pub mod risk;

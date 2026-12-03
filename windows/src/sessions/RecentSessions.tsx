@@ -8,6 +8,7 @@
 import { useLocale } from "../i18n";
 
 import {
+  ArrowUp,
   Check,
   ChevronRight,
   Copy,
@@ -31,11 +32,20 @@ import { AgentFace } from "../shared/ui/AgentFace";
 import { Collapse } from "../shared/ui/motionKit";
 import { useMenu } from "../shared/ui/Menu";
 import { EmptyState } from "../island/views/Controls";
+import { bridge, inTauri } from "../shared/bridge";
 import { BranchChip } from "./SessionGroups";
-import { FINISHED_TINT, IDLE_TINT, LIMITED_TINT, projectColor, providerTint } from "./format";
+import { FINISHED_TINT, IDLE_TINT, LIMITED_TINT, problemText, projectColor, providerTint } from "./format";
 import { CheckCircleFill, GaugeFill, markOf, ProviderMark } from "./glyphs";
 import { ago, clockAt, groupRecent, orderRecent, recentName, searchRecent, type RecentSession } from "./recent";
-import { useRecent, visibleRecent, type RecentAction } from "./recentStore";
+import {
+  clearRecent,
+  hideRecent,
+  refreshRecent,
+  undoHide,
+  useRecent,
+  visibleRecent,
+  type RecentAction,
+} from "./recentStore";
 import { S } from "./strings";
 import { useSessions } from "./store";
 import { useNow } from "./useNow";
@@ -48,9 +58,13 @@ const LIST = { type: "spring", stiffness: 322.3, damping: 30.5 } as const;
 
 function useVisibleRecent(): RecentSession[] {
   const list = useRecent((s) => s.list);
-  const hidden = useRecent((s) => s.hidden);
-  const clearedAt = useRecent((s) => s.clearedAt);
-  return useMemo(() => orderRecent(visibleRecent({ list, hidden, clearedAt })), [list, hidden, clearedAt]);
+  const hidden = useSessions((s) => s.prefs.recentHidden);
+  const clearedAt = useSessions((s) => s.prefs.recentClearedAt);
+  const enabled = useSessions((s) => s.prefs.recentEnabled);
+  return useMemo(
+    () => (enabled ? orderRecent(visibleRecent(list, { recentHidden: hidden, recentClearedAt: clearedAt })) : []),
+    [list, hidden, clearedAt, enabled],
+  );
 }
 
 export function useRecentCount(): number {
@@ -62,41 +76,103 @@ function useShownName(now: number) {
   return (session: RecentSession) => recentName(session, names[session.id], now);
 }
 
+/**
+ * Keeps Recent's list fresh while the Sessions section shows: when it opens,
+ * when Recent opens, when a running session ends, and when what Recent reads
+ * changes (days, previews, on or off).
+ */
+export function useRecentFeed() {
+  const open = useRecent((s) => s.open);
+  const ids = useSessions((s) => s.snapshot.sessions.map((x) => x.id).join("\n"));
+  const days = useSessions((s) => s.prefs.recentDays);
+  const previews = useSessions((s) => s.prefs.previews);
+  const enabled = useSessions((s) => s.prefs.recentEnabled);
+  const before = useRef<string[]>([]);
+  useEffect(() => {
+    void refreshRecent();
+  }, [open, days, previews, enabled]);
+  useEffect(() => {
+    const now = ids ? ids.split("\n") : [];
+    const ended = before.current.some((id) => !now.includes(id));
+    before.current = now;
+    // A session that ends takes a moment to finish writing its file.
+    if (!ended) return;
+    const t = setTimeout(() => void refreshRecent(), 1500);
+    return () => clearTimeout(t);
+  }, [ids]);
+}
+
 // ———————————————————————————————————————— actions
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** The command a person would type to bring it back (the app builds the real one per platform). */
+/** Browser samples (?recent) have no app behind them: the command a person would type. */
 function demoCommand(session: RecentSession): string {
   const quoted = `'${session.cwd.replaceAll("'", "''")}'`;
-  return session.provider === "claude"
-    ? `Set-Location -LiteralPath ${quoted}; claude --resume ${session.id}`
-    : `Set-Location -LiteralPath ${quoted}; codex resume ${session.id}`;
+  return `Set-Location -LiteralPath ${quoted}; ${session.provider === "claude" ? "claude --resume" : "codex resume"} ${session.id}`;
 }
 
-export async function act(session: RecentSession, action: RecentAction) {
+/** What a press asks the app to do; null once done, else why not. */
+async function perform(
+  session: RecentSession,
+  action: Exclude<RecentAction, "hide">,
+  options: { folder?: "recreate" | "root"; prompt?: string },
+): Promise<string | null> {
+  if (!inTauri) {
+    if (action === "copy") await navigator.clipboard?.writeText(demoCommand(session)).catch(() => undefined);
+    else await pause(action === "folder" ? 250 : 750);
+    return null;
+  }
+  switch (action) {
+    case "resume":
+      return (await bridge.sessions.recentResume(session.key, "terminal", options.folder)) ?? null;
+    case "background":
+      return (await bridge.sessions.recentResume(session.key, "background", options.folder, options.prompt)) ?? null;
+    case "fork":
+      return (await bridge.sessions.recentResume(session.key, "fork", options.folder)) ?? null;
+    case "folder":
+      return (await bridge.sessions.recentOpenFolder(session.key)) ? null : "unavailable";
+    case "copy": {
+      const line = await bridge.sessions.recentCommand(session.key);
+      if (!line) return "unavailable";
+      return (await bridge.clipboard.copyText(line)) ? null : "unavailable";
+    }
+  }
+}
+
+export async function act(
+  session: RecentSession,
+  action: RecentAction,
+  options: { folder?: "recreate" | "root"; prompt?: string } = {},
+) {
   const store = useRecent.getState();
   if (action === "hide") {
-    store.hide(session.key);
+    hideRecent(session.key);
+    return;
+  }
+  // Codex goes on in the background only with something to do: the tray asks first.
+  if (action === "background" && session.provider === "codex" && !options.prompt?.trim()) {
+    store.ask(session.key);
     return;
   }
   store.setBusy({ key: session.key, action, phase: "working" });
-  let ok = true;
+  let failure: string | null;
   try {
-    if (action === "copy") {
-      await navigator.clipboard?.writeText(demoCommand(session)).catch(() => undefined);
-    } else {
-      await pause(action === "folder" ? 250 : 750);
-    }
+    failure = await perform(session, action, options);
   } catch {
-    ok = false;
+    failure = "unavailable";
   }
-  useRecent.getState().setBusy({ key: session.key, action, phase: ok ? "done" : "failed" });
-  await pause(action === "copy" ? 1400 : 700);
+  const problem = failure === null ? undefined : (problemText(failure) ?? undefined);
+  useRecent.getState().setBusy({ key: session.key, action, phase: failure === null ? "done" : "failed", problem });
+  if (failure === null && action === "background") useRecent.getState().ask(null);
+  await pause(failure === null ? (action === "copy" ? 1400 : 700) : 4000);
   const now = useRecent.getState();
   if (now.busy?.key === session.key && now.busy.action === action) now.setBusy(null);
   // Running again: it leaves Recent for the live list.
-  if (ok && (action === "resume" || action === "background")) useRecent.getState().drop(session.key);
+  if (failure === null && (action === "resume" || action === "background")) {
+    useRecent.getState().drop(session.key);
+    if (action === "background") useRecent.getState().setOpen(false);
+  }
 }
 
 // ———————————————————————————————————————— band
@@ -150,7 +226,7 @@ export function RecentClear() {
           transition={TRAY}
           onClick={() => {
             setAsking(false);
-            useRecent.getState().clear(Date.now() / 1000);
+            clearRecent(Date.now() / 1000);
           }}
         >
           <Trash2 size={11} />
@@ -224,6 +300,9 @@ function EndingBadge({ session }: { session: RecentSession }) {
 function ResumeButton({ session, big = false }: { session: RecentSession; big?: boolean }) {
   useLocale();
   const busy = useRecent((s) => (s.busy?.key === session.key && s.busy.action === "resume" ? s.busy.phase : null));
+  const failedWhy = useRecent((s) =>
+    s.busy?.key === session.key && s.busy.action === "resume" && s.busy.phase === "failed" ? s.busy.problem : undefined,
+  );
   const blocked = session.folder === "missing";
   const reduce = useReducedMotion();
   const icon =
@@ -231,16 +310,18 @@ function ResumeButton({ session, big = false }: { session: RecentSession; big?: 
       <LoaderCircle key="spin" size={big ? 13 : 12} className="r-spin" />
     ) : busy === "done" ? (
       <Check key="done" size={big ? 13 : 12} strokeWidth={3} />
+    ) : busy === "failed" ? (
+      <X key="failed" size={big ? 13 : 12} strokeWidth={3} />
     ) : (
       <Play key="play" size={big ? 12 : 11} fill="currentColor" strokeWidth={0} className="r-play" />
     );
   return (
     <button
       type="button"
-      className={`r-resume${big ? " is-big" : ""}${busy === "done" ? " is-done" : ""}`}
+      className={`r-resume${big ? " is-big" : ""}${busy === "done" ? " is-done" : ""}${busy === "failed" ? " is-failed" : ""}`}
       aria-label={S.recentResume}
-      title={blocked ? S.recentFolderGone : S.recentResume}
-      disabled={blocked || busy !== null}
+      title={blocked ? S.recentFolderGone : (failedWhy ?? S.recentResume)}
+      disabled={blocked || busy === "working" || busy === "done"}
       onClick={(e) => {
         e.stopPropagation();
         if (session.folder === "worktreeGone") {
@@ -292,15 +373,20 @@ function RecentTray({ session }: { session: RecentSession }) {
   const [hover, setHover] = useState<RecentAction | null>(null);
   const reduce = useReducedMotion();
   const now = Date.now() / 1000;
+  const asking = useRecent((s) => s.asking === session.key);
   if (session.folder === "worktreeGone") return <WorktreeGone session={session} />;
+  if (asking) return <BackgroundPrompt session={session} />;
   const actions = ACTIONS.filter((a) => !a.when || a.when(session));
-  const shown = busy && busy.action === "copy" && busy.phase === "done" ? "copied" : hover;
+  const failed = busy?.phase === "failed" ? (busy.problem ?? S.recentFailed) : null;
+  const shown = failed ? "failed" : busy && busy.action === "copy" && busy.phase === "done" ? "copied" : hover;
   const caption =
-    shown === "copied"
-      ? S.recentCopied
-      : shown
-        ? ACTIONS.find((a) => a.action === shown)!.label()
-        : (endingLabel(session, now) ?? PROVIDER_NAMES[session.provider]);
+    shown === "failed"
+      ? failed!
+      : shown === "copied"
+        ? S.recentCopied
+        : shown
+          ? ACTIONS.find((a) => a.action === shown)!.label()
+          : (endingLabel(session, now) ?? PROVIDER_NAMES[session.provider]);
   return (
     <div className="r-tray" onClick={(e) => e.stopPropagation()}>
       <div className="r-tray-buttons" onMouseLeave={() => setHover(null)}>
@@ -336,7 +422,8 @@ function RecentTray({ session }: { session: RecentSession }) {
       <AnimatePresence mode="wait" initial={false}>
         <motion.span
           key={caption}
-          className={`r-tray-caption${shown === "copied" ? " is-done" : ""}`}
+          className={`r-tray-caption${shown === "copied" ? " is-done" : ""}${shown === "failed" ? " is-failed" : ""}`}
+          role={shown === "failed" ? "alert" : undefined}
           initial={reduce ? { opacity: 0 } : { opacity: 0, y: 4 }}
           animate={{ opacity: 1, y: 0 }}
           exit={reduce ? { opacity: 0 } : { opacity: 0, y: -4 }}
@@ -349,21 +436,90 @@ function RecentTray({ session }: { session: RecentSession }) {
   );
 }
 
+/** Codex goes on in the background only with something to do: one line for it, sent with Return. */
+function BackgroundPrompt({ session }: { session: RecentSession }) {
+  useLocale();
+  const [text, setText] = useState("");
+  const busy = useRecent((s) => (s.busy?.key === session.key ? s.busy : null));
+  const reduce = useReducedMotion();
+  const send = () => {
+    if (text.trim()) void act(session, "background", { prompt: text.trim() });
+  };
+  return (
+    <motion.div
+      className="r-tray r-ask"
+      onClick={(e) => e.stopPropagation()}
+      initial={reduce ? { opacity: 0 } : { opacity: 0, y: 4 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={TRAY}
+    >
+      <label className="r-search r-ask-field">
+        <AgentFace size={12} strokeWidth={2.1} aria-hidden />
+        <input
+          autoFocus
+          value={text}
+          placeholder={S.recentAskPlaceholder}
+          aria-label={S.recentBackground}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") send();
+            if (e.key === "Escape") {
+              e.stopPropagation();
+              useRecent.getState().ask(null);
+            }
+          }}
+        />
+      </label>
+      <button
+        type="button"
+        className={`r-resume${text.trim() ? " is-ready" : ""}`}
+        aria-label={S.recentBackground}
+        title={busy?.phase === "failed" ? busy.problem : S.recentBackground}
+        disabled={!text.trim() || busy?.phase === "working"}
+        onClick={send}
+      >
+        {busy?.phase === "working" ? (
+          <LoaderCircle size={12} className="r-spin" />
+        ) : (
+          <ArrowUp size={12} strokeWidth={2.6} />
+        )}
+      </button>
+    </motion.div>
+  );
+}
+
 /** A worktree the island removed (#162): make it again, or go on in the repository's own folder. */
 function WorktreeGone({ session }: { session: RecentSession }) {
   useLocale();
+  const busy = useRecent((s) => (s.busy?.key === session.key ? s.busy : null));
   return (
     <div className="r-tray is-warning" onClick={(e) => e.stopPropagation()}>
-      <span className="r-warning">
-        <TriangleAlert size={12} />
-        {S.recentWorktreeGone}
-      </span>
+      {busy?.phase === "failed" ? (
+        <span className="r-tray-caption is-failed" role="alert">
+          {busy.problem ?? S.recentFailed}
+        </span>
+      ) : (
+        <span className="r-warning">
+          {busy?.phase === "working" ? <LoaderCircle size={12} className="r-spin" /> : <TriangleAlert size={12} />}
+          {S.recentWorktreeGone}
+        </span>
+      )}
       <span className="s-group-fill" />
-      <button type="button" className="n-pill-button" onClick={() => void act(session, "resume")}>
+      <button
+        type="button"
+        className="n-pill-button"
+        disabled={busy?.phase === "working"}
+        onClick={() => void act(session, "resume", { folder: "recreate" })}
+      >
         <RotateCcw size={11} />
         {S.recentRecreate}
       </button>
-      <button type="button" className="n-pill-button" onClick={() => void act(session, "resume")}>
+      <button
+        type="button"
+        className="n-pill-button"
+        disabled={busy?.phase === "working"}
+        onClick={() => void act(session, "resume", { folder: "root" })}
+      >
         <House size={11} />
         {S.recentMainFolder}
       </button>
@@ -637,7 +793,7 @@ function UndoPill() {
           >
             <EyeOff size={11} />
             <span>{S.recentHidden}</span>
-            <button type="button" onClick={() => useRecent.getState().undoHide()}>
+            <button type="button" onClick={undoHide}>
               {S.recentUndo}
             </button>
           </motion.div>

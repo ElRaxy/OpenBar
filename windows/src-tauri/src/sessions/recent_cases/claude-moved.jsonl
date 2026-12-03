@@ -1,0 +1,4 @@
+{"type": "user", "cwd": "/repo/app", "entrypoint": "cli", "isSidechain": false, "gitBranch": "main", "timestamp": "2026-11-20T10:01:00.000Z", "sessionId": "S", "message": {"role": "user", "content": "start here"}}
+{"type": "assistant", "cwd": "/repo/app", "entrypoint": "cli", "isSidechain": false, "gitBranch": "main", "timestamp": "2026-11-20T10:02:00.000Z", "sessionId": "S", "message": {"role": "assistant", "stop_reason": "end_turn", "content": [{"type": "text", "text": "ok"}]}}
+{"type": "user", "cwd": "/repo/other", "entrypoint": "cli", "isSidechain": false, "gitBranch": "dev", "timestamp": "2026-11-20T10:08:00.000Z", "sessionId": "S", "message": {"role": "user", "content": "and continue there"}}
+{"type": "assistant", "cwd": "/repo/other", "entrypoint": "cli", "isSidechain": false, "gitBranch": "dev", "timestamp": "2026-11-20T10:09:00.000Z", "sessionId": "S", "message": {"role": "assistant", "stop_reason": "end_turn", "content": [{"type": "text", "text": "ok"}]}}

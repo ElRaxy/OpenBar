@@ -433,3 +433,27 @@
   display: inline-flex;
   align-items: center;
 }
+
+.r-tray-caption.is-failed {
+  color: #ff756b;
+  white-space: normal;
+}
+
+.r-resume.is-failed {
+  background: rgba(255, 117, 107, 0.2);
+  color: #ff756b;
+}
+
+.r-resume.is-ready {
+  background: #f2f2f3;
+  color: #111113;
+}
+
+.r-ask {
+  gap: 8px;
+}
+
+.r-ask-field {
+  flex: 1;
+  min-width: 0;
+}

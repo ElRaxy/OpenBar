@@ -17,7 +17,7 @@ import { NewSession } from "./NewSession";
 import { SessionDetail } from "./SessionDetail";
 import { SessionsList } from "./SessionsList";
 import { GroupingSwitch } from "./SessionGroups";
-import { RecentClear, RecentPage, RecentToggle, useRecentCount } from "./RecentSessions";
+import { RecentClear, RecentPage, RecentToggle, useRecentCount, useRecentFeed } from "./RecentSessions";
 import { useRecent } from "./recentStore";
 import { PageEnter } from "../shared/ui/motionKit";
 import { displayName } from "./format";
@@ -50,7 +50,9 @@ function Page() {
   useEffect(() => {
     if (focused && !session) useSessions.getState().focus(null);
   }, [focused, session]);
-  const recent = useRecent((s) => s.open);
+  const enabled = useSessions((s) => s.prefs.recentEnabled);
+  const recent = useRecent((s) => s.open) && enabled;
+  useRecentFeed();
   if (away) return <AwayPage />;
   if (composing) return <NewSession />;
   if (session) return <SessionDetail session={session} enlarged={enlarged} />;
@@ -124,7 +126,7 @@ function Trailing() {
     const t = setTimeout(() => tick((n) => n + 1), wait + 20);
     return () => clearTimeout(t);
   }, [detached]);
-  const recentOpen = useRecent((s) => s.open);
+  const recentOpen = useRecent((s) => s.open) && useSessions.getState().prefs.recentEnabled;
   if (away) return <AwayTrailing />;
   if (composing) return null;
   if (!session && recentOpen) return <RecentClear />;

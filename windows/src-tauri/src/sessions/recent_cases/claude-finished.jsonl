@@ -1,0 +1,5 @@
+{"type": "attachment", "cwd": "/repo/app", "entrypoint": "cli", "isSidechain": false, "timestamp": "2026-11-20T10:00:00.000Z", "sessionId": "S", "attachment": {"type": "environment"}}
+{"type": "user", "cwd": "/repo/app", "entrypoint": "cli", "isSidechain": false, "gitBranch": "main", "timestamp": "2026-11-20T10:01:00.000Z", "sessionId": "S", "message": {"role": "user", "content": "remember the word PELICAN"}}
+{"type": "assistant", "cwd": "/repo/app", "entrypoint": "cli", "isSidechain": false, "gitBranch": "main", "timestamp": "2026-11-20T10:02:00.000Z", "sessionId": "S", "message": {"role": "assistant", "stop_reason": "end_turn", "content": [{"type": "text", "text": "ok"}]}}
+{"type": "ai-title", "aiTitle": "Pelican memory", "sessionId": "S"}
+{"type": "last-prompt", "lastPrompt": "remember the word PELICAN", "sessionId": "S"}

@@ -1,0 +1,5 @@
+{"timestamp": "2026-11-20T10:00:00.000Z", "type": "session_meta", "payload": {"id": "01a23c69-a9a8-7813-88ec-442087b8893b", "session_id": "01a23c69-a9a8-7813-88ec-442087b8893b", "timestamp": "2026-11-20T10:00:00.000Z", "cwd": "/repo/api", "originator": "codex-tui", "cli_version": "0.170.0", "source": "vscode", "thread_source": "user", "model_provider": "openai", "git": {"commit_hash": "abc", "branch": "main"}}}
+{"timestamp": "2026-11-20T10:01:00.000Z", "type": "event_msg", "payload": {"type": "task_started", "turn_id": "t1"}}
+{"timestamp": "2026-11-20T10:00:00.000Z", "type": "turn_context", "payload": {"cwd": "/repo/api", "model": "gpt-5.5"}}
+{"timestamp": "2026-11-20T10:01:00.000Z", "type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "first then LIMIT please"}]}}
+{"timestamp": "2026-11-20T10:02:00.000Z", "type": "event_msg", "payload": {"type": "task_complete", "turn_id": "t1", "last_agent_message": null, "error": {"message": "You've hit your usage limit.", "codex_error_info": "usage_limit_exceeded"}}}

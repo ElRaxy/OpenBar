@@ -1,0 +1,2 @@
+{"type": "user", "cwd": "/repo/app/.claude/worktrees/fix-login", "entrypoint": "cli", "isSidechain": false, "gitBranch": "worktree-fix-login", "timestamp": "2026-11-20T10:01:00.000Z", "sessionId": "S", "message": {"role": "user", "content": "fix login"}}
+{"type": "assistant", "cwd": "/repo/app/.claude/worktrees/fix-login", "entrypoint": "cli", "isSidechain": false, "gitBranch": "worktree-fix-login", "timestamp": "2026-11-20T10:02:00.000Z", "sessionId": "S", "message": {"role": "assistant", "stop_reason": "end_turn", "content": [{"type": "text", "text": "ok"}]}}
