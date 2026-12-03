@@ -97,7 +97,6 @@ export function SessionsList() {
       </>
     );
   }
-
   // More than one ask waiting: all of them first, in one queue (#269).
   const queue = permissionQueue(sessions);
   const top = queue.shows ? <PermissionQueue queue={queue} now={now} /> : null;
