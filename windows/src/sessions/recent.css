@@ -466,3 +466,15 @@
 .r-hero-wide .r-tray {
   padding: 0;
 }
+
+.r-tray.is-warning .n-pill-button {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  gap: 4px;
+}
+
+.r-tray.is-warning .n-pill-button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.18);
+}

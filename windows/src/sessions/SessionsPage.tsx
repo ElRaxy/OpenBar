@@ -53,6 +53,8 @@ function Page() {
   const enabled = useSessions((s) => s.prefs.recentEnabled);
   const recent = useRecent((s) => s.open) && enabled;
   useRecentFeed();
+  // Closed and opened again, the island shows the running sessions, as on the Mac.
+  useEffect(() => () => useRecent.getState().setOpen(false), []);
   if (away) return <AwayPage />;
   if (composing) return <NewSession />;
   if (session) return <SessionDetail session={session} enlarged={enlarged} />;
