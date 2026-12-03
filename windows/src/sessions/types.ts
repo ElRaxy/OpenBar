@@ -246,6 +246,8 @@ export type Provider =
   | "amp"
   /** DeepSeek Harness (dsh web, its Desktop app, dsh headless and dsh acp), heard through a plugin of the island's own that every dsh profile loads; it answers its approvals and questions, racing the Web UI's card, and takes replies (#321). */
   | "deepseek"
+  /** Tencent's CodeBuddy (codebuddy and the CodeBuddy IDE's agent), heard through hooks in its settings, whose permission hook the island holds; its questions and plans take keys in its terminal (#319). */
+  | "codebuddy"
   /** A tool with Claude Code style hooks added on the Hooks page (#236): never one of the named agents. */
   | "custom";
 
@@ -274,6 +276,7 @@ export const PROVIDERS: readonly Provider[] = [
   "aider",
   "amp",
   "deepseek",
+  "codebuddy",
 ];
 
 /** The agents that report through the island's hooks or plugin
@@ -300,6 +303,7 @@ export const HOOK_AGENTS = [
   "aider",
   "amp",
   "deepseek",
+  "codebuddy",
 ] as const;
 export type HookAgent = (typeof HOOK_AGENTS)[number];
 
@@ -328,6 +332,7 @@ export const SHORT_NAMES: Readonly<Record<Provider, string>> = {
   aider: "Aider",
   amp: "Amp",
   deepseek: "DeepSeek",
+  codebuddy: "CodeBuddy",
   custom: "Other tool",
 };
 
@@ -383,6 +388,7 @@ export const PROVIDER_NAMES: Readonly<Record<Provider, string>> = {
   aider: "Aider",
   amp: "Amp",
   deepseek: "DeepSeek Harness",
+  codebuddy: "CodeBuddy",
   custom: "Other tool",
 };
 
@@ -554,6 +560,7 @@ export interface Counts {
   workingAider?: number;
   workingAmp?: number;
   workingDeepseek?: number;
+  workingCodebuddy?: number;
   /** Of `working`, the tools added on the Hooks page (#236). */
   workingCustom?: number;
   waiting: number;
@@ -650,6 +657,7 @@ export function workingOf(counts: Counts, provider: Provider): number {
     aider: counts.workingAider ?? 0,
     amp: counts.workingAmp ?? 0,
     deepseek: counts.workingDeepseek ?? 0,
+    codebuddy: counts.workingCodebuddy ?? 0,
     custom: counts.workingCustom ?? 0,
   };
   if (provider === "claude") {

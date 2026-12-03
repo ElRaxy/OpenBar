@@ -949,6 +949,8 @@ enum DefaultsKey {
     static let notchSessionsAgentAmp = "notchSessionsAgentAmp"
     /// DeepSeek Harness's sessions (#321).
     static let notchSessionsAgentDeepSeek = "notchSessionsAgentDeepSeek"
+    /// CodeBuddy's sessions (#319).
+    static let notchSessionsAgentCodeBuddy = "notchSessionsAgentCodeBuddy"
     /// Hermes's sessions (#244): off until turned on, since Hermes asks the
     /// person to approve each new hook in its terminal.
     static let notchSessionsAgentHermes = "notchSessionsAgentHermes"
@@ -1723,6 +1725,7 @@ enum Defaults {
         DefaultsKey.notchSessionsAgentAider: true,
         DefaultsKey.notchSessionsAgentAmp: true,
         DefaultsKey.notchSessionsAgentDeepSeek: true,
+        DefaultsKey.notchSessionsAgentCodeBuddy: true,
         DefaultsKey.notchSessionsAgentHermes: false,
         DefaultsKey.notchSessionsClaudeDesktop: true,
         DefaultsKey.notchSessionsClaudeCowork: false,

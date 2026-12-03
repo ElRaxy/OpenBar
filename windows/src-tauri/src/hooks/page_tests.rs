@@ -403,7 +403,8 @@ fn extra_folders() {
             Provider::Grok,
             Provider::Qwen,
             Provider::Droid,
-            Provider::Kimi
+            Provider::Kimi,
+            Provider::Codebuddy
         ]
     );
     assert_eq!(

@@ -219,6 +219,8 @@ final class ClaudeSessionService: ObservableObject {
     private let hermesPlaces = AgentHermesPlaces()
     /// Which of Qwen Code's events end or carry on its turns (#239). Queue.
     private var qwenTurns = AgentQwen.Turns()
+    /// Each CodeBuddy session's transcript, as its hooks name it (#319). Queue.
+    private var codebuddyTranscripts: [String: String] = [:]
     /// Cline's sessions, read from its own store (#241). Queue.
     private let clineWatcher = AgentClineWatcher()
     /// When Cline's store last changed, so it is read again only then.
@@ -675,6 +677,29 @@ final class ClaudeSessionService: ObservableObject {
                 }
                 return
             }
+            if hookAgents.owns(id), let entry = hookAgents.entry(id), entry.provider == .codebuddy, AgentCodeBuddy.answeredByKeys(current) {
+                // CodeBuddy Code's own dialog: a question's or a plan's, or a
+                // tool's the island let go, answered by keys where its
+                // terminal takes them (#319).
+                guard let session = latest.first(where: { $0.id == id }), ClaudeTyping.takesKeys(session.host),
+                      let keys = AgentCodeBuddy.keys(decision, current, oneBurst: AgentQwen.oneBurst(session.host)) else { return }
+                let entrySession = entry.sessionID, pid = entry.pid, cwd = entry.cwd
+                actions.async { [self] in
+                    guard ClaudeTerminalReply.press(keys, to: session) == nil else { return }
+                    queue.async { [self] in
+                        hookAgents.resolve(id, request: request)
+                        // A no in its dialog ends the turn, and CodeBuddy runs no hook for that.
+                        if case .deny = decision {
+                            hookAgents.ingest(AgentHookEvent(provider: .codebuddy, sessionID: entrySession, pid: pid, cwd: cwd,
+                                                             date: Date(), kind: .stopped(lastText: nil, failed: false)), now: Date())
+                        }
+                        landed()
+                        hookAgents.acknowledge(id, now: Date())
+                        publish(now: Date())
+                    }
+                }
+                return
+            }
             if hookAgents.owns(id), let entry = hookAgents.entry(id), entry.provider == .kiro, current.inAgentDialog {
                 // Kiro CLI's own dialog, once the island let its hook go:
                 // Return allows, Down and Return deny (#238).
@@ -819,10 +844,11 @@ final class ClaudeSessionService: ObservableObject {
                 return
             }
             if hookAgents.owns(id) {
-                // OpenCode's plugin and ZCode's, Qwen Code's and Kiro CLI's hooks
-                // wait for the answer; the other agents ask in their own terminal.
+                // OpenCode's plugin and ZCode's, Qwen Code's, Kiro CLI's and
+                // CodeBuddy's hooks wait for the answer; the other agents ask in their own terminal.
                 let provider = hookAgents.entry(id)?.provider
-                let vibe = provider == .vibe, zcode = provider == .zcode, qwen = provider == .qwen || provider == .kiro
+                let vibe = provider == .vibe, zcode = provider == .zcode
+                let qwen = provider == .qwen || provider == .kiro || provider == .codebuddy
                 let deepseek = provider == .deepseek
                 if vibe || zcode || qwen || deepseek {
                     // A question is answered or skipped, never allowed; answers go only to a question.
@@ -837,6 +863,7 @@ final class ClaudeSessionService: ObservableObject {
                         : deepseek ? AgentDeepSeek.reply(decision, questions: current.questions)
                         : zcode ? AgentHookMessage.zcodeReply(decision, input: agentInputs[request])
                         : provider == .kiro ? AgentKiro.reply(decision)
+                        : provider == .codebuddy ? AgentCodeBuddy.reply(decision)
                         : qwen ? AgentQwen.reply(decision)
                         : AgentHookMessage.opencodeReply(decision) else { return }
                 if case .deny = decision {} else {
@@ -2172,6 +2199,10 @@ final class ClaudeSessionService: ObservableObject {
                 return connection.finish()
             }
         }
+        if decoded.provider == .codebuddy, let session = decoded.events.first?.sessionID,
+           let path = decoded.transcript, !path.isEmpty {
+            codebuddyTranscripts[AgentHookEvent.id(.codebuddy, session)] = path
+        }
         // The agent is the process above the hook's shells; OpenCode's plugin
         // writes from inside it.
         var pid = decoded.fromProxy ? 0 : AgentHookProcess.agent(fromHook: connection.peer, hint: decoded.pid)
@@ -2201,7 +2232,8 @@ final class ClaudeSessionService: ObservableObject {
             : decoded.provider == .deepseek ? AgentDeepSeek.reply(.allow)
             : decoded.provider == .zcode ? AgentHookMessage.zcodeReply(.allow)
             : decoded.provider == .qwen ? AgentQwen.reply(.allow)
-            : decoded.provider == .kiro ? AgentKiro.reply(.allow) : AgentHookMessage.opencodeReply(.allow) {
+            : decoded.provider == .kiro ? AgentKiro.reply(.allow)
+            : decoded.provider == .codebuddy ? AgentCodeBuddy.reply(.allow) : AgentHookMessage.opencodeReply(.allow) {
             let id = AgentHookEvent.id(decoded.provider, asked.session)
             agentPending.removeValue(forKey: asked.request)?.connection.finish()
             connection.finish(reply)
@@ -2253,8 +2285,9 @@ final class ClaudeSessionService: ObservableObject {
                 }
             }
             // Devin CLI names no folder: the agent's own is the session's.
+            // The root is no folder: a process an app started sits there (the CodeBuddy IDE's agent, #319).
             if cwd == nil, agent > 0, (hookAgents.entry(event.id)?.cwd ?? "").isEmpty {
-                cwd = ClaudeSessionHosts.cwd(of: agent)
+                cwd = ClaudeSessionHosts.cwd(of: agent).flatMap { $0 == "/" ? nil : $0 }
             }
             var kind = event.kind
             switch kind {
@@ -2264,6 +2297,14 @@ final class ClaudeSessionService: ObservableObject {
             case .question where event.provider == .qwen && hookAgents.entry(event.id)?.permission != nil:
                 // Qwen Code's dialog for a question or plan the island shows a card for.
                 continue
+            case .question where event.provider == .codebuddy:
+                // CodeBuddy Code's dialog: for a tool the island let go, its card stays;
+                // a question or a plan is read from the transcript and shown as one (#319).
+                if hookAgents.entry(event.id)?.permission != nil { continue }
+                if let tool = decoded.dialogTool, let path = decoded.transcript,
+                   let asked = AgentCodeBuddy.asked(tool, transcript: path, cwd: cwd, at: now) {
+                    kind = .permission(asked)
+                }
             default: break
             }
             // A session run through the proxy is answered there: Vibe's hooks only hear of its requests.
@@ -2310,6 +2351,11 @@ final class ClaudeSessionService: ObservableObject {
                 default: break
                 }
             }
+            if event.provider == .codebuddy, case .client(let client) = kind, hookAgents.entry(event.id)?.client == client {
+                // CodeBuddy tells its client with every event: only a change is news.
+                continue
+            }
+            if event.provider == .codebuddy, case .model(let model) = kind, hookAgents.entry(event.id)?.model == model { continue }
             if event.provider == .kimi, case .client(let client) = kind, hookAgents.entry(event.id)?.client == client {
                 // Kimi tells its client with every event: only a change is news.
                 continue
@@ -2429,6 +2475,22 @@ final class ClaudeSessionService: ObservableObject {
     /// How long a Kiro CLI turn is quiet before its log is read for an end.
     private static let kiroQuiet: TimeInterval = 3
 
+    /// CodeBuddy Code's turns the person ended by saying no in its own
+    /// dialog, or by cancelling its question or plan there: CodeBuddy runs no
+    /// hook for that, its transcript tells (#319).
+    private func endDeclinedCodeBuddyTurns(now: Date) {
+        for entry in hookAgents.entries.values where entry.provider == .codebuddy && entry.turnOpen {
+            let waits = entry.asking || entry.permission?.inAgentDialog == true || entry.permission?.asksQuestions == true
+                || entry.permission?.tool == AgentCodeBuddy.planTool
+            let id = AgentHookEvent.id(.codebuddy, entry.sessionID)
+            guard waits, now.timeIntervalSince(entry.heard) > Self.kiroQuiet,
+                  let path = codebuddyTranscripts[id], AgentCodeBuddy.declined(transcript: path) else { continue }
+            hookAgents.ingest(AgentHookEvent(provider: .codebuddy, sessionID: entry.sessionID, pid: entry.pid, cwd: entry.cwd,
+                                             date: now, kind: .stopped(lastText: nil, failed: false)), now: now)
+        }
+        for id in codebuddyTranscripts.keys where !hookAgents.owns(id) { codebuddyTranscripts[id] = nil }
+    }
+
     /// Lets Qwen Code's held requests go unanswered, so it asks in its own
     /// dialog: the person went to answer there (#239).
     private func releaseHeld(_ id: String) {
@@ -2454,8 +2516,8 @@ final class ClaudeSessionService: ObservableObject {
             let current = entry?.permission?.requestID == request
             // Qwen Code stops waiting for its hook after a minute and asks in
             // its own dialog, which the island then answers with keys (#239).
-            if current, entry?.provider == .qwen, !waiting.connection.peerIsGone,
-               now.timeIntervalSince(waiting.since) > AgentQwen.holdLimit {
+            if current, entry?.provider == .qwen || entry?.provider == .codebuddy, !waiting.connection.peerIsGone,
+               now.timeIntervalSince(waiting.since) > (entry?.provider == .codebuddy ? AgentCodeBuddy.holdLimit : AgentQwen.holdLimit) {
                 agentPending[request] = nil
                 waiting.connection.finish()
                 hookAgents.moveToDialog(waiting.session, request: request)
@@ -2622,7 +2684,7 @@ final class ClaudeSessionService: ObservableObject {
     /// zellij has no terminal attached (#235).
     func openHost(_ session: ClaudeSession, completion: @escaping (ClaudeHostOpen) -> Void = { _ in }) {
         acknowledge(session.id)
-        if session.provider == .qwen || session.provider == .kiro { releaseHeld(session.id) }
+        if session.provider == .qwen || session.provider == .kiro || session.provider == .codebuddy { releaseHeld(session.id) }
         if session.id == ClaudeSessionSample.id { return completion(.missing) }
         if session.provider == .codex, session.host.remoteAlias != nil {
             // A host's Codex runs in a terminal there, which nothing here shows.
@@ -2979,6 +3041,7 @@ final class ClaudeSessionService: ObservableObject {
         let codexPids = Set(codexTerminals.map(\.pid))
         releaseAgents(now: now)
         endCancelledKiroTurns(now: now)
+        endDeclinedCodeBuddyTurns(now: now)
         let agentPids = Set(hookAgents.entries.values.map(\.pid))
         if !hookAgents.entries.values.contains(where: { $0.provider == .openclaw }) {
             openclawTerminals = []

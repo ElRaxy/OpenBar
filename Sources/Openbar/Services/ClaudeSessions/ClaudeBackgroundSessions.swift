@@ -1015,6 +1015,7 @@ enum AgentCLI {
         case .aider: return "aider"
         case .amp: return "amp"
         case .deepseek: return "dsh"
+        case .codebuddy: return "codebuddy"
         case .claude, .codex, .custom: return nil
         }
     }
@@ -1044,7 +1045,7 @@ enum AgentCLI {
 
     /// The arguments that open the agent's terminal UI with a first prompt
     /// already sent: `gemini -i`, `copilot -i`, `agy -i`, `qwen -i`, `opencode --prompt`,
-    /// `devin --`, `grok --`, `droid --`, `kiro-cli chat`, `openclaw tui --message`, `goose run -s -t`, and `cursor-agent`, `pi` and
+    /// `devin --`, `grok --`, `droid --`, `codebuddy --`, `kiro-cli chat`, `openclaw tui --message`, `goose run -s -t`, and `cursor-agent`, `pi` and
     /// `vibe` take it as it is. OpenClaw's terminal UI is `openclaw tui` even without one.
     static func startArguments(_ provider: ClaudeSessionProvider, prompt: String?) -> [String] {
         guard let prompt, !prompt.isEmpty else {
@@ -1059,7 +1060,7 @@ enum AgentCLI {
         case .opencode: return ["--prompt", prompt]
         case .cursor, .pi, .vibe: return [prompt]
         // After `--` a prompt that starts like one of Droid's commands is still a prompt.
-        case .devin, .grok, .droid: return ["--", prompt]
+        case .devin, .grok, .droid, .codebuddy: return ["--", prompt]
         // A prompt alone runs Cline headless; `--tui` keeps its terminal UI with it as the first turn.
         case .cline: return ["--tui", prompt]
         // On a terminal, `hermes chat -q` opens the session with it as the first turn.

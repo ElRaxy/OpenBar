@@ -219,7 +219,7 @@ enum DeepSeekAgentTests {
                      "found by its command or by the home every dsh makes")
         suite.expect(ClaudeSessionProvider.deepseek.displayName == "DeepSeek Harness"
                      && ClaudeSessionProvider.deepseek.shortName == "DeepSeek"
-                     && ClaudeSessionProvider.hookAgents.last == .deepseek
+                     && ClaudeSessionProvider.hookAgents.contains(.deepseek)
                      && ClaudeSessionProvider.installedAgents.contains(.deepseek)
                      && AgentCLI.command(.deepseek) == "dsh" && !AgentCLI.startsWithPrompt(.deepseek)
                      && AgentCLI.startArguments(.deepseek, prompt: "go").isEmpty
@@ -227,7 +227,7 @@ enum DeepSeekAgentTests {
                      && AgentHookTools.name(.deepseek, "bash") == "Bash" && AgentHookTools.name(.deepseek, "pwsh") == "PowerShell"
                      && AgentHookTools.name(.deepseek, "write") == "Write" && AgentHookTools.name(.deepseek, "subagent") == "Task"
                      && AgentHookTools.name(.deepseek, "web_fetch") == "WebFetch",
-                     "named, listed last, not started from New session, drawn as itself, its tools named as Claude Code's")
+                     "named, listed, not started from New session, drawn as itself, its tools named as Claude Code's")
         suite.expect(NotchClaudeSessionsSupport.agentKey(.deepseek) == DefaultsKey.notchSessionsAgentDeepSeek,
                      "it has its own switch")
         let text = FeatureStrings.notchClaudeSessions(.enUS)

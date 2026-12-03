@@ -40,7 +40,7 @@ const TIMELINE_LENGTH: usize = 12;
 const CHAT_LENGTH: usize = 40;
 
 impl Provider {
-    pub const HOOK_AGENTS: [Provider; 21] = [
+    pub const HOOK_AGENTS: [Provider; 22] = [
         Provider::Gemini,
         Provider::Copilot,
         Provider::Opencode,
@@ -62,13 +62,14 @@ impl Provider {
         Provider::Aider,
         Provider::Amp,
         Provider::Deepseek,
+        Provider::Codebuddy,
     ];
 
     /// The hook agents the island puts hooks or a plugin into. Cline and
     /// Goose are read from their own session stores instead, and Aider from
     /// its process, terminal and chat history: they get nothing (#241, #313,
     /// #314).
-    pub const INSTALLED_AGENTS: [Provider; 18] = [
+    pub const INSTALLED_AGENTS: [Provider; 19] = [
         Provider::Gemini,
         Provider::Copilot,
         Provider::Opencode,
@@ -87,6 +88,7 @@ impl Provider {
         Provider::Openclaw,
         Provider::Amp,
         Provider::Deepseek,
+        Provider::Codebuddy,
     ];
 
     /// Whether the island puts hooks or a plugin into the agent.
@@ -123,6 +125,8 @@ impl Provider {
     /// is shown as a wait and answered in Amp, which plugins can't answer (#312).
     /// DeepSeek Harness's plugin answers its approvals and questions inside
     /// it, whichever of the island and the Web UI answers first (#321).
+    /// CodeBuddy Code's permission hook holds its request until the island
+    /// answers; its questions and plans take keys in its terminal (#319).
     pub fn answers_permissions(self) -> bool {
         matches!(
             self,
@@ -141,6 +145,7 @@ impl Provider {
                 | Provider::Goose
                 | Provider::Aider
                 | Provider::Deepseek
+                | Provider::Codebuddy
         )
     }
 
@@ -169,6 +174,7 @@ impl Provider {
             Provider::Aider => "aider",
             Provider::Amp => "amp",
             Provider::Deepseek => "deepseek",
+            Provider::Codebuddy => "codebuddy",
             Provider::Custom => "custom",
         }
     }
@@ -220,6 +226,7 @@ impl Provider {
             Provider::Goose,
             Provider::Amp,
             Provider::Deepseek,
+            Provider::Codebuddy,
             Provider::Custom,
         ]
         .into_iter()
@@ -317,6 +324,9 @@ pub struct Decoded {
     /// The reply a Factory Droid `Stop` names, read from its transcript with
     /// previews on (#242).
     pub reply_id: Option<String>,
+    /// The question or plan a CodeBuddy note says its dialog asks, read from
+    /// the session's transcript by the service (#319).
+    pub dialog_tool: Option<String>,
     pub provider: Option<Provider>,
     pub pid: i32,
 }
@@ -338,7 +348,8 @@ pub fn waits(data: &[u8]) -> bool {
             || contains(data, b"\"proxy\"")
             || contains(data, b"\"zcode\"")
             || contains(data, b"\"qwen\"")
-            || contains(data, b"\"kiro\""))
+            || contains(data, b"\"kiro\"")
+            || contains(data, b"\"codebuddy\""))
     {
         return false;
     }
@@ -358,7 +369,8 @@ pub fn waits(data: &[u8]) -> bool {
         }
         // ZCode's permission hook prints the island's answer, and so does
         // Kiro CLI's: Kiro shows its dialog only once the hook answered nothing.
-        Some("zcode" | "kiro") => {
+        // So does CodeBuddy Code's: it asks in its dialog only once the hook answered nothing (#319).
+        Some("zcode" | "kiro" | "codebuddy") => {
             json.get("hook").and_then(Value::as_str) == Some("PermissionRequest")
         }
         // So does Qwen Code's, but for a question or a plan, which only its own dialog takes.
@@ -453,6 +465,7 @@ pub fn decode(data: &[u8], now: Time, policy: ContentPolicy) -> Option<Decoded> 
         Provider::Droid => droid(&hook, event, pid, now, policy, &mut decoded),
         Provider::Kimi => decoded.events = kimi(&hook, event, pid, now, policy),
         Provider::Kiro => kiro(&hook, event, pid, now, policy, &mut decoded),
+        Provider::Codebuddy => codebuddy(&hook, event, pid, now, policy, &mut decoded),
         Provider::Hermes => decoded.events = hermes(&hook, event, pid, now, policy),
         Provider::Grok => {
             decoded.events = grok(&hook, event, pid, now, policy);
@@ -1753,6 +1766,149 @@ fn qwen(
     decoded.events = events;
 }
 
+// MARK: CodeBuddy
+
+/// CodeBuddy's hooks (AgentHookMessage.codebuddy), in Claude Code's format
+/// with Claude Code's tools, from CodeBuddy Code and the IDE's agent alike,
+/// which `client` tells apart. A tool's permission hook runs before CodeBuddy
+/// Code's dialog shows and is held for the island; a question or a plan is
+/// only told by a `permission_prompt` note, and read from the transcript
+/// (`codebuddy::asked`). Its own tools' hooks come once they were answered.
+fn codebuddy(
+    hook: &str,
+    json: &Map<String, Value>,
+    pid: i32,
+    now: Time,
+    policy: ContentPolicy,
+    decoded: &mut Decoded,
+) {
+    use super::codebuddy::{CLI_CLIENT, asked_in_dialog, model_name, noted_tool};
+    let Some(session) = text(json, "session_id") else {
+        return;
+    };
+    // The IDE's tool hooks name its extension host's folder, the root: no folder at all.
+    let cwd = text(json, "cwd").filter(|c| c != "/");
+    decoded.transcript = text(json, "transcript_path");
+    let mut events = Vec::new();
+    let mut add = |kind| {
+        events.push(AgentEvent {
+            provider: Provider::Codebuddy,
+            session_id: session.clone(),
+            pid,
+            cwd: cwd.clone(),
+            date: now,
+            kind,
+        })
+    };
+    let client = text(json, "client");
+    if let Some(client) = &client {
+        add(Kind::Client(client.clone()));
+    }
+    let raw = str_of(json.get("tool_name")).unwrap_or("").to_owned();
+    let input = arguments(json.get("tool_input"));
+    let call = text(json, "tool_use_id").or_else(|| text(json, "call_id"));
+    let in_dialog = asked_in_dialog(&raw);
+    let editor = client.as_deref().is_some_and(|c| c != CLI_CLIENT);
+    let event = text(json, "hook_event_name").unwrap_or_else(|| hook.to_owned());
+    // The IDE's question: shown and returned at once, then answered in the IDE as the next prompt.
+    if editor
+        && super::codebuddy::ide_question(&raw)
+        && matches!(event.as_str(), "PreToolUse" | "PostToolUse")
+    {
+        add(Kind::Question);
+        decoded.events = events;
+        return;
+    }
+    match event.as_str() {
+        "SessionStart" => {
+            add(Kind::Started);
+            if let Some(model) = text(json, "model") {
+                add(Kind::Model(model_name(&model)));
+            }
+        }
+        "SessionEnd" => add(Kind::Ended),
+        "UserPromptSubmit" => {
+            let prompt = str_of(json.get("prompt")).unwrap_or("");
+            if !prompt.is_empty() {
+                add(Kind::Prompt(
+                    policy
+                        .previews
+                        .then(|| reply_preview(json.get("prompt")))
+                        .flatten(),
+                ));
+                if let Some(model) = text(json, "model") {
+                    add(Kind::Model(model_name(&model)));
+                }
+            }
+        }
+        // A question or a plan was answered already: its card went with it.
+        "PreToolUse" if !in_dialog => {
+            let mut use_ = tool_use(&raw, &input, now, policy);
+            if let Some(call) = &call {
+                use_.id = call.clone();
+            }
+            add(Kind::ToolStarted(use_));
+        }
+        "PermissionRequest" if !in_dialog => {
+            let request = format!("{:x}", rand_id());
+            // Claude Code's tools: the request reads as Claude Code's, whatever the previews.
+            let full = tool_summary::permission_detail(&raw, &input);
+            let complete = raw != "Bash"
+                || input
+                    .get("command")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| !s.is_empty());
+            let tool = if raw.is_empty() { "Tool" } else { raw.as_str() };
+            let mut permission = Permission::new(
+                &request,
+                tool,
+                tool_summary::summary(&raw, &input).as_deref(),
+                false,
+                now,
+            );
+            permission.input_key = Some(tool_summary::input_key(&raw, &input));
+            permission.diffs = file_diff::diffs(&raw, &input, cwd.as_deref());
+            permission.set_content(&full, complete, Some(full.chars().count()));
+            decoded.permission = Some((session.clone(), request));
+            add(Kind::HeldPermission(permission));
+        }
+        "PostToolUse" | "PostToolUseFailure" => {
+            // The tool ran or failed: its request, if any, was answered, here or in CodeBuddy.
+            add(Kind::PermissionSettled(None));
+            if !in_dialog {
+                add(Kind::ToolFinished {
+                    id: call,
+                    input_key: Some(tool_summary::input_key(&raw, &input)),
+                    name: raw.clone(),
+                    failed: event == "PostToolUseFailure",
+                    started: None,
+                });
+            }
+        }
+        "Notification" if str_of(json.get("notification_type")) == Some("permission_prompt") => {
+            // CodeBuddy Code's own dialog is up: a question or plan the island
+            // reads from the transcript, or a tool's the island let go. The
+            // IDE's is answered in the IDE.
+            if let Some(tool) = noted_tool(str_of(json.get("message")))
+                && asked_in_dialog(&tool)
+                && client.as_deref().is_none_or(|c| c == CLI_CLIENT)
+            {
+                decoded.dialog_tool = Some(tool);
+            }
+            add(Kind::Question);
+        }
+        "Stop" | "StopFailure" => add(Kind::Stopped {
+            last_text: policy
+                .previews
+                .then(|| reply_preview(json.get("last_assistant_message")))
+                .flatten(),
+            failed: event == "StopFailure",
+        }),
+        _ => {}
+    }
+    decoded.events = events;
+}
+
 // MARK: Kiro CLI
 
 /// Kiro CLI's hooks (kiro.dev/docs/hooks/types): Claude Code's fields, with
@@ -3010,7 +3166,12 @@ pub fn name(provider: Provider, tool: &str) -> String {
             ("load_skill", "Skill"),
             ("todo__todo_write", "TodoWrite"),
         ],
-        Provider::Claude | Provider::Cline | Provider::Aider | Provider::Custom => &[],
+        // CodeBuddy's tools take Claude Code's names (#319).
+        Provider::Claude
+        | Provider::Cline
+        | Provider::Aider
+        | Provider::Codebuddy
+        | Provider::Custom => &[],
     };
     if let Some((_, name)) = known.iter().find(|(k, _)| *k == tool) {
         return (*name).to_owned();
@@ -3130,6 +3291,11 @@ impl Entry {
 
     pub fn model(&self) -> Option<&str> {
         self.model.as_deref()
+    }
+
+    /// Whether the agent waits on a dialog of its own the island shows no card for.
+    pub fn is_asking(&self) -> bool {
+        self.asking
     }
 
     pub fn title(&self) -> Option<&str> {
@@ -3490,7 +3656,12 @@ impl Tracker {
                             && matches!(
                                 e.client.as_deref(),
                                 Some(super::kimi::KAP_CLIENT | super::kimi::VSCODE_CLIENT)
-                            )))
+                            ))
+                        // So does the CodeBuddy IDE's process (#319).
+                        || (e.provider == Provider::Codebuddy
+                            && e.client
+                                .as_deref()
+                                .is_some_and(|c| c != super::codebuddy::CLI_CLIENT)))
                         && !e.turn_open
                         && e.permission.is_none()
                         && now - e.heard > QUIET_FOR)
@@ -3634,6 +3805,22 @@ fn session(
                     .permission
                     .as_ref()
                     .is_some_and(super::qwen::answered_by_keys)));
+    // CodeBuddy Code's tools through the hook the island holds; its
+    // questions, plans and tools once let go by keys in its dialog. Its agent
+    // in an editor (the CodeBuddy IDE, its VS Code and JetBrains plugins)
+    // asks in the editor's own window (#319).
+    let codebuddy_ide = entry.provider == Provider::Codebuddy
+        && entry
+            .client
+            .as_deref()
+            .is_some_and(|c| c != super::codebuddy::CLI_CLIENT);
+    let keyed = keyed
+        || (entry.provider == Provider::Codebuddy
+            && (entry.in_dialog
+                || entry
+                    .permission
+                    .as_ref()
+                    .is_some_and(super::codebuddy::answered_by_keys)));
     // Cline's CLI takes keys where its terminal does, and an approval
     // through Cline's hub anywhere; its extension asks in its own panel (#241).
     let client = entry.client.as_deref();
@@ -3667,12 +3854,14 @@ fn session(
             || (entry.provider == Provider::Goose && !goose_answers)
             || (entry.provider == Provider::Cline && !cline_answers)
             || (entry.provider == Provider::Kimi && !kimi_answers)
-            || (entry.provider == Provider::Aider && !aider_answers));
+            || (entry.provider == Provider::Aider && !aider_answers)
+            || codebuddy_ide);
     let editor = ((entry.provider == Provider::Cline
         && client == Some(super::cline::EXTENSION_CLIENT))
         || (entry.provider == Provider::Kimi && client == Some(super::kimi::VSCODE_CLIENT))
         || (entry.provider == Provider::Goose && client == Some(super::goose::EDITOR_CLIENT)))
-    .then(|| super::cline::editor_name(place.host_name.as_deref()));
+    .then(|| super::cline::editor_name(place.host_name.as_deref()))
+    .or_else(|| codebuddy_ide.then(|| super::codebuddy::editor_name(place.host_name.as_deref())));
     Session {
         id: id.to_owned(),
         provider: entry.provider,
@@ -3819,6 +4008,7 @@ pub fn command_name(provider: Provider) -> Option<&'static str> {
         Provider::Aider => Some("aider"),
         Provider::Amp => Some("amp"),
         Provider::Deepseek => Some("dsh"),
+        Provider::Codebuddy => Some("codebuddy"),
         Provider::Claude | Provider::Codex | Provider::Custom => None,
     }
 }
@@ -3841,10 +4031,13 @@ pub fn takes_one_return(provider: Provider) -> bool {
     // "Approve once" in the dialog its reply may open at once (#240), and
     // Kiro CLI, whose "Allow once" a second would take (#238), Goose, whose
     // dialog takes Return for Allow (#313), and Aider, whose next question
-    // takes its Yes on a Return (#314).
+    // takes its Yes on a Return (#314). CodeBuddy Code sends on the first
+    // too, and a second at its empty prompt would send the reply it suggests
+    // next (#319).
     matches!(
         provider,
-        Provider::Zcode
+        Provider::Codebuddy
+            | Provider::Zcode
             | Provider::Hermes
             | Provider::Cline
             | Provider::Kimi
@@ -3887,7 +4080,9 @@ pub fn start_arguments(provider: Provider, prompt: &str) -> Vec<String> {
         Provider::Opencode => vec!["--prompt".into(), prompt.into()],
         Provider::Cursor | Provider::Pi | Provider::Vibe => vec![prompt.into()],
         // After `--` a prompt that starts like one of Droid's commands is still a prompt.
-        Provider::Devin | Provider::Grok | Provider::Droid => vec!["--".into(), prompt.into()],
+        Provider::Devin | Provider::Grok | Provider::Droid | Provider::Codebuddy => {
+            vec!["--".into(), prompt.into()]
+        }
         // On a terminal, `hermes chat -q` opens the session with it as the first turn.
         Provider::Hermes => vec!["chat".into(), "-q".into(), prompt.into()],
         // `kiro-cli chat <question>` opens its terminal UI with the question as the first turn.
@@ -4137,7 +4332,7 @@ pub mod installer {
     ];
     /// The agents whose config folder can be named by hand, beside the one
     /// their home variable or default names (#236).
-    pub const FOLDERS_BY_HAND: [Provider; 9] = [
+    pub const FOLDERS_BY_HAND: [Provider; 10] = [
         Provider::Codex,
         Provider::Gemini,
         Provider::Copilot,
@@ -4147,6 +4342,7 @@ pub mod installer {
         Provider::Qwen,
         Provider::Droid,
         Provider::Kimi,
+        Provider::Codebuddy,
     ];
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
@@ -4349,6 +4545,7 @@ pub mod installer {
             Provider::Aider => home.join(".aider"),
             Provider::Amp => amp_folder(home),
             Provider::Deepseek => super::super::deepseek::folder(home),
+            Provider::Codebuddy => super::super::codebuddy::folder(home),
             Provider::Claude | Provider::Custom => return None,
         })
     }
@@ -4356,7 +4553,7 @@ pub mod installer {
     /// The agent's hook file in a config folder the person added (#236): the
     /// folder Gemini keeps as `.gemini`, Copilot's `COPILOT_HOME`, Pi's
     /// `PI_CODING_AGENT_DIR`, Vibe's `VIBE_HOME`, a `CODEX_HOME`, a `GROK_HOME`,
-    /// a `QWEN_HOME`.
+    /// a `QWEN_HOME`, a `CODEBUDDY_CONFIG_DIR`.
     pub fn file_in(provider: Provider, folder: &Path, app: &str) -> Option<PathBuf> {
         Some(match provider {
             Provider::Gemini => folder.join("settings.json"),
@@ -4367,7 +4564,7 @@ pub mod installer {
             Provider::Vibe => folder.join("hooks.toml"),
             Provider::Codex => folder.join("hooks.json"),
             Provider::Grok => folder.join("hooks").join(format!("{}.json", own_name(app))),
-            Provider::Qwen => folder.join("settings.json"),
+            Provider::Qwen | Provider::Codebuddy => folder.join("settings.json"),
             // Droid's `.factory` folder: its hooks.json takes the events it already holds.
             Provider::Droid => folder.join("settings.json"),
             // A `KIMI_CODE_HOME`: its config.toml.
@@ -4471,7 +4668,33 @@ pub mod installer {
         if provider == Provider::Hermes {
             return hermes_apps(home).iter().any(|p| p.is_file());
         }
+        // The CodeBuddy IDE's agent runs the same hooks as `codebuddy` (#319).
+        if provider == Provider::Codebuddy {
+            return codebuddy_apps(home).iter().any(|p| p.is_file());
+        }
         provider == Provider::Cursor && cursor_apps(home).iter().any(|p| p.is_file())
+    }
+
+    /// Where the CodeBuddy IDE is put: its per-user install on Windows. It
+    /// has no Linux build; `codebuddy` itself is found as a command there.
+    fn codebuddy_apps(home: &Path) -> Vec<PathBuf> {
+        if cfg!(windows) {
+            let local = std::env::var_os("LOCALAPPDATA")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| home.join("AppData").join("Local"));
+            vec![
+                local
+                    .join("Programs")
+                    .join("CodeBuddy")
+                    .join("CodeBuddy.exe"),
+                local
+                    .join("Programs")
+                    .join("CodeBuddy CN")
+                    .join("CodeBuddy CN.exe"),
+            ]
+        } else {
+            Vec::new()
+        }
     }
 
     /// Where Hermes's app is put: its per-user install on Windows, the
@@ -5156,6 +5379,10 @@ pub mod installer {
                 Ok(s) => qwen_state(&s, exe, app),
                 Err(_) => State::Unreadable,
             },
+            Provider::Codebuddy => match read(&path) {
+                Ok(s) => codebuddy_state(&s, exe, app),
+                Err(_) => State::Unreadable,
+            },
             Provider::Droid => match path.parent() {
                 Some(folder) => {
                     super::super::droid::state(folder, exe, app).unwrap_or(State::Unreadable)
@@ -5417,6 +5644,9 @@ pub mod installer {
             Provider::Qwen => {
                 claude::update(&path, |s| qwen_installing(s, exe, app)).map_err(failure)
             }
+            Provider::Codebuddy => {
+                claude::update(&path, |s| codebuddy_installing(s, exe, app)).map_err(failure)
+            }
             Provider::Droid => match path.parent() {
                 Some(folder) => super::super::droid::install(folder, exe, app).map_err(failure),
                 None => Ok(()),
@@ -5489,7 +5719,11 @@ pub mod installer {
                 None => Ok(()),
             },
             _ if !path.exists() => Ok(()),
-            Provider::Gemini | Provider::Devin | Provider::Codex | Provider::Qwen => {
+            Provider::Gemini
+            | Provider::Devin
+            | Provider::Codex
+            | Provider::Qwen
+            | Provider::Codebuddy => {
                 claude::update(&path, |s| claude::removing(s, app)).map_err(failure)
             }
             Provider::Cursor => claude::update(&path, |s| flat_removing(s, app)).map_err(failure),
@@ -5573,6 +5807,62 @@ pub mod installer {
             app,
             &CLAUDE_TOOL_EVENTS,
             |event| qwen_entry(event, exe, app),
+        )
+    }
+
+    // MARK: CodeBuddy's settings
+
+    /// One of CodeBuddy's hooks (AgentCodeBuddy.entry): its timeout in
+    /// seconds, the permission hook's as long as Claude Code's, which
+    /// CodeBuddy waits for whole. The portable form, whatever shell CodeBuddy
+    /// runs it with.
+    pub fn codebuddy_entry(event: &str, exe: &Path, app: &str) -> Value {
+        let timeout = if event == "PermissionRequest" {
+            claude::PERMISSION_TIMEOUT
+        } else {
+            EVENT_TIMEOUT
+        };
+        json!({
+            "type": "command",
+            "timeout": timeout,
+            "command": portable_command(Provider::Codebuddy, event, exe, app),
+        })
+    }
+
+    /// Installed when every event holds the current hook; outdated when some
+    /// other hook of the island's is there.
+    pub fn codebuddy_state(settings: &Value, exe: &Path, app: &str) -> State {
+        let holds = super::super::codebuddy::EVENTS.iter().all(|event| {
+            let wanted = codebuddy_entry(event, exe, app);
+            settings
+                .pointer(&format!("/hooks/{event}"))
+                .and_then(Value::as_array)
+                .is_some_and(|groups| {
+                    groups.iter().any(|g| {
+                        g.get("hooks")
+                            .and_then(Value::as_array)
+                            .is_some_and(|hooks| hooks.contains(&wanted))
+                    })
+                })
+        });
+        if holds {
+            State::Installed
+        } else if claude::has_any(settings, app) {
+            State::Outdated
+        } else {
+            State::Missing
+        }
+    }
+
+    /// The island's groups after the person's own, tool events matching
+    /// every tool. Every other key, CodeBuddy's own included, is left as it was.
+    pub fn codebuddy_installing(settings: &Value, exe: &Path, app: &str) -> Value {
+        groups_installing(
+            settings,
+            &super::super::codebuddy::EVENTS,
+            app,
+            &CLAUDE_TOOL_EVENTS,
+            |event| codebuddy_entry(event, exe, app),
         )
     }
 
@@ -6145,6 +6435,229 @@ mod tests {
             installer::file_in(Provider::Qwen, Path::new("/q"), "app"),
             Some(PathBuf::from("/q/settings.json"))
         );
+    }
+
+    fn codebuddy_event(hook: &str, extra: Value) -> Vec<u8> {
+        let mut event = json!({
+            "session_id": "01a23c46", "cwd": "/w/rocket", "hook_event_name": hook,
+            "transcript_path": "/h/.codebuddy/projects/w-rocket/01a23c46.jsonl",
+            "permission_mode": "default", "client": "CLI", "version": "2.188.1",
+            "model": "default-model", "agent_type": "cli",
+        });
+        for (k, v) in extra.as_object().unwrap() {
+            event[k] = v.clone();
+        }
+        envelope("codebuddy", hook, event)
+    }
+
+    #[test]
+    fn codebuddy_sessions_and_held_requests() {
+        let mut tracker = Tracker::default();
+        feed(
+            &mut tracker,
+            &codebuddy_event("SessionStart", json!({"source": "startup"})),
+            ON,
+        );
+        let (sessions, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(sessions[0].id, "codebuddy:01a23c46");
+        assert_eq!(sessions[0].model.as_deref(), Some("Auto"));
+        feed(
+            &mut tracker,
+            &codebuddy_event(
+                "UserPromptSubmit",
+                json!({"prompt": "run touch a.txt", "model": "hy3"}),
+            ),
+            ON,
+        );
+        let bash = json!({"tool_name": "Bash", "tool_input": {"command": "touch a.txt", "description": "Run"},
+                          "call_id": "call_1", "tool_use_id": "call_1"});
+        feed(
+            &mut tracker,
+            &codebuddy_event("PreToolUse", bash.clone()),
+            ON,
+        );
+        let (sessions, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(sessions[0].model.as_deref(), Some("hy3"));
+        assert_eq!(
+            sessions[0].current_tool.as_ref().map(|t| t.id.as_str()),
+            Some("call_1")
+        );
+        // A tool's request is held; nothing else waits.
+        let request = codebuddy_event("PermissionRequest", bash.clone());
+        assert!(waits(&request));
+        assert!(!waits(&codebuddy_event("PreToolUse", bash.clone())));
+        assert!(!waits(&codebuddy_event(
+            "Notification",
+            json!({"notification_type": "permission_prompt", "message": "needs your permission to use Bash"})
+        )));
+        let decoded = decode(&request, NOW, OFF).unwrap();
+        assert!(decoded.permission.is_some());
+        let held = decoded
+            .events
+            .iter()
+            .find_map(|e| match &e.kind {
+                Kind::HeldPermission(p) => Some(p.clone()),
+                _ => None,
+            })
+            .expect("held");
+        assert_eq!(held.tool, "Bash");
+        assert_eq!(held.detail, "touch a.txt");
+        assert!(!held.offers_always);
+        feed(&mut tracker, &request, ON);
+        let (sessions, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(sessions[0].phase, SessionPhase::WaitingPermission);
+        assert!(sessions[0].permission.is_some());
+        // Let go to its dialog: the card stays, answered by keys.
+        let request_id = sessions[0].permission.as_ref().unwrap().request_id.clone();
+        tracker.move_to_dialog("codebuddy:01a23c46", &request_id);
+        let (sessions, _) = snap(&mut tracker, NOW, true);
+        assert!(sessions[0].permission.is_some() && sessions[0].waiting_for.is_none());
+        feed(&mut tracker, &codebuddy_event("PostToolUse", bash), ON);
+        let (sessions, _) = snap(&mut tracker, NOW, true);
+        assert!(sessions[0].permission.is_none());
+        // A question's note names it for the service, which reads the transcript.
+        let note = decode(
+            &codebuddy_event(
+                "Notification",
+                json!({"notification_type": "permission_prompt", "message": "needs your permission to use AskUserQuestion"}),
+            ),
+            NOW,
+            ON,
+        )
+        .unwrap();
+        assert_eq!(note.dialog_tool.as_deref(), Some("AskUserQuestion"));
+        assert!(note.events.iter().any(|e| matches!(e.kind, Kind::Question)));
+        // Its question's own tool hooks come once it was answered: no tool run.
+        let ask = json!({"tool_name": "AskUserQuestion", "tool_input": {"questions": []}, "call_id": "c2"});
+        let pre = decode(&codebuddy_event("PreToolUse", ask.clone()), NOW, ON).unwrap();
+        assert!(
+            !pre.events
+                .iter()
+                .any(|e| matches!(e.kind, Kind::ToolStarted(_)))
+        );
+        feed(
+            &mut tracker,
+            &codebuddy_event(
+                "Stop",
+                json!({"stop_reason": "completed", "last_assistant_message": "Done."}),
+            ),
+            ON,
+        );
+        let (sessions, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(sessions[0].phase, SessionPhase::Finished);
+        assert_eq!(sessions[0].last_text.as_deref(), Some("Done."));
+        feed(&mut tracker, &codebuddy_event("SessionEnd", json!({})), ON);
+        assert!(snap(&mut tracker, NOW, true).0.is_empty());
+        assert_eq!(command_name(Provider::Codebuddy), Some("codebuddy"));
+        assert_eq!(start_arguments(Provider::Codebuddy, "go"), vec!["--", "go"]);
+        assert!(takes_one_return(Provider::Codebuddy));
+        assert!(starts_with_prompt(Provider::Codebuddy));
+        assert!(
+            Provider::Codebuddy.answers_permissions()
+                && Provider::Codebuddy.reports_through_hooks()
+                && Provider::Codebuddy.installs_hooks()
+        );
+        assert_eq!(Provider::from_key("codebuddy"), Some(Provider::Codebuddy));
+        assert_eq!(Provider::HOOK_AGENTS.last(), Some(&Provider::Codebuddy));
+    }
+
+    #[test]
+    fn a_codebuddy_ide_session_is_answered_in_the_ide() {
+        let mut tracker = Tracker::default();
+        let ide = |hook: &str, extra: Value| {
+            let mut extra = extra;
+            extra["client"] = json!("CodeBuddyIDE");
+            codebuddy_event(hook, extra)
+        };
+        feed(
+            &mut tracker,
+            &ide("UserPromptSubmit", json!({"prompt": "go"})),
+            ON,
+        );
+        let note = decode(
+            &ide(
+                "Notification",
+                json!({"notification_type": "permission_prompt", "message": "needs your permission to use AskUserQuestion"}),
+            ),
+            NOW,
+            ON,
+        )
+        .unwrap();
+        assert!(note.dialog_tool.is_none());
+        feed(
+            &mut tracker,
+            &ide(
+                "Notification",
+                json!({"notification_type": "permission_prompt", "message": "needs your permission to use Bash"}),
+            ),
+            ON,
+        );
+        let (sessions, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(
+            sessions[0].editor.as_deref(),
+            Some(super::super::codebuddy::IDE_NAME)
+        );
+        assert!(sessions[0].waiting_for.is_some() && sessions[0].permission.is_none());
+        // Its question shows and returns at once; the answer is the next prompt.
+        let mut asking = Tracker::default();
+        feed(
+            &mut asking,
+            &ide("UserPromptSubmit", json!({"prompt": "ask me"})),
+            ON,
+        );
+        let question = json!({"tool_name": "ask_followup_question", "tool_input": {"title": "Which size?"}, "call_id": "q1"});
+        feed(&mut asking, &ide("PreToolUse", question.clone()), ON);
+        feed(&mut asking, &ide("PostToolUse", question), ON);
+        let (sessions, _) = snap(&mut asking, NOW, true);
+        assert_eq!(sessions[0].phase, SessionPhase::WaitingInput);
+        assert!(sessions[0].timeline.is_empty());
+        feed(
+            &mut asking,
+            &ide("UserPromptSubmit", json!({"prompt": "Small"})),
+            ON,
+        );
+        assert_eq!(
+            snap(&mut asking, NOW, true).0[0].phase,
+            SessionPhase::Generating
+        );
+        feed(&mut asking, &ide("Stop", json!({})), ON);
+        asking.prune(NOW + QUIET_FOR + 1.0, |_| true);
+        assert!(snap(&mut asking, NOW + QUIET_FOR + 1.0, true).0.is_empty());
+    }
+
+    #[test]
+    fn codebuddy_settings_keep_the_persons_own() {
+        let exe = Path::new("/opt/openbar/openbar");
+        let mine = json!({"model": "hy3", "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "say done"}]}]}});
+        let installed = installer::codebuddy_installing(&mine, exe, "app");
+        assert_eq!(
+            installer::codebuddy_state(&installed, exe, "app"),
+            installer::State::Installed
+        );
+        assert_eq!(
+            installer::codebuddy_state(&installed, Path::new("/other"), "app"),
+            installer::State::Outdated
+        );
+        assert_eq!(
+            installer::codebuddy_state(&mine, exe, "app"),
+            installer::State::Missing
+        );
+        assert_eq!(installed["hooks"]["Stop"].as_array().unwrap().len(), 2);
+        assert_eq!(installed["hooks"]["PreToolUse"][0]["matcher"], "*");
+        assert_eq!(
+            installed["hooks"]["PermissionRequest"][0]["hooks"][0]["timeout"],
+            600
+        );
+        assert_eq!(installed["hooks"]["Stop"][1]["hooks"][0]["timeout"], 5);
+        let removed = crate::hooks::installer::removing(&installed, "app");
+        assert_eq!(removed["model"], mine["model"]);
+        assert_eq!(removed["hooks"]["Stop"].as_array().unwrap().len(), 1);
+        assert!(removed["hooks"].get("PreToolUse").is_none());
+        assert_eq!(
+            installer::file_in(Provider::Codebuddy, Path::new("/c"), "app"),
+            Some(PathBuf::from("/c/settings.json"))
+        );
+        assert!(installer::FOLDERS_BY_HAND.contains(&Provider::Codebuddy));
     }
 
     #[test]
@@ -6753,7 +7266,7 @@ mod tests {
         assert_eq!(name(Provider::Deepseek, "bash"), "Bash");
         assert_eq!(name(Provider::Deepseek, "apply_patch"), "Edit");
         assert_eq!(name(Provider::Deepseek, "subagent"), "Task");
-        assert_eq!(Provider::HOOK_AGENTS.last(), Some(&Provider::Deepseek));
+        assert!(Provider::HOOK_AGENTS.contains(&Provider::Deepseek));
         send(&mut tracker, json!({ "kind": "deleted" }), ON);
         assert!(snap(&mut tracker, NOW, true).0.is_empty());
     }

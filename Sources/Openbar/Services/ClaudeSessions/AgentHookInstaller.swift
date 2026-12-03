@@ -5,11 +5,11 @@ import CryptoKit
 import Foundation
 
 /// Puts the island's hooks into Gemini CLI, Copilot CLI, Cursor, Mistral
-/// Vibe, Devin CLI, Grok CLI, ZCode, Qwen Code, Factory Droid, Kimi Code and Kiro CLI, and its plugin into OpenCode, Pi,
+/// Vibe, Devin CLI, Grok CLI, ZCode, Qwen Code, Factory Droid, Kimi Code, Kiro CLI and CodeBuddy, and its plugin into OpenCode, Pi,
 /// OpenClaw and Amp, and takes them
 /// out again, only when the person presses Install or Remove. Where the
 /// agent keeps every hook in one file (Gemini's settings, Cursor's
-/// hooks.json, Vibe's hooks.toml, Devin's and ZCode's config.json, Qwen Code's settings.json) the island's entries
+/// hooks.json, Vibe's hooks.toml, Devin's and ZCode's config.json, Qwen Code's and CodeBuddy's settings.json) the island's entries
 /// go beside the person's own, carry its marker, and the file is copied
 /// aside first, as for Claude Code. Where the agent reads a folder of files
 /// (Copilot's, Grok's and Kiro's hooks, OpenCode's and Amp's plugins, Pi's extensions) the
@@ -18,9 +18,9 @@ import Foundation
 /// Each hook is the system's `nc` writing the event, wrapped in an envelope
 /// naming the agent and the hook, to the island's socket. When the app is
 /// not running it connects to nothing and prints nothing, and the agent
-/// carries on as if there were no hook. Only ZCode's, Qwen Code's and Kiro
-/// CLI's permission hooks wait for an answer. ZCode asks in its own prompt at
-/// the same time; Qwen Code and Kiro ask only once the hook answered nothing,
+/// carries on as if there were no hook. Only ZCode's, Qwen Code's, Kiro
+/// CLI's and CodeBuddy's permission hooks wait for an answer. ZCode asks in its own prompt at
+/// the same time; Qwen Code, Kiro and CodeBuddy ask only once the hook answered nothing,
 /// so the island lets the hook go whenever the person should answer there.
 enum AgentHookInstaller {
     static let eventTimeout = 5
@@ -149,11 +149,12 @@ enum AgentHookInstaller {
 
     /// The agents whose config folder can be named by hand, beside the one
     /// their home variable or default names (#236).
-    static let foldersByHand: [ClaudeSessionProvider] = [.codex, .gemini, .copilot, .pi, .vibe, .grok, .qwen, .droid, .kimi, .kiro]
+    static let foldersByHand: [ClaudeSessionProvider] = [.codex, .gemini, .copilot, .pi, .vibe, .grok, .qwen, .droid, .kimi, .kiro,
+                                                         .codebuddy]
 
     /// The agent's hook file in a config folder the person added (#236): the
     /// folder Gemini keeps as `.gemini`, Copilot's `COPILOT_HOME`, Pi's
-    /// `PI_CODING_AGENT_DIR`, Vibe's `VIBE_HOME`, a `CODEX_HOME`, a `GROK_HOME`, a `QWEN_HOME`.
+    /// `PI_CODING_AGENT_DIR`, Vibe's `VIBE_HOME`, a `CODEX_HOME`, a `GROK_HOME`, a `QWEN_HOME`, a `CODEBUDDY_CONFIG_DIR`.
     static func file(_ provider: ClaudeSessionProvider, folder: URL, bundle: String) -> URL? {
         switch provider {
         case .gemini: return folder.appending(path: "settings.json")
@@ -162,7 +163,7 @@ enum AgentHookInstaller {
         case .vibe: return folder.appending(path: "hooks.toml")
         case .codex: return folder.appending(path: "hooks.json")
         case .grok: return folder.appending(path: "hooks/\(ownName(bundle)).json")
-        case .qwen: return folder.appending(path: "settings.json")
+        case .qwen, .codebuddy: return folder.appending(path: "settings.json")
         // Droid's `.factory` folder: its hooks.json takes the events it already holds.
         case .droid: return folder.appending(path: "settings.json")
         // A `KIMI_CODE_HOME`: its config.toml.
@@ -219,6 +220,7 @@ enum AgentHookInstaller {
         case .aider: return home.appending(path: ".aider")
         case .amp: return AgentAmp.folder(home: home, environment: environment)
         case .deepseek: return AgentDeepSeek.folder(home: home, environment: environment)
+        case .codebuddy: return AgentCodeBuddy.folder(home: home, environment: environment)
         case .codex:
             return environment["CODEX_HOME"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) }
                 ?? home.appending(path: ".codex")
@@ -263,6 +265,8 @@ enum AgentHookInstaller {
         case .zcode: apps = ["ZCode.app"]
         case .hermes: apps = ["Hermes.app", "Hermes Agent.app"]
         case .goose: apps = ["Goose.app"]
+        // The IDE's agent runs the same hooks as `codebuddy`.
+        case .codebuddy: apps = ["CodeBuddy.app", "CodeBuddy CN.app"]
         default: apps = []
         }
         return apps.contains { app in ["/Applications", home.appending(path: "Applications").path].contains { exists("\($0)/\(app)") } }
@@ -499,6 +503,8 @@ enum AgentHookInstaller {
                 return zcodeState(try ClaudeHookInstaller.read(url), socket: socket, bundle: bundle)
             case .qwen:
                 return qwenState(try ClaudeHookInstaller.read(url), socket: socket, bundle: bundle)
+            case .codebuddy:
+                return codebuddyState(try ClaudeHookInstaller.read(url), socket: socket, bundle: bundle)
             case .droid:
                 return try AgentDroid.state(folder: url.deletingLastPathComponent(), socket: socket, bundle: bundle)
             case .openclaw:
@@ -595,6 +601,8 @@ enum AgentHookInstaller {
             try ClaudeHookInstaller.update(url) { zcodeInstalling(into: $0, socket: socket, bundle: bundle) }
         case .qwen:
             try ClaudeHookInstaller.update(url) { qwenInstalling(into: $0, socket: socket, bundle: bundle) }
+        case .codebuddy:
+            try ClaudeHookInstaller.update(url) { codebuddyInstalling(into: $0, socket: socket, bundle: bundle) }
         case .droid:
             try AgentDroid.install(folder: url.deletingLastPathComponent(), socket: socket, bundle: bundle)
         case .openclaw:
@@ -635,7 +643,7 @@ enum AgentHookInstaller {
     static func remove(_ provider: ClaudeSessionProvider, home: URL, bundle: String, folder: URL? = nil) throws {
         guard let url = file(provider, home: home, bundle: bundle, folder: folder) else { return }
         switch provider {
-        case .gemini, .devin, .codex, .qwen:
+        case .gemini, .devin, .codex, .qwen, .codebuddy:
             guard try ClaudeHookInstaller.contents(url) != nil else { return }
             try ClaudeHookInstaller.update(url) { ClaudeHookInstaller.removing(from: $0, bundle: bundle) }
         case .cursor:
@@ -855,6 +863,31 @@ enum AgentHookInstaller {
     static func qwenInstalling(into settings: [String: Any], socket: String, bundle: String) -> [String: Any] {
         installingGroups(into: settings, events: AgentQwen.events, bundle: bundle, matched: claudeToolEvents) {
             AgentQwen.entry($0, socket: socket, bundle: bundle)
+        }
+    }
+
+    // MARK: CodeBuddy's settings
+
+    /// Installed when every event holds the current hook, as CodeBuddy's
+    /// entry has it; outdated when some other hook of the island's is there.
+    static func codebuddyState(_ settings: [String: Any], socket: String, bundle: String) -> State {
+        let hooks = settings["hooks"] as? [String: Any] ?? [:]
+        let current = AgentCodeBuddy.events.allSatisfy { event in
+            (hooks[event] as? [[String: Any]] ?? []).contains { group in
+                (group["hooks"] as? [[String: Any]] ?? []).contains {
+                    NSDictionary(dictionary: $0).isEqual(to: AgentCodeBuddy.entry(event, socket: socket, bundle: bundle))
+                }
+            }
+        }
+        if current { return .installed }
+        return ClaudeHookInstaller.hasAny(in: settings, bundle: bundle) ? .outdated : .missing
+    }
+
+    /// The island's groups after the person's own, tool events matching
+    /// every tool. Every other key, CodeBuddy's own included, is left as it was.
+    static func codebuddyInstalling(into settings: [String: Any], socket: String, bundle: String) -> [String: Any] {
+        installingGroups(into: settings, events: AgentCodeBuddy.events, bundle: bundle, matched: claudeToolEvents) {
+            AgentCodeBuddy.entry($0, socket: socket, bundle: bundle)
         }
     }
 

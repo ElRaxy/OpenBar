@@ -898,6 +898,7 @@ pub struct SessionCounts {
     pub working_openclaw: i64,
     pub working_amp: i64,
     pub working_deepseek: i64,
+    pub working_codebuddy: i64,
     pub working_cline: i64,
     pub working_kimi: i64,
     pub working_goose: i64,
@@ -944,6 +945,7 @@ impl SessionCounts {
                     Provider::Aider => counts.working_aider += 1,
                     Provider::Amp => counts.working_amp += 1,
                     Provider::Deepseek => counts.working_deepseek += 1,
+                    Provider::Codebuddy => counts.working_codebuddy += 1,
                     Provider::Custom => counts.working_custom += 1,
                     Provider::Claude => {}
                 }
@@ -1028,6 +1030,11 @@ pub enum Provider {
     /// profile loads; it also answers its approvals and questions, racing
     /// the Web UI's card, and sends replies (#321).
     Deepseek,
+    /// Tencent's CodeBuddy (`codebuddy` and the CodeBuddy IDE's agent),
+    /// heard through hooks in its settings, whose permission hook the island
+    /// holds and answers; its questions and plans take keys in its terminal
+    /// (#319).
+    Codebuddy,
     /// A tool with Claude Code style hooks the person added on the Hooks
     /// page (#236), shown with a plain mark and its own name.
     Custom,

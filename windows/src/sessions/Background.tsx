@@ -582,6 +582,7 @@ export const AGENT_PREF = {
   aider: "agentAider",
   amp: "agentAmp",
   deepseek: "agentDeepseek",
+  codebuddy: "agentCodebuddy",
 } as const;
 
 /** The model, picked from a menu that opens upward: Codex lists more than fit as chips. */

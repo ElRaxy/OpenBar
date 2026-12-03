@@ -61,6 +61,8 @@ export const AIDER_TINT = "#00FF9B";
 export const AMP_TINT = "#F56B54";
 /** DeepSeek's blue, the one of its whale: deeper than Antigravity's, bluer than Qwen's indigo. */
 export const DEEPSEEK_TINT = "#4D6BFE";
+/** CodeBuddy's teal, the one its mark's square starts from: deeper and bluer than Cline's sea green. */
+export const CODEBUDDY_TINT = "#33B3A8";
 
 const PROVIDER_TINTS: Readonly<Record<Provider, string>> = {
   claude: CLAUDE_TINT,
@@ -86,6 +88,7 @@ const PROVIDER_TINTS: Readonly<Record<Provider, string>> = {
   aider: AIDER_TINT,
   amp: AMP_TINT,
   deepseek: DEEPSEEK_TINT,
+  codebuddy: CODEBUDDY_TINT,
   // A tool added by hand has no color of its own (#236).
   custom: CURSOR_TINT,
 };

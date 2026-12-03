@@ -230,7 +230,9 @@ final class AgentHookSessions {
             // A Hermes session whose client wasn't found lives in its gateway:
             // it goes when its client closes, or once long quiet.
             // So does a session Kimi Code's server holds: the server outlives it.
+            // So does the CodeBuddy IDE's process, which outlives its agent's conversations (#319).
             let outlived = Self.outlived.contains(entry.provider) || (entry.provider == .hermes && entry.pid <= 0)
+                || (entry.provider == .codebuddy && entry.client != nil && entry.client != AgentCodeBuddy.cliClient)
                 || (entry.provider == .kimi && (entry.client == AgentKimi.kapClient || entry.client == AgentKimi.vscodeClient))
             let quiet = outlived && !entry.turnOpen && entry.permission == nil
                 && now.timeIntervalSince(entry.heard) > Self.quietFor
@@ -308,7 +310,12 @@ final class AgentHookSessions {
         let qwenKeys = entry.provider == .qwen && entry.permission.map(AgentQwen.answeredByKeys) == true
         // Kiro CLI's tools through the hook the island holds; once let go, by keys in its dialog (#238).
         let kiroKeys = entry.provider == .kiro && entry.permission?.inAgentDialog == true
-        let keyed = entry.provider == .grok || entry.provider == .droid || qwenKeys || kiroKeys
+        // CodeBuddy Code's tools through the hook the island holds; its
+        // questions, plans and tools once let go by keys in its dialog. The
+        // IDE's agent asks in its own window (#319).
+        let codebuddyKeys = entry.provider == .codebuddy && entry.permission.map(AgentCodeBuddy.answeredByKeys) == true
+        let codebuddyIDE = entry.provider == .codebuddy && entry.client != nil && entry.client != AgentCodeBuddy.cliClient
+        let keyed = entry.provider == .grok || entry.provider == .droid || qwenKeys || kiroKeys || codebuddyKeys
         // Cline's CLI takes keys where its terminal does, and an approval
         // through Cline's hub anywhere; its extension asks in its own panel.
         let clineAnswers = entry.provider == .cline && entry.client != AgentCline.extensionClient
@@ -330,6 +337,8 @@ final class AgentHookSessions {
                 || (entry.provider == .aider && !aiderAnswers)
                 || (entry.provider == .kimi && !kimiAnswers)
                 || (qwenKeys && entry.permission.map { !AgentQwen.keyable($0, oneBurst: AgentQwen.oneBurst(host)) } == true)
+                || (codebuddyKeys && entry.permission.map { !AgentCodeBuddy.keyable($0, oneBurst: AgentQwen.oneBurst(host)) } == true)
+                || codebuddyIDE
                 || (entry.provider == .cline && !clineAnswers))
         var session = ClaudeSession(
             id: id, pid: entry.pid, cwd: entry.cwd, project: project, name: project, branch: branch, model: entry.model,
@@ -353,6 +362,7 @@ final class AgentHookSessions {
         if entry.provider == .cline, entry.client == AgentCline.extensionClient { session.editor = AgentCline.editorName(host) }
         if entry.provider == .kimi, entry.client == AgentKimi.vscodeClient { session.editor = AgentCline.editorName(host) }
         if entry.provider == .goose, entry.client == AgentGoose.editorClient { session.editor = AgentCline.editorName(host) }
+        if codebuddyIDE { session.editor = AgentCodeBuddy.editorName(host) }
         session.served = kimiServed
         if entry.provider == .deepseek { session.page = AgentDeepSeek.page(client: entry.client) }
         if inAgent { session.waitingDiffs = entry.permission?.diffs ?? [] }
