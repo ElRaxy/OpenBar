@@ -40,3 +40,7 @@ The official docs mention attaching on Windows (a `←` detach detail), and the 
 - [ ] What `pidDomain` a Windows record has (`registry::WINDOWS_PID_DOMAINS` guesses `win32`).
 - [ ] That Ctrl+Z through ConPTY detaches. If it doesn't, the attach is ended after 3 s, which the CLI documents as harmless.
 - [ ] That a reply reaches the session as the person's own, as on the Mac.
+
+## Ended sessions
+
+A background session that ended shows in Recent with the other ended sessions, where **Resume in background** runs `claude --bg --resume <id>` (see [recent-sessions.md](recent-sessions.md)).
