@@ -129,6 +129,21 @@ describe("RecentPage", () => {
     expect(html).toContain("Main folder");
   });
 
+  it("offers the same in the large card when the newest session's worktree is gone", () => {
+    const gone = at({ id: "g", cwd: "/r/app/.claude/worktrees/fix", folder: "worktreeGone", endedAt: now - 5 });
+    const html = page([gone, at({ id: "older", endedAt: now - 500 })]);
+    expect(html).toContain("r-hero-wide");
+    expect(html).toContain("Recreate");
+    expect(html).toContain("Main folder");
+  });
+
+  it("asks Codex's message in the large card too", () => {
+    const codex = at({ id: "c", provider: "codex", endedAt: now - 5 });
+    const html = page([codex], { asking: codex.key });
+    expect(html).toContain("r-hero-wide");
+    expect(html).toContain("What should it do next?");
+  });
+
   it("says why an action failed", () => {
     const row = at({ id: "x", endedAt: now - 500 });
     const html = page([at({ id: "top", endedAt: now - 10 }), row], {

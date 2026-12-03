@@ -850,6 +850,8 @@ function Hero({ session, now }: { session: RecentSession; now: number }) {
     (a) => (a.action === "background" || a.action === "fork") && (!a.when || a.when(session)),
   );
   const menu = useMenu();
+  const asking = useRecent((s) => s.asking === session.key);
+  const busy = useRecent((s) => (s.busy?.key === session.key ? s.busy : null));
   return (
     <motion.div
       layout="position"
@@ -872,40 +874,67 @@ function Hero({ session, now }: { session: RecentSession; now: number }) {
           <span className="r-ago">{[ending, ago(session.endedAt, now)].filter(Boolean).join(" · ")}</span>
         </div>
       </div>
-      <div className="r-hero-actions">
-        <ResumeButton session={session} big />
-        {actions.map(({ action, Icon, label }) => (
+      {session.folder === "worktreeGone" ? (
+        <div className="r-hero-wide">
+          <WorktreeGone session={session} />
+        </div>
+      ) : asking ? (
+        <div className="r-hero-wide">
+          <BackgroundPrompt session={session} />
+        </div>
+      ) : (
+        <div className="r-hero-actions">
+          <ResumeButton session={session} big />
+          {actions.map(({ action, Icon, label }) => {
+            const mine = busy?.action === action ? busy.phase : null;
+            return (
+              <button
+                key={action}
+                type="button"
+                className={`r-tray-button${mine === "done" ? " is-done" : ""}`}
+                aria-label={label()}
+                title={label()}
+                disabled={mine === "working"}
+                onClick={() => void act(session, action)}
+              >
+                {mine === "working" ? (
+                  <LoaderCircle size={13} className="r-spin" />
+                ) : mine === "done" ? (
+                  <Check size={13} strokeWidth={3} />
+                ) : mine === "failed" ? (
+                  <X size={13} strokeWidth={3} />
+                ) : (
+                  <Icon size={13} strokeWidth={2.1} />
+                )}
+              </button>
+            );
+          })}
           <button
-            key={action}
             type="button"
             className="r-tray-button"
-            aria-label={label()}
-            title={label()}
-            onClick={() => void act(session, action)}
+            aria-label={S.recentMore}
+            title={S.recentMore}
+            onClick={(e) =>
+              menu.openBelow(
+                e.currentTarget,
+                ACTIONS.filter((a) => a.action !== "background" && a.action !== "fork").map((a) => ({
+                  label: a.label(),
+                  icon: a.Icon,
+                  destructive: a.action === "hide",
+                  onSelect: () => void act(session, a.action),
+                })),
+              )
+            }
           >
-            <Icon size={13} strokeWidth={2.1} />
+            <Ellipsis size={13} />
           </button>
-        ))}
-        <button
-          type="button"
-          className="r-tray-button"
-          aria-label={S.recentMore}
-          title={S.recentMore}
-          onClick={(e) =>
-            menu.openBelow(
-              e.currentTarget,
-              ACTIONS.filter((a) => a.action !== "background" && a.action !== "fork").map((a) => ({
-                label: a.label(),
-                icon: a.Icon,
-                destructive: a.action === "hide",
-                onSelect: () => void act(session, a.action),
-              })),
-            )
-          }
-        >
-          <Ellipsis size={13} />
-        </button>
-      </div>
+          {busy && busy.phase !== "working" && (busy.phase === "failed" || busy.action === "copy") ? (
+            <span className={`r-tray-caption${busy.phase === "failed" ? " is-failed" : " is-done"}`} role="alert">
+              {busy.phase === "failed" ? (busy.problem ?? S.recentFailed) : S.recentCopied}
+            </span>
+          ) : null}
+        </div>
+      )}
       {menu.menu}
     </motion.div>
   );

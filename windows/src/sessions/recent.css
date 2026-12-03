@@ -457,3 +457,12 @@
   flex: 1;
   min-width: 0;
 }
+
+/* A removed worktree or Codex's question, across the large card. */
+.r-hero-wide {
+  grid-column: 1 / -1;
+}
+
+.r-hero-wide .r-tray {
+  padding: 0;
+}
