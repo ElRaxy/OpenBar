@@ -400,8 +400,8 @@ fn scanning_changes_nothing() {
     let mut cache = Cache::default();
     let live = HashSet::new();
     let rows = scan(
-        &[claude.clone()],
-        &[codex.clone()],
+        std::slice::from_ref(&claude),
+        std::slice::from_ref(&codex),
         30,
         true,
         &live,

@@ -896,6 +896,20 @@ mod tests {
         let branches =
             text(git(&["branch", "--list", "openbar/*"], &real, QUICK)).unwrap_or_default();
         assert!(branches.contains("openbar/fix-login"));
+        // Recent brings the removed worktree back on its kept branch (#332),
+        // the folder inside it included.
+        assert_eq!(recreate(&deeper, None), Ok(deeper.clone()));
+        assert!(Path::new(&deeper).is_dir());
+        assert_eq!(branch(&path).as_deref(), Some("openbar/fix-login"));
+        assert!(
+            recreate(&deeper, None).is_err(),
+            "a worktree that's there isn't made twice"
+        );
+        // A Claude Code worktree whose branch went with it starts from HEAD.
+        let claude = format!("{real}/.claude/worktrees/promo");
+        assert_eq!(recreate(&claude, None), Ok(claude.clone()));
+        assert_eq!(branch(&claude).as_deref(), Some("worktree-promo"));
+        assert!(recreate("/not/a/worktree", None).is_err());
         assert_eq!(remove(&again, false), Removal::Done);
         assert_eq!(remove(&again, false), Removal::Done);
         assert_eq!(
