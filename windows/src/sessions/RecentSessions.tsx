@@ -26,11 +26,10 @@ import {
   X,
 } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { AgentFace } from "../shared/ui/AgentFace";
 import { Collapse } from "../shared/ui/motionKit";
 import { useMenu } from "../shared/ui/Menu";
-import { inTauri } from "../shared/bridge";
 import { EmptyState } from "../island/views/Controls";
 import { BranchChip } from "./SessionGroups";
 import { FINISHED_TINT, IDLE_TINT, LIMITED_TINT, projectColor, providerTint } from "./format";
@@ -42,14 +41,6 @@ import { useSessions } from "./store";
 import { useNow } from "./useNow";
 import { PROVIDER_NAMES, type Provider } from "./types";
 import "./recent.css";
-
-/** Which design this build shows; ?recent=a|b|c in the browser while one is picked. */
-export type RecentVariant = "a" | "b" | "c";
-export function recentVariant(): RecentVariant {
-  if (inTauri) return "a";
-  const v = new URLSearchParams(location.search).get("recent");
-  return v === "b" || v === "c" ? v : "a";
-}
 
 /** Springs: the tray's, and the rows' when the list changes. */
 const TRAY = { type: "spring", stiffness: 420, damping: 34 } as const;
@@ -387,13 +378,11 @@ function RecentRow({
   now,
   inProject,
   index,
-  style,
 }: {
   session: RecentSession;
   now: number;
   inProject: boolean;
   index: number;
-  style: RecentVariant;
 }) {
   useLocale();
   const shownName = useShownName(now);
@@ -410,12 +399,7 @@ function RecentRow({
       destructive: a.action === "hide",
       onSelect: () => void act(session, a.action),
     }));
-  const toggle = (e: React.MouseEvent | React.KeyboardEvent) => {
-    if (style === "b") {
-      const target = (e.currentTarget as HTMLElement).querySelector(".r-more") ?? e.currentTarget;
-      menu.openBelow(target, menuEntries());
-    } else useRecent.getState().expand(session.key);
-  };
+  const toggle = () => useRecent.getState().expand(session.key);
   return (
     <motion.div
       layout="position"
@@ -428,7 +412,7 @@ function RecentRow({
       <div
         role="button"
         tabIndex={0}
-        aria-expanded={style === "b" ? undefined : open}
+        aria-expanded={open}
         className={`s-row r-row${session.folder !== "ok" ? " is-gone" : ""}`}
         aria-label={[
           name,
@@ -441,7 +425,7 @@ function RecentRow({
           .filter(Boolean)
           .join(", ")}
         onClick={toggle}
-        onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), toggle(e))}
+        onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), toggle())}
         onContextMenu={(e) => {
           e.preventDefault();
           menu.open({ x: e.clientX, y: e.clientY }, menuEntries());
@@ -468,32 +452,25 @@ function RecentRow({
             {session.folder === "worktreeGone" ? <TriangleAlert size={10} className="r-gone-mark" /> : null}
           </div>
         </div>
-        {style === "b" ? (
-          <span className="r-more" aria-hidden>
-            <Ellipsis size={13} />
-          </span>
-        ) : null}
         <ResumeButton session={session} />
       </div>
-      {style === "b" ? null : (
-        <Collapse open={open}>
-          <RecentTray session={session} />
-        </Collapse>
-      )}
+      <Collapse open={open}>
+        <RecentTray session={session} />
+      </Collapse>
       {menu.menu}
     </motion.div>
   );
 }
 
 /** Groups by project or agent, as the live list does (#233), or one list. */
-function RecentRows({ sessions, now, style }: { sessions: RecentSession[]; now: number; style: RecentVariant }) {
+function RecentRows({ sessions, now }: { sessions: RecentSession[]; now: number }) {
   const grouping = useSessions((s) => s.prefs.grouping);
   const [folded, setFolded] = useState<string[]>([]);
   if (grouping === "none") {
     return (
       <AnimatePresence initial={false}>
         {sessions.map((session, i) => (
-          <RecentRow key={session.key} session={session} now={now} inProject={false} index={i} style={style} />
+          <RecentRow key={session.key} session={session} now={now} inProject={false} index={i} />
         ))}
       </AnimatePresence>
     );
@@ -543,7 +520,6 @@ function RecentRows({ sessions, now, style }: { sessions: RecentSession[]; now: 
                       now={now}
                       inProject={group.kind === "project"}
                       index={index++}
-                      style={style}
                     />
                   ))}
                 </AnimatePresence>
@@ -683,10 +659,9 @@ function NoMatches() {
 
 // ———————————————————————————————————————— the views
 
-/** A: Recent in place of the live list. C: the same, the newest session large on top. */
+/** Recent in place of the live list, the newest session large on top. */
 export function RecentPage() {
   useLocale();
-  const style = recentVariant();
   const now = useNow();
   const all = useVisibleRecent();
   const query = useRecent((s) => s.query);
@@ -699,21 +674,21 @@ export function RecentPage() {
       </motion.div>
     );
   }
-  const hero = style === "c" && !query ? found[0] : undefined;
+  const hero = !query ? found[0] : undefined;
   const rest = hero ? found.slice(1) : found;
   return (
     <div className="r-page">
       <RecentSearch />
       <div className="s-list is-grouped r-list">
         {hero ? <Hero session={hero} now={now} /> : null}
-        {found.length === 0 ? <NoMatches /> : <RecentRows sessions={rest} now={now} style={style} />}
+        {found.length === 0 ? <NoMatches /> : <RecentRows sessions={rest} now={now} />}
       </div>
       <UndoPill />
     </div>
   );
 }
 
-/** C's large card: the last session, with Resume first. */
+/** The last session, large, with Resume first. */
 function Hero({ session, now }: { session: RecentSession; now: number }) {
   useLocale();
   const shownName = useShownName(now);
@@ -782,68 +757,5 @@ function Hero({ session, now }: { session: RecentSession; now: number }) {
       </div>
       {menu.menu}
     </motion.div>
-  );
-}
-
-/** B: Recent under the running sessions, dimmed, folding away. */
-export function RecentSection({ alone = false }: { alone?: boolean }) {
-  useLocale();
-  const now = useNow();
-  const all = useVisibleRecent();
-  const query = useRecent((s) => s.query);
-  const shownName = useShownName(now);
-  const [open, setOpen] = useState(true);
-  const [searching, setSearching] = useState(false);
-  const found = useMemo(() => searchRecent(all, query, shownName), [all, query, shownName]);
-  if (all.length === 0) return null;
-  return (
-    <section className={`r-section${alone ? " is-alone" : ""}`}>
-      <div className="r-section-head">
-        <button type="button" className="r-section-fold" aria-expanded={open} onClick={() => setOpen(!open)}>
-          <ChevronRight
-            className="s-group-chevron"
-            size={11}
-            strokeWidth={2.6}
-            style={{ transform: open ? "rotate(90deg)" : undefined }}
-          />
-          <History size={12} strokeWidth={2.2} />
-          <span>{S.recentTitle}</span>
-          <span className="s-group-count">{all.length}</span>
-        </button>
-        <span className="r-section-line" />
-        <button
-          type="button"
-          className={`n-icon-button${searching ? " is-selected" : ""}`}
-          aria-label={S.recentSearch}
-          title={S.recentSearch}
-          onClick={() => {
-            setSearching(!searching);
-            if (searching) useRecent.getState().setQuery("");
-          }}
-        >
-          <Search size={12} />
-        </button>
-        <RecentClear />
-      </div>
-      <Collapse open={open}>
-        <div className="r-section-body">
-          <Collapse open={searching}>
-            <RecentSearch />
-          </Collapse>
-          {found.length === 0 ? <NoMatches /> : <RecentRows sessions={found} now={now} style="b" />}
-        </div>
-      </Collapse>
-      <UndoPill />
-    </section>
-  );
-}
-
-/** Wraps the live list's content so B's section sits under it. */
-export function WithRecentSection({ children }: { children: ReactNode }) {
-  return (
-    <>
-      {children}
-      <RecentSection />
-    </>
   );
 }

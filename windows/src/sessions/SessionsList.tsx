@@ -51,7 +51,6 @@ import { limitReset, resetText } from "./limits";
 import { PermissionQueue } from "./PermissionQueue";
 import { permissionQueue } from "./queue";
 import { TeamRows } from "./team/TeamRows";
-import { RecentSection, recentVariant, useRecentCount } from "./RecentSessions";
 import { teamActivity } from "./team/team";
 
 /** waitingPermission 0 · waitingInput 1 · working 2 · limited 3 · background 4 · finished 5 · idle 6 (§3.6). */
@@ -90,17 +89,7 @@ export function SessionsList() {
   const grouping = useSessions((s) => s.prefs.grouping);
   const hiddenCount = useSessions((s) => s.snapshot.sessions.filter((x) => x.quiet?.mode === "hide").length);
   const now = useNow();
-  const recentCount = useRecentCount();
-  const recentBelow = recentVariant() === "b";
   if (sessions.length === 0) {
-    // With nothing running, B's Recent takes the page (#332).
-    if (recentBelow && recentCount > 0)
-      return (
-        <div className="s-list">
-          <RecentSection alone />
-          {hiddenCount > 0 ? <HiddenFooter /> : null}
-        </div>
-      );
     return (
       <>
         <EmptyState icon={AgentFace} title={S.emptyTitle} detail={S.emptyDetail} />
@@ -108,7 +97,7 @@ export function SessionsList() {
       </>
     );
   }
-  const below = recentBelow ? <RecentSection /> : null;
+
   // More than one ask waiting: all of them first, in one queue (#269).
   const queue = permissionQueue(sessions);
   const top = queue.shows ? <PermissionQueue queue={queue} now={now} /> : null;
@@ -120,12 +109,7 @@ export function SessionsList() {
         now={now}
         top={top}
         quick={!queue.shows}
-        footer={
-          <>
-            {below}
-            <HiddenFooter />
-          </>
-        }
+        footer={<HiddenFooter />}
       />
     );
   return (
@@ -146,7 +130,6 @@ export function SessionsList() {
           </motion.div>
         ))}
       </AnimatePresence>
-      {below}
       <HiddenFooter />
     </div>
   );

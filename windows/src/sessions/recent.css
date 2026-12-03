@@ -359,7 +359,7 @@
   font-size: 11px;
 }
 
-/* ——— C: the newest session, large ——— */
+/* ——— the newest session, large ——— */
 .r-hero {
   flex-shrink: 0;
   display: grid;
@@ -398,86 +398,11 @@
   gap: 6px;
 }
 
-/* ——— B: under the running sessions ——— */
-.r-section {
-  position: relative;
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 6px;
-  padding-bottom: 36px;
-}
-
-.r-section.is-alone {
-  margin-top: 0;
-}
-
-.r-section-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-}
-
-.r-section-fold {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 24px;
-  padding: 0 6px 0 4px;
-  border-radius: 8px;
-  color: rgba(255, 255, 255, 0.6);
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.r-section-fold:hover {
-  background: rgba(255, 255, 255, 0.06);
-}
-
-.r-section-fold .s-group-chevron {
-  transition: transform 0.3s cubic-bezier(0.3, 1.4, 0.5, 1);
-}
-
-.r-section-line {
-  flex: 1;
-  height: 1px;
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.r-section-body {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.r-section .r-row > * {
-  opacity: 0.78;
-}
-
-.r-section .r-row:hover > *,
-.r-section .r-row:focus-visible > * {
-  opacity: 1;
-}
-
-.r-more {
-  display: grid;
-  place-items: center;
-  width: 20px;
-  color: rgba(255, 255, 255, 0.35);
-}
-
-.r-row:hover .r-more {
-  color: rgba(255, 255, 255, 0.8);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .r-card,
   .r-resume,
   .r-search,
-  .r-tray-button,
-  .r-section-fold .s-group-chevron {
+  .r-tray-button {
     transition: none;
   }
   .r-resume:hover:not(:disabled),
