@@ -208,6 +208,7 @@ struct MetricsTests {
                 HookPageTests.run(suite)
             }),
             ("claude-desktop", { ClaudeDesktopTests.run(suite) }),
+            ("recent", { RecentSessionsTests.run(suite) }),
             ("hooks-page", { HookPageTests.run(suite) }),
             ("codex-sessions", { CodexSessionTests.run(suite) }),
             ("codex-edge", { CodexSessionEdgeTests.run(suite) }),

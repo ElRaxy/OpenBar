@@ -53,6 +53,9 @@ final class CodexSessionClient {
         /// A thread the island asked for, the first prompt for it and the
         /// effort it starts at.
         case started(input: [[String: Any]], safe: [String], effort: String?, done: (String?) -> Void)
+        /// An ended thread the island brings back from Recent (#332) and
+        /// the prompt it goes on with.
+        case revived(input: [[String: Any]], done: (String?) -> Void)
     }
 
     /// The daemon's socket: Codex's own, or one `ssh` forwards from a host.
@@ -309,6 +312,17 @@ final class CodexSessionClient {
         }
     }
 
+    /// Loads an ended thread back into Codex's app server and goes on with
+    /// `prompt` (Recent, #332). No overrides: it runs as it did. `done` gets
+    /// nil once Codex has it, or Codex's error. False when not connected.
+    func reviveThread(_ thread: String, prompt: String, done: @escaping (String?) -> Void) -> Bool {
+        lock.withLock {
+            guard isConnected, let input = Self.input(text: prompt, images: []) else { return false }
+            call("thread/resume", ["threadId": thread, "excludeTurns": !state.previews], .revived(input: input, done: done))
+            return true
+        }
+    }
+
     /// A new thread's first turn. `thread/start` takes no effort, so it goes
     /// here, where Codex keeps it for the turns after too (#289).
     static func firstTurn(thread: String, input: [[String: Any]], effort: String?) -> [String: Any] {
@@ -423,6 +437,19 @@ final class CodexSessionClient {
             case (nil, let id?):
                 guard case .number(let number) = id, let kind = waiting.removeValue(forKey: number) else { return false }
                 let result = message["result"] as? [String: Any] ?? [:]
+                if case .revived(let input, let done) = kind {
+                    guard let thread = result["thread"] as? [String: Any], let id = thread["id"] as? String else {
+                        let error = (message["error"] as? [String: Any])?["message"] as? String
+                        done(error ?? "")
+                        return false
+                    }
+                    state.upsertThread(thread, historyRevision: state.chatRevision, historyOrder: number)
+                    state.setApprovalPolicy(id, result["approvalPolicy"])
+                    state.setSubscribed(id, true)
+                    call("turn/start", Self.firstTurn(thread: id, input: input, effort: nil), .other)
+                    done(nil)
+                    return true
+                }
                 if case .started(let input, let safe, let effort, let done) = kind {
                     guard let thread = (result["thread"] as? [String: Any])?["id"] as? String else {
                         let error = (message["error"] as? [String: Any])?["message"] as? String
@@ -460,7 +487,7 @@ final class CodexSessionClient {
                     if let id = thread["id"] as? String, state.threads[id] == nil { focused.remove(id) }
                     follow()
                     return true
-                case .other, .started:
+                case .other, .started, .revived:
                     return false
                 }
             default:
@@ -480,6 +507,7 @@ final class CodexSessionClient {
                 let unanswered = lock.withLock { () -> [(String?) -> Void] in
                     let starts = waiting.values.compactMap { kind -> ((String?) -> Void)? in
                         if case .started(_, _, _, let done) = kind { return done }
+                        if case .revived(_, let done) = kind { return done }
                         return nil
                     }
                     isConnected = false

@@ -236,6 +236,30 @@ enum SessionWorktrees {
 
     struct CreateFailure: Error, Equatable { let message: String }
 
+    /// Makes again a worktree that was removed, for a session Recent brings
+    /// back (#332): on its branch when the branch is still there, else on a
+    /// new one from `HEAD`. The folder the session works in, or what git said.
+    static func recreate(cwd: String, branch: String?) -> Result<String, CreateFailure> {
+        guard let folder = worktreeFolder(cwd), let name = worktreeName(cwd) else { return .failure(CreateFailure(message: "")) }
+        let root = repository(of: cwd)
+        var directory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: root, isDirectory: &directory), directory.boolValue else {
+            return .failure(CreateFailure(message: ""))
+        }
+        let own = isOwn(cwd)
+        if own { excludeOwnFolder(root: root) }
+        let wanted = branch?.trimmingCharacters(in: .whitespaces) ?? ""
+        let branch = !wanted.isEmpty && wanted != "HEAD" ? wanted : (own ? branchPrefix : claudeBranchPrefix) + name
+        // git still lists a worktree whose folder is gone until it's pruned.
+        _ = git(["worktree", "prune"], in: root, timeout: 30)
+        let known = git(["rev-parse", "--verify", "--quiet", "refs/heads/\(branch)"], in: root)?.status == 0
+        let output = known
+            ? git(["worktree", "add", folder, branch], in: root, timeout: 300)
+            : git(["worktree", "add", "-b", branch, folder, "HEAD"], in: root, timeout: 300)
+        if output?.status == 0 { return .success(cwd) }
+        return .failure(CreateFailure(message: output.map { lastLine($0.error) } ?? ""))
+    }
+
     /// What git said last, which names what went wrong.
     static func lastLine(_ text: String) -> String {
         text.split(separator: "\n").last.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
