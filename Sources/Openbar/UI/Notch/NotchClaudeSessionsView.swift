@@ -495,7 +495,9 @@ extension ClaudeSessionProvider {
     /// glows in, brighter and greener than Cline's sea green.
     /// Amp the coral of its mark, softer than OpenClaw's red and redder
     /// than Droid's tangerine. CodeBuddy the teal its mark's square starts
-    /// from, deeper and bluer than Cline's sea green.
+    /// from, deeper and bluer than Cline's sea green. MiniMax Code CLI the
+    /// raspberry its mark starts from, redder than ZCode's orchid and bluer
+    /// than OpenClaw's red.
     var tint: Color {
         if let agent { return agent.tint }
         switch self {
@@ -518,6 +520,7 @@ extension ClaudeSessionProvider {
         case .amp: return Color(red: 0.96, green: 0.42, blue: 0.33)
         case .deepseek: return Color(red: 0.30, green: 0.42, blue: 1.0)
         case .codebuddy: return Color(red: 0.20, green: 0.70, blue: 0.66)
+        case .minimax: return Color(red: 0.93, green: 0.20, blue: 0.50)
         default: return Color(red: 0.80, green: 0.82, blue: 0.90)
         }
     }

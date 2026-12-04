@@ -379,6 +379,7 @@ if (( TEST )); then
         Sources/Openbar/Services/ClaudeSessions/AgentAmp.swift
         Sources/Openbar/Services/ClaudeSessions/AgentDeepSeek.swift
         Sources/Openbar/Services/ClaudeSessions/AgentCodeBuddy.swift
+        Sources/Openbar/Services/ClaudeSessions/AgentMiniMax.swift
         Sources/Openbar/Services/ClaudeSessions/AgentHookSupport.swift
         Sources/Openbar/Services/Diagnostics/DiagnosticsRedactor.swift
         Sources/Openbar/Services/Diagnostics/DiagnosticsLog.swift

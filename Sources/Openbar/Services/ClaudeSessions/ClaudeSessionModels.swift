@@ -169,6 +169,10 @@ enum ClaudeSessionProvider: String, Equatable, CaseIterable {
     /// hook the island holds and answers; its questions and plans take keys
     /// in its terminal (#319).
     case codebuddy
+    /// MiniMax Code CLI (`mcode`), heard through hooks in MiniMax's
+    /// `hooks.json`, whose permission hook the island holds for a few
+    /// seconds and answers; its own dialogs take keys in its terminal (#320).
+    case minimax
     /// A tool with Claude Code style hooks the person added on the Hooks
     /// page (#236), shown with a plain mark and its own name.
     case custom
@@ -183,7 +187,7 @@ extension ClaudeSessionProvider {
         case .codex: return .codex
         case .opencode: return .opencode
         case .copilot: return .copilot
-        case .gemini, .cursor, .pi, .vibe, .devin, .antigravity, .grok, .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider, .amp, .deepseek, .codebuddy, .custom: return nil
+        case .gemini, .cursor, .pi, .vibe, .devin, .antigravity, .grok, .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider, .amp, .deepseek, .codebuddy, .minimax, .custom: return nil
         }
     }
 
@@ -214,6 +218,7 @@ extension ClaudeSessionProvider {
         case .amp: return "Amp"
         case .deepseek: return "DeepSeek Harness"
         case .codebuddy: return "CodeBuddy"
+        case .minimax: return "MiniMax Code CLI"
         case .custom: return "Other tool"
         }
     }
@@ -233,6 +238,7 @@ extension ClaudeSessionProvider {
         case .kimi: return "Kimi"
         case .kiro: return "Kiro"
         case .deepseek: return "DeepSeek"
+        case .minimax: return "MiniMax"
         default: return displayName
         }
     }
@@ -243,7 +249,7 @@ extension ClaudeSessionProvider {
     /// The agents that report through the island's hooks or plugin.
     static let hookAgents: [ClaudeSessionProvider] = [.gemini, .copilot, .opencode, .cursor, .pi, .vibe, .devin, .antigravity, .grok,
                                                       .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider, .amp,
-                                                      .deepseek, .codebuddy]
+                                                      .deepseek, .codebuddy, .minimax]
 
     /// The hook agents the island puts hooks or a plugin into. Cline and
     /// Goose are read from their own session stores instead, and Aider from
@@ -285,11 +291,13 @@ extension ClaudeSessionProvider {
     /// DeepSeek Harness's plugin answers its approvals and questions inside
     /// it, whichever of the island and the Web UI answers first. CodeBuddy
     /// Code's permission hook holds its request until the island answers;
-    /// its questions and plans take keys in its terminal (#319).
+    /// its questions and plans take keys in its terminal (#319). MiniMax
+    /// Code CLI's holds its request for a few seconds; after that, and for
+    /// its questions and plans, its dialog takes keys (#320).
     var answersPermissions: Bool {
         switch self {
         case .claude, .codex, .opencode, .grok, .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider,
-             .deepseek, .codebuddy: return true
+             .deepseek, .codebuddy, .minimax: return true
         case .gemini, .copilot, .cursor, .pi, .vibe, .devin, .antigravity, .amp, .custom: return false
         }
     }

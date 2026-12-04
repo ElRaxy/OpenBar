@@ -315,7 +315,10 @@ final class AgentHookSessions {
         // IDE's agent asks in its own window (#319).
         let codebuddyKeys = entry.provider == .codebuddy && entry.permission.map(AgentCodeBuddy.answeredByKeys) == true
         let codebuddyIDE = entry.provider == .codebuddy && entry.client != nil && entry.client != AgentCodeBuddy.cliClient
-        let keyed = entry.provider == .grok || entry.provider == .droid || qwenKeys || kiroKeys || codebuddyKeys
+        // MiniMax's tools through the hook the island holds for a few
+        // seconds; its questions, plans and tools once let go by keys in its dialog (#320).
+        let minimaxKeys = entry.provider == .minimax && entry.permission.map(AgentMiniMax.answeredByKeys) == true
+        let keyed = entry.provider == .grok || entry.provider == .droid || qwenKeys || kiroKeys || codebuddyKeys || minimaxKeys
         // Cline's CLI takes keys where its terminal does, and an approval
         // through Cline's hub anywhere; its extension asks in its own panel.
         let clineAnswers = entry.provider == .cline && entry.client != AgentCline.extensionClient
@@ -339,6 +342,7 @@ final class AgentHookSessions {
                 || (qwenKeys && entry.permission.map { !AgentQwen.keyable($0, oneBurst: AgentQwen.oneBurst(host)) } == true)
                 || (codebuddyKeys && entry.permission.map { !AgentCodeBuddy.keyable($0, oneBurst: AgentQwen.oneBurst(host)) } == true)
                 || codebuddyIDE
+                || (minimaxKeys && entry.permission.map { !AgentMiniMax.keyable($0, oneBurst: AgentQwen.oneBurst(host)) } == true)
                 || (entry.provider == .cline && !clineAnswers))
         var session = ClaudeSession(
             id: id, pid: entry.pid, cwd: entry.cwd, project: project, name: project, branch: branch, model: entry.model,

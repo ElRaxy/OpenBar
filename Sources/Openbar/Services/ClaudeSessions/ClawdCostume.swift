@@ -27,9 +27,10 @@ enum ClawdCharacter: String, CaseIterable {
     /// its feelers up and its claws out, Goose's goose, round, its beak
     /// under the eyes and its wings out, Aider's old terminal, and Amp's
     /// round body under its mark’s nested strokes, DeepSeek Harness’s
-    /// whale with its tail up, and CodeBuddy’s cat head with its ears up.
+    /// whale with its tail up, CodeBuddy’s cat head with its ears up, and
+    /// MiniMax Code CLI’s round body under its mark’s wave.
     case gemini, copilot, opencode, cursor, pi, vibe, devin, antigravity, grok, zcode, hermes, qwen, droid, cline, kimi, kiro, openclaw, goose, aider, amp,
-         deepseek, codebuddy
+         deepseek, codebuddy, minimax
 
     /// The shell this character's lots come up in most: Claude's clay, for
     /// Codex the iris closest to its violet-blue, and for the others the
@@ -60,6 +61,7 @@ enum ClawdCharacter: String, CaseIterable {
         case .amp: return .coral
         case .deepseek: return .iris
         case .codebuddy: return .teal
+        case .minimax: return .rose
         }
     }
 }
@@ -92,6 +94,7 @@ extension ClaudeSessionProvider {
         case .amp: return .amp
         case .deepseek: return .deepseek
         case .codebuddy: return .codebuddy
+        case .minimax: return .minimax
         // A tool added by hand wears Claude's figure: its hooks are Claude Code's.
         case .custom: return .clawd
         }

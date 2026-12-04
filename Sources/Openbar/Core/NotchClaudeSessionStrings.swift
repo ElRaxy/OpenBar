@@ -503,6 +503,7 @@ struct NotchClaudeSessionStrings {
         case .amp: return agentHintAmp
         case .deepseek: return agentHintDeepSeek
         case .codebuddy: return agentHintCodeBuddy
+        case .minimax: return agentHintMiniMax
         case .claude, .codex, .custom: return ""
         }
     }
@@ -893,6 +894,10 @@ extension NotchClaudeSessionStrings {
 
     var agentHintCodeBuddy: String {
         "Hooks in ~/.codebuddy/settings.json, next to your own, for codebuddy and the CodeBuddy IDE. Sessions show what runs and when CodeBuddy waits on you. Allow and Deny are answered on the island, which holds CodeBuddy Code’s request until you answer: press Open to answer in CodeBuddy instead. Its questions and plans are answered on the island too, by keys in iTerm2, tmux, zellij, WezTerm, kitty or Alacritty; replies are typed into its terminal. The IDE asks in its own window."
+    }
+
+    var agentHintMiniMax: String {
+        "Hooks in ~/.minimax/hooks.json, next to your own, for mcode. Sessions show what runs and when MiniMax waits on you. Allow and Deny are answered on the island for a few seconds, which is as long as MiniMax waits on a hook; after that MiniMax asks in its terminal, where the island still answers by keys in iTerm2, tmux, zellij, WezTerm, kitty or Alacritty. Its questions and plans are answered the same way. Replies are typed into its terminal."
     }
 
     var agentHintKiro: String {

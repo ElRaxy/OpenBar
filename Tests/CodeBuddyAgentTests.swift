@@ -484,7 +484,7 @@ enum CodeBuddyAgentTests {
                      "found by its command or its IDE, never by ~/.codebuddy alone")
         let provider = ClaudeSessionProvider.codebuddy
         suite.expect(provider.displayName == "CodeBuddy" && provider.shortName == "CodeBuddy"
-                     && ClaudeSessionProvider.hookAgents.last == .codebuddy && provider.answersPermissions
+                     && ClaudeSessionProvider.hookAgents.contains(.codebuddy) && provider.answersPermissions
                      && provider.reportsThroughHooks && !provider.takesRepliesDirectly && provider.installsHooks
                      && AgentCLI.command(.codebuddy) == "codebuddy" && AgentCLI.startArguments(.codebuddy, prompt: "go") == ["--", "go"]
                      && AgentCLI.startsWithPrompt(.codebuddy) && AgentHookInstaller.foldersByHand.contains(.codebuddy)
