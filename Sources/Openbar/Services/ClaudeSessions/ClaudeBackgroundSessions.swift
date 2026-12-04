@@ -583,9 +583,10 @@ enum ClaudeBackgroundReply {
 
 /// Opens a new window of the person's terminal running a command line.
 enum ClaudeTerminalLauncher {
-    /// Terminals that open a `.command` file by running it.
+    /// Terminals that open a `.command` file by running it. cmux runs it in
+    /// a new workspace (#327).
     static let others = ["com.googlecode.iterm2", "com.mitchellh.ghostty", "com.github.wez.wezterm",
-                         "net.kovidgoyal.kitty", "org.alacritty", "dev.warp.Warp-Stable"]
+                         "net.kovidgoyal.kitty", "org.alacritty", "dev.warp.Warp-Stable", ClaudeCmux.bundle]
 
     /// The terminal the person's sessions run in, the one active last first;
     /// nil means Terminal.

@@ -81,6 +81,16 @@ enum CmuxHostTests {
         suite.expect(ClaudeSessionHost.tmux(ClaudeTmuxPane(tmux: "/t,4242,0", pane: "%3")!.with(outer: "com.cmuxterm.app"))
                      .displayName == "tmux in cmux", "a tmux in cmux is named with it")
         suite.expect(ClaudeTerminalApps.name(of: ClaudeTerminalApps.cmux) == "cmux", "cmux is named cmux")
+
+        // A tmux with no terminal attached is attached again in a new cmux
+        // workspace when cmux is where the sessions run: cmux runs a `.command`.
+        var session = NotchSessionAgentTests.session("c", .idle, provider: .claude)
+        session.host = found
+        var tmuxed = session
+        tmuxed.host = .tmux(ClaudeTmuxPane(tmux: "/t,4242,0", pane: "%3")!.with(outer: "com.cmuxterm.app"))
+        suite.expect(ClaudeTerminalLauncher.preferred(from: [session]) == "com.cmuxterm.app"
+                     && ClaudeTerminalLauncher.preferred(from: [tmuxed]) == "com.cmuxterm.app",
+                     "attach lines open in cmux for sessions in cmux")
     }
 
     static func processes(_ suite: TestSuite) {
@@ -242,6 +252,10 @@ enum CmuxHostTests {
                 : #"{"ok":true,"result":{"windows":[{"id":"W1","key":false},{"id":"W2","key":true}]},"id":"o"}"#
         }
         suite.expect(ClaudeCmux.shown(target) == false, "focused in a window that isn't the key one, it isn't")
+        fake.reply = { method in
+            method == "system.identify" ? identify : #"{"ok":true,"result":{"windows":[{"id":"W1","key":false}]},"id":"o"}"#
+        }
+        suite.expect(ClaudeCmux.shown(target) == true, "with no key window, cmux's focus is the one in front")
         fake.reply = { _ in #"{"ok":true,"result":{"focused":{"surface_id":"OTHER","window_id":"W1"}},"id":"o"}"# }
         suite.expect(ClaudeCmux.shown(target) == false, "another surface focused: not shown")
         // A socket that turns the island away, and no AppleScript leave: can't tell.

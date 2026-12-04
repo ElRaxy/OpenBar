@@ -234,7 +234,8 @@ enum ClaudeCmux {
     // MARK: Which surface is in front (#210)
 
     /// Whether cmux shows the surface: it is the focused one of cmux's key
-    /// window. Asked once cmux is the app in front; nil when cmux can't be
+    /// window, or of cmux when no window is key. Asked once cmux is the app
+    /// in front, with a window of it frontmost on screen; nil when cmux can't be
     /// asked (no socket and no Automation permission), which never puts a
     /// prompt in front of the person.
     static func shown(_ target: ClaudeCmuxSurface, timeout: TimeInterval = 1) -> Bool? {
@@ -243,7 +244,11 @@ enum ClaudeCmux {
             guard let focused = result["focused"] as? [String: Any] else { return nil }
             guard (focused["surface_id"] as? String).flatMap(ClaudeCmuxSurface.uuid) == target.surface else { return false }
             guard case .done(let windows) = request(target, "window.list", [:], timeout: timeout) else { return nil }
-            return keyWindow(windows) == focused["window_id"] as? String
+            // cmux brought forward without a click can have no key window
+            // (seen after unhiding it by script); its focus is then still the
+            // one in front.
+            guard let key = keyWindow(windows) else { return true }
+            return key == focused["window_id"] as? String
         case .failed:
             return nil
         case .closed:
