@@ -91,9 +91,7 @@ enum ClaudeHerdr {
         return (info.st_mode & S_IFMT) == S_IFSOCK && info.st_uid == getuid()
     }
 
-    /// One request line and its one answer line over a unix socket; cmux's
-    /// socket speaks the same way (#327).
-    static func exchange(_ path: String, _ request: Data, timeout: TimeInterval) -> Data? {
+    private static func exchange(_ path: String, _ request: Data, timeout: TimeInterval) -> Data? {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { return nil }
         defer { close(fd) }

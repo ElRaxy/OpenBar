@@ -88,7 +88,7 @@ client at all, Open says so on its button ("Detached · Attach") for ten
 seconds. Pressing it runs `zellij attach <name>`, `tmux -S <socket>
 attach-session -t <session>`, or `herdr session attach <name>` (plain `herdr`
 for Herdr's default session) in a new window of the terminal the person's
-sessions use. On
+sessions use (a new workspace when that is cmux). On
 Windows and Linux the service works that line out again when Attach is
 pressed; the page never sends one. Replies still reach a detached pane.
 
@@ -331,9 +331,14 @@ shell it starts: `CMUX_SURFACE_ID`, its workspace (`CMUX_WORKSPACE_ID`), the
 control socket (`CMUX_SOCKET_PATH`, `~/.local/state/cmux/cmux.sock` on 0.65)
 and the app's identifier (`CMUX_BUNDLE_ID`, which a nightly or a debug build
 has its own of). Each shell is a child of the cmux app (`cmux` → `login` →
-the shell), so a session is cmux's when cmux is the nearest app above it with
-no multiplexer server between. Open and Reply go by the surface id, never by
-what is in front, and a moved surface keeps its id.
+the shell), so a session is cmux's when cmux is the nearest app above it (in
+the Dock or in the menu bar only), with no multiplexer server between, and the
+session runs on the surface's own terminal device, the one of the `login`
+cmux started: a program with terminals of its own run in a cmux pane (an
+editor's terminal, GNU screen) puts the session on another, which a paste
+into the surface wouldn't reach. `login` runs as root, so the walk up and the
+devices come from the kernel's process table. Open and Reply go by the
+surface id, never by what is in front, and a moved surface keeps its id.
 
 cmux answers on that socket, one JSON request per line, the same way Herdr's
 does. Who may connect is cmux's Settings › Automation › Socket Control Mode
@@ -343,7 +348,7 @@ does. Who may connect is cmux's Settings › Automation › Socket Control Mode
 |---|---|
 | cmux processes only (the default) | turned away (`ERROR: Access denied - only processes started inside cmux can connect`), so AppleScript is used |
 | Automation mode: other apps of the same Mac user | the socket is used, and nothing is asked |
-| Password mode | turned away, so AppleScript is used |
+| Password mode | turned away (a plain `ERROR: Authentication required` line, or a JSON refusal), so AppleScript is used |
 | Full open access | the socket is used |
 | Off | no socket, so AppleScript is used |
 
@@ -364,18 +369,22 @@ environment is never read.
 - **Reply:** `terminal.paste` with `submit_key` `none`, which is Ghostty's
   paste, bracketed when the program asks for it, once per image path and once
   for the text, then `surface.send_key` `enter`. Through AppleScript,
-  `input text` (the same paste) and `perform action "text:\x0d"`. Neither moves
-  cmux's focus. When the socket turns Openbar away before anything was typed,
-  the whole reply goes through AppleScript; once something went through the
-  socket, a failure ends the reply rather than typing it twice.
-- **Keys** (↓, digits, letters, Ctrl+C, Escape for Stop) go as the bytes a
-  terminal sends for them, through `surface.send_text` (`surface.send_key`
-  knows no digits) or Ghostty's `text:` action.
+  `input text` (the same paste) and `perform action "text:\x0d"`, which
+  says whether cmux took it. Neither moves cmux's focus. When the socket
+  turns Openbar away before anything was typed, the whole reply goes through
+  AppleScript; once something went through the socket, or cmux read a request
+  and didn't answer in time (it may still act on it), a failure ends the
+  reply rather than typing it twice.
+- **Keys** (↓, digits, letters, Escape for Stop) go as the bytes a terminal
+  sends for them, through `surface.send_text` (`surface.send_key` knows no
+  digits), and Ctrl+C as `surface.send_key` `ctrl+c`; through AppleScript,
+  all of them as Ghostty's `text:` action.
 - **#210:** cmux is the app in front with its window on screen, and the
   surface is the focused one of cmux's key window: `system.identify`'s
   `focused` and `window.list`'s `key` (with no window key, which happens when
-  cmux is unhidden by a script, cmux's focus counts), or AppleScript's
-  `focused terminal of selected tab of front window`. Without socket access, and before the
+  cmux is unhidden by a script, cmux's focus counts when it has one window,
+  and can't tell with several), or AppleScript's `focused terminal of selected
+  tab of front window`. Without socket access, and before the
   Automation permission was given, this never asks for it: the sound plays.
 - **A tmux, zellij or Herdr in a cmux pane** is the inner terminal: its
   sessions are its own, and Open brings its client's cmux surface forward
@@ -392,12 +401,17 @@ waiting sound stays quiet too (#210). With the pane elsewhere both sound. To
 hear only one:
 
 - Openbar's: in cmux, set the notification sound to None (`"notifications":
-  { "sound": "none" }`), or only an agent's "needs input" sound
-  (`notifications.soundOverrides`, its `needsInput` set to `{ "sound": "none" }`),
-  or turn cmux's Claude Code hooks off (`"automation": {
-  "claudeCodeIntegration": false }`).
+  { "sound": "none" }`), or only Claude Code's "needs input" sound
+  (`"soundOverrides": { "claude": { "needsInput": { "sound": "none" } } }`
+  under `notifications`), or turn cmux's Claude Code hooks off
+  (`"automation": { "claudeCodeIntegration": false }`).
 - cmux's: in Openbar, Settings › Sessions › Sounds, set Permission request
-  to None.
+  and Question to None.
+
+cmux also alerts when an agent finishes a turn (`agentTurnComplete`) and
+when one has sat idle for a minute (`agentIdleReminder`), both on by default;
+Openbar's Turn finished sound is off unless you pick one, and its reminders
+are its own setting.
 
 ### What was checked
 

@@ -17,8 +17,8 @@ struct ClaudeCmuxSurface: Equatable {
     /// cmux's control socket (`CMUX_SOCKET_PATH`).
     let socket: String?
     /// The app's identifier (`CMUX_BUNDLE_ID`): a nightly or a debug build
-    /// has one of its own.
-    let bundle: String
+    /// has one of its own. The app found above the session says it last.
+    var bundle: String
     /// The cmux process above the session; 0 until it is found, which is
     /// what makes the surface the session's own.
     var app: Int32 = 0
@@ -76,17 +76,29 @@ enum ClaudeCmux {
 
     /// The cmux process the session runs under: cmux starts each terminal's
     /// shell itself, through `login`, so it is the nearest app above the
-    /// session. An app started from a cmux terminal (an editor, another
-    /// terminal) keeps the variables but is the nearer app; a tmux, zellij or
-    /// Herdr started in one runs its own server, whose panes are that one's.
+    /// session, whether it shows in the Dock or only in the menu bar. An app
+    /// started from a cmux terminal (an editor, another terminal) keeps the
+    /// variables but is the nearer app; a tmux, zellij or Herdr started in
+    /// one runs its own server, whose panes are that one's. The session has
+    /// to be on the surface's own terminal device, the one of the process
+    /// cmux started: a program with terminals of its own (an editor's
+    /// terminal, GNU screen) runs the session on another, which a paste into
+    /// the surface wouldn't reach.
     static func app(above pid: Int32,
                     parent: (Int32) -> Int32? = parent(of:),
-                    app: (Int32) -> String? = regularApp,
-                    isServer: (Int32) -> Bool = isMultiplexerServer) -> Int32? {
+                    app: (Int32) -> (bundle: String, regular: Bool)? = runningApp,
+                    isServer: (Int32) -> Bool = isMultiplexerServer,
+                    device: (Int32) -> Int32? = device(of:)) -> Int32? {
         var current = pid
         for _ in 0..<32 {
             guard let next = parent(current), next > 1 else { return nil }
-            if let bundle = app(next) { return isBundle(bundle) ? next : nil }
+            if let found = app(next) {
+                if isBundle(found.bundle) {
+                    guard let own = device(pid), own == device(current) else { return nil }
+                    return next
+                }
+                if found.regular { return nil }
+            }
             if isServer(next) { return nil }
             current = next
         }
@@ -105,10 +117,22 @@ enum ClaudeCmux {
         return info.kp_eproc.e_ppid
     }
 
-    /// The identifier of a regular app's process; nil for anything else.
-    static func regularApp(_ pid: Int32) -> String? {
-        guard let app = NSRunningApplication(processIdentifier: pid), app.activationPolicy == .regular else { return nil }
-        return app.bundleIdentifier ?? ""
+    /// The controlling terminal's device of any process (`login`'s too, see
+    /// `parent(of:)`); nil without one.
+    static func device(of pid: Int32) -> Int32? {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+        guard sysctl(&mib, 4, &info, &size, nil, 0) == 0, size > 0, info.kp_proc.p_pid == pid,
+              info.kp_eproc.e_tdev != -1, info.kp_eproc.e_tdev != 0 else { return nil }
+        return info.kp_eproc.e_tdev
+    }
+
+    /// An app's identifier and whether it is a regular one (in the Dock);
+    /// nil for a process that is no app.
+    static func runningApp(_ pid: Int32) -> (bundle: String, regular: Bool)? {
+        guard let app = NSRunningApplication(processIdentifier: pid) else { return nil }
+        return (app.bundleIdentifier ?? "", app.activationPolicy == .regular)
     }
 
     /// A tmux, zellij or Herdr server, which a cmux terminal's shell never runs under.
@@ -133,20 +157,28 @@ enum ClaudeCmux {
     enum Answer {
         /// cmux did it; its `result`.
         case done([String: Any])
-        /// cmux took the request and refused it: the surface is gone, say.
+        /// cmux took the request and refused it (the surface is gone, say),
+        /// or took it and didn't answer in time, when it may still act on it.
         case failed
-        /// No socket, or one that turns the island away ("cmux processes
-        /// only", a password), or no answer in time: AppleScript is tried.
+        /// No socket, or one that turns the island away before reading the
+        /// request ("cmux processes only", a password): AppleScript is tried.
         case closed
     }
 
     static func request(_ target: ClaudeCmuxSurface, _ method: String, _ params: [String: Any],
                         timeout: TimeInterval = 3) -> Answer {
         guard let socket = target.socket, ClaudeHerdr.ownSocket(socket),
-              let body = try? JSONSerialization.data(withJSONObject: ["id": "openbar", "method": method, "params": params]),
-              let line = ClaudeHerdr.exchange(socket, body + Data([0x0A]), timeout: timeout) else { return .closed }
-        return answer(line)
+              let body = try? JSONSerialization.data(withJSONObject: ["id": "openbar", "method": method, "params": params])
+        else { return .closed }
+        switch exchange(socket, body + Data([0x0A]), timeout: timeout) {
+        case .unsent: return .closed
+        case .unanswered: return .failed
+        case .answered(let line): return answer(line)
+        }
     }
+
+    /// The error codes of a socket that doesn't take requests from the island.
+    static let refusals: Set<String> = ["unauthorized", "unauthenticated", "authentication_required", "forbidden", "access_denied"]
 
     /// An answer line: `{"ok":true,"result":{…}}`, `{"ok":false,"error":{…}}`,
     /// or a line of plain text (`ERROR: Access denied …`) when the socket
@@ -154,8 +186,61 @@ enum ClaudeCmux {
     static func answer(_ line: Data) -> Answer {
         guard let object = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
               let ok = object["ok"] as? Bool else { return .closed }
-        guard ok else { return .failed }
+        guard ok else {
+            let code = (object["error"] as? [String: Any])?["code"] as? String
+            return code.map(refusals.contains) == true ? .closed : .failed
+        }
         return .done(object["result"] as? [String: Any] ?? [:])
+    }
+
+    enum Exchange {
+        /// Never written: no connection, or a write that didn't go through.
+        case unsent
+        /// Written, and no whole answer line came in time.
+        case unanswered
+        case answered(Data)
+    }
+
+    /// One request line and its one answer line over cmux's socket.
+    static func exchange(_ path: String, _ request: Data, timeout: TimeInterval) -> Exchange {
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { return .unsent }
+        defer { close(fd) }
+        var on: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+        var wait = timeval(tv_sec: Int(timeout), tv_usec: Int32((timeout - floor(timeout)) * 1_000_000))
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &wait, socklen_t(MemoryLayout<timeval>.size))
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        let bytes = Array(path.utf8)
+        guard bytes.count < MemoryLayout.size(ofValue: address.sun_path) else { return .unsent }
+        withUnsafeMutableBytes(of: &address.sun_path) { raw in
+            raw.copyBytes(from: bytes)
+            raw[bytes.count] = 0
+        }
+        let connected = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        }
+        guard connected == 0 else { return .unsent }
+        let sent = request.withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
+        // Part of a line is no request: cmux acts on whole lines only.
+        guard sent == request.count else { return .unsent }
+        let deadline = Date().addingTimeInterval(timeout)
+        var answer = Data()
+        var chunk = [UInt8](repeating: 0, count: 16_384)
+        while Date() < deadline, answer.count < 8 << 20 {
+            let count = read(fd, &chunk, chunk.count)
+            guard count > 0 else { break }
+            answer.append(contentsOf: chunk.prefix(count))
+            if let end = answer.firstIndex(of: 0x0A) { return .answered(answer.prefix(upTo: end)) }
+        }
+        // A plain-text refusal closes the connection after its line; one
+        // without its line break is still a whole answer.
+        if !answer.isEmpty, answer.allSatisfy({ $0 != 0 }), !answer.starts(with: Data("{".utf8)) {
+            return .answered(answer)
+        }
+        return .unanswered
     }
 
     // MARK: Reply and keys
@@ -245,10 +330,10 @@ enum ClaudeCmux {
             guard (focused["surface_id"] as? String).flatMap(ClaudeCmuxSurface.uuid) == target.surface else { return false }
             guard case .done(let windows) = request(target, "window.list", [:], timeout: timeout) else { return nil }
             // cmux brought forward without a click can have no key window
-            // (seen after unhiding it by script); its focus is then still the
-            // one in front.
-            guard let key = keyWindow(windows) else { return true }
-            return key == focused["window_id"] as? String
+            // (seen after unhiding it by script); with one window its focus is
+            // then still the one in front, with several it can't be told.
+            guard let key = keyWindow(windows) else { return windowCount(windows) == 1 ? true : nil }
+            return sameID(key, focused["window_id"] as? String)
         case .failed:
             return nil
         case .closed:
@@ -264,6 +349,16 @@ enum ClaudeCmux {
     static func keyWindow(_ result: [String: Any]) -> String? {
         let windows = result["windows"] as? [[String: Any]] ?? []
         return windows.first { $0["key"] as? Bool == true }?["id"] as? String
+    }
+
+    /// Two of cmux's ids, a UUID in either case.
+    static func sameID(_ a: String?, _ b: String?) -> Bool {
+        guard let a, let b else { return false }
+        return (ClaudeCmuxSurface.uuid(a) ?? a) == (ClaudeCmuxSurface.uuid(b) ?? b)
+    }
+
+    static func windowCount(_ result: [String: Any]) -> Int {
+        (result["windows"] as? [[String: Any]] ?? []).count
     }
 
     // MARK: AppleScript
@@ -287,9 +382,9 @@ enum ClaudeCmux {
                 switch step {
                 case .paste(let text): "input text \(AppleScriptRunner.literal(text)) to theTerminal"
                 case .wait(let seconds): "delay \(seconds)"
-                case .enter: "perform action \(AppleScriptRunner.literal(action("\r"))) on theTerminal"
-                case .interrupt: "perform action \(AppleScriptRunner.literal(action("\u{3}"))) on theTerminal"
-                case .keys(let keys): "perform action \(AppleScriptRunner.literal(action(keys.map(\.bytes).joined()))) on theTerminal"
+                case .enter: press(action("\r"))
+                case .interrupt: press(action("\u{3}"))
+                case .keys(let keys): press(action(keys.map(\.bytes).joined()))
                 }
             }
             return """
@@ -299,6 +394,12 @@ enum ClaudeCmux {
             end tell
             return "sent"
             """
+        }
+
+        /// `perform action` says whether cmux did it; a key it didn't take
+        /// ends the reply as not sent.
+        private static func press(_ action: String) -> String {
+            "if not (perform action \(AppleScriptRunner.literal(action)) on theTerminal) then return \"missing\""
         }
 
         /// The surface cmux's front window has focused.

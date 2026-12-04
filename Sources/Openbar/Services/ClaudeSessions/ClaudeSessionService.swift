@@ -3729,11 +3729,20 @@ extension ClaudeSessionHosts {
         guard case .cmux(var target) = host else { return host }
         if let app = ClaudeCmux.app(above: pid) {
             target.app = app
+            // The app found says which cmux it is, a nightly or a debug build too.
+            if let found = NSRunningApplication(processIdentifier: app)?.bundleIdentifier, ClaudeCmux.isBundle(found) {
+                target.bundle = found
+            }
             return .cmux(target)
         }
         var environment = environment
         for key in ClaudeCmuxSurface.keys { environment[key] = nil }
-        return classify(bundle: bundle, tty: device, port: port, environment: environment, owner: owner)
+        let rest = classify(bundle: bundle, tty: device, port: port, environment: environment, owner: owner)
+        // An IDE started from a cmux terminal: its process, as at the top of `host(of:)`.
+        if case .jetbrains(let app, nil) = rest {
+            return .jetbrains(bundle: app, ide: ClaudeJetBrains.process(above: pid, bundle: app))
+        }
+        return rest
     }
 }
 

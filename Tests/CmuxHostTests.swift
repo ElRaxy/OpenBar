@@ -16,7 +16,51 @@ enum CmuxHostTests {
         processes(suite)
         answers(suite)
         overTheSocket(suite)
+        edges(suite)
         scripts(suite)
+    }
+
+    /// Edges of the surface, the answers and the fallback the tests above leave out.
+    static func edges(_ suite: TestSuite) {
+        let base = ["CMUX_SURFACE_ID": surface, "CMUX_WORKSPACE_ID": workspace]
+        let long = "/" + String(repeating: "a", count: 120)
+        suite.expect(ClaudeCmuxSurface(environment: base.merging(["CMUX_SOCKET_PATH": long]) { $1 })?.socket == nil
+                     && ClaudeCmuxSurface(environment: base.merging(["CMUX_SOCKET_PATH": "/x\n/y.sock"]) { $1 })?.socket == nil
+                     && ClaudeCmuxSurface(environment: base)?.socket == nil
+                     && ClaudeCmuxSurface(environment: base)?.bundle == ClaudeCmux.bundle,
+                     "a socket path too long for a unix socket, or with a line break, or none, is not taken")
+        guard case .done(let empty) = ClaudeCmux.answer(Data(#"{"ok":true,"id":"o"}"#.utf8)), empty.isEmpty else {
+            suite.expect(false, "an ok answer without a result is done")
+            return
+        }
+        suite.expect(ClaudeCmux.Scripts.action("\u{7F}\u{E9}\t") == "text:\\x7f\u{E9}\\x09",
+                     "DEL and controls are hex escapes, other letters stay as they are")
+
+        guard let fake = FakeSocket(reply: { _ in "ERROR: Access denied" }) else {
+            suite.expect(false, "a stand-in socket can be made")
+            return
+        }
+        defer { fake.stop() }
+        let target = ClaudeCmuxSurface(surface: surface, workspace: workspace, socket: fake.path)
+        // Turned away: AppleScript gets the whole reply, waits included.
+        var handed: [ClaudeTypingStep] = []
+        let steps: [ClaudeTypingStep] = [.wait(0), .paste("a"), .wait(0), .enter]
+        _ = ClaudeCmux.play(steps, to: target) { all, surface in
+            handed = all
+            return surface.surface == target.surface ? nil : .unreachable
+        }
+        suite.expect(handed == steps, "turned away, AppleScript is handed every step")
+        // #210: a refusal of either question is can't tell.
+        fake.reply = { _ in #"{"ok":false,"error":{"code":"x"},"id":"o"}"# }
+        suite.expect(ClaudeCmux.shown(target) == nil, "a refused identify can't tell")
+        fake.reply = { method in
+            method == "system.identify"
+                ? #"{"ok":true,"result":{"focused":{"surface_id":"\#(surface)","window_id":"W1"}},"id":"o"}"#
+                : "ERROR: gone"
+        }
+        suite.expect(ClaudeCmux.shown(target) == nil, "an unanswered window list can't tell")
+        fake.reply = { _ in #"{"ok":true,"result":{},"id":"o"}"# }
+        suite.expect(ClaudeCmux.shown(target) == nil, "an identify without a focus can't tell")
     }
 
     static func environment(_ suite: TestSuite) {
@@ -91,6 +135,11 @@ enum CmuxHostTests {
         suite.expect(ClaudeTerminalLauncher.preferred(from: [session]) == "com.cmuxterm.app"
                      && ClaudeTerminalLauncher.preferred(from: [tmuxed]) == "com.cmuxterm.app",
                      "attach lines open in cmux for sessions in cmux")
+        var nightlySession = session
+        nightlySession.host = .cmux(ClaudeCmuxSurface(surface: surface, workspace: workspace, socket: nil,
+                                                      bundle: "com.cmuxterm.app.nightly", app: 93753))
+        suite.expect(ClaudeTerminalLauncher.preferred(from: [nightlySession]) == "com.cmuxterm.app.nightly",
+                     "a nightly cmux runs them too")
     }
 
     static func processes(_ suite: TestSuite) {
@@ -100,22 +149,35 @@ enum CmuxHostTests {
         let parents: [Int32: Int32] = [500: 400, 400: 300, 300: 200, 200: 1, 700: 650, 650: 600, 600: 1,
                                        550: 400, 800: 760, 760: 750, 750: 400]
         let apps: [Int32: String] = [200: "com.cmuxterm.app", 750: "com.microsoft.VSCode"]
+        // Every process on the surface's terminal, but 900, which an editor's
+        // own terminal (nvim's :terminal, Emacs's vterm) or GNU screen runs on.
+        let parentsOf = parents.merging([900: 400]) { $1 }
+        let device = { (pid: Int32) -> Int32? in pid == 900 ? 7 : 3 }
         let app = { (pid: Int32) in
-            ClaudeCmux.app(above: pid, parent: { parents[$0] }, app: { apps[$0] }, isServer: { $0 == 600 })
+            ClaudeCmux.app(above: pid, parent: { parentsOf[$0] }, app: { apps[$0].map { ($0, true) } },
+                           isServer: { $0 == 600 }, device: device)
         }
         suite.expect(app(500) == 200, "a shell's program in cmux is cmux's")
         suite.expect(app(700) == nil, "a tmux started in cmux runs its own server, whose panes aren't cmux's")
         suite.expect(app(800) == nil, "an editor started from cmux is the nearer app")
+        suite.expect(app(900) == nil, "a session on a terminal of a program in cmux isn't on the surface")
+        let menuBarOnly = ClaudeCmux.app(above: 500, parent: { parents[$0] }, app: { $0 == 200 ? ("com.cmuxterm.app", false) : nil },
+                                         isServer: { _ in false }, device: device)
+        suite.expect(menuBarOnly == 200, "cmux in the menu bar only is still cmux")
+        let noDevice = ClaudeCmux.app(above: 500, parent: { parents[$0] }, app: { apps[$0].map { ($0, true) } },
+                                      isServer: { _ in false }, device: { _ in nil })
+        suite.expect(noDevice == nil, "without a terminal device the surface can't be told to be the session's")
         suite.expect(ClaudeCmux.isBundle("com.cmuxterm.app") && ClaudeCmux.isBundle("com.cmuxterm.app.debug.tag")
                      && !ClaudeCmux.isBundle("com.cmuxterm.apple") && !ClaudeCmux.isBundle(nil),
                      "cmux is told by its identifier")
         let nightly = { (pid: Int32) in
-            ClaudeCmux.app(above: pid, parent: { parents[$0] }, app: { $0 == 200 ? "com.cmuxterm.app.nightly" : apps[$0] },
-                           isServer: { _ in false })
+            ClaudeCmux.app(above: pid, parent: { parents[$0] }, app: { ($0 == 200 ? "com.cmuxterm.app.nightly" : apps[$0]).map { ($0, true) } },
+                           isServer: { _ in false }, device: { _ in 3 })
         }
         suite.expect(nightly(500) == 200, "a nightly cmux is cmux too")
         let target = ClaudeCmuxSurface(surface: surface, workspace: workspace, socket: nil)
         suite.expect(!ClaudeCmux.holds(target, pid: 500), "a surface whose cmux wasn't found is no one's")
+        suite.expect(ClaudeCmux.device(of: 1) == nil, "launchd has no terminal")
         suite.expect(ClaudeCmux.parent(of: getpid()) == getppid() && ClaudeCmux.parent(of: 1) == nil,
                      "a process's parent comes from the kernel's process table")
     }
@@ -146,9 +208,10 @@ enum CmuxHostTests {
         private let server: Int32
         private let lock = NSLock()
         private var seen: [[String: Any]] = []
-        var reply: (String) -> String
+        /// The answer line; nil closes the connection without one.
+        var reply: (String) -> String?
 
-        init?(reply: @escaping (String) -> String) {
+        init?(reply: @escaping (String) -> String?) {
             path = "/tmp/obcmux-\(getpid())-\(UInt32.random(in: 0...UInt32.max)).sock"
             self.reply = reply
             unlink(path)
@@ -176,14 +239,16 @@ enum CmuxHostTests {
                     while read(client, &byte, 1) == 1, byte != 0x0A { line.append(byte) }
                     let request = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] ?? [:]
                     let method = request["method"] as? String ?? ""
-                    let text = self.map { me -> String in
+                    let text = self.flatMap { me -> String? in
                         me.lock.lock()
                         me.seen.append(request)
                         me.lock.unlock()
                         return me.reply(method)
-                    } ?? ""
-                    let out = Data((text + "\n").utf8)
-                    _ = out.withUnsafeBytes { write(client, $0.baseAddress, $0.count) }
+                    }
+                    if let text {
+                        let out = Data((text + "\n").utf8)
+                        _ = out.withUnsafeBytes { write(client, $0.baseAddress, $0.count) }
+                    }
                     close(client)
                 }
             }
@@ -239,6 +304,15 @@ enum CmuxHostTests {
         fake.reply = { method in method == "terminal.paste" ? #"{"ok":true,"result":{},"id":"o"}"# : "ERROR: gone" }
         suite.expect(ClaudeCmux.play(ClaudeTyping.steps("hi", enterAfter: 0), to: target, script: script) == .unreachable
                      && scripted == 1, "half a reply is never typed again")
+        // cmux read the paste and gave no answer: it may still paste it, so
+        // nothing is typed again through AppleScript.
+        fake.reply = { _ in nil }
+        suite.expect(ClaudeCmux.play(ClaudeTyping.steps("hi", enterAfter: 0), to: target, script: script) == .unreachable
+                     && scripted == 1, "a request cmux took and didn't answer is never typed again")
+        // A refusal in JSON, as for a missing password, is cmux turning the island away.
+        fake.reply = { _ in #"{"ok":false,"error":{"code":"unauthorized","message":"x"},"id":"o"}"# }
+        suite.expect(ClaudeCmux.play(ClaudeTyping.steps("hi", enterAfter: 0), to: target, script: script) == nil
+                     && scripted == 2, "a socket that wants a password hands the reply to AppleScript")
 
         // #210: the surface is the focused one of cmux's key window.
         let identify = #"{"ok":true,"result":{"focused":{"surface_id":"\#(surface)","window_id":"W1"}},"id":"o"}"#
@@ -255,7 +329,12 @@ enum CmuxHostTests {
         fake.reply = { method in
             method == "system.identify" ? identify : #"{"ok":true,"result":{"windows":[{"id":"W1","key":false}]},"id":"o"}"#
         }
-        suite.expect(ClaudeCmux.shown(target) == true, "with no key window, cmux's focus is the one in front")
+        suite.expect(ClaudeCmux.shown(target) == true, "with one window and none key, cmux's focus is the one in front")
+        fake.reply = { method in
+            method == "system.identify" ? identify
+                : #"{"ok":true,"result":{"windows":[{"id":"W1","key":false},{"id":"W2","key":false}]},"id":"o"}"#
+        }
+        suite.expect(ClaudeCmux.shown(target) == nil, "with several and none key, it can't be told")
         fake.reply = { _ in #"{"ok":true,"result":{"focused":{"surface_id":"OTHER","window_id":"W1"}},"id":"o"}"# }
         suite.expect(ClaudeCmux.shown(target) == false, "another surface focused: not shown")
         // A socket that turns the island away, and no AppleScript leave: can't tell.
@@ -290,7 +369,7 @@ enum CmuxHostTests {
         suite.expect(typed.contains("set theTerminal to terminal id \"\(surface)\"")
                      && typed.contains(#"input text "say \"hi\"\\" to theTerminal"#)
                      && typed.contains("delay 0.5")
-                     && typed.contains(#"perform action "text:\\x0d" on theTerminal"#)
+                     && typed.contains(#"if not (perform action "text:\\x0d" on theTerminal) then return "missing""#)
                      && typed.contains(#"perform action "text:\\x03" on theTerminal"#)
                      && typed.contains(#"perform action "text:\\x1b[B\\x1b\\x09" on theTerminal"#)
                      && typed.hasSuffix("return \"sent\""),
