@@ -46,7 +46,7 @@ import {
 import { hidesAutoApproval, presentedSnapshot } from "../sessions/presentation";
 import { isQuiet, mayInterrupt, quietNow, type Attention } from "../sessions/quiet";
 import { permissionQueue } from "../sessions/queue";
-import { MicrophoneStrip, subscribeMicrophone } from "../microphone/Microphone";
+import { microphoneSideSize, MicrophoneStrip, subscribeMicrophone } from "../microphone/Microphone";
 import "../timer/register";
 import "../system/register";
 import "../calendar/register";
@@ -70,6 +70,7 @@ import { startSharedState } from "../sessions/sharedState";
 import { opensBySelf } from "../sessions/opensBySelf";
 
 activityViews.microphone = MicrophoneStrip;
+activitySideSizes.microphone = microphoneSideSize;
 void subscribeMicrophone();
 void subscribeBattery();
 followTrayBattery();
