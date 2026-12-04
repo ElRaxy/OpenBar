@@ -14,7 +14,6 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - A Read, Write or Edit of a file whose path was longer than 80 characters showed the end of the shortened path ("pl…") instead of the file's name, for every agent, on Mac, Windows and Linux.
-
 - The Mac app could freeze, with the island no longer answering clicks, when a session's last reply had a code block, quote, table or rule in it. The last reply's six-line preview in a session's details now shows them without their boxes; the conversation keeps them.
 
 ## [3.12.0] - 2026-12-03
