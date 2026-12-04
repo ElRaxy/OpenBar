@@ -497,6 +497,8 @@ extension ClaudeSessionProvider {
     /// than Droid's tangerine. CodeBuddy the teal its mark's square starts
     /// from, deeper and bluer than Cline's sea green. Command Code the white
     /// its black key turns on the dark island, warmer than a tool's grey.
+    /// Qoder the green of its Q, deeper than Aider's spring green and
+    /// bluer than Grok's moss.
     var tint: Color {
         if let agent { return agent.tint }
         switch self {
@@ -520,6 +522,7 @@ extension ClaudeSessionProvider {
         case .deepseek: return Color(red: 0.30, green: 0.42, blue: 1.0)
         case .codebuddy: return Color(red: 0.20, green: 0.70, blue: 0.66)
         case .commandcode: return Color(red: 0.93, green: 0.93, blue: 0.93)
+        case .qoder: return Color(red: 0.16, green: 0.86, blue: 0.36)
         default: return Color(red: 0.80, green: 0.82, blue: 0.90)
         }
     }

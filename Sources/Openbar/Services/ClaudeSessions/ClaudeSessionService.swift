@@ -215,6 +215,8 @@ final class ClaudeSessionService: ObservableObject {
     private var agentPending: [String: (connection: ClaudeHookServer.Connection, session: String, since: Date)] = [:]
     /// The input of each ZCode question waiting, handed back with the answers.
     private var agentInputs: [String: [String: Any]] = [:]
+    /// The rules each Qoder request waiting suggests, which Always adds (#318).
+    private var agentSuggestions: [String: Any] = [:]
     /// Where each Hermes session runs: its hooks name only its gateway (#244).
     private let hermesPlaces = AgentHermesPlaces()
     /// Which of Qwen Code's events end or carry on its turns (#239). Queue.
@@ -411,6 +413,7 @@ final class ClaudeSessionService: ObservableObject {
             agentPending.values.forEach { $0.connection.finish() }
             agentPending = [:]
             agentInputs = [:]
+            agentSuggestions = [:]
             listeners.values.forEach { $0.finish() }
             listeners = [:]
             hookAgents.prune(now: Date()) { _ in false }
@@ -481,6 +484,7 @@ final class ClaudeSessionService: ObservableObject {
         for key in agentHeld {
             agentPending.removeValue(forKey: key)?.connection.finish()
             agentInputs[key] = nil
+            agentSuggestions[key] = nil
         }
         // The session still waits, now in its terminal's own prompt.
         DiagnosticsLog.info("sessions", "hidden session: \(held.count + agentHeld.count) held ask(s) handed back")
@@ -847,7 +851,7 @@ final class ClaudeSessionService: ObservableObject {
                 // OpenCode's plugin and ZCode's, Qwen Code's, Kiro CLI's and
                 // CodeBuddy's hooks wait for the answer; the other agents ask in their own terminal.
                 let provider = hookAgents.entry(id)?.provider
-                let vibe = provider == .vibe, zcode = provider == .zcode
+                let vibe = provider == .vibe, zcode = provider == .zcode || provider == .qoder
                 let qwen = provider == .qwen || provider == .kiro || provider == .codebuddy
                 let deepseek = provider == .deepseek || provider == .commandcode
                 if vibe || zcode || qwen || deepseek {
@@ -861,6 +865,9 @@ final class ClaudeSessionService: ObservableObject {
                 guard let asked = agentPending[request], asked.session == id,
                       let reply = vibe ? AgentHookMessage.vibeReply(decision, questions: current.questions)
                         : deepseek ? AgentDeepSeek.reply(decision, questions: current.questions)
+                        : provider == .qoder ? AgentQoder.reply(decision, input: agentInputs[request],
+                                                                suggestions: agentSuggestions[request],
+                                                                plan: current.tool == AgentQoder.planTool)
                         : zcode ? AgentHookMessage.zcodeReply(decision, input: agentInputs[request])
                         : provider == .kiro ? AgentKiro.reply(decision)
                         : provider == .codebuddy ? AgentCodeBuddy.reply(decision)
@@ -873,6 +880,7 @@ final class ClaudeSessionService: ObservableObject {
                 }
                 agentPending[request] = nil
                 agentInputs[request] = nil
+                agentSuggestions[request] = nil
                 asked.connection.finish(reply)
                 hookAgents.resolve(id, request: request)
                 landed()
@@ -2232,6 +2240,7 @@ final class ClaudeSessionService: ObservableObject {
             : decoded.provider == .deepseek ? AgentDeepSeek.reply(.allow)
             : decoded.provider == .commandcode ? AgentCommandCode.reply(.allow)
             : decoded.provider == .zcode ? AgentHookMessage.zcodeReply(.allow)
+            : decoded.provider == .qoder ? AgentQoder.reply(.allow)
             : decoded.provider == .qwen ? AgentQwen.reply(.allow)
             : decoded.provider == .kiro ? AgentKiro.reply(.allow)
             : decoded.provider == .codebuddy ? AgentCodeBuddy.reply(.allow) : AgentHookMessage.opencodeReply(.allow) {
@@ -2246,6 +2255,7 @@ final class ClaudeSessionService: ObservableObject {
             agentPending.removeValue(forKey: asked.request)?.connection.finish()
             agentPending[asked.request] = (connection, id, now)
             agentInputs[asked.request] = decoded.input
+            agentSuggestions[asked.request] = decoded.suggestions
         } else {
             connection.finish()
         }
@@ -2357,6 +2367,8 @@ final class ClaudeSessionService: ObservableObject {
                 continue
             }
             if event.provider == .codebuddy, case .model(let model) = kind, hookAgents.entry(event.id)?.model == model { continue }
+            // Qoder names its model with nearly every event: only a change is news (#318).
+            if event.provider == .qoder, case .model(let model) = kind, hookAgents.entry(event.id)?.model == model { continue }
             if event.provider == .kimi, case .client(let client) = kind, hookAgents.entry(event.id)?.client == client {
                 // Kimi tells its client with every event: only a change is news.
                 continue
@@ -2404,6 +2416,7 @@ final class ClaudeSessionService: ObservableObject {
                 for (key, waiting) in agentPending where waiting.session == placed.id && (request == nil || key == request) {
                     agentPending[key] = nil
                     agentInputs[key] = nil
+                    agentSuggestions[key] = nil
                     waiting.connection.finish()
                 }
             }
@@ -2499,6 +2512,7 @@ final class ClaudeSessionService: ObservableObject {
             for (request, waiting) in agentPending where waiting.session == id {
                 agentPending[request] = nil
                 agentInputs[request] = nil
+                agentSuggestions[request] = nil
                 waiting.connection.finish()
                 hookAgents.moveToDialog(id, request: request)
             }
@@ -2532,6 +2546,7 @@ final class ClaudeSessionService: ObservableObject {
             else { continue }
             agentPending[request] = nil
             agentInputs[request] = nil
+            agentSuggestions[request] = nil
             waiting.connection.finish()
             if current { hookAgents.resolve(waiting.session, request: request) }
         }

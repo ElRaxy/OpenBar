@@ -504,6 +504,7 @@ struct NotchClaudeSessionStrings {
         case .deepseek: return agentHintDeepSeek
         case .codebuddy: return agentHintCodeBuddy
         case .commandcode: return agentHintCommandCode
+        case .qoder: return agentHintQoder
         case .claude, .codex, .custom: return ""
         }
     }
@@ -898,6 +899,10 @@ extension NotchClaudeSessionStrings {
 
     var agentHintCommandCode: String {
         "A mod of the island’s own in ~/.commandcode/mods, for cmd, cmd -p and cmd acp. Sessions show what runs and when Command Code waits on you. Allow, Deny and its questions are answered on the island, which holds Command Code’s request until you answer: press Open to answer in Command Code instead. A plan and Command Code’s safety checks are answered in Command Code. Replies go straight into the session. A session already running picks up the mod once it restarts."
+    }
+
+    var agentHintQoder: String {
+        "Hooks in ~/.qoder/settings.json, next to your own, for qodercli and the Qoder IDE. Sessions show what runs and when Qoder waits on you. Allow, Deny, Always, its questions and its plans are answered on the island or in Qoder, whichever comes first, and replies are typed into its terminal. Add ~/.qoder-cn or ~/.qoderwork on the Hooks page for Qoder CN or QoderWork."
     }
 
     var agentHintKiro: String {

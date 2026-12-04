@@ -423,6 +423,10 @@ enum NotchClawdSprite {
             commandcodeLoops.forEach { put($0) }
             put(Stamp(x: 0, y: 0, rows: commandcodeBody))
             arms(pose.arms).forEach { put($0) }
+        case .qoder:
+            put(Stamp(x: 0, y: 0, rows: qoderBody))
+            put(qoderTail)
+            arms(pose.arms).forEach { put($0) }
         }
         put(eyes(pose.eyes, column: 3))
         put(eyes(pose.eyes, column: 9))
@@ -478,6 +482,7 @@ enum NotchClawdSprite {
         case .deepseek: return [(3, true), (4, true), (8, false), (9, false)]
         case .codebuddy: return [(3, true), (4, true), (8, false), (9, false)]
         case .commandcode: return [(3, true), (4, true), (8, false), (9, false)]
+        case .qoder: return [(3, true), (4, true), (7, false), (8, false)]
         }
     }
 
@@ -754,6 +759,19 @@ enum NotchClawdSprite {
         ".cCCCCCCCCCc.",
         "..ccccccccc..",
     ]
+    /// Qoder's figure: the Q of its mark, arched on top, its tail out at
+    /// the bottom right.
+    static let qoderBody = [
+        "..CCCCCCCCC..",
+        ".CCCCCCCCCCC.",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        ".cCCCCCCCCCCC",
+        "..cccccccccc.",
+    ]
+    private static let qoderTail = Stamp(x: 11, y: 7, rows: ["cc", ".c"])
     private static let commandcodeLoops = [Stamp(x: -1, y: -2, rows: ["AA.", "A.A"]),
                                            Stamp(x: 11, y: -2, rows: [".AA", "A.A"])]
     private static let codebuddyEars = [Stamp(x: 1, y: -2, rows: ["C.", "CC"]),
@@ -1361,7 +1379,7 @@ enum NotchClawdSprite {
         case .hermes:
             if letter == "W" { return hermesWing }
         case .vibe, .devin, .antigravity, .grok, .zcode, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider, .amp, .deepseek, .codebuddy,
-             .commandcode:
+             .commandcode, .qoder:
             break
         case .clawd:
             break

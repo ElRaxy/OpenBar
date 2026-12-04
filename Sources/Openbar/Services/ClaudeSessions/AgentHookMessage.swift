@@ -99,6 +99,8 @@ enum AgentHookMessage {
         /// The question or plan a CodeBuddy note says its dialog asks, read
         /// from the session's transcript by the service (#319).
         var dialogTool: String? = nil
+        /// The rules a Qoder permission request suggests, which Always adds (#318).
+        var suggestions: Any? = nil
         let provider: ClaudeSessionProvider
         let pid: Int32
     }
@@ -118,6 +120,7 @@ enum AgentHookMessage {
             || AgentLogParser.contains(data, "\"proxy\"") || AgentLogParser.contains(data, "\"zcode\"")
             || AgentLogParser.contains(data, "\"qwen\"") || AgentLogParser.contains(data, "\"kiro\"")
             || AgentLogParser.contains(data, "\"codebuddy\"") || AgentLogParser.contains(data, "\"commandcode\"")
+            || AgentLogParser.contains(data, "\"qoder\"")
         else { return false }
         guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let name = json[key] as? String, let provider = ClaudeSessionProvider(rawValue: name),
@@ -136,6 +139,8 @@ enum AgentHookMessage {
         if provider == .kiro { return json["hook"] as? String == "PermissionRequest" }
         // So does CodeBuddy Code's: it asks in its dialog only once the hook answered nothing (#319).
         if provider == .codebuddy { return json["hook"] as? String == "PermissionRequest" }
+        // So does Qoder's, whose dialog is up meanwhile, as ZCode's (#318).
+        if provider == .qoder { return json["hook"] as? String == "PermissionRequest" }
         guard provider.reportsThroughPlugin else { return false }
         // DeepSeek Harness's plugin and Command Code's mod hold their questions open too (#321, #324).
         return kind == "listen" || (provider.pluginWaitsForAnswers && kind == "permission")
@@ -183,6 +188,7 @@ enum AgentHookMessage {
         case .kimi: kimi(hook, event, pid: pid, now: now, policy: policy, into: &decoded)
         case .kiro: kiro(hook, event, pid: pid, now: now, policy: policy, into: &decoded)
         case .codebuddy: codebuddy(hook, event, pid: pid, now: now, policy: policy, into: &decoded)
+        case .qoder: qoder(hook, event, pid: pid, now: now, policy: policy, into: &decoded)
         // Cline is read from its own store, never through a hook (#241).
         case .claude, .cline, .goose, .aider: return nil
         }
@@ -757,6 +763,83 @@ enum AgentHookMessage {
             add(.stopped(lastText: policy.previews ? preview(json["last_assistant_message"]) : nil, failed: event == "StopFailure"))
         default: break
         }
+    }
+
+    // MARK: Qoder
+
+    /// Qoder's hooks (docs.qoder.com/cli/hooks-reference), in Claude Code's
+    /// format with Claude Code's tools, from Qoder CLI and the Qoder IDE's
+    /// agent alike. Its permission hook runs while its own dialog is up and
+    /// is held for the island; Qoder stops it when the person answers there.
+    /// A question is a permission for `AskUserQuestion`, answered with its
+    /// input and the answers in it; a plan's, for `ExitPlanMode`, carries
+    /// nothing, so its text comes from the plan file Qoder wrote. A request
+    /// the person turns down or cancels in Qoder brings no tool hook, only
+    /// the turn's `Stop`.
+    private static func qoder(_ hook: String, _ json: [String: Any], pid: Int32, now: Date,
+                              policy: ClaudeContentPolicy, into decoded: inout Decoded) {
+        guard let session = text(json, "session_id") else { return }
+        let cwd = text(json, "cwd")
+        func add(_ kind: AgentHookEvent.Kind) {
+            decoded.events.append(AgentHookEvent(provider: .qoder, sessionID: session, pid: pid, cwd: cwd, date: now, kind: kind))
+        }
+        decoded.transcript = text(json, "transcript_path")
+        let tool = AgentHookTools.name(.qoder, json["tool_name"] as? String ?? "")
+        let input = arguments(json["tool_input"])
+        let call = text(json, "tool_use_id")
+        let asks = tool == AgentQoder.questionTool
+        let plan = tool == AgentQoder.planTool
+        let event = text(json, "hook_event_name") ?? hook
+        switch event {
+        case "SessionStart":
+            add(.started)
+        case "SessionEnd":
+            add(.ended)
+        case "UserPromptSubmit":
+            guard let prompt = json["prompt"] as? String, !prompt.isEmpty else { return }
+            add(.prompt(policy.previews ? preview(prompt) : nil))
+        case "PreToolUse":
+            // A question or a plan is told by its permission request.
+            if asks || plan { break }
+            var use = toolUse(tool, input: input, at: now, policy: policy)
+            if let call { use = ClaudeToolUse(id: call, name: use.name, summary: use.summary, started: now, inputKey: use.inputKey) }
+            add(.toolStarted(use))
+        case "PermissionRequest":
+            let request = UUID().uuidString
+            let questions = asks ? ClaudeQuestion.questions(in: input) ?? [] : []
+            // A question the island can't show is answered in Qoder.
+            if asks && questions.isEmpty { add(.question); break }
+            decoded.permission = (session, request)
+            if asks { decoded.input = input }
+            var shown = input
+            if plan, (shown["plan"] as? String)?.isEmpty ?? true,
+               let text = AgentQoder.planText(transcript: decoded.transcript, now: now) {
+                shown["plan"] = text
+            }
+            let suggestions = json["permission_suggestions"] as? [Any] ?? []
+            if !asks, !plan, !suggestions.isEmpty { decoded.suggestions = suggestions }
+            // Claude Code's tools: the request reads as Claude Code's, whatever the previews.
+            let full = ClaudeToolSummary.permissionDetail(name: tool, input: shown)
+            let content = PermissionContent(full: full, complete: tool != "Bash" || (input["command"] as? String).map { !$0.isEmpty } == true,
+                                            originalLength: full.unicodeScalars.count)
+            add(.heldPermission(ClaudePermission(
+                requestID: request, tool: tool.isEmpty ? "Tool" : tool,
+                summary: questions.first.map { ClaudeToolSummary.clip($0.question) } ?? ClaudeToolSummary.summary(name: tool, input: shown),
+                detail: content.preview, content: content, offersAlways: decoded.suggestions != nil, since: now,
+                inputKey: ClaudeToolSummary.inputKey(name: tool, input: shown), questions: questions,
+                diffs: ClaudeFileDiffs.diffs(tool: tool, input: shown, cwd: cwd))))
+        case "PostToolUse", "PostToolUseFailure":
+            // Its request, if any, was answered already: by the island, or in
+            // Qoder, which then stopped the hook. Another tool running beside
+            // it says nothing of a request still held.
+            if asks || plan { break }
+            add(.toolFinished(id: call, name: tool, inputKey: ClaudeToolSummary.inputKey(name: tool, input: input),
+                              failed: event == "PostToolUseFailure", started: nil))
+        case "Stop", "StopFailure":
+            add(.stopped(lastText: policy.previews ? preview(json["last_assistant_message"]) : nil, failed: event == "StopFailure"))
+        default: break
+        }
+        if let model = text(json, "model") { add(.model(AgentQoder.modelName(model))) }
     }
 
     // MARK: Kiro CLI
@@ -1474,6 +1557,8 @@ enum AgentHookTools {
                  "AskUser": "AskUserQuestion", "ExitSpecMode": "ExitPlanMode"],
         // ZCode's tools take Claude Code's names; its patch tool is an edit, its subagent a task.
         .zcode: ["ApplyPatch": "Edit", "Agent": "Task"],
+        // Qoder's tools take Claude Code's names; its subagent is a task (#318).
+        .qoder: ["Agent": "Task"],
         .devin: ["exec": "Bash", "read": "Read", "write": "Write", "edit": "Edit", "apply_patch": "Edit", "grep": "Grep",
                  "glob": "Glob", "webfetch": "WebFetch", "todo_write": "TodoWrite", "run_subagent": "Task",
                  "notebook_read": "Read", "notebook_edit": "Edit", "exit_plan_mode": "ExitPlanMode"],
