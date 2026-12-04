@@ -113,8 +113,10 @@ export const OpenbarIsland = async ({ client, directory, worktree }) => {
   const known = new Map();
   // A terminal shows one session at a time: the others, done, leave the island until they work again.
   const hidden = new Set();
-  const clip = (text) => (typeof text === "string" ? text.slice(0, LIMIT) : undefined);
-  const clipPatch = (text) => (typeof text === "string" ? text.slice(0, PATCH_LIMIT) : undefined);
+  // Sessions the island just replied to: their prompt is not the person moving the terminal there.
+  const replied = new Set();
+  const clip = (text) => (typeof text === "string" ? cut(text, LIMIT) : undefined);
+  const clipPatch = (text) => (typeof text === "string" ? cut(text, PATCH_LIMIT) : undefined);
   const scalarCount = (text) => {
     let count = 0;
     for (const _ of text) count++;
@@ -261,12 +263,15 @@ export const OpenbarIsland = async ({ client, directory, worktree }) => {
       fresh = !answer;
       const prompt = answer && answer.prompt;
       if (prompt && prompt.session && prompt.text) {
+        replied.add(prompt.session);
         try {
           await client.session.promptAsync({
             path: { id: prompt.session },
             body: { parts: [{ type: "text", text: prompt.text }] },
           });
-        } catch {}
+        } catch {
+          replied.delete(prompt.session);
+        }
         continue;
       }
       await sleep(answer ? 1000 : 5000);
@@ -399,7 +404,7 @@ export const OpenbarIsland = async ({ client, directory, worktree }) => {
       items.length === 1 && items[0] && items[0].questionKey === PLAN_QUESTION ? planText(q.sessionID) : undefined;
     if (plan !== undefined) {
       // The plan shows on the island's plan card: approved, Kilo implements it here; else it keeps refining.
-      const shown = plan.slice(0, PLAN_LIMIT);
+      const shown = cut(plan, PLAN_LIMIT);
       const answer = await send(
         {
           kind: "permission",
@@ -471,6 +476,8 @@ export const OpenbarIsland = async ({ client, directory, worktree }) => {
       roles.set(info.id, info.role);
       if (roles.size > 2000) roles.clear();
     }
+    // A session first heard of after Kilo started (one opened from its history) is introduced too.
+    const fresh = !known.has(session);
     const state = known.get(session) ?? { directory: info.directory ?? directory };
     if (event.type === "session.deleted") {
       known.delete(session);
@@ -481,7 +488,18 @@ export const OpenbarIsland = async ({ client, directory, worktree }) => {
       if (event.type === "session.updated" && named(info)) state.title = clip(info.title);
       known.set(session, state);
       if (known.size > 200) known.delete(known.keys().next().value);
+      if (fresh && event.type !== "session.created" && !hidden.has(session)) introduce(session, state);
     }
+    // A turn that stopped drops what it asked without a word: Kilo forgets an aborted run's permission.
+    const settled =
+      (event.type === "session.status" && p.status && p.status.type === "idle") || event.type === "session.idle";
+    if (settled)
+      for (const [id, pending] of permissionVersions) {
+        if (pending.session !== session) continue;
+        permissionVersions.delete(id);
+        waiting.get(id)?.destroy();
+        post({ kind: "permissionReplied", session, id });
+      }
     if (event.type === "tui.session.select") return focus(session);
     if (hidden.has(session)) {
       // Its prompt brings it back: what it says next belongs to the island again.
@@ -539,7 +557,7 @@ export const OpenbarIsland = async ({ client, directory, worktree }) => {
         if (part.type === "text" && !part.synthetic) {
           const role = roles.get(part.messageID);
           if (role === "user") {
-            focus(session);
+            if (!replied.delete(session)) focus(session);
             return post({ kind: "prompt", session, text: clip(part.text) }, "text:" + part.id);
           }
           if (role === "assistant" && part.time && part.time.end)
@@ -610,12 +628,19 @@ function named(info) {
   return !!info.title && info.titleSource !== "fallback" && !/^New session - /.test(info.title);
 }
 
+// The start of a text, never ending inside a character that takes two UTF-16 units.
+function cut(text, limit) {
+  const out = text.slice(0, limit);
+  const last = out.charCodeAt(out.length - 1);
+  return last >= 0xd800 && last <= 0xdbff ? out.slice(0, -1) : out;
+}
+
 // What a tool works on, without the whole of what it was given.
 function summarize(input) {
   if (!input || typeof input !== "object") return undefined;
   const out = {};
   for (const key of ["command", "filePath", "path", "pattern", "url", "query", "description"]) {
-    if (typeof input[key] === "string") out[key] = input[key].slice(0, 400);
+    if (typeof input[key] === "string") out[key] = cut(input[key], 400);
   }
   return out;
 }

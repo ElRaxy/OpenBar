@@ -460,6 +460,62 @@ it("shows the start of a long plan, with the length of the whole", async () => {
   }
 });
 
+it("never cuts a text inside a character, which would spoil the envelope", async () => {
+  const plugin = await OpenbarIsland({ client: {}, directory: "/fixture" });
+  await plugin.event({
+    event: {
+      type: "message.updated",
+      properties: { sessionID: "ses_1", info: { id: "msg_a", role: "assistant", sessionID: "ses_1" } },
+    },
+  });
+  const text = "a".repeat(3999) + "\u{1F600}";
+  await plugin.event({
+    event: {
+      type: "message.part.updated",
+      properties: { sessionID: "ses_1", part: { id: "p1", type: "text", text, messageID: "msg_a", time: { end: 1 } } },
+    },
+  });
+  await vi.waitFor(() => expect(kinds()).toContain("reply"));
+  expect(of("reply")[0].text).toBe("a".repeat(3999));
+});
+
+it("introduces a session it first hears of later, as one opened from Kilo's history", async () => {
+  process.env.KILO_CLIENT = "vscode";
+  const plugin = await OpenbarIsland({ client: {}, directory: "/fixture" });
+  await plugin.event({ event: status("ses_old", "busy") });
+  await vi.waitFor(() => expect(kinds()).toContain("client"));
+  expect(of("created")[0]).toMatchObject({ session: "ses_old" });
+  expect(of("client")[0]).toMatchObject({ session: "ses_old", client: "vscode" });
+});
+
+it("keeps the session the terminal shows when the island replies to another", async () => {
+  const promptAsync = vi.fn(async () => ({}));
+  const plugin = await OpenbarIsland({ client: { session: { promptAsync } }, directory: "/fixture" });
+  await plugin.event({ event: created("ses_a") });
+  await plugin.event({ event: status("ses_a", "idle") });
+  await plugin.event({ event: created("ses_b") });
+  await plugin.event({ event: status("ses_b", "idle") });
+  await vi.waitFor(() => expect(kinds()).toContain("listen"));
+  answer("listen", { prompt: { session: "ses_a", text: "and the docs" } });
+  await vi.waitFor(() => expect(promptAsync).toHaveBeenCalledTimes(1));
+  await plugin.event({ event: userMessage("ses_a", "msg_r") });
+  await plugin.event({ event: userText("ses_a", "msg_r", "and the docs") });
+  await vi.waitFor(() => expect(kinds()).toContain("prompt"));
+  expect(kinds()).not.toContain("deleted");
+});
+
+it("lets go of a request Kilo dropped when its turn stopped", async () => {
+  const plugin = await OpenbarIsland({ client: {}, directory: "/fixture" });
+  await plugin.event({ event: created("ses_1") });
+  await plugin.event({ event: status("ses_1", "busy") });
+  await plugin.event({ event: bashAsk });
+  await vi.waitFor(() => expect(kinds()).toContain("permission"));
+  const held = sockets.find((s) => s.event.kind === "permission").socket;
+  await plugin.event({ event: status("ses_1", "idle") });
+  expect(held.destroyed).toBe(true);
+  await vi.waitFor(() => expect(of("permissionReplied")[0]).toMatchObject({ session: "ses_1", id: "per_1" }));
+});
+
 it("macOS embeds exactly the same tested Kilo plugin", () => {
   const windows = readFileSync(new URL("../src-tauri/src/sessions/kilo-plugin.js", import.meta.url), "utf8").replaceAll(
     "\r\n",
