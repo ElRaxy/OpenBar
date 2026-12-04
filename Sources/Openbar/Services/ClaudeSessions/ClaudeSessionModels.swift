@@ -976,16 +976,18 @@ enum ClaudeToolSummary {
     /// A one-line reading of a tool call, built only from the fields that say
     /// what it touches.
     static func summary(name: String, input: [String: Any]) -> String? {
-        func text(_ key: String) -> String? {
+        func line(_ key: String) -> String? {
             guard let value = input[key] as? String else { return nil }
             let line = value.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-            return trimmed.isEmpty ? nil : clip(trimmed)
+            return trimmed.isEmpty ? nil : trimmed
         }
+        func text(_ key: String) -> String? { line(key).map(clip) }
         switch name {
         case "Bash": return text("command")
         case "Read", "Edit", "Write", "MultiEdit", "NotebookEdit":
-            return (text("file_path") ?? text("notebook_path")).map { ($0 as NSString).lastPathComponent }
+            // The file's name, taken before a long path is shortened.
+            return (line("file_path") ?? line("notebook_path")).map { clip(($0 as NSString).lastPathComponent) }
         case "Grep", "Glob": return text("pattern")
         case "WebFetch":
             return (input["url"] as? String).flatMap { URL(string: $0)?.host } ?? text("url")

@@ -2544,14 +2544,15 @@ final class ClaudeSessionService: ObservableObject {
     }
 
     /// MiniMax's questions and plan reviews the person closed in its own
-    /// dialog: MiniMax runs no hook for that, its store marks them dismissed (#320).
+    /// dialog: a dismissed question or a skipped plan runs no hook, its
+    /// store says the request no longer waits (#320).
     private func endDismissedMiniMaxWaits(now: Date) {
         for (id, wait) in minimaxWaits {
             guard let entry = hookAgents.entry(id), entry.permission?.requestID == wait.request else {
                 minimaxWaits[id] = nil
                 continue
             }
-            guard AgentMiniMax.dismissed(wait.request, folder: wait.folder) else { continue }
+            guard AgentMiniMax.closed(wait.request, folder: wait.folder) else { continue }
             minimaxWaits[id] = nil
             hookAgents.ingest(AgentHookEvent(provider: .minimax, sessionID: entry.sessionID, pid: entry.pid, cwd: entry.cwd,
                                              date: now, kind: .stopped(lastText: nil, failed: false)), now: now)

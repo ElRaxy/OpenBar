@@ -105,6 +105,13 @@ enum MiniMaxAgentTests {
             if case .toolStarted(let use) = event.kind { return use } else { return nil }
         }.first
         suite.expect(use?.name == "Read" && use?.summary == "a.ts", "a read names its file: \(use as Any)")
+        let write = AgentHookMessage.decode(envelope("PreToolUse", tool("write", [
+            "path": "/Users/a/.minimax/v2/sessions/2026/12/04/18-21-22-020-session_bXZz/artifacts/plan.md", "content": "# Plan",
+        ])), now: now, policy: T.on)
+        let wrote = write?.events.compactMap { event -> ClaudeToolUse? in
+            if case .toolStarted(let use) = event.kind { return use } else { return nil }
+        }.first
+        suite.expect(wrote?.name == "Write" && wrote?.summary == "plan.md", "a write names its file: \(wrote as Any)")
         send(tracker, "SessionEnd", ["reason": "exit"])
         suite.expect(T.snapshot(tracker).sessions.isEmpty, "SessionEnd takes it off")
         // MiniMax runs no SessionEnd when the person quits: the session goes with its process.
@@ -288,15 +295,17 @@ enum MiniMaxAgentTests {
             CREATE TABLE questionnaire_requests (request_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, status TEXT NOT NULL);
             INSERT INTO questionnaire_requests VALUES ('ask_a04189be0bb0b38656de9c4d', 'mvs_1', 'dismissed');
             INSERT INTO questionnaire_requests VALUES ('ask_ef71f698d680e60567fc80a1', 'mvs_1', 'answered');
+            INSERT INTO questionnaire_requests VALUES ('ask_5fa3eae49e8413a670cd2ff6', 'mvs_1', 'pending');
             """]
         try? process.run()
         process.waitUntilExit()
-        suite.expect(AgentMiniMax.dismissed("ask_a04189be0bb0b38656de9c4d", folder: folder)
-                     && !AgentMiniMax.dismissed("ask_ef71f698d680e60567fc80a1", folder: folder)
-                     && !AgentMiniMax.dismissed("ask_ffff", folder: folder)
-                     && !AgentMiniMax.dismissed("ask_' OR 1=1 --", folder: folder)
-                     && !AgentMiniMax.dismissed("ask_a04189be0bb0b38656de9c4d", folder: folder.appending(path: "none")),
-                     "a dismissed request reads as one; nothing else does")
+        suite.expect(AgentMiniMax.closed("ask_a04189be0bb0b38656de9c4d", folder: folder)
+                     && AgentMiniMax.closed("ask_ef71f698d680e60567fc80a1", folder: folder)
+                     && !AgentMiniMax.closed("ask_5fa3eae49e8413a670cd2ff6", folder: folder)
+                     && !AgentMiniMax.closed("ask_ffff", folder: folder)
+                     && !AgentMiniMax.closed("ask_' OR 1=1 --", folder: folder)
+                     && !AgentMiniMax.closed("ask_a04189be0bb0b38656de9c4d", folder: folder.appending(path: "none")),
+                     "a dismissed question or a skipped plan is closed; a pending one, an unknown one or none isn't")
     }
 
     // MARK: Installer

@@ -333,10 +333,11 @@ enum AgentMiniMax {
         folder.appending(path: "v2/sqlite/runtime-state.sqlite")
     }
 
-    /// Whether the person closed MiniMax's question or plan review without
-    /// answering it: MiniMax runs no hook for that, its store marks the
-    /// request dismissed. Only that request's status is read.
-    static func dismissed(_ request: String, folder: URL) -> Bool {
+    /// Whether MiniMax no longer waits on its question or plan review: the
+    /// person answered, skipped or dismissed it in MiniMax. A dismissed
+    /// question and a skipped plan run no hook, so only its store tells;
+    /// anything but `pending` there is closed. Only that request's status is read.
+    static func closed(_ request: String, folder: URL) -> Bool {
         guard isRequestID(request) else { return false }
         let path = store(folder: folder).path
         guard FileManager.default.fileExists(atPath: path) else { return false }
@@ -349,7 +350,7 @@ enum AgentMiniMax {
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else { return false }
         defer { sqlite3_finalize(stmt) }
         guard sqlite3_step(stmt) == SQLITE_ROW, let raw = sqlite3_column_text(stmt, 0) else { return false }
-        return String(cString: raw) == "dismissed"
+        return String(cString: raw) != "pending"
     }
 }
 
