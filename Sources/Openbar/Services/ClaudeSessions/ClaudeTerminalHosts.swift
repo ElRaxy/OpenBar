@@ -253,7 +253,7 @@ enum ClaudeTyping {
     /// Return and Ctrl-C, as Grok CLI's prompt wants them (#243).
     static func takesKeys(_ host: ClaudeSessionHost) -> Bool {
         switch host {
-        case .terminal, .iterm, .tmux, .zellij, .herdr, .wezterm, .alacritty: return true
+        case .terminal, .iterm, .tmux, .zellij, .herdr, .wezterm, .alacritty, .warp: return true
         case .kitty(_, let socket): return socket != nil
         // The JetBrains bridge types keys as they are (#329).
         case .jetbrains(_, let ide): return ide.map { ClaudeJetBrains.listening(ide: $0) } ?? false

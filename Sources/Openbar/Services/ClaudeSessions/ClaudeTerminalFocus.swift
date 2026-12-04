@@ -8,7 +8,7 @@ import Foundation
 /// Whether the person is looking at a session in its own terminal: its app in
 /// front, that app's window on screen, and in it the very tab or pane the
 /// session runs in (#210). The waiting sound keeps quiet only then. A terminal
-/// that can't say which tab is in front (editors, Warp, any other app) never
+/// that can't say which tab is in front (editors, any other app) never
 /// counts as showing it, so the sound plays as it did before.
 enum ClaudeTerminalFocus {
     enum State: Equatable {
@@ -62,6 +62,13 @@ enum ClaudeTerminalFocus {
         case .alacritty(let tty):
             // Alacritty's window is found by its title for a moment (#326).
             switch ClaudeAlacritty.shown(pid: pid, tty: tty) {
+            case true?: return .shown
+            case false?: return .hidden
+            case nil: return .unknown
+            }
+        case .warp(let pane):
+            // Warp's focused window is found by a mark in its title (#325).
+            switch ClaudeWarp.shown(pane, pid: pid) {
             case true?: return .shown
             case false?: return .hidden
             case nil: return .unknown

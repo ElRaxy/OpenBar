@@ -3219,6 +3219,8 @@ impl Service {
                 self.acknowledge(session);
                 None
             }
+            // Nothing was typed into a tab that couldn't be told apart, and the island says why (#325).
+            Err(hosts::DeliveryError::Unsure(doubt)) => Some(doubt.code()),
             Err(_) => Some("unreachable"),
         }
     }
@@ -3976,6 +3978,7 @@ fn host_kind(host: &hosts::Host) -> HostKind {
         hosts::Host::Herdr { .. } => HostKind::Herdr,
         hosts::Host::Kitty { .. } => HostKind::Kitty,
         hosts::Host::Alacritty { .. } => HostKind::Alacritty,
+        hosts::Host::Warp { .. } => HostKind::Warp,
         hosts::Host::App { .. } => HostKind::App,
         hosts::Host::Unknown => HostKind::Unknown,
     }

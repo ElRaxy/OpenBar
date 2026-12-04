@@ -407,6 +407,60 @@ pub fn alacritty_shown(pid: u32, pids: &[u32]) -> Option<bool> {
     Some(window == front.0 as isize)
 }
 
+/// Warp's window showing the pane of claude process `pid` (#325), among the
+/// windows of the processes above it. One Warp process owns every window and
+/// a window's title is its focused pane's, so the pane's console is named
+/// with a mark for a moment (ConPTY passes it on to Warp): the one window
+/// bearing it shows the pane in front, and the console gets its title back.
+/// None when no window bears it (the pane isn't in front in any) or several do.
+pub fn warp_window(pid: u32, pids: &[u32]) -> Option<isize> {
+    let mark = super::warp::mark();
+    let old = run_helper(
+        pid,
+        Action::Title {
+            title: mark.clone(),
+        },
+    )
+    .ok()?;
+    let deadline = Instant::now() + Duration::from_millis(800);
+    let found = loop {
+        let windows = host_windows(pids);
+        if windows
+            .iter()
+            .filter(|(_, title)| title.trim() == mark)
+            .count()
+            > 1
+        {
+            break None;
+        }
+        if let Some(window) = super::only_titled(&windows, &mark) {
+            break Some(window);
+        }
+        if Instant::now() > deadline {
+            break None;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let _ = run_helper(pid, Action::Title { title: old });
+    found
+}
+
+/// Whether the session's Warp pane is the one in front (#210): Warp's window
+/// in front shows it.
+pub fn warp_shown(pid: u32, pids: &[u32]) -> Option<bool> {
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    let front = unsafe { GetForegroundWindow() };
+    if front.0.is_null() || unsafe { IsIconic(front) }.as_bool() {
+        return Some(false);
+    }
+    let mut owner = 0;
+    unsafe { GetWindowThreadProcessId(front, Some(&mut owner)) };
+    if !pids.contains(&owner) {
+        return Some(false);
+    }
+    Some(warp_window(pid, pids) == Some(front.0 as isize))
+}
+
 /// Title fallback is confined to candidate hosts, never an arbitrary browser
 /// or the island's own session title. Ambiguous titles are left alone.
 pub fn raise_session_window(pids: &[u32], title: &str) -> bool {

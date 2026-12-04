@@ -495,13 +495,13 @@ pub fn runs_command(_pid: u32) -> bool {
 }
 
 /// Terminals whose screen the island reads: on Windows its console (in
-/// Windows Terminal, the console host or Alacritty) and WezTerm; on Linux
+/// Windows Terminal, the console host, Alacritty or Warp) and WezTerm; on Linux
 /// tmux, WezTerm and kitty.
 pub fn reads_screen(host: &crate::hosts::Host) -> bool {
     use crate::hosts::Host;
     match host {
         Host::WindowsTerminal { .. } | Host::Conhost => cfg!(windows),
-        Host::Alacritty { .. } => cfg!(windows),
+        Host::Alacritty { .. } | Host::Warp { .. } => cfg!(windows),
         Host::Wezterm { .. } => cfg!(any(windows, target_os = "linux")),
         Host::Tmux { .. } | Host::Kitty { .. } => cfg!(target_os = "linux"),
         _ => false,
@@ -545,9 +545,10 @@ pub fn screen(pid: u32, located: &crate::hosts::Located) -> Option<Vec<String>> 
             pane,
             socket,
         } => crate::hosts::wezterm::text(*gui_pid, *pane, socket).map(|t| tail(&t)),
-        Host::WindowsTerminal { .. } | Host::Conhost | Host::Alacritty { .. } => {
-            crate::hosts::console::screen_of(pid, 40).map(|s| s.lines)
-        }
+        Host::WindowsTerminal { .. }
+        | Host::Conhost
+        | Host::Alacritty { .. }
+        | Host::Warp { .. } => crate::hosts::console::screen_of(pid, 40).map(|s| s.lines),
         _ => None,
     }
 }

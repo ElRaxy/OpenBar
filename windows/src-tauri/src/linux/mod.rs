@@ -52,6 +52,7 @@ pub mod testbus;
 pub mod tmux;
 pub mod toggles;
 pub mod voice;
+pub mod warp;
 pub mod wezterm;
 pub mod wl_clipboard;
 pub mod wm;

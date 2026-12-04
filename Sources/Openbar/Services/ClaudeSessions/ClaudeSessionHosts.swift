@@ -89,6 +89,10 @@ enum ClaudeSessionHosts {
         case terminal?: return tty.map { .terminal(tty: $0) } ?? .app(terminal)
         case ClaudeTerminalApps.iterm?: return tty.map { .iterm(tty: $0) } ?? .app(ClaudeTerminalApps.iterm)
         case ClaudeTerminalApps.ghostty?: return tty.map { .ghostty(tty: $0) } ?? .app(ClaudeTerminalApps.ghostty)
+        // Warp names the pane in its focus link (#325); an older Warp sets none.
+        case let app? where ClaudeWarp.isWarp(app):
+            let warp = bundle.flatMap { ClaudeWarp.isWarp($0) ? $0 : nil } ?? app
+            return ClaudeWarpPane(environment: environment, tty: tty, bundle: warp).map { .warp($0) } ?? .app(warp)
         case ClaudeTerminalApps.wezterm?:
             guard let pane = environment["WEZTERM_PANE"].flatMap(Int.init) else { return .app(ClaudeTerminalApps.wezterm) }
             return .wezterm(pane: pane, socket: environment["WEZTERM_UNIX_SOCKET"].flatMap { $0.isEmpty ? nil : $0 })
@@ -161,6 +165,7 @@ enum ClaudeSessionHosts {
         "ZELLIJ", "ZELLIJ_SESSION_NAME", "ZELLIJ_PANE_ID",
         "HERDR_ENV", "HERDR_PANE_ID", "HERDR_SOCKET_PATH", "HERDR_SESSION",
         "WEZTERM_PANE", "WEZTERM_UNIX_SOCKET", "KITTY_WINDOW_ID", "KITTY_LISTEN_ON", ClaudeAlacritty.windowVariable,
+        ClaudeWarp.focusVariable, ClaudeWarp.sessionVariable,
     ]
 
     /// The given variables of the environment a process of this user started with.

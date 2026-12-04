@@ -36,8 +36,18 @@ const PASTE_READ: Duration = Duration::from_millis(250);
 static PREVIOUS: AtomicIsize = AtomicIsize::new(0);
 
 /// One reply or key at a time: two at once would take the keyboard from each
-/// other, and a paste could land in the other's window.
+/// other, and a paste could land in the other's window. Warp takes the same
+/// turn (#325).
 static TYPING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// The typing turn, held while a reply or a key is typed anywhere.
+pub(super) fn turn() -> std::sync::MutexGuard<'static, ()> {
+    TYPING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// What else must hold before every step, besides the window having the
+/// keyboard: Warp's window still bearing the session's mark (#325).
+pub(super) type Also<'a> = Option<&'a dyn Fn(&RustConnection, Window) -> bool>;
 
 pub fn remember_previous(window: isize) {
     PREVIOUS.store(window, Ordering::SeqCst);
@@ -60,13 +70,13 @@ pub fn belongs(owner: Option<u32>, ancestors: &[u32]) -> bool {
     owner.is_some_and(|pid| ancestors.contains(&pid))
 }
 
-fn connect() -> Option<(RustConnection, Window)> {
+pub(super) fn connect() -> Option<(RustConnection, Window)> {
     let (connection, screen) = RustConnection::connect(None).ok()?;
     let root = connection.setup().roots.get(screen)?.root;
     Some((connection, root))
 }
 
-fn owner_of(connection: &RustConnection, window: Window) -> Option<u32> {
+pub(super) fn owner_of(connection: &RustConnection, window: Window) -> Option<u32> {
     connection
         .get_window_attributes(window)
         .ok()?
@@ -112,7 +122,7 @@ fn has_keyboard(connection: &RustConnection, root: Window, window: Window) -> bo
     false
 }
 
-fn front(connection: &RustConnection, root: Window) -> Option<Window> {
+pub(super) fn front(connection: &RustConnection, root: Window) -> Option<Window> {
     x11::active_window(
         connection,
         root,
@@ -128,7 +138,7 @@ pub fn focused(window: u32) -> Option<bool> {
 
 /// Brings the window forward and waits until the window manager says it is
 /// and the keyboard is in it.
-fn bring_forward(connection: &RustConnection, root: Window, window: Window) -> bool {
+pub(super) fn bring_forward(connection: &RustConnection, root: Window, window: Window) -> bool {
     let Some(active) = x11::atom(connection, "_NET_ACTIVE_WINDOW") else {
         return false;
     };
@@ -231,6 +241,7 @@ struct Keyboard<'a> {
     connection: &'a RustConnection,
     root: Window,
     window: Window,
+    also: Also<'a>,
 }
 
 impl Typist for Keyboard<'_> {
@@ -258,6 +269,9 @@ impl Typist for Keyboard<'_> {
     fn in_front(&mut self) -> bool {
         front(self.connection, self.root) == Some(self.window)
             && has_keyboard(self.connection, self.root, self.window)
+            && self
+                .also
+                .is_none_or(|also| also(self.connection, self.window))
     }
 }
 
@@ -273,13 +287,14 @@ fn payload_of(content: crate::clipboard::history::Content) -> Payload {
 
 /// Does `work` with the window in front and its keyboard, then gives the
 /// keyboard back to the window the person was in: the one the island took it
-/// from if it had it, else the one in front before.
-fn in_window<T>(
+/// from if it had it, else the one in front before. The caller holds the
+/// typing turn.
+fn in_window_now<T>(
     window: u32,
     ancestors: &[u32],
+    also: Also<'_>,
     work: impl FnOnce(&mut Keyboard<'_>) -> Result<T, ()>,
 ) -> Result<T, ()> {
-    let _one_at_a_time = TYPING.lock().unwrap_or_else(|e| e.into_inner());
     let (connection, root) = connect().ok_or(())?;
     if !belongs(owner_of(&connection, window), ancestors) {
         return Err(());
@@ -292,6 +307,7 @@ fn in_window<T>(
             connection: &connection,
             root,
             window,
+            also,
         })
     } else {
         Err(())
@@ -310,9 +326,22 @@ fn in_window<T>(
 /// clipboard and the keyboard as they were. A clipboard that held nothing is
 /// emptied again.
 pub fn send(window: u32, ancestors: &[u32], text: &str, images: &[String]) -> Result<(), ()> {
+    let _one_at_a_time = turn();
+    send_now(window, ancestors, None, text, images)
+}
+
+/// `send` for one who already holds the typing turn, with `also` asked
+/// before every step too (Warp, #325).
+pub(super) fn send_now(
+    window: u32,
+    ancestors: &[u32],
+    also: Also<'_>,
+    text: &str,
+    images: &[String],
+) -> Result<(), ()> {
     let saved = native::read(true);
     let was_empty = saved.is_none() && native::empty() == Some(true);
-    in_window(window, ancestors, |keyboard| {
+    in_window_now(window, ancestors, also, |keyboard| {
         let result = play(&wezterm::steps(text, images), keyboard);
         match saved {
             Some(content) => {
@@ -345,7 +374,18 @@ pub fn keysyms(key: crate::hosts::Key) -> Vec<u32> {
 
 /// Presses one key in the window, the way a reply is typed (#243, #244).
 pub fn press(window: u32, ancestors: &[u32], key: crate::hosts::Key) -> Result<(), ()> {
-    in_window(window, ancestors, |keyboard| {
+    let _one_at_a_time = turn();
+    press_now(window, ancestors, None, key)
+}
+
+/// `press` for one who already holds the typing turn, with `also` asked too.
+pub(super) fn press_now(
+    window: u32,
+    ancestors: &[u32],
+    also: Also<'_>,
+    key: crate::hosts::Key,
+) -> Result<(), ()> {
+    in_window_now(window, ancestors, also, |keyboard| {
         if keyboard.in_front() && chord(keyboard.connection, keyboard.root, &keysyms(key)) {
             Ok(())
         } else {

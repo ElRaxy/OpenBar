@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 
-use super::{alacritty, kitty, process, tmux};
+use super::{alacritty, kitty, process, tmux, warp};
 use crate::hosts::process::Entry;
 use crate::hosts::{DeliveryError, Host, Located, wezterm, wezterm_host};
 
@@ -159,6 +159,14 @@ fn locate_with(pid: u32, tmux_program: &str, kitten_program: &str) -> Option<Loc
     {
         located.host = Host::Alacritty { window };
     }
+    // Warp is reached by the pane its focus link names, while it shows its
+    // windows on X11 (#325).
+    if let Some(host) = crate::hosts::warp_host(&located, &chain, pid)
+        && let Host::Warp { app_pid, .. } = &host
+        && warp::on_x11(*app_pid)
+    {
+        located.host = host;
+    }
     // A pane of zellij wins over the terminal around it, once its server runs the session.
     if let Some(host) = crate::hosts::zellij_host(
         &chain,
@@ -265,6 +273,9 @@ pub fn deliver(
         }
         Host::Alacritty { window } => alacritty::send(*window, &located.ancestors, text, images)
             .map_err(|_| DeliveryError::Unreachable),
+        Host::Warp { focus, app_pid } => {
+            warp::send(pid, *app_pid, focus, &located.ancestors, text, images)
+        }
         _ => Err(DeliveryError::Unreachable),
     }
 }
@@ -283,6 +294,13 @@ pub fn interrupt(pid: u32, located: &Located) -> Result<(), DeliveryError> {
             alacritty::press(*window, &located.ancestors, crate::hosts::Key::Interrupt)
                 .map_err(|_| DeliveryError::Unreachable)
         }
+        Host::Warp { focus, app_pid } => warp::press(
+            pid,
+            *app_pid,
+            focus,
+            &located.ancestors,
+            crate::hosts::Key::Interrupt,
+        ),
         _ => Err(DeliveryError::Unreachable),
     }
 }
@@ -302,6 +320,7 @@ pub fn keys(pid: u32, located: &Located, key: crate::hosts::Key) -> Result<(), D
             .map_err(|_| DeliveryError::Unreachable),
         Host::Alacritty { window } => alacritty::press(*window, &located.ancestors, key)
             .map_err(|_| DeliveryError::Unreachable),
+        Host::Warp { focus, app_pid } => warp::press(pid, *app_pid, focus, &located.ancestors, key),
         _ => Err(DeliveryError::Unreachable),
     }
 }
@@ -340,6 +359,11 @@ pub fn focus(pid: u32, located: &Located, cwd: &str) -> bool {
         }
         // The exact window, not the first one of the program.
         Host::Alacritty { window } => alacritty::focus(*window),
+        // Warp shows the pane's tab in its window, which comes forward (#325).
+        Host::Warp { focus, app_pid } => {
+            warp::focus(pid, *app_pid, focus, &located.ancestors)
+                || super::x11::raise(&located.ancestors, cwd)
+        }
         _ => false,
     }
 }
@@ -352,6 +376,7 @@ pub fn shown(pid: u32, located: &Located) -> Option<bool> {
     match &located.host {
         Host::Kitty { window, listen } => kitty::focused(listen, *window, pid),
         Host::Alacritty { window } => alacritty::focused(*window),
+        Host::Warp { app_pid, .. } => warp::shown(pid, *app_pid),
         Host::Tmux { socket, pane } => {
             let client = match tmux::shown(socket, pane, process::terminal_of(pid).as_deref())? {
                 Ok(client) => client,
@@ -361,6 +386,7 @@ pub fn shown(pid: u32, located: &Located) -> Option<bool> {
             match &outer.host {
                 Host::Kitty { .. }
                 | Host::Alacritty { .. }
+                | Host::Warp { .. }
                 | Host::Wezterm { .. }
                 | Host::Tmux { .. }
                 | Host::Zellij { .. }

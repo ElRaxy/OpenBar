@@ -335,6 +335,7 @@ if (( TEST )); then
         Sources/Openbar/Services/ClaudeSessions/ClaudeHerdr.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeTerminalFocus.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeAlacritty.swift
+        Sources/Openbar/Services/ClaudeSessions/ClaudeWarp.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeBackgroundSessions.swift
         Sources/Openbar/Services/ClaudeSessions/SessionWorktrees.swift
         Sources/Openbar/Services/ClaudeSessions/RecentSessions.swift
