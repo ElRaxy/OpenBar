@@ -1080,7 +1080,7 @@
   "windows.settings.sessions.trayOpensPanelCaption": "Nur wenn du auf dem Schreibtisch oder in Openbar bist, wie bei der Insel. Sonst pulsiert das Symbol und die Anfrage wartet.",
   "windows.sessions.replyJetBrainsBridge": "Installiere die JetBrains-Brücke, um zu antworten",
   "windows.sessions.replyWarpMultiplexer": "Antworten erreichen Warp, wenn die Sitzung in tmux oder zellij läuft",
-  "windows.sessions.warpNotShown": "Warp hat den Tab dieser Sitzung nicht nach vorn geholt, daher wurde nichts eingegeben",
+  "windows.sessions.warpNotShown": "Es ließ sich nicht feststellen, dass der Warp-Tab dieser Sitzung vorn ist, daher wurde nichts eingegeben",
   "windows.sessions.warpSeveral": "Mehr als ein Warp-Tab sah nach dieser Sitzung aus, daher wurde nichts eingegeben",
   "windows.sessions.warpTaken": "In ihrem Warp-Tab läuft etwas anderes vor dieser Sitzung, daher wurde nichts eingegeben",
   "windows.sessions.openBridgeSettings": "Einstellungen öffnen",

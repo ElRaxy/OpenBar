@@ -1080,7 +1080,7 @@
   "windows.settings.sessions.trayOpensPanelCaption": "Лише коли ви на робочому столі або в Openbar, як і острів. Інакше значок пульсує, а запит чекає.",
   "windows.sessions.replyJetBrainsBridge": "Установіть міст JetBrains, щоб відповідати",
   "windows.sessions.replyWarpMultiplexer": "Відповіді доходять до Warp, коли сесія працює всередині tmux або zellij",
-  "windows.sessions.warpNotShown": "Warp не вивів вкладку цієї сесії наперед, тому нічого не введено",
+  "windows.sessions.warpNotShown": "Не вдалося переконатися, що вкладка Warp цієї сесії попереду, тому нічого не введено",
   "windows.sessions.warpSeveral": "Цій сесії відповідала не одна вкладка Warp, тому нічого не введено",
   "windows.sessions.warpTaken": "У вкладці Warp цієї сесії попереду працює інша програма, тому нічого не введено",
   "windows.sessions.openBridgeSettings": "Відкрити налаштування",

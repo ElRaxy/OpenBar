@@ -21,12 +21,9 @@ pub const FOCUS: &str = "WARP_FOCUS_URL";
 pub const SESSION: &str = "WARP_TERMINAL_SESSION_UUID";
 pub const VARIABLES: [&str; 2] = [FOCUS, SESSION];
 
-/// Warp's program names (lower case, without ".exe").
+/// Warp's program names (lower case, without ".exe"), as Warp Stable ships them.
 pub fn is_warp(stem: &str) -> bool {
-    matches!(
-        stem,
-        "warp" | "warp-terminal" | "warp-preview" | "warp-terminal-preview"
-    )
+    matches!(stem, "warp" | "warp-terminal")
 }
 
 /// The pane's focus link, when it is one: `warp…://session/<32 lower-case hex
@@ -173,7 +170,7 @@ mod tests {
 
     #[test]
     fn warp_is_told_by_its_program() {
-        assert!(is_warp("warp") && is_warp("warp-terminal") && is_warp("warp-preview"));
+        assert!(is_warp("warp") && is_warp("warp-terminal"));
         assert!(!is_warp("warpd") && !is_warp("wezterm-gui"));
     }
 

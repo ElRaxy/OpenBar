@@ -85,9 +85,10 @@ enum WarpHostTests {
                      && ClaudeWarp.match(mark, titles: [mark, mark], focused: 0) == .several
                      && ClaudeWarp.match(mark, titles: [mark], focused: nil) == .elsewhere,
                      "the focused window alone bearing the mark counts")
-        suite.expect(ClaudeWarp.inForeground(group: 4321, terminalGroup: 4321)
-                     && !ClaudeWarp.inForeground(group: 4321, terminalGroup: 4000)
-                     && !ClaudeWarp.inForeground(group: 0, terminalGroup: 0),
+        suite.expect(ClaudeWarp.inForeground(group: 4321, terminalGroup: 4321) == true
+                     && ClaudeWarp.inForeground(group: 4321, terminalGroup: 4000) == false
+                     && ClaudeWarp.inForeground(group: 0, terminalGroup: 0) == nil
+                     && ClaudeWarp.inForeground(pid: getpid()) != nil,
                      "a session another program stands in front of in its tab is not typed into")
 
         // What the island says.
@@ -103,7 +104,7 @@ enum WarpHostTests {
         suite.expect(several == .unsure(ClaudeTabDoubt(reason: .several, terminal: "Warp"))
                      && says(several) == "More than one Warp tab looked like this session’s, so nothing was typed"
                      && says(ClaudeWarp.doubt(.taken))?.hasPrefix("Something else runs") == true
-                     && says(ClaudeWarp.doubt(.notShown)) == "Warp didn’t bring this session’s tab forward, so nothing was typed",
+                     && says(ClaudeWarp.doubt(.notShown)) == "Couldn’t tell that this session’s Warp tab is in front, so nothing was typed",
                      "a reply that typed nothing says why")
     }
 }

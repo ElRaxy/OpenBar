@@ -32,13 +32,10 @@ fn groups(text: &str) -> Option<(i64, i64)> {
 
 /// Whether the process runs in front on its terminal: its group is the one
 /// the terminal reads for. A session suspended while another program runs in
-/// its tab is not (#325).
-pub fn in_foreground(pid: u32) -> bool {
-    std::fs::read_to_string(proc(pid, "stat"))
-        .ok()
-        .as_deref()
-        .and_then(groups)
-        .is_some_and(|(group, front)| group > 0 && group == front)
+/// its tab is not (#325). None when that can't be read.
+pub fn in_foreground(pid: u32) -> Option<bool> {
+    let (group, front) = groups(&std::fs::read_to_string(proc(pid, "stat")).ok()?)?;
+    (group > 0 && front > 0).then_some(group == front)
 }
 
 fn stat(pid: u32) -> Option<(char, u32, u64)> {

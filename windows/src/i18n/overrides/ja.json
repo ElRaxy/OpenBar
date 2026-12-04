@@ -1080,7 +1080,7 @@
   "windows.settings.sessions.trayOpensPanelCaption": "島と同じく、デスクトップか Openbar を表示しているときだけ開きます。それ以外はアイコンが点滅し、リクエストは待機します。",
   "windows.sessions.replyJetBrainsBridge": "返信するには JetBrains ブリッジをインストールしてください",
   "windows.sessions.replyWarpMultiplexer": "セッションが tmux か zellij の中で動いていれば、返信は Warp に届きます",
-  "windows.sessions.warpNotShown": "Warp がこのセッションのタブを前面に出さなかったため、何も入力していません",
+  "windows.sessions.warpNotShown": "このセッションの Warp タブが前面にあると確かめられなかったため、何も入力していません",
   "windows.sessions.warpSeveral": "このセッションらしい Warp のタブが複数あったため、何も入力していません",
   "windows.sessions.warpTaken": "このセッションの Warp タブでは別のプログラムが前面で動いているため、何も入力していません",
   "windows.sessions.openBridgeSettings": "設定を開く",

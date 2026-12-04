@@ -995,7 +995,7 @@ extension NotchClaudeSessionStrings {
     /// Why a reply typed nothing into a tab the island had to find for itself.
     func unsure(_ doubt: ClaudeTabDoubt) -> String {
         switch doubt.reason {
-        case .notShown: return "\(doubt.terminal) didn’t bring this session’s tab forward, so nothing was typed"
+        case .notShown: return "Couldn’t tell that this session’s \(doubt.terminal) tab is in front, so nothing was typed"
         case .several: return "More than one \(doubt.terminal) tab looked like this session’s, so nothing was typed"
         case .taken: return "Something else runs in front of this session in its \(doubt.terminal) tab, so nothing was typed"
         }

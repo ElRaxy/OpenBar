@@ -1080,7 +1080,7 @@
   "windows.settings.sessions.trayOpensPanelCaption": "Len keď ste na ploche alebo v Openbar, ako to robí ostrov. Inak ikona pulzuje a žiadosť počká.",
   "windows.sessions.replyJetBrainsBridge": "Na odpovedanie nainštalujte most JetBrains",
   "windows.sessions.replyWarpMultiplexer": "Odpovede sa do Warpu dostanú, keď relácia beží v tmux alebo zellij",
-  "windows.sessions.warpNotShown": "Warp nepreniesol kartu tejto relácie dopredu, preto sa nič nenapísalo",
+  "windows.sessions.warpNotShown": "Nedalo sa overiť, že karta Warpu tejto relácie je vpredu, preto sa nič nenapísalo",
   "windows.sessions.warpSeveral": "Tejto relácii zodpovedala viac ako jedna karta Warpu, preto sa nič nenapísalo",
   "windows.sessions.warpTaken": "V karte Warpu tejto relácie beží vpredu iný program, preto sa nič nenapísalo",
   "windows.sessions.openBridgeSettings": "Otvoriť nastavenia",

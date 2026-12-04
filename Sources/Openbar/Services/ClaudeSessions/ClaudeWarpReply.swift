@@ -58,10 +58,17 @@ extension ClaudeWarp {
     /// Types the steps into the session's pane, then puts the title, the
     /// clipboard and the app that was in front back.
     static func send(_ steps: [ClaudeTypingStep], to pane: ClaudeWarpPane, pid: Int32) -> ClaudeReplyFailure? {
+        // The island stays open through Warp coming forward, to say why if nothing is typed.
+        beginReply()
+        defer { endReply() }
         ClaudeAlacritty.typing.lock()
         defer { ClaudeAlacritty.typing.unlock() }
         guard AXIsProcessTrusted(), let app = runningApp(for: pane, pid: pid) else { return .unreachable }
-        guard inForeground(pid: pid) else { return doubt(.taken) }
+        switch inForeground(pid: pid) {
+        case true?: break
+        case false?: return doubt(.taken)
+        case nil: return .unreachable
+        }
         let previous = NSWorkspace.shared.frontmostApplication
         defer {
             if let previous, previous.processIdentifier != app.processIdentifier, !previous.isTerminated {

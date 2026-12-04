@@ -351,8 +351,9 @@ split in two, a mark written to the other pane never reaches it.
 
 Nothing is typed, and the reply field says why, when:
 
-- Warp didn't bring the tab forward, or no Warp window bears the mark ("Warp
-  didn't bring this session's tab forward, so nothing was typed"),
+- Warp didn't bring the tab forward, or no Warp window bears the mark
+  ("Couldn't tell that this session's Warp tab is in front, so nothing was
+  typed"),
 - more than one window bears it ("More than one Warp tab looked like this
   session's"), checked again a moment after it first shows,
 - the session isn't what its tab runs in front: a session suspended
@@ -438,7 +439,8 @@ start's "Skip" and "Skip for now"):
   reach a session there only inside tmux or zellij, which the reply field
   says.
 - A tab given its own name in Warp keeps that name over the terminal's
-  title, so the mark doesn't show and nothing is typed.
+  title, so the mark doesn't show and nothing is typed (checked with a
+  launch configuration's `title:`); Open still lands on it.
 - Native Wayland on Linux (above). Warp Control (`warpctrl`) isn't used: it
   needs Scripting turned on and can't tell which tab holds a session.
 

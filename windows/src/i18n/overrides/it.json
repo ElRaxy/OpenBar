@@ -1080,7 +1080,7 @@
   "windows.settings.sessions.trayOpensPanelCaption": "Solo quando sei sul desktop o in Openbar, come fa l’isola. Altrimenti l’icona pulsa e la richiesta aspetta.",
   "windows.sessions.replyJetBrainsBridge": "Installa il ponte JetBrains per rispondere",
   "windows.sessions.replyWarpMultiplexer": "Le risposte raggiungono Warp quando la sessione gira dentro tmux o zellij",
-  "windows.sessions.warpNotShown": "Warp non ha portato in primo piano la scheda di questa sessione, quindi non è stato digitato nulla",
+  "windows.sessions.warpNotShown": "Non è stato possibile verificare che la scheda di Warp di questa sessione sia in primo piano, quindi non è stato digitato nulla",
   "windows.sessions.warpSeveral": "Più di una scheda di Warp sembrava di questa sessione, quindi non è stato digitato nulla",
   "windows.sessions.warpTaken": "Qualcos’altro è in esecuzione davanti a questa sessione nella sua scheda di Warp, quindi non è stato digitato nulla",
   "windows.sessions.openBridgeSettings": "Apri Impostazioni",

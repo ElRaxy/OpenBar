@@ -102,20 +102,22 @@ enum ClaudeWarp {
 
     /// Whether the session is what its tab runs in front: a session that was
     /// suspended, with another program (another agent) started in the same
-    /// tab, would get the keys meant for it.
-    static func inForeground(pid: Int32) -> Bool {
+    /// tab, would get the keys meant for it. Nil when that can't be read.
+    static func inForeground(pid: Int32) -> Bool? {
         var info = proc_bsdinfo()
         let size = Int32(MemoryLayout<proc_bsdinfo>.size)
-        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return false }
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
         var process = kinfo_proc()
         var length = MemoryLayout<kinfo_proc>.size
         var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
-        guard sysctl(&mib, 4, &process, &length, nil, 0) == 0, length > 0 else { return false }
-        return inForeground(group: Int32(info.pbi_pgid), terminalGroup: process.kp_eproc.e_tpgid)
+        guard sysctl(&mib, 4, &process, &length, nil, 0) == 0, length > 0 else { return nil }
+        return inForeground(group: Int32(bitPattern: info.pbi_pgid), terminalGroup: process.kp_eproc.e_tpgid)
     }
 
-    static func inForeground(group: Int32, terminalGroup: Int32) -> Bool {
-        group > 0 && terminalGroup > 0 && group == terminalGroup
+    /// Nil when either group is unknown.
+    static func inForeground(group: Int32, terminalGroup: Int32) -> Bool? {
+        guard group > 0, terminalGroup > 0 else { return nil }
+        return group == terminalGroup
     }
 
     // MARK: The window bearing the mark
@@ -190,6 +192,35 @@ enum ClaudeWarp {
 
     // MARK: Reply
 
+    /// Whether a reply is being typed into Warp now. Warp comes to the front
+    /// on the way, and the island stays open meanwhile, so it can say why when
+    /// nothing was typed; a moment after the reply the app that was in front
+    /// is back, and the island goes by its usual rules again.
+    static var replying: Bool {
+        replyingLock.lock()
+        defer { replyingLock.unlock() }
+        return replyingCount > 0
+    }
+
+    private static let replyingLock = NSLock()
+    private static var replyingCount = 0
+
+    static func beginReply() {
+        replyingLock.lock()
+        replyingCount += 1
+        replyingLock.unlock()
+    }
+
+    /// Ends a moment later: the app that was in front comes back after the
+    /// reply, and its activation reaches the island after that.
+    static func endReply(after delay: TimeInterval = 0.8) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            replyingLock.lock()
+            replyingCount = max(0, replyingCount - 1)
+            replyingLock.unlock()
+        }
+    }
+
     static func doubt(_ reason: ClaudeTabDoubt.Reason) -> ClaudeReplyFailure {
         .unsure(ClaudeTabDoubt(reason: reason, terminal: name))
     }
@@ -199,7 +230,8 @@ enum ClaudeWarp {
 /// find for itself (Warp, #325), and that terminal's name.
 struct ClaudeTabDoubt: Equatable {
     enum Reason: Equatable {
-        /// The terminal didn't bring the session's tab to the front.
+        /// The session's tab couldn't be shown to be the one in front: the
+        /// terminal didn't bring it forward, or its title doesn't show the mark.
         case notShown
         /// More than one of its windows matched the session.
         case several

@@ -1080,7 +1080,7 @@
   "windows.settings.sessions.trayOpensPanelCaption": "Yalnızca masaüstündeyken ya da Openbar’dayken, ada gibi. Aksi halde simge atar ve istek bekler.",
   "windows.sessions.replyJetBrainsBridge": "Yanıtlamak için JetBrains köprüsünü yükleyin",
   "windows.sessions.replyWarpMultiplexer": "Oturum tmux veya zellij içinde çalıştığında yanıtlar Warp’a ulaşır",
-  "windows.sessions.warpNotShown": "Warp bu oturumun sekmesini öne getirmedi, bu yüzden hiçbir şey yazılmadı",
+  "windows.sessions.warpNotShown": "Bu oturumun Warp sekmesinin önde olduğu doğrulanamadı, bu yüzden hiçbir şey yazılmadı",
   "windows.sessions.warpSeveral": "Bu oturuma benzeyen birden fazla Warp sekmesi vardı, bu yüzden hiçbir şey yazılmadı",
   "windows.sessions.warpTaken": "Bu oturumun Warp sekmesinde önde başka bir program çalışıyor, bu yüzden hiçbir şey yazılmadı",
   "windows.sessions.openBridgeSettings": "Ayarları Aç",

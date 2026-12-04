@@ -1868,6 +1868,7 @@ impl Service {
                                     | HostKind::Herdr
                                     | HostKind::Kitty
                                     | HostKind::Alacritty
+                                    | HostKind::Warp
                             )
                         }
                         _ => host.is_some_and(|l| l.host.accepts_replies()),
@@ -3152,11 +3153,13 @@ impl Service {
                 if !hosts::types_codex(&located.host) {
                     return Some("unreachable");
                 }
-                if hosts::deliver_codex(pid, &located, text, images).is_ok() {
-                    self.acknowledge(session);
-                    return None;
-                }
-                return Some("unreachable");
+                return match hosts::deliver_codex(pid, &located, text, images) {
+                    Ok(()) => {
+                        self.acknowledge(session);
+                        None
+                    }
+                    Err(error) => Some(error.code()),
+                };
             }
         }
         if let Some(refusal) = self.reply_to_agent(session, text) {
@@ -3220,8 +3223,7 @@ impl Service {
                 None
             }
             // Nothing was typed into a tab that couldn't be told apart, and the island says why (#325).
-            Err(hosts::DeliveryError::Unsure(doubt)) => Some(doubt.code()),
-            Err(_) => Some("unreachable"),
+            Err(error) => Some(error.code()),
         }
     }
 
@@ -3376,18 +3378,24 @@ impl Service {
                 | models::Provider::Codex
                 | models::Provider::Grok
                 | models::Provider::Goose
-        ) && matches!(
+        ) && (matches!(
             located.host,
             hosts::Host::WindowsTerminal { .. } | hosts::Host::Conhost
-        );
+        ) || (cfg!(windows) && matches!(located.host, hosts::Host::Warp { .. })));
         #[cfg(windows)]
         let plain_typed =
             plain.then(|| hosts::deliver_codex(entry.pid as u32, &located, text, &[]).is_ok());
         #[cfg(not(windows))]
         let plain_typed: Option<bool> = plain.then_some(false);
         let one_return = hook_agents::takes_one_return(entry.provider);
+        // Why nothing was typed, when the terminal says (Warp, #325).
+        let mut why = "unreachable";
         let typed = plain_typed.unwrap_or_else(|| {
-            hosts::deliver(entry.pid as u32, &located, text, &[]).is_ok()
+            let sent = hosts::deliver(entry.pid as u32, &located, text, &[]);
+            if let Err(error) = &sent {
+                why = error.code();
+            }
+            sent.is_ok()
                 && (one_return || {
                     std::thread::sleep(Duration::from_millis(450));
                     hosts::deliver(entry.pid as u32, &located, "", &[]).is_ok()
@@ -3396,7 +3404,7 @@ impl Service {
         if typed {
             self.acknowledge(session);
         }
-        Some((!typed).then_some("unreachable"))
+        Some((!typed).then_some(why))
     }
 
     /// Hides or shows each hook agent's sessions, as Settings say.
@@ -3502,7 +3510,7 @@ impl Service {
         };
         match hosts::deliver(pid, &located, text, &[]) {
             Ok(()) => None,
-            Err(_) => Some("unreachable"),
+            Err(error) => Some(error.code()),
         }
     }
 

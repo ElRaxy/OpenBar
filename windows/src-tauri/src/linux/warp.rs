@@ -109,10 +109,12 @@ fn settle(
             Match::Front | Match::Elsewhere => {
                 std::thread::sleep(Duration::from_millis(150));
                 let again = find(connection, root, app, mark);
-                return if again.1 == window {
-                    again
-                } else {
-                    (Match::Several, None)
+                return match again.1 {
+                    _ if again.1 == window => again,
+                    // The mark went away again: the pane isn't shown after all.
+                    None => (Match::None, None),
+                    // Another window took it: which one shows the session is a guess.
+                    Some(_) => (Match::Several, None),
                 };
             }
             Match::None if Instant::now() > deadline => return (found, None),
@@ -184,8 +186,10 @@ fn in_pane(
 ) -> Result<(), DeliveryError> {
     let _one_at_a_time = alacritty::turn();
     // A suspended session's tab reads for another program.
-    if !process::in_foreground(pid) {
-        return Err(DeliveryError::Unsure(Doubt::Taken));
+    match process::in_foreground(pid) {
+        Some(true) => {}
+        Some(false) => return Err(DeliveryError::Unsure(Doubt::Taken)),
+        None => return Err(DeliveryError::Unreachable),
     }
     let device = process::terminal_of(pid).ok_or(DeliveryError::Unreachable)?;
     let (connection, root) = alacritty::connect().ok_or(DeliveryError::Unreachable)?;

@@ -389,6 +389,19 @@ pub fn locate(pid: u32) -> Option<Located> {
 /// session, the one `classify` found, so an editor started from a Warp tab
 /// (which keeps the tab's variables) is never taken for it.
 pub fn warp_host(located: &Located, chain: &[process::Entry], pid: u32) -> Option<Host> {
+    warp_host_with(
+        located,
+        chain,
+        &process::environment_values(pid, &warp::VARIABLES),
+    )
+}
+
+/// `warp_host` with the session's environment given.
+fn warp_host_with(
+    located: &Located,
+    chain: &[process::Entry],
+    environment: &std::collections::HashMap<String, String>,
+) -> Option<Host> {
     if located.host
         != (Host::App {
             name: "Warp".into(),
@@ -401,7 +414,14 @@ pub fn warp_host(located: &Located, chain: &[process::Entry], pid: u32) -> Optio
         let name = e.name.to_ascii_lowercase();
         warp::is_warp(name.strip_suffix(".exe").unwrap_or(&name))
     })?;
-    let focus = warp::focus_url(&process::environment_values(pid, &warp::VARIABLES))?;
+    let focus = warp::focus_url(environment);
+    // On Windows replies go into the pane's own console, which needs no link,
+    // and Open without one raises Warp's window; elsewhere the link is the way in.
+    let focus = if cfg!(windows) {
+        focus.unwrap_or_default()
+    } else {
+        focus?
+    };
     Some(Host::Warp {
         focus,
         app_pid: app.pid,
@@ -442,6 +462,16 @@ pub enum Doubt {
     Several,
     /// Another program runs in front of the session in its tab.
     Taken,
+}
+
+impl DeliveryError {
+    /// What the island is told: why nothing was typed, which it says in words.
+    pub fn code(&self) -> &'static str {
+        match self {
+            DeliveryError::Unreachable => "unreachable",
+            DeliveryError::Unsure(doubt) => doubt.code(),
+        }
+    }
 }
 
 impl Doubt {
@@ -997,7 +1027,9 @@ fn focus_jetbrains(ide_pid: u32, ancestors: &[u32], cwd: &str) -> bool {
 fn focus_warp(pid: u32, app_pid: u32, focus: &str, ancestors: &[u32], cwd: &str) -> bool {
     // The island is in front when Open is pressed; it lets Warp come forward.
     allow_foreground(app_pid);
-    let opened = process::image_path(app_pid).is_some_and(|program| warp::open(&program, focus));
+    // Without a link (an older Warp) the window showing the pane still comes forward.
+    let opened = focus.is_empty()
+        || process::image_path(app_pid).is_some_and(|program| warp::open(&program, focus));
     if opened && let Some(window) = console::warp_window(pid, ancestors) {
         return console::raise(window);
     }
@@ -1774,6 +1806,65 @@ mod tests {
                 name: (*n).into(),
             })
             .collect()
+    }
+
+    #[test]
+    fn a_warp_pane_is_found_by_its_focus_link() {
+        let mut environment = std::collections::HashMap::new();
+        environment.insert(
+            warp::FOCUS.to_owned(),
+            "warp://session/5d51fd6358df495c80793b90daca8601".to_owned(),
+        );
+        // On Linux Warp's terminal server sits between Warp and the tab's shell;
+        // the app is the topmost Warp process.
+        let names = ["claude", "bash", "warp", "warp", "systemd"];
+        let found = chain(&names);
+        let located = Located {
+            host: Host::App {
+                name: "Warp".into(),
+            },
+            ancestors: found.iter().map(|e| e.pid).collect(),
+        };
+        let host = warp_host_with(&located, &found, &environment).expect("a Warp pane");
+        assert_eq!(
+            host,
+            Host::Warp {
+                focus: "warp://session/5d51fd6358df495c80793b90daca8601".into(),
+                app_pid: 103,
+            }
+        );
+        assert!(host.accepts_replies());
+        assert_eq!(host.display_name().as_deref(), Some("Warp"));
+        assert_eq!(takes_keys(&host), cfg!(any(windows, target_os = "linux")));
+        #[cfg(any(windows, target_os = "linux"))]
+        assert!(types_codex(&host));
+        // An editor started from a Warp tab keeps the tab's variables but is the nearer app.
+        let editor = Located {
+            host: Host::Vscode {
+                ide: "vscode".into(),
+                ide_pid: 102,
+            },
+            ancestors: vec![],
+        };
+        assert_eq!(warp_host_with(&editor, &found, &environment), None);
+        // Without the link (a Warp before 2026.05): replies still go into the
+        // pane's console on Windows; elsewhere Warp stays an app.
+        let none = std::collections::HashMap::new();
+        assert_eq!(
+            warp_host_with(&located, &found, &none).is_some(),
+            cfg!(windows)
+        );
+    }
+
+    #[test]
+    fn a_reply_that_typed_nothing_says_why() {
+        assert_eq!(DeliveryError::Unreachable.code(), "unreachable");
+        assert_eq!(
+            DeliveryError::Unsure(Doubt::NotShown).code(),
+            "warpNotShown"
+        );
+        assert_eq!(DeliveryError::Unsure(Doubt::Several).code(), "warpSeveral");
+        assert_eq!(DeliveryError::Unsure(Doubt::Taken).code(), "warpTaken");
     }
 
     #[test]
