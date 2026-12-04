@@ -423,6 +423,11 @@ enum NotchClawdSprite {
             commandcodeLoops.forEach { put($0) }
             put(Stamp(x: 0, y: 0, rows: commandcodeBody))
             arms(pose.arms).forEach { put($0) }
+        case .minimax:
+            // The wave goes first, so a hat covers it.
+            put(minimaxWave)
+            put(Stamp(x: 0, y: 0, rows: minimaxBody))
+            arms(pose.arms).forEach { put($0) }
         }
         put(eyes(pose.eyes, column: 3))
         put(eyes(pose.eyes, column: 9))
@@ -478,6 +483,7 @@ enum NotchClawdSprite {
         case .deepseek: return [(3, true), (4, true), (8, false), (9, false)]
         case .codebuddy: return [(3, true), (4, true), (8, false), (9, false)]
         case .commandcode: return [(3, true), (4, true), (8, false), (9, false)]
+        case .minimax: return [(3, true), (4, true), (8, false), (9, false)]
         }
     }
 
@@ -756,6 +762,18 @@ enum NotchClawdSprite {
     ]
     private static let commandcodeLoops = [Stamp(x: -1, y: -2, rows: ["AA.", "A.A"]),
                                            Stamp(x: 11, y: -2, rows: [".AA", "A.A"])]
+    /// MiniMax Code CLI's figure: a round body under the wave its mark draws (A).
+    static let minimaxBody = [
+        "...CCCCCCC...",
+        ".CCCCCCCCCCC.",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        ".cCCCCCCCCCc.",
+        "...ccccccc...",
+    ]
+    private static let minimaxWave = Stamp(x: 2, y: -2, rows: [".A...A...", "A.A.A.A.A"])
     private static let codebuddyEars = [Stamp(x: 1, y: -2, rows: ["C.", "CC"]),
                                         Stamp(x: 10, y: -2, rows: [".C", "CC"])]
     private static let deepseekFlukes = Stamp(x: 10, y: -3, rows: ["C..C", ".CC.", ".C.."])
@@ -1361,7 +1379,7 @@ enum NotchClawdSprite {
         case .hermes:
             if letter == "W" { return hermesWing }
         case .vibe, .devin, .antigravity, .grok, .zcode, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider, .amp, .deepseek, .codebuddy,
-             .commandcode:
+             .commandcode, .minimax:
             break
         case .clawd:
             break

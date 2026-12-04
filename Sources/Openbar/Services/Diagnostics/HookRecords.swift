@@ -178,6 +178,7 @@ extension AgentHookInstaller {
         case .deepseek: return (AgentDeepSeek.plugin(home: home, bundle: bundle), true)
         case .commandcode: return (AgentCommandCode.mod(home: home, bundle: bundle), true)
         case .codebuddy: return (AgentCodeBuddy.settings(home: home), false)
+        case .minimax: return (AgentMiniMax.hooks(home: home), false)
         // Cline and Goose get no hooks: the island reads their own session stores;
         // nor does Aider: the island reads what it keeps and shows (#241, #313, #314).
         case .claude, .codex, .cline, .goose, .aider, .custom: return nil

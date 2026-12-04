@@ -34,6 +34,8 @@ pub(crate) fn agent_executable(name: &str) -> Option<std::path::PathBuf> {
             home.join(".amp").join("bin"),
             // ZCode's installer puts its command in ~/.local/bin; its runtime lives here.
             home.join(".zcode").join("runtime").join("bin"),
+            // MiniMax Code CLI's installer keeps its launcher here (#320).
+            home.join(".minimax-code").join("bin"),
         ];
         candidates.extend(cli::in_dirs(&dirs, name, &exts));
     }

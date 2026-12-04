@@ -99,6 +99,8 @@ enum AgentHookMessage {
         /// The question or plan a CodeBuddy note says its dialog asks, read
         /// from the session's transcript by the service (#319).
         var dialogTool: String? = nil
+        /// The question or plan review MiniMax waits on, by its own id (#320).
+        var waitID: String? = nil
         let provider: ClaudeSessionProvider
         let pid: Int32
     }
@@ -117,7 +119,7 @@ enum AgentHookMessage {
             || AgentLogParser.contains(data, "\"deepseek\"")
             || AgentLogParser.contains(data, "\"proxy\"") || AgentLogParser.contains(data, "\"zcode\"")
             || AgentLogParser.contains(data, "\"qwen\"") || AgentLogParser.contains(data, "\"kiro\"")
-            || AgentLogParser.contains(data, "\"codebuddy\"") || AgentLogParser.contains(data, "\"commandcode\"")
+            || AgentLogParser.contains(data, "\"codebuddy\"") || AgentLogParser.contains(data, "\"commandcode\"") || AgentLogParser.contains(data, "\"minimax\"")
         else { return false }
         guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let name = json[key] as? String, let provider = ClaudeSessionProvider(rawValue: name),
@@ -136,6 +138,8 @@ enum AgentHookMessage {
         if provider == .kiro { return json["hook"] as? String == "PermissionRequest" }
         // So does CodeBuddy Code's: it asks in its dialog only once the hook answered nothing (#319).
         if provider == .codebuddy { return json["hook"] as? String == "PermissionRequest" }
+        // So does MiniMax's, which it gives ten seconds (#320).
+        if provider == .minimax { return json["hook"] as? String == "PermissionRequest" }
         guard provider.reportsThroughPlugin else { return false }
         // DeepSeek Harness's plugin and Command Code's mod hold their questions open too (#321, #324).
         return kind == "listen" || (provider.pluginWaitsForAnswers && kind == "permission")
@@ -183,6 +187,7 @@ enum AgentHookMessage {
         case .kimi: kimi(hook, event, pid: pid, now: now, policy: policy, into: &decoded)
         case .kiro: kiro(hook, event, pid: pid, now: now, policy: policy, into: &decoded)
         case .codebuddy: codebuddy(hook, event, pid: pid, now: now, policy: policy, into: &decoded)
+        case .minimax: minimax(hook, event, pid: pid, now: now, policy: policy, into: &decoded)
         // Cline is read from its own store, never through a hook (#241).
         case .claude, .cline, .goose, .aider: return nil
         }
@@ -755,6 +760,81 @@ enum AgentHookMessage {
             add(.question)
         case "Stop", "StopFailure":
             add(.stopped(lastText: policy.previews ? preview(json["last_assistant_message"]) : nil, failed: event == "StopFailure"))
+        default: break
+        }
+    }
+
+    // MARK: MiniMax Code CLI
+
+    /// MiniMax Code CLI's hooks, in Claude Code's format with MiniMax's own
+    /// tools. A tool's permission hook runs before MiniMax's dialog shows and
+    /// is held for the island. A question (`ask_user`) and a plan review
+    /// (`ExitPlanMode`) run no permission hook: both their tool hooks come at
+    /// once, the result saying MiniMax waits on the person and naming the
+    /// request, and `Stop` follows while its dialog is up. With programmatic
+    /// tool calls on, `run_code` runs the tools a program calls, and each of
+    /// those has hooks of its own: only those are listed.
+    private static func minimax(_ hook: String, _ json: [String: Any], pid: Int32, now: Date,
+                                policy: ClaudeContentPolicy, into decoded: inout Decoded) {
+        guard let session = text(json, "session_id") else { return }
+        let cwd = text(json, "cwd")
+        func add(_ kind: AgentHookEvent.Kind) {
+            decoded.events.append(AgentHookEvent(provider: .minimax, sessionID: session, pid: pid, cwd: cwd, date: now, kind: kind))
+        }
+        let raw = json["tool_name"] as? String ?? ""
+        let tool = AgentHookTools.name(.minimax, raw)
+        let input = AgentMiniMax.claudeInput(raw, arguments(json["tool_input"]))
+        let call = text(json, "tool_use_id")
+        let event = text(json, "hook_event_name") ?? hook
+        let dialog = raw == AgentMiniMax.questionTool || raw == AgentMiniMax.planTool
+        switch event {
+        case "SessionStart":
+            add(.started)
+            if let model = text(json, "model") { add(.model(model)) }
+        case "SessionEnd":
+            add(.ended)
+        case "UserPromptSubmit":
+            guard let prompt = json["prompt"] as? String, !prompt.isEmpty else { return }
+            add(.prompt(policy.previews ? preview(prompt) : nil))
+            if let model = text(json, "model") { add(.model(model)) }
+        case "PreToolUse":
+            if dialog || raw == AgentMiniMax.programTool { break }
+            var use = toolUse(tool, input: input, at: now, policy: policy)
+            if let call { use = ClaudeToolUse(id: call, name: use.name, summary: use.summary, started: now, inputKey: use.inputKey) }
+            add(.toolStarted(use))
+        case "PermissionRequest":
+            guard !dialog else { break }
+            let request = UUID().uuidString
+            // Read as Claude Code's, whatever the previews: the person decides on it.
+            let full = ClaudeToolSummary.permissionDetail(name: tool, input: input)
+            let content = PermissionContent(full: full, complete: tool != "Bash" || (input["command"] as? String).map { !$0.isEmpty } == true,
+                                            originalLength: full.unicodeScalars.count)
+            let permission = ClaudePermission(
+                requestID: request, tool: tool.isEmpty ? "Tool" : tool,
+                summary: ClaudeToolSummary.summary(name: tool, input: input),
+                detail: content.preview, content: content, offersAlways: false, since: now,
+                inputKey: ClaudeToolSummary.inputKey(name: tool, input: input),
+                diffs: ClaudeFileDiffs.diffs(tool: tool, input: input, cwd: cwd))
+            decoded.permission = (session, request)
+            add(.heldPermission(permission))
+        case "PostToolUse":
+            if dialog {
+                guard let request = AgentMiniMax.waitID(json["tool_response"]) else { break }
+                let details = (json["tool_response"] as? [String: Any])?["details"] as? [String: Any]
+                let asked = raw == AgentMiniMax.questionTool
+                    ? AgentMiniMax.asked(questions: arguments(json["tool_input"]), request: request, at: now)
+                    : AgentMiniMax.asked(plan: details?["planPath"] as? String, request: request, cwd: cwd, at: now)
+                decoded.waitID = request
+                if let asked { add(.permission(asked)) } else { add(.question) }
+                break
+            }
+            // The tool ran: its request, if any, was answered, here or in MiniMax.
+            add(.permissionSettled(nil))
+            if raw == AgentMiniMax.programTool { break }
+            add(.toolFinished(id: call, name: tool, inputKey: ClaudeToolSummary.inputKey(name: tool, input: input),
+                              failed: AgentMiniMax.failed(json["tool_response"]), started: nil))
+        case "Stop":
+            add(.stopped(lastText: policy.previews ? preview(json["last_assistant_message"]) : nil, failed: false))
         default: break
         }
     }
@@ -1474,6 +1554,10 @@ enum AgentHookTools {
                  "AskUser": "AskUserQuestion", "ExitSpecMode": "ExitPlanMode"],
         // ZCode's tools take Claude Code's names; its patch tool is an edit, its subagent a task.
         .zcode: ["ApplyPatch": "Edit", "Agent": "Task"],
+        // MiniMax Code CLI's tools, its shell `bash` on Windows too.
+        .minimax: ["bash": "Bash", "powershell": "PowerShell", "read": "Read", "write": "Write", "edit": "Edit", "grep": "Grep",
+                   "glob": "Glob", "web_fetch": "WebFetch", "web_search": "WebSearch", "task": "Task", "todowrite": "TodoWrite",
+                   "skill": "Skill", "task_output": "BashOutput", "task_stop": "KillShell", "ask_user": "AskUserQuestion"],
         .devin: ["exec": "Bash", "read": "Read", "write": "Write", "edit": "Edit", "apply_patch": "Edit", "grep": "Grep",
                  "glob": "Glob", "webfetch": "WebFetch", "todo_write": "TodoWrite", "run_subagent": "Task",
                  "notebook_read": "Read", "notebook_edit": "Edit", "exit_plan_mode": "ExitPlanMode"],
