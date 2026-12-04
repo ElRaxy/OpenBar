@@ -288,6 +288,7 @@ pub fn hook_file(provider: Provider, home: &Path, app: &str) -> Option<(PathBuf,
             true,
         ),
         Provider::Codebuddy => (crate::sessions::codebuddy::settings(home), false),
+        Provider::Commandcode => (crate::sessions::commandcode::mod_file(home, app), true),
         Provider::Mimo => (
             crate::sessions::mimo::plugin(&crate::sessions::mimo::folder(home), app),
             true,

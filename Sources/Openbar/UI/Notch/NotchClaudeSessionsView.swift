@@ -495,7 +495,8 @@ extension ClaudeSessionProvider {
     /// glows in, brighter and greener than Cline's sea green.
     /// Amp the coral of its mark, softer than OpenClaw's red and redder
     /// than Droid's tangerine. CodeBuddy the teal its mark's square starts
-    /// from, deeper and bluer than Cline's sea green. MiMo Code the orange
+    /// from, deeper and bluer than Cline's sea green. Command Code the white
+    /// its black key turns on the dark island, warmer than a tool's grey. MiMo Code the orange
     /// of its wordmark, lifted to an apricot lighter than Droid's tangerine
     /// and Amp's coral.
     var tint: Color {
@@ -520,6 +521,7 @@ extension ClaudeSessionProvider {
         case .amp: return Color(red: 0.96, green: 0.42, blue: 0.33)
         case .deepseek: return Color(red: 0.30, green: 0.42, blue: 1.0)
         case .codebuddy: return Color(red: 0.20, green: 0.70, blue: 0.66)
+        case .commandcode: return Color(red: 0.93, green: 0.93, blue: 0.93)
         case .mimo: return Color(red: 1.0, green: 0.62, blue: 0.36)
         default: return Color(red: 0.80, green: 0.82, blue: 0.90)
         }

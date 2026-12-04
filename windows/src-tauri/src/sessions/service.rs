@@ -1048,6 +1048,8 @@ impl Service {
                     let limit = match e.provider {
                         models::Provider::Qwen => super::qwen::HOLD_LIMIT,
                         models::Provider::Codebuddy => super::codebuddy::HOLD_LIMIT,
+                        // Command Code's mod lets its dialog ask once the island lets go (#324).
+                        models::Provider::Commandcode => super::commandcode::HOLD_LIMIT,
                         _ => return false,
                     };
                     t - p.since > limit
@@ -1194,6 +1196,7 @@ impl Service {
                 models::Provider::Kiro => super::kiro::reply(&Decision::Allow),
                 models::Provider::Codebuddy => super::codebuddy::reply(&Decision::Allow),
                 models::Provider::Deepseek => super::deepseek::reply(&Decision::Allow, &[]),
+                models::Provider::Commandcode => super::commandcode::reply(&Decision::Allow, &[]),
                 _ => hook_agents::opencode_reply(&Decision::Allow),
             }
             && let Some(connection) = connection.take()
@@ -1724,8 +1727,8 @@ impl Service {
                     let kind = host
                         .map(|l| host_kind(&l.host))
                         .unwrap_or(HostKind::Unknown);
-                    // OpenCode, Pi, OpenClaw, Amp, DeepSeek Harness and MiMo Code take replies through
-                    // their plugin; Cursor's and Antigravity's apps keep their own chat, so
+                    // OpenCode, Pi, OpenClaw, Amp, DeepSeek Harness, Command Code and MiMo Code take
+                    // replies through their plugin; Cursor's and Antigravity's apps keep their own chat, so
                     // only `cursor-agent` and `agy` in a terminal take one.
                     let accepts = match entry.provider {
                         models::Provider::Opencode
@@ -1733,6 +1736,7 @@ impl Service {
                         | models::Provider::Openclaw
                         | models::Provider::Amp
                         | models::Provider::Deepseek
+                        | models::Provider::Commandcode
                         | models::Provider::Mimo => true,
                         // Cline's extension takes a reply only in its own panel;
                         // a session its hub runs takes one through the hub (#241).
@@ -2735,8 +2739,9 @@ impl Service {
                 let kiro = provider == Some(models::Provider::Kiro);
                 let codebuddy = provider == Some(models::Provider::Codebuddy);
                 let deepseek = provider == Some(models::Provider::Deepseek);
+                let commandcode = provider == Some(models::Provider::Commandcode);
                 let mimo = provider == Some(models::Provider::Mimo);
-                if vibe || zcode || deepseek || mimo {
+                if vibe || zcode || deepseek || commandcode || mimo {
                     // A question is answered or skipped, never allowed; answers go only to a question.
                     let asks = p.asks_questions();
                     match &decision {
@@ -2761,6 +2766,8 @@ impl Service {
                     hook_agents::vibe_reply(&decision, &questions())
                 } else if deepseek {
                     super::deepseek::reply(&decision, &questions())
+                } else if commandcode {
+                    super::commandcode::reply(&decision, &questions())
                 } else if mimo {
                     super::mimo::reply(&decision, &questions())
                 } else if zcode {
@@ -3382,15 +3389,18 @@ impl Service {
         ok
     }
 
-    /// Lets Qwen Code's, Kiro CLI's and CodeBuddy's held requests go
-    /// unanswered, so they ask in their own dialog: the person went to answer
-    /// there (#239, #238, #319).
+    /// Lets Qwen Code's, Kiro CLI's, CodeBuddy's and Command Code's held
+    /// requests go unanswered, so they ask in their own dialog: the person
+    /// went to answer there (#239, #238, #319, #324).
     fn release_held(&self, session: &str) {
         let mut inner = self.inner.lock().unwrap();
         if inner.hook_agents.entry(session).is_none_or(|e| {
             !matches!(
                 e.provider,
-                models::Provider::Qwen | models::Provider::Kiro | models::Provider::Codebuddy
+                models::Provider::Qwen
+                    | models::Provider::Kiro
+                    | models::Provider::Codebuddy
+                    | models::Provider::Commandcode
             )
         }) {
             return;

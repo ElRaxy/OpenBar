@@ -489,7 +489,7 @@ enum CodeBuddyAgentTests {
                      && AgentCLI.command(.codebuddy) == "codebuddy" && AgentCLI.startArguments(.codebuddy, prompt: "go") == ["--", "go"]
                      && AgentCLI.startsWithPrompt(.codebuddy) && AgentHookInstaller.foldersByHand.contains(.codebuddy)
                      && ClaudeTyping.enterDelay(.codebuddy) == nil,
-                     "named, listed last, answered here, started with its first prompt, replies sent with one Return")
+                     "named, listed, answered here, started with its first prompt, replies sent with one Return")
         let text = FeatureStrings.notchClaudeSessions(.enUS)
         suite.expect(text.agentHint(.codebuddy).contains("~/.codebuddy/settings.json")
                      && text.answerIn(.codebuddy) == "Answer this one in CodeBuddy."

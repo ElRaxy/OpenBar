@@ -176,6 +176,7 @@ extension AgentHookInstaller {
         case .openclaw: return (AgentOpenClaw.entry(folder: AgentOpenClaw.folder(home: home), bundle: bundle), true)
         case .amp: return (AgentAmp.plugin(home: home, bundle: bundle), true)
         case .deepseek: return (AgentDeepSeek.plugin(home: home, bundle: bundle), true)
+        case .commandcode: return (AgentCommandCode.mod(home: home, bundle: bundle), true)
         case .codebuddy: return (AgentCodeBuddy.settings(home: home), false)
         case .mimo: return (AgentMiMo.plugin(home: home, bundle: bundle), true)
         // Cline and Goose get no hooks: the island reads their own session stores;

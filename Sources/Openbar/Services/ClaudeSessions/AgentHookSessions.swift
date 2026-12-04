@@ -315,6 +315,8 @@ final class AgentHookSessions {
         // IDE's agent asks in its own window (#319).
         let codebuddyKeys = entry.provider == .codebuddy && entry.permission.map(AgentCodeBuddy.answeredByKeys) == true
         let codebuddyIDE = entry.provider == .codebuddy && entry.client != nil && entry.client != AgentCodeBuddy.cliClient
+        // Command Code's through the mod that holds them; once let go, in its own dialog (#324).
+        let commandcodeDialog = entry.provider == .commandcode && entry.permission?.inAgentDialog == true
         let keyed = entry.provider == .grok || entry.provider == .droid || qwenKeys || kiroKeys || codebuddyKeys
         // Cline's CLI takes keys where its terminal does, and an approval
         // through Cline's hub anywhere; its extension asks in its own panel.
@@ -338,7 +340,7 @@ final class AgentHookSessions {
                 || (entry.provider == .kimi && !kimiAnswers)
                 || (qwenKeys && entry.permission.map { !AgentQwen.keyable($0, oneBurst: AgentQwen.oneBurst(host)) } == true)
                 || (codebuddyKeys && entry.permission.map { !AgentCodeBuddy.keyable($0, oneBurst: AgentQwen.oneBurst(host)) } == true)
-                || codebuddyIDE
+                || codebuddyIDE || commandcodeDialog
                 || (entry.provider == .cline && !clineAnswers))
         var session = ClaudeSession(
             id: id, pid: entry.pid, cwd: entry.cwd, project: project, name: project, branch: branch, model: entry.model,

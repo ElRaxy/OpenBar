@@ -224,6 +224,7 @@ enum AgentHookInstaller {
         case .amp: return AgentAmp.folder(home: home, environment: environment)
         case .deepseek: return AgentDeepSeek.folder(home: home, environment: environment)
         case .codebuddy: return AgentCodeBuddy.folder(home: home, environment: environment)
+        case .commandcode: return AgentCommandCode.folder(home: home)
         case .mimo: return AgentMiMo.folder(home: home, environment: environment)
         case .codex:
             return environment["CODEX_HOME"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) }
@@ -261,6 +262,10 @@ enum AgentHookInstaller {
         }
         // dsh can sit where Node's version manager put it, and its Desktop app carries its own; the home every dsh makes says it's here.
         if provider == .deepseek, exists(AgentDeepSeek.folder(home: home).path) {
+            return true
+        }
+        // Command Code can sit where Node's version manager put it; the folder it makes on first run says it's here.
+        if provider == .commandcode, exists(AgentCommandCode.folder(home: home).path) {
             return true
         }
         // Goose's app carries its own `goose`; the store either one keeps says Goose is here.
@@ -505,6 +510,9 @@ enum AgentHookInstaller {
                 return data == AgentMiMo.file(socket: socket, bundle: bundle) ? .installed : .outdated
             case .deepseek:
                 return try AgentDeepSeek.state(folder: url.deletingLastPathComponent(), socket: socket, bundle: bundle)
+            case .commandcode:
+                guard let data = try ClaudeHookInstaller.contents(url) else { return .missing }
+                return data == AgentCommandCode.file(socket: socket, bundle: bundle) ? .installed : .outdated
             case .vibe:
                 guard let text = try vibeText(url) else { return .missing }
                 if text.contains(vibeBlock(socket: socket, bundle: bundle)) { return .installed }
@@ -601,6 +609,9 @@ enum AgentHookInstaller {
             try writeOwn(AgentMiMo.file(socket: socket, bundle: bundle), to: url, bundle: bundle)
         case .deepseek:
             try AgentDeepSeek.install(folder: url.deletingLastPathComponent(), socket: socket, bundle: bundle)
+        case .commandcode:
+            // Command Code reads its mods folder at each session's start; the folder is made if it isn't there.
+            try writeOwn(AgentCommandCode.file(socket: socket, bundle: bundle), to: url, bundle: bundle)
         case .vibe:
             if let text = try vibeText(url), vibeInline(text) { throw Failure.unreadable }
             try updateVibe(url) { vibeInstalling($0, socket: socket, bundle: bundle) }
@@ -666,7 +677,7 @@ enum AgentHookInstaller {
         case .cursor:
             guard try ClaudeHookInstaller.contents(url) != nil else { return }
             try ClaudeHookInstaller.update(url) { flatRemoving(from: $0, bundle: bundle) }
-        case .copilot, .opencode, .pi, .grok, .kiro, .amp, .mimo:
+        case .copilot, .opencode, .pi, .grok, .kiro, .amp, .commandcode, .mimo:
             try removeOwn(url, bundle: bundle)
         case .vibe:
             guard try ClaudeHookInstaller.contents(url) != nil else { return }

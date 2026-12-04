@@ -583,6 +583,7 @@ export const AGENT_PREF = {
   amp: "agentAmp",
   deepseek: "agentDeepseek",
   codebuddy: "agentCodebuddy",
+  commandcode: "agentCommandcode",
   mimo: "agentMimo",
 } as const;
 

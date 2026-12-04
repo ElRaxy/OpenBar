@@ -21,6 +21,7 @@ pub mod claude_desktop;
 pub mod cline;
 pub mod codebuddy;
 pub mod codex;
+pub mod commandcode;
 pub mod containers;
 pub mod deepseek;
 pub mod droid;
