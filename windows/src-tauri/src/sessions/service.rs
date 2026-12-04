@@ -1219,6 +1219,7 @@ impl Service {
                 models::Provider::Minimax => super::minimax::reply(&Decision::Allow),
                 models::Provider::Deepseek => super::deepseek::reply(&Decision::Allow, &[]),
                 models::Provider::Commandcode => super::commandcode::reply(&Decision::Allow, &[]),
+                models::Provider::Ohmypi => super::ohmypi::reply(&Decision::Allow, &[]),
                 _ => hook_agents::opencode_reply(&Decision::Allow),
             }
             && let Some(connection) = connection.take()
@@ -1814,7 +1815,7 @@ impl Service {
                     let kind = host
                         .map(|l| host_kind(&l.host))
                         .unwrap_or(HostKind::Unknown);
-                    // OpenCode, Pi, OpenClaw, Amp, DeepSeek Harness, Command Code and MiMo Code take
+                    // OpenCode, Pi, OpenClaw, Amp, DeepSeek Harness, Command Code, MiMo Code and Oh My Pi take
                     // replies through their plugin; Cursor's and Antigravity's apps keep their own chat, so
                     // only `cursor-agent` and `agy` in a terminal take one.
                     let accepts = match entry.provider {
@@ -1824,7 +1825,8 @@ impl Service {
                         | models::Provider::Amp
                         | models::Provider::Deepseek
                         | models::Provider::Commandcode
-                        | models::Provider::Mimo => true,
+                        | models::Provider::Mimo
+                        | models::Provider::Ohmypi => true,
                         // Cline's extension takes a reply only in its own panel;
                         // a session its hub runs takes one through the hub (#241).
                         models::Provider::Cline
@@ -2881,7 +2883,8 @@ impl Service {
                 let deepseek = provider == Some(models::Provider::Deepseek);
                 let commandcode = provider == Some(models::Provider::Commandcode);
                 let mimo = provider == Some(models::Provider::Mimo);
-                if vibe || zcode || deepseek || commandcode || mimo {
+                let ohmypi = provider == Some(models::Provider::Ohmypi);
+                if vibe || zcode || deepseek || commandcode || mimo || ohmypi {
                     // A question is answered or skipped, never allowed; answers go only to a question.
                     let asks = p.asks_questions();
                     match &decision {
@@ -2910,6 +2913,8 @@ impl Service {
                     super::commandcode::reply(&decision, &questions())
                 } else if mimo {
                     super::mimo::reply(&decision, &questions())
+                } else if ohmypi {
+                    super::ohmypi::reply(&decision, &questions())
                 } else if qoder {
                     let pending = inner.agent_pending.get(request);
                     super::qoder::reply(

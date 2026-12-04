@@ -40,7 +40,7 @@ const TIMELINE_LENGTH: usize = 12;
 const CHAT_LENGTH: usize = 40;
 
 impl Provider {
-    pub const HOOK_AGENTS: [Provider; 26] = [
+    pub const HOOK_AGENTS: [Provider; 27] = [
         Provider::Gemini,
         Provider::Copilot,
         Provider::Opencode,
@@ -66,6 +66,7 @@ impl Provider {
         Provider::Commandcode,
         Provider::Minimax,
         Provider::Mimo,
+        Provider::Ohmypi,
         Provider::Qoder,
     ];
 
@@ -73,7 +74,7 @@ impl Provider {
     /// Goose are read from their own session stores instead, and Aider from
     /// its process, terminal and chat history: they get nothing (#241, #313,
     /// #314).
-    pub const INSTALLED_AGENTS: [Provider; 23] = [
+    pub const INSTALLED_AGENTS: [Provider; 24] = [
         Provider::Gemini,
         Provider::Copilot,
         Provider::Opencode,
@@ -96,6 +97,7 @@ impl Provider {
         Provider::Commandcode,
         Provider::Minimax,
         Provider::Mimo,
+        Provider::Ohmypi,
         Provider::Qoder,
     ];
 
@@ -165,6 +167,7 @@ impl Provider {
                 | Provider::Commandcode
                 | Provider::Minimax
                 | Provider::Mimo
+                | Provider::Ohmypi
                 | Provider::Qoder
         )
     }
@@ -198,6 +201,7 @@ impl Provider {
             Provider::Commandcode => "commandcode",
             Provider::Minimax => "minimax",
             Provider::Mimo => "mimo",
+            Provider::Ohmypi => "ohmypi",
             Provider::Qoder => "qoder",
             Provider::Custom => "custom",
         }
@@ -215,13 +219,14 @@ impl Provider {
                 | Provider::Deepseek
                 | Provider::Commandcode
                 | Provider::Mimo
+                | Provider::Ohmypi
         )
     }
 
     /// Whether the plugin holds a permission request open until the island
     /// answers it: OpenCode's, OpenClaw's for its gateway's approvals, and
-    /// DeepSeek Harness's, Command Code's and MiMo Code's for their approvals
-    /// and questions (#321, #322, #324).
+    /// DeepSeek Harness's, Command Code's, MiMo Code's and Oh My Pi's for their
+    /// approvals and questions (#321, #322, #324, #323).
     pub fn plugin_waits_for_answers(self) -> bool {
         matches!(
             self,
@@ -230,15 +235,17 @@ impl Provider {
                 | Provider::Deepseek
                 | Provider::Commandcode
                 | Provider::Mimo
+                | Provider::Ohmypi
         )
     }
 
     /// Whether the plugin holds the agent's questions open too, until the
-    /// island or the agent answers: DeepSeek Harness's, Command Code's and MiMo Code's.
+    /// island or the agent answers: DeepSeek Harness's, Command Code's, MiMo Code's
+    /// and Oh My Pi's.
     pub fn plugin_asks_questions(self) -> bool {
         matches!(
             self,
-            Provider::Deepseek | Provider::Commandcode | Provider::Mimo
+            Provider::Deepseek | Provider::Commandcode | Provider::Mimo | Provider::Ohmypi
         )
     }
 
@@ -271,6 +278,7 @@ impl Provider {
             Provider::Commandcode,
             Provider::Minimax,
             Provider::Mimo,
+            Provider::Ohmypi,
             Provider::Qoder,
             Provider::Custom,
         ]
@@ -402,6 +410,7 @@ pub fn waits(data: &[u8]) -> bool {
             || contains(data, b"\"codebuddy\"")
             || contains(data, b"\"commandcode\"")
             || contains(data, b"\"minimax\"")
+            || contains(data, b"\"ohmypi\"")
             || contains(data, b"\"qoder\""))
     {
         return false;
@@ -412,8 +421,9 @@ pub fn waits(data: &[u8]) -> bool {
     let kind = json.pointer("/event/kind").and_then(Value::as_str);
     match json.get(KEY).and_then(Value::as_str) {
         Some("opencode" | "openclaw") => matches!(kind, Some("permission" | "listen")),
-        // DeepSeek Harness's and MiMo Code's plugins and Command Code's mod hold their questions open too (#321, #322, #324).
-        Some("deepseek" | "commandcode" | "mimo") => {
+        // DeepSeek Harness's and MiMo Code's plugins, Command Code's mod and Oh My Pi's
+        // extension hold their questions open too (#321, #322, #324, #323).
+        Some("deepseek" | "commandcode" | "mimo" | "ohmypi") => {
             matches!(kind, Some("permission" | "ask" | "listen"))
         }
         Some("pi" | "amp") => kind == Some("listen"),
@@ -503,7 +513,8 @@ pub fn decode(data: &[u8], now: Time, policy: ContentPolicy) -> Option<Decoded> 
         | Provider::Amp
         | Provider::Deepseek
         | Provider::Commandcode
-        | Provider::Mimo => plugin(provider, event, pid, now, policy, &mut decoded),
+        | Provider::Mimo
+        | Provider::Ohmypi => plugin(provider, event, pid, now, policy, &mut decoded),
         Provider::Vibe if hook == "proxy" => vibe_proxy(event, now, &mut decoded),
         Provider::Vibe => {
             decoded.events = vibe(&hook, event, pid, now, policy);
@@ -3165,8 +3176,15 @@ fn plugin(
                         .or_else(|| complete.then(|| detail.chars().count()))
                 },
             );
-            if provider == Provider::Commandcode {
-                // Command Code's mod sends a write's or an edit's arguments under Claude Code's names (#324).
+            // A plan's first line is its title, without the heading marks (#323).
+            if tool == tool_summary::PLAN_TOOL {
+                let mut input = Map::new();
+                input.insert("plan".into(), Value::String(detail.clone()));
+                permission.summary = tool_summary::summary(&tool, &input);
+            }
+            if matches!(provider, Provider::Commandcode | Provider::Ohmypi) {
+                // Command Code's mod and Oh My Pi's extension send a write's or an edit's
+                // arguments under Claude Code's names (#324, #323).
                 if let Some(change) = json.get("input").and_then(Value::as_object)
                     && !shell
                 {
@@ -3437,6 +3455,24 @@ pub fn name(provider: Provider, tool: &str) -> String {
             ("job_kill", "KillShell"),
             ("ask_user_question", "AskUserQuestion"),
             ("exit_plan_mode", "ExitPlanMode"),
+        ],
+        // Oh My Pi's tools (#323); `plan` is the review of a plan its extension sends.
+        Provider::Ohmypi => &[
+            ("bash", "Bash"),
+            ("read", "Read"),
+            ("write", "Write"),
+            ("edit", "Edit"),
+            ("ast_edit", "Edit"),
+            ("grep", "Grep"),
+            ("ast_grep", "Grep"),
+            ("glob", "Glob"),
+            ("find", "Glob"),
+            ("web_search", "WebSearch"),
+            ("task", "Task"),
+            ("todo", "TodoWrite"),
+            ("ask", "AskUserQuestion"),
+            ("wait", "BashOutput"),
+            ("plan", "ExitPlanMode"),
         ],
         // Command Code's tools (its harness's catalog): `powershell` on Windows (#324).
         Provider::Commandcode => &[
@@ -4483,6 +4519,7 @@ pub fn command_name(provider: Provider) -> Option<&'static str> {
         Provider::Commandcode => Some("commandcode"),
         Provider::Minimax => Some("mcode"),
         Provider::Mimo => Some("mimo"),
+        Provider::Ohmypi => Some("omp"),
         Provider::Qoder => Some("qodercli"),
         Provider::Claude | Provider::Codex | Provider::Custom => None,
     }
@@ -4578,6 +4615,9 @@ pub fn start_arguments(provider: Provider, prompt: &str) -> Vec<String> {
         // that command, `--` or not; with a space around it, it is a prompt,
         // which Command Code trims, and one starting with `-` isn't an option (#324).
         Provider::Commandcode => vec![format!(" {prompt} ")],
+        // `omp launch --` takes a prompt that names one of its commands, or starts with
+        // `-` or `@`, as a prompt (#323).
+        Provider::Ohmypi => vec!["launch".into(), "--".into(), prompt.into()],
         Provider::Zcode
         | Provider::Kimi
         | Provider::Aider
@@ -5037,6 +5077,7 @@ pub mod installer {
             Provider::Commandcode => super::super::commandcode::folder(home),
             Provider::Minimax => super::super::minimax::folder(home),
             Provider::Mimo => super::super::mimo::folder(home),
+            Provider::Ohmypi => super::super::ohmypi::folder(home),
             Provider::Qoder => super::super::qoder::folder(home),
             Provider::Claude | Provider::Custom => return None,
         })
@@ -5162,6 +5203,10 @@ pub mod installer {
         // first run says it's here (#324).
         if provider == Provider::Commandcode {
             return super::super::commandcode::folder(home).is_dir();
+        }
+        // Oh My Pi can sit where Bun put it; the folder it makes on first run says it's here (#323).
+        if provider == Provider::Ohmypi {
+            return super::super::ohmypi::folder(home).is_dir();
         }
         // Qoder CLI can sit where Node's version manager put it; the folder it
         // and the Qoder IDE make on first run says it's here, and so does the
@@ -5893,6 +5938,7 @@ pub mod installer {
                 own_state(&path, &super::super::commandcode::source(endpoint, app))
             }
             Provider::Mimo => own_state(&path, &super::super::mimo::source(endpoint, app)),
+            Provider::Ohmypi => own_state(&path, &super::super::ohmypi::source(endpoint, app)),
             Provider::Deepseek => match path.parent() {
                 Some(folder) => super::super::deepseek::state(folder, endpoint, app),
                 None => State::Missing,
@@ -6166,6 +6212,8 @@ pub mod installer {
                 app,
             ),
             Provider::Mimo => write_own(&path, &super::super::mimo::source(endpoint, app), app),
+            // Oh My Pi reads its extensions folder when it starts; the folder is made if it isn't there.
+            Provider::Ohmypi => write_own(&path, &super::super::ohmypi::source(endpoint, app), app),
             Provider::Deepseek => match path.parent() {
                 Some(folder) => super::super::deepseek::install(folder, endpoint, app),
                 None => Ok(()),
@@ -6267,7 +6315,8 @@ pub mod installer {
             | Provider::Kiro
             | Provider::Amp
             | Provider::Commandcode
-            | Provider::Mimo => remove_own(&path, app),
+            | Provider::Mimo
+            | Provider::Ohmypi => remove_own(&path, app),
             Provider::Deepseek => match path.parent() {
                 Some(folder) => super::super::deepseek::remove(folder, app),
                 None => Ok(()),
@@ -8732,6 +8781,263 @@ mod tests {
         assert!(Provider::HOOK_AGENTS.contains(&Provider::Commandcode));
         send(&mut tracker, json!({ "kind": "deleted" }), ON);
         assert!(snap(&mut tracker, NOW, true).0.is_empty());
+    }
+
+    #[test]
+    fn the_ohmypi_extension_is_the_one_the_mac_installs() {
+        let mac =
+            include_str!("../../../../Sources/Openbar/Services/ClaudeSessions/AgentOhMyPi.swift");
+        assert!(mac.contains(include_str!("ohmypi-extension.js")));
+        let file =
+            String::from_utf8(super::super::ohmypi::source(r"\\.\pipe\openbar-x", "app")).unwrap();
+        assert!(file.contains(r#"const SOCKET = "\\\\.\\pipe\\openbar-x""#));
+        assert!(
+            file.contains("resolveToolApproval")
+                && file.contains("resolvePlanReview")
+                && file.contains("pi.sendUserMessage")
+                && !file.contains("__OPENBAR")
+                && !file.contains("console.")
+        );
+    }
+
+    #[test]
+    fn an_ohmypi_session_is_told_by_its_extension_and_answered_here() {
+        let mut tracker = Tracker::default();
+        let session = "01a2426c-55b2-77fb-9ccc-1e159b911c2b";
+        let id = format!("ohmypi:{session}");
+        let send = |tracker: &mut Tracker, event: Value, policy: ContentPolicy| {
+            let mut event = event;
+            if event.get("session").is_none() {
+                event["session"] = json!(session);
+            }
+            event["directory"] = json!("C:/w/omp-demo");
+            feed(tracker, &envelope("ohmypi", "", event), policy);
+        };
+        send(&mut tracker, json!({ "kind": "created" }), ON);
+        send(
+            &mut tracker,
+            json!({ "kind": "model", "model": "mock-model" }),
+            ON,
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "prompt", "text": "run the tests" }),
+            ON,
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "status", "status": "busy" }),
+            ON,
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "tool", "call": "c1", "tool": "bash", "status": "running", "input": { "command": "npm test" } }),
+            ON,
+        );
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].provider, Provider::Ohmypi);
+        assert_eq!(listed[0].id, id);
+        assert_eq!(listed[0].phase, SessionPhase::RunningTool);
+        assert_eq!(listed[0].project, "omp-demo");
+        assert_eq!(listed[0].model.as_deref(), Some("mock-model"));
+        assert_eq!(
+            listed[0].current_tool.as_ref().map(|t| t.name.as_str()),
+            Some("Bash")
+        );
+        // An approval, held while Oh My Pi's own dialog asks too; Oh My Pi's for-this-session is Always.
+        let ask = envelope(
+            "ohmypi",
+            "",
+            json!({ "kind": "permission", "session": session, "id": "c5bd0334", "permission": "bash", "permissionContentComplete": true, "patterns": [], "metadata": { "command": "Remove-Item build", "commandComplete": true, "commandLength": 17 }, "always": ["Approve bash for this session"] }),
+        );
+        assert!(waits(&ask));
+        assert_eq!(
+            decode(&ask, NOW, OFF).unwrap().permission,
+            Some((session.into(), "c5bd0334".into()))
+        );
+        feed(&mut tracker, &ask, OFF);
+        let s = &snap(&mut tracker, NOW, false).0[0];
+        assert_eq!(s.phase, SessionPhase::WaitingPermission);
+        let permission = s.permission.as_ref().unwrap();
+        assert_eq!(permission.tool, "Bash");
+        assert_eq!(permission.detail, "Remove-Item build");
+        assert!(permission.offers_always);
+        assert!(s.waiting_for.is_none());
+        // Answered in Oh My Pi first: the extension takes the card back.
+        send(
+            &mut tracker,
+            json!({ "kind": "permissionReplied", "id": "c5bd0334" }),
+            ON,
+        );
+        assert!(snap(&mut tracker, NOW, false).0[0].permission.is_none());
+        // A write shows the file it adds.
+        let write = envelope(
+            "ohmypi",
+            "",
+            json!({ "kind": "permission", "session": session, "id": "w-1", "permission": "write", "permissionContentComplete": true, "permissionDetailLength": 15, "patterns": ["Path: notes.txt"], "metadata": {}, "always": [], "input": { "file_path": "notes.txt", "content": "hello\n" } }),
+        );
+        feed(&mut tracker, &write, OFF);
+        let s = &snap(&mut tracker, NOW, false).0[0];
+        let permission = s.permission.as_ref().unwrap();
+        assert_eq!(permission.tool, "Write");
+        assert_eq!(
+            permission.diffs.first().map(|d| d.path.as_str()),
+            Some("notes.txt")
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "permissionReplied", "id": "w-1" }),
+            ON,
+        );
+        // A plan review, titled by its heading.
+        let plan = envelope(
+            "ohmypi",
+            "",
+            json!({ "kind": "permission", "session": session, "id": "aec8fc56", "permission": "plan", "permissionContentComplete": true, "permissionDetailLength": 56, "metadata": {}, "always": [], "patterns": ["# Add the button\n\n1. Add the button to the toolbar\n2. Test it\n"] }),
+        );
+        feed(&mut tracker, &plan, OFF);
+        let s = &snap(&mut tracker, NOW, false).0[0];
+        let permission = s.permission.as_ref().unwrap();
+        assert_eq!(permission.tool, tool_summary::PLAN_TOOL);
+        assert_eq!(permission.summary.as_deref(), Some("Add the button"));
+        send(
+            &mut tracker,
+            json!({ "kind": "permissionReplied", "id": "aec8fc56" }),
+            ON,
+        );
+        // A question, with its options.
+        let question = envelope(
+            "ohmypi",
+            "",
+            json!({ "kind": "ask", "session": session, "id": "omp-call_45", "questions": [{ "question": "Which color?", "multiSelect": false, "options": [{ "label": "Blue" }, { "label": "Green" }] }] }),
+        );
+        assert!(waits(&question));
+        feed(&mut tracker, &question, OFF);
+        let s = &snap(&mut tracker, NOW, false).0[0];
+        let permission = s.permission.as_ref().unwrap();
+        assert!(permission.asks_questions());
+        assert_eq!(permission.questions[0].options.len(), 2);
+        send(
+            &mut tracker,
+            json!({ "kind": "permissionReplied", "id": "omp-call_45" }),
+            ON,
+        );
+        // A form the island can't show: a wait answered in Oh My Pi, over once its call ends.
+        send(
+            &mut tracker,
+            json!({ "kind": "tool", "call": "c9", "tool": "ask", "status": "running" }),
+            ON,
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "question", "id": "omp-call_c9" }),
+            ON,
+        );
+        let s = &snap(&mut tracker, NOW, false).0[0];
+        assert_eq!(s.waiting_for.as_deref(), Some(ANSWER_IN_TERMINAL));
+        assert!(s.permission.is_none());
+        send(
+            &mut tracker,
+            json!({ "kind": "tool", "call": "c9", "tool": "ask", "status": "completed" }),
+            ON,
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "reply", "text": "All pass." }),
+            ON,
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "status", "status": "idle" }),
+            ON,
+        );
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(listed[0].phase, SessionPhase::Finished);
+        assert!(listed[0].waiting_for.is_none());
+        assert_eq!(listed[0].last_text.as_deref(), Some("All pass."));
+        // A plan approved into a fresh session: the extension moves the row there.
+        send(&mut tracker, json!({ "kind": "deleted" }), ON);
+        let next = "01a2426d-3bb6-746e-9c01-234a7d6aee66";
+        send(
+            &mut tracker,
+            json!({ "kind": "created", "session": next }),
+            ON,
+        );
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].id, format!("ohmypi:{next}"));
+        assert!(waits(&envelope("ohmypi", "", json!({ "kind": "listen" }))));
+        assert!(!waits(&envelope(
+            "ohmypi",
+            "",
+            json!({ "kind": "status", "session": session, "status": "busy" })
+        )));
+        assert!(
+            Provider::Ohmypi.reports_through_plugin()
+                && Provider::Ohmypi.answers_permissions()
+                && Provider::Ohmypi.plugin_waits_for_answers()
+                && Provider::Ohmypi.installs_hooks()
+        );
+        assert_eq!(Provider::from_key("ohmypi"), Some(Provider::Ohmypi));
+        assert_eq!(command_name(Provider::Ohmypi), Some("omp"));
+        assert!(starts_with_prompt(Provider::Ohmypi));
+        assert_eq!(
+            start_arguments(Provider::Ohmypi, "models"),
+            vec!["launch".to_string(), "--".to_string(), "models".to_string()]
+        );
+        assert!(start_arguments(Provider::Ohmypi, "  ").is_empty());
+        assert_eq!(name(Provider::Ohmypi, "bash"), "Bash");
+        assert_eq!(name(Provider::Ohmypi, "write"), "Write");
+        assert_eq!(name(Provider::Ohmypi, "ask"), "AskUserQuestion");
+        assert!(Provider::HOOK_AGENTS.contains(&Provider::Ohmypi));
+        send(
+            &mut tracker,
+            json!({ "kind": "deleted", "session": next }),
+            ON,
+        );
+        assert!(snap(&mut tracker, NOW, true).0.is_empty());
+    }
+
+    #[test]
+    fn the_ohmypi_extension_is_installed_beside_the_persons_own_and_removed_whole() {
+        let root = std::env::temp_dir().join(format!("ob-omp-{:x}", rand_id()));
+        let home = root.join("home");
+        let extensions = super::super::ohmypi::folder(&home).join("extensions");
+        std::fs::create_dir_all(&extensions).unwrap();
+        std::fs::write(
+            extensions.join("mine.ts"),
+            "export default function (pi) {}\n",
+        )
+        .unwrap();
+        let endpoint = "/tmp/ob.sock";
+        let exe = Path::new("/opt/openbar");
+        let state = |e: &str| installer::state(Provider::Ohmypi, &home, exe, e, "app");
+        assert_eq!(state(endpoint), installer::State::Missing);
+        installer::install(Provider::Ohmypi, &home, exe, endpoint, "app").unwrap();
+        assert_eq!(state(endpoint), installer::State::Installed);
+        assert_eq!(state("/tmp/other.sock"), installer::State::Outdated);
+        let file = super::super::ohmypi::extension_file(&home, "app");
+        assert!(file.is_file());
+        installer::remove(Provider::Ohmypi, &home, "app").unwrap();
+        assert_eq!(state(endpoint), installer::State::Missing);
+        assert!(!file.exists());
+        let left: Vec<String> = std::fs::read_dir(&extensions)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        // Nothing is left that Oh My Pi would load; the person's own is untouched.
+        assert!(
+            !left
+                .iter()
+                .any(|n| (n.ends_with(".js") || n.ends_with(".ts")) && n != "mine.ts")
+        );
+        assert_eq!(
+            std::fs::read_to_string(extensions.join("mine.ts")).unwrap(),
+            "export default function (pi) {}\n"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

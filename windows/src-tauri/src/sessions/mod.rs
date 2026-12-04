@@ -37,6 +37,7 @@ pub mod kiro;
 pub mod mimo;
 pub mod minimax;
 pub mod models;
+pub mod ohmypi;
 pub mod openclaw;
 pub mod plan_modes;
 pub mod qoder;

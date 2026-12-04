@@ -160,6 +160,7 @@ export type Character =
   | "commandcode"
   | "minimax"
   | "mimo"
+  | "ohmypi"
   | "qoder";
 
 /** The shell each character's lots favour: Claude's clay, for Codex the iris
@@ -193,6 +194,8 @@ export const FAVOURED_SHELL: Readonly<Record<Character, ClawdShell>> = {
   commandcode: "midnight",
   minimax: "rose",
   mimo: "amber",
+  // Oh My Pi's π goes from pink to violet: the orchid between them.
+  ohmypi: "orchid",
   qoder: "mint",
 };
 

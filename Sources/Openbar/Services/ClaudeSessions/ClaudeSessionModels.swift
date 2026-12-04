@@ -184,6 +184,11 @@ enum ClaudeSessionProvider: String, Equatable, CaseIterable {
     /// its permission requests and questions, whichever of the island and
     /// MiMo answers first, and sends replies (#322).
     case mimo
+    /// Oh My Pi (`omp`), a fork of Pi, heard through an extension of the
+    /// island's own in `~/.omp/agent/extensions`; it hands Oh My Pi's
+    /// approvals, plan reviews and questions to the island while Oh My Pi
+    /// asks in its own dialog, and sends replies (#323).
+    case ohmypi
     /// Alibaba's Qoder (Qoder CLI and the Qoder IDE's agent), heard through
     /// hooks in `~/.qoder/settings.json`, whose permission hook the island
     /// answers while Qoder's own dialog is up, as Claude Code's (#318).
@@ -202,7 +207,7 @@ extension ClaudeSessionProvider {
         case .codex: return .codex
         case .opencode: return .opencode
         case .copilot: return .copilot
-        case .gemini, .cursor, .pi, .vibe, .devin, .antigravity, .grok, .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider, .amp, .deepseek, .codebuddy, .minimax, .mimo, .commandcode, .qoder, .custom: return nil
+        case .gemini, .cursor, .pi, .vibe, .devin, .antigravity, .grok, .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider, .amp, .deepseek, .codebuddy, .minimax, .mimo, .commandcode, .ohmypi, .qoder, .custom: return nil
         }
     }
 
@@ -236,6 +241,7 @@ extension ClaudeSessionProvider {
         case .commandcode: return "Command Code"
         case .minimax: return "MiniMax Code CLI"
         case .mimo: return "MiMo Code"
+        case .ohmypi: return "Oh My Pi"
         case .qoder: return "Qoder"
         case .custom: return "Other tool"
         }
@@ -268,7 +274,7 @@ extension ClaudeSessionProvider {
     /// The agents that report through the island's hooks or plugin.
     static let hookAgents: [ClaudeSessionProvider] = [.gemini, .copilot, .opencode, .cursor, .pi, .vibe, .devin, .antigravity, .grok,
                                                       .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider, .amp,
-                                                      .deepseek, .codebuddy, .commandcode, .minimax, .mimo, .qoder]
+                                                      .deepseek, .codebuddy, .commandcode, .minimax, .mimo, .ohmypi, .qoder]
 
     /// The hook agents the island puts hooks or a plugin into. Cline and
     /// Goose are read from their own session stores instead, and Aider from
@@ -316,36 +322,40 @@ extension ClaudeSessionProvider {
     /// MiniMax Code CLI's holds its request for a few seconds; after that,
     /// and for its questions and plans, its dialog takes keys (#320).
     /// MiMo Code's plugin answers its permissions and questions inside it,
-    /// whichever of the island and MiMo answers first (#322).
+    /// whichever of the island and MiMo answers first (#322). Oh My Pi's
+    /// extension hands its approvals, plan reviews and questions to the
+    /// island while its own dialog asks too; the first answer wins (#323).
     var answersPermissions: Bool {
         switch self {
         case .claude, .codex, .opencode, .grok, .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider,
-             .deepseek, .codebuddy, .commandcode, .minimax, .mimo, .qoder: return true
+             .deepseek, .codebuddy, .commandcode, .minimax, .mimo, .ohmypi, .qoder: return true
         case .gemini, .copilot, .cursor, .pi, .vibe, .devin, .antigravity, .amp, .custom: return false
         }
     }
 
     /// Whether replies go to the agent itself rather than being typed into
     /// its terminal: Codex through its server, OpenCode, Pi, OpenClaw, Amp,
-    /// DeepSeek Harness, Command Code and MiMo Code through the island's plugin inside them.
+    /// DeepSeek Harness, Command Code, MiMo Code and Oh My Pi through the island's plugin inside them.
     var takesRepliesDirectly: Bool { self == .codex || reportsThroughPlugin }
 
     /// Whether the agent's own plugin or extension, running inside it, tells
     /// the island of its sessions and takes replies back, rather than hooks.
     var reportsThroughPlugin: Bool {
         self == .opencode || self == .pi || self == .openclaw || self == .amp || self == .deepseek || self == .commandcode || self == .mimo
+            || self == .ohmypi
     }
 
     /// Whether the plugin holds a permission request open until the island
     /// answers it: OpenCode's, OpenClaw's for its gateway's approvals, and
-    /// DeepSeek Harness's, Command Code's and MiMo Code's for their approvals and questions.
+    /// DeepSeek Harness's, Command Code's, MiMo Code's and Oh My Pi's for their approvals and questions.
     var pluginWaitsForAnswers: Bool {
         self == .opencode || self == .openclaw || self == .deepseek || self == .commandcode || self == .mimo
+            || self == .ohmypi
     }
 
     /// Whether the plugin holds the agent's questions open too, until the
-    /// island or the agent answers: DeepSeek Harness's, Command Code's and MiMo Code's.
-    var pluginAsksQuestions: Bool { self == .deepseek || self == .commandcode || self == .mimo }
+    /// island or the agent answers: DeepSeek Harness's, Command Code's, MiMo Code's and Oh My Pi's.
+    var pluginAsksQuestions: Bool { self == .deepseek || self == .commandcode || self == .mimo || self == .ohmypi }
 }
 
 /// What Open came to: the session's terminal in front, nothing found, or a

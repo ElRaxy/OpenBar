@@ -254,6 +254,8 @@ export type Provider =
   | "minimax"
   /** Xiaomi's MiMo Code (mimo) and the Xiaomi MiMo app, whose engine it is, heard through a plugin of the island's own in its plugins folder, as OpenCode's; it answers its permissions and questions, racing MiMo's own dialog, and takes replies (#322). */
   | "mimo"
+  /** Oh My Pi (omp), a fork of Pi, heard through an extension of the island's own in its extensions folder; it hands Oh My Pi's approvals, plan reviews and questions to the island while Oh My Pi asks in its own dialog, and takes replies (#323). */
+  | "ohmypi"
   /** Alibaba's Qoder (qodercli and the Qoder IDE's agent), heard through hooks in ~/.qoder/settings.json, whose permission hook the island answers while Qoder's own dialog is up, as Claude Code's (#318). */
   | "qoder"
   /** A tool with Claude Code style hooks added on the Hooks page (#236): never one of the named agents. */
@@ -288,6 +290,7 @@ export const PROVIDERS: readonly Provider[] = [
   "commandcode",
   "minimax",
   "mimo",
+  "ohmypi",
   "qoder",
 ];
 
@@ -319,6 +322,7 @@ export const HOOK_AGENTS = [
   "commandcode",
   "minimax",
   "mimo",
+  "ohmypi",
   "qoder",
 ] as const;
 export type HookAgent = (typeof HOOK_AGENTS)[number];
@@ -352,6 +356,7 @@ export const SHORT_NAMES: Readonly<Record<Provider, string>> = {
   commandcode: "Command Code",
   minimax: "MiniMax",
   mimo: "MiMo",
+  ohmypi: "Oh My Pi",
   qoder: "Qoder",
   custom: "Other tool",
 };
@@ -412,6 +417,7 @@ export const PROVIDER_NAMES: Readonly<Record<Provider, string>> = {
   commandcode: "Command Code",
   minimax: "MiniMax Code CLI",
   mimo: "MiMo Code",
+  ohmypi: "Oh My Pi",
   qoder: "Qoder",
   custom: "Other tool",
 };
@@ -588,6 +594,7 @@ export interface Counts {
   workingCommandcode?: number;
   workingMinimax?: number;
   workingMimo?: number;
+  workingOhmypi?: number;
   workingQoder?: number;
   /** Of `working`, the tools added on the Hooks page (#236). */
   workingCustom?: number;
@@ -689,6 +696,7 @@ export function workingOf(counts: Counts, provider: Provider): number {
     commandcode: counts.workingCommandcode ?? 0,
     minimax: counts.workingMinimax ?? 0,
     mimo: counts.workingMimo ?? 0,
+    ohmypi: counts.workingOhmypi ?? 0,
     qoder: counts.workingQoder ?? 0,
     custom: counts.workingCustom ?? 0,
   };
