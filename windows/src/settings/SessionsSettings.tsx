@@ -443,6 +443,7 @@ const AGENT_PREF = {
   amp: "agentAmp",
   deepseek: "agentDeepseek",
   codebuddy: "agentCodebuddy",
+  commandcode: "agentCommandcode",
 } as const satisfies Record<HookAgent, keyof SessionPrefs>;
 
 /** Gemini CLI, Copilot CLI, OpenCode, Cursor, Pi, Mistral Vibe, Devin CLI,
