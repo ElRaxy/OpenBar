@@ -32,6 +32,7 @@ pub mod hermes;
 pub mod hook_agents;
 pub mod hook_message;
 pub mod inspection;
+pub mod kilo;
 pub mod kimi;
 pub mod kiro;
 pub mod mimo;

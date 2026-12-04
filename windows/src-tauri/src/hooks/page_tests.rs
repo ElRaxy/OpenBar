@@ -406,7 +406,8 @@ fn extra_folders() {
             Provider::Kimi,
             Provider::Codebuddy,
             Provider::Minimax,
-            Provider::Qoder
+            Provider::Qoder,
+            Provider::Kilo
         ]
     );
     assert_eq!(
