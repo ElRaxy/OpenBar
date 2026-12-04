@@ -17,6 +17,7 @@ pub mod console;
 pub mod herdr;
 pub mod jetbrains;
 pub mod process;
+pub mod warp;
 pub mod wezterm;
 pub mod zellij;
 
@@ -86,6 +87,14 @@ pub enum Host {
     Alacritty {
         window: u32,
     },
+    /// A Warp pane (#325), by the focus link Warp put in the session's
+    /// environment and Warp's own process, whose program takes the link. On
+    /// Windows replies go into the pane's console; on Linux (X11) into its
+    /// window, once a mark in the title shows it is the one in front.
+    Warp {
+        focus: String,
+        app_pid: u32,
+    },
     /// Some other terminal owns the session (no replies, Open only raises
     /// it), named so the island can say which.
     App {
@@ -107,6 +116,7 @@ impl Host {
                 | Host::Herdr { .. }
                 | Host::Kitty { .. }
                 | Host::Alacritty { .. }
+                | Host::Warp { .. }
         ) || matches!(self, Host::JetBrains { ide_pid, .. } if jetbrains::listening(*ide_pid))
     }
 
@@ -143,6 +153,7 @@ impl Host {
             Host::Herdr { .. } => Some("Herdr".into()),
             Host::Kitty { .. } => Some("kitty".into()),
             Host::Alacritty { .. } => Some("Alacritty".into()),
+            Host::Warp { .. } => Some("Warp".into()),
             Host::App { name } => Some(name.clone()),
             Host::Conhost | Host::Unknown => None,
         }
@@ -355,6 +366,10 @@ pub fn locate(pid: u32) -> Option<Located> {
     {
         located.host = host;
     }
+    // Warp is reached by the pane its focus link names (#325).
+    if let Some(host) = warp_host(&located, &chain, pid) {
+        located.host = host;
+    }
     // A zellij pane wins over the console zellij runs in, once its server
     // runs the session.
     if let Some(host) = zellij_host(&chain, &process::environment_values(pid, &ZELLIJ_VARIABLES)) {
@@ -367,6 +382,50 @@ pub fn locate(pid: u32) -> Option<Located> {
     }
     named_jetbrains(&mut located);
     Some(located)
+}
+
+/// A Warp pane (#325), when the session's terminal is Warp and its
+/// environment holds the pane's focus link. Warp is the app nearest the
+/// session, the one `classify` found, so an editor started from a Warp tab
+/// (which keeps the tab's variables) is never taken for it.
+pub fn warp_host(located: &Located, chain: &[process::Entry], pid: u32) -> Option<Host> {
+    warp_host_with(
+        located,
+        chain,
+        &process::environment_values(pid, &warp::VARIABLES),
+    )
+}
+
+/// `warp_host` with the session's environment given.
+fn warp_host_with(
+    located: &Located,
+    chain: &[process::Entry],
+    environment: &std::collections::HashMap<String, String>,
+) -> Option<Host> {
+    if located.host
+        != (Host::App {
+            name: "Warp".into(),
+        })
+    {
+        return None;
+    }
+    // On Linux Warp's terminal server sits between it and the tab's shell.
+    let app = chain.iter().skip(1).rev().find(|e| {
+        let name = e.name.to_ascii_lowercase();
+        warp::is_warp(name.strip_suffix(".exe").unwrap_or(&name))
+    })?;
+    let focus = warp::focus_url(environment);
+    // On Windows replies go into the pane's own console, which needs no link,
+    // and Open without one raises Warp's window; elsewhere the link is the way in.
+    let focus = if cfg!(windows) {
+        focus.unwrap_or_default()
+    } else {
+        focus?
+    };
+    Some(Host::Warp {
+        focus,
+        app_pid: app.pid,
+    })
 }
 
 /// A JetBrains IDE's own name, from its install ("IntelliJ IDEA" for
@@ -387,6 +446,43 @@ pub use crate::linux::hosts::locate;
 #[derive(Debug, PartialEq, Eq)]
 pub enum DeliveryError {
     Unreachable,
+    /// The session's tab couldn't be told apart for sure, so nothing was
+    /// typed (Warp on Linux, #325).
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    Unsure(Doubt),
+}
+
+/// Why nothing was typed into a tab the island had to find for itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub enum Doubt {
+    /// Warp didn't bring the session's tab forward.
+    NotShown,
+    /// More than one window matched the session.
+    Several,
+    /// Another program runs in front of the session in its tab.
+    Taken,
+}
+
+impl DeliveryError {
+    /// What the island is told: why nothing was typed, which it says in words.
+    pub fn code(&self) -> &'static str {
+        match self {
+            DeliveryError::Unreachable => "unreachable",
+            DeliveryError::Unsure(doubt) => doubt.code(),
+        }
+    }
+}
+
+impl Doubt {
+    /// What the island is told, which it says in words.
+    pub fn code(self) -> &'static str {
+        match self {
+            Doubt::NotShown => "warpNotShown",
+            Doubt::Several => "warpSeveral",
+            Doubt::Taken => "warpTaken",
+        }
+    }
 }
 
 /// Types `text` into the session as a paste, then Return.
@@ -402,7 +498,7 @@ pub fn deliver(
         }
         Host::WindowsTerminal { .. } | Host::Conhost => console_type(pid, text, images),
         #[cfg(windows)]
-        Host::Alacritty { .. } => console_type(pid, text, images),
+        Host::Alacritty { .. } | Host::Warp { .. } => console_type(pid, text, images),
         Host::Wezterm {
             gui_pid,
             pane,
@@ -446,7 +542,7 @@ pub fn deliver(
             .map_err(|_| DeliveryError::Unreachable)
         }
         #[cfg(target_os = "linux")]
-        Host::Tmux { .. } | Host::Kitty { .. } | Host::Alacritty { .. } => {
+        Host::Tmux { .. } | Host::Kitty { .. } | Host::Alacritty { .. } | Host::Warp { .. } => {
             crate::linux::hosts::deliver(pid, located, text, images)
         }
         _ => Err(DeliveryError::Unreachable),
@@ -553,8 +649,8 @@ pub fn takes_keys(host: &Host) -> bool {
         Host::WindowsTerminal { .. } | Host::Conhost => cfg!(windows),
         Host::Wezterm { .. } | Host::Zellij { .. } | Host::Herdr { .. } => true,
         Host::Tmux { .. } | Host::Kitty { .. } => cfg!(target_os = "linux"),
-        // Into its console on Windows, into its window on Linux (#326).
-        Host::Alacritty { .. } => cfg!(any(windows, target_os = "linux")),
+        // Into its console on Windows, into its window on Linux (#326, #325).
+        Host::Alacritty { .. } | Host::Warp { .. } => cfg!(any(windows, target_os = "linux")),
         // The JetBrains bridge types keys as they are (#329).
         Host::JetBrains { ide_pid, .. } => jetbrains::listening(*ide_pid),
         Host::Vscode { .. } | Host::App { .. } | Host::Unknown => false,
@@ -570,7 +666,10 @@ pub fn press(pid: u32, located: &Located, key: Key) -> Result<(), DeliveryError>
         #[cfg(windows)]
         (
             Key::Enter | Key::Interrupt,
-            Host::WindowsTerminal { .. } | Host::Conhost | Host::Alacritty { .. },
+            Host::WindowsTerminal { .. }
+            | Host::Conhost
+            | Host::Alacritty { .. }
+            | Host::Warp { .. },
         ) => console::run_helper(
             pid,
             console::Action::Key {
@@ -580,24 +679,28 @@ pub fn press(pid: u32, located: &Located, key: Key) -> Result<(), DeliveryError>
         .map(|_| ())
         .map_err(|_| DeliveryError::Unreachable),
         #[cfg(windows)]
-        (_, Host::WindowsTerminal { .. } | Host::Conhost | Host::Alacritty { .. }) => {
-            console::run_helper(
-                pid,
-                console::Action::Press {
-                    key: match key {
-                        Key::Down => "down".into(),
-                        Key::Space => "space".into(),
-                        Key::Escape => "escape".into(),
-                        Key::Tab => "tab".into(),
-                        Key::Digit(n) => n.to_string(),
-                        Key::Letter(c) => c.to_string(),
-                        Key::Enter | Key::Interrupt => unreachable!(),
-                    },
+        (
+            _,
+            Host::WindowsTerminal { .. }
+            | Host::Conhost
+            | Host::Alacritty { .. }
+            | Host::Warp { .. },
+        ) => console::run_helper(
+            pid,
+            console::Action::Press {
+                key: match key {
+                    Key::Down => "down".into(),
+                    Key::Space => "space".into(),
+                    Key::Escape => "escape".into(),
+                    Key::Tab => "tab".into(),
+                    Key::Digit(n) => n.to_string(),
+                    Key::Letter(c) => c.to_string(),
+                    Key::Enter | Key::Interrupt => unreachable!(),
                 },
-            )
-            .map(|_| ())
-            .map_err(|_| DeliveryError::Unreachable)
-        }
+            },
+        )
+        .map(|_| ())
+        .map_err(|_| DeliveryError::Unreachable),
         (_, Host::JetBrains { .. }) => bridge::steps(
             &located.ancestors,
             vec![serde_json::json!({ "text": key.bytes() })],
@@ -663,7 +766,7 @@ pub fn press(pid: u32, located: &Located, key: Key) -> Result<(), DeliveryError>
         #[cfg(target_os = "linux")]
         (
             Key::Down | Key::Space | Key::Escape | Key::Tab | Key::Digit(_) | Key::Letter(_),
-            Host::Tmux { .. } | Host::Kitty { .. } | Host::Alacritty { .. },
+            Host::Tmux { .. } | Host::Kitty { .. } | Host::Alacritty { .. } | Host::Warp { .. },
         ) => crate::linux::hosts::keys(pid, located, key),
         (
             Key::Interrupt,
@@ -693,9 +796,10 @@ pub fn press(pid: u32, located: &Located, key: Key) -> Result<(), DeliveryError>
             zellij::interrupt(&target, *pane).map_err(|_| DeliveryError::Unreachable)
         }
         #[cfg(target_os = "linux")]
-        (Key::Interrupt, Host::Tmux { .. } | Host::Kitty { .. } | Host::Alacritty { .. }) => {
-            crate::linux::hosts::interrupt(pid, located)
-        }
+        (
+            Key::Interrupt,
+            Host::Tmux { .. } | Host::Kitty { .. } | Host::Alacritty { .. } | Host::Warp { .. },
+        ) => crate::linux::hosts::interrupt(pid, located),
         _ => Err(DeliveryError::Unreachable),
     }
 }
@@ -783,9 +887,12 @@ pub fn focus(pid: u32, located: &Located, cwd: &str) -> bool {
             }
         }
         #[cfg(target_os = "linux")]
-        Host::Tmux { .. } | Host::Kitty { .. } | Host::Alacritty { .. } => {
+        Host::Tmux { .. } | Host::Kitty { .. } | Host::Alacritty { .. } | Host::Warp { .. } => {
             crate::linux::hosts::focus(pid, located, cwd)
         }
+        // Warp shows the pane's tab in its window, which comes forward (#325).
+        #[cfg(windows)]
+        Host::Warp { focus, app_pid } => focus_warp(pid, *app_pid, focus, &located.ancestors, cwd),
         // Its own window, found by the console's title; else whichever of
         // Alacritty's windows names the session's folder.
         #[cfg(windows)]
@@ -794,7 +901,7 @@ pub fn focus(pid: u32, located: &Located, cwd: &str) -> bool {
                 || platform_raise_host(&located.ancestors, cwd)
         }
         #[cfg(not(any(windows, target_os = "linux")))]
-        Host::Alacritty { .. } => false,
+        Host::Alacritty { .. } | Host::Warp { .. } => false,
         #[cfg(not(target_os = "linux"))]
         Host::Tmux { .. } | Host::Kitty { .. } => false,
         // A terminal the island can't type into still comes forward.
@@ -811,6 +918,9 @@ pub fn shown(pid: u32, located: &Located) -> Option<bool> {
         Host::Conhost | Host::WindowsTerminal { .. } => console_shown(pid),
         #[cfg(windows)]
         Host::Alacritty { .. } => console::alacritty_shown(pid, &located.ancestors),
+        // The pane's console title, marked for a moment, is the window's in front (#325).
+        #[cfg(windows)]
+        Host::Warp { .. } => console::warp_shown(pid, &located.ancestors),
         Host::Wezterm {
             gui_pid,
             pane,
@@ -870,7 +980,7 @@ pub fn shown(pid: u32, located: &Located) -> Option<bool> {
             shown(client, &outer)
         }
         #[cfg(target_os = "linux")]
-        Host::Tmux { .. } | Host::Kitty { .. } | Host::Alacritty { .. } => {
+        Host::Tmux { .. } | Host::Kitty { .. } | Host::Alacritty { .. } | Host::Warp { .. } => {
             crate::linux::hosts::shown(pid, located)
         }
         // Only the bridge plugin knows which tab is selected (#329).
@@ -909,6 +1019,23 @@ fn focus_jetbrains(ide_pid: u32, ancestors: &[u32], cwd: &str) -> bool {
     platform_raise_host(ancestors, cwd)
 }
 
+/// Warp (#325): Warp's own program takes the pane's focus link and the
+/// running Warp shows that pane's tab, then the window bearing the pane's
+/// console title (marked for a moment) comes forward. Without the link
+/// taken, any window of Warp's.
+#[cfg(windows)]
+fn focus_warp(pid: u32, app_pid: u32, focus: &str, ancestors: &[u32], cwd: &str) -> bool {
+    // The island is in front when Open is pressed; it lets Warp come forward.
+    allow_foreground(app_pid);
+    // Without a link (an older Warp) the window showing the pane still comes forward.
+    let opened = focus.is_empty()
+        || process::image_path(app_pid).is_some_and(|program| warp::open(&program, focus));
+    if opened && let Some(window) = console::warp_window(pid, ancestors) {
+        return console::raise(window);
+    }
+    platform_raise_host(ancestors, cwd)
+}
+
 #[cfg(windows)]
 fn allow_foreground(pid: u32) {
     use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
@@ -927,6 +1054,7 @@ fn focus_client(client: u32, outer: &Located, cwd: &str) -> bool {
         | Host::Herdr { .. }
         | Host::Kitty { .. }
         | Host::Alacritty { .. }
+        | Host::Warp { .. }
         | Host::Wezterm { .. }
         | Host::JetBrains { .. } => focus(client, outer, cwd),
         _ => {
@@ -1082,7 +1210,10 @@ pub fn types_codex(host: &Host) -> bool {
     if cfg!(windows) {
         matches!(
             host,
-            Host::Conhost | Host::WindowsTerminal { .. } | Host::Alacritty { .. }
+            Host::Conhost
+                | Host::WindowsTerminal { .. }
+                | Host::Alacritty { .. }
+                | Host::Warp { .. }
         )
     } else {
         matches!(
@@ -1092,6 +1223,7 @@ pub fn types_codex(host: &Host) -> bool {
                 | Host::Herdr { .. }
                 | Host::Kitty { .. }
                 | Host::Alacritty { .. }
+                | Host::Warp { .. }
                 | Host::Wezterm { .. }
         )
     }
@@ -1119,9 +1251,10 @@ pub fn deliver_codex(
     images: &[String],
 ) -> Result<(), DeliveryError> {
     match &located.host {
-        Host::WindowsTerminal { .. } | Host::Conhost | Host::Alacritty { .. } => {
-            console_type_as(pid, text, images, true)
-        }
+        Host::WindowsTerminal { .. }
+        | Host::Conhost
+        | Host::Alacritty { .. }
+        | Host::Warp { .. } => console_type_as(pid, text, images, true),
         _ => Err(DeliveryError::Unreachable),
     }
 }
@@ -1673,6 +1806,65 @@ mod tests {
                 name: (*n).into(),
             })
             .collect()
+    }
+
+    #[test]
+    fn a_warp_pane_is_found_by_its_focus_link() {
+        let mut environment = std::collections::HashMap::new();
+        environment.insert(
+            warp::FOCUS.to_owned(),
+            "warp://session/5d51fd6358df495c80793b90daca8601".to_owned(),
+        );
+        // On Linux Warp's terminal server sits between Warp and the tab's shell;
+        // the app is the topmost Warp process.
+        let names = ["claude", "bash", "warp", "warp", "systemd"];
+        let found = chain(&names);
+        let located = Located {
+            host: Host::App {
+                name: "Warp".into(),
+            },
+            ancestors: found.iter().map(|e| e.pid).collect(),
+        };
+        let host = warp_host_with(&located, &found, &environment).expect("a Warp pane");
+        assert_eq!(
+            host,
+            Host::Warp {
+                focus: "warp://session/5d51fd6358df495c80793b90daca8601".into(),
+                app_pid: 103,
+            }
+        );
+        assert!(host.accepts_replies());
+        assert_eq!(host.display_name().as_deref(), Some("Warp"));
+        assert_eq!(takes_keys(&host), cfg!(any(windows, target_os = "linux")));
+        #[cfg(any(windows, target_os = "linux"))]
+        assert!(types_codex(&host));
+        // An editor started from a Warp tab keeps the tab's variables but is the nearer app.
+        let editor = Located {
+            host: Host::Vscode {
+                ide: "vscode".into(),
+                ide_pid: 102,
+            },
+            ancestors: vec![],
+        };
+        assert_eq!(warp_host_with(&editor, &found, &environment), None);
+        // Without the link (a Warp before 2026.05): replies still go into the
+        // pane's console on Windows; elsewhere Warp stays an app.
+        let none = std::collections::HashMap::new();
+        assert_eq!(
+            warp_host_with(&located, &found, &none).is_some(),
+            cfg!(windows)
+        );
+    }
+
+    #[test]
+    fn a_reply_that_typed_nothing_says_why() {
+        assert_eq!(DeliveryError::Unreachable.code(), "unreachable");
+        assert_eq!(
+            DeliveryError::Unsure(Doubt::NotShown).code(),
+            "warpNotShown"
+        );
+        assert_eq!(DeliveryError::Unsure(Doubt::Several).code(), "warpSeveral");
+        assert_eq!(DeliveryError::Unsure(Doubt::Taken).code(), "warpTaken");
     }
 
     #[test]

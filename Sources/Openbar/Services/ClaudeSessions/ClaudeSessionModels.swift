@@ -98,6 +98,9 @@ enum ClaudeReplyFailure: Error, Equatable {
     /// A dialog waits in that terminal, and the keys would answer it.
     case waiting
     case unreachable
+    /// The terminal's tab couldn't be told apart for sure, so nothing was
+    /// typed; the reason says why (Warp, #325).
+    case unsure(ClaudeTabDoubt)
 }
 
 /// The agent behind a session: each has its own figure, color and channel.
@@ -420,6 +423,9 @@ enum ClaudeSessionHost: Equatable {
     /// A window of Alacritty, found by the terminal device its shell runs
     /// on, which names the window for a moment (#326).
     case alacritty(tty: String)
+    /// A pane of Warp, by the focus link Warp put in the session's
+    /// environment and the device its title mark goes to (#325).
+    case warp(ClaudeWarpPane)
     /// The integrated terminal of an editor built on VS Code (Antigravity,
     /// VS Code, Cursor, Windsurf), with the port of the IDE connection when
     /// the session has one.
@@ -441,7 +447,7 @@ enum ClaudeSessionHost: Equatable {
 
     var acceptsReplies: Bool {
         switch self {
-        case .terminal, .iterm, .ghostty, .tmux, .zellij, .herdr, .cmux, .wezterm, .alacritty, .ide, .background: return true
+        case .terminal, .iterm, .ghostty, .tmux, .zellij, .herdr, .cmux, .wezterm, .alacritty, .warp, .ide, .background: return true
         // kitty only takes keys from outside with remote control on.
         case .kitty(_, let socket): return socket != nil
         case .remote(_, let tmux): return tmux
@@ -460,6 +466,7 @@ enum ClaudeSessionHost: Equatable {
         case .wezterm: return ClaudeTerminalApps.wezterm
         case .kitty: return ClaudeTerminalApps.kitty
         case .alacritty: return ClaudeTerminalApps.alacritty
+        case .warp(let pane): return pane.bundle
         case .cmux(let target): return target.bundle
         case .ide(let bundle, _), .jetbrains(let bundle, _), .app(let bundle): return bundle
         case .tmux, .zellij, .herdr, .background, .remote, .unknown: return nil

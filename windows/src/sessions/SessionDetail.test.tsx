@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SessionDetail } from "./SessionDetail";
 import { demoSnapshot } from "./demo";
+import { S } from "./strings";
 import { useSessions } from "./store";
 
 // Server rendering asks Zustand for its initial snapshot. Use the supplied
@@ -192,6 +193,24 @@ it("offers the microphone beside Reply", () => {
   expect(renderToStaticMarkup(<SessionDetail session={session} enlarged />)).toContain('aria-label="Speak a reply"');
   vi.stubGlobal("navigator", { userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko)" });
   expect(renderToStaticMarkup(<SessionDetail session={session} enlarged />)).toContain('aria-label="Speak a reply"');
+});
+
+it("points a Warp that names no tab to tmux or zellij, and says why a Warp reply typed nothing (#325)", () => {
+  const base = { ...demoSnapshot().sessions[2]!, phase: "finished" as const, waitingFor: undefined };
+  const old = { ...base, host: "app" as const, hostName: "Warp", acceptsReplies: false };
+  const html = renderToStaticMarkup(<SessionDetail session={old} enlarged />);
+  expect(html).toContain('placeholder="Replies reach Warp when the session runs inside tmux or zellij"');
+  const other = { ...base, host: "app" as const, hostName: "Tabby", acceptsReplies: false };
+  expect(renderToStaticMarkup(<SessionDetail session={other} enlarged />)).not.toContain("tmux or zellij");
+  expect(S.replyFailure("warpNotShown")).toBe(
+    "Couldn’t tell that this session’s Warp tab is in front, so nothing was typed",
+  );
+  expect(S.replyFailure("warpSeveral")).toBe("More than one Warp tab looked like this session’s, so nothing was typed");
+  expect(S.replyFailure("warpTaken")).toBe(
+    "Something else runs in front of this session in its Warp tab, so nothing was typed",
+  );
+  expect(S.replyFailure("waiting")).toBe(S.sendWhileWaiting);
+  expect(S.replyFailure("unreachable")).toBe(S.sendFailed);
 });
 
 it("leads a JetBrains session without the bridge plugin to Settings (#329)", () => {

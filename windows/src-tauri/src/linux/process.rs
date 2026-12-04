@@ -23,6 +23,21 @@ fn parse_stat(text: &str) -> Option<(char, u32, u64)> {
     Some((state, parent, started))
 }
 
+/// The process group and the group its terminal reads for, from a `stat` line.
+fn groups(text: &str) -> Option<(i64, i64)> {
+    let rest = &text[text.rfind(')')? + 1..];
+    let fields: Vec<&str> = rest.split_whitespace().collect();
+    Some((fields.get(2)?.parse().ok()?, fields.get(5)?.parse().ok()?))
+}
+
+/// Whether the process runs in front on its terminal: its group is the one
+/// the terminal reads for. A session suspended while another program runs in
+/// its tab is not (#325). None when that can't be read.
+pub fn in_foreground(pid: u32) -> Option<bool> {
+    let (group, front) = groups(&std::fs::read_to_string(proc(pid, "stat")).ok()?)?;
+    (group > 0 && front > 0).then_some(group == front)
+}
+
 fn stat(pid: u32) -> Option<(char, u32, u64)> {
     parse_stat(&std::fs::read_to_string(proc(pid, "stat")).ok()?)
 }
@@ -293,6 +308,17 @@ mod tests {
         assert_eq!(parse_stat(line), Some(('S', 7, 9000)));
         assert_eq!(parse_stat("42 (short) S 7"), None);
         assert_eq!(parse_stat("garbage"), None);
+    }
+
+    #[test]
+    fn the_group_in_front_on_the_terminal_is_read_past_the_name() {
+        // A group of its own, the one its terminal reads for.
+        let front = "42 (a (b) c) S 7 42 42 34816 42 4194560 100";
+        assert_eq!(groups(front), Some((42, 42)));
+        // Suspended: the shell's group (7) reads now.
+        let behind = "42 (node) T 7 42 7 34816 7 4194560 100";
+        assert_eq!(groups(behind), Some((42, 7)));
+        assert_eq!(groups("42 (node) S 7"), None);
     }
 
     #[test]

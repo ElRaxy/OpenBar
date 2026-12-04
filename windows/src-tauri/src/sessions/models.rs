@@ -175,6 +175,9 @@ pub enum HostKind {
     Kitty,
     /// An Alacritty window, reached through its X window (#326).
     Alacritty,
+    /// A Warp pane, reached through its focus link and its console or
+    /// window (#325).
+    Warp,
     App,
     /// No terminal at all: a whole session running in the background.
     Background,

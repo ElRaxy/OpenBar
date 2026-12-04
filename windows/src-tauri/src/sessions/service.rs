@@ -1892,6 +1892,7 @@ impl Service {
                                     | HostKind::Herdr
                                     | HostKind::Kitty
                                     | HostKind::Alacritty
+                                    | HostKind::Warp
                             )
                         }
                         _ => host.is_some_and(|l| l.host.accepts_replies()),
@@ -3182,11 +3183,13 @@ impl Service {
                 if !hosts::types_codex(&located.host) {
                     return Some("unreachable");
                 }
-                if hosts::deliver_codex(pid, &located, text, images).is_ok() {
-                    self.acknowledge(session);
-                    return None;
-                }
-                return Some("unreachable");
+                return match hosts::deliver_codex(pid, &located, text, images) {
+                    Ok(()) => {
+                        self.acknowledge(session);
+                        None
+                    }
+                    Err(error) => Some(error.code()),
+                };
             }
         }
         if let Some(refusal) = self.reply_to_agent(session, text) {
@@ -3244,12 +3247,18 @@ impl Service {
         // back to the window the island took it from (#326).
         #[cfg(target_os = "linux")]
         crate::linux::alacritty::remember_previous(crate::island::previous_foreground(&self.app));
-        match hosts::deliver(pid as u32, &located, text, images) {
+        let delivered = hosts::deliver(pid as u32, &located, text, images);
+        // Only Alacritty and Warp give that window the keyboard back; for any
+        // other terminal it is forgotten here, so it never outlives the reply.
+        #[cfg(target_os = "linux")]
+        crate::linux::alacritty::forget_previous();
+        match delivered {
             Ok(()) => {
                 self.acknowledge(session);
                 None
             }
-            Err(_) => Some("unreachable"),
+            // Nothing was typed into a tab that couldn't be told apart, and the island says why (#325).
+            Err(error) => Some(error.code()),
         }
     }
 
@@ -3406,18 +3415,24 @@ impl Service {
                 | models::Provider::Grok
                 | models::Provider::Goose
                 | models::Provider::Traecli
-        ) && matches!(
+        ) && (matches!(
             located.host,
             hosts::Host::WindowsTerminal { .. } | hosts::Host::Conhost
-        );
+        ) || (cfg!(windows) && matches!(located.host, hosts::Host::Warp { .. })));
         #[cfg(windows)]
         let plain_typed =
             plain.then(|| hosts::deliver_codex(entry.pid as u32, &located, text, &[]).is_ok());
         #[cfg(not(windows))]
         let plain_typed: Option<bool> = plain.then_some(false);
         let one_return = hook_agents::takes_one_return(entry.provider);
+        // Why nothing was typed, when the terminal says (Warp, #325).
+        let mut why = "unreachable";
         let typed = plain_typed.unwrap_or_else(|| {
-            hosts::deliver(entry.pid as u32, &located, text, &[]).is_ok()
+            let sent = hosts::deliver(entry.pid as u32, &located, text, &[]);
+            if let Err(error) = &sent {
+                why = error.code();
+            }
+            sent.is_ok()
                 && (one_return || {
                     std::thread::sleep(Duration::from_millis(450));
                     hosts::deliver(entry.pid as u32, &located, "", &[]).is_ok()
@@ -3426,7 +3441,7 @@ impl Service {
         if typed {
             self.acknowledge(session);
         }
-        Some((!typed).then_some("unreachable"))
+        Some((!typed).then_some(why))
     }
 
     /// Hides or shows each hook agent's sessions, as Settings say.
@@ -3532,7 +3547,7 @@ impl Service {
         };
         match hosts::deliver(pid, &located, text, &[]) {
             Ok(()) => None,
-            Err(_) => Some("unreachable"),
+            Err(error) => Some(error.code()),
         }
     }
 
@@ -4010,6 +4025,7 @@ fn host_kind(host: &hosts::Host) -> HostKind {
         hosts::Host::Herdr { .. } => HostKind::Herdr,
         hosts::Host::Kitty { .. } => HostKind::Kitty,
         hosts::Host::Alacritty { .. } => HostKind::Alacritty,
+        hosts::Host::Warp { .. } => HostKind::Warp,
         hosts::Host::App { .. } => HostKind::App,
         hosts::Host::Unknown => HostKind::Unknown,
     }

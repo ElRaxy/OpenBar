@@ -713,9 +713,10 @@ enum ClaudeSessionReaderTests {
         let warp = ClaudeSessionHosts.classify(bundle: "dev.warp.Warp-Stable", tty: "/dev/ttys015", port: nil,
                                                environment: ["TERM_PROGRAM": "WarpTerminal"])
         suite.expect(warp == .app("dev.warp.Warp-Stable") && !warp.acceptsReplies && warp.bundle == "dev.warp.Warp-Stable",
-                     "Warp can only be raised, and the island knows which app it is")
+                     "a Warp that names no pane can only be raised, and the island knows which app it is")
         let text = NotchClaudeSessionStrings.enUS
-        suite.expect(text.replyUnavailable(for: .app("dev.warp.Warp-Stable")) == "Replies aren’t available in Warp yet"
+        suite.expect(text.replyUnavailable(for: .app("com.example.openbar-test-terminal"))
+                        == "Replies aren’t available in com.example.openbar-test-terminal yet"
                      && text.replyUnavailable(for: .kitty(window: 3, socket: nil)) == text.replyKittyRemote
                      && text.replyUnavailable(for: .unknown) == text.replyUnavailable,
                      "a terminal replies can't reach is named")

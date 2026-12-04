@@ -68,8 +68,9 @@ enum ClaudeAlacritty {
     }
 
     /// Writes to the session's terminal device: what the terminal shows, not
-    /// what the program reads, so the session never sees it.
-    private static func write(_ text: String, tty: String) -> Bool {
+    /// what the program reads, so the session never sees it. Warp's tabs are
+    /// told apart the same way (#325).
+    static func write(_ text: String, tty: String) -> Bool {
         guard tty.hasPrefix("/dev/tty") else { return false }
         let descriptor = open(tty, O_WRONLY | O_NOCTTY | O_NONBLOCK)
         guard descriptor >= 0 else { return false }
@@ -95,19 +96,19 @@ enum ClaudeAlacritty {
         return nil
     }
 
-    private static func windows(of app: AXUIElement) -> [AXUIElement] {
+    static func windows(of app: AXUIElement) -> [AXUIElement] {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success else { return [] }
         return value as? [AXUIElement] ?? []
     }
 
-    private static func title(_ window: AXUIElement) -> String {
+    static func title(_ window: AXUIElement) -> String {
         var value: CFTypeRef?
         AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &value)
         return value as? String ?? ""
     }
 
-    private static func focusedWindow(of app: Int32) -> AXUIElement? {
+    static func focusedWindow(of app: Int32) -> AXUIElement? {
         let element = AXUIElementCreateApplication(app)
         AXUIElementSetMessagingTimeout(element, 0.5)
         var value: CFTypeRef?
