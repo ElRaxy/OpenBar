@@ -45,7 +45,7 @@
   <a href="docs/terminal-hosts.md">
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/terminals/terminals-dark.svg">
-      <img src="docs/assets/readme/terminals/terminals-light.svg" width="640" alt="Open and Reply reach sessions in Terminal, iTerm2, Ghostty, WezTerm, kitty, Alacritty, Windows Terminal, tmux, zellij, Herdr, the terminals of VS Code, Cursor, Windsurf and JetBrains IDEs, and Docker containers">
+      <img src="docs/assets/readme/terminals/terminals-light.svg" width="640" alt="Open and Reply reach sessions in Terminal, iTerm2, Ghostty, WezTerm, kitty, Alacritty, cmux, Windows Terminal, tmux, zellij, Herdr, the terminals of VS Code, Cursor, Windsurf and JetBrains IDEs, and Docker containers">
     </picture>
   </a>
 </p>
