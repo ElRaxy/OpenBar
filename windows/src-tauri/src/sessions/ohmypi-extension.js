@@ -120,8 +120,9 @@ export default function openbarIsland(pi) {
   const asks = new Map();
   const answered = new Set();
 
-  // One event on its own connection. One that waits gets the island's answer back.
-  const send = (event, wait, key) =>
+  // One event on its own connection. One that waits gets the island's answer back;
+  // `sent` is told once its event is on the way.
+  const send = (event, wait, key, sent) =>
     new Promise((resolve) => {
       let reply = "";
       let done = false;
@@ -130,6 +131,7 @@ export default function openbarIsland(pi) {
         if (done) return;
         done = true;
         if (key && waiting.get(key) === socket) waiting.delete(key);
+        if (sent) sent();
         resolve(value);
       };
       try {
@@ -144,7 +146,7 @@ export default function openbarIsland(pi) {
       socket.on("connect", () => {
         const data = JSON.stringify({ openbar: "ohmypi", pid, event: { at: Date.now(), ...event } });
         // A Windows pipe closes as a whole on end(), so one that waits for an answer only writes.
-        if (wait) socket.write(data);
+        if (wait) socket.write(data, () => sent && setTimeout(sent, 50));
         else socket.end(data);
       });
       socket.on("data", (chunk) => {
@@ -160,9 +162,19 @@ export default function openbarIsland(pi) {
       if (!wait) socket.setTimeout(3000, () => socket.destroy());
     });
 
+  // Events go one after another, each once the island took the one before:
+  // on connections of their own they could reach it in any order, and a
+  // turn's end read after the plan review that follows it would clear its card.
+  let tail = Promise.resolve();
+  const enqueue = (step) => {
+    const run = tail.then(step, step);
+    tail = run.catch(() => {});
+    return run;
+  };
   const post = (event) => {
     if (!state || stopped) return;
-    void send({ session: state.id, directory: state.directory, ...event }, false);
+    const full = { session: state.id, directory: state.directory, ...event };
+    void enqueue(() => send(full, false));
   };
 
   const isMain = (ctx) => {
@@ -235,11 +247,16 @@ export default function openbarIsland(pi) {
   };
 
   // The cards for requests Oh My Pi no longer waits on go.
+  // Requests Oh My Pi stopped waiting on before their hold reached the island.
+  const gone = new Set();
   const withdraw = (key) => {
     const socket = waiting.get(key);
     if (socket) {
       waiting.delete(key);
       socket.destroy();
+    } else {
+      gone.add(key);
+      if (gone.size > 100) gone.delete(gone.values().next().value);
     }
     post({ kind: "permissionReplied", id: key });
   };
@@ -270,10 +287,21 @@ export default function openbarIsland(pi) {
 
   // A request held for the island's answer: the answer, or null when the
   // island isn't there or let it go. Oh My Pi's own dialog stays open meanwhile.
-  const hold = async (event) => {
-    if (!state || stopped) return null;
-    const answer = await send({ session: state.id, directory: state.directory, ...event }, true, event.id);
-    return stopped ? null : answer;
+  const hold = (event) => {
+    if (!state || stopped) return Promise.resolve(null);
+    const full = { session: state.id, directory: state.directory, ...event };
+    return new Promise((resolve) => {
+      void enqueue(
+        () =>
+          new Promise((sent) => {
+            if (stopped || gone.delete(event.id)) {
+              sent();
+              return resolve(null);
+            }
+            void send(full, true, event.id, sent).then((answer) => resolve(stopped ? null : answer));
+          }),
+      );
+    });
   };
 
   // --- Approvals ---------------------------------------------------------------
