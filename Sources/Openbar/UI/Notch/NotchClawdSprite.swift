@@ -423,6 +423,9 @@ enum NotchClawdSprite {
             commandcodeLoops.forEach { put($0) }
             put(Stamp(x: 0, y: 0, rows: commandcodeBody))
             arms(pose.arms).forEach { put($0) }
+        case .ohmypi:
+            put(Stamp(x: 0, y: 0, rows: ohmypiBody))
+            arms(pose.arms).forEach { put($0) }
         }
         put(eyes(pose.eyes, column: 3))
         put(eyes(pose.eyes, column: 9))
@@ -478,6 +481,8 @@ enum NotchClawdSprite {
         case .deepseek: return [(3, true), (4, true), (8, false), (9, false)]
         case .codebuddy: return [(3, true), (4, true), (8, false), (9, false)]
         case .commandcode: return [(3, true), (4, true), (8, false), (9, false)]
+        // The π stands on the ends of its two legs.
+        case .ohmypi: return [(2, true), (4, true), (8, false), (10, false)]
         }
     }
 
@@ -753,6 +758,17 @@ enum NotchClawdSprite {
         "CCCCCCCCCCCCC",
         ".cCCCCCCCCCc.",
         "..ccccccccc..",
+    ]
+    /// Oh My Pi's figure: the π of its mark, its bar the face, on two legs.
+    static let ohmypiBody = [
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        "cCCCCCCCCCCCc",
+        "..CCC...CCC..",
+        "..CCC...CCC..",
+        "..ccc...ccc..",
     ]
     private static let commandcodeLoops = [Stamp(x: -1, y: -2, rows: ["AA.", "A.A"]),
                                            Stamp(x: 11, y: -2, rows: [".AA", "A.A"])]
@@ -1361,7 +1377,7 @@ enum NotchClawdSprite {
         case .hermes:
             if letter == "W" { return hermesWing }
         case .vibe, .devin, .antigravity, .grok, .zcode, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider, .amp, .deepseek, .codebuddy,
-             .commandcode:
+             .commandcode, .ohmypi:
             break
         case .clawd:
             break

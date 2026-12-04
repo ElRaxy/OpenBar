@@ -504,6 +504,7 @@ struct NotchClaudeSessionStrings {
         case .deepseek: return agentHintDeepSeek
         case .codebuddy: return agentHintCodeBuddy
         case .commandcode: return agentHintCommandCode
+        case .ohmypi: return agentHintOhMyPi
         case .claude, .codex, .custom: return ""
         }
     }
@@ -898,6 +899,10 @@ extension NotchClaudeSessionStrings {
 
     var agentHintCommandCode: String {
         "A mod of the island’s own in ~/.commandcode/mods, for cmd, cmd -p and cmd acp. Sessions show what runs and when Command Code waits on you. Allow, Deny and its questions are answered on the island, which holds Command Code’s request until you answer: press Open to answer in Command Code instead. A plan and Command Code’s safety checks are answered in Command Code. Replies go straight into the session. A session already running picks up the mod once it restarts."
+    }
+
+    var agentHintOhMyPi: String {
+        "An extension of the island’s own in ~/.omp/agent/extensions, for omp. Sessions show what runs and when Oh My Pi waits on you. Allow, Deny, plans and its questions are answered on the island or in Oh My Pi, whichever comes first; a form the island can’t show, a safety check or a restricted folder is answered in Oh My Pi. Replies go straight into the session. A session already running picks up the extension once it restarts."
     }
 
     var agentHintKiro: String {
