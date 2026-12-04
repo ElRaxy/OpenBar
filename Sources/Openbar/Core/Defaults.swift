@@ -953,6 +953,8 @@ enum DefaultsKey {
     static let notchSessionsAgentCodeBuddy = "notchSessionsAgentCodeBuddy"
     /// Command Code's sessions (#324).
     static let notchSessionsAgentCommandCode = "notchSessionsAgentCommandCode"
+    /// MiniMax Code CLI's sessions (#320).
+    static let notchSessionsAgentMiniMax = "notchSessionsAgentMiniMax"
     /// MiMo Code's and the Xiaomi MiMo app's sessions (#322).
     static let notchSessionsAgentMiMo = "notchSessionsAgentMiMo"
     /// Hermes's sessions (#244): off until turned on, since Hermes asks the
@@ -1733,6 +1735,7 @@ enum Defaults {
         DefaultsKey.notchSessionsAgentDeepSeek: true,
         DefaultsKey.notchSessionsAgentCodeBuddy: true,
         DefaultsKey.notchSessionsAgentCommandCode: true,
+        DefaultsKey.notchSessionsAgentMiniMax: true,
         DefaultsKey.notchSessionsAgentMiMo: true,
         DefaultsKey.notchSessionsAgentHermes: false,
         DefaultsKey.notchSessionsClaudeDesktop: true,

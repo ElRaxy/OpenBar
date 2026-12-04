@@ -35,6 +35,7 @@ pub mod inspection;
 pub mod kimi;
 pub mod kiro;
 pub mod mimo;
+pub mod minimax;
 pub mod models;
 pub mod openclaw;
 pub mod plan_modes;

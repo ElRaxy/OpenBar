@@ -57,6 +57,7 @@ export const FOLDERS_BY_HAND: readonly Provider[] = [
   "vibe",
   "grok",
   "codebuddy",
+  "minimax",
   "mimo",
 ];
 

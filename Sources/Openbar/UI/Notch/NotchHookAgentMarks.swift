@@ -4,7 +4,7 @@
 import SwiftUI
 
 /// The makers' own marks of Gemini CLI, GitHub Copilot, OpenCode, Cursor,
-/// Pi, Mistral Vibe, Devin CLI, Google Antigravity, Grok CLI, ZCode, Hermes, Qwen Code, Factory Droid, Cline, Kimi Code, Kiro CLI, OpenClaw, Goose, Aider, Amp, DeepSeek, CodeBuddy, Command Code and MiMo Code, drawn by the app from
+/// Pi, Mistral Vibe, Devin CLI, Google Antigravity, Grok CLI, ZCode, Hermes, Qwen Code, Factory Droid, Cline, Kimi Code, Kiro CLI, OpenClaw, Goose, Aider, Amp, DeepSeek, CodeBuddy, Command Code, MiniMax Code CLI and MiMo Code, drawn by the app from
 /// the same paths the Windows island uses, so a session reads as its
 /// agent's whether that agent's app is on the Mac or not. Paths from
 /// @lobehub/icons-static-svg (MIT), Pi's colors from pi.dev's own logo; the
@@ -142,6 +142,9 @@ enum NotchHookAgentMarkPaths {
     static let codebuddySquare = "M18.821 0H5.18A5.179 5.179 0 000 5.179V18.82A5.179 5.179 0 005.179 24H18.82A5.179 5.179 0 0024 18.821V5.18A5.179 5.179 0 0018.821 0z"
     static let codebuddyHead = "M18.777 1.647c.28-.02.536.114.972.51 1.018.926 2.437 2.828 3.318 4.452l.34.631.482.24.11.06v3.638a5.206 5.206 0 00-5.32-1.23c-.491.166-1.021.471-2.08 1.082l-6.09 3.516c-1.057.61-1.586.916-1.975 1.259a5.208 5.208 0 00-1.493 5.572c.165.49.471 1.02 1.082 2.08l.315.543h-3.26c-.685 0-1.34-.135-1.939-.377-.169-.956-.009-1.789.469-2.335.158-.18.164-.189.13-.493a11.846 11.846 0 01-.057-1.711l.02-.444-.667-1.18C2.1 15.622 1.445 14.078 1.192 12.9c-.133-.647-.125-.934.04-1.146.1-.128.427-.261.822-.334.994-.175 3.162-.017 5.575.41l.25.043.551-.487c.915-.81 1.522-1.264 2.641-1.962 1.167-.73 2.484-1.331 3.967-1.807l.476-.152.261-.688c.937-2.471 1.896-4.293 2.58-4.9.235-.21.25-.22.422-.23z"
     static let codebuddyEyes = "M12.139 18.2a1.203 1.203 0 011.642.44l1.296 2.243a1.204 1.204 0 01-2.083 1.203l-1.296-2.243a1.203 1.203 0 01.44-1.644zM18.629 14.452a1.203 1.203 0 011.642.44l1.295 2.244a1.203 1.203 0 11-2.083 1.203l-1.295-2.243a1.203 1.203 0 01.44-1.644z"
+    /// MiniMax's mark (@lobehub/icons-static-svg 1.107.0, minimax-color):
+    /// its two waves, from MiniMax's magenta on the left to its orange.
+    static let minimax = "M16.278 2c1.156 0 2.093.927 2.093 2.07v12.501a.74.74 0 00.744.709.74.74 0 00.743-.709V9.099a2.06 2.06 0 012.071-2.049A2.06 2.06 0 0124 9.1v6.561a.649.649 0 01-.652.645.649.649 0 01-.653-.645V9.1a.762.762 0 00-.766-.758.762.762 0 00-.766.758v7.472a2.037 2.037 0 01-2.048 2.026 2.037 2.037 0 01-2.048-2.026v-12.5a.785.785 0 00-.788-.753.785.785 0 00-.789.752l-.001 15.904A2.037 2.037 0 0113.441 22a2.037 2.037 0 01-2.048-2.026V18.04c0-.356.292-.645.652-.645.36 0 .652.289.652.645v1.934c0 .263.142.506.372.638.23.131.514.131.744 0a.734.734 0 00.372-.638V4.07c0-1.143.937-2.07 2.093-2.07zm-5.674 0c1.156 0 2.093.927 2.093 2.07v11.523a.648.648 0 01-.652.645.648.648 0 01-.652-.645V4.07a.785.785 0 00-.789-.78.785.785 0 00-.789.78v14.013a2.06 2.06 0 01-2.07 2.048 2.06 2.06 0 01-2.071-2.048V9.1a.762.762 0 00-.766-.758.762.762 0 00-.766.758v3.8a2.06 2.06 0 01-2.071 2.049A2.06 2.06 0 010 12.9v-1.378c0-.357.292-.646.652-.646.36 0 .653.29.653.646V12.9c0 .418.343.757.766.757s.766-.339.766-.757V9.099a2.06 2.06 0 012.07-2.048 2.06 2.06 0 012.071 2.048v8.984c0 .419.343.758.767.758.423 0 .766-.339.766-.758V4.07c0-1.143.937-2.07 2.093-2.07z"
     /// MiMo's mark, from the Xiaomi MiMo app's icon source (icon-source.svg,
     /// "two rounded M, a rounded vertical bar and a bottom-right circle"),
     /// scaled from its 1024 canvas to fit 24.
@@ -243,6 +246,11 @@ enum NotchHookAgentMarkPaths {
         ]),
         // Its key white, as Command Code draws it black on light, the ⌘ cut out of it.
         .commandcode: Mark(layers: [Layer(path: path(commandcode), fill: .solid(light))]),
+        .minimax: Mark(layers: [
+            Layer(path: path(minimax), fill: .gradient([(Color(red: 0xE2 / 255, green: 0x16 / 255, blue: 0x7E / 255), 0),
+                                                        (Color(red: 0xFE / 255, green: 0x60 / 255, blue: 0x3C / 255), 1)],
+                                                       start: CGPoint(x: 0, y: 12), end: CGPoint(x: 24, y: 12))),
+        ]),
         // MiMo's tiles in the orange of MiMo Code's wordmark.
         .mimo: Mark(layers: [Layer(path: path(mimo), fill: .solid(Color(red: 0xF8 / 255, green: 0x80 / 255, blue: 0x48 / 255)))]),
         .hermes: Mark(layers: [Layer(path: path(hermes0), fill: .solid(light)), Layer(path: path(hermes1), fill: .solid(light))]),

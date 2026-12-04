@@ -158,6 +158,7 @@ export type Character =
   | "deepseek"
   | "codebuddy"
   | "commandcode"
+  | "minimax"
   | "mimo";
 
 /** The shell each character's lots favour: Claude's clay, for Codex the iris
@@ -189,6 +190,7 @@ export const FAVOURED_SHELL: Readonly<Record<Character, ClawdShell>> = {
   codebuddy: "teal",
   // Command Code's key is black: the darkest shell.
   commandcode: "midnight",
+  minimax: "rose",
   mimo: "amber",
 };
 

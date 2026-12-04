@@ -250,6 +250,8 @@ export type Provider =
   | "codebuddy"
   /** Command Code (cmd, commandcode), heard through a mod of the island's own in its mods folder, which every session loads; it holds its approvals and questions for the island before Command Code asks in its own dialog, and takes replies (#324). */
   | "commandcode"
+  /** MiniMax Code CLI (mcode), heard through hooks in MiniMax's hooks.json, whose permission hook the island holds for a few seconds; its own dialogs take keys in its terminal (#320). */
+  | "minimax"
   /** Xiaomi's MiMo Code (mimo) and the Xiaomi MiMo app, whose engine it is, heard through a plugin of the island's own in its plugins folder, as OpenCode's; it answers its permissions and questions, racing MiMo's own dialog, and takes replies (#322). */
   | "mimo"
   /** A tool with Claude Code style hooks added on the Hooks page (#236): never one of the named agents. */
@@ -282,6 +284,7 @@ export const PROVIDERS: readonly Provider[] = [
   "deepseek",
   "codebuddy",
   "commandcode",
+  "minimax",
   "mimo",
 ];
 
@@ -311,6 +314,7 @@ export const HOOK_AGENTS = [
   "deepseek",
   "codebuddy",
   "commandcode",
+  "minimax",
   "mimo",
 ] as const;
 export type HookAgent = (typeof HOOK_AGENTS)[number];
@@ -342,6 +346,7 @@ export const SHORT_NAMES: Readonly<Record<Provider, string>> = {
   deepseek: "DeepSeek",
   codebuddy: "CodeBuddy",
   commandcode: "Command Code",
+  minimax: "MiniMax",
   mimo: "MiMo",
   custom: "Other tool",
 };
@@ -400,6 +405,7 @@ export const PROVIDER_NAMES: Readonly<Record<Provider, string>> = {
   deepseek: "DeepSeek Harness",
   codebuddy: "CodeBuddy",
   commandcode: "Command Code",
+  minimax: "MiniMax Code CLI",
   mimo: "MiMo Code",
   custom: "Other tool",
 };
@@ -574,6 +580,7 @@ export interface Counts {
   workingDeepseek?: number;
   workingCodebuddy?: number;
   workingCommandcode?: number;
+  workingMinimax?: number;
   workingMimo?: number;
   /** Of `working`, the tools added on the Hooks page (#236). */
   workingCustom?: number;
@@ -673,6 +680,7 @@ export function workingOf(counts: Counts, provider: Provider): number {
     deepseek: counts.workingDeepseek ?? 0,
     codebuddy: counts.workingCodebuddy ?? 0,
     commandcode: counts.workingCommandcode ?? 0,
+    minimax: counts.workingMinimax ?? 0,
     mimo: counts.workingMimo ?? 0,
     custom: counts.workingCustom ?? 0,
   };
