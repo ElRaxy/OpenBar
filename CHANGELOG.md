@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Oh My Pi (`omp`) joins the Sessions list on Mac, Windows and Linux, with its own mark, color, pixel figure and switch, and its mark joins the closed island's stack (#323). An extension of the island's own goes into `~/.omp/agent/extensions`. When Oh My Pi asks before a tool runs, Allow, Deny and Always (its approve for this session) are answered from the island while its own dialog stays open, and whichever answer comes first wins. Plans are approved or sent back for more planning, and its questions are answered from the island too; the answer reaches the model as a message from you. A form the island can't show, a safety check or a restricted folder is answered in Oh My Pi, where Open takes you. Replies go straight into the session, and New session can start it with a first prompt.
 - Command Code (`cmd`, its terminal UI, `cmd -p` and `cmd acp`) joins the Sessions list on Mac, Windows and Linux, with its own mark, color, pixel figure and switch, and its mark joins the closed island's stack (#324). A mod of the island's own goes into `~/.commandcode/mods`. Allow, Deny and its questions are answered from the island, which holds them until you answer or press Open; then Command Code asks in its own dialog. A plan and Command Code's safety checks are answered in Command Code, where Open takes you. Replies go straight into the session, and New session can start it with a first prompt.
 
 ### Fixed
