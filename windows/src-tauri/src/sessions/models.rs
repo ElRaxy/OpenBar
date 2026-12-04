@@ -901,6 +901,7 @@ pub struct SessionCounts {
     pub working_codebuddy: i64,
     pub working_commandcode: i64,
     pub working_minimax: i64,
+    pub working_mimo: i64,
     pub working_cline: i64,
     pub working_kimi: i64,
     pub working_goose: i64,
@@ -950,6 +951,7 @@ impl SessionCounts {
                     Provider::Codebuddy => counts.working_codebuddy += 1,
                     Provider::Commandcode => counts.working_commandcode += 1,
                     Provider::Minimax => counts.working_minimax += 1,
+                    Provider::Mimo => counts.working_mimo += 1,
                     Provider::Custom => counts.working_custom += 1,
                     Provider::Claude => {}
                 }
@@ -1048,6 +1050,12 @@ pub enum Provider {
     /// `hooks.json`, whose permission hook the island holds for a few seconds
     /// and answers; its own dialogs take keys in its terminal (#320).
     Minimax,
+    /// Xiaomi's MiMo Code (`mimo`) and the Xiaomi MiMo app, whose engine it
+    /// is, heard through a plugin of the island's own in its plugins folder,
+    /// as OpenCode's (MiMo Code is a fork of it); the plugin answers its
+    /// permission requests and questions, whichever of the island and MiMo
+    /// answers first, and sends replies (#322).
+    Mimo,
     /// A tool with Claude Code style hooks the person added on the Hooks
     /// page (#236), shown with a plain mark and its own name.
     Custom,

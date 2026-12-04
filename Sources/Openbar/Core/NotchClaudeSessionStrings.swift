@@ -505,6 +505,7 @@ struct NotchClaudeSessionStrings {
         case .codebuddy: return agentHintCodeBuddy
         case .commandcode: return agentHintCommandCode
         case .minimax: return agentHintMiniMax
+        case .mimo: return agentHintMiMo
         case .claude, .codex, .custom: return ""
         }
     }
@@ -903,6 +904,10 @@ extension NotchClaudeSessionStrings {
 
     var agentHintMiniMax: String {
         "Hooks in ~/.minimax/hooks.json, next to your own, for mcode. Sessions show what runs and when MiniMax waits on you. Allow and Deny are answered on the island for a few seconds, which is as long as MiniMax waits on a hook; after that MiniMax asks in its terminal, where the island still answers by keys in iTerm2, tmux, zellij, WezTerm, kitty or Alacritty. Its questions and plans are answered the same way. Replies are typed into its terminal."
+    }
+
+    var agentHintMiMo: String {
+        "A plugin of the island’s own in ~/.config/mimocode/plugins, for mimo and the Xiaomi MiMo app, whose engine is MiMo Code. Sessions show what runs and when MiMo waits on you. Allow, Deny and its questions are answered on the island or in MiMo, whichever comes first, and replies go straight into the session. MiMo loads plugins when it starts: restart a mimo or Xiaomi MiMo already running once after Install."
     }
 
     var agentHintKiro: String {

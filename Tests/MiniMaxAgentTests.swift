@@ -394,7 +394,7 @@ enum MiniMaxAgentTests {
                      "found by its command or its installer's folder, never by ~/.minimax alone")
         let provider = ClaudeSessionProvider.minimax
         suite.expect(provider.displayName == "MiniMax Code CLI" && provider.shortName == "MiniMax"
-                     && ClaudeSessionProvider.hookAgents.last == .minimax && provider.answersPermissions
+                     && ClaudeSessionProvider.hookAgents.contains(.minimax) && provider.answersPermissions
                      && provider.reportsThroughHooks && !provider.takesRepliesDirectly && provider.installsHooks
                      && AgentCLI.command(.minimax) == "mcode" && AgentCLI.startArguments(.minimax, prompt: "go") == ["--", "go"]
                      && AgentCLI.startsWithPrompt(.minimax) && AgentHookInstaller.foldersByHand.contains(.minimax),
