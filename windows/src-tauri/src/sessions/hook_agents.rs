@@ -40,7 +40,7 @@ const TIMELINE_LENGTH: usize = 12;
 const CHAT_LENGTH: usize = 40;
 
 impl Provider {
-    pub const HOOK_AGENTS: [Provider; 22] = [
+    pub const HOOK_AGENTS: [Provider; 23] = [
         Provider::Gemini,
         Provider::Copilot,
         Provider::Opencode,
@@ -63,13 +63,14 @@ impl Provider {
         Provider::Amp,
         Provider::Deepseek,
         Provider::Codebuddy,
+        Provider::Minimax,
     ];
 
     /// The hook agents the island puts hooks or a plugin into. Cline and
     /// Goose are read from their own session stores instead, and Aider from
     /// its process, terminal and chat history: they get nothing (#241, #313,
     /// #314).
-    pub const INSTALLED_AGENTS: [Provider; 19] = [
+    pub const INSTALLED_AGENTS: [Provider; 20] = [
         Provider::Gemini,
         Provider::Copilot,
         Provider::Opencode,
@@ -89,6 +90,7 @@ impl Provider {
         Provider::Amp,
         Provider::Deepseek,
         Provider::Codebuddy,
+        Provider::Minimax,
     ];
 
     /// Whether the island puts hooks or a plugin into the agent.
@@ -127,6 +129,8 @@ impl Provider {
     /// it, whichever of the island and the Web UI answers first (#321).
     /// CodeBuddy Code's permission hook holds its request until the island
     /// answers; its questions and plans take keys in its terminal (#319).
+    /// MiniMax Code CLI's holds its request for a few seconds; after that, and
+    /// for its questions and plans, its dialog takes keys (#320).
     pub fn answers_permissions(self) -> bool {
         matches!(
             self,
@@ -146,6 +150,7 @@ impl Provider {
                 | Provider::Aider
                 | Provider::Deepseek
                 | Provider::Codebuddy
+                | Provider::Minimax
         )
     }
 
@@ -175,6 +180,7 @@ impl Provider {
             Provider::Amp => "amp",
             Provider::Deepseek => "deepseek",
             Provider::Codebuddy => "codebuddy",
+            Provider::Minimax => "minimax",
             Provider::Custom => "custom",
         }
     }
@@ -227,6 +233,7 @@ impl Provider {
             Provider::Amp,
             Provider::Deepseek,
             Provider::Codebuddy,
+            Provider::Minimax,
             Provider::Custom,
         ]
         .into_iter()
@@ -327,6 +334,8 @@ pub struct Decoded {
     /// The question or plan a CodeBuddy note says its dialog asks, read from
     /// the session's transcript by the service (#319).
     pub dialog_tool: Option<String>,
+    /// The question or plan review MiniMax waits on, by its own id (#320).
+    pub wait_id: Option<String>,
     pub provider: Option<Provider>,
     pub pid: i32,
 }
@@ -349,7 +358,8 @@ pub fn waits(data: &[u8]) -> bool {
             || contains(data, b"\"zcode\"")
             || contains(data, b"\"qwen\"")
             || contains(data, b"\"kiro\"")
-            || contains(data, b"\"codebuddy\""))
+            || contains(data, b"\"codebuddy\"")
+            || contains(data, b"\"minimax\""))
     {
         return false;
     }
@@ -370,7 +380,8 @@ pub fn waits(data: &[u8]) -> bool {
         // ZCode's permission hook prints the island's answer, and so does
         // Kiro CLI's: Kiro shows its dialog only once the hook answered nothing.
         // So does CodeBuddy Code's: it asks in its dialog only once the hook answered nothing (#319).
-        Some("zcode" | "kiro" | "codebuddy") => {
+        // So does MiniMax's, which it gives ten seconds (#320).
+        Some("zcode" | "kiro" | "codebuddy" | "minimax") => {
             json.get("hook").and_then(Value::as_str) == Some("PermissionRequest")
         }
         // So does Qwen Code's, but for a question or a plan, which only its own dialog takes.
@@ -466,6 +477,7 @@ pub fn decode(data: &[u8], now: Time, policy: ContentPolicy) -> Option<Decoded> 
         Provider::Kimi => decoded.events = kimi(&hook, event, pid, now, policy),
         Provider::Kiro => kiro(&hook, event, pid, now, policy, &mut decoded),
         Provider::Codebuddy => codebuddy(&hook, event, pid, now, policy, &mut decoded),
+        Provider::Minimax => minimax(&hook, event, pid, now, policy, &mut decoded),
         Provider::Hermes => decoded.events = hermes(&hook, event, pid, now, policy),
         Provider::Grok => {
             decoded.events = grok(&hook, event, pid, now, policy);
@@ -1761,6 +1773,154 @@ fn qwen(
                 failed: event == "StopFailure",
             });
         }
+        _ => {}
+    }
+    decoded.events = events;
+}
+
+// MARK: MiniMax Code CLI
+
+/// MiniMax Code CLI's hooks (AgentHookMessage.minimax), in Claude Code's
+/// format with MiniMax's own tools. A tool's permission hook runs before
+/// MiniMax's dialog shows and is held for the island. A question (`ask_user`)
+/// and a plan review (`ExitPlanMode`) run no permission hook: both their tool
+/// hooks come at once, the result saying MiniMax waits on the person and
+/// naming the request, and `Stop` follows while its dialog is up. With
+/// programmatic tool calls on, `run_code` runs the tools a program calls,
+/// each with hooks of its own: only those are listed.
+fn minimax(
+    hook: &str,
+    json: &Map<String, Value>,
+    pid: i32,
+    now: Time,
+    policy: ContentPolicy,
+    decoded: &mut Decoded,
+) {
+    use super::minimax::{PROGRAM_TOOL, QUESTION_TOOL, asked_in_dialog, claude_input};
+    let Some(session) = text(json, "session_id") else {
+        return;
+    };
+    let cwd = text(json, "cwd");
+    let mut events = Vec::new();
+    let mut add = |kind| {
+        events.push(AgentEvent {
+            provider: Provider::Minimax,
+            session_id: session.clone(),
+            pid,
+            cwd: cwd.clone(),
+            date: now,
+            kind,
+        })
+    };
+    let raw = str_of(json.get("tool_name")).unwrap_or("").to_owned();
+    let tool = name(Provider::Minimax, &raw);
+    let input = claude_input(&raw, &arguments(json.get("tool_input")));
+    let call = text(json, "tool_use_id");
+    let dialog = asked_in_dialog(&raw);
+    let event = text(json, "hook_event_name").unwrap_or_else(|| hook.to_owned());
+    match event.as_str() {
+        "SessionStart" => {
+            add(Kind::Started);
+            if let Some(model) = text(json, "model") {
+                add(Kind::Model(model));
+            }
+        }
+        "SessionEnd" => add(Kind::Ended),
+        "UserPromptSubmit" => {
+            let prompt = str_of(json.get("prompt")).unwrap_or("");
+            if !prompt.is_empty() {
+                add(Kind::Prompt(
+                    policy
+                        .previews
+                        .then(|| reply_preview(json.get("prompt")))
+                        .flatten(),
+                ));
+                if let Some(model) = text(json, "model") {
+                    add(Kind::Model(model));
+                }
+            }
+        }
+        "PreToolUse" if !dialog && raw != PROGRAM_TOOL => {
+            let mut use_ = tool_use(&tool, &input, now, policy);
+            if let Some(call) = &call {
+                use_.id = call.clone();
+            }
+            add(Kind::ToolStarted(use_));
+        }
+        "PermissionRequest" if !dialog => {
+            let request = format!("{:x}", rand_id());
+            // Read as Claude Code's, whatever the previews: the person decides on it.
+            let full = tool_summary::permission_detail(&tool, &input);
+            let complete = tool != "Bash"
+                || input
+                    .get("command")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| !s.is_empty());
+            let shown = if tool.is_empty() {
+                "Tool"
+            } else {
+                tool.as_str()
+            };
+            let mut permission = Permission::new(
+                &request,
+                shown,
+                tool_summary::summary(&tool, &input).as_deref(),
+                false,
+                now,
+            );
+            permission.input_key = Some(tool_summary::input_key(&tool, &input));
+            permission.diffs = file_diff::diffs(&tool, &input, cwd.as_deref());
+            permission.set_content(&full, complete, Some(full.chars().count()));
+            decoded.permission = Some((session.clone(), request));
+            add(Kind::HeldPermission(permission));
+        }
+        "PostToolUse" if dialog => {
+            let response = json.get("tool_response");
+            if let Some(request) = super::minimax::wait_id(response) {
+                let asked = if raw == QUESTION_TOOL {
+                    super::minimax::asked_questions(
+                        &arguments(json.get("tool_input")),
+                        &request,
+                        now,
+                    )
+                } else {
+                    let plan = response
+                        .and_then(|r| r.pointer("/details/planPath"))
+                        .and_then(Value::as_str);
+                    Some(super::minimax::asked_plan(
+                        plan,
+                        &request,
+                        cwd.as_deref(),
+                        now,
+                    ))
+                };
+                decoded.wait_id = Some(request);
+                match asked {
+                    Some(asked) => add(Kind::Permission(asked)),
+                    None => add(Kind::Question),
+                }
+            }
+        }
+        "PostToolUse" => {
+            // The tool ran: its request, if any, was answered, here or in MiniMax.
+            add(Kind::PermissionSettled(None));
+            if raw != PROGRAM_TOOL {
+                add(Kind::ToolFinished {
+                    id: call,
+                    input_key: Some(tool_summary::input_key(&tool, &input)),
+                    name: tool.clone(),
+                    failed: super::minimax::failed(json.get("tool_response")),
+                    started: None,
+                });
+            }
+        }
+        "Stop" => add(Kind::Stopped {
+            last_text: policy
+                .previews
+                .then(|| reply_preview(json.get("last_assistant_message")))
+                .flatten(),
+            failed: false,
+        }),
         _ => {}
     }
     decoded.events = events;
@@ -3166,6 +3326,24 @@ pub fn name(provider: Provider, tool: &str) -> String {
             ("load_skill", "Skill"),
             ("todo__todo_write", "TodoWrite"),
         ],
+        // MiniMax Code CLI's tools, its shell `bash` on Windows too (#320).
+        Provider::Minimax => &[
+            ("bash", "Bash"),
+            ("powershell", "PowerShell"),
+            ("read", "Read"),
+            ("write", "Write"),
+            ("edit", "Edit"),
+            ("grep", "Grep"),
+            ("glob", "Glob"),
+            ("web_fetch", "WebFetch"),
+            ("web_search", "WebSearch"),
+            ("task", "Task"),
+            ("todowrite", "TodoWrite"),
+            ("skill", "Skill"),
+            ("task_output", "BashOutput"),
+            ("task_stop", "KillShell"),
+            ("ask_user", "AskUserQuestion"),
+        ],
         // CodeBuddy's tools take Claude Code's names (#319).
         Provider::Claude
         | Provider::Cline
@@ -3821,6 +3999,15 @@ fn session(
                     .permission
                     .as_ref()
                     .is_some_and(super::codebuddy::answered_by_keys)));
+    // MiniMax's tools through the hook the island holds for a few seconds;
+    // its questions, plans and tools once let go by keys in its dialog (#320).
+    let keyed = keyed
+        || (entry.provider == Provider::Minimax
+            && (entry.in_dialog
+                || entry
+                    .permission
+                    .as_ref()
+                    .is_some_and(super::minimax::answered_by_keys)));
     // Cline's CLI takes keys where its terminal does, and an approval
     // through Cline's hub anywhere; its extension asks in its own panel (#241).
     let client = entry.client.as_deref();
@@ -4009,6 +4196,7 @@ pub fn command_name(provider: Provider) -> Option<&'static str> {
         Provider::Amp => Some("amp"),
         Provider::Deepseek => Some("dsh"),
         Provider::Codebuddy => Some("codebuddy"),
+        Provider::Minimax => Some("mcode"),
         Provider::Claude | Provider::Codex | Provider::Custom => None,
     }
 }
@@ -4033,10 +4221,11 @@ pub fn takes_one_return(provider: Provider) -> bool {
     // dialog takes Return for Allow (#313), and Aider, whose next question
     // takes its Yes on a Return (#314). CodeBuddy Code sends on the first
     // too, and a second at its empty prompt would send the reply it suggests
-    // next (#319).
+    // next (#319). So does MiniMax Code CLI (#320).
     matches!(
         provider,
         Provider::Codebuddy
+            | Provider::Minimax
             | Provider::Zcode
             | Provider::Hermes
             | Provider::Cline
@@ -4080,7 +4269,11 @@ pub fn start_arguments(provider: Provider, prompt: &str) -> Vec<String> {
         Provider::Opencode => vec!["--prompt".into(), prompt.into()],
         Provider::Cursor | Provider::Pi | Provider::Vibe => vec![prompt.into()],
         // After `--` a prompt that starts like one of Droid's commands is still a prompt.
-        Provider::Devin | Provider::Grok | Provider::Droid | Provider::Codebuddy => {
+        Provider::Devin
+        | Provider::Grok
+        | Provider::Droid
+        | Provider::Codebuddy
+        | Provider::Minimax => {
             vec!["--".into(), prompt.into()]
         }
         // On a terminal, `hermes chat -q` opens the session with it as the first turn.
@@ -4332,7 +4525,7 @@ pub mod installer {
     ];
     /// The agents whose config folder can be named by hand, beside the one
     /// their home variable or default names (#236).
-    pub const FOLDERS_BY_HAND: [Provider; 10] = [
+    pub const FOLDERS_BY_HAND: [Provider; 11] = [
         Provider::Codex,
         Provider::Gemini,
         Provider::Copilot,
@@ -4343,6 +4536,7 @@ pub mod installer {
         Provider::Droid,
         Provider::Kimi,
         Provider::Codebuddy,
+        Provider::Minimax,
     ];
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
@@ -4546,6 +4740,7 @@ pub mod installer {
             Provider::Amp => amp_folder(home),
             Provider::Deepseek => super::super::deepseek::folder(home),
             Provider::Codebuddy => super::super::codebuddy::folder(home),
+            Provider::Minimax => super::super::minimax::folder(home),
             Provider::Claude | Provider::Custom => return None,
         })
     }
@@ -4553,7 +4748,7 @@ pub mod installer {
     /// The agent's hook file in a config folder the person added (#236): the
     /// folder Gemini keeps as `.gemini`, Copilot's `COPILOT_HOME`, Pi's
     /// `PI_CODING_AGENT_DIR`, Vibe's `VIBE_HOME`, a `CODEX_HOME`, a `GROK_HOME`,
-    /// a `QWEN_HOME`, a `CODEBUDDY_CONFIG_DIR`.
+    /// a `QWEN_HOME`, a `CODEBUDDY_CONFIG_DIR`, a `MINIMAX_DATA_DIR`.
     pub fn file_in(provider: Provider, folder: &Path, app: &str) -> Option<PathBuf> {
         Some(match provider {
             Provider::Gemini => folder.join("settings.json"),
@@ -4565,6 +4760,7 @@ pub mod installer {
             Provider::Codex => folder.join("hooks.json"),
             Provider::Grok => folder.join("hooks").join(format!("{}.json", own_name(app))),
             Provider::Qwen | Provider::Codebuddy => folder.join("settings.json"),
+            Provider::Minimax => folder.join("hooks.json"),
             // Droid's `.factory` folder: its hooks.json takes the events it already holds.
             Provider::Droid => folder.join("settings.json"),
             // A `KIMI_CODE_HOME`: its config.toml.
@@ -4667,6 +4863,12 @@ pub mod installer {
         }
         if provider == Provider::Hermes {
             return hermes_apps(home).iter().any(|p| p.is_file());
+        }
+        // MiniMax's installer keeps every release in its own folder, its launcher in `bin` (#320).
+        if provider == Provider::Minimax {
+            return super::super::minimax::install_folder(home)
+                .join("bin")
+                .is_dir();
         }
         // The CodeBuddy IDE's agent runs the same hooks as `codebuddy` (#319).
         if provider == Provider::Codebuddy {
@@ -5383,6 +5585,10 @@ pub mod installer {
                 Ok(s) => codebuddy_state(&s, exe, app),
                 Err(_) => State::Unreadable,
             },
+            Provider::Minimax => match read(&path) {
+                Ok(s) => minimax_state(&s, exe, app),
+                Err(_) => State::Unreadable,
+            },
             Provider::Droid => match path.parent() {
                 Some(folder) => {
                     super::super::droid::state(folder, exe, app).unwrap_or(State::Unreadable)
@@ -5647,6 +5853,9 @@ pub mod installer {
             Provider::Codebuddy => {
                 claude::update(&path, |s| codebuddy_installing(s, exe, app)).map_err(failure)
             }
+            Provider::Minimax => {
+                claude::update(&path, |s| minimax_installing(s, exe, app)).map_err(failure)
+            }
             Provider::Droid => match path.parent() {
                 Some(folder) => super::super::droid::install(folder, exe, app).map_err(failure),
                 None => Ok(()),
@@ -5726,6 +5935,17 @@ pub mod installer {
             | Provider::Codebuddy => {
                 claude::update(&path, |s| claude::removing(s, app)).map_err(failure)
             }
+            // MiniMax refuses a file with no `hooks` object: an empty one stays (#320).
+            Provider::Minimax => claude::update(&path, |s| {
+                let mut out = claude::removing(s, app);
+                if let Some(object) = out.as_object_mut() {
+                    object
+                        .entry("hooks")
+                        .or_insert_with(|| Value::Object(Map::new()));
+                }
+                out
+            })
+            .map_err(failure),
             Provider::Cursor => claude::update(&path, |s| flat_removing(s, app)).map_err(failure),
             Provider::Vibe | Provider::Kimi => {
                 claude::update_text(&path, |text| text.and_then(|t| vibe_removing(t, app)))
@@ -5807,6 +6027,67 @@ pub mod installer {
             app,
             &CLAUDE_TOOL_EVENTS,
             |event| qwen_entry(event, exe, app),
+        )
+    }
+
+    // MARK: MiniMax's hooks.json
+
+    /// One of MiniMax's hooks (AgentMiniMax.entry): its timeout in seconds,
+    /// the permission hook's the ten MiniMax allows at most. The portable
+    /// form, whatever shell MiniMax runs it with.
+    pub fn minimax_entry(event: &str, exe: &Path, app: &str) -> Value {
+        let timeout = if event == "PermissionRequest" {
+            super::super::minimax::PERMISSION_TIMEOUT
+        } else {
+            EVENT_TIMEOUT
+        };
+        json!({
+            "type": "command",
+            "timeout": timeout,
+            "command": portable_command(Provider::Minimax, event, exe, app),
+        })
+    }
+
+    /// Installed when the file runs and every event holds the current hook;
+    /// outdated when some other hook of the island's is there.
+    pub fn minimax_state(document: &Value, exe: &Path, app: &str) -> State {
+        let holds = document.get("enabled").and_then(Value::as_bool) == Some(true)
+            && super::super::minimax::EVENTS.iter().all(|event| {
+                let wanted = minimax_entry(event, exe, app);
+                document
+                    .pointer(&format!("/hooks/{event}"))
+                    .and_then(Value::as_array)
+                    .is_some_and(|groups| {
+                        groups.iter().any(|g| {
+                            g.get("hooks")
+                                .and_then(Value::as_array)
+                                .is_some_and(|hooks| hooks.contains(&wanted))
+                        })
+                    })
+            });
+        if holds {
+            State::Installed
+        } else if claude::has_any(document, app) {
+            State::Outdated
+        } else {
+            State::Missing
+        }
+    }
+
+    /// The island's hooks after the person's own, the file turned on as
+    /// MiniMax's own editor does (`minimax::installing`).
+    pub fn minimax_installing(document: &Value, exe: &Path, app: &str) -> Value {
+        let marker = claude::marker(app);
+        super::super::minimax::installing(
+            document,
+            &super::super::minimax::EVENTS,
+            &|event| minimax_entry(event, exe, app),
+            &|entry| {
+                entry
+                    .get("command")
+                    .and_then(Value::as_str)
+                    .is_some_and(|c| c.contains(&marker))
+            },
         )
     }
 
@@ -6437,6 +6718,177 @@ mod tests {
         );
     }
 
+    fn minimax_event(hook: &str, extra: Value) -> Vec<u8> {
+        let mut event = json!({
+            "session_id": "mvs_0c10", "turn_id": "turn_1", "cwd": "/w/rocket", "hook_event_name": hook,
+            "transcript_path": "/tmp/minimax-plugin-hooks/transcripts/c88f.compatible.jsonl",
+            "permission_mode": "default", "model": "MiniMax-M3",
+        });
+        for (k, v) in extra.as_object().unwrap() {
+            event[k] = v.clone();
+        }
+        envelope("minimax", hook, event)
+    }
+
+    #[test]
+    fn minimax_sessions_held_requests_and_dialogs() {
+        let mut tracker = Tracker::default();
+        feed(
+            &mut tracker,
+            &minimax_event("SessionStart", json!({"source": "startup"})),
+            ON,
+        );
+        let (sessions, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(sessions[0].id, "minimax:mvs_0c10");
+        assert_eq!(sessions[0].model.as_deref(), Some("MiniMax-M3"));
+        feed(
+            &mut tracker,
+            &minimax_event("UserPromptSubmit", json!({"prompt": "run tests"})),
+            ON,
+        );
+        // Programmatic tool calls: the program isn't listed, the tool it runs is.
+        let program = json!({"tool_name": "run_code", "tool_input": {"code": "x", "description": "List"},
+                             "tool_use_id": "call_p"});
+        let pre = decode(&minimax_event("PreToolUse", program.clone()), NOW, ON).unwrap();
+        assert!(
+            pre.events
+                .iter()
+                .all(|e| !matches!(e.kind, Kind::ToolStarted(_)))
+        );
+        let bash = json!({"tool_name": "bash", "tool_input": {"command": "curl -X PUT https://example.com", "description": "Run"},
+                          "tool_use_id": "c1"});
+        feed(&mut tracker, &minimax_event("PreToolUse", bash.clone()), ON);
+        let (sessions, _) = snap(&mut tracker, NOW, true);
+        let tool = sessions[0].current_tool.as_ref().unwrap();
+        assert_eq!((tool.id.as_str(), tool.name.as_str()), ("c1", "Bash"));
+        let request = minimax_event("PermissionRequest", bash.clone());
+        assert!(waits(&request));
+        assert!(!waits(&minimax_event("PreToolUse", bash.clone())));
+        assert!(!waits(&minimax_event("Stop", json!({}))));
+        let held = decode(&request, NOW, OFF)
+            .unwrap()
+            .events
+            .iter()
+            .find_map(|e| match &e.kind {
+                Kind::HeldPermission(p) => Some(p.clone()),
+                _ => None,
+            })
+            .expect("held");
+        assert_eq!(held.tool, "Bash");
+        assert_eq!(held.detail, "curl -X PUT https://example.com");
+        assert!(!held.offers_always);
+        feed(&mut tracker, &request, ON);
+        let (sessions, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(sessions[0].phase, SessionPhase::WaitingPermission);
+        let request_id = sessions[0].permission.as_ref().unwrap().request_id.clone();
+        tracker.move_to_dialog("minimax:mvs_0c10", &request_id);
+        feed(
+            &mut tracker,
+            &minimax_event(
+                "PostToolUse",
+                json!({"tool_name": "bash", "tool_input": {"command": "curl -X PUT https://example.com"}, "tool_use_id": "c1",
+                       "tool_response": {"details": {"execution": {"status": "succeeded"}}}}),
+            ),
+            ON,
+        );
+        let (sessions, _) = snap(&mut tracker, NOW, true);
+        assert!(sessions[0].permission.is_none());
+        // A question: its card comes with the tool's result, which names the request.
+        let ask = json!({"tool_name": "ask_user", "tool_use_id": "c2", "tool_input": {"mode": "questionnaire", "steps": [
+            {"question": "Which color?", "header": "Color", "options": [{"label": "Blue"}, {"label": "Green"}]}]},
+            "tool_response": {"details": {"request_id": "ask_0d8c", "waiting_for_user": true}, "terminate": true}});
+        let pre = decode(&minimax_event("PreToolUse", ask.clone()), NOW, ON).unwrap();
+        assert!(pre.events.is_empty());
+        let post = decode(&minimax_event("PostToolUse", ask.clone()), NOW, OFF).unwrap();
+        assert_eq!(post.wait_id.as_deref(), Some("ask_0d8c"));
+        let asked = post
+            .events
+            .iter()
+            .find_map(|e| match &e.kind {
+                Kind::Permission(p) => Some(p.clone()),
+                _ => None,
+            })
+            .expect("question");
+        assert_eq!(asked.request_id, "ask_0d8c");
+        assert_eq!(asked.questions[0].options.len(), 2);
+        assert!(super::super::minimax::waits_after_stop(Some(&asked)));
+        // A read names its file from `path`.
+        let read = decode(
+            &minimax_event(
+                "PreToolUse",
+                json!({"tool_name": "read", "tool_input": {"path": "/w/rocket/src/a.ts"}}),
+            ),
+            NOW,
+            ON,
+        )
+        .unwrap();
+        assert!(read.events.iter().any(|e| matches!(&e.kind, Kind::ToolStarted(t) if t.name == "Read" && t.summary.as_deref() == Some("a.ts"))));
+        assert_eq!(command_name(Provider::Minimax), Some("mcode"));
+        assert_eq!(start_arguments(Provider::Minimax, "go"), vec!["--", "go"]);
+        assert!(takes_one_return(Provider::Minimax));
+        assert!(starts_with_prompt(Provider::Minimax));
+        assert!(
+            Provider::Minimax.answers_permissions()
+                && Provider::Minimax.reports_through_hooks()
+                && Provider::Minimax.installs_hooks()
+        );
+        assert_eq!(Provider::from_key("minimax"), Some(Provider::Minimax));
+        assert_eq!(Provider::HOOK_AGENTS.last(), Some(&Provider::Minimax));
+    }
+
+    #[test]
+    fn minimax_hooks_keep_the_persons_own_and_turn_the_file_on() {
+        let exe = Path::new("/opt/openbar/openbar");
+        let mine =
+            json!({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "say done"}]}]}});
+        let installed = installer::minimax_installing(&mine, exe, "app");
+        assert_eq!(installed["enabled"], true);
+        assert_eq!(installed["hooks"]["Stop"][0]["hooks"][0]["enabled"], false);
+        assert_eq!(
+            installer::minimax_state(&installed, exe, "app"),
+            installer::State::Installed
+        );
+        assert_eq!(
+            installer::minimax_state(&installed, Path::new("/other"), "app"),
+            installer::State::Outdated
+        );
+        assert_eq!(
+            installer::minimax_state(&mine, exe, "app"),
+            installer::State::Missing
+        );
+        assert_eq!(installed["hooks"]["Stop"].as_array().unwrap().len(), 2);
+        assert_eq!(installed["hooks"]["PreToolUse"][0]["matcher"], "*");
+        assert!(
+            installed["hooks"]["SessionStart"][0]
+                .get("matcher")
+                .is_none()
+        );
+        assert_eq!(
+            installed["hooks"]["PermissionRequest"][0]["hooks"][0]["timeout"],
+            10
+        );
+        assert_eq!(installed["hooks"]["Stop"][1]["hooks"][0]["timeout"], 5);
+        // Installing again replaces the island's own, never doubles them.
+        let again = installer::minimax_installing(&installed, exe, "app");
+        assert_eq!(again["hooks"]["Stop"].as_array().unwrap().len(), 2);
+        // With the file on already, the person's hooks stay on.
+        let on = json!({"enabled": true, "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "say done"}]}]}});
+        let kept = installer::minimax_installing(&on, exe, "app");
+        assert!(
+            kept["hooks"]["Stop"][0]["hooks"][0]
+                .get("enabled")
+                .is_none()
+        );
+        let removed = crate::hooks::installer::removing(&installed, "app");
+        assert_eq!(removed["hooks"]["Stop"].as_array().unwrap().len(), 1);
+        assert!(removed["hooks"].get("PreToolUse").is_none());
+        assert_eq!(
+            installer::file_in(Provider::Minimax, Path::new("/m"), "app"),
+            Some(PathBuf::from("/m/hooks.json"))
+        );
+        assert!(installer::FOLDERS_BY_HAND.contains(&Provider::Minimax));
+    }
+
     fn codebuddy_event(hook: &str, extra: Value) -> Vec<u8> {
         let mut event = json!({
             "session_id": "01a23c46", "cwd": "/w/rocket", "hook_event_name": hook,
@@ -6558,7 +7010,7 @@ mod tests {
                 && Provider::Codebuddy.installs_hooks()
         );
         assert_eq!(Provider::from_key("codebuddy"), Some(Provider::Codebuddy));
-        assert_eq!(Provider::HOOK_AGENTS.last(), Some(&Provider::Codebuddy));
+        assert!(Provider::HOOK_AGENTS.contains(&Provider::Codebuddy));
     }
 
     #[test]

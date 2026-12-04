@@ -899,6 +899,7 @@ pub struct SessionCounts {
     pub working_amp: i64,
     pub working_deepseek: i64,
     pub working_codebuddy: i64,
+    pub working_minimax: i64,
     pub working_cline: i64,
     pub working_kimi: i64,
     pub working_goose: i64,
@@ -946,6 +947,7 @@ impl SessionCounts {
                     Provider::Amp => counts.working_amp += 1,
                     Provider::Deepseek => counts.working_deepseek += 1,
                     Provider::Codebuddy => counts.working_codebuddy += 1,
+                    Provider::Minimax => counts.working_minimax += 1,
                     Provider::Custom => counts.working_custom += 1,
                     Provider::Claude => {}
                 }
@@ -1035,6 +1037,10 @@ pub enum Provider {
     /// holds and answers; its questions and plans take keys in its terminal
     /// (#319).
     Codebuddy,
+    /// MiniMax Code CLI (`mcode`), heard through hooks in MiniMax's
+    /// `hooks.json`, whose permission hook the island holds for a few seconds
+    /// and answers; its own dialogs take keys in its terminal (#320).
+    Minimax,
     /// A tool with Claude Code style hooks the person added on the Hooks
     /// page (#236), shown with a plain mark and its own name.
     Custom,
@@ -1311,7 +1317,7 @@ pub mod tool_summary {
     /// A one-line reading of a tool call, built only from the fields that say
     /// what it touches.
     pub fn summary(name: &str, input: &Map<String, Value>) -> Option<String> {
-        let text = |key: &str| -> Option<String> {
+        let line = |key: &str| -> Option<String> {
             let value = str_of(input.get(key))?;
             // Swift's `split` drops empty pieces, so leading line breaks go.
             let line = value
@@ -1319,13 +1325,15 @@ pub mod tool_summary {
                 .find(|piece| !piece.is_empty())
                 .unwrap_or("");
             let trimmed = trim(line);
-            (!trimmed.is_empty()).then(|| clip(trimmed))
+            (!trimmed.is_empty()).then(|| trimmed.to_owned())
         };
+        let text = |key: &str| -> Option<String> { line(key).map(|l| clip(&l)) };
         match name {
             "Bash" => text("command"),
-            "Read" | "Edit" | "Write" | "MultiEdit" | "NotebookEdit" => text("file_path")
-                .or_else(|| text("notebook_path"))
-                .map(|path| last_path_component(&path)),
+            // The file's name, taken before a long path is shortened.
+            "Read" | "Edit" | "Write" | "MultiEdit" | "NotebookEdit" => line("file_path")
+                .or_else(|| line("notebook_path"))
+                .map(|path| clip(&last_path_component(&path))),
             "Grep" | "Glob" => text("pattern"),
             "WebFetch" => str_of(input.get("url"))
                 .and_then(url_host)
