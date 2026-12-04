@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- MiMo Code (Xiaomi's `mimo`, and the Xiaomi MiMo app, whose engine it is) joins the Sessions list on Mac, Windows and Linux, with its own mark, color, pixel figure and switch, and its mark joins the closed island's stack (#322). A plugin of the island's own goes into `~/.config/mimocode/plugins`, as OpenCode's does. Allow, Always, Deny and MiMo's questions are answered from the island or in MiMo, whichever comes first, with the whole command shown on the card, and replies go straight into the session. MiMo reads plugins when it starts, so a `mimo` or Xiaomi MiMo already running needs one restart after Install.
+
 ### Fixed
 
 - The Mac app could freeze, with the island no longer answering clicks, when a session's last reply had a code block, quote, table or rule in it. The last reply's six-line preview in a session's details now shows them without their boxes; the conversation keeps them.
