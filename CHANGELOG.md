@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Qoder (Qoder CLI `qodercli` and the Qoder IDE's agent) joins the Sessions list on Mac, Windows and Linux, with its own mark, color, pixel figure and switch, and its mark joins the closed island's stack (#318). Its hooks go into `~/.qoder/settings.json`, next to your own, after a backup; Qoder CN's `~/.qoder-cn` and QoderWork's `~/.qoderwork` can be added on the Hooks page. Allow, Deny, Always (with the rule Qoder suggests), its questions and its plans are answered from the island while Qoder's own dialog waits beside it, whichever comes first; the IDE's are answered in the IDE, where Open takes you. Replies are typed into its terminal, and New session can start it with a first prompt.
 - Command Code (`cmd`, its terminal UI, `cmd -p` and `cmd acp`) joins the Sessions list on Mac, Windows and Linux, with its own mark, color, pixel figure and switch, and its mark joins the closed island's stack (#324). A mod of the island's own goes into `~/.commandcode/mods`. Allow, Deny and its questions are answered from the island, which holds them until you answer or press Open; then Command Code asks in its own dialog. A plan and Command Code's safety checks are answered in Command Code, where Open takes you. Replies go straight into the session, and New session can start it with a first prompt.
 
 ### Fixed
