@@ -449,7 +449,7 @@ struct OnboardingSessionPermissionsStep: View {
 
     /// The terminals that take a reply through AppleScript.
     private static let scripted: [String] = [ClaudeSessionHosts.terminal, ClaudeTerminalApps.iterm,
-                                             ClaudeTerminalApps.ghostty]
+                                             ClaudeTerminalApps.ghostty, ClaudeTerminalApps.cmux]
 
     var body: some View {
         VStack(spacing: 22) {

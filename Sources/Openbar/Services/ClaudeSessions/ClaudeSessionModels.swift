@@ -398,6 +398,8 @@ enum ClaudeSessionHost: Equatable {
     case zellij(ClaudeZellijPane)
     /// A Herdr pane, in whatever terminal shows that Herdr (#328).
     case herdr(ClaudeHerdrPane)
+    /// A terminal of cmux, by the surface id cmux gives it (#327).
+    case cmux(ClaudeCmuxSurface)
     /// A pane of WezTerm, by the id WezTerm gives it, and the socket of the
     /// WezTerm that runs it when the pane names one.
     case wezterm(pane: Int, socket: String?)
@@ -427,7 +429,7 @@ enum ClaudeSessionHost: Equatable {
 
     var acceptsReplies: Bool {
         switch self {
-        case .terminal, .iterm, .ghostty, .tmux, .zellij, .herdr, .wezterm, .alacritty, .ide, .background: return true
+        case .terminal, .iterm, .ghostty, .tmux, .zellij, .herdr, .cmux, .wezterm, .alacritty, .ide, .background: return true
         // kitty only takes keys from outside with remote control on.
         case .kitty(_, let socket): return socket != nil
         case .remote(_, let tmux): return tmux
@@ -446,6 +448,7 @@ enum ClaudeSessionHost: Equatable {
         case .wezterm: return ClaudeTerminalApps.wezterm
         case .kitty: return ClaudeTerminalApps.kitty
         case .alacritty: return ClaudeTerminalApps.alacritty
+        case .cmux(let target): return target.bundle
         case .ide(let bundle, _), .jetbrains(let bundle, _), .app(let bundle): return bundle
         case .tmux, .zellij, .herdr, .background, .remote, .unknown: return nil
         }
@@ -458,6 +461,8 @@ enum ClaudeSessionHost: Equatable {
         case .tmux: return "tmux"
         case .zellij: return "zellij"
         case .herdr: return "Herdr"
+        // A terminal, though one with workspaces and panes like these (#327).
+        case .cmux: return "cmux"
         default: return nil
         }
     }
