@@ -1018,6 +1018,7 @@ enum AgentCLI {
         case .codebuddy: return "codebuddy"
         // `commandcode`, never `cmd`: Windows has a `cmd` of its own.
         case .commandcode: return "commandcode"
+        case .minimax: return "mcode"
         case .ohmypi: return "omp"
         case .claude, .codex, .custom: return nil
         }
@@ -1040,7 +1041,7 @@ enum AgentCLI {
                        isExecutable: (String) -> Bool = FileManager.default.isExecutableFile(atPath:)) -> String? {
         guard let command = command(provider) else { return nil }
         let onPath = (path ?? "").split(separator: ":").map { "\($0)/\(command)" }
-        let usual = [".local/bin", ".npm-global/bin", ".bun/bin", ".volta/bin", ".opencode/bin", ".cursor/bin", ".grok/bin", ".kimi-code/bin", ".amp/bin"]
+        let usual = [".local/bin", ".npm-global/bin", ".bun/bin", ".volta/bin", ".opencode/bin", ".cursor/bin", ".grok/bin", ".kimi-code/bin", ".amp/bin", ".minimax-code/bin"]
             .map { home.appending(path: "\($0)/\(command)").path }
             + ["/opt/homebrew/bin/\(command)", "/usr/local/bin/\(command)"]
         return (onPath + usual).first(where: isExecutable)
@@ -1048,7 +1049,7 @@ enum AgentCLI {
 
     /// The arguments that open the agent's terminal UI with a first prompt
     /// already sent: `gemini -i`, `copilot -i`, `agy -i`, `qwen -i`, `opencode --prompt`,
-    /// `devin --`, `grok --`, `droid --`, `codebuddy --`, `kiro-cli chat`, `openclaw tui --message`, `goose run -s -t`, and `cursor-agent`, `pi` and
+    /// `devin --`, `grok --`, `droid --`, `codebuddy --`, `mcode --`, `kiro-cli chat`, `openclaw tui --message`, `goose run -s -t`, and `cursor-agent`, `pi` and
     /// `vibe` take it as it is. OpenClaw's terminal UI is `openclaw tui` even without one.
     static func startArguments(_ provider: ClaudeSessionProvider, prompt: String?) -> [String] {
         guard let prompt, !prompt.isEmpty else {
@@ -1063,7 +1064,7 @@ enum AgentCLI {
         case .opencode: return ["--prompt", prompt]
         case .cursor, .pi, .vibe: return [prompt]
         // After `--` a prompt that starts like one of Droid's commands is still a prompt.
-        case .devin, .grok, .droid, .codebuddy: return ["--", prompt]
+        case .devin, .grok, .droid, .codebuddy, .minimax: return ["--", prompt]
         // A prompt alone runs Cline headless; `--tui` keeps its terminal UI with it as the first turn.
         case .cline: return ["--tui", prompt]
         // On a terminal, `hermes chat -q` opens the session with it as the first turn.

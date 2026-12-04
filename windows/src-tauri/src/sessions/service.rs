@@ -263,6 +263,9 @@ struct Inner {
     qwen_turns: super::qwen::Turns,
     /// Each CodeBuddy session's transcript, as its hooks name it (#319).
     codebuddy_transcripts: HashMap<String, String>,
+    /// The question or plan review each MiniMax session waits on, by
+    /// MiniMax's id, and the data folder its hooks came from (#320).
+    minimax_waits: HashMap<String, (String, PathBuf)>,
     /// Cline's sessions, read from its own store (#241).
     cline: super::cline::Watcher,
     /// When Cline's store last changed, so it is read again only then.
@@ -397,6 +400,7 @@ impl Service {
                 aider: Default::default(),
                 qwen_turns: Default::default(),
                 codebuddy_transcripts: HashMap::new(),
+                minimax_waits: HashMap::new(),
                 agent_pending: HashMap::new(),
                 stopped: HashMap::new(),
                 inspection: Default::default(),
@@ -485,6 +489,8 @@ impl Service {
                             while wake_rx.try_recv().is_ok() {}
                             let mut inner = ticker.inner.lock().unwrap();
                             let t = now();
+                            // A held request whose time is up goes back to its agent (#320).
+                            ticker.release_agents(&mut inner, t);
                             ticker.publish(&mut inner, t);
                         }
                         Err(_) => {
@@ -1037,9 +1043,11 @@ impl Service {
         inner.hermes_places.keep(&hermes);
         self.end_cancelled_kiro_turns(inner, t);
         self.end_declined_codebuddy_turns(inner, t);
+        self.end_closed_minimax_waits(inner, t);
         // Qwen Code stops waiting for its hook after a minute and asks in its
         // own dialog, which the island then answers with keys (#239). The
-        // island lets CodeBuddy's go a little before its hook times out (#319).
+        // island lets CodeBuddy's go a little before its hook times out (#319),
+        // and MiniMax's before the ten seconds MiniMax gives its hook (#320).
         let dialogs: Vec<(String, String)> = inner
             .agent_pending
             .iter()
@@ -1050,9 +1058,10 @@ impl Service {
                         models::Provider::Codebuddy => super::codebuddy::HOLD_LIMIT,
                         // Command Code's mod lets its dialog ask once the island lets go (#324).
                         models::Provider::Commandcode => super::commandcode::HOLD_LIMIT,
+                        models::Provider::Minimax => super::minimax::HOLD_LIMIT,
                         _ => return false,
                     };
-                    t - p.since > limit
+                    t - p.since >= limit
                         && e.permission
                             .as_ref()
                             .is_some_and(|q| &q.request_id == *request)
@@ -1195,6 +1204,7 @@ impl Service {
                 models::Provider::Qwen => super::qwen::reply(&Decision::Allow),
                 models::Provider::Kiro => super::kiro::reply(&Decision::Allow),
                 models::Provider::Codebuddy => super::codebuddy::reply(&Decision::Allow),
+                models::Provider::Minimax => super::minimax::reply(&Decision::Allow),
                 models::Provider::Deepseek => super::deepseek::reply(&Decision::Allow, &[]),
                 models::Provider::Commandcode => super::commandcode::reply(&Decision::Allow, &[]),
                 models::Provider::Ohmypi => super::ohmypi::reply(&Decision::Allow, &[]),
@@ -1227,6 +1237,16 @@ impl Service {
                     input: decoded.input.clone(),
                 },
             );
+            if provider == models::Provider::Minimax
+                && let Some(wake) = self.wake.lock().unwrap().clone()
+            {
+                // MiniMax gives its hook ten seconds: the island lets it go in
+                // time for MiniMax to ask in its own dialog, whatever the tick (#320).
+                thread::spawn(move || {
+                    thread::sleep(Duration::from_secs_f64(super::minimax::HOLD_LIMIT + 0.05));
+                    let _ = wake.send(());
+                });
+            }
         }
         drop(connection);
         let previews = inner.engine.policy().previews;
@@ -1275,6 +1295,40 @@ impl Service {
                         super::codebuddy::asked(tool, Path::new(path), event.cwd.as_deref(), t)
                 {
                     event.kind = hook_agents::Kind::Permission(asked);
+                }
+            }
+            if provider == models::Provider::Minimax {
+                let entry = inner.hook_agents.entry(&event.id());
+                match &event.kind {
+                    // MiniMax tells its model with every prompt: only a change is news.
+                    hook_agents::Kind::Model(m)
+                        if entry.is_some_and(|e| e.model() == Some(m.as_str())) =>
+                    {
+                        continue;
+                    }
+                    // MiniMax stops the turn as its question or plan review
+                    // opens, and waits there: the session waits on the person (#320).
+                    hook_agents::Kind::Stopped { .. }
+                        if super::minimax::waits_after_stop(
+                            entry.and_then(|e| e.permission.as_ref()),
+                        ) =>
+                    {
+                        continue;
+                    }
+                    hook_agents::Kind::Permission(asked)
+                        if super::minimax::waits_after_stop(Some(asked)) =>
+                    {
+                        let folder = minimax_folder(if pid > 0 { pid } else { event.pid });
+                        inner
+                            .minimax_waits
+                            .insert(event.id(), (asked.request_id.clone(), folder));
+                    }
+                    hook_agents::Kind::Prompt(_)
+                    | hook_agents::Kind::Stopped { .. }
+                    | hook_agents::Kind::Ended => {
+                        inner.minimax_waits.remove(&event.id());
+                    }
+                    _ => {}
                 }
             }
             // CodeBuddy tells its client and model with every event: only a change is news.
@@ -2589,6 +2643,56 @@ impl Service {
                     self.publish(&mut inner, t);
                     return true;
                 }
+                // MiniMax's own dialog: a question's or a plan's, or a tool's
+                // the island let go, answered by keys where its terminal takes them (#320).
+                if let Some(entry) = inner
+                    .hook_agents
+                    .entry(session)
+                    .filter(|e| e.provider == models::Provider::Minimax)
+                    .cloned()
+                    && (entry.in_dialog || super::minimax::answered_by_keys(p))
+                {
+                    let Some(steps) = super::minimax::keys(&decision, p, entry.in_dialog) else {
+                        return false;
+                    };
+                    let Some(located) = inner
+                        .hosts
+                        .get(&entry.pid)
+                        .cloned()
+                        .filter(|l| hosts::takes_keys(&l.host))
+                    else {
+                        return false;
+                    };
+                    let dialog = super::minimax::waits_after_stop(Some(p));
+                    drop(inner);
+                    if press_qwen(entry.pid as u32, &located, &steps).is_err() {
+                        return false;
+                    }
+                    let mut inner = self.inner.lock().unwrap();
+                    let t = now();
+                    inner.hook_agents.resolve(session, request);
+                    // A question or plan closed unanswered runs no hook: its turn ended with the `Stop` before.
+                    if matches!(decision, Decision::Deny) && dialog {
+                        inner.minimax_waits.remove(session);
+                        inner.hook_agents.ingest(
+                            hook_agents::AgentEvent {
+                                provider: models::Provider::Minimax,
+                                session_id: entry.session_id.clone(),
+                                pid: entry.pid,
+                                cwd: Some(entry.cwd.clone()),
+                                date: t,
+                                kind: hook_agents::Kind::Stopped {
+                                    last_text: None,
+                                    failed: false,
+                                },
+                            },
+                            t,
+                        );
+                    }
+                    inner.hook_agents.acknowledge(session, t);
+                    self.publish(&mut inner, t);
+                    return true;
+                }
                 // CodeBuddy Code's own dialog: a question's or a plan's, or a
                 // tool's the island let go, answered by keys where its
                 // terminal takes them (#319).
@@ -2739,6 +2843,7 @@ impl Service {
                 let qwen = provider == Some(models::Provider::Qwen);
                 let kiro = provider == Some(models::Provider::Kiro);
                 let codebuddy = provider == Some(models::Provider::Codebuddy);
+                let minimax = provider == Some(models::Provider::Minimax);
                 let deepseek = provider == Some(models::Provider::Deepseek);
                 let commandcode = provider == Some(models::Provider::Commandcode);
                 let ohmypi = provider == Some(models::Provider::Ohmypi);
@@ -2783,6 +2888,8 @@ impl Service {
                     super::kiro::reply(&decision)
                 } else if codebuddy {
                     super::codebuddy::reply(&decision)
+                } else if minimax {
+                    super::minimax::reply(&decision)
                 } else {
                     hook_agents::opencode_reply(&decision)
                 };
@@ -3390,9 +3497,9 @@ impl Service {
         ok
     }
 
-    /// Lets Qwen Code's, Kiro CLI's, CodeBuddy's and Command Code's held
-    /// requests go unanswered, so they ask in their own dialog: the person
-    /// went to answer there (#239, #238, #319, #324).
+    /// Lets Qwen Code's, Kiro CLI's, CodeBuddy's, Command Code's and
+    /// MiniMax's held requests go unanswered, so they ask in their own
+    /// dialog: the person went to answer there (#239, #238, #319, #324, #320).
     fn release_held(&self, session: &str) {
         let mut inner = self.inner.lock().unwrap();
         if inner.hook_agents.entry(session).is_none_or(|e| {
@@ -3402,6 +3509,7 @@ impl Service {
                     | models::Provider::Kiro
                     | models::Provider::Codebuddy
                     | models::Provider::Commandcode
+                    | models::Provider::Minimax
             )
         }) {
             return;
@@ -3535,6 +3643,49 @@ impl Service {
     /// CodeBuddy Code's turns the person ended by saying no in its own
     /// dialog, or by cancelling its question or plan there: CodeBuddy runs no
     /// hook for that, its transcript tells (#319).
+    /// MiniMax's questions and plan reviews the person closed in its own
+    /// dialog: a dismissed question or a skipped plan runs no hook, its store
+    /// says the request no longer waits (#320).
+    fn end_closed_minimax_waits(&self, inner: &mut Inner, t: Time) {
+        let waits: Vec<(String, (String, PathBuf))> = inner
+            .minimax_waits
+            .iter()
+            .map(|(id, wait)| (id.clone(), wait.clone()))
+            .collect();
+        for (id, (request, folder)) in waits {
+            let Some(entry) = inner.hook_agents.entry(&id).cloned() else {
+                inner.minimax_waits.remove(&id);
+                continue;
+            };
+            if entry
+                .permission
+                .as_ref()
+                .is_none_or(|p| p.request_id != request)
+            {
+                inner.minimax_waits.remove(&id);
+                continue;
+            }
+            if !super::minimax::closed(&request, &folder) {
+                continue;
+            }
+            inner.minimax_waits.remove(&id);
+            inner.hook_agents.ingest(
+                hook_agents::AgentEvent {
+                    provider: models::Provider::Minimax,
+                    session_id: entry.session_id.clone(),
+                    pid: entry.pid,
+                    cwd: Some(entry.cwd.clone()),
+                    date: t,
+                    kind: hook_agents::Kind::Stopped {
+                        last_text: None,
+                        failed: false,
+                    },
+                },
+                t,
+            );
+        }
+    }
+
     fn end_declined_codebuddy_turns(&self, inner: &mut Inner, t: Time) {
         let waiting: Vec<hook_agents::Entry> = inner
             .hook_agents
@@ -4389,6 +4540,27 @@ fn state_kind(state: &remote::State) -> String {
 }
 
 pub type Shared = Arc<Service>;
+
+/// The data folder a MiniMax process keeps: its own `MINIMAX_DATA_DIR` when
+/// it was started with one, else the island's reading of it (#320).
+fn minimax_folder(pid: i32) -> PathBuf {
+    let home = hooks::installer::home_dir().unwrap_or_default();
+    let values = if pid > 1 {
+        hosts::process::environment_values(pid as u32, &["MINIMAX_DATA_DIR", "MAVIS_DATA_DIR"])
+    } else {
+        Default::default()
+    };
+    if values.is_empty() {
+        return super::minimax::folder(&home);
+    }
+    let find = |name: &str| {
+        values
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+    };
+    super::minimax::folder_from(&home, find("MINIMAX_DATA_DIR"), find("MAVIS_DATA_DIR"))
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]

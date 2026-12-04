@@ -584,6 +584,7 @@ export const AGENT_PREF = {
   deepseek: "agentDeepseek",
   codebuddy: "agentCodebuddy",
   commandcode: "agentCommandcode",
+  minimax: "agentMinimax",
   ohmypi: "agentOhmypi",
 } as const;
 

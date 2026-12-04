@@ -34,6 +34,7 @@ pub mod hook_message;
 pub mod inspection;
 pub mod kimi;
 pub mod kiro;
+pub mod minimax;
 pub mod models;
 pub mod ohmypi;
 pub mod openclaw;

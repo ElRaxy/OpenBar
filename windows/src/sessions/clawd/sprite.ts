@@ -992,6 +992,12 @@ const LEGS: Readonly<Record<Character, readonly (readonly [number, boolean])[]>>
     [8, false],
     [9, false],
   ],
+  minimax: [
+    [3, true],
+    [4, true],
+    [8, false],
+    [9, false],
+  ],
   // The π stands on the ends of its two legs.
   ohmypi: [
     [2, true],
@@ -1248,6 +1254,19 @@ export const DEEPSEEK_BODY = [
   "..ccccccccc..",
 ];
 
+/** MiniMax Code CLI's figure: a round body under the wave its mark draws (A)
+ * (NotchClawdSprite.minimaxBody). */
+export const MINIMAX_BODY = [
+  "...CCCCCCC...",
+  ".CCCCCCCCCCC.",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  ".cCCCCCCCCCc.",
+  "...ccccccc...",
+];
+
 /** CodeBuddy's figure: the cat head of its mark, square with round corners,
  * its two ears pointing up (NotchClawdSprite.codebuddyBody). */
 export const CODEBUDDY_BODY = [
@@ -1446,6 +1465,11 @@ function compose(
     put(s(-1, -2, ["AA.", "A.A"]));
     put(s(11, -2, [".AA", "A.A"]));
     put(s(0, 0, COMMANDCODE_BODY));
+    ARM_STAMPS[p.arms].forEach((stamp) => put(stamp));
+  } else if (character === "minimax") {
+    // The wave goes first, so a hat covers it.
+    put(s(2, -2, [".A...A...", "A.A.A.A.A"]));
+    put(s(0, 0, MINIMAX_BODY));
     ARM_STAMPS[p.arms].forEach((stamp) => put(stamp));
   } else if (character === "ohmypi") {
     put(s(0, 0, OHMYPI_BODY));

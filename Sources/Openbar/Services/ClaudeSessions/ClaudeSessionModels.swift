@@ -174,6 +174,10 @@ enum ClaudeSessionProvider: String, Equatable, CaseIterable {
     /// holds its approvals and questions for the island before Command Code
     /// asks in its own dialog, and sends replies (#324).
     case commandcode
+    /// MiniMax Code CLI (`mcode`), heard through hooks in MiniMax's
+    /// `hooks.json`, whose permission hook the island holds for a few
+    /// seconds and answers; its own dialogs take keys in its terminal (#320).
+    case minimax
     /// Oh My Pi (`omp`), a fork of Pi, heard through an extension of the
     /// island's own in `~/.omp/agent/extensions`; it hands Oh My Pi's
     /// approvals, plan reviews and questions to the island while Oh My Pi
@@ -193,7 +197,7 @@ extension ClaudeSessionProvider {
         case .codex: return .codex
         case .opencode: return .opencode
         case .copilot: return .copilot
-        case .gemini, .cursor, .pi, .vibe, .devin, .antigravity, .grok, .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider, .amp, .deepseek, .codebuddy, .commandcode, .ohmypi, .custom: return nil
+        case .gemini, .cursor, .pi, .vibe, .devin, .antigravity, .grok, .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider, .amp, .deepseek, .codebuddy, .minimax, .commandcode, .ohmypi, .custom: return nil
         }
     }
 
@@ -225,6 +229,7 @@ extension ClaudeSessionProvider {
         case .deepseek: return "DeepSeek Harness"
         case .codebuddy: return "CodeBuddy"
         case .commandcode: return "Command Code"
+        case .minimax: return "MiniMax Code CLI"
         case .ohmypi: return "Oh My Pi"
         case .custom: return "Other tool"
         }
@@ -245,6 +250,7 @@ extension ClaudeSessionProvider {
         case .kimi: return "Kimi"
         case .kiro: return "Kiro"
         case .deepseek: return "DeepSeek"
+        case .minimax: return "MiniMax"
         default: return displayName
         }
     }
@@ -255,7 +261,7 @@ extension ClaudeSessionProvider {
     /// The agents that report through the island's hooks or plugin.
     static let hookAgents: [ClaudeSessionProvider] = [.gemini, .copilot, .opencode, .cursor, .pi, .vibe, .devin, .antigravity, .grok,
                                                       .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider, .amp,
-                                                      .deepseek, .codebuddy, .commandcode, .ohmypi]
+                                                      .deepseek, .codebuddy, .commandcode, .minimax, .ohmypi]
 
     /// The hook agents the island puts hooks or a plugin into. Cline and
     /// Goose are read from their own session stores instead, and Aider from
@@ -300,12 +306,14 @@ extension ClaudeSessionProvider {
     /// its questions and plans take keys in its terminal (#319). Command
     /// Code's mod holds its approvals and questions until the island answers;
     /// a plan and its safety questions are answered in its dialog (#324).
+    /// MiniMax Code CLI's holds its request for a few seconds; after that,
+    /// and for its questions and plans, its dialog takes keys (#320).
     /// Oh My Pi's extension hands its approvals, plan reviews and questions
     /// to the island while its own dialog asks too; the first answer wins (#323).
     var answersPermissions: Bool {
         switch self {
         case .claude, .codex, .opencode, .grok, .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider,
-             .deepseek, .codebuddy, .commandcode, .ohmypi: return true
+             .deepseek, .codebuddy, .commandcode, .minimax, .ohmypi: return true
         case .gemini, .copilot, .cursor, .pi, .vibe, .devin, .antigravity, .amp, .custom: return false
         }
     }
@@ -987,16 +995,18 @@ enum ClaudeToolSummary {
     /// A one-line reading of a tool call, built only from the fields that say
     /// what it touches.
     static func summary(name: String, input: [String: Any]) -> String? {
-        func text(_ key: String) -> String? {
+        func line(_ key: String) -> String? {
             guard let value = input[key] as? String else { return nil }
             let line = value.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-            return trimmed.isEmpty ? nil : clip(trimmed)
+            return trimmed.isEmpty ? nil : trimmed
         }
+        func text(_ key: String) -> String? { line(key).map(clip) }
         switch name {
         case "Bash": return text("command")
         case "Read", "Edit", "Write", "MultiEdit", "NotebookEdit":
-            return (text("file_path") ?? text("notebook_path")).map { ($0 as NSString).lastPathComponent }
+            // The file's name, taken before a long path is shortened.
+            return (line("file_path") ?? line("notebook_path")).map { clip(($0 as NSString).lastPathComponent) }
         case "Grep", "Glob": return text("pattern")
         case "WebFetch":
             return (input["url"] as? String).flatMap { URL(string: $0)?.host } ?? text("url")

@@ -221,6 +221,9 @@ final class ClaudeSessionService: ObservableObject {
     private var qwenTurns = AgentQwen.Turns()
     /// Each CodeBuddy session's transcript, as its hooks name it (#319). Queue.
     private var codebuddyTranscripts: [String: String] = [:]
+    /// The question or plan review each MiniMax session waits on, by
+    /// MiniMax's id, and the data folder its hooks came from (#320). Queue.
+    private var minimaxWaits: [String: (request: String, folder: URL)] = [:]
     /// Cline's sessions, read from its own store (#241). Queue.
     private let clineWatcher = AgentClineWatcher()
     /// When Cline's store last changed, so it is read again only then.
@@ -700,6 +703,30 @@ final class ClaudeSessionService: ObservableObject {
                 }
                 return
             }
+            if hookAgents.owns(id), let entry = hookAgents.entry(id), entry.provider == .minimax, AgentMiniMax.answeredByKeys(current) {
+                // MiniMax's own dialog: a question's or a plan's, or a tool's
+                // the island let go, answered by keys where its terminal takes them (#320).
+                guard let session = latest.first(where: { $0.id == id }), ClaudeTyping.takesKeys(session.host),
+                      let keys = AgentMiniMax.keys(decision, current, oneBurst: AgentQwen.oneBurst(session.host)) else { return }
+                let entrySession = entry.sessionID, pid = entry.pid, cwd = entry.cwd
+                let dialog = AgentMiniMax.waitsAfterStop(current)
+                actions.async { [self] in
+                    guard ClaudeTerminalReply.press(keys, to: session) == nil else { return }
+                    queue.async { [self] in
+                        hookAgents.resolve(id, request: request)
+                        // A question or plan closed unanswered runs no hook: its turn ended with the `Stop` before.
+                        if case .deny = decision, dialog {
+                            minimaxWaits[id] = nil
+                            hookAgents.ingest(AgentHookEvent(provider: .minimax, sessionID: entrySession, pid: pid, cwd: cwd,
+                                                             date: Date(), kind: .stopped(lastText: nil, failed: false)), now: Date())
+                        }
+                        landed()
+                        hookAgents.acknowledge(id, now: Date())
+                        publish(now: Date())
+                    }
+                }
+                return
+            }
             if hookAgents.owns(id), let entry = hookAgents.entry(id), entry.provider == .kiro, current.inAgentDialog {
                 // Kiro CLI's own dialog, once the island let its hook go:
                 // Return allows, Down and Return deny (#238).
@@ -848,7 +875,7 @@ final class ClaudeSessionService: ObservableObject {
                 // CodeBuddy's hooks wait for the answer; the other agents ask in their own terminal.
                 let provider = hookAgents.entry(id)?.provider
                 let vibe = provider == .vibe, zcode = provider == .zcode
-                let qwen = provider == .qwen || provider == .kiro || provider == .codebuddy
+                let qwen = provider == .qwen || provider == .kiro || provider == .codebuddy || provider == .minimax
                 let deepseek = provider == .deepseek || provider == .commandcode || provider == .ohmypi
                 if vibe || zcode || qwen || deepseek {
                     // A question is answered or skipped, never allowed; answers go only to a question.
@@ -865,6 +892,7 @@ final class ClaudeSessionService: ObservableObject {
                         : zcode ? AgentHookMessage.zcodeReply(decision, input: agentInputs[request])
                         : provider == .kiro ? AgentKiro.reply(decision)
                         : provider == .codebuddy ? AgentCodeBuddy.reply(decision)
+                        : provider == .minimax ? AgentMiniMax.reply(decision)
                         : qwen ? AgentQwen.reply(decision)
                         : AgentHookMessage.opencodeReply(decision) else { return }
                 if case .deny = decision {} else {
@@ -2235,7 +2263,8 @@ final class ClaudeSessionService: ObservableObject {
             : decoded.provider == .zcode ? AgentHookMessage.zcodeReply(.allow)
             : decoded.provider == .qwen ? AgentQwen.reply(.allow)
             : decoded.provider == .kiro ? AgentKiro.reply(.allow)
-            : decoded.provider == .codebuddy ? AgentCodeBuddy.reply(.allow) : AgentHookMessage.opencodeReply(.allow) {
+            : decoded.provider == .codebuddy ? AgentCodeBuddy.reply(.allow)
+            : decoded.provider == .minimax ? AgentMiniMax.reply(.allow) : AgentHookMessage.opencodeReply(.allow) {
             let id = AgentHookEvent.id(decoded.provider, asked.session)
             agentPending.removeValue(forKey: asked.request)?.connection.finish()
             connection.finish(reply)
@@ -2247,6 +2276,15 @@ final class ClaudeSessionService: ObservableObject {
             agentPending.removeValue(forKey: asked.request)?.connection.finish()
             agentPending[asked.request] = (connection, id, now)
             agentInputs[asked.request] = decoded.input
+            if decoded.provider == .minimax {
+                // MiniMax gives its hook ten seconds: the island lets it go in
+                // time for MiniMax to ask in its own dialog, whatever the tick (#320).
+                queue.asyncAfter(deadline: .now() + AgentMiniMax.holdLimit + 0.05) { [weak self] in
+                    guard let self else { return }
+                    releaseAgents(now: Date())
+                    publish(now: Date())
+                }
+            }
         } else {
             connection.finish()
         }
@@ -2358,6 +2396,20 @@ final class ClaudeSessionService: ObservableObject {
                 continue
             }
             if event.provider == .codebuddy, case .model(let model) = kind, hookAgents.entry(event.id)?.model == model { continue }
+            if event.provider == .minimax {
+                if case .model(let model) = kind, hookAgents.entry(event.id)?.model == model { continue }
+                switch kind {
+                case .stopped where AgentMiniMax.waitsAfterStop(hookAgents.entry(event.id)?.permission):
+                    // MiniMax stops the turn as its question or plan review
+                    // opens, and waits there: the session waits on the person (#320).
+                    continue
+                case .permission(let asked) where AgentMiniMax.waitsAfterStop(asked):
+                    minimaxWaits[event.id] = (asked.requestID, minimaxFolder(agent))
+                case .prompt, .stopped, .ended:
+                    minimaxWaits[event.id] = nil
+                default: break
+                }
+            }
             if event.provider == .kimi, case .client(let client) = kind, hookAgents.entry(event.id)?.client == client {
                 // Kimi tells its client with every event: only a change is news.
                 continue
@@ -2493,6 +2545,29 @@ final class ClaudeSessionService: ObservableObject {
         for id in codebuddyTranscripts.keys where !hookAgents.owns(id) { codebuddyTranscripts[id] = nil }
     }
 
+    /// MiniMax's questions and plan reviews the person closed in its own
+    /// dialog: a dismissed question or a skipped plan runs no hook, its
+    /// store says the request no longer waits (#320).
+    private func endDismissedMiniMaxWaits(now: Date) {
+        for (id, wait) in minimaxWaits {
+            guard let entry = hookAgents.entry(id), entry.permission?.requestID == wait.request else {
+                minimaxWaits[id] = nil
+                continue
+            }
+            guard AgentMiniMax.closed(wait.request, folder: wait.folder) else { continue }
+            minimaxWaits[id] = nil
+            hookAgents.ingest(AgentHookEvent(provider: .minimax, sessionID: entry.sessionID, pid: entry.pid, cwd: entry.cwd,
+                                             date: now, kind: .stopped(lastText: nil, failed: false)), now: now)
+        }
+    }
+
+    /// The data folder a MiniMax process keeps: its own `MINIMAX_DATA_DIR`
+    /// when it was started with one, else the island's reading of it.
+    private func minimaxFolder(_ pid: Int32) -> URL {
+        let environment = pid > 1 ? ClaudeSessionHosts.environment(of: pid, keys: ["MINIMAX_DATA_DIR", "MAVIS_DATA_DIR"]) : [:]
+        return AgentMiniMax.folder(home: home, environment: environment.isEmpty ? ProcessInfo.processInfo.environment : environment)
+    }
+
     /// Lets Qwen Code's held requests go unanswered, so it asks in its own
     /// dialog: the person went to answer there (#239).
     private func releaseHeld(_ id: String) {
@@ -2520,9 +2595,12 @@ final class ClaudeSessionService: ObservableObject {
             // its own dialog, which the island then answers with keys (#239).
             // Command Code's mod lets its dialog ask once the island lets go (#324).
             let limit = entry?.provider == .codebuddy ? AgentCodeBuddy.holdLimit
-                : entry?.provider == .commandcode ? AgentCommandCode.holdLimit : AgentQwen.holdLimit
-            if current, entry?.provider == .qwen || entry?.provider == .codebuddy || entry?.provider == .commandcode,
-               !waiting.connection.peerIsGone, now.timeIntervalSince(waiting.since) > limit {
+                : entry?.provider == .commandcode ? AgentCommandCode.holdLimit
+                : entry?.provider == .minimax ? AgentMiniMax.holdLimit : AgentQwen.holdLimit
+            let held = entry?.provider == .qwen || entry?.provider == .codebuddy || entry?.provider == .commandcode
+                || entry?.provider == .minimax
+            if current, held, !waiting.connection.peerIsGone,
+               entry?.provider == .minimax ? now.timeIntervalSince(waiting.since) >= limit : now.timeIntervalSince(waiting.since) > limit {
                 agentPending[request] = nil
                 waiting.connection.finish()
                 hookAgents.moveToDialog(waiting.session, request: request)
@@ -2689,7 +2767,8 @@ final class ClaudeSessionService: ObservableObject {
     /// zellij has no terminal attached (#235).
     func openHost(_ session: ClaudeSession, completion: @escaping (ClaudeHostOpen) -> Void = { _ in }) {
         acknowledge(session.id)
-        if session.provider == .qwen || session.provider == .kiro || session.provider == .codebuddy || session.provider == .commandcode {
+        if session.provider == .qwen || session.provider == .kiro || session.provider == .codebuddy || session.provider == .commandcode
+            || session.provider == .minimax {
             releaseHeld(session.id)
         }
         if session.id == ClaudeSessionSample.id { return completion(.missing) }
@@ -3049,6 +3128,7 @@ final class ClaudeSessionService: ObservableObject {
         releaseAgents(now: now)
         endCancelledKiroTurns(now: now)
         endDeclinedCodeBuddyTurns(now: now)
+        endDismissedMiniMaxWaits(now: now)
         let agentPids = Set(hookAgents.entries.values.map(\.pid))
         if !hookAgents.entries.values.contains(where: { $0.provider == .openclaw }) {
             openclawTerminals = []
