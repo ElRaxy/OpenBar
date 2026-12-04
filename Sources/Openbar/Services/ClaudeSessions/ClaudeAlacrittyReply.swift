@@ -39,8 +39,9 @@ extension ClaudeAlacritty {
     /// Types the steps into the session's window, then puts the clipboard
     /// and the app that was in front back.
     /// One reply or key at a time: two at once would take the keyboard from
-    /// each other, and a paste could land in the other's window.
-    private static let typing = NSLock()
+    /// each other, and a paste could land in the other's window. Replies to
+    /// Warp take the same turn (#325).
+    static let typing = NSLock()
 
     static func send(_ steps: [ClaudeTypingStep], pid: Int32, tty: String) -> ClaudeReplyFailure? {
         typing.lock()
@@ -61,10 +62,22 @@ extension ClaudeAlacritty {
         return result ? nil : .unreachable
     }
 
-    /// Keys sent to Alacritty's process only, so none reaches another app.
+    /// Keys sent to the terminal's process only, so none reaches another app.
+    /// `inFront` says whether the session's window still has the keyboard;
+    /// Warp checks its own way (#325).
     struct Keyboard: ClaudeAlacrittyTypist {
         let app: Int32
-        let window: AXUIElement
+        let check: () -> Bool
+
+        init(app: Int32, window: AXUIElement) {
+            self.app = app
+            self.check = { ClaudeAlacritty.hasKeyboard(window, app: app) }
+        }
+
+        init(app: Int32, inFront: @escaping () -> Bool) {
+            self.app = app
+            self.check = inFront
+        }
 
         func paste(_ text: String) -> Bool {
             guard Clipboard.write(text) else { return false }
@@ -89,7 +102,7 @@ extension ClaudeAlacritty {
 
         func wait(_ seconds: Double) { usleep(useconds_t(max(0, seconds) * 1_000_000)) }
 
-        func inFront() -> Bool { ClaudeAlacritty.hasKeyboard(window, app: app) }
+        func inFront() -> Bool { check() }
 
         private func post(_ code: CGKeyCode, flags: CGEventFlags = [], text: String? = nil) -> Bool {
             let source = CGEventSource(stateID: .privateState)

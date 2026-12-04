@@ -63,7 +63,7 @@ export function VoiceButton({ session, disabled, large }: { session: Session; di
 }
 
 function message(issue: VoiceIssue): string {
-  if (typeof issue === "object") return issue.sendFailed === "waiting" ? S.sendWhileWaiting : S.sendFailed;
+  if (typeof issue === "object") return S.replyFailure(issue.sendFailed);
   switch (issue) {
     case "noMicrophone":
       return t("windows.sessions.voiceNoMicrophone");

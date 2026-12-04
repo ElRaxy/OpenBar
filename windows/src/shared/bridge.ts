@@ -331,7 +331,7 @@ export const bridge = {
     /** null when Escape was sent: why not otherwise (#309). */
     stop: (sessionId: string) => call<"waiting" | "unreachable" | "idle" | null>("sessions_stop", { sessionId }),
     compact: (sessionId: string, instructions: string) =>
-      call<"waiting" | "unreachable" | "working" | null>("sessions_compact", { sessionId, instructions }),
+      call<ReplyFailure | "working" | null>("sessions_compact", { sessionId, instructions }),
     attachImage: (dataUrl: string) => call<ReplyAttachment>("sessions_attach_image", { dataUrl }),
     clipboardImages: () => call<ReplyAttachment[]>("sessions_clipboard_images"),
     /** Settings › Sessions, where the JetBrains bridge plugin goes in (#329). */

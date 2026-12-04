@@ -3703,6 +3703,19 @@ extension ClaudeSessionHosts {
                 host = .tmux(target)
             }
         }
+        // Warp's variables reach whatever is started from its tabs, an editor
+        // or an IDE among them; only a session whose nearest app is Warp is in
+        // its pane (#325). The others are the nearer app's, as before.
+        if case .warp = host, ClaudeWarp.app(above: pid) == nil {
+            for key in ["TERM_PROGRAM", ClaudeWarp.focusVariable, ClaudeWarp.sessionVariable] { environment[key] = nil }
+            if let inherited = environment["__CFBundleIdentifier"], ClaudeWarp.isWarp(inherited) { environment["__CFBundleIdentifier"] = nil }
+            let owner = ResponsibleProcess.regularAppOwner(of: pid)?.bundleIdentifier
+            host = classify(bundle: environment["__CFBundleIdentifier"], tty: device, port: port, environment: environment, owner: owner)
+            // An IDE started from a Warp tab: its process, as at the top of `host(of:)`.
+            if case .jetbrains(let app, nil) = host {
+                host = .jetbrains(bundle: app, ide: ClaudeJetBrains.process(above: pid, bundle: app))
+            }
+        }
         host = cmuxChecked(host, pid: pid, environment: environment, bundle: bundle, device: device, port: port, owner: owner)
         // Alacritty on the Mac rarely has its own TERM (its terminfo isn't
         // installed with it), and one started from another terminal or an
@@ -3841,6 +3854,10 @@ enum ClaudeHostFocus {
                 return activate(ClaudeTerminalApps.alacritty, window: nil)
             }
             return DispatchQueue.main.sync { app.activate() }
+        case .warp(let pane):
+            // Warp brings the pane's window forward with its tab selected;
+            // when it can't be reached that way, the app as a whole.
+            return ClaudeWarp.focus(pane, pid: pid) || activate(pane.bundle, window: nil)
         case .ide(let bundle, let port):
             let ide = ClaudeIDE.find(bundle) ?? ClaudeIDE(bundle: bundle, name: bundle)
             let folders = port.map { ClaudeIDELock.folders(port: $0, homes: homes) } ?? []
@@ -4033,6 +4050,8 @@ enum ClaudeTerminalReply {
             return ClaudeKitty.send(steps, window: window, pid: session.pid, socket: socket)
         case .alacritty(let tty):
             return ClaudeAlacritty.send(steps, pid: session.pid, tty: tty)
+        case .warp(let pane):
+            return ClaudeWarp.send(steps, to: pane, pid: session.pid)
         case .jetbrains:
             // The plugin types the steps as they are, a hook agent's later return included.
             guard let shell = ClaudeTerminalBridge.shell(of: session.pid) else { return .unreachable }
@@ -4071,6 +4090,8 @@ enum ClaudeTerminalReply {
             return ClaudeKitty.send(steps, window: window, pid: session.pid, socket: socket)
         case .alacritty(let tty):
             return ClaudeAlacritty.send(steps, pid: session.pid, tty: tty)
+        case .warp(let pane):
+            return ClaudeWarp.send(steps, to: pane, pid: session.pid)
         case .jetbrains:
             guard let shell = ClaudeTerminalBridge.shell(of: session.pid) else { return .unreachable }
             return ClaudeTerminalBridge.steps(steps, shell: shell, folder: ClaudeTerminalBridge.folder()) ? nil : .unreachable

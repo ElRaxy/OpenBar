@@ -72,6 +72,23 @@ fn title(connection: &RustConnection, window: Window, name: Atom, utf8: Atom) ->
         .unwrap_or_default()
 }
 
+/// The windows the window manager lists for program `pid`, with their titles.
+pub fn windows_of(connection: &RustConnection, root: Window, pid: u32) -> Vec<(Window, String)> {
+    let (Some(list), Some(owner), Some(name), Some(utf8)) = (
+        atom(connection, "_NET_CLIENT_LIST"),
+        atom(connection, "_NET_WM_PID"),
+        atom(connection, "_NET_WM_NAME"),
+        atom(connection, "UTF8_STRING"),
+    ) else {
+        return Vec::new();
+    };
+    cardinals(connection, root, list, AtomEnum::WINDOW)
+        .into_iter()
+        .filter(|window| pid_of(connection, *window, owner) == Some(pid))
+        .map(|window| (window, title(connection, window, name, utf8)))
+        .collect()
+}
+
 /// The window the window manager calls active, if any.
 pub fn active_window(connection: &RustConnection, root: Window, active: Atom) -> Option<Window> {
     cardinals(connection, root, active, AtomEnum::WINDOW)

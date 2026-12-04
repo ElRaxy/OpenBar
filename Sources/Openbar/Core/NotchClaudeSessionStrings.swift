@@ -530,6 +530,8 @@ struct NotchClaudeSessionStrings {
     /// terminal, naming that terminal when the island knows it.
     func replyUnavailable(for host: ClaudeSessionHost) -> String {
         if case .kitty = host { return replyKittyRemote }
+        // A Warp from before May 2026 names no tab; tmux and zellij reach it (#325).
+        if case .app(let bundle) = host, ClaudeWarp.isWarp(bundle) { return replyWarpMultiplexer }
         if case .remote(let alias, _) = host {
             return RemoteHostName.isContainer(alias) ? ContainerStrings.replyNeedsTmux : RemoteHostStrings.replyNeedsTmux
         }
@@ -989,6 +991,20 @@ extension NotchClaudeSessionStrings {
     var addCommandPlaceholder: String { "make check" }
     var removeCommand: String { "Remove" }
     var commandRefused: String { "Plain commands only: no quotes, ; | & > $ or *." }
+
+    // MARK: Warp (#325)
+
+    /// The reply field of a session in a Warp too old to name its tabs.
+    var replyWarpMultiplexer: String { "Replies reach Warp when the session runs inside tmux or zellij" }
+
+    /// Why a reply typed nothing into a tab the island had to find for itself.
+    func unsure(_ doubt: ClaudeTabDoubt) -> String {
+        switch doubt.reason {
+        case .notShown: return "Couldn’t tell that this session’s \(doubt.terminal) tab is in front, so nothing was typed"
+        case .several: return "More than one \(doubt.terminal) tab looked like this session’s, so nothing was typed"
+        case .taken: return "Something else runs in front of this session in its \(doubt.terminal) tab, so nothing was typed"
+        }
+    }
 
     // MARK: JetBrains IDEs (#329)
 

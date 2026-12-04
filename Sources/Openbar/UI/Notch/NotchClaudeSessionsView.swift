@@ -595,6 +595,7 @@ enum NotchClaudeSessionFormat {
         switch failure {
         case .waiting: return text.sendWhileWaiting
         case .unreachable: return text.sendFailed
+        case .unsure(let doubt): return text.unsure(doubt)
         }
     }
 
