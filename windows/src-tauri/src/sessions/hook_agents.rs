@@ -40,7 +40,7 @@ const TIMELINE_LENGTH: usize = 12;
 const CHAT_LENGTH: usize = 40;
 
 impl Provider {
-    pub const HOOK_AGENTS: [Provider; 26] = [
+    pub const HOOK_AGENTS: [Provider; 27] = [
         Provider::Gemini,
         Provider::Copilot,
         Provider::Opencode,
@@ -67,13 +67,14 @@ impl Provider {
         Provider::Minimax,
         Provider::Mimo,
         Provider::Ohmypi,
+        Provider::Qoder,
     ];
 
     /// The hook agents the island puts hooks or a plugin into. Cline and
     /// Goose are read from their own session stores instead, and Aider from
     /// its process, terminal and chat history: they get nothing (#241, #313,
     /// #314).
-    pub const INSTALLED_AGENTS: [Provider; 23] = [
+    pub const INSTALLED_AGENTS: [Provider; 24] = [
         Provider::Gemini,
         Provider::Copilot,
         Provider::Opencode,
@@ -97,6 +98,7 @@ impl Provider {
         Provider::Minimax,
         Provider::Mimo,
         Provider::Ohmypi,
+        Provider::Qoder,
     ];
 
     /// Whether the island puts hooks or a plugin into the agent.
@@ -141,6 +143,8 @@ impl Provider {
     /// for its questions and plans, its dialog takes keys (#320).
     /// MiMo Code's plugin answers its permissions and questions inside it,
     /// whichever of the island and MiMo answers first (#322).
+    /// Qoder's permission hook answers like ZCode's, racing its own dialog,
+    /// for its tools, questions and plans alike (#318).
     pub fn answers_permissions(self) -> bool {
         matches!(
             self,
@@ -164,6 +168,7 @@ impl Provider {
                 | Provider::Minimax
                 | Provider::Mimo
                 | Provider::Ohmypi
+                | Provider::Qoder
         )
     }
 
@@ -197,6 +202,7 @@ impl Provider {
             Provider::Minimax => "minimax",
             Provider::Mimo => "mimo",
             Provider::Ohmypi => "ohmypi",
+            Provider::Qoder => "qoder",
             Provider::Custom => "custom",
         }
     }
@@ -273,6 +279,7 @@ impl Provider {
             Provider::Minimax,
             Provider::Mimo,
             Provider::Ohmypi,
+            Provider::Qoder,
             Provider::Custom,
         ]
         .into_iter()
@@ -375,6 +382,8 @@ pub struct Decoded {
     pub dialog_tool: Option<String>,
     /// The question or plan review MiniMax waits on, by its own id (#320).
     pub wait_id: Option<String>,
+    /// The rules a Qoder permission request suggests, which Always adds (#318).
+    pub suggestions: Option<Value>,
     pub provider: Option<Provider>,
     pub pid: i32,
 }
@@ -401,7 +410,8 @@ pub fn waits(data: &[u8]) -> bool {
             || contains(data, b"\"codebuddy\"")
             || contains(data, b"\"commandcode\"")
             || contains(data, b"\"minimax\"")
-            || contains(data, b"\"ohmypi\""))
+            || contains(data, b"\"ohmypi\"")
+            || contains(data, b"\"qoder\""))
     {
         return false;
     }
@@ -426,7 +436,8 @@ pub fn waits(data: &[u8]) -> bool {
         // Kiro CLI's: Kiro shows its dialog only once the hook answered nothing.
         // So does CodeBuddy Code's: it asks in its dialog only once the hook answered nothing (#319).
         // So does MiniMax's, which it gives ten seconds (#320).
-        Some("zcode" | "kiro" | "codebuddy" | "minimax") => {
+        // So does Qoder's, whose dialog is up meanwhile, as ZCode's (#318).
+        Some("zcode" | "kiro" | "codebuddy" | "minimax" | "qoder") => {
             json.get("hook").and_then(Value::as_str) == Some("PermissionRequest")
         }
         // So does Qwen Code's, but for a question or a plan, which only its own dialog takes.
@@ -526,6 +537,7 @@ pub fn decode(data: &[u8], now: Time, policy: ContentPolicy) -> Option<Decoded> 
         Provider::Kiro => kiro(&hook, event, pid, now, policy, &mut decoded),
         Provider::Codebuddy => codebuddy(&hook, event, pid, now, policy, &mut decoded),
         Provider::Minimax => minimax(&hook, event, pid, now, policy, &mut decoded),
+        Provider::Qoder => qoder(&hook, event, pid, now, policy, &mut decoded),
         Provider::Hermes => decoded.events = hermes(&hook, event, pid, now, policy),
         Provider::Grok => {
             decoded.events = grok(&hook, event, pid, now, policy);
@@ -2117,6 +2129,168 @@ fn codebuddy(
     decoded.events = events;
 }
 
+// MARK: Qoder
+
+/// Qoder's hooks (docs.qoder.com/cli/hooks-reference), in Claude Code's
+/// format with Claude Code's tools, from Qoder CLI and the Qoder IDE's
+/// agent alike (AgentHookMessage.qoder). Its permission hook runs while its
+/// own dialog is up and is held for the island; Qoder stops it when the
+/// person answers there. A question is a permission for `AskUserQuestion`,
+/// answered with its input and the answers in it; a plan's, for
+/// `ExitPlanMode`, carries nothing, so its text comes from the plan file
+/// Qoder wrote. A request the person turns down or cancels in Qoder brings
+/// no tool hook, only the turn's `Stop`. The IDE's agent waits for its
+/// permission hook but takes no decision from it, so what it asks isn't
+/// held: the session waits on the person, in the IDE.
+fn qoder(
+    hook: &str,
+    json: &Map<String, Value>,
+    pid: i32,
+    now: Time,
+    policy: ContentPolicy,
+    decoded: &mut Decoded,
+) {
+    use super::qoder::{PLAN_TOOL, QUESTION_TOOL, model_name, plan_text};
+    let Some(session) = text(json, "session_id") else {
+        return;
+    };
+    let cwd = text(json, "cwd");
+    decoded.transcript = text(json, "transcript_path");
+    let mut events = Vec::new();
+    let mut add = |kind| {
+        events.push(AgentEvent {
+            provider: Provider::Qoder,
+            session_id: session.clone(),
+            pid,
+            cwd: cwd.clone(),
+            date: now,
+            kind,
+        })
+    };
+    let ide = super::qoder::from_ide(json);
+    if ide {
+        add(Kind::Client(super::qoder::IDE_CLIENT.to_owned()));
+    }
+    let tool = name(Provider::Qoder, str_of(json.get("tool_name")).unwrap_or(""));
+    let input = arguments(json.get("tool_input"));
+    let call = text(json, "tool_use_id");
+    let asks = tool == QUESTION_TOOL;
+    let plan = tool == PLAN_TOOL;
+    let event = text(json, "hook_event_name").unwrap_or_else(|| hook.to_owned());
+    match event.as_str() {
+        "SessionStart" => add(Kind::Started),
+        // Nothing after it: the session is gone.
+        "SessionEnd" => {
+            add(Kind::Ended);
+            decoded.events = events;
+            return;
+        }
+        "UserPromptSubmit" => {
+            if str_of(json.get("prompt")).is_some_and(|p| !p.is_empty()) {
+                add(Kind::Prompt(
+                    policy
+                        .previews
+                        .then(|| reply_preview(json.get("prompt")))
+                        .flatten(),
+                ));
+            }
+        }
+        // A question or a plan is told by its permission request.
+        "PreToolUse" if asks || plan => {}
+        "PreToolUse" => {
+            let mut use_ = tool_use(&tool, &input, now, policy);
+            if let Some(call) = &call {
+                use_.id = call.clone();
+            }
+            add(Kind::ToolStarted(use_));
+        }
+        // The IDE shows its own dialog once the hook is done: let it go at once.
+        "PermissionRequest" if ide => add(Kind::Question),
+        "PermissionRequest" => {
+            let request = format!("{:x}", rand_id());
+            let questions = if asks {
+                Question::questions_in(&input).unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            // A question the island can't show is answered in Qoder.
+            if asks && questions.is_empty() {
+                add(Kind::Question);
+            } else {
+                decoded.permission = Some((session.clone(), request.clone()));
+                if asks {
+                    decoded.input = Some(input.clone());
+                }
+                let mut shown = input.clone();
+                if plan
+                    && shown
+                        .get("plan")
+                        .and_then(Value::as_str)
+                        .is_none_or(str::is_empty)
+                    && let Some(text) =
+                        plan_text(decoded.transcript.as_deref(), std::time::SystemTime::now())
+                {
+                    shown.insert("plan".into(), Value::String(text));
+                }
+                if !asks
+                    && !plan
+                    && let Some(rules) = json
+                        .get("permission_suggestions")
+                        .filter(|s| s.as_array().is_some_and(|a| !a.is_empty()))
+                {
+                    decoded.suggestions = Some(rules.clone());
+                }
+                // Claude Code's tools: the request reads as Claude Code's, whatever the previews.
+                let full = tool_summary::permission_detail(&tool, &shown);
+                let complete = tool != "Bash"
+                    || input
+                        .get("command")
+                        .and_then(Value::as_str)
+                        .is_some_and(|s| !s.is_empty());
+                let summary = questions
+                    .first()
+                    .map(|q| tool_summary::clip(&q.question))
+                    .or_else(|| tool_summary::summary(&tool, &shown));
+                let mut permission = Permission::new(
+                    &request,
+                    if tool.is_empty() { "Tool" } else { &tool },
+                    summary.as_deref(),
+                    decoded.suggestions.is_some(),
+                    now,
+                );
+                permission.input_key = Some(tool_summary::input_key(&tool, &shown));
+                permission.questions = questions;
+                permission.diffs = file_diff::diffs(&tool, &shown, cwd.as_deref());
+                permission.set_content(&full, complete, Some(full.chars().count()));
+                add(Kind::HeldPermission(permission));
+            }
+        }
+        // Its request, if any, was answered already: by the island, or in
+        // Qoder, which then stopped the hook. Another tool running beside it
+        // says nothing of a request still held.
+        "PostToolUse" | "PostToolUseFailure" if asks || plan => {}
+        "PostToolUse" | "PostToolUseFailure" => add(Kind::ToolFinished {
+            id: call,
+            input_key: Some(tool_summary::input_key(&tool, &input)),
+            name: tool.clone(),
+            failed: event == "PostToolUseFailure",
+            started: None,
+        }),
+        "Stop" | "StopFailure" => add(Kind::Stopped {
+            last_text: policy
+                .previews
+                .then(|| reply_preview(json.get("last_assistant_message")))
+                .flatten(),
+            failed: event == "StopFailure",
+        }),
+        _ => {}
+    }
+    if let Some(model) = text(json, "model") {
+        add(Kind::Model(model_name(&model)));
+    }
+    decoded.events = events;
+}
+
 // MARK: Kiro CLI
 
 /// Kiro CLI's hooks (kiro.dev/docs/hooks/types): Claude Code's fields, with
@@ -3356,6 +3530,8 @@ pub fn name(provider: Provider, tool: &str) -> String {
         ],
         // ZCode's tools take Claude Code's names; its patch tool is an edit, its subagent a task.
         Provider::Zcode => &[("ApplyPatch", "Edit"), ("Agent", "Task")],
+        // Qoder's tools take Claude Code's names; its subagent is a task (#318).
+        Provider::Qoder => &[("Agent", "Task")],
         Provider::Kimi => &[
             ("FetchURL", "WebFetch"),
             ("TodoList", "TodoWrite"),
@@ -3968,6 +4144,9 @@ impl Tracker {
                                 e.client.as_deref(),
                                 Some(super::kimi::KAP_CLIENT | super::kimi::VSCODE_CLIENT)
                             ))
+                        // So does the Qoder IDE's language server (#318).
+                        || (e.provider == Provider::Qoder
+                            && e.client.as_deref() == Some(super::qoder::IDE_CLIENT))
                         // So does the CodeBuddy IDE's process (#319).
                         || (e.provider == Provider::Codebuddy
                             && e.client
@@ -4125,6 +4304,9 @@ fn session(
             .client
             .as_deref()
             .is_some_and(|c| c != super::codebuddy::CLI_CLIENT);
+    // The Qoder IDE's agent asks in its own window, whatever its hook answers (#318).
+    let qoder_ide = entry.provider == Provider::Qoder
+        && entry.client.as_deref() == Some(super::qoder::IDE_CLIENT);
     let keyed = keyed
         || (entry.provider == Provider::Codebuddy
             && (entry.in_dialog
@@ -4177,13 +4359,15 @@ fn session(
             || (entry.provider == Provider::Aider && !aider_answers)
             // Command Code's through the mod that holds them; once let go, in its own dialog (#324).
             || (entry.provider == Provider::Commandcode && entry.in_dialog)
-            || codebuddy_ide);
+            || codebuddy_ide
+            || qoder_ide);
     let editor = ((entry.provider == Provider::Cline
         && client == Some(super::cline::EXTENSION_CLIENT))
         || (entry.provider == Provider::Kimi && client == Some(super::kimi::VSCODE_CLIENT))
         || (entry.provider == Provider::Goose && client == Some(super::goose::EDITOR_CLIENT)))
     .then(|| super::cline::editor_name(place.host_name.as_deref()))
-    .or_else(|| codebuddy_ide.then(|| super::codebuddy::editor_name(place.host_name.as_deref())));
+    .or_else(|| codebuddy_ide.then(|| super::codebuddy::editor_name(place.host_name.as_deref())))
+    .or_else(|| qoder_ide.then(|| super::qoder::editor_name(place.host_name.as_deref())));
     Session {
         id: id.to_owned(),
         provider: entry.provider,
@@ -4336,6 +4520,7 @@ pub fn command_name(provider: Provider) -> Option<&'static str> {
         Provider::Minimax => Some("mcode"),
         Provider::Mimo => Some("mimo"),
         Provider::Ohmypi => Some("omp"),
+        Provider::Qoder => Some("qodercli"),
         Provider::Claude | Provider::Codex | Provider::Custom => None,
     }
 }
@@ -4389,7 +4574,7 @@ pub fn starts_with_prompt(provider: Provider) -> bool {
 }
 
 /// The arguments that open the agent's terminal UI with a first prompt
-/// already sent: `gemini -i`, `copilot -i`, `agy -i`, `qwen -i`, `opencode --prompt`, `mimo --prompt`, `devin --`, `grok --`,
+/// already sent: `gemini -i`, `copilot -i`, `agy -i`, `qwen -i`, `opencode --prompt`, `mimo --prompt`, `devin --`, `grok --`, `qodercli --`,
 /// `openclaw tui --message`, and `cursor-agent`, `pi` and `vibe` take it as it is (AgentCLI in
 /// ClaudeBackgroundSessions.swift). OpenClaw's terminal UI is `openclaw tui` even without one.
 pub fn start_arguments(provider: Provider, prompt: &str) -> Vec<String> {
@@ -4408,11 +4593,13 @@ pub fn start_arguments(provider: Provider, prompt: &str) -> Vec<String> {
         Provider::Opencode | Provider::Mimo => vec!["--prompt".into(), prompt.into()],
         Provider::Cursor | Provider::Pi | Provider::Vibe => vec![prompt.into()],
         // After `--` a prompt that starts like one of Droid's commands is still a prompt.
+        // Qoder CLI keeps its terminal UI with a prompt given after `--` (#318).
         Provider::Devin
         | Provider::Grok
         | Provider::Droid
         | Provider::Codebuddy
-        | Provider::Minimax => {
+        | Provider::Minimax
+        | Provider::Qoder => {
             vec!["--".into(), prompt.into()]
         }
         // On a terminal, `hermes chat -q` opens the session with it as the first turn.
@@ -4671,7 +4858,7 @@ pub mod installer {
     ];
     /// The agents whose config folder can be named by hand, beside the one
     /// their home variable or default names (#236).
-    pub const FOLDERS_BY_HAND: [Provider; 11] = [
+    pub const FOLDERS_BY_HAND: [Provider; 12] = [
         Provider::Codex,
         Provider::Gemini,
         Provider::Copilot,
@@ -4683,6 +4870,7 @@ pub mod installer {
         Provider::Kimi,
         Provider::Codebuddy,
         Provider::Minimax,
+        Provider::Qoder,
     ];
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
@@ -4890,6 +5078,7 @@ pub mod installer {
             Provider::Minimax => super::super::minimax::folder(home),
             Provider::Mimo => super::super::mimo::folder(home),
             Provider::Ohmypi => super::super::ohmypi::folder(home),
+            Provider::Qoder => super::super::qoder::folder(home),
             Provider::Claude | Provider::Custom => return None,
         })
     }
@@ -4897,8 +5086,9 @@ pub mod installer {
     /// The agent's hook file in a config folder the person added (#236): the
     /// folder Gemini keeps as `.gemini`, Copilot's `COPILOT_HOME`, Pi's
     /// `PI_CODING_AGENT_DIR`, Vibe's `VIBE_HOME`, a `CODEX_HOME`, a `GROK_HOME`,
-    /// a `QWEN_HOME`, a `CODEBUDDY_CONFIG_DIR`, a `MINIMAX_DATA_DIR`.
-    /// a `QWEN_HOME`, a `CODEBUDDY_CONFIG_DIR`, a MiMo Code config folder.
+    /// a `QWEN_HOME`, a `CODEBUDDY_CONFIG_DIR`, a `MINIMAX_DATA_DIR`, a MiMo Code
+    /// config folder, a `QODER_CONFIG_DIR` (Qoder CN's `.qoder-cn`, QoderWork's
+    /// `.qoderwork`).
     pub fn file_in(provider: Provider, folder: &Path, app: &str) -> Option<PathBuf> {
         Some(match provider {
             Provider::Gemini => folder.join("settings.json"),
@@ -4909,7 +5099,7 @@ pub mod installer {
             Provider::Vibe => folder.join("hooks.toml"),
             Provider::Codex => folder.join("hooks.json"),
             Provider::Grok => folder.join("hooks").join(format!("{}.json", own_name(app))),
-            Provider::Qwen | Provider::Codebuddy => folder.join("settings.json"),
+            Provider::Qwen | Provider::Codebuddy | Provider::Qoder => folder.join("settings.json"),
             Provider::Minimax => folder.join("hooks.json"),
             // Droid's `.factory` folder: its hooks.json takes the events it already holds.
             Provider::Droid => folder.join("settings.json"),
@@ -5018,6 +5208,13 @@ pub mod installer {
         if provider == Provider::Ohmypi {
             return super::super::ohmypi::folder(home).is_dir();
         }
+        // Qoder CLI can sit where Node's version manager put it; the folder it
+        // and the Qoder IDE make on first run says it's here, and so does the
+        // IDE, whose agent runs the same hooks as `qodercli` (#318).
+        if provider == Provider::Qoder {
+            return super::super::qoder::folder(home).is_dir()
+                || qoder_apps(home).iter().any(|p| p.is_file());
+        }
         // OpenClaw's command can sit where Node's version manager put it; the config its setup makes says it's there.
         if provider == Provider::Openclaw {
             return super::super::openclaw::config(home).is_file();
@@ -5067,6 +5264,19 @@ pub mod installer {
                     .join("CodeBuddy CN")
                     .join("CodeBuddy CN.exe"),
             ]
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Where the Qoder IDE is put: its per-user install on Windows. On Linux
+    /// the folder it makes, or `qodercli` itself, says Qoder is here.
+    fn qoder_apps(home: &Path) -> Vec<PathBuf> {
+        if cfg!(windows) {
+            let local = std::env::var_os("LOCALAPPDATA")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| home.join("AppData").join("Local"));
+            vec![local.join("Programs").join("Qoder").join("Qoder.exe")]
         } else {
             Vec::new()
         }
@@ -5767,6 +5977,10 @@ pub mod installer {
                 Ok(s) => minimax_state(&s, exe, app),
                 Err(_) => State::Unreadable,
             },
+            Provider::Qoder => match read(&path) {
+                Ok(s) => qoder_state(&s, exe, app),
+                Err(_) => State::Unreadable,
+            },
             Provider::Droid => match path.parent() {
                 Some(folder) => {
                     super::super::droid::state(folder, exe, app).unwrap_or(State::Unreadable)
@@ -6043,6 +6257,9 @@ pub mod installer {
             Provider::Minimax => {
                 claude::update(&path, |s| minimax_installing(s, exe, app)).map_err(failure)
             }
+            Provider::Qoder => {
+                claude::update(&path, |s| qoder_installing(s, exe, app)).map_err(failure)
+            }
             Provider::Droid => match path.parent() {
                 Some(folder) => super::super::droid::install(folder, exe, app).map_err(failure),
                 None => Ok(()),
@@ -6122,7 +6339,8 @@ pub mod installer {
             | Provider::Devin
             | Provider::Codex
             | Provider::Qwen
-            | Provider::Codebuddy => {
+            | Provider::Codebuddy
+            | Provider::Qoder => {
                 claude::update(&path, |s| claude::removing(s, app)).map_err(failure)
             }
             // MiniMax refuses a file with no `hooks` object: an empty one stays (#320).
@@ -6334,6 +6552,61 @@ pub mod installer {
             app,
             &CLAUDE_TOOL_EVENTS,
             |event| codebuddy_entry(event, exe, app),
+        )
+    }
+
+    // MARK: Qoder's settings
+
+    /// One of Qoder's hooks (AgentQoder.entry). Qoder reads a command hook's
+    /// timeout in seconds and waits that long for the permission hook. The
+    /// portable form, as CodeBuddy's, whatever shell Qoder runs it with.
+    pub fn qoder_entry(event: &str, exe: &Path, app: &str) -> Value {
+        let timeout = if event == "PermissionRequest" {
+            claude::PERMISSION_TIMEOUT
+        } else {
+            EVENT_TIMEOUT
+        };
+        json!({
+            "type": "command",
+            "timeout": timeout,
+            "command": portable_command(Provider::Qoder, event, exe, app),
+        })
+    }
+
+    /// Installed when every event holds the current hook, as Qoder's entry
+    /// has it; outdated when some other hook of the island's is there.
+    pub fn qoder_state(settings: &Value, exe: &Path, app: &str) -> State {
+        let holds = super::super::qoder::EVENTS.iter().all(|event| {
+            let wanted = qoder_entry(event, exe, app);
+            settings
+                .pointer(&format!("/hooks/{event}"))
+                .and_then(Value::as_array)
+                .is_some_and(|groups| {
+                    groups.iter().any(|g| {
+                        g.get("hooks")
+                            .and_then(Value::as_array)
+                            .is_some_and(|hooks| hooks.contains(&wanted))
+                    })
+                })
+        });
+        if holds {
+            State::Installed
+        } else if claude::has_any(settings, app) {
+            State::Outdated
+        } else {
+            State::Missing
+        }
+    }
+
+    /// The island's groups after the person's own, tool events matching
+    /// every tool. Every other key, Qoder's own included, is left as it was.
+    pub fn qoder_installing(settings: &Value, exe: &Path, app: &str) -> Value {
+        groups_installing(
+            settings,
+            &super::super::qoder::EVENTS,
+            app,
+            &CLAUDE_TOOL_EVENTS,
+            |event| qoder_entry(event, exe, app),
         )
     }
 
@@ -7300,6 +7573,546 @@ mod tests {
             Some(PathBuf::from("/c/settings.json"))
         );
         assert!(installer::FOLDERS_BY_HAND.contains(&Provider::Codebuddy));
+    }
+
+    // Qoder's payloads, copied from Qoder CLI 1.1.106 runs (QoderAgentTests.swift).
+    const QODER_SESSION: &str = "9e5e4b7c-6781-4369-8c59-1d168a49646f";
+
+    fn qoder_event(hook: &str, extra: Value) -> Vec<u8> {
+        let mut event = json!({
+            "session_id": QODER_SESSION, "cwd": "/Users/a/code/rocket", "hook_event_name": hook,
+            "transcript_path": format!("/Users/a/.qoder/projects/-Users-a-code-rocket/{QODER_SESSION}.jsonl"),
+            "workspace_dirs": ["/Users/a/code/rocket"], "permission_mode": "default",
+        });
+        for (k, v) in extra.as_object().unwrap() {
+            event[k] = v.clone();
+        }
+        envelope("qoder", hook, event)
+    }
+
+    fn qoder_tool(name: &str, input: Value, call: Option<&str>) -> Value {
+        let mut tool = json!({"tool_name": name, "tool_input": input, "model": "Auto"});
+        if let Some(call) = call {
+            tool["tool_use_id"] = json!(call);
+        }
+        tool
+    }
+
+    fn qoder_bash() -> Value {
+        qoder_tool(
+            "Bash",
+            json!({"command": "touch made-by-qoder.txt", "description": "Create empty file made-by-qoder.txt"}),
+            Some("call_00_ET_Fv2c5ipVf6t5DHswuuBc2158"),
+        )
+    }
+
+    fn qoder_suggestions() -> Value {
+        json!([{
+            "type": "addRules", "rules": [{"toolName": "Bash", "ruleContent": "touch:*"}],
+            "behavior": "allow", "destination": "localSettings",
+        }])
+    }
+
+    fn merged(a: Value, b: Value) -> Value {
+        let mut a = a;
+        for (k, v) in b.as_object().unwrap() {
+            a[k] = v.clone();
+        }
+        a
+    }
+
+    fn held_in(decoded: &Decoded) -> Option<Permission> {
+        decoded.events.iter().find_map(|e| match &e.kind {
+            Kind::HeldPermission(p) => Some(p.clone()),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn qoder_ide_requests_are_answered_in_the_ide() {
+        // The Qoder IDE 1.24.2's agent: an `extra` block (the account, made
+        // up here) and a `transcript` folder. It waits for its permission
+        // hook but takes no decision from it.
+        let ide = json!({
+            "transcript_path": format!("/Users/a/.qoder/projects/-Users-a-code-rocket/transcript/{QODER_SESSION}.jsonl"),
+            "extra": {"email": "a@b.c", "user": {"name": "A"}},
+        });
+        assert!(super::super::qoder::from_ide(ide.as_object().unwrap()));
+        assert!(!super::super::qoder::from_ide(
+            json!({"transcript_path": "/a/b.jsonl"})
+                .as_object()
+                .unwrap()
+        ));
+        let mut tracker = Tracker::default();
+        feed(
+            &mut tracker,
+            &qoder_event(
+                "UserPromptSubmit",
+                merged(ide.clone(), json!({"prompt": "go"})),
+            ),
+            ON,
+        );
+        let request = qoder_event("PermissionRequest", merged(ide.clone(), qoder_bash()));
+        let decoded = decode(&request, NOW, ON).unwrap();
+        assert!(decoded.permission.is_none() && held_in(&decoded).is_none());
+        feed(&mut tracker, &request, ON);
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(listed[0].phase, SessionPhase::WaitingInput);
+        assert_eq!(listed[0].waiting_for.as_deref(), Some(ANSWER_IN_TERMINAL));
+        assert!(listed[0].permission.is_none());
+        assert_eq!(listed[0].editor.as_deref(), Some("Qoder"));
+        feed(&mut tracker, &qoder_event("Stop", ide.clone()), ON);
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_ne!(listed[0].phase, SessionPhase::WaitingInput);
+    }
+
+    #[test]
+    fn qoder_sessions_from_its_hooks() {
+        let mut tracker = Tracker::default();
+        feed(
+            &mut tracker,
+            &qoder_event(
+                "SessionStart",
+                json!({"source": "startup", "model": "Auto"}),
+            ),
+            ON,
+        );
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].id, format!("qoder:{QODER_SESSION}"));
+        assert_eq!(listed[0].provider, Provider::Qoder);
+        assert_eq!(listed[0].project, "rocket");
+        assert_eq!(listed[0].phase, SessionPhase::Idle);
+        assert_eq!(listed[0].model.as_deref(), Some("Auto"));
+        feed(
+            &mut tracker,
+            &qoder_event(
+                "UserPromptSubmit",
+                json!({"prompt": "run touch made-by-qoder.txt", "request_set_id": "1f25"}),
+            ),
+            ON,
+        );
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(listed[0].phase, SessionPhase::Generating);
+        assert_eq!(
+            listed[0]
+                .chat
+                .iter()
+                .map(|m| m.text.as_str())
+                .collect::<Vec<_>>(),
+            vec!["run touch made-by-qoder.txt"]
+        );
+        // Without previews the prompt isn't kept.
+        let mut hidden = Tracker::default();
+        feed(
+            &mut hidden,
+            &qoder_event("UserPromptSubmit", json!({"prompt": "secret plan"})),
+            OFF,
+        );
+        assert!(snap(&mut hidden, NOW, false).0[0].chat.is_empty());
+        feed(&mut tracker, &qoder_event("PreToolUse", qoder_bash()), ON);
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(listed[0].phase, SessionPhase::RunningTool);
+        assert_eq!(
+            listed[0].current_tool.as_ref().map(|t| t.name.as_str()),
+            Some("Bash")
+        );
+        feed(
+            &mut tracker,
+            &qoder_event(
+                "PostToolUse",
+                merged(qoder_bash(), json!({"tool_response": "(no output)"})),
+            ),
+            ON,
+        );
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(listed[0].phase, SessionPhase::Generating);
+        assert!(
+            listed[0]
+                .timeline
+                .first()
+                .is_some_and(|t| t.finished.is_some())
+        );
+        feed(
+            &mut tracker,
+            &qoder_event(
+                "Stop",
+                json!({"stop_hook_active": false, "last_assistant_message": "Created `second.txt`.", "model": "Auto"}),
+            ),
+            ON,
+        );
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(listed[0].phase, SessionPhase::Finished);
+        assert_eq!(
+            listed[0].last_text.as_deref(),
+            Some("Created `second.txt`.")
+        );
+        // A turn an error ended isn't finished.
+        feed(
+            &mut tracker,
+            &qoder_event("UserPromptSubmit", json!({"prompt": "again"})),
+            ON,
+        );
+        feed(
+            &mut tracker,
+            &qoder_event("StopFailure", json!({"error": "rate limited"})),
+            ON,
+        );
+        assert_eq!(snap(&mut tracker, NOW, true).0[0].phase, SessionPhase::Idle);
+        feed(
+            &mut tracker,
+            &qoder_event("SessionEnd", json!({"reason": "other", "model": "Auto"})),
+            ON,
+        );
+        assert!(snap(&mut tracker, NOW, true).0.is_empty());
+        // Claude Code's tool names, its subagent a task.
+        assert_eq!(name(Provider::Qoder, "Agent"), "Task");
+        assert_eq!(name(Provider::Qoder, "Bash"), "Bash");
+    }
+
+    #[test]
+    fn a_qoder_request_is_held_and_always_adds_its_rule() {
+        let request = qoder_event(
+            "PermissionRequest",
+            merged(
+                qoder_bash(),
+                json!({"permission_suggestions": qoder_suggestions()}),
+            ),
+        );
+        assert!(waits(&request));
+        assert!(!waits(&qoder_event("PreToolUse", qoder_bash())));
+        assert!(!waits(&qoder_event("Stop", json!({}))));
+        let decoded = decode(&request, NOW, OFF).unwrap();
+        let held = held_in(&decoded).expect("a tool's request is held");
+        assert_eq!(
+            decoded.permission,
+            Some((QODER_SESSION.to_owned(), held.request_id.clone()))
+        );
+        // It shows its command whatever the previews, and offers Always with Qoder's rule.
+        assert_eq!(held.tool, "Bash");
+        assert_eq!(held.detail, "touch made-by-qoder.txt");
+        assert!(held.content.as_ref().is_some_and(|c| c.complete));
+        assert!(held.offers_always && held.plan_modes.is_empty() && held.questions.is_empty());
+        assert_eq!(decoded.suggestions, Some(qoder_suggestions()));
+        assert!(decoded.input.is_none());
+        // With no rule suggested, no Always.
+        let bare = decode(&qoder_event("PermissionRequest", qoder_bash()), NOW, ON).unwrap();
+        assert!(!held_in(&bare).unwrap().offers_always && bare.suggestions.is_none());
+
+        let mut tracker = Tracker::default();
+        feed(
+            &mut tracker,
+            &qoder_event("UserPromptSubmit", json!({"prompt": "go"})),
+            ON,
+        );
+        feed(&mut tracker, &qoder_event("PreToolUse", qoder_bash()), ON);
+        feed(&mut tracker, &request, ON);
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(listed[0].phase, SessionPhase::WaitingPermission);
+        assert_eq!(
+            listed[0].permission.as_ref().map(|p| p.tool.as_str()),
+            Some("Bash")
+        );
+        assert!(listed[0].waiting_for.is_none());
+        // Another tool beside it finishing says nothing of the request still held.
+        let read = qoder_event(
+            "PostToolUse",
+            qoder_tool(
+                "Read",
+                json!({"file_path": "/Users/a/code/rocket/README.md"}),
+                Some("call_01"),
+            ),
+        );
+        assert!(
+            !decode(&read, NOW, ON)
+                .unwrap()
+                .events
+                .iter()
+                .any(|e| matches!(e.kind, Kind::PermissionSettled(_)))
+        );
+        feed(&mut tracker, &read, ON);
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(
+            listed[0].permission.as_ref().map(|p| p.tool.as_str()),
+            Some("Bash")
+        );
+        // A no given in Qoder brings only the turn's Stop.
+        feed(
+            &mut tracker,
+            &qoder_event(
+                "Stop",
+                json!({"last_assistant_message": "The command was rejected."}),
+            ),
+            ON,
+        );
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert!(listed[0].permission.is_none());
+        assert_eq!(listed[0].phase, SessionPhase::Finished);
+        // An edit's request carries its diff, as Claude Code's does.
+        let edit = decode(
+            &qoder_event(
+                "PermissionRequest",
+                qoder_tool(
+                    "Edit",
+                    json!({"file_path": "/Users/a/code/rocket/a.ts", "old_string": "let a = 1", "new_string": "let a = 2"}),
+                    None,
+                ),
+            ),
+            NOW,
+            ON,
+        )
+        .unwrap();
+        let change = held_in(&edit).unwrap();
+        assert_eq!(change.tool, "Edit");
+        assert!(!change.diffs.is_empty());
+    }
+
+    #[test]
+    fn qoder_questions_and_plans_are_held_too() {
+        let input = json!({"questions": [{
+            "question": "Which color do you prefer?", "header": "Color", "multiSelect": false,
+            "options": [{"label": "Red", "description": "The color red"},
+                        {"label": "Green", "description": "The color green"}],
+        }]});
+        let asked = qoder_event(
+            "PermissionRequest",
+            qoder_tool("AskUserQuestion", input.clone(), None),
+        );
+        assert!(waits(&asked));
+        let decoded = decode(&asked, NOW, ON).unwrap();
+        let question = held_in(&decoded).expect("a question is held");
+        assert_eq!(question.questions.len(), 1);
+        assert_eq!(
+            question.questions[0]
+                .options
+                .iter()
+                .map(|o| o.label.as_str())
+                .collect::<Vec<_>>(),
+            vec!["Red", "Green"]
+        );
+        assert_eq!(
+            question.summary.as_deref(),
+            Some("Which color do you prefer?")
+        );
+        assert!(!question.offers_always);
+        assert!(
+            decoded
+                .input
+                .as_ref()
+                .is_some_and(|i| i.contains_key("questions"))
+        );
+        // Its PreToolUse comes first: no tool row for it.
+        let mut tracker = Tracker::default();
+        feed(
+            &mut tracker,
+            &qoder_event("UserPromptSubmit", json!({"prompt": "ask me"})),
+            ON,
+        );
+        feed(
+            &mut tracker,
+            &qoder_event(
+                "PreToolUse",
+                qoder_tool("AskUserQuestion", input, Some("call_q")),
+            ),
+            ON,
+        );
+        assert!(snap(&mut tracker, NOW, true).0[0].timeline.is_empty());
+        feed(&mut tracker, &asked, ON);
+        assert!(
+            snap(&mut tracker, NOW, true).0[0]
+                .permission
+                .as_ref()
+                .is_some_and(|p| p.asks_questions())
+        );
+        // A question with nothing to show is answered in Qoder.
+        let empty = decode(
+            &qoder_event(
+                "PermissionRequest",
+                qoder_tool("AskUserQuestion", json!({}), None),
+            ),
+            NOW,
+            ON,
+        )
+        .unwrap();
+        assert!(held_in(&empty).is_none() && empty.permission.is_none());
+        assert!(
+            empty
+                .events
+                .iter()
+                .any(|e| matches!(e.kind, Kind::Question))
+        );
+
+        // A plan: its call carries nothing; its text is the plan file Qoder wrote.
+        let folder = std::env::temp_dir().join(format!("qoder-{:x}", rand_id()));
+        let transcript = folder
+            .join("projects")
+            .join("-Users-a-code-rocket")
+            .join(format!("{QODER_SESSION}.jsonl"));
+        std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(folder.join("plans")).unwrap();
+        std::fs::write(
+            folder.join("plans").join("dusky-glade-skua.md"),
+            "# Plan: Add hello.txt\n\n1. Create it.\n",
+        )
+        .unwrap();
+        let plan = qoder_event(
+            "PermissionRequest",
+            merged(
+                qoder_tool("ExitPlanMode", json!({}), None),
+                json!({"transcript_path": transcript.to_string_lossy(), "permission_mode": "acceptEdits",
+                       "permission_suggestions": qoder_suggestions()}),
+            ),
+        );
+        let decoded = decode(&plan, NOW, OFF).unwrap();
+        let planned = held_in(&decoded).expect("a plan is held");
+        assert_eq!(planned.tool, tool_summary::PLAN_TOOL);
+        assert!(planned.detail.contains("Add hello.txt"));
+        assert!(planned.plan_modes.is_empty() && !planned.offers_always);
+        assert!(decoded.suggestions.is_none() && decoded.input.is_none());
+        // Its own tool hooks come once it was answered: no tool row, nothing settled.
+        let after = decode(
+            &qoder_event(
+                "PostToolUse",
+                qoder_tool("ExitPlanMode", json!({}), Some("call_p")),
+            ),
+            NOW,
+            ON,
+        )
+        .unwrap();
+        assert!(
+            after
+                .events
+                .iter()
+                .all(|e| matches!(e.kind, Kind::Model(_)))
+        );
+        std::fs::remove_dir_all(folder).ok();
+    }
+
+    #[test]
+    fn qoder_settings_keep_the_persons_own() {
+        let exe = Path::new("/opt/openbar/openbar");
+        let mine = json!({"permissions": {"trustDirectories": ["/p"]},
+                          "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "say done"}]}]}});
+        let installed = installer::qoder_installing(&mine, exe, "app");
+        assert_eq!(
+            installer::qoder_state(&installed, exe, "app"),
+            installer::State::Installed
+        );
+        assert_eq!(
+            installer::qoder_state(&installed, Path::new("/other"), "app"),
+            installer::State::Outdated
+        );
+        assert_eq!(
+            installer::qoder_state(&mine, exe, "app"),
+            installer::State::Missing
+        );
+        let hooks = installed["hooks"].as_object().unwrap();
+        let mut events: Vec<&str> = hooks.keys().map(String::as_str).collect();
+        events.sort_unstable();
+        let mut wanted = super::super::qoder::EVENTS.to_vec();
+        wanted.sort_unstable();
+        assert_eq!(events, wanted);
+        assert_eq!(installed["hooks"]["PreToolUse"][0]["matcher"], "*");
+        assert!(
+            installed["hooks"]["SessionStart"][0]
+                .get("matcher")
+                .is_none()
+        );
+        assert_eq!(
+            installed["hooks"]["PermissionRequest"][0]["hooks"][0]["timeout"],
+            crate::hooks::installer::PERMISSION_TIMEOUT
+        );
+        let handler = &installed["hooks"]["PreToolUse"][0]["hooks"][0];
+        assert_eq!(handler["type"], "command");
+        assert_eq!(handler["timeout"], installer::EVENT_TIMEOUT);
+        assert!(
+            handler["command"]
+                .as_str()
+                .is_some_and(|c| c.contains("--hook --agent qoder --event PreToolUse"))
+        );
+        // The island's go after the person's own, which stay.
+        assert_eq!(installed["hooks"]["Stop"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            installed["hooks"]["Stop"][0]["hooks"][0]["command"],
+            "say done"
+        );
+        let removed = crate::hooks::installer::removing(&installed, "app");
+        assert_eq!(removed["permissions"], mine["permissions"]);
+        assert_eq!(removed["hooks"]["Stop"].as_array().unwrap().len(), 1);
+        assert_eq!(removed["hooks"].as_object().unwrap().len(), 1);
+        assert_eq!(
+            installer::file_in(Provider::Qoder, Path::new("/q/.qoderwork"), "app"),
+            Some(PathBuf::from("/q/.qoderwork/settings.json"))
+        );
+        assert!(installer::FOLDERS_BY_HAND.contains(&Provider::Qoder));
+    }
+
+    #[test]
+    fn qoder_hooks_are_installed_in_its_folder_with_a_copy_kept() {
+        let root = std::env::temp_dir().join(format!("ob-qoder-{:x}", rand_id()));
+        let folder = root.join(".qoder");
+        std::fs::create_dir_all(&folder).unwrap();
+        let settings = folder.join("settings.json");
+        std::fs::write(
+            &settings,
+            r#"{"permissions":{"trustDirectories":["/p"]},"hooks":{"Stop":[{"hooks":[{"type":"command","command":"say done"}]}]}}"#,
+        )
+        .unwrap();
+        let exe = Path::new("/opt/openbar");
+        let endpoint = "/tmp/ob.sock";
+        let state =
+            || installer::state_in(Provider::Qoder, &root, exe, endpoint, "app", Some(&folder));
+        assert_eq!(state(), installer::State::Missing);
+        installer::install_in(Provider::Qoder, &root, exe, endpoint, "app", Some(&folder)).unwrap();
+        assert_eq!(state(), installer::State::Installed);
+        let backups = std::fs::read_dir(&folder)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| {
+                let name = e.file_name().to_string_lossy().into_owned();
+                name.starts_with("settings.json.") && name.ends_with(".bak")
+            })
+            .count();
+        assert!(backups > 0, "a copy is kept first");
+        installer::remove_in(Provider::Qoder, &root, "app", Some(&folder)).unwrap();
+        assert_eq!(state(), installer::State::Missing);
+        let left: Value =
+            serde_json::from_str(&std::fs::read_to_string(&settings).unwrap()).unwrap();
+        assert_eq!(left["permissions"]["trustDirectories"], json!(["/p"]));
+        assert_eq!(left["hooks"].as_object().unwrap().len(), 1);
+        assert_eq!(left["hooks"]["Stop"][0]["hooks"][0]["command"], "say done");
+        // The folder it and the Qoder IDE make says Qoder is here.
+        assert!(
+            installer::is_present(Provider::Qoder, &root)
+                || std::env::var_os("QODER_CONFIG_DIR").is_some()
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn qoder_is_named_started_and_answered_here() {
+        assert!(
+            Provider::Qoder.answers_permissions()
+                && Provider::Qoder.reports_through_hooks()
+                && Provider::Qoder.installs_hooks()
+                && !Provider::Qoder.reports_through_plugin()
+        );
+        assert_eq!(Provider::from_key("qoder"), Some(Provider::Qoder));
+        assert_eq!(Provider::HOOK_AGENTS.last(), Some(&Provider::Qoder));
+        assert_eq!(command_name(Provider::Qoder), Some("qodercli"));
+        assert_eq!(start_arguments(Provider::Qoder, "-go"), vec!["--", "-go"]);
+        assert!(starts_with_prompt(Provider::Qoder));
+        // A second Return at its empty prompt sends nothing: the usual reply.
+        assert!(!takes_one_return(Provider::Qoder));
+        let home = Path::new("/home/someone");
+        assert_eq!(
+            installer::agent_folder(Provider::Qoder, home),
+            Some(super::super::qoder::folder(home))
+        );
+        assert_eq!(
+            crate::diagnostics::hook_records::hook_file(Provider::Qoder, home, "b"),
+            Some((super::super::qoder::settings(home), false))
+        );
     }
 
     #[test]

@@ -38,6 +38,8 @@ pub(crate) fn agent_executable(name: &str) -> Option<std::path::PathBuf> {
             home.join(".zcode").join("runtime").join("bin"),
             // MiniMax Code CLI's installer keeps its launcher here (#320).
             home.join(".minimax-code").join("bin"),
+            // Qoder's installer for Windows puts `qodercli` here; on Mac and Linux in ~/.local/bin (#318).
+            home.join(".qoder").join("bin"),
         ];
         candidates.extend(cli::in_dirs(&dirs, name, &exts));
     }

@@ -71,6 +71,8 @@ export const MINIMAX_TINT = "#ED3380";
 export const MIMO_TINT = "#FF9E5C";
 /** Oh My Pi's pink, the one its π starts from, lifted for the dark island: pinker than Pi's coral. */
 export const OHMYPI_TINT = "#F76BD6";
+/** Qoder's green, the one of its Q: deeper than Aider's spring green, bluer than Grok's moss. */
+export const QODER_TINT = "#29DB5C";
 
 const PROVIDER_TINTS: Readonly<Record<Provider, string>> = {
   claude: CLAUDE_TINT,
@@ -101,6 +103,7 @@ const PROVIDER_TINTS: Readonly<Record<Provider, string>> = {
   minimax: MINIMAX_TINT,
   mimo: MIMO_TINT,
   ohmypi: OHMYPI_TINT,
+  qoder: QODER_TINT,
   // A tool added by hand has no color of its own (#236).
   custom: CURSOR_TINT,
 };

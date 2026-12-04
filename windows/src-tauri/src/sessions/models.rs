@@ -903,6 +903,7 @@ pub struct SessionCounts {
     pub working_minimax: i64,
     pub working_mimo: i64,
     pub working_ohmypi: i64,
+    pub working_qoder: i64,
     pub working_cline: i64,
     pub working_kimi: i64,
     pub working_goose: i64,
@@ -954,6 +955,7 @@ impl SessionCounts {
                     Provider::Minimax => counts.working_minimax += 1,
                     Provider::Mimo => counts.working_mimo += 1,
                     Provider::Ohmypi => counts.working_ohmypi += 1,
+                    Provider::Qoder => counts.working_qoder += 1,
                     Provider::Custom => counts.working_custom += 1,
                     Provider::Claude => {}
                 }
@@ -1063,6 +1065,10 @@ pub enum Provider {
     /// plan reviews and questions to the island while Oh My Pi asks in its
     /// own dialog, and sends replies (#323).
     Ohmypi,
+    /// Alibaba's Qoder (`qodercli` and the Qoder IDE's agent), heard through
+    /// hooks in `~/.qoder/settings.json`, whose permission hook the island
+    /// answers while Qoder's own dialog is up, as Claude Code's (#318).
+    Qoder,
     /// A tool with Claude Code style hooks the person added on the Hooks
     /// page (#236), shown with a plain mark and its own name.
     Custom,

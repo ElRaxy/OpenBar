@@ -59,6 +59,7 @@ export const FOLDERS_BY_HAND: readonly Provider[] = [
   "codebuddy",
   "minimax",
   "mimo",
+  "qoder",
 ];
 
 const SKIPS: Record<HookSkip, StringKey> = {

@@ -177,6 +177,7 @@ struct MetricsTests {
                 CodeBuddyAgentTests.run(suite)
                 MiniMaxAgentTests.run(suite)
                 MiMoAgentTests.run(suite)
+                QoderAgentTests.run(suite)
                 ClaudeDesktopTests.run(suite)
                 AlacrittyHostTests.run(suite)
                 HookPageTests.run(suite)
@@ -215,6 +216,7 @@ struct MetricsTests {
                 CodeBuddyAgentTests.run(suite)
                 MiniMaxAgentTests.run(suite)
                 MiMoAgentTests.run(suite)
+                QoderAgentTests.run(suite)
                 HookPageTests.run(suite)
             }),
             ("claude-desktop", { ClaudeDesktopTests.run(suite) }),

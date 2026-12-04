@@ -93,6 +93,8 @@ export interface SessionPrefs extends SessionSoundPrefs {
   agentMimo: boolean;
   /** Oh My Pi's sessions (#323). */
   agentOhmypi: boolean;
+  /** Qoder's sessions (#318). */
+  agentQoder: boolean;
   /** The Claude app's Code tab sessions in the list (#246). */
   claudeDesktop: boolean;
   /** Cowork's sessions, read from the Claude app's files; off until turned on (#246). */
@@ -236,6 +238,7 @@ export const DEFAULT_SESSION_PREFS: SessionPrefs = {
   agentMinimax: true,
   agentMimo: true,
   agentOhmypi: true,
+  agentQoder: true,
   claudeDesktop: true,
   claudeCowork: false,
   voiceReplies: true,

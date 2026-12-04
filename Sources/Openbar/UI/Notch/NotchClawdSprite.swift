@@ -434,6 +434,10 @@ enum NotchClawdSprite {
         case .ohmypi:
             put(Stamp(x: 0, y: 0, rows: ohmypiBody))
             arms(pose.arms).forEach { put($0) }
+        case .qoder:
+            put(Stamp(x: 0, y: 0, rows: qoderBody))
+            put(qoderTail)
+            arms(pose.arms).forEach { put($0) }
         }
         put(eyes(pose.eyes, column: 3))
         put(eyes(pose.eyes, column: 9))
@@ -493,6 +497,7 @@ enum NotchClawdSprite {
         case .mimo: return [(3, true), (4, true), (8, false), (9, false)]
         // The π stands on the ends of its two legs.
         case .ohmypi: return [(2, true), (4, true), (8, false), (10, false)]
+        case .qoder: return [(3, true), (4, true), (7, false), (8, false)]
         }
     }
 
@@ -780,6 +785,19 @@ enum NotchClawdSprite {
         "..CCC...CCC..",
         "..ccc...ccc..",
     ]
+    /// Qoder's figure: the Q of its mark, arched on top, its tail out at
+    /// the bottom right.
+    static let qoderBody = [
+        "..CCCCCCCCC..",
+        ".CCCCCCCCCCC.",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        ".cCCCCCCCCCCC",
+        "..cccccccccc.",
+    ]
+    private static let qoderTail = Stamp(x: 11, y: 7, rows: ["cc", ".c"])
     private static let commandcodeLoops = [Stamp(x: -1, y: -2, rows: ["AA.", "A.A"]),
                                            Stamp(x: 11, y: -2, rows: [".AA", "A.A"])]
     /// MiniMax Code CLI's figure: a round body under the wave its mark draws (A).
@@ -1411,7 +1429,7 @@ enum NotchClawdSprite {
         case .hermes:
             if letter == "W" { return hermesWing }
         case .vibe, .devin, .antigravity, .grok, .zcode, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider, .amp, .deepseek, .codebuddy,
-             .commandcode, .minimax, .mimo, .ohmypi:
+             .commandcode, .minimax, .mimo, .ohmypi, .qoder:
             break
         case .clawd:
             break

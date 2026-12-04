@@ -96,6 +96,7 @@ enum NotchClaudeSessionsSupport {
         case .minimax: return DefaultsKey.notchSessionsAgentMiniMax
         case .mimo: return DefaultsKey.notchSessionsAgentMiMo
         case .ohmypi: return DefaultsKey.notchSessionsAgentOhMyPi
+        case .qoder: return DefaultsKey.notchSessionsAgentQoder
         case .hermes: return DefaultsKey.notchSessionsAgentHermes
         case .claude, .codex, .custom: return nil
         }

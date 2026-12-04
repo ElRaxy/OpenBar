@@ -189,6 +189,10 @@ enum ClaudeSessionProvider: String, Equatable, CaseIterable {
     /// approvals, plan reviews and questions to the island while Oh My Pi
     /// asks in its own dialog, and sends replies (#323).
     case ohmypi
+    /// Alibaba's Qoder (Qoder CLI and the Qoder IDE's agent), heard through
+    /// hooks in `~/.qoder/settings.json`, whose permission hook the island
+    /// answers while Qoder's own dialog is up, as Claude Code's (#318).
+    case qoder
     /// A tool with Claude Code style hooks the person added on the Hooks
     /// page (#236), shown with a plain mark and its own name.
     case custom
@@ -203,7 +207,7 @@ extension ClaudeSessionProvider {
         case .codex: return .codex
         case .opencode: return .opencode
         case .copilot: return .copilot
-        case .gemini, .cursor, .pi, .vibe, .devin, .antigravity, .grok, .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider, .amp, .deepseek, .codebuddy, .minimax, .mimo, .commandcode, .ohmypi, .custom: return nil
+        case .gemini, .cursor, .pi, .vibe, .devin, .antigravity, .grok, .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider, .amp, .deepseek, .codebuddy, .minimax, .mimo, .commandcode, .ohmypi, .qoder, .custom: return nil
         }
     }
 
@@ -238,6 +242,7 @@ extension ClaudeSessionProvider {
         case .minimax: return "MiniMax Code CLI"
         case .mimo: return "MiMo Code"
         case .ohmypi: return "Oh My Pi"
+        case .qoder: return "Qoder"
         case .custom: return "Other tool"
         }
     }
@@ -269,7 +274,7 @@ extension ClaudeSessionProvider {
     /// The agents that report through the island's hooks or plugin.
     static let hookAgents: [ClaudeSessionProvider] = [.gemini, .copilot, .opencode, .cursor, .pi, .vibe, .devin, .antigravity, .grok,
                                                       .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider, .amp,
-                                                      .deepseek, .codebuddy, .commandcode, .minimax, .mimo, .ohmypi]
+                                                      .deepseek, .codebuddy, .commandcode, .minimax, .mimo, .ohmypi, .qoder]
 
     /// The hook agents the island puts hooks or a plugin into. Cline and
     /// Goose are read from their own session stores instead, and Aider from
@@ -323,7 +328,7 @@ extension ClaudeSessionProvider {
     var answersPermissions: Bool {
         switch self {
         case .claude, .codex, .opencode, .grok, .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider,
-             .deepseek, .codebuddy, .commandcode, .minimax, .mimo, .ohmypi: return true
+             .deepseek, .codebuddy, .commandcode, .minimax, .mimo, .ohmypi, .qoder: return true
         case .gemini, .copilot, .cursor, .pi, .vibe, .devin, .antigravity, .amp, .custom: return false
         }
     }
