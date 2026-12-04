@@ -373,8 +373,9 @@ environment is never read.
   knows no digits) or Ghostty's `text:` action.
 - **#210:** cmux is the app in front with its window on screen, and the
   surface is the focused one of cmux's key window: `system.identify`'s
-  `focused` and `window.list`'s `key`, or AppleScript's `focused terminal of
-  selected tab of front window`. Without socket access, and before the
+  `focused` and `window.list`'s `key` (with no window key, which happens when
+  cmux is unhidden by a script, cmux's focus counts), or AppleScript's
+  `focused terminal of selected tab of front window`. Without socket access, and before the
   Automation permission was given, this never asks for it: the sound plays.
 - **A tmux, zellij or Herdr in a cmux pane** is the inner terminal: its
   sessions are its own, and Open brings its client's cmux surface forward
@@ -390,12 +391,41 @@ cmux wraps `claude` in its terminals (its `claude` shim adds cmux's hooks with
 waiting sound stays quiet too (#210). With the pane elsewhere both sound. To
 hear only one:
 
-- Openbar's: in cmux, set the sound to None (`"notifications": { "sound":
-  "none" }`, or only for Claude Code's waiting: `"soundOverrides": { "claude":
-  { "needsInput": … } }`), or turn cmux's Claude Code hooks off
-  (`"automation": { "claudeCodeIntegration": false }`).
+- Openbar's: in cmux, set the notification sound to None (`"notifications":
+  { "sound": "none" }`), or only an agent's "needs input" sound
+  (`notifications.soundOverrides`, its `needsInput` set to `{ "sound": "none" }`),
+  or turn cmux's Claude Code hooks off (`"automation": {
+  "claudeCodeIntegration": false }`).
 - cmux's: in Openbar, Settings › Sessions › Sounds, set Permission request
   to None.
+
+### What was checked
+
+cmux 0.65.2 from its release disk image, with stand-in sessions (a Node
+program that registers like Claude Code, asks for bracketed paste and logs
+every byte it reads): two in split panes of one workspace, one in a second
+workspace, one in tmux in a third, and a second cmux window. An isolated test
+copy of Openbar, through its island (Accessibility presses), with cmux in
+Automation mode:
+
+- Before the change (main), a probe built from the app's sources classified
+  every one of them as Ghostty.
+- Each row carried a "cmux" chip (the one in tmux a "tmux" chip, "tmux in
+  cmux"). Open from another workspace, and from the other cmux window,
+  brought cmux forward on the session's workspace and pane each time, its
+  window the key one; for the tmux session, on the tmux pane's surface.
+- A reply to each of the four reached its own pane only, as one bracketed
+  paste and a return, with cmux's focus on another workspace before and after,
+  and with cmux hidden. Stop sent Escape to its pane only; ↓, digits,
+  letters and Ctrl+C arrived as typed.
+- With cmux in front and one pane focused, that session waiting made no sound
+  and another one waiting did; with cmux behind another app the focused one
+  sounded too.
+- The AppleScript Openbar sends (`focus terminal`, `input text`, `perform
+  action`, the front window's focused terminal) ran inside cmux, where cmux
+  scripting itself needs no permission, with the same results. From Openbar
+  it waits on the Automation permission, which is the person's to give, so
+  that path was not run from outside cmux.
 
 ### Windows and Linux
 
