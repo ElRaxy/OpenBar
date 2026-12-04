@@ -529,7 +529,7 @@ struct NotchClaudeSessionStrings {
     /// terminal, naming that terminal when the island knows it.
     func replyUnavailable(for host: ClaudeSessionHost) -> String {
         if case .kitty = host { return replyKittyRemote }
-        // A Warp before 2026.05 names no tab; tmux and zellij reach it (#325).
+        // A Warp from before May 2026 names no tab; tmux and zellij reach it (#325).
         if case .app(let bundle) = host, ClaudeWarp.isWarp(bundle) { return replyWarpMultiplexer }
         if case .remote(let alias, _) = host {
             return RemoteHostName.isContainer(alias) ? ContainerStrings.replyNeedsTmux : RemoteHostStrings.replyNeedsTmux

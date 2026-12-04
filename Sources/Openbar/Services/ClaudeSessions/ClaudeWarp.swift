@@ -150,7 +150,8 @@ enum ClaudeWarp {
     /// Waits for the mark to settle: the focused window bearing it, and still
     /// alone a moment later, so a second window titled alike is caught before
     /// anything is typed. Several at any point is final.
-    static func settle(_ mark: String, app: Int32, timeout: TimeInterval = 1, steady: TimeInterval = 0.15) -> ClaudeWarpMatch {
+    static func settle(_ mark: String, app: Int32, timeout: TimeInterval = 1, steady: TimeInterval = 0.15,
+                       retitle: () -> Void = {}) -> ClaudeWarpMatch {
         let deadline = Date().addingTimeInterval(timeout)
         while true {
             let now = match(mark, app: app)
@@ -158,8 +159,15 @@ enum ClaudeWarp {
             if now == .focused, NSWorkspace.shared.frontmostApplication?.processIdentifier == app {
                 guard steady > 0 else { return .focused }
                 usleep(useconds_t(steady * 1_000_000))
-                let again = match(mark, app: app)
-                return again == .focused && NSWorkspace.shared.frontmostApplication?.processIdentifier == app ? .focused : again
+                var again = match(mark, app: app)
+                // The session may have titled its tab meanwhile (Claude Code
+                // does every second while it works): the mark goes back once.
+                if again == .none {
+                    retitle()
+                    again = settle(mark, app: app, timeout: 0.3, steady: 0)
+                }
+                guard NSWorkspace.shared.frontmostApplication?.processIdentifier == app else { return .none }
+                return again
             }
             guard Date() < deadline else { return now == .focused ? .elsewhere : now }
             usleep(20_000)
@@ -180,6 +188,9 @@ enum ClaudeWarp {
     static func shown(_ pane: ClaudeWarpPane, pid: Int32) -> Bool? {
         guard AXIsProcessTrusted(), let app = runningApp(for: pane, pid: pid) else { return nil }
         guard ClaudeTerminalFocus.inFront(app.bundleIdentifier ?? pane.bundle) else { return false }
+        // A reply marking a title now must keep its mark: can't tell then.
+        guard marking.try() else { return nil }
+        defer { marking.unlock() }
         let mark = ClaudeAlacritty.newMark()
         guard ClaudeAlacritty.write(ClaudeAlacritty.markSequence(mark), tty: pane.tty) else { return nil }
         defer { _ = ClaudeAlacritty.write(ClaudeAlacritty.restoreSequence, tty: pane.tty) }
@@ -189,6 +200,22 @@ enum ClaudeWarp {
         case .several: return nil
         }
     }
+
+    /// Shows the mark again without saving the title once more: the session
+    /// may have retitled its tab since (Claude Code does every second while it
+    /// works), which says nothing about which tab is in front.
+    static func retitleSequence(_ mark: String) -> String { "\u{1B}]2;\(mark)\u{07}" }
+
+    /// Before a step: the mark shows again on the focused window, and on it
+    /// alone, within a moment.
+    static func remarked(_ mark: String, tty: String, app: Int32) -> Bool {
+        guard ClaudeAlacritty.write(retitleSequence(mark), tty: tty) else { return false }
+        return settle(mark, app: app, timeout: 0.3, steady: 0) == .focused
+    }
+
+    /// One mark in a Warp title at a time: a look for #210 during a reply
+    /// would put its own mark over the reply's, and the reply would stop.
+    static let marking = NSLock()
 
     // MARK: Reply
 

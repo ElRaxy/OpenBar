@@ -81,16 +81,25 @@ extension ClaudeWarp {
         // A clipboard that can't be read whole is not pasted through: it couldn't be put back.
         guard let saved = ClaudeAlacritty.Clipboard.save() else { return .unreachable }
         guard bringForward(pane, app: app) else { return doubt(.notShown) }
+        marking.lock()
+        defer { marking.unlock() }
         let mark = ClaudeAlacritty.newMark()
         guard ClaudeAlacritty.write(ClaudeAlacritty.markSequence(mark), tty: pane.tty) else { return .unreachable }
         defer { _ = ClaudeAlacritty.write(ClaudeAlacritty.restoreSequence, tty: pane.tty) }
-        switch settle(mark, app: app.processIdentifier) {
+        switch settle(mark, app: app.processIdentifier, retitle: {
+            _ = ClaudeAlacritty.write(retitleSequence(mark), tty: pane.tty)
+        }) {
         case .focused: break
         case .several: return doubt(.several)
         case .none, .elsewhere: return doubt(.notShown)
         }
-        let pid = app.processIdentifier
-        let typed = ClaudeAlacritty.play(steps, typist: ClaudeAlacritty.Keyboard(app: pid) { hasKeyboard(mark, app: pid) })
+        let session = pid
+        let warp = app.processIdentifier
+        // Before every step: the session still reads its tab, and its window alone has the mark and the keyboard.
+        let tty = pane.tty
+        let typed = ClaudeAlacritty.play(steps, typist: ClaudeAlacritty.Keyboard(app: warp) {
+            inForeground(pid: session) == true && remarked(mark, tty: tty, app: warp)
+        })
         ClaudeAlacritty.Clipboard.restore(saved)
         return typed ? nil : .unreachable
     }

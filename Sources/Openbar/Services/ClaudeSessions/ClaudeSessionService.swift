@@ -3709,6 +3709,10 @@ extension ClaudeSessionHosts {
             if let inherited = environment["__CFBundleIdentifier"], ClaudeWarp.isWarp(inherited) { environment["__CFBundleIdentifier"] = nil }
             let owner = ResponsibleProcess.regularAppOwner(of: pid)?.bundleIdentifier
             host = classify(bundle: environment["__CFBundleIdentifier"], tty: device, port: port, environment: environment, owner: owner)
+            // An IDE started from a Warp tab: its process, as at the top of `host(of:)`.
+            if case .jetbrains(let app, nil) = host {
+                host = .jetbrains(bundle: app, ide: ClaudeJetBrains.process(above: pid, bundle: app))
+            }
         }
         host = cmuxChecked(host, pid: pid, environment: environment, bundle: bundle, device: device, port: port, owner: owner)
         // Alacritty on the Mac rarely has its own TERM (its terminfo isn't

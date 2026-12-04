@@ -45,6 +45,43 @@ pub(super) fn turn() -> std::sync::MutexGuard<'static, ()> {
     TYPING.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// The typing turn when nobody holds it: a look at which tab is in front
+/// (#210) waits for no reply, and doesn't mark a title during one.
+pub(super) fn try_turn() -> Option<std::sync::MutexGuard<'static, ()>> {
+    match TYPING.try_lock() {
+        Ok(guard) => Some(guard),
+        Err(std::sync::TryLockError::Poisoned(e)) => Some(e.into_inner()),
+        Err(std::sync::TryLockError::WouldBlock) => None,
+    }
+}
+
+/// Remembers the window in front as the one to give the keyboard back to,
+/// unless the island already named one: Warp comes forward before its window
+/// is known (#325).
+pub(super) fn remember_front(connection: &RustConnection, root: Window) {
+    if let Some(window) = front(connection, root).and_then(|w| isize::try_from(w).ok()) {
+        let _ = PREVIOUS.compare_exchange(0, window, Ordering::SeqCst, Ordering::SeqCst);
+    }
+}
+
+/// Forgets the remembered window: after any reply, so a later key in
+/// Alacritty or Warp never gives the keyboard to a window from back then.
+pub fn forget_previous() {
+    PREVIOUS.store(0, Ordering::SeqCst);
+}
+
+/// Gives the keyboard back to the remembered window, after a reply that
+/// typed nothing.
+pub(super) fn give_back(connection: &RustConnection, root: Window) {
+    let window = PREVIOUS.swap(0, Ordering::SeqCst);
+    if let Ok(window) = Window::try_from(window)
+        && window != 0
+        && owner_of(connection, window).is_some()
+    {
+        let _ = bring_forward(connection, root, window);
+    }
+}
+
 /// What else must hold before every step, besides the window having the
 /// keyboard: Warp's window still bearing the session's mark (#325).
 pub(super) type Also<'a> = Option<&'a dyn Fn(&RustConnection, Window) -> bool>;

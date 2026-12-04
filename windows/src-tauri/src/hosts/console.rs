@@ -414,6 +414,15 @@ pub fn alacritty_shown(pid: u32, pids: &[u32]) -> Option<bool> {
 /// bearing it shows the pane in front, and the console gets its title back.
 /// None when no window bears it (the pane isn't in front in any) or several do.
 pub fn warp_window(pid: u32, pids: &[u32]) -> Option<isize> {
+    let _one_mark = WARP_MARK.lock().unwrap_or_else(|e| e.into_inner());
+    warp_window_now(pid, pids)
+}
+
+/// One mark in a console's title at a time: a second one would save the
+/// first as the title to give back, and the mark would stay.
+static WARP_MARK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn warp_window_now(pid: u32, pids: &[u32]) -> Option<isize> {
     let mark = super::warp::mark();
     let old = run_helper(
         pid,
@@ -458,7 +467,13 @@ pub fn warp_shown(pid: u32, pids: &[u32]) -> Option<bool> {
     if !pids.contains(&owner) {
         return Some(false);
     }
-    Some(warp_window(pid, pids) == Some(front.0 as isize))
+    // Open is marking the title now: can't tell.
+    let _one_mark = match WARP_MARK.try_lock() {
+        Ok(guard) => guard,
+        Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+        Err(std::sync::TryLockError::WouldBlock) => return None,
+    };
+    Some(warp_window_now(pid, pids) == Some(front.0 as isize))
 }
 
 /// Title fallback is confined to candidate hosts, never an arbitrary browser

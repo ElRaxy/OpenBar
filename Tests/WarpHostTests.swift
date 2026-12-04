@@ -88,7 +88,7 @@ enum WarpHostTests {
         suite.expect(ClaudeWarp.inForeground(group: 4321, terminalGroup: 4321) == true
                      && ClaudeWarp.inForeground(group: 4321, terminalGroup: 4000) == false
                      && ClaudeWarp.inForeground(group: 0, terminalGroup: 0) == nil
-                     && ClaudeWarp.inForeground(pid: getpid()) != nil,
+                     && ClaudeWarp.inForeground(group: 4321, terminalGroup: -1) == nil,
                      "a session another program stands in front of in its tab is not typed into")
 
         // What the island says.

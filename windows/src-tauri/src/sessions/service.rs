@@ -3217,7 +3217,12 @@ impl Service {
         // back to the window the island took it from (#326).
         #[cfg(target_os = "linux")]
         crate::linux::alacritty::remember_previous(crate::island::previous_foreground(&self.app));
-        match hosts::deliver(pid as u32, &located, text, images) {
+        let delivered = hosts::deliver(pid as u32, &located, text, images);
+        // Only Alacritty and Warp give that window the keyboard back; for any
+        // other terminal it is forgotten here, so it never outlives the reply.
+        #[cfg(target_os = "linux")]
+        crate::linux::alacritty::forget_previous();
+        match delivered {
             Ok(()) => {
                 self.acknowledge(session);
                 None

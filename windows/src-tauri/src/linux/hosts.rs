@@ -163,6 +163,7 @@ fn locate_with(pid: u32, tmux_program: &str, kitten_program: &str) -> Option<Loc
     // windows on X11 (#325).
     if let Some(host) = crate::hosts::warp_host(&located, &chain, pid)
         && let Host::Warp { app_pid, .. } = &host
+        && warp::in_pane_terminal(&chain, &process::terminal_of)
         && warp::on_x11(*app_pid)
     {
         located.host = host;
@@ -335,7 +336,10 @@ pub fn focus(pid: u32, located: &Located, cwd: &str) -> bool {
                 if let Some(outer) = locate(client)
                     && matches!(
                         outer.host,
-                        Host::Tmux { .. } | Host::Zellij { .. } | Host::Herdr { .. }
+                        Host::Tmux { .. }
+                            | Host::Zellij { .. }
+                            | Host::Herdr { .. }
+                            | Host::Warp { .. }
                     )
                 {
                     return crate::hosts::focus(client, &outer, cwd);

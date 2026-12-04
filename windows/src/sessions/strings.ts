@@ -466,7 +466,7 @@ export const S = {
         return t("notchClaudeSessions.sendFailed");
     }
   },
-  /** A Warp that names no tab (before 2026.05, or on Wayland) is reached through tmux or zellij (#325). */
+  /** On Linux a Warp that names no tab (from before May 2026, or on Wayland) is reached through tmux or zellij (#325). */
   get replyWarpMultiplexer() {
     return t("windows.sessions.replyWarpMultiplexer");
   },

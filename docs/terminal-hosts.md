@@ -73,8 +73,8 @@ first:
 | JetBrains IDEs without the plugin | project window | no: "Install the JetBrains bridge to reply", with a way to Settings | the project Claude Code's JetBrains plugin lists as open in that IDE, opened again through the IDE's launcher (`<IDE>.app/Contents/MacOS/<launcher> <folder>`), which brings its window forward (`open -a` doesn't); else the window whose title names the session's folder (Accessibility) | nothing |
 | Alacritty (Mac) | window | yes | the window bearing a mark the island puts in its title for a moment through the session's terminal device, raised through Accessibility, then a paste (⌘V sent to Alacritty's process) and Return ([below](#alacritty-326)) | Accessibility |
 | Alacritty on Linux (X11) | window | yes | the window `ALACRITTY_WINDOW_ID` names, raised by `_NET_ACTIVE_WINDOW`, then a paste (Ctrl+Shift+V through XTEST) and Return ([below](#alacritty-326)) | nothing |
-| Warp 2026.05+ | window, tab and pane | yes | the pane's focus link (`WARP_FOCUS_URL`, `warp://session/<id>`) opened in the Warp the session runs in, then the window bearing a mark the island puts in its title for a moment through the session's terminal device (Accessibility), then a paste (⌘V sent to Warp's process) and Return ([below](#warp-325)) | Accessibility |
-| Warp before 2026.05 | app | no: "Replies reach Warp when the session runs inside tmux or zellij" | | |
+| Warp | window, tab and pane | yes | the pane's focus link (`WARP_FOCUS_URL`, `warp://session/<id>`) opened in the Warp the session runs in, then the window bearing a mark the island puts in its title for a moment through the session's terminal device (Accessibility), then a paste (⌘V sent to Warp's process) and Return ([below](#warp-325)) | Accessibility |
+| Warp from before May 2026 (no focus link) | app | no: "Replies reach Warp when the session runs inside tmux or zellij" | | |
 | Warp on Linux (X11) | window, tab and pane | yes | the focus link given to Warp's own program, then the window bearing the mark, then a paste (Ctrl+Shift+V through XTEST) and Return ([below](#warp-325)) | nothing |
 | anything else | app | no, says so ("Replies aren't available in … yet") | | |
 
@@ -186,8 +186,8 @@ found for Open or Reply.
 | Herdr 0.9+ (native) | workspace, tab and pane, then the console or Windows Terminal its client runs in | yes | Herdr's socket API over its named pipe, as on Linux (`hosts/herdr.rs`) |
 | WezTerm | tab and pane, then the window | yes | `wezterm.exe` beside the session's `wezterm-gui.exe`, by `WEZTERM_PANE` and `WEZTERM_UNIX_SOCKET`; only those two variables are read from the session's environment block (`process::environment_values`) |
 | Alacritty | window | yes | the session's console through Alacritty's ConPTY, as for Windows Terminal; the window by the console's title ([below](#alacritty-326)) |
-| Warp 2026.05+ | window, tab and pane | yes | the session's console through Warp's ConPTY, as for Windows Terminal; Open gives the pane's focus link to `warp.exe`, then raises the window bearing the console's title, marked for a moment ([below](#warp-325)) |
-| Git Bash (mintty), Warp before 2026.05, Tabby, Hyper, ConEmu, Rio | window | no, says so | named from the process tree |
+| Warp | window, tab and pane | yes | the session's console through Warp's ConPTY, as for Windows Terminal; Open gives the pane's focus link to `warp.exe` (without one, a Warp from before May 2026, it only raises the window), then raises the window bearing the console's title, marked for a moment ([below](#warp-325)) |
+| Git Bash (mintty), Tabby, Hyper, ConEmu, Rio | window | no, says so | named from the process tree |
 
 ## Which tab is in front (#210)
 
@@ -209,8 +209,8 @@ The sound when a session waits stays quiet when the session's own tab or pane is
 | Alacritty (Windows) | the session's window is the foreground window and not minimised |
 | Alacritty (Linux, X11) | its window is the one the window manager calls active |
 | Warp (Mac, Linux on X11) | Warp is in front and its focused (active) window bears the session's title mark, written for a moment through the session's terminal device |
-| Warp (Windows) | Warp's window in front bears the session's console title, marked for a moment, and no other Warp window does |
-| Editors, JetBrains IDEs without the plugin, Warp before 2026.05, GNOME Terminal, Konsole, remote and background sessions | can't tell: the sound plays |
+| Warp (Windows) | Warp's window in front bears the session's console title, marked for a moment, and no other Warp window does; a look while Open marks the title can't tell |
+| Editors, JetBrains IDEs without the plugin, Warp on the Mac or Linux without a focus link or on Wayland, GNOME Terminal, Konsole, remote and background sessions | can't tell: the sound plays |
 
 ## Alacritty (#326)
 
@@ -467,41 +467,47 @@ Warp's own input editor. Accessibility shows Warp's windows, each titled
 after its focused pane, and no tabs (UI Automation on Windows shows the
 windows and nothing in them).
 
-What Warp does give: since 2026.05 every process it starts in a pane has
-`WARP_TERMINAL_SESSION_UUID` and `WARP_FOCUS_URL`
-(`warp://session/<id>`, `warppreview://…` for Warp Preview) in its
-environment. Opening that link makes the running Warp find the pane by its
+What Warp does give: every process it starts in a pane has
+`WARP_TERMINAL_SESSION_UUID` and `WARP_FOCUS_URL` (`warp://session/<id>`)
+in its environment, made for notifier scripts to jump back to the pane
+(warpdotdev/warp#11130, merged in May 2026; checked on the December 2026
+release). Opening that link makes the running Warp find the pane by its
 persistent id across its windows, bring the window forward, select the tab
-and focus the pane. The island takes it only in that exact form (the scheme,
-`session`, 32 lower-case hex digits, and the same id as
-`WARP_TERMINAL_SESSION_UUID`).
+and focus the pane. The island takes it only in that exact form (a `warp…`
+scheme, `session`, 32 lower-case hex digits, and the same id as
+`WARP_TERMINAL_SESSION_UUID`), and gives it only to the Warp the session
+runs in.
 
 The pane is named by the session's own environment, so two tabs in one
-folder or with one title are never mixed up. Before anything is typed the
-island checks the pane really is the one with the keyboard: it writes a
-one-off mark into the pane's title through the session's terminal device
-(`CSI 22 t`, `OSC 2;<mark>`, then `CSI 23 t` gives Warp's title back from
-its title stack), and exactly one Warp window, the focused one of the app in
-front, has to bear it. A window's title is its focused pane's: in a tab
-split in two, a mark written to the other pane never reaches it.
+folder or with one title are never mixed up. On the Mac and on Linux the
+reply then has to go through the keyboard, so before anything is typed the
+island checks the pane really is the one with it: it writes a one-off mark
+into the pane's title through the session's terminal device (`CSI 22 t`,
+`OSC 2;<mark>`, then `CSI 23 t` gives Warp's title back from its title
+stack, which Warp keeps), and exactly one Warp window, the focused one of
+the app in front, has to bear it. A window's title is its focused pane's: in
+a tab split in two, a mark written to the other pane never reaches it.
 
-Nothing is typed, and the reply field says why, when:
+Nothing is typed there, and the reply field says why, when:
 
-- Warp didn't bring the tab forward, or no Warp window bears the mark
-  ("Couldn't tell that this session's Warp tab is in front, so nothing was
-  typed"),
+- no Warp window bears the mark after Open, because Warp didn't bring the
+  tab forward or keeps a name of its own on it ("Couldn't tell that this
+  session's Warp tab is in front, so nothing was typed"),
 - more than one window bears it ("More than one Warp tab looked like this
   session's"), checked again a moment after it first shows,
 - the session isn't what its tab runs in front: a session suspended
   (Ctrl+Z) while another program, another agent say, runs in the same tab
   would get its keys ("Something else runs in front of this session in its
-  Warp tab").
+  Warp tab"). This is checked before every step too.
+
+The island stays open while a reply brings Warp forward, so the reason shows
+where the reply was typed; the app that was in front comes back after.
 
 ### Mac
 
 - **Found** when `TERM_PROGRAM` is `WarpTerminal`, the environment holds a
   focus link, the session has a terminal device and the nearest app above it
-  is Warp (Stable, Preview or another channel's `dev.warp.Warp-*`).
+  is Warp (`dev.warp.Warp-Stable`, or another channel's `dev.warp.Warp-*`).
 - **Open** opens the link with the very Warp app the session runs in
   (`NSWorkspace` with that app's bundle, so a Warp copy LaunchServices hasn't
   registered for `warp://` takes it too), handing Openbar's activation over
@@ -513,44 +519,64 @@ Nothing is typed, and the reply field says why, when:
   back as it was (as for Alacritty: every type of every item, emptied when it
   was empty, the text marked `org.nspasteboard.TransientType`), then the
   title, then the app that was in front. One reply at a time, shared with
-  Alacritty's.
+  Alacritty's; a look for #210 doesn't mark a title while a reply does.
 - **#210:** Warp in front and its focused window bearing the session's mark.
-- A tmux or zellij in a Warp tab: its client's pane is found the same way.
 
 ### Windows
 
 Warp runs each pane's shell under its own ConPTY (it ships `conpty.dll` and
 `OpenConsole.exe`), so replies, keys and Codex go into the session's console
 exactly as for Windows Terminal: nothing comes to the front, the clipboard
-isn't used, and no other tab can catch them. Open gives the focus link to
-Warp's own `warp.exe`, which hands it to the running Warp over its named
+isn't used, and no other tab can catch them. Agents whose terminal UI reads
+keys get plain keys there, as in Windows Terminal. Open gives the focus link
+to Warp's own `warp.exe`, which hands it to the running Warp over its named
 pipe and exits; the window bearing the console's title, marked for a moment
 with `SetConsoleTitleW` (ConPTY passes it on to Warp), then comes forward.
-**#210:** Warp's window in front bears the marked title, and no other one.
+A session with no link takes replies the same way; Open then raises the
+window showing it. **#210:** Warp's window in front bears the marked title,
+and no other one.
 
 ### Linux (X11)
 
 - **Found** when the session is under Warp's processes (`warp` and its
-  terminal server), the environment holds a focus link, and Warp shows its
-  windows on the X server. A Warp running natively on Wayland has no X
-  windows; it stays an app there, raised, with the tmux and zellij hint.
+  terminal server) on the terminal of the pane's own shell (an xterm or
+  another app started from a Warp tab gives its sessions a terminal of its
+  own), the environment holds a focus link, and Warp shows its windows on
+  the X server. A Warp running natively on Wayland has no X windows; it
+  stays an app there, raised, with the tmux and zellij hint.
 - **Open** gives the link to Warp's own program (`/opt/warpdotdev/…/warp
-  <link>`), which hands it to the running Warp and exits, then finds the
-  window bearing the mark and activates it if the window manager kept
-  another in front.
+  <link>`, the path without " (deleted)" after an update replaced it),
+  which hands it to the running Warp and exits, then finds the window
+  bearing the mark and activates it if the window manager kept another in
+  front.
 - **Reply and keys:** the same, then the window bearing the mark is
   activated and must have the X input focus, keep the mark and be the only
   one bearing it before every step of the paste (Ctrl+Shift+V, Warp's
   default) and Return; then the clipboard, the title and the keyboard come
-  back, as for Alacritty.
+  back, as for Alacritty. The keyboard also goes back when nothing was typed.
 - **#210:** the active window is Warp's and bears the session's mark.
+- A tmux in a Warp tab: Open brings its client's Warp tab forward.
 
 Checked with Warp v0.2026.12.02.08.21.stable_02 (no account: the first
 start's "Skip" and "Skip for now"):
 
-- Mac, three stand-in sessions in three tabs and a real Claude Code 2.1.318
-  against a local mock server in a fourth, Warp started with a clean
-  environment: (filled in below by the E2E run).
+- Mac (macOS 26.6), through an isolated test copy's island driven by
+  Accessibility presses, Warp started with a clean environment, three
+  stand-in sessions in three tabs of one window, two more windows (one tab
+  running a stand-in suspended behind another, one tab with its own name):
+  Open from the island, with Finder in front, brought Warp forward on each
+  of the three tabs in turn; a two-line reply to one of them, with another
+  tab in front, arrived in that tab only as one bracketed paste
+  (`ESC[200~Reply typed in the island\rsecond lineESC[201~`) and `\r`, the
+  clipboard came back as it was and Finder came back to the front. The
+  suspended session got nothing and the island said "Something else runs in
+  front of this session in its Warp tab, so nothing was typed"; the tab with
+  its own name got nothing; with a helper giving the same mark to other Warp
+  windows the moment it showed, nothing was typed either. The waiting sound
+  stayed quiet for a session waiting with its own tab in front (twice) and
+  played for one waiting behind another tab or with Finder in front. A real
+  Claude Code 2.1.318 against a local mock server got a two-line reply the
+  same way.
 - Windows 11 ARM64 (the VM, Warp's arm64 installer): three stand-ins in
   three tabs of a launch configuration, and the island built from this
   branch, driven over WebView2's DevTools. Open on each session in turn
@@ -559,8 +585,6 @@ start's "Skip" and "Skip for now"):
   while another window was in front); a two-line reply to one tab, with
   another tab in front, arrived in that tab only as
   `ESC[200~reply from the Windows island\nsecond lineESC[201~` and `\r`.
-  A console title written with `SetConsoleTitleW` shows as Warp's window
-  title while that tab is in front.
 - Linux (arm64 VM, Xvfb with xfwm4, the arm64 .deb): three stand-ins in
   three tabs, a fourth tab with one stand-in suspended behind another. The
   live test `linux::warp::tests::live_warp_replies_land_in_their_own_tab`
@@ -571,12 +595,14 @@ start's "Skip" and "Skip for now"):
 
 ### What Warp still lacks
 
-- A Warp older than 2026.05 sets no focus link: Open raises Warp, and replies
-  reach a session there only inside tmux or zellij, which the reply field
-  says.
+- A Warp from before May 2026 sets no focus link. On the Mac and Linux, Open
+  raises Warp and replies reach a session there only inside tmux or zellij,
+  which the reply field says; on Windows replies still go into the console.
 - A tab given its own name in Warp keeps that name over the terminal's
-  title, so the mark doesn't show and nothing is typed (checked with a
-  launch configuration's `title:`); Open still lands on it.
+  title, so the mark doesn't show and nothing is typed on the Mac and Linux
+  (checked with a launch configuration's `title:`); Open still lands on it.
+- Replying from another tab of Warp leaves Warp on the session's tab: the
+  island can't know the other tab's link to go back to.
 - Native Wayland on Linux (above). Warp Control (`warpctrl`) isn't used: it
   needs Scripting turned on and can't tell which tab holds a session.
 
@@ -767,7 +793,7 @@ compared without spending tokens.
   and a `pid`, which is what makes a safe match possible. On 1.3 asking for
   `tty` fails and the session counts as not found: Ghostty comes forward and
   nothing is typed.
-- **Warp.** No scripting that types into a tab; since 2026.05 each pane's
+- **Warp.** No scripting that types into a tab; since May 2026 each pane's
   environment names it with a focus link, which brings it forward, and a
   mark in the title proves it has the keyboard before a paste
   ([above](#warp-325)).
@@ -787,7 +813,7 @@ compared without spending tokens.
 - Herdr on remote hosts (`herdr --remote`, saved machines): a session there
   is reached like any other remote one.
 - Typing into one tab of mintty: it offers no way that targets one tab
-  safely. Warp before 2026.05, Warp on Wayland: [above](#what-warp-still-lacks).
+  safely. Warp from before May 2026 on the Mac or Linux, Warp on Wayland: [above](#what-warp-still-lacks).
   Alacritty on Wayland: [above](#what-alacritty-still-lacks).
 - JetBrains on Windows and Linux with real IDEs (stand-ins and unit tests
   only), and WebStorm with the plugin loaded (its first start waited on
