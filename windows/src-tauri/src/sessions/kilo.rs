@@ -56,23 +56,26 @@ pub fn source(endpoint: &str, app: &str) -> Vec<u8> {
         .into_bytes()
 }
 
-/// Where Kilo's install script puts `kilo`: `.kilo/bin` in the home folder.
-pub fn installed_folder(home: &Path) -> PathBuf {
-    home.join(".kilo").join("bin")
-}
-
 /// Whether a `kilo` found is Kilo Code's: other tools take that name too
 /// (antirez's little editor is one). Its install script's, npm's
 /// (`@kilocode/cli`) and Homebrew's (`Kilo-Org/tap/kilo`) say so by where
-/// the command really lives.
+/// the command really lives; npm's `kilo.cmd` on Windows sits beside the
+/// package it runs.
 pub fn is_kilo(command: &Path) -> bool {
     let real = std::fs::canonicalize(command).unwrap_or_else(|_| command.to_path_buf());
-    [command, real.as_path()].iter().any(|path| {
+    let named = [command, real.as_path()].iter().any(|path| {
         let text = path.to_string_lossy().replace('\\', "/");
         text.contains("/.kilo/bin/")
             || text.contains("/@kilocode/")
             || text.contains("/Cellar/kilo/")
-    })
+    });
+    named
+        || command.parent().is_some_and(|bin| {
+            bin.join("node_modules")
+                .join("@kilocode")
+                .join("cli")
+                .is_dir()
+        })
 }
 
 /// Whether a session is one of an editor's, whose engine outlives it.
@@ -151,7 +154,12 @@ mod tests {
         assert!(is_kilo(Path::new(
             r"C:\Users\someone\AppData\Roaming\npm\node_modules\@kilocode\cli\bin\kilo"
         )));
-        assert!(!is_kilo(Path::new("/usr/local/bin/kilo")));
+        assert!(!is_kilo(Path::new("/opt/editors/bin/kilo")));
+        // npm's shim on Windows, beside the package it runs.
+        let npm = std::env::temp_dir().join(format!("ob-kilo-npm-{}", std::process::id()));
+        std::fs::create_dir_all(npm.join("node_modules").join("@kilocode").join("cli")).unwrap();
+        assert!(is_kilo(&npm.join("kilo.cmd")));
+        let _ = std::fs::remove_dir_all(&npm);
     }
 
     #[test]

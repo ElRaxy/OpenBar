@@ -159,7 +159,7 @@ Then turn on Sessions as the [README](../README.md#install) describes.
 | [Troubleshooting](TROUBLESHOOTING.md) | The common fixes |
 | [Claude Code sessions](claude-sessions-spike.md) | What Claude Code exposes and how the island uses it |
 | [Codex sessions](codex-sessions.md) | How the island talks to Codex's app server |
-| [More agents](more-session-agents.md) | Gemini CLI, Copilot CLI, OpenCode, Cursor, Pi, Mistral Vibe, Devin CLI, Google Antigravity, Grok CLI, ZCode, Hermes, Qwen Code, Factory Droid, Cline, Kimi Code, Kiro CLI, OpenClaw, Goose, Aider, Amp, DeepSeek Harness, CodeBuddy, Command Code, MiniMax Code CLI and MiMo Code, Oh My Pi, Qoder and Kilo Code |
+| [More agents](more-session-agents.md) | Gemini CLI, Copilot CLI, OpenCode, Cursor, Pi, Mistral Vibe, Devin CLI, Google Antigravity, Grok CLI, ZCode, Hermes, Qwen Code, Factory Droid, Cline, Kimi Code, Kiro CLI, OpenClaw, Goose, Aider, Amp, DeepSeek Harness, CodeBuddy, Command Code, MiniMax Code CLI, MiMo Code, Oh My Pi, Qoder and Kilo Code |
 | [Background sessions](background-sessions.md) | `claude --bg`, Agent View and New session |
 | [Session worktrees](session-worktrees.md) | A git worktree for each session started from New session |
 | [Terminals](terminal-hosts.md) | Every terminal and editor replies reach |

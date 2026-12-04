@@ -394,6 +394,72 @@ it("asks again what still waits once the island is back", async () => {
   }
 });
 
+it("lets go of the island's question card when Kilo's own dialog answers it first", async () => {
+  const post = vi.fn(async () => ({ data: true }));
+  const plugin = await OpenbarIsland({ client: { _client: { post } }, directory: "/fixture" });
+  await plugin.event({ event: question });
+  await vi.waitFor(() => expect(kinds()).toContain("ask"));
+  const held = sockets.find((s) => s.event.kind === "ask").socket;
+  await plugin.event({
+    event: { type: "question.replied", properties: { sessionID: "ses_1", requestID: "que_1", answers: [["Blue"]] } },
+  });
+  expect(held.destroyed).toBe(true);
+  await vi.waitFor(() => expect(of("permissionReplied")[0]).toMatchObject({ session: "ses_1", id: "que_1" }));
+  expect(post).not.toHaveBeenCalled();
+});
+
+it("hands a reply typed in the island to its session", async () => {
+  const promptAsync = vi.fn(async () => ({}));
+  await OpenbarIsland({ client: { session: { promptAsync } }, directory: "/fixture" });
+  await vi.waitFor(() => expect(kinds()).toContain("listen"));
+  answer("listen", { prompt: { session: "ses_1", text: "Cap the backoff at 30 seconds" } });
+  await vi.waitFor(() => expect(promptAsync).toHaveBeenCalledTimes(1));
+  expect(promptAsync.mock.calls[0][0]).toEqual({
+    path: { id: "ses_1" },
+    body: { parts: [{ type: "text", text: "Cap the backoff at 30 seconds" }] },
+  });
+});
+
+it("shows the start of a long plan, with the length of the whole", async () => {
+  const root = mkdtempSync(join(tmpdir(), "ob-kilo-"));
+  try {
+    const plan = "# Big plan\n" + "x".repeat(70000);
+    writeFileSync(join(root, "big.md"), plan);
+    const plugin = await OpenbarIsland({ client: {}, directory: root, worktree: root });
+    await plugin.event({
+      event: {
+        type: "message.part.updated",
+        properties: {
+          sessionID: "ses_1",
+          part: {
+            type: "tool",
+            tool: "plan_exit",
+            callID: "c",
+            state: { status: "completed", input: { path: "elsewhere.md" }, metadata: { plan: "big.md" } },
+          },
+        },
+      },
+    });
+    await plugin.event({
+      event: {
+        type: "question.asked",
+        properties: {
+          id: "que_big",
+          sessionID: "ses_1",
+          questions: [{ question: "Ready to implement?", questionKey: "plan.followup.question", options: [] }],
+        },
+      },
+    });
+    await vi.waitFor(() => expect(kinds()).toContain("permission"));
+    const card = of("permission")[0];
+    expect(card.permissionContentComplete).toBe(false);
+    expect(card.patterns[0]).toHaveLength(64000);
+    expect(card.permissionDetailLength).toBe(plan.length);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 it("macOS embeds exactly the same tested Kilo plugin", () => {
   const windows = readFileSync(new URL("../src-tauri/src/sessions/kilo-plugin.js", import.meta.url), "utf8").replaceAll(
     "\r\n",

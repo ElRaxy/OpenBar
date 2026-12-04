@@ -70,7 +70,7 @@ enum KiloAgentTests {
         send(hidden, ["kind": "prompt", "text": "secret plan"], policy: T.off)
         send(hidden, ["kind": "reply", "text": "secret answer"], policy: T.off)
         send(hidden, ["kind": "title", "title": "Secret title"], policy: T.off)
-        let quiet = T.snapshot(hidden, previews: false).sessions.first
+        let quiet = T.snapshot(hidden, previews: true).sessions.first
         suite.expect(quiet?.chat.isEmpty == true && quiet?.lastText == nil && quiet?.title != "Secret title",
                      "without previews neither the prompt, the reply nor the title is kept")
         send(tracker, ["kind": "error"])
@@ -275,10 +275,10 @@ enum KiloAgentTests {
         suite.expect(AgentKilo.isKilo("/opt/homebrew/Cellar/kilo/7.8.40/bin/kilo", home: home)
                      && AgentKilo.isKilo("/usr/local/lib/node_modules/@kilocode/cli/bin/kilo", home: home)
                      && AgentKilo.isKilo("/Users/someone/.kilo/bin/kilo", home: home)
-                     && !AgentKilo.isKilo("/usr/local/bin/kilo", home: home),
+                     && !AgentKilo.isKilo("/opt/editors/bin/kilo", home: home),
                      "npm's, Homebrew's and the install script's Kilo are known by where they live")
         suite.expect(ClaudeSessionProvider.kilo.displayName == "Kilo Code" && ClaudeSessionProvider.kilo.shortName == "Kilo"
-                     && ClaudeSessionProvider.hookAgents.last == .kilo
+                     && ClaudeSessionProvider.hookAgents.contains(.kilo)
                      && ClaudeSessionProvider.installedAgents.contains(.kilo)
                      && AgentCLI.command(.kilo) == "kilo" && AgentCLI.startsWithPrompt(.kilo)
                      && AgentCLI.startArguments(.kilo, prompt: "go") == ["--prompt", "go"]

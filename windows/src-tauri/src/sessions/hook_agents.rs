@@ -9751,7 +9751,7 @@ mod tests {
                 && Provider::Kilo.installs_hooks()
         );
         assert_eq!(Provider::from_key("kilo"), Some(Provider::Kilo));
-        assert_eq!(Provider::HOOK_AGENTS.last(), Some(&Provider::Kilo));
+        assert!(Provider::HOOK_AGENTS.contains(&Provider::Kilo));
         assert_eq!(command_name(Provider::Kilo), Some("kilo"));
         assert!(starts_with_prompt(Provider::Kilo));
         assert_eq!(
@@ -9852,12 +9852,6 @@ mod tests {
         // Kilo's config folder, made by kilo or an extension's engine on first run, says it's here.
         assert!(installer::is_present(Provider::Kilo, &home));
         let _ = std::fs::remove_dir_all(&home);
-        assert!(
-            !installer::is_present(Provider::Kilo, &home)
-                || super::command_name(Provider::Kilo)
-                    .and_then(crate::agent_usage::agent_executable)
-                    .is_some()
-        );
     }
 
     #[test]

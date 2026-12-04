@@ -407,7 +407,7 @@ export const OpenbarIsland = async ({ client, directory, worktree }) => {
           id: q.id,
           permission: "plan",
           permissionContentComplete: shown.length === plan.length,
-          permissionDetailLength: scalarCount(shown),
+          permissionDetailLength: scalarCount(plan),
           patterns: [shown],
           metadata: {},
           always: [],
