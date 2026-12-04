@@ -443,6 +443,7 @@ const AGENT_PREF = {
   amp: "agentAmp",
   deepseek: "agentDeepseek",
   codebuddy: "agentCodebuddy",
+  commandcode: "agentCommandcode",
   minimax: "agentMinimax",
 } as const satisfies Record<HookAgent, keyof SessionPrefs>;
 

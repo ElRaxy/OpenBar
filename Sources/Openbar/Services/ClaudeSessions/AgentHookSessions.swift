@@ -315,6 +315,8 @@ final class AgentHookSessions {
         // IDE's agent asks in its own window (#319).
         let codebuddyKeys = entry.provider == .codebuddy && entry.permission.map(AgentCodeBuddy.answeredByKeys) == true
         let codebuddyIDE = entry.provider == .codebuddy && entry.client != nil && entry.client != AgentCodeBuddy.cliClient
+        // Command Code's through the mod that holds them; once let go, in its own dialog (#324).
+        let commandcodeDialog = entry.provider == .commandcode && entry.permission?.inAgentDialog == true
         // MiniMax's tools through the hook the island holds for a few
         // seconds; its questions, plans and tools once let go by keys in its dialog (#320).
         let minimaxKeys = entry.provider == .minimax && entry.permission.map(AgentMiniMax.answeredByKeys) == true
@@ -341,7 +343,7 @@ final class AgentHookSessions {
                 || (entry.provider == .kimi && !kimiAnswers)
                 || (qwenKeys && entry.permission.map { !AgentQwen.keyable($0, oneBurst: AgentQwen.oneBurst(host)) } == true)
                 || (codebuddyKeys && entry.permission.map { !AgentCodeBuddy.keyable($0, oneBurst: AgentQwen.oneBurst(host)) } == true)
-                || codebuddyIDE
+                || codebuddyIDE || commandcodeDialog
                 || (minimaxKeys && entry.permission.map { !AgentMiniMax.keyable($0, oneBurst: AgentQwen.oneBurst(host)) } == true)
                 || (entry.provider == .cline && !clineAnswers))
         var session = ClaudeSession(

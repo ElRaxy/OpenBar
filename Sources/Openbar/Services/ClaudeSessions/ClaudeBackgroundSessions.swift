@@ -1016,6 +1016,8 @@ enum AgentCLI {
         case .amp: return "amp"
         case .deepseek: return "dsh"
         case .codebuddy: return "codebuddy"
+        // `commandcode`, never `cmd`: Windows has a `cmd` of its own.
+        case .commandcode: return "commandcode"
         case .minimax: return "mcode"
         case .claude, .codex, .custom: return nil
         }
@@ -1071,6 +1073,10 @@ enum AgentCLI {
         case .openclaw: return ["tui", "--message", prompt]
         // `goose run -s` stays in its terminal UI once the first turn is done.
         case .goose: return ["run", "-s", "-t", prompt]
+        // Command Code reads a first word that names one of its commands as
+        // that command, `--` or not; with a space around it, it is a prompt,
+        // which Command Code trims, and one starting with `-` isn't an option.
+        case .commandcode: return [" \(prompt) "]
         case .zcode, .kimi, .aider, .amp, .deepseek, .claude, .codex, .custom: return []
         }
     }

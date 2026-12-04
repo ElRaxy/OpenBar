@@ -40,7 +40,7 @@ const TIMELINE_LENGTH: usize = 12;
 const CHAT_LENGTH: usize = 40;
 
 impl Provider {
-    pub const HOOK_AGENTS: [Provider; 23] = [
+    pub const HOOK_AGENTS: [Provider; 24] = [
         Provider::Gemini,
         Provider::Copilot,
         Provider::Opencode,
@@ -63,6 +63,7 @@ impl Provider {
         Provider::Amp,
         Provider::Deepseek,
         Provider::Codebuddy,
+        Provider::Commandcode,
         Provider::Minimax,
     ];
 
@@ -70,7 +71,7 @@ impl Provider {
     /// Goose are read from their own session stores instead, and Aider from
     /// its process, terminal and chat history: they get nothing (#241, #313,
     /// #314).
-    pub const INSTALLED_AGENTS: [Provider; 20] = [
+    pub const INSTALLED_AGENTS: [Provider; 21] = [
         Provider::Gemini,
         Provider::Copilot,
         Provider::Opencode,
@@ -90,6 +91,7 @@ impl Provider {
         Provider::Amp,
         Provider::Deepseek,
         Provider::Codebuddy,
+        Provider::Commandcode,
         Provider::Minimax,
     ];
 
@@ -129,6 +131,8 @@ impl Provider {
     /// it, whichever of the island and the Web UI answers first (#321).
     /// CodeBuddy Code's permission hook holds its request until the island
     /// answers; its questions and plans take keys in its terminal (#319).
+    /// Command Code's mod holds its approvals and questions until the island
+    /// answers; a plan and its safety questions are answered in its dialog (#324).
     /// MiniMax Code CLI's holds its request for a few seconds; after that, and
     /// for its questions and plans, its dialog takes keys (#320).
     pub fn answers_permissions(self) -> bool {
@@ -150,6 +154,7 @@ impl Provider {
                 | Provider::Aider
                 | Provider::Deepseek
                 | Provider::Codebuddy
+                | Provider::Commandcode
                 | Provider::Minimax
         )
     }
@@ -180,6 +185,7 @@ impl Provider {
             Provider::Amp => "amp",
             Provider::Deepseek => "deepseek",
             Provider::Codebuddy => "codebuddy",
+            Provider::Commandcode => "commandcode",
             Provider::Minimax => "minimax",
             Provider::Custom => "custom",
         }
@@ -195,16 +201,18 @@ impl Provider {
                 | Provider::Openclaw
                 | Provider::Amp
                 | Provider::Deepseek
+                | Provider::Commandcode
         )
     }
 
     /// Whether the plugin holds a permission request open until the island
     /// answers it: OpenCode's, OpenClaw's for its gateway's approvals, and
-    /// DeepSeek Harness's for its approvals and questions (#321).
+    /// DeepSeek Harness's and Command Code's for their approvals and
+    /// questions (#321, #324).
     pub fn plugin_waits_for_answers(self) -> bool {
         matches!(
             self,
-            Provider::Opencode | Provider::Openclaw | Provider::Deepseek
+            Provider::Opencode | Provider::Openclaw | Provider::Deepseek | Provider::Commandcode
         )
     }
 
@@ -233,6 +241,7 @@ impl Provider {
             Provider::Amp,
             Provider::Deepseek,
             Provider::Codebuddy,
+            Provider::Commandcode,
             Provider::Minimax,
             Provider::Custom,
         ]
@@ -359,6 +368,7 @@ pub fn waits(data: &[u8]) -> bool {
             || contains(data, b"\"qwen\"")
             || contains(data, b"\"kiro\"")
             || contains(data, b"\"codebuddy\"")
+            || contains(data, b"\"commandcode\"")
             || contains(data, b"\"minimax\""))
     {
         return false;
@@ -369,8 +379,8 @@ pub fn waits(data: &[u8]) -> bool {
     let kind = json.pointer("/event/kind").and_then(Value::as_str);
     match json.get(KEY).and_then(Value::as_str) {
         Some("opencode" | "openclaw") => matches!(kind, Some("permission" | "listen")),
-        // DeepSeek Harness's plugin holds its questions open too (#321).
-        Some("deepseek") => matches!(kind, Some("permission" | "ask" | "listen")),
+        // DeepSeek Harness's plugin and Command Code's mod hold their questions open too (#321, #324).
+        Some("deepseek" | "commandcode") => matches!(kind, Some("permission" | "ask" | "listen")),
         Some("pi" | "amp") => kind == Some("listen"),
         // Vibe's proxy holds the connection of an approval or a question, which the island answers.
         Some("vibe") => {
@@ -455,7 +465,8 @@ pub fn decode(data: &[u8], now: Time, policy: ContentPolicy) -> Option<Decoded> 
         | Provider::Pi
         | Provider::Openclaw
         | Provider::Amp
-        | Provider::Deepseek => plugin(provider, event, pid, now, policy, &mut decoded),
+        | Provider::Deepseek
+        | Provider::Commandcode => plugin(provider, event, pid, now, policy, &mut decoded),
         Provider::Vibe if hook == "proxy" => vibe_proxy(event, now, &mut decoded),
         Provider::Vibe => {
             decoded.events = vibe(&hook, event, pid, now, policy);
@@ -2954,14 +2965,22 @@ fn plugin(
                         .or_else(|| complete.then(|| detail.chars().count()))
                 },
             );
-            if tool == "Edit" && !shell {
+            if provider == Provider::Commandcode {
+                // Command Code's mod sends a write's or an edit's arguments under Claude Code's names (#324).
+                if let Some(change) = json.get("input").and_then(Value::as_object)
+                    && !shell
+                {
+                    permission.diffs = file_diff::diffs(&tool, change, cwd.as_deref());
+                }
+            } else if tool == "Edit" && !shell {
                 permission.diffs = file_diff::opencode(&metadata);
             }
             add(Kind::Permission(permission));
         }
         "permissionReplied" => add(Kind::PermissionSettled(text(json, "id"))),
-        // DeepSeek Harness's questions, held open by its plugin until the island or its Web UI answers (#321).
-        "ask" if provider == Provider::Deepseek => {
+        // DeepSeek Harness's questions, held open by its plugin until the island or its Web UI answers (#321);
+        // Command Code's, held by its mod until the island answers or lets them go to its dialog (#324).
+        "ask" if matches!(provider, Provider::Deepseek | Provider::Commandcode) => {
             let Some(request) = text(json, "id") else {
                 return;
             };
@@ -3192,6 +3211,32 @@ pub fn name(provider: Provider, tool: &str) -> String {
             ("job_kill", "KillShell"),
             ("ask_user_question", "AskUserQuestion"),
             ("exit_plan_mode", "ExitPlanMode"),
+        ],
+        // Command Code's tools (its harness's catalog): `powershell` on Windows (#324).
+        Provider::Commandcode => &[
+            ("shell_command", "Bash"),
+            ("monitor_command", "Bash"),
+            ("powershell", "PowerShell"),
+            ("shell_output", "BashOutput"),
+            ("bash_output", "BashOutput"),
+            ("kill_shell", "KillShell"),
+            ("task_stop", "KillShell"),
+            ("read_file", "Read"),
+            ("read_multiple_files", "Read"),
+            ("read_directory", "LS"),
+            ("write_file", "Write"),
+            ("edit_file", "Edit"),
+            ("glob", "Glob"),
+            ("grep", "Grep"),
+            ("web_fetch", "WebFetch"),
+            ("web_search", "WebSearch"),
+            ("agent", "Task"),
+            ("explore", "Task"),
+            ("todo_write", "TodoWrite"),
+            ("ask_user_question", "AskUserQuestion"),
+            ("exit_plan_mode", "ExitPlanMode"),
+            ("plan_review", "ExitPlanMode"),
+            ("enter_plan_mode", "EnterPlanMode"),
         ],
         // Amp's shell is `Bash` or `shell_command`; its edits `edit_file` and `apply_patch`.
         Provider::Amp => &[
@@ -4042,6 +4087,8 @@ fn session(
             || (entry.provider == Provider::Cline && !cline_answers)
             || (entry.provider == Provider::Kimi && !kimi_answers)
             || (entry.provider == Provider::Aider && !aider_answers)
+            // Command Code's through the mod that holds them; once let go, in its own dialog (#324).
+            || (entry.provider == Provider::Commandcode && entry.in_dialog)
             || codebuddy_ide);
     let editor = ((entry.provider == Provider::Cline
         && client == Some(super::cline::EXTENSION_CLIENT))
@@ -4196,6 +4243,8 @@ pub fn command_name(provider: Provider) -> Option<&'static str> {
         Provider::Amp => Some("amp"),
         Provider::Deepseek => Some("dsh"),
         Provider::Codebuddy => Some("codebuddy"),
+        // `commandcode`, never `cmd`: Windows has a `cmd` of its own (#324).
+        Provider::Commandcode => Some("commandcode"),
         Provider::Minimax => Some("mcode"),
         Provider::Claude | Provider::Codex | Provider::Custom => None,
     }
@@ -4285,6 +4334,10 @@ pub fn start_arguments(provider: Provider, prompt: &str) -> Vec<String> {
         Provider::Cline => vec!["--tui".into(), prompt.into()],
         // `goose run -s` stays in its terminal UI once the first turn is done.
         Provider::Goose => vec!["run".into(), "-s".into(), "-t".into(), prompt.into()],
+        // Command Code reads a first word that names one of its commands as
+        // that command, `--` or not; with a space around it, it is a prompt,
+        // which Command Code trims, and one starting with `-` isn't an option (#324).
+        Provider::Commandcode => vec![format!(" {prompt} ")],
         Provider::Zcode
         | Provider::Kimi
         | Provider::Aider
@@ -4740,6 +4793,7 @@ pub mod installer {
             Provider::Amp => amp_folder(home),
             Provider::Deepseek => super::super::deepseek::folder(home),
             Provider::Codebuddy => super::super::codebuddy::folder(home),
+            Provider::Commandcode => super::super::commandcode::folder(home),
             Provider::Minimax => super::super::minimax::folder(home),
             Provider::Claude | Provider::Custom => return None,
         })
@@ -4848,6 +4902,11 @@ pub mod installer {
         // the home every dsh makes says it's here (#321).
         if provider == Provider::Deepseek {
             return super::super::deepseek::folder(home).is_dir();
+        }
+        // Command Code can sit where Node's version manager put it; the folder it makes on
+        // first run says it's here (#324).
+        if provider == Provider::Commandcode {
+            return super::super::commandcode::folder(home).is_dir();
         }
         // OpenClaw's command can sit where Node's version manager put it; the config its setup makes says it's there.
         if provider == Provider::Openclaw {
@@ -5551,6 +5610,9 @@ pub mod installer {
             Provider::Opencode => own_state(&path, &opencode_file(endpoint, app)),
             Provider::Pi => own_state(&path, &pi_file(endpoint, app)),
             Provider::Amp => own_state(&path, &amp_file(endpoint, app)),
+            Provider::Commandcode => {
+                own_state(&path, &super::super::commandcode::source(endpoint, app))
+            }
             Provider::Deepseek => match path.parent() {
                 Some(folder) => super::super::deepseek::state(folder, endpoint, app),
                 None => State::Missing,
@@ -5813,6 +5875,12 @@ pub mod installer {
             Provider::Opencode => write_own(&path, &opencode_file(endpoint, app), app),
             Provider::Pi => write_own(&path, &pi_file(endpoint, app), app),
             Provider::Amp => write_own(&path, &amp_file(endpoint, app), app),
+            // Command Code reads its mods folder at each session's start; the folder is made if it isn't there.
+            Provider::Commandcode => write_own(
+                &path,
+                &super::super::commandcode::source(endpoint, app),
+                app,
+            ),
             Provider::Deepseek => match path.parent() {
                 Some(folder) => super::super::deepseek::install(folder, endpoint, app),
                 None => Ok(()),
@@ -5909,7 +5977,8 @@ pub mod installer {
             | Provider::Pi
             | Provider::Grok
             | Provider::Kiro
-            | Provider::Amp => remove_own(&path, app),
+            | Provider::Amp
+            | Provider::Commandcode => remove_own(&path, app),
             Provider::Deepseek => match path.parent() {
                 Some(folder) => super::super::deepseek::remove(folder, app),
                 None => Ok(()),
@@ -7570,6 +7639,248 @@ mod tests {
         assert!(file.contains("appendUserMessage") && !file.contains("__OPENBAR"));
         // Amp reads a plugin's output as its own: the plugin never prints.
         assert!(!file.contains("console."));
+    }
+
+    #[test]
+    fn the_commandcode_mod_is_the_one_the_mac_installs() {
+        let mac = include_str!(
+            "../../../../Sources/Openbar/Services/ClaudeSessions/AgentCommandCode.swift"
+        );
+        assert!(mac.contains(include_str!("commandcode-mod.ts")));
+        let file = String::from_utf8(super::super::commandcode::source(
+            r"\\.\pipe\openbar-x",
+            "app",
+        ))
+        .unwrap();
+        assert!(file.contains(r#"const SOCKET = "\\\\.\\pipe\\openbar-x""#));
+        assert!(
+            file.contains("onPermissionRequest")
+                && file.contains("beforeToolCall")
+                && file.contains("cmd.prompt.submit")
+                && !file.contains("__OPENBAR")
+                && !file.contains("console.")
+        );
+    }
+
+    #[test]
+    fn a_commandcode_session_is_told_by_its_mod_and_answered_here() {
+        let mut tracker = Tracker::default();
+        let session = "0812683e-dadb-4e5d-8f07-c156fb42f24c";
+        let id = format!("commandcode:{session}");
+        let send = |tracker: &mut Tracker, event: Value, policy: ContentPolicy| {
+            let mut event = event;
+            event["session"] = json!(session);
+            event["directory"] = json!("C:/w/cc-demo");
+            feed(tracker, &envelope("commandcode", "", event), policy);
+        };
+        send(&mut tracker, json!({ "kind": "created" }), ON);
+        send(
+            &mut tracker,
+            json!({ "kind": "model", "model": "mock/mock-model" }),
+            ON,
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "prompt", "text": "run the tests" }),
+            ON,
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "status", "status": "busy" }),
+            ON,
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "tool", "call": "c1", "tool": "powershell", "status": "running", "input": { "command": "npm test" } }),
+            ON,
+        );
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].provider, Provider::Commandcode);
+        assert_eq!(listed[0].id, id);
+        assert_eq!(listed[0].phase, SessionPhase::RunningTool);
+        assert_eq!(listed[0].project, "cc-demo");
+        assert_eq!(listed[0].model.as_deref(), Some("mock/mock-model"));
+        assert_eq!(
+            listed[0].current_tool.as_ref().map(|t| t.name.as_str()),
+            Some("PowerShell")
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "tool", "call": "c1", "tool": "powershell", "status": "completed" }),
+            ON,
+        );
+        // An approval, held by the mod until the island answers or lets it go.
+        let ask = envelope(
+            "commandcode",
+            "",
+            json!({ "kind": "permission", "session": session, "id": "cc-1", "permission": "shell_command", "permissionContentComplete": true, "patterns": [], "metadata": { "command": "Remove-Item build", "commandComplete": true, "commandLength": 17, "reason": "" }, "always": [] }),
+        );
+        assert!(waits(&ask));
+        assert_eq!(
+            decode(&ask, NOW, OFF).unwrap().permission,
+            Some((session.into(), "cc-1".into()))
+        );
+        feed(&mut tracker, &ask, OFF);
+        let s = &snap(&mut tracker, NOW, false).0[0];
+        assert_eq!(s.phase, SessionPhase::WaitingPermission);
+        let permission = s.permission.as_ref().unwrap();
+        assert_eq!(permission.tool, "Bash");
+        assert_eq!(permission.detail, "Remove-Item build");
+        assert!(!permission.offers_always);
+        assert!(s.waiting_for.is_none());
+        // Let go by Open: Command Code asks in its own dialog, which the card points to.
+        tracker.move_to_dialog(&id, "cc-1");
+        let s = &snap(&mut tracker, NOW, false).0[0];
+        assert!(s.permission.is_none());
+        assert_eq!(s.waiting_for.as_deref(), Some(ANSWER_IN_TERMINAL));
+        send(
+            &mut tracker,
+            json!({ "kind": "permissionReplied", "id": "cc-1" }),
+            ON,
+        );
+        assert!(snap(&mut tracker, NOW, true).0[0].waiting_for.is_none());
+        // A write shows the file it adds.
+        let write = envelope(
+            "commandcode",
+            "",
+            json!({ "kind": "permission", "session": session, "id": "cc-2", "permission": "write_file", "permissionContentComplete": true, "permissionDetailLength": 9, "patterns": ["notes.txt"], "metadata": {}, "always": [], "input": { "file_path": "notes.txt", "content": "hello\n" } }),
+        );
+        feed(&mut tracker, &write, OFF);
+        let s = &snap(&mut tracker, NOW, false).0[0];
+        let permission = s.permission.as_ref().unwrap();
+        assert_eq!(permission.tool, "Write");
+        assert_eq!(
+            permission.diffs.first().map(|d| d.path.as_str()),
+            Some("notes.txt")
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "permissionReplied", "id": "cc-2" }),
+            ON,
+        );
+        // A question, with its options.
+        let question = envelope(
+            "commandcode",
+            "",
+            json!({ "kind": "ask", "session": session, "id": "cc-3", "questions": [{ "question": "Which color?", "header": "Color", "multiSelect": false, "options": [{ "label": "Red" }, { "label": "Blue", "description": "cool" }] }] }),
+        );
+        assert!(waits(&question));
+        feed(&mut tracker, &question, OFF);
+        let s = &snap(&mut tracker, NOW, false).0[0];
+        let permission = s.permission.as_ref().unwrap();
+        assert!(permission.asks_questions());
+        assert_eq!(permission.questions[0].options.len(), 2);
+        send(
+            &mut tracker,
+            json!({ "kind": "permissionReplied", "id": "cc-3" }),
+            ON,
+        );
+        // A plan waits on Command Code's own dialog.
+        send(
+            &mut tracker,
+            json!({ "kind": "tool", "call": "c9", "tool": "exit_plan_mode", "status": "running" }),
+            ON,
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "question", "id": "cc-4" }),
+            ON,
+        );
+        let s = &snap(&mut tracker, NOW, false).0[0];
+        assert_eq!(s.waiting_for.as_deref(), Some(ANSWER_IN_TERMINAL));
+        assert!(s.permission.is_none());
+        send(
+            &mut tracker,
+            json!({ "kind": "permissionReplied", "id": "cc-4" }),
+            ON,
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "tool", "call": "c9", "tool": "exit_plan_mode", "status": "completed" }),
+            ON,
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "reply", "text": "All pass." }),
+            ON,
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "status", "status": "idle" }),
+            ON,
+        );
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(listed[0].phase, SessionPhase::Finished);
+        assert!(listed[0].waiting_for.is_none());
+        assert_eq!(listed[0].last_text.as_deref(), Some("All pass."));
+        assert!(waits(&envelope(
+            "commandcode",
+            "",
+            json!({ "kind": "listen" })
+        )));
+        assert!(!waits(&envelope(
+            "commandcode",
+            "",
+            json!({ "kind": "status", "session": session, "status": "busy" })
+        )));
+        assert!(
+            Provider::Commandcode.reports_through_plugin()
+                && Provider::Commandcode.answers_permissions()
+                && Provider::Commandcode.plugin_waits_for_answers()
+                && Provider::Commandcode.installs_hooks()
+        );
+        assert_eq!(
+            Provider::from_key("commandcode"),
+            Some(Provider::Commandcode)
+        );
+        assert_eq!(command_name(Provider::Commandcode), Some("commandcode"));
+        assert!(starts_with_prompt(Provider::Commandcode));
+        assert_eq!(
+            start_arguments(Provider::Commandcode, "update"),
+            vec![" update ".to_string()]
+        );
+        assert!(start_arguments(Provider::Commandcode, "  ").is_empty());
+        assert_eq!(name(Provider::Commandcode, "shell_command"), "Bash");
+        assert_eq!(name(Provider::Commandcode, "edit_file"), "Edit");
+        assert_eq!(name(Provider::Commandcode, "read_file"), "Read");
+        assert!(Provider::HOOK_AGENTS.contains(&Provider::Commandcode));
+        send(&mut tracker, json!({ "kind": "deleted" }), ON);
+        assert!(snap(&mut tracker, NOW, true).0.is_empty());
+    }
+
+    #[test]
+    fn the_commandcode_mod_is_installed_beside_the_persons_own_and_removed_whole() {
+        let root = std::env::temp_dir().join(format!("ob-cc-{:x}", rand_id()));
+        let home = root.join("home");
+        let mods = super::super::commandcode::folder(&home).join("mods");
+        std::fs::create_dir_all(&mods).unwrap();
+        std::fs::write(mods.join("mine.ts"), "export default function (cmd) {}\n").unwrap();
+        let endpoint = "/tmp/ob.sock";
+        let exe = Path::new("/opt/openbar");
+        let state = |e: &str| installer::state(Provider::Commandcode, &home, exe, e, "app");
+        assert_eq!(state(endpoint), installer::State::Missing);
+        installer::install(Provider::Commandcode, &home, exe, endpoint, "app").unwrap();
+        assert_eq!(state(endpoint), installer::State::Installed);
+        assert_eq!(state("/tmp/other.sock"), installer::State::Outdated);
+        let file = super::super::commandcode::mod_file(&home, "app");
+        assert!(file.is_file());
+        installer::remove(Provider::Commandcode, &home, "app").unwrap();
+        assert_eq!(state(endpoint), installer::State::Missing);
+        assert!(!file.exists());
+        let left: Vec<String> = std::fs::read_dir(&mods)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        // A copy is kept that Command Code won't load as a mod; the person's own is untouched.
+        assert!(left.iter().any(|n| n.ends_with(".bak")));
+        assert!(!left.iter().any(|n| n.ends_with(".ts") && n != "mine.ts"));
+        assert_eq!(
+            std::fs::read_to_string(mods.join("mine.ts")).unwrap(),
+            "export default function (cmd) {}\n"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

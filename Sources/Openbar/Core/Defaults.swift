@@ -951,6 +951,8 @@ enum DefaultsKey {
     static let notchSessionsAgentDeepSeek = "notchSessionsAgentDeepSeek"
     /// CodeBuddy's sessions (#319).
     static let notchSessionsAgentCodeBuddy = "notchSessionsAgentCodeBuddy"
+    /// Command Code's sessions (#324).
+    static let notchSessionsAgentCommandCode = "notchSessionsAgentCommandCode"
     /// MiniMax Code CLI's sessions (#320).
     static let notchSessionsAgentMiniMax = "notchSessionsAgentMiniMax"
     /// Hermes's sessions (#244): off until turned on, since Hermes asks the
@@ -1730,6 +1732,7 @@ enum Defaults {
         DefaultsKey.notchSessionsAgentAmp: true,
         DefaultsKey.notchSessionsAgentDeepSeek: true,
         DefaultsKey.notchSessionsAgentCodeBuddy: true,
+        DefaultsKey.notchSessionsAgentCommandCode: true,
         DefaultsKey.notchSessionsAgentMiniMax: true,
         DefaultsKey.notchSessionsAgentHermes: false,
         DefaultsKey.notchSessionsClaudeDesktop: true,

@@ -169,6 +169,11 @@ enum ClaudeSessionProvider: String, Equatable, CaseIterable {
     /// hook the island holds and answers; its questions and plans take keys
     /// in its terminal (#319).
     case codebuddy
+    /// Command Code (`cmd`, `commandcode`), heard through a mod of the
+    /// island's own in `~/.commandcode/mods`, which every session loads; it
+    /// holds its approvals and questions for the island before Command Code
+    /// asks in its own dialog, and sends replies (#324).
+    case commandcode
     /// MiniMax Code CLI (`mcode`), heard through hooks in MiniMax's
     /// `hooks.json`, whose permission hook the island holds for a few
     /// seconds and answers; its own dialogs take keys in its terminal (#320).
@@ -187,7 +192,7 @@ extension ClaudeSessionProvider {
         case .codex: return .codex
         case .opencode: return .opencode
         case .copilot: return .copilot
-        case .gemini, .cursor, .pi, .vibe, .devin, .antigravity, .grok, .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider, .amp, .deepseek, .codebuddy, .minimax, .custom: return nil
+        case .gemini, .cursor, .pi, .vibe, .devin, .antigravity, .grok, .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider, .amp, .deepseek, .codebuddy, .minimax, .commandcode, .custom: return nil
         }
     }
 
@@ -218,6 +223,7 @@ extension ClaudeSessionProvider {
         case .amp: return "Amp"
         case .deepseek: return "DeepSeek Harness"
         case .codebuddy: return "CodeBuddy"
+        case .commandcode: return "Command Code"
         case .minimax: return "MiniMax Code CLI"
         case .custom: return "Other tool"
         }
@@ -249,7 +255,7 @@ extension ClaudeSessionProvider {
     /// The agents that report through the island's hooks or plugin.
     static let hookAgents: [ClaudeSessionProvider] = [.gemini, .copilot, .opencode, .cursor, .pi, .vibe, .devin, .antigravity, .grok,
                                                       .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider, .amp,
-                                                      .deepseek, .codebuddy, .minimax]
+                                                      .deepseek, .codebuddy, .commandcode, .minimax]
 
     /// The hook agents the island puts hooks or a plugin into. Cline and
     /// Goose are read from their own session stores instead, and Aider from
@@ -291,32 +297,34 @@ extension ClaudeSessionProvider {
     /// DeepSeek Harness's plugin answers its approvals and questions inside
     /// it, whichever of the island and the Web UI answers first. CodeBuddy
     /// Code's permission hook holds its request until the island answers;
-    /// its questions and plans take keys in its terminal (#319). MiniMax
-    /// Code CLI's holds its request for a few seconds; after that, and for
-    /// its questions and plans, its dialog takes keys (#320).
+    /// its questions and plans take keys in its terminal (#319). Command
+    /// Code's mod holds its approvals and questions until the island answers;
+    /// a plan and its safety questions are answered in its dialog (#324).
+    /// MiniMax Code CLI's holds its request for a few seconds; after that,
+    /// and for its questions and plans, its dialog takes keys (#320).
     var answersPermissions: Bool {
         switch self {
         case .claude, .codex, .opencode, .grok, .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider,
-             .deepseek, .codebuddy, .minimax: return true
+             .deepseek, .codebuddy, .commandcode, .minimax: return true
         case .gemini, .copilot, .cursor, .pi, .vibe, .devin, .antigravity, .amp, .custom: return false
         }
     }
 
     /// Whether replies go to the agent itself rather than being typed into
-    /// its terminal: Codex through its server, OpenCode, Pi, OpenClaw, Amp and
-    /// DeepSeek Harness through the island's plugin inside them.
+    /// its terminal: Codex through its server, OpenCode, Pi, OpenClaw, Amp,
+    /// DeepSeek Harness and Command Code through the island's plugin inside them.
     var takesRepliesDirectly: Bool { self == .codex || reportsThroughPlugin }
 
     /// Whether the agent's own plugin or extension, running inside it, tells
     /// the island of its sessions and takes replies back, rather than hooks.
     var reportsThroughPlugin: Bool {
-        self == .opencode || self == .pi || self == .openclaw || self == .amp || self == .deepseek
+        self == .opencode || self == .pi || self == .openclaw || self == .amp || self == .deepseek || self == .commandcode
     }
 
     /// Whether the plugin holds a permission request open until the island
     /// answers it: OpenCode's, OpenClaw's for its gateway's approvals, and
-    /// DeepSeek Harness's for its approvals and questions.
-    var pluginWaitsForAnswers: Bool { self == .opencode || self == .openclaw || self == .deepseek }
+    /// DeepSeek Harness's and Command Code's for their approvals and questions.
+    var pluginWaitsForAnswers: Bool { self == .opencode || self == .openclaw || self == .deepseek || self == .commandcode }
 }
 
 /// What Open came to: the session's terminal in front, nothing found, or a

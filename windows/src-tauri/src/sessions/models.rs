@@ -899,6 +899,7 @@ pub struct SessionCounts {
     pub working_amp: i64,
     pub working_deepseek: i64,
     pub working_codebuddy: i64,
+    pub working_commandcode: i64,
     pub working_minimax: i64,
     pub working_cline: i64,
     pub working_kimi: i64,
@@ -947,6 +948,7 @@ impl SessionCounts {
                     Provider::Amp => counts.working_amp += 1,
                     Provider::Deepseek => counts.working_deepseek += 1,
                     Provider::Codebuddy => counts.working_codebuddy += 1,
+                    Provider::Commandcode => counts.working_commandcode += 1,
                     Provider::Minimax => counts.working_minimax += 1,
                     Provider::Custom => counts.working_custom += 1,
                     Provider::Claude => {}
@@ -1037,6 +1039,11 @@ pub enum Provider {
     /// holds and answers; its questions and plans take keys in its terminal
     /// (#319).
     Codebuddy,
+    /// Command Code (`cmd`, `commandcode`), heard through a mod of the
+    /// island's own in its mods folder, which every session loads; it holds
+    /// its approvals and questions for the island before Command Code asks in
+    /// its own dialog, and sends replies (#324).
+    Commandcode,
     /// MiniMax Code CLI (`mcode`), heard through hooks in MiniMax's
     /// `hooks.json`, whose permission hook the island holds for a few seconds
     /// and answers; its own dialogs take keys in its terminal (#320).

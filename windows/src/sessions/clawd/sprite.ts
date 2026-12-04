@@ -986,6 +986,12 @@ const LEGS: Readonly<Record<Character, readonly (readonly [number, boolean])[]>>
     [8, false],
     [9, false],
   ],
+  commandcode: [
+    [3, true],
+    [4, true],
+    [8, false],
+    [9, false],
+  ],
   minimax: [
     [3, true],
     [4, true],
@@ -1267,6 +1273,19 @@ export const CODEBUDDY_BODY = [
   "..ccccccccc..",
 ];
 
+/** Command Code's figure: the rounded key of its mark, the loops of its ⌘
+ * at the upper corners (NotchClawdSprite.commandcodeBody). */
+export const COMMANDCODE_BODY = [
+  ".CCCCCCCCCCC.",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  ".cCCCCCCCCCc.",
+  "..ccccccccc..",
+];
+
 export const QWEN_BODY = [
   "...CCCCCCC...",
   "..CCCCCCCCC..",
@@ -1420,6 +1439,12 @@ function compose(
     put(s(1, -2, ["C.", "CC"]));
     put(s(10, -2, [".C", "CC"]));
     put(s(0, 0, CODEBUDDY_BODY));
+    ARM_STAMPS[p.arms].forEach((stamp) => put(stamp));
+  } else if (character === "commandcode") {
+    // The ⌘'s upper loops go first, so a hat covers them; its lower ones are Clawd's arms.
+    put(s(-1, -2, ["AA.", "A.A"]));
+    put(s(11, -2, [".AA", "A.A"]));
+    put(s(0, 0, COMMANDCODE_BODY));
     ARM_STAMPS[p.arms].forEach((stamp) => put(stamp));
   } else if (character === "minimax") {
     // The wave goes first, so a hat covers it.

@@ -63,6 +63,8 @@ export const AMP_TINT = "#F56B54";
 export const DEEPSEEK_TINT = "#4D6BFE";
 /** CodeBuddy's teal, the one its mark's square starts from: deeper and bluer than Cline's sea green. */
 export const CODEBUDDY_TINT = "#33B3A8";
+/** Command Code's white, the one its black key turns on the dark island: warmer than a tool's grey. */
+export const COMMANDCODE_TINT = "#EDEDED";
 /** MiniMax Code CLI's raspberry, the one its mark starts from: redder than ZCode's orchid, bluer than OpenClaw's red. */
 export const MINIMAX_TINT = "#ED3380";
 
@@ -91,6 +93,7 @@ const PROVIDER_TINTS: Readonly<Record<Provider, string>> = {
   amp: AMP_TINT,
   deepseek: DEEPSEEK_TINT,
   codebuddy: CODEBUDDY_TINT,
+  commandcode: COMMANDCODE_TINT,
   minimax: MINIMAX_TINT,
   // A tool added by hand has no color of its own (#236).
   custom: CURSOR_TINT,

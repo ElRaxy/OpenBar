@@ -85,6 +85,8 @@ export interface SessionPrefs extends SessionSoundPrefs {
   agentDeepseek: boolean;
   /** CodeBuddy's sessions (#319). */
   agentCodebuddy: boolean;
+  /** Command Code's sessions (#324). */
+  agentCommandcode: boolean;
   /** MiniMax Code CLI's sessions (#320). */
   agentMinimax: boolean;
   /** The Claude app's Code tab sessions in the list (#246). */
@@ -226,6 +228,7 @@ export const DEFAULT_SESSION_PREFS: SessionPrefs = {
   agentAmp: true,
   agentDeepseek: true,
   agentCodebuddy: true,
+  agentCommandcode: true,
   agentMinimax: true,
   claudeDesktop: true,
   claudeCowork: false,
