@@ -248,6 +248,8 @@ export type Provider =
   | "deepseek"
   /** Tencent's CodeBuddy (codebuddy and the CodeBuddy IDE's agent), heard through hooks in its settings, whose permission hook the island holds; its questions and plans take keys in its terminal (#319). */
   | "codebuddy"
+  /** Xiaomi's MiMo Code (mimo) and the Xiaomi MiMo app, whose engine it is, heard through a plugin of the island's own in its plugins folder, as OpenCode's; it answers its permissions and questions, racing MiMo's own dialog, and takes replies (#322). */
+  | "mimo"
   /** A tool with Claude Code style hooks added on the Hooks page (#236): never one of the named agents. */
   | "custom";
 
@@ -277,6 +279,7 @@ export const PROVIDERS: readonly Provider[] = [
   "amp",
   "deepseek",
   "codebuddy",
+  "mimo",
 ];
 
 /** The agents that report through the island's hooks or plugin
@@ -304,6 +307,7 @@ export const HOOK_AGENTS = [
   "amp",
   "deepseek",
   "codebuddy",
+  "mimo",
 ] as const;
 export type HookAgent = (typeof HOOK_AGENTS)[number];
 
@@ -333,6 +337,7 @@ export const SHORT_NAMES: Readonly<Record<Provider, string>> = {
   amp: "Amp",
   deepseek: "DeepSeek",
   codebuddy: "CodeBuddy",
+  mimo: "MiMo",
   custom: "Other tool",
 };
 
@@ -389,6 +394,7 @@ export const PROVIDER_NAMES: Readonly<Record<Provider, string>> = {
   amp: "Amp",
   deepseek: "DeepSeek Harness",
   codebuddy: "CodeBuddy",
+  mimo: "MiMo Code",
   custom: "Other tool",
 };
 
@@ -561,6 +567,7 @@ export interface Counts {
   workingAmp?: number;
   workingDeepseek?: number;
   workingCodebuddy?: number;
+  workingMimo?: number;
   /** Of `working`, the tools added on the Hooks page (#236). */
   workingCustom?: number;
   waiting: number;
@@ -658,6 +665,7 @@ export function workingOf(counts: Counts, provider: Provider): number {
     amp: counts.workingAmp ?? 0,
     deepseek: counts.workingDeepseek ?? 0,
     codebuddy: counts.workingCodebuddy ?? 0,
+    mimo: counts.workingMimo ?? 0,
     custom: counts.workingCustom ?? 0,
   };
   if (provider === "claude") {

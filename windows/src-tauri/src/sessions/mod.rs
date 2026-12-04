@@ -33,6 +33,7 @@ pub mod hook_message;
 pub mod inspection;
 pub mod kimi;
 pub mod kiro;
+pub mod mimo;
 pub mod models;
 pub mod openclaw;
 pub mod plan_modes;

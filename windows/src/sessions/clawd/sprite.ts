@@ -986,6 +986,12 @@ const LEGS: Readonly<Record<Character, readonly (readonly [number, boolean])[]>>
     [8, false],
     [9, false],
   ],
+  mimo: [
+    [3, true],
+    [4, true],
+    [8, false],
+    [9, false],
+  ],
 };
 
 // MARK: The other agents' figures (NotchClawdSprite.swift)
@@ -1248,6 +1254,19 @@ export const CODEBUDDY_BODY = [
   "..ccccccccc..",
 ];
 
+/** MiMo Code's figure: the M its mark starts with, a tile whose top dips to a
+ * point in the middle (NotchClawdSprite.mimoBody). */
+export const MIMO_BODY = [
+  "CC.........CC",
+  "CCC.......CCC",
+  "CCCC.....CCCC",
+  "CCCCC...CCCCC",
+  "CCCCCC.CCCCCC",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  ".ccccccccccc.",
+];
+
 export const QWEN_BODY = [
   "...CCCCCCC...",
   "..CCCCCCCCC..",
@@ -1401,6 +1420,9 @@ function compose(
     put(s(1, -2, ["C.", "CC"]));
     put(s(10, -2, [".C", "CC"]));
     put(s(0, 0, CODEBUDDY_BODY));
+    ARM_STAMPS[p.arms].forEach((stamp) => put(stamp));
+  } else if (character === "mimo") {
+    put(s(0, 0, MIMO_BODY));
     ARM_STAMPS[p.arms].forEach((stamp) => put(stamp));
   } else {
     put(s(0, 0, BODY_ROWS));

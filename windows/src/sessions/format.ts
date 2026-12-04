@@ -63,6 +63,8 @@ export const AMP_TINT = "#F56B54";
 export const DEEPSEEK_TINT = "#4D6BFE";
 /** CodeBuddy's teal, the one its mark's square starts from: deeper and bluer than Cline's sea green. */
 export const CODEBUDDY_TINT = "#33B3A8";
+/** MiMo Code's apricot: the orange of its wordmark, lifted lighter than Droid's tangerine and Amp's coral. */
+export const MIMO_TINT = "#FF9E5C";
 
 const PROVIDER_TINTS: Readonly<Record<Provider, string>> = {
   claude: CLAUDE_TINT,
@@ -89,6 +91,7 @@ const PROVIDER_TINTS: Readonly<Record<Provider, string>> = {
   amp: AMP_TINT,
   deepseek: DEEPSEEK_TINT,
   codebuddy: CODEBUDDY_TINT,
+  mimo: MIMO_TINT,
   // A tool added by hand has no color of its own (#236).
   custom: CURSOR_TINT,
 };

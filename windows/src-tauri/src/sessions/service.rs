@@ -1724,7 +1724,7 @@ impl Service {
                     let kind = host
                         .map(|l| host_kind(&l.host))
                         .unwrap_or(HostKind::Unknown);
-                    // OpenCode, Pi, OpenClaw, Amp and DeepSeek Harness take replies through
+                    // OpenCode, Pi, OpenClaw, Amp, DeepSeek Harness and MiMo Code take replies through
                     // their plugin; Cursor's and Antigravity's apps keep their own chat, so
                     // only `cursor-agent` and `agy` in a terminal take one.
                     let accepts = match entry.provider {
@@ -1732,7 +1732,8 @@ impl Service {
                         | models::Provider::Pi
                         | models::Provider::Openclaw
                         | models::Provider::Amp
-                        | models::Provider::Deepseek => true,
+                        | models::Provider::Deepseek
+                        | models::Provider::Mimo => true,
                         // Cline's extension takes a reply only in its own panel;
                         // a session its hub runs takes one through the hub (#241).
                         models::Provider::Cline
@@ -2734,7 +2735,8 @@ impl Service {
                 let kiro = provider == Some(models::Provider::Kiro);
                 let codebuddy = provider == Some(models::Provider::Codebuddy);
                 let deepseek = provider == Some(models::Provider::Deepseek);
-                if vibe || zcode || deepseek {
+                let mimo = provider == Some(models::Provider::Mimo);
+                if vibe || zcode || deepseek || mimo {
                     // A question is answered or skipped, never allowed; answers go only to a question.
                     let asks = p.asks_questions();
                     match &decision {
@@ -2759,6 +2761,8 @@ impl Service {
                     hook_agents::vibe_reply(&decision, &questions())
                 } else if deepseek {
                     super::deepseek::reply(&decision, &questions())
+                } else if mimo {
+                    super::mimo::reply(&decision, &questions())
                 } else if zcode {
                     let input = inner
                         .agent_pending
