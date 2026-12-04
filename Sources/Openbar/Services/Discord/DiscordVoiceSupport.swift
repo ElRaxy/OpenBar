@@ -72,6 +72,26 @@ enum DiscordVoiceSupport {
         return max(left, right) + NotchTimerSupport.stripCameraGap
     }
 
+    /// On a side edge the marks stand one above the other down the strip,
+    /// then the dot, each in the slot a side notice gives them (the
+    /// headphones draw wider than their size) and never wider than the
+    /// strip's room inside the outline.
+    static let sideMarkLength: CGFloat = 18
+
+    static func sideMarkSlot(inner: CGFloat) -> CGFloat {
+        max(0, min(sideMarkLength, inner.isFinite ? inner : 0))
+    }
+
+    /// The symbol's size in its slot: 14 in a full one, as a side notice draws them.
+    static func sideMarkSize(slot: CGFloat) -> CGFloat { max(0, slot - 4) }
+
+    /// What the upright strip stacks: the headphones' slot is kept while only
+    /// the microphone is muted, so deafening never resizes the island.
+    static func sideLengths(inner: CGFloat) -> [CGFloat] {
+        let slot = sideMarkSlot(inner: inner)
+        return [slot, slot, min(dotSide, slot)]
+    }
+
     static func isEnabled(in defaults: UserDefaults = .standard) -> Bool {
         NotchSupport.routes(.voiceChat, in: defaults)
     }

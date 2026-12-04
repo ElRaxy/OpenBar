@@ -94,6 +94,7 @@ enum NotchSideContent {
             } ?? "00:00"
             return [dot, NotchSideLayout.readingLength(text, size: frame.text)]
         case .agents: return [markLength, reading * 2]
+        case .voiceChat: return DiscordVoiceSupport.sideLengths(inner: frame.inner)
         case .some: return [markLength, reading]
         case nil:
             switch idle {
@@ -229,7 +230,7 @@ struct NotchSideStrip: View {
     var body: some View {
         let geometry = service.geometry
         let frame = NotchSideLayout.frame(length: size.height, depth: size.width, geometry: geometry, scale: geometry.scale)
-        Button { if !service.sideDragMoved { service.openActivity(activity.module) } } label: {
+        let button = Button { if !service.sideDragMoved { service.openActivity(activity.module) } } label: {
             NotchSideStack(size: size, frame: frame) {
                 switch activity {
                 case .sessions: NotchSideSessions(geometry: geometry, frame: frame)
@@ -237,6 +238,7 @@ struct NotchSideStrip: View {
                 case .timer: NotchSideTimer(frame: frame)
                 case .calendar: NotchSideCalendar(frame: frame)
                 case .agents: NotchSideAgents(frame: frame)
+                case .voiceChat: NotchSideVoice(frame: frame)
                 default: NotchSideGeneric(activity: activity, frame: frame)
                 }
             }
@@ -244,7 +246,13 @@ struct NotchSideStrip: View {
         }
         .buttonStyle(.plain)
         .modifier(NotchSideDrag(service: service))
-        .accessibilityLabel(activity.module.title(L10n.shared.language))
+        // The microphone's strip reads as it does at the top, not as
+        // Controls, the page it opens.
+        if activity == .voiceChat {
+            button.modifier(NotchSideVoiceAccessibility())
+        } else {
+            button.accessibilityLabel(activity.module.title(L10n.shared.language))
+        }
     }
 }
 
@@ -414,6 +422,61 @@ struct NotchSideAgents: View {
     }
 }
 
+/// A muted microphone standing on a side edge: the crossed-out headphones
+/// when deafened, the microphone below them and the red dot that says it
+/// stays muted, red as at the top.
+struct NotchSideVoice: View {
+    let frame: NotchSideLayout.Frame
+    @ObservedObject private var voice = DiscordVoiceService.shared
+
+    var body: some View {
+        let reading = DiscordVoiceSupport.reading(voice.snapshot)
+        // Unmuting clears the marks before the strip has left.
+        NotchStripHold(reading, shows: reading.active) { NotchSideVoiceMarks(reading: $0, frame: frame) }
+    }
+}
+
+struct NotchSideVoiceMarks: View {
+    let reading: VoiceChatReading
+    let frame: NotchSideLayout.Frame
+
+    var body: some View {
+        let slot = DiscordVoiceSupport.sideMarkSlot(inner: frame.inner)
+        let dot = min(DiscordVoiceSupport.dotSide, slot)
+        // The headphones' place stays while only the microphone is muted, so
+        // deafening neither moves the microphone and dot nor resizes the strip.
+        if !reading.deafened { Color.clear.frame(width: slot, height: slot) }
+        NotchVoiceMarks(reading: reading, size: DiscordVoiceSupport.sideMarkSize(slot: slot), spacing: frame.gap,
+                        slot: slot, axis: .vertical)
+        Circle()
+            .fill(NotchVoiceMarks.mutedTint)
+            .frame(width: dot, height: dot)
+            .shadow(color: NotchVoiceMarks.mutedTint.opacity(0.35), radius: 4)
+            .accessibilityHidden(true)
+    }
+}
+
+/// What VoiceOver reads on the microphone's side strip, as at the top: the
+/// reading the marks show, held while the strip leaves after an unmute.
+private struct NotchSideVoiceAccessibility: ViewModifier {
+    @ObservedObject private var voice = DiscordVoiceService.shared
+    @ObservedObject private var l10n = L10n.shared
+    @State private var held: VoiceChatReading?
+
+    func body(content: Content) -> some View {
+        let reading = DiscordVoiceSupport.reading(voice.snapshot)
+        let shown = reading.active ? reading : held ?? reading
+        let strings = FeatureStrings.notchVoice(l10n.language)
+        content
+            .accessibilityLabel(strings.title)
+            .accessibilityValue(strings.status(shown))
+            .accessibilityHint(FeatureStrings.notch(l10n.language).open)
+            .accessibilityIdentifier("notch.voiceChat")
+            .onAppear { if reading.active { held = reading } }
+            .onChange(of: reading) { _, next in if next.active { held = next } }
+    }
+}
+
 /// An activity without a side layout of its own: its symbol, centred.
 struct NotchSideGeneric: View {
     let activity: NotchCompactActivity
@@ -491,7 +554,7 @@ struct NotchSidePicker: View {
 
     /// The names the choices read, in their order.
     static func titles(_ activities: [NotchCompactActivity], language: AppLanguage) -> [String] {
-        activities.map { $0.module.title(language) }
+        activities.map { $0.title(language) }
     }
 
     var body: some View {
@@ -508,10 +571,10 @@ struct NotchSidePicker: View {
                 ForEach(activities, id: \.self) { choice in
                     Button { service.selectCompactActivity(choice) } label: {
                         HStack(spacing: NotchSidePickerLayout.symbolGap) {
-                            SymbolImage(choice.module.symbol)
+                            SymbolImage(choice.symbol)
                                 .font(.system(size: 12, weight: .medium))
                                 .frame(width: NotchSidePickerLayout.symbolBox)
-                            Text(choice.module.title(l10n.language))
+                            Text(choice.title(l10n.language))
                                 .font(Font(NotchSidePickerLayout.font))
                                 .lineLimit(1)
                                 .truncationMode(.tail)

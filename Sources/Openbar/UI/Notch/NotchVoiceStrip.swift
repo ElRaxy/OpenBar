@@ -4,7 +4,8 @@
 import AppKit
 import SwiftUI
 
-/// The microphone's marks: crossed-out headphones beside it when deafened,
+/// The microphone's marks: crossed-out headphones beside it (above it on a
+/// side edge's upright strip) when deafened,
 /// red while muted and green when it opens again.
 struct NotchVoiceMarks: View {
     let reading: VoiceChatReading
@@ -12,6 +13,8 @@ struct NotchVoiceMarks: View {
     let spacing: CGFloat
     /// Each mark's slot, so a notice measures the marks as they are drawn.
     var slot: CGFloat? = nil
+    /// Side by side at the top; one above the other down a side edge's strip.
+    var axis: Axis = .horizontal
 
     static let mutedTint = Color(nsColor: .systemRed)
     static let openTint = Color(nsColor: .systemGreen)
@@ -22,7 +25,7 @@ struct NotchVoiceMarks: View {
 
     var body: some View {
         // A new reading is drawn anew, so each change pops in again.
-        Marks(reading: reading, size: size, spacing: spacing, slot: slot)
+        Marks(reading: reading, size: size, spacing: spacing, slot: slot, axis: axis)
             .id(reading)
             .accessibilityHidden(true)
     }
@@ -32,11 +35,13 @@ struct NotchVoiceMarks: View {
         let size: CGFloat
         let spacing: CGFloat
         let slot: CGFloat?
+        let axis: Axis
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @State private var appeared = false
 
         var body: some View {
-            HStack(spacing: spacing) {
+            let layout = axis == .vertical ? AnyLayout(VStackLayout(spacing: spacing)) : AnyLayout(HStackLayout(spacing: spacing))
+            layout {
                 if reading.deafened { mark(DiscordVoiceSupport.deafenedMark) }
                 mark(reading.muted ? DiscordVoiceSupport.mutedSymbol : DiscordVoiceSupport.openSymbol)
             }
@@ -53,7 +58,7 @@ struct NotchVoiceMarks: View {
         private func mark(_ name: String) -> some View {
             Image(systemName: name)
                 .font(.system(size: size, weight: .medium))
-                .frame(width: slot)
+                .frame(width: slot, height: axis == .vertical ? slot : nil)
         }
     }
 }

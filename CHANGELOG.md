@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - The Mac app could freeze, with the island no longer answering clicks, when a session's last reply had a code block, quote, table or rule in it. The last reply's six-line preview in a session's details now shows them without their boxes; the conversation keeps them.
+- Mac: on a left or right edge, a muted microphone shows in the upright strip as it does at the top: the crossed-out microphone, the crossed-out headphones above it when deafened in Discord, and the red dot, in red and sized to fit the strip, which keeps its size either way. The strip showed the Controls icon instead, whatever the state, and the activity chooser beside it called the microphone Controls.
 
 ## [3.12.0] - 2026-12-03
 

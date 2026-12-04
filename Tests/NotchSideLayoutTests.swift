@@ -19,6 +19,7 @@ enum NotchSideLayoutTests {
         pickerContracts(suite)
         lengthContracts(suite)
         readingContracts(suite)
+        voiceContracts(suite)
         noticeContracts(suite)
         quickAccessContracts(suite)
     }
@@ -206,6 +207,43 @@ enum NotchSideLayoutTests {
             let wide = NotchSideLayout.stripSize(content: 10, geometry: geometry(.left, silhouette: .capsule,
                                                                                  capsuleFit: NotchCapsuleFit(width: 40, height: 0, drop: 0)))
             suite.expect(wide.height > narrow.height, "Capsule fit's width does the same")
+        }
+    }
+
+    private static func voiceContracts(_ suite: TestSuite) {
+        suite.run("A muted microphone stands upright inside a side strip, the same size muted or deafened") {
+            suite.expect(DiscordVoiceSupport.sideLengths(inner: 30) == [18, 18, 5]
+                         && DiscordVoiceSupport.sideMarkSize(slot: 18) == 14,
+                         "headphones, microphone and dot in a roomy strip, the marks as a side notice draws them")
+            suite.expect(DiscordVoiceSupport.sideLengths(inner: 10) == [10, 10, 5]
+                         && DiscordVoiceSupport.sideLengths(inner: 3) == [3, 3, 3]
+                         && DiscordVoiceSupport.sideLengths(inner: 0) == [0, 0, 0]
+                         && DiscordVoiceSupport.sideLengths(inner: -4) == [0, 0, 0]
+                         && DiscordVoiceSupport.sideLengths(inner: .nan) == [0, 0, 0]
+                         && DiscordVoiceSupport.sideMarkSize(slot: 3) == 0,
+                         "a narrower room shrinks the marks and the dot instead of overflowing it")
+            for edge in [NotchEdge.left, .right] {
+                for silhouette in [NotchSilhouette.notch, .capsule] {
+                    for scale in [1.0, 1.25, 1.5, 2, 2.5, 3, 4, 5] as [CGFloat] {
+                        for height in [20.0, 24, 40, 64] {
+                            for (roundness, fit) in [(0.0, NotchCapsuleFit(width: -40, height: -4, drop: 0)), (100, .zero),
+                                                     (200, NotchCapsuleFit(width: 40, height: 4, drop: 20))] {
+                                let g = geometry(edge, silhouette: silhouette, scale: scale,
+                                                 shapeFit: NotchShapeFit(height: height, roundness: roundness),
+                                                 capsuleFit: fit)
+                                let lengths = DiscordVoiceSupport.sideLengths(inner: NotchSideLayout.frame(geometry: g).inner)
+                                let size = NotchSideLayout.stackSize(lengths, geometry: g)
+                                let frame = NotchSideLayout.frame(length: size.height, depth: size.width, geometry: g, scale: scale)
+                                let label = "\(edge) \(silhouette) \(scale)x height \(height) roundness \(roundness)"
+                                suite.expect(lengths[0] > 0 && lengths.allSatisfy { $0 <= frame.inner },
+                                             "\(label): every mark fits across the strip")
+                                suite.expect(NotchSideLayout.stackLength(lengths, gap: frame.gap) + frame.end * 2 <= size.height + 0.5,
+                                             "\(label): headphones, microphone and dot fit along it, clear of its ends")
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
