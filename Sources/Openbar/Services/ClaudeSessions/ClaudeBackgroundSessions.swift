@@ -1019,6 +1019,7 @@ enum AgentCLI {
         // `commandcode`, never `cmd`: Windows has a `cmd` of its own.
         case .commandcode: return "commandcode"
         case .minimax: return "mcode"
+        case .mimo: return "mimo"
         case .ohmypi: return "omp"
         case .claude, .codex, .custom: return nil
         }
@@ -1041,14 +1042,18 @@ enum AgentCLI {
                        isExecutable: (String) -> Bool = FileManager.default.isExecutableFile(atPath:)) -> String? {
         guard let command = command(provider) else { return nil }
         let onPath = (path ?? "").split(separator: ":").map { "\($0)/\(command)" }
-        let usual = [".local/bin", ".npm-global/bin", ".bun/bin", ".volta/bin", ".opencode/bin", ".cursor/bin", ".grok/bin", ".kimi-code/bin", ".amp/bin", ".minimax-code/bin"]
+        let usual = [".local/bin", ".npm-global/bin", ".bun/bin", ".volta/bin", ".opencode/bin", ".cursor/bin", ".grok/bin", ".kimi-code/bin", ".amp/bin", ".minimax-code/bin",
+                     ".mimocode/bin"]
             .map { home.appending(path: "\($0)/\(command)").path }
             + ["/opt/homebrew/bin/\(command)", "/usr/local/bin/\(command)"]
-        return (onPath + usual).first(where: isExecutable)
+        let found = (onPath + usual).filter(isExecutable)
+        // Other tools are called `mimo` too: MiMo Code's own comes first where one is found.
+        if provider == .mimo, let own = found.first(where: { AgentMiMo.isMiMo($0, home: home) }) { return own }
+        return found.first
     }
 
     /// The arguments that open the agent's terminal UI with a first prompt
-    /// already sent: `gemini -i`, `copilot -i`, `agy -i`, `qwen -i`, `opencode --prompt`,
+    /// already sent: `gemini -i`, `copilot -i`, `agy -i`, `qwen -i`, `opencode --prompt`, `mimo --prompt`,
     /// `devin --`, `grok --`, `droid --`, `codebuddy --`, `mcode --`, `kiro-cli chat`, `openclaw tui --message`, `goose run -s -t`, and `cursor-agent`, `pi` and
     /// `vibe` take it as it is. OpenClaw's terminal UI is `openclaw tui` even without one.
     static func startArguments(_ provider: ClaudeSessionProvider, prompt: String?) -> [String] {
@@ -1061,7 +1066,7 @@ enum AgentCLI {
         }
         switch provider {
         case .gemini, .copilot, .antigravity, .qwen: return ["-i", prompt]
-        case .opencode: return ["--prompt", prompt]
+        case .opencode, .mimo: return ["--prompt", prompt]
         case .cursor, .pi, .vibe: return [prompt]
         // After `--` a prompt that starts like one of Droid's commands is still a prompt.
         case .devin, .grok, .droid, .codebuddy, .minimax: return ["--", prompt]

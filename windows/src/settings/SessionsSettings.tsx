@@ -445,6 +445,7 @@ const AGENT_PREF = {
   codebuddy: "agentCodebuddy",
   commandcode: "agentCommandcode",
   minimax: "agentMinimax",
+  mimo: "agentMimo",
   ohmypi: "agentOhmypi",
 } as const satisfies Record<HookAgent, keyof SessionPrefs>;
 

@@ -89,6 +89,8 @@ export interface SessionPrefs extends SessionSoundPrefs {
   agentCommandcode: boolean;
   /** MiniMax Code CLI's sessions (#320). */
   agentMinimax: boolean;
+  /** MiMo Code's and the Xiaomi MiMo app's sessions (#322). */
+  agentMimo: boolean;
   /** Oh My Pi's sessions (#323). */
   agentOhmypi: boolean;
   /** The Claude app's Code tab sessions in the list (#246). */
@@ -232,6 +234,7 @@ export const DEFAULT_SESSION_PREFS: SessionPrefs = {
   agentCodebuddy: true,
   agentCommandcode: true,
   agentMinimax: true,
+  agentMimo: true,
   agentOhmypi: true,
   claudeDesktop: true,
   claudeCowork: false,

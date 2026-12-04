@@ -4,14 +4,14 @@
 import SwiftUI
 
 /// The makers' own marks of Gemini CLI, GitHub Copilot, OpenCode, Cursor,
-/// Pi, Mistral Vibe, Devin CLI, Google Antigravity, Grok CLI, ZCode, Hermes, Qwen Code, Factory Droid, Cline, Kimi Code, Kiro CLI, OpenClaw, Goose, Aider, Amp, DeepSeek, CodeBuddy, Command Code, MiniMax Code CLI and Oh My Pi, drawn by the app from
+/// Pi, Mistral Vibe, Devin CLI, Google Antigravity, Grok CLI, ZCode, Hermes, Qwen Code, Factory Droid, Cline, Kimi Code, Kiro CLI, OpenClaw, Goose, Aider, Amp, DeepSeek, CodeBuddy, Command Code, MiniMax Code CLI, MiMo Code and Oh My Pi, drawn by the app from
 /// the same paths the Windows island uses, so a session reads as its
 /// agent's whether that agent's app is on the Mac or not. Paths from
 /// @lobehub/icons-static-svg (MIT), Pi's colors from pi.dev's own logo; the
 /// marks belong to Google, GitHub, OpenCode, Anysphere, Earendil, Mistral AI,
-/// Cognition, xAI, Z.ai, Nous Research, Alibaba, Factory, Cline Bot, Moonshot AI, OpenClaw, Block, Aider AI, Sourcegraph, DeepSeek, Tencent and Langbase and only name whose session it is; ZCode's comes from
+/// Cognition, xAI, Z.ai, Nous Research, Alibaba, Factory, Cline Bot, Moonshot AI, OpenClaw, Block, Aider AI, Sourcegraph, DeepSeek, Tencent, Langbase and Xiaomi and only name whose session it is; ZCode's comes from
 /// its own open-source app (zai-org/ZCode, Apache-2.0), Factory's from its site's icon
-/// (factory.com/icon.svg), Kimi Code's from its repository (MoonshotAI/kimi-code, MIT), Aider's pixel "a" redrawn from its site's icon (Aider-AI/aider, Apache-2.0), Command Code's from its site's pinned-tab icon (commandcode.ai), Oh My Pi's π from its site's icon (omp.sh, can1357/oh-my-pi, MIT). Gemini CLI's and Oh My Pi's keep their
+/// (factory.com/icon.svg), MiMo's from the Xiaomi MiMo app's own icon source (its two M, its i and its o), Kimi Code's from its repository (MoonshotAI/kimi-code, MIT), Aider's pixel "a" redrawn from its site's icon (Aider-AI/aider, Apache-2.0), Command Code's from its site's pinned-tab icon (commandcode.ai), Oh My Pi's π from its site's icon (omp.sh, can1357/oh-my-pi, MIT). Gemini CLI's and Oh My Pi's keep their
 /// gradient, Antigravity's arch Google's four colors across it, and Pi's,
 /// Mistral's and Devin's their colors, Qwen's and Kimi's their blue lifted for the dark
 /// island; the other three are one color, as
@@ -147,6 +147,10 @@ enum NotchHookAgentMarkPaths {
     /// MiniMax's mark (@lobehub/icons-static-svg 1.107.0, minimax-color):
     /// its two waves, from MiniMax's magenta on the left to its orange.
     static let minimax = "M16.278 2c1.156 0 2.093.927 2.093 2.07v12.501a.74.74 0 00.744.709.74.74 0 00.743-.709V9.099a2.06 2.06 0 012.071-2.049A2.06 2.06 0 0124 9.1v6.561a.649.649 0 01-.652.645.649.649 0 01-.653-.645V9.1a.762.762 0 00-.766-.758.762.762 0 00-.766.758v7.472a2.037 2.037 0 01-2.048 2.026 2.037 2.037 0 01-2.048-2.026v-12.5a.785.785 0 00-.788-.753.785.785 0 00-.789.752l-.001 15.904A2.037 2.037 0 0113.441 22a2.037 2.037 0 01-2.048-2.026V18.04c0-.356.292-.645.652-.645.36 0 .652.289.652.645v1.934c0 .263.142.506.372.638.23.131.514.131.744 0a.734.734 0 00.372-.638V4.07c0-1.143.937-2.07 2.093-2.07zm-5.674 0c1.156 0 2.093.927 2.093 2.07v11.523a.648.648 0 01-.652.645.648.648 0 01-.652-.645V4.07a.785.785 0 00-.789-.78.785.785 0 00-.789.78v14.013a2.06 2.06 0 01-2.07 2.048 2.06 2.06 0 01-2.071-2.048V9.1a.762.762 0 00-.766-.758.762.762 0 00-.766.758v3.8a2.06 2.06 0 01-2.071 2.049A2.06 2.06 0 010 12.9v-1.378c0-.357.292-.646.652-.646.36 0 .653.29.653.646V12.9c0 .418.343.757.766.757s.766-.339.766-.757V9.099a2.06 2.06 0 012.07-2.048 2.06 2.06 0 012.071 2.048v8.984c0 .419.343.758.767.758.423 0 .766-.339.766-.758V4.07c0-1.143.937-2.07 2.093-2.07z"
+    /// MiMo's mark, from the Xiaomi MiMo app's icon source (icon-source.svg,
+    /// "two rounded M, a rounded vertical bar and a bottom-right circle"),
+    /// scaled from its 1024 canvas to fit 24.
+    static let mimo = "M10.728 9.735C10.728 9.976 10.533 10.171 10.292 10.171H0.936C0.695 10.171 0.5 9.976 0.5 9.735V1.573C0.5 1.191 0.956 0.994 1.234 1.255L5.316 5.089C5.483 5.246 5.744 5.246 5.912 5.089L9.994 1.255C10.272 0.994 10.728 1.191 10.728 1.573V9.735ZM10.728 22.526C10.728 22.766 10.533 22.961 10.292 22.961H0.936C0.695 22.961 0.5 22.766 0.5 22.526V14.364C0.5 13.982 0.956 13.785 1.234 14.046L5.316 17.879C5.483 18.037 5.744 18.037 5.912 17.879L9.994 14.046C10.272 13.785 10.728 13.982 10.728 14.364V22.526ZM16.608 1.038H21.254A0.436 0.436 0 0 1 21.689 1.474V9.75A0.436 0.436 0 0 1 21.254 10.185H16.608A0.436 0.436 0 0 1 16.172 9.75V1.474A0.436 0.436 0 0 1 16.608 1.038ZM14.357 18.39A4.571 4.571 0 1 0 23.5 18.39A4.571 4.571 0 1 0 14.357 18.39Z"
     static let amp = "M15.194 23.18L12.137 24L10.04 16.177L4.302 21.915L2.051 19.664L7.769 13.945L0 11.863L0.82 8.806L12.114 11.886L15.194 23.181Z"
         + "M19.612 18.762L16.555 19.582L13.991 10.009L4.419 7.445L5.238 4.388L16.533 7.467L19.613 18.762Z"
         + "M24 14.374L20.943 15.194L18.378 5.622L8.807 3.057L9.627 0L20.922 3.08L24 14.374Z"
@@ -249,6 +253,8 @@ enum NotchHookAgentMarkPaths {
                                                         (Color(red: 0xFE / 255, green: 0x60 / 255, blue: 0x3C / 255), 1)],
                                                        start: CGPoint(x: 0, y: 12), end: CGPoint(x: 24, y: 12))),
         ]),
+        // MiMo's tiles in the orange of MiMo Code's wordmark.
+        .mimo: Mark(layers: [Layer(path: path(mimo), fill: .solid(Color(red: 0xF8 / 255, green: 0x80 / 255, blue: 0x48 / 255)))]),
         .ohmypi: Mark(layers: [
             Layer(path: path(ohmypi), fill: .gradient([(Color(red: 0xF8 / 255, green: 0x4F / 255, blue: 0xCC / 255), 0),
                                                        (Color(red: 0x93 / 255, green: 0x62 / 255, blue: 0xF4 / 255), 0.5),

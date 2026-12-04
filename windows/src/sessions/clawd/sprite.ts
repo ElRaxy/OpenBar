@@ -998,6 +998,12 @@ const LEGS: Readonly<Record<Character, readonly (readonly [number, boolean])[]>>
     [8, false],
     [9, false],
   ],
+  mimo: [
+    [3, true],
+    [4, true],
+    [8, false],
+    [9, false],
+  ],
   // The π stands on the ends of its two legs.
   ohmypi: [
     [2, true],
@@ -1306,6 +1312,19 @@ export const COMMANDCODE_BODY = [
   "..ccccccccc..",
 ];
 
+/** MiMo Code's figure: the M its mark starts with, a tile whose top dips to a
+ * point in the middle (NotchClawdSprite.mimoBody). */
+export const MIMO_BODY = [
+  "CC.........CC",
+  "CCC.......CCC",
+  "CCCC.....CCCC",
+  "CCCCC...CCCCC",
+  "CCCCCC.CCCCCC",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  ".ccccccccccc.",
+];
+
 export const QWEN_BODY = [
   "...CCCCCCC...",
   "..CCCCCCCCC..",
@@ -1470,6 +1489,9 @@ function compose(
     // The wave goes first, so a hat covers it.
     put(s(2, -2, [".A...A...", "A.A.A.A.A"]));
     put(s(0, 0, MINIMAX_BODY));
+    ARM_STAMPS[p.arms].forEach((stamp) => put(stamp));
+  } else if (character === "mimo") {
+    put(s(0, 0, MIMO_BODY));
     ARM_STAMPS[p.arms].forEach((stamp) => put(stamp));
   } else if (character === "ohmypi") {
     put(s(0, 0, OHMYPI_BODY));

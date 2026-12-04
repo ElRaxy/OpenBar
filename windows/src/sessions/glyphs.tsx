@@ -495,6 +495,12 @@ export function CodebuddyMark({ size = 14, style, className, working }: MarkProp
   );
 }
 
+/** MiMo's mark, from the Xiaomi MiMo app's icon source (its two M, its i and its o),
+ * scaled to 24, in the orange of MiMo Code's wordmark (NotchHookAgentMarks.swift). */
+export const MIMO_PATH =
+  "M10.728 9.735C10.728 9.976 10.533 10.171 10.292 10.171H0.936C0.695 10.171 0.5 9.976 0.5 9.735V1.573C0.5 1.191 0.956 0.994 1.234 1.255L5.316 5.089C5.483 5.246 5.744 5.246 5.912 5.089L9.994 1.255C10.272 0.994 10.728 1.191 10.728 1.573V9.735ZM10.728 22.526C10.728 22.766 10.533 22.961 10.292 22.961H0.936C0.695 22.961 0.5 22.766 0.5 22.526V14.364C0.5 13.982 0.956 13.785 1.234 14.046L5.316 17.879C5.483 18.037 5.744 18.037 5.912 17.879L9.994 14.046C10.272 13.785 10.728 13.982 10.728 14.364V22.526ZM16.608 1.038H21.254A0.436 0.436 0 0 1 21.689 1.474V9.75A0.436 0.436 0 0 1 21.254 10.185H16.608A0.436 0.436 0 0 1 16.172 9.75V1.474A0.436 0.436 0 0 1 16.608 1.038ZM14.357 18.39A4.571 4.571 0 1 0 23.5 18.39A4.571 4.571 0 1 0 14.357 18.39Z";
+export const MimoMark = layeredMark([[MIMO_PATH, "#F88048"]]);
+
 /** How much larger than a symbol each mark draws to look the same size: the
  * spark's thin rays need more of the box than the cloud (AgentProvider.markScale). */
 export const MARK_SCALE: Readonly<Record<Provider, number>> = {
@@ -524,6 +530,7 @@ export const MARK_SCALE: Readonly<Record<Provider, number>> = {
   codebuddy: 1.1,
   commandcode: 1.02,
   minimax: 1.1,
+  mimo: 1.05,
   ohmypi: 1.05,
   custom: 1.15,
 };
@@ -555,6 +562,7 @@ const MARKS: Readonly<Record<Provider, (props: MarkProps) => ReturnType<typeof C
   codebuddy: CodebuddyMark,
   commandcode: CommandcodeMark,
   minimax: MinimaxMark,
+  mimo: MimoMark,
   ohmypi: OhmypiMark,
   custom: CustomMark,
 };

@@ -499,6 +499,8 @@ extension ClaudeSessionProvider {
     /// its black key turns on the dark island, warmer than a tool's grey.
     /// MiniMax Code CLI the raspberry its mark starts from, redder than
     /// ZCode's orchid and bluer than OpenClaw's red.
+    /// MiMo Code the orange of its wordmark, lifted to an apricot lighter
+    /// than Droid's tangerine and Amp's coral.
     /// Oh My Pi the pink its π starts from, lifted for the dark island and
     /// pinker than Pi's coral.
     var tint: Color {
@@ -525,6 +527,7 @@ extension ClaudeSessionProvider {
         case .codebuddy: return Color(red: 0.20, green: 0.70, blue: 0.66)
         case .commandcode: return Color(red: 0.93, green: 0.93, blue: 0.93)
         case .minimax: return Color(red: 0.93, green: 0.20, blue: 0.50)
+        case .mimo: return Color(red: 1.0, green: 0.62, blue: 0.36)
         case .ohmypi: return Color(red: 0.97, green: 0.42, blue: 0.84)
         default: return Color(red: 0.80, green: 0.82, blue: 0.90)
         }

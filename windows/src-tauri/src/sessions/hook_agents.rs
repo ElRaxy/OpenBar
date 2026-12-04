@@ -40,7 +40,7 @@ const TIMELINE_LENGTH: usize = 12;
 const CHAT_LENGTH: usize = 40;
 
 impl Provider {
-    pub const HOOK_AGENTS: [Provider; 25] = [
+    pub const HOOK_AGENTS: [Provider; 26] = [
         Provider::Gemini,
         Provider::Copilot,
         Provider::Opencode,
@@ -65,6 +65,7 @@ impl Provider {
         Provider::Codebuddy,
         Provider::Commandcode,
         Provider::Minimax,
+        Provider::Mimo,
         Provider::Ohmypi,
     ];
 
@@ -72,7 +73,7 @@ impl Provider {
     /// Goose are read from their own session stores instead, and Aider from
     /// its process, terminal and chat history: they get nothing (#241, #313,
     /// #314).
-    pub const INSTALLED_AGENTS: [Provider; 22] = [
+    pub const INSTALLED_AGENTS: [Provider; 23] = [
         Provider::Gemini,
         Provider::Copilot,
         Provider::Opencode,
@@ -94,6 +95,7 @@ impl Provider {
         Provider::Codebuddy,
         Provider::Commandcode,
         Provider::Minimax,
+        Provider::Mimo,
         Provider::Ohmypi,
     ];
 
@@ -137,6 +139,8 @@ impl Provider {
     /// answers; a plan and its safety questions are answered in its dialog (#324).
     /// MiniMax Code CLI's holds its request for a few seconds; after that, and
     /// for its questions and plans, its dialog takes keys (#320).
+    /// MiMo Code's plugin answers its permissions and questions inside it,
+    /// whichever of the island and MiMo answers first (#322).
     pub fn answers_permissions(self) -> bool {
         matches!(
             self,
@@ -158,6 +162,7 @@ impl Provider {
                 | Provider::Codebuddy
                 | Provider::Commandcode
                 | Provider::Minimax
+                | Provider::Mimo
                 | Provider::Ohmypi
         )
     }
@@ -190,6 +195,7 @@ impl Provider {
             Provider::Codebuddy => "codebuddy",
             Provider::Commandcode => "commandcode",
             Provider::Minimax => "minimax",
+            Provider::Mimo => "mimo",
             Provider::Ohmypi => "ohmypi",
             Provider::Custom => "custom",
         }
@@ -206,14 +212,15 @@ impl Provider {
                 | Provider::Amp
                 | Provider::Deepseek
                 | Provider::Commandcode
+                | Provider::Mimo
                 | Provider::Ohmypi
         )
     }
 
     /// Whether the plugin holds a permission request open until the island
     /// answers it: OpenCode's, OpenClaw's for its gateway's approvals, and
-    /// DeepSeek Harness's, Command Code's and Oh My Pi's for their approvals
-    /// and questions (#321, #324, #323).
+    /// DeepSeek Harness's, Command Code's, MiMo Code's and Oh My Pi's for their
+    /// approvals and questions (#321, #322, #324, #323).
     pub fn plugin_waits_for_answers(self) -> bool {
         matches!(
             self,
@@ -221,7 +228,18 @@ impl Provider {
                 | Provider::Openclaw
                 | Provider::Deepseek
                 | Provider::Commandcode
+                | Provider::Mimo
                 | Provider::Ohmypi
+        )
+    }
+
+    /// Whether the plugin holds the agent's questions open too, until the
+    /// island or the agent answers: DeepSeek Harness's, Command Code's, MiMo Code's
+    /// and Oh My Pi's.
+    pub fn plugin_asks_questions(self) -> bool {
+        matches!(
+            self,
+            Provider::Deepseek | Provider::Commandcode | Provider::Mimo | Provider::Ohmypi
         )
     }
 
@@ -247,11 +265,13 @@ impl Provider {
             Provider::Kiro,
             Provider::Openclaw,
             Provider::Goose,
+            Provider::Aider,
             Provider::Amp,
             Provider::Deepseek,
             Provider::Codebuddy,
             Provider::Commandcode,
             Provider::Minimax,
+            Provider::Mimo,
             Provider::Ohmypi,
             Provider::Custom,
         ]
@@ -373,6 +393,7 @@ pub fn waits(data: &[u8]) -> bool {
             || contains(data, b"\"openclaw\"")
             || contains(data, b"\"amp\"")
             || contains(data, b"\"deepseek\"")
+            || contains(data, b"\"mimo\"")
             || contains(data, b"\"proxy\"")
             || contains(data, b"\"zcode\"")
             || contains(data, b"\"qwen\"")
@@ -390,9 +411,9 @@ pub fn waits(data: &[u8]) -> bool {
     let kind = json.pointer("/event/kind").and_then(Value::as_str);
     match json.get(KEY).and_then(Value::as_str) {
         Some("opencode" | "openclaw") => matches!(kind, Some("permission" | "listen")),
-        // DeepSeek Harness's plugin, Command Code's mod and Oh My Pi's extension hold their
-        // questions open too (#321, #324, #323).
-        Some("deepseek" | "commandcode" | "ohmypi") => {
+        // DeepSeek Harness's and MiMo Code's plugins, Command Code's mod and Oh My Pi's
+        // extension hold their questions open too (#321, #322, #324, #323).
+        Some("deepseek" | "commandcode" | "mimo" | "ohmypi") => {
             matches!(kind, Some("permission" | "ask" | "listen"))
         }
         Some("pi" | "amp") => kind == Some("listen"),
@@ -481,6 +502,7 @@ pub fn decode(data: &[u8], now: Time, policy: ContentPolicy) -> Option<Decoded> 
         | Provider::Amp
         | Provider::Deepseek
         | Provider::Commandcode
+        | Provider::Mimo
         | Provider::Ohmypi => plugin(provider, event, pid, now, policy, &mut decoded),
         Provider::Vibe if hook == "proxy" => vibe_proxy(event, now, &mut decoded),
         Provider::Vibe => {
@@ -3002,13 +3024,8 @@ fn plugin(
         "permissionReplied" => add(Kind::PermissionSettled(text(json, "id"))),
         // DeepSeek Harness's questions, held open by its plugin until the island or its Web UI answers (#321);
         // Command Code's, held by its mod until the island answers or lets them go to its dialog (#324);
-        // Oh My Pi's, the form its extension read for the island, answered as the person's message (#323).
-        "ask"
-            if matches!(
-                provider,
-                Provider::Deepseek | Provider::Commandcode | Provider::Ohmypi
-            ) =>
-        {
+        // MiMo Code's, held by its plugin until the island or MiMo answers (#322).
+        "ask" if provider.plugin_asks_questions() => {
             let Some(request) = text(json, "id") else {
                 return;
             };
@@ -3143,6 +3160,31 @@ pub fn name(provider: Provider, tool: &str) -> String {
             ("task", "Task"),
             ("todowrite", "TodoWrite"),
             ("todoread", "TodoRead"),
+            ("external_directory", "Folder"),
+        ],
+        // MiMo Code is a fork of OpenCode, with a few tools of its own (#322).
+        Provider::Mimo => &[
+            ("bash", "Bash"),
+            ("bash_delete", "Bash"),
+            ("read", "Read"),
+            ("write", "Write"),
+            ("edit", "Edit"),
+            ("multiedit", "Edit"),
+            ("patch", "Edit"),
+            ("apply_patch", "Edit"),
+            ("notebook_edit", "NotebookEdit"),
+            ("glob", "Glob"),
+            ("grep", "Grep"),
+            ("list", "LS"),
+            ("webfetch", "WebFetch"),
+            ("websearch", "WebSearch"),
+            ("codesearch", "WebSearch"),
+            ("task", "Task"),
+            ("todowrite", "TodoWrite"),
+            ("todoread", "TodoRead"),
+            ("view_image", "Read"),
+            ("question", "AskUserQuestion"),
+            ("plan_exit", "ExitPlanMode"),
             ("external_directory", "Folder"),
         ],
         Provider::Cursor => &[
@@ -4292,6 +4334,7 @@ pub fn command_name(provider: Provider) -> Option<&'static str> {
         // `commandcode`, never `cmd`: Windows has a `cmd` of its own (#324).
         Provider::Commandcode => Some("commandcode"),
         Provider::Minimax => Some("mcode"),
+        Provider::Mimo => Some("mimo"),
         Provider::Ohmypi => Some("omp"),
         Provider::Claude | Provider::Codex | Provider::Custom => None,
     }
@@ -4346,7 +4389,7 @@ pub fn starts_with_prompt(provider: Provider) -> bool {
 }
 
 /// The arguments that open the agent's terminal UI with a first prompt
-/// already sent: `gemini -i`, `copilot -i`, `agy -i`, `qwen -i`, `opencode --prompt`, `devin --`, `grok --`,
+/// already sent: `gemini -i`, `copilot -i`, `agy -i`, `qwen -i`, `opencode --prompt`, `mimo --prompt`, `devin --`, `grok --`,
 /// `openclaw tui --message`, and `cursor-agent`, `pi` and `vibe` take it as it is (AgentCLI in
 /// ClaudeBackgroundSessions.swift). OpenClaw's terminal UI is `openclaw tui` even without one.
 pub fn start_arguments(provider: Provider, prompt: &str) -> Vec<String> {
@@ -4362,7 +4405,7 @@ pub fn start_arguments(provider: Provider, prompt: &str) -> Vec<String> {
         Provider::Gemini | Provider::Copilot | Provider::Antigravity | Provider::Qwen => {
             vec!["-i".into(), prompt.into()]
         }
-        Provider::Opencode => vec!["--prompt".into(), prompt.into()],
+        Provider::Opencode | Provider::Mimo => vec!["--prompt".into(), prompt.into()],
         Provider::Cursor | Provider::Pi | Provider::Vibe => vec![prompt.into()],
         // After `--` a prompt that starts like one of Droid's commands is still a prompt.
         Provider::Devin
@@ -4845,6 +4888,7 @@ pub mod installer {
             Provider::Codebuddy => super::super::codebuddy::folder(home),
             Provider::Commandcode => super::super::commandcode::folder(home),
             Provider::Minimax => super::super::minimax::folder(home),
+            Provider::Mimo => super::super::mimo::folder(home),
             Provider::Ohmypi => super::super::ohmypi::folder(home),
             Provider::Claude | Provider::Custom => return None,
         })
@@ -4854,6 +4898,7 @@ pub mod installer {
     /// folder Gemini keeps as `.gemini`, Copilot's `COPILOT_HOME`, Pi's
     /// `PI_CODING_AGENT_DIR`, Vibe's `VIBE_HOME`, a `CODEX_HOME`, a `GROK_HOME`,
     /// a `QWEN_HOME`, a `CODEBUDDY_CONFIG_DIR`, a `MINIMAX_DATA_DIR`.
+    /// a `QWEN_HOME`, a `CODEBUDDY_CONFIG_DIR`, a MiMo Code config folder.
     pub fn file_in(provider: Provider, folder: &Path, app: &str) -> Option<PathBuf> {
         Some(match provider {
             Provider::Gemini => folder.join("settings.json"),
@@ -4870,6 +4915,8 @@ pub mod installer {
             Provider::Droid => folder.join("settings.json"),
             // A `KIMI_CODE_HOME`: its config.toml.
             Provider::Kimi => folder.join("config.toml"),
+            // MiMo Code's config folder: the island's own file in its `plugins` folder.
+            Provider::Mimo => super::super::mimo::plugin(folder, app),
             _ => return None,
         })
     }
@@ -4943,6 +4990,14 @@ pub mod installer {
                 Provider::Droid => super::super::droid::folder(home).is_dir(),
                 // So has Amp's: the folders it makes once it ran say it is Amp.
                 Provider::Amp => amp_traces(home).iter().any(|p| p.is_dir()),
+                // So has MiMo Code's: where it really lives, the folder it keeps, or its app says it is MiMo's.
+                Provider::Mimo => {
+                    super::command_name(provider)
+                        .and_then(crate::agent_usage::agent_executable)
+                        .is_some_and(|p| super::super::mimo::is_mimo(&p))
+                        || super::super::mimo::folder(home).is_dir()
+                        || super::super::mimo::apps(home).iter().any(|p| p.is_file())
+                }
                 _ => true,
             };
         }
@@ -4983,6 +5038,10 @@ pub mod installer {
             return super::super::minimax::install_folder(home)
                 .join("bin")
                 .is_dir();
+        }
+        // The Xiaomi MiMo app's engine is MiMo Code, which loads the same plugins (#322).
+        if provider == Provider::Mimo {
+            return super::super::mimo::apps(home).iter().any(|p| p.is_file());
         }
         // The CodeBuddy IDE's agent runs the same hooks as `codebuddy` (#319).
         if provider == Provider::Codebuddy {
@@ -5668,6 +5727,7 @@ pub mod installer {
             Provider::Commandcode => {
                 own_state(&path, &super::super::commandcode::source(endpoint, app))
             }
+            Provider::Mimo => own_state(&path, &super::super::mimo::source(endpoint, app)),
             Provider::Ohmypi => own_state(&path, &super::super::ohmypi::source(endpoint, app)),
             Provider::Deepseek => match path.parent() {
                 Some(folder) => super::super::deepseek::state(folder, endpoint, app),
@@ -5937,6 +5997,7 @@ pub mod installer {
                 &super::super::commandcode::source(endpoint, app),
                 app,
             ),
+            Provider::Mimo => write_own(&path, &super::super::mimo::source(endpoint, app), app),
             // Oh My Pi reads its extensions folder when it starts; the folder is made if it isn't there.
             Provider::Ohmypi => write_own(&path, &super::super::ohmypi::source(endpoint, app), app),
             Provider::Deepseek => match path.parent() {
@@ -6037,6 +6098,7 @@ pub mod installer {
             | Provider::Kiro
             | Provider::Amp
             | Provider::Commandcode
+            | Provider::Mimo
             | Provider::Ohmypi => remove_own(&path, app),
             Provider::Deepseek => match path.parent() {
                 Some(folder) => super::super::deepseek::remove(folder, app),
@@ -8351,6 +8413,138 @@ mod tests {
     }
 
     #[test]
+    fn the_mimo_plugin_is_the_one_the_mac_installs() {
+        let mac =
+            include_str!("../../../../Sources/Openbar/Services/ClaudeSessions/AgentMiMo.swift");
+        assert!(mac.contains(include_str!("mimo-plugin.js").trim_end()));
+        assert_ne!(
+            super::super::mimo::source(r"\\.\pipe\openbar-x", "app"),
+            installer::opencode_file(r"\\.\pipe\openbar-x", "app")
+        );
+    }
+
+    #[test]
+    fn a_mimo_session_is_told_by_its_plugin_and_answered_here() {
+        let mut tracker = Tracker::default();
+        let session = "ses_1f0c2a9e4ffeQm3pXr2L7bH1vD";
+        let send = |tracker: &mut Tracker, event: Value, policy: ContentPolicy| {
+            let mut event = event;
+            event["session"] = json!(session);
+            event["directory"] = json!("C:/w/mimo-demo");
+            feed(tracker, &envelope("mimo", "", event), policy);
+        };
+        send(&mut tracker, json!({ "kind": "created" }), ON);
+        send(
+            &mut tracker,
+            json!({ "kind": "status", "status": "busy" }),
+            ON,
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "prompt", "text": "run the tests" }),
+            ON,
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "tool", "call": "c1", "tool": "bash", "status": "running", "input": { "command": "npm test" } }),
+            ON,
+        );
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].provider, Provider::Mimo);
+        assert_eq!(listed[0].id, format!("mimo:{session}"));
+        assert_eq!(listed[0].phase, SessionPhase::RunningTool);
+        assert_eq!(listed[0].project, "mimo-demo");
+        // A permission, held open until the island or MiMo answers; Always is offered.
+        let ask = envelope(
+            "mimo",
+            "",
+            json!({ "kind": "permission", "session": session, "id": "per_1", "permission": "bash", "permissionContentComplete": true, "patterns": ["rm -rf build"], "metadata": { "command": "rm -rf build", "commandComplete": true, "commandLength": 12 }, "always": ["rm *"] }),
+        );
+        assert!(waits(&ask));
+        assert_eq!(
+            decode(&ask, NOW, OFF).unwrap().permission,
+            Some((session.into(), "per_1".into()))
+        );
+        feed(&mut tracker, &ask, OFF);
+        let s = &snap(&mut tracker, NOW, false).0[0];
+        assert_eq!(s.phase, SessionPhase::WaitingPermission);
+        let permission = s.permission.as_ref().unwrap();
+        assert_eq!(permission.tool, "Bash");
+        assert_eq!(permission.detail, "rm -rf build");
+        assert!(permission.offers_always);
+        send(
+            &mut tracker,
+            json!({ "kind": "permissionReplied", "id": "per_1" }),
+            ON,
+        );
+        assert!(snap(&mut tracker, NOW, true).0[0].permission.is_none());
+        // A question, held too, with its options.
+        let question = envelope(
+            "mimo",
+            "",
+            json!({ "kind": "ask", "session": session, "id": "que_1", "questions": [{ "question": "Which color?", "header": "Color", "multiSelect": false, "options": [{ "label": "Red" }, { "label": "Blue", "description": "cool" }] }] }),
+        );
+        assert!(waits(&question));
+        feed(&mut tracker, &question, OFF);
+        let s = &snap(&mut tracker, NOW, false).0[0];
+        let permission = s.permission.as_ref().unwrap();
+        assert!(permission.asks_questions());
+        assert_eq!(permission.questions[0].question, "Which color?");
+        assert_eq!(permission.questions[0].options.len(), 2);
+        send(
+            &mut tracker,
+            json!({ "kind": "permissionReplied", "id": "que_1" }),
+            ON,
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "reply", "text": "All pass." }),
+            ON,
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "status", "status": "idle" }),
+            ON,
+        );
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(listed[0].phase, SessionPhase::Finished);
+        assert_eq!(listed[0].last_text.as_deref(), Some("All pass."));
+        assert!(waits(&envelope("mimo", "", json!({ "kind": "listen" }))));
+        assert!(!waits(&envelope(
+            "mimo",
+            "",
+            json!({ "kind": "status", "session": session, "status": "busy" })
+        )));
+        // OpenCode's plugin holds no question.
+        assert!(!waits(&envelope(
+            "opencode",
+            "",
+            json!({ "kind": "ask", "session": "s", "id": "q", "questions": [] })
+        )));
+        assert!(
+            Provider::Mimo.reports_through_plugin()
+                && Provider::Mimo.answers_permissions()
+                && Provider::Mimo.plugin_waits_for_answers()
+                && Provider::Mimo.plugin_asks_questions()
+                && Provider::Mimo.installs_hooks()
+        );
+        assert_eq!(Provider::from_key("mimo"), Some(Provider::Mimo));
+        assert_eq!(command_name(Provider::Mimo), Some("mimo"));
+        assert!(starts_with_prompt(Provider::Mimo));
+        assert_eq!(
+            start_arguments(Provider::Mimo, "fix it"),
+            vec!["--prompt".to_string(), "fix it".to_string()]
+        );
+        assert_eq!(name(Provider::Mimo, "bash"), "Bash");
+        assert_eq!(name(Provider::Mimo, "multiedit"), "Edit");
+        assert_eq!(name(Provider::Mimo, "question"), "AskUserQuestion");
+        assert!(Provider::HOOK_AGENTS.contains(&Provider::Mimo));
+        send(&mut tracker, json!({ "kind": "deleted" }), ON);
+        assert!(snap(&mut tracker, NOW, true).0.is_empty());
+    }
+
+    #[test]
     fn an_amp_thread_is_told_by_its_plugin() {
         let mut tracker = Tracker::default();
         let thread = "T-019a7c1e-5b0d-7d3a-9f1e-2c4b8a6d0e11";
@@ -8489,6 +8683,46 @@ mod tests {
         // A file of that name that isn't the island's is left alone.
         std::fs::write(&plugin, "export default function (amp) {}\n").unwrap();
         assert!(installer::install(Provider::Amp, &home, exe, "/tmp/ob.sock", "app").is_err());
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn mimos_plugin_goes_in_and_out_of_its_plugins_folder() {
+        // The folder follows MIMOCODE_HOME and XDG_CONFIG_HOME; with one set this would write there.
+        if std::env::var_os("XDG_CONFIG_HOME").is_some()
+            || std::env::var_os("MIMOCODE_HOME").is_some()
+        {
+            return;
+        }
+        let home = std::env::temp_dir().join(format!("ob-mimo-{}", rand_id()));
+        let exe = Path::new("/opt/openbar");
+        let plugin = super::super::mimo::plugin(&super::super::mimo::folder(&home), "app");
+        assert!(plugin.ends_with(Path::new(".config/mimocode/plugins/openbar-app.js")));
+        let mine = plugin.with_file_name("mine.ts");
+        std::fs::create_dir_all(plugin.parent().unwrap()).unwrap();
+        std::fs::write(&mine, "export const Mine = async () => ({})\n").unwrap();
+        let state = |endpoint: &str| installer::state(Provider::Mimo, &home, exe, endpoint, "app");
+        assert_eq!(state("/tmp/ob.sock"), installer::State::Missing);
+        installer::install(Provider::Mimo, &home, exe, "/tmp/ob.sock", "app").unwrap();
+        assert_eq!(state("/tmp/ob.sock"), installer::State::Installed);
+        assert_eq!(state("/tmp/other.sock"), installer::State::Outdated);
+        let code = std::fs::read_to_string(&plugin).unwrap();
+        assert!(
+            code.contains(r#"openbar: "mimo""#)
+                && code.contains(&crate::hooks::installer::marker("app"))
+        );
+        installer::remove(Provider::Mimo, &home, "app").unwrap();
+        assert!(!plugin.exists() && mine.exists());
+        assert_eq!(state("/tmp/ob.sock"), installer::State::Missing);
+        // A file of that name that isn't the island's is left alone.
+        std::fs::write(&plugin, "export const X = 1\n").unwrap();
+        assert!(installer::install(Provider::Mimo, &home, exe, "/tmp/ob.sock", "app").is_err());
+        // A config folder named by hand takes the plugin in its own `plugins` folder.
+        let other = home.join("mh").join("config");
+        assert_eq!(
+            installer::file_in(Provider::Mimo, &other, "app"),
+            Some(other.join("plugins").join("openbar-app.js"))
+        );
         let _ = std::fs::remove_dir_all(&home);
     }
 

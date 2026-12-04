@@ -876,8 +876,8 @@ final class ClaudeSessionService: ObservableObject {
                 let provider = hookAgents.entry(id)?.provider
                 let vibe = provider == .vibe, zcode = provider == .zcode
                 let qwen = provider == .qwen || provider == .kiro || provider == .codebuddy || provider == .minimax
-                let deepseek = provider == .deepseek || provider == .commandcode || provider == .ohmypi
-                if vibe || zcode || qwen || deepseek {
+                let deepseek = provider == .deepseek || provider == .commandcode || provider == .ohmypi, mimo = provider == .mimo
+                if vibe || zcode || qwen || deepseek || mimo {
                     // A question is answered or skipped, never allowed; answers go only to a question.
                     switch decision {
                     case .allow, .allowAlways, .approvePlan: if current.asksQuestions { return }
@@ -889,6 +889,7 @@ final class ClaudeSessionService: ObservableObject {
                       let reply = vibe ? AgentHookMessage.vibeReply(decision, questions: current.questions)
                         : provider == .ohmypi ? AgentOhMyPi.reply(decision, questions: current.questions)
                         : deepseek ? AgentDeepSeek.reply(decision, questions: current.questions)
+                        : mimo ? AgentMiMo.reply(decision, questions: current.questions)
                         : zcode ? AgentHookMessage.zcodeReply(decision, input: agentInputs[request])
                         : provider == .kiro ? AgentKiro.reply(decision)
                         : provider == .codebuddy ? AgentCodeBuddy.reply(decision)
