@@ -1031,6 +1031,50 @@ enum ClaudeSessionEngineTests {
                      "a table's cells sit in one grid, by row and column, aligned as its rule says: \(table.string.debugDescription)")
         suite.expect(md("half **open").string.contains("half") && md("").string.isEmpty && md("<b>x</b>").string.contains("x"),
                      "text that does not parse still shows")
+        // A reply cut to six lines with a code block in it hung TextKit 1
+        // for good and froze the island; a preview goes without its boxes.
+        let boxedReply = "Otworzyłem folder w Finderze i zaznaczyłem w nim `openbar-goose-flock-4k.png`.\n\n"
+            + "Opis na X (219 znaków, mieści się w limicie 280):\n\n```\nOpenbar now works with Goose 🪿\n\n"
+            + "When Goose honks for approval, answer from your notch. Allow, deny or reply without leaving what you're doing.\n\n"
+            + "Mac, Windows and Linux. Free and open source.\ngithub.com/wrr-studio/OpenBar\n```\n\n"
+            + "Tekst zapisałem też w `/Users/dawidbuszta/Desktop/Projekty/openbar-promo/goose-set/out/post.md`.\n\n"
+            + "> a quote\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n---\n\nend"
+        func boxCount(_ text: NSAttributedString) -> Int {
+            var count = 0
+            text.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: text.length)) { value, _, _ in
+                count += (value as? NSParagraphStyle)?.textBlocks.count ?? 0
+            }
+            return count
+        }
+        let boxed = NotchClaudeMarkdown.attributed(boxedReply, size: 11, color: .white, lineSpacing: 0, maxLines: 0)
+        let unboxed = NotchClaudeMarkdown.attributed(boxedReply, size: 11, color: .white, lineSpacing: 0, maxLines: 6)
+        let boxesLeft = boxCount(unboxed)
+        suite.expect(boxCount(boxed) > 0 && !blocks(boxed, at: "Goose").isEmpty,
+                     "the whole reply keeps its boxes")
+        suite.expect(boxesLeft == 0 && unboxed.string == words(boxed) && !unboxed.string.contains("\u{200B}")
+                     && font(unboxed, at: "Goose")?.isFixedPitch == true,
+                     "a preview keeps the words and the code's font, without a box or the empty lines around one: \(unboxed.string.debugDescription)")
+        let afterCode = (unboxed.attribute(.paragraphStyle, at: (unboxed.string as NSString).range(of: "Tekst").location,
+                                           effectiveRange: nil) as? NSParagraphStyle)?.paragraphSpacingBefore ?? 0
+        suite.expect(afterCode > 0, "and the room under a box stays as space above the next paragraph: \(afterCode)")
+        suite.expect(NotchClaudeMarkdown.unboxed(NSAttributedString()).length == 0
+                     && NotchClaudeMarkdown.unboxed(NSAttributedString(string: "plain")).string == "plain",
+                     "text with no boxes or styles comes back as it was")
+        // Laid out only without boxes: with them the layout would never end
+        // and hang the suite instead of failing it.
+        for width: CGFloat in boxesLeft == 0 ? [120, 300, 504, 700] : [] {
+            let storage = NSTextStorage(attributedString: unboxed)
+            let layout = NSLayoutManager()
+            let container = NSTextContainer(size: CGSize(width: width, height: .greatestFiniteMagnitude))
+            container.lineFragmentPadding = 0
+            container.maximumNumberOfLines = 6
+            container.lineBreakMode = NSLineBreakMode.byTruncatingTail
+            layout.addTextContainer(container)
+            storage.addLayoutManager(layout)
+            layout.ensureLayout(for: container)
+            let height = layout.usedRect(for: container).height
+            suite.expect(height > 0 && height < 200, "and lays out in six lines at \(Int(width)) points: \(height)")
+        }
 
         suite.expect(NotchClaudeSessionsSupport.largeTextSize(40) == 24 && NotchClaudeSessionsSupport.largeTextSize(3) == 12
                      && NotchClaudeSessionsSupport.largeTextSize(.nan) == 15 && NotchClaudeSessionsSupport.largeTextSize(15.4) == 15,
