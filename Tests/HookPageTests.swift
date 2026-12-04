@@ -179,7 +179,7 @@ enum HookPageTests {
         suite.expect(AgentFolders.all(box.defaults).isEmpty, "a folder can be taken off the page")
         suite.expect(AgentHookInstaller.file(.opencode, folder: box.home, bundle: bundle) == nil
                      && AgentHookInstaller.foldersByHand == [.codex, .gemini, .copilot, .pi, .vibe, .grok, .qwen, .droid, .kimi, .kiro, .codebuddy, .minimax, .mimo,
-                                                                       .qoder],
+                                                                       .qoder, .trae, .traecli],
                      "only agents with a home of their own take folders by hand")
     }
 

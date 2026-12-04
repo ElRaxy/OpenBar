@@ -508,6 +508,8 @@ struct NotchClaudeSessionStrings {
         case .mimo: return agentHintMiMo
         case .ohmypi: return agentHintOhMyPi
         case .qoder: return agentHintQoder
+        case .trae: return agentHintTrae
+        case .traecli: return agentHintTraeCli
         case .claude, .codex, .custom: return ""
         }
     }
@@ -918,6 +920,14 @@ extension NotchClaudeSessionStrings {
 
     var agentHintQoder: String {
         "Hooks in ~/.qoder/settings.json, next to your own, for qodercli and the Qoder IDE. Sessions show what runs and when Qoder waits on you. Allow, Deny, Always, its questions and its plans are answered on the island or in Qoder, whichever comes first, and replies are typed into its terminal. The IDE asks in its own window. Add ~/.qoder-cn or ~/.qoderwork on the Hooks page for Qoder CN or QoderWork."
+    }
+
+    var agentHintTrae: String {
+        "Hooks in ~/.trae/hooks.json, next to your own, for the TRAE IDE, its SOLO mode and its Agent window. Trae runs them once you turn on Settings › Hooks › Global in Trae. Sessions show what runs and when Trae waits on you; its approvals and questions are answered in Trae. Add ~/.trae-cn on the Hooks page for TRAE CN."
+    }
+
+    var agentHintTraeCli: String {
+        "Hooks in ~/.trae/cli/hooks.json, next to your own, for traecli. TRAE CLI asks you to trust new hooks once: pick Trust all and continue. Sessions show what runs and when TRAE CLI waits on you. Allow and Deny are answered on the island, which holds TRAE CLI’s request until you answer; open the session and it asks in its terminal. Its questions and plans are answered there, and replies are typed into it."
     }
 
     var agentHintKiro: String {

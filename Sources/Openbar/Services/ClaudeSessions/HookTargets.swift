@@ -179,8 +179,12 @@ enum HookTargets {
                                                                        wholeFile: file.wholeFile))
                 let folder = AgentHookInstaller.agentFolder(provider, home: context.home, environment: context.environment)
                     ?? file.url.deletingLastPathComponent()
+                // TRAE CLI runs its hooks once the person trusted them, as Codex (#317).
+                let approval = provider == .traecli && derived == .installed
+                    && AgentTrae.trusted(folder: folder, bundle: context.bundle) == false
                 let state = shownState(derived: derived, present: present, folderExists: ClaudeAccounts.isFolder(folder.path),
-                                       enabled: context.shown.contains(provider), optedOut: context.optOut.contains(id))
+                                       enabled: context.shown.contains(provider), optedOut: context.optOut.contains(id),
+                                       needsApproval: approval)
                 targets.append(HookTarget(id: id, provider: provider, place: .agent(provider, folder: nil),
                                           name: provider.displayName, folder: folder, file: file.url,
                                           wholeFile: file.wholeFile, manual: false, present: present,
@@ -218,8 +222,9 @@ enum HookTargets {
         let derived = HookRecords.derive(base, record: context.records[id],
                                          current: file.flatMap { currentPrint($0, marker: marker, wholeFile: whole) })
         let present = present ?? (provider == .codex ? context.codexPresent : true)
-        let approval = provider == .codex && derived == .installed
-            && CodexHookTrust.trusted(folder: folder, bundle: context.bundle) == false
+        let approval = derived == .installed
+            && (provider == .codex ? CodexHookTrust.trusted(folder: folder, bundle: context.bundle) == false
+                : provider == .traecli && AgentTrae.trusted(folder: folder, bundle: context.bundle) == false)
         let state = shownState(derived: derived, present: present, folderExists: ClaudeAccounts.isFolder(folder.path),
                                enabled: provider == .codex || context.shown.contains(provider),
                                optedOut: context.optOut.contains(id), needsApproval: approval)

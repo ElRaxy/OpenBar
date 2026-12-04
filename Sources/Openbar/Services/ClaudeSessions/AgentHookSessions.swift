@@ -112,7 +112,8 @@ final class AgentHookSessions {
         case .toolFinished(let toolID, let name, let key, let failed, let started):
             entry.openTurn(at: date)
             entry.nextAsk = nil
-            if !entry.answerable { entry.clearWait() }
+            // TRAE CLI's request once let go is answered in its dialog: its tool running says yes (#317).
+            if !entry.answerable || (event.provider == .traecli && entry.permission?.inAgentDialog == true) { entry.clearWait() }
             let index = toolID.flatMap { id in entry.tools.lastIndex { $0.id == id } }
                 ?? entry.tools.firstIndex { $0.finished == nil && $0.name == name && (key == nil || $0.inputKey == key) }
                 ?? entry.tools.firstIndex { $0.finished == nil && $0.name == name }
@@ -235,6 +236,8 @@ final class AgentHookSessions {
                 || (entry.provider == .codebuddy && entry.client != nil && entry.client != AgentCodeBuddy.cliClient)
                 // So does the Qoder IDE's language server (#318).
                 || (entry.provider == .qoder && entry.client == AgentQoder.ideClient)
+                // So does the TRAE IDE's helper process, which runs every task's hooks (#317).
+                || entry.provider == .trae
                 || (entry.provider == .kimi && (entry.client == AgentKimi.kapClient || entry.client == AgentKimi.vscodeClient))
             let quiet = outlived && !entry.turnOpen && entry.permission == nil
                 && now.timeIntervalSince(entry.heard) > Self.quietFor
@@ -319,6 +322,10 @@ final class AgentHookSessions {
         let codebuddyIDE = entry.provider == .codebuddy && entry.client != nil && entry.client != AgentCodeBuddy.cliClient
         // The Qoder IDE's agent asks in its own window, whatever its hook answers (#318).
         let qoderIDE = entry.provider == .qoder && entry.client == AgentQoder.ideClient
+        // The TRAE IDE asks in its own window; TRAE CLI's questions and plans,
+        // and a tool's request once let go, in its terminal (#317).
+        let traeIDE = entry.provider == .trae
+        let traecliDialog = entry.provider == .traecli && entry.permission?.inAgentDialog == true
         // Command Code's through the mod that holds them; once let go, in its own dialog (#324).
         let commandcodeDialog = entry.provider == .commandcode && entry.permission?.inAgentDialog == true
         // MiniMax's tools through the hook the island holds for a few
@@ -347,7 +354,7 @@ final class AgentHookSessions {
                 || (entry.provider == .kimi && !kimiAnswers)
                 || (qwenKeys && entry.permission.map { !AgentQwen.keyable($0, oneBurst: AgentQwen.oneBurst(host)) } == true)
                 || (codebuddyKeys && entry.permission.map { !AgentCodeBuddy.keyable($0, oneBurst: AgentQwen.oneBurst(host)) } == true)
-                || codebuddyIDE || qoderIDE || commandcodeDialog
+                || codebuddyIDE || qoderIDE || commandcodeDialog || traeIDE || traecliDialog
                 || (minimaxKeys && entry.permission.map { !AgentMiniMax.keyable($0, oneBurst: AgentQwen.oneBurst(host)) } == true)
                 || (entry.provider == .cline && !clineAnswers))
         var session = ClaudeSession(
@@ -374,6 +381,7 @@ final class AgentHookSessions {
         if entry.provider == .goose, entry.client == AgentGoose.editorClient { session.editor = AgentCline.editorName(host) }
         if codebuddyIDE { session.editor = AgentCodeBuddy.editorName(host) }
         if qoderIDE { session.editor = AgentQoder.editorName(host) }
+        if traeIDE { session.editor = AgentTrae.editorName(host) }
         session.served = kimiServed
         if entry.provider == .deepseek { session.page = AgentDeepSeek.page(client: entry.client) }
         if inAgent { session.waitingDiffs = entry.permission?.diffs ?? [] }
@@ -409,8 +417,10 @@ private extension AgentHookSessions.Entry {
 /// that is none of these. It outlives the hook, so the island can tell when
 /// the agent quits and find its terminal.
 enum AgentHookProcess {
+    /// TRAE's sandbox runs the IDE's hooks for the moment they take: its
+    /// helper process above it is the agent's (#317).
     static let shells: Set<String> = ["nc", "sh", "bash", "zsh", "dash", "fish", "ksh", "tcsh", "csh", "env", "cat",
-                                      "timeout", "script", "login"]
+                                      "timeout", "script", "login", "trae-sandbox"]
 
     static func agent(fromHook peer: Int32, hint: Int32) -> Int32 {
         var pid = peer

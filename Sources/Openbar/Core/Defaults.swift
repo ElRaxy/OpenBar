@@ -961,6 +961,10 @@ enum DefaultsKey {
     static let notchSessionsAgentOhMyPi = "notchSessionsAgentOhMyPi"
     /// Qoder's sessions (#318).
     static let notchSessionsAgentQoder = "notchSessionsAgentQoder"
+    /// The TRAE IDE's sessions, SOLO's among them (#317).
+    static let notchSessionsAgentTrae = "notchSessionsAgentTrae"
+    /// TRAE CLI's sessions (#317).
+    static let notchSessionsAgentTraeCli = "notchSessionsAgentTraeCli"
     /// Hermes's sessions (#244): off until turned on, since Hermes asks the
     /// person to approve each new hook in its terminal.
     static let notchSessionsAgentHermes = "notchSessionsAgentHermes"
@@ -1743,6 +1747,8 @@ enum Defaults {
         DefaultsKey.notchSessionsAgentMiMo: true,
         DefaultsKey.notchSessionsAgentOhMyPi: true,
         DefaultsKey.notchSessionsAgentQoder: true,
+        DefaultsKey.notchSessionsAgentTrae: true,
+        DefaultsKey.notchSessionsAgentTraeCli: true,
         DefaultsKey.notchSessionsAgentHermes: false,
         DefaultsKey.notchSessionsClaudeDesktop: true,
         DefaultsKey.notchSessionsClaudeCowork: false,

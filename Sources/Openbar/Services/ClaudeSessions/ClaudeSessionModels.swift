@@ -193,6 +193,15 @@ enum ClaudeSessionProvider: String, Equatable, CaseIterable {
     /// hooks in `~/.qoder/settings.json`, whose permission hook the island
     /// answers while Qoder's own dialog is up, as Claude Code's (#318).
     case qoder
+    /// ByteDance's TRAE IDE, its SOLO mode and Agent window, which run one
+    /// agent, heard through hooks in `~/.trae/hooks.json` once global hooks
+    /// are on in Trae. It asks in its own window: the island only shows the
+    /// session waiting there (#317).
+    case trae
+    /// TRAE CLI 2.0 (`traecli`), heard through hooks in
+    /// `~/.trae/cli/hooks.json` once the person trusts them; its permission
+    /// hook holds a request for the island before its own dialog shows (#317).
+    case traecli
     /// A tool with Claude Code style hooks the person added on the Hooks
     /// page (#236), shown with a plain mark and its own name.
     case custom
@@ -207,7 +216,7 @@ extension ClaudeSessionProvider {
         case .codex: return .codex
         case .opencode: return .opencode
         case .copilot: return .copilot
-        case .gemini, .cursor, .pi, .vibe, .devin, .antigravity, .grok, .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider, .amp, .deepseek, .codebuddy, .minimax, .mimo, .commandcode, .ohmypi, .qoder, .custom: return nil
+        case .gemini, .cursor, .pi, .vibe, .devin, .antigravity, .grok, .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider, .amp, .deepseek, .codebuddy, .minimax, .mimo, .commandcode, .ohmypi, .qoder, .trae, .traecli, .custom: return nil
         }
     }
 
@@ -243,6 +252,8 @@ extension ClaudeSessionProvider {
         case .mimo: return "MiMo Code"
         case .ohmypi: return "Oh My Pi"
         case .qoder: return "Qoder"
+        case .trae: return "Trae"
+        case .traecli: return "Trae CLI"
         case .custom: return "Other tool"
         }
     }
@@ -274,7 +285,8 @@ extension ClaudeSessionProvider {
     /// The agents that report through the island's hooks or plugin.
     static let hookAgents: [ClaudeSessionProvider] = [.gemini, .copilot, .opencode, .cursor, .pi, .vibe, .devin, .antigravity, .grok,
                                                       .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider, .amp,
-                                                      .deepseek, .codebuddy, .commandcode, .minimax, .mimo, .ohmypi, .qoder]
+                                                      .deepseek, .codebuddy, .commandcode, .minimax, .mimo, .ohmypi, .qoder,
+                                                      .trae, .traecli]
 
     /// The hook agents the island puts hooks or a plugin into. Cline and
     /// Goose are read from their own session stores instead, and Aider from
@@ -325,11 +337,14 @@ extension ClaudeSessionProvider {
     /// whichever of the island and MiMo answers first (#322). Oh My Pi's
     /// extension hands its approvals, plan reviews and questions to the
     /// island while its own dialog asks too; the first answer wins (#323).
+    /// TRAE CLI's permission hook holds its request until the island answers;
+    /// its questions and plans are answered in its terminal. The TRAE IDE asks
+    /// only in its own window (#317).
     var answersPermissions: Bool {
         switch self {
         case .claude, .codex, .opencode, .grok, .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider,
-             .deepseek, .codebuddy, .commandcode, .minimax, .mimo, .ohmypi, .qoder: return true
-        case .gemini, .copilot, .cursor, .pi, .vibe, .devin, .antigravity, .amp, .custom: return false
+             .deepseek, .codebuddy, .commandcode, .minimax, .mimo, .ohmypi, .qoder, .traecli: return true
+        case .gemini, .copilot, .cursor, .pi, .vibe, .devin, .antigravity, .amp, .trae, .custom: return false
         }
     }
 

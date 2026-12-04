@@ -504,7 +504,8 @@ extension ClaudeSessionProvider {
     /// Oh My Pi the pink its π starts from, lifted for the dark island and
     /// pinker than Pi's coral.
     /// Qoder the green of its Q, deeper than Aider's spring green and
-    /// bluer than Grok's moss.
+    /// bluer than Grok's moss. Trae and TRAE CLI the green of its screen,
+    /// paled to a mint lighter than Aider's spring green and Qoder's.
     var tint: Color {
         if let agent { return agent.tint }
         switch self {
@@ -532,6 +533,7 @@ extension ClaudeSessionProvider {
         case .mimo: return Color(red: 1.0, green: 0.62, blue: 0.36)
         case .ohmypi: return Color(red: 0.97, green: 0.42, blue: 0.84)
         case .qoder: return Color(red: 0.16, green: 0.86, blue: 0.36)
+        case .trae, .traecli: return Color(red: 0.62, green: 0.98, blue: 0.80)
         default: return Color(red: 0.80, green: 0.82, blue: 0.90)
         }
     }

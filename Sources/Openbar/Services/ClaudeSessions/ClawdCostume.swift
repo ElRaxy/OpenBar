@@ -31,9 +31,11 @@ enum ClawdCharacter: String, CaseIterable {
     /// Command Code’s rounded key with the loops of its ⌘ at the corners,
     /// MiniMax Code CLI’s round body under its mark’s wave, MiMo Code’s M,
     /// the notched tile its mark starts with, Oh My Pi’s π on its two legs,
-    /// and Qoder’s arched Q with its tail out at the bottom right.
+    /// Qoder’s arched Q with its tail out at the bottom right, Trae’s
+    /// screen, its corner cut on the bottom left, with the two diamonds of its
+    /// mark for eyes, and TRAE CLI’s, the same screen with a cursor under them.
     case gemini, copilot, opencode, cursor, pi, vibe, devin, antigravity, grok, zcode, hermes, qwen, droid, cline, kimi, kiro, openclaw, goose, aider, amp,
-         deepseek, codebuddy, commandcode, minimax, mimo, ohmypi, qoder
+         deepseek, codebuddy, commandcode, minimax, mimo, ohmypi, qoder, trae, traecli
 
     /// The shell this character's lots come up in most: Claude's clay, for
     /// Codex the iris closest to its violet-blue, and for the others the
@@ -71,6 +73,8 @@ enum ClawdCharacter: String, CaseIterable {
         // Oh My Pi's π goes from pink to violet: the orchid between them.
         case .ohmypi: return .orchid
         case .qoder: return .mint
+        // Trae's green screen, paler than Qoder's: the mint too.
+        case .trae, .traecli: return .mint
         }
     }
 }
@@ -108,6 +112,9 @@ extension ClaudeSessionProvider {
         case .mimo: return .mimo
         case .ohmypi: return .ohmypi
         case .qoder: return .qoder
+        case .trae: return .trae
+        // TRAE CLI's screen has a cursor.
+        case .traecli: return .traecli
         // A tool added by hand wears Claude's figure: its hooks are Claude Code's.
         case .custom: return .clawd
         }

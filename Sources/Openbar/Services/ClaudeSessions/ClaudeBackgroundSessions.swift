@@ -1022,7 +1022,10 @@ enum AgentCLI {
         case .mimo: return "mimo"
         case .ohmypi: return "omp"
         case .qoder: return "qodercli"
-        case .claude, .codex, .custom: return nil
+        // TRAE CLI 2.0's installer names it `traecli` (and `trae-cli`, `coco`) (#317).
+        case .traecli: return "traecli"
+        // The TRAE IDE has no command of its own: its sessions start in its window.
+        case .claude, .codex, .trae, .custom: return nil
         }
     }
 
@@ -1055,7 +1058,7 @@ enum AgentCLI {
 
     /// The arguments that open the agent's terminal UI with a first prompt
     /// already sent: `gemini -i`, `copilot -i`, `agy -i`, `qwen -i`, `opencode --prompt`, `mimo --prompt`,
-    /// `devin --`, `grok --`, `droid --`, `codebuddy --`, `mcode --`, `qodercli --`, `kiro-cli chat`, `openclaw tui --message`, `goose run -s -t`, and `cursor-agent`, `pi` and
+    /// `devin --`, `grok --`, `droid --`, `codebuddy --`, `mcode --`, `qodercli --`, `traecli --`, `kiro-cli chat`, `openclaw tui --message`, `goose run -s -t`, and `cursor-agent`, `pi` and
     /// `vibe` take it as it is. OpenClaw's terminal UI is `openclaw tui` even without one.
     static func startArguments(_ provider: ClaudeSessionProvider, prompt: String?) -> [String] {
         guard let prompt, !prompt.isEmpty else {
@@ -1071,7 +1074,8 @@ enum AgentCLI {
         case .cursor, .pi, .vibe: return [prompt]
         // After `--` a prompt that starts like one of Droid's commands is still a prompt.
         // Qoder CLI keeps its terminal UI with a prompt given after `--` (#318).
-        case .devin, .grok, .droid, .codebuddy, .minimax, .qoder: return ["--", prompt]
+        // So does TRAE CLI's after `--` (#317).
+        case .devin, .grok, .droid, .codebuddy, .minimax, .qoder, .traecli: return ["--", prompt]
         // A prompt alone runs Cline headless; `--tui` keeps its terminal UI with it as the first turn.
         case .cline: return ["--tui", prompt]
         // On a terminal, `hermes chat -q` opens the session with it as the first turn.
@@ -1087,7 +1091,7 @@ enum AgentCLI {
         case .commandcode: return [" \(prompt) "]
         // `omp launch --` takes a prompt that names one of its commands, or starts with `-` or `@`, as a prompt.
         case .ohmypi: return ["launch", "--", prompt]
-        case .zcode, .kimi, .aider, .amp, .deepseek, .claude, .codex, .custom: return []
+        case .zcode, .kimi, .aider, .amp, .deepseek, .trae, .claude, .codex, .custom: return []
         }
     }
 }

@@ -123,7 +123,7 @@ enum AgentHookMessage {
             || AgentLogParser.contains(data, "\"qwen\"") || AgentLogParser.contains(data, "\"kiro\"")
             || AgentLogParser.contains(data, "\"codebuddy\"") || AgentLogParser.contains(data, "\"commandcode\"") || AgentLogParser.contains(data, "\"minimax\"")
             || AgentLogParser.contains(data, "\"ohmypi\"")
-            || AgentLogParser.contains(data, "\"qoder\"")
+            || AgentLogParser.contains(data, "\"qoder\"") || AgentLogParser.contains(data, "\"traecli\"")
         else { return false }
         guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let name = json[key] as? String, let provider = ClaudeSessionProvider(rawValue: name),
@@ -146,6 +146,8 @@ enum AgentHookMessage {
         if provider == .minimax { return json["hook"] as? String == "PermissionRequest" }
         // So does Qoder's, whose dialog is up meanwhile, as ZCode's (#318).
         if provider == .qoder { return json["hook"] as? String == "PermissionRequest" }
+        // So does TRAE CLI's: it asks in its dialog only once the hook answered nothing (#317).
+        if provider == .traecli { return json["hook"] as? String == "PermissionRequest" }
         guard provider.reportsThroughPlugin else { return false }
         // DeepSeek Harness's and MiMo Code's plugins and Command Code's mod hold their questions open too (#321, #322, #324).
         return kind == "listen" || (provider.pluginWaitsForAnswers && kind == "permission")
@@ -195,6 +197,8 @@ enum AgentHookMessage {
         case .codebuddy: codebuddy(hook, event, pid: pid, now: now, policy: policy, into: &decoded)
         case .minimax: minimax(hook, event, pid: pid, now: now, policy: policy, into: &decoded)
         case .qoder: qoder(hook, event, pid: pid, now: now, policy: policy, into: &decoded)
+        case .trae: decoded.events = trae(hook, event, pid: pid, now: now, policy: policy)
+        case .traecli: traecli(hook, event, pid: pid, now: now, policy: policy, into: &decoded)
         // Cline is read from its own store, never through a hook (#241).
         case .claude, .cline, .goose, .aider: return nil
         }
@@ -926,6 +930,119 @@ enum AgentHookMessage {
         default: break
         }
         if let model = text(json, "model") { add(.model(AgentQoder.modelName(model))) }
+    }
+
+    // MARK: Trae
+
+    /// The TRAE IDE's hooks (#317), Claude Code's events with Trae's own tool
+    /// names, from its editor panel, SOLO and its Agent window alike. They
+    /// carry no model and no transcript; Trae asks in its own window and a
+    /// `Notification` only says it waits (`permission_prompt`,
+    /// `ask_user_question`), so the session waits there.
+    private static func trae(_ hook: String, _ json: [String: Any], pid: Int32, now: Date,
+                             policy: ClaudeContentPolicy) -> [AgentHookEvent] {
+        guard let session = text(json, "session_id") else { return [] }
+        let cwd = text(json, "cwd") ?? (json["workspace_roots"] as? [String])?.first
+        var events: [AgentHookEvent] = []
+        func add(_ kind: AgentHookEvent.Kind) {
+            events.append(AgentHookEvent(provider: .trae, sessionID: session, pid: pid, cwd: cwd, date: now, kind: kind))
+        }
+        let tool = AgentHookTools.name(.trae, json["tool_name"] as? String ?? "")
+        let input = arguments(json["tool_input"])
+        let call = text(json, "tool_use_id")
+        switch text(json, "hook_event_name") ?? hook {
+        case "SessionStart":
+            add(.started)
+        case "UserPromptSubmit":
+            guard let prompt = json["prompt"] as? String, !prompt.isEmpty else { return events }
+            add(.prompt(policy.previews ? preview(prompt) : nil))
+        case "PreToolUse":
+            var use = toolUse(tool, input: input, at: now, policy: policy)
+            if let call { use = ClaudeToolUse(id: call, name: use.name, summary: use.summary, started: now, inputKey: use.inputKey) }
+            add(.toolStarted(use))
+        case "PostToolUse", "PostToolUseFailure":
+            add(.toolFinished(id: call, name: tool, inputKey: ClaudeToolSummary.inputKey(name: tool, input: input),
+                              failed: hook == "PostToolUseFailure", started: nil))
+        case "Stop":
+            add(.stopped(lastText: policy.previews ? preview(json["last_assistant_message"]) : nil, failed: false))
+        case "Notification":
+            // Trae waits on the person in its own window; its idle note follows `Stop`.
+            switch json["notification_type"] as? String {
+            case "permission_prompt", "ask_user_question": add(.question)
+            default: break
+            }
+        default: break
+        }
+        return events
+    }
+
+    /// TRAE CLI's hooks (#317): Claude Code's events and tools, every event
+    /// with its model and transcript. Its permission hook is held before its
+    /// own dialog shows; a question or a plan reaches only `PreToolUse`, then
+    /// waits in its terminal, so it is shown from the tool's input and answered
+    /// there. `Interrupt` ends a turn the person stopped with Escape.
+    private static func traecli(_ hook: String, _ json: [String: Any], pid: Int32, now: Date,
+                                policy: ClaudeContentPolicy, into decoded: inout Decoded) {
+        guard let session = text(json, "session_id") else { return }
+        let cwd = text(json, "cwd")
+        func add(_ kind: AgentHookEvent.Kind) {
+            decoded.events.append(AgentHookEvent(provider: .traecli, sessionID: session, pid: pid, cwd: cwd, date: now, kind: kind))
+        }
+        decoded.transcript = text(json, "transcript_path")
+        let tool = AgentHookTools.name(.traecli, json["tool_name"] as? String ?? "")
+        let input = arguments(json["tool_input"])
+        let call = text(json, "tool_use_id")
+        let dialog = tool == AgentTrae.questionTool || tool == AgentTrae.planTool
+        let event = text(json, "hook_event_name") ?? hook
+        switch event {
+        case "SessionStart":
+            add(.started)
+        case "SessionEnd":
+            // Its model with it would list the session again.
+            return add(.ended)
+        case "UserPromptSubmit":
+            guard let prompt = json["prompt"] as? String, !prompt.isEmpty else { return }
+            add(.prompt(policy.previews ? preview(prompt) : nil))
+        case "PreToolUse":
+            if dialog {
+                // Its dialog takes no answer from a hook: shown here, answered in TRAE CLI.
+                if let asked = AgentTrae.dialog(tool, input: input, call: call, cwd: cwd, at: now) {
+                    add(.permission(asked))
+                } else {
+                    add(.question)
+                }
+                break
+            }
+            var use = toolUse(tool, input: input, at: now, policy: policy)
+            if let call { use = ClaudeToolUse(id: call, name: use.name, summary: use.summary, started: now, inputKey: use.inputKey) }
+            add(.toolStarted(use))
+        case "PermissionRequest":
+            let request = UUID().uuidString
+            decoded.permission = (session, request)
+            // Claude Code's tools: the request reads as Claude Code's, whatever the previews.
+            let full = ClaudeToolSummary.permissionDetail(name: tool, input: input)
+            let content = PermissionContent(full: full, complete: tool != "Bash" || (input["command"] as? String).map { !$0.isEmpty } == true,
+                                            originalLength: full.unicodeScalars.count)
+            add(.heldPermission(ClaudePermission(
+                requestID: request, tool: tool.isEmpty ? "Tool" : tool, summary: ClaudeToolSummary.summary(name: tool, input: input),
+                detail: content.preview, content: content, offersAlways: false, since: now,
+                inputKey: ClaudeToolSummary.inputKey(name: tool, input: input),
+                diffs: ClaudeFileDiffs.diffs(tool: tool, input: input, cwd: cwd))))
+        case "PostToolUse", "PostToolUseFailure":
+            if dialog {
+                // Answered in its terminal.
+                add(.permissionSettled(call))
+                break
+            }
+            add(.toolFinished(id: call, name: tool, inputKey: ClaudeToolSummary.inputKey(name: tool, input: input),
+                              failed: event == "PostToolUseFailure", started: nil))
+        case "Stop":
+            add(.stopped(lastText: policy.previews ? preview(json["last_assistant_message"]) : nil, failed: false))
+        case "Interrupt":
+            add(.stopped(lastText: nil, failed: false))
+        default: break
+        }
+        if let model = text(json, "model") { add(.model(model)) }
     }
 
     // MARK: Kiro CLI
@@ -1666,6 +1783,10 @@ enum AgentHookTools {
                    "skill": "Skill", "task_output": "BashOutput", "task_stop": "KillShell", "ask_user": "AskUserQuestion"],
         // Qoder's tools take Claude Code's names; its subagent is a task (#318).
         .qoder: ["Agent": "Task"],
+        // The TRAE IDE's own tools (#317): its shell, its edit, its subagent.
+        .trae: ["RunCommand": "Bash", "SearchReplace": "Edit", "LS": "LS", "Task": "Task"],
+        // TRAE CLI's take Claude Code's names; its subagent is a task.
+        .traecli: ["Agent": "Task"],
         .devin: ["exec": "Bash", "read": "Read", "write": "Write", "edit": "Edit", "apply_patch": "Edit", "grep": "Grep",
                  "glob": "Glob", "webfetch": "WebFetch", "todo_write": "TodoWrite", "run_subagent": "Task",
                  "notebook_read": "Read", "notebook_edit": "Edit", "exit_plan_mode": "ExitPlanMode"],
