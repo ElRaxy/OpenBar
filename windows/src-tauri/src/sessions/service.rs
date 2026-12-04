@@ -1182,6 +1182,15 @@ impl Service {
         {
             pid = own;
         }
+        // So may TRAE CLI's on Windows, for the same reason: the TRAE CLI
+        // in the session's folder is its (#317).
+        if provider == models::Provider::Traecli
+            && pid == decoded.pid
+            && let Some(cwd) = decoded.events.first().and_then(|e| e.cwd.as_deref())
+            && let Some(own) = super::trae::cli_process(cwd)
+        {
+            pid = own;
+        }
         if let Some(attached) = &decoded.attached {
             if let Some(proxy) = connection.peer_pid {
                 inner
@@ -3379,10 +3388,11 @@ impl Service {
             return Some(Some("unreachable"));
         };
         drop(inner);
-        // Mistral Vibe's, Devin CLI's, Grok CLI's and Goose's terminal UIs read a
-        // console's keys, as Codex's does, so a paste's markers would reach them
-        // as text (Goose showed `[200~…[201~` in Windows Terminal, #313): their
-        // reply goes in as plain keys and one Return.
+        // Mistral Vibe's, Devin CLI's, Grok CLI's, Goose's and TRAE CLI's
+        // terminal UIs read a console's keys, as Codex's does, so a paste's
+        // markers would reach them as text (Goose showed `[200~…[201~` in
+        // Windows Terminal, #313, and TRAE CLI, #317): their reply goes in as
+        // plain keys and one Return.
         // Codex heard through a second home's hooks runs its own terminal UI (#236).
         let plain = matches!(
             entry.provider,
@@ -3391,6 +3401,7 @@ impl Service {
                 | models::Provider::Codex
                 | models::Provider::Grok
                 | models::Provider::Goose
+                | models::Provider::Traecli
         ) && matches!(
             located.host,
             hosts::Host::WindowsTerminal { .. } | hosts::Host::Conhost

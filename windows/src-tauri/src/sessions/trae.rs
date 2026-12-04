@@ -303,6 +303,51 @@ pub fn asked_in_cli(asked: &Permission) -> bool {
     !asked.questions.is_empty() || asked.tool == PLAN_TOOL
 }
 
+// MARK: TRAE CLI's process
+
+/// TRAE CLI's own process for a hook nothing above can name. On Windows it
+/// runs each hook through PowerShell, which doesn't wait for this app, so
+/// the shell is often gone by the time the island hears the hook (#317). The
+/// `traex.exe` working in the session's folder is the session's.
+#[cfg(windows)]
+pub fn cli_process(cwd: &str) -> Option<i32> {
+    use crate::hosts::process;
+    let running: Vec<(u32, String, f64)> = process::pids_named("traex.exe")
+        .into_iter()
+        .filter_map(|pid| {
+            let meta = process::metadata(pid)?;
+            Some((pid, meta.cwd, process::started_at(pid).unwrap_or(0.0)))
+        })
+        .collect();
+    cli_process_in(&running, cwd).and_then(|pid| i32::try_from(pid).ok())
+}
+
+/// Elsewhere TRAE CLI waits on its hooks, so the process above one is its.
+#[cfg(not(windows))]
+pub fn cli_process(_cwd: &str) -> Option<i32> {
+    None
+}
+
+/// Of the running TRAE CLIs (pid, folder, start), the one in this folder,
+/// the one started last when there are several. Windows names a folder
+/// with either slash, in any case, with or without a closing one.
+pub fn cli_process_in(running: &[(u32, String, f64)], cwd: &str) -> Option<u32> {
+    let folder = |path: &str| {
+        path.replace('/', "\\")
+            .trim_end_matches('\\')
+            .to_lowercase()
+    };
+    let wanted = folder(cwd);
+    if wanted.is_empty() {
+        return None;
+    }
+    running
+        .iter()
+        .filter(|(_, dir, _)| folder(dir) == wanted)
+        .max_by(|a, b| a.2.total_cmp(&b.2))
+        .map(|(pid, _, _)| *pid)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -478,5 +523,27 @@ mod tests {
         assert!(dialog("Bash", &Map::new(), None, None, 1.0).is_none());
         let tool = Permission::new("r", "Bash", None, false, 1.0);
         assert!(!asked_in_cli(&tool));
+    }
+
+    #[test]
+    fn an_orphan_hook_is_the_cli_in_its_folder() {
+        // As Windows lists them: the folder with its closing backslash.
+        let running = vec![
+            (10, r"C:\vors\other\".to_owned(), 5.0),
+            (20, r"C:\Vors\T317\proj\".to_owned(), 7.0),
+            (30, r"C:\vors\t317\proj\".to_owned(), 9.0),
+            (40, r"C:\vors\t317\".to_owned(), 11.0),
+        ];
+        // The latest of the two in the folder, whatever its slashes or case.
+        assert_eq!(cli_process_in(&running, r"C:\vors\t317\proj"), Some(30));
+        assert_eq!(cli_process_in(&running, "c:/vors/t317/proj/"), Some(30));
+        assert_eq!(
+            cli_process_in(&running[..2], r"C:\vors\t317\proj"),
+            Some(20)
+        );
+        // A parent or other folder isn't it; nor is a session with no folder.
+        assert_eq!(cli_process_in(&running[..1], r"C:\vors\t317\proj"), None);
+        assert_eq!(cli_process_in(&running, ""), None);
+        assert_eq!(cli_process_in(&[], r"C:\vors\t317\proj"), None);
     }
 }
