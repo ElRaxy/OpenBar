@@ -236,7 +236,8 @@ export const OpenbarIsland = async ({ client, directory, worktree }) => {
   const focus = (session) => {
     if (where !== "cli") return;
     for (const [id, state] of known) {
-      if (id === session || hidden.has(id) || state.status === "busy" || state.status === "retry" || waitsOn(id)) continue;
+      if (id === session || hidden.has(id) || state.status === "busy" || state.status === "retry" || waitsOn(id))
+        continue;
       hidden.add(id);
       for (const key of ["status:", "title:"]) sent.delete(key + id);
       void send({ kind: "deleted", session: id }, false);
@@ -394,7 +395,8 @@ export const OpenbarIsland = async ({ client, directory, worktree }) => {
   // held open until the island or Kilo answers it: whichever comes first.
   const askQuestion = async (q, version) => {
     const items = Array.isArray(q.questions) ? q.questions : [];
-    const plan = items.length === 1 && items[0] && items[0].questionKey === PLAN_QUESTION ? planText(q.sessionID) : undefined;
+    const plan =
+      items.length === 1 && items[0] && items[0].questionKey === PLAN_QUESTION ? planText(q.sessionID) : undefined;
     if (plan !== undefined) {
       // The plan shows on the island's plan card: approved, Kilo implements it here; else it keeps refining.
       const shown = plan.slice(0, PLAN_LIMIT);
