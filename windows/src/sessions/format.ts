@@ -65,6 +65,8 @@ export const DEEPSEEK_TINT = "#4D6BFE";
 export const CODEBUDDY_TINT = "#33B3A8";
 /** Command Code's white, the one its black key turns on the dark island: warmer than a tool's grey. */
 export const COMMANDCODE_TINT = "#EDEDED";
+/** Qoder's green, the one of its Q: deeper than Aider's spring green, bluer than Grok's moss. */
+export const QODER_TINT = "#29DB5C";
 
 const PROVIDER_TINTS: Readonly<Record<Provider, string>> = {
   claude: CLAUDE_TINT,
@@ -92,6 +94,7 @@ const PROVIDER_TINTS: Readonly<Record<Provider, string>> = {
   deepseek: DEEPSEEK_TINT,
   codebuddy: CODEBUDDY_TINT,
   commandcode: COMMANDCODE_TINT,
+  qoder: QODER_TINT,
   // A tool added by hand has no color of its own (#236).
   custom: CURSOR_TINT,
 };

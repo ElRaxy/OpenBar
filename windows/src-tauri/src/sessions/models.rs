@@ -900,6 +900,7 @@ pub struct SessionCounts {
     pub working_deepseek: i64,
     pub working_codebuddy: i64,
     pub working_commandcode: i64,
+    pub working_qoder: i64,
     pub working_cline: i64,
     pub working_kimi: i64,
     pub working_goose: i64,
@@ -948,6 +949,7 @@ impl SessionCounts {
                     Provider::Deepseek => counts.working_deepseek += 1,
                     Provider::Codebuddy => counts.working_codebuddy += 1,
                     Provider::Commandcode => counts.working_commandcode += 1,
+                    Provider::Qoder => counts.working_qoder += 1,
                     Provider::Custom => counts.working_custom += 1,
                     Provider::Claude => {}
                 }
@@ -1042,6 +1044,10 @@ pub enum Provider {
     /// its approvals and questions for the island before Command Code asks in
     /// its own dialog, and sends replies (#324).
     Commandcode,
+    /// Alibaba's Qoder (`qodercli` and the Qoder IDE's agent), heard through
+    /// hooks in `~/.qoder/settings.json`, whose permission hook the island
+    /// answers while Qoder's own dialog is up, as Claude Code's (#318).
+    Qoder,
     /// A tool with Claude Code style hooks the person added on the Hooks
     /// page (#236), shown with a plain mark and its own name.
     Custom,

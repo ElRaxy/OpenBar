@@ -241,8 +241,10 @@ struct AgentPending {
     connection: HookConnection,
     session: String,
     since: Time,
-    /// The input of a ZCode question, handed back with the answers.
+    /// The input of a ZCode or Qoder question, handed back with the answers.
     input: Option<serde_json::Map<String, serde_json::Value>>,
+    /// The rules a Qoder request suggests, which Always adds (#318).
+    suggestions: Option<serde_json::Value>,
 }
 
 struct Inner {
@@ -1074,6 +1076,15 @@ impl Service {
                     .and_then(|e| e.permission.as_ref())
                     .is_none_or(|perm| &perm.request_id != *request)
                     || t - p.since > HOOK_PATIENCE
+                    // Qoder stops its hook once the person answered in its own
+                    // dialog: the request is settled there (#318).
+                    || (inner
+                        .hook_agents
+                        .entry(&p.session)
+                        .is_some_and(|e| e.provider == models::Provider::Qoder)
+                        && p.connection
+                            .peer_pid
+                            .is_some_and(|pid| !hosts::process::is_running(pid)))
             })
             .map(|(r, _)| r.clone())
             .collect();
@@ -1192,6 +1203,7 @@ impl Service {
             && let Some(body) = match provider {
                 models::Provider::Vibe => hook_agents::vibe_reply(&Decision::Allow, &[]),
                 models::Provider::Zcode => hook_agents::zcode_reply(&Decision::Allow, None),
+                models::Provider::Qoder => super::qoder::reply(&Decision::Allow, None, None, false),
                 models::Provider::Qwen => super::qwen::reply(&Decision::Allow),
                 models::Provider::Kiro => super::kiro::reply(&Decision::Allow),
                 models::Provider::Codebuddy => super::codebuddy::reply(&Decision::Allow),
@@ -1224,6 +1236,7 @@ impl Service {
                     session: hook_agents::id(provider, session),
                     since: t,
                     input: decoded.input.clone(),
+                    suggestions: decoded.suggestions.clone(),
                 },
             );
         }
@@ -1275,6 +1288,16 @@ impl Service {
                 {
                     event.kind = hook_agents::Kind::Permission(asked);
                 }
+            }
+            // Qoder names its model with nearly every event: only a change is news (#318).
+            if provider == models::Provider::Qoder
+                && let hook_agents::Kind::Model(model) = &event.kind
+                && inner
+                    .hook_agents
+                    .entry(&event.id())
+                    .is_some_and(|e| e.model() == Some(model.as_str()))
+            {
+                continue;
             }
             // CodeBuddy tells its client and model with every event: only a change is news.
             if provider == models::Provider::Codebuddy
@@ -2733,7 +2756,9 @@ impl Service {
                 }
                 let provider = inner.hook_agents.entry(session).map(|e| e.provider);
                 let vibe = provider == Some(models::Provider::Vibe);
-                let zcode = provider == Some(models::Provider::Zcode);
+                let qoder = provider == Some(models::Provider::Qoder);
+                // Qoder's hook answers as ZCode's does, racing its own dialog (#318).
+                let zcode = provider == Some(models::Provider::Zcode) || qoder;
                 let qwen = provider == Some(models::Provider::Qwen);
                 let kiro = provider == Some(models::Provider::Kiro);
                 let codebuddy = provider == Some(models::Provider::Codebuddy);
@@ -2766,6 +2791,14 @@ impl Service {
                     super::deepseek::reply(&decision, &questions())
                 } else if commandcode {
                     super::commandcode::reply(&decision, &questions())
+                } else if qoder {
+                    let pending = inner.agent_pending.get(request);
+                    super::qoder::reply(
+                        &decision,
+                        pending.and_then(|p| p.input.as_ref()),
+                        pending.and_then(|p| p.suggestions.as_ref()),
+                        p.tool == super::qoder::PLAN_TOOL,
+                    )
                 } else if zcode {
                     let input = inner
                         .agent_pending

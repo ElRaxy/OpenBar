@@ -157,7 +157,8 @@ export type Character =
   | "amp"
   | "deepseek"
   | "codebuddy"
-  | "commandcode";
+  | "commandcode"
+  | "qoder";
 
 /** The shell each character's lots favour: Claude's clay, for Codex the iris
  * closest to its violet-blue, and for the others the shell nearest their color. */
@@ -188,6 +189,7 @@ export const FAVOURED_SHELL: Readonly<Record<Character, ClawdShell>> = {
   codebuddy: "teal",
   // Command Code's key is black: the darkest shell.
   commandcode: "midnight",
+  qoder: "mint",
 };
 
 /** The figure a session of each agent is drawn as: Claude Code's Clawd, the

@@ -37,6 +37,7 @@ pub mod kiro;
 pub mod models;
 pub mod openclaw;
 pub mod plan_modes;
+pub mod qoder;
 pub mod quiet;
 pub mod qwen;
 pub mod recent;

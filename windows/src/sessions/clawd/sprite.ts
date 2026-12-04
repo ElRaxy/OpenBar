@@ -992,6 +992,12 @@ const LEGS: Readonly<Record<Character, readonly (readonly [number, boolean])[]>>
     [8, false],
     [9, false],
   ],
+  qoder: [
+    [3, true],
+    [4, true],
+    [7, false],
+    [8, false],
+  ],
 };
 
 // MARK: The other agents' figures (NotchClawdSprite.swift)
@@ -1267,6 +1273,21 @@ export const COMMANDCODE_BODY = [
   "..ccccccccc..",
 ];
 
+/** Qoder's figure: the Q of its mark, arched on top, its tail out at the
+ * bottom right (NotchClawdSprite.qoderBody). */
+export const QODER_BODY = [
+  "..CCCCCCCCC..",
+  ".CCCCCCCCCCC.",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  ".cCCCCCCCCCCC",
+  "..cccccccccc.",
+];
+/** The Q's tail, out at the bottom right (NotchClawdSprite.qoderTail). */
+export const QODER_TAIL = ["cc", ".c"];
+
 export const QWEN_BODY = [
   "...CCCCCCC...",
   "..CCCCCCCCC..",
@@ -1426,6 +1447,10 @@ function compose(
     put(s(-1, -2, ["AA.", "A.A"]));
     put(s(11, -2, [".AA", "A.A"]));
     put(s(0, 0, COMMANDCODE_BODY));
+    ARM_STAMPS[p.arms].forEach((stamp) => put(stamp));
+  } else if (character === "qoder") {
+    put(s(0, 0, QODER_BODY));
+    put(s(11, 7, QODER_TAIL));
     ARM_STAMPS[p.arms].forEach((stamp) => put(stamp));
   } else {
     put(s(0, 0, BODY_ROWS));
