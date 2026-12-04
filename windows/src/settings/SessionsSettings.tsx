@@ -446,6 +446,7 @@ const AGENT_PREF = {
   commandcode: "agentCommandcode",
   minimax: "agentMinimax",
   mimo: "agentMimo",
+  ohmypi: "agentOhmypi",
 } as const satisfies Record<HookAgent, keyof SessionPrefs>;
 
 /** Gemini CLI, Copilot CLI, OpenCode, Cursor, Pi, Mistral Vibe, Devin CLI,

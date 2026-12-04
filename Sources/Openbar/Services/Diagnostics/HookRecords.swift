@@ -177,6 +177,7 @@ extension AgentHookInstaller {
         case .amp: return (AgentAmp.plugin(home: home, bundle: bundle), true)
         case .deepseek: return (AgentDeepSeek.plugin(home: home, bundle: bundle), true)
         case .commandcode: return (AgentCommandCode.mod(home: home, bundle: bundle), true)
+        case .ohmypi: return (AgentOhMyPi.extensionFile(home: home, bundle: bundle), true)
         case .codebuddy: return (AgentCodeBuddy.settings(home: home), false)
         case .minimax: return (AgentMiniMax.hooks(home: home), false)
         case .mimo: return (AgentMiMo.plugin(home: home, bundle: bundle), true)

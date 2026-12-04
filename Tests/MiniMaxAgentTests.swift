@@ -398,7 +398,7 @@ enum MiniMaxAgentTests {
                      && provider.reportsThroughHooks && !provider.takesRepliesDirectly && provider.installsHooks
                      && AgentCLI.command(.minimax) == "mcode" && AgentCLI.startArguments(.minimax, prompt: "go") == ["--", "go"]
                      && AgentCLI.startsWithPrompt(.minimax) && AgentHookInstaller.foldersByHand.contains(.minimax),
-                     "named, listed last, answered here, started with its first prompt")
+                     "named, listed, answered here, started with its first prompt")
         let text = FeatureStrings.notchClaudeSessions(.enUS)
         suite.expect(text.agentHint(.minimax).contains("~/.minimax/hooks.json")
                      && text.answerIn(.minimax) == "Answer this one in MiniMax Code CLI."

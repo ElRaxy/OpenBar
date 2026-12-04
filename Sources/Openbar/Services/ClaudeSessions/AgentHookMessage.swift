@@ -120,6 +120,7 @@ enum AgentHookMessage {
             || AgentLogParser.contains(data, "\"proxy\"") || AgentLogParser.contains(data, "\"zcode\"")
             || AgentLogParser.contains(data, "\"qwen\"") || AgentLogParser.contains(data, "\"kiro\"")
             || AgentLogParser.contains(data, "\"codebuddy\"") || AgentLogParser.contains(data, "\"commandcode\"") || AgentLogParser.contains(data, "\"minimax\"")
+            || AgentLogParser.contains(data, "\"ohmypi\"")
         else { return false }
         guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let name = json[key] as? String, let provider = ClaudeSessionProvider(rawValue: name),
@@ -161,7 +162,7 @@ enum AgentHookMessage {
         case .gemini: decoded.events = gemini(hook, event, pid: pid, now: now, policy: policy)
         case .copilot: decoded.events = copilot(hook, event, pid: pid, now: now, policy: policy)
         case .cursor: decoded.events = cursor(hook, event, pid: pid, now: now, policy: policy)
-        case .opencode, .pi, .openclaw, .amp, .deepseek, .commandcode, .mimo:
+        case .opencode, .pi, .openclaw, .amp, .deepseek, .commandcode, .mimo, .ohmypi:
             plugin(provider, event, pid: pid, now: now, policy: policy, into: &decoded)
         case .vibe:
             if hook == "proxy" {
@@ -1292,13 +1293,14 @@ enum AgentHookMessage {
         return events
     }
 
-    // MARK: OpenCode, Pi, OpenClaw, Amp, DeepSeek Harness, Command Code and MiMo Code
+    // MARK: OpenCode, Pi, OpenClaw, Amp, DeepSeek Harness, Command Code, MiMo Code and Oh My Pi
 
     /// What the island's OpenCode plugin (AgentOpenCodePlugin.swift), Pi
     /// extension (AgentPiExtension.swift), OpenClaw plugin
     /// (AgentOpenClawPlugin.swift), Amp plugin (AgentAmp.swift), DeepSeek
     /// Harness plugin (AgentDeepSeek.swift), Command Code mod
-    /// (AgentCommandCode.swift) and MiMo Code plugin (AgentMiMo.swift) write.
+    /// (AgentCommandCode.swift), MiMo Code plugin (AgentMiMo.swift) and Oh My
+    /// Pi extension (AgentOhMyPi.swift) write.
     private static func plugin(_ provider: ClaudeSessionProvider, _ json: [String: Any], pid: Int32, now: Date,
                                policy: ClaudeContentPolicy, into decoded: inout Decoded) {
         let kind = json["kind"] as? String ?? ""
@@ -1371,18 +1373,23 @@ enum AgentHookMessage {
                                             originalLength: shell ? length : (detailLength ?? (complete ? detail.unicodeScalars.count : nil)))
             // Command Code's mod sends a write's or an edit's arguments under Claude Code's names (#324).
             let change = json["input"] as? [String: Any]
-            let diffs = shell ? [] : provider == .commandcode
+            let diffs = shell ? [] : provider == .commandcode || provider == .ohmypi
                 ? change.map { ClaudeFileDiffs.diffs(tool: tool, input: $0, cwd: cwd) } ?? []
                 : tool == "Edit" ? ClaudeFileDiffs.opencode(metadata) : []
+            // A plan's first line is its title, without the heading marks.
+            let summary = tool == ClaudeToolSummary.planTool
+                ? ClaudeToolSummary.summary(name: tool, input: ["plan": detail]) ?? ""
+                : ClaudeToolSummary.clip(detail.split(whereSeparator: \.isNewline).first.map(String.init) ?? "")
             add(.permission(ClaudePermission(
                 requestID: request, tool: tool.isEmpty ? "Tool" : tool,
-                summary: ClaudeToolSummary.clip(detail.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""),
+                summary: summary,
                 detail: content.preview, content: content, offersAlways: always, since: date,
                 diffs: diffs)))
         case "permissionReplied": add(.permissionSettled(text(json, "id")))
         // DeepSeek Harness's questions, held open by its plugin until the island or its Web UI answers;
         // Command Code's, held by its mod until the island answers or lets them go to its dialog (#324);
-        // MiMo Code's, held by its plugin until the island or MiMo answers (#322).
+        // MiMo Code's, held by its plugin until the island or MiMo answers (#322);
+        // Oh My Pi's, the form the extension read for the island, answered as the person's message (#323).
         case "ask" where provider.pluginAsksQuestions:
             guard let request = text(json, "id") else { return }
             let questions = (json["questions"] as? [[String: Any]] ?? []).compactMap { item -> ClaudeQuestion? in
@@ -1522,6 +1529,10 @@ enum AgentHookTools {
                        "edit_file": "Edit", "glob": "Glob", "grep": "Grep", "web_fetch": "WebFetch", "web_search": "WebSearch",
                        "agent": "Task", "explore": "Task", "todo_write": "TodoWrite", "ask_user_question": "AskUserQuestion",
                        "exit_plan_mode": "ExitPlanMode", "plan_review": "ExitPlanMode", "enter_plan_mode": "EnterPlanMode"],
+        // Oh My Pi's tools (#323); `plan` is the review of a plan its extension sends.
+        .ohmypi: ["bash": "Bash", "read": "Read", "write": "Write", "edit": "Edit", "ast_edit": "Edit", "grep": "Grep",
+                  "ast_grep": "Grep", "glob": "Glob", "find": "Glob", "web_search": "WebSearch", "task": "Task",
+                  "todo": "TodoWrite", "ask": "AskUserQuestion", "wait": "BashOutput", "plan": "ExitPlanMode"],
         .openclaw: ["exec": "Bash", "process": "Bash", "read": "Read", "write": "Write", "edit": "Edit", "apply_patch": "Edit",
                     "ls": "LS", "web_fetch": "WebFetch", "web_search": "WebSearch", "subagents": "Task"],
         // Vibe names a tool with its group, as `file_system.bash`; the last part is matched.

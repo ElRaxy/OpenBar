@@ -1020,6 +1020,7 @@ enum AgentCLI {
         case .commandcode: return "commandcode"
         case .minimax: return "mcode"
         case .mimo: return "mimo"
+        case .ohmypi: return "omp"
         case .claude, .codex, .custom: return nil
         }
     }
@@ -1082,6 +1083,8 @@ enum AgentCLI {
         // that command, `--` or not; with a space around it, it is a prompt,
         // which Command Code trims, and one starting with `-` isn't an option.
         case .commandcode: return [" \(prompt) "]
+        // `omp launch --` takes a prompt that names one of its commands, or starts with `-` or `@`, as a prompt.
+        case .ohmypi: return ["launch", "--", prompt]
         case .zcode, .kimi, .aider, .amp, .deepseek, .claude, .codex, .custom: return []
         }
     }

@@ -69,6 +69,8 @@ export const COMMANDCODE_TINT = "#EDEDED";
 export const MINIMAX_TINT = "#ED3380";
 /** MiMo Code's apricot: the orange of its wordmark, lifted lighter than Droid's tangerine and Amp's coral. */
 export const MIMO_TINT = "#FF9E5C";
+/** Oh My Pi's pink, the one its π starts from, lifted for the dark island: pinker than Pi's coral. */
+export const OHMYPI_TINT = "#F76BD6";
 
 const PROVIDER_TINTS: Readonly<Record<Provider, string>> = {
   claude: CLAUDE_TINT,
@@ -98,6 +100,7 @@ const PROVIDER_TINTS: Readonly<Record<Provider, string>> = {
   commandcode: COMMANDCODE_TINT,
   minimax: MINIMAX_TINT,
   mimo: MIMO_TINT,
+  ohmypi: OHMYPI_TINT,
   // A tool added by hand has no color of its own (#236).
   custom: CURSOR_TINT,
 };

@@ -433,6 +433,34 @@ export function MinimaxMark({ size = 14, style, className, working }: MarkProps)
   );
 }
 
+/** Oh My Pi's π (omp.sh's favicon, can1357/oh-my-pi, MIT), its pink-to-cyan
+ * gradient kept, without the dark square under it (NotchHookAgentMarks.swift). */
+export const OHMYPI_PATH =
+  "M1 1.73L23 1.73L23 6.13L18.6 6.13L18.6 22.27L14.2 22.27L14.2 6.13L9.8 6.13L9.8 16.89L5.4 16.89L5.4 6.13L1 6.13Z";
+export function OhmypiMark({ size = 14, style, className, working }: MarkProps) {
+  useLocale();
+  const id = useId();
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      style={style}
+      className={markClass(working, className)}
+      aria-hidden
+    >
+      <defs>
+        <linearGradient id={id} gradientUnits="userSpaceOnUse" x1="1" x2="23" y1="1.73" y2="22.27">
+          <stop stopColor="#F84FCC" />
+          <stop offset=".5" stopColor="#9362F4" />
+          <stop offset="1" stopColor="#00DBE4" />
+        </linearGradient>
+      </defs>
+      <path d={OHMYPI_PATH} fill={`url(#${id})`} />
+    </svg>
+  );
+}
+
 /** CodeBuddy's mark (@lobehub/icons-static-svg 1.107.0, codebuddy-color):
  * the cat head and its two eyes in white on its square, which goes from
  * Tencent's teal to its violet (NotchHookAgentMarks.swift). */
@@ -503,6 +531,7 @@ export const MARK_SCALE: Readonly<Record<Provider, number>> = {
   commandcode: 1.02,
   minimax: 1.1,
   mimo: 1.05,
+  ohmypi: 1.05,
   custom: 1.15,
 };
 
@@ -534,6 +563,7 @@ const MARKS: Readonly<Record<Provider, (props: MarkProps) => ReturnType<typeof C
   commandcode: CommandcodeMark,
   minimax: MinimaxMark,
   mimo: MimoMark,
+  ohmypi: OhmypiMark,
   custom: CustomMark,
 };
 

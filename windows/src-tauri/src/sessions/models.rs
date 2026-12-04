@@ -902,6 +902,7 @@ pub struct SessionCounts {
     pub working_commandcode: i64,
     pub working_minimax: i64,
     pub working_mimo: i64,
+    pub working_ohmypi: i64,
     pub working_cline: i64,
     pub working_kimi: i64,
     pub working_goose: i64,
@@ -952,6 +953,7 @@ impl SessionCounts {
                     Provider::Commandcode => counts.working_commandcode += 1,
                     Provider::Minimax => counts.working_minimax += 1,
                     Provider::Mimo => counts.working_mimo += 1,
+                    Provider::Ohmypi => counts.working_ohmypi += 1,
                     Provider::Custom => counts.working_custom += 1,
                     Provider::Claude => {}
                 }
@@ -1056,6 +1058,11 @@ pub enum Provider {
     /// permission requests and questions, whichever of the island and MiMo
     /// answers first, and sends replies (#322).
     Mimo,
+    /// Oh My Pi (`omp`), a fork of Pi, heard through an extension of the
+    /// island's own in its extensions folder; it hands Oh My Pi's approvals,
+    /// plan reviews and questions to the island while Oh My Pi asks in its
+    /// own dialog, and sends replies (#323).
+    Ohmypi,
     /// A tool with Claude Code style hooks the person added on the Hooks
     /// page (#236), shown with a plain mark and its own name.
     Custom,

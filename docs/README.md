@@ -66,6 +66,7 @@ Every agent session on your machine, beside the camera. When one needs you, the 
 | Command Code | ✓ | ✓ approvals and questions; a plan in Command Code | ✓ |
 | MiniMax Code CLI | ✓ | ✓, questions and plans too, by keys once its eight seconds pass | ✓ |
 | MiMo Code | ✓ | ✓ permissions and questions, racing MiMo's own dialog | ✓ |
+| Oh My Pi | ✓ | ✓ approvals, plans and questions, racing its own dialog | ✓ |
 
 Background sessions (`claude --bg`), plan limits and **New session** are there too. Each session started from New session gets [its own git worktree](session-worktrees.md), so agents working on one repo don't change each other's files. Sessions on [machines you reach over SSH](remote-hosts.md) and [in Docker containers and devcontainers](containers.md) can show up too, with the host's or the container's name on them. See [what each agent allows](more-session-agents.md) and [which terminals replies reach](terminal-hosts.md).
 
@@ -156,7 +157,7 @@ Then turn on Sessions as the [README](../README.md#install) describes.
 | [Troubleshooting](TROUBLESHOOTING.md) | The common fixes |
 | [Claude Code sessions](claude-sessions-spike.md) | What Claude Code exposes and how the island uses it |
 | [Codex sessions](codex-sessions.md) | How the island talks to Codex's app server |
-| [More agents](more-session-agents.md) | Gemini CLI, Copilot CLI, OpenCode, Cursor, Pi, Mistral Vibe, Devin CLI, Google Antigravity, Grok CLI, ZCode, Hermes, Qwen Code, Factory Droid, Cline, Kimi Code, Kiro CLI, OpenClaw, Goose, Aider, Amp, DeepSeek Harness, CodeBuddy, Command Code, MiniMax Code CLI and MiMo Code |
+| [More agents](more-session-agents.md) | Gemini CLI, Copilot CLI, OpenCode, Cursor, Pi, Mistral Vibe, Devin CLI, Google Antigravity, Grok CLI, ZCode, Hermes, Qwen Code, Factory Droid, Cline, Kimi Code, Kiro CLI, OpenClaw, Goose, Aider, Amp, DeepSeek Harness, CodeBuddy, Command Code, MiniMax Code CLI and MiMo Code and Oh My Pi |
 | [Background sessions](background-sessions.md) | `claude --bg`, Agent View and New session |
 | [Session worktrees](session-worktrees.md) | A git worktree for each session started from New session |
 | [Terminals](terminal-hosts.md) | Every terminal and editor replies reach |

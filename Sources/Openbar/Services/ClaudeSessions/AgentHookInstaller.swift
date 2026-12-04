@@ -228,6 +228,7 @@ enum AgentHookInstaller {
         case .commandcode: return AgentCommandCode.folder(home: home)
         case .minimax: return AgentMiniMax.folder(home: home, environment: environment)
         case .mimo: return AgentMiMo.folder(home: home, environment: environment)
+        case .ohmypi: return AgentOhMyPi.folder(home: home, environment: environment)
         case .codex:
             return environment["CODEX_HOME"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) }
                 ?? home.appending(path: ".codex")
@@ -272,6 +273,10 @@ enum AgentHookInstaller {
         }
         // MiniMax's installer keeps every release in its own folder, its launcher in `bin` (#320).
         if provider == .minimax, exists(AgentMiniMax.installFolder(home: home).appending(path: "bin").path) {
+            return true
+        }
+        // Oh My Pi can sit where Bun put it; the folder it makes on first run says it's here.
+        if provider == .ohmypi, exists(AgentOhMyPi.folder(home: home).path) {
             return true
         }
         // Goose's app carries its own `goose`; the store either one keeps says Goose is here.
@@ -519,6 +524,9 @@ enum AgentHookInstaller {
             case .commandcode:
                 guard let data = try ClaudeHookInstaller.contents(url) else { return .missing }
                 return data == AgentCommandCode.file(socket: socket, bundle: bundle) ? .installed : .outdated
+            case .ohmypi:
+                guard let data = try ClaudeHookInstaller.contents(url) else { return .missing }
+                return data == AgentOhMyPi.file(socket: socket, bundle: bundle) ? .installed : .outdated
             case .vibe:
                 guard let text = try vibeText(url) else { return .missing }
                 if text.contains(vibeBlock(socket: socket, bundle: bundle)) { return .installed }
@@ -620,6 +628,9 @@ enum AgentHookInstaller {
         case .commandcode:
             // Command Code reads its mods folder at each session's start; the folder is made if it isn't there.
             try writeOwn(AgentCommandCode.file(socket: socket, bundle: bundle), to: url, bundle: bundle)
+        case .ohmypi:
+            // Oh My Pi reads its extensions folder when it starts; the folder is made if it isn't there.
+            try writeOwn(AgentOhMyPi.file(socket: socket, bundle: bundle), to: url, bundle: bundle)
         case .vibe:
             if let text = try vibeText(url), vibeInline(text) { throw Failure.unreadable }
             try updateVibe(url) { vibeInstalling($0, socket: socket, bundle: bundle) }
@@ -690,7 +701,7 @@ enum AgentHookInstaller {
         case .cursor:
             guard try ClaudeHookInstaller.contents(url) != nil else { return }
             try ClaudeHookInstaller.update(url) { flatRemoving(from: $0, bundle: bundle) }
-        case .copilot, .opencode, .pi, .grok, .kiro, .amp, .commandcode, .mimo:
+        case .copilot, .opencode, .pi, .grok, .kiro, .amp, .commandcode, .mimo, .ohmypi:
             try removeOwn(url, bundle: bundle)
         case .vibe:
             guard try ClaudeHookInstaller.contents(url) != nil else { return }
