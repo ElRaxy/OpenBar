@@ -24,7 +24,7 @@ struct NotchClaudeRichText: NSViewRepresentable {
     /// What the view last laid out, so the page's every-second refresh
     /// neither parses again nor drops a selection.
     final class Coordinator {
-        var shown: (markdown: String, size: CGFloat, color: NSColor, lineSpacing: CGFloat)?
+        var shown: (markdown: String, size: CGFloat, color: NSColor, lineSpacing: CGFloat, unboxed: Bool)?
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -48,10 +48,16 @@ struct NotchClaudeRichText: NSViewRepresentable {
 
     func updateNSView(_ view: NotchLinkTextView, context: Context) {
         let shown = context.coordinator.shown
-        if shown?.markdown != markdown || shown?.size != size || shown?.color != color || shown?.lineSpacing != lineSpacing {
+        // A line limit over boxed text can hang TextKit 1 for good, so text
+        // cut to a few lines goes without its boxes.
+        let unboxed = maxLines > 0
+        if shown?.markdown != markdown || shown?.size != size || shown?.color != color || shown?.lineSpacing != lineSpacing
+            || shown?.unboxed != unboxed {
+            // No limit while the text changes, so boxed text never meets one.
+            view.textContainer?.maximumNumberOfLines = 0
             view.textStorage?.setAttributedString(
-                NotchClaudeMarkdown.attributed(markdown, size: size, color: color, lineSpacing: lineSpacing))
-            context.coordinator.shown = (markdown, size, color, lineSpacing)
+                NotchClaudeMarkdown.attributed(markdown, size: size, color: color, lineSpacing: lineSpacing, maxLines: maxLines))
+            context.coordinator.shown = (markdown, size, color, lineSpacing, unboxed)
         }
         view.textContainer?.maximumNumberOfLines = maxLines
         view.textContainer?.lineBreakMode = maxLines > 0 ? .byTruncatingTail : .byWordWrapping

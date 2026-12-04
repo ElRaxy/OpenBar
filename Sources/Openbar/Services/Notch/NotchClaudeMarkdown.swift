@@ -66,6 +66,55 @@ enum NotchClaudeMarkdown {
         return writer.result
     }
 
+    /// The text as a view shows it: without its boxes when a line limit
+    /// cuts it, as `unboxed` says why.
+    static func attributed(_ markdown: String, size: CGFloat, color: NSColor, lineSpacing: CGFloat,
+                           maxLines: Int) -> NSAttributedString {
+        let text = attributed(markdown, size: size, color: color, lineSpacing: lineSpacing)
+        return maxLines > 0 ? unboxed(text) : text
+    }
+
+    /// The text with its boxes taken off, so code, quotes, tables and rules
+    /// read as plain paragraphs in their own fonts and colors. A line limit
+    /// over boxed text can send TextKit 1 into a layout that never ends and
+    /// freezes the app, so text cut to a few lines is shown this way. The
+    /// empty lines that made room around the boxes, and the rules' own, go
+    /// too, so the lines shown are all words; their room stays as space
+    /// above the paragraph after them.
+    static func unboxed(_ text: NSAttributedString) -> NSAttributedString {
+        let result = NSMutableAttributedString(attributedString: text)
+        result.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: result.length)) { value, range, _ in
+            guard let style = value as? NSParagraphStyle, !style.textBlocks.isEmpty,
+                  let flat = style.mutableCopy() as? NSMutableParagraphStyle else { return }
+            flat.textBlocks = []
+            result.addAttribute(.paragraphStyle, value: flat, range: range)
+        }
+
+        var spacers: [(range: NSRange, room: CGFloat)] = []
+        let string = result.string as NSString
+        string.enumerateSubstrings(in: NSRange(location: 0, length: string.length), options: .byParagraphs) { words, range, whole, _ in
+            guard words == "\u{200B}" else { return }
+            let style = result.attribute(.paragraphStyle, at: range.location, effectiveRange: nil) as? NSParagraphStyle
+            spacers.append((whole, style?.minimumLineHeight ?? 0))
+        }
+        for spacer in spacers.reversed() {
+            var range = spacer.range
+            // The last line has no break of its own; the one before it goes.
+            if NSMaxRange(range) == result.length, range.length == 1, range.location > 0 {
+                range = NSRange(location: range.location - 1, length: 2)
+            }
+            result.deleteCharacters(in: range)
+            guard spacer.room > 0, range.location < result.length else { continue }
+            let next = (result.string as NSString).paragraphRange(for: NSRange(location: range.location, length: 0))
+            result.enumerateAttribute(.paragraphStyle, in: next) { value, run, _ in
+                guard let style = (value as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle else { return }
+                style.paragraphSpacingBefore = max(style.paragraphSpacingBefore, spacer.room)
+                result.addAttribute(.paragraphStyle, value: style, range: run)
+            }
+        }
+        return result
+    }
+
     /// The text as written, when there is no Markdown to read.
     static func plain(_ text: String, size: CGFloat, color: NSColor, lineSpacing: CGFloat) -> NSAttributedString {
         let paragraph = NSMutableParagraphStyle()

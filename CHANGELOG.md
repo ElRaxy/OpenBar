@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The Mac app could freeze, with the island no longer answering clicks, when a session's last reply had a code block, quote, table or rule in it. The last reply's six-line preview in a session's details now shows them without their boxes; the conversation keeps them.
+
 ## [3.12.0] - 2026-12-03
 
 Windows 1.9.0 and Linux 1.7.0 ship the same changes.
