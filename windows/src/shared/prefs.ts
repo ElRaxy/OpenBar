@@ -95,6 +95,10 @@ export interface SessionPrefs extends SessionSoundPrefs {
   agentOhmypi: boolean;
   /** Qoder's sessions (#318). */
   agentQoder: boolean;
+  /** The TRAE IDE's sessions, SOLO's among them (#317). */
+  agentTrae: boolean;
+  /** TRAE CLI's sessions (#317). */
+  agentTraecli: boolean;
   /** The Claude app's Code tab sessions in the list (#246). */
   claudeDesktop: boolean;
   /** Cowork's sessions, read from the Claude app's files; off until turned on (#246). */
@@ -239,6 +243,8 @@ export const DEFAULT_SESSION_PREFS: SessionPrefs = {
   agentMimo: true,
   agentOhmypi: true,
   agentQoder: true,
+  agentTrae: true,
+  agentTraecli: true,
   claudeDesktop: true,
   claudeCowork: false,
   voiceReplies: true,

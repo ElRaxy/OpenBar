@@ -1048,8 +1048,9 @@ impl Service {
         self.end_closed_minimax_waits(inner, t);
         // Qwen Code stops waiting for its hook after a minute and asks in its
         // own dialog, which the island then answers with keys (#239). The
-        // island lets CodeBuddy's go a little before its hook times out (#319),
-        // and MiniMax's before the ten seconds MiniMax gives its hook (#320).
+        // island lets CodeBuddy's and TRAE CLI's go a little before their hook
+        // times out (#319, #317), and MiniMax's before the ten seconds MiniMax
+        // gives its hook (#320).
         let dialogs: Vec<(String, String)> = inner
             .agent_pending
             .iter()
@@ -1061,6 +1062,8 @@ impl Service {
                         // Command Code's mod lets its dialog ask once the island lets go (#324).
                         models::Provider::Commandcode => super::commandcode::HOLD_LIMIT,
                         models::Provider::Minimax => super::minimax::HOLD_LIMIT,
+                        // TRAE CLI asks in its own dialog once its hook answered nothing (#317).
+                        models::Provider::Traecli => super::trae::HOLD_LIMIT,
                         _ => return false,
                     };
                     t - p.since >= limit
@@ -1213,6 +1216,7 @@ impl Service {
                 models::Provider::Vibe => hook_agents::vibe_reply(&Decision::Allow, &[]),
                 models::Provider::Zcode => hook_agents::zcode_reply(&Decision::Allow, None),
                 models::Provider::Qoder => super::qoder::reply(&Decision::Allow, None, None, false),
+                models::Provider::Traecli => super::trae::reply(&Decision::Allow),
                 models::Provider::Qwen => super::qwen::reply(&Decision::Allow),
                 models::Provider::Kiro => super::kiro::reply(&Decision::Allow),
                 models::Provider::Codebuddy => super::codebuddy::reply(&Decision::Allow),
@@ -1361,6 +1365,16 @@ impl Service {
                     .hook_agents
                     .entry(&event.id())
                     .is_some_and(|e| e.client.as_deref() == Some(client.as_str()))
+            {
+                continue;
+            }
+            // TRAE CLI names its model with every event: only a change is news (#317).
+            if provider == models::Provider::Traecli
+                && let hook_agents::Kind::Model(model) = &event.kind
+                && inner
+                    .hook_agents
+                    .entry(&event.id())
+                    .is_some_and(|e| e.model() == Some(model.as_str()))
             {
                 continue;
             }
@@ -2880,6 +2894,7 @@ impl Service {
                 let kiro = provider == Some(models::Provider::Kiro);
                 let codebuddy = provider == Some(models::Provider::Codebuddy);
                 let minimax = provider == Some(models::Provider::Minimax);
+                let traecli = provider == Some(models::Provider::Traecli);
                 let deepseek = provider == Some(models::Provider::Deepseek);
                 let commandcode = provider == Some(models::Provider::Commandcode);
                 let mimo = provider == Some(models::Provider::Mimo);
@@ -2937,6 +2952,8 @@ impl Service {
                     super::codebuddy::reply(&decision)
                 } else if minimax {
                     super::minimax::reply(&decision)
+                } else if traecli {
+                    super::trae::reply(&decision)
                 } else {
                     hook_agents::opencode_reply(&decision)
                 };
@@ -3544,9 +3561,10 @@ impl Service {
         ok
     }
 
-    /// Lets Qwen Code's, Kiro CLI's, CodeBuddy's, Command Code's and
-    /// MiniMax's held requests go unanswered, so they ask in their own
-    /// dialog: the person went to answer there (#239, #238, #319, #324, #320).
+    /// Lets Qwen Code's, Kiro CLI's, CodeBuddy's, Command Code's, MiniMax's
+    /// and TRAE CLI's held requests go unanswered, so they ask in their own
+    /// dialog: the person went to answer there (#239, #238, #319, #324, #320,
+    /// #317).
     fn release_held(&self, session: &str) {
         let mut inner = self.inner.lock().unwrap();
         if inner.hook_agents.entry(session).is_none_or(|e| {
@@ -3557,6 +3575,7 @@ impl Service {
                     | models::Provider::Codebuddy
                     | models::Provider::Commandcode
                     | models::Provider::Minimax
+                    | models::Provider::Traecli
             )
         }) {
             return;

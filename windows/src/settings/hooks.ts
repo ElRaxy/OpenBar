@@ -60,6 +60,8 @@ export const FOLDERS_BY_HAND: readonly Provider[] = [
   "minimax",
   "mimo",
   "qoder",
+  "trae",
+  "traecli",
 ];
 
 const SKIPS: Record<HookSkip, StringKey> = {
@@ -87,6 +89,16 @@ export function stateText(state: HookState): string {
     case "skipped":
       return tf("windows.hooks.skipped", t(SKIPS[state.reason]));
   }
+}
+
+/** What the person does in the agent while its hooks wait for approval:
+ * Codex's hook review for a Codex home, TRAE CLI's for its folder (#317);
+ * none for another row. The note takes the row's folder. */
+export function approvalNote(row: Pick<HookRow, "provider" | "state">): StringKey | null {
+  if (row.state.kind !== "skipped" || row.state.reason !== "needsApproval") return null;
+  if (row.provider === "codex") return "windows.hooks.approvalNote";
+  if (row.provider === "traecli") return "windows.hooks.approvalNoteTraecli";
+  return null;
 }
 
 /** Something the person may want to fix. */

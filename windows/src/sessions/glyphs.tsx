@@ -473,6 +473,13 @@ export const QoderMark = layeredMark([
   [QODER_FACE, "#2ADB5C"],
 ]);
 
+/** Trae's mark (@lobehub/icons-static-svg 1.107.0, trae-color): its
+ * screen, the corner cut on the bottom left, with two diamonds for eyes, in
+ * Trae's own green; TRAE CLI's sessions wear it too (NotchHookAgentMarks.swift). */
+export const TRAE_PATH =
+  "M24 20.541H3.428v-3.426H0V3.4h24V20.54zM3.428 17.115h17.144V6.827H3.428v10.288zm8.573-5.196l-2.425 2.424-2.424-2.424 2.424-2.424 2.425 2.424zm6.857-.001l-2.424 2.423-2.425-2.423 2.425-2.425 2.424 2.425z";
+export const TraeMark = layeredMark([[TRAE_PATH, "#32F08C"]]);
+
 /** CodeBuddy's mark (@lobehub/icons-static-svg 1.107.0, codebuddy-color):
  * the cat head and its two eyes in white on its square, which goes from
  * Tencent's teal to its violet (NotchHookAgentMarks.swift). */
@@ -545,6 +552,8 @@ export const MARK_SCALE: Readonly<Record<Provider, number>> = {
   mimo: 1.05,
   ohmypi: 1.05,
   qoder: 1.1,
+  trae: 1.1,
+  traecli: 1.1,
   custom: 1.15,
 };
 
@@ -578,6 +587,8 @@ const MARKS: Readonly<Record<Provider, (props: MarkProps) => ReturnType<typeof C
   mimo: MimoMark,
   ohmypi: OhmypiMark,
   qoder: QoderMark,
+  trae: TraeMark,
+  traecli: TraeMark,
   custom: CustomMark,
 };
 

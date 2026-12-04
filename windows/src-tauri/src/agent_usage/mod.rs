@@ -44,11 +44,16 @@ pub(crate) fn agent_executable(name: &str) -> Option<std::path::PathBuf> {
         candidates.extend(cli::in_dirs(&dirs, name, &exts));
     }
     // Kiro CLI's installer for Windows puts its command in its own folder,
-    // which a session started before it can't find on its PATH (#238).
+    // which a session started before it can't find on its PATH (#238). So
+    // does TRAE CLI's, `traecli.cmd`; on Mac and Linux it is in ~/.local/bin (#317).
     if cfg!(windows)
         && let Some(local) = std::env::var_os("LOCALAPPDATA")
     {
-        let dirs = [std::path::PathBuf::from(local).join("Kiro-Cli")];
+        let local = std::path::PathBuf::from(local);
+        let dirs = [
+            local.join("Kiro-Cli"),
+            local.join("Programs").join("TraeCLI").join("bin"),
+        ];
         candidates.extend(cli::in_dirs(&dirs, name, &exts));
     }
     cli::first_file(candidates, &[])

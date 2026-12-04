@@ -20,6 +20,7 @@ import {
   FOLDERS_BY_HAND,
   HOOK_PAGE_ORDER,
   type HookRow,
+  approvalNote,
   failureText,
   folderFailureText,
   shownPath,
@@ -340,7 +341,7 @@ function HookRowView(props: { row: HookRow; busy: boolean; linux: boolean; onCha
   const { row, busy, linux } = props;
   const own = row.provider === "codex" && row.file === null;
   const reveal = linux ? t("windows.hooks.showInFiles") : t("windows.hooks.showInExplorer");
-  const approval = row.state.kind === "skipped" && row.state.reason === "needsApproval" && row.provider === "codex";
+  const approval = row.state.kind === "skipped" && row.state.reason === "needsApproval" ? approvalNote(row) : null;
   return (
     <div className={`st-hook-row${busy ? " is-busy" : ""}`} aria-busy={busy || undefined}>
       <span className={`st-hook-dot is-${tone(row.state)}`} aria-hidden />
@@ -359,7 +360,9 @@ function HookRowView(props: { row: HookRow; busy: boolean; linux: boolean; onCha
           </div>
         )}
         {approval ? (
-          <div className="st-card-caption">{tf("windows.hooks.approvalNote", shownPath(row.folder, linux))}</div>
+          <div className="st-card-caption">{tf(approval, shownPath(row.folder, linux))}</div>
+        ) : row.provider === "trae" && row.state.kind === "installed" ? (
+          <div className="st-card-caption">{t("windows.hooks.traeGlobalHint")}</div>
         ) : row.state.kind === "changedByHand" ? (
           <div className="st-card-caption">{t("windows.hooks.changedHint")}</div>
         ) : row.state.kind === "unreadable" ? (

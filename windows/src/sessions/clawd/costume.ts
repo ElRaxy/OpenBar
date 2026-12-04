@@ -161,7 +161,9 @@ export type Character =
   | "minimax"
   | "mimo"
   | "ohmypi"
-  | "qoder";
+  | "qoder"
+  | "trae"
+  | "traecli";
 
 /** The shell each character's lots favour: Claude's clay, for Codex the iris
  * closest to its violet-blue, and for the others the shell nearest their color. */
@@ -197,6 +199,9 @@ export const FAVOURED_SHELL: Readonly<Record<Character, ClawdShell>> = {
   // Oh My Pi's π goes from pink to violet: the orchid between them.
   ohmypi: "orchid",
   qoder: "mint",
+  // Trae's green screen, paler than Qoder's: the mint too.
+  trae: "mint",
+  traecli: "mint",
 };
 
 /** The figure a session of each agent is drawn as: Claude Code's Clawd, the

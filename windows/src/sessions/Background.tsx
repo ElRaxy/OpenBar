@@ -588,6 +588,8 @@ export const AGENT_PREF = {
   mimo: "agentMimo",
   ohmypi: "agentOhmypi",
   qoder: "agentQoder",
+  trae: "agentTrae",
+  traecli: "agentTraecli",
 } as const;
 
 /** The model, picked from a menu that opens upward: Codex lists more than fit as chips. */

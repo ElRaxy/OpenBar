@@ -1017,6 +1017,18 @@ const LEGS: Readonly<Record<Character, readonly (readonly [number, boolean])[]>>
     [7, false],
     [8, false],
   ],
+  trae: [
+    [3, true],
+    [4, true],
+    [8, false],
+    [9, false],
+  ],
+  traecli: [
+    [3, true],
+    [4, true],
+    [8, false],
+    [9, false],
+  ],
 };
 
 // MARK: The other agents' figures (NotchClawdSprite.swift)
@@ -1346,6 +1358,21 @@ export const QODER_BODY = [
 /** The Q's tail, out at the bottom right (NotchClawdSprite.qoderTail). */
 export const QODER_TAIL = ["cc", ".c"];
 
+/** Trae's figure: the screen of its mark, its corner cut on the bottom
+ * left, with the eyes where its two diamonds are (NotchClawdSprite.traeBody). */
+export const TRAE_BODY = [
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  "cCCCCCCCCCCCC",
+  "..CCCCCCCCCCC",
+  "..ccccccccccc",
+];
+/** TRAE CLI's cursor, under the right eye (NotchClawdSprite.traecliCursor). */
+export const TRAECLI_CURSOR = ["AA"];
+
 export const QWEN_BODY = [
   "...CCCCCCC...",
   "..CCCCCCCCC..",
@@ -1520,6 +1547,11 @@ function compose(
   } else if (character === "qoder") {
     put(s(0, 0, QODER_BODY));
     put(s(11, 7, QODER_TAIL));
+    ARM_STAMPS[p.arms].forEach((stamp) => put(stamp));
+  } else if (character === "trae" || character === "traecli") {
+    put(s(0, 0, TRAE_BODY));
+    // TRAE CLI's screen has a cursor.
+    if (character === "traecli") put(s(9, 5, TRAECLI_CURSOR));
     ARM_STAMPS[p.arms].forEach((stamp) => put(stamp));
   } else {
     put(s(0, 0, BODY_ROWS));

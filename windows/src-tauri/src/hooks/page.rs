@@ -542,10 +542,27 @@ pub mod codex_trust {
         timeout_value: Option<i64>,
         is_async: bool,
     ) -> String {
+        hash_held(
+            event,
+            matcher,
+            command,
+            timeout(event, timeout_value),
+            is_async,
+        )
+    }
+
+    /// The same hash over a timeout already held as the agent holds it:
+    /// TRAE CLI, a fork of Codex, holds its events' timeouts its own way (#317).
+    pub fn hash_held(
+        event: &str,
+        matcher: Option<&str>,
+        command: &str,
+        timeout: i64,
+        is_async: bool,
+    ) -> String {
         let handler = format!(
-            "{{\"async\":{is_async},\"command\":{},\"timeout\":{},\"type\":\"command\"}}",
+            "{{\"async\":{is_async},\"command\":{},\"timeout\":{timeout},\"type\":\"command\"}}",
             json(command),
-            timeout(event, timeout_value)
         );
         let mut text = format!(
             "{{\"event_name\":{},\"hooks\":[{handler}]",
@@ -1112,6 +1129,10 @@ pub fn list(ctx: &Context) -> Vec<Target> {
             let folder = agents::agent_folder(provider, &ctx.home)
                 .or_else(|| file.parent().map(Path::to_path_buf))
                 .unwrap_or_default();
+            // TRAE CLI runs its hooks once the person trusted them, as Codex (#317).
+            let approval = provider == Provider::Traecli
+                && derived == Derived::Installed
+                && crate::sessions::trae::trusted(&folder, &ctx.app) == Some(false);
             let state = shown_state(
                 derived,
                 present,
@@ -1119,7 +1140,7 @@ pub fn list(ctx: &Context) -> Vec<Target> {
                 !ctx.hidden.contains(&provider),
                 ctx.opt_out.contains(&id),
                 false,
-                false,
+                approval,
             );
             targets.push(Target::new(
                 id,
@@ -1200,9 +1221,13 @@ fn folder_target(provider: Provider, setting: &FolderSetting, ctx: &Context) -> 
     } else {
         ctx.found.contains(&provider)
     };
-    let approval = provider == Provider::Codex
-        && derived == Derived::Installed
-        && codex_trust::trusted(&folder, &ctx.app) == Some(false);
+    let approval = derived == Derived::Installed
+        && match provider {
+            Provider::Codex => codex_trust::trusted(&folder, &ctx.app) == Some(false),
+            // TRAE CLI runs its hooks once the person trusted them, as Codex (#317).
+            Provider::Traecli => crate::sessions::trae::trusted(&folder, &ctx.app) == Some(false),
+            _ => false,
+        };
     let state = shown_state(
         derived,
         present,
@@ -1259,6 +1284,8 @@ pub fn display_name(provider: Provider) -> &'static str {
         Provider::Mimo => "MiMo Code",
         Provider::Ohmypi => "Oh My Pi",
         Provider::Qoder => "Qoder",
+        Provider::Trae => "Trae",
+        Provider::Traecli => "Trae CLI",
         Provider::Custom => "Other tool",
     }
 }

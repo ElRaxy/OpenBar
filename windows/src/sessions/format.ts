@@ -73,6 +73,8 @@ export const MIMO_TINT = "#FF9E5C";
 export const OHMYPI_TINT = "#F76BD6";
 /** Qoder's green, the one of its Q: deeper than Aider's spring green, bluer than Grok's moss. */
 export const QODER_TINT = "#29DB5C";
+/** Trae's and TRAE CLI's mint, the green of its screen paled: lighter than Aider's spring green and Qoder's. */
+export const TRAE_TINT = "#9EFACC";
 
 const PROVIDER_TINTS: Readonly<Record<Provider, string>> = {
   claude: CLAUDE_TINT,
@@ -104,6 +106,8 @@ const PROVIDER_TINTS: Readonly<Record<Provider, string>> = {
   mimo: MIMO_TINT,
   ohmypi: OHMYPI_TINT,
   qoder: QODER_TINT,
+  trae: TRAE_TINT,
+  traecli: TRAE_TINT,
   // A tool added by hand has no color of its own (#236).
   custom: CURSOR_TINT,
 };

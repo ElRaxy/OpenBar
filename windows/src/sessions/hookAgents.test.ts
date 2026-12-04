@@ -2,7 +2,9 @@
 // Copyright (C) 2026 Vorssaint
 
 import { describe, expect, it } from "vitest";
-import { characterOf, FAVOURED_SHELL } from "./clawd/costume";
+import { CLASSIC, characterOf, FAVOURED_SHELL } from "./clawd/costume";
+import { basePose, clippedPixels, color, letters } from "./clawd/sprite";
+import { approvalNote } from "../settings/hooks";
 import {
   ANTIGRAVITY_TINT,
   HERMES_TINT,
@@ -25,6 +27,7 @@ import {
   OHMYPI_TINT,
   MIMO_TINT,
   QODER_TINT,
+  TRAE_TINT,
   GOOSE_TINT,
   AIDER_TINT,
   ZCODE_TINT,
@@ -46,7 +49,7 @@ describe("Gemini CLI, Copilot CLI, OpenCode and Cursor in Sessions", () => {
   it("counts each agent's work apart, Claude's being what no other claims", () => {
     const c = counts(4, { workingGemini: 1, workingOpencode: 2 });
     expect(PROVIDERS.map((p) => workingOf(c, p))).toEqual([
-      1, 0, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      1, 0, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     ]);
     expect(workingOf(counts(1, { workingCursor: 5 }), "cursor")).toBe(1);
     expect(workingOf(counts(-1, { workingGemini: -3 }), "gemini")).toBe(0);
@@ -61,8 +64,9 @@ describe("Gemini CLI, Copilot CLI, OpenCode and Cursor in Sessions", () => {
 
   it("draws every agent as itself", () => {
     expect(new Set(PROVIDERS.map(characterOf)).size).toBe(PROVIDERS.length);
-    expect(new Set(PROVIDERS.map(markOf)).size).toBe(PROVIDERS.length);
-    expect(new Set(PROVIDERS.map(providerTint)).size).toBe(PROVIDERS.length);
+    // TRAE CLI wears Trae's mark and color: one pair for both (#317).
+    expect(new Set(PROVIDERS.map(markOf)).size).toBe(PROVIDERS.length - 1);
+    expect(new Set(PROVIDERS.map(providerTint)).size).toBe(PROVIDERS.length - 1);
     for (const p of PROVIDERS) {
       expect(MARK_SCALE[p]).toBeGreaterThan(1);
       expect(FAVOURED_SHELL[characterOf(p)]).toBeTruthy();
@@ -115,7 +119,7 @@ describe("Google Antigravity in Sessions (#247)", () => {
     const c = counts(3, { workingAntigravity: 2 });
     expect(workingOf(c, "antigravity")).toBe(2);
     expect(workingOf(c, "claude")).toBe(1);
-    expect(HOOK_AGENTS.at(-20)).toBe("antigravity");
+    expect(HOOK_AGENTS.at(-22)).toBe("antigravity");
     expect(PROVIDER_NAMES.antigravity).toBe("Google Antigravity");
     expect(SHORT_NAMES.antigravity).toBe("Antigravity");
     expect(stripAgents(counts(2, { workingAntigravity: 1, workingDevin: 1 }))).toEqual(["devin", "antigravity"]);
@@ -157,8 +161,8 @@ describe("ZCode in Sessions (#245)", () => {
     const c = counts(3, { workingZcode: 2 });
     expect(workingOf(c, "zcode")).toBe(2);
     expect(workingOf(c, "claude")).toBe(1);
-    expect(HOOK_AGENTS.at(-18)).toBe("zcode");
-    expect(PROVIDERS.at(-18)).toBe("zcode");
+    expect(HOOK_AGENTS.at(-20)).toBe("zcode");
+    expect(PROVIDERS.at(-20)).toBe("zcode");
     expect(isHookAgent("zcode")).toBe(true);
     expect(PROVIDER_NAMES.zcode).toBe("ZCode");
     expect(SHORT_NAMES.zcode).toBe("ZCode");
@@ -181,8 +185,8 @@ describe("Hermes in Sessions (#244)", () => {
     const c = counts(3, { workingHermes: 2 });
     expect(workingOf(c, "hermes")).toBe(2);
     expect(workingOf(c, "claude")).toBe(1);
-    expect(HOOK_AGENTS.at(-17)).toBe("hermes");
-    expect(PROVIDERS.at(-17)).toBe("hermes");
+    expect(HOOK_AGENTS.at(-19)).toBe("hermes");
+    expect(PROVIDERS.at(-19)).toBe("hermes");
     expect(isHookAgent("hermes")).toBe(true);
     expect(PROVIDER_NAMES.hermes).toBe("Hermes");
     expect(SHORT_NAMES.hermes).toBe("Hermes");
@@ -204,8 +208,8 @@ describe("Qwen Code in Sessions (#239)", () => {
     const c = counts(3, { workingQwen: 2 });
     expect(workingOf(c, "qwen")).toBe(2);
     expect(workingOf(c, "claude")).toBe(1);
-    expect(HOOK_AGENTS.at(-16)).toBe("qwen");
-    expect(PROVIDERS.at(-16)).toBe("qwen");
+    expect(HOOK_AGENTS.at(-18)).toBe("qwen");
+    expect(PROVIDERS.at(-18)).toBe("qwen");
     expect(isHookAgent("qwen")).toBe(true);
     expect(PROVIDER_NAMES.qwen).toBe("Qwen Code");
     expect(SHORT_NAMES.qwen).toBe("Qwen");
@@ -228,8 +232,8 @@ describe("Factory Droid in Sessions (#242)", () => {
     const c = counts(3, { workingDroid: 2 });
     expect(workingOf(c, "droid")).toBe(2);
     expect(workingOf(c, "claude")).toBe(1);
-    expect(HOOK_AGENTS.at(-15)).toBe("droid");
-    expect(PROVIDERS.at(-15)).toBe("droid");
+    expect(HOOK_AGENTS.at(-17)).toBe("droid");
+    expect(PROVIDERS.at(-17)).toBe("droid");
     expect(isHookAgent("droid")).toBe(true);
     expect(PROVIDER_NAMES.droid).toBe("Factory Droid");
     expect(SHORT_NAMES.droid).toBe("Droid");
@@ -252,8 +256,8 @@ describe("Cline in Sessions (#241)", () => {
     const c = counts(3, { workingCline: 2 });
     expect(workingOf(c, "cline")).toBe(2);
     expect(workingOf(c, "claude")).toBe(1);
-    expect(HOOK_AGENTS.at(-14)).toBe("cline");
-    expect(PROVIDERS.at(-14)).toBe("cline");
+    expect(HOOK_AGENTS.at(-16)).toBe("cline");
+    expect(PROVIDERS.at(-16)).toBe("cline");
     expect(isHookAgent("cline")).toBe(true);
     expect(PROVIDER_NAMES.cline).toBe("Cline");
     expect(SHORT_NAMES.cline).toBe("Cline");
@@ -276,8 +280,8 @@ describe("Kimi Code in Sessions (#240)", () => {
     const c = counts(3, { workingKimi: 2 });
     expect(workingOf(c, "kimi")).toBe(2);
     expect(workingOf(c, "claude")).toBe(1);
-    expect(HOOK_AGENTS.at(-13)).toBe("kimi");
-    expect(PROVIDERS.at(-13)).toBe("kimi");
+    expect(HOOK_AGENTS.at(-15)).toBe("kimi");
+    expect(PROVIDERS.at(-15)).toBe("kimi");
     expect(isHookAgent("kimi")).toBe(true);
     expect(PROVIDER_NAMES.kimi).toBe("Kimi Code");
     expect(SHORT_NAMES.kimi).toBe("Kimi");
@@ -301,8 +305,8 @@ describe("Kiro CLI in Sessions (#238)", () => {
     const c = counts(3, { workingKiro: 2 });
     expect(workingOf(c, "kiro")).toBe(2);
     expect(workingOf(c, "claude")).toBe(1);
-    expect(HOOK_AGENTS.at(-12)).toBe("kiro");
-    expect(PROVIDERS.at(-12)).toBe("kiro");
+    expect(HOOK_AGENTS.at(-14)).toBe("kiro");
+    expect(PROVIDERS.at(-14)).toBe("kiro");
     expect(isHookAgent("kiro")).toBe(true);
     expect(PROVIDER_NAMES.kiro).toBe("Kiro CLI");
     expect(SHORT_NAMES.kiro).toBe("Kiro");
@@ -373,8 +377,8 @@ describe("Aider in Sessions (#314)", () => {
     const c = counts(3, { workingAider: 2 });
     expect(workingOf(c, "aider")).toBe(2);
     expect(workingOf(c, "claude")).toBe(1);
-    expect(HOOK_AGENTS.at(-9)).toBe("aider");
-    expect(PROVIDERS.at(-9)).toBe("aider");
+    expect(HOOK_AGENTS.at(-11)).toBe("aider");
+    expect(PROVIDERS.at(-11)).toBe("aider");
     expect(isHookAgent("aider")).toBe(true);
     expect(PROVIDER_NAMES.aider).toBe("Aider");
     expect(SHORT_NAMES.aider).toBe("Aider");
@@ -397,8 +401,8 @@ describe("Amp in Sessions (#312)", () => {
     const c = counts(3, { workingAmp: 2 });
     expect(workingOf(c, "amp")).toBe(2);
     expect(workingOf(c, "claude")).toBe(1);
-    expect(HOOK_AGENTS.at(-8)).toBe("amp");
-    expect(PROVIDERS.at(-8)).toBe("amp");
+    expect(HOOK_AGENTS.at(-10)).toBe("amp");
+    expect(PROVIDERS.at(-10)).toBe("amp");
     expect(isHookAgent("amp")).toBe(true);
     expect(PROVIDER_NAMES.amp).toBe("Amp");
     expect(SHORT_NAMES.amp).toBe("Amp");
@@ -421,8 +425,8 @@ describe("DeepSeek Harness in Sessions (#321)", () => {
     const c = counts(3, { workingDeepseek: 2 });
     expect(workingOf(c, "deepseek")).toBe(2);
     expect(workingOf(c, "claude")).toBe(1);
-    expect(HOOK_AGENTS.at(-7)).toBe("deepseek");
-    expect(PROVIDERS.at(-7)).toBe("deepseek");
+    expect(HOOK_AGENTS.at(-9)).toBe("deepseek");
+    expect(PROVIDERS.at(-9)).toBe("deepseek");
     expect(isHookAgent("deepseek")).toBe(true);
     expect(PROVIDER_NAMES.deepseek).toBe("DeepSeek Harness");
     expect(SHORT_NAMES.deepseek).toBe("DeepSeek");
@@ -445,8 +449,8 @@ describe("CodeBuddy in Sessions (#319)", () => {
     const c = counts(3, { workingCodebuddy: 2 });
     expect(workingOf(c, "codebuddy")).toBe(2);
     expect(workingOf(c, "claude")).toBe(1);
-    expect(HOOK_AGENTS.at(-6)).toBe("codebuddy");
-    expect(PROVIDERS.at(-6)).toBe("codebuddy");
+    expect(HOOK_AGENTS.at(-8)).toBe("codebuddy");
+    expect(PROVIDERS.at(-8)).toBe("codebuddy");
     expect(isHookAgent("codebuddy")).toBe(true);
     expect(PROVIDER_NAMES.codebuddy).toBe("CodeBuddy");
     expect(SHORT_NAMES.codebuddy).toBe("CodeBuddy");
@@ -469,8 +473,8 @@ describe("Command Code in Sessions (#324)", () => {
     const c = counts(3, { workingCommandcode: 2 });
     expect(workingOf(c, "commandcode")).toBe(2);
     expect(workingOf(c, "claude")).toBe(1);
-    expect(HOOK_AGENTS.at(-5)).toBe("commandcode");
-    expect(PROVIDERS.at(-5)).toBe("commandcode");
+    expect(HOOK_AGENTS.at(-7)).toBe("commandcode");
+    expect(PROVIDERS.at(-7)).toBe("commandcode");
     expect(isHookAgent("commandcode")).toBe(true);
     expect(PROVIDER_NAMES.commandcode).toBe("Command Code");
     expect(SHORT_NAMES.commandcode).toBe("Command Code");
@@ -496,8 +500,8 @@ describe("MiniMax Code CLI in Sessions (#320)", () => {
     const c = counts(3, { workingMinimax: 2 });
     expect(workingOf(c, "minimax")).toBe(2);
     expect(workingOf(c, "claude")).toBe(1);
-    expect(HOOK_AGENTS.at(-4)).toBe("minimax");
-    expect(PROVIDERS.at(-4)).toBe("minimax");
+    expect(HOOK_AGENTS.at(-6)).toBe("minimax");
+    expect(PROVIDERS.at(-6)).toBe("minimax");
     expect(isHookAgent("minimax")).toBe(true);
     expect(PROVIDER_NAMES.minimax).toBe("MiniMax Code CLI");
     expect(SHORT_NAMES.minimax).toBe("MiniMax");
@@ -520,8 +524,8 @@ describe("MiMo Code in Sessions (#322)", () => {
     const c = counts(3, { workingMimo: 2 });
     expect(workingOf(c, "mimo")).toBe(2);
     expect(workingOf(c, "claude")).toBe(1);
-    expect(HOOK_AGENTS.at(-3)).toBe("mimo");
-    expect(PROVIDERS.at(-3)).toBe("mimo");
+    expect(HOOK_AGENTS.at(-5)).toBe("mimo");
+    expect(PROVIDERS.at(-5)).toBe("mimo");
     expect(isHookAgent("mimo")).toBe(true);
     expect(PROVIDER_NAMES.mimo).toBe("MiMo Code");
     expect(SHORT_NAMES.mimo).toBe("MiMo");
@@ -544,8 +548,8 @@ describe("Oh My Pi in Sessions (#323)", () => {
     const c = counts(3, { workingOhmypi: 2 });
     expect(workingOf(c, "ohmypi")).toBe(2);
     expect(workingOf(c, "claude")).toBe(1);
-    expect(HOOK_AGENTS.at(-2)).toBe("ohmypi");
-    expect(PROVIDERS.at(-2)).toBe("ohmypi");
+    expect(HOOK_AGENTS.at(-4)).toBe("ohmypi");
+    expect(PROVIDERS.at(-4)).toBe("ohmypi");
     expect(isHookAgent("ohmypi")).toBe(true);
     expect(PROVIDER_NAMES.ohmypi).toBe("Oh My Pi");
     expect(SHORT_NAMES.ohmypi).toBe("Oh My Pi");
@@ -568,8 +572,8 @@ describe("Qoder in Sessions (#318)", () => {
     const c = counts(3, { workingQoder: 2 });
     expect(workingOf(c, "qoder")).toBe(2);
     expect(workingOf(c, "claude")).toBe(1);
-    expect(HOOK_AGENTS.at(-1)).toBe("qoder");
-    expect(PROVIDERS.at(-1)).toBe("qoder");
+    expect(HOOK_AGENTS.at(-3)).toBe("qoder");
+    expect(PROVIDERS.at(-3)).toBe("qoder");
     expect(isHookAgent("qoder")).toBe(true);
     expect(PROVIDER_NAMES.qoder).toBe("Qoder");
     expect(SHORT_NAMES.qoder).toBe("Qoder");
@@ -584,5 +588,62 @@ describe("Qoder in Sessions (#318)", () => {
   it("names Qoder where an answer or a reply has to go there", () => {
     expect(S.answerIn("qoder")).toBe("Answer this one in Qoder.");
     expect(S.replyPlaceholderFor("qoder")).toBe("Reply to Qoder…");
+  });
+});
+
+describe("Trae and TRAE CLI in Sessions (#317)", () => {
+  it("counts, names and draws each as itself", () => {
+    const c = counts(4, { workingTrae: 1, workingTraecli: 2 });
+    expect(workingOf(c, "trae")).toBe(1);
+    expect(workingOf(c, "traecli")).toBe(2);
+    expect(workingOf(c, "claude")).toBe(1);
+    expect(HOOK_AGENTS.at(-2)).toBe("trae");
+    expect(HOOK_AGENTS.at(-1)).toBe("traecli");
+    expect(PROVIDERS.at(-2)).toBe("trae");
+    expect(PROVIDERS.at(-1)).toBe("traecli");
+    expect(isHookAgent("trae") && isHookAgent("traecli")).toBe(true);
+    expect(PROVIDER_NAMES.trae).toBe("Trae");
+    expect(PROVIDER_NAMES.traecli).toBe("Trae CLI");
+    expect(SHORT_NAMES.trae).toBe("Trae");
+    expect(SHORT_NAMES.traecli).toBe("Trae CLI");
+    expect(stripAgents(counts(2, { workingTrae: 1, workingTraecli: 1 }))).toEqual(["trae", "traecli"]);
+    expect(characterOf("trae")).toBe("trae");
+    expect(characterOf("traecli")).toBe("traecli");
+    expect(FAVOURED_SHELL.trae).toBe("mint");
+    expect(FAVOURED_SHELL.traecli).toBe("mint");
+    expect(providerTint("trae")).toBe(TRAE_TINT);
+    expect(providerTint("traecli")).toBe(TRAE_TINT);
+    expect(TRAE_TINT).toBe("#9EFACC");
+    // One mark for both, its own.
+    expect(markOf("traecli")).toBe(markOf("trae"));
+    expect(markOf("trae")).not.toBe(markOf("qoder"));
+    expect(MARK_SCALE.trae).toBe(1.1);
+    expect(MARK_SCALE.traecli).toBe(1.1);
+  });
+
+  it("draws Trae's screen, TRAE CLI's with a cursor, whole and painted", () => {
+    const ide = letters(CLASSIC, basePose(), "trae");
+    const cli = letters(CLASSIC, basePose(), "traecli");
+    expect(cli).not.toEqual(ide);
+    expect(cli.filter((l) => l === "A").length - ide.filter((l) => l === "A").length).toBe(2);
+    for (const character of ["trae", "traecli"] as const) {
+      expect(clippedPixels(CLASSIC, basePose(), character)).toBe(0);
+      for (const l of letters(CLASSIC, basePose(), character))
+        if (l) expect(color(l, CLASSIC, character)).not.toBeNull();
+    }
+  });
+
+  it("names Trae where an answer or a reply has to go there", () => {
+    expect(S.answerIn("trae")).toBe("Answer this one in Trae.");
+    expect(S.answerIn("traecli")).toBe("Answer this one in Trae CLI.");
+    expect(S.replyPlaceholderFor("traecli")).toBe("Reply to Trae CLI…");
+  });
+
+  it("says how TRAE CLI's hooks get approved, and Codex's", () => {
+    const waiting = { kind: "skipped", reason: "needsApproval" } as const;
+    expect(approvalNote({ provider: "traecli", state: waiting })).toBe("windows.hooks.approvalNoteTraecli");
+    expect(approvalNote({ provider: "codex", state: waiting })).toBe("windows.hooks.approvalNote");
+    expect(approvalNote({ provider: "trae", state: waiting })).toBeNull();
+    expect(approvalNote({ provider: "traecli", state: { kind: "installed" } })).toBeNull();
   });
 });
