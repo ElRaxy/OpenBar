@@ -17,6 +17,11 @@ import Foundation
 /// question's input and the answers in it; a plan (`ExitPlanMode`) is
 /// approved through the same hook, its text read from the plan file Qoder
 /// wrote. Always adds the rule Qoder suggested.
+///
+/// The Qoder IDE's agent runs the same hooks from its language server, and
+/// waits for the permission hook too, but takes no decision from it: its own
+/// dialog only shows once the hook is done. So the island never holds what
+/// the IDE asks; it shows the session waiting, answered in the IDE.
 enum AgentQoder {
     /// Every event the island hears. `StopFailure` ends a turn an error ended.
     static let events = ["SessionStart", "SessionEnd", "UserPromptSubmit", "PreToolUse", "PostToolUse",
@@ -24,6 +29,28 @@ enum AgentQoder {
 
     static let questionTool = ClaudeQuestion.tool
     static let planTool = ClaudeToolSummary.planTool
+
+    /// The client the island names the IDE's agent by.
+    static let ideClient = "ide"
+
+    /// The Qoder IDE, built on VS Code: its integrated terminal runs `qodercli` too.
+    static let ide = ClaudeIDE(bundle: "com.qoder.ide", name: "Qoder")
+
+    /// Whether an event comes from the IDE's agent: it adds an `extra` block
+    /// (the signed-in account, which the island never reads) and keeps its
+    /// transcripts in a `transcript` folder of the project's.
+    static func fromIDE(_ json: [String: Any]) -> Bool {
+        json["extra"] is [String: Any] || (json["transcript_path"] as? String)?.contains("/transcript/") == true
+    }
+
+    /// What an IDE session is shown as running in: the editor whose
+    /// window the session is in, Qoder when it can't be told.
+    static func editorName(_ host: ClaudeSessionHost) -> String {
+        switch host {
+        case .ide, .app: return AgentCline.editorName(host)
+        default: return ide.name
+        }
+    }
 
     /// The model as Qoder shows it: its "Auto" choice is `auto` in places.
     static func modelName(_ id: String) -> String {

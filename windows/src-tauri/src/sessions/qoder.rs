@@ -16,6 +16,11 @@
 //! question's input and the answers in it; a plan (`ExitPlanMode`) is
 //! approved through the same hook, its text read from the plan file Qoder
 //! wrote. Always adds the rule Qoder suggested.
+//!
+//! The Qoder IDE's agent runs the same hooks from its language server, and
+//! waits for the permission hook too, but takes no decision from it: its own
+//! dialog only shows once the hook is done. So the island never holds what
+//! the IDE asks; it shows the session waiting, answered in the IDE.
 
 use std::path::{Path, PathBuf};
 
@@ -23,6 +28,31 @@ use serde_json::{Map, Value, json};
 
 use super::hook_message::{DENY_MESSAGE, Decision, PLAN_DENY_MESSAGE, SKIP_MESSAGE};
 use super::models::{Question, tool_summary};
+
+/// The client the island names the IDE's agent by.
+pub const IDE_CLIENT: &str = "ide";
+
+/// What an IDE session is shown as running in when its editor can't be told.
+pub const IDE_NAME: &str = "Qoder";
+
+/// Whether an event comes from the IDE's agent: it adds an `extra` block
+/// (the signed-in account, which the island never reads) and keeps its
+/// transcripts in a `transcript` folder of the project's.
+pub fn from_ide(json: &Map<String, Value>) -> bool {
+    json.get("extra").is_some_and(Value::is_object)
+        || json
+            .get("transcript_path")
+            .and_then(Value::as_str)
+            .is_some_and(|p| p.replace('\\', "/").contains("/transcript/"))
+}
+
+/// The editor an IDE session runs in, by its window's app.
+pub fn editor_name(host_name: Option<&str>) -> String {
+    match host_name {
+        Some(name) if !name.is_empty() => name.to_owned(),
+        _ => IDE_NAME.to_owned(),
+    }
+}
 
 /// Every event the island hears. `StopFailure` ends a turn an error ended.
 pub const EVENTS: [&str; 9] = [

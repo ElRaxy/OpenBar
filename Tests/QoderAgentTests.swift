@@ -13,6 +13,7 @@ enum QoderAgentTests {
         suite.run("qoder: hooks") { hooks(suite) }
         suite.run("qoder: permissions") { permissions(suite) }
         suite.run("qoder: questions and plans") { questions(suite) }
+        suite.run("qoder: IDE") { ide(suite) }
         suite.run("qoder: installer") { installer(suite) }
         suite.run("qoder: presence and names") { presence(suite) }
     }
@@ -221,6 +222,46 @@ enum QoderAgentTests {
                      "approving a plan allows it; keep planning says so")
         suite.expect(AgentQoder.planText(transcript: nil) == nil && AgentQoder.planText(transcript: "") == nil,
                      "no transcript, no plan file")
+    }
+
+    // MARK: IDE
+
+    static func ide(_ suite: TestSuite) {
+        // The Qoder IDE 1.24.2's agent, as its hooks name it: an `extra` block
+        // (the account, made up here) and a `transcript` folder.
+        let path = "/Users/a/.qoder/projects/-Users-a-code-rocket/transcript/\(session).jsonl"
+        let extra: [String: Any] = ["transcript_path": path, "extra": ["email": "a@b.c", "user": ["name": "A"]]]
+        func ideSend(_ tracker: AgentHookSessions, _ event: String, _ more: [String: Any] = [:]) {
+            send(tracker, event, extra.merging(more) { _, b in b })
+        }
+        suite.expect(AgentQoder.fromIDE(["extra": ["email": "x"]]) && AgentQoder.fromIDE(["transcript_path": path])
+                     && !AgentQoder.fromIDE(common("Stop")),
+                     "the IDE's events are told from the CLI's")
+        let tracker = AgentHookSessions()
+        ideSend(tracker, "SessionStart", ["type": "startup", "model": "auto", "agent_type": "assistant"])
+        ideSend(tracker, "UserPromptSubmit", ["prompt": "touch a.txt"])
+        let bashIDE = bash.merging(["tool_use_id": "call_00_eD05"]) { _, b in b }
+        let request = envelope("PermissionRequest", extra.merging(bashIDE) { _, b in b })
+        let decoded = AgentHookMessage.decode(request, now: now, policy: T.on)
+        suite.expect(decoded?.permission == nil && heldIn(decoded) == nil,
+                     "the IDE's request isn't held: its hook goes at once, as the IDE waits for it")
+        T.feed(tracker, request)
+        var listed = T.snapshot(tracker, host: .app(AgentQoder.ide.bundle)).sessions
+        suite.expect(listed[0].phase == .waitingInput && listed[0].waitingFor == CodexSessionState.answerInTerminal
+                     && listed[0].permission == nil && listed[0].editor == "Qoder" && listed[0].model == "Auto",
+                     "the session waits on the person, in the IDE: \(listed[0].phase) \(listed[0].editor as Any)")
+        ideSend(tracker, "Stop", ["last_assistant_message": "Canceled."])
+        listed = T.snapshot(tracker).sessions
+        suite.expect(listed[0].phase != .waitingInput, "the turn's end stops the wait")
+        ideSend(tracker, "SessionEnd", ["reason": "other"])
+        suite.expect(T.snapshot(tracker).sessions.isEmpty, "the IDE's chat ending takes it off")
+        let quiet = AgentHookSessions()
+        ideSend(quiet, "UserPromptSubmit", ["prompt": "go"])
+        ideSend(quiet, "Stop")
+        quiet.prune(now: now.addingTimeInterval(AgentHookSessions.quietFor + 1), alive: { _ in true })
+        suite.expect(quiet.entries.isEmpty, "a quiet IDE chat leaves the list, its language server outliving it")
+        suite.expect(ClaudeIDE.find("com.qoder.ide")?.name == "Qoder" && ClaudeTerminalApps.name(of: "com.qoder.ide") == "Qoder",
+                     "Open names the IDE")
     }
 
     // MARK: Installer

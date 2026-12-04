@@ -233,6 +233,8 @@ final class AgentHookSessions {
             // So does the CodeBuddy IDE's process, which outlives its agent's conversations (#319).
             let outlived = Self.outlived.contains(entry.provider) || (entry.provider == .hermes && entry.pid <= 0)
                 || (entry.provider == .codebuddy && entry.client != nil && entry.client != AgentCodeBuddy.cliClient)
+                // So does the Qoder IDE's language server (#318).
+                || (entry.provider == .qoder && entry.client == AgentQoder.ideClient)
                 || (entry.provider == .kimi && (entry.client == AgentKimi.kapClient || entry.client == AgentKimi.vscodeClient))
             let quiet = outlived && !entry.turnOpen && entry.permission == nil
                 && now.timeIntervalSince(entry.heard) > Self.quietFor
@@ -315,6 +317,8 @@ final class AgentHookSessions {
         // IDE's agent asks in its own window (#319).
         let codebuddyKeys = entry.provider == .codebuddy && entry.permission.map(AgentCodeBuddy.answeredByKeys) == true
         let codebuddyIDE = entry.provider == .codebuddy && entry.client != nil && entry.client != AgentCodeBuddy.cliClient
+        // The Qoder IDE's agent asks in its own window, whatever its hook answers (#318).
+        let qoderIDE = entry.provider == .qoder && entry.client == AgentQoder.ideClient
         // Command Code's through the mod that holds them; once let go, in its own dialog (#324).
         let commandcodeDialog = entry.provider == .commandcode && entry.permission?.inAgentDialog == true
         let keyed = entry.provider == .grok || entry.provider == .droid || qwenKeys || kiroKeys || codebuddyKeys
@@ -340,7 +344,7 @@ final class AgentHookSessions {
                 || (entry.provider == .kimi && !kimiAnswers)
                 || (qwenKeys && entry.permission.map { !AgentQwen.keyable($0, oneBurst: AgentQwen.oneBurst(host)) } == true)
                 || (codebuddyKeys && entry.permission.map { !AgentCodeBuddy.keyable($0, oneBurst: AgentQwen.oneBurst(host)) } == true)
-                || codebuddyIDE || commandcodeDialog
+                || codebuddyIDE || qoderIDE || commandcodeDialog
                 || (entry.provider == .cline && !clineAnswers))
         var session = ClaudeSession(
             id: id, pid: entry.pid, cwd: entry.cwd, project: project, name: project, branch: branch, model: entry.model,
@@ -365,6 +369,7 @@ final class AgentHookSessions {
         if entry.provider == .kimi, entry.client == AgentKimi.vscodeClient { session.editor = AgentCline.editorName(host) }
         if entry.provider == .goose, entry.client == AgentGoose.editorClient { session.editor = AgentCline.editorName(host) }
         if codebuddyIDE { session.editor = AgentCodeBuddy.editorName(host) }
+        if qoderIDE { session.editor = AgentQoder.editorName(host) }
         session.served = kimiServed
         if entry.provider == .deepseek { session.page = AgentDeepSeek.page(client: entry.client) }
         if inAgent { session.waitingDiffs = entry.permission?.diffs ?? [] }

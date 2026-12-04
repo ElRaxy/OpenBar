@@ -1942,7 +1942,9 @@ fn codebuddy(
 /// answered with its input and the answers in it; a plan's, for
 /// `ExitPlanMode`, carries nothing, so its text comes from the plan file
 /// Qoder wrote. A request the person turns down or cancels in Qoder brings
-/// no tool hook, only the turn's `Stop`.
+/// no tool hook, only the turn's `Stop`. The IDE's agent waits for its
+/// permission hook but takes no decision from it, so what it asks isn't
+/// held: the session waits on the person, in the IDE.
 fn qoder(
     hook: &str,
     json: &Map<String, Value>,
@@ -1968,6 +1970,10 @@ fn qoder(
             kind,
         })
     };
+    let ide = super::qoder::from_ide(json);
+    if ide {
+        add(Kind::Client(super::qoder::IDE_CLIENT.to_owned()));
+    }
     let tool = name(Provider::Qoder, str_of(json.get("tool_name")).unwrap_or(""));
     let input = arguments(json.get("tool_input"));
     let call = text(json, "tool_use_id");
@@ -2001,6 +2007,8 @@ fn qoder(
             }
             add(Kind::ToolStarted(use_));
         }
+        // The IDE shows its own dialog once the hook is done: let it go at once.
+        "PermissionRequest" if ide => add(Kind::Question),
         "PermissionRequest" => {
             let request = format!("{:x}", rand_id());
             let questions = if asks {
@@ -3870,6 +3878,9 @@ impl Tracker {
                                 e.client.as_deref(),
                                 Some(super::kimi::KAP_CLIENT | super::kimi::VSCODE_CLIENT)
                             ))
+                        // So does the Qoder IDE's language server (#318).
+                        || (e.provider == Provider::Qoder
+                            && e.client.as_deref() == Some(super::qoder::IDE_CLIENT))
                         // So does the CodeBuddy IDE's process (#319).
                         || (e.provider == Provider::Codebuddy
                             && e.client
@@ -4027,6 +4038,9 @@ fn session(
             .client
             .as_deref()
             .is_some_and(|c| c != super::codebuddy::CLI_CLIENT);
+    // The Qoder IDE's agent asks in its own window, whatever its hook answers (#318).
+    let qoder_ide = entry.provider == Provider::Qoder
+        && entry.client.as_deref() == Some(super::qoder::IDE_CLIENT);
     let keyed = keyed
         || (entry.provider == Provider::Codebuddy
             && (entry.in_dialog
@@ -4070,13 +4084,15 @@ fn session(
             || (entry.provider == Provider::Aider && !aider_answers)
             // Command Code's through the mod that holds them; once let go, in its own dialog (#324).
             || (entry.provider == Provider::Commandcode && entry.in_dialog)
-            || codebuddy_ide);
+            || codebuddy_ide
+            || qoder_ide);
     let editor = ((entry.provider == Provider::Cline
         && client == Some(super::cline::EXTENSION_CLIENT))
         || (entry.provider == Provider::Kimi && client == Some(super::kimi::VSCODE_CLIENT))
         || (entry.provider == Provider::Goose && client == Some(super::goose::EDITOR_CLIENT)))
     .then(|| super::cline::editor_name(place.host_name.as_deref()))
-    .or_else(|| codebuddy_ide.then(|| super::codebuddy::editor_name(place.host_name.as_deref())));
+    .or_else(|| codebuddy_ide.then(|| super::codebuddy::editor_name(place.host_name.as_deref())))
+    .or_else(|| qoder_ide.then(|| super::qoder::editor_name(place.host_name.as_deref())));
     Session {
         id: id.to_owned(),
         provider: entry.provider,
@@ -7040,6 +7056,44 @@ mod tests {
             Kind::HeldPermission(p) => Some(p.clone()),
             _ => None,
         })
+    }
+
+    #[test]
+    fn qoder_ide_requests_are_answered_in_the_ide() {
+        // The Qoder IDE 1.24.2's agent: an `extra` block (the account, made
+        // up here) and a `transcript` folder. It waits for its permission
+        // hook but takes no decision from it.
+        let ide = json!({
+            "transcript_path": format!("/Users/a/.qoder/projects/-Users-a-code-rocket/transcript/{QODER_SESSION}.jsonl"),
+            "extra": {"email": "a@b.c", "user": {"name": "A"}},
+        });
+        assert!(super::super::qoder::from_ide(ide.as_object().unwrap()));
+        assert!(!super::super::qoder::from_ide(
+            json!({"transcript_path": "/a/b.jsonl"})
+                .as_object()
+                .unwrap()
+        ));
+        let mut tracker = Tracker::default();
+        feed(
+            &mut tracker,
+            &qoder_event(
+                "UserPromptSubmit",
+                merged(ide.clone(), json!({"prompt": "go"})),
+            ),
+            ON,
+        );
+        let request = qoder_event("PermissionRequest", merged(ide.clone(), qoder_bash()));
+        let decoded = decode(&request, NOW, ON).unwrap();
+        assert!(decoded.permission.is_none() && held_in(&decoded).is_none());
+        feed(&mut tracker, &request, ON);
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(listed[0].phase, SessionPhase::WaitingInput);
+        assert_eq!(listed[0].waiting_for.as_deref(), Some(ANSWER_IN_TERMINAL));
+        assert!(listed[0].permission.is_none());
+        assert_eq!(listed[0].editor.as_deref(), Some("Qoder"));
+        feed(&mut tracker, &qoder_event("Stop", ide.clone()), ON);
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_ne!(listed[0].phase, SessionPhase::WaitingInput);
     }
 
     #[test]

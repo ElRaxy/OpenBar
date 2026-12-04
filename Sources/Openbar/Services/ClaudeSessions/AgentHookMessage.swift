@@ -784,6 +784,8 @@ enum AgentHookMessage {
             decoded.events.append(AgentHookEvent(provider: .qoder, sessionID: session, pid: pid, cwd: cwd, date: now, kind: kind))
         }
         decoded.transcript = text(json, "transcript_path")
+        let ide = AgentQoder.fromIDE(json)
+        if ide { add(.client(AgentQoder.ideClient)) }
         let tool = AgentHookTools.name(.qoder, json["tool_name"] as? String ?? "")
         let input = arguments(json["tool_input"])
         let call = text(json, "tool_use_id")
@@ -805,6 +807,9 @@ enum AgentHookMessage {
             if let call { use = ClaudeToolUse(id: call, name: use.name, summary: use.summary, started: now, inputKey: use.inputKey) }
             add(.toolStarted(use))
         case "PermissionRequest":
+            // The IDE takes no decision from its hook and shows its dialog once
+            // the hook is done: let it go at once and wait on the person there.
+            if ide { add(.question); break }
             let request = UUID().uuidString
             let questions = asks ? ClaudeQuestion.questions(in: input) ?? [] : []
             // A question the island can't show is answered in Qoder.

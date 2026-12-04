@@ -1299,6 +1299,16 @@ impl Service {
             {
                 continue;
             }
+            // So does the IDE its client.
+            if provider == models::Provider::Qoder
+                && let hook_agents::Kind::Client(client) = &event.kind
+                && inner
+                    .hook_agents
+                    .entry(&event.id())
+                    .is_some_and(|e| e.client.as_deref() == Some(client.as_str()))
+            {
+                continue;
+            }
             // CodeBuddy tells its client and model with every event: only a change is news.
             if provider == models::Provider::Codebuddy
                 && inner

@@ -2367,8 +2367,9 @@ final class ClaudeSessionService: ObservableObject {
                 continue
             }
             if event.provider == .codebuddy, case .model(let model) = kind, hookAgents.entry(event.id)?.model == model { continue }
-            // Qoder names its model with nearly every event: only a change is news (#318).
+            // Qoder names its model with nearly every event, and the IDE its client: only a change is news (#318).
             if event.provider == .qoder, case .model(let model) = kind, hookAgents.entry(event.id)?.model == model { continue }
+            if event.provider == .qoder, case .client(let client) = kind, hookAgents.entry(event.id)?.client == client { continue }
             if event.provider == .kimi, case .client(let client) = kind, hookAgents.entry(event.id)?.client == client {
                 // Kimi tells its client with every event: only a change is news.
                 continue
