@@ -992,6 +992,13 @@ const LEGS: Readonly<Record<Character, readonly (readonly [number, boolean])[]>>
     [8, false],
     [9, false],
   ],
+  // The π stands on the ends of its two legs.
+  ohmypi: [
+    [2, true],
+    [4, true],
+    [8, false],
+    [10, false],
+  ],
 };
 
 // MARK: The other agents' figures (NotchClawdSprite.swift)
@@ -1254,6 +1261,19 @@ export const CODEBUDDY_BODY = [
   "..ccccccccc..",
 ];
 
+/** Oh My Pi's figure: the π of its mark, its bar the face, on two legs
+ * (NotchClawdSprite.ohmypiBody). */
+export const OHMYPI_BODY = [
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  "cCCCCCCCCCCCc",
+  "..CCC...CCC..",
+  "..CCC...CCC..",
+  "..ccc...ccc..",
+];
+
 /** Command Code's figure: the rounded key of its mark, the loops of its ⌘
  * at the upper corners (NotchClawdSprite.commandcodeBody). */
 export const COMMANDCODE_BODY = [
@@ -1426,6 +1446,9 @@ function compose(
     put(s(-1, -2, ["AA.", "A.A"]));
     put(s(11, -2, [".AA", "A.A"]));
     put(s(0, 0, COMMANDCODE_BODY));
+    ARM_STAMPS[p.arms].forEach((stamp) => put(stamp));
+  } else if (character === "ohmypi") {
+    put(s(0, 0, OHMYPI_BODY));
     ARM_STAMPS[p.arms].forEach((stamp) => put(stamp));
   } else {
     put(s(0, 0, BODY_ROWS));

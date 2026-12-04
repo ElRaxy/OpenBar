@@ -1255,6 +1255,7 @@ pub fn display_name(provider: Provider) -> &'static str {
         Provider::Deepseek => "DeepSeek Harness",
         Provider::Codebuddy => "CodeBuddy",
         Provider::Commandcode => "Command Code",
+        Provider::Ohmypi => "Oh My Pi",
         Provider::Custom => "Other tool",
     }
 }

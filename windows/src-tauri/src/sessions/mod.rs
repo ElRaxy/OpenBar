@@ -35,6 +35,7 @@ pub mod inspection;
 pub mod kimi;
 pub mod kiro;
 pub mod models;
+pub mod ohmypi;
 pub mod openclaw;
 pub mod plan_modes;
 pub mod quiet;

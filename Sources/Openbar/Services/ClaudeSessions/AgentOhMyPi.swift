@@ -362,7 +362,8 @@ export default function openbarIsland(pi) {
       metadata: {},
       always,
     };
-    const path = typeof input.path === "string" ? input.path : typeof input.file_path === "string" ? input.file_path : undefined;
+    const path =
+      typeof input.path === "string" ? input.path : typeof input.file_path === "string" ? input.file_path : undefined;
     if (tool === "write" && path && typeof input.content === "string") {
       // The file and what it gets, under Claude Code's names, for the card's diff.
       out.input = { file_path: path, content: clip(input.content, CONTENT) };
@@ -384,7 +385,14 @@ export default function openbarIsland(pi) {
     void hold(permission(event)).then((answer) => {
       if (!answer || stopped) return;
       const reply = answer.reply;
-      const choice = reply === "always" && event.prompt && event.prompt.session ? "session" : reply === "reject" ? "deny" : reply ? "once" : undefined;
+      const choice =
+        reply === "always" && event.prompt && event.prompt.session
+          ? "session"
+          : reply === "reject"
+            ? "deny"
+            : reply
+              ? "once"
+              : undefined;
       if (!choice) return;
       try {
         context.resolveToolApproval(id, choice);
@@ -451,7 +459,9 @@ export default function openbarIsland(pi) {
       else if (answer.answers && typeof answer.answers === "object") {
         const lines = questions
           .map((q) => {
-            const picked = Array.isArray(answer.answers[q.question]) ? answer.answers[q.question].map(String).filter(Boolean) : [];
+            const picked = Array.isArray(answer.answers[q.question])
+              ? answer.answers[q.question].map(String).filter(Boolean)
+              : [];
             return picked.length ? `${q.question} → ${picked.join(", ")}` : undefined;
           })
           .filter(Boolean);
@@ -513,7 +523,13 @@ export default function openbarIsland(pi) {
     context = ctx;
     calls.set(event.toolCallId, { tool: event.toolName, input: event.args });
     if (calls.size > 100) calls.delete(calls.keys().next().value);
-    post({ kind: "tool", call: event.toolCallId, tool: event.toolName, status: "running", input: summarize(event.args) });
+    post({
+      kind: "tool",
+      call: event.toolCallId,
+      tool: event.toolName,
+      status: "running",
+      input: summarize(event.args),
+    });
     if (event.toolName === "ask") question(event.toolCallId, event.args);
   });
   pi.on("tool_execution_end", (event, ctx) => {
