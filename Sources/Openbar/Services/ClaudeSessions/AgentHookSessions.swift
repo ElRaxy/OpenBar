@@ -434,6 +434,15 @@ enum AgentHookProcess {
         return hint
     }
 
+    /// The agent in a chain of processes read while the hook still ran,
+    /// from the hook up: the first one still running that is no shell.
+    static func agent(inChain chain: [Int32], name: (Int32) -> String? = name(of:)) -> Int32? {
+        chain.first { pid in
+            guard pid > 1, let name = name(pid) else { return false }
+            return !shells.contains(name)
+        }
+    }
+
     static func name(of pid: Int32) -> String? {
         var buffer = [CChar](repeating: 0, count: 2 * Int(MAXCOMLEN) + 1)
         guard proc_name(pid, &buffer, UInt32(buffer.count)) > 0 else { return nil }

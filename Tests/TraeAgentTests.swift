@@ -118,6 +118,12 @@ enum TraeAgentTests {
                      && AgentHookTools.name(.trae, "Write") == "Write",
                      "Trae's tools named as Claude Code's where they are the same")
         suite.expect(AgentHookProcess.shells.contains("trae-sandbox"), "the sandbox that runs the IDE's hooks isn't the agent")
+        // The chain read when the hook came: nc, its shell and the sandbox are gone by now.
+        let names: [Int32: String] = [97456: "Trae Helper", 97240: "Electron"]
+        suite.expect(AgentHookProcess.agent(inChain: [64509, 64501, 64493, 97456, 97240], name: { names[$0] }) == 97456
+                     && AgentHookProcess.agent(inChain: [10, 11], name: { $0 == 10 ? "nc" : "zsh" }) == nil
+                     && AgentHookProcess.agent(inChain: [], name: { _ in "x" }) == nil,
+                     "the IDE's agent is Trae's helper, the first process of the chain still running past the shells")
     }
 
     static func ideInstaller(_ suite: TestSuite) {

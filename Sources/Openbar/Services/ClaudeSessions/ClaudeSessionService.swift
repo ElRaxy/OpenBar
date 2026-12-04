@@ -2152,7 +2152,7 @@ final class ClaudeSessionService: ObservableObject {
     private func receive(_ payload: Data, from connection: ClaudeHookServer.Connection, at now: Date, chain: [Int32] = []) {
         // A hook that arrived as the section stopped goes back to the terminal.
         guard timer != nil else { return connection.finish() }
-        if AgentHookMessage.isEnvelope(payload) { return receiveAgent(payload, from: connection, at: now) }
+        if AgentHookMessage.isEnvelope(payload) { return receiveAgent(payload, from: connection, at: now, chain: chain) }
         // Devin CLI runs the hooks in Claude Code's settings too; its sessions
         // are heard through hooks of their own, so these are let go unanswered.
         if !isRemotePeer(connection.peer), AgentDevinClaudeHooks.isDevin(payload, peer: connection.peer) {
@@ -2227,7 +2227,8 @@ final class ClaudeSessionService: ObservableObject {
 
     /// One event of a hook agent (Gemini CLI, Copilot CLI, Cursor, OpenCode, Pi,
     /// Mistral Vibe, Devin CLI, Google Antigravity), on the queue.
-    private func receiveAgent(_ payload: Data, from connection: ClaudeHookServer.Connection, at now: Date) {
+    private func receiveAgent(_ payload: Data, from connection: ClaudeHookServer.Connection, at now: Date,
+                              chain: [Int32] = []) {
         guard let decoded = AgentHookMessage.decode(payload, now: now, policy: engine.policy),
               shownAgents.contains(decoded.provider) else { return connection.finish() }
         // Qwen Code's helpers after a turn, and its idle notes inside one, aren't the session's (#239).
@@ -2245,6 +2246,10 @@ final class ClaudeSessionService: ObservableObject {
         // The agent is the process above the hook's shells; OpenCode's plugin
         // writes from inside it.
         var pid = decoded.fromProxy ? 0 : AgentHookProcess.agent(fromHook: connection.peer, hint: decoded.pid)
+        // The TRAE IDE's hook runs in a shell under its sandbox, both gone
+        // once the hook is let go: its helper is found in the chain read when
+        // the hook came (#317).
+        if decoded.provider == .trae, let helper = AgentHookProcess.agent(inChain: chain) { pid = helper }
         // Kiro CLI's hooks run in its agent server, which has no terminal: its terminal UI has (#238).
         if decoded.provider == .kiro, pid > 1 { pid = AgentKiro.terminalProcess(of: pid) }
         if let attached = decoded.attached {
