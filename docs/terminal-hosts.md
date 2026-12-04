@@ -571,8 +571,11 @@ start's "Skip" and "Skip for now"):
   clipboard came back as it was and Finder came back to the front. The
   suspended session got nothing and the island said "Something else runs in
   front of this session in its Warp tab, so nothing was typed"; the tab with
-  its own name got nothing; with a helper giving the same mark to other Warp
-  windows the moment it showed, nothing was typed either. The waiting sound
+  its own name got nothing and the island said "Couldn't tell that this
+  session's Warp tab is in front"; with a helper giving the same mark to
+  another Warp window the moment it showed, nothing was typed and the island
+  said "More than one Warp tab looked like this session's". Each time the
+  island stayed open with the reason under the reply. The waiting sound
   stayed quiet for a session waiting with its own tab in front (twice) and
   played for one waiting behind another tab or with Finder in front. A real
   Claude Code 2.1.318 against a local mock server got a two-line reply the

@@ -207,10 +207,10 @@ enum ClaudeWarp {
     static func retitleSequence(_ mark: String) -> String { "\u{1B}]2;\(mark)\u{07}" }
 
     /// Before a step: the mark shows again on the focused window, and on it
-    /// alone, within a moment.
-    static func remarked(_ mark: String, tty: String, app: Int32) -> Bool {
-        guard ClaudeAlacritty.write(retitleSequence(mark), tty: tty) else { return false }
-        return settle(mark, app: app, timeout: 0.3, steady: 0) == .focused
+    /// alone, within a moment; `.focused` when it does.
+    static func remarked(_ mark: String, tty: String, app: Int32) -> ClaudeWarpMatch {
+        guard ClaudeAlacritty.write(retitleSequence(mark), tty: tty) else { return .none }
+        return settle(mark, app: app, timeout: 0.3, steady: 0)
     }
 
     /// One mark in a Warp title at a time: a look for #210 during a reply

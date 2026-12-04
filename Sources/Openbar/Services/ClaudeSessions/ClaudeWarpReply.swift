@@ -33,6 +33,10 @@ extension ClaudeWarp {
         return true
     }
 
+    private final class StopReason: @unchecked Sendable {
+        var reason: ClaudeTabDoubt.Reason?
+    }
+
     private final class OpenResult: @unchecked Sendable {
         private let lock = NSLock()
         private var stored = false
@@ -97,10 +101,15 @@ extension ClaudeWarp {
         let warp = app.processIdentifier
         // Before every step: the session still reads its tab, and its window alone has the mark and the keyboard.
         let tty = pane.tty
+        // What stopped the typing, to say why.
+        let stopped = StopReason()
         let typed = ClaudeAlacritty.play(steps, typist: ClaudeAlacritty.Keyboard(app: warp) {
-            inForeground(pid: session) == true && remarked(mark, tty: tty, app: warp)
+            guard inForeground(pid: session) == true else { stopped.reason = .taken; return false }
+            let found = remarked(mark, tty: tty, app: warp)
+            if found != .focused { stopped.reason = found == .several ? .several : .notShown }
+            return found == .focused
         })
         ClaudeAlacritty.Clipboard.restore(saved)
-        return typed ? nil : .unreachable
+        return typed ? nil : stopped.reason.map(doubt) ?? .unreachable
     }
 }

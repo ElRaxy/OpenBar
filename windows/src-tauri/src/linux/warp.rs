@@ -310,15 +310,29 @@ fn in_pane_now(
     };
     // Every step: the session still reads its tab, and that window alone
     // shows the mark again, written once more since the session may retitle.
+    // What stopped the typing, to say why.
+    let stopped = std::cell::Cell::new(None);
     let still = |connection: &RustConnection, window: Window| {
         if process::in_foreground(pid) != Some(true) {
+            stopped.set(Some(Doubt::Taken));
             return false;
         }
         let _ = write_terminal(&device, &retitle_sequence(&mark));
         let (found, bearing) = shows(connection, root, app, &mark, Duration::from_millis(300));
-        found == Match::Front && bearing == Some(window)
+        let ok = found == Match::Front && bearing == Some(window);
+        if !ok {
+            stopped.set(Some(match found {
+                Match::Several => Doubt::Several,
+                _ => Doubt::NotShown,
+            }));
+        }
+        ok
     };
-    work(window, &still).map_err(|()| DeliveryError::Unreachable)
+    work(window, &still).map_err(|()| {
+        stopped
+            .get()
+            .map_or(DeliveryError::Unreachable, DeliveryError::Unsure)
+    })
 }
 
 /// Types a reply into the session's pane as a paste, then Return.
