@@ -191,6 +191,7 @@ enum UsageStatsSupport {
         case .tmux: return "tmux"
         case .zellij: return "zellij"
         case .herdr: return "herdr"
+        case .cmux: return "cmux"
         case .wezterm: return "wezterm"
         case .kitty: return "kitty"
         case .alacritty: return "alacritty"
@@ -220,6 +221,7 @@ enum UsageStatsSupport {
         "com.mitchellh.ghostty": "ghostty",
         "com.github.wez.wezterm": "wezterm",
         "net.kovidgoyal.kitty": "kitty",
+        "com.cmuxterm.app": "cmux",
     ]
 
     /// Counts each session once, and its terminal once when first known.

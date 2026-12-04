@@ -56,6 +56,14 @@ enum ClaudeSessionHosts {
            let target = ClaudeTmuxPane(tmux: tmux, pane: pane) {
             return .tmux(target)
         }
+        // cmux names the terminal in every shell it starts (#327), and its
+        // TERM_PROGRAM is Ghostty's, whose engine it runs on. A tmux or
+        // zellij started in it is the inner terminal and came first; an app
+        // started from it keeps the variables too, which the process tree
+        // settles (`host(of:)`).
+        if let target = ClaudeCmuxSurface(environment: environment) {
+            return .cmux(target)
+        }
         // kitty and Alacritty leave a TERM_PROGRAM they inherited alone, so
         // one started from an editor's terminal still says "vscode"; the
         // TERM every terminal sets for itself tells them apart.
@@ -164,6 +172,7 @@ enum ClaudeSessionHosts {
         "__CFBundleIdentifier", "CLAUDE_CODE_SSE_PORT", "TERM", "TERM_PROGRAM", "TERMINAL_EMULATOR", "TMUX", "TMUX_PANE",
         "ZELLIJ", "ZELLIJ_SESSION_NAME", "ZELLIJ_PANE_ID",
         "HERDR_ENV", "HERDR_PANE_ID", "HERDR_SOCKET_PATH", "HERDR_SESSION",
+        "CMUX_SURFACE_ID", "CMUX_WORKSPACE_ID", "CMUX_SOCKET_PATH", "CMUX_BUNDLE_ID",
         "WEZTERM_PANE", "WEZTERM_UNIX_SOCKET", "KITTY_WINDOW_ID", "KITTY_LISTEN_ON", ClaudeAlacritty.windowVariable,
         ClaudeWarp.focusVariable, ClaudeWarp.sessionVariable,
     ]

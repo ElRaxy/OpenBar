@@ -13,6 +13,7 @@ enum ClaudeTerminalApps {
     static let kitty = "net.kovidgoyal.kitty"
     static let warp = "dev.warp.Warp-Stable"
     static let alacritty = "org.alacritty"
+    static let cmux = ClaudeCmux.bundle
 
     /// The app behind a terminal's own `TERM_PROGRAM`. The innermost
     /// terminal sets it, so it wins over a bundle identifier inherited from
@@ -46,7 +47,7 @@ enum ClaudeTerminalApps {
 
     private static let known = [
         ClaudeSessionHosts.terminal: "Terminal", iterm: "iTerm2", ghostty: "Ghostty", wezterm: "WezTerm",
-        kitty: "kitty", warp: "Warp", alacritty: "Alacritty",
+        kitty: "kitty", warp: "Warp", alacritty: "Alacritty", cmux: "cmux",
         // Its app may be anywhere, as a copy LaunchServices doesn't name.
         ClaudeSessionHosts.zcode: "ZCode",
         AgentCodeBuddy.ide.bundle: AgentCodeBuddy.ide.name,
@@ -253,7 +254,7 @@ enum ClaudeTyping {
     /// Return and Ctrl-C, as Grok CLI's prompt wants them (#243).
     static func takesKeys(_ host: ClaudeSessionHost) -> Bool {
         switch host {
-        case .terminal, .iterm, .tmux, .zellij, .herdr, .wezterm, .alacritty, .warp: return true
+        case .terminal, .iterm, .tmux, .zellij, .herdr, .cmux, .wezterm, .alacritty, .warp: return true
         case .kitty(_, let socket): return socket != nil
         // The JetBrains bridge types keys as they are (#329).
         case .jetbrains(_, let ide): return ide.map { ClaudeJetBrains.listening(ide: $0) } ?? false

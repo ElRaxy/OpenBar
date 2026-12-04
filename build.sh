@@ -333,6 +333,8 @@ if (( TEST )); then
         Sources/Openbar/Services/ClaudeSessions/ClaudeSessionStop.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeZellij.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeHerdr.swift
+        Sources/Openbar/Services/ClaudeSessions/ClaudeCmux.swift
+        Sources/Openbar/Services/ActivationHandoff.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeTerminalFocus.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeAlacritty.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeWarp.swift

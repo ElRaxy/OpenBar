@@ -59,6 +59,15 @@ enum ClaudeTerminalFocus {
             // No terminal shows it at all.
             guard let client = ClaudeHerdr.lastUsed(clients) else { return .hidden }
             return state(hostOf(client.pid), pid: client.pid, depth: depth + 1, hostOf: hostOf)
+        case .cmux(let target):
+            // cmux says which surface its key window has focused (#327).
+            guard ClaudeCmux.holds(target, pid: pid) else { return .unknown }
+            guard inFront(target.bundle) else { return .hidden }
+            switch ClaudeCmux.shown(target, timeout: askTimeout) {
+            case true?: return .shown
+            case false?: return .hidden
+            case nil: return .unknown
+            }
         case .alacritty(let tty):
             // Alacritty's window is found by its title for a moment (#326).
             switch ClaudeAlacritty.shown(pid: pid, tty: tty) {

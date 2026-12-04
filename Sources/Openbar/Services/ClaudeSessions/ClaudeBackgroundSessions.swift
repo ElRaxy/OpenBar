@@ -583,9 +583,16 @@ enum ClaudeBackgroundReply {
 
 /// Opens a new window of the person's terminal running a command line.
 enum ClaudeTerminalLauncher {
-    /// Terminals that open a `.command` file by running it.
+    /// Terminals that open a `.command` file by running it. cmux runs it in
+    /// a new workspace (#327).
     static let others = ["com.googlecode.iterm2", "com.mitchellh.ghostty", "com.github.wez.wezterm",
-                         "net.kovidgoyal.kitty", "org.alacritty", "dev.warp.Warp-Stable"]
+                         "net.kovidgoyal.kitty", "org.alacritty", "dev.warp.Warp-Stable", ClaudeCmux.bundle]
+
+    /// A terminal in `others`, or any build of cmux (a nightly has an
+    /// identifier of its own).
+    static func runsScripts(_ bundle: String) -> Bool {
+        others.contains(bundle) || ClaudeCmux.isBundle(bundle)
+    }
 
     /// The terminal the person's sessions run in, the one active last first;
     /// nil means Terminal.
@@ -597,10 +604,10 @@ enum ClaudeTerminalLauncher {
                 case .terminal: return ClaudeSessionHosts.terminal
                 case .ide, .background, .unknown: return nil
                 // A tmux's own terminal is not known without asking tmux; its pane names it when it could.
-                case .tmux(let target): return target.outer.flatMap { others.contains($0) || $0 == ClaudeSessionHosts.terminal ? $0 : nil }
-                case .zellij(let target): return target.outer.flatMap { others.contains($0) || $0 == ClaudeSessionHosts.terminal ? $0 : nil }
-                case .herdr(let target): return target.outer.flatMap { others.contains($0) || $0 == ClaudeSessionHosts.terminal ? $0 : nil }
-                default: return session.host.bundle.flatMap { others.contains($0) ? $0 : nil }
+                case .tmux(let target): return target.outer.flatMap { runsScripts($0) || $0 == ClaudeSessionHosts.terminal ? $0 : nil }
+                case .zellij(let target): return target.outer.flatMap { runsScripts($0) || $0 == ClaudeSessionHosts.terminal ? $0 : nil }
+                case .herdr(let target): return target.outer.flatMap { runsScripts($0) || $0 == ClaudeSessionHosts.terminal ? $0 : nil }
+                default: return session.host.bundle.flatMap { runsScripts($0) ? $0 : nil }
                 }
             }
         return terminals.first
