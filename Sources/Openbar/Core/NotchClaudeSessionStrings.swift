@@ -503,6 +503,7 @@ struct NotchClaudeSessionStrings {
         case .amp: return agentHintAmp
         case .deepseek: return agentHintDeepSeek
         case .codebuddy: return agentHintCodeBuddy
+        case .commandcode: return agentHintCommandCode
         case .claude, .codex, .custom: return ""
         }
     }
@@ -893,6 +894,10 @@ extension NotchClaudeSessionStrings {
 
     var agentHintCodeBuddy: String {
         "Hooks in ~/.codebuddy/settings.json, next to your own, for codebuddy and the CodeBuddy IDE. Sessions show what runs and when CodeBuddy waits on you. Allow and Deny are answered on the island, which holds CodeBuddy Code’s request until you answer: press Open to answer in CodeBuddy instead. Its questions and plans are answered on the island too, by keys in iTerm2, tmux, zellij, WezTerm, kitty or Alacritty; replies are typed into its terminal. The IDE asks in its own window."
+    }
+
+    var agentHintCommandCode: String {
+        "A mod of the island’s own in ~/.commandcode/mods, for cmd, cmd -p and cmd acp. Sessions show what runs and when Command Code waits on you. Allow, Deny and its questions are answered on the island, which holds Command Code’s request until you answer: press Open to answer in Command Code instead. A plan and Command Code’s safety checks are answered in Command Code. Replies go straight into the session. A session already running picks up the mod once it restarts."
     }
 
     var agentHintKiro: String {

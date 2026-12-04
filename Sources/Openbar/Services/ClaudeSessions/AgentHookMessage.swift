@@ -117,7 +117,7 @@ enum AgentHookMessage {
             || AgentLogParser.contains(data, "\"deepseek\"")
             || AgentLogParser.contains(data, "\"proxy\"") || AgentLogParser.contains(data, "\"zcode\"")
             || AgentLogParser.contains(data, "\"qwen\"") || AgentLogParser.contains(data, "\"kiro\"")
-            || AgentLogParser.contains(data, "\"codebuddy\"")
+            || AgentLogParser.contains(data, "\"codebuddy\"") || AgentLogParser.contains(data, "\"commandcode\"")
         else { return false }
         guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let name = json[key] as? String, let provider = ClaudeSessionProvider(rawValue: name),
@@ -137,9 +137,9 @@ enum AgentHookMessage {
         // So does CodeBuddy Code's: it asks in its dialog only once the hook answered nothing (#319).
         if provider == .codebuddy { return json["hook"] as? String == "PermissionRequest" }
         guard provider.reportsThroughPlugin else { return false }
-        // DeepSeek Harness's plugin holds its questions open too (#321).
+        // DeepSeek Harness's plugin and Command Code's mod hold their questions open too (#321, #324).
         return kind == "listen" || (provider.pluginWaitsForAnswers && kind == "permission")
-            || (provider == .deepseek && kind == "ask")
+            || ((provider == .deepseek || provider == .commandcode) && kind == "ask")
     }
 
     static func decode(_ data: Data, now: Date, policy: ClaudeContentPolicy) -> Decoded? {
@@ -157,7 +157,8 @@ enum AgentHookMessage {
         case .gemini: decoded.events = gemini(hook, event, pid: pid, now: now, policy: policy)
         case .copilot: decoded.events = copilot(hook, event, pid: pid, now: now, policy: policy)
         case .cursor: decoded.events = cursor(hook, event, pid: pid, now: now, policy: policy)
-        case .opencode, .pi, .openclaw, .amp, .deepseek: plugin(provider, event, pid: pid, now: now, policy: policy, into: &decoded)
+        case .opencode, .pi, .openclaw, .amp, .deepseek, .commandcode:
+            plugin(provider, event, pid: pid, now: now, policy: policy, into: &decoded)
         case .vibe:
             if hook == "proxy" {
                 vibeProxy(event, pid: pid, now: now, policy: policy, into: &decoded)
@@ -1211,12 +1212,13 @@ enum AgentHookMessage {
         return events
     }
 
-    // MARK: OpenCode, Pi, OpenClaw, Amp and DeepSeek Harness
+    // MARK: OpenCode, Pi, OpenClaw, Amp, DeepSeek Harness and Command Code
 
     /// What the island's OpenCode plugin (AgentOpenCodePlugin.swift), Pi
     /// extension (AgentPiExtension.swift), OpenClaw plugin
-    /// (AgentOpenClawPlugin.swift), Amp plugin (AgentAmp.swift) and DeepSeek
-    /// Harness plugin (AgentDeepSeek.swift) write.
+    /// (AgentOpenClawPlugin.swift), Amp plugin (AgentAmp.swift), DeepSeek
+    /// Harness plugin (AgentDeepSeek.swift) and Command Code mod
+    /// (AgentCommandCode.swift) write.
     private static func plugin(_ provider: ClaudeSessionProvider, _ json: [String: Any], pid: Int32, now: Date,
                                policy: ClaudeContentPolicy, into decoded: inout Decoded) {
         let kind = json["kind"] as? String ?? ""
@@ -1287,14 +1289,20 @@ enum AgentHookMessage {
                 : (completeDetail && (json["permissionDetailLength"] == nil || detailLength == detail.unicodeScalars.count))
             let content = PermissionContent(full: detail, complete: complete,
                                             originalLength: shell ? length : (detailLength ?? (complete ? detail.unicodeScalars.count : nil)))
+            // Command Code's mod sends a write's or an edit's arguments under Claude Code's names (#324).
+            let change = json["input"] as? [String: Any]
+            let diffs = shell ? [] : provider == .commandcode
+                ? change.map { ClaudeFileDiffs.diffs(tool: tool, input: $0, cwd: cwd) } ?? []
+                : tool == "Edit" ? ClaudeFileDiffs.opencode(metadata) : []
             add(.permission(ClaudePermission(
                 requestID: request, tool: tool.isEmpty ? "Tool" : tool,
                 summary: ClaudeToolSummary.clip(detail.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""),
                 detail: content.preview, content: content, offersAlways: always, since: date,
-                diffs: tool == "Edit" && !shell ? ClaudeFileDiffs.opencode(metadata) : [])))
+                diffs: diffs)))
         case "permissionReplied": add(.permissionSettled(text(json, "id")))
-        // DeepSeek Harness's questions, held open by its plugin until the island or its Web UI answers.
-        case "ask" where provider == .deepseek:
+        // DeepSeek Harness's questions, held open by its plugin until the island or its Web UI answers;
+        // Command Code's, held by its mod until the island answers or lets them go to its dialog (#324).
+        case "ask" where provider == .deepseek || provider == .commandcode:
             guard let request = text(json, "id") else { return }
             let questions = (json["questions"] as? [[String: Any]] ?? []).compactMap { item -> ClaudeQuestion? in
                 guard let asked = item["question"] as? String, !asked.isEmpty else { return nil }
@@ -1420,6 +1428,13 @@ enum AgentHookTools {
                     "web_search": "WebSearch", "subagent": "Task", "subagent_fork": "Task", "todo_write": "TodoWrite",
                     "job_output": "BashOutput", "job_kill": "KillShell", "ask_user_question": "AskUserQuestion",
                     "exit_plan_mode": "ExitPlanMode"],
+        // Command Code's tools (its harness's catalog): `powershell` on Windows (#324).
+        .commandcode: ["shell_command": "Bash", "monitor_command": "Bash", "powershell": "PowerShell",
+                       "shell_output": "BashOutput", "bash_output": "BashOutput", "kill_shell": "KillShell", "task_stop": "KillShell",
+                       "read_file": "Read", "read_multiple_files": "Read", "read_directory": "LS", "write_file": "Write",
+                       "edit_file": "Edit", "glob": "Glob", "grep": "Grep", "web_fetch": "WebFetch", "web_search": "WebSearch",
+                       "agent": "Task", "explore": "Task", "todo_write": "TodoWrite", "ask_user_question": "AskUserQuestion",
+                       "exit_plan_mode": "ExitPlanMode", "plan_review": "ExitPlanMode", "enter_plan_mode": "EnterPlanMode"],
         .openclaw: ["exec": "Bash", "process": "Bash", "read": "Read", "write": "Write", "edit": "Edit", "apply_patch": "Edit",
                     "ls": "LS", "web_fetch": "WebFetch", "web_search": "WebSearch", "subagents": "Task"],
         // Vibe names a tool with its group, as `file_system.bash`; the last part is matched.
