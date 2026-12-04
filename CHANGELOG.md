@@ -6,7 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- MiniMax Code CLI (`mcode`) joins the Sessions list on Mac, Windows and Linux, with its own mark, color, pixel figure and switch, and its mark joins the closed island's stack (#320). Its hooks go into `~/.minimax/hooks.json` next to yours. Allow and Deny answer its permission requests from the island for the eight seconds MiniMax gives a hook; after that, or once you press Open, the card answers MiniMax's own dialog with keys. Its questions (one or several, single or multiple choice, or your own answer) and plan reviews are answered from the island the same way, and replies are typed into its terminal. Where the terminal can't take those keys, the row says "Answer this one in MiniMax Code CLI" and Open takes you there. See [docs/more-session-agents.md](docs/more-session-agents.md#minimax-code-cli-320).
+
 ### Fixed
+
+- A Read, Write or Edit of a file whose path was longer than 80 characters showed the end of the shortened path ("pl…") instead of the file's name, for every agent, on Mac, Windows and Linux.
 
 - The Mac app could freeze, with the island no longer answering clicks, when a session's last reply had a code block, quote, table or rule in it. The last reply's six-line preview in a session's details now shows them without their boxes; the conversation keeps them.
 
