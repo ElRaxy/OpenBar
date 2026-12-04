@@ -849,7 +849,7 @@ final class ClaudeSessionService: ObservableObject {
                 let provider = hookAgents.entry(id)?.provider
                 let vibe = provider == .vibe, zcode = provider == .zcode
                 let qwen = provider == .qwen || provider == .kiro || provider == .codebuddy
-                let deepseek = provider == .deepseek
+                let deepseek = provider == .deepseek || provider == .commandcode
                 if vibe || zcode || qwen || deepseek {
                     // A question is answered or skipped, never allowed; answers go only to a question.
                     switch decision {
@@ -2230,6 +2230,7 @@ final class ClaudeSessionService: ObservableObject {
            let permission = Self.allowable(decoded.events, request: asked.request),
            let reply = decoded.provider == .vibe ? AgentHookMessage.vibeReply(.allow)
             : decoded.provider == .deepseek ? AgentDeepSeek.reply(.allow)
+            : decoded.provider == .commandcode ? AgentCommandCode.reply(.allow)
             : decoded.provider == .zcode ? AgentHookMessage.zcodeReply(.allow)
             : decoded.provider == .qwen ? AgentQwen.reply(.allow)
             : decoded.provider == .kiro ? AgentKiro.reply(.allow)
@@ -2516,8 +2517,11 @@ final class ClaudeSessionService: ObservableObject {
             let current = entry?.permission?.requestID == request
             // Qwen Code stops waiting for its hook after a minute and asks in
             // its own dialog, which the island then answers with keys (#239).
-            if current, entry?.provider == .qwen || entry?.provider == .codebuddy, !waiting.connection.peerIsGone,
-               now.timeIntervalSince(waiting.since) > (entry?.provider == .codebuddy ? AgentCodeBuddy.holdLimit : AgentQwen.holdLimit) {
+            // Command Code's mod lets its dialog ask once the island lets go (#324).
+            let limit = entry?.provider == .codebuddy ? AgentCodeBuddy.holdLimit
+                : entry?.provider == .commandcode ? AgentCommandCode.holdLimit : AgentQwen.holdLimit
+            if current, entry?.provider == .qwen || entry?.provider == .codebuddy || entry?.provider == .commandcode,
+               !waiting.connection.peerIsGone, now.timeIntervalSince(waiting.since) > limit {
                 agentPending[request] = nil
                 waiting.connection.finish()
                 hookAgents.moveToDialog(waiting.session, request: request)
@@ -2684,7 +2688,9 @@ final class ClaudeSessionService: ObservableObject {
     /// zellij has no terminal attached (#235).
     func openHost(_ session: ClaudeSession, completion: @escaping (ClaudeHostOpen) -> Void = { _ in }) {
         acknowledge(session.id)
-        if session.provider == .qwen || session.provider == .kiro || session.provider == .codebuddy { releaseHeld(session.id) }
+        if session.provider == .qwen || session.provider == .kiro || session.provider == .codebuddy || session.provider == .commandcode {
+            releaseHeld(session.id)
+        }
         if session.id == ClaudeSessionSample.id { return completion(.missing) }
         if session.provider == .codex, session.host.remoteAlias != nil {
             // A host's Codex runs in a terminal there, which nothing here shows.

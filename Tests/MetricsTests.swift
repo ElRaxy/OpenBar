@@ -172,6 +172,7 @@ struct MetricsTests {
                 AiderAgentTests.run(suite)
                 AmpAgentTests.run(suite)
                 DeepSeekAgentTests.run(suite)
+                CommandCodeAgentTests.run(suite)
                 CodeBuddyAgentTests.run(suite)
                 ClaudeDesktopTests.run(suite)
                 AlacrittyHostTests.run(suite)
@@ -206,6 +207,7 @@ struct MetricsTests {
                 AiderAgentTests.run(suite)
                 AmpAgentTests.run(suite)
                 DeepSeekAgentTests.run(suite)
+                CommandCodeAgentTests.run(suite)
                 CodeBuddyAgentTests.run(suite)
                 HookPageTests.run(suite)
             }),
