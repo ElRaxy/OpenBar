@@ -4,14 +4,14 @@
 import SwiftUI
 
 /// The makers' own marks of Gemini CLI, GitHub Copilot, OpenCode, Cursor,
-/// Pi, Mistral Vibe, Devin CLI, Google Antigravity, Grok CLI, ZCode, Hermes, Qwen Code, Factory Droid, Cline, Kimi Code, Kiro CLI, OpenClaw, Goose, Aider, Amp, DeepSeek and CodeBuddy, drawn by the app from
+/// Pi, Mistral Vibe, Devin CLI, Google Antigravity, Grok CLI, ZCode, Hermes, Qwen Code, Factory Droid, Cline, Kimi Code, Kiro CLI, OpenClaw, Goose, Aider, Amp, DeepSeek, CodeBuddy and MiMo Code, drawn by the app from
 /// the same paths the Windows island uses, so a session reads as its
 /// agent's whether that agent's app is on the Mac or not. Paths from
 /// @lobehub/icons-static-svg (MIT), Pi's colors from pi.dev's own logo; the
 /// marks belong to Google, GitHub, OpenCode, Anysphere, Earendil, Mistral AI,
-/// Cognition, xAI, Z.ai, Nous Research, Alibaba, Factory, Cline Bot, Moonshot AI, OpenClaw, Block, Aider AI, Sourcegraph, DeepSeek and Tencent and only name whose session it is; ZCode's comes from
+/// Cognition, xAI, Z.ai, Nous Research, Alibaba, Factory, Cline Bot, Moonshot AI, OpenClaw, Block, Aider AI, Sourcegraph, DeepSeek, Tencent and Xiaomi and only name whose session it is; ZCode's comes from
 /// its own open-source app (zai-org/ZCode, Apache-2.0), Factory's from its site's icon
-/// (factory.com/icon.svg), Kimi Code's from its repository (MoonshotAI/kimi-code, MIT), Aider's pixel "a" redrawn from its site's icon (Aider-AI/aider, Apache-2.0). Gemini CLI's keeps its
+/// (factory.com/icon.svg), MiMo's from the Xiaomi MiMo app's own icon source (its two M, its i and its o), Kimi Code's from its repository (MoonshotAI/kimi-code, MIT), Aider's pixel "a" redrawn from its site's icon (Aider-AI/aider, Apache-2.0). Gemini CLI's keeps its
 /// gradient, Antigravity's arch Google's four colors across it, and Pi's,
 /// Mistral's and Devin's their colors, Qwen's and Kimi's their blue lifted for the dark
 /// island; the other three are one color, as
@@ -140,6 +140,10 @@ enum NotchHookAgentMarkPaths {
     static let codebuddySquare = "M18.821 0H5.18A5.179 5.179 0 000 5.179V18.82A5.179 5.179 0 005.179 24H18.82A5.179 5.179 0 0024 18.821V5.18A5.179 5.179 0 0018.821 0z"
     static let codebuddyHead = "M18.777 1.647c.28-.02.536.114.972.51 1.018.926 2.437 2.828 3.318 4.452l.34.631.482.24.11.06v3.638a5.206 5.206 0 00-5.32-1.23c-.491.166-1.021.471-2.08 1.082l-6.09 3.516c-1.057.61-1.586.916-1.975 1.259a5.208 5.208 0 00-1.493 5.572c.165.49.471 1.02 1.082 2.08l.315.543h-3.26c-.685 0-1.34-.135-1.939-.377-.169-.956-.009-1.789.469-2.335.158-.18.164-.189.13-.493a11.846 11.846 0 01-.057-1.711l.02-.444-.667-1.18C2.1 15.622 1.445 14.078 1.192 12.9c-.133-.647-.125-.934.04-1.146.1-.128.427-.261.822-.334.994-.175 3.162-.017 5.575.41l.25.043.551-.487c.915-.81 1.522-1.264 2.641-1.962 1.167-.73 2.484-1.331 3.967-1.807l.476-.152.261-.688c.937-2.471 1.896-4.293 2.58-4.9.235-.21.25-.22.422-.23z"
     static let codebuddyEyes = "M12.139 18.2a1.203 1.203 0 011.642.44l1.296 2.243a1.204 1.204 0 01-2.083 1.203l-1.296-2.243a1.203 1.203 0 01.44-1.644zM18.629 14.452a1.203 1.203 0 011.642.44l1.295 2.244a1.203 1.203 0 11-2.083 1.203l-1.295-2.243a1.203 1.203 0 01.44-1.644z"
+    /// MiMo's mark, from the Xiaomi MiMo app's icon source (icon-source.svg,
+    /// "two rounded M, a rounded vertical bar and a bottom-right circle"),
+    /// scaled from its 1024 canvas to fit 24.
+    static let mimo = "M10.728 9.735C10.728 9.976 10.533 10.171 10.292 10.171H0.936C0.695 10.171 0.5 9.976 0.5 9.735V1.573C0.5 1.191 0.956 0.994 1.234 1.255L5.316 5.089C5.483 5.246 5.744 5.246 5.912 5.089L9.994 1.255C10.272 0.994 10.728 1.191 10.728 1.573V9.735ZM10.728 22.526C10.728 22.766 10.533 22.961 10.292 22.961H0.936C0.695 22.961 0.5 22.766 0.5 22.526V14.364C0.5 13.982 0.956 13.785 1.234 14.046L5.316 17.879C5.483 18.037 5.744 18.037 5.912 17.879L9.994 14.046C10.272 13.785 10.728 13.982 10.728 14.364V22.526ZM16.608 1.038H21.254A0.436 0.436 0 0 1 21.689 1.474V9.75A0.436 0.436 0 0 1 21.254 10.185H16.608A0.436 0.436 0 0 1 16.172 9.75V1.474A0.436 0.436 0 0 1 16.608 1.038ZM14.357 18.39A4.571 4.571 0 1 0 23.5 18.39A4.571 4.571 0 1 0 14.357 18.39Z"
     static let amp = "M15.194 23.18L12.137 24L10.04 16.177L4.302 21.915L2.051 19.664L7.769 13.945L0 11.863L0.82 8.806L12.114 11.886L15.194 23.181Z"
         + "M19.612 18.762L16.555 19.582L13.991 10.009L4.419 7.445L5.238 4.388L16.533 7.467L19.613 18.762Z"
         + "M24 14.374L20.943 15.194L18.378 5.622L8.807 3.057L9.627 0L20.922 3.08L24 14.374Z"
@@ -235,6 +239,8 @@ enum NotchHookAgentMarkPaths {
                                                                start: CGPoint(x: 21, y: 24.5), end: CGPoint(x: 9, y: 3))),
             Layer(path: path(codebuddyHead + codebuddyEyes), fill: .solid(light)),
         ]),
+        // MiMo's tiles in the orange of MiMo Code's wordmark.
+        .mimo: Mark(layers: [Layer(path: path(mimo), fill: .solid(Color(red: 0xF8 / 255, green: 0x80 / 255, blue: 0x48 / 255)))]),
         .hermes: Mark(layers: [Layer(path: path(hermes0), fill: .solid(light)), Layer(path: path(hermes1), fill: .solid(light))]),
         .devin: Mark(layers: [
             Layer(path: path(devin0), fill: .solid(Color(red: 0x39 / 255, green: 0x69 / 255, blue: 0xCA / 255))),

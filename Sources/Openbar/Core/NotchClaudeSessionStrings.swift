@@ -503,6 +503,7 @@ struct NotchClaudeSessionStrings {
         case .amp: return agentHintAmp
         case .deepseek: return agentHintDeepSeek
         case .codebuddy: return agentHintCodeBuddy
+        case .mimo: return agentHintMiMo
         case .claude, .codex, .custom: return ""
         }
     }
@@ -893,6 +894,10 @@ extension NotchClaudeSessionStrings {
 
     var agentHintCodeBuddy: String {
         "Hooks in ~/.codebuddy/settings.json, next to your own, for codebuddy and the CodeBuddy IDE. Sessions show what runs and when CodeBuddy waits on you. Allow and Deny are answered on the island, which holds CodeBuddy Code’s request until you answer: press Open to answer in CodeBuddy instead. Its questions and plans are answered on the island too, by keys in iTerm2, tmux, zellij, WezTerm, kitty or Alacritty; replies are typed into its terminal. The IDE asks in its own window."
+    }
+
+    var agentHintMiMo: String {
+        "A plugin of the island’s own in ~/.config/mimocode/plugins, for mimo and the Xiaomi MiMo app, whose engine is MiMo Code. Sessions show what runs and when MiMo waits on you. Allow, Deny and its questions are answered on the island or in MiMo, whichever comes first, and replies go straight into the session. MiMo loads plugins when it starts: restart a mimo or Xiaomi MiMo already running once after Install."
     }
 
     var agentHintKiro: String {
