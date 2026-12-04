@@ -448,6 +448,7 @@ const AGENT_PREF = {
   mimo: "agentMimo",
   ohmypi: "agentOhmypi",
   qoder: "agentQoder",
+  kilo: "agentKilo",
   trae: "agentTrae",
   traecli: "agentTraecli",
 } as const satisfies Record<HookAgent, keyof SessionPrefs>;

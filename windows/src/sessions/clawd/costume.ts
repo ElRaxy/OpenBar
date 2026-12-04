@@ -162,6 +162,7 @@ export type Character =
   | "mimo"
   | "ohmypi"
   | "qoder"
+  | "kilo"
   | "trae"
   | "traecli";
 
@@ -199,6 +200,8 @@ export const FAVOURED_SHELL: Readonly<Record<Character, ClawdShell>> = {
   // Oh My Pi's π goes from pink to violet: the orchid between them.
   ohmypi: "orchid",
   qoder: "mint",
+  // Kilo's yellow: the amber nearest it.
+  kilo: "amber",
   // Trae's green screen, paler than Qoder's: the mint too.
   trae: "mint",
   traecli: "mint",

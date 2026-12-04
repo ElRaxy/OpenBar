@@ -193,6 +193,12 @@ enum ClaudeSessionProvider: String, Equatable, CaseIterable {
     /// hooks in `~/.qoder/settings.json`, whose permission hook the island
     /// answers while Qoder's own dialog is up, as Claude Code's (#318).
     case qoder
+    /// Kilo Code (`kilo`, and its VS Code and JetBrains extensions, whose
+    /// engine is that CLI), heard through a plugin of the island's own in
+    /// its plugins folder, as OpenCode's (Kilo is a fork of it); the plugin
+    /// answers its permission requests, questions and plans, whichever of
+    /// the island and Kilo answers first, and sends replies (#315).
+    case kilo
     /// ByteDance's TRAE IDE, its SOLO mode and Agent window, which run one
     /// agent, heard through hooks in `~/.trae/hooks.json` once global hooks
     /// are on in Trae. It asks in its own window: the island only shows the
@@ -216,7 +222,7 @@ extension ClaudeSessionProvider {
         case .codex: return .codex
         case .opencode: return .opencode
         case .copilot: return .copilot
-        case .gemini, .cursor, .pi, .vibe, .devin, .antigravity, .grok, .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider, .amp, .deepseek, .codebuddy, .minimax, .mimo, .commandcode, .ohmypi, .qoder, .trae, .traecli, .custom: return nil
+        case .gemini, .cursor, .pi, .vibe, .devin, .antigravity, .grok, .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider, .amp, .deepseek, .codebuddy, .minimax, .mimo, .commandcode, .ohmypi, .qoder, .kilo, .trae, .traecli, .custom: return nil
         }
     }
 
@@ -252,6 +258,7 @@ extension ClaudeSessionProvider {
         case .mimo: return "MiMo Code"
         case .ohmypi: return "Oh My Pi"
         case .qoder: return "Qoder"
+        case .kilo: return "Kilo Code"
         case .trae: return "Trae"
         case .traecli: return "Trae CLI"
         case .custom: return "Other tool"
@@ -275,6 +282,7 @@ extension ClaudeSessionProvider {
         case .deepseek: return "DeepSeek"
         case .minimax: return "MiniMax"
         case .mimo: return "MiMo"
+        case .kilo: return "Kilo"
         default: return displayName
         }
     }
@@ -285,7 +293,7 @@ extension ClaudeSessionProvider {
     /// The agents that report through the island's hooks or plugin.
     static let hookAgents: [ClaudeSessionProvider] = [.gemini, .copilot, .opencode, .cursor, .pi, .vibe, .devin, .antigravity, .grok,
                                                       .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider, .amp,
-                                                      .deepseek, .codebuddy, .commandcode, .minimax, .mimo, .ohmypi, .qoder,
+                                                      .deepseek, .codebuddy, .commandcode, .minimax, .mimo, .ohmypi, .qoder, .kilo,
                                                       .trae, .traecli]
 
     /// The hook agents the island puts hooks or a plugin into. Cline and
@@ -337,40 +345,44 @@ extension ClaudeSessionProvider {
     /// whichever of the island and MiMo answers first (#322). Oh My Pi's
     /// extension hands its approvals, plan reviews and questions to the
     /// island while its own dialog asks too; the first answer wins (#323).
+    /// Kilo Code's plugin answers its permissions, questions and plans
+    /// inside it, whichever of the island and Kilo answers first (#315).
     /// TRAE CLI's permission hook holds its request until the island answers;
     /// its questions and plans are answered in its terminal. The TRAE IDE asks
     /// only in its own window (#317).
     var answersPermissions: Bool {
         switch self {
         case .claude, .codex, .opencode, .grok, .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider,
-             .deepseek, .codebuddy, .commandcode, .minimax, .mimo, .ohmypi, .qoder, .traecli: return true
+             .deepseek, .codebuddy, .commandcode, .minimax, .mimo, .ohmypi, .qoder, .kilo, .traecli: return true
         case .gemini, .copilot, .cursor, .pi, .vibe, .devin, .antigravity, .amp, .trae, .custom: return false
         }
     }
 
     /// Whether replies go to the agent itself rather than being typed into
     /// its terminal: Codex through its server, OpenCode, Pi, OpenClaw, Amp,
-    /// DeepSeek Harness, Command Code, MiMo Code and Oh My Pi through the island's plugin inside them.
+    /// DeepSeek Harness, Command Code, MiMo Code, Oh My Pi and Kilo Code through the island's plugin inside them.
     var takesRepliesDirectly: Bool { self == .codex || reportsThroughPlugin }
 
     /// Whether the agent's own plugin or extension, running inside it, tells
     /// the island of its sessions and takes replies back, rather than hooks.
     var reportsThroughPlugin: Bool {
         self == .opencode || self == .pi || self == .openclaw || self == .amp || self == .deepseek || self == .commandcode || self == .mimo
-            || self == .ohmypi
+            || self == .ohmypi || self == .kilo
     }
 
     /// Whether the plugin holds a permission request open until the island
     /// answers it: OpenCode's, OpenClaw's for its gateway's approvals, and
-    /// DeepSeek Harness's, Command Code's, MiMo Code's and Oh My Pi's for their approvals and questions.
+    /// DeepSeek Harness's, Command Code's, MiMo Code's, Oh My Pi's and Kilo Code's for their approvals and questions.
     var pluginWaitsForAnswers: Bool {
         self == .opencode || self == .openclaw || self == .deepseek || self == .commandcode || self == .mimo
-            || self == .ohmypi
+            || self == .ohmypi || self == .kilo
     }
 
     /// Whether the plugin holds the agent's questions open too, until the
-    /// island or the agent answers: DeepSeek Harness's, Command Code's, MiMo Code's and Oh My Pi's.
-    var pluginAsksQuestions: Bool { self == .deepseek || self == .commandcode || self == .mimo || self == .ohmypi }
+    /// island or the agent answers: DeepSeek Harness's, Command Code's, MiMo Code's, Oh My Pi's and Kilo Code's.
+    var pluginAsksQuestions: Bool {
+        self == .deepseek || self == .commandcode || self == .mimo || self == .ohmypi || self == .kilo
+    }
 }
 
 /// What Open came to: the session's terminal in front, nothing found, or a

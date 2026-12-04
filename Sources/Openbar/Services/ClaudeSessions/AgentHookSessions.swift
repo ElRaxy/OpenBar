@@ -236,6 +236,8 @@ final class AgentHookSessions {
                 || (entry.provider == .codebuddy && entry.client != nil && entry.client != AgentCodeBuddy.cliClient)
                 // So does the Qoder IDE's language server (#318).
                 || (entry.provider == .qoder && entry.client == AgentQoder.ideClient)
+                // So does the engine Kilo Code's VS Code and JetBrains extensions run (#315).
+                || (entry.provider == .kilo && AgentKilo.inEditor(entry.client))
                 // So does the TRAE IDE's helper process, which runs every task's hooks (#317).
                 || entry.provider == .trae
                 || (entry.provider == .kimi && (entry.client == AgentKimi.kapClient || entry.client == AgentKimi.vscodeClient))
@@ -381,6 +383,7 @@ final class AgentHookSessions {
         if entry.provider == .goose, entry.client == AgentGoose.editorClient { session.editor = AgentCline.editorName(host) }
         if codebuddyIDE { session.editor = AgentCodeBuddy.editorName(host) }
         if qoderIDE { session.editor = AgentQoder.editorName(host) }
+        if entry.provider == .kilo, AgentKilo.inEditor(entry.client) { session.editor = AgentCline.editorName(host) }
         if traeIDE { session.editor = AgentTrae.editorName(host) }
         session.served = kimiServed
         if entry.provider == .deepseek { session.page = AgentDeepSeek.page(client: entry.client) }

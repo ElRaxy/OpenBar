@@ -961,6 +961,8 @@ enum DefaultsKey {
     static let notchSessionsAgentOhMyPi = "notchSessionsAgentOhMyPi"
     /// Qoder's sessions (#318).
     static let notchSessionsAgentQoder = "notchSessionsAgentQoder"
+    /// Kilo Code's sessions, from `kilo` and its editors' extensions (#315).
+    static let notchSessionsAgentKilo = "notchSessionsAgentKilo"
     /// The TRAE IDE's sessions, SOLO's among them (#317).
     static let notchSessionsAgentTrae = "notchSessionsAgentTrae"
     /// TRAE CLI's sessions (#317).
@@ -1747,6 +1749,7 @@ enum Defaults {
         DefaultsKey.notchSessionsAgentMiMo: true,
         DefaultsKey.notchSessionsAgentOhMyPi: true,
         DefaultsKey.notchSessionsAgentQoder: true,
+        DefaultsKey.notchSessionsAgentKilo: true,
         DefaultsKey.notchSessionsAgentTrae: true,
         DefaultsKey.notchSessionsAgentTraeCli: true,
         DefaultsKey.notchSessionsAgentHermes: false,

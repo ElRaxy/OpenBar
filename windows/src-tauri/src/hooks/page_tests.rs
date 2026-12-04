@@ -407,6 +407,7 @@ fn extra_folders() {
             Provider::Codebuddy,
             Provider::Minimax,
             Provider::Qoder,
+            Provider::Kilo,
             Provider::Trae,
             Provider::Traecli
         ]

@@ -1284,6 +1284,7 @@ pub fn display_name(provider: Provider) -> &'static str {
         Provider::Mimo => "MiMo Code",
         Provider::Ohmypi => "Oh My Pi",
         Provider::Qoder => "Qoder",
+        Provider::Kilo => "Kilo Code",
         Provider::Trae => "Trae",
         Provider::Traecli => "Trae CLI",
         Provider::Custom => "Other tool",

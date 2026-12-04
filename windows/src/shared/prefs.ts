@@ -95,6 +95,8 @@ export interface SessionPrefs extends SessionSoundPrefs {
   agentOhmypi: boolean;
   /** Qoder's sessions (#318). */
   agentQoder: boolean;
+  /** Kilo Code's sessions, from kilo and its editors' extensions (#315). */
+  agentKilo: boolean;
   /** The TRAE IDE's sessions, SOLO's among them (#317). */
   agentTrae: boolean;
   /** TRAE CLI's sessions (#317). */
@@ -243,6 +245,7 @@ export const DEFAULT_SESSION_PREFS: SessionPrefs = {
   agentMimo: true,
   agentOhmypi: true,
   agentQoder: true,
+  agentKilo: true,
   agentTrae: true,
   agentTraecli: true,
   claudeDesktop: true,

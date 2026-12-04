@@ -438,6 +438,9 @@ enum NotchClawdSprite {
             put(Stamp(x: 0, y: 0, rows: qoderBody))
             put(qoderTail)
             arms(pose.arms).forEach { put($0) }
+        case .kilo:
+            put(Stamp(x: 0, y: 0, rows: kiloBody))
+            arms(pose.arms).forEach { put($0) }
         case .trae:
             put(Stamp(x: 0, y: 0, rows: traeBody))
             arms(pose.arms).forEach { put($0) }
@@ -505,6 +508,7 @@ enum NotchClawdSprite {
         // The π stands on the ends of its two legs.
         case .ohmypi: return [(2, true), (4, true), (8, false), (10, false)]
         case .qoder: return [(3, true), (4, true), (7, false), (8, false)]
+        case .kilo: return [(3, true), (4, true), (8, false), (9, false)]
         case .trae, .traecli: return [(3, true), (4, true), (8, false), (9, false)]
         }
     }
@@ -806,6 +810,18 @@ enum NotchClawdSprite {
         "..cccccccccc.",
     ]
     private static let qoderTail = Stamp(x: 11, y: 7, rows: ["cc", ".c"])
+    /// Kilo Code's figure: the square tile of its logo, its top right corner
+    /// cut as its letters' corners are.
+    static let kiloBody = [
+        "CCCCCCCCCCC..",
+        "CCCCCCCCCCCC.",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        "ccccccccccccc",
+    ]
     /// Trae's figure: the screen of its mark, its corner cut on the bottom
     /// left, with the eyes where its two diamonds are.
     static let traeBody = [
@@ -1451,7 +1467,7 @@ enum NotchClawdSprite {
         case .hermes:
             if letter == "W" { return hermesWing }
         case .vibe, .devin, .antigravity, .grok, .zcode, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider, .amp, .deepseek, .codebuddy,
-             .commandcode, .minimax, .mimo, .ohmypi, .qoder, .trae, .traecli:
+             .commandcode, .minimax, .mimo, .ohmypi, .qoder, .kilo, .trae, .traecli:
             break
         case .clawd:
             break

@@ -904,6 +904,7 @@ pub struct SessionCounts {
     pub working_mimo: i64,
     pub working_ohmypi: i64,
     pub working_qoder: i64,
+    pub working_kilo: i64,
     pub working_trae: i64,
     pub working_traecli: i64,
     pub working_cline: i64,
@@ -958,6 +959,7 @@ impl SessionCounts {
                     Provider::Mimo => counts.working_mimo += 1,
                     Provider::Ohmypi => counts.working_ohmypi += 1,
                     Provider::Qoder => counts.working_qoder += 1,
+                    Provider::Kilo => counts.working_kilo += 1,
                     Provider::Trae => counts.working_trae += 1,
                     Provider::Traecli => counts.working_traecli += 1,
                     Provider::Custom => counts.working_custom += 1,
@@ -1073,6 +1075,12 @@ pub enum Provider {
     /// hooks in `~/.qoder/settings.json`, whose permission hook the island
     /// answers while Qoder's own dialog is up, as Claude Code's (#318).
     Qoder,
+    /// Kilo Code (`kilo`, and its VS Code and JetBrains extensions, whose
+    /// engine is that CLI), heard through a plugin of the island's own in its
+    /// plugins folder, as OpenCode's (Kilo is a fork of it); the plugin
+    /// answers its permission requests, questions and plans, whichever of the
+    /// island and Kilo answers first, and sends replies (#315).
+    Kilo,
     /// ByteDance's TRAE IDE, its SOLO mode and Agent window, which run one
     /// agent, heard through hooks in `~/.trae/hooks.json` once global hooks
     /// are on in Trae. It asks in its own window: the island only shows the

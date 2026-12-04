@@ -4,14 +4,14 @@
 import SwiftUI
 
 /// The makers' own marks of Gemini CLI, GitHub Copilot, OpenCode, Cursor,
-/// Pi, Mistral Vibe, Devin CLI, Google Antigravity, Grok CLI, ZCode, Hermes, Qwen Code, Factory Droid, Cline, Kimi Code, Kiro CLI, OpenClaw, Goose, Aider, Amp, DeepSeek, CodeBuddy, Command Code, MiniMax Code CLI, MiMo Code, Oh My Pi, Qoder and Trae, drawn by the app from
+/// Pi, Mistral Vibe, Devin CLI, Google Antigravity, Grok CLI, ZCode, Hermes, Qwen Code, Factory Droid, Cline, Kimi Code, Kiro CLI, OpenClaw, Goose, Aider, Amp, DeepSeek, CodeBuddy, Command Code, MiniMax Code CLI, MiMo Code, Oh My Pi, Qoder, Kilo Code and Trae, drawn by the app from
 /// the same paths the Windows island uses, so a session reads as its
 /// agent's whether that agent's app is on the Mac or not. Paths from
 /// @lobehub/icons-static-svg (MIT), Pi's colors from pi.dev's own logo; the
 /// marks belong to Google, GitHub, OpenCode, Anysphere, Earendil, Mistral AI,
-/// Cognition, xAI, Z.ai, Nous Research, Alibaba, Factory, Cline Bot, Moonshot AI, OpenClaw, Block, Aider AI, Sourcegraph, DeepSeek, Tencent, Langbase, Xiaomi, Alibaba (Qoder) and ByteDance (Trae) and only name whose session it is; ZCode's comes from
+/// Cognition, xAI, Z.ai, Nous Research, Alibaba, Factory, Cline Bot, Moonshot AI, OpenClaw, Block, Aider AI, Sourcegraph, DeepSeek, Tencent, Langbase, Xiaomi, Alibaba (Qoder), Kilo Code and ByteDance (Trae) and only name whose session it is; ZCode's comes from
 /// its own open-source app (zai-org/ZCode, Apache-2.0), Factory's from its site's icon
-/// (factory.com/icon.svg), MiMo's from the Xiaomi MiMo app's own icon source (its two M, its i and its o), Kimi Code's from its repository (MoonshotAI/kimi-code, MIT), Aider's pixel "a" redrawn from its site's icon (Aider-AI/aider, Apache-2.0), Command Code's from its site's pinned-tab icon (commandcode.ai), Oh My Pi's π from its site's icon (omp.sh, can1357/oh-my-pi, MIT). Gemini CLI's and Oh My Pi's keep their
+/// (factory.com/icon.svg), MiMo's from the Xiaomi MiMo app's own icon source (its two M, its i and its o), Kimi Code's from its repository (MoonshotAI/kimi-code, MIT), Aider's pixel "a" redrawn from its site's icon (Aider-AI/aider, Apache-2.0), Command Code's from its site's pinned-tab icon (commandcode.ai), Oh My Pi's π from its site's icon (omp.sh, can1357/oh-my-pi, MIT), Kilo Code's letters from its own repository's logo (Kilo-Org/kilocode, MIT). Gemini CLI's and Oh My Pi's keep their
 /// gradient, Antigravity's arch Google's four colors across it, and Pi's,
 /// Mistral's and Devin's their colors, Qwen's and Kimi's their blue lifted for the dark
 /// island; the other three are one color, as
@@ -158,6 +158,10 @@ enum NotchHookAgentMarkPaths {
     /// "two rounded M, a rounded vertical bar and a bottom-right circle"),
     /// scaled from its 1024 canvas to fit 24.
     static let mimo = "M10.728 9.735C10.728 9.976 10.533 10.171 10.292 10.171H0.936C0.695 10.171 0.5 9.976 0.5 9.735V1.573C0.5 1.191 0.956 0.994 1.234 1.255L5.316 5.089C5.483 5.246 5.744 5.246 5.912 5.089L9.994 1.255C10.272 0.994 10.728 1.191 10.728 1.573V9.735ZM10.728 22.526C10.728 22.766 10.533 22.961 10.292 22.961H0.936C0.695 22.961 0.5 22.766 0.5 22.526V14.364C0.5 13.982 0.956 13.785 1.234 14.046L5.316 17.879C5.483 18.037 5.744 18.037 5.912 17.879L9.994 14.046C10.272 13.785 10.728 13.982 10.728 14.364V22.526ZM16.608 1.038H21.254A0.436 0.436 0 0 1 21.689 1.474V9.75A0.436 0.436 0 0 1 21.254 10.185H16.608A0.436 0.436 0 0 1 16.172 9.75V1.474A0.436 0.436 0 0 1 16.608 1.038ZM14.357 18.39A4.571 4.571 0 1 0 23.5 18.39A4.571 4.571 0 1 0 14.357 18.39Z"
+    /// Kilo Code's mark: the four letters of its logo (Kilo-Org/kilocode,
+    /// packages/kilo-console/public/kilo-logo.svg), its square left out, as
+    /// the logo is the letters on black; scaled from its 512 canvas to fit 24.
+    static let kilo = "M16.6 20.433H20.433V23.5H15.614L13.533 21.419V16.6H16.6V20.433ZM23.5 15.614L21.419 13.533H16.6V16.6L20.433 16.6V20.433H23.5V15.614ZM10.467 13.533H7.4V16.6H10.467V13.533ZM0.5 21.419L2.581 23.5H10.467V20.433H3.567V13.533H0.5V21.419ZM20.027 7.4V2.581L17.946 0.5H13.533V3.567H16.96V7.4H13.533V10.467H23.5V7.4H20.027ZM3.567 0.5H0.5V10.467H3.567V7.017H7.4V10.467H10.467V7.017L7.4 3.95H3.567V0.5ZM10.467 0.5H7.4V3.95H10.467V0.5Z"
     static let amp = "M15.194 23.18L12.137 24L10.04 16.177L4.302 21.915L2.051 19.664L7.769 13.945L0 11.863L0.82 8.806L12.114 11.886L15.194 23.181Z"
         + "M19.612 18.762L16.555 19.582L13.991 10.009L4.419 7.445L5.238 4.388L16.533 7.467L19.613 18.762Z"
         + "M24 14.374L20.943 15.194L18.378 5.622L8.807 3.057L9.627 0L20.922 3.08L24 14.374Z"
@@ -271,6 +275,8 @@ enum NotchHookAgentMarkPaths {
         // The arch light, as on dark; the face in Qoder's green over it.
         .qoder: Mark(layers: [Layer(path: path(qoderBack), fill: .solid(light)),
                               Layer(path: path(qoderFace), fill: .solid(Color(red: 0x2A / 255, green: 0xDB / 255, blue: 0x5C / 255)))]),
+        // Kilo's letters in its yellow, as its logo draws them on black.
+        .kilo: Mark(layers: [Layer(path: path(kilo), fill: .solid(Color(red: 0xFF / 255, green: 0xDD / 255, blue: 0x00 / 255)))]),
         // The screen in Trae's own green, as it shows it on dark; TRAE CLI's sessions wear it too.
         .trae: Mark(layers: [Layer(path: path(trae), fill: .solid(Color(red: 0x32 / 255, green: 0xF0 / 255, blue: 0x8C / 255)))]),
         .traecli: Mark(layers: [Layer(path: path(trae), fill: .solid(Color(red: 0x32 / 255, green: 0xF0 / 255, blue: 0x8C / 255)))]),

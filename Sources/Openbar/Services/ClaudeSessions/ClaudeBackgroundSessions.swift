@@ -1029,6 +1029,7 @@ enum AgentCLI {
         case .mimo: return "mimo"
         case .ohmypi: return "omp"
         case .qoder: return "qodercli"
+        case .kilo: return "kilo"
         // TRAE CLI 2.0's installer names it `traecli` (and `trae-cli`, `coco`) (#317).
         case .traecli: return "traecli"
         // The TRAE IDE has no command of its own: its sessions start in its window.
@@ -1054,17 +1055,19 @@ enum AgentCLI {
         guard let command = command(provider) else { return nil }
         let onPath = (path ?? "").split(separator: ":").map { "\($0)/\(command)" }
         let usual = [".local/bin", ".npm-global/bin", ".bun/bin", ".volta/bin", ".opencode/bin", ".cursor/bin", ".grok/bin", ".kimi-code/bin", ".amp/bin", ".minimax-code/bin",
-                     ".mimocode/bin"]
+                     ".mimocode/bin", ".kilo/bin"]
             .map { home.appending(path: "\($0)/\(command)").path }
             + ["/opt/homebrew/bin/\(command)", "/usr/local/bin/\(command)"]
         let found = (onPath + usual).filter(isExecutable)
         // Other tools are called `mimo` too: MiMo Code's own comes first where one is found.
         if provider == .mimo, let own = found.first(where: { AgentMiMo.isMiMo($0, home: home) }) { return own }
+        // So are other tools `kilo` (antirez's editor): Kilo Code's own comes first too (#315).
+        if provider == .kilo, let own = found.first(where: { AgentKilo.isKilo($0, home: home) }) { return own }
         return found.first
     }
 
     /// The arguments that open the agent's terminal UI with a first prompt
-    /// already sent: `gemini -i`, `copilot -i`, `agy -i`, `qwen -i`, `opencode --prompt`, `mimo --prompt`,
+    /// already sent: `gemini -i`, `copilot -i`, `agy -i`, `qwen -i`, `opencode --prompt`, `mimo --prompt`, `kilo --prompt`,
     /// `devin --`, `grok --`, `droid --`, `codebuddy --`, `mcode --`, `qodercli --`, `traecli --`, `kiro-cli chat`, `openclaw tui --message`, `goose run -s -t`, and `cursor-agent`, `pi` and
     /// `vibe` take it as it is. OpenClaw's terminal UI is `openclaw tui` even without one.
     static func startArguments(_ provider: ClaudeSessionProvider, prompt: String?) -> [String] {
@@ -1077,7 +1080,7 @@ enum AgentCLI {
         }
         switch provider {
         case .gemini, .copilot, .antigravity, .qwen: return ["-i", prompt]
-        case .opencode, .mimo: return ["--prompt", prompt]
+        case .opencode, .mimo, .kilo: return ["--prompt", prompt]
         case .cursor, .pi, .vibe: return [prompt]
         // After `--` a prompt that starts like one of Droid's commands is still a prompt.
         // Qoder CLI keeps its terminal UI with a prompt given after `--` (#318).

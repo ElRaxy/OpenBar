@@ -1017,6 +1017,12 @@ const LEGS: Readonly<Record<Character, readonly (readonly [number, boolean])[]>>
     [7, false],
     [8, false],
   ],
+  kilo: [
+    [3, true],
+    [4, true],
+    [8, false],
+    [9, false],
+  ],
   trae: [
     [3, true],
     [4, true],
@@ -1357,6 +1363,18 @@ export const QODER_BODY = [
 ];
 /** The Q's tail, out at the bottom right (NotchClawdSprite.qoderTail). */
 export const QODER_TAIL = ["cc", ".c"];
+/** Kilo Code's figure: the square tile of its logo, its top right corner cut
+ * as its letters' corners are (NotchClawdSprite.kiloBody). */
+export const KILO_BODY = [
+  "CCCCCCCCCCC..",
+  "CCCCCCCCCCCC.",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  "CCCCCCCCCCCCC",
+  "ccccccccccccc",
+];
 
 /** Trae's figure: the screen of its mark, its corner cut on the bottom
  * left, with the eyes where its two diamonds are (NotchClawdSprite.traeBody). */
@@ -1547,6 +1565,9 @@ function compose(
   } else if (character === "qoder") {
     put(s(0, 0, QODER_BODY));
     put(s(11, 7, QODER_TAIL));
+    ARM_STAMPS[p.arms].forEach((stamp) => put(stamp));
+  } else if (character === "kilo") {
+    put(s(0, 0, KILO_BODY));
     ARM_STAMPS[p.arms].forEach((stamp) => put(stamp));
   } else if (character === "trae" || character === "traecli") {
     put(s(0, 0, TRAE_BODY));

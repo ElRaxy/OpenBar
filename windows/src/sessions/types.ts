@@ -258,6 +258,8 @@ export type Provider =
   | "ohmypi"
   /** Alibaba's Qoder (qodercli and the Qoder IDE's agent), heard through hooks in ~/.qoder/settings.json, whose permission hook the island answers while Qoder's own dialog is up, as Claude Code's (#318). */
   | "qoder"
+  /** Kilo Code (kilo, and its VS Code and JetBrains extensions, whose engine is that CLI), heard through a plugin of the island's own in its plugins folder, as OpenCode's; it answers its permissions, questions and plans, racing Kilo's own dialog, and takes replies (#315). */
+  | "kilo"
   /** ByteDance's TRAE IDE, its SOLO mode and Agent window, heard through hooks in ~/.trae/hooks.json once global hooks are on in Trae; it asks in its own window, so the island shows the session waiting there (#317). */
   | "trae"
   /** TRAE CLI 2.0 (traecli), heard through hooks in ~/.trae/cli/hooks.json once trusted; its permission hook holds a request for the island before its own dialog shows (#317). */
@@ -296,6 +298,7 @@ export const PROVIDERS: readonly Provider[] = [
   "mimo",
   "ohmypi",
   "qoder",
+  "kilo",
   "trae",
   "traecli",
 ];
@@ -330,6 +333,7 @@ export const HOOK_AGENTS = [
   "mimo",
   "ohmypi",
   "qoder",
+  "kilo",
   "trae",
   "traecli",
 ] as const;
@@ -366,6 +370,7 @@ export const SHORT_NAMES: Readonly<Record<Provider, string>> = {
   mimo: "MiMo",
   ohmypi: "Oh My Pi",
   qoder: "Qoder",
+  kilo: "Kilo",
   trae: "Trae",
   traecli: "Trae CLI",
   custom: "Other tool",
@@ -429,6 +434,7 @@ export const PROVIDER_NAMES: Readonly<Record<Provider, string>> = {
   mimo: "MiMo Code",
   ohmypi: "Oh My Pi",
   qoder: "Qoder",
+  kilo: "Kilo Code",
   trae: "Trae",
   traecli: "Trae CLI",
   custom: "Other tool",
@@ -608,6 +614,7 @@ export interface Counts {
   workingMimo?: number;
   workingOhmypi?: number;
   workingQoder?: number;
+  workingKilo?: number;
   workingTrae?: number;
   workingTraecli?: number;
   /** Of `working`, the tools added on the Hooks page (#236). */
@@ -712,6 +719,7 @@ export function workingOf(counts: Counts, provider: Provider): number {
     mimo: counts.workingMimo ?? 0,
     ohmypi: counts.workingOhmypi ?? 0,
     qoder: counts.workingQoder ?? 0,
+    kilo: counts.workingKilo ?? 0,
     trae: counts.workingTrae ?? 0,
     traecli: counts.workingTraecli ?? 0,
     custom: counts.workingCustom ?? 0,

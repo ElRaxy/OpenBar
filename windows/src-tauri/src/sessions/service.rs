@@ -1838,7 +1838,7 @@ impl Service {
                     let kind = host
                         .map(|l| host_kind(&l.host))
                         .unwrap_or(HostKind::Unknown);
-                    // OpenCode, Pi, OpenClaw, Amp, DeepSeek Harness, Command Code, MiMo Code and Oh My Pi take
+                    // OpenCode, Pi, OpenClaw, Amp, DeepSeek Harness, Command Code, MiMo Code, Oh My Pi and Kilo Code take
                     // replies through their plugin; Cursor's and Antigravity's apps keep their own chat, so
                     // only `cursor-agent` and `agy` in a terminal take one.
                     let accepts = match entry.provider {
@@ -1849,7 +1849,8 @@ impl Service {
                         | models::Provider::Deepseek
                         | models::Provider::Commandcode
                         | models::Provider::Mimo
-                        | models::Provider::Ohmypi => true,
+                        | models::Provider::Ohmypi
+                        | models::Provider::Kilo => true,
                         // Cline's extension takes a reply only in its own panel;
                         // a session its hub runs takes one through the hub (#241).
                         models::Provider::Cline
@@ -2908,7 +2909,8 @@ impl Service {
                 let commandcode = provider == Some(models::Provider::Commandcode);
                 let mimo = provider == Some(models::Provider::Mimo);
                 let ohmypi = provider == Some(models::Provider::Ohmypi);
-                if vibe || zcode || deepseek || commandcode || mimo || ohmypi {
+                let kilo = provider == Some(models::Provider::Kilo);
+                if vibe || zcode || deepseek || commandcode || mimo || ohmypi || kilo {
                     // A question is answered or skipped, never allowed; answers go only to a question.
                     let asks = p.asks_questions();
                     match &decision {
@@ -2937,6 +2939,8 @@ impl Service {
                     super::commandcode::reply(&decision, &questions())
                 } else if mimo {
                     super::mimo::reply(&decision, &questions())
+                } else if kilo {
+                    super::kilo::reply(&decision, &questions())
                 } else if ohmypi {
                     super::ohmypi::reply(&decision, &questions())
                 } else if qoder {

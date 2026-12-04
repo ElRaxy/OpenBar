@@ -179,6 +179,7 @@ struct MetricsTests {
                 MiniMaxAgentTests.run(suite)
                 MiMoAgentTests.run(suite)
                 QoderAgentTests.run(suite)
+                KiloAgentTests.run(suite)
                 TraeAgentTests.run(suite)
                 ClaudeDesktopTests.run(suite)
                 AlacrittyHostTests.run(suite)
@@ -219,6 +220,7 @@ struct MetricsTests {
                 MiniMaxAgentTests.run(suite)
                 MiMoAgentTests.run(suite)
                 QoderAgentTests.run(suite)
+                KiloAgentTests.run(suite)
                 TraeAgentTests.run(suite)
                 HookPageTests.run(suite)
             }),
