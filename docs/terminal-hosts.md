@@ -25,24 +25,31 @@ first:
 3. `TMUX` and `TMUX_PANE` (tmux). The pane's device is checked against the
    session's before it counts, since an editor opened from tmux keeps those
    variables too.
-4. `TERM`. kitty (`xterm-kitty`), Ghostty (`xterm-ghostty`) and Alacritty
+4. `CMUX_SURFACE_ID`, `CMUX_WORKSPACE_ID`, `CMUX_SOCKET_PATH` and
+   `CMUX_BUNDLE_ID` (cmux, #327). They count only when cmux is the nearest
+   app above the session, with no tmux, zellij or Herdr server between: a
+   multiplexer started in a cmux pane, and an editor or another terminal
+   opened from one, keep the variables too. cmux sets
+   `TERM_PROGRAM=ghostty`, the engine it is built on, so its variables are
+   read before `TERM_PROGRAM`.
+5. `TERM`. kitty (`xterm-kitty`), Ghostty (`xterm-ghostty`) and Alacritty
    (`alacritty`) set it, and kitty and Alacritty leave a `TERM_PROGRAM` they
    inherited alone. Alacritty on the Mac seldom has its own `TERM` (its
    terminfo isn't installed with the app), so `ALACRITTY_WINDOW_ID` counts
    too, once the nearest app above the session is Alacritty: one started
    from an editor's or another terminal's shell inherits that one's
    `TERM_PROGRAM`, bundle identifier and pane variables (#326).
-5. `TERMINAL_EMULATOR=JetBrains-JediTerm`, set by a JetBrains IDE's
+6. `TERMINAL_EMULATOR=JetBrains-JediTerm`, set by a JetBrains IDE's
    terminal (#329), when no terminal named itself in `TERM_PROGRAM`. The IDE
    is the app macOS holds responsible for the process, as for `vscode`
    below, so an editor or terminal started from an IDE's terminal is told
    apart from it.
-6. `TERM_PROGRAM`, set by the terminal itself: `Apple_Terminal`,
+7. `TERM_PROGRAM`, set by the terminal itself: `Apple_Terminal`,
    `iTerm.app`, `ghostty`, `WezTerm`, `WarpTerminal`, `vscode`. For `vscode`
    the editor comes from the app macOS holds responsible for the process,
    since an editor started from another one's terminal inherits that one's
    bundle identifier.
-7. `__CFBundleIdentifier`, which the app that started the shell put there. A
+8. `__CFBundleIdentifier`, which the app that started the shell put there. A
    JetBrains IDE's identifier counts too (any app with a
    `Contents/Resources/product-info.json`).
 
@@ -55,6 +62,7 @@ first:
 | tmux, in any of these | pane, window, and the terminal attached to it | yes | `tmux -S <socket>` of the pane's own server: `paste-buffer -p`, `send-keys Enter`, `select-window`, `select-pane`, `switch-client` | nothing |
 | zellij 0.44+, in any of these | tab and pane, and the terminal attached to it | yes | `zellij --session <name> action` with the server's own binary: `paste --pane-id`, `send-keys --pane-id … Enter`, `go-to-tab-by-id`, `focus-pane-id` | nothing |
 | Herdr 0.9+, in any of these | workspace, tab and pane, and the terminal attached to it | yes | Herdr's socket API on the pane's `HERDR_SOCKET_PATH`: `pane.send_input` (a paste, bracketed when the pane asks for it), `pane.send_keys`, `pane.focus` | nothing |
+| cmux | window, workspace, pane and the tab in it | yes | cmux's socket on the session's `CMUX_SOCKET_PATH` (`surface.focus`, `terminal.paste`, `surface.send_key`), else cmux's AppleScript by the surface id (`focus terminal`, `input text`, `perform action "text:…"`) ([below](#cmux-327)) | Automation, or Automation mode in cmux's Settings |
 | WezTerm | tab and pane, then the window | yes | `wezterm cli` with the pane's socket: `send-text`, `activate-tab`, `activate-pane`, pane checked by `tty_name` | nothing (Accessibility to raise one window of several) |
 | kitty, remote control on | window | yes | `kitten @ --to $KITTY_LISTEN_ON`, window checked to list the session's pid | `allow_remote_control` and `listen_on` in kitty.conf |
 | kitty, remote control off | app | no, says so | | |
@@ -68,8 +76,8 @@ first:
 The reply is always one bracketed paste per image path and one for the text,
 then Return, as `ClaudeTyping.steps` lays out, so line breaks stay text.
 
-tmux, zellij and Herdr can be nested in one another. Open goes from the
-innermost pane outward: the multiplexer selects the pane, then the terminal
+tmux, zellij and Herdr can be nested in one another, and any of them can run
+in a cmux pane. Open goes from the innermost pane outward: the multiplexer selects the pane, then the terminal
 its client runs in is brought forward the way a session in it would be, a
 pane of the outer multiplexer included.
 
@@ -80,7 +88,7 @@ client at all, Open says so on its button ("Detached · Attach") for ten
 seconds. Pressing it runs `zellij attach <name>`, `tmux -S <socket>
 attach-session -t <session>`, or `herdr session attach <name>` (plain `herdr`
 for Herdr's default session) in a new window of the terminal the person's
-sessions use. On
+sessions use (a new workspace when that is cmux). On
 Windows and Linux the service works that line out again when Attach is
 pressed; the page never sends one. Replies still reach a detached pane.
 
@@ -187,6 +195,7 @@ The sound when a session waits stays quiet when the session's own tab or pane is
 | tmux | `#{pane_active}#{window_active}` is `11`, then the terminal of the client used last on that session is asked the same (Linux: kitty, WezTerm, or a tmux or zellij around it) |
 | zellij | every attached client has the pane focused (`list-clients`), then the terminal of the client used last is asked the same; none has it: hidden; only some: can't tell |
 | Herdr | Herdr's one focus (`session.snapshot`) is the pane, then the terminal of the client used last is asked the same; no terminal attached: hidden |
+| cmux | cmux is in front, and the surface is the focused one of cmux's key window (`system.identify` and `window.list`, or AppleScript's `focused terminal of selected tab of front window`); with no socket access and no Automation permission yet: can't tell |
 | Classic console (Windows) | its window is the foreground window and not minimised |
 | Windows Terminal | its window is in front, and the selected tab (UI Automation) bears the console's title (`GetConsoleTitleW`) and no other tab does |
 | JetBrains IDEs, with the bridge plugin | the IDE is in front, and the plugin says the session's project window is the active one, its terminal tool window is open and the session's tab is the one selected there |
@@ -312,6 +321,133 @@ front, so replies and keys now go one at a time (on the Mac too).
 - Mac tabs (`CreateNewTab`): a tab that isn't the selected one isn't among
   Accessibility's windows, so it isn't found.
 
+## cmux (#327)
+
+[cmux](https://cmux.com) ([manaflow-ai/cmux](https://github.com/manaflow-ai/cmux),
+0.65.2 when this was written) is a Mac terminal built on Ghostty's engine, with
+workspaces down the side, split panes and tabs inside each pane. Every
+terminal is a surface with a UUID, and cmux puts it in the environment of the
+shell it starts: `CMUX_SURFACE_ID`, its workspace (`CMUX_WORKSPACE_ID`), the
+control socket (`CMUX_SOCKET_PATH`, `~/.local/state/cmux/cmux.sock` on 0.65)
+and the app's identifier (`CMUX_BUNDLE_ID`, which a nightly or a debug build
+has its own of). Each shell is a child of the cmux app (`cmux` → `login` →
+the shell), so a session is cmux's when cmux is the nearest app above it (in
+the Dock or in the menu bar only), with no multiplexer server between, and the
+session runs on the surface's own terminal device, the one of the `login`
+cmux started: a program with terminals of its own run in a cmux pane (an
+editor's terminal, GNU screen) puts the session on another, which a paste
+into the surface wouldn't reach. `login` runs as root, so the walk up and the
+devices come from the kernel's process table. Open and Reply go by the
+surface id, never by what is in front, and a moved surface keeps its id.
+
+cmux answers on that socket, one JSON request per line, the same way Herdr's
+does. Who may connect is cmux's Settings › Automation › Socket Control Mode
+(`automation.socketControlMode` in `~/.config/cmux/cmux.json`):
+
+| Mode | Openbar |
+|---|---|
+| cmux processes only (the default) | turned away (`ERROR: Access denied - only processes started inside cmux can connect`), so AppleScript is used |
+| Automation mode: other apps of the same Mac user | the socket is used, and nothing is asked |
+| Password mode | turned away (a plain `ERROR: Authentication required` line, or a JSON refusal), so AppleScript is used |
+| Full open access | the socket is used |
+| Off | no socket, so AppleScript is used |
+
+cmux also carries Ghostty's AppleScript dictionary: windows, tabs (cmux's
+workspaces) and terminals, whose ids are the surface and workspace ids. From
+another app it needs the Automation permission macOS asks for once, as for
+Terminal, iTerm2 and Ghostty; onboarding lists cmux among those terminals when
+it is installed. The socket is only ever one of the person's own (checked with
+`lstat`), as for Herdr; the per-surface `CMUX_SOCKET_CAPABILITY` in the same
+environment is never read.
+
+- **Open** brings cmux forward (Openbar takes the activation and hands it
+  over, since cmux keeps its socket commands from activating it), then
+  `surface.focus` selects the surface's workspace, focuses its pane, selects
+  it among the pane's tabs and makes its window the key one when cmux has
+  several. Through AppleScript, `focus terminal id "<surface>"` does the same.
+  A surface cmux no longer has leaves cmux in front.
+- **Reply:** `terminal.paste` with `submit_key` `none`, which is Ghostty's
+  paste, bracketed when the program asks for it, once per image path and once
+  for the text, then `surface.send_key` `enter`. Through AppleScript,
+  `input text` (the same paste) and `perform action "text:\x0d"`, which
+  says whether cmux took it. Neither moves cmux's focus. When the socket
+  turns Openbar away before anything was typed, the whole reply goes through
+  AppleScript; once something went through the socket, or cmux read a request
+  and didn't answer in time (it may still act on it), a failure ends the
+  reply rather than typing it twice.
+- **Keys** (↓, digits, letters, Escape for Stop) go as the bytes a terminal
+  sends for them, through `surface.send_text` (`surface.send_key` knows no
+  digits), and Ctrl+C as `surface.send_key` `ctrl+c`; through AppleScript,
+  all of them as Ghostty's `text:` action.
+- **#210:** cmux is the app in front with its window on screen, and the
+  surface is the focused one of cmux's key window: `system.identify`'s
+  `focused` and `window.list`'s `key` (with no window key, which happens when
+  cmux is unhidden by a script, cmux's focus counts when it has one window,
+  and can't tell with several), or AppleScript's `focused terminal of selected
+  tab of front window`. Without socket access, and before the
+  Automation permission was given, this never asks for it: the sound plays.
+- **A tmux, zellij or Herdr in a cmux pane** is the inner terminal: its
+  sessions are its own, and Open brings its client's cmux surface forward
+  the way a session in it would be ("tmux in cmux").
+
+### cmux's own alerts
+
+cmux wraps `claude` in its terminals (its `claude` shim adds cmux's hooks with
+`--settings`) and alerts when an agent waits for a permission
+(`notifications.agentPermissionPrompt`, on by default), with a sound
+(`notifications.sound`). It leaves the sound out while that pane is focused
+(`notifications.soundWhenFocused`, off by default), which is when Openbar's
+waiting sound stays quiet too (#210). With the pane elsewhere both sound. To
+hear only one:
+
+- Openbar's: in cmux, set the notification sound to None (`"notifications":
+  { "sound": "none" }`), or only Claude Code's "needs input" sound
+  (`"soundOverrides": { "claude": { "needsInput": { "sound": "none" } } }`
+  under `notifications`), or turn cmux's Claude Code hooks off
+  (`"automation": { "claudeCodeIntegration": false }`).
+- cmux's: in Openbar, Settings › Sessions › Sounds, set Permission request
+  and Question to None.
+
+cmux also alerts when an agent finishes a turn (`agentTurnComplete`) and
+when one has sat idle for a minute (`agentIdleReminder`), both on by default;
+Openbar's Turn finished sound is off unless you pick one, and its reminders
+are its own setting.
+
+### What was checked
+
+cmux 0.65.2 from its release disk image, with stand-in sessions (a Node
+program that registers like Claude Code, asks for bracketed paste and logs
+every byte it reads): two in split panes of one workspace, one in a second
+workspace, one in tmux in a third, and a second cmux window. An isolated test
+copy of Openbar, through its island (Accessibility presses), with cmux in
+Automation mode:
+
+- Before the change (main), a probe built from the app's sources classified
+  every one of them as Ghostty.
+- Each row carried a "cmux" chip (the one in tmux a "tmux" chip, "tmux in
+  cmux"). Open from another workspace, and from the other cmux window,
+  brought cmux forward on the session's workspace and pane each time, its
+  window the key one; for the tmux session, on the tmux pane's surface.
+- A reply to each of the four reached its own pane only, as one bracketed
+  paste and a return, with cmux's focus on another workspace before and after,
+  and with cmux hidden. Stop sent Escape to its pane only; ↓, digits,
+  letters and Ctrl+C arrived as typed.
+- With cmux in front and one pane focused, that session waiting made no sound
+  and another one waiting did; with cmux behind another app the focused one
+  sounded too.
+- The AppleScript Openbar sends (`focus terminal`, `input text`, `perform
+  action`, the front window's focused terminal) ran inside cmux, where cmux
+  scripting itself needs no permission, with the same results. From Openbar
+  it waits on the Automation permission, which is the person's to give, so
+  that path was not run from outside cmux.
+
+### Windows and Linux
+
+cmux runs on the Mac only (its FAQ: "macOS only, for now"; its releases ship
+macOS disk images, and the Linux files there are daemons for `cmux ssh`), so
+nothing changes on Windows and Linux. A session on a remote machine reached
+from a cmux workspace (`cmux ssh`) is a remote session as before.
+
 ## Stop and Compact (#309)
 
 A Claude Code session on the island's page, and its row, can be stopped and
@@ -325,8 +461,8 @@ compacted without finding its terminal.
   second, so a click does nothing; a
   screen reader's press (VoiceOver, Narrator) stops at once, since it can't be
   held and is never a stray one. It is shown only where the island can press
-  Escape on its own: tmux, zellij, Herdr, WezTerm, kitty (with remote control
-  on the Mac), Alacritty, iTerm2 on the Mac, Windows Terminal and the console,
+  Escape on its own: tmux, zellij, Herdr, cmux, WezTerm, kitty (with remote
+  control on the Mac), Alacritty, iTerm2 on the Mac, Windows Terminal and the console,
   and a JetBrains terminal with the plugin. Only for a session that is working,
   and never while a permission dialog or a question waits: there Escape would
   answer it, which is Deny's job. Where it can't be shown, a working Claude

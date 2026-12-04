@@ -282,7 +282,7 @@ enum DiagnosticsExporter {
         let workspace = NSWorkspace.shared
         let terminalApps = [ClaudeSessionHosts.terminal, ClaudeTerminalApps.iterm, ClaudeTerminalApps.ghostty,
                             ClaudeTerminalApps.wezterm, ClaudeTerminalApps.kitty, ClaudeTerminalApps.warp,
-                            ClaudeTerminalApps.alacritty]
+                            ClaudeTerminalApps.alacritty, ClaudeTerminalApps.cmux]
         var terminals = terminalApps.filter { workspace.urlForApplication(withBundleIdentifier: $0) != nil }
             .map(ClaudeTerminalApps.name(of:))
         let folders = (path ?? "").split(separator: ":").map(String.init) + ["/opt/homebrew/bin", "/usr/local/bin"]

@@ -3692,7 +3692,8 @@ extension ClaudeSessionHosts {
             guard ClaudeTmux.holds(target, tty: device) else {
                 environment["TMUX"] = nil
                 environment["TMUX_PANE"] = nil
-                return classify(bundle: bundle, tty: device, port: port, environment: environment, owner: owner)
+                return cmuxChecked(classify(bundle: bundle, tty: device, port: port, environment: environment, owner: owner),
+                                   pid: pid, environment: environment, bundle: bundle, device: device, port: port, owner: owner)
             }
             // The terminal showing it, for its name; Open looks again.
             if let client = ClaudeTmux.client(of: target), let outer = Self.host(of: client.pid).bundle {
@@ -3700,6 +3701,7 @@ extension ClaudeSessionHosts {
                 host = .tmux(target)
             }
         }
+        host = cmuxChecked(host, pid: pid, environment: environment, bundle: bundle, device: device, port: port, owner: owner)
         // Alacritty on the Mac rarely has its own TERM (its terminfo isn't
         // installed with it), and one started from another terminal or an
         // editor's keeps that one's TERM_PROGRAM, bundle identifier and pane
@@ -3707,13 +3709,40 @@ extension ClaudeSessionHosts {
         // tell (#326). A multiplexer inside it stays the inner terminal.
         if environment[ClaudeAlacritty.windowVariable] != nil, let device {
             switch host {
-            case .tmux, .zellij, .herdr, .background, .remote, .alacritty:
+            case .tmux, .zellij, .herdr, .cmux, .background, .remote, .alacritty:
                 break
             default:
                 if ClaudeAlacritty.app(above: pid) != nil { return .alacritty(tty: device) }
             }
         }
         return host
+    }
+}
+
+extension ClaudeSessionHosts {
+    /// cmux's variables reach everything started in its terminals, an editor
+    /// or another terminal opened from one among them: only a session cmux
+    /// is the nearest app above, with no multiplexer's server between, is in
+    /// its terminal (#327). Otherwise the session is told by the rest.
+    fileprivate static func cmuxChecked(_ host: ClaudeSessionHost, pid: Int32, environment: [String: String],
+                                        bundle: String?, device: String?, port: Int?, owner: String?) -> ClaudeSessionHost {
+        guard case .cmux(var target) = host else { return host }
+        if let app = ClaudeCmux.app(above: pid) {
+            target.app = app
+            // The app found says which cmux it is, a nightly or a debug build too.
+            if let found = NSRunningApplication(processIdentifier: app)?.bundleIdentifier, ClaudeCmux.isBundle(found) {
+                target.bundle = found
+            }
+            return .cmux(target)
+        }
+        var environment = environment
+        for key in ClaudeCmuxSurface.keys { environment[key] = nil }
+        let rest = classify(bundle: bundle, tty: device, port: port, environment: environment, owner: owner)
+        // An IDE started from a cmux terminal: its process, as at the top of `host(of:)`.
+        if case .jetbrains(let app, nil) = rest {
+            return .jetbrains(bundle: app, ide: ClaudeJetBrains.process(above: pid, bundle: app))
+        }
+        return rest
     }
 }
 
@@ -3789,6 +3818,10 @@ enum ClaudeHostFocus {
             // The multiplexer selects the pane; the terminal showing it comes
             // forward the way a session in that terminal would.
             return reach(host, pid: pid, cwd: cwd, homes: homes, depth: depth) == .opened
+        case .cmux(let target):
+            // Its window, workspace and pane; else cmux as a whole.
+            if ClaudeCmux.focus(target, pid: pid) { return true }
+            return activate(target.bundle, window: nil)
         case .wezterm(let pane, let socket):
             guard let found = ClaudeWezTerm.focus(pane: pane, socket: socket, tty: ClaudeSessionHosts.tty(of: pid)) else {
                 return activate(ClaudeTerminalApps.wezterm, window: nil)
@@ -3990,6 +4023,8 @@ enum ClaudeTerminalReply {
             return ClaudeZellij.send(steps, to: target, pid: session.pid)
         case .herdr(let target):
             return ClaudeHerdr.send(steps, to: target, pid: session.pid)
+        case .cmux(let target):
+            return ClaudeCmux.send(steps, to: target, pid: session.pid)
         case .wezterm(let pane, let socket):
             return ClaudeWezTerm.send(steps, pane: pane, socket: socket, tty: ClaudeSessionHosts.tty(of: session.pid))
         case .kitty(let window, let socket?):
@@ -4026,6 +4061,8 @@ enum ClaudeTerminalReply {
             return ClaudeZellij.send(steps, to: target, pid: session.pid)
         case .herdr(let target):
             return ClaudeHerdr.send(steps, to: target, pid: session.pid)
+        case .cmux(let target):
+            return ClaudeCmux.send(steps, to: target, pid: session.pid)
         case .wezterm(let pane, let socket):
             return ClaudeWezTerm.send(steps, pane: pane, socket: socket, tty: ClaudeSessionHosts.tty(of: session.pid))
         case .kitty(let window, let socket?):
