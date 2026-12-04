@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Command Code (`cmd`, its terminal UI, `cmd -p` and `cmd acp`) joins the Sessions list on Mac, Windows and Linux, with its own mark, color, pixel figure and switch, and its mark joins the closed island's stack (#324). A mod of the island's own goes into `~/.commandcode/mods`. Allow, Deny and its questions are answered from the island, which holds them until you answer or press Open; then Command Code asks in its own dialog. A plan and Command Code's safety checks are answered in Command Code, where Open takes you. Replies go straight into the session, and New session can start it with a first prompt.
+
 ### Fixed
 
 - The Mac app could freeze, with the island no longer answering clicks, when a session's last reply had a code block, quote, table or rule in it. The last reply's six-line preview in a session's details now shows them without their boxes; the conversation keeps them.

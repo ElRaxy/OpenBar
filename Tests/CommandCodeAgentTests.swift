@@ -92,7 +92,8 @@ enum CommandCodeAgentTests {
         T.feed(tracker, ask, policy: T.off, at: now)
         var waiting = T.snapshot(tracker).sessions[0]
         suite.expect(waiting.phase == .waitingPermission && waiting.permission?.tool == "Bash"
-                     && waiting.permission?.content?.full == "rm -rf build" && waiting.permission?.offersAlways == false
+                     && waiting.permission?.content?.full == "rm -rf build" && waiting.permission?.content?.complete == true
+                     && waiting.permission?.offersAlways == false
                      && waiting.waitingFor == nil,
                      "the card shows the command and answers here, with no Always: \(String(describing: waiting.permission))")
         // Let go by Open: Command Code asks in its own dialog, which the card points to.
