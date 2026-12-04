@@ -31,9 +31,10 @@ enum ClawdCharacter: String, CaseIterable {
     /// Command Code’s rounded key with the loops of its ⌘ at the corners,
     /// MiniMax Code CLI’s round body under its mark’s wave, MiMo Code’s M,
     /// the notched tile its mark starts with, Oh My Pi’s π on its two legs,
-    /// and Qoder’s arched Q with its tail out at the bottom right.
+    /// Qoder’s arched Q with its tail out at the bottom right, and Kilo
+    /// Code’s square tile, one corner cut as its letters’ are.
     case gemini, copilot, opencode, cursor, pi, vibe, devin, antigravity, grok, zcode, hermes, qwen, droid, cline, kimi, kiro, openclaw, goose, aider, amp,
-         deepseek, codebuddy, commandcode, minimax, mimo, ohmypi, qoder
+         deepseek, codebuddy, commandcode, minimax, mimo, ohmypi, qoder, kilo
 
     /// The shell this character's lots come up in most: Claude's clay, for
     /// Codex the iris closest to its violet-blue, and for the others the
@@ -71,6 +72,8 @@ enum ClawdCharacter: String, CaseIterable {
         // Oh My Pi's π goes from pink to violet: the orchid between them.
         case .ohmypi: return .orchid
         case .qoder: return .mint
+        // Kilo's yellow: the amber nearest it.
+        case .kilo: return .amber
         }
     }
 }
@@ -108,6 +111,7 @@ extension ClaudeSessionProvider {
         case .mimo: return .mimo
         case .ohmypi: return .ohmypi
         case .qoder: return .qoder
+        case .kilo: return .kilo
         // A tool added by hand wears Claude's figure: its hooks are Claude Code's.
         case .custom: return .clawd
         }

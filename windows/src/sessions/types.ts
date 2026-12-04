@@ -259,6 +259,8 @@ export type Provider =
   | "ohmypi"
   /** Alibaba's Qoder (qodercli and the Qoder IDE's agent), heard through hooks in ~/.qoder/settings.json, whose permission hook the island answers while Qoder's own dialog is up, as Claude Code's (#318). */
   | "qoder"
+  /** Kilo Code (kilo, and its VS Code and JetBrains extensions, whose engine is that CLI), heard through a plugin of the island's own in its plugins folder, as OpenCode's; it answers its permissions, questions and plans, racing Kilo's own dialog, and takes replies (#315). */
+  | "kilo"
   /** A tool with Claude Code style hooks added on the Hooks page (#236): never one of the named agents. */
   | "custom";
 
@@ -293,6 +295,7 @@ export const PROVIDERS: readonly Provider[] = [
   "mimo",
   "ohmypi",
   "qoder",
+  "kilo",
 ];
 
 /** The agents that report through the island's hooks or plugin
@@ -325,6 +328,7 @@ export const HOOK_AGENTS = [
   "mimo",
   "ohmypi",
   "qoder",
+  "kilo",
 ] as const;
 export type HookAgent = (typeof HOOK_AGENTS)[number];
 
@@ -359,6 +363,7 @@ export const SHORT_NAMES: Readonly<Record<Provider, string>> = {
   mimo: "MiMo",
   ohmypi: "Oh My Pi",
   qoder: "Qoder",
+  kilo: "Kilo",
   custom: "Other tool",
 };
 
@@ -420,6 +425,7 @@ export const PROVIDER_NAMES: Readonly<Record<Provider, string>> = {
   mimo: "MiMo Code",
   ohmypi: "Oh My Pi",
   qoder: "Qoder",
+  kilo: "Kilo Code",
   custom: "Other tool",
 };
 
@@ -597,6 +603,7 @@ export interface Counts {
   workingMimo?: number;
   workingOhmypi?: number;
   workingQoder?: number;
+  workingKilo?: number;
   /** Of `working`, the tools added on the Hooks page (#236). */
   workingCustom?: number;
   waiting: number;
@@ -701,6 +708,7 @@ export function workingOf(counts: Counts, provider: Provider): number {
     mimo: counts.workingMimo ?? 0,
     ohmypi: counts.workingOhmypi ?? 0,
     qoder: counts.workingQoder ?? 0,
+    kilo: counts.workingKilo ?? 0,
     custom: counts.workingCustom ?? 0,
   };
   if (provider === "claude") {

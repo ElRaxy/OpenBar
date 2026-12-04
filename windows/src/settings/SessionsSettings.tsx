@@ -448,6 +448,7 @@ const AGENT_PREF = {
   mimo: "agentMimo",
   ohmypi: "agentOhmypi",
   qoder: "agentQoder",
+  kilo: "agentKilo",
 } as const satisfies Record<HookAgent, keyof SessionPrefs>;
 
 /** Gemini CLI, Copilot CLI, OpenCode, Cursor, Pi, Mistral Vibe, Devin CLI,

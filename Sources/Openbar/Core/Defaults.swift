@@ -961,6 +961,8 @@ enum DefaultsKey {
     static let notchSessionsAgentOhMyPi = "notchSessionsAgentOhMyPi"
     /// Qoder's sessions (#318).
     static let notchSessionsAgentQoder = "notchSessionsAgentQoder"
+    /// Kilo Code's sessions, from `kilo` and its editors' extensions (#315).
+    static let notchSessionsAgentKilo = "notchSessionsAgentKilo"
     /// Hermes's sessions (#244): off until turned on, since Hermes asks the
     /// person to approve each new hook in its terminal.
     static let notchSessionsAgentHermes = "notchSessionsAgentHermes"
@@ -1743,6 +1745,7 @@ enum Defaults {
         DefaultsKey.notchSessionsAgentMiMo: true,
         DefaultsKey.notchSessionsAgentOhMyPi: true,
         DefaultsKey.notchSessionsAgentQoder: true,
+        DefaultsKey.notchSessionsAgentKilo: true,
         DefaultsKey.notchSessionsAgentHermes: false,
         DefaultsKey.notchSessionsClaudeDesktop: true,
         DefaultsKey.notchSessionsClaudeCowork: false,

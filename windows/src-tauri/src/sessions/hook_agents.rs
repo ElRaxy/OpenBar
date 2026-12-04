@@ -40,7 +40,7 @@ const TIMELINE_LENGTH: usize = 12;
 const CHAT_LENGTH: usize = 40;
 
 impl Provider {
-    pub const HOOK_AGENTS: [Provider; 27] = [
+    pub const HOOK_AGENTS: [Provider; 28] = [
         Provider::Gemini,
         Provider::Copilot,
         Provider::Opencode,
@@ -68,13 +68,14 @@ impl Provider {
         Provider::Mimo,
         Provider::Ohmypi,
         Provider::Qoder,
+        Provider::Kilo,
     ];
 
     /// The hook agents the island puts hooks or a plugin into. Cline and
     /// Goose are read from their own session stores instead, and Aider from
     /// its process, terminal and chat history: they get nothing (#241, #313,
     /// #314).
-    pub const INSTALLED_AGENTS: [Provider; 24] = [
+    pub const INSTALLED_AGENTS: [Provider; 25] = [
         Provider::Gemini,
         Provider::Copilot,
         Provider::Opencode,
@@ -99,6 +100,7 @@ impl Provider {
         Provider::Mimo,
         Provider::Ohmypi,
         Provider::Qoder,
+        Provider::Kilo,
     ];
 
     /// Whether the island puts hooks or a plugin into the agent.
@@ -144,7 +146,9 @@ impl Provider {
     /// MiMo Code's plugin answers its permissions and questions inside it,
     /// whichever of the island and MiMo answers first (#322).
     /// Qoder's permission hook answers like ZCode's, racing its own dialog,
-    /// for its tools, questions and plans alike (#318).
+    /// for its tools, questions and plans alike (#318). Kilo Code's plugin
+    /// answers its permissions, questions and plans inside it, whichever of
+    /// the island and Kilo answers first (#315).
     pub fn answers_permissions(self) -> bool {
         matches!(
             self,
@@ -169,6 +173,7 @@ impl Provider {
                 | Provider::Mimo
                 | Provider::Ohmypi
                 | Provider::Qoder
+                | Provider::Kilo
         )
     }
 
@@ -203,6 +208,7 @@ impl Provider {
             Provider::Mimo => "mimo",
             Provider::Ohmypi => "ohmypi",
             Provider::Qoder => "qoder",
+            Provider::Kilo => "kilo",
             Provider::Custom => "custom",
         }
     }
@@ -220,13 +226,14 @@ impl Provider {
                 | Provider::Commandcode
                 | Provider::Mimo
                 | Provider::Ohmypi
+                | Provider::Kilo
         )
     }
 
     /// Whether the plugin holds a permission request open until the island
     /// answers it: OpenCode's, OpenClaw's for its gateway's approvals, and
-    /// DeepSeek Harness's, Command Code's, MiMo Code's and Oh My Pi's for their
-    /// approvals and questions (#321, #322, #324, #323).
+    /// DeepSeek Harness's, Command Code's, MiMo Code's, Oh My Pi's and Kilo
+    /// Code's for their approvals and questions (#321, #322, #324, #323, #315).
     pub fn plugin_waits_for_answers(self) -> bool {
         matches!(
             self,
@@ -236,16 +243,21 @@ impl Provider {
                 | Provider::Commandcode
                 | Provider::Mimo
                 | Provider::Ohmypi
+                | Provider::Kilo
         )
     }
 
     /// Whether the plugin holds the agent's questions open too, until the
-    /// island or the agent answers: DeepSeek Harness's, Command Code's, MiMo Code's
-    /// and Oh My Pi's.
+    /// island or the agent answers: DeepSeek Harness's, Command Code's, MiMo Code's,
+    /// Oh My Pi's and Kilo Code's.
     pub fn plugin_asks_questions(self) -> bool {
         matches!(
             self,
-            Provider::Deepseek | Provider::Commandcode | Provider::Mimo | Provider::Ohmypi
+            Provider::Deepseek
+                | Provider::Commandcode
+                | Provider::Mimo
+                | Provider::Ohmypi
+                | Provider::Kilo
         )
     }
 
@@ -280,6 +292,7 @@ impl Provider {
             Provider::Mimo,
             Provider::Ohmypi,
             Provider::Qoder,
+            Provider::Kilo,
             Provider::Custom,
         ]
         .into_iter()
@@ -411,7 +424,8 @@ pub fn waits(data: &[u8]) -> bool {
             || contains(data, b"\"commandcode\"")
             || contains(data, b"\"minimax\"")
             || contains(data, b"\"ohmypi\"")
-            || contains(data, b"\"qoder\""))
+            || contains(data, b"\"qoder\"")
+            || contains(data, b"\"kilo\""))
     {
         return false;
     }
@@ -421,9 +435,9 @@ pub fn waits(data: &[u8]) -> bool {
     let kind = json.pointer("/event/kind").and_then(Value::as_str);
     match json.get(KEY).and_then(Value::as_str) {
         Some("opencode" | "openclaw") => matches!(kind, Some("permission" | "listen")),
-        // DeepSeek Harness's and MiMo Code's plugins, Command Code's mod and Oh My Pi's
-        // extension hold their questions open too (#321, #322, #324, #323).
-        Some("deepseek" | "commandcode" | "mimo" | "ohmypi") => {
+        // DeepSeek Harness's, MiMo Code's and Kilo Code's plugins, Command Code's mod and
+        // Oh My Pi's extension hold their questions open too (#321, #322, #324, #323, #315).
+        Some("deepseek" | "commandcode" | "mimo" | "ohmypi" | "kilo") => {
             matches!(kind, Some("permission" | "ask" | "listen"))
         }
         Some("pi" | "amp") => kind == Some("listen"),
@@ -514,7 +528,8 @@ pub fn decode(data: &[u8], now: Time, policy: ContentPolicy) -> Option<Decoded> 
         | Provider::Deepseek
         | Provider::Commandcode
         | Provider::Mimo
-        | Provider::Ohmypi => plugin(provider, event, pid, now, policy, &mut decoded),
+        | Provider::Ohmypi
+        | Provider::Kilo => plugin(provider, event, pid, now, policy, &mut decoded),
         Provider::Vibe if hook == "proxy" => vibe_proxy(event, now, &mut decoded),
         Provider::Vibe => {
             decoded.events = vibe(&hook, event, pid, now, policy);
@@ -3198,7 +3213,8 @@ fn plugin(
         "permissionReplied" => add(Kind::PermissionSettled(text(json, "id"))),
         // DeepSeek Harness's questions, held open by its plugin until the island or its Web UI answers (#321);
         // Command Code's, held by its mod until the island answers or lets them go to its dialog (#324);
-        // MiMo Code's, held by its plugin until the island or MiMo answers (#322).
+        // MiMo Code's, held by its plugin until the island or MiMo answers (#322);
+        // Kilo Code's, held by its plugin until the island or Kilo answers (#315).
         "ask" if provider.plugin_asks_questions() => {
             let Some(request) = text(json, "id") else {
                 return;
@@ -3214,8 +3230,9 @@ fn plugin(
             permission.questions = questions;
             add(Kind::Permission(permission));
         }
-        // Where the person sees a DeepSeek Harness session: its Web UI's page, its app or a terminal.
-        "client" if provider == Provider::Deepseek => {
+        // Where the person sees a DeepSeek Harness session: its Web UI's page, its app or a terminal;
+        // a Kilo Code one: its terminal, or its VS Code or JetBrains extension (#315).
+        "client" if matches!(provider, Provider::Deepseek | Provider::Kilo) => {
             if let Some(client) = text(json, "client") {
                 add(Kind::Client(client));
             }
@@ -3359,6 +3376,30 @@ pub fn name(provider: Provider, tool: &str) -> String {
             ("view_image", "Read"),
             ("question", "AskUserQuestion"),
             ("plan_exit", "ExitPlanMode"),
+            ("external_directory", "Folder"),
+        ],
+        // Kilo Code is a fork of OpenCode too; "plan" is its plan's card, which the plugin asks with (#315).
+        Provider::Kilo => &[
+            ("bash", "Bash"),
+            ("read", "Read"),
+            ("write", "Write"),
+            ("edit", "Edit"),
+            ("multiedit", "Edit"),
+            ("patch", "Edit"),
+            ("apply_patch", "Edit"),
+            ("glob", "Glob"),
+            ("grep", "Grep"),
+            ("list", "LS"),
+            ("webfetch", "WebFetch"),
+            ("websearch", "WebSearch"),
+            ("codesearch", "WebSearch"),
+            ("task", "Task"),
+            ("todowrite", "TodoWrite"),
+            ("todoread", "TodoRead"),
+            ("question", "AskUserQuestion"),
+            ("plan_exit", "ExitPlanMode"),
+            ("plan", "ExitPlanMode"),
+            ("background_process", "Bash"),
             ("external_directory", "Folder"),
         ],
         Provider::Cursor => &[
@@ -4147,6 +4188,8 @@ impl Tracker {
                         // So does the Qoder IDE's language server (#318).
                         || (e.provider == Provider::Qoder
                             && e.client.as_deref() == Some(super::qoder::IDE_CLIENT))
+                        // So does the engine Kilo Code's VS Code and JetBrains extensions run (#315).
+                        || (e.provider == Provider::Kilo && super::kilo::in_editor(e.client.as_deref()))
                         // So does the CodeBuddy IDE's process (#319).
                         || (e.provider == Provider::Codebuddy
                             && e.client
@@ -4367,7 +4410,11 @@ fn session(
         || (entry.provider == Provider::Goose && client == Some(super::goose::EDITOR_CLIENT)))
     .then(|| super::cline::editor_name(place.host_name.as_deref()))
     .or_else(|| codebuddy_ide.then(|| super::codebuddy::editor_name(place.host_name.as_deref())))
-    .or_else(|| qoder_ide.then(|| super::qoder::editor_name(place.host_name.as_deref())));
+    .or_else(|| qoder_ide.then(|| super::qoder::editor_name(place.host_name.as_deref())))
+    .or_else(|| {
+        (entry.provider == Provider::Kilo && super::kilo::in_editor(client))
+            .then(|| super::cline::editor_name(place.host_name.as_deref()))
+    });
     Session {
         id: id.to_owned(),
         provider: entry.provider,
@@ -4521,6 +4568,7 @@ pub fn command_name(provider: Provider) -> Option<&'static str> {
         Provider::Mimo => Some("mimo"),
         Provider::Ohmypi => Some("omp"),
         Provider::Qoder => Some("qodercli"),
+        Provider::Kilo => Some("kilo"),
         Provider::Claude | Provider::Codex | Provider::Custom => None,
     }
 }
@@ -4574,7 +4622,7 @@ pub fn starts_with_prompt(provider: Provider) -> bool {
 }
 
 /// The arguments that open the agent's terminal UI with a first prompt
-/// already sent: `gemini -i`, `copilot -i`, `agy -i`, `qwen -i`, `opencode --prompt`, `mimo --prompt`, `devin --`, `grok --`, `qodercli --`,
+/// already sent: `gemini -i`, `copilot -i`, `agy -i`, `qwen -i`, `opencode --prompt`, `mimo --prompt`, `kilo --prompt`, `devin --`, `grok --`, `qodercli --`,
 /// `openclaw tui --message`, and `cursor-agent`, `pi` and `vibe` take it as it is (AgentCLI in
 /// ClaudeBackgroundSessions.swift). OpenClaw's terminal UI is `openclaw tui` even without one.
 pub fn start_arguments(provider: Provider, prompt: &str) -> Vec<String> {
@@ -4590,7 +4638,9 @@ pub fn start_arguments(provider: Provider, prompt: &str) -> Vec<String> {
         Provider::Gemini | Provider::Copilot | Provider::Antigravity | Provider::Qwen => {
             vec!["-i".into(), prompt.into()]
         }
-        Provider::Opencode | Provider::Mimo => vec!["--prompt".into(), prompt.into()],
+        Provider::Opencode | Provider::Mimo | Provider::Kilo => {
+            vec!["--prompt".into(), prompt.into()]
+        }
         Provider::Cursor | Provider::Pi | Provider::Vibe => vec![prompt.into()],
         // After `--` a prompt that starts like one of Droid's commands is still a prompt.
         // Qoder CLI keeps its terminal UI with a prompt given after `--` (#318).
@@ -4858,7 +4908,7 @@ pub mod installer {
     ];
     /// The agents whose config folder can be named by hand, beside the one
     /// their home variable or default names (#236).
-    pub const FOLDERS_BY_HAND: [Provider; 12] = [
+    pub const FOLDERS_BY_HAND: [Provider; 13] = [
         Provider::Codex,
         Provider::Gemini,
         Provider::Copilot,
@@ -4871,6 +4921,7 @@ pub mod installer {
         Provider::Codebuddy,
         Provider::Minimax,
         Provider::Qoder,
+        Provider::Kilo,
     ];
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
@@ -5079,6 +5130,7 @@ pub mod installer {
             Provider::Mimo => super::super::mimo::folder(home),
             Provider::Ohmypi => super::super::ohmypi::folder(home),
             Provider::Qoder => super::super::qoder::folder(home),
+            Provider::Kilo => super::super::kilo::folder(home),
             Provider::Claude | Provider::Custom => return None,
         })
     }
@@ -5088,7 +5140,7 @@ pub mod installer {
     /// `PI_CODING_AGENT_DIR`, Vibe's `VIBE_HOME`, a `CODEX_HOME`, a `GROK_HOME`,
     /// a `QWEN_HOME`, a `CODEBUDDY_CONFIG_DIR`, a `MINIMAX_DATA_DIR`, a MiMo Code
     /// config folder, a `QODER_CONFIG_DIR` (Qoder CN's `.qoder-cn`, QoderWork's
-    /// `.qoderwork`).
+    /// `.qoderwork`), a `KILO_CONFIG_DIR`.
     pub fn file_in(provider: Provider, folder: &Path, app: &str) -> Option<PathBuf> {
         Some(match provider {
             Provider::Gemini => folder.join("settings.json"),
@@ -5107,6 +5159,8 @@ pub mod installer {
             Provider::Kimi => folder.join("config.toml"),
             // MiMo Code's config folder: the island's own file in its `plugins` folder.
             Provider::Mimo => super::super::mimo::plugin(folder, app),
+            // Kilo Code reads the plugins of a `KILO_CONFIG_DIR` beside its own config's (#315).
+            Provider::Kilo => super::super::kilo::plugin(folder, app),
             _ => return None,
         })
     }
@@ -5188,6 +5242,14 @@ pub mod installer {
                         || super::super::mimo::folder(home).is_dir()
                         || super::super::mimo::apps(home).iter().any(|p| p.is_file())
                 }
+                // So has Kilo Code's (`kilo`, which antirez's editor is called too):
+                // where it really lives, or the folder it keeps, says it is Kilo's (#315).
+                Provider::Kilo => {
+                    super::command_name(provider)
+                        .and_then(crate::agent_usage::agent_executable)
+                        .is_some_and(|p| super::super::kilo::is_kilo(&p))
+                        || super::super::kilo::folder(home).is_dir()
+                }
                 _ => true,
             };
         }
@@ -5239,6 +5301,11 @@ pub mod installer {
         // The Xiaomi MiMo app's engine is MiMo Code, which loads the same plugins (#322).
         if provider == Provider::Mimo {
             return super::super::mimo::apps(home).iter().any(|p| p.is_file());
+        }
+        // Kilo Code's extensions carry their own `kilo`, and the CLI can sit where Node's
+        // version manager put it; the config folder each makes on first run says it's here (#315).
+        if provider == Provider::Kilo {
+            return super::super::kilo::folder(home).is_dir();
         }
         // The CodeBuddy IDE's agent runs the same hooks as `codebuddy` (#319).
         if provider == Provider::Codebuddy {
@@ -5938,6 +6005,7 @@ pub mod installer {
                 own_state(&path, &super::super::commandcode::source(endpoint, app))
             }
             Provider::Mimo => own_state(&path, &super::super::mimo::source(endpoint, app)),
+            Provider::Kilo => own_state(&path, &super::super::kilo::source(endpoint, app)),
             Provider::Ohmypi => own_state(&path, &super::super::ohmypi::source(endpoint, app)),
             Provider::Deepseek => match path.parent() {
                 Some(folder) => super::super::deepseek::state(folder, endpoint, app),
@@ -6212,6 +6280,8 @@ pub mod installer {
                 app,
             ),
             Provider::Mimo => write_own(&path, &super::super::mimo::source(endpoint, app), app),
+            // Kilo reads its plugins folder when its engine starts; the folder is made if it isn't there.
+            Provider::Kilo => write_own(&path, &super::super::kilo::source(endpoint, app), app),
             // Oh My Pi reads its extensions folder when it starts; the folder is made if it isn't there.
             Provider::Ohmypi => write_own(&path, &super::super::ohmypi::source(endpoint, app), app),
             Provider::Deepseek => match path.parent() {
@@ -6316,7 +6386,8 @@ pub mod installer {
             | Provider::Amp
             | Provider::Commandcode
             | Provider::Mimo
-            | Provider::Ohmypi => remove_own(&path, app),
+            | Provider::Ohmypi
+            | Provider::Kilo => remove_own(&path, app),
             Provider::Deepseek => match path.parent() {
                 Some(folder) => super::super::deepseek::remove(folder, app),
                 None => Ok(()),
@@ -8098,7 +8169,7 @@ mod tests {
                 && !Provider::Qoder.reports_through_plugin()
         );
         assert_eq!(Provider::from_key("qoder"), Some(Provider::Qoder));
-        assert_eq!(Provider::HOOK_AGENTS.last(), Some(&Provider::Qoder));
+        assert!(Provider::HOOK_AGENTS.contains(&Provider::Qoder));
         assert_eq!(command_name(Provider::Qoder), Some("qodercli"));
         assert_eq!(start_arguments(Provider::Qoder, "-go"), vec!["--", "-go"]);
         assert!(starts_with_prompt(Provider::Qoder));
@@ -9536,6 +9607,250 @@ mod tests {
             installer::file_in(Provider::Mimo, &other, "app"),
             Some(other.join("plugins").join("openbar-app.js"))
         );
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn the_kilo_plugin_is_the_one_the_mac_installs() {
+        let mac =
+            include_str!("../../../../Sources/Openbar/Services/ClaudeSessions/AgentKilo.swift");
+        assert!(mac.contains(include_str!("kilo-plugin.js").trim_end()));
+        assert_ne!(
+            super::super::kilo::source(r"\\.\pipe\openbar-x", "app"),
+            installer::opencode_file(r"\\.\pipe\openbar-x", "app")
+        );
+        assert_ne!(
+            super::super::kilo::source(r"\\.\pipe\openbar-x", "app"),
+            super::super::mimo::source(r"\\.\pipe\openbar-x", "app")
+        );
+    }
+
+    #[test]
+    fn a_kilo_session_is_told_by_its_plugin_and_answered_here() {
+        // As Kilo CLI 7.8.40's events reached the island through the plugin.
+        let mut tracker = Tracker::default();
+        let session = "ses_dbcf7c787ffeTO60pBf6BPlgY4";
+        let send = |tracker: &mut Tracker, event: Value, policy: ContentPolicy| {
+            let mut event = event;
+            event["session"] = json!(session);
+            event["directory"] = json!("C:/w/relay-worker");
+            feed(tracker, &envelope("kilo", "", event), policy);
+        };
+        send(&mut tracker, json!({ "kind": "created" }), ON);
+        send(
+            &mut tracker,
+            json!({ "kind": "client", "client": "cli" }),
+            ON,
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "prompt", "text": "run echo hello-kilo" }),
+            ON,
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "status", "status": "busy" }),
+            ON,
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "tool", "call": "c1", "tool": "bash", "status": "running", "input": { "command": "echo hello-kilo" } }),
+            ON,
+        );
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].provider, Provider::Kilo);
+        assert_eq!(listed[0].id, format!("kilo:{session}"));
+        assert_eq!(listed[0].phase, SessionPhase::RunningTool);
+        assert_eq!(listed[0].project, "relay-worker");
+        assert!(listed[0].editor.is_none());
+        // A permission, held open until the island or Kilo answers; Always is offered.
+        let ask = envelope(
+            "kilo",
+            "",
+            json!({ "kind": "permission", "session": session, "id": "per_1", "permission": "bash", "permissionContentComplete": true, "patterns": ["echo hello-kilo"], "metadata": { "command": "echo hello-kilo", "commandComplete": true, "commandLength": 15 }, "always": ["echo *"] }),
+        );
+        assert!(waits(&ask));
+        assert_eq!(
+            decode(&ask, NOW, OFF).unwrap().permission,
+            Some((session.into(), "per_1".into()))
+        );
+        feed(&mut tracker, &ask, OFF);
+        let s = &snap(&mut tracker, NOW, false).0[0];
+        assert_eq!(s.phase, SessionPhase::WaitingPermission);
+        let permission = s.permission.as_ref().unwrap();
+        assert_eq!(permission.tool, "Bash");
+        assert_eq!(permission.detail, "echo hello-kilo");
+        assert!(permission.offers_always);
+        send(
+            &mut tracker,
+            json!({ "kind": "permissionReplied", "id": "per_1" }),
+            ON,
+        );
+        assert!(snap(&mut tracker, NOW, true).0[0].permission.is_none());
+        // Questions, held too, with their options.
+        let question = envelope(
+            "kilo",
+            "",
+            json!({ "kind": "ask", "session": session, "id": "que_1", "questions": [{ "question": "Which color should the button be?", "header": "Color", "multiSelect": false, "options": [{ "label": "Blue", "description": "Calm" }, { "label": "Green", "description": "Fresh" }] }] }),
+        );
+        assert!(waits(&question));
+        feed(&mut tracker, &question, OFF);
+        let s = &snap(&mut tracker, NOW, false).0[0];
+        let permission = s.permission.as_ref().unwrap();
+        assert!(permission.asks_questions());
+        assert_eq!(permission.questions[0].options.len(), 2);
+        send(
+            &mut tracker,
+            json!({ "kind": "permissionReplied", "id": "que_1" }),
+            ON,
+        );
+        // Kilo's question after a plan comes as the plan's card, its text read from the plan file.
+        let plan = "# Retry failed webhooks\n\n1. Add a backoff helper\n2. Test it\n";
+        let card = envelope(
+            "kilo",
+            "",
+            json!({ "kind": "permission", "session": session, "id": "que_2", "permission": "plan", "permissionContentComplete": true, "permissionDetailLength": plan.chars().count(), "patterns": [plan], "metadata": {}, "always": [] }),
+        );
+        assert!(waits(&card));
+        feed(&mut tracker, &card, OFF);
+        let s = &snap(&mut tracker, NOW, false).0[0];
+        let permission = s.permission.as_ref().unwrap();
+        assert_eq!(permission.tool, tool_summary::PLAN_TOOL);
+        assert!(!permission.asks_questions() && !permission.offers_always);
+        assert_eq!(permission.summary.as_deref(), Some("Retry failed webhooks"));
+        send(
+            &mut tracker,
+            json!({ "kind": "permissionReplied", "id": "que_2" }),
+            ON,
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "reply", "text": "Done." }),
+            ON,
+        );
+        send(
+            &mut tracker,
+            json!({ "kind": "status", "status": "idle" }),
+            ON,
+        );
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(listed[0].phase, SessionPhase::Finished);
+        assert_eq!(listed[0].last_text.as_deref(), Some("Done."));
+        assert!(waits(&envelope("kilo", "", json!({ "kind": "listen" }))));
+        assert!(!waits(&envelope(
+            "kilo",
+            "",
+            json!({ "kind": "status", "session": session, "status": "busy" })
+        )));
+        assert!(
+            Provider::Kilo.reports_through_plugin()
+                && Provider::Kilo.answers_permissions()
+                && Provider::Kilo.plugin_waits_for_answers()
+                && Provider::Kilo.plugin_asks_questions()
+                && Provider::Kilo.installs_hooks()
+        );
+        assert_eq!(Provider::from_key("kilo"), Some(Provider::Kilo));
+        assert!(Provider::HOOK_AGENTS.contains(&Provider::Kilo));
+        assert_eq!(command_name(Provider::Kilo), Some("kilo"));
+        assert!(starts_with_prompt(Provider::Kilo));
+        assert_eq!(
+            start_arguments(Provider::Kilo, "fix it"),
+            vec!["--prompt".to_string(), "fix it".to_string()]
+        );
+        assert_eq!(name(Provider::Kilo, "bash"), "Bash");
+        assert_eq!(name(Provider::Kilo, "apply_patch"), "Edit");
+        assert_eq!(name(Provider::Kilo, "question"), "AskUserQuestion");
+        assert_eq!(name(Provider::Kilo, "plan"), "ExitPlanMode");
+        assert_eq!(name(Provider::Kilo, "external_directory"), "Folder");
+        // A terminal shows one session: the plugin takes the others, done, off the island.
+        send(&mut tracker, json!({ "kind": "deleted" }), ON);
+        assert!(snap(&mut tracker, NOW, true).0.is_empty());
+    }
+
+    #[test]
+    fn a_kilo_session_in_an_editor_names_it_and_goes_once_quiet() {
+        let mut tracker = Tracker::default();
+        let session = "ses_vscode1";
+        let send = |tracker: &mut Tracker, event: Value| {
+            let mut event = event;
+            event["session"] = json!(session);
+            event["directory"] = json!("C:/w/relay-worker");
+            feed(tracker, &envelope("kilo", "", event), ON);
+        };
+        send(&mut tracker, json!({ "kind": "created" }));
+        send(
+            &mut tracker,
+            json!({ "kind": "client", "client": "vscode" }),
+        );
+        send(&mut tracker, json!({ "kind": "status", "status": "busy" }));
+        send(&mut tracker, json!({ "kind": "status", "status": "idle" }));
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(listed[0].editor.as_deref(), Some("VS Code"));
+        tracker.prune(NOW + 60.0, |_| true);
+        assert_eq!(snap(&mut tracker, NOW, true).0.len(), 1);
+        tracker.prune(NOW + QUIET_FOR * 2.0, |_| true);
+        assert!(snap(&mut tracker, NOW, true).0.is_empty());
+        // A terminal's session stays as long as its kilo runs.
+        let mut cli = Tracker::default();
+        feed(
+            &mut cli,
+            &envelope("kilo", "", json!({ "kind": "created", "session": "s1" })),
+            ON,
+        );
+        feed(
+            &mut cli,
+            &envelope(
+                "kilo",
+                "",
+                json!({ "kind": "client", "session": "s1", "client": "cli" }),
+            ),
+            ON,
+        );
+        cli.prune(NOW + QUIET_FOR * 2.0, |_| true);
+        assert_eq!(snap(&mut cli, NOW, true).0.len(), 1);
+        cli.prune(NOW, |_| false);
+        assert!(snap(&mut cli, NOW, true).0.is_empty());
+    }
+
+    #[test]
+    fn kilos_plugin_goes_in_and_out_of_its_plugins_folder() {
+        // The folder follows XDG_CONFIG_HOME; with it set this would write there.
+        if std::env::var_os("XDG_CONFIG_HOME").is_some() {
+            return;
+        }
+        let home = std::env::temp_dir().join(format!("ob-kilo-{}", rand_id()));
+        let exe = Path::new("/opt/openbar");
+        let plugin = super::super::kilo::plugin(&super::super::kilo::folder(&home), "app");
+        assert!(plugin.ends_with(Path::new(".config/kilo/plugins/openbar-app.js")));
+        let mine = plugin.with_file_name("mine.ts");
+        std::fs::create_dir_all(plugin.parent().unwrap()).unwrap();
+        std::fs::write(&mine, "export const Mine = async () => ({})\n").unwrap();
+        let state = |endpoint: &str| installer::state(Provider::Kilo, &home, exe, endpoint, "app");
+        assert_eq!(state("/tmp/ob.sock"), installer::State::Missing);
+        installer::install(Provider::Kilo, &home, exe, "/tmp/ob.sock", "app").unwrap();
+        assert_eq!(state("/tmp/ob.sock"), installer::State::Installed);
+        assert_eq!(state("/tmp/other.sock"), installer::State::Outdated);
+        let code = std::fs::read_to_string(&plugin).unwrap();
+        assert!(
+            code.contains(r#"openbar: "kilo""#)
+                && code.contains(&crate::hooks::installer::marker("app"))
+        );
+        installer::remove(Provider::Kilo, &home, "app").unwrap();
+        assert!(!plugin.exists() && mine.exists());
+        assert_eq!(state("/tmp/ob.sock"), installer::State::Missing);
+        // A file of that name that isn't the island's is left alone.
+        std::fs::write(&plugin, "export const X = 1\n").unwrap();
+        assert!(installer::install(Provider::Kilo, &home, exe, "/tmp/ob.sock", "app").is_err());
+        // A `KILO_CONFIG_DIR` named by hand takes the plugin in its own `plugins` folder.
+        let other = home.join("kilo-config");
+        assert_eq!(
+            installer::file_in(Provider::Kilo, &other, "app"),
+            Some(other.join("plugins").join("openbar-app.js"))
+        );
+        assert!(installer::FOLDERS_BY_HAND.contains(&Provider::Kilo));
+        // Kilo's config folder, made by kilo or an extension's engine on first run, says it's here.
+        assert!(installer::is_present(Provider::Kilo, &home));
         let _ = std::fs::remove_dir_all(&home);
     }
 

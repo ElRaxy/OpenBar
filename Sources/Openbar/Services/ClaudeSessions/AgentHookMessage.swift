@@ -123,7 +123,7 @@ enum AgentHookMessage {
             || AgentLogParser.contains(data, "\"qwen\"") || AgentLogParser.contains(data, "\"kiro\"")
             || AgentLogParser.contains(data, "\"codebuddy\"") || AgentLogParser.contains(data, "\"commandcode\"") || AgentLogParser.contains(data, "\"minimax\"")
             || AgentLogParser.contains(data, "\"ohmypi\"")
-            || AgentLogParser.contains(data, "\"qoder\"")
+            || AgentLogParser.contains(data, "\"qoder\"") || AgentLogParser.contains(data, "\"kilo\"")
         else { return false }
         guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let name = json[key] as? String, let provider = ClaudeSessionProvider(rawValue: name),
@@ -147,7 +147,7 @@ enum AgentHookMessage {
         // So does Qoder's, whose dialog is up meanwhile, as ZCode's (#318).
         if provider == .qoder { return json["hook"] as? String == "PermissionRequest" }
         guard provider.reportsThroughPlugin else { return false }
-        // DeepSeek Harness's and MiMo Code's plugins and Command Code's mod hold their questions open too (#321, #322, #324).
+        // DeepSeek Harness's, MiMo Code's and Kilo Code's plugins and Command Code's mod hold their questions open too (#321, #322, #324, #315).
         return kind == "listen" || (provider.pluginWaitsForAnswers && kind == "permission")
             || (provider.pluginAsksQuestions && kind == "ask")
     }
@@ -167,7 +167,7 @@ enum AgentHookMessage {
         case .gemini: decoded.events = gemini(hook, event, pid: pid, now: now, policy: policy)
         case .copilot: decoded.events = copilot(hook, event, pid: pid, now: now, policy: policy)
         case .cursor: decoded.events = cursor(hook, event, pid: pid, now: now, policy: policy)
-        case .opencode, .pi, .openclaw, .amp, .deepseek, .commandcode, .mimo, .ohmypi:
+        case .opencode, .pi, .openclaw, .amp, .deepseek, .commandcode, .mimo, .ohmypi, .kilo:
             plugin(provider, event, pid: pid, now: now, policy: policy, into: &decoded)
         case .vibe:
             if hook == "proxy" {
@@ -1381,14 +1381,14 @@ enum AgentHookMessage {
         return events
     }
 
-    // MARK: OpenCode, Pi, OpenClaw, Amp, DeepSeek Harness, Command Code, MiMo Code and Oh My Pi
+    // MARK: OpenCode, Pi, OpenClaw, Amp, DeepSeek Harness, Command Code, MiMo Code, Oh My Pi and Kilo Code
 
     /// What the island's OpenCode plugin (AgentOpenCodePlugin.swift), Pi
     /// extension (AgentPiExtension.swift), OpenClaw plugin
     /// (AgentOpenClawPlugin.swift), Amp plugin (AgentAmp.swift), DeepSeek
     /// Harness plugin (AgentDeepSeek.swift), Command Code mod
-    /// (AgentCommandCode.swift), MiMo Code plugin (AgentMiMo.swift) and Oh My
-    /// Pi extension (AgentOhMyPi.swift) write.
+    /// (AgentCommandCode.swift), MiMo Code plugin (AgentMiMo.swift), Oh My
+    /// Pi extension (AgentOhMyPi.swift) and Kilo Code plugin (AgentKilo.swift) write.
     private static func plugin(_ provider: ClaudeSessionProvider, _ json: [String: Any], pid: Int32, now: Date,
                                policy: ClaudeContentPolicy, into decoded: inout Decoded) {
         let kind = json["kind"] as? String ?? ""
@@ -1477,6 +1477,7 @@ enum AgentHookMessage {
         // DeepSeek Harness's questions, held open by its plugin until the island or its Web UI answers;
         // Command Code's, held by its mod until the island answers or lets them go to its dialog (#324);
         // MiMo Code's, held by its plugin until the island or MiMo answers (#322);
+        // Kilo Code's, held by its plugin until the island or Kilo answers (#315);
         // Oh My Pi's, the form the extension read for the island, answered as the person's message (#323).
         case "ask" where provider.pluginAsksQuestions:
             guard let request = text(json, "id") else { return }
@@ -1494,8 +1495,9 @@ enum AgentHookMessage {
             add(.permission(ClaudePermission(
                 requestID: request, tool: ClaudeQuestion.tool, summary: ClaudeToolSummary.clip(questions[0].question),
                 offersAlways: false, since: date, questions: questions)))
-        // Where the person sees a DeepSeek Harness session: its Web UI's page, its Desktop app or a terminal.
-        case "client" where provider == .deepseek:
+        // Where the person sees a DeepSeek Harness session: its Web UI's page, its Desktop app or a terminal;
+        // a Kilo Code one: its terminal, or its VS Code or JetBrains extension (#315).
+        case "client" where provider == .deepseek || provider == .kilo:
             if let client = text(json, "client") { add(.client(client)) }
         case "question": add(.question)
         case "reply":
@@ -1596,6 +1598,12 @@ enum AgentHookTools {
                 "webfetch": "WebFetch", "websearch": "WebSearch", "codesearch": "WebSearch", "task": "Task",
                 "todowrite": "TodoWrite", "todoread": "TodoRead", "view_image": "Read", "question": "AskUserQuestion",
                 "plan_exit": "ExitPlanMode", "external_directory": "Folder"],
+        // Kilo Code is a fork of OpenCode too; "plan" is its plan's card, which the plugin asks with (#315).
+        .kilo: ["bash": "Bash", "read": "Read", "write": "Write", "edit": "Edit", "multiedit": "Edit", "patch": "Edit",
+                "apply_patch": "Edit", "glob": "Glob", "grep": "Grep", "list": "LS", "webfetch": "WebFetch",
+                "websearch": "WebSearch", "codesearch": "WebSearch", "task": "Task", "todowrite": "TodoWrite",
+                "todoread": "TodoRead", "question": "AskUserQuestion", "plan_exit": "ExitPlanMode", "plan": "ExitPlanMode",
+                "background_process": "Bash", "external_directory": "Folder"],
         .cursor: ["Shell": "Bash", "Read": "Read", "Write": "Write", "Edit": "Edit", "Grep": "Grep", "Glob": "Glob",
                   "Task": "Task", "Delete": "Delete"],
         .pi: ["bash": "Bash", "read": "Read", "write": "Write", "edit": "Edit", "grep": "Grep", "find": "Glob", "ls": "LS"],
