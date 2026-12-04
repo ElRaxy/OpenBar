@@ -423,6 +423,14 @@ enum NotchClawdSprite {
             commandcodeLoops.forEach { put($0) }
             put(Stamp(x: 0, y: 0, rows: commandcodeBody))
             arms(pose.arms).forEach { put($0) }
+        case .minimax:
+            // The wave goes first, so a hat covers it.
+            put(minimaxWave)
+            put(Stamp(x: 0, y: 0, rows: minimaxBody))
+            arms(pose.arms).forEach { put($0) }
+        case .mimo:
+            put(Stamp(x: 0, y: 0, rows: mimoBody))
+            arms(pose.arms).forEach { put($0) }
         case .qoder:
             put(Stamp(x: 0, y: 0, rows: qoderBody))
             put(qoderTail)
@@ -482,6 +490,8 @@ enum NotchClawdSprite {
         case .deepseek: return [(3, true), (4, true), (8, false), (9, false)]
         case .codebuddy: return [(3, true), (4, true), (8, false), (9, false)]
         case .commandcode: return [(3, true), (4, true), (8, false), (9, false)]
+        case .minimax: return [(3, true), (4, true), (8, false), (9, false)]
+        case .mimo: return [(3, true), (4, true), (8, false), (9, false)]
         case .qoder: return [(3, true), (4, true), (7, false), (8, false)]
         }
     }
@@ -774,6 +784,30 @@ enum NotchClawdSprite {
     private static let qoderTail = Stamp(x: 11, y: 7, rows: ["cc", ".c"])
     private static let commandcodeLoops = [Stamp(x: -1, y: -2, rows: ["AA.", "A.A"]),
                                            Stamp(x: 11, y: -2, rows: [".AA", "A.A"])]
+    /// MiniMax Code CLI's figure: a round body under the wave its mark draws (A).
+    static let minimaxBody = [
+        "...CCCCCCC...",
+        ".CCCCCCCCCCC.",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        ".cCCCCCCCCCc.",
+        "...ccccccc...",
+    ]
+    private static let minimaxWave = Stamp(x: 2, y: -2, rows: [".A...A...", "A.A.A.A.A"])
+    /// MiMo Code's figure: the M its mark starts with, a tile whose top
+    /// dips to a point in the middle.
+    static let mimoBody = [
+        "CC.........CC",
+        "CCC.......CCC",
+        "CCCC.....CCCC",
+        "CCCCC...CCCCC",
+        "CCCCCC.CCCCCC",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        ".ccccccccccc.",
+    ]
     private static let codebuddyEars = [Stamp(x: 1, y: -2, rows: ["C.", "CC"]),
                                         Stamp(x: 10, y: -2, rows: [".C", "CC"])]
     private static let deepseekFlukes = Stamp(x: 10, y: -3, rows: ["C..C", ".CC.", ".C.."])
@@ -1379,7 +1413,7 @@ enum NotchClawdSprite {
         case .hermes:
             if letter == "W" { return hermesWing }
         case .vibe, .devin, .antigravity, .grok, .zcode, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider, .amp, .deepseek, .codebuddy,
-             .commandcode, .qoder:
+             .commandcode, .minimax, .mimo, .qoder:
             break
         case .clawd:
             break

@@ -381,6 +381,8 @@ if (( TEST )); then
         Sources/Openbar/Services/ClaudeSessions/AgentCodeBuddy.swift
         Sources/Openbar/Services/ClaudeSessions/AgentQoder.swift
         Sources/Openbar/Services/ClaudeSessions/AgentCommandCode.swift
+        Sources/Openbar/Services/ClaudeSessions/AgentMiniMax.swift
+        Sources/Openbar/Services/ClaudeSessions/AgentMiMo.swift
         Sources/Openbar/Services/ClaudeSessions/AgentHookSupport.swift
         Sources/Openbar/Services/Diagnostics/DiagnosticsRedactor.swift
         Sources/Openbar/Services/Diagnostics/DiagnosticsLog.swift

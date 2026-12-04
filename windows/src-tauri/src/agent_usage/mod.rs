@@ -32,8 +32,12 @@ pub(crate) fn agent_executable(name: &str) -> Option<std::path::PathBuf> {
             home.join(".kimi-code").join("bin"),
             // Amp's install script puts its command here (#312).
             home.join(".amp").join("bin"),
+            // MiMo Code's install scripts put its command here (#322).
+            home.join(".mimocode").join("bin"),
             // ZCode's installer puts its command in ~/.local/bin; its runtime lives here.
             home.join(".zcode").join("runtime").join("bin"),
+            // MiniMax Code CLI's installer keeps its launcher here (#320).
+            home.join(".minimax-code").join("bin"),
             // Qoder's installer for Windows puts `qodercli` here; on Mac and Linux in ~/.local/bin (#318).
             home.join(".qoder").join("bin"),
         ];

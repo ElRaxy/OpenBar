@@ -222,7 +222,7 @@ pub fn newest(database: &Path, sessions: &[String]) -> HashMap<String, i64> {
 }
 
 #[cfg(any(windows, target_os = "linux"))]
-mod db {
+pub(crate) mod db {
     #[cfg(target_os = "linux")]
     use crate::linux::sqlite::{
         sqlite3_busy_timeout, sqlite3_close, sqlite3_column_int64, sqlite3_column_text,
@@ -335,7 +335,7 @@ mod db {
 
 /// The Mac build is only for designing: it reads no store.
 #[cfg(not(any(windows, target_os = "linux")))]
-mod db {
+pub(crate) mod db {
     use std::path::Path;
     pub struct Row;
     impl Row {

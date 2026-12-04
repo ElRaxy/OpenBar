@@ -289,6 +289,11 @@ pub fn hook_file(provider: Provider, home: &Path, app: &str) -> Option<(PathBuf,
         ),
         Provider::Codebuddy => (crate::sessions::codebuddy::settings(home), false),
         Provider::Commandcode => (crate::sessions::commandcode::mod_file(home, app), true),
+        Provider::Minimax => (crate::sessions::minimax::hooks(home), false),
+        Provider::Mimo => (
+            crate::sessions::mimo::plugin(&crate::sessions::mimo::folder(home), app),
+            true,
+        ),
         Provider::Qoder => (crate::sessions::qoder::settings(home), false),
         // Cline and Goose get no hooks: the island reads their own session
         // stores; nor does Aider: the island reads what it keeps and shows

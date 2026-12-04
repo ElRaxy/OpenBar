@@ -174,6 +174,16 @@ enum ClaudeSessionProvider: String, Equatable, CaseIterable {
     /// holds its approvals and questions for the island before Command Code
     /// asks in its own dialog, and sends replies (#324).
     case commandcode
+    /// MiniMax Code CLI (`mcode`), heard through hooks in MiniMax's
+    /// `hooks.json`, whose permission hook the island holds for a few
+    /// seconds and answers; its own dialogs take keys in its terminal (#320).
+    case minimax
+    /// Xiaomi's MiMo Code (`mimo`) and the Xiaomi MiMo app, whose engine it
+    /// is, heard through a plugin of the island's own in its plugins
+    /// folder, as OpenCode's (MiMo Code is a fork of it); the plugin answers
+    /// its permission requests and questions, whichever of the island and
+    /// MiMo answers first, and sends replies (#322).
+    case mimo
     /// Alibaba's Qoder (Qoder CLI and the Qoder IDE's agent), heard through
     /// hooks in `~/.qoder/settings.json`, whose permission hook the island
     /// answers while Qoder's own dialog is up, as Claude Code's (#318).
@@ -192,7 +202,7 @@ extension ClaudeSessionProvider {
         case .codex: return .codex
         case .opencode: return .opencode
         case .copilot: return .copilot
-        case .gemini, .cursor, .pi, .vibe, .devin, .antigravity, .grok, .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider, .amp, .deepseek, .codebuddy, .commandcode, .qoder, .custom: return nil
+        case .gemini, .cursor, .pi, .vibe, .devin, .antigravity, .grok, .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider, .amp, .deepseek, .codebuddy, .minimax, .mimo, .commandcode, .qoder, .custom: return nil
         }
     }
 
@@ -224,6 +234,8 @@ extension ClaudeSessionProvider {
         case .deepseek: return "DeepSeek Harness"
         case .codebuddy: return "CodeBuddy"
         case .commandcode: return "Command Code"
+        case .minimax: return "MiniMax Code CLI"
+        case .mimo: return "MiMo Code"
         case .qoder: return "Qoder"
         case .custom: return "Other tool"
         }
@@ -244,6 +256,8 @@ extension ClaudeSessionProvider {
         case .kimi: return "Kimi"
         case .kiro: return "Kiro"
         case .deepseek: return "DeepSeek"
+        case .minimax: return "MiniMax"
+        case .mimo: return "MiMo"
         default: return displayName
         }
     }
@@ -254,7 +268,7 @@ extension ClaudeSessionProvider {
     /// The agents that report through the island's hooks or plugin.
     static let hookAgents: [ClaudeSessionProvider] = [.gemini, .copilot, .opencode, .cursor, .pi, .vibe, .devin, .antigravity, .grok,
                                                       .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider, .amp,
-                                                      .deepseek, .codebuddy, .commandcode, .qoder]
+                                                      .deepseek, .codebuddy, .commandcode, .minimax, .mimo, .qoder]
 
     /// The hook agents the island puts hooks or a plugin into. Cline and
     /// Goose are read from their own session stores instead, and Aider from
@@ -299,29 +313,39 @@ extension ClaudeSessionProvider {
     /// its questions and plans take keys in its terminal (#319). Command
     /// Code's mod holds its approvals and questions until the island answers;
     /// a plan and its safety questions are answered in its dialog (#324).
+    /// MiniMax Code CLI's holds its request for a few seconds; after that,
+    /// and for its questions and plans, its dialog takes keys (#320).
+    /// MiMo Code's plugin answers its permissions and questions inside it,
+    /// whichever of the island and MiMo answers first (#322).
     var answersPermissions: Bool {
         switch self {
         case .claude, .codex, .opencode, .grok, .zcode, .hermes, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider,
-             .deepseek, .codebuddy, .commandcode, .qoder: return true
+             .deepseek, .codebuddy, .commandcode, .minimax, .mimo, .qoder: return true
         case .gemini, .copilot, .cursor, .pi, .vibe, .devin, .antigravity, .amp, .custom: return false
         }
     }
 
     /// Whether replies go to the agent itself rather than being typed into
     /// its terminal: Codex through its server, OpenCode, Pi, OpenClaw, Amp,
-    /// DeepSeek Harness and Command Code through the island's plugin inside them.
+    /// DeepSeek Harness, Command Code and MiMo Code through the island's plugin inside them.
     var takesRepliesDirectly: Bool { self == .codex || reportsThroughPlugin }
 
     /// Whether the agent's own plugin or extension, running inside it, tells
     /// the island of its sessions and takes replies back, rather than hooks.
     var reportsThroughPlugin: Bool {
-        self == .opencode || self == .pi || self == .openclaw || self == .amp || self == .deepseek || self == .commandcode
+        self == .opencode || self == .pi || self == .openclaw || self == .amp || self == .deepseek || self == .commandcode || self == .mimo
     }
 
     /// Whether the plugin holds a permission request open until the island
     /// answers it: OpenCode's, OpenClaw's for its gateway's approvals, and
-    /// DeepSeek Harness's and Command Code's for their approvals and questions.
-    var pluginWaitsForAnswers: Bool { self == .opencode || self == .openclaw || self == .deepseek || self == .commandcode }
+    /// DeepSeek Harness's, Command Code's and MiMo Code's for their approvals and questions.
+    var pluginWaitsForAnswers: Bool {
+        self == .opencode || self == .openclaw || self == .deepseek || self == .commandcode || self == .mimo
+    }
+
+    /// Whether the plugin holds the agent's questions open too, until the
+    /// island or the agent answers: DeepSeek Harness's, Command Code's and MiMo Code's.
+    var pluginAsksQuestions: Bool { self == .deepseek || self == .commandcode || self == .mimo }
 }
 
 /// What Open came to: the session's terminal in front, nothing found, or a
@@ -981,16 +1005,18 @@ enum ClaudeToolSummary {
     /// A one-line reading of a tool call, built only from the fields that say
     /// what it touches.
     static func summary(name: String, input: [String: Any]) -> String? {
-        func text(_ key: String) -> String? {
+        func line(_ key: String) -> String? {
             guard let value = input[key] as? String else { return nil }
             let line = value.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-            return trimmed.isEmpty ? nil : clip(trimmed)
+            return trimmed.isEmpty ? nil : trimmed
         }
+        func text(_ key: String) -> String? { line(key).map(clip) }
         switch name {
         case "Bash": return text("command")
         case "Read", "Edit", "Write", "MultiEdit", "NotebookEdit":
-            return (text("file_path") ?? text("notebook_path")).map { ($0 as NSString).lastPathComponent }
+            // The file's name, taken before a long path is shortened.
+            return (line("file_path") ?? line("notebook_path")).map { clip(($0 as NSString).lastPathComponent) }
         case "Grep", "Glob": return text("pattern")
         case "WebFetch":
             return (input["url"] as? String).flatMap { URL(string: $0)?.host } ?? text("url")

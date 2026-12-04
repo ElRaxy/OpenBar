@@ -5,22 +5,22 @@ import CryptoKit
 import Foundation
 
 /// Puts the island's hooks into Gemini CLI, Copilot CLI, Cursor, Mistral
-/// Vibe, Devin CLI, Grok CLI, ZCode, Qwen Code, Factory Droid, Kimi Code, Kiro CLI, CodeBuddy and Qoder, and its plugin into OpenCode, Pi,
-/// OpenClaw and Amp, and takes them
+/// Vibe, Devin CLI, Grok CLI, ZCode, Qwen Code, Factory Droid, Kimi Code, Kiro CLI, CodeBuddy, MiniMax Code CLI and Qoder, and its plugin into OpenCode, Pi,
+/// OpenClaw, Amp, DeepSeek Harness and MiMo Code, and takes them
 /// out again, only when the person presses Install or Remove. Where the
 /// agent keeps every hook in one file (Gemini's settings, Cursor's
-/// hooks.json, Vibe's hooks.toml, Devin's and ZCode's config.json, Qwen Code's, CodeBuddy's and Qoder's settings.json) the island's entries
+/// hooks.json, Vibe's hooks.toml, Devin's and ZCode's config.json, Qwen Code's, CodeBuddy's and Qoder's settings.json, MiniMax's hooks.json) the island's entries
 /// go beside the person's own, carry its marker, and the file is copied
 /// aside first, as for Claude Code. Where the agent reads a folder of files
-/// (Copilot's, Grok's and Kiro's hooks, OpenCode's and Amp's plugins, Pi's extensions) the
+/// (Copilot's, Grok's and Kiro's hooks, OpenCode's, Amp's and MiMo Code's plugins, Pi's extensions) the
 /// island writes a file of its own.
 ///
 /// Each hook is the system's `nc` writing the event, wrapped in an envelope
 /// naming the agent and the hook, to the island's socket. When the app is
 /// not running it connects to nothing and prints nothing, and the agent
 /// carries on as if there were no hook. Only ZCode's, Qwen Code's, Kiro
-/// CLI's, CodeBuddy's and Qoder's permission hooks wait for an answer. ZCode and Qoder ask in their own prompt at
-/// the same time; Qwen Code, Kiro and CodeBuddy ask only once the hook answered nothing,
+/// CLI's, CodeBuddy's, MiniMax's and Qoder's permission hooks wait for an answer. ZCode and Qoder ask in their own prompt at
+/// the same time; Qwen Code, Kiro, CodeBuddy and MiniMax ask only once the hook answered nothing,
 /// so the island lets the hook go whenever the person should answer there.
 enum AgentHookInstaller {
     static let eventTimeout = 5
@@ -150,11 +150,12 @@ enum AgentHookInstaller {
     /// The agents whose config folder can be named by hand, beside the one
     /// their home variable or default names (#236).
     static let foldersByHand: [ClaudeSessionProvider] = [.codex, .gemini, .copilot, .pi, .vibe, .grok, .qwen, .droid, .kimi, .kiro,
-                                                         .codebuddy, .qoder]
+                                                         .codebuddy, .minimax, .mimo, .qoder]
 
     /// The agent's hook file in a config folder the person added (#236): the
     /// folder Gemini keeps as `.gemini`, Copilot's `COPILOT_HOME`, Pi's
-    /// `PI_CODING_AGENT_DIR`, Vibe's `VIBE_HOME`, a `CODEX_HOME`, a `GROK_HOME`, a `QWEN_HOME`, a `CODEBUDDY_CONFIG_DIR`, a
+    /// `PI_CODING_AGENT_DIR`, Vibe's `VIBE_HOME`, a `CODEX_HOME`, a `GROK_HOME`, a `QWEN_HOME`, a `CODEBUDDY_CONFIG_DIR`, a `MINIMAX_DATA_DIR`,
+    /// a MiMo Code config folder (`$MIMOCODE_HOME/config`, or one `MIMOCODE_CONFIG_DIR` names), a
     /// `QODER_CONFIG_DIR` (Qoder CN's `.qoder-cn`, QoderWork's `.qoderwork`).
     static func file(_ provider: ClaudeSessionProvider, folder: URL, bundle: String) -> URL? {
         switch provider {
@@ -165,12 +166,15 @@ enum AgentHookInstaller {
         case .codex: return folder.appending(path: "hooks.json")
         case .grok: return folder.appending(path: "hooks/\(ownName(bundle)).json")
         case .qwen, .codebuddy, .qoder: return folder.appending(path: "settings.json")
+        case .minimax: return folder.appending(path: "hooks.json")
         // Droid's `.factory` folder: its hooks.json takes the events it already holds.
         case .droid: return folder.appending(path: "settings.json")
         // A `KIMI_CODE_HOME`: its config.toml.
         case .kimi: return folder.appending(path: "config.toml")
         // A `KIRO_HOME`: the island's own file in its `hooks` folder.
         case .kiro: return AgentKiro.hooks(folder: folder, bundle: bundle)
+        // MiMo Code's config folder: the island's own file in its `plugins` folder.
+        case .mimo: return AgentMiMo.plugin(folder: folder, bundle: bundle)
         default: return nil
         }
     }
@@ -224,6 +228,8 @@ enum AgentHookInstaller {
         case .codebuddy: return AgentCodeBuddy.folder(home: home, environment: environment)
         case .qoder: return AgentQoder.folder(home: home, environment: environment)
         case .commandcode: return AgentCommandCode.folder(home: home)
+        case .minimax: return AgentMiniMax.folder(home: home, environment: environment)
+        case .mimo: return AgentMiMo.folder(home: home, environment: environment)
         case .codex:
             return environment["CODEX_HOME"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) }
                 ?? home.appending(path: ".codex")
@@ -246,7 +252,13 @@ enum AgentHookInstaller {
             if provider == .droid { return exists(AgentDroid.folder(home: home).path) }
             // So has Amp's: the folders it makes once it ran say it is Amp.
             if provider == .amp { return AgentAmp.traces(home: home).contains { exists($0.path) } }
-            return true
+            // So has MiMo Code's (`mimo`): where it really lives, or the folder it keeps, says it is MiMo's.
+            if provider == .mimo {
+                if AgentMiMo.isMiMo(AgentCLI.locate(.mimo, path: path, home: home, isExecutable: isExecutable) ?? "", home: home)
+                    || exists(AgentMiMo.folder(home: home).path) { return true }
+            } else {
+                return true
+            }
         }
         // OpenClaw's command can sit where Node's version manager put it; the folder its setup makes says it's there.
         if provider == .openclaw, exists(AgentOpenClaw.config(home: home).path) {
@@ -258,6 +270,10 @@ enum AgentHookInstaller {
         }
         // Command Code can sit where Node's version manager put it; the folder it makes on first run says it's here.
         if provider == .commandcode, exists(AgentCommandCode.folder(home: home).path) {
+            return true
+        }
+        // MiniMax's installer keeps every release in its own folder, its launcher in `bin` (#320).
+        if provider == .minimax, exists(AgentMiniMax.installFolder(home: home).appending(path: "bin").path) {
             return true
         }
         // Qoder CLI can sit where Node's version manager put it; the folder it
@@ -279,6 +295,8 @@ enum AgentHookInstaller {
         case .goose: apps = ["Goose.app"]
         // The IDE's agent runs the same hooks as `codebuddy`.
         case .codebuddy: apps = ["CodeBuddy.app", "CodeBuddy CN.app"]
+        // The Xiaomi MiMo app's engine is MiMo Code, which loads the same plugins.
+        case .mimo: apps = AgentMiMo.apps
         // The Qoder IDE's agent runs the same hooks as `qodercli`.
         case .qoder: apps = ["Qoder.app"]
         default: apps = []
@@ -502,6 +520,9 @@ enum AgentHookInstaller {
             case .amp:
                 guard let data = try ClaudeHookInstaller.contents(url) else { return .missing }
                 return data == AgentAmp.file(socket: socket, bundle: bundle) ? .installed : .outdated
+            case .mimo:
+                guard let data = try ClaudeHookInstaller.contents(url) else { return .missing }
+                return data == AgentMiMo.file(socket: socket, bundle: bundle) ? .installed : .outdated
             case .deepseek:
                 return try AgentDeepSeek.state(folder: url.deletingLastPathComponent(), socket: socket, bundle: bundle)
             case .commandcode:
@@ -522,6 +543,8 @@ enum AgentHookInstaller {
                 return qwenState(try ClaudeHookInstaller.read(url), socket: socket, bundle: bundle)
             case .codebuddy:
                 return codebuddyState(try ClaudeHookInstaller.read(url), socket: socket, bundle: bundle)
+            case .minimax:
+                return AgentMiniMax.state(try ClaudeHookInstaller.read(url), socket: socket, bundle: bundle)
             case .qoder:
                 return qoderState(try ClaudeHookInstaller.read(url), socket: socket, bundle: bundle)
             case .droid:
@@ -601,6 +624,8 @@ enum AgentHookInstaller {
             try writeOwn(piFile(socket: socket, bundle: bundle), to: url, bundle: bundle)
         case .amp:
             try writeOwn(AgentAmp.file(socket: socket, bundle: bundle), to: url, bundle: bundle)
+        case .mimo:
+            try writeOwn(AgentMiMo.file(socket: socket, bundle: bundle), to: url, bundle: bundle)
         case .deepseek:
             try AgentDeepSeek.install(folder: url.deletingLastPathComponent(), socket: socket, bundle: bundle)
         case .commandcode:
@@ -625,6 +650,8 @@ enum AgentHookInstaller {
             try ClaudeHookInstaller.update(url) { qwenInstalling(into: $0, socket: socket, bundle: bundle) }
         case .codebuddy:
             try ClaudeHookInstaller.update(url) { codebuddyInstalling(into: $0, socket: socket, bundle: bundle) }
+        case .minimax:
+            try ClaudeHookInstaller.update(url) { AgentMiniMax.installing(into: $0, socket: socket, bundle: bundle) }
         case .qoder:
             try ClaudeHookInstaller.update(url) { qoderInstalling(into: $0, socket: socket, bundle: bundle) }
         case .droid:
@@ -670,10 +697,13 @@ enum AgentHookInstaller {
         case .gemini, .devin, .codex, .qwen, .codebuddy, .qoder:
             guard try ClaudeHookInstaller.contents(url) != nil else { return }
             try ClaudeHookInstaller.update(url) { ClaudeHookInstaller.removing(from: $0, bundle: bundle) }
+        case .minimax:
+            guard try ClaudeHookInstaller.contents(url) != nil else { return }
+            try ClaudeHookInstaller.update(url) { AgentMiniMax.removing(from: $0, bundle: bundle) }
         case .cursor:
             guard try ClaudeHookInstaller.contents(url) != nil else { return }
             try ClaudeHookInstaller.update(url) { flatRemoving(from: $0, bundle: bundle) }
-        case .copilot, .opencode, .pi, .grok, .kiro, .amp, .commandcode:
+        case .copilot, .opencode, .pi, .grok, .kiro, .amp, .commandcode, .mimo:
             try removeOwn(url, bundle: bundle)
         case .vibe:
             guard try ClaudeHookInstaller.contents(url) != nil else { return }

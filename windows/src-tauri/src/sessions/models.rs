@@ -900,6 +900,8 @@ pub struct SessionCounts {
     pub working_deepseek: i64,
     pub working_codebuddy: i64,
     pub working_commandcode: i64,
+    pub working_minimax: i64,
+    pub working_mimo: i64,
     pub working_qoder: i64,
     pub working_cline: i64,
     pub working_kimi: i64,
@@ -949,6 +951,8 @@ impl SessionCounts {
                     Provider::Deepseek => counts.working_deepseek += 1,
                     Provider::Codebuddy => counts.working_codebuddy += 1,
                     Provider::Commandcode => counts.working_commandcode += 1,
+                    Provider::Minimax => counts.working_minimax += 1,
+                    Provider::Mimo => counts.working_mimo += 1,
                     Provider::Qoder => counts.working_qoder += 1,
                     Provider::Custom => counts.working_custom += 1,
                     Provider::Claude => {}
@@ -1044,6 +1048,16 @@ pub enum Provider {
     /// its approvals and questions for the island before Command Code asks in
     /// its own dialog, and sends replies (#324).
     Commandcode,
+    /// MiniMax Code CLI (`mcode`), heard through hooks in MiniMax's
+    /// `hooks.json`, whose permission hook the island holds for a few seconds
+    /// and answers; its own dialogs take keys in its terminal (#320).
+    Minimax,
+    /// Xiaomi's MiMo Code (`mimo`) and the Xiaomi MiMo app, whose engine it
+    /// is, heard through a plugin of the island's own in its plugins folder,
+    /// as OpenCode's (MiMo Code is a fork of it); the plugin answers its
+    /// permission requests and questions, whichever of the island and MiMo
+    /// answers first, and sends replies (#322).
+    Mimo,
     /// Alibaba's Qoder (`qodercli` and the Qoder IDE's agent), heard through
     /// hooks in `~/.qoder/settings.json`, whose permission hook the island
     /// answers while Qoder's own dialog is up, as Claude Code's (#318).
@@ -1324,7 +1338,7 @@ pub mod tool_summary {
     /// A one-line reading of a tool call, built only from the fields that say
     /// what it touches.
     pub fn summary(name: &str, input: &Map<String, Value>) -> Option<String> {
-        let text = |key: &str| -> Option<String> {
+        let line = |key: &str| -> Option<String> {
             let value = str_of(input.get(key))?;
             // Swift's `split` drops empty pieces, so leading line breaks go.
             let line = value
@@ -1332,13 +1346,15 @@ pub mod tool_summary {
                 .find(|piece| !piece.is_empty())
                 .unwrap_or("");
             let trimmed = trim(line);
-            (!trimmed.is_empty()).then(|| clip(trimmed))
+            (!trimmed.is_empty()).then(|| trimmed.to_owned())
         };
+        let text = |key: &str| -> Option<String> { line(key).map(|l| clip(&l)) };
         match name {
             "Bash" => text("command"),
-            "Read" | "Edit" | "Write" | "MultiEdit" | "NotebookEdit" => text("file_path")
-                .or_else(|| text("notebook_path"))
-                .map(|path| last_path_component(&path)),
+            // The file's name, taken before a long path is shortened.
+            "Read" | "Edit" | "Write" | "MultiEdit" | "NotebookEdit" => line("file_path")
+                .or_else(|| line("notebook_path"))
+                .map(|path| clip(&last_path_component(&path))),
             "Grep" | "Glob" => text("pattern"),
             "WebFetch" => str_of(input.get("url"))
                 .and_then(url_host)

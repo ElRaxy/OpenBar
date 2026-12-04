@@ -174,6 +174,8 @@ struct MetricsTests {
                 DeepSeekAgentTests.run(suite)
                 CommandCodeAgentTests.run(suite)
                 CodeBuddyAgentTests.run(suite)
+                MiniMaxAgentTests.run(suite)
+                MiMoAgentTests.run(suite)
                 QoderAgentTests.run(suite)
                 ClaudeDesktopTests.run(suite)
                 AlacrittyHostTests.run(suite)
@@ -210,6 +212,8 @@ struct MetricsTests {
                 DeepSeekAgentTests.run(suite)
                 CommandCodeAgentTests.run(suite)
                 CodeBuddyAgentTests.run(suite)
+                MiniMaxAgentTests.run(suite)
+                MiMoAgentTests.run(suite)
                 QoderAgentTests.run(suite)
                 HookPageTests.run(suite)
             }),
