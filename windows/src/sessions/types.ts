@@ -27,6 +27,7 @@ export type HostKind =
   | "herdr"
   | "kitty"
   | "alacritty"
+  | "warp"
   | "app"
   | "background"
   | "remote"
@@ -628,7 +629,9 @@ export type SessionEvent =
 
 export type Decision = "allow" | "always" | "deny";
 
-export type ReplyFailure = "waiting" | "unreachable";
+/** Why a reply didn't go. The warp ones typed nothing into a tab that
+ * couldn't be told apart for sure (#325), and say why. */
+export type ReplyFailure = "waiting" | "unreachable" | "warpNotShown" | "warpSeveral" | "warpTaken";
 
 export interface ReplyAttachment {
   path: string;

@@ -12,6 +12,7 @@ import {
   type PermissionRisk,
   type PlanMode,
   type Provider,
+  type ReplyFailure,
   type Session,
   type SessionOrigin,
 } from "./types";
@@ -449,6 +450,25 @@ export const S = {
   },
   get sendWhileWaiting() {
     return t("notchClaudeSessions.sendWhileWaiting");
+  },
+  /** Why a reply didn't go, in words. */
+  replyFailure(failure: ReplyFailure): string {
+    switch (failure) {
+      case "waiting":
+        return t("notchClaudeSessions.sendWhileWaiting");
+      case "warpNotShown":
+        return t("windows.sessions.warpNotShown");
+      case "warpSeveral":
+        return t("windows.sessions.warpSeveral");
+      case "warpTaken":
+        return t("windows.sessions.warpTaken");
+      case "unreachable":
+        return t("notchClaudeSessions.sendFailed");
+    }
+  },
+  /** A Warp that names no tab (before 2026.05, or on Wayland) is reached through tmux or zellij (#325). */
+  get replyWarpMultiplexer() {
+    return t("windows.sessions.replyWarpMultiplexer");
   },
   get backgroundMark() {
     return t("windows.sessions.backgroundMark");

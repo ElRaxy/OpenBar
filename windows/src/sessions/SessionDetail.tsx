@@ -710,6 +710,8 @@ function unavailable(session: Session): string | null {
     if (session.remote) return isContainer(session.remote) ? S.containerReplyNeedsTmux : S.replyNeedsTmux;
     // A JetBrains IDE takes replies through its bridge plugin (#329).
     if (session.host === "jetbrains") return S.replyJetBrainsBridge;
+    // A Warp that names no tab is reached through tmux or zellij (#325).
+    if (session.host === "app" && session.hostName === "Warp") return S.replyWarpMultiplexer;
     return session.hostName ? S.replyUnavailableIn(session.hostName) : S.replyUnavailable;
   }
   return null;
@@ -912,7 +914,7 @@ function ReplyField({ session, enlarged = false }: { session: Session; enlarged?
       {failure ? (
         <div className="s-error">
           <TriangleAlert size={10} />
-          {failure === "waiting" ? S.sendWhileWaiting : S.sendFailed}
+          {S.replyFailure(failure)}
         </div>
       ) : null}
       <VoiceProblem session={session} />
