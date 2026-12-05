@@ -178,7 +178,7 @@ found for Open or Reply.
 
 | Host | Open | Reply | How |
 |---|---|---|---|
-| Windows Terminal, classic console | tab, window | yes | console attach (`hosts/console.rs`) |
+| Windows Terminal, classic console | tab, window | yes | console attach (`hosts/console.rs`); the window is the one that owns the console's hidden window, and when that window has several tabs, Open names the console with a mark for a moment and selects, through UI Automation, the one tab bearing it (a tab is named after its console's title, which several can share); a tab renamed by hand, or a pane beside others in its tab, isn't found, and only the window comes forward |
 | VS Code, Cursor, Antigravity, Windsurf | terminal | yes | IDE bridge (`hosts/bridge.rs`) |
 | JetBrains IDEs, with the bridge plugin | project window, then the terminal tab | yes | the plugin, registered in `%LOCALAPPDATA%\Openbar\terminals\<IDE pid>.json` with a loopback port and a key (`hosts/jetbrains.rs`, `hosts/bridge.rs`) |
 | JetBrains IDEs without it | project window | no, says so | the project Claude Code's lock file lists, given to the IDE's launcher (`bin\idea64.exe <folder>`), else the IDE's window whose title names the folder |
