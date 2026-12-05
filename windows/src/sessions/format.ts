@@ -75,6 +75,8 @@ export const OHMYPI_TINT = "#F76BD6";
 export const QODER_TINT = "#29DB5C";
 /** Kilo Code's yellow, the one of its letters: brighter than Hermes's pale gold, yellower than Vibe's amber and the amber of waiting. */
 export const KILO_TINT = "#FFDE00";
+/** Trae's and TRAE CLI's mint, the green of its screen paled: lighter than Aider's spring green and Qoder's. */
+export const TRAE_TINT = "#9EFACC";
 
 const PROVIDER_TINTS: Readonly<Record<Provider, string>> = {
   claude: CLAUDE_TINT,
@@ -107,6 +109,8 @@ const PROVIDER_TINTS: Readonly<Record<Provider, string>> = {
   ohmypi: OHMYPI_TINT,
   qoder: QODER_TINT,
   kilo: KILO_TINT,
+  trae: TRAE_TINT,
+  traecli: TRAE_TINT,
   // A tool added by hand has no color of its own (#236).
   custom: CURSOR_TINT,
 };

@@ -407,7 +407,9 @@ fn extra_folders() {
             Provider::Codebuddy,
             Provider::Minimax,
             Provider::Qoder,
-            Provider::Kilo
+            Provider::Kilo,
+            Provider::Trae,
+            Provider::Traecli
         ]
     );
     assert_eq!(
@@ -549,6 +551,86 @@ fn codex_hooks_in_a_second_home_and_its_review() {
     let target = row(&box_.list(&ctx), &setting.target_id()).clone();
     assert_eq!(target.state, skipped(Skip::NeedsApproval));
     assert!(target.can_reinstall && target.state.needs_attention());
+}
+
+#[test]
+fn trae_cli_hooks_wait_for_its_trust_the_ides_do_not() {
+    use crate::sessions::trae;
+    let box_ = Sandbox::new("trae");
+    let env = box_.env();
+    // TRAE CLI's folder, added by hand: `traecli.toml` sits in the one above it.
+    let cli = box_.folder("t/.trae/cli");
+    agents::install_in(Provider::Traecli, &box_.home, &env.exe, "", APP, Some(&cli)).unwrap();
+    let file = cli.join("hooks.json");
+    let settings = installer::read(&file).unwrap();
+    assert_eq!(
+        trae::trusted(&cli, APP),
+        Some(false),
+        "new hooks aren't trusted yet"
+    );
+    let setting = FolderSetting {
+        agent: "traecli".into(),
+        path: cli.to_string_lossy().into_owned(),
+        name: None,
+    };
+    let ctx = box_.context(
+        &[],
+        &[Provider::Traecli],
+        std::slice::from_ref(&setting),
+        &[],
+    );
+    let target = row(&box_.list(&ctx), &setting.target_id()).clone();
+    assert_eq!(target.state, skipped(Skip::NeedsApproval));
+    assert!(target.can_reinstall && target.state.needs_attention());
+    // Trusted under TRAE CLI's key for each, the file named as it was given.
+    let expected = trae::expected_trust(&settings, &installer::marker(APP));
+    assert_eq!(expected.len(), trae::CLI_EVENTS.len());
+    let trust: String = expected
+        .iter()
+        .map(|(k, v)| {
+            format!(
+                "[hooks.state.\"{}:{k}\"]\ntrusted_hash = \"{v}\"\n",
+                // As TOML writes it: a Windows path's backslashes escaped.
+                file.display().to_string().replace('\\', "\\\\")
+            )
+        })
+        .collect();
+    box_.write("t/.trae/traecli.toml", &format!("model = \"m\"\n\n{trust}"));
+    assert_eq!(trae::trusted(&cli, APP), Some(true), "trusted, they run");
+    let ctx = box_.context(
+        &[],
+        &[Provider::Traecli],
+        std::slice::from_ref(&setting),
+        &[],
+    );
+    assert_eq!(
+        row(&box_.list(&ctx), &setting.target_id()).state,
+        Shown::Installed
+    );
+    // Rewritten hooks need TRAE CLI's trust again.
+    let other = Path::new("/opt/other/openbar");
+    agents::install_in(Provider::Traecli, &box_.home, other, "", APP, Some(&cli)).unwrap();
+    assert_eq!(trae::trusted(&cli, APP), Some(false));
+    // The TRAE IDE (TRAE CN's folder here) asks no trust of its own.
+    let ide = box_.folder("t/.trae-cn");
+    agents::install_in(Provider::Trae, &box_.home, &env.exe, "", APP, Some(&ide)).unwrap();
+    let ide_setting = FolderSetting {
+        agent: "trae".into(),
+        path: ide.to_string_lossy().into_owned(),
+        name: None,
+    };
+    let ctx = box_.context(
+        &[],
+        &[Provider::Trae],
+        std::slice::from_ref(&ide_setting),
+        &[],
+    );
+    assert_eq!(
+        row(&box_.list(&ctx), &ide_setting.target_id()).state,
+        Shown::Installed
+    );
+    assert_eq!(display_name(Provider::Trae), "Trae");
+    assert_eq!(display_name(Provider::Traecli), "Trae CLI");
 }
 
 // MARK: Tools with Claude Code style hooks

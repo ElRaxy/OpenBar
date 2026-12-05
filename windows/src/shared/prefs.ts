@@ -97,6 +97,10 @@ export interface SessionPrefs extends SessionSoundPrefs {
   agentQoder: boolean;
   /** Kilo Code's sessions, from kilo and its editors' extensions (#315). */
   agentKilo: boolean;
+  /** The TRAE IDE's sessions, SOLO's among them (#317). */
+  agentTrae: boolean;
+  /** TRAE CLI's sessions (#317). */
+  agentTraecli: boolean;
   /** The Claude app's Code tab sessions in the list (#246). */
   claudeDesktop: boolean;
   /** Cowork's sessions, read from the Claude app's files; off until turned on (#246). */
@@ -242,6 +246,8 @@ export const DEFAULT_SESSION_PREFS: SessionPrefs = {
   agentOhmypi: true,
   agentQoder: true,
   agentKilo: true,
+  agentTrae: true,
+  agentTraecli: true,
   claudeDesktop: true,
   claudeCowork: false,
   voiceReplies: true,

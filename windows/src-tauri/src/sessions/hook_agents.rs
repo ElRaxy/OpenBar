@@ -40,7 +40,7 @@ const TIMELINE_LENGTH: usize = 12;
 const CHAT_LENGTH: usize = 40;
 
 impl Provider {
-    pub const HOOK_AGENTS: [Provider; 28] = [
+    pub const HOOK_AGENTS: [Provider; 30] = [
         Provider::Gemini,
         Provider::Copilot,
         Provider::Opencode,
@@ -69,13 +69,15 @@ impl Provider {
         Provider::Ohmypi,
         Provider::Qoder,
         Provider::Kilo,
+        Provider::Trae,
+        Provider::Traecli,
     ];
 
     /// The hook agents the island puts hooks or a plugin into. Cline and
     /// Goose are read from their own session stores instead, and Aider from
     /// its process, terminal and chat history: they get nothing (#241, #313,
     /// #314).
-    pub const INSTALLED_AGENTS: [Provider; 25] = [
+    pub const INSTALLED_AGENTS: [Provider; 27] = [
         Provider::Gemini,
         Provider::Copilot,
         Provider::Opencode,
@@ -101,6 +103,8 @@ impl Provider {
         Provider::Ohmypi,
         Provider::Qoder,
         Provider::Kilo,
+        Provider::Trae,
+        Provider::Traecli,
     ];
 
     /// Whether the island puts hooks or a plugin into the agent.
@@ -149,6 +153,9 @@ impl Provider {
     /// for its tools, questions and plans alike (#318). Kilo Code's plugin
     /// answers its permissions, questions and plans inside it, whichever of
     /// the island and Kilo answers first (#315).
+    /// TRAE CLI's permission hook holds its request until the island answers;
+    /// its questions and plans are answered in its terminal. The TRAE IDE asks
+    /// only in its own window (#317).
     pub fn answers_permissions(self) -> bool {
         matches!(
             self,
@@ -174,6 +181,7 @@ impl Provider {
                 | Provider::Ohmypi
                 | Provider::Qoder
                 | Provider::Kilo
+                | Provider::Traecli
         )
     }
 
@@ -209,6 +217,8 @@ impl Provider {
             Provider::Ohmypi => "ohmypi",
             Provider::Qoder => "qoder",
             Provider::Kilo => "kilo",
+            Provider::Trae => "trae",
+            Provider::Traecli => "traecli",
             Provider::Custom => "custom",
         }
     }
@@ -293,6 +303,8 @@ impl Provider {
             Provider::Ohmypi,
             Provider::Qoder,
             Provider::Kilo,
+            Provider::Trae,
+            Provider::Traecli,
             Provider::Custom,
         ]
         .into_iter()
@@ -425,7 +437,8 @@ pub fn waits(data: &[u8]) -> bool {
             || contains(data, b"\"minimax\"")
             || contains(data, b"\"ohmypi\"")
             || contains(data, b"\"qoder\"")
-            || contains(data, b"\"kilo\""))
+            || contains(data, b"\"kilo\"")
+            || contains(data, b"\"traecli\""))
     {
         return false;
     }
@@ -451,7 +464,8 @@ pub fn waits(data: &[u8]) -> bool {
         // So does CodeBuddy Code's: it asks in its dialog only once the hook answered nothing (#319).
         // So does MiniMax's, which it gives ten seconds (#320).
         // So does Qoder's, whose dialog is up meanwhile, as ZCode's (#318).
-        Some("zcode" | "kiro" | "codebuddy" | "minimax" | "qoder") => {
+        // So does TRAE CLI's: it asks in its dialog only once the hook answered nothing (#317).
+        Some("zcode" | "kiro" | "codebuddy" | "minimax" | "qoder" | "traecli") => {
             json.get("hook").and_then(Value::as_str) == Some("PermissionRequest")
         }
         // So does Qwen Code's, but for a question or a plan, which only its own dialog takes.
@@ -553,6 +567,8 @@ pub fn decode(data: &[u8], now: Time, policy: ContentPolicy) -> Option<Decoded> 
         Provider::Codebuddy => codebuddy(&hook, event, pid, now, policy, &mut decoded),
         Provider::Minimax => minimax(&hook, event, pid, now, policy, &mut decoded),
         Provider::Qoder => qoder(&hook, event, pid, now, policy, &mut decoded),
+        Provider::Trae => decoded.events = trae(&hook, event, pid, now, policy),
+        Provider::Traecli => traecli(&hook, event, pid, now, policy, &mut decoded),
         Provider::Hermes => decoded.events = hermes(&hook, event, pid, now, policy),
         Provider::Grok => {
             decoded.events = grok(&hook, event, pid, now, policy);
@@ -2306,6 +2322,217 @@ fn qoder(
     decoded.events = events;
 }
 
+// MARK: Trae
+
+/// The TRAE IDE's hooks (#317, AgentHookMessage.trae), Claude Code's events
+/// with Trae's own tool names, from its editor panel, SOLO and its Agent
+/// window alike. They carry no model and no transcript; Trae asks in its own
+/// window and a `Notification` only says it waits (`permission_prompt`,
+/// `ask_user_question`), so the session waits there.
+fn trae(
+    hook: &str,
+    json: &Map<String, Value>,
+    pid: i32,
+    now: Time,
+    policy: ContentPolicy,
+) -> Vec<AgentEvent> {
+    let Some(session) = text(json, "session_id") else {
+        return Vec::new();
+    };
+    // A task with no folder of its own names Trae's workspace root.
+    let cwd = text(json, "cwd").or_else(|| {
+        json.get("workspace_roots")
+            .and_then(Value::as_array)
+            .and_then(|roots| roots.first())
+            .and_then(Value::as_str)
+            .filter(|r| !r.is_empty())
+            .map(str::to_owned)
+    });
+    let mut events = Vec::new();
+    let mut add = |kind| {
+        events.push(AgentEvent {
+            provider: Provider::Trae,
+            session_id: session.clone(),
+            pid,
+            cwd: cwd.clone(),
+            date: now,
+            kind,
+        })
+    };
+    let tool = name(Provider::Trae, str_of(json.get("tool_name")).unwrap_or(""));
+    let input = arguments(json.get("tool_input"));
+    let call = text(json, "tool_use_id");
+    let event = text(json, "hook_event_name").unwrap_or_else(|| hook.to_owned());
+    match event.as_str() {
+        "SessionStart" => add(Kind::Started),
+        "UserPromptSubmit" => {
+            if str_of(json.get("prompt")).is_some_and(|p| !p.is_empty()) {
+                add(Kind::Prompt(
+                    policy
+                        .previews
+                        .then(|| reply_preview(json.get("prompt")))
+                        .flatten(),
+                ));
+            }
+        }
+        "PreToolUse" => {
+            let mut use_ = tool_use(&tool, &input, now, policy);
+            if let Some(call) = &call {
+                use_.id = call.clone();
+            }
+            add(Kind::ToolStarted(use_));
+        }
+        "PostToolUse" | "PostToolUseFailure" => add(Kind::ToolFinished {
+            id: call,
+            input_key: Some(tool_summary::input_key(&tool, &input)),
+            name: tool.clone(),
+            failed: event == "PostToolUseFailure",
+            started: None,
+        }),
+        "Stop" => add(Kind::Stopped {
+            last_text: policy
+                .previews
+                .then(|| reply_preview(json.get("last_assistant_message")))
+                .flatten(),
+            failed: false,
+        }),
+        // Trae waits on the person in its own window; its idle note follows `Stop`.
+        "Notification"
+            if matches!(
+                str_of(json.get("notification_type")),
+                Some("permission_prompt" | "ask_user_question")
+            ) =>
+        {
+            add(Kind::Question)
+        }
+        _ => {}
+    }
+    events
+}
+
+/// TRAE CLI's hooks (#317, AgentHookMessage.traecli): Claude Code's events
+/// and tools, every event with its model and transcript. Its permission hook
+/// is held before its own dialog shows; a question or a plan reaches only
+/// `PreToolUse`, then waits in its terminal, so it is shown from the tool's
+/// input and answered there. `Interrupt` ends a turn the person stopped with
+/// Escape.
+fn traecli(
+    hook: &str,
+    json: &Map<String, Value>,
+    pid: i32,
+    now: Time,
+    policy: ContentPolicy,
+    decoded: &mut Decoded,
+) {
+    use super::trae::{PLAN_TOOL, QUESTION_TOOL};
+    let Some(session) = text(json, "session_id") else {
+        return;
+    };
+    let cwd = text(json, "cwd");
+    decoded.transcript = text(json, "transcript_path");
+    let mut events = Vec::new();
+    let mut add = |kind| {
+        events.push(AgentEvent {
+            provider: Provider::Traecli,
+            session_id: session.clone(),
+            pid,
+            cwd: cwd.clone(),
+            date: now,
+            kind,
+        })
+    };
+    let tool = name(
+        Provider::Traecli,
+        str_of(json.get("tool_name")).unwrap_or(""),
+    );
+    let input = arguments(json.get("tool_input"));
+    let call = text(json, "tool_use_id");
+    let dialog = tool == QUESTION_TOOL || tool == PLAN_TOOL;
+    let event = text(json, "hook_event_name").unwrap_or_else(|| hook.to_owned());
+    match event.as_str() {
+        "SessionStart" => add(Kind::Started),
+        // Nothing after it: the session is gone.
+        "SessionEnd" => {
+            add(Kind::Ended);
+            decoded.events = events;
+            return;
+        }
+        "UserPromptSubmit" => {
+            if str_of(json.get("prompt")).is_none_or(str::is_empty) {
+                decoded.events = events;
+                return;
+            }
+            add(Kind::Prompt(
+                policy
+                    .previews
+                    .then(|| reply_preview(json.get("prompt")))
+                    .flatten(),
+            ));
+        }
+        // Its dialog takes no answer from a hook: shown here, answered in TRAE CLI.
+        "PreToolUse" if dialog => {
+            match super::trae::dialog(&tool, &input, call.as_deref(), cwd.as_deref(), now) {
+                Some(asked) => add(Kind::Permission(asked)),
+                None => add(Kind::Question),
+            }
+        }
+        "PreToolUse" => {
+            let mut use_ = tool_use(&tool, &input, now, policy);
+            if let Some(call) = &call {
+                use_.id = call.clone();
+            }
+            add(Kind::ToolStarted(use_));
+        }
+        "PermissionRequest" => {
+            let request = format!("{:x}", rand_id());
+            // Claude Code's tools: the request reads as Claude Code's, whatever the previews.
+            let full = tool_summary::permission_detail(&tool, &input);
+            let complete = tool != "Bash"
+                || input
+                    .get("command")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| !s.is_empty());
+            let mut permission = Permission::new(
+                &request,
+                if tool.is_empty() { "Tool" } else { &tool },
+                tool_summary::summary(&tool, &input).as_deref(),
+                false,
+                now,
+            );
+            permission.input_key = Some(tool_summary::input_key(&tool, &input));
+            permission.diffs = file_diff::diffs(&tool, &input, cwd.as_deref());
+            permission.set_content(&full, complete, Some(full.chars().count()));
+            decoded.permission = Some((session.clone(), request));
+            add(Kind::HeldPermission(permission));
+        }
+        // Answered in its terminal.
+        "PostToolUse" | "PostToolUseFailure" if dialog => add(Kind::PermissionSettled(call)),
+        "PostToolUse" | "PostToolUseFailure" => add(Kind::ToolFinished {
+            id: call,
+            input_key: Some(tool_summary::input_key(&tool, &input)),
+            name: tool.clone(),
+            failed: event == "PostToolUseFailure",
+            started: None,
+        }),
+        "Stop" => add(Kind::Stopped {
+            last_text: policy
+                .previews
+                .then(|| reply_preview(json.get("last_assistant_message")))
+                .flatten(),
+            failed: false,
+        }),
+        "Interrupt" => add(Kind::Stopped {
+            last_text: None,
+            failed: false,
+        }),
+        _ => {}
+    }
+    if let Some(model) = text(json, "model") {
+        add(Kind::Model(model));
+    }
+    decoded.events = events;
+}
+
 // MARK: Kiro CLI
 
 /// Kiro CLI's hooks (kiro.dev/docs/hooks/types): Claude Code's fields, with
@@ -3572,7 +3799,15 @@ pub fn name(provider: Provider, tool: &str) -> String {
         // ZCode's tools take Claude Code's names; its patch tool is an edit, its subagent a task.
         Provider::Zcode => &[("ApplyPatch", "Edit"), ("Agent", "Task")],
         // Qoder's tools take Claude Code's names; its subagent is a task (#318).
-        Provider::Qoder => &[("Agent", "Task")],
+        // So do TRAE CLI's (#317).
+        Provider::Qoder | Provider::Traecli => &[("Agent", "Task")],
+        // The TRAE IDE's own tools (#317): its shell, its edit, its subagent.
+        Provider::Trae => &[
+            ("RunCommand", "Bash"),
+            ("SearchReplace", "Edit"),
+            ("LS", "LS"),
+            ("Task", "Task"),
+        ],
         Provider::Kimi => &[
             ("FetchURL", "WebFetch"),
             ("TodoList", "TodoWrite"),
@@ -3985,7 +4220,8 @@ impl Tracker {
             } => {
                 entry.next_ask = None;
                 entry.open_turn(date);
-                if !entry.answerable {
+                // TRAE CLI's request once let go is answered in its dialog: its tool running says yes (#317).
+                if !entry.answerable || (event.provider == Provider::Traecli && entry.in_dialog) {
                     entry.clear_wait();
                 }
                 let index = id
@@ -4054,8 +4290,10 @@ impl Tracker {
                     asked.since = permission.since;
                     permission = asked;
                 }
+                // TRAE CLI asks its questions and plans in its own terminal (#317).
+                entry.in_dialog =
+                    event.provider == Provider::Traecli && super::trae::asked_in_cli(&permission);
                 entry.permission = Some(permission);
-                entry.in_dialog = false;
                 // Codex through hooks only hears of a request: Codex asks in its terminal (#236).
                 entry.answerable = event.provider.answers_permissions()
                     && via_of(event.provider, &event.session_id).is_none();
@@ -4190,6 +4428,8 @@ impl Tracker {
                             && e.client.as_deref() == Some(super::qoder::IDE_CLIENT))
                         // So does the engine Kilo Code's VS Code and JetBrains extensions run (#315).
                         || (e.provider == Provider::Kilo && super::kilo::in_editor(e.client.as_deref()))
+                        // So does the TRAE IDE's helper process, which runs every task's hooks (#317).
+                        || e.provider == Provider::Trae
                         // So does the CodeBuddy IDE's process (#319).
                         || (e.provider == Provider::Codebuddy
                             && e.client
@@ -4350,6 +4590,10 @@ fn session(
     // The Qoder IDE's agent asks in its own window, whatever its hook answers (#318).
     let qoder_ide = entry.provider == Provider::Qoder
         && entry.client.as_deref() == Some(super::qoder::IDE_CLIENT);
+    // The TRAE IDE asks in its own window; TRAE CLI's questions and plans,
+    // and a tool's request once let go, in its terminal (#317).
+    let trae_ide = entry.provider == Provider::Trae;
+    let traecli_dialog = entry.provider == Provider::Traecli && entry.in_dialog;
     let keyed = keyed
         || (entry.provider == Provider::Codebuddy
             && (entry.in_dialog
@@ -4403,7 +4647,9 @@ fn session(
             // Command Code's through the mod that holds them; once let go, in its own dialog (#324).
             || (entry.provider == Provider::Commandcode && entry.in_dialog)
             || codebuddy_ide
-            || qoder_ide);
+            || qoder_ide
+            || trae_ide
+            || traecli_dialog);
     let editor = ((entry.provider == Provider::Cline
         && client == Some(super::cline::EXTENSION_CLIENT))
         || (entry.provider == Provider::Kimi && client == Some(super::kimi::VSCODE_CLIENT))
@@ -4414,7 +4660,8 @@ fn session(
     .or_else(|| {
         (entry.provider == Provider::Kilo && super::kilo::in_editor(client))
             .then(|| super::cline::editor_name(place.host_name.as_deref()))
-    });
+    })
+    .or_else(|| trae_ide.then(|| super::trae::editor_name(place.host_name.as_deref())));
     Session {
         id: id.to_owned(),
         provider: entry.provider,
@@ -4510,7 +4757,10 @@ pub fn hermes_takes_keys(client: Option<&str>) -> bool {
 /// app run with `--hook`) and the shells the agent started it in, the first
 /// process that is none of these.
 pub fn agent_process(chain: &[(u32, String)], hint: i32) -> i32 {
-    const SHELLS: [&str; 12] = [
+    // TRAE's sandbox runs the IDE's hooks for the moment they take: its
+    // helper process above it is the agent's (#317). On Linux the sandbox
+    // ships bubblewrap beside it, which may sit between them.
+    const SHELLS: [&str; 15] = [
         "openbar.exe",
         "powershell.exe",
         "pwsh.exe",
@@ -4523,6 +4773,9 @@ pub fn agent_process(chain: &[(u32, String)], hint: i32) -> i32 {
         "bash",
         "zsh",
         "dash",
+        "trae-sandbox",
+        "trae-sandbox.exe",
+        "bwrap",
     ];
     let own = std::env::current_exe()
         .ok()
@@ -4569,7 +4822,10 @@ pub fn command_name(provider: Provider) -> Option<&'static str> {
         Provider::Ohmypi => Some("omp"),
         Provider::Qoder => Some("qodercli"),
         Provider::Kilo => Some("kilo"),
-        Provider::Claude | Provider::Codex | Provider::Custom => None,
+        // TRAE CLI 2.0's installer names it `traecli` (#317). The TRAE IDE has
+        // no command of its own: its sessions start in its window.
+        Provider::Traecli => Some("traecli"),
+        Provider::Claude | Provider::Codex | Provider::Trae | Provider::Custom => None,
     }
 }
 
@@ -4622,7 +4878,7 @@ pub fn starts_with_prompt(provider: Provider) -> bool {
 }
 
 /// The arguments that open the agent's terminal UI with a first prompt
-/// already sent: `gemini -i`, `copilot -i`, `agy -i`, `qwen -i`, `opencode --prompt`, `mimo --prompt`, `kilo --prompt`, `devin --`, `grok --`, `qodercli --`,
+/// already sent: `gemini -i`, `copilot -i`, `agy -i`, `qwen -i`, `opencode --prompt`, `mimo --prompt`, `kilo --prompt`, `devin --`, `grok --`, `qodercli --`, `traecli --`,
 /// `openclaw tui --message`, and `cursor-agent`, `pi` and `vibe` take it as it is (AgentCLI in
 /// ClaudeBackgroundSessions.swift). OpenClaw's terminal UI is `openclaw tui` even without one.
 pub fn start_arguments(provider: Provider, prompt: &str) -> Vec<String> {
@@ -4644,12 +4900,14 @@ pub fn start_arguments(provider: Provider, prompt: &str) -> Vec<String> {
         Provider::Cursor | Provider::Pi | Provider::Vibe => vec![prompt.into()],
         // After `--` a prompt that starts like one of Droid's commands is still a prompt.
         // Qoder CLI keeps its terminal UI with a prompt given after `--` (#318).
+        // So does TRAE CLI's (#317).
         Provider::Devin
         | Provider::Grok
         | Provider::Droid
         | Provider::Codebuddy
         | Provider::Minimax
-        | Provider::Qoder => {
+        | Provider::Qoder
+        | Provider::Traecli => {
             vec!["--".into(), prompt.into()]
         }
         // On a terminal, `hermes chat -q` opens the session with it as the first turn.
@@ -4673,6 +4931,7 @@ pub fn start_arguments(provider: Provider, prompt: &str) -> Vec<String> {
         | Provider::Aider
         | Provider::Amp
         | Provider::Deepseek
+        | Provider::Trae
         | Provider::Claude
         | Provider::Codex
         | Provider::Custom => Vec::new(),
@@ -4908,7 +5167,7 @@ pub mod installer {
     ];
     /// The agents whose config folder can be named by hand, beside the one
     /// their home variable or default names (#236).
-    pub const FOLDERS_BY_HAND: [Provider; 13] = [
+    pub const FOLDERS_BY_HAND: [Provider; 15] = [
         Provider::Codex,
         Provider::Gemini,
         Provider::Copilot,
@@ -4922,6 +5181,8 @@ pub mod installer {
         Provider::Minimax,
         Provider::Qoder,
         Provider::Kilo,
+        Provider::Trae,
+        Provider::Traecli,
     ];
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
@@ -5131,6 +5392,8 @@ pub mod installer {
             Provider::Ohmypi => super::super::ohmypi::folder(home),
             Provider::Qoder => super::super::qoder::folder(home),
             Provider::Kilo => super::super::kilo::folder(home),
+            Provider::Trae => super::super::trae::ide_folder(home),
+            Provider::Traecli => super::super::trae::cli_folder(home),
             Provider::Claude | Provider::Custom => return None,
         })
     }
@@ -5140,7 +5403,7 @@ pub mod installer {
     /// `PI_CODING_AGENT_DIR`, Vibe's `VIBE_HOME`, a `CODEX_HOME`, a `GROK_HOME`,
     /// a `QWEN_HOME`, a `CODEBUDDY_CONFIG_DIR`, a `MINIMAX_DATA_DIR`, a MiMo Code
     /// config folder, a `QODER_CONFIG_DIR` (Qoder CN's `.qoder-cn`, QoderWork's
-    /// `.qoderwork`), a `KILO_CONFIG_DIR`.
+    /// `.qoderwork`), a `KILO_CONFIG_DIR`, TRAE CN's `.trae-cn`, a `TRAECLI_HOME`.
     pub fn file_in(provider: Provider, folder: &Path, app: &str) -> Option<PathBuf> {
         Some(match provider {
             Provider::Gemini => folder.join("settings.json"),
@@ -5152,7 +5415,7 @@ pub mod installer {
             Provider::Codex => folder.join("hooks.json"),
             Provider::Grok => folder.join("hooks").join(format!("{}.json", own_name(app))),
             Provider::Qwen | Provider::Codebuddy | Provider::Qoder => folder.join("settings.json"),
-            Provider::Minimax => folder.join("hooks.json"),
+            Provider::Minimax | Provider::Trae | Provider::Traecli => folder.join("hooks.json"),
             // Droid's `.factory` folder: its hooks.json takes the events it already holds.
             Provider::Droid => folder.join("settings.json"),
             // A `KIMI_CODE_HOME`: its config.toml.
@@ -5277,6 +5540,15 @@ pub mod installer {
             return super::super::qoder::folder(home).is_dir()
                 || qoder_apps(home).iter().any(|p| p.is_file());
         }
+        // The TRAE IDE, whose SOLO mode and Agent window run the same agent:
+        // by its app, never by `.trae` alone, which TRAE CLI makes too (#317).
+        if provider == Provider::Trae {
+            return trae_apps(home).iter().any(|p| p.is_file());
+        }
+        // TRAE CLI's installer keeps it in its own folder, which it makes on first run (#317).
+        if provider == Provider::Traecli {
+            return super::super::trae::cli_folder(home).is_dir();
+        }
         // OpenClaw's command can sit where Node's version manager put it; the config its setup makes says it's there.
         if provider == Provider::Openclaw {
             return super::super::openclaw::config(home).is_file();
@@ -5346,6 +5618,26 @@ pub mod installer {
             vec![local.join("Programs").join("Qoder").join("Qoder.exe")]
         } else {
             Vec::new()
+        }
+    }
+
+    /// Where the TRAE IDE is put: its per-user install on Windows, TRAE CN's
+    /// too; the package's folder on Linux (#317).
+    fn trae_apps(home: &Path) -> Vec<PathBuf> {
+        if cfg!(windows) {
+            let local = std::env::var_os("LOCALAPPDATA")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| home.join("AppData").join("Local"))
+                .join("Programs");
+            vec![
+                local.join("Trae").join("Trae.exe"),
+                local.join("Trae CN").join("Trae CN.exe"),
+            ]
+        } else {
+            vec![
+                PathBuf::from("/usr/share/trae/trae"),
+                PathBuf::from("/usr/bin/trae"),
+            ]
         }
     }
 
@@ -6049,6 +6341,10 @@ pub mod installer {
                 Ok(s) => qoder_state(&s, exe, app),
                 Err(_) => State::Unreadable,
             },
+            Provider::Trae | Provider::Traecli => match read(&path) {
+                Ok(s) => trae_state(provider, &s, exe, app),
+                Err(_) => State::Unreadable,
+            },
             Provider::Droid => match path.parent() {
                 Some(folder) => {
                     super::super::droid::state(folder, exe, app).unwrap_or(State::Unreadable)
@@ -6330,6 +6626,9 @@ pub mod installer {
             Provider::Qoder => {
                 claude::update(&path, |s| qoder_installing(s, exe, app)).map_err(failure)
             }
+            Provider::Trae | Provider::Traecli => {
+                claude::update(&path, |s| trae_installing(provider, s, exe, app)).map_err(failure)
+            }
             Provider::Droid => match path.parent() {
                 Some(folder) => super::super::droid::install(folder, exe, app).map_err(failure),
                 None => Ok(()),
@@ -6425,6 +6724,9 @@ pub mod installer {
                 out
             })
             .map_err(failure),
+            Provider::Trae | Provider::Traecli => {
+                claude::update(&path, |s| trae_removing(s, app)).map_err(failure)
+            }
             Provider::Cursor => claude::update(&path, |s| flat_removing(s, app)).map_err(failure),
             Provider::Vibe | Provider::Kimi => {
                 claude::update_text(&path, |text| text.and_then(|t| vibe_removing(t, app)))
@@ -6679,6 +6981,78 @@ pub mod installer {
             &CLAUDE_TOOL_EVENTS,
             |event| qoder_entry(event, exe, app),
         )
+    }
+
+    // MARK: Trae's hooks.json
+
+    /// One of Trae's hooks (AgentTrae.entry), its timeout in seconds as Trae
+    /// reads it: TRAE CLI waits as long as the permission hook asks and holds
+    /// `Interrupt` to three seconds. The portable form, whatever shell Trae
+    /// runs it with.
+    pub fn trae_entry(provider: Provider, event: &str, exe: &Path, app: &str) -> Value {
+        json!({
+            "type": "command",
+            "timeout": super::super::trae::timeout(provider, event),
+            "command": portable_command(provider, event, exe, app),
+        })
+    }
+
+    /// Installed when every event holds the current hook; outdated when some
+    /// other hook of the island's is there.
+    pub fn trae_state(provider: Provider, settings: &Value, exe: &Path, app: &str) -> State {
+        let holds = super::super::trae::events(provider).iter().all(|event| {
+            let wanted = trae_entry(provider, event, exe, app);
+            settings
+                .pointer(&format!("/hooks/{event}"))
+                .and_then(Value::as_array)
+                .is_some_and(|groups| {
+                    groups.iter().any(|g| {
+                        g.get("hooks")
+                            .and_then(Value::as_array)
+                            .is_some_and(|hooks| hooks.contains(&wanted))
+                    })
+                })
+        });
+        if holds {
+            State::Installed
+        } else if claude::has_any(settings, app) {
+            State::Outdated
+        } else {
+            State::Missing
+        }
+    }
+
+    /// The island's groups after the person's own, tool events matching
+    /// every tool. Trae's own keys stay as they were; a new IDE file gets the
+    /// version Trae writes into its own.
+    pub fn trae_installing(provider: Provider, settings: &Value, exe: &Path, app: &str) -> Value {
+        let mut out = groups_installing(
+            settings,
+            super::super::trae::events(provider),
+            app,
+            &CLAUDE_TOOL_EVENTS,
+            |event| trae_entry(provider, event, exe, app),
+        );
+        if provider == Provider::Trae
+            && let Some(object) = out.as_object_mut()
+        {
+            object.entry("version").or_insert(json!(1));
+        }
+        out
+    }
+
+    /// The file without the island's hooks. Trae's editor writes an empty
+    /// `hooks` object into a file it made, so one stays.
+    pub fn trae_removing(settings: &Value, app: &str) -> Value {
+        let mut out = claude::removing(settings, app);
+        if let Some(object) = out.as_object_mut()
+            && object.contains_key("version")
+        {
+            object
+                .entry("hooks")
+                .or_insert_with(|| Value::Object(Map::new()));
+        }
+        out
     }
 
     // MARK: ZCode's config
@@ -8183,6 +8557,679 @@ mod tests {
         assert_eq!(
             crate::diagnostics::hook_records::hook_file(Provider::Qoder, home, "b"),
             Some((super::super::qoder::settings(home), false))
+        );
+    }
+
+    // Trae's payloads, copied from TRAE 3.6.24 and TRAE CLI 0.219.0 runs (TraeAgentTests.swift).
+    const TRAE_SESSION: &str = "6b1335c792abecfba7622fe1";
+    const TRAECLI_SESSION: &str = "01a24316-4c80-73c3-a90a-a8dec776029e";
+
+    fn trae_event(hook: &str, extra: Value) -> Vec<u8> {
+        let mut event = json!({
+            "session_id": TRAE_SESSION, "cwd": "/tmp/ob317/proj", "hook_event_name": hook,
+            "workspace_roots": ["/tmp/ob317/proj"], "agent_id": "solo_agent", "agent_type": "solo_agent",
+        });
+        for (k, v) in extra.as_object().unwrap() {
+            event[k] = v.clone();
+        }
+        envelope("trae", hook, event)
+    }
+
+    fn trae_run_command() -> Value {
+        json!({
+            "tool_use_id": "call_f8fJSdR1PcvijSrQi51MI3il", "tool_name": "RunCommand", "llm_tool_name": "RunCommand",
+            "tool_input": {"blocking": true, "command": "echo hi > out1.txt", "command_type": "short_running_process",
+                           "cwd": "/tmp/ob317/proj", "requires_approval": true, "run_in_background": false},
+        })
+    }
+
+    fn traecli_event(hook: &str, extra: Value) -> Vec<u8> {
+        let mut event = json!({
+            "session_id": TRAECLI_SESSION, "thread_name": "Fix the build", "session_name": "Fix the build",
+            "transcript_path": format!("/Users/a/.trae/cli/sessions/2026/12/04/rollout-2026-12-04T23-04-24-{TRAECLI_SESSION}.jsonl"),
+            "cwd": "/Users/a/code/rocket", "turn_id": "01a24316-dc69-7d70-ba16-a1a1ec0ee44e",
+            "hook_event_name": hook, "model": "mock-model", "permission_mode": "default",
+        });
+        for (k, v) in extra.as_object().unwrap() {
+            event[k] = v.clone();
+        }
+        envelope("traecli", hook, event)
+    }
+
+    fn traecli_tool(name: &str, input: Value, call: &str) -> Value {
+        json!({"tool_name": name, "tool_input": input, "tool_use_id": call})
+    }
+
+    #[test]
+    fn trae_ide_sessions_wait_in_trae() {
+        let mut tracker = Tracker::default();
+        feed(
+            &mut tracker,
+            &trae_event("SessionStart", json!({"source": "startup"})),
+            ON,
+        );
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].id, format!("trae:{TRAE_SESSION}"));
+        assert_eq!(listed[0].provider, Provider::Trae);
+        assert_eq!(listed[0].project, "proj");
+        assert_eq!(listed[0].phase, SessionPhase::Idle);
+        assert_eq!(listed[0].editor.as_deref(), Some("Trae"));
+        assert!(listed[0].model.is_none());
+        feed(
+            &mut tracker,
+            &trae_event(
+                "UserPromptSubmit",
+                json!({"prompt": "run echo hi > out1.txt"}),
+            ),
+            ON,
+        );
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(listed[0].phase, SessionPhase::Generating);
+        assert_eq!(listed[0].chat[0].text, "run echo hi > out1.txt");
+        // Without previews the prompt isn't kept.
+        let mut hidden = Tracker::default();
+        feed(
+            &mut hidden,
+            &trae_event("UserPromptSubmit", json!({"prompt": "secret plan"})),
+            OFF,
+        );
+        assert!(snap(&mut hidden, NOW, false).0[0].chat.is_empty());
+        // Trae's RunCommand runs as a shell command.
+        feed(
+            &mut tracker,
+            &trae_event("PreToolUse", trae_run_command()),
+            ON,
+        );
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(listed[0].phase, SessionPhase::RunningTool);
+        assert_eq!(
+            listed[0].current_tool.as_ref().map(|t| t.name.as_str()),
+            Some("Bash")
+        );
+        feed(
+            &mut tracker,
+            &trae_event(
+                "PostToolUse",
+                merged(
+                    trae_run_command(),
+                    json!({"tool_response": {"status": "Exited", "exit_code": 0}}),
+                ),
+            ),
+            ON,
+        );
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(listed[0].phase, SessionPhase::Generating);
+        assert!(listed[0].timeline[0].finished.is_some());
+        feed(
+            &mut tracker,
+            &trae_event(
+                "Stop",
+                json!({"stop_hook_active": false, "loop_count": 0, "last_assistant_message": "Done.",
+                       "text_content": "Done.", "loop_context": null}),
+            ),
+            ON,
+        );
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(listed[0].phase, SessionPhase::Finished);
+        assert_eq!(listed[0].last_text.as_deref(), Some("Done."));
+        // Trae's idle note after Stop changes nothing.
+        feed(
+            &mut tracker,
+            &trae_event(
+                "Notification",
+                json!({"notification_type": "idle_prompt", "message": "Agent has completed the task",
+                       "title": null, "tool_use_id": null}),
+            ),
+            ON,
+        );
+        assert_eq!(
+            snap(&mut tracker, NOW, true).0[0].phase,
+            SessionPhase::Finished
+        );
+
+        // A question: no tool hook, only a note; Trae asks in its own window.
+        feed(
+            &mut tracker,
+            &trae_event("UserPromptSubmit", json!({"prompt": "ask"})),
+            ON,
+        );
+        feed(
+            &mut tracker,
+            &trae_event(
+                "Notification",
+                json!({"notification_type": "ask_user_question", "message": "Agent is waiting for your answer",
+                       "tool_use_id": "call_HL7VciWXdeaesqqgtVeMxhCc"}),
+            ),
+            ON,
+        );
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(listed[0].phase, SessionPhase::WaitingInput);
+        assert_eq!(listed[0].waiting_for.as_deref(), Some(ANSWER_IN_TERMINAL));
+        assert!(listed[0].permission.is_none());
+        feed(
+            &mut tracker,
+            &trae_event("Stop", json!({"last_assistant_message": "Blue it is."})),
+            ON,
+        );
+        assert_eq!(
+            snap(&mut tracker, NOW, true).0[0].phase,
+            SessionPhase::Finished
+        );
+        // A request a hook asked Trae to confirm, and its Run in Trae.
+        feed(
+            &mut tracker,
+            &trae_event("UserPromptSubmit", json!({"prompt": "run echo asked"})),
+            ON,
+        );
+        feed(
+            &mut tracker,
+            &trae_event("PreToolUse", trae_run_command()),
+            ON,
+        );
+        feed(
+            &mut tracker,
+            &trae_event(
+                "Notification",
+                json!({"notification_type": "permission_prompt", "message": "User Hook requires confirmation",
+                       "tool_use_id": "call_f8fJSdR1PcvijSrQi51MI3il"}),
+            ),
+            ON,
+        );
+        assert_eq!(
+            snap(&mut tracker, NOW, true).0[0].phase,
+            SessionPhase::WaitingInput
+        );
+        feed(
+            &mut tracker,
+            &trae_event("PostToolUse", trae_run_command()),
+            ON,
+        );
+        assert_eq!(
+            snap(&mut tracker, NOW, true).0[0].phase,
+            SessionPhase::Generating
+        );
+
+        // Nothing is held: no IDE hook waits for the island.
+        assert!(!waits(&trae_event("PreToolUse", trae_run_command())));
+        assert!(!waits(&trae_event("Notification", json!({}))));
+        assert!(!waits(&trae_event("PermissionRequest", trae_run_command())));
+        // Trae's helper process outlives its tasks: a quiet one leaves.
+        let mut quiet = Tracker::default();
+        feed(
+            &mut quiet,
+            &trae_event("UserPromptSubmit", json!({"prompt": "go"})),
+            ON,
+        );
+        feed(&mut quiet, &trae_event("Stop", json!({})), ON);
+        quiet.prune(NOW + QUIET_FOR - 1.0, |_| true);
+        assert!(!quiet.is_empty());
+        quiet.prune(NOW + QUIET_FOR + 1.0, |_| true);
+        assert!(
+            quiet.is_empty(),
+            "a quiet task leaves, Trae's helper outliving it"
+        );
+        // A task with no folder of its own names Trae's workspace root.
+        let mut rootless = Tracker::default();
+        feed(
+            &mut rootless,
+            &envelope(
+                "trae",
+                "SessionStart",
+                json!({"session_id": "6b13374ebd3b34784dd0acfe", "hook_event_name": "SessionStart",
+                       "source": "startup", "workspace_roots": ["/Users/a/Documents/Trae-CN/temp_20261204_01"]}),
+            ),
+            ON,
+        );
+        assert_eq!(
+            snap(&mut rootless, NOW, true).0[0].project,
+            "temp_20261204_01"
+        );
+        assert_eq!(name(Provider::Trae, "RunCommand"), "Bash");
+        assert_eq!(name(Provider::Trae, "SearchReplace"), "Edit");
+        assert_eq!(name(Provider::Trae, "Write"), "Write");
+        // The sandbox that runs the IDE's hooks isn't the agent: its helper above it is.
+        let chain = [
+            (11, "sh".to_owned()),
+            (10, "bwrap".to_owned()),
+            (12, "trae-sandbox".to_owned()),
+            (13, "Trae Helper".to_owned()),
+        ];
+        assert_eq!(agent_process(&chain, 1), 13);
+        let windows = [
+            (21, "trae-sandbox.exe".to_owned()),
+            (22, "Trae.exe".to_owned()),
+        ];
+        assert_eq!(agent_process(&windows, 1), 22);
+    }
+
+    #[test]
+    fn traecli_sessions_from_its_hooks() {
+        let mut tracker = Tracker::default();
+        feed(
+            &mut tracker,
+            &traecli_event("SessionStart", json!({"source": "startup"})),
+            ON,
+        );
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].id, format!("traecli:{TRAECLI_SESSION}"));
+        assert_eq!(listed[0].provider, Provider::Traecli);
+        assert_eq!(listed[0].project, "rocket");
+        assert_eq!(listed[0].phase, SessionPhase::Idle);
+        assert_eq!(listed[0].model.as_deref(), Some("mock-model"));
+        assert!(listed[0].editor.is_none());
+        let bash = traecli_tool(
+            "Bash",
+            json!({"command": "echo cli2 > c.txt"}),
+            "call_a300ebb4683847039ffa",
+        );
+        feed(
+            &mut tracker,
+            &traecli_event(
+                "UserPromptSubmit",
+                json!({"prompt": "run echo cli2 > c.txt"}),
+            ),
+            ON,
+        );
+        feed(
+            &mut tracker,
+            &traecli_event(
+                "PreToolUse",
+                merged(bash.clone(), json!({"event_type": "pre_tool_use"})),
+            ),
+            ON,
+        );
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(listed[0].phase, SessionPhase::RunningTool);
+        assert_eq!(
+            listed[0].current_tool.as_ref().map(|t| t.name.as_str()),
+            Some("Bash")
+        );
+        feed(
+            &mut tracker,
+            &traecli_event(
+                "PostToolUse",
+                merged(bash.clone(), json!({"tool_response": "(No output)"})),
+            ),
+            ON,
+        );
+        feed(
+            &mut tracker,
+            &traecli_event(
+                "Stop",
+                json!({"stop_hook_active": false, "last_assistant_message": "Done. Tool said: (No output)"}),
+            ),
+            ON,
+        );
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(listed[0].phase, SessionPhase::Finished);
+        assert_eq!(
+            listed[0].last_text.as_deref(),
+            Some("Done. Tool said: (No output)")
+        );
+        // Escape stops a turn: Interrupt, no Stop.
+        feed(
+            &mut tracker,
+            &traecli_event("UserPromptSubmit", json!({"prompt": "go on"})),
+            ON,
+        );
+        feed(&mut tracker, &traecli_event("Interrupt", json!({})), ON);
+        assert!(!snap(&mut tracker, NOW, true).0[0].phase.is_active());
+        // Its model comes with every event; SessionEnd takes it off, its model not bringing it back.
+        let end = decode(
+            &traecli_event("SessionEnd", json!({"reason": "prompt_input_exit"})),
+            NOW,
+            ON,
+        )
+        .unwrap();
+        assert!(matches!(end.events.as_slice(), [e] if e.kind == Kind::Ended));
+        feed(
+            &mut tracker,
+            &traecli_event("SessionEnd", json!({"reason": "prompt_input_exit"})),
+            ON,
+        );
+        assert!(snap(&mut tracker, NOW, true).0.is_empty());
+        assert_eq!(name(Provider::Traecli, "Agent"), "Task");
+        assert_eq!(name(Provider::Traecli, "Bash"), "Bash");
+    }
+
+    #[test]
+    fn a_traecli_request_is_held_then_let_go() {
+        let escalated = traecli_tool(
+            "Bash",
+            json!({"command": "/bin/zsh -lc touch /tmp/outside.txt", "description": "Run the command"}),
+            "call_e123c1af33434c33bd48",
+        );
+        let request = traecli_event("PermissionRequest", escalated.clone());
+        assert!(waits(&request));
+        assert!(!waits(&traecli_event("PreToolUse", escalated.clone())));
+        assert!(!waits(&traecli_event("Stop", json!({}))));
+        let decoded = decode(&request, NOW, OFF).unwrap();
+        let held = held_in(&decoded).expect("a tool's request is held");
+        assert_eq!(
+            decoded.permission,
+            Some((TRAECLI_SESSION.to_owned(), held.request_id.clone()))
+        );
+        // It shows its command whatever the previews, without Always.
+        assert_eq!(held.tool, "Bash");
+        assert_eq!(held.detail, "/bin/zsh -lc touch /tmp/outside.txt");
+        assert!(held.content.as_ref().is_some_and(|c| c.complete));
+        assert!(!held.offers_always && held.questions.is_empty());
+        let mut tracker = Tracker::default();
+        feed(
+            &mut tracker,
+            &traecli_event("UserPromptSubmit", json!({"prompt": "go"})),
+            ON,
+        );
+        feed(
+            &mut tracker,
+            &traecli_event("PreToolUse", escalated.clone()),
+            ON,
+        );
+        for event in decoded.events {
+            tracker.ingest(event, NOW);
+        }
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(listed[0].phase, SessionPhase::WaitingPermission);
+        assert_eq!(
+            listed[0].permission.as_ref().map(|p| p.tool.as_str()),
+            Some("Bash")
+        );
+        assert!(listed[0].waiting_for.is_none());
+        // Let go when the person opens the session: TRAE CLI's dialog then asks.
+        let id = format!("traecli:{TRAECLI_SESSION}");
+        tracker.move_to_dialog(&id, &held.request_id);
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert!(listed[0].phase.is_waiting());
+        assert!(listed[0].permission.is_none());
+        assert_eq!(listed[0].waiting_for.as_deref(), Some(ANSWER_IN_TERMINAL));
+        // Allowed there, the tool runs.
+        feed(&mut tracker, &traecli_event("PostToolUse", escalated), ON);
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(listed[0].phase, SessionPhase::Generating);
+        assert!(listed[0].waiting_for.is_none());
+        // Held, another tool finishing says nothing of it.
+        let mut held_on = Tracker::default();
+        feed(&mut held_on, &request, ON);
+        feed(
+            &mut held_on,
+            &traecli_event(
+                "PostToolUse",
+                traecli_tool("Read", json!({"file_path": "/a/README.md"}), "call_r"),
+            ),
+            ON,
+        );
+        assert!(snap(&mut held_on, NOW, true).0[0].permission.is_some());
+    }
+
+    #[test]
+    fn traecli_questions_and_plans_wait_in_its_terminal() {
+        let input = json!({"questions": [{
+            "question": "Which color should the button be?", "header": "Color", "multiSelect": false,
+            "options": [{"label": "Blue", "description": "Calm"}, {"label": "Green", "description": "Fresh"}],
+        }]});
+        let asked = traecli_event(
+            "PreToolUse",
+            traecli_tool("AskUserQuestion", input.clone(), "call_q1"),
+        );
+        assert!(!waits(&asked), "its hook isn't held");
+        let mut tracker = Tracker::default();
+        feed(
+            &mut tracker,
+            &traecli_event("UserPromptSubmit", json!({"prompt": "ask"})),
+            ON,
+        );
+        feed(&mut tracker, &asked, ON);
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert!(listed[0].phase.is_waiting());
+        assert!(listed[0].permission.is_none());
+        assert_eq!(listed[0].waiting_for.as_deref(), Some(ANSWER_IN_TERMINAL));
+        assert!(listed[0].timeline.is_empty());
+        // Its answer there ends the wait.
+        feed(
+            &mut tracker,
+            &traecli_event(
+                "PostToolUse",
+                merged(
+                    traecli_tool("AskUserQuestion", input, "call_q1"),
+                    json!({"tool_response": "{\"answers\":{\"Which color should the button be?\":{\"answers\":[\"Blue\"]}}}"}),
+                ),
+            ),
+            ON,
+        );
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert_eq!(listed[0].phase, SessionPhase::Generating);
+        assert!(listed[0].waiting_for.is_none());
+        // A plan, answered in its dialog too.
+        feed(
+            &mut tracker,
+            &traecli_event(
+                "PreToolUse",
+                traecli_tool(
+                    "ExitPlanMode",
+                    json!({"plan": "1. Add the button\n2. Test it"}),
+                    "call_p1",
+                ),
+            ),
+            ON,
+        );
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert!(listed[0].phase.is_waiting() && listed[0].permission.is_none());
+        assert_eq!(listed[0].waiting_for.as_deref(), Some(ANSWER_IN_TERMINAL));
+        // Escape there ends it.
+        feed(&mut tracker, &traecli_event("Interrupt", json!({})), ON);
+        let (listed, _) = snap(&mut tracker, NOW, true);
+        assert!(!listed[0].phase.is_waiting() && listed[0].waiting_for.is_none());
+        // A question with nothing to show still waits, in TRAE CLI.
+        let empty = decode(
+            &traecli_event(
+                "PreToolUse",
+                traecli_tool("AskUserQuestion", json!({}), "call_q2"),
+            ),
+            NOW,
+            ON,
+        )
+        .unwrap();
+        assert!(empty.events.iter().any(|e| e.kind == Kind::Question));
+        assert!(empty.permission.is_none());
+    }
+
+    #[test]
+    fn trae_hook_files_keep_the_persons_own() {
+        let exe = Path::new("/opt/openbar/openbar");
+        // Trae's own editor made the file: a version and no hooks of the island's.
+        let mine = json!({"version": 1, "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "say done", "timeout": 10}]}]}});
+        let installed = installer::trae_installing(Provider::Trae, &mine, exe, "app");
+        assert_eq!(
+            installer::trae_state(Provider::Trae, &installed, exe, "app"),
+            installer::State::Installed
+        );
+        assert_eq!(
+            installer::trae_state(Provider::Trae, &installed, Path::new("/other"), "app"),
+            installer::State::Outdated
+        );
+        assert_eq!(
+            installer::trae_state(Provider::Trae, &mine, exe, "app"),
+            installer::State::Missing
+        );
+        let mut events: Vec<&str> = installed["hooks"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        events.sort_unstable();
+        let mut wanted = super::super::trae::IDE_EVENTS.to_vec();
+        wanted.sort_unstable();
+        assert_eq!(events, wanted);
+        assert_eq!(installed["version"], 1);
+        assert!(installed["hooks"].get("PermissionRequest").is_none());
+        assert_eq!(installed["hooks"]["PreToolUse"][0]["matcher"], "*");
+        let handler = &installed["hooks"]["PreToolUse"][0]["hooks"][0];
+        assert_eq!(handler["timeout"], installer::EVENT_TIMEOUT);
+        assert!(
+            handler["command"]
+                .as_str()
+                .is_some_and(|c| c.contains("--hook --agent trae --event PreToolUse"))
+        );
+        assert_eq!(installed["hooks"]["Stop"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            installed["hooks"]["Stop"][0]["hooks"][0]["command"],
+            "say done"
+        );
+        // Remove leaves only the person's own, the version kept.
+        let removed = installer::trae_removing(&installed, "app");
+        assert_eq!(removed, mine);
+        // A new file gets the version Trae writes; emptied, it keeps its hooks object.
+        let fresh = installer::trae_installing(Provider::Trae, &json!({}), exe, "app");
+        assert_eq!(fresh["version"], 1);
+        assert_eq!(
+            installer::trae_removing(&fresh, "app"),
+            json!({"version": 1, "hooks": {}})
+        );
+
+        // TRAE CLI's: Claude Code's shape, no version, the permission's long wait,
+        // Interrupt held to TRAE CLI's three seconds.
+        let cli = installer::trae_installing(Provider::Traecli, &json!({}), exe, "app");
+        assert!(cli.get("version").is_none());
+        let mut events: Vec<&str> = cli["hooks"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        events.sort_unstable();
+        let mut wanted = super::super::trae::CLI_EVENTS.to_vec();
+        wanted.sort_unstable();
+        assert_eq!(events, wanted);
+        assert_eq!(
+            cli["hooks"]["PermissionRequest"][0]["hooks"][0]["timeout"],
+            crate::hooks::installer::PERMISSION_TIMEOUT
+        );
+        assert_eq!(cli["hooks"]["PermissionRequest"][0]["matcher"], "*");
+        assert_eq!(cli["hooks"]["Interrupt"][0]["hooks"][0]["timeout"], 3);
+        assert_eq!(
+            cli["hooks"]["Stop"][0]["hooks"][0]["timeout"],
+            installer::EVENT_TIMEOUT
+        );
+        assert!(cli["hooks"]["SessionEnd"][0].get("matcher").is_none());
+        assert_eq!(
+            installer::trae_state(Provider::Traecli, &cli, exe, "app"),
+            installer::State::Installed
+        );
+        assert_eq!(
+            installer::trae_state(Provider::Trae, &cli, exe, "app"),
+            installer::State::Outdated,
+            "the files aren't each other's"
+        );
+        assert!(installer::trae_removing(&cli, "app").get("hooks").is_none());
+        // Folders by hand: TRAE CN's `.trae-cn`, a `TRAECLI_HOME`.
+        assert_eq!(
+            installer::file_in(Provider::Trae, Path::new("/q/.trae-cn"), "app"),
+            Some(PathBuf::from("/q/.trae-cn/hooks.json"))
+        );
+        assert_eq!(
+            installer::file_in(Provider::Traecli, Path::new("/c"), "app"),
+            Some(PathBuf::from("/c/hooks.json"))
+        );
+        assert!(installer::FOLDERS_BY_HAND.contains(&Provider::Trae));
+        assert!(installer::FOLDERS_BY_HAND.contains(&Provider::Traecli));
+    }
+
+    #[test]
+    fn trae_hooks_are_installed_in_its_folders_with_a_copy_kept() {
+        let root = std::env::temp_dir().join(format!("ob-trae-{:x}", rand_id()));
+        let exe = Path::new("/opt/openbar");
+        let endpoint = "/tmp/ob.sock";
+        for (provider, folder) in [
+            (Provider::Trae, root.join(".trae")),
+            (Provider::Traecli, root.join(".trae").join("cli")),
+        ] {
+            std::fs::create_dir_all(&folder).unwrap();
+            let file = folder.join("hooks.json");
+            std::fs::write(
+                &file,
+                r#"{"version":1,"hooks":{"Stop":[{"hooks":[{"type":"command","command":"say done"}]}]}}"#,
+            )
+            .unwrap();
+            let state =
+                || installer::state_in(provider, &root, exe, endpoint, "app", Some(&folder));
+            assert_eq!(state(), installer::State::Missing);
+            installer::install_in(provider, &root, exe, endpoint, "app", Some(&folder)).unwrap();
+            assert_eq!(state(), installer::State::Installed);
+            let backups = std::fs::read_dir(&folder)
+                .unwrap()
+                .filter_map(|e| e.ok())
+                .filter(|e| {
+                    let name = e.file_name().to_string_lossy().into_owned();
+                    name.starts_with("hooks.json.") && name.ends_with(".bak")
+                })
+                .count();
+            assert!(backups > 0, "a copy is kept first");
+            installer::remove_in(provider, &root, "app", Some(&folder)).unwrap();
+            assert_eq!(state(), installer::State::Missing);
+            let left: Value =
+                serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+            assert_eq!(left["version"], 1);
+            assert_eq!(left["hooks"].as_object().unwrap().len(), 1);
+            assert_eq!(left["hooks"]["Stop"][0]["hooks"][0]["command"], "say done");
+        }
+        // TRAE CLI's folder says it's here; the IDE isn't, by `.trae` alone.
+        assert!(
+            installer::is_present(Provider::Traecli, &root)
+                || std::env::var_os("TRAECLI_HOME").is_some()
+                || std::env::var_os("TRAE_HOME").is_some()
+        );
+        assert!(
+            !installer::is_present(Provider::Trae, &root)
+                || Path::new("/usr/share/trae/trae").exists()
+                || Path::new("/usr/bin/trae").exists()
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn trae_is_named_started_and_answered_where_each_can_be() {
+        assert!(
+            Provider::Traecli.answers_permissions()
+                && Provider::Traecli.reports_through_hooks()
+                && Provider::Traecli.installs_hooks()
+                && !Provider::Traecli.reports_through_plugin()
+        );
+        assert!(
+            !Provider::Trae.answers_permissions()
+                && Provider::Trae.reports_through_hooks()
+                && Provider::Trae.installs_hooks()
+        );
+        assert_eq!(Provider::from_key("trae"), Some(Provider::Trae));
+        assert_eq!(Provider::from_key("traecli"), Some(Provider::Traecli));
+        assert_eq!(
+            Provider::HOOK_AGENTS[Provider::HOOK_AGENTS.len() - 2..],
+            [Provider::Trae, Provider::Traecli]
+        );
+        assert_eq!(command_name(Provider::Traecli), Some("traecli"));
+        assert_eq!(command_name(Provider::Trae), None);
+        assert_eq!(start_arguments(Provider::Traecli, "-go"), vec!["--", "-go"]);
+        assert!(start_arguments(Provider::Trae, "go").is_empty());
+        assert!(starts_with_prompt(Provider::Traecli));
+        assert!(!takes_one_return(Provider::Traecli) && !takes_one_return(Provider::Trae));
+        let home = Path::new("/home/someone");
+        assert_eq!(
+            installer::agent_folder(Provider::Trae, home),
+            Some(home.join(".trae"))
+        );
+        assert_eq!(
+            installer::agent_folder(Provider::Traecli, home),
+            Some(super::super::trae::cli_folder(home))
+        );
+        assert_eq!(
+            crate::diagnostics::hook_records::hook_file(Provider::Trae, home, "b"),
+            Some((home.join(".trae").join("hooks.json"), false))
+        );
+        assert_eq!(
+            crate::diagnostics::hook_records::hook_file(Provider::Traecli, home, "b"),
+            Some((super::super::trae::cli_hooks(home), false))
         );
     }
 

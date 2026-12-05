@@ -261,6 +261,10 @@ export type Provider =
   | "qoder"
   /** Kilo Code (kilo, and its VS Code and JetBrains extensions, whose engine is that CLI), heard through a plugin of the island's own in its plugins folder, as OpenCode's; it answers its permissions, questions and plans, racing Kilo's own dialog, and takes replies (#315). */
   | "kilo"
+  /** ByteDance's TRAE IDE, its SOLO mode and Agent window, heard through hooks in ~/.trae/hooks.json once global hooks are on in Trae; it asks in its own window, so the island shows the session waiting there (#317). */
+  | "trae"
+  /** TRAE CLI 2.0 (traecli), heard through hooks in ~/.trae/cli/hooks.json once trusted; its permission hook holds a request for the island before its own dialog shows (#317). */
+  | "traecli"
   /** A tool with Claude Code style hooks added on the Hooks page (#236): never one of the named agents. */
   | "custom";
 
@@ -296,6 +300,8 @@ export const PROVIDERS: readonly Provider[] = [
   "ohmypi",
   "qoder",
   "kilo",
+  "trae",
+  "traecli",
 ];
 
 /** The agents that report through the island's hooks or plugin
@@ -329,6 +335,8 @@ export const HOOK_AGENTS = [
   "ohmypi",
   "qoder",
   "kilo",
+  "trae",
+  "traecli",
 ] as const;
 export type HookAgent = (typeof HOOK_AGENTS)[number];
 
@@ -364,6 +372,8 @@ export const SHORT_NAMES: Readonly<Record<Provider, string>> = {
   ohmypi: "Oh My Pi",
   qoder: "Qoder",
   kilo: "Kilo",
+  trae: "Trae",
+  traecli: "Trae CLI",
   custom: "Other tool",
 };
 
@@ -426,6 +436,8 @@ export const PROVIDER_NAMES: Readonly<Record<Provider, string>> = {
   ohmypi: "Oh My Pi",
   qoder: "Qoder",
   kilo: "Kilo Code",
+  trae: "Trae",
+  traecli: "Trae CLI",
   custom: "Other tool",
 };
 
@@ -604,6 +616,8 @@ export interface Counts {
   workingOhmypi?: number;
   workingQoder?: number;
   workingKilo?: number;
+  workingTrae?: number;
+  workingTraecli?: number;
   /** Of `working`, the tools added on the Hooks page (#236). */
   workingCustom?: number;
   waiting: number;
@@ -709,6 +723,8 @@ export function workingOf(counts: Counts, provider: Provider): number {
     ohmypi: counts.workingOhmypi ?? 0,
     qoder: counts.workingQoder ?? 0,
     kilo: counts.workingKilo ?? 0,
+    trae: counts.workingTrae ?? 0,
+    traecli: counts.workingTraecli ?? 0,
     custom: counts.workingCustom ?? 0,
   };
   if (provider === "claude") {

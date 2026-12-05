@@ -480,6 +480,13 @@ export const KILO_PATH =
   "M16.6 20.433H20.433V23.5H15.614L13.533 21.419V16.6H16.6V20.433ZM23.5 15.614L21.419 13.533H16.6V16.6L20.433 16.6V20.433H23.5V15.614ZM10.467 13.533H7.4V16.6H10.467V13.533ZM0.5 21.419L2.581 23.5H10.467V20.433H3.567V13.533H0.5V21.419ZM20.027 7.4V2.581L17.946 0.5H13.533V3.567H16.96V7.4H13.533V10.467H23.5V7.4H20.027ZM3.567 0.5H0.5V10.467H3.567V7.017H7.4V10.467H10.467V7.017L7.4 3.95H3.567V0.5ZM10.467 0.5H7.4V3.95H10.467V0.5Z";
 export const KiloMark = layeredMark([[KILO_PATH, "#FFDD00"]]);
 
+/** Trae's mark (@lobehub/icons-static-svg 1.107.0, trae-color): its
+ * screen, the corner cut on the bottom left, with two diamonds for eyes, in
+ * Trae's own green; TRAE CLI's sessions wear it too (NotchHookAgentMarks.swift). */
+export const TRAE_PATH =
+  "M24 20.541H3.428v-3.426H0V3.4h24V20.54zM3.428 17.115h17.144V6.827H3.428v10.288zm8.573-5.196l-2.425 2.424-2.424-2.424 2.424-2.424 2.425 2.424zm6.857-.001l-2.424 2.423-2.425-2.423 2.425-2.425 2.424 2.425z";
+export const TraeMark = layeredMark([[TRAE_PATH, "#32F08C"]]);
+
 /** CodeBuddy's mark (@lobehub/icons-static-svg 1.107.0, codebuddy-color):
  * the cat head and its two eyes in white on its square, which goes from
  * Tencent's teal to its violet (NotchHookAgentMarks.swift). */
@@ -553,6 +560,8 @@ export const MARK_SCALE: Readonly<Record<Provider, number>> = {
   ohmypi: 1.05,
   qoder: 1.1,
   kilo: 1.05,
+  trae: 1.1,
+  traecli: 1.1,
   custom: 1.15,
 };
 
@@ -587,6 +596,8 @@ const MARKS: Readonly<Record<Provider, (props: MarkProps) => ReturnType<typeof C
   ohmypi: OhmypiMark,
   qoder: QoderMark,
   kilo: KiloMark,
+  trae: TraeMark,
+  traecli: TraeMark,
   custom: CustomMark,
 };
 

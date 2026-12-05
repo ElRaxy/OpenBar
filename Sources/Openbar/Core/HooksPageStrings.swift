@@ -64,10 +64,15 @@ enum HooksPageStrings {
 
     /// What the person does in the agent, when it asks to approve hooks.
     static func approvalNote(_ provider: ClaudeSessionProvider, folder: String) -> String? {
+        if provider == .traecli {
+            return "Next time TRAE CLI starts, it asks you to review new hooks: pick Trust all and continue, or trust them later under /hooks. Until then TRAE CLI skips them."
+        }
         guard provider == .codex else { return nil }
         return "Next time Codex starts with CODEX_HOME=\(folder), it asks you to review new hooks: pick Trust all and continue, or trust them later under /hooks. Until then Codex skips them."
     }
 
+    /// What the TRAE IDE needs besides the file: its own switch (#317).
+    static let traeGlobalHint = "Trae runs these only once you turn on Settings › Hooks › Global in Trae."
     static let changedHint = "Reinstall writes Openbar’s entries again and keeps your other changes."
     static let unreadableHint = "Fix the file by hand, or move it aside. Openbar won’t write into a file it can’t read."
 

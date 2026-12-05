@@ -441,6 +441,13 @@ enum NotchClawdSprite {
         case .kilo:
             put(Stamp(x: 0, y: 0, rows: kiloBody))
             arms(pose.arms).forEach { put($0) }
+        case .trae:
+            put(Stamp(x: 0, y: 0, rows: traeBody))
+            arms(pose.arms).forEach { put($0) }
+        case .traecli:
+            put(Stamp(x: 0, y: 0, rows: traeBody))
+            put(traecliCursor)
+            arms(pose.arms).forEach { put($0) }
         }
         put(eyes(pose.eyes, column: 3))
         put(eyes(pose.eyes, column: 9))
@@ -502,6 +509,7 @@ enum NotchClawdSprite {
         case .ohmypi: return [(2, true), (4, true), (8, false), (10, false)]
         case .qoder: return [(3, true), (4, true), (7, false), (8, false)]
         case .kilo: return [(3, true), (4, true), (8, false), (9, false)]
+        case .trae, .traecli: return [(3, true), (4, true), (8, false), (9, false)]
         }
     }
 
@@ -814,6 +822,20 @@ enum NotchClawdSprite {
         "CCCCCCCCCCCCC",
         "ccccccccccccc",
     ]
+    /// Trae's figure: the screen of its mark, its corner cut on the bottom
+    /// left, with the eyes where its two diamonds are.
+    static let traeBody = [
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        "CCCCCCCCCCCCC",
+        "cCCCCCCCCCCCC",
+        "..CCCCCCCCCCC",
+        "..ccccccccccc",
+    ]
+    /// TRAE CLI's cursor, under the right eye.
+    private static let traecliCursor = Stamp(x: 9, y: 5, rows: ["AA"])
     private static let commandcodeLoops = [Stamp(x: -1, y: -2, rows: ["AA.", "A.A"]),
                                            Stamp(x: 11, y: -2, rows: [".AA", "A.A"])]
     /// MiniMax Code CLI's figure: a round body under the wave its mark draws (A).
@@ -1445,7 +1467,7 @@ enum NotchClawdSprite {
         case .hermes:
             if letter == "W" { return hermesWing }
         case .vibe, .devin, .antigravity, .grok, .zcode, .qwen, .droid, .cline, .kimi, .kiro, .openclaw, .goose, .aider, .amp, .deepseek, .codebuddy,
-             .commandcode, .minimax, .mimo, .ohmypi, .qoder, .kilo:
+             .commandcode, .minimax, .mimo, .ohmypi, .qoder, .kilo, .trae, .traecli:
             break
         case .clawd:
             break

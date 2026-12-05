@@ -52,6 +52,7 @@ pub mod safe_commands;
 pub mod sample;
 pub mod service;
 pub mod teams;
+pub mod trae;
 pub mod transcript;
 pub mod vibe_proxy;
 pub mod worktree;

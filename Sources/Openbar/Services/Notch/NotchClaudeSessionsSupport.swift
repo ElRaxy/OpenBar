@@ -98,6 +98,8 @@ enum NotchClaudeSessionsSupport {
         case .ohmypi: return DefaultsKey.notchSessionsAgentOhMyPi
         case .qoder: return DefaultsKey.notchSessionsAgentQoder
         case .kilo: return DefaultsKey.notchSessionsAgentKilo
+        case .trae: return DefaultsKey.notchSessionsAgentTrae
+        case .traecli: return DefaultsKey.notchSessionsAgentTraeCli
         case .hermes: return DefaultsKey.notchSessionsAgentHermes
         case .claude, .codex, .custom: return nil
         }

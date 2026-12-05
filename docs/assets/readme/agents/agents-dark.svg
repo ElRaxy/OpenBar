@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="840" height="585" viewBox="0 0 840 585" role="img">
-  <title>Works with Claude Code, Codex, OpenCode, Gemini CLI, Copilot CLI, Cursor, Pi, Mistral Vibe, Devin CLI, Google Antigravity, Grok CLI, ZCode, Hermes, Qwen Code, Factory Droid, Cline, Kimi Code, Kiro CLI, OpenClaw, Goose, Aider, Amp, DeepSeek Harness, CodeBuddy, Command Code, MiniMax Code CLI, MiMo Code, Oh My Pi, Qoder and Kilo Code</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="689" viewBox="0 0 840 689" role="img">
+  <title>Works with Claude Code, Codex, OpenCode, Gemini CLI, Copilot CLI, Cursor, Pi, Mistral Vibe, Devin CLI, Google Antigravity, Grok CLI, ZCode, Hermes, Qwen Code, Factory Droid, Cline, Kimi Code, Kiro CLI, OpenClaw, Goose, Aider, Amp, DeepSeek Harness, CodeBuddy, Command Code, MiniMax Code CLI, MiMo Code, Oh My Pi, Qoder, Kilo Code and Trae</title>
 <g id="section-label">
   <line x1="40" y1="36" x2="358.1" y2="36" stroke="#3D444D"/>
-  <text x="420" y="42" text-anchor="middle" fill="#9198A1" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="18" font-weight="600">30 agents</text>
+  <text x="420" y="42" text-anchor="middle" fill="#9198A1" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="18" font-weight="600">31 agents</text>
   <line x1="481.9" y1="36" x2="800" y2="36" stroke="#3D444D"/>
 </g>
 <g id="section-body" transform="translate(0 65)">
@@ -157,5 +157,9 @@
     <path d="M16.6 20.433H20.433V23.5H15.614L13.533 21.419V16.6H16.6V20.433ZM23.5 15.614L21.419 13.533H16.6V16.6L20.433 16.6V20.433H23.5V15.614ZM10.467 13.533H7.4V16.6H10.467V13.533ZM0.5 21.419L2.581 23.5H10.467V20.433H3.567V13.533H0.5V21.419ZM20.027 7.4V2.581L17.946 0.5H13.533V3.567H16.96V7.4H13.533V10.467H23.5V7.4H20.027ZM3.567 0.5H0.5V10.467H3.567V7.017H7.4V10.467H10.467V7.017L7.4 3.95H3.567V0.5ZM10.467 0.5H7.4V3.95H10.467V0.5Z" fill="#FFDD00"/>
   </g>
   <text x="770" y="494" text-anchor="middle" fill="#D1D9E0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16" font-weight="500">Kilo Code</text>
+  <g transform="translate(400 528) scale(1.66667)">
+    <path d="M24 20.541H3.428v-3.426H0V3.4h24V20.54zM3.428 17.115h17.144V6.827H3.428v10.288zm8.573-5.196l-2.425 2.424-2.424-2.424 2.424-2.424 2.425 2.424zm6.857-.001l-2.424 2.423-2.425-2.423 2.425-2.425 2.424 2.425z" fill="#32F08C"/>
+  </g>
+  <text x="420" y="598" text-anchor="middle" fill="#D1D9E0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16" font-weight="500">Trae</text>
 </g><!-- section-body -->
 </svg>

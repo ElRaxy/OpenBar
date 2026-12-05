@@ -52,6 +52,7 @@ enum ClaudeTerminalApps {
         ClaudeSessionHosts.zcode: "ZCode",
         AgentCodeBuddy.ide.bundle: AgentCodeBuddy.ide.name,
         AgentQoder.ide.bundle: AgentQoder.ide.name,
+        AgentTrae.ide.bundle: AgentTrae.ide.name,
     ]
 }
 
@@ -96,6 +97,7 @@ struct ClaudeIDE: Equatable, Identifiable {
         ClaudeIDE(bundle: "com.vscodium", name: "VSCodium"),
         AgentCodeBuddy.ide,
         AgentQoder.ide,
+        AgentTrae.ide,
     ]
 
     static func find(_ bundle: String?) -> ClaudeIDE? { all.first { $0.bundle == bundle } }

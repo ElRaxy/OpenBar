@@ -238,6 +238,8 @@ struct HookTargetRow: View {
                 if case .skipped(.needsApproval) = target.state,
                    let approval = HooksPageStrings.approvalNote(target.provider, folder: shownFolder) {
                     hint(approval, symbol: "hand.raised")
+                } else if target.provider == .trae, target.state == .installed {
+                    hint(HooksPageStrings.traeGlobalHint, symbol: "switch.2")
                 } else if target.state == .changedByHand {
                     hint(HooksPageStrings.changedHint, symbol: "pencil")
                 } else if target.state == .unreadable {

@@ -300,6 +300,8 @@ pub fn hook_file(provider: Provider, home: &Path, app: &str) -> Option<(PathBuf,
             crate::sessions::kilo::plugin(&crate::sessions::kilo::folder(home), app),
             true,
         ),
+        Provider::Trae => (crate::sessions::trae::ide_hooks(home), false),
+        Provider::Traecli => (crate::sessions::trae::cli_hooks(home), false),
         // Cline and Goose get no hooks: the island reads their own session
         // stores; nor does Aider: the island reads what it keeps and shows
         // (#241, #313, #314).

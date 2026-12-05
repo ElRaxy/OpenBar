@@ -908,6 +908,8 @@ pub struct SessionCounts {
     pub working_ohmypi: i64,
     pub working_qoder: i64,
     pub working_kilo: i64,
+    pub working_trae: i64,
+    pub working_traecli: i64,
     pub working_cline: i64,
     pub working_kimi: i64,
     pub working_goose: i64,
@@ -961,6 +963,8 @@ impl SessionCounts {
                     Provider::Ohmypi => counts.working_ohmypi += 1,
                     Provider::Qoder => counts.working_qoder += 1,
                     Provider::Kilo => counts.working_kilo += 1,
+                    Provider::Trae => counts.working_trae += 1,
+                    Provider::Traecli => counts.working_traecli += 1,
                     Provider::Custom => counts.working_custom += 1,
                     Provider::Claude => {}
                 }
@@ -1080,6 +1084,15 @@ pub enum Provider {
     /// answers its permission requests, questions and plans, whichever of the
     /// island and Kilo answers first, and sends replies (#315).
     Kilo,
+    /// ByteDance's TRAE IDE, its SOLO mode and Agent window, which run one
+    /// agent, heard through hooks in `~/.trae/hooks.json` once global hooks
+    /// are on in Trae. It asks in its own window: the island only shows the
+    /// session waiting there (#317).
+    Trae,
+    /// TRAE CLI 2.0 (`traecli`), heard through hooks in
+    /// `~/.trae/cli/hooks.json` once the person trusts them; its permission
+    /// hook holds a request for the island before its own dialog shows (#317).
+    Traecli,
     /// A tool with Claude Code style hooks the person added on the Hooks
     /// page (#236), shown with a plain mark and its own name.
     Custom,

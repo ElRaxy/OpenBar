@@ -383,6 +383,7 @@ if (( TEST )); then
         Sources/Openbar/Services/ClaudeSessions/AgentDeepSeek.swift
         Sources/Openbar/Services/ClaudeSessions/AgentCodeBuddy.swift
         Sources/Openbar/Services/ClaudeSessions/AgentQoder.swift
+        Sources/Openbar/Services/ClaudeSessions/AgentTrae.swift
         Sources/Openbar/Services/ClaudeSessions/AgentCommandCode.swift
         Sources/Openbar/Services/ClaudeSessions/AgentMiniMax.swift
         Sources/Openbar/Services/ClaudeSessions/AgentMiMo.swift

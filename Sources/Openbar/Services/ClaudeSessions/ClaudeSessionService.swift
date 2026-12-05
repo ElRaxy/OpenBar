@@ -879,7 +879,7 @@ final class ClaudeSessionService: ObservableObject {
                 // CodeBuddy's hooks wait for the answer; the other agents ask in their own terminal.
                 let provider = hookAgents.entry(id)?.provider
                 let vibe = provider == .vibe, zcode = provider == .zcode || provider == .qoder
-                let qwen = provider == .qwen || provider == .kiro || provider == .codebuddy || provider == .minimax
+                let qwen = provider == .qwen || provider == .kiro || provider == .codebuddy || provider == .minimax || provider == .traecli
                 let deepseek = provider == .deepseek || provider == .commandcode || provider == .ohmypi
                 let mimo = provider == .mimo || provider == .kilo
                 if vibe || zcode || qwen || deepseek || mimo {
@@ -903,6 +903,7 @@ final class ClaudeSessionService: ObservableObject {
                         : provider == .kiro ? AgentKiro.reply(decision)
                         : provider == .codebuddy ? AgentCodeBuddy.reply(decision)
                         : provider == .minimax ? AgentMiniMax.reply(decision)
+                        : provider == .traecli ? AgentTrae.reply(decision)
                         : qwen ? AgentQwen.reply(decision)
                         : AgentHookMessage.opencodeReply(decision) else { return }
                 if case .deny = decision {} else {
@@ -2153,7 +2154,7 @@ final class ClaudeSessionService: ObservableObject {
     private func receive(_ payload: Data, from connection: ClaudeHookServer.Connection, at now: Date, chain: [Int32] = []) {
         // A hook that arrived as the section stopped goes back to the terminal.
         guard timer != nil else { return connection.finish() }
-        if AgentHookMessage.isEnvelope(payload) { return receiveAgent(payload, from: connection, at: now) }
+        if AgentHookMessage.isEnvelope(payload) { return receiveAgent(payload, from: connection, at: now, chain: chain) }
         // Devin CLI runs the hooks in Claude Code's settings too; its sessions
         // are heard through hooks of their own, so these are let go unanswered.
         if !isRemotePeer(connection.peer), AgentDevinClaudeHooks.isDevin(payload, peer: connection.peer) {
@@ -2228,7 +2229,8 @@ final class ClaudeSessionService: ObservableObject {
 
     /// One event of a hook agent (Gemini CLI, Copilot CLI, Cursor, OpenCode, Pi,
     /// Mistral Vibe, Devin CLI, Google Antigravity), on the queue.
-    private func receiveAgent(_ payload: Data, from connection: ClaudeHookServer.Connection, at now: Date) {
+    private func receiveAgent(_ payload: Data, from connection: ClaudeHookServer.Connection, at now: Date,
+                              chain: [Int32] = []) {
         guard let decoded = AgentHookMessage.decode(payload, now: now, policy: engine.policy),
               shownAgents.contains(decoded.provider) else { return connection.finish() }
         // Qwen Code's helpers after a turn, and its idle notes inside one, aren't the session's (#239).
@@ -2246,6 +2248,10 @@ final class ClaudeSessionService: ObservableObject {
         // The agent is the process above the hook's shells; OpenCode's plugin
         // writes from inside it.
         var pid = decoded.fromProxy ? 0 : AgentHookProcess.agent(fromHook: connection.peer, hint: decoded.pid)
+        // The TRAE IDE's hook runs in a shell under its sandbox, both gone
+        // once the hook is let go: its helper is found in the chain read when
+        // the hook came (#317).
+        if decoded.provider == .trae, let helper = AgentHookProcess.agent(inChain: chain) { pid = helper }
         // Kiro CLI's hooks run in its agent server, which has no terminal: its terminal UI has (#238).
         if decoded.provider == .kiro, pid > 1 { pid = AgentKiro.terminalProcess(of: pid) }
         if let attached = decoded.attached {
@@ -2276,7 +2282,8 @@ final class ClaudeSessionService: ObservableObject {
             : decoded.provider == .qwen ? AgentQwen.reply(.allow)
             : decoded.provider == .kiro ? AgentKiro.reply(.allow)
             : decoded.provider == .codebuddy ? AgentCodeBuddy.reply(.allow)
-            : decoded.provider == .minimax ? AgentMiniMax.reply(.allow) : AgentHookMessage.opencodeReply(.allow) {
+            : decoded.provider == .minimax ? AgentMiniMax.reply(.allow)
+            : decoded.provider == .traecli ? AgentTrae.reply(.allow) : AgentHookMessage.opencodeReply(.allow) {
             let id = AgentHookEvent.id(decoded.provider, asked.session)
             agentPending.removeValue(forKey: asked.request)?.connection.finish()
             connection.finish(reply)
@@ -2426,6 +2433,8 @@ final class ClaudeSessionService: ObservableObject {
             // Qoder names its model with nearly every event, and the IDE its client: only a change is news (#318).
             if event.provider == .qoder, case .model(let model) = kind, hookAgents.entry(event.id)?.model == model { continue }
             if event.provider == .qoder, case .client(let client) = kind, hookAgents.entry(event.id)?.client == client { continue }
+            // TRAE CLI names its model with every event: only a change is news (#317).
+            if event.provider == .traecli, case .model(let model) = kind, hookAgents.entry(event.id)?.model == model { continue }
             if event.provider == .kimi, case .client(let client) = kind, hookAgents.entry(event.id)?.client == client {
                 // Kimi tells its client with every event: only a change is news.
                 continue
@@ -2614,9 +2623,10 @@ final class ClaudeSessionService: ObservableObject {
             // Command Code's mod lets its dialog ask once the island lets go (#324).
             let limit = entry?.provider == .codebuddy ? AgentCodeBuddy.holdLimit
                 : entry?.provider == .commandcode ? AgentCommandCode.holdLimit
-                : entry?.provider == .minimax ? AgentMiniMax.holdLimit : AgentQwen.holdLimit
+                : entry?.provider == .minimax ? AgentMiniMax.holdLimit
+                : entry?.provider == .traecli ? AgentTrae.holdLimit : AgentQwen.holdLimit
             let held = entry?.provider == .qwen || entry?.provider == .codebuddy || entry?.provider == .commandcode
-                || entry?.provider == .minimax
+                || entry?.provider == .minimax || entry?.provider == .traecli
             if current, held, !waiting.connection.peerIsGone,
                entry?.provider == .minimax ? now.timeIntervalSince(waiting.since) >= limit : now.timeIntervalSince(waiting.since) > limit {
                 agentPending[request] = nil
@@ -2787,7 +2797,7 @@ final class ClaudeSessionService: ObservableObject {
     func openHost(_ session: ClaudeSession, completion: @escaping (ClaudeHostOpen) -> Void = { _ in }) {
         acknowledge(session.id)
         if session.provider == .qwen || session.provider == .kiro || session.provider == .codebuddy || session.provider == .commandcode
-            || session.provider == .minimax {
+            || session.provider == .minimax || session.provider == .traecli {
             releaseHeld(session.id)
         }
         if session.id == ClaudeSessionSample.id { return completion(.missing) }

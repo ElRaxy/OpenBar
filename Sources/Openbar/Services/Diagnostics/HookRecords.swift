@@ -179,6 +179,8 @@ extension AgentHookInstaller {
         case .commandcode: return (AgentCommandCode.mod(home: home, bundle: bundle), true)
         case .ohmypi: return (AgentOhMyPi.extensionFile(home: home, bundle: bundle), true)
         case .qoder: return (AgentQoder.settings(home: home), false)
+        case .trae: return (AgentTrae.ideHooks(home: home), false)
+        case .traecli: return (AgentTrae.cliHooks(home: home), false)
         case .codebuddy: return (AgentCodeBuddy.settings(home: home), false)
         case .minimax: return (AgentMiniMax.hooks(home: home), false)
         case .mimo: return (AgentMiMo.plugin(home: home, bundle: bundle), true)

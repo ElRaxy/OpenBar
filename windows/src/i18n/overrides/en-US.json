@@ -1038,6 +1038,8 @@
   "windows.hooks.skipNothingNeeded": "nothing to install here",
   "windows.hooks.skipRemovedByYou": "you removed them",
   "windows.hooks.approvalNote": "Next time Codex starts with CODEX_HOME=%@, it asks you to review new hooks: pick Trust all and continue, or trust them later under /hooks. Until then Codex skips them.",
+  "windows.hooks.approvalNoteTraecli": "Next time TRAE CLI starts, it asks you to review new hooks: pick Trust all and continue, or trust them later under /hooks. Until then TRAE CLI skips them.",
+  "windows.hooks.traeGlobalHint": "Trae runs these only once you turn on Settings › Hooks › Global in Trae.",
   "windows.hooks.changedHint": "Reinstall writes Openbar’s entries again and keeps your other changes.",
   "windows.hooks.unreadableHint": "Fix the file by hand, or move it aside. Openbar won’t write into a file it can’t read.",
   "windows.hooks.folderNotFolder": "That isn’t a folder.",
