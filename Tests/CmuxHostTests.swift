@@ -229,10 +229,12 @@ enum CmuxHostTests {
             }
             guard bound == 0, listen(server, 8) == 0 else { close(server); return nil }
             chmod(path, 0o600)
-            let server = server
+            // Not named `server`: older Swift reads the closures above as
+            // capturing this local before its declaration.
+            let listening = server
             Thread.detachNewThread { [weak self] in
                 while true {
-                    let client = accept(server, nil, nil)
+                    let client = accept(listening, nil, nil)
                     guard client >= 0 else { return }
                     var line = Data()
                     var byte: UInt8 = 0

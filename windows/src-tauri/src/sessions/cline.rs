@@ -701,6 +701,7 @@ impl Watcher {
     /// The events since the last scan. `pid` gives the process that shows a
     /// session (None while none does: a hub session whose CLI quit),
     /// `client` where it is answered.
+    #[allow(clippy::too_many_arguments)]
     pub fn scan(
         &mut self,
         records: &[Record],

@@ -348,6 +348,15 @@ enum ClaudeHookTests {
         let missing = hook(path, input: #"{"session_id":"s1","hook_event_name":"Stop"}"#)
         suite.expect(missing.status == 0 && missing.output.isEmpty, "without the app the hook ends quietly and succeeds")
         suite.expect(!ClaudeHookServer.fits("/" + String(repeating: "x", count: 120)), "too long a path is refused")
+
+        // Only this user's hooks are let in: the peer's uid is checked, not
+        // just the socket file's mode.
+        var pair: [Int32] = [-1, -1]
+        suite.expect(socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0, "a socket pair for the peer check")
+        suite.expect(ClaudeHookServer.isOwner(pair[0]), "a hook run by this user is let in")
+        suite.expect(!ClaudeHookServer.isOwner(pair[0], owner: getuid() &+ 1), "a hook run by another user is turned away")
+        suite.expect(!ClaudeHookServer.isOwner(-1), "a connection whose peer can't be read is turned away")
+        pair.forEach { if $0 >= 0 { close($0) } }
     }
 
     // MARK: Installer

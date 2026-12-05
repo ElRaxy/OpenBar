@@ -448,7 +448,7 @@ struct ClaudeTmuxClient: Equatable {
 /// Reaches a session in tmux through tmux itself: the pane is checked
 /// against the session's device before anything is selected or typed.
 enum ClaudeTmux {
-    static let candidates = ["/opt/homebrew/bin/tmux", "/usr/local/bin/tmux", "/opt/local/bin/tmux", "/usr/bin/tmux"]
+    static let candidates = ["/opt/homebrew/bin/tmux", "/usr/local/bin/tmux", "/opt/local/bin/tmux"]
 
     /// The server's own binary first, so client and server always match.
     static func binary(server: Int32) -> String? {

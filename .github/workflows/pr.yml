@@ -1,9 +1,11 @@
 name: PR checks
 
-# The checks a pull request has to pass, kept under a quarter of an hour.
-# Each part runs only when the pull request touches it, and `CI ok` is the one
-# check for the main ruleset to require: it fails when any job failed or was
-# cancelled and passes when the rest succeeded or had nothing to check.
+# Two tiers. `CI ok` is the one check the main ruleset requires, and it waits
+# only for the fast jobs (format, types, the UI and bridge tests, workflow
+# lint), which take a minute or two. `Full checks` sums up the slow ones (the
+# Mac tests, Rust clippy and tests on Windows and Linux, the mutation checks):
+# they run on the same pull request and show red when they fail, but they
+# don't hold up a merge. Each part runs only when the pull request touches it.
 # Pushes to main run everything, which also keeps a Rust cache that new pull
 # requests can start from.
 # This is the fork's only workflow: the release build and selftest are run by
@@ -37,8 +39,10 @@ jobs:
     outputs:
       mac: ${{ github.event_name != 'pull_request' || steps.filter.outputs.mac == 'true' }}
       windows: ${{ github.event_name != 'pull_request' || steps.filter.outputs.windows == 'true' }}
+      rust: ${{ github.event_name != 'pull_request' || steps.filter.outputs.rust == 'true' }}
       jetbrains: ${{ github.event_name != 'pull_request' || steps.filter.outputs.jetbrains == 'true' }}
       workflows: ${{ github.event_name != 'pull_request' || steps.filter.outputs.workflows == 'true' }}
+      sessions: ${{ github.event_name != 'pull_request' || steps.filter.outputs.sessions == 'true' }}
     steps:
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         if: github.event_name == 'pull_request'
@@ -53,6 +57,13 @@ jobs:
               - 'build.sh'
               - 'Package.swift'
               - 'CHANGELOG.md'
+              # Shared with the Windows and Linux app; the Mac tests read them too.
+              - 'windows/src-tauri/src/sessions/safe_command_cases.json'
+              - 'windows/src-tauri/src/sessions/risk_cases.json'
+              - 'windows/src-tauri/src/sessions/recent_cases/**'
+              - 'windows/src-tauri/src/sessions/teams.rs'
+              - 'windows/src-tauri/src/usage_stats/tests.rs'
+              - 'windows/src-tauri/src/discord_reply.rs'
               - '.github/workflows/pr.yml'
             windows:
               - 'windows/**'
@@ -61,11 +72,43 @@ jobs:
               # The JetBrains bridge plugin travels inside the Windows and Linux apps.
               - 'Tools/JetBrainsBridge/**'
               - '.github/workflows/pr.yml'
+            # The Rust jobs: a change to the React UI alone doesn't rebuild
+            # Rust on two runners. Rust reads one UI file, the native names.
+            rust:
+              - 'windows/src-tauri/**'
+              - 'windows/src/i18n/native.json'
+              - 'windows/tools/**'
+              # Files from the Mac side that the Rust code embeds or tests
+              # against: agents' plugins, sounds, prices, the remote script.
+              - 'Sources/Openbar/Services/ClaudeSessions/Agent*.swift'
+              - 'Resources/SessionSounds/**'
+              - 'Resources/agent-prices.json'
+              - 'Resources/remote-agent.sh'
+              - 'Resources/Images/**'
+              - 'Tests/Fixtures/diagnostics-redaction.json'
+              - 'Tools/JetBrainsBridge/**'
+              - '.github/workflows/pr.yml'
             jetbrains:
               - 'Tools/JetBrainsBridge/**'
               - '.github/workflows/pr.yml'
             workflows:
               - '.github/**'
+            # What the mutation checks guard: answers to agents, the hooks
+            # installer, the hook socket and update signatures, and their tests.
+            sessions:
+              - 'Sources/Openbar/Services/ClaudeSessions/**'
+              - 'Sources/Openbar/Services/Update/**'
+              - 'Tests/ClaudeHookTests.swift'
+              - 'Tests/SafeCommandsTests.swift'
+              - 'Tests/PermissionRiskTests.swift'
+              - 'Tests/CodexSessionTests.swift'
+              - 'Tests/UpdateFeatureTests.swift'
+              - 'Tests/mutation_checks.py'
+              - 'windows/src-tauri/src/sessions/**'
+              - 'windows/src-tauri/src/hooks/**'
+              - 'windows/src-tauri/src/linux/hooks.rs'
+              - 'windows/tools/mutation_checks.py'
+              - '.github/workflows/pr.yml'
 
   lint-workflows:
     name: Workflow lint
@@ -114,12 +157,32 @@ jobs:
       - name: Build
         run: bun run build
 
-  windows-clippy:
-    name: Windows Rust (fmt, clippy)
+  # rustfmt needs no build, so it is a fast check of its own.
+  rust-fmt:
+    name: Rust format
     needs: changes
-    if: needs.changes.outputs.windows == 'true'
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: rustfmt
+        working-directory: windows/src-tauri
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal -c rustfmt
+          cargo "+$RUST_TOOLCHAIN" fmt --check
+
+  # One Windows job: clippy and the tests share one build of the crate's
+  # dependencies, where two jobs paid for a cold Windows runner twice.
+  windows-rust:
+    name: Windows Rust (clippy, tests)
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: windows
@@ -132,16 +195,15 @@ jobs:
 
       - name: Rust toolchain
         run: |
-          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal -c clippy,rustfmt
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal -c clippy
           rustup default "$RUST_TOOLCHAIN"
 
+      # Saved from main only: pull requests read main's cache instead of each
+      # filling the 10 GB limit with their own and pushing main's out.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: windows/src-tauri
-
-      - name: rustfmt
-        working-directory: windows/src-tauri
-        run: cargo fmt --check
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # Tauri's generate_context! reads the built frontend at compile time.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -150,40 +212,11 @@ jobs:
           bun install --frozen-lockfile
           bun run build
 
+      # Without -A dead-code, unlike Linux: code no Windows path calls is
+      # flagged here, where most of the app runs.
       - name: clippy
         working-directory: windows/src-tauri
         run: cargo clippy --all-targets --locked -- -D warnings
-
-  windows-test:
-    name: Windows Rust tests
-    needs: changes
-    if: needs.changes.outputs.windows == 'true'
-    runs-on: windows-latest
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: windows
-        # bash fails a step on any command, not just the last one as pwsh does.
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Rust toolchain
-        run: |
-          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
-          rustup default "$RUST_TOOLCHAIN"
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: windows/src-tauri
-
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-      - name: Build frontend
-        run: |
-          bun install --frozen-lockfile
-          bun run build
 
       - name: cargo test
         working-directory: windows/src-tauri
@@ -192,9 +225,9 @@ jobs:
   linux-rust:
     name: Linux Rust (clippy, tests)
     needs: changes
-    if: needs.changes.outputs.windows == 'true'
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: windows
@@ -219,6 +252,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: windows/src-tauri
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # Tauri's generate_context! reads the built frontend at compile time.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -227,6 +261,8 @@ jobs:
           bun install --frozen-lockfile
           bun run build
 
+      # Much of the app is Windows only, so code Linux doesn't call is fine
+      # here; the Windows job is the one that flags unused code.
       - name: clippy
         working-directory: windows/src-tauri
         run: cargo clippy --all-targets --locked -- -A dead-code -D warnings
@@ -235,19 +271,37 @@ jobs:
         working-directory: windows/src-tauri
         run: cargo test --locked
 
+      # Each check puts one dangerous mistake into the sessions code (Deny
+      # sent as allow, the person's hooks lost, another user let in) and
+      # fails unless the test meant for it catches it.
+      - name: Session mutation checks
+        if: needs.changes.outputs.sessions == 'true'
+        run: python3 tools/mutation_checks.py
+
   mac-tests:
     name: Mac unit tests
     needs: changes
     if: needs.changes.outputs.mac == 'true'
     runs-on: macos-15
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
+      # The runner's Swift can be older than a developer's; a failure that
+      # only shows here starts with this line.
+      - name: Swift version
+        run: swiftc --version
+
       - name: Unit tests
         run: ./build.sh --test
+
+      # The same idea as on Linux, for the Mac app; it reuses the objects the
+      # unit tests just built.
+      - name: Session mutation checks
+        if: needs.changes.outputs.sessions == 'true'
+        run: python3 Tests/mutation_checks.py --sessions
 
   jetbrains-bridge:
     name: JetBrains bridge plugin
@@ -266,19 +320,38 @@ jobs:
       - name: Plugin tests
         run: Tools/JetBrainsBridge/test.sh --check-dist
 
+  # Required by the main ruleset: the fast checks only.
   ci-ok:
     name: CI ok
-    needs: [changes, lint-workflows, windows-web, windows-clippy, windows-test, linux-rust, mac-tests, jetbrains-bridge]
+    needs: [changes, lint-workflows, windows-web, rust-fmt, jetbrains-bridge]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Every job passed or had nothing to check
+      - name: Every fast job passed or had nothing to check
         env:
           RESULTS: ${{ toJSON(needs.*.result) }}
         run: |
           echo "$RESULTS"
           if grep -Eq '"(failure|cancelled)"' <<<"$RESULTS"; then
-            echo "A required job failed or was cancelled" >&2
+            echo "A fast job failed or was cancelled" >&2
+            exit 1
+          fi
+
+  # Not required: the slow jobs' sum, red on the pull request when one fails.
+  full-checks:
+    name: Full checks
+    needs: [changes, windows-rust, linux-rust, mac-tests]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every slow job passed or had nothing to check
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "$RESULTS"
+          if grep -Eq '"(failure|cancelled)"' <<<"$RESULTS"; then
+            echo "A slow job failed or was cancelled" >&2
             exit 1
           fi

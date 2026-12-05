@@ -193,8 +193,13 @@ fn simple(watcher: &mut Watcher, records: &[Record], messages: Vec<Message>) -> 
 fn places() {
     let home = Path::new("/Users/a");
     let none = |_: &str| None;
-    let root = |name: &str| (name == "GOOSE_PATH_ROOT").then(|| "/r".to_owned());
-    assert_eq!(data_folder(home, &root), PathBuf::from("/r/data"));
+    // An absolute folder on this system: "/r" has no drive on Windows.
+    let absolute = if cfg!(windows) { r"C:\r" } else { "/r" };
+    let root = |name: &str| (name == "GOOSE_PATH_ROOT").then(|| absolute.to_owned());
+    assert_eq!(
+        data_folder(home, &root),
+        PathBuf::from(absolute).join("data")
+    );
     let relative = |name: &str| (name == "GOOSE_PATH_ROOT").then(|| "rel".to_owned());
     if cfg!(windows) {
         let appdata =

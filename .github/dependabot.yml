@@ -1,25 +1,11 @@
 version: 2
 
 updates:
-  # Update Swift Package Manager dependencies
-  - package-ecosystem: "swift"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-      time: "06:00"
-    groups:
-      all-dependencies:
-        patterns:
-          - "*"
-        update-types:
-          - "minor"
-          - "patch"
-
-  # Update GitHub Actions
+  # Package.swift has no outside dependencies, so only the actions are watched.
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: "weekly"
+      interval: "monthly"
       time: "06:00"
     commit-message:
       prefix: "actions"

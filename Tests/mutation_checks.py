@@ -7,11 +7,17 @@
 Each mutation runs in a temporary copy and must fail an assertion with the
 expected diagnostic. Compiler errors, timeouts and unrelated failures do not
 count as detection. The working checkout and its build cache stay untouched.
+
+`--sessions` checks only SESSION_MUTATIONS, the agent sessions' safety: what
+an answer from the island tells the agent, what the hooks installer leaves of
+the person's own settings, and who may talk to the island. CI runs that set on
+pull requests that touch those parts.
 """
 from pathlib import Path
 import os
 import signal
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1525,6 +1531,59 @@ MUTATIONS = [
 ]
 
 
+S = "Sources/Openbar/Services/ClaudeSessions/"
+
+# Each one is a mistake that would let an agent do what the person refused,
+# lose the person's own settings, or let someone else answer for them.
+SESSION_MUTATIONS = [
+    ("Deny from the island tells Claude Code to go ahead", "sessions",
+     S + "ClaudeHookMessage.swift",
+     '            body = ["behavior": "deny",\n', '            body = ["behavior": "allow",\n',
+     "deny tells Claude where it was denied"),
+    ("Always forgets the rules Claude Code offered", "sessions",
+     S + "ClaudeHookMessage.swift",
+     '            if let suggestions { body["updatedPermissions"] = suggestions }\n', "",
+     "always hands back the rules Claude Code offered"),
+    ("Install Hooks replaces the person's own hooks", "sessions",
+     S + "ClaudeHookInstaller.swift",
+     "            hooks[event] = (hooks[event] as? [[String: Any]] ?? []) + [group]\n",
+     "            hooks[event] = [group]\n",
+     "the person's own hooks stay first and untouched"),
+    ("Remove Hooks takes the person's hooks that share a group with ours", "sessions",
+     S + "ClaudeHookInstaller.swift",
+     '                let remaining = entries.filter { ($0["command"] as? String)?.contains(marker) != true }\n',
+     "                let remaining: [[String: Any]] = []\n",
+     "removing takes only this app's entries"),
+    ("a settings file that isn't JSON is written over", "sessions",
+     S + "ClaudeHookInstaller.swift",
+     "        guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { throw Failure.unreadable }\n",
+     "        guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return [:] }\n",
+     "a file that is not JSON is refused"),
+    ("the hook socket lets in another user's process", "sessions",
+     S + "ClaudeHookServer.swift",
+     "        return getpeereid(descriptor, &uid, &gid) == 0 && uid == owner\n",
+     "        return getpeereid(descriptor, &uid, &gid) == 0\n",
+     "a hook run by another user is turned away"),
+    ("a safe command chained to another runs unasked", "sessions",
+     S + "SafeCommands.swift",
+     "        guard !script.contains(where: joiners.contains), let words = CodexSessionState.shellWords(script), !words.isEmpty\n",
+     "        guard let words = CodexSessionState.shellWords(script), !words.isEmpty\n",
+     "`git diff > /tmp/out` is not on the list"),
+    ("sudo reads as a safe command", "sessions",
+     S + "PermissionRisk.swift",
+     '["sudo", "su", "doas",', '["su", "doas",',
+     "Bash `sudo make install` is system, got safe"),
+    ("Deny on a Codex request accepts it", "codex-sessions",
+     S + "CodexSessionState.swift",
+     '            return ["decision": "decline"]\n', '            return ["decision": "accept"]\n',
+     "deny declines"),
+    ("an update with a wrong signature installs", "updates",
+     "Sources/Openbar/Services/Update/UpdateSignature.swift",
+     "        return key.isValidSignature(signature, for: data)\n", "        return true\n",
+     "a single changed byte fails the signature"),
+]
+
+
 def run(directory, arguments):
     process = subprocess.Popen(["./build.sh", *arguments], cwd=directory,
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -1539,6 +1598,9 @@ def run(directory, arguments):
 
 
 def main():
+    unknown = [argument for argument in sys.argv[1:] if argument != "--sessions"]
+    if unknown:
+        sys.exit(f"Unknown argument {unknown[0]}; the only one is --sessions")
     with tempfile.TemporaryDirectory(prefix="vorss-mutation-") as temporary:
         directory = Path(temporary)
         # APFS clones keep the snapshot cheap and preserve timestamps so the
@@ -1554,11 +1616,14 @@ def main():
                 target.parent.mkdir(parents=True, exist_ok=True)
                 subprocess.run(["/bin/cp", "-cRp", str(source), str(target)], check=True)
 
+        selected = SESSION_MUTATIONS if "--sessions" in sys.argv[1:] else MUTATIONS + SESSION_MUTATIONS
+        baseline = (["--test-suite=" + group for group in sorted({m[1] for m in selected})]
+                    if selected is SESSION_MUTATIONS else ["--test"])
         print("Checking the unmodified baseline…", flush=True)
-        status, output = run(directory, ["--test"])
+        status, output = run(directory, baseline)
         if status != 0 or "TESTS OK" not in output:
             raise RuntimeError("Baseline failed:\n" + output[-12000:])
-        for name, group, relative, before, after, diagnostic in MUTATIONS:
+        for name, group, relative, before, after, diagnostic in selected:
             path = directory / relative
             original = path.read_text()
             if original.count(before) != 1:
@@ -1572,7 +1637,7 @@ def main():
                 print(f"DETECTED: {name}", flush=True)
             finally:
                 path.write_text(original)
-        print(f"MUTATION CHECKS OK ({len(MUTATIONS)} regressions detected)", flush=True)
+        print(f"MUTATION CHECKS OK ({len(selected)} regressions detected)", flush=True)
 
 
 if __name__ == "__main__":

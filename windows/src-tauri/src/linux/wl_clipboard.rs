@@ -36,9 +36,8 @@ pub fn watch(on_change: impl Fn() + Send + Sync + 'static) {
             // The protocol is spoken here; wl-paste only where the compositor
             // has a newer version of it than ours (and wl-paste 2.2 misses
             // KWin 5.27's changes, so it is not the first choice).
-            match data_control::watch(on_change.clone()) {
-                Err(data_control::Missing) => watch_with_wl_paste(&*on_change),
-                Ok(()) => {}
+            if let Err(data_control::Missing) = data_control::watch(on_change.clone()) {
+                watch_with_wl_paste(&*on_change);
             }
             // The compositor went away or restarted; try again calmly.
             std::thread::sleep(Duration::from_secs(5));
