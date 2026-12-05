@@ -177,13 +177,20 @@ final class ClaudeHookServer {
         unlink(path)
     }
 
+    /// Whether the process at the other end of `descriptor` runs as `owner`.
+    /// A hook from another user on this Mac could otherwise answer, or read,
+    /// this person's permission prompts.
+    static func isOwner(_ descriptor: Int32, owner: uid_t = getuid()) -> Bool {
+        var uid: uid_t = 0
+        var gid: gid_t = 0
+        return getpeereid(descriptor, &uid, &gid) == 0 && uid == owner
+    }
+
     private func accept(on descriptor: Int32) {
         while true {
             let client = Darwin.accept(descriptor, nil, nil)
             guard client >= 0 else { return }
-            var uid: uid_t = 0
-            var gid: gid_t = 0
-            guard getpeereid(client, &uid, &gid) == 0, uid == getuid() else {
+            guard Self.isOwner(client) else {
                 Darwin.close(client)
                 continue
             }

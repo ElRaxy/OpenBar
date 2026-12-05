@@ -30,11 +30,16 @@ fn private_dir_in(home: Option<PathBuf>) -> PathBuf {
 /// The socket is 0600 in a 0700 folder; the kernel also names the caller.
 pub fn same_user(stream: &interprocess::local_socket::Stream) -> bool {
     use interprocess::local_socket::traits::StreamCommon;
-    stream
-        .peer_creds()
-        .ok()
-        .and_then(|c| c.euid())
-        .is_none_or(|uid| uid == unsafe { libc::geteuid() })
+    // SAFETY: geteuid has no preconditions and cannot fail.
+    is_owner(stream.peer_creds().ok().and_then(|c| c.euid()), unsafe {
+        libc::geteuid()
+    })
+}
+
+/// A caller run by another user is turned away. One the kernel can't name is
+/// let in: the socket's mode already keeps other users from reaching it.
+fn is_owner(peer: Option<libc::uid_t>, own: libc::uid_t) -> bool {
+    peer.is_none_or(|uid| uid == own)
 }
 
 /// The program a hook should run: an AppImage's own file, since the
@@ -53,6 +58,16 @@ fn hook_program(appimage: Option<OsString>, current: PathBuf) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_this_users_hooks_are_let_in() {
+        assert!(is_owner(Some(1000), 1000));
+        assert!(
+            !is_owner(Some(1001), 1000),
+            "another user's hook is turned away"
+        );
+        assert!(!is_owner(Some(0), 1000), "so is root's");
+    }
 
     #[test]
     fn a_long_home_folder_moves_the_socket_to_the_temp_folder() {
