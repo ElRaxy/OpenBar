@@ -427,6 +427,7 @@
   "windows.settings.content.comingSoon": "Questa sezione sta arrivando a Windows. Le sue opzioni arrivano con essa.",
   "windows.settings.content.comingSoonLinux": "Questa sezione sta arrivando su Linux. Le sue opzioni arrivano con essa.",
   "windows.settings.content.showPlayingMusicCaption": "La canzone prende l'isola chiusa, con la sua copertina e le barre in movimento.",
+  "windows.settings.content.showSectionTileLabels": "Mostra nomi e scorciatoie delle sezioni",
   "windows.settings.content.lyricsOnlineCaption": "Mentre i testi sono aperti, invia il titolo della canzone, artista, album e durata a lrclib.net. I testi importati restano su questo PC.",
   "windows.settings.content.hideTimerCountdownCaption": "Un timer in esecuzione resta fuori dall'isola chiusa. Uno terminato viene ancora mostrato.",
   "windows.settings.content.timerSoundCaption": "Un segnale acustico ogni 2 secondi, fino a 5 minuti, finché non si rimuove il timer.",

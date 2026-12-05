@@ -427,6 +427,7 @@
   "windows.settings.content.comingSoon": "Этот раздел приходит к Windows. Его параметры приходят вместе с ним.",
   "windows.settings.content.comingSoonLinux": "Этот раздел приходит в Linux. Его параметры приходят вместе с ним.",
   "windows.settings.content.showPlayingMusicCaption": "Песня занимает закрытый остров с его обложкой и движущимися полосами.",
+  "windows.settings.content.showSectionTileLabels": "Показывать названия разделов и сочетания клавиш",
   "windows.settings.content.lyricsOnlineCaption": "Пока текст открыт, отправляйте название песни, исполнителя, альбом и продолжительность на lrclib.net. Импортированные тексты остаются на этом ПК.",
   "windows.settings.content.hideTimerCountdownCaption": "Идущий таймер остается вне закрытого острова. Завершенный таймер все еще отображается.",
   "windows.settings.content.timerSoundCaption": "Звонок каждые 2 секунды в течение до 5 минут, пока вы не отключите таймер.",

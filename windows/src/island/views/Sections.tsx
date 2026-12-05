@@ -95,6 +95,7 @@ export function SectionsGallery(props: { width: number; height: number; large?: 
               current={id === selected}
               highlighted={index === highlight}
               onSelect={select}
+              showLabels={settings.showSectionTileLabels}
               large={props.large}
             />
           ))}
@@ -122,24 +123,35 @@ function Tile(props: {
   current: boolean;
   highlighted: boolean;
   onSelect: (id: ModuleId) => void;
+  showLabels: boolean;
   large?: boolean;
 }) {
   useLocale();
   const info = moduleInfo(props.id);
   const Icon = info.icon;
+  const name = t(`module.${props.id}`);
+  const shortcut = info.shortcutKey.toUpperCase();
+  const iconSize = (props.large ? 28 : 22) + (props.showLabels ? 0 : 6);
   return (
     <button
       type="button"
       className={`n-tile${props.highlighted ? " is-highlighted" : ""}`}
+      aria-label={name}
+      aria-keyshortcuts={`Control+Alt+${shortcut}`}
+      title={props.showLabels ? undefined : name}
       onClick={() => props.onSelect(props.id)}
     >
       {props.current ? <Check className="n-tile-check" size={10} strokeWidth={3} /> : null}
-      <Icon size={props.large ? 28 : 22} strokeWidth={1.75} style={{ color: info.tint ?? "rgba(255,255,255,0.85)" }} />
-      <span className="n-tile-title">{t(`module.${props.id}`)}</span>
-      <span className="n-tile-shortcut">
-        {t("windows.island.ctrlAlt")}
-        {info.shortcutKey.toUpperCase()}
-      </span>
+      <Icon size={iconSize} strokeWidth={1.75} style={{ color: info.tint ?? "rgba(255,255,255,0.85)" }} aria-hidden />
+      {props.showLabels && (
+        <>
+          <span className="n-tile-title">{name}</span>
+          <span className="n-tile-shortcut">
+            {t("windows.island.ctrlAlt")}
+            {shortcut}
+          </span>
+        </>
+      )}
     </button>
   );
 }

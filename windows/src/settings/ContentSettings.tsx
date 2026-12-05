@@ -253,6 +253,13 @@ export function ContentSettings() {
         {island.idleContent === "battery" ? <LowBatteryControls /> : null}
       </Group>
       <Group title={T.content.sections}>
+        <Row title={T.content.showSectionTileLabels}>
+          <Toggle
+            label={T.content.showSectionTileLabels}
+            checked={island.showSectionTileLabels}
+            onChange={(on) => patch({ island: { showSectionTileLabels: on } })}
+          />
+        </Row>
         {order.map((id, index) => {
           const info = MODULES.find((m) => m.id === id)!;
           const title = t(`module.${id}` as StringKey);

@@ -114,18 +114,20 @@ export async function checkIslandContextMenu({ send, evaluate, base }) {
   await choose("Sections");
   assert.equal(await surfaceColour(), "rgb(0, 0, 0)", "The expanded island has the same black as the compact island");
   assert.equal((await state()).sections, true);
+  assert.equal(await evaluate(`!!document.querySelector('.n-tile[aria-label="Camera"]')`), false);
+  assert.equal(await evaluate(`!!document.querySelector('.n-tile-title, .n-tile-shortcut')`), false);
+  await evaluate(`island.setState(s => ({settings:{...s.settings,showSectionTileLabels:true}}))`);
   assert.equal(
-    await evaluate(`[...document.querySelectorAll('.n-tile-title')].some(e=>e.textContent==='Camera')`),
-    false,
+    await evaluate(`document.querySelector('.n-tile[aria-label="Now Playing"] .n-tile-title')?.textContent`),
+    "Now Playing",
   );
+  assert(await evaluate(`!!document.querySelector('.n-tile[aria-label="Now Playing"] .n-tile-shortcut')`));
   await open();
   assert.equal((await labels())[0], "Back");
   assert.equal(await surfaceColour(), "rgb(0, 0, 0)", "The expanded island stays black beneath its context menu");
   await key("Escape");
   assert.equal((await state()).sections, true, "Escape dismisses menu before the gallery");
-  await evaluate(
-    `[...document.querySelectorAll('.n-tile')].find(e=>e.querySelector('.n-tile-title').textContent==='Now Playing').click()`,
-  );
+  await evaluate(`document.querySelector('.n-tile[aria-label="Now Playing"]').click()`);
   await settle();
   assert.equal((await state()).selected, "music");
   assert.equal((await state()).sections, false);

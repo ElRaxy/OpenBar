@@ -112,6 +112,7 @@ export function translatable(node, source, file) {
         "role",
         "aria-controls",
         "aria-activedescendant",
+        "aria-keyshortcuts",
         "d",
         "viewBox",
         "clipPath",

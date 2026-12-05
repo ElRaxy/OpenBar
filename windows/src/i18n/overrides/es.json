@@ -427,6 +427,7 @@
   "windows.settings.content.comingSoon": "Esta sección llega a Windows. Sus opciones llegan con ella.",
   "windows.settings.content.comingSoonLinux": "Esta sección llega a Linux. Sus opciones llegan con ella.",
   "windows.settings.content.showPlayingMusicCaption": "La canción ocupa la isla cerrada, con su portada y barras en movimiento.",
+  "windows.settings.content.showSectionTileLabels": "Mostrar nombres y atajos de las secciones",
   "windows.settings.content.lyricsOnlineCaption": "Mientras las letras estén abiertas, envía el título de la canción, artista, álbum y duración a lrclib.net. Las letras importadas permanecen en este PC.",
   "windows.settings.content.hideTimerCountdownCaption": "Un temporizador en funcionamiento permanece fuera de la isla cerrada. Uno terminado todavía se muestra.",
   "windows.settings.content.timerSoundCaption": "Un timbre cada 2 segundos, durante hasta 5 minutos, hasta que dismisses el temporizador.",
