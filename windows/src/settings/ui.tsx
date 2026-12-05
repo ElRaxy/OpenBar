@@ -127,7 +127,9 @@ export function Expander(props: {
         </button>
       </div>
       <Collapse open={open} id={bodyId}>
-        <div className="st-expander-body">{props.children}</div>
+        <div className="st-expander-body" data-section={section}>
+          {props.children}
+        </div>
       </Collapse>
     </div>
   );

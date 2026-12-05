@@ -143,12 +143,14 @@ export async function checkSessionSettingsSpacing({ send, evaluate, base }) {
       return {
         textAligned: text.length > 10 && [...text].every(item => {
           const rect = item.getBoundingClientRect();
-          return fits(rect) && Math.abs(rect.left - title.left) < 1;
+          const left = rect.left - panel.left;
+          const right = panel.right - rect.right;
+          return fits(rect) && Math.abs(left - right) < 1 && Math.abs(rect.left - title.left) < 1;
         }),
         formFits: title.height <= 40 && [input, row.querySelector('button')].every(item => fits(item.getBoundingClientRect())),
       };
     })()`);
-    assert(layout.textAligned, `Sessions headings and descriptions lose their padding at ${width}px`);
+    assert(layout.textAligned, `Sessions headings and descriptions have uneven padding at ${width}px`);
     assert(layout.formFits, `Add folder controls escape the panel padding at ${width}px`);
     if (width === 780) {
       await evaluate(`document.querySelector('.st-folder-input').scrollIntoView({ block: 'center' })`);

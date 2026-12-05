@@ -381,6 +381,14 @@ select {
   background: var(--st-card);
 }
 
+.st-expander-body[data-section="sessions"] {
+  --st-subrow-inset: 16px;
+}
+
+.st-expander-body[data-section="sessions"] :is(.st-note, .st-account-row) {
+  padding-inline-start: var(--st-subrow-inset);
+}
+
 .st-subrow {
   display: flex;
   align-items: center;
