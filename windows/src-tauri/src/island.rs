@@ -843,17 +843,19 @@ mod platform {
     use super::IslandState;
     use std::sync::atomic::{AtomicU32, Ordering};
     use tauri::{Runtime, WebviewWindow};
-    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON,
     };
     use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
     use windows::Win32::UI::WindowsAndMessaging::{
-        GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, IsWindow, SPI_SETWORKAREA,
-        STYLESTRUCT, SetForegroundWindow, SetWindowDisplayAffinity, SetWindowLongPtrW,
-        WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_SETTINGCHANGE,
-        WM_STYLECHANGING, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, IsWindow, RemovePropW,
+        SPI_SETWORKAREA, STYLESTRUCT, SetForegroundWindow, SetPropW, SetWindowDisplayAffinity,
+        SetWindowLongPtrW, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_DISPLAYCHANGE, WM_DPICHANGED,
+        WM_NCDESTROY, WM_SETTINGCHANGE, WM_STYLECHANGING, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
+        WS_EX_TOOLWINDOW,
     };
+    use windows::core::{PCWSTR, w};
 
     static DISPLAY_CHANGES: AtomicU32 = AtomicU32::new(0);
 
@@ -891,6 +893,23 @@ mod platform {
         (style | WS_EX_TOOLWINDOW.0) & !WS_EX_APPWINDOW.0
     }
 
+    /// The shell's opt-out from fullscreen detection, named in the remarks of
+    /// `ITaskbarList2::MarkFullscreenWindow`.
+    const NON_RUDE: PCWSTR = w!("NonRudeHWND");
+
+    /// The island and its mirrors are topmost canvases as large as the
+    /// display. Unmarked, the shell takes one for a fullscreen app and keeps an
+    /// auto-hidden taskbar from coming up.
+    fn mark_non_rude(hwnd: HWND) {
+        unsafe {
+            let _ = SetPropW(
+                hwnd,
+                NON_RUDE,
+                Some(HANDLE(std::ptr::without_provenance_mut(1))),
+            );
+        }
+    }
+
     /// Tao rebuilds extended styles when mouse hit testing changes. Preserve
     /// the tool-window flag *before* those styles reach Windows: otherwise an
     /// interactive, display-sized canvas looks opaque to browser occlusion
@@ -910,6 +929,9 @@ mod platform {
                     (*styles).styleNew = overlay_style((*styles).styleNew);
                 }
             }
+        }
+        if message == WM_NCDESTROY {
+            let _ = unsafe { RemovePropW(hwnd, NON_RUDE) };
         }
         unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
     }
@@ -932,7 +954,13 @@ mod platform {
     /// No taskbar button, no Alt+Tab entry, and clicking the closed island
     /// does not take focus from the app the person is working in.
     pub fn style<R: Runtime>(window: &WebviewWindow<R>) {
-        let Ok(hwnd) = window.hwnd() else { return };
+        if let Ok(hwnd) = window.hwnd() {
+            style_handle(hwnd);
+        }
+    }
+
+    pub(super) fn style_handle(hwnd: HWND) {
+        mark_non_rude(hwnd);
         unsafe {
             let _ = SetWindowSubclass(hwnd, Some(preserve_overlay_style), 3, 0);
             let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
@@ -1176,6 +1204,37 @@ mod tests {
                 generated & !(WS_EX_TOOLWINDOW.0 | WS_EX_APPWINDOW.0)
             );
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn styling_the_display_sized_canvas_opts_it_out_of_fullscreen_detection() {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, GetPropW, WINDOW_EX_STYLE, WS_POPUP,
+        };
+        use windows::core::w;
+        let hwnd = unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                w!("STATIC"),
+                w!(""),
+                WS_POPUP,
+                0,
+                0,
+                1,
+                1,
+                None,
+                None,
+                None,
+                None,
+            )
+        }
+        .unwrap();
+        let marked = || !unsafe { GetPropW(hwnd, w!("NonRudeHWND")) }.is_invalid();
+        assert!(!marked());
+        super::platform::style_handle(hwnd);
+        assert!(marked());
+        unsafe { DestroyWindow(hwnd) }.unwrap();
     }
 
     fn rect(top: f64, bottom: f64) -> HitRect {
