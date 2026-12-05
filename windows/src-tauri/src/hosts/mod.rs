@@ -1157,6 +1157,24 @@ pub fn tab_shown(tabs: &[(String, bool)], title: &str) -> Option<bool> {
     (same == 1).then_some(true)
 }
 
+/// Which of a terminal window's tabs, given as (name, selected), is the one
+/// named `title`; none when no tab or several are, or no title.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn only_tab(tabs: &[(String, bool)], title: &str) -> Option<usize> {
+    let title = title.trim();
+    if title.is_empty() {
+        return None;
+    }
+    let mut found = tabs
+        .iter()
+        .enumerate()
+        .filter(|(_, (name, _))| name.trim() == title);
+    match (found.next(), found.next()) {
+        (Some((index, _)), None) => Some(index),
+        _ => None,
+    }
+}
+
 /// The one window titled `title` (windows' titles are lower case); none
 /// when no window or several are.
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -1280,10 +1298,7 @@ fn console_type_as(
 
 #[cfg(windows)]
 fn console_focus(pid: u32) -> bool {
-    console::run_helper(pid, console::Action::Window)
-        .ok()
-        .and_then(|out| out.trim().parse::<isize>().ok())
-        .is_some_and(console::raise)
+    console::focus(pid)
 }
 
 #[cfg(windows)]
@@ -1561,6 +1576,29 @@ mod tests {
         assert_eq!(tab_shown(&window, "  "), None);
         assert_eq!(tab_shown(&[], "✳ Fix sound"), None);
         assert_eq!(tab_shown(&tabs(&[("a", false)]), "a"), None);
+    }
+
+    #[test]
+    fn open_picks_the_one_tab_bearing_the_console_title() {
+        // The session's tab behind the one selected.
+        let window = tabs(&[("✳ Claude Code", false), ("relay logs", true)]);
+        assert_eq!(only_tab(&window, "✳ Claude Code"), Some(0));
+        assert_eq!(only_tab(&window, " relay logs "), Some(1));
+        assert_eq!(only_tab(&window, "✳ Other task"), None);
+        // Two sessions with one title: Open marks the console to tell them apart.
+        let twins = tabs(&[
+            ("✳ Claude Code", false),
+            ("✳ Claude Code", true),
+            ("openbar-1f", false),
+        ]);
+        assert_eq!(only_tab(&twins, "✳ Claude Code"), None);
+        assert_eq!(only_tab(&twins, "openbar-1f"), Some(2));
+        assert_eq!(
+            only_tab(&window, "  "),
+            None,
+            "an empty title names nothing"
+        );
+        assert_eq!(only_tab(&[], "✳ Claude Code"), None);
     }
 
     #[test]

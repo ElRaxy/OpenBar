@@ -52,13 +52,15 @@ pub enum Action {
     /// Presses the down arrow (`down`) as a key, for Hermes's menu (#244),
     /// or Space (`space`) or Escape (`escape`) for Qwen Code's (#239).
     Press { key: String },
-    /// Prints the window that shows the console.
-    Window,
-    /// Prints that window, then the console's title on the next line (#210).
+    /// Prints the window that shows the console, then the console's title
+    /// on the next line (#210).
     Tab,
     /// Names the console `title` and prints the title it had: Alacritty shows
     /// a console's title on its window, which tells its windows apart (#326).
     Title { title: String },
+    /// Names the console `title` again if it still bears `mark`: a console
+    /// named since keeps its new title.
+    Restore { title: String, mark: String },
     /// Prints whether the console reads keys one by one (line input off, as
     /// a program's prompt sets it) and its last `rows` lines up to the
     /// cursor, as JSON: Aider's questions are read off the screen (#314).
@@ -81,9 +83,9 @@ pub fn run_helper(pid: u32, action: Action) -> Result<String, String> {
     }
     let images = match &action {
         Action::Type { images, .. } => images.len(),
-        Action::Window
-        | Action::Tab
+        Action::Tab
         | Action::Title { .. }
+        | Action::Restore { .. }
         | Action::Screen { .. }
         | Action::Key { .. }
         | Action::Press { .. } => 0,
@@ -132,7 +134,6 @@ fn helper(pid: u32, action: Action) -> windows::core::Result<String> {
         let _ = FreeConsole();
         AttachConsole(pid)?;
         let result = match action {
-            Action::Window => Ok((console_window().0 as isize).to_string()),
             Action::Tab => Ok(format!(
                 "{}\n{}",
                 console_window().0 as isize,
@@ -140,8 +141,13 @@ fn helper(pid: u32, action: Action) -> windows::core::Result<String> {
             )),
             Action::Title { title } => {
                 let old = console_title();
-                let wide: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
-                SetConsoleTitleW(windows::core::PCWSTR(wide.as_ptr())).map(|_| old)
+                set_console_title(&title).map(|_| old)
+            }
+            Action::Restore { title, mark } => {
+                if console_title() == mark {
+                    set_console_title(&title)?;
+                }
+                Ok(String::new())
             }
             Action::Key { interrupt } => press(interrupt).map(|_| String::new()),
             Action::Press { key } => press_key(&key).map(|_| String::new()),
@@ -229,6 +235,11 @@ unsafe fn console_title() -> String {
     String::from_utf16_lossy(&title[..len.min(title.len())])
 }
 
+unsafe fn set_console_title(title: &str) -> windows::core::Result<()> {
+    let wide: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe { SetConsoleTitleW(windows::core::PCWSTR(wide.as_ptr())) }
+}
+
 /// The window that shows the attached console. Under Windows Terminal the
 /// console's window is a hidden pseudo-window owned by the terminal's own.
 unsafe fn console_window() -> HWND {
@@ -260,58 +271,185 @@ pub fn in_front(pid: u32) -> bool {
 /// processes: as the default terminal it takes over a console started from
 /// Explorer without being its parent. None when it can't tell.
 pub fn shown(pid: u32) -> Option<bool> {
-    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetForegroundWindow};
-    let out = run_helper(pid, Action::Tab).ok()?;
-    let (window, title) = out.split_once('\n')?;
-    let window = HWND(window.trim().parse::<isize>().ok()? as _);
-    if window.0.is_null() {
-        return None;
-    }
-    let mut class = [0u16; 128];
-    let len = unsafe { GetClassNameW(window, &mut class) }.max(0) as usize;
-    let class = String::from_utf16_lossy(&class[..len]);
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    let (window, title) = window_and_title(pid)?;
     let front = unsafe { GetForegroundWindow() == window && !IsIconic(window).as_bool() };
-    match class.as_str() {
+    match class_of(window).as_str() {
         "ConsoleWindowClass" => Some(front),
-        "CASCADIA_HOSTING_WINDOW_CLASS" if !front => Some(false),
-        "CASCADIA_HOSTING_WINDOW_CLASS" => super::tab_shown(&terminal_tabs(window)?, title),
+        TERMINAL_CLASS if !front => Some(false),
+        TERMINAL_CLASS => super::tab_shown(&terminal_tabs(window)?, &title),
         _ => None,
     }
 }
 
+/// Windows Terminal's top-level windows.
+const TERMINAL_CLASS: &str = "CASCADIA_HOSTING_WINDOW_CLASS";
+
+/// The window showing the console of process `pid` and the console's title.
+fn window_and_title(pid: u32) -> Option<(HWND, String)> {
+    let out = run_helper(pid, Action::Tab).ok()?;
+    let (window, title) = out.split_once('\n')?;
+    let window = HWND(window.trim().parse::<isize>().ok()? as _);
+    (!window.0.is_null()).then(|| (window, title.to_owned()))
+}
+
+fn class_of(window: HWND) -> String {
+    use windows::Win32::UI::WindowsAndMessaging::GetClassNameW;
+    let mut class = [0u16; 128];
+    let len = unsafe { GetClassNameW(window, &mut class) }.max(0) as usize;
+    String::from_utf16_lossy(&class[..len])
+}
+
+/// Brings forward the window showing the console of process `pid`. A
+/// Windows Terminal window comes forward on whichever tab was selected, so
+/// the console's own tab is selected first; when it can't be told (a tab
+/// renamed by hand, or a pane beside others in its tab), the window still
+/// comes forward on the tab it shows.
+pub fn focus(pid: u32) -> bool {
+    let Some((window, title)) = window_and_title(pid) else {
+        return false;
+    };
+    if class_of(window) == TERMINAL_CLASS {
+        let _ = select_console_tab(pid, window, &title);
+    }
+    raise(window.0 as isize)
+}
+
+/// Selects the tab of Windows Terminal window `window` that shows the
+/// console of process `pid`, titled `title`. A tab is named after its
+/// console's title, which other consoles can share and a renamed tab doesn't
+/// follow, so the console is named with a mark for a moment (ConPTY passes it
+/// on to the tab) and the one tab bearing it is selected. The console gets
+/// its title back unless something has named it since. A window of one tab
+/// has nothing to switch.
+fn select_console_tab(pid: u32, window: HWND, title: &str) -> bool {
+    let Ok(_apartment) = crate::com::Apartment::mta() else {
+        return false;
+    };
+    let Some(tabs) = (unsafe { TerminalTabs::of(window) }) else {
+        return false;
+    };
+    if tabs.read().is_none_or(|tabs| tabs.len() < 2) {
+        return false;
+    }
+    let _one_mark = TAB_MARK.lock().unwrap_or_else(|e| e.into_inner());
+    let mark = super::warp::mark();
+    let old = run_helper(
+        pid,
+        Action::Title {
+            title: mark.clone(),
+        },
+    );
+    let mut selected = false;
+    if old.is_ok() {
+        let deadline = Instant::now() + Duration::from_millis(800);
+        loop {
+            selected = tabs.select(&mark);
+            if selected || Instant::now() > deadline {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    // A helper that timed out may have named the console all the same.
+    let title = old.unwrap_or_else(|_| title.to_owned());
+    let _ = run_helper(pid, Action::Restore { title, mark });
+    selected
+}
+
+/// One mark in a console's title at a time: a second one would save the
+/// first as the title to give back, and the mark would stay.
+static TAB_MARK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// The tabs of a Windows Terminal window, as (name, selected), read through
 /// UI Automation.
 fn terminal_tabs(window: HWND) -> Option<Vec<(String, bool)>> {
-    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
-    use windows::Win32::UI::Accessibility::{
-        CUIAutomation8, IUIAutomation, IUIAutomationSelectionItemPattern, TreeScope_Descendants,
-        UIA_ControlTypePropertyId, UIA_SelectionItemPatternId, UIA_TabItemControlTypeId,
-    };
     let _apartment = crate::com::Apartment::mta().ok()?;
-    unsafe {
-        let automation: IUIAutomation =
-            CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER).ok()?;
-        let root = automation.ElementFromHandle(window).ok()?;
-        let condition = automation
-            .CreatePropertyCondition(
-                UIA_ControlTypePropertyId,
-                &UIA_TabItemControlTypeId.0.into(),
-            )
-            .ok()?;
-        let found = root.FindAll(TreeScope_Descendants, &condition).ok()?;
-        let mut tabs = Vec::new();
-        for index in 0..found.Length().ok()? {
-            let tab = found.GetElement(index).ok()?;
-            let name = tab.CurrentName().map(|n| n.to_string()).unwrap_or_default();
-            let selected = tab
-                .GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(
+    let tabs = unsafe { TerminalTabs::of(window)? }.read()?;
+    Some(tabs.into_iter().map(|(_, n, s)| (n, s)).collect())
+}
+
+/// A Windows Terminal tab through UI Automation: its element, its name and
+/// whether it is selected.
+type Tab = (
+    windows::Win32::UI::Accessibility::IUIAutomationElement,
+    String,
+    bool,
+);
+
+/// A Windows Terminal window's tabs through UI Automation, read as often as
+/// needed.
+struct TerminalTabs {
+    root: windows::Win32::UI::Accessibility::IUIAutomationElement,
+    condition: windows::Win32::UI::Accessibility::IUIAutomationCondition,
+}
+
+impl TerminalTabs {
+    /// The caller is in a COM apartment, and drops this before leaving it.
+    unsafe fn of(window: HWND) -> Option<Self> {
+        use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+        use windows::Win32::UI::Accessibility::{
+            CUIAutomation8, IUIAutomation, UIA_ControlTypePropertyId, UIA_TabItemControlTypeId,
+        };
+        unsafe {
+            let automation: IUIAutomation =
+                CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER).ok()?;
+            let root = automation.ElementFromHandle(window).ok()?;
+            let condition = automation
+                .CreatePropertyCondition(
+                    UIA_ControlTypePropertyId,
+                    &UIA_TabItemControlTypeId.0.into(),
+                )
+                .ok()?;
+            Some(Self { root, condition })
+        }
+    }
+
+    fn read(&self) -> Option<Vec<Tab>> {
+        use windows::Win32::UI::Accessibility::{
+            IUIAutomationSelectionItemPattern, TreeScope_Descendants, UIA_SelectionItemPatternId,
+        };
+        unsafe {
+            let found = self
+                .root
+                .FindAll(TreeScope_Descendants, &self.condition)
+                .ok()?;
+            let mut tabs = Vec::new();
+            for index in 0..found.Length().ok()? {
+                let tab = found.GetElement(index).ok()?;
+                let name = tab.CurrentName().map(|n| n.to_string()).unwrap_or_default();
+                let selected = tab
+                    .GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(
+                        UIA_SelectionItemPatternId,
+                    )
+                    .and_then(|pattern| pattern.CurrentIsSelected())
+                    .is_ok_and(|selected| selected.as_bool());
+                tabs.push((tab, name, selected));
+            }
+            Some(tabs)
+        }
+    }
+
+    /// Selects the one tab named `title`; false when no tab or several are.
+    fn select(&self, title: &str) -> bool {
+        use windows::Win32::UI::Accessibility::{
+            IUIAutomationSelectionItemPattern, UIA_SelectionItemPatternId,
+        };
+        let Some(tabs) = self.read() else {
+            return false;
+        };
+        let names: Vec<(String, bool)> = tabs.iter().map(|(_, n, s)| (n.clone(), *s)).collect();
+        let Some((tab, _, selected)) = super::only_tab(&names, title).map(|i| &tabs[i]) else {
+            return false;
+        };
+        *selected
+            || unsafe {
+                tab.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(
                     UIA_SelectionItemPatternId,
                 )
-                .and_then(|pattern| pattern.CurrentIsSelected())
-                .is_ok_and(|selected| selected.as_bool());
-            tabs.push((name, selected));
-        }
-        Some(tabs)
+                .and_then(|pattern| pattern.Select())
+                .is_ok()
+            }
     }
 }
 
