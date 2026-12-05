@@ -612,6 +612,8 @@ fn machine_id() -> Option<String> {
 
 /// An empty file, or systemd's `uninitialized` placeholder in an image not
 /// yet booted, names no computer: the next file is asked, then a random id.
+// `/etc/machine-id` is read on Linux only.
+#[cfg(any(target_os = "linux", test))]
 pub fn usable_machine_id(raw: &str) -> Option<String> {
     let id = raw.trim();
     (!id.is_empty() && !id.eq_ignore_ascii_case("uninitialized")).then(|| id.to_string())

@@ -743,7 +743,7 @@ impl Service {
         .iter()
         .map(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok())
         .collect();
-        if inner.cline.is_empty() && stamp == inner.cline_stamp && inner.ticks % 3 != 0 {
+        if inner.cline.is_empty() && stamp == inner.cline_stamp && !inner.ticks.is_multiple_of(3) {
             return;
         }
         inner.cline_stamp = stamp;
@@ -762,7 +762,7 @@ impl Service {
         let new = on_hub.iter().any(|id| !shown.contains_key(id));
         if let Some(hub) = hub
             && !on_hub.is_empty()
-            && (new || inner.ticks % 3 == 0)
+            && (new || inner.ticks.is_multiple_of(3))
             && !inner
                 .cline_asking
                 .swap(true, std::sync::atomic::Ordering::SeqCst)

@@ -6737,7 +6737,7 @@ pub mod installer {
             }
             Provider::Zcode => {
                 let before = zcode_enabled_before(&path);
-                claude::update(&path, |s| zcode_removing(s, app, before.clone())).map_err(failure)
+                claude::update(&path, |s| zcode_removing(s, app, before)).map_err(failure)
             }
             Provider::Hermes => {
                 let marker = claude::marker(app);

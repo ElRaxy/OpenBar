@@ -301,6 +301,8 @@ fn split_command_line(line: &str) -> Vec<String> {
 }
 
 /// The peers of unix sockets from `ss -xn`: (local inode, peer inode).
+// `ss` exists on Linux only.
+#[cfg(any(target_os = "linux", test))]
 pub fn socket_peers(listed: &str) -> Vec<(u64, u64)> {
     listed
         .lines()
@@ -319,6 +321,8 @@ pub fn socket_peers(listed: &str) -> Vec<(u64, u64)> {
 
 /// The clients among `candidates` (pid, its socket inodes) whose socket's
 /// peer is one of the server's sockets.
+// Used with `socket_peers`, on Linux only.
+#[cfg(any(target_os = "linux", test))]
 pub fn clients_by_socket(
     server_sockets: &[u64],
     candidates: &[(u32, Vec<u64>)],

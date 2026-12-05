@@ -861,6 +861,8 @@ pub enum Shown {
 
 impl Shown {
     /// Something the person may want to fix.
+    // Only `summary` reads it.
+    #[cfg(test)]
     pub fn needs_attention(self) -> bool {
         match self {
             Shown::Outdated | Shown::ChangedByHand | Shown::Missing | Shown::Unreadable => true,
@@ -1292,6 +1294,8 @@ pub fn display_name(provider: Provider) -> &'static str {
 }
 
 /// How many files work, and how many want a look, for Settings › Sessions.
+// Nothing in Settings shows this count yet; the tests keep it honest.
+#[cfg(test)]
 pub fn summary(targets: &[Target]) -> (usize, usize) {
     (
         targets

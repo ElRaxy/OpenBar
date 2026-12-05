@@ -403,7 +403,7 @@ fn watches_a_session() {
     let screen = RefCell::new(prompt_screen());
     let reads = Cell::new(0);
     let policy = ContentPolicy { previews: true };
-    let mut scan = |watcher: &mut Watcher, now: Time| {
+    let scan = |watcher: &mut Watcher, now: Time| {
         size.set(size.get() + 1);
         watcher.scan(
             std::slice::from_ref(&process),
