@@ -93,7 +93,7 @@ export function SessionQuiet({
         ))}
         <SubRow title={S.quietAddFolder}>
           <input
-            className="ag-st-input st-remote-input"
+            className="ag-st-input st-folder-input"
             type="text"
             value={draft}
             placeholder={S.quietFolderPlaceholder}
