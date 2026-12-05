@@ -37,6 +37,7 @@ jobs:
     outputs:
       mac: ${{ github.event_name != 'pull_request' || steps.filter.outputs.mac == 'true' }}
       windows: ${{ github.event_name != 'pull_request' || steps.filter.outputs.windows == 'true' }}
+      rust: ${{ github.event_name != 'pull_request' || steps.filter.outputs.rust == 'true' }}
       jetbrains: ${{ github.event_name != 'pull_request' || steps.filter.outputs.jetbrains == 'true' }}
       workflows: ${{ github.event_name != 'pull_request' || steps.filter.outputs.workflows == 'true' }}
       sessions: ${{ github.event_name != 'pull_request' || steps.filter.outputs.sessions == 'true' }}
@@ -67,6 +68,22 @@ jobs:
               - 'Resources/agent-prices.json'
               - 'Resources/Images/**'
               # The JetBrains bridge plugin travels inside the Windows and Linux apps.
+              - 'Tools/JetBrainsBridge/**'
+              - '.github/workflows/pr.yml'
+            # The Rust jobs: a change to the React UI alone doesn't rebuild
+            # Rust on two runners. Rust reads one UI file, the native names.
+            rust:
+              - 'windows/src-tauri/**'
+              - 'windows/src/i18n/native.json'
+              - 'windows/tools/**'
+              # Files from the Mac side that the Rust code embeds or tests
+              # against: agents' plugins, sounds, prices, the remote script.
+              - 'Sources/Openbar/Services/ClaudeSessions/Agent*.swift'
+              - 'Resources/SessionSounds/**'
+              - 'Resources/agent-prices.json'
+              - 'Resources/remote-agent.sh'
+              - 'Resources/Images/**'
+              - 'Tests/Fixtures/diagnostics-redaction.json'
               - 'Tools/JetBrainsBridge/**'
               - '.github/workflows/pr.yml'
             jetbrains:
@@ -143,7 +160,7 @@ jobs:
   windows-rust:
     name: Windows Rust (fmt, clippy, tests)
     needs: changes
-    if: needs.changes.outputs.windows == 'true'
+    if: needs.changes.outputs.rust == 'true'
     runs-on: windows-latest
     timeout-minutes: 20
     defaults:
@@ -192,7 +209,7 @@ jobs:
   linux-rust:
     name: Linux Rust (clippy, tests)
     needs: changes
-    if: needs.changes.outputs.windows == 'true'
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     defaults:
