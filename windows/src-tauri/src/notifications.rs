@@ -175,9 +175,11 @@ mod imp {
 
     use super::{Access, Item, Shared};
 
-    /// Generic fullscreen/busy can include the island's own overlay. Its
-    /// fullscreen preference controls visibility; explicit quiet/presentation
-    /// and inactive-session states still suppress interrupting banners.
+    /// Generic fullscreen/busy (another app in full screen) leaves banners to
+    /// the island's fullscreen preference, which controls its visibility; the
+    /// island itself is marked `NonRudeHWND` and never makes the shell busy.
+    /// Explicit quiet/presentation and inactive-session states still suppress
+    /// interrupting banners.
     pub(super) fn may_interrupt(state: Option<QUERY_USER_NOTIFICATION_STATE>) -> bool {
         matches!(
             state,

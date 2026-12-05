@@ -5,8 +5,9 @@
 //! presentation) and brings it back after (spec 01-shell §6.2). The island
 //! window registers with the shell as an app bar that reserves no space:
 //! shell messages only trigger a fresh check of the foreground window.
-//! The island's own transparent canvas also spans the monitor, so a shell
-//! notification by itself is never evidence of an external fullscreen app.
+//! The island's own transparent canvas also spans the monitor. It is marked
+//! `NonRudeHWND` (island.rs) so the shell doesn't count it as a fullscreen
+//! app, but a shell notification by itself is still never evidence of one.
 
 use tauri::{AppHandle, Runtime};
 
