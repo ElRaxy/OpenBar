@@ -73,8 +73,8 @@ Builds should finish without warnings.
 ### Checks on pull requests
 
 Every pull request runs [PR checks](.github/workflows/pr.yml) for the parts it
-changes, each job capped at twenty-five minutes, and **CI ok** sums them up as the
-one check to require before merging into `main`. Pull requests start from the Rust
+changes, no job allowed more than twenty-five minutes, and **CI ok** sums them up
+as the one check to require before merging into `main`. Pull requests start from the Rust
 cache `main` saves and don't save their own. Run the same checks before you push:
 
 - Mac: `./build.sh --test`

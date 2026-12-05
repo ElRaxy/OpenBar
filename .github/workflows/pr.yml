@@ -1,6 +1,6 @@
 name: PR checks
 
-# The checks a pull request has to pass, kept under a quarter of an hour.
+# The checks a pull request has to pass, each job within twenty-five minutes.
 # Each part runs only when the pull request touches it, and `CI ok` is the one
 # check for the main ruleset to require: it fails when any job failed or was
 # cancelled and passes when the rest succeeded or had nothing to check.
@@ -54,6 +54,13 @@ jobs:
               - 'build.sh'
               - 'Package.swift'
               - 'CHANGELOG.md'
+              # Shared with the Windows and Linux app; the Mac tests read them too.
+              - 'windows/src-tauri/src/sessions/safe_command_cases.json'
+              - 'windows/src-tauri/src/sessions/risk_cases.json'
+              - 'windows/src-tauri/src/sessions/recent_cases/**'
+              - 'windows/src-tauri/src/sessions/teams.rs'
+              - 'windows/src-tauri/src/usage_stats/tests.rs'
+              - 'windows/src-tauri/src/discord_reply.rs'
               - '.github/workflows/pr.yml'
             windows:
               - 'windows/**'
@@ -248,6 +255,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+
+      # The runner's Swift can be older than a developer's; a failure that
+      # only shows here starts with this line.
+      - name: Swift version
+        run: swiftc --version
 
       - name: Unit tests
         run: ./build.sh --test
