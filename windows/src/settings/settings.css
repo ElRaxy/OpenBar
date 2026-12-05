@@ -31,6 +31,7 @@
   --st-warn: #fce100;
   --st-off: rgba(255, 255, 255, 0.45);
   --st-radius: 6px;
+  --st-subrow-inset: 50px;
   --st-ease: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -380,12 +381,20 @@ select {
   background: var(--st-card);
 }
 
+.st-expander-body[data-section="sessions"] {
+  --st-subrow-inset: 16px;
+}
+
+.st-expander-body[data-section="sessions"] :is(.st-note, .st-account-row) {
+  padding-inline-start: var(--st-subrow-inset);
+}
+
 .st-subrow {
   display: flex;
   align-items: center;
   gap: 16px;
   min-height: 56px;
-  padding: 10px 16px 10px 50px;
+  padding: 10px 16px 10px var(--st-subrow-inset);
 }
 
 .st-subrow + .st-subrow {
@@ -794,6 +803,9 @@ select {
 /* MARK: Narrow windows */
 
 @media (max-width: 760px) {
+  :root {
+    --st-subrow-inset: 16px;
+  }
   .st-app {
     grid-template-columns: 64px minmax(0, 1fr);
   }
@@ -826,9 +838,6 @@ select {
   }
   .st-card:not(:has(.st-card-icon)) > .st-card-control {
     margin-left: 0;
-  }
-  .st-subrow {
-    padding-left: 16px;
   }
   .st-subrow > .st-card-text {
     flex: 1 1 100%;
@@ -1693,12 +1702,28 @@ select {
 .st-session-sounds {
   min-width: 0;
 }
+.st-session-sounds > .st-group-title,
+.st-session-sounds > .st-card-caption {
+  margin-inline: var(--st-subrow-inset) 16px;
+}
+.st-session-sounds > .st-group-title {
+  margin-block: 12px 4px;
+}
+.st-session-sounds > .st-card-caption {
+  margin-block: 0 10px;
+}
+.st-session-sounds .st-subrow {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
 .st-session-sounds .st-card-control {
+  max-width: 100%;
   flex-wrap: wrap;
   gap: 8px;
 }
 .st-session-sounds .st-card-text {
-  min-width: 120px;
+  min-width: min(120px, 100%);
+  overflow-wrap: anywhere;
 }
 .st-sound-preview {
   flex: 0 0 auto;
@@ -1712,7 +1737,7 @@ select {
   color: var(--st-warn);
 }
 .st-confirm {
-  margin: 4px 0 8px;
+  margin: 4px 16px 8px var(--st-subrow-inset);
   padding: 10px 12px;
   border-radius: 6px;
   border: 1px solid color-mix(in srgb, var(--st-warn) 45%, transparent);
@@ -1723,6 +1748,7 @@ select {
 }
 .st-confirm-buttons {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
 }
@@ -1921,15 +1947,23 @@ select {
 /* #281: what the queue's Allow all let through, grouped by click. */
 .st-batch-log {
   min-width: 0;
-  margin-top: 8px;
+  margin: 12px 16px 10px var(--st-subrow-inset);
 }
 .st-batch-log-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
-  gap: 16px;
+  gap: 8px 16px;
+}
+.st-batch-log-head > div {
+  flex: 1 1 240px;
+  min-width: 0;
 }
 .st-batch-log-head .st-group-title {
   margin: 0;
+}
+.st-batch-log-head .st-card-caption {
+  margin: 4px 0 0;
 }
 .st-batch-log-empty {
   margin: 8px 0 0;
@@ -2045,6 +2079,15 @@ select {
 }
 
 /* Muted and hidden folders, and quiet hours (#310). */
+.st-session-sounds .st-card-control:has(> .st-folder-input) {
+  flex: 1 1 250px;
+  max-width: min(340px, 100%);
+}
+.st-session-sounds .st-folder-input {
+  flex: 1 1 125px;
+  min-width: 0;
+  max-width: 100%;
+}
 .st-quiet-days {
   display: flex;
   flex-wrap: wrap;

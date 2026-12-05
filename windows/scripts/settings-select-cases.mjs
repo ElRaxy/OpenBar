@@ -116,3 +116,48 @@ export async function checkSettingsSelect({ send, evaluate, base }) {
     "Settings menus passed: preview and row choices, persistence, keyboard, typeahead, outside click, viewport fit, light theme, animated exit and Behavior selector. Screenshot: build/settings-select.png",
   );
 }
+
+export async function checkSessionSettingsSpacing({ send, evaluate, base }) {
+  await send("Page.navigate", { url: `${base}settings.html#content` });
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if (await evaluate(`!!document.querySelector('.st-batch-log-head button')`)) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  await evaluate(`document.querySelector('.st-batch-log-head button').click()`);
+  const frames = () => evaluate(`(async () => {for(let i=0;i<4;i++) await new Promise(requestAnimationFrame)})()`);
+  await mkdir(resolve("../build"), { recursive: true });
+  for (const width of [720, 780, 860]) {
+    await send("Emulation.setDeviceMetricsOverride", { width, height: 760, deviceScaleFactor: 1, mobile: false });
+    await frames();
+    const layout = await evaluate(`(() => {
+      const input = document.querySelector('.st-folder-input');
+      const row = input.closest('.st-subrow');
+      const body = row.closest('.st-expander-body');
+      const panel = body.getBoundingClientRect();
+      const title = row.querySelector('.st-card-title').getBoundingClientRect();
+      const text = body.querySelectorAll(
+        '.st-session-sounds > .st-group-title, .st-session-sounds > .st-card-caption, ' +
+        '.st-batch-log .st-group-title, .st-batch-log .st-card-caption, .st-batch-log-empty'
+      );
+      const fits = rect => rect.left - panel.left >= 16 && panel.right - rect.right >= 16;
+      return {
+        textAligned: text.length > 10 && [...text].every(item => {
+          const rect = item.getBoundingClientRect();
+          const left = rect.left - panel.left;
+          const right = panel.right - rect.right;
+          return fits(rect) && Math.abs(left - right) < 1 && Math.abs(rect.left - title.left) < 1;
+        }),
+        formFits: title.height <= 40 && [input, row.querySelector('button')].every(item => fits(item.getBoundingClientRect())),
+      };
+    })()`);
+    assert(layout.textAligned, `Sessions headings and descriptions have uneven padding at ${width}px`);
+    assert(layout.formFits, `Add folder controls escape the panel padding at ${width}px`);
+    if (width === 780) {
+      await evaluate(`document.querySelector('.st-folder-input').scrollIntoView({ block: 'center' })`);
+      await frames();
+      const screenshot = await send("Page.captureScreenshot", { format: "png" });
+      await writeFile(resolve("../build/settings-sessions-spacing.png"), Buffer.from(screenshot.data, "base64"));
+    }
+  }
+  console.log("Sessions panel spacing passed. Screenshot: build/settings-sessions-spacing.png");
+}

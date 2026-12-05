@@ -8,7 +8,7 @@ import { mkdtemp, readFile, rm, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve, join, dirname, basename } from "node:path";
 import { createServer } from "vite";
-import { checkSettingsSelect } from "./settings-select-cases.mjs";
+import { checkSessionSettingsSpacing, checkSettingsSelect } from "./settings-select-cases.mjs";
 import { checkIslandPosition } from "./island-position-cases.mjs";
 import { checkQuickAccessEditor } from "./quick-access-cases.mjs";
 import { checkActivityPicker } from "./activity-picker-cases.mjs";
@@ -191,6 +191,8 @@ try {
     await checkQuickAccessEditor({ send, evaluate, base: server.resolvedUrls.local[0] });
   } else if (process.argv.includes("--position")) {
     await checkIslandPosition({ send, evaluate, base: server.resolvedUrls.local[0] });
+  } else if (process.argv.includes("--settings-spacing")) {
+    await checkSessionSettingsSpacing({ send, evaluate, base: server.resolvedUrls.local[0] });
   } else if (process.argv.includes("--settings")) {
     await checkSettingsSelect({ send, evaluate, base: server.resolvedUrls.local[0] });
   } else {
