@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [3.13.0] - 2026-12-05
+
+Windows 1.10.0 and Linux 1.8.0 ship the same changes.
+
 ### Added
 
 - Trae joins the Sessions list on Mac, Windows and Linux: the TRAE IDE (its editor panel, SOLO and its Agent window, which run one agent) and TRAE CLI (`traecli`), each with its own switch and pixel figure, Trae's mark and color, and the mark joins the closed island's stack (#317). The IDE's hooks go into `~/.trae/hooks.json` next to yours (`~/.trae-cn` can be added on the Hooks page), and Trae runs them once you turn on Settings › Hooks › Global in Trae; it asks in its own window, so the row says "Answer this one in Trae" and Open brings Trae forward. TRAE CLI's go into `~/.trae/cli/hooks.json`, and the Hooks page says so until you trust them in TRAE CLI. Allow and Deny answer its requests from the island, which holds them until you answer or press Open; its questions and plans are answered in its terminal, replies are typed into it, and New session can start it with a first prompt.
@@ -23,6 +27,10 @@ All notable changes to this project are documented here. The format follows
 - A Read, Write or Edit of a file whose path was longer than 80 characters showed the end of the shortened path ("pl…") instead of the file's name, for every agent, on Mac, Windows and Linux.
 - The Mac app could freeze, with the island no longer answering clicks, when a session's last reply had a code block, quote, table or rule in it. The last reply's six-line preview in a session's details now shows them without their boxes; the conversation keeps them.
 - Windows: Open on a session in Windows Terminal brought its window forward but left another tab in front. It now switches to the session's own tab, in whichever window holds it, also when two tabs have the same title.
+- Mac: with the island on the left or right screen edge, opening a page from one of the floating round buttons no longer draws the buttons twice or makes them jump away and spring back while the island resizes, and their black drops no longer show as empty circles beside them (#390).
+- Windows and Linux: in a capsule on the left or right edge, Discord's microphone, headphone and status marks stack one above the other and fit inside it, and the capsule keeps its size when you mute or deafen (#391).
+- Windows: the Settings window shows Openbar's icon on the taskbar again (#379).
+- Windows and Linux: Settings › Sessions lines its headings, descriptions and rows up with the same margins on both sides, and the folder path and Add folder stay inside the panel when the window is narrow (#403).
 
 ## [3.12.0] - 2026-12-03
 
