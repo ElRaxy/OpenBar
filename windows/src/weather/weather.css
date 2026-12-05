@@ -51,7 +51,15 @@
   scrollbar-width: thin;
   border: 1px solid #ffffff14;
   border-radius: 12px;
-  background: #ffffff09;
+  background: var(--n-card-fill);
+  transition:
+    background-color var(--n-card-hover-motion),
+    border-color var(--n-card-hover-motion);
+}
+
+.weather-hours:hover {
+  background-color: var(--n-card-hover);
+  border-color: var(--n-card-hover-stroke);
 }
 .weather-hours.is-taskbar {
   grid-auto-columns: minmax(0, 1fr);
@@ -77,7 +85,15 @@
   margin: 0;
   border: 1px solid #ffffff14;
   border-radius: 12px;
-  background: #ffffff09;
+  background: var(--n-card-fill);
+  transition:
+    background-color var(--n-card-hover-motion),
+    border-color var(--n-card-hover-motion);
+}
+
+.weather-days:hover {
+  background-color: var(--n-card-hover);
+  border-color: var(--n-card-hover-stroke);
 }
 .weather-days li {
   display: grid;

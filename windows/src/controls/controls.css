@@ -302,10 +302,10 @@
   width: 100%;
   height: 100%;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.075);
+  background: var(--n-card-fill);
   color: rgba(255, 255, 255, 0.85);
   transition:
-    background-color 0.24s cubic-bezier(0.4, 0, 0.2, 1),
+    background-color var(--n-card-hover-motion),
     color 0.24s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
@@ -316,7 +316,7 @@
 
 .ct-tile:hover .ct-tile-circle,
 .ct-tile:focus-visible .ct-tile-circle {
-  background: rgba(255, 255, 255, 0.13);
+  background: var(--n-card-hover);
   color: #fff;
 }
 

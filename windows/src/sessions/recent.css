@@ -30,7 +30,7 @@
   height: 28px;
   padding: 0 6px 0 10px;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--n-card-fill);
   color: rgba(255, 255, 255, 0.42);
   transition:
     background-color 0.15s,
@@ -38,7 +38,7 @@
 }
 
 .r-search:focus-within {
-  background: rgba(255, 255, 255, 0.09);
+  background: var(--n-card-hover);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
   color: rgba(255, 255, 255, 0.7);
 }
@@ -74,16 +74,25 @@
   display: flex;
   flex-direction: column;
   border-radius: 14px;
-  transition: background-color 0.2s;
+  transition: background-color var(--n-card-hover-motion);
+}
+
+.r-card.is-open:hover {
+  background-color: var(--n-card-hover);
 }
 
 .r-card.is-open {
-  background: rgba(255, 255, 255, 0.085);
+  background: var(--n-card-fill);
 }
 
 .r-row {
   height: 44px;
-  background: rgba(255, 255, 255, 0.045);
+  background: var(--n-card-fill);
+  transition: background-color var(--n-card-hover-motion);
+}
+
+.r-row:hover {
+  background-color: var(--n-card-hover);
 }
 
 .r-card.is-open .r-row,
@@ -383,7 +392,7 @@
   border-radius: 16px;
   background:
     radial-gradient(120% 160% at 0% 0%, color-mix(in srgb, var(--r-tint) 16%, transparent), transparent 55%),
-    rgba(255, 255, 255, 0.075);
+    var(--n-card-fill);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
 }
 

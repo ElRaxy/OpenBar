@@ -1,0 +1,15 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
+:root {
+  --n-card-fill: #070707;
+  --n-card-hover: #0c0c0c;
+  --n-card-selected: #151515;
+  --n-card-hover-stroke: rgba(255, 255, 255, 0.17);
+  --n-card-hover-motion: 200ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --n-card-hover-motion: 0s;
+  }
+}

@@ -167,18 +167,18 @@
   flex: none;
   height: 22px;
   border-radius: 11px;
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--n-card-fill);
   color: rgba(255, 255, 255, 0.6);
   touch-action: none;
-  transition: background-color 0.15s ease-out;
+  transition: background-color var(--n-card-hover-motion);
 }
 
 .sp-tab:hover {
-  background: rgba(255, 255, 255, 0.09);
+  background: var(--n-card-hover);
 }
 
 .sp-tab.is-selected {
-  background: rgba(255, 255, 255, 0.14);
+  background: var(--n-card-selected);
   color: #fff;
 }
 

@@ -102,7 +102,7 @@
   max-width: 300px;
   padding: 4px;
   border-radius: 10px;
-  background: rgba(30, 30, 32, 0.98);
+  background: var(--n-card-fill);
   border: 0.5px solid rgba(255, 255, 255, 0.14);
   box-shadow:
     0 0 0 1px rgba(0, 0, 0, 0.6),
@@ -234,11 +234,16 @@
 /* Surface */
 
 .u-surface {
-  background: rgba(255, 255, 255, 0.065);
+  background: var(--n-card-fill);
+  transition: background-color var(--n-card-hover-motion);
+}
+
+.u-surface:not(.is-selected):hover {
+  background-color: var(--n-card-hover);
 }
 
 .u-surface.is-selected {
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--n-card-selected);
 }
 
 /* Switch */

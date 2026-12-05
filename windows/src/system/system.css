@@ -21,7 +21,7 @@
   height: 72px;
   padding: 0 12px;
   border-radius: 18px;
-  background: rgba(255, 255, 255, 0.065);
+  background: var(--n-card-fill);
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -31,26 +31,12 @@
   color: #fff;
   transition:
     transform 0.32s cubic-bezier(0.3, 1.3, 0.5, 1),
-    opacity 0.15s;
-}
-
-.sy-card::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: #fff;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.15s;
+    opacity 0.15s,
+    background-color var(--n-card-hover-motion);
 }
 
 .sy-card:hover {
-  transform: scale(1.022);
-}
-
-.sy-card:hover::after {
-  opacity: 0.09;
+  background-color: var(--n-card-hover);
 }
 
 .sy-card:active {
@@ -195,7 +181,12 @@
   flex: none;
   padding: 12px;
   border-radius: 18px;
-  background: rgba(255, 255, 255, 0.065);
+  background: var(--n-card-fill);
+  transition: background-color var(--n-card-hover-motion);
+}
+
+.sy-panel:hover {
+  background-color: var(--n-card-hover);
 }
 
 .sy-summary {
