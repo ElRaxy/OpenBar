@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Check that the Windows and Linux app's tests catch the session mistakes
+that matter most.
+
+Each mutation puts one such mistake into the Rust sources: an answer from the
+island that tells the agent the opposite, a hooks installer that loses the
+person's own settings, a socket that lets another user in. The named test must
+then fail; a build error or a different failure doesn't count. Every file is
+put back afterwards, also when the run stops halfway.
+
+Run from anywhere, with the frontend built (`bun run build` in windows/):
+
+    python3 windows/tools/mutation_checks.py
+
+The Linux-only check is skipped on other systems. Tests/mutation_checks.py
+--sessions is the same set for the Mac app.
+"""
+from pathlib import Path
+import subprocess
+import sys
+
+CRATE = Path(__file__).resolve().parents[1] / "src-tauri"
+
+# (what goes wrong, file, text, replacement, the test that must fail, Linux only)
+MUTATIONS = [
+    ("Deny from the island tells Claude Code to go ahead", "src/sessions/hook_message.rs",
+     '            json!({"behavior": "deny", "message": message})',
+     '            json!({"behavior": "allow", "message": message})',
+     "sessions::hook_message::tests::messages", False),
+    ("Install Hooks replaces the person's own hooks", "src/hooks/installer.rs",
+     "        let mut list = groups(hooks, event);",
+     "        let mut list: Vec<Value> = Vec::new();",
+     "hooks::installer::tests::installs_every_event_beside_the_persons_own_hooks", False),
+    ("Remove Hooks takes the person's own hooks too", "src/hooks/installer.rs",
+     "                            .is_some_and(|c| c.contains(marker))",
+     "                            .is_some()",
+     "hooks::installer::tests::removing_takes_only_this_apps_entries_and_empty_groups", False),
+    ("a settings file that isn't JSON is written over", "src/hooks/installer.rs",
+     "        _ => Err(Failure::Unreadable),\n    }\n}\n\n/// Keys sorted",
+     "        _ => Ok(json!({})),\n    }\n}\n\n/// Keys sorted",
+     "hooks::installer::tests::a_broken_file_is_left_alone", False),
+    ("a safe command chained to another runs unasked", "src/sessions/safe_commands.rs",
+     "    if script.contains(JOINERS) {\n        return false;\n    }\n", "",
+     "sessions::safe_commands::tests::shared_cases", False),
+    ("sudo reads as a safe command", "src/sessions/risk.rs",
+     '    "sudo",\n', "",
+     "sessions::risk::tests::shared_cases", False),
+    ("the hook socket lets in another user's process", "src/linux/hooks.rs",
+     "    peer.is_none_or(|uid| uid == own)", "    peer.is_none_or(|_| true)",
+     "linux::hooks::tests::only_this_users_hooks_are_let_in", True),
+]
+
+
+def test(name=None):
+    command = ["cargo", "test", "--locked", "--lib", "--quiet"]
+    if name:
+        command += ["--", "--exact", name]
+    run = subprocess.run(command, cwd=CRATE, capture_output=True, text=True)
+    return run.returncode, run.stdout + run.stderr
+
+
+def main():
+    selected = [m for m in MUTATIONS if not m[5] or sys.platform.startswith("linux")]
+    for name, relative, before, after, _, _ in selected:
+        if (CRATE / relative).read_text().count(before) != 1:
+            sys.exit(f"Mutation fixture needs updating: {name}")
+    print("Checking the unmodified baseline…", flush=True)
+    status, output = test()
+    if status != 0:
+        sys.exit("Baseline failed:\n" + output[-12000:])
+    for name, relative, before, after, expected, _ in selected:
+        path = CRATE / relative
+        original = path.read_text()
+        print(f"Checking: {name}…", flush=True)
+        try:
+            path.write_text(original.replace(before, after))
+            status, output = test(expected)
+        finally:
+            path.write_text(original)
+        if "error: could not compile" in output:
+            sys.exit(f"Mutation doesn't build, so it proves nothing: {name}\n{output[-6000:]}")
+        if status == 0 or f"{expected}" not in output or "FAILED" not in output:
+            sys.exit(f"Not caught by {expected}: {name}\n{output[-6000:]}")
+        print(f"DETECTED: {name}", flush=True)
+    print(f"MUTATION CHECKS OK ({len(selected)} regressions detected)", flush=True)
+
+
+if __name__ == "__main__":
+    main()
