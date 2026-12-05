@@ -1,0 +1,49 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
+/* A scroll timeline is inactive when the content fits. On longer panels, keep
+   the AI Agents fade until the scrollbar reaches the end. */
+@supports (animation-timeline: scroll(self y)) {
+  .n-page :where(
+    .cal-agenda,
+    .cal-editor-fields,
+    .cal-month-scroll,
+    .cam-status,
+    .cb-list,
+    .cp-rail,
+    .dl-page,
+    .m-lyrics-scroll,
+    .m-source-list,
+    .mx-options,
+    .nt-access,
+    .nt-rail,
+    .rss-grid,
+    .s-background-screen,
+    .s-conversation.is-large,
+    .s-detail,
+    .s-details-sidebar,
+    .s-diff-scroll,
+    .s-full-command,
+    .s-list,
+    .s-new-folders,
+    .s-scroll,
+    .s-scroll.is-large > .s-card,
+    .sp-preview,
+    .sy-detail-body,
+    .tl-edit,
+    .tl-toggles-scroll,
+    .weather-page
+  ) {
+    animation: n-scroll-fade-end steps(1, jump-end) both;
+    animation-timeline: scroll(self y);
+  }
+
+  @keyframes n-scroll-fade-end {
+    from {
+      mask-image: linear-gradient(to top, transparent, #000 16px);
+    }
+
+    to {
+      mask-image: none;
+    }
+  }
+}

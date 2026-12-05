@@ -8,6 +8,7 @@ import "./pages";
 import { inTauri } from "../shared/bridge";
 import { ClawdPreview } from "../sessions/clawd/ClawdPreview";
 import "./island.css";
+import "./scroll-fade.css";
 import "../shared/controls.css";
 import "../shared/ui/ui.css";
 
