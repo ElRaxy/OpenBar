@@ -523,7 +523,11 @@ fn codex_hooks_in_a_second_home_and_its_review() {
     assert!(expected.keys().any(|k| k.ends_with(":stop:1:0")));
     let trust: String = expected
         .iter()
-        .map(|(k, v)| format!("[hooks.state.\"{k}\"]\ntrusted_hash = \"{v}\"\n"))
+        // A Windows path's backslashes are escaped in a TOML key, as Codex writes them.
+        .map(|(k, v)| {
+            let k = k.replace('\\', "\\\\");
+            format!("[hooks.state.\"{k}\"]\ntrusted_hash = \"{v}\"\n")
+        })
         .collect();
     box_.write("codex-2/config.toml", &trust);
     assert_eq!(

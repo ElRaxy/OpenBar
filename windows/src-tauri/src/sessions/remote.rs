@@ -1944,6 +1944,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&codex);
     }
 
+    // The script runs on the remote host's /bin/sh, which Windows lacks.
+    #[cfg(unix)]
     #[test]
     fn the_script_runs_under_sh() {
         let home = std::env::temp_dir().join(format!("openbar-remote-rs-{}", std::process::id()));
