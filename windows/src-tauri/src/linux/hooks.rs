@@ -67,6 +67,9 @@ mod tests {
             "another user's hook is turned away"
         );
         assert!(!is_owner(Some(0), 1000), "so is root's");
+        // The socket's 0600 mode is what keeps others out when the kernel
+        // doesn't name the caller.
+        assert!(is_owner(None, 1000));
     }
 
     #[test]

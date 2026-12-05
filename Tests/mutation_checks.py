@@ -1598,6 +1598,9 @@ def run(directory, arguments):
 
 
 def main():
+    unknown = [argument for argument in sys.argv[1:] if argument != "--sessions"]
+    if unknown:
+        sys.exit(f"Unknown argument {unknown[0]}; the only one is --sessions")
     with tempfile.TemporaryDirectory(prefix="vorss-mutation-") as temporary:
         directory = Path(temporary)
         # APFS clones keep the snapshot cheap and preserve timestamps so the

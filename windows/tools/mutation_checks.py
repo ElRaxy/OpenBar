@@ -17,6 +17,7 @@ The Linux-only check is skipped on other systems. Tests/mutation_checks.py
 --sessions is the same set for the Mac app.
 """
 from pathlib import Path
+import signal
 import subprocess
 import sys
 
@@ -56,14 +57,21 @@ def test(name=None):
     command = ["cargo", "test", "--locked", "--lib", "--quiet"]
     if name:
         command += ["--", "--exact", name]
-    run = subprocess.run(command, cwd=CRATE, capture_output=True, text=True)
+    try:
+        run = subprocess.run(command, cwd=CRATE, capture_output=True, text=True, timeout=900)
+    except subprocess.TimeoutExpired:
+        sys.exit(f"cargo test took over 15 minutes; this is not a detected regression ({name or 'baseline'})")
     return run.returncode, run.stdout + run.stderr
 
 
 def main():
+    # A job's timeout or a closed terminal ends the run like Ctrl-C does, so the
+    # `finally` below still puts the mutated file back.
+    for stop in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(stop, lambda number, frame: sys.exit(128 + number))
     selected = [m for m in MUTATIONS if not m[5] or sys.platform.startswith("linux")]
     for name, relative, before, after, _, _ in selected:
-        if (CRATE / relative).read_text().count(before) != 1:
+        if (CRATE / relative).read_bytes().decode().count(before) != 1:
             sys.exit(f"Mutation fixture needs updating: {name}")
     print("Checking the unmodified baseline…", flush=True)
     status, output = test()
@@ -71,13 +79,14 @@ def main():
         sys.exit("Baseline failed:\n" + output[-12000:])
     for name, relative, before, after, expected, _ in selected:
         path = CRATE / relative
-        original = path.read_text()
+        # Bytes, so a checkout's line endings come back exactly as they were.
+        original = path.read_bytes()
         print(f"Checking: {name}…", flush=True)
         try:
-            path.write_text(original.replace(before, after))
+            path.write_bytes(original.decode().replace(before, after).encode())
             status, output = test(expected)
         finally:
-            path.write_text(original)
+            path.write_bytes(original)
         if "error: could not compile" in output:
             sys.exit(f"Mutation doesn't build, so it proves nothing: {name}\n{output[-6000:]}")
         if status == 0 or f"{expected}" not in output or "FAILED" not in output:
