@@ -107,9 +107,13 @@ enum AiderAgentTests {
         }
         suite.expect(AgentAider.historyFile(arguments: ["aider"], cwd: "/work/app", environment: [:], home: home, read: config, exists: exists)
                      == "/Users/me/aider/history.md", "or a config file")
-        suite.expect(AgentAider.arguments([2, 0, 0, 0] + Array("/usr/bin/python3".utf8) + [0, 0, 0] + Array("python3".utf8) + [0]
-                                          + Array("/x/aider".utf8) + [0] + Array("HOME=/".utf8) + [0])
-                     == ["python3", "/x/aider"], "arguments from KERN_PROCARGS2, the environment left out")
+        var procargs: [UInt8] = [2, 0, 0, 0]
+        for (text, padding) in [("/usr/bin/python3", 3), ("python3", 1), ("/x/aider", 1), ("HOME=/", 1)] {
+            procargs += Array(text.utf8)
+            procargs += [UInt8](repeating: 0, count: padding)
+        }
+        suite.expect(AgentAider.arguments(procargs) == ["python3", "/x/aider"],
+                     "arguments from KERN_PROCARGS2, the environment left out")
         let running = AgentAider.Running(pid: 42, cwd: "/w", arguments: [], started: Date(timeIntervalSince1970: 100), tty: nil)
         suite.expect(running.id == "aider-42-100", "one id per process and start")
     }
