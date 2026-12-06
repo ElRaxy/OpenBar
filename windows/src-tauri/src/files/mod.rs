@@ -352,6 +352,27 @@ pub fn files_snapshot(files: tauri::State<'_, Files>) -> Snapshot {
 }
 
 #[tauri::command]
+pub fn files_create_folder<R: Runtime>(app: AppHandle<R>, title: String) -> bool {
+    change(&app, |shelf| (shelf.create_folder(&title), Vec::new()))
+}
+
+#[tauri::command]
+pub fn files_move_items<R: Runtime>(
+    app: AppHandle<R>,
+    ids: Vec<String>,
+    folder_id: Option<String>,
+) -> bool {
+    change(&app, |shelf| {
+        (shelf.move_items(&ids, folder_id.as_deref()), Vec::new())
+    })
+}
+
+#[tauri::command]
+pub fn files_dissolve_folder<R: Runtime>(app: AppHandle<R>, id: String) {
+    change(&app, |shelf| (shelf.dissolve_folder(&id), Vec::new()));
+}
+
+#[tauri::command]
 pub fn files_remove<R: Runtime>(app: AppHandle<R>, ids: Vec<String>) {
     let ids: HashSet<String> = ids.into_iter().collect();
     change(&app, |shelf| ((), shelf.remove(&ids)));
@@ -462,7 +483,7 @@ pub async fn files_drag_out<R: Runtime>(app: AppHandle<R>, ids: Vec<String>) -> 
                 texts.push(leaf.url.clone().unwrap_or_default());
                 dragged.push(leaf.id.clone());
             }
-            Kind::Batch => {}
+            Kind::Batch | Kind::Folder => {}
         }
     }
     if dragged.is_empty() {

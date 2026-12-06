@@ -689,6 +689,55 @@ enum ShelfFeatureTests {
                                        children: [shelfFile])]) { _ in false }
                    .isEmpty,
                "a shelf batch left empty is dropped")
+        let shelfFolder = ShelfPersistedItem(id: UUID(), kind: .folder, title: "  Project  ",
+                                             children: [shelfFile, shelfBatch], pinned: true)
+        let restoredFolder = ShelfPersistenceSupport.sanitized([shelfFolder]) { _ in true }
+        suite.expect(restoredFolder.count == 1
+                && restoredFolder.first?.kind == .folder
+                && restoredFolder.first?.title == "Project"
+                && restoredFolder.first?.pinned == true
+                && restoredFolder.first?.children == [shelfFile, shelfBatch],
+               "a shelf folder keeps its trimmed name, pin and items through restore")
+        suite.expect(ShelfPersistenceSupport.sanitized([shelfFolder]) { _ in false }.first?.children == [shelfText]
+                && ShelfPersistenceSupport.sanitized(
+                    [ShelfPersistedItem(id: shelfFolder.id, kind: .folder, title: "Empty", children: [])]) { _ in true }
+                    .first?.title == "Empty",
+               "a shelf folder stays when its items are gone, unlike a pile")
+        suite.expect(ShelfPersistenceSupport.sanitized(
+                   [ShelfPersistedItem(id: UUID(), kind: .folder, title: "   ", children: [shelfText]),
+                    ShelfPersistedItem(id: UUID(), kind: .batch, title: "batch",
+                                       children: [shelfText, ShelfPersistedItem(id: UUID(), kind: .folder,
+                                                                                title: "Nested")])]) { _ in true }
+                   == [shelfText],
+               "a nameless folder and a folder inside a pile are dropped at load")
+        suite.expect(ShelfPersistenceSupport.sanitized(
+                   [ShelfPersistedItem(id: UUID(), kind: .folder,
+                                       title: String(repeating: "f", count: 200))]) { _ in true }
+                   .first?.title.count == ShelfPersistenceSupport.maxFolderName,
+               "a stored folder name is capped")
+        let foldersFillTheCap = (0..<(ShelfPersistenceSupport.maxLeaves + 5)).map { index in
+            ShelfPersistedItem(id: UUID(), kind: .folder, title: "f\(index)")
+        }
+        suite.expect(ShelfPersistenceSupport.sanitized(foldersFillTheCap) { _ in true }.count
+                   == ShelfPersistenceSupport.maxLeaves,
+               "each shelf folder takes one place of the cap")
+        if let encoded = try? JSONEncoder().encode([shelfFolder]) {
+            suite.expect(ShelfPersistenceSupport.load(encoded) == .items([shelfFolder]),
+                   "a saved shelf folder reads back whole")
+            // A build without folders reads the same store as an unknown kind.
+            let olderBuild = String(decoding: encoded, as: UTF8.self)
+                .replacingOccurrences(of: #""kind":"folder""#, with: #""kind":"drawer""#)
+            suite.expect(ShelfPersistenceSupport.load(Data(olderBuild.utf8)) == .unreadable,
+                   "a store whose only entry is a kind this build lacks is left alone")
+        }
+        let folderWords = FeatureStrings.shelfFolders(.enUS)
+        suite.expect(folderWords.itemCount(1, agreement: .oneAndMany) == "1 item"
+                && folderWords.itemCount(3, agreement: .oneAndMany) == "3 items"
+                && FeatureStrings.shelfFolders(.ru).itemCount(22, agreement: .byLastDigits) == "22 элемента"
+                && FeatureStrings.shelfFolders(.ru).itemCount(12, agreement: .byLastDigits) == "12 элементов"
+                && FeatureStrings.shelfFolders(.sk).itemCount(3, agreement: .byWholeNumber) == "3 položky"
+                && FeatureStrings.shelfFolders(.sk).itemCount(22, agreement: .byWholeNumber) == "22 položiek",
+               "a folder counts its items in the form each language wants")
         let oversizedShelf = (0..<(ShelfPersistenceSupport.maxLeaves + 20)).map { index in
             ShelfPersistedItem(id: UUID(), kind: .text, title: "t\(index)", text: "t\(index)")
         }

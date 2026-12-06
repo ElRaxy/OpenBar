@@ -566,6 +566,7 @@ if (( TEST )); then
         Sources/Openbar/Services/Shelf/ShelfSupport.swift
         Sources/Openbar/Services/Shelf/ShelfFilePromiseTransfer.swift
         Sources/Openbar/Core/ShelfPromiseDeliveryStrings.swift
+        Sources/Openbar/Core/ShelfFolderStrings.swift
         Sources/Openbar/Services/Finder/FinderRenameSupport.swift
         Sources/Openbar/Services/Update/UpdateInstallerSupport.swift
         Sources/Openbar/Services/Update/UpdateServiceSupport.swift

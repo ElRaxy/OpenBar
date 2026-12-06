@@ -84,9 +84,22 @@ struct ShelfView: View {
             // Drag this region to move the panel; the tiles below stay free to
             // start item drags.
             HStack(spacing: 7) {
-                Image(systemName: "tray.full")
-                    .font(.system(size: 12, weight: .semibold))
+                if shelf.openFolder != nil {
+                    Button { shelf.closeFolder() } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 12, weight: .semibold))
+                            .frame(width: 18, height: 18)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
+                    .help(FeatureStrings.shelfFolders(l10n.language).back)
+                    .accessibilityLabel(FeatureStrings.shelfFolders(l10n.language).back)
+                } else {
+                    Image(systemName: "tray.full")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
                 Text(title)
                     .font(.system(size: 12, weight: .semibold))
                     .lineLimit(1)
@@ -219,7 +232,7 @@ struct ShelfView: View {
 
     private var title: String {
         shelf.selection.isEmpty
-            ? l10n.s.shelfTitle
+            ? shelf.openFolder?.title ?? l10n.s.shelfTitle
             : String(format: l10n.s.shelfSelectedFormat, shelf.selection.count)
     }
 
@@ -227,6 +240,12 @@ struct ShelfView: View {
     private var tiles: some View {
         if shelf.items.isEmpty {
             emptyState
+        } else if shelf.openFolder != nil, shelf.currentItems.isEmpty {
+            Text(FeatureStrings.shelfFolders(l10n.language).emptyFolder)
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+                .frame(height: Self.tileAreaHeight)
         } else {
             ShelfTilesView(items: shelf.visibleItems,
                            contentRevision: shelf.contentRevision,

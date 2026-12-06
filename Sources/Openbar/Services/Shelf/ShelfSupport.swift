@@ -660,6 +660,9 @@ enum ShelfDockDragSupport {
 struct ShelfPersistedItem: Codable, Equatable {
     enum Kind: String, Codable {
         case file, text, link, batch
+        /// A named folder; builds before folders drop it as an unknown kind
+        /// and keep the store untouched (`.partial`).
+        case folder
     }
 
     let id: UUID
@@ -757,6 +760,7 @@ enum ShelfPersistenceSupport {
     static let maxLeaves = 200
     static let maxTextLength = 200_000
     static let maxDepth = 4
+    static let maxFolderName = 80
 
     /// The only way into the saved shelf. Callers get a case they have to
     /// answer for, so "the blob did not decode" cannot quietly become "the
@@ -919,6 +923,18 @@ enum ShelfPersistenceSupport {
                     continue
                 }
                 result.append(ShelfPersistedItem(id: item.id, kind: .batch, title: item.title,
+                                                 children: children, pinned: item.pinned))
+            case .folder:
+                // Folders live on the shelf itself, keep a name, and stay when
+                // empty. Each takes one place of the cap.
+                let title = String(item.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                    .prefix(maxFolderName))
+                guard depth == 0, !title.isEmpty else { continue }
+                remainingLeaves -= 1
+                let children = sanitized(item.children ?? [], depth: depth + 1,
+                                         remainingLeaves: &remainingLeaves,
+                                         fileExists: fileExists, resolveBookmark: resolveBookmark)
+                result.append(ShelfPersistedItem(id: item.id, kind: .folder, title: title,
                                                  children: children, pinned: item.pinned))
             }
         }

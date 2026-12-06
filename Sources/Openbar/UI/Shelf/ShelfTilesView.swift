@@ -218,10 +218,12 @@ struct ShelfTilesView: NSViewRepresentable {
         document.subviews.forEach { $0.removeFromSuperview() }
 
         for (index, item) in items.enumerated() {
-            let view = ShelfTileView(item: item,
-                                     isSelected: selection.contains(item.id),
-                                     isExpanded: expandedBatches.contains(item.id),
-                                     isPinned: pinnedIDs.contains(item.id))
+            let view: NSView = item.isFolder
+                ? ShelfFolderTileView(item: item, isPinned: pinnedIDs.contains(item.id))
+                : ShelfTileView(item: item,
+                                isSelected: selection.contains(item.id),
+                                isExpanded: expandedBatches.contains(item.id),
+                                isPinned: pinnedIDs.contains(item.id))
             view.frame = frame(index)
             document.addSubview(view)
         }
@@ -458,6 +460,8 @@ final class ShelfTileView: NSView, NSDraggingSource {
             return ShelfTooltipSupport.text(forText: string)
         case let .link(url):
             return ShelfTooltipSupport.text(forLink: url)
+        case .folder:
+            return item.title
         case .batch:
             let breakdown = ShelfTooltipSupport.breakdown(of: item.tooltipLeafKinds)
             let s = L10n.shared.s
@@ -550,6 +554,7 @@ final class ShelfTileView: NSView, NSDraggingSource {
         pin.target = self
         pin.image = NSImage(systemSymbolName: isPinned ? "pin.slash" : "pin", accessibilityDescription: nil)
         menu.addItem(pin)
+        addFolderMoves(to: menu)
         // Notes and links have nothing to open or reveal.
         guard !urls.isEmpty else { return menu }
         menu.addItem(.separator())
@@ -634,6 +639,48 @@ final class ShelfTileView: NSView, NSDraggingSource {
         ShelfService.shared.removeItem(item.id)
     }
 
+    /// The tiles a folder move takes: the selection when this tile is in it.
+    private var moveTargets: [UUID] {
+        let shelf = ShelfService.shared
+        return shelf.selection.contains(item.id) ? shelf.selectedItems().map(\.id) : [item.id]
+    }
+
+    private func addFolderMoves(to menu: NSMenu) {
+        let shelf = ShelfService.shared
+        let text = FeatureStrings.shelfFolders(L10n.shared.language)
+        let parent = shelf.folder(containing: item.id)
+        let destinations = shelf.folders.filter { $0.id != parent?.id }
+        if !destinations.isEmpty {
+            let move = NSMenuItem(title: text.moveToFolder, action: nil, keyEquivalent: "")
+            move.image = NSImage(systemSymbolName: "folder.badge.plus", accessibilityDescription: nil)
+            let submenu = NSMenu(title: text.moveToFolder)
+            for folder in destinations {
+                let entry = NSMenuItem(title: folder.title, action: #selector(moveToFolder(_:)), keyEquivalent: "")
+                entry.target = self
+                entry.representedObject = folder.id
+                entry.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
+                submenu.addItem(entry)
+            }
+            move.submenu = submenu
+            menu.addItem(move)
+        }
+        if parent != nil {
+            let out = NSMenuItem(title: text.moveOutOfFolder, action: #selector(moveOutOfFolder), keyEquivalent: "")
+            out.target = self
+            out.image = NSImage(systemSymbolName: "arrow.up.forward.square", accessibilityDescription: nil)
+            menu.addItem(out)
+        }
+    }
+
+    @objc private func moveToFolder(_ sender: NSMenuItem) {
+        guard let folder = sender.representedObject as? UUID else { return }
+        ShelfService.shared.moveItems(moveTargets, intoFolder: folder)
+    }
+
+    @objc private func moveOutOfFolder() {
+        ShelfService.shared.moveItems(moveTargets, intoFolder: nil)
+    }
+
     @objc private func togglePin() {
         ShelfService.shared.toggleItemPin(item.id)
     }
@@ -699,16 +746,29 @@ final class ShelfTileView: NSView, NSDraggingSource {
             return
         }
         draggedIDs = living.map(\.id)
+        let sources = candidates.map(\.id)
 
         let draggingItems: [NSDraggingItem] = living.map { entry in
             let draggingItem = NSDraggingItem(pasteboardWriter: shelf.pasteboardWriter(for: entry))
             // Overlapping frames make AppKit stack them with a count badge.
-            draggingItem.setDraggingFrame(bounds, contents: entry.icon)
+            // The image keeps its shape inside the tile's picture well
+            // instead of being stretched over the whole tile.
+            draggingItem.setDraggingFrame(Self.dragFrame(for: entry.icon.size), contents: entry.icon)
             return draggingItem
         }
-        shelf.beginInternalDrag(ids: draggedIDs, from: window)
+        shelf.beginInternalDrag(ids: draggedIDs, sources: sources, from: window)
         shelf.beginInteraction()
         beginDraggingSession(with: draggingItems, event: event, source: self)
+    }
+
+    /// The picture well (64 x 50 at 7, 6), with the image fitted inside it.
+    static func dragFrame(for size: NSSize) -> NSRect {
+        let well = NSRect(x: 7, y: 6, width: 64, height: 50)
+        guard size.width > 0, size.height > 0 else { return well }
+        let scale = min(well.width / size.width, well.height / size.height)
+        let fitted = NSSize(width: size.width * scale, height: size.height * scale)
+        return NSRect(x: well.midX - fitted.width / 2, y: well.midY - fitted.height / 2,
+                      width: fitted.width, height: fitted.height)
     }
 
     // MARK: NSDraggingSource
