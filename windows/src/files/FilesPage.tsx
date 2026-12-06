@@ -296,7 +296,7 @@ function NewFolderPopover({ anchor, onClose }: { anchor: HTMLElement; onClose():
             {S.cancel}
           </button>
           <button type="submit" className="fl-folder-create" disabled={!title.trim() || saving}>
-            {S.newFolder}
+            {S.createFolder}
           </button>
         </div>
       </form>

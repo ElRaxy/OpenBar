@@ -9,6 +9,12 @@ import { t, tf, getLanguage, pluralForm, type StringKey } from "../i18n";
 
 import type { ZipFailure } from "./types";
 
+const FOLDER_ITEMS = {
+  one: "windows.files.folderItemsOne",
+  few: "windows.files.folderItemsFew",
+  many: "windows.files.folderItemsMany",
+} as const satisfies Record<string, StringKey>;
+
 /** "%d image" / "%d images": English needs only one and many. */
 const counted = (n: number, kind: "Image" | "File" | "Note" | "Link") => {
   const form = pluralForm(getLanguage(), n);
@@ -51,8 +57,10 @@ export const S = {
   get dissolveFolder() {
     return t("windows.files.dissolveFolder");
   },
-  itemCount: (total: number) =>
-    tf(pluralForm(getLanguage(), total) === "few" ? "s.shelfTooltipItemsFew" : "s.shelfTooltipItemsFormat", total),
+  get createFolder() {
+    return t("windows.files.createFolder");
+  },
+  itemCount: (total: number) => tf(FOLDER_ITEMS[pluralForm(getLanguage(), total)], total),
   get removeSelected() {
     return t("s.shelfRemoveSelected");
   },
