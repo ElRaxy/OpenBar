@@ -10,6 +10,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde_json::{Value, json};
 
+use crate::sessions::file_diff;
+use crate::sessions::handoff::{self, CheckRun, EditSeen, Ledgers, Seen};
 use crate::sessions::models::{
     ChatMessage, ChatRole, ContentPolicy, EditStats, HostKind, LimitStop, Permission, Provider,
     Question, QuestionOption, Session, SessionEvent, SessionPhase, TaskProgress, TaskState, Time,
@@ -174,6 +176,8 @@ pub struct Thread {
     pub described: bool,
     pub chat: Vec<(String, ChatMessage)>,
     next_message: i64,
+    /// What its turns changed and checked (#404).
+    pub handoff: Ledgers,
 }
 
 #[derive(Default)]
@@ -199,9 +203,10 @@ pub fn approval_policy(value: Option<&Value>) -> Option<String> {
 
 impl Thread {
     /// Counts the lines a finished file change wrote: an added file's every
-    /// line, an update's `+` and `-` lines (#215).
-    fn count_changes(&mut self, changes: &[Value], at: Time) {
-        for change in changes {
+    /// line, an update's `+` and `-` lines (#215), and gives the turn's
+    /// handoff each file (#404).
+    fn count_changes(&mut self, changes: &[Value], at: Time, item: &str, previews: bool) {
+        for (index, change) in changes.iter().enumerate() {
             let Some(path) = str_at(change, "path") else {
                 continue;
             };
@@ -227,6 +232,17 @@ impl Thread {
             self.removed += removed;
             let last = self.touched.entry(path.to_owned()).or_insert(at);
             *last = last.max(at);
+            let diff = if previews {
+                file_diff::codex(std::slice::from_ref(change))
+                    .into_iter()
+                    .next()
+            } else {
+                None
+            };
+            self.handoff.edited(
+                &format!("{item}:{index}"),
+                EditSeen::new(path, added, removed, diff, previews),
+            );
         }
     }
 }
@@ -655,6 +671,7 @@ impl State {
                 // A new turn starts now; turn/started, if it comes, has the exact time.
                 if status.is_active() && !thread.status.as_ref().is_some_and(Status::is_active) {
                     thread.turn_started = Some(now);
+                    thread.handoff.begin();
                 }
                 if matches!(
                     status,
@@ -697,6 +714,7 @@ impl State {
                     return None;
                 }
                 thread.turn_started = started;
+                thread.handoff.begin();
                 // A plan run to its end belongs to the turns before.
                 if thread.plan.as_ref().is_some_and(TaskProgress::finished) {
                     thread.plan = None;
@@ -767,6 +785,7 @@ impl State {
                 // A turn that ends takes its questions with it.
                 thread.pending.clear();
                 thread.file_changes.clear();
+                thread.handoff.end();
                 for tool in thread.tools.iter_mut().filter(|t| t.finished.is_none()) {
                     tool.finished = Some(at);
                 }
@@ -795,7 +814,7 @@ impl State {
                             if str_at(item, "status") == Some("completed")
                                 && let Some(changes) = changes.and_then(Value::as_array)
                             {
-                                thread.count_changes(changes, now);
+                                thread.count_changes(changes, now, &id, self.previews);
                             }
                         }
                         _ => {}
@@ -803,6 +822,15 @@ impl State {
                 }
                 if method == "item/started" {
                     let started = time_at(params, "startedAtMs").unwrap_or(now);
+                    // The check a command runs, for the handoff (#404).
+                    if kind == "commandExecution"
+                        && let Some(run) = str_at(item, "command").and_then(|command| {
+                            let command = handoff::shell_inner(&readable_command(command));
+                            CheckRun::of(&command, self.previews)
+                        })
+                    {
+                        thread.handoff.started(&id, Seen::Check(run));
+                    }
                     thread.tools.push(ToolUse {
                         id,
                         name: tool_name(kind).into(),
@@ -811,12 +839,26 @@ impl State {
                         finished: None,
                         failed: false,
                         input_key: None,
+                        handoff: None,
                     });
                     if thread.tools.len() > TOOLS_KEPT {
                         let drop = thread.tools.len() - TIMELINE_LENGTH;
                         thread.tools.drain(..drop);
                     }
                 } else {
+                    if kind == "commandExecution" {
+                        let exit_code = item.get("exitCode").and_then(Value::as_i64);
+                        let status = str_at(item, "status");
+                        // A refused command never ran: how it went is unknown.
+                        let failed = match status {
+                            Some("declined") => None,
+                            Some("failed") => Some(true),
+                            _ if exit_code.is_some() => Some(exit_code != Some(0)),
+                            Some("completed") => Some(false),
+                            _ => None,
+                        };
+                        thread.handoff.finished(&id, failed, exit_code);
+                    }
                     let tool = thread.tools.iter_mut().rev().find(|t| t.id == id)?;
                     tool.finished = Some(now.max(tool.started));
                     tool.failed =
@@ -1355,6 +1397,25 @@ fn session(
     // conversation's and shows only with previews.
     let name = thread.name.clone().filter(|_| previews);
     let project = project_name(&thread.cwd);
+    let last_text = thread
+        .chat
+        .iter()
+        .rev()
+        .find(|(_, m)| m.role == ChatRole::Assistant)
+        .filter(|_| previews)
+        .map(|(_, m)| m.text.clone());
+    // The turn ended, and no other runs since.
+    let ended = !thread.status.as_ref().is_some_and(Status::is_active)
+        && thread
+            .turn_ended
+            .is_some_and(|(at, _)| thread.turn_started.is_none_or(|started| at >= started));
+    let (handoff, session_handoff) = thread.handoff.handoffs(
+        ended,
+        thread.plan.as_ref(),
+        last_text.as_deref(),
+        &thread.cwd,
+        previews,
+    );
     Session {
         id: thread.id.clone(),
         provider: Provider::Codex,
@@ -1376,6 +1437,8 @@ fn session(
                 touched,
             }
         }),
+        handoff,
+        session_handoff,
         failed_at: thread.failed_at,
         started_at: (thread.created > 0.0).then_some(thread.created),
         turn_ended_at: thread.turn_ended.map(|(at, _)| at),
@@ -1428,13 +1491,7 @@ fn session(
         } else {
             None
         },
-        last_text: thread
-            .chat
-            .iter()
-            .rev()
-            .find(|(_, m)| m.role == ChatRole::Assistant)
-            .filter(|_| previews)
-            .map(|(_, m)| m.text.clone()),
+        last_text,
         hooked: true,
         chat: if previews {
             thread.chat.iter().map(|(_, m)| m.clone()).collect()
@@ -1859,6 +1916,139 @@ mod tests {
         assert_eq!(phase(&state.threads["t1"], 311.0), SessionPhase::Finished);
         state.acknowledge("t1", 312.0);
         assert_eq!(phase(&state.threads["t1"], 313.0), SessionPhase::Idle);
+    }
+
+    /// A Codex turn's file changes, commands and plan reach its handoff
+    /// once it ends; the next turn starts over (#404).
+    #[test]
+    fn a_finished_turn_hands_off_its_changes_checks_and_plan() {
+        let mut state = state_with_thread();
+        state.previews = true;
+        let on = ContentPolicy { previews: true };
+        state.notify(
+            "thread/status/changed",
+            &json!({"threadId": "t1", "status": {"type": "active", "activeFlags": []}}),
+            300.0,
+        );
+        state.notify(
+            "turn/started",
+            &json!({"threadId": "t1", "turn": {"id": "u1", "startedAt": 300}}),
+            300.0,
+        );
+        let change = json!({"type": "fileChange", "id": "f1", "status": "completed", "changes": [
+            {"path": "C:\\Users\\vors\\Projekty\\checkout-api\\src\\a.ts", "kind": {"type": "update", "move_path": null}, "diff": "@@ -1,2 +1,2 @@\n-old line\n+new line\n keep\n"},
+            {"path": "C:\\Users\\vors\\Projekty\\checkout-api\\notes.md", "kind": {"type": "add"}, "diff": "a\nb\n"}
+        ]});
+        state.notify(
+            "item/started",
+            &json!({"threadId": "t1", "item": change}),
+            301.0,
+        );
+        state.notify(
+            "item/completed",
+            &json!({"threadId": "t1", "item": change}),
+            302.0,
+        );
+        state.notify(
+            "item/started",
+            &json!({"threadId": "t1", "item": {"type": "commandExecution", "id": "c1",
+            "command": "\"C:\\Program Files\\PowerShell\\7\\pwsh.exe\" -Command 'cargo test'"}}),
+            303.0,
+        );
+        state.notify(
+            "item/completed",
+            &json!({"threadId": "t1", "item": {"type": "commandExecution", "id": "c1",
+            "status": "failed", "exitCode": 101}}),
+            304.0,
+        );
+        state.notify(
+            "item/started",
+            &json!({"threadId": "t1", "item": {"type": "commandExecution", "id": "c2",
+            "command": "/bin/bash -lc 'npm run lint'"}}),
+            305.0,
+        );
+        state.notify(
+            "item/completed",
+            &json!({"threadId": "t1", "item": {"type": "commandExecution", "id": "c2",
+            "status": "completed", "exitCode": 0}}),
+            306.0,
+        );
+        state.notify("item/started", &json!({"threadId": "t1", "item": {"type": "commandExecution", "id": "c3", "command": "git status"}}), 307.0);
+        state.notify("item/completed", &json!({"threadId": "t1", "item": {"type": "commandExecution", "id": "c3", "status": "completed", "exitCode": 0}}), 307.5);
+        state.notify("turn/plan/updated", &json!({"threadId": "t1", "plan": [
+            {"step": "Fix the parser", "status": "completed"}, {"step": "Ship it", "status": "pending"}
+        ]}), 308.0);
+        let (sessions, _) = state.snapshot(309.0, on);
+        assert!(sessions[0].handoff.is_none(), "none while the turn runs");
+        state.notify(
+            "turn/completed",
+            &json!({"threadId": "t1", "turn": {"status": "completed", "completedAt": 310}}),
+            310.0,
+        );
+        state.notify(
+            "thread/status/changed",
+            &json!({"threadId": "t1", "status": {"type": "idle"}}),
+            310.0,
+        );
+        let (sessions, _) = state.snapshot(311.0, on);
+        let handoff = sessions[0]
+            .handoff
+            .clone()
+            .expect("a finished turn hands off");
+        let json = serde_json::to_value(&handoff).unwrap();
+        assert_eq!(
+            json["changed"],
+            json!([
+                {"path": "src\\a.ts", "added": 1, "removed": 1},
+                {"path": "notes.md", "added": 2, "removed": 0},
+            ])
+        );
+        assert_eq!(
+            json["checks"],
+            json!([
+                {"kind": "test", "label": "cargo test", "outcome": "failed", "exitCode": 101},
+                {"kind": "lint", "label": "npm run lint", "outcome": "passed", "exitCode": 0},
+            ])
+        );
+        assert_eq!(
+            json["open"],
+            json!([{"source": "task", "text": "Ship it"}, {"source": "check", "text": "cargo test"}])
+        );
+        assert_eq!(json["diffs"].as_array().map(Vec::len), Some(2));
+
+        // Previews off: counts and kinds only.
+        state.previews = false;
+        for thread in state.threads.values_mut() {
+            thread.handoff.purge();
+        }
+        let (sessions, _) = state.snapshot(312.0, ContentPolicy { previews: false });
+        let text = serde_json::to_string(&sessions[0].handoff).unwrap();
+        assert!(
+            !text.contains("a.ts") && !text.contains("cargo") && !text.contains("Ship"),
+            "{text}"
+        );
+        assert_eq!(sessions[0].handoff.as_ref().map(|h| h.open_count), Some(2));
+
+        // The next turn starts over.
+        state.notify(
+            "turn/started",
+            &json!({"threadId": "t1", "turn": {"id": "u2", "startedAt": 400}}),
+            400.0,
+        );
+        state.notify(
+            "turn/completed",
+            &json!({"threadId": "t1", "turn": {"status": "completed", "completedAt": 401}}),
+            401.0,
+        );
+        let (sessions, _) = state.snapshot(402.0, ContentPolicy { previews: false });
+        // The plan still has a step open, so the turn hands that off alone.
+        let turn = sessions[0].handoff.clone().unwrap();
+        assert_eq!(
+            (turn.changed_count, turn.checks.len(), turn.open_count),
+            (0, 0, 1)
+        );
+        let whole = sessions[0].session_handoff.clone().unwrap();
+        assert_eq!((whole.changed_count, whole.checks.len()), (2, 2));
     }
 
     #[test]

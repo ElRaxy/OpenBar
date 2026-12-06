@@ -5,6 +5,7 @@
 // last at the computer, and what changed by the time they came back. Built
 // from what the island already knows; no AI service is asked anything.
 
+import { openCount } from "./format";
 import { isWaiting, isWorking, type Session } from "./types";
 
 /** One session as it stood. */
@@ -32,6 +33,8 @@ export interface AwayLine {
   removed: number;
   /** Tasks ticked off while away, and where the list stands. */
   tasks?: { from: number; to: number; total: number };
+  /** What its finished turn left open (#404). */
+  open?: number;
 }
 
 export function awayMark(sessions: Session[], at: number): AwayMark {
@@ -76,6 +79,8 @@ export function awayLines(mark: AwayMark, sessions: Session[]): AwayLine[] {
       const from = Math.min(before?.done ?? 0, s.tasks.done);
       if (s.tasks.done > from) line.tasks = { from, to: s.tasks.done, total: s.tasks.total };
     }
+    const open = outcome === "finished" ? openCount(s) : 0;
+    if (open) line.open = open;
     // A session still at work shows only when it moved on.
     if (outcome === "working" && !line.files && !line.tasks) continue;
     lines.push(line);

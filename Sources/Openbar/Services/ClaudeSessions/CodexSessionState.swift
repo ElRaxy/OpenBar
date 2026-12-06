@@ -100,6 +100,11 @@ final class CodexSessionState {
         var removed = 0
         var touched: [String: Date] = [:]
         var failedAt: Date?
+        /// What the turn, and the whole thread, changed and checked (#404),
+        /// and whether the turn's ledger is the turn under way's.
+        var turnLedger = SessionHandoffLedger()
+        var sessionLedger = SessionHandoffLedger()
+        var ledgerOpen = false
         var branch: String?
         var created: Date?
         var updated: Date?
@@ -143,29 +148,48 @@ final class CodexSessionState {
         var nextMessage = 0
         var historyOrder = 0
 
-        /// Gives a file change's approval, already waiting, the item's patch.
-        @discardableResult
         /// Counts the lines a finished file change wrote: an added file's
         /// every line, an update's `+` and `-` lines (#215).
-        mutating func count(_ changes: [[String: Any]], at date: Date) {
+        mutating func count(_ changes: [[String: Any]], at date: Date, previews: Bool = false) {
             for change in changes {
                 guard let path = change["path"] as? String else { continue }
-                let diff = change["diff"] as? String ?? ""
-                let lines = diff.split(separator: "\n", omittingEmptySubsequences: false)
-                    .dropLast(diff.hasSuffix("\n") ? 1 : 0)
-                switch (change["kind"] as? [String: Any])?["type"] as? String {
-                case "add": added += diff.isEmpty ? 0 : lines.count
-                case "delete": removed += diff.isEmpty ? 0 : lines.count
-                default:
-                    for line in lines {
-                        if line.hasPrefix("+"), !line.hasPrefix("+++") { added += 1 }
-                        else if line.hasPrefix("-"), !line.hasPrefix("---") { removed += 1 }
-                    }
-                }
+                let lines = Self.lines(change)
+                added += lines.added
+                removed += lines.removed
                 touched[path] = max(touched[path] ?? date, date)
+                turnLedger.edited(path: path, added: lines.added, removed: lines.removed, previews: previews)
+                sessionLedger.edited(path: path, added: lines.added, removed: lines.removed, previews: previews)
+            }
+            if previews { turnLedger.add(diffs: ClaudeFileDiffs.codex(changes)) }
+        }
+
+        /// The lines one file change adds and takes out.
+        static func lines(_ change: [String: Any]) -> (added: Int, removed: Int) {
+            let diff = change["diff"] as? String ?? ""
+            let lines = diff.split(separator: "\n", omittingEmptySubsequences: false)
+                .dropLast(diff.hasSuffix("\n") ? 1 : 0)
+            switch (change["kind"] as? [String: Any])?["type"] as? String {
+            case "add": return (diff.isEmpty ? 0 : lines.count, 0)
+            case "delete": return (0, diff.isEmpty ? 0 : lines.count)
+            default:
+                var added = 0, removed = 0
+                for line in lines {
+                    if line.hasPrefix("+"), !line.hasPrefix("+++") { added += 1 }
+                    else if line.hasPrefix("-"), !line.hasPrefix("---") { removed += 1 }
+                }
+                return (added, removed)
             }
         }
 
+        /// A turn begins: the handoff counts its work alone (#404).
+        mutating func openLedger(at date: Date) {
+            guard !ledgerOpen else { return }
+            turnLedger = SessionHandoffLedger(since: date)
+            ledgerOpen = true
+        }
+
+        /// Gives a file change's approval, already waiting, the item's patch.
+        @discardableResult
         mutating func attach(_ changes: [Any], to item: String) -> Bool {
             var attached = false
             for index in pending.indices where pending[index].method == "item/fileChange/requestApproval"
@@ -243,7 +267,11 @@ final class CodexSessionState {
     func setPreviews(_ enabled: Bool) {
         previews = enabled
         if !enabled {
-            for id in Array(threads.keys) { threads[id]?.chat.removeAll() }
+            for id in Array(threads.keys) {
+                threads[id]?.chat.removeAll()
+                threads[id]?.turnLedger.purge()
+                threads[id]?.sessionLedger.purge()
+            }
         }
     }
 
@@ -417,7 +445,10 @@ final class CodexSessionState {
             var thread = threads[id] ?? Thread(id: id)
             let before = (thread.status, thread.turnStarted)
             // A new turn starts now; turn/started, if it comes, has the exact time.
-            if status.isActive, !thread.isActive { thread.turnStarted = now }
+            if status.isActive, !thread.isActive {
+                thread.turnStarted = now
+                thread.openLedger(at: now)
+            }
             if case .active(waitingOnApproval: true, _) = status {
                 if thread.approvalWaitSince == nil { thread.approvalWaitSince = now }
             } else {
@@ -441,6 +472,7 @@ final class CodexSessionState {
             guard let id = threadID, threads[id] != nil else { return unchanged }
             let turn = params["turn"] as? [String: Any] ?? params
             let started = Self.time(turn, "startedAt") ?? now
+            threads[id]?.openLedger(at: started)
             guard threads[id]?.turnStarted != started else { return unchanged }
             threads[id]?.turnStarted = started
             // A plan run to its end belongs to the turns before.
@@ -476,6 +508,7 @@ final class CodexSessionState {
             let completed = status == "completed" || status == "failed"
             let at = Self.time(turn, "completedAt") ?? now
             thread.turnEnded = (at, completed)
+            thread.ledgerOpen = false
             if let stop = Self.limitStop(turn, at: at) { thread.limit = stop }
             else if status == "failed" { thread.failedAt = at }
             // A turn that ends takes its questions with it.
@@ -506,12 +539,20 @@ final class CodexSessionState {
                 } else if method == "item/completed" {
                     thread.fileChanges[itemID] = nil
                     if Self.string(item, "status") == "completed", let changes = item["changes"] as? [[String: Any]] {
-                        thread.count(changes, at: now)
+                        thread.count(changes, at: now, previews: previews)
                     }
                 }
             }
             if method == "item/started" {
                 let started = Self.time(params, "startedAtMs") ?? now
+                // A command that runs a check, matched as it starts; only its
+                // kind and result are kept (#404).
+                thread.openLedger(at: started)
+                if kind == "commandExecution", let command = Self.string(item, "command") {
+                    let mark = SessionHandoffMark.check(Self.readableCommand(command), previews: previews)
+                    thread.turnLedger.started(tool: itemID, mark)
+                    thread.sessionLedger.started(tool: itemID, mark)
+                }
                 thread.tools.append(ClaudeToolUse(id: itemID, name: Self.toolName(kind),
                                                   summary: Self.toolSummary(kind, item), started: started))
                 if thread.tools.count > Self.toolsKept {
@@ -521,6 +562,13 @@ final class CodexSessionState {
                 thread.tools[index].finished = max(now, thread.tools[index].started)
                 let status = Self.string(item, "status")
                 thread.tools[index].failed = status == "failed" || status == "declined"
+                // A command that exits non-zero failed, whatever its status
+                // says; one declined never ran, so how it goes is unknown (#404).
+                let exitCode = Self.integer(item["exitCode"])
+                let declined = status == "declined"
+                let failed = !declined && (status == "failed" || (exitCode.map { $0 != 0 } ?? false))
+                thread.turnLedger.finished(tool: itemID, failed: failed, exitCode: exitCode, unknown: declined)
+                thread.sessionLedger.finished(tool: itemID, failed: failed, exitCode: exitCode, unknown: declined)
             } else {
                 threads[id] = thread
                 return unchanged
@@ -710,6 +758,13 @@ final class CodexSessionState {
             hooked: true, provider: .codex)
         if phase == .limited { session.limitStop = thread.limit }
         if previews { session.chat = thread.chat.map(\.value) }
+        // What the turn left behind, once it ended (#404).
+        if !(thread.status?.isActive ?? false), thread.turnEnded != nil, !thread.ledgerOpen {
+            let built = SessionHandoff.build(turn: thread.turnLedger, session: thread.sessionLedger, tasks: session.tasks,
+                                             lastText: session.lastText, previews: previews, cwd: thread.cwd)
+            session.handoff = built.turn
+            session.sessionHandoff = built.session
+        }
         session.autoMode = SessionAutoMode.isAuto(codexApproval: thread.approvalPolicy)
         return session
     }

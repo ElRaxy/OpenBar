@@ -499,8 +499,19 @@ struct ClaudeToolUse: Equatable, Identifiable {
     /// Tells this call apart from another of the same tool by what it was
     /// given, without keeping what it was given.
     var inputKey: Int? = nil
+    /// The check a shell command runs, or the file an edit writes, for the
+    /// turn's handoff (#404); never the command itself.
+    var handoff: SessionHandoffMark? = nil
 
     var isRunning: Bool { finished == nil }
+
+    /// The same call under another id, its marks kept.
+    func with(id: String, started: Date? = nil) -> ClaudeToolUse {
+        var tool = ClaudeToolUse(id: id, name: name, summary: summary, started: started ?? self.started,
+                                 finished: finished, failed: failed, inputKey: inputKey)
+        tool.handoff = handoff
+        return tool
+    }
 }
 
 /// A tool waiting for the person's permission, asked of the island by the hook.
@@ -845,6 +856,10 @@ struct ClaudeSession: Equatable, Identifiable {
     var letThrough: [ClaudeLetThrough] = []
     /// Muted or hidden by the person, one session or its folder (#310).
     var quiet: SessionQuiet.State? = nil
+    /// What its last turn changed, checked and left open, once it ended (#404).
+    var handoff: SessionHandoff? = nil
+    /// The same across the whole session, for the enlarged page.
+    var sessionHandoff: SessionHandoff? = nil
 
     var isMuted: Bool { quiet?.mode == .mute }
     var isHidden: Bool { quiet?.mode == .hide }
@@ -908,6 +923,8 @@ struct ClaudeSessionCounts: Equatable {
     /// Stopped by the plan's usage limit.
     var limited = 0
     var finished = 0
+    /// What the finished sessions' last turns left open, together (#404).
+    var open = 0
 
     var isEmpty: Bool { working + waiting + limited + finished == 0 }
 
@@ -946,7 +963,10 @@ struct ClaudeSessionCounts: Equatable {
             }
             if session.phase.isWaiting, session.quiet == nil { waiting += 1 }
             if session.phase == .limited { limited += 1 }
-            if session.phase == .finished { finished += 1 }
+            if session.phase == .finished {
+                finished += 1
+                open += session.handoff?.openCount ?? 0
+            }
         }
     }
 }
@@ -984,6 +1004,8 @@ enum ClaudeTranscriptFact: Equatable {
     case effort(String)
     /// A file the agent wrote, with the lines it added and took out.
     case edited(path: String, added: Int, removed: Int, at: Date)
+    /// What that write changed, line by line; read only with previews (#404).
+    case editDiff([ClaudeFileDiff], at: Date)
     /// The turn stopped on an API error.
     case turnFailed(Date)
     /// Streamed replies repeat their usage per block; the key merges them.

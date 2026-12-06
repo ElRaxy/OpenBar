@@ -146,13 +146,21 @@ struct NotchNoticeView: View {
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: level)
                 .transaction { $0.disablesAnimations = false }
         } else {
-            Text(notice.detail)
+            notice.detailText
                 .font(.system(size: trackMetrics?.detailFont ?? 11, weight: .medium))
                 .foregroundStyle(detailTint)
                 .lineLimit(1)
                 .truncationMode(notice.event == .accessory ? .middle : .tail)
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
+    }
+}
+
+extension NotchNotice {
+    /// The detail, its accent in the amber of what is still open (#404).
+    var detailText: Text {
+        guard let accent, !accent.isEmpty, detail.hasSuffix(accent) else { return Text(detail) }
+        return Text(detail.dropLast(accent.count)) + Text(accent).foregroundColor(ClaudeSessionPhase.waitingPermission.tint)
     }
 }
 

@@ -233,8 +233,10 @@ enum NotchClaudeSessionsSupport {
         /// The agent at work, which colors its count; nil for the phases
         /// every agent shares.
         var provider: ClaudeSessionProvider? = nil
+        /// The items the finished sessions left open, after their count (#404).
+        var open = false
 
-        var id: String { phase.rawValue + "." + (provider?.rawValue ?? "all") }
+        var id: String { phase.rawValue + "." + (provider?.rawValue ?? "all") + (open ? ".open" : "") }
     }
 
     /// The counts beside the camera, leaving out the empty ones: waiting,
@@ -244,7 +246,8 @@ enum NotchClaudeSessionsSupport {
     static func stripReading(_ counts: ClaudeSessionCounts) -> [StripItem] {
         ([StripItem(phase: .waitingPermission, count: counts.waiting)]
             + ClaudeSessionProvider.allCases.map { StripItem(phase: .generating, count: counts.working($0), provider: $0) }
-            + [StripItem(phase: .limited, count: counts.limited), StripItem(phase: .finished, count: counts.finished)])
+            + [StripItem(phase: .limited, count: counts.limited), StripItem(phase: .finished, count: counts.finished),
+               StripItem(phase: .finished, count: counts.finished > 0 ? counts.open : 0, open: true)])
             .filter { $0.count > 0 }
     }
 

@@ -27,6 +27,9 @@ struct NotchNotice: Equatable {
     /// A banner that replaces one still on screen keeps at least its wings,
     /// so a burst of messages does not resize the island with each one.
     var minimumWings = NotchNoticeWings.zero
+    /// The end of the detail drawn in amber: what a finished turn left
+    /// open, as in "Done after 4m · 2 open" (#404).
+    var accent: String? = nil
 
     /// Each side as wide as what it shows, so neither ends in a band of
     /// empty black: the island reaches further toward its wider side.
@@ -4664,9 +4667,13 @@ final class NotchService: ObservableObject {
                              symbol: NotchClaudeSessionsSupport.symbol(.waitingInput), agent: session.provider.agent, sessionID: id))
         case .finished(_, let duration):
             let locale = L10n.shared.language.formattingLocale()
+            let done = duration.map { text.finishedAfter(AgentFormat.duration($0, locale: locale)) } ?? text.finishedNotice
+            // What the turn left open, in amber after it (#404).
+            let open = (session.handoff?.openCount).flatMap { $0 > 0 ? text.handoffOpen($0) : nil }
             show(NotchNotice(event: .sessions, title: sessions.displayName(session),
-                             detail: duration.map { text.finishedAfter(AgentFormat.duration($0, locale: locale)) } ?? text.finishedNotice,
-                             symbol: NotchClaudeSessionsSupport.symbol(.finished), agent: session.provider.agent, sessionID: id))
+                             detail: open.map { "\(done) · \($0)" } ?? done,
+                             symbol: NotchClaudeSessionsSupport.symbol(.finished), agent: session.provider.agent, sessionID: id,
+                             accent: open))
         }
     }
 

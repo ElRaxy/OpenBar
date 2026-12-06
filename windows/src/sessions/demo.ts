@@ -144,6 +144,152 @@ export function demoSnapshot(): Snapshot {
       cost: 0.17,
     }),
   ];
+  // ?sessions&handoff: what the finished turn left behind (#404).
+  // &case=clean|private picks the clean turn or one read with previews off.
+  const handoffCase = typeof location !== "undefined" ? new URLSearchParams(location.search) : null;
+  if (handoffCase?.has("handoff")) {
+    const done = sessions.find((session) => session.id === "d4");
+    const kind = handoffCase.get("case");
+    if (done) {
+      done.lastText =
+        "Dark mode is in, every screen follows the system setting.\n\n**Still to do**\n- Deploy to TestFlight\n- Check the widgets in dark mode on a real phone";
+      done.tasks = {
+        done: 3,
+        total: 4,
+        items: [
+          { title: "Add the color assets", state: "done" },
+          { title: "Switch every screen to semantic colors", state: "done" },
+          { title: "Follow the system setting", state: "done" },
+          { title: "Snapshot tests for both modes", state: "pending" },
+        ],
+      };
+      done.handoff =
+        kind === "clean"
+          ? {
+              changed: [
+                { path: "Sources/Settings/SettingsView.swift", added: 41, removed: 12 },
+                { path: "Sources/Theme/Colors.swift", added: 18, removed: 0 },
+              ],
+              changedCount: 2,
+              added: 59,
+              removed: 12,
+              checks: [
+                { kind: "build", label: "xcodebuild -scheme App build", outcome: "passed", exitCode: 0 },
+                { kind: "test", label: "swift test", outcome: "passed", exitCode: 0 },
+              ],
+              open: [],
+              openCount: 0,
+              replyRead: true,
+              diffs: [
+                {
+                  path: "Sources/Settings/SettingsView.swift",
+                  change: "update",
+                  everyMatch: false,
+                  added: 3,
+                  removed: 2,
+                  hidden: 0,
+                  lines: [
+                    { kind: "context", text: "struct SettingsView: View {", number: 12 },
+                    { kind: "removed", text: "    let background = Color.white", number: 13 },
+                    { kind: "removed", text: "    let text = Color.black", number: 14 },
+                    { kind: "added", text: "    @Environment(\\.colorScheme) private var scheme", number: 13 },
+                    { kind: "added", text: "    let background = Color(.systemBackground)", number: 14 },
+                    { kind: "added", text: "    let text = Color(.label)", number: 15 },
+                    { kind: "context", text: "", number: 16 },
+                  ],
+                },
+                {
+                  path: "Sources/Theme/Colors.swift",
+                  change: "add",
+                  everyMatch: false,
+                  added: 3,
+                  removed: 0,
+                  hidden: 0,
+                  lines: [
+                    { kind: "added", text: "extension Color {", number: 1 },
+                    { kind: "added", text: '    static let accentSoft = Color("AccentSoft")', number: 2 },
+                    { kind: "added", text: "}", number: 3 },
+                  ],
+                },
+              ],
+            }
+          : {
+              changed: [
+                { path: "Sources/Settings/SettingsView.swift", added: 41, removed: 12 },
+                { path: "Sources/Theme/Colors.swift", added: 18, removed: 0 },
+                { path: "Sources/Home/HomeView.swift", added: 52, removed: 20 },
+                { path: "Tests/ThemeTests.swift", added: 17, removed: 2 },
+              ],
+              changedCount: 4,
+              added: 128,
+              removed: 34,
+              checks: [
+                { kind: "build", label: "xcodebuild -scheme App build", outcome: "passed", exitCode: 0 },
+                { kind: "test", label: "swift test --filter ThemeTests", outcome: "failed", exitCode: 1 },
+                { kind: "lint", label: "swiftlint", outcome: "passed", exitCode: 0 },
+              ],
+              open: [
+                { source: "check", text: "swift test --filter ThemeTests" },
+                { source: "task", text: "Snapshot tests for both modes" },
+                { source: "reply", text: "Deploy to TestFlight" },
+                { source: "reply", text: "Check the widgets in dark mode on a real phone" },
+              ],
+              openCount: 4,
+              replyRead: true,
+              diffs: [
+                {
+                  path: "Sources/Settings/SettingsView.swift",
+                  change: "update",
+                  everyMatch: false,
+                  added: 3,
+                  removed: 2,
+                  hidden: 0,
+                  lines: [
+                    { kind: "context", text: "struct SettingsView: View {", number: 12 },
+                    { kind: "removed", text: "    let background = Color.white", number: 13 },
+                    { kind: "removed", text: "    let text = Color.black", number: 14 },
+                    { kind: "added", text: "    @Environment(\\.colorScheme) private var scheme", number: 13 },
+                    { kind: "added", text: "    let background = Color(.systemBackground)", number: 14 },
+                    { kind: "added", text: "    let text = Color(.label)", number: 15 },
+                    { kind: "context", text: "", number: 16 },
+                  ],
+                },
+                {
+                  path: "Sources/Theme/Colors.swift",
+                  change: "add",
+                  everyMatch: false,
+                  added: 3,
+                  removed: 0,
+                  hidden: 0,
+                  lines: [
+                    { kind: "added", text: "extension Color {", number: 1 },
+                    { kind: "added", text: '    static let accentSoft = Color("AccentSoft")', number: 2 },
+                    { kind: "added", text: "}", number: 3 },
+                  ],
+                },
+              ],
+            };
+      if (kind === "private" && done.handoff) {
+        done.lastText = undefined;
+        done.tasks = { done: 3, total: 4 };
+        done.handoff = {
+          ...done.handoff,
+          changed: done.handoff.changed.map(({ added, removed }) => ({ added, removed })),
+          checks: done.handoff.checks.map(({ kind, outcome, exitCode }) => ({ kind, outcome, exitCode })),
+          open: [{ source: "check" }, { source: "task" }],
+          openCount: 2,
+          replyRead: false,
+          diffs: undefined,
+        };
+        return {
+          sessions,
+          counts: { waiting: 2, working: 2, workingCodex: 1, limited: 1, finished: 1 },
+          previews: false,
+          hooksInstalled: true,
+        };
+      }
+    }
+  }
   // ?sessions&markdown: a finished session whose reply is Markdown, as agents write it (#363).
   if (typeof location !== "undefined" && new URLSearchParams(location.search).has("markdown")) {
     const done = sessions.find((session) => session.id === "d4");
@@ -262,7 +408,7 @@ export function demoAwayLines(): AwayLine[] {
   return [
     { id: "a1", outcome: "waiting", files: 2, added: 18, removed: 3 },
     { id: "d5", outcome: "limited", files: 1, added: 9, removed: 0 },
-    { id: "d4", outcome: "finished", files: 5, added: 128, removed: 34 },
+    { id: "d4", outcome: "finished", files: 5, added: 128, removed: 34, open: 4 },
     { id: "c3", outcome: "working", files: 3, added: 42, removed: 7, tasks: { from: 0, to: 2, total: 5 } },
     { id: "e5", outcome: "working", files: 0, added: 0, removed: 0, tasks: { from: 0, to: 1, total: 4 } },
   ];

@@ -157,6 +157,46 @@ export interface EditStats {
   touched: number[];
 }
 
+/** What kind of check a shell command ran (#404). */
+export type CheckKind = "test" | "build" | "lint" | "typecheck" | "format";
+export type CheckOutcome = "passed" | "failed" | "unknown" | "running";
+
+export interface HandoffFile {
+  /** Relative to the session's folder; only with previews on. */
+  path?: string;
+  added: number;
+  removed: number;
+}
+
+export interface HandoffCheck {
+  kind: CheckKind;
+  /** The command's first line; only with previews on. */
+  label?: string;
+  outcome: CheckOutcome;
+  exitCode?: number;
+}
+
+export interface HandoffOpen {
+  source: "task" | "check" | "reply";
+  /** What is open, in the agent's words; only with previews on. */
+  text?: string;
+}
+
+/** What one turn left behind: what it changed, what it checked and what is still open (#404). */
+export interface Handoff {
+  changed: HandoffFile[];
+  changedCount: number;
+  added: number;
+  removed: number;
+  checks: HandoffCheck[];
+  open: HandoffOpen[];
+  openCount: number;
+  /** False with previews off, when the last reply was not read for open items. */
+  replyRead: boolean;
+  /** The turn's changes as diffs, with previews on. */
+  diffs?: FileDiff[];
+}
+
 export interface TaskItem {
   title: string;
   state: "done" | "current" | "pending";
@@ -498,6 +538,10 @@ export interface Session {
   team?: Team;
   /** Lines and files it changed so far (#215). */
   edits?: EditStats;
+  /** What its last turn changed, checked and left open (#404). */
+  handoff?: Handoff;
+  /** The same across the whole session, for the enlarged page. */
+  sessionHandoff?: Handoff;
   /** When its last turn stopped on an error. */
   failedAt?: number;
   tokens: Tokens;
@@ -623,6 +667,8 @@ export interface Counts {
   waiting: number;
   /** Stopped by the plan's usage limit; absent from an older service. */
   limited?: number;
+  /** Open items the finished sessions' last turns left (#404); counted in the island. */
+  open?: number;
   finished: number;
 }
 

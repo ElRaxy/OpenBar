@@ -335,3 +335,7 @@ export function thinkingWord(turnStarted: number): string {
   const index = ((Math.floor(turnStarted - 978307200) % 16) + 16) % 16;
   return `${THINKING[index]}…`;
 }
+
+/** The open items a finished session's last turn left (#404), 0 for any other. */
+export const openCount = (session: Session): number =>
+  session.phase === "finished" ? (session.handoff?.openCount ?? 0) : 0;

@@ -185,6 +185,7 @@ mod tests {
             finished: None,
             failed: false,
             input_key: None,
+            handoff: None,
         }
     }
 

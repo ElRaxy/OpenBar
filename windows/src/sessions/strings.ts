@@ -7,6 +7,8 @@
 
 import {
   CLAUDE_DESKTOP,
+  type CheckKind,
+  type CheckOutcome,
   isHookAgent,
   PROVIDER_NAMES,
   type PermissionRisk,
@@ -708,6 +710,74 @@ export const S = {
   },
   get back() {
     return t("radialMenu.backButton");
+  },
+  // What a turn left behind (#404).
+  get handoffTitle() {
+    return t("windows.sessions.handoffTitle");
+  },
+  handoffFiles: (n: number) => {
+    const form = pluralForm(getLanguage(), n);
+    return tf(
+      form === "one"
+        ? "windows.sessions.handoffFilesOne"
+        : form === "few"
+          ? "windows.sessions.handoffFilesFew"
+          : "windows.sessions.handoffFilesMany",
+      n,
+    );
+  },
+  handoffOpen: (n: number) => {
+    const form = pluralForm(getLanguage(), n);
+    return tf(
+      form === "one"
+        ? "windows.sessions.handoffOpenOne"
+        : form === "few"
+          ? "windows.sessions.handoffOpenFew"
+          : "windows.sessions.handoffOpenMany",
+      n,
+    );
+  },
+  get handoffNothingChecked() {
+    return t("windows.sessions.handoffNothingChecked");
+  },
+  handoffKind: (kind: CheckKind) =>
+    t(
+      kind === "test"
+        ? "windows.sessions.handoffKindTest"
+        : kind === "build"
+          ? "windows.sessions.handoffKindBuild"
+          : kind === "lint"
+            ? "windows.sessions.handoffKindLint"
+            : kind === "typecheck"
+              ? "windows.sessions.handoffKindTypecheck"
+              : "windows.sessions.handoffKindFormat",
+    ),
+  /** A check and how it went, as a sentence: "Tests failed". */
+  handoffCheck: (what: string, outcome: CheckOutcome) =>
+    tf(
+      outcome === "passed"
+        ? "windows.sessions.handoffCheckPassed"
+        : outcome === "failed"
+          ? "windows.sessions.handoffCheckFailed"
+          : outcome === "running"
+            ? "windows.sessions.handoffCheckRunning"
+            : "windows.sessions.handoffCheckRan",
+      what,
+    ),
+  get handoffTurnChanges() {
+    return t("windows.sessions.handoffTurnChanges");
+  },
+  get handoffShowChanges() {
+    return t("windows.sessions.handoffShowChanges");
+  },
+  get handoffOpenTask() {
+    return t("windows.sessions.handoffOpenTask");
+  },
+  get handoffOpenItems() {
+    return t("windows.sessions.handoffOpenItems");
+  },
+  get handoffSession() {
+    return t("windows.sessions.handoffSession");
   },
   // While you were away (#215).
   get awayTitle() {

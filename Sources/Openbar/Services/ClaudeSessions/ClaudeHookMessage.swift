@@ -76,8 +76,11 @@ struct ClaudeHookMessage {
         case "PreToolUse":
             guard !toolID.isEmpty else { return nil }
             let summary = policy.previews ? ClaudeToolSummary.summary(name: tool, input: input) : nil
-            event = .toolStarted(ClaudeToolUse(id: toolID, name: tool, summary: summary, started: now,
-                                               inputKey: ClaudeToolSummary.inputKey(name: tool, input: input)))
+            var use = ClaudeToolUse(id: toolID, name: tool, summary: summary, started: now,
+                                    inputKey: ClaudeToolSummary.inputKey(name: tool, input: input))
+            // The check a command runs, matched here; the command is not kept (#404).
+            use.handoff = SessionHandoffMark.of(tool: tool, input: input, previews: policy.previews, files: false)
+            event = .toolStarted(use)
         case "PostToolUse", "PostToolUseFailure":
             guard !toolID.isEmpty else { return nil }
             event = .toolFinished(id: toolID, failed: name == "PostToolUseFailure")

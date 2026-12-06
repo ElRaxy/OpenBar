@@ -92,8 +92,11 @@ struct ClaudeTranscriptReader {
                     guard let id = block["id"] as? String, let name = block["name"] as? String else { continue }
                     let input = block["input"] as? [String: Any] ?? [:]
                     let summary = policy.previews ? ClaudeToolSummary.summary(name: name, input: input) : nil
-                    facts.append(.toolStarted(ClaudeToolUse(id: id, name: name, summary: summary, started: date,
-                                                            inputKey: ClaudeToolSummary.inputKey(name: name, input: input))))
+                    var use = ClaudeToolUse(id: id, name: name, summary: summary, started: date,
+                                            inputKey: ClaudeToolSummary.inputKey(name: name, input: input))
+                    // The check a command runs, matched here; the command is not kept (#404).
+                    use.handoff = SessionHandoffMark.of(tool: name, input: input, previews: policy.previews, files: false)
+                    facts.append(.toolStarted(use))
                     // The whole list each time, so the newest one stands (#215).
                     if name == "TodoWrite", let tasks = Self.todoList(input, previews: policy.previews) {
                         facts.append(.tasks(tasks))
@@ -146,6 +149,11 @@ struct ClaudeTranscriptReader {
                     let outcome = json["toolUseResult"] as? [String: Any]
                     if result["is_error"] as? Bool != true, let outcome, let edit = Self.edited(outcome, at: date) {
                         facts.append(edit)
+                        // The lines themselves, for the turn's changes page (#404).
+                        if policy.previews {
+                            let diffs = SessionHandoff.claudeDiff(outcome)
+                            if !diffs.isEmpty { facts.append(.editDiff(diffs, at: date)) }
+                        }
                     }
                     if let task = outcome?["backgroundTaskId"] as? String, !task.isEmpty {
                         facts.append(.backgroundTask(toolID: id, task: task))

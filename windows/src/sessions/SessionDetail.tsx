@@ -51,6 +51,7 @@ import {
 } from "./format";
 import { answerMarks, messageTime } from "./conversation";
 import { RichText } from "./RichText";
+import { HandoffBlock, OpenMark, TurnDiffPage } from "./Handoff";
 import { MessageImages } from "./MessageImages";
 import { useNow } from "./useNow";
 import {
@@ -162,6 +163,7 @@ export function SessionDetail({ session, enlarged = false }: { session: Session;
   const wardrobe = useSessions((s) => s.wardrobe);
   const buddies = useSessions((s) => s.prefs.buddies);
   const kept = useSessions((s) => s.costumes[session.id]);
+  const [diffing, setDiffing] = useState(false);
   const character = characterOf(session.provider);
 
   // Escape closes the wardrobe before it reaches the island.
@@ -176,6 +178,9 @@ export function SessionDetail({ session, enlarged = false }: { session: Session;
     return () => window.removeEventListener("keydown", onKey, true);
   }, [wardrobe]);
 
+  if (diffing && session.handoff?.diffs?.length) {
+    return <TurnDiffPage handoff={session.handoff} onBack={() => setDiffing(false)} />;
+  }
   if (wardrobe) {
     return (
       <Wardrobe
@@ -248,6 +253,7 @@ export function SessionDetail({ session, enlarged = false }: { session: Session;
             <div className="s-header-line1">
               <span className="s-phase" style={{ color: tint }}>
                 {sessionPhaseLabel(session)}
+                <OpenMark session={session} />
               </span>
               {time ? <span className="s-clock is-page">{time}</span> : null}
               {session.phase === "runningTool" && session.currentTool ? (
@@ -332,7 +338,13 @@ export function SessionDetail({ session, enlarged = false }: { session: Session;
           }
         >
           {enlarged ? (
-            <Conversation session={session} previews={previews} enlarged layoutKey={`${layoutHidden}:${textSize}`} />
+            <Conversation
+              session={session}
+              previews={previews}
+              enlarged
+              layoutKey={`${layoutHidden}:${textSize}`}
+              onDiff={() => setDiffing(true)}
+            />
           ) : null}
           <div className={enlarged ? "s-sidebar-layer" : "s-details-wrapper"}>
             {enlarged ? (
@@ -392,6 +404,7 @@ export function SessionDetail({ session, enlarged = false }: { session: Session;
                 </div>
               ) : null}
 
+              {enlarged ? <HandoffBlock session={session} whole /> : null}
               {session.timeline.length > 0 ? (
                 <Recent key={`${session.id}:tools`} session={session} enlarged={enlarged} />
               ) : null}
@@ -404,6 +417,7 @@ export function SessionDetail({ session, enlarged = false }: { session: Session;
             </aside>
           </div>
 
+          {!enlarged ? <HandoffBlock session={session} onDiff={() => setDiffing(true)} /> : null}
           {!enlarged ? (
             previews ? (
               session.lastText ? (
@@ -432,14 +446,18 @@ function Conversation({
   previews,
   enlarged = false,
   layoutKey,
+  onDiff,
 }: {
   session: Session;
   previews: boolean;
   enlarged?: boolean;
   layoutKey?: string;
+  onDiff?: () => void;
 }) {
   useLocale();
   const marks = answerMarks(session.chat);
+  // The turn's handoff sits above its answer, the last one (#404).
+  const lastAnswer = session.chat.findLast((m) => marks.answers.has(m.id))?.id;
   const now = useNow();
   const [enabling, setEnabling] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -492,6 +510,7 @@ function Conversation({
     <div className={`s-section s-conversation${enlarged ? " is-large" : ""}`} ref={section}>
       {!previews ? (
         <>
+          {enlarged ? <HandoffBlock session={session} /> : null}
           <div className="s-tertiary">{S.previewsOffFor(session.provider)}</div>
           <button type="button" className="s-enable-previews" disabled={enabling} onClick={() => void enable()}>
             {S.enablePreviews}
@@ -505,6 +524,7 @@ function Conversation({
               key={message.id}
               className={`s-message is-${message.role}${marks.answers.has(message.id) ? " is-answer" : ""}${marks.onTheWay.has(message.id) ? " is-on-the-way" : ""}`}
             >
+              {enlarged && message.id === lastAnswer ? <HandoffBlock session={session} onDiff={onDiff} /> : null}
               {marks.answers.has(message.id) ? (
                 <div className="s-answer-rule">
                   <span>{S.answer}</span>
@@ -527,6 +547,7 @@ function Conversation({
         </div>
       ) : session.lastText ? (
         <div className="s-message is-assistant is-answer">
+          {enlarged ? <HandoffBlock session={session} onDiff={onDiff} /> : null}
           <div className="s-answer-rule">
             <span>{S.answer}</span>
             <i />

@@ -10,6 +10,7 @@
 
 use serde_json::{Map, Value};
 
+use super::handoff;
 use super::models::{
     ContentPolicy, LimitKind, LimitStop, TaskProgress, TaskState, Time, Tokens, ToolUse,
     TranscriptFact, background_kind, char_count, days_from_civil, dicts, is_true,
@@ -207,6 +208,8 @@ impl TranscriptReader {
                             };
                             let mut tool = ToolUse::new(id, name, summary, date);
                             tool.input_key = Some(tool_summary::input_key(name, input));
+                            tool.handoff = handoff::check_of(name, input, previews)
+                                .map(|run| Box::new(handoff::Seen::Check(run)));
                             facts.push(TranscriptFact::ToolStarted(tool));
                             // The whole list each time, so the newest one stands (#215).
                             if name == "TodoWrite"
@@ -312,7 +315,7 @@ impl TranscriptReader {
                             failed: is_true(result.get("is_error")),
                         });
                         if !is_true(result.get("is_error"))
-                            && let Some(edit) = outcome.and_then(|o| edited(o, date))
+                            && let Some(edit) = outcome.and_then(|o| edited(o, date, id, previews))
                         {
                             facts.push(edit);
                         }
@@ -711,8 +714,14 @@ fn task_state(status: &str) -> TaskState {
 }
 
 /// The lines a successful Edit or Write changed, from its result's patch;
-/// a new file counts every line it was written with.
-fn edited(outcome: &Map<String, Value>, at: Time) -> Option<TranscriptFact> {
+/// a new file counts every line it was written with. With previews, the
+/// patch as a diff too, for the handoff (#404).
+fn edited(
+    outcome: &Map<String, Value>,
+    at: Time,
+    id: &str,
+    previews: bool,
+) -> Option<TranscriptFact> {
     let path = str_of(outcome.get("filePath")).filter(|p| !p.is_empty())?;
     let (mut added, mut removed) = (0, 0);
     match outcome.get("structuredPatch").and_then(Value::as_array) {
@@ -736,10 +745,16 @@ fn edited(outcome: &Map<String, Value>, at: Time) -> Option<TranscriptFact> {
         _ => return None,
     }
     Some(TranscriptFact::Edited {
+        id: id.to_owned(),
         path: path.to_owned(),
         added,
         removed,
         at,
+        diff: if previews {
+            handoff::patch_diff(outcome, path)
+        } else {
+            None
+        },
     })
 }
 

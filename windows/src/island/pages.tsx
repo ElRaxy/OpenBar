@@ -10,7 +10,7 @@ import { marksWidth, stripWing, readingWidth, stripTextSize, SessionsStrip } fro
 import { subscribeSessions, useSessions } from "../sessions/store";
 import { currentStripLimit } from "../sessions/stripLimit";
 import { useAgents } from "../agents/store";
-import { displayName, duration } from "../sessions/format";
+import { displayName, duration, openCount } from "../sessions/format";
 import { S } from "../sessions/strings";
 import type { Session, SessionEvent } from "../sessions/types";
 import { geometryOf, modulesOf, useIsland } from "./store";
@@ -232,9 +232,13 @@ function presentSessionEvent(event: SessionEvent) {
       ? `${S.permissionNotice} · ${session.permission?.summary ?? event.tool}`
       : event.kind === "needsInput"
         ? `${S.inputNotice} · ${session.permission?.summary ?? ""}`
-        : event.duration
-          ? S.finishedAfter(duration(event.duration))
-          : S.finishedNotice;
+        : [
+            event.duration ? S.finishedAfter(duration(event.duration)) : S.finishedNotice,
+            // "Done after 4m · 2 open" when the turn left work open (#404).
+            openCount(session) ? S.handoffOpen(openCount(session)) : "",
+          ]
+            .filter(Boolean)
+            .join(" · ");
   island.showNotice({
     id: `${event.kind}:${event.id}:${Date.now()}`,
     kind: "sessions",

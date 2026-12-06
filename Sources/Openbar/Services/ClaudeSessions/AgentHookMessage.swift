@@ -353,7 +353,7 @@ enum AgentHookMessage {
         case "pre_tool":
             var use = toolUse(tool, input: input, at: now, policy: policy)
             if let id = text(json, "tool_call_id") {
-                use = ClaudeToolUse(id: id, name: use.name, summary: use.summary, started: now, inputKey: use.inputKey)
+                use = use.with(id: id, started: now)
             }
             add(.toolStarted(use))
         case "post_tool":
@@ -532,7 +532,7 @@ enum AgentHookMessage {
             // A question is told by its permission request.
             if asks { break }
             var use = toolUse(tool, input: input, at: now, policy: policy)
-            if let call { use = ClaudeToolUse(id: call, name: use.name, summary: use.summary, started: now, inputKey: use.inputKey) }
+            if let call { use = use.with(id: call, started: now) }
             add(.toolStarted(use))
         case "PermissionRequest":
             let request = call ?? text(json, "requestId") ?? UUID().uuidString
@@ -639,7 +639,7 @@ enum AgentHookMessage {
             // A question or a plan is told by its permission request.
             if inQwen { break }
             var use = toolUse(tool, input: input, at: now, policy: policy)
-            if let call { use = ClaudeToolUse(id: call, name: use.name, summary: use.summary, started: now, inputKey: use.inputKey) }
+            if let call { use = use.with(id: call, started: now) }
             add(.toolStarted(use))
         case "PermissionRequest":
             decoded.qwen = .asked
@@ -736,7 +736,7 @@ enum AgentHookMessage {
             // A question or a plan was answered already: its card went with it.
             if inDialog { break }
             var use = toolUse(raw, input: input, at: now, policy: policy)
-            if let call { use = ClaudeToolUse(id: call, name: use.name, summary: use.summary, started: now, inputKey: use.inputKey) }
+            if let call { use = use.with(id: call, started: now) }
             add(.toolStarted(use))
         case "PermissionRequest":
             guard !inDialog else { break }
@@ -811,7 +811,7 @@ enum AgentHookMessage {
         case "PreToolUse":
             if dialog || raw == AgentMiniMax.programTool { break }
             var use = toolUse(tool, input: input, at: now, policy: policy)
-            if let call { use = ClaudeToolUse(id: call, name: use.name, summary: use.summary, started: now, inputKey: use.inputKey) }
+            if let call { use = use.with(id: call, started: now) }
             add(.toolStarted(use))
         case "PermissionRequest":
             guard !dialog else { break }
@@ -889,7 +889,7 @@ enum AgentHookMessage {
             // A question or a plan is told by its permission request.
             if asks || plan { break }
             var use = toolUse(tool, input: input, at: now, policy: policy)
-            if let call { use = ClaudeToolUse(id: call, name: use.name, summary: use.summary, started: now, inputKey: use.inputKey) }
+            if let call { use = use.with(id: call, started: now) }
             add(.toolStarted(use))
         case "PermissionRequest":
             // The IDE takes no decision from its hook and shows its dialog once
@@ -958,7 +958,7 @@ enum AgentHookMessage {
             add(.prompt(policy.previews ? preview(prompt) : nil))
         case "PreToolUse":
             var use = toolUse(tool, input: input, at: now, policy: policy)
-            if let call { use = ClaudeToolUse(id: call, name: use.name, summary: use.summary, started: now, inputKey: use.inputKey) }
+            if let call { use = use.with(id: call, started: now) }
             add(.toolStarted(use))
         case "PostToolUse", "PostToolUseFailure":
             add(.toolFinished(id: call, name: tool, inputKey: ClaudeToolSummary.inputKey(name: tool, input: input),
@@ -1014,7 +1014,7 @@ enum AgentHookMessage {
                 break
             }
             var use = toolUse(tool, input: input, at: now, policy: policy)
-            if let call { use = ClaudeToolUse(id: call, name: use.name, summary: use.summary, started: now, inputKey: use.inputKey) }
+            if let call { use = use.with(id: call, started: now) }
             add(.toolStarted(use))
         case "PermissionRequest":
             let request = UUID().uuidString
@@ -1152,7 +1152,7 @@ enum AgentHookMessage {
             // A plan is told by its permission request.
             if raw == AgentKimi.planTool { break }
             var use = toolUse(tool, input: AgentKimi.claudeInput(input), at: now, policy: policy)
-            if let call { use = ClaudeToolUse(id: call, name: use.name, summary: use.summary, started: now, inputKey: use.inputKey) }
+            if let call { use = use.with(id: call, started: now) }
             add(.toolStarted(use))
         case "PermissionRequest":
             guard let request = text(json, "id") ?? call else { return }
@@ -1277,7 +1277,7 @@ enum AgentHookMessage {
                 break
             }
             var use = toolUse(tool, input: input, at: now, policy: policy)
-            if let call { use = ClaudeToolUse(id: call, name: use.name, summary: use.summary, started: now, inputKey: use.inputKey) }
+            if let call { use = use.with(id: call, started: now) }
             add(.toolStarted(use))
         case "post_tool_call":
             if raw == "clarify" { add(.permissionSettled(nil)); break }
@@ -1396,7 +1396,7 @@ enum AgentHookMessage {
             if raw == "ask_user_question" { add(.question); break }
             var use = toolUse(tool, input: input, at: now, policy: policy)
             if let id = text(json, "toolUseId") {
-                use = ClaudeToolUse(id: id, name: use.name, summary: use.summary, started: now, inputKey: use.inputKey)
+                use = use.with(id: id, started: now)
             }
             add(.toolStarted(use))
             add(.mayAsk(grokAsk(tool, input: input, cwd: cwd, truncated: json["toolInputTruncated"] as? Bool == true, at: now)))
@@ -1482,7 +1482,7 @@ enum AgentHookMessage {
             let tool = AgentHookTools.name(.antigravity, call["name"] as? String ?? "")
             let input = AgentHookTools.antigravityInput(arguments(call["args"]))
             var use = toolUse(tool, input: input, at: now, policy: policy)
-            if let step { use = ClaudeToolUse(id: step, name: use.name, summary: use.summary, started: now, inputKey: use.inputKey) }
+            if let step { use = use.with(id: step, started: now) }
             add(.toolStarted(use))
         case "PostToolUse":
             // It names the tool too, for a call whose start the island missed.
@@ -1534,7 +1534,7 @@ enum AgentHookMessage {
             switch json["status"] as? String {
             case "running", "pending":
                 var use = toolUse(tool, input: input, at: date, policy: policy)
-                use = ClaudeToolUse(id: id, name: use.name, summary: use.summary, started: date, inputKey: use.inputKey)
+                use = use.with(id: id, started: date)
                 add(.toolStarted(use))
             case "completed", "error":
                 add(.toolFinished(id: id, name: tool, inputKey: nil, failed: json["status"] as? String == "error",
@@ -1657,9 +1657,12 @@ enum AgentHookMessage {
     // MARK: Reading
 
     static func toolUse(_ tool: String, input: [String: Any], at date: Date, policy: ClaudeContentPolicy) -> ClaudeToolUse {
-        ClaudeToolUse(id: UUID().uuidString, name: tool.isEmpty ? "Tool" : tool,
-                      summary: policy.previews ? AgentHookTools.summary(tool, input: input) : nil, started: date,
-                      inputKey: ClaudeToolSummary.inputKey(name: tool, input: input))
+        var use = ClaudeToolUse(id: UUID().uuidString, name: tool.isEmpty ? "Tool" : tool,
+                                summary: policy.previews ? AgentHookTools.summary(tool, input: input) : nil, started: date,
+                                inputKey: ClaudeToolSummary.inputKey(name: tool, input: input))
+        // The check its command runs, or the file it writes, for the turn's handoff (#404).
+        use.handoff = SessionHandoffMark.of(tool: tool, input: input, previews: policy.previews)
+        return use
     }
 
     /// Tool arguments, given as an object or as JSON text.

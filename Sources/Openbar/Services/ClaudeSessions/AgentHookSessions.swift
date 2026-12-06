@@ -49,6 +49,9 @@ final class AgentHookSessions {
         var usage: [String: (tokens: AgentTokens, cost: Double)] = [:]
         /// Where the person sees a Hermes session: `cli`, `tui` or `desktop`.
         var client: String?
+        /// What the turn, and the whole session, changed and checked (#404).
+        var turnLedger = SessionHandoffLedger()
+        var sessionLedger = SessionHandoffLedger()
 
         var openTool: ClaudeToolUse? { tools.last { $0.finished == nil } }
 
@@ -89,6 +92,8 @@ final class AgentHookSessions {
         case .started, .ended:
             break
         case .prompt(let text):
+            // The handoff counts this turn's work alone (#404).
+            entry.turnLedger = SessionHandoffLedger(since: date)
             entry.turnOpen = true
             entry.turnStarted = date
             entry.turnEnded = nil
@@ -97,6 +102,7 @@ final class AgentHookSessions {
             if let text { entry.append(.user, text, at: date, id: &messageID) }
         case .working:
             if !entry.turnOpen {
+                entry.turnLedger = SessionHandoffLedger(since: date)
                 entry.turnOpen = true
                 entry.turnStarted = date
                 entry.turnEnded = nil
@@ -109,6 +115,11 @@ final class AgentHookSessions {
             if !entry.answerable { entry.clearWait() }
             entry.tools.append(use)
             entry.tools = Array(entry.tools.suffix(Self.timelineLength))
+            // Aider never tells a command failed: how it went stays unknown.
+            var mark = use.handoff
+            if event.provider == .aider { mark?.unknownOutcome = true }
+            entry.turnLedger.started(tool: use.id, mark)
+            entry.sessionLedger.started(tool: use.id, mark)
         case .toolFinished(let toolID, let name, let key, let failed, let started):
             entry.openTurn(at: date)
             entry.nextAsk = nil
@@ -120,6 +131,8 @@ final class AgentHookSessions {
             if let index {
                 entry.tools[index].finished = max(date, entry.tools[index].started)
                 entry.tools[index].failed = failed
+                entry.turnLedger.finished(tool: entry.tools[index].id, failed: failed)
+                entry.sessionLedger.finished(tool: entry.tools[index].id, failed: failed)
             } else {
                 // Cursor tells of a tool only once it ran.
                 var use = ClaudeToolUse(id: toolID ?? UUID().uuidString, name: name.isEmpty ? "Tool" : name, summary: nil,
@@ -219,7 +232,11 @@ final class AgentHookSessions {
             entries[id]?.title = nil
             entries[id]?.lastText = nil
             entries[id]?.chat = []
-            if let tools = entries[id]?.tools { entries[id]?.tools = tools.map { var tool = $0; tool.summary = nil; return tool } }
+            if let tools = entries[id]?.tools {
+                entries[id]?.tools = tools.map { var tool = $0; tool.summary = nil; tool.handoff = tool.handoff?.stripped(); return tool }
+            }
+            entries[id]?.turnLedger.purge()
+            entries[id]?.sessionLedger.purge()
         }
     }
 
@@ -302,6 +319,8 @@ final class AgentHookSessions {
                          host: ClaudeSessionHost, branch: String?) -> ClaudeSession {
         var timeline = entry.tools
         if !previews { for index in timeline.indices { timeline[index].summary = nil } }
+        // The ledger holds what the marks tell (#404).
+        for index in timeline.indices { timeline[index].handoff = nil }
         let project = entry.provider == .zcode ? AgentHookMessage.zcodeProject(entry.cwd) : AgentLogParser.projectName(entry.cwd)
         let tokens = entry.usage.values.reduce(AgentTokens()) { total, part in
             AgentTokens(input: total.input + part.tokens.input, cacheWrite: total.cacheWrite + part.tokens.cacheWrite,
@@ -364,7 +383,7 @@ final class AgentHookSessions {
             host: host, phase: phase, phaseSince: since, turnStarted: entry.turnStarted,
             lastActive: [entry.heard, entry.turnEnded].compactMap { $0 }.max(), lookedAt: entry.acknowledged,
             waitingFor: inAgent ? CodexSessionState.answerInTerminal : (entry.asking ? CodexSessionState.answerInTerminal : nil),
-            currentTool: phase == .runningTool || phase == .waitingPermission ? entry.openTool : nil,
+            currentTool: phase == .runningTool || phase == .waitingPermission ? entry.openTool.map { var tool = $0; tool.handoff = nil; return tool } : nil,
             permission: inAgent ? nil : entry.permission.map { permission in
                 var permission = permission
                 permission.inputKey = permission.inputKey ?? entry.openTool?.inputKey
@@ -388,6 +407,13 @@ final class AgentHookSessions {
         session.served = kimiServed
         if entry.provider == .deepseek { session.page = AgentDeepSeek.page(client: entry.client) }
         if inAgent { session.waitingDiffs = entry.permission?.diffs ?? [] }
+        // What the turn left behind, once it ended (#404).
+        if !entry.turnOpen, entry.turnEnded != nil {
+            let built = SessionHandoff.build(turn: entry.turnLedger, session: entry.sessionLedger, tasks: nil,
+                                             lastText: previews ? entry.lastText : nil, previews: previews, cwd: entry.cwd)
+            session.handoff = built.turn
+            session.sessionHandoff = built.session
+        }
         return session
     }
 }
@@ -402,6 +428,7 @@ private extension AgentHookSessions.Entry {
     /// An event of a turn the island did not see begin opens it.
     mutating func openTurn(at date: Date) {
         guard !turnOpen else { return }
+        turnLedger = SessionHandoffLedger(since: date)
         turnOpen = true
         turnStarted = turnStarted.flatMap { started in turnEnded == nil ? started : nil } ?? date
         turnEnded = nil

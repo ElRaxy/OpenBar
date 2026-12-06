@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
+import { openCount } from "./format";
 import { isHidden } from "./quiet";
 import { codexServer, type Session, type Snapshot } from "./types";
 
@@ -59,6 +60,8 @@ export function presentedSnapshot({
 }
 
 function present(snapshot: Snapshot, autoAllow: AutoAllow): Snapshot {
+  const open = snapshot.sessions.reduce((sum, session) => sum + openCount(session), 0);
+  if (open !== (snapshot.counts.open ?? 0)) snapshot = { ...snapshot, counts: { ...snapshot.counts, open } };
   let hidden = 0;
   const sessions = snapshot.sessions.map((session) => {
     if (!hidesAutoApproval(session, autoAllow)) return session;

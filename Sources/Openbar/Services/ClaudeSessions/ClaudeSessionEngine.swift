@@ -76,6 +76,11 @@ final class ClaudeSessionEngine {
         var agentStarts: [String: Date] = [:]
         /// The agent team it leads (#311).
         var team = ClaudeTeamState()
+        /// What the turn, and the whole session, changed and checked (#404);
+        /// the turn's before a turn the registry alone began, to go back to.
+        var turnLedger = SessionHandoffLedger()
+        var sessionLedger = SessionHandoffLedger()
+        var ledgerBefore: SessionHandoffLedger?
 
         init(firstSeen: Date) { self.firstSeen = firstSeen }
 
@@ -146,6 +151,8 @@ final class ClaudeSessionEngine {
                     entry.turnOpen = false
                     entry.turnStarted = entry.startedBefore
                     entry.registryOnly = false
+                    if let before = entry.ledgerBefore { entry.turnLedger = before }
+                    entry.ledgerBefore = nil
                 } else {
                     end(at: changed, completed: true, in: &entry)
                 }
@@ -360,8 +367,11 @@ final class ClaudeSessionEngine {
             activity[id]?.tasks?.current = nil
             activity[id]?.tasks?.items = []
             if let tools = activity[id]?.tools {
-                activity[id]?.tools = tools.map { var tool = $0; tool.summary = nil; return tool }
+                activity[id]?.tools = tools.map { var tool = $0; tool.summary = nil; tool.handoff = tool.handoff?.stripped(); return tool }
             }
+            activity[id]?.turnLedger.purge()
+            activity[id]?.sessionLedger.purge()
+            activity[id]?.ledgerBefore?.purge()
             if let subagents = activity[id]?.subagents {
                 activity[id]?.subagents = subagents.mapValues { var agent = $0; agent.description = nil; return agent }
             }
@@ -467,6 +477,8 @@ final class ClaudeSessionEngine {
         func gated(_ tool: ClaudeToolUse) -> ClaudeToolUse {
             var tool = tool
             if !previews { tool.summary = nil }
+            // The ledger holds what the marks tell (#404).
+            tool.handoff = nil
             return tool
         }
         var tokens = AgentTokens()
@@ -484,7 +496,7 @@ final class ClaudeSessionEngine {
         if !previews { tasks = tasks?.stripped() }
         let edits = entry.touched.isEmpty ? nil
             : ClaudeEditStats(added: entry.added, removed: entry.removed, touched: entry.touched.values.sorted())
-        return ClaudeSession(
+        var session = ClaudeSession(
             id: id, pid: record.pid, cwd: record.cwd, project: AgentLogParser.projectName(record.cwd),
             name: record.name, nameSource: record.nameSource, branch: entry.branch, model: entry.model, effort: entry.effort, host: record.host,
             phase: phase, phaseSince: since, turnStarted: entry.turnStarted,
@@ -507,6 +519,14 @@ final class ClaudeSessionEngine {
             account: record.host.remoteAlias == nil ? record.configHome : nil,
             autoMode: SessionAutoMode.isAuto(claudeMode: entry.mode?.value),
             origin: record.host.remoteAlias == nil && ClaudeDesktop.isCodeTab(entrypoint: record.entrypoint) ? .desktop : nil)
+        // What the turn left behind, once it ended (#404).
+        if !entry.turnOpen, entry.turnEnded != nil {
+            let built = SessionHandoff.build(turn: entry.turnLedger, session: entry.sessionLedger, tasks: tasks,
+                                             lastText: previews ? entry.lastText : nil, previews: previews, cwd: record.cwd)
+            session.handoff = built.turn
+            session.sessionHandoff = built.session
+        }
+        return session
     }
 
     // MARK: Rules
@@ -531,6 +551,10 @@ final class ClaudeSessionEngine {
             entry.added += added
             entry.removed += removed
             entry.touched[path] = max(entry.touched[path] ?? at, at)
+            entry.turnLedger.edited(path: path, added: added, removed: removed, at: at, previews: policy.previews)
+            entry.sessionLedger.edited(path: path, added: added, removed: removed, at: at, previews: policy.previews)
+        case .editDiff(let diffs, let at):
+            if policy.previews { entry.turnLedger.add(diffs: diffs, at: at) }
         case .turnFailed(let at): entry.failedAt = at
         case .usage(let key, let tokens, let cost):
             let known = entry.usage[key]
@@ -729,6 +753,9 @@ final class ClaudeSessionEngine {
             entry.turnStarted = date
             // A list run to its end belongs to the turns before (#215).
             if entry.tasks?.finished == true { entry.tasks = nil }
+            // The handoff counts this turn's work alone (#404).
+            entry.ledgerBefore = entry.turnLedger
+            entry.turnLedger = SessionHandoffLedger(since: date)
         }
         // A prompt can only be typed once the dialogs before it closed.
         entry.permissions.removeAll { $0.since < date }
@@ -750,9 +777,10 @@ final class ClaudeSessionEngine {
         if let index = entry.tools.firstIndex(where: { $0.id == tool.id }) {
             if entry.tools[index].summary == nil, policy.previews { entry.tools[index].summary = tool.summary }
             if entry.tools[index].inputKey == nil { entry.tools[index].inputKey = tool.inputKey }
+            if entry.tools[index].handoff == nil { entry.tools[index].handoff = tool.handoff }
         } else {
             var tool = tool
-            if !policy.previews { tool.summary = nil }
+            if !policy.previews { tool.summary = nil; tool.handoff = tool.handoff?.stripped() }
             entry.tools.append(tool)
             if entry.tools.count > Self.timelineLength * 2 { entry.tools.removeFirst(entry.tools.count - Self.timelineLength) }
         }
@@ -760,7 +788,13 @@ final class ClaudeSessionEngine {
         if !entry.turnOpen, (entry.turnEnded ?? .distantPast) <= tool.started {
             entry.turnOpen = true
             entry.turnStarted = tool.started
+            entry.ledgerBefore = nil
+            entry.turnLedger = SessionHandoffLedger(since: tool.started)
         }
+        // A command that runs a check, for the handoff (#404).
+        let mark = policy.previews ? tool.handoff : tool.handoff?.stripped()
+        entry.turnLedger.started(tool: tool.id, mark, at: tool.started)
+        entry.sessionLedger.started(tool: tool.id, mark, at: tool.started)
         touch(tool.started, in: &entry)
     }
 
@@ -769,6 +803,8 @@ final class ClaudeSessionEngine {
             entry.tools[index].finished = max(date, entry.tools[index].started)
             entry.tools[index].failed = failed
         }
+        entry.turnLedger.finished(tool: id, failed: failed)
+        entry.sessionLedger.finished(tool: id, failed: failed)
         // The tool that asked ran or was refused, here or in the terminal.
         entry.permissions.removeAll { $0.toolID == id }
         // A background command refused before it ran got no id and never ends.

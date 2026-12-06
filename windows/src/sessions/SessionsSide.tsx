@@ -3,7 +3,8 @@
 
 // The sessions strip standing on a left or right edge (Windows and Linux): one
 // figure per session, stacked, each moving with its phase; a session that
-// waits glows amber, a finished one wears a green dot. Past three, a "+n".
+// waits glows amber, a finished one wears a green dot (amber when its turn
+// left work open, #404). Past three, a "+n".
 // With Settings › Layout › Agent figures off, each agent's mark and how many
 // of its sessions run take their place. Each figure is fitted
 // to everything it may ever draw (spriteExtent), so no hat,
@@ -20,7 +21,7 @@ import { useAgents } from "../agents/store";
 import { Clawd } from "./clawd/Clawd";
 import { type Character, type ClawdCostume, characterOf, resolvedCostume } from "./clawd/costume";
 import { motionForPhase, spriteExtent } from "./clawd/sprite";
-import { FINISHED_TINT, LIMITED_TINT, providerTint, WAITING_TINT } from "./format";
+import { FINISHED_TINT, LIMITED_TINT, openCount, providerTint, WAITING_TINT } from "./format";
 import { GaugeFill, HandFill, MARK_SCALE, markOf } from "./glyphs";
 import { presentedSnapshot } from "./presentation";
 import { S } from "./strings";
@@ -182,7 +183,8 @@ export function SessionsSide({ geometry, size }: { geometry: Geometry; size: Siz
               <span
                 className="side-figure-dot"
                 style={{
-                  background: FINISHED_TINT,
+                  // Amber when the turn left something open (#404).
+                  background: openCount(s) ? WAITING_TINT : FINISHED_TINT,
                   ...(capsule ? { width: box.fit.pixel * 3, height: box.fit.pixel * 3 } : {}),
                 }}
               />

@@ -24,6 +24,9 @@ struct NotchClaudeSessionDetailView: View {
     @FocusState private var nameFocused: Bool
     /// The recent output of a background session, in place of its work.
     @State private var showingLogs = false
+    /// The last turn's changes, over the page (#404).
+    @State private var showingTurnDiff = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var text: NotchClaudeSessionStrings { FeatureStrings.notchClaudeSessions(l10n.language) }
     /// Grown around the page, in the island or in the menu bar's panel.
@@ -40,10 +43,14 @@ struct NotchClaudeSessionDetailView: View {
             if session.worktree != nil {
                 NotchClaudeWorktreeBar(session: session, text: text)
             }
-            if showingLogs, session.background != nil {
+            if showingTurnDiff, let handoff = session.handoff, !handoff.diffs.isEmpty {
+                NotchSessionTurnDiffPage(handoff: handoff, text: text, large: enlarged) { showTurnDiff(false) }
+                    .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
+            } else if showingLogs, session.background != nil {
                 NotchClaudeBackgroundLogsView(session: session, text: text)
             } else if enlarged {
-                NotchClaudeSessionLargeView(session: session, text: text, open: open, detached: detachedLine != nil)
+                NotchClaudeSessionLargeView(session: session, text: text, open: open, detached: detachedLine != nil,
+                                            showDiff: { showTurnDiff(true) })
             } else {
                 VStack(spacing: 8) {
                     work
@@ -57,6 +64,7 @@ struct NotchClaudeSessionDetailView: View {
                 }
             }
         }
+        .onChange(of: session.id) { _, _ in showingTurnDiff = false }
         .notchBand(leading: {
             NotchBandBackButton(title: service.displayName(session)) { service.focus(nil) }
         }, trailing: {
@@ -98,6 +106,12 @@ struct NotchClaudeSessionDetailView: View {
                     if !session.timeline.isEmpty { timeline }
                     if !session.subagents.isEmpty { subagents(now: context.date) }
                     if !session.letThrough.isEmpty { NotchSessionLetThroughList(session: session, text: text) }
+                    // What the last turn left behind, above what it said (#404).
+                    if let handoff = NotchClaudeSessionFormat.shownHandoff(session) {
+                        NotchSessionHandoffBlock(session: session, handoff: handoff, text: text,
+                                                 onDiff: handoff.diffs.isEmpty ? nil : { showTurnDiff(true) })
+                            .id("handoff.\(session.id).\(session.turnEndedAt?.timeIntervalSince1970 ?? 0)")
+                    }
                     lastReply
                 }
                 .padding(.bottom, 6)
@@ -122,6 +136,7 @@ struct NotchClaudeSessionDetailView: View {
                     Text(NotchClaudeSessionFormat.phaseName(session, text: text))
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(session.tint)
+                    NotchHandoffOpenMark(session: session, text: text, size: 12)
                     // Muted or hidden (#310): it still says what it waits for.
                     if let quiet = session.quiet { NotchSessionQuietMark(quiet: quiet, text: text, size: 10.5) }
                     if let clock = NotchClaudeSessionFormat.clock(session, now: now) {
@@ -167,6 +182,13 @@ struct NotchClaudeSessionDetailView: View {
          session.tokens.total > 0 ? AgentFormat.tokens(session.tokens.total) : nil,
          session.cost > 0 ? AgentFormat.cost(session.cost) : nil]
             .compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// Slides the turn's changes over the page, or back.
+    private func showTurnDiff(_ shown: Bool) {
+        withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.36, dampingFraction: 0.86)) {
+            showingTurnDiff = shown
+        }
     }
 
     private func open() {

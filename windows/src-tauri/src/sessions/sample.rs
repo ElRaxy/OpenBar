@@ -34,6 +34,8 @@ pub fn waiting(round: u64, home: &str, t: Time) -> Session {
         model_name: None,
         effort: None,
         edits: None,
+        handoff: None,
+        session_handoff: None,
         failed_at: None,
         started_at: None,
         turn_ended_at: None,
@@ -99,6 +101,7 @@ pub fn answered(mut session: Session, allowed: bool, t: Time) -> Session {
             finished: None,
             failed: false,
             input_key: None,
+            handoff: None,
         });
     } else {
         session.phase = SessionPhase::Finished;

@@ -721,8 +721,7 @@ final class AgentAiderWatcher {
                 for (offset, tool) in history.tools.enumerated().dropFirst(state.tools) {
                     let input: [String: Any] = tool.name == "Bash" ? ["command": tool.input] : ["file_path": tool.input]
                     var use = AgentHookMessage.toolUse(tool.name, input: input, at: now, policy: policy)
-                    use = ClaudeToolUse(id: "\(id)-tool-\(offset)", name: use.name, summary: use.summary, started: use.started,
-                                        inputKey: use.inputKey)
+                    use = use.with(id: "\(id)-tool-\(offset)")
                     if !state.turnOpen, state.prompts > 0 { state.turnOpen = true; add(.working) }
                     add(.toolStarted(use))
                     // An edit is told once made; a command once the next thing came.

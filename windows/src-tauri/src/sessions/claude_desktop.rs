@@ -860,6 +860,8 @@ fn session(
         model,
         effort: None,
         edits: None,
+        handoff: None,
+        session_handoff: None,
         failed_at: None,
         started_at: entry.meta.created,
         turn_ended_at: state.turn_ended,

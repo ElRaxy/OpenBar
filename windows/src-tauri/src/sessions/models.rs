@@ -246,6 +246,10 @@ pub struct ToolUse {
     /// given, without keeping what it was given.
     #[serde(skip)]
     pub input_key: Option<u64>,
+    /// The check it runs or the file it changes, for the handoff (#404);
+    /// taken off once the session holds it.
+    #[serde(skip)]
+    pub handoff: Option<Box<super::handoff::Seen>>,
 }
 
 impl ToolUse {
@@ -258,6 +262,7 @@ impl ToolUse {
             finished: None,
             failed: false,
             input_key: None,
+            handoff: None,
         }
     }
 
@@ -783,6 +788,12 @@ pub struct Session {
     /// Lines and files the session changed so far.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub edits: Option<EditStats>,
+    /// What its last turn changed, checked and left open, once it ended (#404).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub handoff: Option<super::handoff::Handoff>,
+    /// The same across the whole session.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session_handoff: Option<super::handoff::Handoff>,
     /// When the last turn stopped on an error rather than ending.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failed_at: Option<Time>,
@@ -1159,12 +1170,15 @@ pub enum TranscriptFact {
     Model(String),
     /// The reasoning level the line was made at.
     Effort(String),
-    /// A file the agent wrote, with the lines it added and took out.
+    /// A file the agent wrote, with the lines it added and took out, by the
+    /// call `id`; with previews, what it changed as a diff (#404).
     Edited {
+        id: String,
         path: String,
         added: i64,
         removed: i64,
         at: Time,
+        diff: Option<super::file_diff::FileDiff>,
     },
     /// The turn stopped on an API error.
     TurnFailed(Time),
@@ -1770,6 +1784,8 @@ mod tests {
             model_name: None,
             effort: None,
             edits: None,
+            handoff: None,
+            session_handoff: None,
             failed_at: None,
             started_at: None,
             turn_ended_at: None,
