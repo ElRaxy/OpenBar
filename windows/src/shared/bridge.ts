@@ -729,7 +729,8 @@ export const bridge = {
     set: (id: string, value: number) => call("brightness_set", { id, value }),
   },
   capture: {
-    list: () => call<RecentCapture[]>("captures_list"),
+    list: () => (inTauri ? invoke<RecentCapture[]>("captures_list") : Promise.resolve([])),
+    syncSystem: () => call<void>("captures_sync_system"),
     open: (id: string) => call<void>("captures_open", { id }),
     remove: (id: string) => call<void>("captures_remove", { id }),
     clear: () => call<void>("captures_clear"),

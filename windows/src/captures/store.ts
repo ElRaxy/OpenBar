@@ -3,7 +3,8 @@
 import { t } from "../i18n";
 
 import { create } from "zustand";
-import { bridge } from "../shared/bridge";
+import { bridge, inTauri } from "../shared/bridge";
+import { onLinux } from "../shared/platform";
 import type { RecentCapture } from "./types";
 
 interface State {
@@ -53,6 +54,19 @@ export const useCaptures = create<State>((set, get) => ({
 export function subscribeCaptures(): () => void {
   let disposed = false;
   let unlisten: (() => void) | undefined;
+  let syncing = false;
+  const timer =
+    inTauri && !onLinux()
+      ? setInterval(async () => {
+          if (syncing) return;
+          syncing = true;
+          try {
+            await bridge.capture.syncSystem();
+          } finally {
+            syncing = false;
+          }
+        }, 3000)
+      : undefined;
   void bridge.capture
     .onChanged(() => {
       if (!disposed) void useCaptures.getState().refresh();
@@ -73,6 +87,7 @@ export function subscribeCaptures(): () => void {
     });
   return () => {
     disposed = true;
+    clearInterval(timer);
     unlisten?.();
   };
 }
