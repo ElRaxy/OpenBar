@@ -139,6 +139,49 @@ enum AntigravityAgentTests {
         return (String(decoding: data, as: UTF8.self), process.terminationStatus, Date().timeIntervalSince(start))
     }
 
+    /// A stand-in for the island: takes one connection on a Unix socket at `path`
+    /// and keeps everything sent until the sender closes it. The returned
+    /// function waits (five seconds at most) and gives what arrived.
+    static func listenOnce(at path: String) -> () -> Data {
+        final class Received: @unchecked Sendable { var data = Data() }
+        let received = Received()
+        let done = DispatchSemaphore(value: 0)
+        let server = socket(AF_UNIX, SOCK_STREAM, 0)
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        withUnsafeMutableBytes(of: &address.sun_path) { buffer in
+            let bytes = Array(path.utf8.prefix(buffer.count - 1))
+            buffer.copyBytes(from: bytes)
+        }
+        let bound = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(server, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        guard server >= 0, bound == 0, listen(server, 1) == 0 else {
+            if server >= 0 { close(server) }
+            return { Data() }
+        }
+        Thread.detachNewThread {
+            let client = accept(server, nil, nil)
+            if client >= 0 {
+                var chunk = [UInt8](repeating: 0, count: 4096)
+                while true {
+                    let count = read(client, &chunk, chunk.count)
+                    if count <= 0 { break }
+                    received.data.append(contentsOf: chunk[0..<count])
+                }
+                close(client)
+            }
+            close(server)
+            done.signal()
+        }
+        return {
+            // Past the wait the reader may still be filling it: nothing is read then.
+            done.wait(timeout: .now() + 5) == .success ? received.data : Data()
+        }
+    }
+
     static func answers(_ suite: TestSuite) {
         let folder = URL(fileURLWithPath: "/tmp/vs-ag-\(UUID().uuidString.prefix(8))")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -156,17 +199,11 @@ enum AntigravityAgentTests {
         ran = runHook(stop, input: #"{"conversationId":"a1"}"#)
         suite.expect(ran.output == "{}" && ran.status == 0, "every other hook answers an empty object: \(ran)")
         // With the island there, it gets the event in its envelope and the answer stays the same.
-        let received = folder.appending(path: "received")
-        let island = Process()
-        island.executableURL = URL(fileURLWithPath: "/usr/bin/nc")
-        island.arguments = ["-lU", socket]
-        FileManager.default.createFile(atPath: received.path, contents: nil)
-        island.standardOutput = try? FileHandle(forWritingTo: received)
-        try? island.run()
-        for _ in 0..<50 where !FileManager.default.fileExists(atPath: socket) { usleep(20_000) }
+        // The island here reads the socket itself until the hook closes it: a second
+        // `nc -lU` as the listener lost the envelope's last byte on CI runners now and then.
+        let island = listenOnce(at: socket)
         ran = runHook(pre, input: #"{"conversationId":"a1","stepIdx":3}"#)
-        island.waitUntilExit()
-        let envelope = (try? Data(contentsOf: received)) ?? Data()
+        let envelope = island()
         let json = (try? JSONSerialization.jsonObject(with: envelope)) as? [String: Any]
         suite.expect(ran.output == #"{"decision":"ask"}"# && json?["openbar"] as? String == "antigravity"
                      && json?["hook"] as? String == "PreToolUse" && (json?["event"] as? [String: Any])?["stepIdx"] as? Int == 3
