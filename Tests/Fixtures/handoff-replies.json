@@ -9,32 +9,48 @@
     {
       "name": "markdown heading",
       "reply": "## Summary\nAdded the retry.\n\n## Next steps\n- Deploy to staging\n- Watch the error rate for an hour\n\nThanks!",
-      "items": ["Deploy to staging", "Watch the error rate for an hour"]
+      "items": [
+        "Deploy to staging",
+        "Watch the error rate for an hour"
+      ]
     },
     {
       "name": "bold heading with numbered list",
       "reply": "Done with the refactor.\n\n**Still to do:**\n1. Run the migration on prod\n2. **Update** the `README`\n\nLet me know.",
-      "items": ["Run the migration on prod", "Update the `README`"]
+      "items": [
+        "Run the migration on prod",
+        "Update the `README`"
+      ]
     },
     {
       "name": "plain heading with colon",
       "reply": "I fixed the crash.\nRemaining:\n* Windows parity\n* Release notes",
-      "items": ["Windows parity", "Release notes"]
+      "items": [
+        "Windows parity",
+        "Release notes"
+      ]
     },
     {
       "name": "unchecked task items anywhere",
       "reply": "- [x] Unit tests pass\n- [ ] Windows parity\n- [ ] Screenshots for the PR",
-      "items": ["Windows parity", "Screenshots for the PR"]
+      "items": [
+        "Windows parity",
+        "Screenshots for the PR"
+      ]
     },
     {
       "name": "sentence cue",
       "reply": "The feature works locally. You still need to deploy it to production. Everything else is merged.",
-      "items": ["You still need to deploy it to production."]
+      "items": [
+        "You still need to deploy it to production."
+      ]
     },
     {
       "name": "not yet tested",
       "reply": "I changed the parser, but it is not yet tested on Windows.",
-      "items": ["I changed the parser, but it is not yet tested on Windows."]
+      "items": [
+        "I changed the parser, but it is not yet tested on Windows."
+      ]
     },
     {
       "name": "code block is ignored",
@@ -44,12 +60,17 @@
     {
       "name": "nested items stay with their parent",
       "reply": "### TODO\n- Deploy\n  - staging first\n  - then prod\n- Tell the team",
-      "items": ["Deploy", "Tell the team"]
+      "items": [
+        "Deploy",
+        "Tell the team"
+      ]
     },
     {
       "name": "section ends at the next heading",
       "reply": "## Follow-ups\n- Add a metric\n## Notes\n- This is just a note",
-      "items": ["Add a metric"]
+      "items": [
+        "Add a metric"
+      ]
     },
     {
       "name": "a summary heading is not a todo",
@@ -59,77 +80,167 @@
     {
       "name": "duplicates are dropped",
       "reply": "## Next steps\n- Deploy to staging\n\n- [ ] Deploy to staging",
-      "items": ["Deploy to staging"]
+      "items": [
+        "Deploy to staging"
+      ]
     },
     {
       "name": "German",
       "reply": "Fertig.\n\n**Nächste Schritte:**\n- Auf Staging deployen\n- Changelog ergänzen",
-      "items": ["Auf Staging deployen", "Changelog ergänzen"]
+      "items": [
+        "Auf Staging deployen",
+        "Changelog ergänzen"
+      ]
     },
     {
       "name": "French",
       "reply": "## Reste à faire\n- Déployer en production",
-      "items": ["Déployer en production"]
+      "items": [
+        "Déployer en production"
+      ]
     },
     {
       "name": "Spanish",
       "reply": "Listo.\n\nPróximos pasos:\n- Probar en Windows",
-      "items": ["Probar en Windows"]
+      "items": [
+        "Probar en Windows"
+      ]
     },
     {
       "name": "Brazilian Portuguese",
       "reply": "## Próximos passos\n- Publicar a versão",
-      "items": ["Publicar a versão"]
+      "items": [
+        "Publicar a versão"
+      ]
     },
     {
       "name": "Italian",
       "reply": "## Prossimi passi\n- Aggiornare la documentazione",
-      "items": ["Aggiornare la documentazione"]
+      "items": [
+        "Aggiornare la documentazione"
+      ]
     },
     {
       "name": "Russian",
       "reply": "## Следующие шаги\n- Задеплоить на прод",
-      "items": ["Задеплоить на прод"]
+      "items": [
+        "Задеплоить на прод"
+      ]
     },
     {
       "name": "Ukrainian",
       "reply": "## Наступні кроки\n- Перевірити на Linux",
-      "items": ["Перевірити на Linux"]
+      "items": [
+        "Перевірити на Linux"
+      ]
     },
     {
       "name": "Slovak",
       "reply": "## Ďalšie kroky\n- Nasadiť na produkciu",
-      "items": ["Nasadiť na produkciu"]
+      "items": [
+        "Nasadiť na produkciu"
+      ]
     },
     {
       "name": "Turkish",
       "reply": "## Sonraki adımlar\n- Üretime dağıt",
-      "items": ["Üretime dağıt"]
+      "items": [
+        "Üretime dağıt"
+      ]
     },
     {
       "name": "Japanese",
       "reply": "## 次のステップ\n- 本番環境にデプロイする",
-      "items": ["本番環境にデプロイする"]
+      "items": [
+        "本番環境にデプロイする"
+      ]
     },
     {
       "name": "Korean",
       "reply": "## 다음 단계\n- 프로덕션에 배포",
-      "items": ["프로덕션에 배포"]
+      "items": [
+        "프로덕션에 배포"
+      ]
     },
     {
       "name": "Simplified Chinese",
       "reply": "## 下一步\n- 部署到生产环境",
-      "items": ["部署到生产环境"]
+      "items": [
+        "部署到生产环境"
+      ]
     },
     {
       "name": "Traditional Chinese",
       "reply": "## 後續步驟\n- 部署到正式環境",
-      "items": ["部署到正式環境"]
+      "items": [
+        "部署到正式環境"
+      ]
     },
     {
       "name": "Polish",
       "reply": "Gotowe.\n\n**Do zrobienia:**\n- Wdrożyć na produkcję",
-      "items": ["Wdrożyć na produkcję"]
+      "items": [
+        "Wdrożyć na produkcję"
+      ]
+    },
+    {
+      "name": "full-width colon heading (Chinese)",
+      "reply": "完成了。\n\n下一步：\n- 部署到生产环境\n- 写测试",
+      "items": [
+        "部署到生产环境",
+        "写测试"
+      ]
+    },
+    {
+      "name": "full-width colon heading (Japanese)",
+      "reply": "次のステップ：\n- デプロイ\n- テスト",
+      "items": [
+        "デプロイ",
+        "テスト"
+      ]
+    },
+    {
+      "name": "tab after the list marker",
+      "reply": "## Next steps\n-\tDeploy to staging",
+      "items": [
+        "Deploy to staging"
+      ]
+    },
+    {
+      "name": "a checkbox needs a space before its text",
+      "reply": "- [ ]no space here\n- [ ] Real item",
+      "items": [
+        "Real item"
+      ]
+    },
+    {
+      "name": "an empty checkbox is not an item",
+      "reply": "## TODO\n- [ ]\n- Ship it",
+      "items": [
+        "Ship it"
+      ]
+    },
+    {
+      "name": "a horizontal rule is not an item",
+      "reply": "## Next steps\n- Deploy\n* * *\nThanks.",
+      "items": [
+        "Deploy"
+      ]
+    },
+    {
+      "name": "a long sentence is clipped with an ellipsis",
+      "reply": "You still need to deploy the service to every region we run in, deploy the service to every region we run in, deploy the service to every region we run in, deploy the service to every region we run in, deploy the service to every region we run in, deploy the service to every region we run in, and then check the dashboards.",
+      "items": [
+        "You still need to deploy the service to every region we run in, deploy the service to every region we run in, deploy the service to every region we run in, deploy the service to every region we run i…"
+      ]
+    },
+    {
+      "name": "a rule inside a todo section does not end it",
+      "reply": "## Next steps\n- Deploy\n---\n- Tell the team",
+      "items": [
+        "Deploy",
+        "Tell the team"
+      ]
     }
   ]
 }

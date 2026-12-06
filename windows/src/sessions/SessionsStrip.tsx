@@ -44,7 +44,7 @@ export function countItems(counts: Counts) {
     { n: counts.limited ?? 0, Icon: GaugeFill, tint: LIMITED_TINT },
     { n: counts.finished, Icon: SparkleFill, tint: FINISHED_TINT },
     // What the finished turns left open (#404): a hollow ring in the color of waiting work.
-    { n: counts.open ?? 0, Icon: OpenRing, tint: WAITING_TINT },
+    { n: counts.finished > 0 ? (counts.open ?? 0) : 0, Icon: OpenRing, tint: WAITING_TINT },
   ].filter((i) => i.n > 0);
 }
 

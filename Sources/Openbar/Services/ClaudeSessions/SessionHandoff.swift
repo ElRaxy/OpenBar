@@ -71,6 +71,8 @@ struct SessionHandoffMark: Equatable {
     /// The lines that edit adds and takes out, read from its input alone.
     var added = 0
     var removed = 0
+    /// What that edit changes, from its input alone; only with previews on.
+    var diff: ClaudeFileDiff?
     /// The agent never tells how the command went: a command sent to the
     /// background, or an agent like Aider that reports no failure.
     var unknownOutcome = false
@@ -89,36 +91,44 @@ struct SessionHandoffMark: Equatable {
         guard files, editors.contains(name) else { return nil }
         for key in ["file_path", "notebook_path", "filePath", "absolute_path", "path"] {
             guard let path = input[key] as? String, !path.isEmpty else { continue }
-            let lines = lines(name, input: input, path: path)
+            let edit = lines(name, input: input, path: path)
             return SessionHandoffMark(file: SessionHandoffLedger.key(path), path: previews ? path : nil,
-                                      added: lines.added, removed: lines.removed)
+                                      added: edit.added, removed: edit.removed,
+                                      diff: previews ? edit.diff.map { ClaudeFileDiffs.limited([$0]) }?.first : nil)
         }
         return nil
     }
 
     /// The lines an edit's own input changes, matched line by line; no file
     /// is read. A whole file written counts every line it holds.
-    static func lines(_ name: String, input: [String: Any], path: String) -> (added: Int, removed: Int) {
+    static func lines(_ name: String, input: [String: Any], path: String) -> (added: Int, removed: Int, diff: ClaudeFileDiff?) {
         var edits: [(old: String, new: String, all: Bool)] = []
-        if let old = input["old_string"] as? String, let new = input["new_string"] as? String { edits.append((old, new, false)) }
+        if let old = input["old_string"] as? String, let new = input["new_string"] as? String {
+            edits.append((old, new, input["replace_all"] as? Bool == true))
+        }
         for case let edit as [String: Any] in input["edits"] as? [Any] ?? [] {
-            if let old = edit["old_string"] as? String, let new = edit["new_string"] as? String { edits.append((old, new, false)) }
+            if let old = edit["old_string"] as? String, let new = edit["new_string"] as? String {
+                edits.append((old, new, edit["replace_all"] as? Bool == true))
+            }
         }
         if !edits.isEmpty {
             let diff = ClaudeFileDiffs.edits(path: path, edits, file: nil)
-            return (diff.added, diff.removed)
+            return (diff.added, diff.removed, diff)
         }
         if let content = input["content"] as? String, !content.isEmpty {
-            return (content.split(separator: "\n", omittingEmptySubsequences: false).count - (content.hasSuffix("\n") ? 1 : 0), 0)
+            let added = content.split(separator: "\n", omittingEmptySubsequences: false).count - (content.hasSuffix("\n") ? 1 : 0)
+            return (added, 0, ClaudeFileDiffs.write(path: path, content: content, exists: false, file: nil))
         }
-        return (0, 0)
+        return (0, 0, nil)
     }
 
-    /// The mark for a shell command, or nil when it runs no check.
+    /// The mark for a shell command, or nil when it runs no check. A command
+    /// a shell is handed (`bash -lc '…'`) is named and told apart by itself.
     static func check(_ command: String, previews: Bool) -> SessionHandoffMark? {
         guard let kind = SessionHandoffCommands.classify(command) else { return nil }
-        return SessionHandoffMark(check: kind, key: SessionHandoffCommands.key(command),
-                                  label: previews ? SessionHandoffCommands.label(command) : nil)
+        let inner = SessionHandoffCommands.inner(command)
+        return SessionHandoffMark(check: kind, key: SessionHandoffCommands.key(inner),
+                                  label: previews ? SessionHandoffCommands.label(inner) : nil)
     }
 
     /// Without previews only the kind and the keys stay.
@@ -126,6 +136,7 @@ struct SessionHandoffMark: Equatable {
         var mark = self
         mark.label = nil
         mark.path = nil
+        mark.diff = nil
         return mark
     }
 }
@@ -135,7 +146,11 @@ struct SessionHandoffMark: Equatable {
 /// One turn's, or one session's, edits and checks as they happen. A turn's
 /// ledger begins anew with each turn; a session's keeps every file and the
 /// latest run of each check. Facts read again, as when previews are turned
-/// on and transcripts are read from the start, count once.
+/// on and transcripts are read from the start, count once: by their tool
+/// call when they name one, else by their line. A fact that names its call
+/// belongs to the turn that call began in, or else to the turn its date
+/// falls in, with no room for the clocks: a turn before's edit read again
+/// never lands in the turn under way.
 struct SessionHandoffLedger: Equatable {
     struct FileEntry: Equatable {
         var key: UInt64
@@ -154,46 +169,98 @@ struct SessionHandoffLedger: Equatable {
         var unknownOutcome = false
     }
 
+    private struct PendingFile {
+        var key: UInt64
+        var path: String?
+        var added: Int
+        var removed: Int
+        var diff: ClaudeFileDiff?
+    }
+
     static let diffLimit = 30
     static let checkLimit = 40
     static let fileLimit = 400
-    /// Clocks of hooks and transcripts differ a little.
+    /// Clocks of hooks and transcripts differ a little; a fact that names
+    /// no tool call is dated with this much room.
     static let slack: TimeInterval = 5
+    /// Tool calls remembered as counted, as on Windows and Linux.
+    static let seenLimit = 10_000
 
     /// When the turn began; facts dated before it belong to the turns before.
     var since: Date?
     private(set) var files: [FileEntry] = []
     private(set) var checks: [CheckEntry] = []
     private(set) var diffs: [ClaudeFileDiff] = []
+    /// Files past the first 400: not listed, still counted with their lines.
+    private var moreFiles: Set<UInt64> = []
+    private var moreAdded = 0
+    private var moreRemoved = 0
     /// Files of tools still running, written once they succeed.
-    private var pendingFiles: [String: (key: UInt64, path: String?, added: Int, removed: Int)] = [:]
-    private var tools: Set<String> = []
+    private var pendingFiles: [String: PendingFile] = [:]
+    /// The tool calls this turn began, whatever their clock says later.
+    private var begun: Set<String> = []
+    /// Edits and checks already counted, by their call, so a transcript
+    /// read again counts none of them twice.
+    private var seen: Set<String> = []
+    /// Diffs already kept, by their call; forgotten with previews, so the
+    /// turn's diffs come back when they are turned on again.
+    private var seenDiffs: Set<String> = []
     private var edits: Set<Int> = []
 
     init(since: Date? = nil) { self.since = since }
 
     static func == (a: SessionHandoffLedger, b: SessionHandoffLedger) -> Bool {
         a.since == b.since && a.files == b.files && a.checks == b.checks && a.diffs == b.diffs
+            && a.moreFiles == b.moreFiles && a.moreAdded == b.moreAdded && a.moreRemoved == b.moreRemoved
             && a.pendingFiles.mapValues(\.key) == b.pendingFiles.mapValues(\.key)
     }
 
     var isEmpty: Bool { files.isEmpty && checks.isEmpty }
+    /// Distinct files edited, listed or not.
+    var changedCount: Int { files.count + moreFiles.count }
+    var added: Int { files.reduce(moreAdded) { $0 + $1.added } }
+    var removed: Int { files.reduce(moreRemoved) { $0 + $1.removed } }
 
+    /// A new turn begins at `date`, its ledger empty. A transcript read
+    /// again from its start begins each turn anew this way, and fills it
+    /// once more.
+    mutating func begin(at date: Date?) {
+        self = SessionHandoffLedger(since: date)
+    }
+
+    /// A fact without a call: dated with room for the clocks.
     private func belongs(_ date: Date?) -> Bool {
         guard let since, let date else { return true }
         return date >= since.addingTimeInterval(-Self.slack)
     }
 
-    /// A file written, with the lines it added and took out.
-    mutating func edited(path: String, added: Int, removed: Int, at date: Date? = nil, previews: Bool) {
-        guard belongs(date) else { return }
-        var hasher = Hasher()
-        hasher.combine(path)
-        hasher.combine(added)
-        hasher.combine(removed)
-        hasher.combine(date)
-        // The same line read twice is one edit.
-        if date != nil, !edits.insert(hasher.finalize()).inserted { return }
+    /// A fact of the call `tool`: one this turn began, or one dated in it.
+    private func belongs(_ date: Date?, tool: String) -> Bool {
+        guard let since, let date, !begun.contains(tool) else { return true }
+        return date >= since
+    }
+
+    /// First time only for `id`.
+    private mutating func first(_ id: String) -> Bool {
+        if seen.count >= Self.seenLimit { seen.removeAll() }
+        return seen.insert(id).inserted
+    }
+
+    /// A file written, with the lines it added and took out; `tool` is the
+    /// call that wrote it, when the agent names it.
+    mutating func edited(path: String, added: Int, removed: Int, at date: Date? = nil, tool: String? = nil, previews: Bool) {
+        if let tool {
+            guard belongs(date, tool: tool), first("edit:" + tool) else { return }
+        } else {
+            guard belongs(date) else { return }
+            var hasher = Hasher()
+            hasher.combine(path)
+            hasher.combine(added)
+            hasher.combine(removed)
+            hasher.combine(date)
+            // The same line read twice is one edit.
+            if date != nil, !edits.insert(hasher.finalize()).inserted { return }
+        }
         edited(key: Self.key(path), path: previews ? path : nil, added: added, removed: removed)
     }
 
@@ -204,20 +271,36 @@ struct SessionHandoffLedger: Equatable {
             if let path { files[index].path = path }
         } else if files.count < Self.fileLimit {
             files.append(FileEntry(key: key, path: path, added: max(0, added), removed: max(0, removed)))
+        } else {
+            // Past the list's end a file still counts, with its lines.
+            moreFiles.insert(key)
+            moreAdded += max(0, added)
+            moreRemoved += max(0, removed)
         }
     }
 
     /// Diffs of the turn's changes, with previews on; the latest ones stay.
-    mutating func add(diffs new: [ClaudeFileDiff], at date: Date? = nil) {
-        guard belongs(date), !new.isEmpty else { return }
+    /// `tool` is the call that made them, when the agent names it.
+    mutating func add(diffs new: [ClaudeFileDiff], at date: Date? = nil, tool: String? = nil) {
+        guard !new.isEmpty else { return }
+        if let tool {
+            guard belongs(date, tool: tool), seenDiffs.insert(tool).inserted else { return }
+        } else {
+            guard belongs(date) else { return }
+        }
         diffs += new
         if diffs.count > Self.diffLimit { diffs.removeFirst(diffs.count - Self.diffLimit) }
     }
 
     /// A tool began: a check runs, or a file is about to be written.
     mutating func started(tool id: String, _ mark: SessionHandoffMark?, at date: Date? = nil) {
-        guard let mark, belongs(date), tools.insert(id).inserted else { return }
-        if let file = mark.file { pendingFiles[id] = (file, mark.path, mark.added, mark.removed) }
+        guard belongs(date, tool: id) else { return }
+        begun.insert(id)
+        guard let mark, first("check:" + id) else { return }
+        if let file = mark.file {
+            pendingFiles[id] = PendingFile(key: file, path: mark.path, added: mark.added, removed: mark.removed,
+                                           diff: mark.diff)
+        }
         guard let kind = mark.check else { return }
         // The latest run of a command stands, in its own place.
         checks.removeAll { $0.key == mark.key }
@@ -227,22 +310,25 @@ struct SessionHandoffLedger: Equatable {
     }
 
     /// A tool ended, failed or not; a Codex command tells its exit code.
-    /// `unknown`: it ended without saying how, as a command declined.
+    /// `unknown`: it ended without saying how, as a command declined, one
+    /// the person turned down or one cut short.
     mutating func finished(tool id: String, failed: Bool, exitCode: Int? = nil, unknown: Bool = false) {
-        if let file = pendingFiles.removeValue(forKey: id), !failed, !unknown {
+        if let file = pendingFiles.removeValue(forKey: id), !failed, !unknown, first("edit:" + id) {
             edited(key: file.key, path: file.path, added: file.added, removed: file.removed)
+            if let diff = file.diff { add(diffs: [diff], tool: id) }
         }
         guard let index = checks.firstIndex(where: { $0.tool == id }) else { return }
         checks[index].exitCode = exitCode ?? checks[index].exitCode
-        checks[index].outcome = failed ? .failed : unknown || checks[index].unknownOutcome ? .unknown : .passed
+        checks[index].outcome = unknown ? .unknown : failed ? .failed : checks[index].unknownOutcome ? .unknown : .passed
     }
 
     /// Previews went off: paths, labels and diffs go.
     mutating func purge() {
         for index in files.indices { files[index].path = nil }
         for index in checks.indices { checks[index].label = nil }
-        pendingFiles = pendingFiles.mapValues { ($0.key, nil, $0.added, $0.removed) }
+        pendingFiles = pendingFiles.mapValues { var file = $0; file.path = nil; file.diff = nil; return file }
         diffs = []
+        seenDiffs = []
     }
 
     /// FNV-1a, 64 bits, of the text with its runs of whitespace made one
@@ -265,18 +351,20 @@ extension SessionHandoff {
     static func build(turn: SessionHandoffLedger, session: SessionHandoffLedger?, tasks: ClaudeTaskProgress?,
                       lastText: String?, previews: Bool, cwd: String) -> (turn: SessionHandoff?, session: SessionHandoff?) {
         let open = openItems(tasks: tasks, checks: turn.checks, lastText: lastText, previews: previews)
+        // The diffs stay with the turn's handoff, which pages through them.
         return (handoff(turn, open: open, previews: previews, cwd: cwd),
-                session.flatMap { handoff($0, open: open, previews: previews, cwd: cwd) })
+                session.flatMap { handoff($0, open: open, previews: previews, cwd: cwd, diffs: false) })
     }
 
-    private static func handoff(_ ledger: SessionHandoffLedger, open: [Open], previews: Bool, cwd: String) -> SessionHandoff? {
+    private static func handoff(_ ledger: SessionHandoffLedger, open: [Open], previews: Bool, cwd: String,
+                                diffs: Bool = true) -> SessionHandoff? {
         guard !ledger.isEmpty || !open.isEmpty else { return nil }
         var handoff = SessionHandoff()
         handoff.changed = ledger.files.map { File(path: previews ? $0.path.map { relative($0, to: cwd) } : nil,
                                                   added: $0.added, removed: $0.removed) }
-        handoff.changedCount = ledger.files.count
-        handoff.added = ledger.files.reduce(0) { $0 + $1.added }
-        handoff.removed = ledger.files.reduce(0) { $0 + $1.removed }
+        handoff.changedCount = ledger.changedCount
+        handoff.added = ledger.added
+        handoff.removed = ledger.removed
         // The turn ended: a check nobody told the end of went unknown.
         handoff.checks = ledger.checks.map {
             Check(kind: $0.kind, label: previews ? $0.label : nil, outcome: $0.outcome == .running ? .unknown : $0.outcome,
@@ -284,7 +372,7 @@ extension SessionHandoff {
         }
         handoff.open = open
         handoff.replyRead = previews
-        if previews {
+        if previews, diffs {
             handoff.diffs = ledger.diffs.map { diff in
                 var diff = diff
                 diff.path = relative(diff.path, to: cwd)
@@ -292,6 +380,19 @@ extension SessionHandoff {
             }
         }
         return handoff
+    }
+
+    /// A failed tool's words that say the person turned it down, or that it
+    /// was cut short: how a check it ran would have gone is not known.
+    static func isRefusal(_ text: String) -> Bool {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !words.isEmpty else { return false }
+        if words.hasPrefix("the user doesn't want to proceed") || words.hasPrefix("the user doesn’t want to proceed")
+            || words.contains("tool use was rejected") || words.contains("interrupted by user") {
+            return true
+        }
+        guard let permission = words.range(of: "permission to use") else { return false }
+        return words[permission.upperBound...].contains("denied")
     }
 
     /// Unfinished tasks, then failed checks, then what the reply says is
@@ -322,11 +423,34 @@ extension SessionHandoff {
         return open
     }
 
-    /// A path inside the session's folder, from that folder.
+    /// A path inside the session's folder, from that folder. A Windows
+    /// path, with a drive or backslashes, matches its folder in any case and
+    /// with either slash; what is left stays as written.
     static func relative(_ path: String, to cwd: String) -> String {
-        guard !cwd.isEmpty else { return path }
-        let folder = cwd.hasSuffix("/") ? cwd : cwd + "/"
-        return path.hasPrefix(folder) ? String(path.dropFirst(folder.count)) : path
+        let windows = isWindowsPath(path) || isWindowsPath(cwd)
+        let separators: Set<Character> = windows ? ["/", "\\"] : ["/"]
+        var folder = Substring(cwd)
+        while let last = folder.last, separators.contains(last) { folder = folder.dropLast() }
+        guard !folder.isEmpty else { return path }
+        var rest = Substring(path)
+        for character in folder {
+            guard let next = rest.first else { return path }
+            let same = windows
+                ? (separators.contains(character) && separators.contains(next))
+                    || String(character).lowercased() == String(next).lowercased()
+                : character == next
+            guard same else { return path }
+            rest = rest.dropFirst()
+        }
+        guard let next = rest.first, separators.contains(next), rest.count > 1 else { return path }
+        return String(rest.dropFirst())
+    }
+
+    /// `C:` at its start, or a backslash anywhere.
+    static func isWindowsPath(_ path: String) -> Bool {
+        let scalars = Array(path.unicodeScalars.prefix(2))
+        if scalars.count == 2, scalars[1] == ":", scalars[0].isASCII, CharacterSet.letters.contains(scalars[0]) { return true }
+        return path.contains("\\")
     }
 
     /// Claude Code's structured patch for one file, as a diff to show.
@@ -370,12 +494,101 @@ enum SessionHandoffCommands {
     }
 
     static func classify(_ command: String) -> SessionHandoff.CheckKind? {
-        var text = command.replacingOccurrences(of: "&&", with: "\n").replacingOccurrences(of: "||", with: "\n")
-        text = text.replacingOccurrences(of: ";", with: "\n").replacingOccurrences(of: "|", with: "\n")
-        for segment in text.split(whereSeparator: \.isNewline) {
-            if let kind = kind(of: String(segment)) { return kind }
+        classify(command, depth: 0)
+    }
+
+    /// Shells nested in shells are followed this deep.
+    private static let depthLimit = 4
+
+    private static func classify(_ command: String, depth: Int) -> SessionHandoff.CheckKind? {
+        for segment in segments(command) {
+            if let kind = kind(of: segment, depth: depth) { return kind }
         }
         return nil
+    }
+
+    /// The command's parts between `&&`, `||`, `;`, `|` and line ends.
+    /// Quoted words never split, so `git commit -m "a && b"` is one part.
+    static func segments(_ command: String) -> [String] {
+        var parts: [String] = []
+        var current = String.UnicodeScalarView()
+        var quote: Unicode.Scalar?
+        let scalars = Array(command.unicodeScalars)
+        var index = 0
+        func close() {
+            let part = String(current).trimmingCharacters(in: .whitespaces)
+            if !part.isEmpty { parts.append(part) }
+            current = String.UnicodeScalarView()
+        }
+        while index < scalars.count {
+            let scalar = scalars[index]
+            let next = index + 1 < scalars.count ? scalars[index + 1] : nil
+            if let open = quote {
+                current.append(scalar)
+                if open == "\"", scalar == "\\", let next {
+                    current.append(next)
+                    index += 2
+                    continue
+                }
+                if scalar == open { quote = nil }
+                index += 1
+                continue
+            }
+            switch scalar {
+            case "'", "\"":
+                quote = scalar
+                current.append(scalar)
+            case "&" where next == "&", "|" where next == "|":
+                close()
+                index += 1
+            case ";", "|", "\n", "\r":
+                close()
+            default:
+                current.append(scalar)
+            }
+            index += 1
+        }
+        close()
+        return parts
+    }
+
+    /// A part's words as a shell reads them: split at spaces outside
+    /// quotes, the quotes taken off. A backslash outside quotes stays, as in
+    /// `C:\tools\npm.cmd`; inside double quotes it escapes `"` and `\`.
+    static func tokens(_ segment: String) -> [String] {
+        var tokens: [String] = []
+        var current = String.UnicodeScalarView()
+        var started = false
+        var quote: Unicode.Scalar?
+        let scalars = Array(segment.unicodeScalars)
+        var index = 0
+        while index < scalars.count {
+            let scalar = scalars[index]
+            if let open = quote {
+                if scalar == open {
+                    quote = nil
+                } else if open == "\"", scalar == "\\", index + 1 < scalars.count,
+                          scalars[index + 1] == "\"" || scalars[index + 1] == "\\" {
+                    current.append(scalars[index + 1])
+                    index += 1
+                } else {
+                    current.append(scalar)
+                }
+            } else if scalar == "'" || scalar == "\"" {
+                quote = scalar
+                started = true
+            } else if CharacterSet.whitespacesAndNewlines.contains(scalar) {
+                if started { tokens.append(String(current)) }
+                current = String.UnicodeScalarView()
+                started = false
+            } else {
+                current.append(scalar)
+                started = true
+            }
+            index += 1
+        }
+        if started { tokens.append(String(current)) }
+        return tokens
     }
 
     private static let redirections: Set<String> = [">", ">>", "<", "<<", "2>", "2>>", "&>", "1>", "&>>"]
@@ -385,11 +598,22 @@ enum SessionHandoffCommands {
         "bundle": ["exec"], "pnpm": ["exec"], "yarn": ["exec"], "bun": ["x"],
         "uv": ["run"], "poetry": ["run"], "pipenv": ["run"], "pdm": ["run"],
     ]
+    /// Shells handed a command with `-c`: the command is what runs.
+    static let shells: Set<String> = ["bash", "sh", "zsh", "dash", "fish"]
+    /// Flags a wrapper takes a value with.
+    private static let wrapperValues: [String: Set<String>] = [
+        "sudo": ["-u", "-g", "--user", "--group"],
+        "env": ["-u", "--unset", "-C", "--chdir"],
+        "timeout": ["-s", "--signal", "-k", "--kill-after"],
+        "nice": ["-n", "--adjustment"],
+    ]
+    /// Global flags of npm, yarn, pnpm and bun that take a value.
+    private static let packageValues: Set<String> = ["--filter", "-F", "--prefix", "-C", "--cwd", "--dir", "-w", "--workspace"]
 
     static func words(_ segment: String) -> [String] {
         var words: [String] = []
         var skipNext = false
-        for word in segment.split(whereSeparator: \.isWhitespace).map(String.init) {
+        for word in tokens(segment) {
             if skipNext { skipNext = false; continue }
             if redirections.contains(word) { skipNext = true; continue }
             if word.hasPrefix(">") || word.hasPrefix("<") || word.hasPrefix("&>") { continue }
@@ -405,7 +629,44 @@ enum SessionHandoffCommands {
         return name.allSatisfy { $0 == "_" || $0.isLetter || $0.isNumber } && !(name.first?.isNumber ?? true)
     }
 
-    static func kind(of segment: String) -> SessionHandoff.CheckKind? {
+    /// `python`, `python3`, `python3.11` and the like, and `py`.
+    private static func isPython(_ tool: String) -> Bool {
+        tool == "py" || (tool.hasPrefix("python") && tool.dropFirst("python".count).allSatisfy { $0.isNumber || $0 == "." })
+    }
+
+    /// A shell's flag that hands it a command: `-c`, `-lc`, `-ic` and the like.
+    private static func isCommandFlag(_ word: String) -> Bool {
+        word.count > 1 && word.hasPrefix("-") && !word.hasPrefix("--")
+            && word.dropFirst().allSatisfy { $0.isLetter } && word.contains("c")
+    }
+
+    /// The command a shell is handed, as in `bash -lc '…'`, or nil.
+    private static func shellCommand(_ words: [String]) -> String? {
+        guard let first = words.first, shells.contains(base(first)) else { return nil }
+        var index = 1
+        while index < words.count, words[index].hasPrefix("-") {
+            if isCommandFlag(words[index]) { return index + 1 < words.count ? words[index + 1] : nil }
+            index += 1
+        }
+        return nil
+    }
+
+    /// The command a shell is handed when that is all the command does, as
+    /// Codex runs its commands (`/bin/zsh -lc '…'`); else the command itself.
+    /// Labels and keys are made of it.
+    static func inner(_ command: String) -> String {
+        var current = command.trimmingCharacters(in: .whitespacesAndNewlines)
+        for _ in 0..<depthLimit {
+            let parts = segments(current)
+            guard parts.count == 1, let inner = shellCommand(words(parts[0])) else { break }
+            current = inner.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return current
+    }
+
+    static func kind(of segment: String) -> SessionHandoff.CheckKind? { kind(of: segment, depth: 0) }
+
+    private static func kind(of segment: String, depth: Int) -> SessionHandoff.CheckKind? {
         var words = words(segment)
         while let first = words.first, isAssignment(first) { words.removeFirst() }
         // Wrappers that only run the command after them.
@@ -415,28 +676,37 @@ enum SessionHandoffCommands {
             let tool = base(first)
             if wrappers.contains(tool) {
                 words.removeFirst()
-                switch tool {
-                case "env":
-                    while let next = words.first, isAssignment(next) || next.hasPrefix("-") { words.removeFirst() }
-                case "timeout":
-                    while let next = words.first, next.hasPrefix("-") { words.removeFirst() }
-                    if let next = words.first, next.first?.isNumber == true { words.removeFirst() }
-                case "nice":
-                    if words.first == "-n" { words.removeFirst(min(2, words.count)) }
-                    while let next = words.first, next.hasPrefix("-") { words.removeFirst() }
-                default:
-                    while let next = words.first, next.hasPrefix("-") { words.removeFirst() }
+                let values = wrapperValues[tool] ?? []
+                while let next = words.first, next.hasPrefix("-") || (tool == "env" && isAssignment(next)) {
+                    words.removeFirst()
+                    if values.contains(next), !words.isEmpty { words.removeFirst() }
                 }
+                // `timeout 600 cargo test`: the time comes first.
+                if tool == "timeout", let next = words.first, next.first?.isNumber == true { words.removeFirst() }
                 while let next = words.first, isAssignment(next) { words.removeFirst() }
                 unwrapped = true
             } else if let seconds = pairs[tool], words.count > 1, seconds.contains(words[1]) {
                 words.removeFirst(2)
                 unwrapped = true
-            } else if ["python", "python3", "py"].contains(tool) || tool.hasPrefix("python3."),
-                      let flag = words.firstIndex(of: "-m"), flag + 1 < words.count {
-                words = Array(words[(flag + 1)...])
-                unwrapped = true
+            } else if isPython(tool) {
+                // Its own flags, `-X dev` and `-W error` with their values, until `-m <module>`.
+                var index = 1
+                while index < words.count, words[index].hasPrefix("-") {
+                    let flag = words[index]
+                    if flag == "-m" {
+                        if index + 1 < words.count {
+                            words = Array(words[(index + 1)...])
+                            unwrapped = true
+                        }
+                        break
+                    }
+                    index += flag == "-X" || flag == "-W" ? 2 : 1
+                }
             }
+        }
+        // A shell handed a command runs that command.
+        if let command = shellCommand(words) {
+            return depth < depthLimit ? classify(command, depth: depth + 1) : nil
         }
         guard let first = words.first else { return nil }
         let tool = base(first)
@@ -445,14 +715,7 @@ enum SessionHandoffCommands {
         let sub = plain.first
         switch tool {
         case "npm", "yarn", "pnpm", "bun":
-            var rest = plain
-            let runs = rest.first == "run" || rest.first == "run-script"
-            if runs { rest.removeFirst() }
-            guard var script = rest.first else { return nil }
-            if tool == "npm", script == "t" || script == "tst" { script = "test" }
-            // `npm ci` installs; `yarn ci` and `npm run ci` run a script.
-            if script == "ci", !runs, tool != "yarn" { return nil }
-            return scriptKind(script)
+            return packageScript(tool, args)
         case "tsc", "vue-tsc", "mypy", "pyright": return .typecheck
         case "vitest", "jest", "mocha", "ava", "karma", "pytest", "py.test", "tox", "nox", "unittest",
              "rspec", "phpunit", "pest", "ctest", "test.sh":
@@ -464,7 +727,8 @@ enum SessionHandoffCommands {
             if sub == "format" { return args.contains("--check") ? .format : nil }
             return sub == nil || sub == "check" ? .lint : nil
         case "biome": return sub == "lint" || sub == "check" ? .lint : nil
-        case "prettier": return args.contains("--check") || args.contains("-c") ? .format : nil
+        case "prettier":
+            return args.contains { ["--check", "-c", "-l", "--list-different"].contains($0) } ? .format : nil
         case "black": return args.contains("--check") ? .format : nil
         case "gofmt": return args.contains("-l") ? .format : nil
         case "swift":
@@ -473,9 +737,9 @@ enum SessionHandoffCommands {
             return args.contains("test") || args.contains("test-without-building") ? .test : .build
         case "cargo":
             switch sub {
-            case "test", "nextest": return .test
-            case "build": return .build
-            case "check": return .typecheck
+            case "test", "t", "nextest": return .test
+            case "build", "b": return .build
+            case "check", "c": return .typecheck
             case "clippy": return .lint
             case "fmt": return args.contains("--check") ? .format : nil
             default: return nil
@@ -483,25 +747,14 @@ enum SessionHandoffCommands {
         case "go":
             return sub == "test" ? .test : sub == "build" ? .build : sub == "vet" ? .lint : nil
         case "make", "just", "task":
-            var target: String?
-            var index = 0
-            while index < args.count {
-                let word = args[index]
-                if ["-C", "-f", "--directory", "--file", "--justfile", "--working-directory"].contains(word) {
-                    index += 2
-                    continue
-                }
-                if !word.hasPrefix("-"), !isAssignment(word) { target = word; break }
-                index += 1
-            }
-            switch target {
+            switch makeTarget(args) {
             case nil, "build", "all": return .build
             case "test", "tests", "check": return .test
             case "lint": return .lint
             case "typecheck": return .typecheck
             default: return nil
             }
-        case "gradle", "gradlew", "gradlew.bat":
+        case "gradle", "gradlew":
             // The first task that runs a check decides: `clean build` builds.
             return plain.lazy.compactMap { word -> SessionHandoff.CheckKind? in
                 let task = String(word.split(separator: ":").last ?? "")
@@ -509,7 +762,7 @@ enum SessionHandoffCommands {
                 if task == "build" || task.hasPrefix("assemble") { return .build }
                 return task == "lint" ? .lint : nil
             }.first
-        case "mvn", "mvnw", "mvnw.cmd":
+        case "mvn", "mvnw":
             return plain.lazy.compactMap { goal -> SessionHandoff.CheckKind? in
                 switch goal {
                 case "test", "verify": return .test
@@ -532,6 +785,55 @@ enum SessionHandoffCommands {
         }
     }
 
+    /// The script npm, yarn, pnpm or bun runs, past their global flags
+    /// (`--filter web`, `--prefix app`, `-r`) and `yarn workspace <name>`.
+    private static func packageScript(_ tool: String, _ args: [String]) -> SessionHandoff.CheckKind? {
+        var plain: [String] = []
+        var index = 0
+        while index < args.count {
+            let word = args[index]
+            if packageValues.contains(word) {
+                index += 2
+                continue
+            }
+            if !word.hasPrefix("-") { plain.append(word) }
+            index += 1
+        }
+        var rest = plain[...]
+        if tool == "yarn", rest.first == "workspace" { rest = rest.dropFirst(2) }
+        let runs = rest.first == "run" || rest.first == "run-script"
+        if runs { rest = rest.dropFirst() }
+        guard var script = rest.first else { return nil }
+        if tool == "npm", script == "t" || script == "tst" { script = "test" }
+        // `npm ci` installs; `yarn ci` and `npm run ci` run a script.
+        if script == "ci", !runs, tool != "yarn" { return nil }
+        return scriptKind(script)
+    }
+
+    /// The first target make, just or task is given, past their flags:
+    /// `-C dir`, `-f file`, `-j 8` and the like.
+    private static func makeTarget(_ args: [String]) -> String? {
+        let valued: Set<String> = ["-C", "-f", "-o", "-W", "-I", "--directory", "--file", "--makefile", "--justfile",
+                                   "--working-directory", "--include-dir"]
+        var index = 0
+        while index < args.count {
+            let word = args[index]
+            if valued.contains(word) {
+                index += 2
+                continue
+            }
+            // `-j` and `-l` take a number when one follows: `make -j test` builds `test`.
+            if ["-j", "-l", "--jobs", "--load-average"].contains(word) {
+                index += 1
+                if index < args.count, Double(args[index]) != nil { index += 1 }
+                continue
+            }
+            if !word.hasPrefix("-"), !isAssignment(word) { return word }
+            index += 1
+        }
+        return nil
+    }
+
     /// An npm script by its name, the part before its first colon deciding.
     static func scriptKind(_ script: String) -> SessionHandoff.CheckKind? {
         let name = script.lowercased()
@@ -546,11 +848,15 @@ enum SessionHandoffCommands {
         }
     }
 
-    /// The program's own name, without its folder.
+    /// The program's own name, lowercased, without its folder or a
+    /// Windows `.exe`, `.cmd` or `.bat` (`C:\tools\npm.cmd` is npm).
     static func base(_ word: String) -> String {
         let trimmed = word.trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
-        let name = trimmed.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? trimmed
-        return name.lowercased()
+        let name = (trimmed.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? trimmed).lowercased()
+        for end in [".exe", ".cmd", ".bat"] where name.hasSuffix(end) && name.count > end.count {
+            return String(name.dropLast(end.count))
+        }
+        return name
     }
 }
 
@@ -616,9 +922,13 @@ enum SessionHandoffReplies {
     ].compactMap { try? NSRegularExpression(pattern: $0, options: [.caseInsensitive]) }
 
     private static let listItem = try! NSRegularExpression(pattern: #"^([ \t]*)(?:[-*+•]|\d+[.)])[ \t]+(.*)$"#)
-    private static let checkbox = try! NSRegularExpression(pattern: #"^\[([ xX])\][ \t]+(.*)$"#)
+    /// A task box needs a space or the line's end after it: `[ ]no` is no box.
+    private static let checkbox = try! NSRegularExpression(pattern: #"^\[([ xX])\](?:[ \t]+(.*))?$"#)
+    private static let boxStart = try! NSRegularExpression(pattern: #"^\[[ xX]\]"#)
+    /// `***`, `- - -`, `___`: a line across, not an item.
+    private static let thematicBreak = try! NSRegularExpression(pattern: #"^[ ]{0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$"#)
     private static let hashHeading = try! NSRegularExpression(pattern: #"^[ \t]{0,3}#{1,6}[ \t]+(.+?)[ \t#]*$"#)
-    private static let boldHeading = try! NSRegularExpression(pattern: #"^[ \t]*(\*\*|__)(.+?)\1[ \t]*:?[ \t]*$"#)
+    private static let boldHeading = try! NSRegularExpression(pattern: #"^[ \t]*(\*\*|__)(.+?)\1[ \t]*[:：]?[ \t]*$"#)
 
     private static func groups(_ regex: NSRegularExpression, _ text: String) -> [String]? {
         let range = NSRange(text.startIndex..., in: text)
@@ -633,7 +943,7 @@ enum SessionHandoffReplies {
         if let found = groups(hashHeading, line) { return normalized(found[0]) }
         if let found = groups(boldHeading, line) { return normalized(found[1]) }
         let trimmed = line.trimmingCharacters(in: .whitespaces)
-        if trimmed.hasSuffix(":"), trimmed.count <= headingLimit, groups(listItem, line) == nil, !trimmed.isEmpty {
+        if trimmed.hasSuffix(":") || trimmed.hasSuffix("："), trimmed.count <= headingLimit, groups(listItem, line) == nil, !trimmed.isEmpty {
             return normalized(trimmed)
         }
         return nil
@@ -702,6 +1012,9 @@ enum SessionHandoffReplies {
         for line in lines {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if trimmed.isEmpty { continue }
+            // A line across says nothing and leaves the section open, as in
+            // the Windows parser (handoff.rs `is_break`).
+            if groups(thematicBreak, line) != nil { continue }
             let item = groups(listItem, line)
             if item == nil, let heading = heading(line) {
                 inTodo = opensTodo(heading)
@@ -715,6 +1028,11 @@ enum SessionHandoffReplies {
                 if let box = groups(checkbox, body) {
                     checked = box[0] != " "
                     body = box[1]
+                    // An empty box is no item.
+                    if body.trimmingCharacters(in: .whitespaces).isEmpty { continue }
+                } else if groups(boxStart, body) != nil {
+                    // `[ ]words`, with no space after the box, is no item either.
+                    continue
                 }
                 if inTodo {
                     if itemIndent == nil { itemIndent = indent }
@@ -755,5 +1073,24 @@ enum SessionHandoffReplies {
         let rest = current.trimmingCharacters(in: .whitespaces)
         if !rest.isEmpty { sentences.append(rest) }
         return sentences
+    }
+}
+
+extension SessionHandoff {
+    /// The words of an open item split at backticks: plain, code, plain, ...;
+    /// nil when there is no pair of them, so the words stay as written.
+    static func codeSpans(_ words: String) -> [(text: String, code: Bool)]? {
+        let parts = words.components(separatedBy: "`")
+        guard parts.count > 1, parts.count % 2 == 1 else { return nil }
+        return parts.enumerated().filter { !$0.element.isEmpty }.map { ($0.element, !$0.offset.isMultiple(of: 2)) }
+    }
+
+    /// The kind of the failed check an open item stands for: by its command
+    /// with previews, else by its place among the open checks.
+    func failedKind(of item: Open, at index: Int) -> CheckKind? {
+        guard item.source == .check else { return nil }
+        let failed = checks.filter { $0.outcome == .failed }
+        return item.text.flatMap { words in failed.last { $0.label == words }?.kind }
+            ?? failed.dropFirst(open.prefix(index).filter { $0.source == .check }.count).first?.kind
     }
 }

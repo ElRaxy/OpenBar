@@ -100,7 +100,7 @@ export function openText(item: HandoffOpen, handoff: Handoff, i: number): { text
   if (item.source !== "check") return { text: item.text ?? S.handoffOpenTask };
   const failed = handoff.checks.filter((c) => c.outcome === "failed");
   const check =
-    failed.find((c) => item.text && c.label === item.text) ??
+    failed.findLast((c) => !!item.text && c.label === item.text) ??
     // Without previews the failed checks keep their kind, in the open list's order.
     failed[handoff.open.slice(0, i).filter((o) => o.source === "check").length];
   return { text: S.handoffCheck(S.handoffKind(check?.kind ?? "test"), "failed"), command: item.text };

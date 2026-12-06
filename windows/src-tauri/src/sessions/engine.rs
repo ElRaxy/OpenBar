@@ -1067,6 +1067,7 @@ fn apply_fact(fact: &TranscriptFact, previews: bool, entry: &mut Activity) {
         TranscriptFact::TurnEnded { at, completed } => end(*at, *completed, entry),
         TranscriptFact::ToolStarted(tool) => start(tool.clone(), previews, entry),
         TranscriptFact::ToolFinished { id, at, failed } => finish(id, *at, *failed, entry),
+        TranscriptFact::ToolStopped(id) => entry.handoff.stopped(id),
         TranscriptFact::Text {
             text,
             at,
@@ -4096,6 +4097,18 @@ mod tests {
         assert_eq!((private.changed_count, private.open_count), (1, 1));
         assert!(!private.reply_read && private.diffs.is_none());
 
+        // Previews on again, the transcript read once more: the paths,
+        // commands and diff come back, and nothing doubles.
+        engine.set_policy(ContentPolicy { previews: true });
+        engine.ingest_facts("s1", &facts, started + 22.0);
+        let back = engine
+            .snapshot(started + 22.0)
+            .sessions
+            .remove(0)
+            .handoff
+            .unwrap();
+        assert_eq!(serde_json::to_value(&back).unwrap(), json);
+
         // The next turn starts empty, and a turn that did nothing hands off nothing.
         engine.set_policy(ContentPolicy { previews: true });
         engine.ingest_hook(
@@ -4116,5 +4129,55 @@ mod tests {
         let session = engine.snapshot(started + 33.0).sessions.remove(0);
         assert!(session.handoff.is_none());
         assert_eq!(session.session_handoff.map(|h| h.changed_count), Some(1));
+    }
+
+    /// A check the person refused or stopped is not a failure to hand off:
+    /// its outcome is unknown and nothing is open, while Recent tools still
+    /// show the call as failed (#404).
+    #[test]
+    fn a_refused_or_stopped_check_hands_off_unknown() {
+        use crate::sessions::hook_message::HookMessage;
+        use crate::sessions::transcript::{NoPricing, TranscriptReader};
+        let lines = [
+            r#"{"type":"user","timestamp":"2026-11-14T10:00:00Z","message":{"role":"user","content":"run the tests"}}"#,
+            r#"{"type":"assistant","timestamp":"2026-11-14T10:00:02Z","message":{"role":"assistant","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"b1","name":"Bash","input":{"command":"npm test"}}]}}"#,
+            r#"{"type":"user","timestamp":"2026-11-14T10:00:03Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"b1","content":"The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file).","is_error":true}]}}"#,
+            r#"{"type":"assistant","timestamp":"2026-11-14T10:00:04Z","message":{"role":"assistant","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"b2","name":"Bash","input":{"command":"bash -lc 'cargo test'"}}]}}"#,
+            r#"{"type":"user","timestamp":"2026-11-14T10:00:09Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"b2","content":"[Request interrupted by user for tool use]","is_error":true}]}}"#,
+            r#"{"type":"user","timestamp":"2026-11-14T10:00:09Z","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user for tool use]"}]}}"#,
+        ];
+        let mut reader = TranscriptReader::new(ContentPolicy { previews: true }, "/t/s1.jsonl");
+        let facts: Vec<_> = lines
+            .iter()
+            .flat_map(|line| reader.parse(line.as_bytes(), at(100.0), &NoPricing))
+            .collect();
+        let started = super::super::transcript::parse_iso("2026-11-14T10:00:00Z").unwrap();
+        let mut engine = Engine::new(ContentPolicy { previews: true });
+        engine.ingest_records(vec![record(IDLE, -1000.0)], started);
+        engine.ingest_facts("s1", &facts, started + 10.0);
+        // A hook heard late says the stopped one failed: it stays unknown.
+        let failure = br#"{"session_id":"s1","hook_event_name":"PostToolUseFailure","tool_name":"Bash","tool_use_id":"b2"}"#;
+        let message = HookMessage::decode(
+            failure,
+            "r1",
+            started + 10.5,
+            ContentPolicy { previews: true },
+        )
+        .unwrap();
+        engine.ingest_hook(message.fact, started + 10.5);
+        let session = engine.snapshot(started + 11.0).sessions.remove(0);
+        let handoff = session.handoff.expect("a turn that ran checks hands off");
+        assert_eq!(
+            serde_json::to_value(&handoff).unwrap()["checks"],
+            json!([
+                {"kind": "test", "label": "npm test", "outcome": "unknown"},
+                {"kind": "test", "label": "cargo test", "outcome": "unknown"},
+            ])
+        );
+        assert_eq!(handoff.open_count, 0);
+        assert!(
+            session.timeline.iter().all(|tool| tool.failed),
+            "Recent tools keep their icon"
+        );
     }
 }

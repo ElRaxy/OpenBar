@@ -93,7 +93,7 @@ final class AgentHookSessions {
             break
         case .prompt(let text):
             // The handoff counts this turn's work alone (#404).
-            entry.turnLedger = SessionHandoffLedger(since: date)
+            entry.turnLedger.begin(at: date)
             entry.turnOpen = true
             entry.turnStarted = date
             entry.turnEnded = nil
@@ -102,7 +102,7 @@ final class AgentHookSessions {
             if let text { entry.append(.user, text, at: date, id: &messageID) }
         case .working:
             if !entry.turnOpen {
-                entry.turnLedger = SessionHandoffLedger(since: date)
+                entry.turnLedger.begin(at: date)
                 entry.turnOpen = true
                 entry.turnStarted = date
                 entry.turnEnded = nil
@@ -428,7 +428,7 @@ private extension AgentHookSessions.Entry {
     /// An event of a turn the island did not see begin opens it.
     mutating func openTurn(at date: Date) {
         guard !turnOpen else { return }
-        turnLedger = SessionHandoffLedger(since: date)
+        turnLedger.begin(at: date)
         turnOpen = true
         turnStarted = turnStarted.flatMap { started in turnEnded == nil ? started : nil } ?? date
         turnEnded = nil

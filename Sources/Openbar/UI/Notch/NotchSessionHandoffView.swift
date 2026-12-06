@@ -89,7 +89,8 @@ struct NotchSessionHandoffBlock: View {
     private var chips: [Chip] {
         var chips: [Chip] = []
         if handoff.changedCount > 0 { chips.append(Chip(id: "files", view: AnyView(filesChip))) }
-        if handoff.checks.isEmpty {
+        // "Nothing checked" is the turn's to say, not the whole session's.
+        if showsOpen, handoff.checks.isEmpty {
             chips.append(Chip(id: "none", view: AnyView(
                 chip(background: .white.opacity(0.04)) {
                     Text(text.handoffNothingChecked).foregroundStyle(.white.opacity(0.4))
@@ -195,9 +196,7 @@ struct NotchSessionHandoffBlock: View {
             guard let words = item.text else { return Text(text.handoffOpenTask).font(.system(size: openFont)) }
             return Self.inlineCode(words, size: openFont)
         }
-        let failed = handoff.checks.filter { $0.outcome == .failed }
-        let kind = item.text.flatMap { words in failed.last { $0.label == words }?.kind }
-            ?? failed.dropFirst(handoff.open.prefix(index).filter { $0.source == .check }.count).first?.kind
+        let kind = handoff.failedKind(of: item, at: index)
         guard let words = item.text else {
             return Text(text.handoffCheckFailed(kind ?? .test)).font(.system(size: openFont))
         }
@@ -209,13 +208,12 @@ struct NotchSessionHandoffBlock: View {
     /// The agent's words with its `code` spans set in mono, as the reply shows
     /// them; an odd backtick leaves the words as written.
     static func inlineCode(_ words: String, size: CGFloat) -> Text {
-        let parts = words.components(separatedBy: "`")
-        guard parts.count > 1, parts.count % 2 == 1 else { return Text(words).font(.system(size: size)) }
+        guard let spans = SessionHandoff.codeSpans(words) else { return Text(words).font(.system(size: size)) }
         var line = Text("")
-        for (index, part) in parts.enumerated() where !part.isEmpty {
-            line = line + (index.isMultiple(of: 2)
-                ? Text(part).font(.system(size: size))
-                : Text(part).font(.system(size: size - 0.5, design: .monospaced)).foregroundColor(.white.opacity(0.7)))
+        for span in spans {
+            line = line + (span.code
+                ? Text(span.text).font(.system(size: size - 0.5, design: .monospaced)).foregroundColor(.white.opacity(0.7))
+                : Text(span.text).font(.system(size: size)))
         }
         return line
     }

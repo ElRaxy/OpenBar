@@ -145,14 +145,17 @@ struct ClaudeTranscriptReader {
             if !results.isEmpty {
                 for result in results {
                     guard let id = result["tool_use_id"] as? String else { continue }
-                    facts.append(.toolFinished(id: id, at: date, failed: result["is_error"] as? Bool == true))
+                    let failed = result["is_error"] as? Bool == true
+                    // Turned down or cut short, a check never told how it went (#404).
+                    let unknown = failed && SessionHandoff.isRefusal(Self.resultText(result["content"]))
+                    facts.append(.toolFinished(id: id, at: date, failed: failed, unknown: unknown))
                     let outcome = json["toolUseResult"] as? [String: Any]
-                    if result["is_error"] as? Bool != true, let outcome, let edit = Self.edited(outcome, at: date) {
+                    if !failed, let outcome, let edit = Self.edited(outcome, at: date, tool: id) {
                         facts.append(edit)
                         // The lines themselves, for the turn's changes page (#404).
                         if policy.previews {
                             let diffs = SessionHandoff.claudeDiff(outcome)
-                            if !diffs.isEmpty { facts.append(.editDiff(diffs, at: date)) }
+                            if !diffs.isEmpty { facts.append(.editDiff(diffs, at: date, tool: id)) }
                         }
                     }
                     if let task = outcome?["backgroundTaskId"] as? String, !task.isEmpty {
@@ -330,7 +333,7 @@ struct ClaudeTranscriptReader {
 
     /// The lines a successful Edit or Write changed, from its result's patch;
     /// a new file counts every line it was written with.
-    static func edited(_ outcome: [String: Any], at date: Date) -> ClaudeTranscriptFact? {
+    static func edited(_ outcome: [String: Any], at date: Date, tool: String? = nil) -> ClaudeTranscriptFact? {
         guard let path = outcome["filePath"] as? String, !path.isEmpty else { return nil }
         var added = 0, removed = 0
         if let hunks = outcome["structuredPatch"] as? [[String: Any]], !hunks.isEmpty {
@@ -344,6 +347,13 @@ struct ClaudeTranscriptReader {
         } else {
             return nil
         }
-        return .edited(path: path, added: added, removed: removed, at: date)
+        return .edited(path: path, added: added, removed: removed, at: date, tool: tool)
+    }
+
+    /// A tool result's words: its text, or its text blocks joined.
+    static func resultText(_ content: Any?) -> String {
+        if let text = content as? String { return text }
+        return (content as? [[String: Any]] ?? []).compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }
+            .joined(separator: "\n")
     }
 }

@@ -18,6 +18,13 @@ enum SessionHandoffTests {
         suite.run("handoff: hook agents") { hookAgents(suite) }
         suite.run("handoff: open items") { openItems(suite) }
         suite.run("handoff: away card, strip and status") { surfaces(suite) }
+        suite.run("handoff: words on the island") { words(suite) }
+        suite.run("handoff: shells, quotes and flags") { shells(suite) }
+        suite.run("handoff: calls turned down or cut short") { refusals(suite) }
+        suite.run("handoff: transcripts read again") { rereads(suite) }
+        suite.run("handoff: caps and paths") { caps(suite) }
+        suite.run("handoff: hook agents' diffs and unfinished edits") { hookDiffs(suite) }
+        suite.run("handoff: the turn's changes page") { turnDiffPage(suite) }
     }
 
     // MARK: Fixtures
@@ -234,7 +241,7 @@ enum SessionHandoffTests {
             suite.expect(marks.last?.unknownOutcome == true, "a command sent to the background tells no result")
             suite.expect(marks.first?.label == (previews ? "cd app && npm run typecheck" : nil), "the label only with previews")
             let diffs = facts.compactMap { fact -> [ClaudeFileDiff]? in
-                if case .editDiff(let diffs, _) = fact { return diffs } else { return nil }
+                if case .editDiff(let diffs, _, _) = fact { return diffs } else { return nil }
             }
             suite.expect(previews ? diffs.first?.first?.added == 2 && diffs.first?.first?.removed == 1 : diffs.isEmpty,
                          "the patch is read as a diff only with previews")
@@ -412,4 +419,357 @@ enum SessionHandoffTests {
                      && text.handoffKind(.typecheck) == "Typecheck" && text.handoffTurnChanges == "Changes in this turn",
                      "the handoff's words")
     }
+
+    // MARK: Words on the island
+
+    static func words(_ suite: TestSuite) {
+        // Inline code in open items, as the Windows island renders it.
+        suite.expect(SessionHandoff.codeSpans("Fix `npm test` now")?.map(\.text) == ["Fix ", "npm test", " now"]
+                     && SessionHandoff.codeSpans("Fix `npm test` now")?.map(\.code) == [false, true, false],
+                     "a backtick pair is code")
+        suite.expect(SessionHandoff.codeSpans("it`s fine") == nil && SessionHandoff.codeSpans("plain") == nil,
+                     "an odd backtick or none leaves the words as written")
+        suite.expect(SessionHandoff.codeSpans("`a`")?.map(\.text) == ["a"], "empty plain parts drop")
+
+        // Without previews a failed check is named by its kind, in the open list's order.
+        var off = SessionHandoff()
+        off.checks = [.init(kind: .lint, label: nil, outcome: .failed, exitCode: nil),
+                      .init(kind: .test, label: nil, outcome: .passed, exitCode: nil),
+                      .init(kind: .build, label: nil, outcome: .failed, exitCode: nil)]
+        off.open = [SessionHandoff.Open(source: .task), SessionHandoff.Open(source: .check), SessionHandoff.Open(source: .check)]
+        suite.expect(off.failedKind(of: off.open[1], at: 1) == .lint && off.failedKind(of: off.open[2], at: 2) == .build
+                     && off.failedKind(of: off.open[0], at: 0) == nil, "previews off: Lint failed, then Build failed")
+        var on = off
+        on.checks[0].label = "npm run lint"
+        on.checks[2].label = "swift build"
+        on.open = [SessionHandoff.Open(source: .check, text: "swift build")]
+        suite.expect(on.failedKind(of: on.open[0], at: 0) == .build, "previews on: the command names its check")
+
+        // "Done · 2 open" only for a finished turn that left work open.
+        let text = FeatureStrings.notchClaudeSessions(.enUS)
+        var handoff = SessionHandoff()
+        handoff.open = [SessionHandoff.Open(source: .reply), SessionHandoff.Open(source: .task)]
+        let done = NotchAwayTests.session("a", .finished) { $0.handoff = handoff }
+        suite.expect(NotchClaudeSessionsSupport.openMark(done, text: text) == "2 open", "a finished turn's open mark")
+        suite.expect(NotchClaudeSessionsSupport.openMark(NotchAwayTests.session("a", .idle) { $0.handoff = handoff },
+                                                         text: text) == nil, "none once it went idle")
+        suite.expect(NotchClaudeSessionsSupport.openMark(NotchAwayTests.session("a", .finished), text: text) == nil,
+                     "none without a handoff")
+        let notice = NotchClaudeSessionsSupport.finishedNotice("Done after 4m", session: done, text: text)
+        suite.expect(notice.detail == "Done after 4m · 2 open" && notice.accent == "2 open",
+                     "the finished notice ends in its open count, the amber part")
+        let clean = NotchClaudeSessionsSupport.finishedNotice("Done after 4m", session: NotchAwayTests.session("a", .finished),
+                                                              text: text)
+        suite.expect(clean.detail == "Done after 4m" && clean.accent == nil, "a clean turn's notice is as before")
+
+        // Parity with windows/src/sessions/away.ts: the away card's open count.
+        let at = NotchAwayTests.at
+        let working = NotchAwayTests.session("a", .runningTool) { $0.lastActive = at.addingTimeInterval(-50) }
+        let looked = NotchAwayTests.session("a", .idle, since: 50) {
+            $0.lastActive = at.addingTimeInterval(60)
+            $0.handoff = handoff
+        }
+        let line = NotchAway.lines(since: NotchAway.mark([working], at: at), sessions: [looked]).first
+        suite.expect(line?.outcome == .finished, "a session opened since it finished still reads finished")
+        suite.expect(line?.open == 2, "PARITY: the Mac counts its open items; Windows/Linux (away.ts openCount) does not")
+    }
+
+    // MARK: Round 2
+
+    static func shells(_ suite: TestSuite) {
+        // Quotes never split a command, and are taken off its words.
+        suite.expect(SessionHandoffCommands.segments(#"git commit -m "a && b" && npm test"#)
+                     == [#"git commit -m "a && b""#, "npm test"], "a quoted && splits nothing")
+        suite.expect(SessionHandoffCommands.segments("a | b || c; d\ne\r\nf") == ["a", "b", "c", "d", "e", "f"],
+                     "|, ||, ;, and line ends split")
+        suite.expect(SessionHandoffCommands.segments("npm test 2>&1 &") == ["npm test 2>&1 &"], "a lone & does not")
+        suite.expect(SessionHandoffCommands.tokens(#"'npm' "run  it" C:\tools\x.cmd "say \"hi\"" ''"#)
+                     == ["npm", "run  it", #"C:\tools\x.cmd"#, #"say "hi""#, ""], "the words as a shell reads them")
+        suite.expect(SessionHandoffCommands.base(#"C:\tools\NPM.CMD"#) == "npm" && SessionHandoffCommands.base("cargo.exe") == "cargo"
+                     && SessionHandoffCommands.base("gradlew.bat") == "gradlew" && SessionHandoffCommands.base("./build.ps1") == "build.ps1"
+                     && SessionHandoffCommands.base(".exe") == ".exe", "a Windows ending comes off, .ps1 stays")
+
+        // The command a shell is handed names and keys the check.
+        let wrapped = SessionHandoffMark.check("bash -lc 'npm   test'", previews: true)
+        suite.expect(wrapped?.check == .test && wrapped?.label == "npm   test"
+                     && wrapped?.key == SessionHandoffCommands.key("npm test"), "bash -lc: the inner command's label and key")
+        suite.expect(SessionHandoffMark.check(#"sh -c "zsh -c 'cargo build'""#, previews: true)?.label == "cargo build",
+                     "shells in shells")
+        suite.expect(SessionHandoffCommands.inner("bash -c 'npm test' && ls") == "bash -c 'npm test' && ls",
+                     "a shell that is not the whole command stays in the label")
+        suite.expect(SessionHandoffCommands.inner("bash script.sh") == "bash script.sh"
+                     && SessionHandoffCommands.classify("bash script.sh") == nil, "a shell given a script runs no known check")
+        let claude = SessionHandoffMark.of(tool: "Bash", input: ["command": #"bash -c "npm run lint""#], previews: true, files: false)
+        suite.expect(claude?.check == .lint && claude?.label == "npm run lint", "Claude's Bash is unwrapped too")
+
+        let more: [(String, SessionHandoff.CheckKind?)] = [
+            ("make -j test", .test), ("make -j8 -k -s check", .test), ("make -f other.mk -C app -l 2 lint", .lint),
+            ("just -f ci.just typecheck", .typecheck), ("timeout -s KILL 60 npm test", .test),
+            ("timeout --kill-after=5 60 pytest", .test), ("nice -5 cargo t", .test), ("python3.12 -W error -X dev -m mypy .", .typecheck),
+            ("py -3 -m pytest", .test), ("python script.py", nil), ("python -m", nil), ("pnpm -r --silent run build", .build),
+            ("npm -w app run lint", .lint), ("pnpm -C web --filter=x test", .test), ("yarn workspace web run typecheck", .typecheck),
+            ("yarn workspace web", nil), ("npm -s tst", .test), ("prettier --list-different src", .format),
+            ("cargo c --all-targets", .typecheck), ("cargo r", nil), (#"echo "a" && 'cargo' 'b'"#, .build),
+            ("sudo -u ci make test", .test), ("env -u HOME FOO=1 npm test", .test),
+            (#"git commit -m 'make test; npm test'"#, nil), ("dash -ec 'go vet ./...'", .lint),
+        ]
+        for (command, kind) in more {
+            suite.expect(SessionHandoffCommands.classify(command) == kind, "\(command): \(String(describing: kind))")
+        }
+        // Replies: a line across, a full-width colon in a bold heading, a tab after the marker.
+        suite.expect(SessionHandoffReplies.openItems("## TODO\n- Ship\n- - -\n___\n- And this") == ["Ship", "And this"],
+                     "a line across is no item and leaves the list open")
+        suite.expect(SessionHandoffReplies.openItems("**下一步：**\n-\t部署") == ["部署"], "a bold heading may end in a full-width colon")
+        suite.expect(SessionHandoffReplies.openItems("- [x]done\n- [ ]   \n- [ ] Real") == ["Real"], "boxes without words or room")
+    }
+
+    static func refusals(_ suite: TestSuite) {
+        suite.expect(SessionHandoff.isRefusal("The user doesn't want to proceed with this tool use. The tool use was rejected."),
+                     "the person said no")
+        suite.expect(SessionHandoff.isRefusal("Permission to use Bash has been DENIED by the auto mode classifier"),
+                     "a permission denied")
+        suite.expect(SessionHandoff.isRefusal("[Request interrupted by user for tool use]"), "cut short")
+        suite.expect(!SessionHandoff.isRefusal("Exit code 1\nFAIL src/a.test.ts") && !SessionHandoff.isRefusal("")
+                     && !SessionHandoff.isRefusal("Permission to use the cache"), "a command that failed is no refusal")
+
+        func line(_ json: [String: Any]) -> Data { try! JSONSerialization.data(withJSONObject: json) }
+        func result(_ id: String, _ content: Any, at second: Int) -> Data {
+            line(["type": "user", "timestamp": "2026-12-06T10:00:0\(second)Z",
+                  "message": ["content": [["type": "tool_result", "tool_use_id": id, "content": content, "is_error": true]]]])
+        }
+        var reader = ClaudeTranscriptReader(policy: ClaudeContentPolicy(previews: true), path: "/x/s.jsonl")
+        let facts = reader.parse(result("r1", "The user doesn't want to proceed with this tool use.", at: 1), now: Date())
+            + reader.parse(result("r2", [["type": "text", "text": "[Request interrupted by user for tool use]"]], at: 2), now: Date())
+            + reader.parse(result("r3", "Exit code 1", at: 3), now: Date())
+        let finished = facts.compactMap { fact -> (String, Bool, Bool)? in
+            if case .toolFinished(let id, _, let failed, let unknown) = fact { return (id, failed, unknown) } else { return nil }
+        }
+        suite.expect(finished.map(\.0) == ["r1", "r2", "r3"] && finished.map(\.1) == [true, true, true]
+                     && finished.map(\.2) == [true, true, false], "turned down and cut short read unknown; a failure fails")
+
+        let hook = { (extra: [String: Any]) -> ClaudeHookFact.Event? in
+            var json: [String: Any] = ["hook_event_name": "PostToolUseFailure", "session_id": "s1", "tool_name": "Bash",
+                                       "tool_use_id": "h1", "tool_input": ["command": "npm test"]]
+            json.merge(extra) { $1 }
+            let data = try! JSONSerialization.data(withJSONObject: json)
+            return ClaudeHookMessage.decode(data, requestID: "r", now: Date(), policy: ClaudeContentPolicy(previews: false))?.fact.event
+        }
+        suite.expect(hook(["is_interrupt": true]) == .toolFinished(id: "h1", failed: true, unknown: true)
+                     && hook(["error": "Permission to use Bash has been denied."]) == .toolFinished(id: "h1", failed: true, unknown: true)
+                     && hook(["error": "Exit code 2"]) == .toolFinished(id: "h1", failed: true), "the hook tells the same")
+
+        // The check goes unknown; the tool itself still reads failed among the recent tools.
+        let engine = ClaudeSessionEngine(policy: ClaudeContentPolicy(previews: true))
+        engine.ingest(records: [E.record(status: .idle)], now: E.at(0))
+        engine.ingest(hook: E.hook(.promptSubmitted, 1), now: E.at(1))
+        engine.ingest(hook: E.hook(.toolStarted(bash("t1", 2, "npm test")), 2), now: E.at(2))
+        engine.ingest(sessionID: "s1", facts: [.toolFinished(id: "t1", at: E.at(3), failed: true, unknown: true)], now: E.at(3))
+        engine.ingest(hook: E.hook(.toolStarted(bash("t2", 4, "npm run lint")), 4), now: E.at(4))
+        engine.ingest(hook: E.hook(.toolFinished(id: "t2", failed: true, unknown: true), 5), now: E.at(5))
+        engine.ingest(hook: E.hook(.toolStarted(bash("t3", 6, "swift build")), 6), now: E.at(6))
+        engine.ingest(hook: E.hook(.toolFinished(id: "t3", failed: true), 7), now: E.at(7))
+        engine.ingest(hook: E.hook(.stopped(lastText: nil), 8), now: E.at(8))
+        let session = E.only(engine, 9)
+        suite.expect(session?.handoff?.checks.map(\.outcome) == [.unknown, .unknown, .failed],
+                     "turned down: unknown; failed: failed \(String(describing: session?.handoff?.checks))")
+        suite.expect(session?.handoff?.open.map(\.text) == ["swift build"], "only the check that failed is open")
+        suite.expect(session?.timeline.filter(\.failed).count == 3, "the recent tools keep their own failed mark")
+
+        // A command left in the background and still running when the turn ends: unknown.
+        let background = ClaudeSessionEngine(policy: ClaudeContentPolicy(previews: true))
+        background.ingest(records: [E.record(status: .idle)], now: E.at(0))
+        background.ingest(hook: E.hook(.promptSubmitted, 1), now: E.at(1))
+        var job = E.tool("b1", 2, "Bash", summary: "npm test")
+        job.handoff = SessionHandoffMark.of(tool: "Bash", input: ["command": "npm test", "run_in_background": true],
+                                            previews: true, files: false)
+        background.ingest(hook: E.hook(.toolStarted(job), 2), now: E.at(2))
+        background.ingest(hook: E.hook(.stopped(lastText: nil), 3), now: E.at(3))
+        suite.expect(E.only(background, 4)?.handoff?.checks.first?.outcome == .unknown, "still running at the turn's end: unknown")
+    }
+
+    static func rereads(_ suite: TestSuite) {
+        let diff1 = ClaudeFileDiffs.patch(path: cwd + "/one.swift", "@@ -1,1 +1,1 @@\n-a\n+b\n")
+        let diff2 = ClaudeFileDiffs.patch(path: cwd + "/two.swift", "@@ -1,1 +1,1 @@\n-c\n+d\n")
+        func turn1() -> [ClaudeTranscriptFact] {
+            [.turnBegan(E.at(90)), .toolStarted(E.tool("e1", 99, "Edit", summary: nil)),
+             .toolFinished(id: "e1", at: E.at(100), failed: false),
+             .edited(path: cwd + "/one.swift", added: 1, removed: 1, at: E.at(100), tool: "e1"),
+             .editDiff(diff1, at: E.at(100), tool: "e1"), .turnEnded(E.at(101), completed: true)]
+        }
+        func turn2(ended: Bool = true) -> [ClaudeTranscriptFact] {
+            [.turnBegan(E.at(103)), .toolStarted(E.tool("e2", 104, "Edit", summary: nil)),
+             .toolFinished(id: "e2", at: E.at(105), failed: false),
+             .edited(path: cwd + "/two.swift", added: 1, removed: 1, at: E.at(105), tool: "e2"),
+             .editDiff(diff2, at: E.at(105), tool: "e2")] + (ended ? [.turnEnded(E.at(107), completed: true)] : [])
+        }
+        let engine = ClaudeSessionEngine(policy: ClaudeContentPolicy(previews: true))
+        engine.ingest(records: [E.record(status: .idle)], now: E.at(0))
+        engine.ingest(sessionID: "s1", facts: turn1(), now: E.at(101))
+        // The next turn begins 2 s after the last edit, inside the old 5 s room.
+        engine.ingest(hook: E.hook(.promptSubmitted, 103), now: E.at(103))
+        engine.ingest(sessionID: "s1", facts: turn2(ended: false), now: E.at(105))
+        // Read again from the start while the turn runs, as when previews are turned on.
+        engine.ingest(sessionID: "s1", facts: turn1() + turn2(ended: false), now: E.at(106))
+        engine.ingest(sessionID: "s1", facts: [.turnEnded(E.at(107), completed: true)], now: E.at(107))
+        let session = E.only(engine, 108)
+        suite.expect(session?.handoff?.changed.map(\.path) == ["two.swift"] && session?.handoff?.added == 1,
+                     "the turn before's edit, read again, stays out of this turn: \(String(describing: session?.handoff?.changed))")
+        suite.expect(session?.handoff?.diffs.map(\.path) == ["two.swift"], "and so does its diff, and this turn's comes once")
+        suite.expect(session?.sessionHandoff?.changedCount == 2 && session?.sessionHandoff?.added == 2,
+                     "the whole session counts each call once")
+
+        // Previews off, then on: the turn's diffs come back once on the read again.
+        engine.policy = ClaudeContentPolicy(previews: false)
+        suite.expect(E.only(engine, 109)?.handoff?.diffs.isEmpty != false, "previews off: no diffs")
+        engine.policy = ClaudeContentPolicy(previews: true)
+        engine.ingest(sessionID: "s1", facts: turn1() + turn2(), now: E.at(110))
+        engine.ingest(sessionID: "s1", facts: turn2(), now: E.at(111))
+        let back = E.only(engine, 112)
+        suite.expect(back?.handoff?.diffs.map(\.path) == ["two.swift"] && back?.handoff?.added == 1,
+                     "previews on again: this turn's diff is back, once \(String(describing: back?.handoff?.diffs.map(\.path)))")
+
+        // A ledger on its own: a call's edit counts once, a line without a call keeps its room.
+        var ledger = SessionHandoffLedger(since: E.at(100))
+        ledger.edited(path: "/a", added: 1, removed: 0, at: E.at(97), previews: true)
+        ledger.edited(path: "/b", added: 1, removed: 0, at: E.at(97), tool: "x", previews: true)
+        suite.expect(ledger.files.count == 1 && ledger.files.first?.path == "/a",
+                     "the room for the clocks is only for lines that name no call")
+        ledger.started(tool: "y", nil, at: E.at(100))
+        ledger.edited(path: "/c", added: 1, removed: 0, at: E.at(95), tool: "y", previews: true)
+        ledger.edited(path: "/c", added: 1, removed: 0, at: E.at(101), tool: "y", previews: true)
+        suite.expect(ledger.files.map(\.path) == ["/a", "/c"] && ledger.added == 2,
+                     "a call this turn began counts whatever its clock says, once")
+        ledger.add(diffs: diff1, at: E.at(101), tool: "y")
+        ledger.add(diffs: diff1, at: E.at(101), tool: "y")
+        ledger.add(diffs: diff2, at: E.at(99), tool: "z")
+        suite.expect(ledger.diffs.count == 1, "a call's diff is kept once, and a turn before's not at all")
+        ledger.purge()
+        ledger.add(diffs: diff1, at: E.at(101), tool: "y")
+        suite.expect(ledger.diffs.count == 1, "after previews went off, the call's diff may come back")
+        var next = ledger
+        next.begin(at: E.at(200))
+        suite.expect(next.isEmpty && next.diffs.isEmpty && next.since == E.at(200), "the next turn starts empty")
+
+        // A turn the registry saw begin dates from its prompt once that is read.
+        let early = ClaudeSessionEngine(policy: ClaudeContentPolicy(previews: true))
+        early.ingest(records: [E.record(status: .idle)], now: E.at(0))
+        early.ingest(records: [E.record(status: .busy, changed: 10)], now: E.at(10))
+        early.ingest(sessionID: "s1", facts: [.turnBegan(E.at(9)), .toolStarted(bash("k1", 9.5, "npm test")),
+                                              .toolFinished(id: "k1", at: E.at(11), failed: false)], now: E.at(11))
+        early.ingest(hook: E.hook(.stopped(lastText: nil), 12), now: E.at(12))
+        suite.expect(E.only(early, 13)?.handoff?.checks.map(\.kind) == [.test], "a check begun before the registry said busy counts")
+    }
+
+    static func caps(_ suite: TestSuite) {
+        var ledger = SessionHandoffLedger()
+        for index in 0..<405 {
+            ledger.edited(path: "/w/f\(index).swift", added: 2, removed: 1, tool: "t\(index)", previews: true)
+        }
+        ledger.edited(path: "/w/f404.swift", added: 1, removed: 0, tool: "again", previews: true)
+        for index in 0..<45 {
+            ledger.started(tool: "c\(index)", SessionHandoffMark.check("npm run test:\(index)", previews: true))
+        }
+        let built = SessionHandoff.build(turn: ledger, session: ledger, tasks: nil, lastText: nil, previews: true, cwd: "/w")
+        suite.expect(built.turn?.changed.count == 400 && built.turn?.changedCount == 405, "400 files listed, every one counted")
+        suite.expect(built.turn?.added == 811 && built.turn?.removed == 405, "the lines of files past the list count too")
+        suite.expect(built.turn?.checks.count == 40 && built.turn?.checks.first?.label == "npm run test:5", "the latest 40 checks")
+        suite.expect(built.session?.diffs.isEmpty == true, "the whole session's handoff carries no diffs")
+
+        // Paths from the session's folder.
+        let cases: [(String, String, String)] = [
+            ("/w/app/a.swift", "/w/app", "a.swift"), ("/w/app/a.swift", "/w/app/", "a.swift"),
+            ("/w/apple/a.swift", "/w/app", "/w/apple/a.swift"), ("/papp/a.ts", "/p", "/papp/a.ts"),
+            ("/W/App/a.swift", "/w/app", "/W/App/a.swift"), ("/w/app", "/w/app", "/w/app"),
+            (#"C:\Users\Me\App\src\Main.ts"#, #"c:\users\me\app"#, #"src\Main.ts"#),
+            ("C:/Users/me/app/src/a.ts", #"C:\Users\me\app\"#, "src/a.ts"),
+            (#"C:\Users\me\app\src/a.ts"#, "c:/users/me/app", "src/a.ts"),
+            (#"D:\other\a.ts"#, #"C:\Users\me\app"#, #"D:\other\a.ts"#), (#"C:\appx\a.ts"#, #"C:\app"#, #"C:\appx\a.ts"#),
+            ("/w/app/a.swift", "", "/w/app/a.swift"),
+        ]
+        for (path, cwd, expected) in cases {
+            let got = SessionHandoff.relative(path, to: cwd)
+            suite.expect(got == expected, "relative(\(path), \(cwd)): got \(got), expected \(expected)")
+        }
+        suite.expect(SessionHandoff.isWindowsPath("C:") && SessionHandoff.isWindowsPath(#"a\b"#) && !SessionHandoff.isWindowsPath("/a:b")
+                     && !SessionHandoff.isWindowsPath("é:"), "a drive or a backslash")
+    }
+
+    static func hookDiffs(_ suite: TestSuite) {
+        let now = AgentHookSessionTests.now
+        for previews in [true, false] {
+            let tracker = AgentHookSessions()
+            let policy = ClaudeContentPolicy(previews: previews)
+            func gemini(_ hook: String, _ extra: [String: Any], at seconds: TimeInterval) {
+                var event: [String: Any] = ["hook_event_name": hook, "session_id": "g2", "cwd": "/w/app"]
+                event.merge(extra) { $1 }
+                AgentHookSessionTests.feed(tracker, AgentHookSessionTests.envelope("gemini", event), policy: policy,
+                                           at: now.addingTimeInterval(seconds))
+            }
+            gemini("BeforeAgent", ["prompt": "fix it"], at: 0)
+            let replace: [String: Any] = ["file_path": "/w/app/src/x.ts", "old_string": "a\nb", "new_string": "a\nB"]
+            gemini("BeforeTool", ["tool_name": "replace", "tool_input": replace], at: 1)
+            gemini("AfterTool", ["tool_name": "replace", "tool_input": replace], at: 2)
+            // An edit whose end never came, as the turn stopped first, changed nothing known.
+            let write: [String: Any] = ["file_path": "/w/app/lost.ts", "content": "x\ny\n"]
+            gemini("BeforeTool", ["tool_name": "write_file", "tool_input": write], at: 3)
+            gemini("AfterAgent", ["prompt_response": "Done."], at: 4)
+            let handoff = AgentHookSessionTests.snapshot(tracker, at: now.addingTimeInterval(5), previews: previews).sessions.first?.handoff
+            suite.expect(handoff?.changedCount == 1 && handoff?.added == 1 && handoff?.removed == 1,
+                         "only the edit that ended counts (previews \(previews)): \(String(describing: handoff))")
+            suite.expect(previews ? handoff?.diffs.map(\.path) == ["src/x.ts"] && handoff?.diffs.first?.added == 1
+                : handoff?.diffs.isEmpty == true, "its diff, with previews only (previews \(previews))")
+            let whole = AgentHookSessionTests.snapshot(tracker, at: now.addingTimeInterval(5), previews: previews).sessions.first?.sessionHandoff
+            suite.expect(whole?.diffs.isEmpty == true, "the whole session's handoff has none")
+            if previews {
+                // A new turn's diffs are its own.
+                gemini("BeforeAgent", ["prompt": "again"], at: 10)
+                gemini("AfterAgent", ["prompt_response": "Nothing to do."], at: 11)
+                suite.expect(AgentHookSessionTests.snapshot(tracker, at: now.addingTimeInterval(12)).sessions.first?.handoff == nil,
+                             "the next turn starts with no diffs")
+            }
+        }
+        // At most 30 diffs, the latest.
+        var ledger = SessionHandoffLedger()
+        for index in 0..<35 {
+            let mark = SessionHandoffMark.of(tool: "Write", input: ["file_path": "/w/f\(index)", "content": "x\n"], previews: true)
+            ledger.started(tool: "w\(index)", mark)
+            ledger.finished(tool: "w\(index)", failed: false)
+        }
+        suite.expect(ledger.diffs.count == 30 && ledger.diffs.first?.path == "/w/f5" && ledger.changedCount == 35,
+                     "the latest 30 diffs stay")
+        ledger.purge()
+        suite.expect(ledger.diffs.isEmpty && ledger.files.allSatisfy { $0.path == nil }, "previews off forgets them")
+        suite.expect(SessionHandoffMark.of(tool: "Edit", input: ["file_path": "/w/a", "old_string": "a", "new_string": "b"],
+                                           previews: false)?.diff == nil, "no diff is made without previews")
+    }
+
+    static func turnDiffPage(_ suite: TestSuite) {
+        var handoff = SessionHandoff()
+        handoff.changedCount = 1
+        handoff.diffs = [ClaudeFileDiffs.patch(path: "a.swift", "@@ -1,1 +1,1 @@\n-a\n+b\n")].flatMap { $0 }
+        let ended = NotchAwayTests.at.addingTimeInterval(-10)
+        let done = NotchAwayTests.session("a", .finished) {
+            $0.handoff = handoff
+            $0.turnEndedAt = ended
+        }
+        typealias Page = NotchClaudeSessionsSupport
+        suite.expect(Page.turnDiff(done, shown: true, of: ended) != nil, "opened on this turn: shown")
+        suite.expect(Page.turnDiff(done, shown: false, of: ended) == nil, "closed: not shown")
+        let working = NotchAwayTests.session("a", .generating) {
+            $0.handoff = handoff
+            $0.turnEndedAt = ended
+        }
+        suite.expect(Page.turnDiff(working, shown: true, of: ended) == nil, "a new turn under way closes it")
+        let next = NotchAwayTests.session("a", .finished) {
+            $0.handoff = handoff
+            $0.turnEndedAt = ended.addingTimeInterval(30)
+        }
+        suite.expect(Page.turnDiff(next, shown: true, of: ended) == nil,
+                     "the next turn's end never opens it again by itself")
+        var empty = handoff
+        empty.diffs = []
+        suite.expect(Page.turnDiff(NotchAwayTests.session("a", .finished) { $0.handoff = empty; $0.turnEndedAt = ended },
+                                   shown: true, of: ended) == nil, "no diffs, no page")
+    }
 }
+

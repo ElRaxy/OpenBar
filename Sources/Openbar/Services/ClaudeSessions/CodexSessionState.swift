@@ -184,7 +184,7 @@ final class CodexSessionState {
         /// A turn begins: the handoff counts its work alone (#404).
         mutating func openLedger(at date: Date) {
             guard !ledgerOpen else { return }
-            turnLedger = SessionHandoffLedger(since: date)
+            turnLedger.begin(at: date)
             ledgerOpen = true
         }
 

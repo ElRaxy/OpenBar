@@ -1150,6 +1150,9 @@ pub enum TranscriptFact {
         at: Time,
         failed: bool,
     },
+    /// The person refused, denied or interrupted the tool: its check's
+    /// outcome is unknown, not failed (#404).
+    ToolStopped(String),
     /// What the model wrote; the text a turn ends on ends that turn.
     Text {
         text: String,

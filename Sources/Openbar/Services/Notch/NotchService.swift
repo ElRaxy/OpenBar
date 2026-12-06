@@ -4669,11 +4669,10 @@ final class NotchService: ObservableObject {
             let locale = L10n.shared.language.formattingLocale()
             let done = duration.map { text.finishedAfter(AgentFormat.duration($0, locale: locale)) } ?? text.finishedNotice
             // What the turn left open, in amber after it (#404).
-            let open = (session.handoff?.openCount).flatMap { $0 > 0 ? text.handoffOpen($0) : nil }
-            show(NotchNotice(event: .sessions, title: sessions.displayName(session),
-                             detail: open.map { "\(done) · \($0)" } ?? done,
+            let notice = NotchClaudeSessionsSupport.finishedNotice(done, session: session, text: text)
+            show(NotchNotice(event: .sessions, title: sessions.displayName(session), detail: notice.detail,
                              symbol: NotchClaudeSessionsSupport.symbol(.finished), agent: session.provider.agent, sessionID: id,
-                             accent: open))
+                             accent: notice.accent))
         }
     }
 

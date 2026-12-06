@@ -991,7 +991,9 @@ enum ClaudeTranscriptFact: Equatable {
     case turnBegan(Date)
     case turnEnded(Date, completed: Bool)
     case toolStarted(ClaudeToolUse)
-    case toolFinished(id: String, at: Date, failed: Bool)
+    /// `unknown`: the person turned the call down or cut it short, so how
+    /// a check it ran would have gone is not known (#404).
+    case toolFinished(id: String, at: Date, failed: Bool, unknown: Bool = false)
     /// What the model wrote; the text a turn ends on ends that turn.
     case text(String, at: Date, endsTurn: Bool = false)
     /// A prompt the person typed, with the images sent along, read only
@@ -1003,9 +1005,10 @@ enum ClaudeTranscriptFact: Equatable {
     /// The reasoning level the line was made at.
     case effort(String)
     /// A file the agent wrote, with the lines it added and took out.
-    case edited(path: String, added: Int, removed: Int, at: Date)
+    /// `tool` is the call that wrote it, which counts it once (#404).
+    case edited(path: String, added: Int, removed: Int, at: Date, tool: String? = nil)
     /// What that write changed, line by line; read only with previews (#404).
-    case editDiff([ClaudeFileDiff], at: Date)
+    case editDiff([ClaudeFileDiff], at: Date, tool: String? = nil)
     /// The turn stopped on an API error.
     case turnFailed(Date)
     /// Streamed replies repeat their usage per block; the key merges them.
@@ -1041,7 +1044,8 @@ struct ClaudeHookFact: Equatable {
         case sessionEnded
         case promptSubmitted
         case toolStarted(ClaudeToolUse)
-        case toolFinished(id: String, failed: Bool)
+        /// `unknown`: turned down or cut short, so how it went is not known (#404).
+        case toolFinished(id: String, failed: Bool, unknown: Bool = false)
         case permissionRequested(ClaudePermission)
         case notification(type: String)
         case stopped(lastText: String?)

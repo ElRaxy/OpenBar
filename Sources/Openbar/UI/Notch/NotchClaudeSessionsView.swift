@@ -621,13 +621,12 @@ enum NotchClaudeSessionFormat {
     /// The handoff a session's page shows: its last turn's, once it ended
     /// and nothing runs or waits (#404).
     static func shownHandoff(_ session: ClaudeSession) -> SessionHandoff? {
-        session.phase == .finished || session.phase == .idle ? session.handoff : nil
+        NotchClaudeSessionsSupport.shownHandoff(session)
     }
 
     /// "2 open" for a finished session whose last turn left items open (#404).
     static func openMark(_ session: ClaudeSession, text: NotchClaudeSessionStrings) -> String? {
-        guard session.phase == .finished, let n = session.handoff?.openCount, n > 0 else { return nil }
-        return text.handoffOpen(n)
+        NotchClaudeSessionsSupport.openMark(session, text: text)
     }
 
     /// What the row's second line says: what the session does now. The

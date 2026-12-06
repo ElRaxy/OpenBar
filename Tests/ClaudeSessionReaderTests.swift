@@ -400,10 +400,10 @@ enum ClaudeSessionReaderTests {
         suite.expect(quiet?.items.isEmpty == true && quiet?.current == nil && quiet?.total == 3, "without previews only the counts stay")
 
         let edit = #"{"type":"user","timestamp":"2026-11-14T10:00:05Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]},"toolUseResult":{"filePath":"/p/a.swift","structuredPatch":[{"lines":[" keep","-old","+new","+more"]}]}}"#
-        suite.expect(parse([edit], previews: false).contains { if case .edited("/p/a.swift", 2, 1, _) = $0 { true } else { false } },
+        suite.expect(parse([edit], previews: false).contains { if case .edited("/p/a.swift", 2, 1, _, "t1") = $0 { true } else { false } },
                      "an edit counts its patch's lines")
         let create = #"{"type":"user","timestamp":"2026-11-14T10:00:05Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t2","content":"ok"}]},"toolUseResult":{"type":"create","filePath":"/p/b.swift","content":"a\nb\nc\n","structuredPatch":[]}}"#
-        suite.expect(parse([create], previews: false).contains { if case .edited(_, 3, 0, _) = $0 { true } else { false } },
+        suite.expect(parse([create], previews: false).contains { if case .edited(_, 3, 0, _, "t2") = $0 { true } else { false } },
                      "a new file counts every line")
         let refused = #"{"type":"user","timestamp":"2026-11-14T10:00:05Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t3","content":"no","is_error":true}]},"toolUseResult":{"filePath":"/p/c.swift","structuredPatch":[{"lines":["+x"]}]}}"#
         suite.expect(!parse([refused], previews: false).contains { if case .edited = $0 { true } else { false } },

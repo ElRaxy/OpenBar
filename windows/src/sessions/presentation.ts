@@ -60,7 +60,8 @@ export function presentedSnapshot({
 }
 
 function present(snapshot: Snapshot, autoAllow: AutoAllow): Snapshot {
-  const open = snapshot.sessions.reduce((sum, session) => sum + openCount(session), 0);
+  // Hidden sessions stay out of the count, as they do from `finished` (ClaudeSessionCounts).
+  const open = snapshot.sessions.reduce((sum, session) => sum + (isHidden(session) ? 0 : openCount(session)), 0);
   if (open !== (snapshot.counts.open ?? 0)) snapshot = { ...snapshot, counts: { ...snapshot.counts, open } };
   let hidden = 0;
   const sessions = snapshot.sessions.map((session) => {

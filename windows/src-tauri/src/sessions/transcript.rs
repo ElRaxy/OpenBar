@@ -314,6 +314,13 @@ impl TranscriptReader {
                             at: date,
                             failed: is_true(result.get("is_error")),
                         });
+                        if is_true(result.get("is_error"))
+                            && texts_of(result.get("content"))
+                                .iter()
+                                .any(|text| handoff::refused_or_stopped(text))
+                        {
+                            facts.push(TranscriptFact::ToolStopped(id.to_owned()));
+                        }
                         if !is_true(result.get("is_error"))
                             && let Some(edit) = outcome.and_then(|o| edited(o, date, id, previews))
                         {
@@ -1627,6 +1634,46 @@ mod tests {
                 .iter()
                 .any(|f| matches!(f, TranscriptFact::Edited { .. })),
             "a refused edit changed nothing"
+        );
+    }
+
+    /// A call the person refused, denied or stopped still fails for Recent
+    /// tools, and tells the handoff its check went nowhere (#404).
+    #[test]
+    fn a_refused_or_stopped_call_is_told_apart_from_a_failure() {
+        let result = |content: &str, error: bool| {
+            format!(
+                r#"{{"type":"user","timestamp":"2026-11-14T10:00:05Z","message":{{"role":"user","content":[{{"type":"tool_result","tool_use_id":"b1","content":{content},"is_error":{error}}}]}}}}"#
+            )
+        };
+        let stopped = |line: &str| {
+            read_all(&[line], false).contains(&TranscriptFact::ToolStopped("b1".into()))
+        };
+        let rejected = result(
+            r#""The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.""#,
+            true,
+        );
+        assert!(stopped(&rejected));
+        assert!(
+            read_all(&[&rejected], false).contains(&TranscriptFact::ToolFinished {
+                id: "b1".into(),
+                at: date("2026-11-14T10:00:05Z"),
+                failed: true,
+            }),
+            "it still fails, as Recent tools show it"
+        );
+        assert!(stopped(&result(
+            r#"[{"type":"text","text":"Permission to use Bash has been denied."}]"#,
+            true
+        )));
+        assert!(stopped(&result(
+            r#""[Request interrupted by user for tool use]""#,
+            true
+        )));
+        assert!(!stopped(&result(r#""1 failed""#, true)), "a failure fails");
+        assert!(
+            !stopped(&result(r#""The tool use was rejected""#, false)),
+            "only a result marked as an error"
         );
     }
 

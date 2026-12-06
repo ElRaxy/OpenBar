@@ -24,8 +24,11 @@ struct NotchClaudeSessionDetailView: View {
     @FocusState private var nameFocused: Bool
     /// The recent output of a background session, in place of its work.
     @State private var showingLogs = false
-    /// The last turn's changes, over the page (#404).
+    /// The last turn's changes, over the page (#404), and the turn they are
+    /// of: a turn begun or ended since closes them, so they never open again
+    /// by themselves when the next turn ends.
     @State private var showingTurnDiff = false
+    @State private var turnDiffOf: Date?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var text: NotchClaudeSessionStrings { FeatureStrings.notchClaudeSessions(l10n.language) }
@@ -43,7 +46,7 @@ struct NotchClaudeSessionDetailView: View {
             if session.worktree != nil {
                 NotchClaudeWorktreeBar(session: session, text: text)
             }
-            if showingTurnDiff, let handoff = session.handoff, !handoff.diffs.isEmpty {
+            if let handoff = NotchClaudeSessionsSupport.turnDiff(session, shown: showingTurnDiff, of: turnDiffOf) {
                 NotchSessionTurnDiffPage(handoff: handoff, text: text, large: enlarged) { showTurnDiff(false) }
                     .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
             } else if showingLogs, session.background != nil {
@@ -65,6 +68,8 @@ struct NotchClaudeSessionDetailView: View {
             }
         }
         .onChange(of: session.id) { _, _ in showingTurnDiff = false }
+        .onChange(of: session.turnEndedAt) { _, _ in showingTurnDiff = false }
+        .onChange(of: session.phase.isWorking) { _, working in if working { showingTurnDiff = false } }
         .notchBand(leading: {
             NotchBandBackButton(title: service.displayName(session)) { service.focus(nil) }
         }, trailing: {
@@ -188,6 +193,7 @@ struct NotchClaudeSessionDetailView: View {
     private func showTurnDiff(_ shown: Bool) {
         withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.36, dampingFraction: 0.86)) {
             showingTurnDiff = shown
+            if shown { turnDiffOf = session.turnEndedAt }
         }
     }
 

@@ -17,6 +17,34 @@ enum NotchSessionsPlacement: String, CaseIterable, Identifiable {
 /// Decisions for the island's Sessions section, kept out of its views so they
 /// can be tested.
 enum NotchClaudeSessionsSupport {
+    /// "2 open" for a finished session whose last turn left items open (#404).
+    static func openMark(_ session: ClaudeSession, text: NotchClaudeSessionStrings) -> String? {
+        guard session.phase == .finished, let n = session.handoff?.openCount, n > 0 else { return nil }
+        return text.handoffOpen(n)
+    }
+
+    /// The handoff a session's page shows: its last turn's, once it ended
+    /// and nothing runs or waits (#404).
+    static func shownHandoff(_ session: ClaudeSession) -> SessionHandoff? {
+        session.phase == .finished || session.phase == .idle ? session.handoff : nil
+    }
+
+    /// The handoff whose changes cover the session's page (#404): only those
+    /// of the turn they were opened on (`turn`, its end), while that turn
+    /// is still the last one ended and no other runs. A turn begun or ended
+    /// since closes the page, so it never opens again by itself.
+    static func turnDiff(_ session: ClaudeSession, shown: Bool, of turn: Date?) -> SessionHandoff? {
+        guard shown, turn == session.turnEndedAt, let handoff = shownHandoff(session), !handoff.diffs.isEmpty else { return nil }
+        return handoff
+    }
+
+    /// A finished turn's notice: "Done after 4m", then " · 2 open" in amber (#404).
+    static func finishedNotice(_ done: String, session: ClaudeSession,
+                               text: NotchClaudeSessionStrings) -> (detail: String, accent: String?) {
+        let open = (session.handoff?.openCount).flatMap { $0 > 0 ? text.handoffOpen($0) : nil }
+        return (open.map { "\(done) · \($0)" } ?? done, open)
+    }
+
     /// Sessions are followed wherever they show: in the island, in the menu
     /// bar, or in both. The menu bar needs no island, so turning the island
     /// off keeps them there.

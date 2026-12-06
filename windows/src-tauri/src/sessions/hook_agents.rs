@@ -4344,7 +4344,8 @@ impl Tracker {
                     for tool in &mut entry.tools {
                         if tool.finished.is_none() {
                             tool.finished = Some(date.max(tool.started));
-                            entry.handoff.finished(&tool.id, None, None);
+                            // Stopped with the turn: an edit it made is not counted.
+                            entry.handoff.stopped(&tool.id);
                         }
                     }
                     entry.handoff.end();
@@ -12165,6 +12166,43 @@ mod tests {
             !text.contains("main.py") && !text.contains("pytest"),
             "{text}"
         );
+    }
+
+    /// A turn that stops before a tool says it ended: the file it was
+    /// writing is not counted, and its check went nowhere anyone can tell
+    /// (#404).
+    #[test]
+    fn a_tool_the_turn_stopped_first_counts_for_nothing() {
+        let mut tracker = Tracker::default();
+        let event = |kind| AgentEvent {
+            provider: Provider::Gemini,
+            session_id: "g1".into(),
+            pid: 0,
+            cwd: Some("/w/app".into()),
+            date: NOW,
+            kind,
+        };
+        let write = json!({ "file_path": "/w/app/a.ts", "content": "a\nb\n" });
+        let test = json!({ "command": "npm test" });
+        tracker.ingest(event(Kind::Prompt(None)), NOW);
+        for (name, input) in [("Write", &write), ("Bash", &test)] {
+            let tool = tool_use(name, input.as_object().unwrap(), NOW, ON);
+            tracker.ingest(event(Kind::ToolStarted(tool)), NOW);
+        }
+        tracker.ingest(
+            event(Kind::Stopped {
+                last_text: None,
+                failed: false,
+            }),
+            NOW,
+        );
+        let handoff = snap(&mut tracker, NOW, true).0[0].handoff.clone().unwrap();
+        assert_eq!((handoff.changed_count, handoff.added), (0, 0));
+        assert_eq!(
+            handoff.checks[0].outcome,
+            crate::sessions::handoff::Outcome::Unknown
+        );
+        assert_eq!(handoff.open_count, 0);
     }
 
     /// Aider never says a command failed: its checks end unknown (#404).

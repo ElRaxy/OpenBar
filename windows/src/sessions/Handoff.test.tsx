@@ -8,6 +8,7 @@ import { activityText, openCount } from "./format";
 import { HandoffBlock, InlineCode, OpenMark, openText } from "./Handoff";
 import { presentedSnapshot } from "./presentation";
 import { countItems } from "./SessionsStrip";
+import { NoticeDetail } from "../island/NoticeDetail";
 import { demoSnapshot } from "./demo";
 import type { Handoff, Session } from "./types";
 
@@ -126,8 +127,39 @@ describe("open mark (#404)", () => {
     const counts = presentedSnapshot({ snapshot, autoAllow: {} }).counts;
     expect(counts.open).toBe(2);
     expect(countItems(counts).at(-1)?.n).toBe(2);
+    const hidden = demoSnapshot();
+    hidden.sessions = hidden.sessions.map((s) =>
+      s.id === "d4" ? { ...s, handoff: handoff(), quiet: { mode: "hide" as const, byFolder: false } } : s,
+    );
+    expect(presentedSnapshot({ snapshot: hidden, autoAllow: {} }).counts.open ?? 0).toBe(0);
     const clean = demoSnapshot();
     expect(presentedSnapshot({ snapshot: clean, autoAllow: {} }).counts.open ?? 0).toBe(0);
+  });
+
+  it("puts the open count on a tile whose turn stopped on an error", () => {
+    const now = Date.now() / 1000;
+    const before = { ...base(), phase: "generating" as const, phaseSince: now - 600 };
+    const mark = awayMark([before], now - 300);
+    const after = { ...base(), handoff: handoff(), failedAt: now - 10, phaseSince: now - 10, lastActive: now - 10 };
+    const line = awayLines(mark, [after])[0];
+    expect(line?.outcome).toBe("error");
+    expect(line?.open).toBe(2);
+  });
+
+  it("draws the notice's open count in its own colour", () => {
+    const html = renderToStaticMarkup(
+      <NoticeDetail notice={{ detail: "Done after 4m · 2 open", accent: { text: "2 open", color: "#FFC747" } }} />,
+    );
+    expect(html).toBe('Done after 4m · <span style="color:#FFC747;font-weight:600">2 open</span>');
+    expect(renderToStaticMarkup(<NoticeDetail notice={{ detail: "Done after 4m" }} />)).toBe("Done after 4m");
+  });
+
+  it("keeps the open count on the away tile once the session went idle", () => {
+    const now = Date.now() / 1000;
+    const before = { ...base(), phase: "generating" as const, phaseSince: now - 600 };
+    const mark = awayMark([before], now - 300);
+    const after = { ...base(), phase: "idle" as const, handoff: handoff(), phaseSince: now - 10, lastActive: now - 10 };
+    expect(awayLines(mark, [after])[0]?.open).toBe(2);
   });
 
   it("puts the open count on the away card's finished tile", () => {

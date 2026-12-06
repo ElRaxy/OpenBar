@@ -536,7 +536,8 @@ final class ClaudeSessionEngine {
         case .turnBegan(let date): begin(at: date, in: &entry)
         case .turnEnded(let date, let completed): end(at: date, completed: completed, in: &entry)
         case .toolStarted(let tool): start(tool, in: &entry)
-        case .toolFinished(let id, let date, let failed): finish(id, at: date, failed: failed, in: &entry)
+        case .toolFinished(let id, let date, let failed, let unknown):
+            finish(id, at: date, failed: failed, unknown: unknown, in: &entry)
         case .text(let text, let date, let endsTurn):
             if policy.previews { entry.lastText = text }
             say(text, as: .assistant, at: date, endsTurn: endsTurn, in: &entry)
@@ -547,14 +548,14 @@ final class ClaudeSessionEngine {
         case .branch(let branch): entry.branch = branch
         case .model(let model): entry.model = model
         case .effort(let effort): entry.effort = effort
-        case .edited(let path, let added, let removed, let at):
+        case .edited(let path, let added, let removed, let at, let tool):
             entry.added += added
             entry.removed += removed
             entry.touched[path] = max(entry.touched[path] ?? at, at)
-            entry.turnLedger.edited(path: path, added: added, removed: removed, at: at, previews: policy.previews)
-            entry.sessionLedger.edited(path: path, added: added, removed: removed, at: at, previews: policy.previews)
-        case .editDiff(let diffs, let at):
-            if policy.previews { entry.turnLedger.add(diffs: diffs, at: at) }
+            entry.turnLedger.edited(path: path, added: added, removed: removed, at: at, tool: tool, previews: policy.previews)
+            entry.sessionLedger.edited(path: path, added: added, removed: removed, at: at, tool: tool, previews: policy.previews)
+        case .editDiff(let diffs, let at, let tool):
+            if policy.previews { entry.turnLedger.add(diffs: diffs, at: at, tool: tool) }
         case .turnFailed(let at): entry.failedAt = at
         case .usage(let key, let tokens, let cost):
             let known = entry.usage[key]
@@ -661,7 +662,7 @@ final class ClaudeSessionEngine {
         case .sessionEnded: end(at: date, completed: false, in: &entry)
         case .promptSubmitted: begin(at: date, in: &entry)
         case .toolStarted(let tool): start(tool, in: &entry)
-        case .toolFinished(let id, let failed): finish(id, at: date, failed: failed, in: &entry)
+        case .toolFinished(let id, let failed, let unknown): finish(id, at: date, failed: failed, unknown: unknown, in: &entry)
         case .permissionRequested(var permission):
             if !entry.turnOpen { begin(at: date, in: &entry) }
             // The tool that asked is the main agent's running call with the
@@ -755,7 +756,10 @@ final class ClaudeSessionEngine {
             if entry.tasks?.finished == true { entry.tasks = nil }
             // The handoff counts this turn's work alone (#404).
             entry.ledgerBefore = entry.turnLedger
-            entry.turnLedger = SessionHandoffLedger(since: date)
+            entry.turnLedger.begin(at: date)
+        } else if let since = entry.turnLedger.since, date < since {
+            // The prompt of a turn the registry saw begin first dates it.
+            entry.turnLedger.since = date
         }
         // A prompt can only be typed once the dialogs before it closed.
         entry.permissions.removeAll { $0.since < date }
@@ -789,7 +793,7 @@ final class ClaudeSessionEngine {
             entry.turnOpen = true
             entry.turnStarted = tool.started
             entry.ledgerBefore = nil
-            entry.turnLedger = SessionHandoffLedger(since: tool.started)
+            entry.turnLedger.begin(at: tool.started)
         }
         // A command that runs a check, for the handoff (#404).
         let mark = policy.previews ? tool.handoff : tool.handoff?.stripped()
@@ -798,13 +802,14 @@ final class ClaudeSessionEngine {
         touch(tool.started, in: &entry)
     }
 
-    private func finish(_ id: String, at date: Date, failed: Bool, in entry: inout Activity) {
+    private func finish(_ id: String, at date: Date, failed: Bool, unknown: Bool = false, in entry: inout Activity) {
         if let index = entry.tools.firstIndex(where: { $0.id == id }), entry.tools[index].isRunning {
             entry.tools[index].finished = max(date, entry.tools[index].started)
             entry.tools[index].failed = failed
         }
-        entry.turnLedger.finished(tool: id, failed: failed)
-        entry.sessionLedger.finished(tool: id, failed: failed)
+        // A call turned down or cut short leaves its check unknown (#404).
+        entry.turnLedger.finished(tool: id, failed: failed, unknown: unknown)
+        entry.sessionLedger.finished(tool: id, failed: failed, unknown: unknown)
         // The tool that asked ran or was refused, here or in the terminal.
         entry.permissions.removeAll { $0.toolID == id }
         // A background command refused before it ran got no id and never ends.

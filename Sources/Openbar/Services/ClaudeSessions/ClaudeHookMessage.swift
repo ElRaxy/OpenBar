@@ -83,7 +83,11 @@ struct ClaudeHookMessage {
             event = .toolStarted(use)
         case "PostToolUse", "PostToolUseFailure":
             guard !toolID.isEmpty else { return nil }
-            event = .toolFinished(id: toolID, failed: name == "PostToolUseFailure")
+            let failed = name == "PostToolUseFailure"
+            // Turned down or cut short, a check never told how it went (#404).
+            let unknown = failed && (json["is_interrupt"] as? Bool == true
+                || SessionHandoff.isRefusal(ClaudeTranscriptReader.resultText(json["error"] ?? json["tool_response"])))
+            event = .toolFinished(id: toolID, failed: failed, unknown: unknown)
         case "PermissionRequest" where tool == ClaudeQuestion.tool && ClaudeQuestion.questions(in: input) == nil:
             // A question the island cannot show is asked in the terminal, never
             // allowed without its answers.

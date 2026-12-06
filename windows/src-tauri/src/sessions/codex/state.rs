@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use serde_json::{Value, json};
 
 use crate::sessions::file_diff;
-use crate::sessions::handoff::{self, CheckRun, EditSeen, Ledgers, Seen};
+use crate::sessions::handoff::{CheckRun, EditSeen, Ledgers, Seen};
 use crate::sessions::models::{
     ChatMessage, ChatRole, ContentPolicy, EditStats, HostKind, LimitStop, Permission, Provider,
     Question, QuestionOption, Session, SessionEvent, SessionPhase, TaskProgress, TaskState, Time,
@@ -671,7 +671,8 @@ impl State {
                 // A new turn starts now; turn/started, if it comes, has the exact time.
                 if status.is_active() && !thread.status.as_ref().is_some_and(Status::is_active) {
                     thread.turn_started = Some(now);
-                    thread.handoff.begin();
+                    // Unless turn/started already opened the turn's ledger.
+                    thread.handoff.begin_once();
                 }
                 if matches!(
                     status,
@@ -710,11 +711,12 @@ impl State {
                 let thread = self.threads.get_mut(&thread_id?)?;
                 let turn = params.get("turn").unwrap_or(params);
                 let started = Some(time_at(turn, "startedAt").unwrap_or(now));
+                // The status going active may have opened the turn's ledger already.
+                thread.handoff.begin_once();
                 if thread.turn_started == started {
                     return None;
                 }
                 thread.turn_started = started;
-                thread.handoff.begin();
                 // A plan run to its end belongs to the turns before.
                 if thread.plan.as_ref().is_some_and(TaskProgress::finished) {
                     thread.plan = None;
@@ -822,11 +824,12 @@ impl State {
                 }
                 if method == "item/started" {
                     let started = time_at(params, "startedAtMs").unwrap_or(now);
+                    // An item of a turn whose start was not heard opens its ledger.
+                    thread.handoff.begin_once();
                     // The check a command runs, for the handoff (#404).
                     if kind == "commandExecution"
                         && let Some(run) = str_at(item, "command").and_then(|command| {
-                            let command = handoff::shell_inner(&readable_command(command));
-                            CheckRun::of(&command, self.previews)
+                            CheckRun::of(&readable_command(command), self.previews)
                         })
                     {
                         thread.handoff.started(&id, Seen::Check(run));
@@ -1406,6 +1409,7 @@ fn session(
         .map(|(_, m)| m.text.clone());
     // The turn ended, and no other runs since.
     let ended = !thread.status.as_ref().is_some_and(Status::is_active)
+        && !thread.handoff.is_open()
         && thread
             .turn_ended
             .is_some_and(|(at, _)| thread.turn_started.is_none_or(|started| at >= started));
@@ -2049,6 +2053,55 @@ mod tests {
         );
         let whole = sessions[0].session_handoff.clone().unwrap();
         assert_eq!((whole.changed_count, whole.checks.len()), (2, 2));
+    }
+
+    /// A turn's ledger opens once, by whichever of its status, its start or
+    /// its first item comes first; the handoff waits for it to end (#404).
+    #[test]
+    fn a_turns_ledger_opens_once_however_the_turn_is_told_of() {
+        let mut state = state_with_thread();
+        state.previews = true;
+        let on = ContentPolicy { previews: true };
+        let command = |id: &str, command: &str| json!({"threadId": "t1", "item": {"type": "commandExecution", "id": id, "command": command}});
+        let done = |id: &str, exit: i64| {
+            json!({"threadId": "t1", "item": {"type": "commandExecution", "id": id,
+                "status": if exit == 0 { "completed" } else { "failed" }, "exitCode": exit}})
+        };
+        let finished =
+            |at: f64| json!({"threadId": "t1", "turn": {"status": "completed", "completedAt": at}});
+        // turn/started first, the status after: the command between stays.
+        state.notify(
+            "turn/started",
+            &json!({"threadId": "t1", "turn": {"id": "u1", "startedAt": 300}}),
+            300.0,
+        );
+        state.notify("item/started", &command("c1", "cargo test"), 301.0);
+        state.notify(
+            "thread/status/changed",
+            &json!({"threadId": "t1", "status": {"type": "active", "activeFlags": []}}),
+            302.0,
+        );
+        state.notify("item/completed", &done("c1", 101), 303.0);
+        state.notify("turn/completed", &finished(304.0), 304.0);
+        state.notify(
+            "thread/status/changed",
+            &json!({"threadId": "t1", "status": {"type": "idle"}}),
+            304.0,
+        );
+        let handoff = state.snapshot(305.0, on).0[0].handoff.clone().unwrap();
+        assert_eq!(handoff.checks.len(), 1);
+        assert_eq!(handoff.open_count, 1);
+
+        // An item of a turn whose start was not heard opens a new ledger:
+        // no handoff until that turn ends, and then its own.
+        state.notify("item/started", &command("c2", "npm run lint"), 400.0);
+        assert!(state.snapshot(401.0, on).0[0].handoff.is_none());
+        state.notify("item/completed", &done("c2", 0), 402.0);
+        state.notify("turn/completed", &finished(403.0), 403.0);
+        let handoff = state.snapshot(404.0, on).0[0].handoff.clone().unwrap();
+        let checks: Vec<_> = handoff.checks.iter().map(|c| c.label.clone()).collect();
+        assert_eq!(checks, vec![Some("npm run lint".to_owned())]);
+        assert_eq!(handoff.open_count, 0);
     }
 
     #[test]

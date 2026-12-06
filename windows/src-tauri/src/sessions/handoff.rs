@@ -15,10 +15,14 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use super::file_diff::{self, Change, FileDiff};
-use super::models::{TaskProgress, TaskState, char_count, prefix, str_of};
+use super::models::{TaskProgress, TaskState, char_count, clip_to, prefix, str_of};
 
 /// Diffs kept for one turn, the latest ones.
 pub const DIFFS_KEPT: usize = 30;
+/// Files listed in one handoff; the ones beyond still count.
+pub const FILES_KEPT: usize = 400;
+/// Checks listed in one handoff, the latest ones.
+pub const CHECKS_KEPT: usize = 40;
 /// Characters kept of a check's command.
 pub const LABEL_LIMIT: usize = 80;
 /// Characters kept of a sentence read as an open item.
@@ -123,12 +127,15 @@ pub struct CheckRun {
 }
 
 impl CheckRun {
+    /// The command as stated, shell and all: the kind is read through up
+    /// to four shells, and the key and label come from the innermost command.
     pub fn of(command: &str, previews: bool) -> Option<Self> {
         let kind = classify_command(command)?;
+        let inner = shell_inner(command);
         Some(Self {
             kind,
-            key: command_key(command),
-            label: previews.then(|| label(command)).filter(|l| !l.is_empty()),
+            key: command_key(&inner),
+            label: previews.then(|| label(&inner)).filter(|l| !l.is_empty()),
             background: false,
         })
     }
@@ -196,7 +203,7 @@ pub fn check_of(tool: &str, input: &Map<String, Value>, previews: bool) -> Optio
         return None;
     }
     let command = command_of(input)?;
-    let mut run = CheckRun::of(&shell_inner(&command), previews)?;
+    let mut run = CheckRun::of(&command, previews)?;
     run.background = input.get("run_in_background").and_then(Value::as_bool) == Some(true);
     Some(run)
 }
@@ -235,6 +242,23 @@ pub fn seen_of(tool: &str, input: &Map<String, Value>, previews: bool) -> Option
         .map(Seen::Check)
         .or_else(|| edit_of(tool, input, previews).map(Seen::Edit))
         .map(Box::new)
+}
+
+/// Whether a failed tool's result says the person refused or denied it, or
+/// stopped it: how its check went is then unknown, not failed.
+pub fn refused_or_stopped(result: &str) -> bool {
+    let text = result.trim_start();
+    if text.starts_with("The user doesn't want to proceed")
+        || text.starts_with("The user doesn\u{2019}t want to proceed")
+    {
+        return true;
+    }
+    let lower = text.to_lowercase();
+    lower.contains("tool use was rejected")
+        || lower.contains("interrupted by user")
+        || lower
+            .find("permission to use")
+            .is_some_and(|at| lower[at..].contains("denied"))
 }
 
 /// A Claude Code edit's diff, from its result's patch (with previews only).
@@ -296,22 +320,39 @@ struct CheckEntry {
     outcome: Outcome,
     exit_code: Option<i64>,
     background: bool,
+    /// Refused, denied or interrupted: how it went stays unknown, whatever
+    /// is heard of its call after.
+    stopped: bool,
 }
 
 /// What a stretch of a session changed and checked: one turn, or all of it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Ledger {
+    /// The first files changed, listed.
     files: Vec<FileEntry>,
+    /// Files changed beyond those listed, by key, still counted with
+    /// their lines.
+    more_files: HashSet<u64>,
+    more_added: i64,
+    more_removed: i64,
     checks: Vec<CheckEntry>,
-    diffs: Vec<FileDiff>,
+    /// The latest diffs, each with its edit's place in the turn.
+    diffs: Vec<(usize, FileDiff)>,
+    /// Each edit counted, by its call, at its place in the turn: a diff
+    /// purged comes back there when the transcript is read again.
+    order: HashMap<String, usize>,
+    next: usize,
 }
 
 impl Ledger {
     pub fn is_empty(&self) -> bool {
-        self.files.is_empty() && self.checks.is_empty()
+        self.files.is_empty() && self.more_files.is_empty() && self.checks.is_empty()
     }
 
-    fn edited(&mut self, edit: &EditSeen, diffs: bool) {
+    /// An edit counted, by the call `id`; `diffs` for the turn's ledger,
+    /// which keeps them.
+    fn edited(&mut self, id: &str, edit: &EditSeen, diffs: bool) {
+        let listed = self.files.len();
         match self.files.iter_mut().find(|f| f.key == edit.key) {
             Some(file) => {
                 file.added += edit.added;
@@ -320,19 +361,61 @@ impl Ledger {
                     file.path = edit.path.clone();
                 }
             }
-            None => self.files.push(FileEntry {
-                key: edit.key,
-                path: edit.path.clone(),
-                added: edit.added,
-                removed: edit.removed,
-            }),
-        }
-        if diffs && let Some(diff) = &edit.diff {
-            self.diffs.push(diff.clone());
-            if self.diffs.len() > DIFFS_KEPT {
-                let excess = self.diffs.len() - DIFFS_KEPT;
-                self.diffs.drain(..excess);
+            None if listed < FILES_KEPT => {
+                self.files.push(FileEntry {
+                    key: edit.key,
+                    path: edit.path.clone(),
+                    added: edit.added,
+                    removed: edit.removed,
+                });
             }
+            None => {
+                self.more_files.insert(edit.key);
+                self.more_added += edit.added;
+                self.more_removed += edit.removed;
+            }
+        }
+        if !diffs {
+            return;
+        }
+        let place = self.next;
+        self.next += 1;
+        if !id.is_empty() {
+            self.order.insert(id.to_owned(), place);
+        }
+        if let Some(diff) = &edit.diff {
+            self.diffs.push((place, diff.clone()));
+            self.trim_diffs();
+        }
+    }
+
+    /// An edit counted before, told of again as its transcript is read once
+    /// more: what previews going off took comes back, nothing counts twice.
+    fn recalled(&mut self, id: &str, edit: &EditSeen, diffs: bool) {
+        if let Some(path) = &edit.path
+            && let Some(file) = self
+                .files
+                .iter_mut()
+                .find(|f| f.key == edit.key && f.path.is_none())
+        {
+            file.path = Some(path.clone());
+        }
+        if !diffs {
+            return;
+        }
+        if let (Some(&place), Some(diff)) = (self.order.get(id), &edit.diff)
+            && !self.diffs.iter().any(|(known, _)| *known == place)
+        {
+            let at = self.diffs.partition_point(|(known, _)| *known < place);
+            self.diffs.insert(at, (place, diff.clone()));
+            self.trim_diffs();
+        }
+    }
+
+    fn trim_diffs(&mut self) {
+        if self.diffs.len() > DIFFS_KEPT {
+            let excess = self.diffs.len() - DIFFS_KEPT;
+            self.diffs.drain(..excess);
         }
     }
 
@@ -347,11 +430,32 @@ impl Ledger {
             outcome: Outcome::Running,
             exit_code: None,
             background: run.background,
+            stopped: false,
         });
+        if self.checks.len() > CHECKS_KEPT {
+            let excess = self.checks.len() - CHECKS_KEPT;
+            self.checks.drain(..excess);
+        }
+    }
+
+    /// A check told of again as its transcript is read once more: its
+    /// command comes back if previews going off took it.
+    fn relabeled(&mut self, tool: &str, run: &CheckRun) {
+        if let Some(check) = self
+            .checks
+            .iter_mut()
+            .find(|c| c.tool == tool && c.label.is_none())
+        {
+            check.label = run.label.clone();
+        }
     }
 
     fn finished(&mut self, tool: &str, outcome: Outcome, exit_code: Option<i64>) {
-        if let Some(check) = self.checks.iter_mut().find(|c| c.tool == tool) {
+        if let Some(check) = self
+            .checks
+            .iter_mut()
+            .find(|c| c.tool == tool && !c.stopped)
+        {
             check.outcome = if check.background && outcome == Outcome::Passed {
                 Outcome::Unknown
             } else {
@@ -363,11 +467,18 @@ impl Ledger {
         }
     }
 
-    /// The turn ended: a check still running was stopped with it, unless it
-    /// went on in the background.
+    fn stopped(&mut self, tool: &str) {
+        if let Some(check) = self.checks.iter_mut().find(|c| c.tool == tool) {
+            check.outcome = Outcome::Unknown;
+            check.stopped = true;
+        }
+    }
+
+    /// The turn ended: a check still running was stopped with it, or went
+    /// on in the background where nobody tells how it went.
     fn settle(&mut self) {
         for check in &mut self.checks {
-            if check.outcome == Outcome::Running && !check.background {
+            if check.outcome == Outcome::Running {
                 check.outcome = Outcome::Unknown;
             }
         }
@@ -383,6 +494,18 @@ impl Ledger {
         self.diffs.clear();
     }
 
+    /// The checks that failed, as open items, in the order they ran.
+    fn failed(&self, previews: bool) -> Vec<HandoffOpen> {
+        self.checks
+            .iter()
+            .filter(|c| c.outcome == Outcome::Failed)
+            .map(|c| HandoffOpen {
+                source: OpenSource::Check,
+                text: c.label.clone().filter(|_| previews),
+            })
+            .collect()
+    }
+
     /// The handoff this ledger reads as, with what is open.
     fn build(
         &self,
@@ -391,23 +514,7 @@ impl Ledger {
         cwd: &str,
         previews: bool,
     ) -> Option<Handoff> {
-        let mut open = open.to_vec();
-        // A check that failed last is open, after the tasks and before the reply.
-        let at = open
-            .iter()
-            .position(|o| o.source == OpenSource::Reply)
-            .unwrap_or(open.len());
-        let failed: Vec<HandoffOpen> = self
-            .checks
-            .iter()
-            .filter(|c| c.outcome == Outcome::Failed)
-            .map(|c| HandoffOpen {
-                source: OpenSource::Check,
-                text: c.label.clone().filter(|_| previews),
-            })
-            .collect();
-        open.splice(at..at, failed);
-        if self.files.is_empty() && self.checks.is_empty() && open.is_empty() {
+        if self.is_empty() && open.is_empty() {
             return None;
         }
         let changed: Vec<HandoffFile> = self
@@ -424,9 +531,9 @@ impl Ledger {
             })
             .collect();
         Some(Handoff {
-            changed_count: changed.len() as i64,
-            added: self.files.iter().map(|f| f.added).sum(),
-            removed: self.files.iter().map(|f| f.removed).sum(),
+            changed_count: (self.files.len() + self.more_files.len()) as i64,
+            added: self.files.iter().map(|f| f.added).sum::<i64>() + self.more_added,
+            removed: self.files.iter().map(|f| f.removed).sum::<i64>() + self.more_removed,
             changed,
             checks: self
                 .checks
@@ -439,13 +546,13 @@ impl Ledger {
                 })
                 .collect(),
             open_count: open.len() as i64,
-            open,
+            open: open.to_vec(),
             reply_read,
             // Each file named as the session's folder sees it, as `changed` does.
             diffs: (previews && !self.diffs.is_empty()).then(|| {
                 self.diffs
                     .iter()
-                    .map(|diff| FileDiff {
+                    .map(|(_, diff)| FileDiff {
                         path: relative(&diff.path, cwd),
                         ..diff.clone()
                     })
@@ -467,6 +574,8 @@ pub struct Ledgers {
     pending: HashMap<String, EditSeen>,
     /// Edits and checks already counted, by their call.
     seen: HashSet<String>,
+    /// A turn begun and not ended yet.
+    open: bool,
 }
 
 impl Ledgers {
@@ -475,6 +584,20 @@ impl Ledgers {
         self.whole.settle();
         self.before = Some(std::mem::take(&mut self.turn));
         self.pending.clear();
+        self.open = true;
+    }
+
+    /// A turn begins unless one is under way already: for an agent that
+    /// tells of a turn more than once (Codex's status, its turn and its items).
+    pub fn begin_once(&mut self) {
+        if !self.open {
+            self.begin();
+        }
+    }
+
+    /// A turn was begun and has not ended.
+    pub fn is_open(&self) -> bool {
+        self.open
     }
 
     /// The turn last begun never ran: the one before it stands again.
@@ -483,13 +606,17 @@ impl Ledgers {
             && self.turn.is_empty()
         {
             self.turn = before;
+            self.open = false;
         }
     }
 
-    /// The turn ended.
+    /// The turn ended. An edit whose call never said it ended stopped with
+    /// the turn, and counts for nothing.
     pub fn end(&mut self) {
         self.turn.settle();
         self.whole.settle();
+        self.pending.clear();
+        self.open = false;
     }
 
     /// First time only: a transcript read again from its start tells of
@@ -507,10 +634,12 @@ impl Ledgers {
     /// A file changed, by the call `id`.
     pub fn edited(&mut self, id: &str, edit: EditSeen) {
         if !self.first(&format!("edit:{id}")) {
+            self.turn.recalled(id, &edit, true);
+            self.whole.recalled(id, &edit, false);
             return;
         }
-        self.turn.edited(&edit, true);
-        self.whole.edited(&edit, false);
+        self.turn.edited(id, &edit, true);
+        self.whole.edited(id, &edit, false);
     }
 
     /// A call began that runs a check, or will change a file once it ends well.
@@ -518,6 +647,8 @@ impl Ledgers {
         match seen {
             Seen::Check(run) => {
                 if !self.first(&format!("check:{tool}")) {
+                    self.turn.relabeled(tool, &run);
+                    self.whole.relabeled(tool, &run);
                     return;
                 }
                 self.turn.started(tool, &run);
@@ -545,6 +676,15 @@ impl Ledgers {
         }
     }
 
+    /// The call was refused, denied or interrupted, or the turn stopped
+    /// before it said it ended: its check went nowhere anyone can tell, and
+    /// its edit counts for nothing.
+    pub fn stopped(&mut self, tool: &str) {
+        self.turn.stopped(tool);
+        self.whole.stopped(tool);
+        self.pending.remove(tool);
+    }
+
     /// Previews went off: every path, command and diff goes.
     pub fn purge(&mut self) {
         self.turn.purge();
@@ -559,7 +699,8 @@ impl Ledgers {
     }
 
     /// The handoff of the last turn and of the whole session, once the turn
-    /// ended; none while a turn runs, nor for a turn that did nothing.
+    /// ended; none while a turn runs, nor for a turn that did nothing. Both
+    /// name the same open items: the turn's.
     pub fn handoffs(
         &self,
         ended: bool,
@@ -571,7 +712,12 @@ impl Ledgers {
         if !ended {
             return (None, None);
         }
-        let open = open_items(tasks, last_text.filter(|_| previews), previews);
+        let open = open_items(
+            tasks,
+            self.turn.failed(previews),
+            last_text.filter(|_| previews),
+            previews,
+        );
         let turn = self.turn.build(&open, previews, cwd, previews);
         let mut whole = self.whole.build(&open, previews, cwd, previews);
         if let Some(whole) = &mut whole {
@@ -582,28 +728,26 @@ impl Ledgers {
     }
 }
 
-/// What is open before the checks: the tasks not done, then the reply's
-/// items (with previews), each after the checks go in between.
+/// What is open: the tasks not done, then the checks that failed, then the
+/// reply's items (with previews) that name no task again.
 fn open_items(
     tasks: Option<&TaskProgress>,
+    failed: Vec<HandoffOpen>,
     reply: Option<&str>,
     previews: bool,
 ) -> Vec<HandoffOpen> {
     let mut open = Vec::new();
     let mut titles: HashSet<String> = HashSet::new();
     if let Some(tasks) = tasks {
-        let listed: Vec<_> = tasks
-            .items
-            .iter()
-            .filter(|i| i.state != TaskState::Done)
-            .collect();
         if previews && !tasks.items.is_empty() {
-            for item in listed {
+            for item in &tasks.items {
                 titles.insert(item.title.to_lowercase());
-                open.push(HandoffOpen {
-                    source: OpenSource::Task,
-                    text: Some(item.title.clone()).filter(|t| !t.is_empty()),
-                });
+                if item.state != TaskState::Done {
+                    open.push(HandoffOpen {
+                        source: OpenSource::Task,
+                        text: Some(item.title.clone()).filter(|t| !t.is_empty()),
+                    });
+                }
             }
         } else {
             for _ in 0..(tasks.total - tasks.done).max(0) {
@@ -614,6 +758,7 @@ fn open_items(
             }
         }
     }
+    open.extend(failed);
     if let Some(reply) = reply {
         for item in parse_open_items(reply) {
             if titles.contains(&item.to_lowercase()) {
@@ -628,17 +773,40 @@ fn open_items(
     open
 }
 
-/// The path as the session's folder sees it.
+/// Whether a path looks like a Windows one: a drive letter, or backslashes.
+fn windows_like(path: &str) -> bool {
+    let mut chars = path.chars();
+    path.contains('\\')
+        || (chars.next().is_some_and(|c| c.is_ascii_alphabetic()) && chars.next() == Some(':'))
+}
+
+/// The path as the session's folder sees it. A Windows path matches its
+/// folder whatever the case and whichever slashes; the rest stays as written.
 fn relative(path: &str, cwd: &str) -> String {
     let cwd = cwd.trim_end_matches(['/', '\\']);
-    if !cwd.is_empty()
-        && let Some(rest) = path.strip_prefix(cwd)
-        && let Some(rest) = rest.strip_prefix(['/', '\\'])
-        && !rest.is_empty()
-    {
-        return rest.to_owned();
+    if cwd.is_empty() {
+        return path.to_owned();
     }
-    path.to_owned()
+    let loose = windows_like(path) || windows_like(cwd);
+    let same = |a: char, b: char| {
+        if !loose {
+            return a == b;
+        }
+        let slash = |c: char| c == '/' || c == '\\';
+        (slash(a) && slash(b)) || a.to_lowercase().eq(b.to_lowercase())
+    };
+    let mut rest = path.char_indices();
+    for wanted in cwd.chars() {
+        match rest.next() {
+            Some((_, c)) if same(c, wanted) => {}
+            _ => return path.to_owned(),
+        }
+    }
+    let rest = rest.as_str();
+    match rest.strip_prefix(['/', '\\']) {
+        Some(inside) if !inside.is_empty() => inside.to_owned(),
+        _ => path.to_owned(),
+    }
 }
 
 // MARK: Commands
@@ -674,32 +842,54 @@ pub fn label(command: &str) -> String {
     }
 }
 
-/// The command a shell runs for `bash -lc '…'`, `sh -c "…"` and the like,
-/// as Codex states its commands; anything else as it came.
-pub fn shell_inner(command: &str) -> String {
-    let trimmed = command.trim();
-    let mut words = trimmed.splitn(3, char::is_whitespace);
-    let (Some(shell), Some(flag), Some(rest)) = (words.next(), words.next(), words.next()) else {
-        return trimmed.to_owned();
-    };
-    let shell = basename(shell);
-    if !matches!(shell.as_str(), "bash" | "sh" | "zsh" | "dash" | "fish")
-        || !matches!(flag, "-c" | "-lc" | "-ic" | "-cl")
-    {
-        return trimmed.to_owned();
+/// Shells read through, one inside another, before a command is let be.
+const SHELL_DEPTH: usize = 4;
+
+/// Whether `shell flag '…'` runs the command it is given: `bash -c`, `sh
+/// -lc`, `zsh -ec` and the like, any cluster of short flags with a `c`.
+fn runs_given(shell: &str, flag: &str) -> bool {
+    let cluster = flag
+        .strip_prefix('-')
+        .filter(|f| !f.is_empty() && f.chars().all(|c| c.is_ascii_alphabetic()));
+    matches!(
+        basename(shell).as_str(),
+        "bash" | "sh" | "zsh" | "dash" | "fish"
+    ) && cluster.is_some_and(|f| f.contains('c'))
+}
+
+/// The command one shell is given, if the command is a shell given one.
+fn given_command(command: &str) -> Option<String> {
+    let (shell, rest) = command.trim_start().split_once(char::is_whitespace)?;
+    let (flag, rest) = rest.trim_start().split_once(char::is_whitespace)?;
+    if !runs_given(shell, flag) {
+        return None;
     }
     let rest = rest.trim();
-    for quote in ['\'', '"'] {
-        if let Some(inner) = rest.strip_prefix(quote).and_then(|r| r.strip_suffix(quote)) {
-            return inner.to_owned();
+    if rest.starts_with(['\'', '"']) {
+        words_of(rest).into_iter().next()
+    } else {
+        Some(rest.to_owned()).filter(|r| !r.is_empty())
+    }
+}
+
+/// The command a shell runs for `bash -lc '…'`, `sh -c "…"` and the like,
+/// as Codex states its commands, through up to four shells; anything else
+/// as it came.
+pub fn shell_inner(command: &str) -> String {
+    let mut command = command.trim().to_owned();
+    for _ in 0..SHELL_DEPTH {
+        match given_command(&command) {
+            Some(inner) => command = inner.trim().to_owned(),
+            None => break,
         }
     }
-    rest.to_owned()
+    command
 }
 
 /// A tool's name as it is run: its file's name, lowercased, without the
 /// Windows ending.
 fn basename(word: &str) -> String {
+    let word = word.trim_matches(['"', '\'']);
     let name = word
         .rsplit(['/', '\\'])
         .next()
@@ -716,11 +906,91 @@ fn basename(word: &str) -> String {
 /// What kind of check a shell command runs, from the first of its parts
 /// that runs one; none for a command that runs no check.
 pub fn classify_command(command: &str) -> Option<CheckKind> {
-    command
-        .replace("&&", "\n")
-        .replace("||", "\n")
-        .split([';', '|', '\n', '\r'])
-        .find_map(classify_segment)
+    classify_within(command, 0)
+}
+
+/// `depth`: the shells read through to reach this command.
+fn classify_within(command: &str, depth: usize) -> Option<CheckKind> {
+    segments(command)
+        .into_iter()
+        .find_map(|segment| classify_segment(segment, depth))
+}
+
+/// A command's parts, split at `&&`, `||`, `;`, `|` and new lines outside
+/// quotes: quoted words never split a command, and a quote never closed
+/// takes the rest of it, as a shell's does. In double quotes `\"` is no
+/// end; outside quotes a backslash is just a character (Windows paths).
+fn segments(command: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut quote: Option<char> = None;
+    let mut start = 0;
+    let mut chars = command.char_indices().peekable();
+    while let Some((at, c)) = chars.next() {
+        if let Some(open) = quote {
+            if open == '"' && c == '\\' {
+                chars.next();
+            } else if c == open {
+                quote = None;
+            }
+            continue;
+        }
+        match c {
+            '\'' | '"' => quote = Some(c),
+            ';' | '|' | '\n' | '\r' => {
+                parts.push(&command[start..at]);
+                start = at + c.len_utf8();
+            }
+            '&' if chars.peek().is_some_and(|(_, next)| *next == '&') => {
+                parts.push(&command[start..at]);
+                chars.next();
+                start = at + 2;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&command[start..]);
+    parts
+}
+
+/// A part's words as a shell reads them: quotes keep spaces in, and go;
+/// in double quotes a backslash takes the `"`, `\`, `$` or `` ` `` after it.
+fn words_of(segment: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut in_word = false;
+    let mut quote: Option<char> = None;
+    let mut chars = segment.chars().peekable();
+    while let Some(c) = chars.next() {
+        match quote {
+            Some('"') if c == '\\' => match chars.peek() {
+                Some(&next @ ('"' | '\\' | '$' | '`')) => {
+                    word.push(next);
+                    chars.next();
+                }
+                _ => word.push(c),
+            },
+            Some(open) if c == open => quote = None,
+            Some(_) => word.push(c),
+            None if c == '\'' || c == '"' => {
+                quote = Some(c);
+                in_word = true;
+            }
+            None if c.is_whitespace() => {
+                if in_word {
+                    words.push(std::mem::take(&mut word));
+                    in_word = false;
+                }
+            }
+            None => {
+                word.push(c);
+                in_word = true;
+            }
+        }
+    }
+    if in_word {
+        words.push(word);
+    }
+    words
 }
 
 fn is_assignment(word: &str) -> bool {
@@ -742,42 +1012,65 @@ fn is_redirection(word: &str) -> bool {
         || word.starts_with("&>")
 }
 
-fn classify_segment(segment: &str) -> Option<CheckKind> {
+/// `python`, `python3`, `python3.11` and the like, or Windows' `py`.
+fn is_python(name: &str) -> bool {
+    name == "py"
+        || name
+            .strip_prefix("python")
+            .is_some_and(|rest| rest.chars().all(|c| c.is_ascii_digit() || c == '.'))
+}
+
+/// Leading flags go.
+fn skip_flags(mut words: &[String]) -> &[String] {
+    while words.first().is_some_and(|w| w.starts_with('-')) {
+        words = &words[1..];
+    }
+    words
+}
+
+fn classify_segment(segment: &str, depth: usize) -> Option<CheckKind> {
     // Redirections go, with the file a bare `>` names.
-    let mut words: Vec<&str> = Vec::new();
+    let mut all: Vec<String> = Vec::new();
     let mut skip_next = false;
-    for word in segment.split_whitespace() {
+    for word in words_of(segment) {
         if skip_next {
             skip_next = false;
             continue;
         }
-        if is_redirection(word) {
+        if is_redirection(&word) {
             skip_next = word.ends_with('>') || word.ends_with('<');
             continue;
         }
-        words.push(word);
+        all.push(word);
     }
-    let mut words: &[&str] = &words;
+    let mut words: &[String] = &all;
     // Settings, then wrappers, as long as they lead.
     loop {
         while words.first().is_some_and(|w| is_assignment(w)) {
             words = &words[1..];
         }
-        let first = words.first()?;
-        let head = basename(first);
-        let second = words.get(1).copied();
+        let head = basename(words.first()?);
+        let second = words.get(1).map(String::as_str);
         match head.as_str() {
-            "sudo" | "time" | "nice" | "npx" | "bunx" | "pnpx" | "xvfb-run" | "env" => {
+            // A shell given the command to run: that command decides,
+            // through so many shells.
+            _ if words.len() > 2 && runs_given(&head, second.unwrap_or("")) => {
+                return (depth < SHELL_DEPTH)
+                    .then(|| classify_within(&words[2], depth + 1))
+                    .flatten();
+            }
+            "sudo" | "time" | "npx" | "bunx" | "pnpx" | "xvfb-run" | "env" => {
+                words = skip_flags(&words[1..]);
+            }
+            "nice" => {
                 words = &words[1..];
-                while words.first().is_some_and(|w| w.starts_with('-')) {
-                    words = &words[1..];
+                if words.first().is_some_and(|w| w == "-n") {
+                    words = &words[words.len().min(2)..];
                 }
+                words = skip_flags(words);
             }
             "timeout" => {
-                words = &words[1..];
-                while words.first().is_some_and(|w| w.starts_with('-')) {
-                    words = &words[1..];
-                }
+                words = skip_flags(&words[1..]);
                 if !words.is_empty() {
                     words = &words[1..];
                 }
@@ -785,14 +1078,31 @@ fn classify_segment(segment: &str) -> Option<CheckKind> {
             "bundle" | "pnpm" | "yarn" if second == Some("exec") => words = &words[2..],
             "bun" if second == Some("x") => words = &words[2..],
             "uv" | "poetry" | "pipenv" | "pdm" if second == Some("run") => words = &words[2..],
-            "python" | "python3" | "py" if second == Some("-m") && words.len() > 2 => {
-                words = &words[2..];
+            _ if is_python(&head) => {
+                // Its own flags, then `-m` and the module it runs.
+                let mut at = 1;
+                let mut module = None;
+                while let Some(word) = words.get(at) {
+                    match word.as_str() {
+                        "-m" => {
+                            module = Some(at + 1);
+                            break;
+                        }
+                        "-X" | "-W" => at += 2,
+                        _ if word.starts_with('-') => at += 1,
+                        _ => break,
+                    }
+                }
+                match module {
+                    Some(at) if at < words.len() => words = &words[at..],
+                    _ => break,
+                }
             }
             _ => break,
         }
     }
     let tool = basename(words.first()?);
-    let args: Vec<&str> = words[1..].to_vec();
+    let args: Vec<&str> = words[1..].iter().map(String::as_str).collect();
     let has = |flag: &str| args.contains(&flag);
     let plain: Vec<&str> = args
         .iter()
@@ -852,18 +1162,32 @@ fn classify_segment(segment: &str) -> Option<CheckKind> {
             _ => None,
         },
         "make" | "just" | "task" => {
+            // Flags go, with the folder or file some name, and the number
+            // `-j` or `-l` may take; the first target decides.
+            let number = |word: &str| {
+                word.chars().any(|c| c.is_ascii_digit())
+                    && word.chars().all(|c| c.is_ascii_digit() || c == '.')
+            };
             let mut target = None;
-            let mut rest = args.iter();
+            let mut rest = args.iter().peekable();
             while let Some(arg) = rest.next() {
-                if matches!(
+                if matches!(*arg, "-j" | "-l") {
+                    if rest.peek().is_some_and(|next| number(next)) {
+                        rest.next();
+                    }
+                } else if matches!(
                     *arg,
-                    "-C" | "-f" | "--file" | "--directory" | "-I" | "-o" | "-W"
+                    "-C" | "-f"
+                        | "--file"
+                        | "--directory"
+                        | "--justfile"
+                        | "--working-directory"
+                        | "-I"
+                        | "-o"
+                        | "-W"
                 ) {
                     rest.next();
-                } else if arg.starts_with('-')
-                    || is_assignment(arg)
-                    || arg.chars().all(|c| c.is_ascii_digit())
-                {
+                } else if arg.starts_with('-') || is_assignment(arg) {
                     continue;
                 } else {
                     target = Some(*arg);
@@ -911,31 +1235,54 @@ fn classify_segment(segment: &str) -> Option<CheckKind> {
             Some("build") => Some(Build),
             _ => None,
         },
-        "build.sh" | "build.ps1" | "build" => Some(if args.iter().any(|a| a.contains("test")) {
-            Test
-        } else {
-            Build
-        }),
+        "build.sh" | "build.ps1" | "build" => {
+            Some(if args.iter().any(|a| a.to_lowercase().contains("test")) {
+                Test
+            } else {
+                Build
+            })
+        }
         "test.sh" => Some(Test),
         _ => None,
     }
 }
 
+/// The next word of a package manager's line that is no flag, past the
+/// flags and the values some take (`--filter web`, `--prefix app`).
+fn next_word<'a>(rest: &mut impl Iterator<Item = &'a str>) -> Option<&'a str> {
+    while let Some(word) = rest.next() {
+        if matches!(
+            word,
+            "--filter" | "-F" | "--prefix" | "-C" | "--cwd" | "--dir" | "-w" | "--workspace"
+        ) {
+            rest.next();
+        } else if !word.starts_with('-') {
+            return Some(word);
+        }
+    }
+    None
+}
+
 /// A package manager's script: what `npm test`, `yarn lint` or `bun run
 /// typecheck` runs, by the script's name.
 fn package_script(tool: &str, args: &[&str]) -> Option<CheckKind> {
-    let mut rest = args.iter().copied().filter(|a| !a.starts_with('-'));
-    let mut script = rest.next()?;
+    let mut rest = args.iter().copied();
+    let mut script = next_word(&mut rest)?;
+    // `yarn workspace app test` runs app's test.
+    if tool == "yarn" && script == "workspace" {
+        rest.next()?;
+        script = next_word(&mut rest)?;
+    }
     let ran = matches!(script, "run" | "run-script");
     if ran {
-        script = rest.next()?;
+        script = next_word(&mut rest)?;
     }
     let script = script.to_lowercase();
     // `npm ci` and its kin install; only `yarn ci` runs a script by that name.
     if !ran && script == "ci" && tool != "yarn" {
         return None;
     }
-    let script = if script == "t" {
+    let script = if matches!(script.as_str(), "t" | "tst") {
         "test".to_owned()
     } else {
         script
@@ -1119,28 +1466,27 @@ fn list_item(line: &str) -> Option<ListItem<'_>> {
         .chars()
         .map(|c| if c == '\t' { 4 } else { 1 })
         .sum();
-    let rest = if let Some(rest) = ["- ", "* ", "+ ", "• "]
-        .iter()
-        .find_map(|marker| body.strip_prefix(marker))
-    {
-        rest
-    } else {
-        let digits = body.chars().take_while(char::is_ascii_digit).count();
-        if digits == 0 {
-            return None;
+    // A marker, then a space or a tab.
+    let marked = match body.strip_prefix(['-', '*', '+', '•']) {
+        Some(rest) => rest,
+        None => {
+            let digits = body.chars().take_while(char::is_ascii_digit).count();
+            if digits == 0 {
+                return None;
+            }
+            body[digits..].strip_prefix(['.', ')'])?
         }
-        let after = &body[digits..];
-        after
-            .strip_prefix(". ")
-            .or_else(|| after.strip_prefix(") "))?
     };
-    let rest = rest.trim_start();
-    let (checkbox, text) = if let Some(text) = rest.strip_prefix("[ ]") {
+    let rest = marked.strip_prefix([' ', '\t'])?.trim_start();
+    // A box needs a space before its words; a box with none, or with
+    // words run on, is no item.
+    let boxed = |mark: &str| {
+        rest.strip_prefix(mark)
+            .map(|text| text.strip_prefix([' ', '\t']).unwrap_or(""))
+    };
+    let (checkbox, text) = if let Some(text) = boxed("[ ]") {
         (Some(false), text)
-    } else if let Some(text) = rest
-        .strip_prefix("[x]")
-        .or_else(|| rest.strip_prefix("[X]"))
-    {
+    } else if let Some(text) = boxed("[x]").or_else(|| boxed("[X]")) {
         (Some(true), text)
     } else {
         (None, rest)
@@ -1150,6 +1496,12 @@ fn list_item(line: &str) -> Option<ListItem<'_>> {
         checkbox,
         text,
     })
+}
+
+/// A line of three or more `*`, `-` or `_` alone, spaced or not.
+fn is_break(line: &str) -> bool {
+    let marks: Vec<char> = line.chars().filter(|c| !c.is_whitespace()).collect();
+    marks.len() >= 3 && ['*', '-', '_'].iter().any(|m| marks.iter().all(|c| c == m))
 }
 
 /// A heading's text: `## Next steps`, a line that is only `**Next steps:**`,
@@ -1166,7 +1518,7 @@ fn heading(line: &str) -> Option<String> {
             return Some(rest.trim().to_owned());
         }
     }
-    let unwrapped = line.strip_suffix(':').unwrap_or(line);
+    let unwrapped = line.strip_suffix([':', '：']).unwrap_or(line);
     for mark in ["**", "__"] {
         if let Some(inner) = unwrapped
             .strip_prefix(mark)
@@ -1278,6 +1630,10 @@ pub fn parse_open_items(reply: &str) -> Vec<String> {
         if trimmed.is_empty() {
             continue;
         }
+        // A thematic break (`* * *`, `---`) is no item.
+        if is_break(trimmed) {
+            continue;
+        }
         if let Some(item) = list_item(line) {
             match &mut section {
                 Some(indent) => {
@@ -1307,12 +1663,7 @@ pub fn parse_open_items(reply: &str) -> Vec<String> {
         }
         for sentence in sentences(line) {
             if CUES.is_match(&sentence) {
-                let text = if char_count(&sentence) > SENTENCE_LIMIT {
-                    prefix(&sentence, SENTENCE_LIMIT).to_owned()
-                } else {
-                    sentence
-                };
-                add(text, &mut items);
+                add(clip_to(&sentence, SENTENCE_LIMIT), &mut items);
             }
         }
     }
@@ -1507,6 +1858,16 @@ mod tests {
         let whole = whole.unwrap();
         assert_eq!(whole.changed_count, 3, "the session keeps every file");
         assert_eq!((whole.added, whole.removed), (7, 2));
+    }
+
+    #[test]
+    fn only_paths_inside_the_folder_are_shortened() {
+        assert_eq!(relative("/p/a.ts", "/p"), "a.ts");
+        assert_eq!(relative("/p/a.ts", "/p/"), "a.ts");
+        assert_eq!(relative("/papp/a.ts", "/p"), "/papp/a.ts");
+        assert_eq!(relative("C:\\w\\app\\src\\a.ts", "C:\\w\\app"), "src\\a.ts");
+        assert_eq!(relative("/p", "/p"), "/p");
+        assert_eq!(relative("/p/a.ts", ""), "/p/a.ts");
     }
 
     #[test]
@@ -1778,5 +2139,390 @@ mod tests {
                 "replyRead": true,
             })
         );
+    }
+
+    #[test]
+    fn quotes_keep_a_command_whole_and_wrappers_go() {
+        use CheckKind::*;
+        let cases: &[(&str, Option<CheckKind>)] = &[
+            // Quoted words never split a command, nor make a check of it.
+            ("echo \"a; b\" && npm test", Some(Test)),
+            ("git commit -m 'make && cargo build'", None),
+            ("echo 'unclosed && npm test", None),
+            ("npm test || echo failed", Some(Test)),
+            // Shells given a command: the command decides.
+            ("sh -c 'npm run lint'", Some(Lint)),
+            ("/bin/zsh -lc \"cd app; cargo t\"", Some(Test)),
+            ("bash -c 'echo \"npm test\"'", None),
+            ("bash script.sh", None),
+            // Python's own flags, then the module.
+            ("python3 -W ignore -m pytest", Some(Test)),
+            ("py -3 -m pytest", Some(Test)),
+            ("python -c 'import pytest'", None),
+            ("python -m", None),
+            ("pythonw -m pytest", None),
+            ("nice -n", None),
+            ("nice -5 cargo test", Some(Test)),
+            // Package managers' flags and the values some take.
+            ("npm -w app test", Some(Test)),
+            ("pnpm -r --silent test", Some(Test)),
+            ("pnpm -C web run build", Some(Build)),
+            ("npm run --silent lint", Some(Lint)),
+            ("npm run t", Some(Test)),
+            ("yarn t", Some(Test)),
+            ("bun run tst", Some(Test)),
+            // An unclosed quote takes the rest, as a shell's does.
+            ("echo it's && npm test", None),
+            ("git commit -m \"say \\\"hi\\\" && npm test\"", None),
+            ("C:\\tools\\npm.cmd test && echo \\\"", Some(Test)),
+            // Any cluster of short flags with a `c`, four shells deep at most.
+            ("bash -ec 'npm test'", Some(Test)),
+            ("sh -xc 'make lint'", Some(Lint)),
+            ("bash --c 'npm test'", None),
+            ("bash -l 'npm test'", None),
+            (r#"bash -c "sh -c 'zsh -c \"dash -c make\"'""#, Some(Build)),
+            (
+                r#"bash -c "sh -c 'zsh -c \"dash -c \\\"bash -c make\\\"\"'""#,
+                None,
+            ),
+            // make's -j and -l take only a number.
+            ("make -j 4 -l 2.5 test", Some(Test)),
+            ("make 2", None),
+            ("yarn workspace", None),
+            ("npm --prefix", None),
+            // make's job count, with or without its number.
+            ("make -j8 test", Some(Test)),
+            ("make -j test", Some(Test)),
+            ("make -l lint", Some(Lint)),
+            ("make -k -s lint", Some(Lint)),
+            ("just --justfile ci/justfile test", Some(Test)),
+            ("C:\\tools\\BUILD.ps1 -Tests", Some(Test)),
+        ];
+        let wrong: Vec<String> = cases
+            .iter()
+            .filter(|(command, kind)| classify_command(command) != *kind)
+            .map(|(command, kind)| {
+                format!(
+                    "{command:?}: {:?}, expected {kind:?}",
+                    classify_command(command)
+                )
+            })
+            .collect();
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    #[test]
+    fn a_shell_wrapped_check_is_labelled_and_keyed_by_its_command() {
+        let input = json!({"command": "bash -lc 'npm test'"});
+        let run = check_of("Bash", input.as_object().unwrap(), true).unwrap();
+        assert_eq!(run.label.as_deref(), Some("npm test"));
+        assert_eq!(run.key, command_key("npm test"));
+        let nested = CheckRun::of("bash -c \"sh -ec 'cargo  test'\"", true).unwrap();
+        assert_eq!(nested.label.as_deref(), Some("cargo  test"));
+        assert_eq!(nested.key, command_key("cargo test"));
+        assert_eq!(shell_inner("bash -c npm test"), "npm test");
+        assert_eq!(shell_inner("bash -c"), "bash -c");
+        assert_eq!(shell_inner("bash -c ''"), "");
+    }
+
+    #[test]
+    fn replies_beyond_the_shared_cases() {
+        let read = |reply: &str| parse_open_items(reply);
+        assert_eq!(
+            read("## Next steps\n- Deploy\n---\n- Tell the team\n___"),
+            vec!["Deploy", "Tell the team"],
+            "a rule is no item, and leaves the list open"
+        );
+        assert_eq!(
+            read("## Next steps\n1.\tDeploy\n2)\tTest"),
+            vec!["Deploy", "Test"]
+        );
+        assert_eq!(
+            read("## TODO\n- [x]\n- [X]done\n-\t[ ]\tShip"),
+            vec!["Ship"]
+        );
+        assert_eq!(read("**Next steps**：\n- Deploy"), vec!["Deploy"]);
+        assert_eq!(read("**Next steps：**\n- Deploy"), vec!["Deploy"]);
+        assert!(read("-Deploy\n*Deploy*").is_empty());
+        let long = format!("We still need to {}.", "é".repeat(300));
+        let clipped = read(&long);
+        assert_eq!(char_count(&clipped[0]), SENTENCE_LIMIT);
+        assert!(clipped[0].ends_with('…'));
+        let exact = format!("We still need to {}", "a".repeat(SENTENCE_LIMIT - 17));
+        assert_eq!(char_count(&exact), SENTENCE_LIMIT);
+        assert_eq!(
+            read(&exact),
+            vec![exact.clone()],
+            "200 characters stay whole"
+        );
+    }
+
+    #[test]
+    fn a_refused_denied_or_stopped_tool_is_told_apart_from_a_failed_one() {
+        for text in [
+            "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file).",
+            "The user doesn\u{2019}t want to proceed with this tool use.",
+            "  The tool use was REJECTED by the user.",
+            "Permission to use Bash has been denied.",
+            "permission to use Bash with command npm test has been DENIED by policy",
+            "[Request interrupted by user for tool use]",
+        ] {
+            assert!(refused_or_stopped(text), "{text}");
+        }
+        for text in [
+            "1 failed",
+            "Error: npm test exited with code 1",
+            "Permission to use Bash was granted",
+            "denied: permission to use",
+            "",
+        ] {
+            assert!(!refused_or_stopped(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_stopped_check_stays_unknown_whatever_is_heard_after() {
+        let mut ledgers = Ledgers::default();
+        ledgers.begin();
+        ledgers.started("c1", run("npm test", true));
+        ledgers.finished("c1", Some(true), Some(1));
+        ledgers.stopped("c1");
+        // A hook heard late says it failed: it stays unknown.
+        ledgers.finished("c1", Some(true), Some(1));
+        ledgers.end();
+        let (turn, whole) = ledgers.handoffs(true, None, None, "/p", true);
+        for handoff in [turn.unwrap(), whole.unwrap()] {
+            assert_eq!(handoff.checks[0].outcome, Outcome::Unknown);
+            assert_eq!(handoff.open_count, 0, "an unknown check is not open");
+        }
+        // A new run of the same command is a new call, and counts.
+        ledgers.begin();
+        ledgers.started("c2", run("npm test", true));
+        ledgers.finished("c2", Some(true), Some(1));
+        ledgers.end();
+        let turn = ledgers.handoffs(true, None, None, "/p", true).0.unwrap();
+        assert_eq!(turn.checks[0].outcome, Outcome::Failed);
+    }
+
+    #[test]
+    fn an_edit_whose_call_never_ended_counts_for_nothing() {
+        let replace = json!({"file_path": "/p/a.ts", "old_string": "x", "new_string": "y"});
+        let edit = || *seen_of("Edit", replace.as_object().unwrap(), true).unwrap();
+        // The turn stopped first.
+        let mut ledgers = Ledgers::default();
+        ledgers.begin();
+        ledgers.started("e1", edit());
+        ledgers.stopped("e1");
+        ledgers.finished("e1", Some(false), None);
+        ledgers.started("e2", edit());
+        ledgers.end();
+        ledgers.finished("e2", Some(false), None);
+        assert_eq!(ledgers.handoffs(true, None, None, "/p", true), (None, None));
+    }
+
+    #[test]
+    fn a_background_check_still_running_as_the_turn_ends_is_unknown() {
+        let input = json!({"command": "cargo test", "run_in_background": true});
+        let mut ledgers = Ledgers::default();
+        ledgers.begin();
+        ledgers.started(
+            "b1",
+            Seen::Check(check_of("Bash", input.as_object().unwrap(), true).unwrap()),
+        );
+        ledgers.end();
+        let (turn, whole) = ledgers.handoffs(true, None, None, "/p", true);
+        assert_eq!(turn.unwrap().checks[0].outcome, Outcome::Unknown);
+        assert_eq!(whole.unwrap().checks[0].outcome, Outcome::Unknown);
+        // Its end heard later still tells a failure.
+        ledgers.finished("b1", Some(true), Some(101));
+        let turn = ledgers.handoffs(true, None, None, "/p", true).0.unwrap();
+        assert_eq!(turn.checks[0].outcome, Outcome::Failed);
+    }
+
+    #[test]
+    fn files_beyond_four_hundred_still_count_and_checks_keep_the_latest_forty() {
+        let mut ledgers = Ledgers::default();
+        ledgers.begin();
+        for i in 0..450 {
+            ledgers.edited(&format!("t{i}"), edit(&format!("/p/{i}.ts"), 2, 1, false));
+        }
+        // A file beyond the list changed again is still one file.
+        ledgers.edited("again", edit("/p/449.ts", 1, 1, false));
+        // One listed changed again adds to its own row.
+        ledgers.edited("first", edit("/p/0.ts", 1, 0, false));
+        for i in 0..45 {
+            ledgers.started(&format!("c{i}"), run(&format!("cargo test case{i}"), true));
+            ledgers.finished(&format!("c{i}"), Some(i == 0 || i == 44), None);
+        }
+        ledgers.end();
+        let (turn, whole) = ledgers.handoffs(true, None, None, "/p", true);
+        for handoff in [turn.unwrap(), whole.unwrap()] {
+            assert_eq!(handoff.changed.len(), FILES_KEPT);
+            assert_eq!(handoff.changed_count, 450);
+            assert_eq!((handoff.added, handoff.removed), (902, 451));
+            assert_eq!(
+                (handoff.changed[0].added, handoff.changed[0].removed),
+                (3, 1)
+            );
+            assert_eq!(handoff.checks.len(), CHECKS_KEPT);
+            assert_eq!(handoff.checks[0].label.as_deref(), Some("cargo test case5"));
+            // The first run's failure fell off the list with it.
+            assert_eq!(handoff.open_count, 1);
+        }
+    }
+
+    #[test]
+    fn the_session_names_the_turns_open_items_only() {
+        let mut ledgers = Ledgers::default();
+        ledgers.begin();
+        ledgers.started("c1", run("npm run lint", true));
+        ledgers.finished("c1", Some(true), Some(1));
+        ledgers.end();
+        ledgers.begin();
+        ledgers.started("c2", run("npm test", true));
+        ledgers.finished("c2", Some(true), Some(1));
+        ledgers.started("c3", run("cargo test", true));
+        ledgers.finished("c3", Some(true), Some(101));
+        ledgers.end();
+        let reply = "Done.\n\n## Next steps\n- Deploy";
+        let (turn, whole) = ledgers.handoffs(true, None, Some(reply), "/p", true);
+        let (turn, whole) = (turn.unwrap(), whole.unwrap());
+        let open = vec![
+            HandoffOpen {
+                source: OpenSource::Check,
+                text: Some("npm test".into()),
+            },
+            HandoffOpen {
+                source: OpenSource::Check,
+                text: Some("cargo test".into()),
+            },
+            HandoffOpen {
+                source: OpenSource::Reply,
+                text: Some("Deploy".into()),
+            },
+        ];
+        assert_eq!(turn.open, open);
+        assert_eq!(
+            whole.open, open,
+            "the lint that failed a turn ago is not open"
+        );
+        assert_eq!((turn.open_count, whole.open_count), (3, 3));
+        assert_eq!(whole.checks.len(), 3, "the session still lists every check");
+    }
+
+    #[test]
+    fn a_reply_item_naming_a_done_task_is_not_open() {
+        let tasks = TaskProgress {
+            done: 1,
+            total: 2,
+            current: None,
+            items: vec![
+                TaskItem {
+                    title: "Write the parser".into(),
+                    state: TaskState::Done,
+                    owner: None,
+                },
+                TaskItem {
+                    title: "Deploy".into(),
+                    state: TaskState::Pending,
+                    owner: None,
+                },
+            ],
+        };
+        let reply = "## Next steps\n- write the parser\n- Deploy\n- Tell the team";
+        let turn = Ledgers::default()
+            .handoffs(true, Some(&tasks), Some(reply), "/p", true)
+            .0
+            .unwrap();
+        let texts: Vec<_> = turn.open.iter().map(|o| o.text.as_deref()).collect();
+        assert_eq!(texts, vec![Some("Deploy"), Some("Tell the team")]);
+    }
+
+    #[test]
+    fn windows_paths_match_their_folder_whatever_the_case_and_slashes() {
+        assert_eq!(relative("c:\\W\\App\\src\\a.ts", "C:\\w\\app"), "src\\a.ts");
+        assert_eq!(relative("C:/w/app/src/a.ts", "C:\\w\\app\\"), "src/a.ts");
+        assert_eq!(relative("C:\\w\\app\\src/a.ts", "c:/w/app"), "src/a.ts");
+        assert_eq!(
+            relative("C:\\w\\apps\\a.ts", "C:\\w\\app"),
+            "C:\\w\\apps\\a.ts"
+        );
+        assert_eq!(
+            relative("D:\\w\\app\\a.ts", "C:\\w\\app"),
+            "D:\\w\\app\\a.ts"
+        );
+        assert_eq!(relative("C:\\w\\app", "C:\\w\\app"), "C:\\w\\app");
+        assert_eq!(relative("C:\\w\\Ä\\a.ts", "c:\\w\\ä"), "a.ts");
+        // A Unix path keeps its case.
+        assert_eq!(relative("/P/a.ts", "/p"), "/P/a.ts");
+        assert_eq!(relative("/p/a.ts", "/p"), "a.ts");
+    }
+
+    #[test]
+    fn a_transcript_read_again_after_previews_brings_back_what_they_took() {
+        let mut ledgers = Ledgers::default();
+        ledgers.begin();
+        ledgers.edited("old", edit("/p/old.ts", 1, 0, true));
+        ledgers.end();
+        ledgers.begin();
+        for i in 0..35 {
+            ledgers.edited(&format!("t{i}"), edit(&format!("/p/{i}.ts"), 1, 0, true));
+        }
+        ledgers.started("c1", run("npm test", true));
+        ledgers.finished("c1", Some(true), Some(1));
+        ledgers.end();
+        let before = ledgers.handoffs(true, None, None, "/p", true);
+        ledgers.purge();
+        assert!(
+            ledgers
+                .handoffs(true, None, None, "/p", true)
+                .0
+                .unwrap()
+                .diffs
+                .is_none()
+        );
+        // Read again from the start, twice: every call is told of once more.
+        for _ in 0..2 {
+            ledgers.edited("old", edit("/p/old.ts", 1, 0, true));
+            for i in 0..35 {
+                ledgers.edited(&format!("t{i}"), edit(&format!("/p/{i}.ts"), 1, 0, true));
+            }
+            ledgers.started("c1", run("npm test", true));
+            ledgers.finished("c1", Some(true), Some(1));
+        }
+        let after = ledgers.handoffs(true, None, None, "/p", true);
+        assert_eq!(after, before, "the same handoff, nothing doubled or moved");
+        let diffs = after.0.unwrap().diffs.unwrap();
+        assert_eq!(diffs.len(), DIFFS_KEPT);
+        assert_eq!(diffs[0].path, "5.ts");
+        assert!(
+            diffs.iter().all(|d| d.path != "old.ts"),
+            "a turn before keeps its diffs"
+        );
+    }
+
+    #[test]
+    fn a_turn_is_begun_once_until_it_ends() {
+        let mut ledgers = Ledgers::default();
+        assert!(!ledgers.is_open());
+        ledgers.begin_once();
+        ledgers.edited("t1", edit("/p/a.ts", 1, 0, true));
+        ledgers.begin_once();
+        assert!(ledgers.is_open());
+        ledgers.end();
+        assert!(!ledgers.is_open());
+        assert_eq!(
+            ledgers
+                .handoffs(true, None, None, "/p", true)
+                .0
+                .unwrap()
+                .changed_count,
+            1,
+            "begun again, the turn kept its edit"
+        );
+        ledgers.begin_once();
+        assert!(ledgers.is_open());
+        ledgers.restore();
+        assert!(!ledgers.is_open(), "a turn that never ran is not open");
     }
 }
