@@ -57,7 +57,12 @@ final class ShelfFolderTileView: NSView {
     // MARK: Drawing
 
     private func buildLayers() {
-        guard let root = layer else { return }
+        guard let view = layer else { return }
+        // One layer of our own: AppKit may reorder sublayers it finds on a
+        // view's backing layer, which put the back's tab over the first card.
+        let root = CALayer()
+        root.frame = view.bounds
+        view.addSublayer(root)
         let scale = NSScreen.main?.backingScaleFactor ?? 2
 
         // The back panel and its tab.
@@ -65,12 +70,14 @@ final class ShelfFolderTileView: NSView {
         back.frame = CGRect(x: 8, y: 20, width: 62, height: 48)
         back.colors = [NSColor(hex: 0x3c3e45).cgColor, NSColor(hex: 0x232429).cgColor]
         back.cornerRadius = 7
+        back.zPosition = 0
         root.addSublayer(back)
         let tab = CALayer()
         tab.frame = CGRect(x: 8, y: 15, width: 25, height: 9)
         tab.backgroundColor = NSColor(hex: 0x3c3e45).cgColor
         tab.cornerRadius = 4
         tab.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+        tab.zPosition = 0
         root.addSublayer(tab)
 
         let leaves = previewItems(item.containedItems)
@@ -80,6 +87,7 @@ final class ShelfFolderTileView: NSView {
             paper.cornerRadius = 4
             paper.opacity = 0
             paper.transform = CATransform3DMakeTranslation(0, 3.5, 0)
+            paper.zPosition = 1
             root.addSublayer(paper)
         }
 
@@ -103,6 +111,7 @@ final class ShelfFolderTileView: NSView {
             card.addSublayer(picture)
             card.opacity = 0
             card.transform = Self.previewRest
+            card.zPosition = 2
             root.addSublayer(card)
             previews.append(card)
         }
@@ -145,6 +154,7 @@ final class ShelfFolderTileView: NSView {
             pin.contentsScale = scale
             front.addSublayer(pin)
         }
+        front.zPosition = 10
         root.addSublayer(front)
     }
 

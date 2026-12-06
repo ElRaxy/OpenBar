@@ -751,12 +751,24 @@ final class ShelfTileView: NSView, NSDraggingSource {
         let draggingItems: [NSDraggingItem] = living.map { entry in
             let draggingItem = NSDraggingItem(pasteboardWriter: shelf.pasteboardWriter(for: entry))
             // Overlapping frames make AppKit stack them with a count badge.
-            draggingItem.setDraggingFrame(bounds, contents: entry.icon)
+            // The image keeps its shape inside the tile's picture well
+            // instead of being stretched over the whole tile.
+            draggingItem.setDraggingFrame(Self.dragFrame(for: entry.icon.size), contents: entry.icon)
             return draggingItem
         }
         shelf.beginInternalDrag(ids: draggedIDs, sources: sources, from: window)
         shelf.beginInteraction()
         beginDraggingSession(with: draggingItems, event: event, source: self)
+    }
+
+    /// The picture well (64 x 50 at 7, 6), with the image fitted inside it.
+    static func dragFrame(for size: NSSize) -> NSRect {
+        let well = NSRect(x: 7, y: 6, width: 64, height: 50)
+        guard size.width > 0, size.height > 0 else { return well }
+        let scale = min(well.width / size.width, well.height / size.height)
+        let fitted = NSSize(width: size.width * scale, height: size.height * scale)
+        return NSRect(x: well.midX - fitted.width / 2, y: well.midY - fitted.height / 2,
+                      width: fitted.width, height: fitted.height)
     }
 
     // MARK: NSDraggingSource
