@@ -114,8 +114,12 @@
 }
 
 .fl-folder {
-  --fl-folder-front-scale: 1;
-  --fl-folder-motion: 340ms;
+  --fl-folder-rest-angle: -16deg;
+  --fl-folder-angle: var(--fl-folder-rest-angle);
+  --fl-folder-open: 520ms;
+  --fl-folder-close: 312ms;
+  --fl-folder-stagger: 45ms;
+  --fl-folder-ease: cubic-bezier(0.23, 1, 0.32, 1);
   isolation: isolate;
   cursor: pointer;
   text-align: left;
@@ -126,12 +130,8 @@
   outline-offset: -2px;
 }
 
-.fl-folder:is(:hover, :focus-visible) {
-  --fl-folder-front-scale: 0.95;
-}
-
-.fl-folder.is-drop-target {
-  --fl-folder-front-scale: 0.93;
+.fl-folder:is(:hover, :focus-visible, .is-drop-target) {
+  --fl-folder-angle: -34deg;
 }
 
 .fl-folder-back {
@@ -157,7 +157,28 @@
   pointer-events: none;
 }
 
+.fl-folder-paper {
+  position: absolute;
+  inset: 23px 13px auto;
+  height: 23px;
+  border-radius: 4px;
+  background: linear-gradient(#e3e3e5, #9b9ba0);
+  opacity: 0;
+  transform: translateY(3.5px);
+  transition:
+    transform var(--fl-folder-close) var(--fl-folder-ease),
+    opacity var(--fl-folder-close) ease;
+}
+
+.fl-folder:is(:hover, :focus-visible, .is-drop-target) .fl-folder-paper {
+  opacity: 1;
+  transform: translateY(0);
+  transition-duration: var(--fl-folder-open), 200ms;
+}
+
 .fl-folder-preview {
+  --fl-preview-enter-delay: calc(var(--fl-preview-index) * var(--fl-folder-stagger));
+  --fl-preview-exit-delay: calc((var(--fl-preview-last) - var(--fl-preview-index)) * var(--fl-folder-stagger) / 2);
   position: absolute;
   left: 50%;
   top: 33px;
@@ -170,10 +191,10 @@
   background: #cccdd2;
   color: #24252b;
   opacity: 0;
-  transform: translateX(-50%) scale(0.7);
+  transform: translate(-50%, 6px) scale(0.6);
   transition:
-    transform var(--fl-folder-motion) cubic-bezier(0.2, 0.9, 0.28, 1.15),
-    opacity 170ms ease-out;
+    transform var(--fl-folder-close) var(--fl-folder-ease) var(--fl-preview-exit-delay),
+    opacity 160ms ease calc(var(--fl-preview-exit-delay) + 140.4ms);
 }
 
 .fl-folder-preview img {
@@ -189,10 +210,13 @@
   object-fit: contain;
 }
 
-.fl-folder:is(:hover, :focus-visible) .fl-folder-preview {
+.fl-folder:is(:hover, :focus-visible, .is-drop-target) .fl-folder-preview {
   opacity: 1;
   transform: translate(calc(-50% + var(--fl-preview-x, 0px)), var(--fl-preview-y, -26px))
     rotate(var(--fl-preview-turn, 0deg));
+  transition:
+    transform var(--fl-folder-open) cubic-bezier(0.34, 1.57, 0.64, 1) var(--fl-preview-enter-delay),
+    opacity 160ms ease var(--fl-preview-enter-delay);
 }
 
 .fl-folder-preview:first-child:not(:only-child) {
@@ -220,10 +244,10 @@
   background: linear-gradient(155deg, #555760, #36373f);
   box-shadow: inset 0 1px rgba(255, 255, 255, 0.12);
   color: #f2f2f3;
-  /* The front and its labels share one flat transform at every island edge. */
+  /* Match Folder Float's flap motion, with perspective scaled to the shelf tile. */
   transform-origin: center bottom;
-  transform: scale3d(1, var(--fl-folder-front-scale), 1);
-  transition: transform var(--fl-folder-motion) cubic-bezier(0.2, 0.8, 0.2, 1);
+  transform: perspective(210px) rotateX(var(--fl-folder-angle));
+  transition: transform var(--fl-folder-open) var(--fl-folder-ease);
 }
 
 .fl-folder.is-drop-target .fl-folder-front {
@@ -369,8 +393,12 @@
     animation: none;
   }
   .fl-folder-front,
+  .fl-folder-paper,
   .fl-folder-preview {
     transition: none;
+  }
+  .fl-folder:is(:hover, :focus-visible, .is-drop-target) .fl-folder-front {
+    transform: perspective(210px) rotateX(var(--fl-folder-rest-angle));
   }
 }
 

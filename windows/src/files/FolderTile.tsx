@@ -54,9 +54,14 @@ export function FolderTile({ item }: { item: ShelfItem }) {
         }}
       >
         <span className="fl-folder-back" aria-hidden="true" />
+        {previews.length ? <span className="fl-folder-paper" aria-hidden="true" /> : null}
         <span className="fl-folder-previews" aria-hidden="true">
-          {previews.map((child) => (
-            <span className="fl-folder-preview" key={child.id}>
+          {previews.map((child, index) => (
+            <span
+              className="fl-folder-preview"
+              key={child.id}
+              style={{ ["--fl-preview-index" as string]: index, ["--fl-preview-last" as string]: previews.length - 1 }}
+            >
               <TilePicture item={child} />
             </span>
           ))}
