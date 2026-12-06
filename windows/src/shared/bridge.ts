@@ -508,6 +508,9 @@ export const bridge = {
       return listen("files://missing", () => handler());
     },
     remove: (ids: string[]) => call("files_remove", { ids }),
+    createFolder: (title: string) => call<boolean>("files_create_folder", { title }),
+    moveItems: (ids: string[], folderId: string | null) => call<boolean>("files_move_items", { ids, folderId }),
+    dissolveFolder: (id: string) => call("files_dissolve_folder", { id }),
     clear: () => call("files_clear"),
     togglePin: (id: string) => call("files_toggle_pin", { id }),
     open: (ids: string[]) => call("files_open", { ids }),

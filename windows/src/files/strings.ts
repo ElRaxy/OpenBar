@@ -30,6 +30,29 @@ export const S = {
   get cancel() {
     return t("clipboard.cancel");
   },
+  get newFolder() {
+    return t("windows.files.newFolder");
+  },
+  get folderName() {
+    return t("windows.files.folderName");
+  },
+  get emptyFolder() {
+    return t("windows.files.emptyFolder");
+  },
+  get folderFailed() {
+    return t("windows.files.folderFailed");
+  },
+  get moveToFolder() {
+    return t("windows.files.moveToFolder");
+  },
+  get moveOutOfFolder() {
+    return t("windows.files.moveOutOfFolder");
+  },
+  get dissolveFolder() {
+    return t("windows.files.dissolveFolder");
+  },
+  itemCount: (total: number) =>
+    tf(pluralForm(getLanguage(), total) === "few" ? "s.shelfTooltipItemsFew" : "s.shelfTooltipItemsFormat", total),
   get removeSelected() {
     return t("s.shelfRemoveSelected");
   },

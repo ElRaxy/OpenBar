@@ -96,14 +96,16 @@ export function pruned(
   items: readonly ShelfItem[],
   expanded: ReadonlySet<string>,
   selection: Selection,
+  scope: readonly ShelfItem[] = items,
 ): { expanded: Set<string>; selection: Selection } {
   const alive = allIds(items);
   const piles = new Set([...alive].filter((id) => findItem(items, id)?.kind === "batch"));
+  const visible = new Set(visibleItems(scope, expanded).map((item) => item.id));
   return {
     expanded: new Set([...expanded].filter((id) => piles.has(id))),
     selection: {
-      ids: new Set([...selection.ids].filter((id) => alive.has(id))),
-      anchor: selection.anchor !== null && alive.has(selection.anchor) ? selection.anchor : null,
+      ids: new Set([...selection.ids].filter((id) => visible.has(id))),
+      anchor: selection.anchor !== null && visible.has(selection.anchor) ? selection.anchor : null,
     },
   };
 }
@@ -138,7 +140,8 @@ const IMAGE = /\.(png|jpe?g|gif|webp|bmp|tiff?|heic|heif|avif|ico|svg)$/i;
 export const isImage = (item: ShelfItem) => item.kind === "file" && IMAGE.test(item.path ?? "");
 
 function leafCounts(item: ShelfItem, counts = { images: 0, files: 0, notes: 0, links: 0 }) {
-  if (item.kind === "batch") for (const child of item.children ?? []) leafCounts(child, counts);
+  if (item.kind === "batch" || item.kind === "folder")
+    for (const child of item.children ?? []) leafCounts(child, counts);
   else if (item.kind === "text") counts.notes++;
   else if (item.kind === "link") counts.links++;
   else if (isImage(item)) counts.images++;
@@ -168,5 +171,7 @@ export function tooltipText(item: ShelfItem, kind?: string | null): string {
       return capped(item.url ?? "");
     case "batch":
       return S.pile(leafCounts(item));
+    case "folder":
+      return item.title;
   }
 }

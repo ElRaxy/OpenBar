@@ -312,5 +312,5 @@ fn store_room(files: &super::Files) -> usize {
         .state
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    super::store::MAX_LEAVES.saturating_sub(state.shelf.leaf_count())
+    state.shelf.remaining()
 }

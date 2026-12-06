@@ -19,6 +19,8 @@ import {
   File,
   FileText,
   FolderOpen,
+  FolderInput,
+  FolderOutput,
   Link,
   Pin,
   PinOff,
@@ -27,6 +29,7 @@ import {
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { usePageLayer } from "../island/pageLayer";
 import { bridge } from "../shared/bridge";
 import { onLinux } from "../shared/platform";
 import { type MenuEntry, useMenu } from "../shared/ui/Menu";
@@ -94,35 +97,105 @@ function TileGlyph({ item }: { item: ShelfItem }) {
   return <Icon size={26} strokeWidth={1.5} aria-hidden="true" />;
 }
 
+export function TilePicture({ item }: { item: ShelfItem }) {
+  const image = useTileImage(item);
+  return image.src ? (
+    <img className={image.thumbnail ? "is-thumbnail" : "is-icon"} src={image.src} alt="" draggable={false} />
+  ) : (
+    <TileGlyph item={item} />
+  );
+}
+
 export function Tile({ item }: { item: ShelfItem }) {
   useLocale();
   const selected = useFiles((s) => s.selection.ids.has(item.id));
   const expanded = useFiles((s) => s.expanded.has(item.id));
-  const image = useTileImage(item);
   const menu = useMenu();
   const tooltip = useTooltip(item);
-  const press = useRef<{ x: number; y: number; pointer: number } | null>(null);
+  const press = useRef<{ x: number; y: number; pointer: number; capturesIsland: boolean; ids?: string[] } | null>(null);
   const dragged = useRef(false);
+  const removeDragListeners = useRef<(() => void) | null>(null);
+  const [ghost, setGhost] = useState<{ x: number; y: number; count: number } | null>(null);
   const pile = item.kind === "batch";
 
   const targets = () => tileTargets(useFiles.getState().items, useFiles.getState().selection.ids, item.id);
 
-  const onPointerDown = (e: React.PointerEvent) => {
+  const stopPress = () => {
+    removeDragListeners.current?.();
+    removeDragListeners.current = null;
+    if (press.current?.capturesIsland) void bridge.setCapture(false);
+    if (press.current?.ids) useFiles.setState({ dropFolder: null });
+    press.current = null;
+    setGhost(null);
+  };
+  usePageLayer(ghost !== null, stopPress);
+  useEffect(
+    () => () => {
+      removeDragListeners.current?.();
+      if (press.current?.capturesIsland) void bridge.setCapture(false);
+      if (press.current?.ids) useFiles.setState({ dropFolder: null });
+    },
+    [],
+  );
+
+  const folderAt = (x: number, y: number, ids: string[]) => {
+    const id = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-folder-id]")?.dataset.folderId;
+    const folder = useFiles.getState().items.find((entry) => entry.id === id && entry.kind === "folder");
+    return folder && ids.some((id) => !findItem(folder.children ?? [], id)) ? folder.id : null;
+  };
+
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     tooltip.hide();
-    if (e.button !== 0) return;
-    press.current = { x: e.clientX, y: e.clientY, pointer: e.pointerId };
+    if (e.button !== 0 || !e.isPrimary || press.current) return;
+    const tile = e.currentTarget;
+    tile.setPointerCapture(e.pointerId);
+    const capturesIsland = useFiles.getState().items.some((entry) => entry.kind === "folder");
+    // Keep receiving the pointer until the gesture hands off to the OS drag.
+    if (capturesIsland) void bridge.setCapture(true);
+    press.current = { x: e.clientX, y: e.clientY, pointer: e.pointerId, capturesIsland };
     dragged.current = false;
+    // Keep tracking even when the pointer leaves the tile or capture is released.
+    const move = (event: PointerEvent) => onPointerMove(event, tile);
+    const cancel = (event: PointerEvent) => {
+      if (press.current?.pointer === event.pointerId) stopPress();
+    };
+    window.addEventListener("pointermove", move, true);
+    window.addEventListener("pointerup", onPointerUp, true);
+    window.addEventListener("pointercancel", cancel, true);
+    window.addEventListener("blur", stopPress);
+    removeDragListeners.current = () => {
+      window.removeEventListener("pointermove", move, true);
+      window.removeEventListener("pointerup", onPointerUp, true);
+      window.removeEventListener("pointercancel", cancel, true);
+      window.removeEventListener("blur", stopPress);
+    };
   };
-  const onPointerMove = (e: React.PointerEvent) => {
+  const onPointerMove = (e: PointerEvent, tile: HTMLElement) => {
     const start = press.current;
-    if (!start || start.pointer !== e.pointerId || dragged.current) return;
-    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) <= 4) return;
+    if (!start || start.pointer !== e.pointerId) return;
+    const { clientX: x, clientY: y } = e;
+    if (!start.ids && Math.hypot(x - start.x, y - start.y) <= 4) return;
+    const ids = (start.ids ??= targets());
     dragged.current = true;
-    press.current = null;
-    void dragOut(targets());
+    const bounds = tile.closest(".n-expanded")?.getBoundingClientRect();
+    const inside = bounds && x >= bounds.left && x < bounds.right && y >= bounds.top && y < bounds.bottom;
+    if (!inside || !start.capturesIsland) {
+      stopPress();
+      if (tile.hasPointerCapture(e.pointerId)) tile.releasePointerCapture(e.pointerId);
+      void dragOut(ids);
+      return;
+    }
+    const dropFolder = folderAt(x, y, ids);
+    if (useFiles.getState().dropFolder !== dropFolder) useFiles.setState({ dropFolder });
+    setGhost({ x, y, count: ids.length });
   };
-  const onPointerUp = () => {
-    press.current = null;
+  const onPointerUp = (e: PointerEvent) => {
+    const start = press.current;
+    if (!start || start.pointer !== e.pointerId) return;
+    const ids = start.ids;
+    const folder = ids && folderAt(e.clientX, e.clientY, ids);
+    stopPress();
+    if (folder && ids) void bridge.files.moveItems(ids, folder);
   };
   const onClick = (e: React.MouseEvent) => {
     if (dragged.current) {
@@ -139,6 +212,9 @@ export function Tile({ item }: { item: ShelfItem }) {
     const anchor = { x: e.clientX, y: e.clientY };
     const ids = targets();
     const items = useFiles.getState().items;
+    const folders = items.filter((entry) => entry.kind === "folder");
+    const parent = folders.find((folder) => findItem(folder.children ?? [], item.id));
+    const destinations = folders.filter((folder) => folder !== parent);
     const files = holdsFile(ids.map((id) => findItem(items, id)).filter((found) => found !== undefined));
     const entries = (apps: MenuEntry[] | null): MenuEntry[] => [
       {
@@ -146,6 +222,21 @@ export function Tile({ item }: { item: ShelfItem }) {
         icon: item.pinned ? PinOff : Pin,
         onSelect: () => void bridge.files.togglePin(item.id),
       },
+      ...(destinations.length
+        ? [
+            {
+              label: S.moveToFolder,
+              icon: FolderInput,
+              submenu: destinations.map((folder) => ({
+                label: folder.title,
+                onSelect: () => void bridge.files.moveItems(ids, folder.id),
+              })),
+            },
+          ]
+        : []),
+      ...(parent
+        ? [{ label: S.moveOutOfFolder, icon: FolderOutput, onSelect: () => void bridge.files.moveItems(ids, null) }]
+        : []),
       // Notes and links have nothing to open or reveal.
       ...(files
         ? ([
@@ -180,16 +271,13 @@ export function Tile({ item }: { item: ShelfItem }) {
   return (
     <>
       <div
-        className={`fl-tile${selected ? " is-selected" : ""}${pile ? " is-pile" : ""}`}
+        className={`fl-tile${selected ? " is-selected" : ""}${pile ? " is-pile" : ""}${ghost ? " is-dragging" : ""}`}
         style={{ width: TILE.width, height: TILE.height }}
         role="option"
         aria-selected={selected}
         aria-label={item.title}
         ref={tooltip.anchor}
         onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={onPointerUp}
         onClick={onClick}
         onContextMenu={onContextMenu}
         onPointerEnter={tooltip.schedule}
@@ -202,11 +290,7 @@ export function Tile({ item }: { item: ShelfItem }) {
           </>
         ) : null}
         <span className="fl-well">
-          {image.src ? (
-            <img className={image.thumbnail ? "is-thumbnail" : "is-icon"} src={image.src} alt="" draggable={false} />
-          ) : (
-            <TileGlyph item={item} />
-          )}
+          <TilePicture item={item} />
         </span>
         {pile ? (
           <>
@@ -257,6 +341,15 @@ export function Tile({ item }: { item: ShelfItem }) {
       </div>
       {menu.menu}
       {tooltip.view}
+      {ghost
+        ? createPortal(
+            <div className="fl-drag-preview" aria-hidden="true" style={{ left: ghost.x, top: ghost.y }}>
+              <TilePicture item={item} />
+              {ghost.count > 1 ? <span>{ghost.count}</span> : null}
+            </div>,
+            document.body,
+          )
+        : null}
     </>
   );
 }

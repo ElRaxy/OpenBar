@@ -30,6 +30,7 @@ export function handleDrag(drag: DragPhase) {
   if (drag.phase === "drop") {
     island.setDropHint(false);
     if (drag.added && shown()) {
+      useFiles.getState().closeFolder();
       island.open("files", { takeFocus: false });
       // A little hop for the file it watched come in, once the island rests again.
       reactMascot("celebrate", 30);
