@@ -23,6 +23,7 @@ import { contentInsets, edgeInset, capsuleBody, capsuleRadius, type Geometry, si
 import { fittedSize, RESTING_SIDE_BARS, restingSideCover, restingSideIcon, SIDE_LINE } from "./SideStack";
 import type { Size } from "../motion";
 import { type Notice, useIsland } from "../store";
+import { NoticeDetail } from "../NoticeDetail";
 import { IconButton } from "./Controls";
 import { DrawnSize } from "../surface/DrawnSize";
 import { AudioIcons } from "../../microphone/Microphone";
@@ -257,7 +258,7 @@ export function NoticeView(props: { notice: Notice; geometry: Geometry; size: Si
             maxWidth: camera ? undefined : "50%",
           }}
         >
-          {notice.detail}
+          <NoticeDetail notice={notice} />
         </span>
       ) : null}
       {notice.progress !== undefined ? (
@@ -463,7 +464,7 @@ export function NoticeTile(props: { notice: Notice; geometry: Geometry; size: Si
               color: notice.audio?.muted ? "#ff453a" : undefined,
             }}
           >
-            {notice.detail}
+            <NoticeDetail notice={notice} />
           </span>
         ) : null}
         {notice.progress !== undefined ? (

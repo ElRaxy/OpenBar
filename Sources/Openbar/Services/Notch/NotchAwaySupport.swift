@@ -35,6 +35,8 @@ enum NotchAway {
         var removed: Int
         /// Tasks ticked off while away, and where the list stands.
         var tasks: Tasks?
+        /// What its last turn left open, for a session that finished (#404).
+        var open = 0
 
         struct Tasks: Equatable {
             var from: Int
@@ -74,6 +76,7 @@ enum NotchAway {
                 let from = min(before?.done ?? 0, tasks.done)
                 if tasks.done > from { line.tasks = Line.Tasks(from: from, to: tasks.done, total: tasks.total) }
             }
+            if outcome == .finished || outcome == .error { line.open = session.handoff?.openCount ?? 0 }
             // A session still at work shows only when it moved on.
             if outcome == .working, line.files == 0, line.tasks == nil { continue }
             lines.append(line)

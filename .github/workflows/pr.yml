@@ -86,6 +86,7 @@ jobs:
               - 'Resources/remote-agent.sh'
               - 'Resources/Images/**'
               - 'Tests/Fixtures/diagnostics-redaction.json'
+              - 'Tests/Fixtures/handoff-*.json'
               - 'Tools/JetBrainsBridge/**'
               - '.github/workflows/pr.yml'
             jetbrains:
@@ -102,6 +103,7 @@ jobs:
               - 'Tests/SafeCommandsTests.swift'
               - 'Tests/PermissionRiskTests.swift'
               - 'Tests/CodexSessionTests.swift'
+              - 'Tests/SessionHandoffTests.swift'
               - 'Tests/UpdateFeatureTests.swift'
               - 'Tests/mutation_checks.py'
               - 'windows/src-tauri/src/sessions/**'

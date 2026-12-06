@@ -15,6 +15,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use super::handoff::{EditSeen, Ledgers};
 use super::teams::{self, MateState, Team, TeamState, Teammate};
 
 use super::models::{
@@ -121,6 +122,8 @@ struct Activity {
     agent_starts: HashMap<String, Time>,
     /// The agent team it leads (#311).
     team: TeamState,
+    /// What its turns changed and checked (#404).
+    handoff: Ledgers,
 }
 
 impl Activity {
@@ -161,6 +164,7 @@ impl Activity {
             first_seen,
             agent_starts: HashMap::new(),
             team: TeamState::default(),
+            handoff: Ledgers::default(),
         }
     }
 
@@ -306,6 +310,7 @@ impl Engine {
                     entry.turn_open = false;
                     entry.turn_started = entry.started_before;
                     entry.registry_only = false;
+                    entry.handoff.restore();
                 } else {
                     end(changed, true, entry);
                 }
@@ -566,6 +571,7 @@ impl Engine {
             for agent in entry.subagents.values_mut() {
                 agent.description = None;
             }
+            entry.handoff.purge();
         }
     }
 
@@ -905,6 +911,13 @@ fn session(
     });
     let running = entry.running_background();
     let start = entry.tools.len().saturating_sub(TIMELINE_LENGTH);
+    let (handoff, session_handoff) = entry.handoff.handoffs(
+        !entry.turn_open && entry.turn_ended.is_some(),
+        entry.tasks.as_ref(),
+        entry.last_text.as_deref(),
+        &record.cwd,
+        previews,
+    );
     Session {
         provider: Provider::Claude,
         id: id.to_owned(),
@@ -918,6 +931,8 @@ fn session(
         model_name: None,
         effort: entry.effort.clone(),
         edits,
+        handoff,
+        session_handoff,
         failed_at: entry.failed_at,
         started_at: record.started,
         turn_ended_at: entry.turn_ended,
@@ -1052,6 +1067,7 @@ fn apply_fact(fact: &TranscriptFact, previews: bool, entry: &mut Activity) {
         TranscriptFact::TurnEnded { at, completed } => end(*at, *completed, entry),
         TranscriptFact::ToolStarted(tool) => start(tool.clone(), previews, entry),
         TranscriptFact::ToolFinished { id, at, failed } => finish(id, *at, *failed, entry),
+        TranscriptFact::ToolStopped(id) => entry.handoff.stopped(id),
         TranscriptFact::Text {
             text,
             at,
@@ -1089,15 +1105,21 @@ fn apply_fact(fact: &TranscriptFact, previews: bool, entry: &mut Activity) {
         TranscriptFact::Model(model) => entry.model = Some(model.clone()),
         TranscriptFact::Effort(effort) => entry.effort = Some(effort.clone()),
         TranscriptFact::Edited {
+            id,
             path,
             added,
             removed,
             at,
+            diff,
         } => {
             entry.added += added;
             entry.removed += removed;
             let last = entry.touched.entry(path.clone()).or_insert(*at);
             *last = last.max(*at);
+            entry.handoff.edited(
+                id,
+                EditSeen::new(path, *added, *removed, diff.clone(), previews),
+            );
         }
         TranscriptFact::TurnFailed(at) => entry.failed_at = Some(*at),
         TranscriptFact::Usage { key, tokens, cost } => {
@@ -1425,6 +1447,7 @@ fn begin(date: Time, entry: &mut Activity) {
         close_tools(date, entry);
         entry.turn_open = true;
         entry.turn_started = Some(date);
+        entry.handoff.begin();
         // A list run to its end belongs to the turns before (#215).
         if entry.tasks.as_ref().is_some_and(TaskProgress::finished) {
             entry.tasks = None;
@@ -1445,11 +1468,14 @@ fn end(date: Time, completed: bool, entry: &mut Activity) {
     entry.completed = completed;
     entry.permissions.retain(|p| p.since > date);
     close_tools(date, entry);
+    entry.handoff.end();
     touch(date, entry);
 }
 
 fn start(mut tool: ToolUse, previews: bool, entry: &mut Activity) {
     let started = tool.started;
+    let seen = tool.handoff.take();
+    let id = tool.id.clone();
     if let Some(known) = entry.tools.iter_mut().find(|known| known.id == tool.id) {
         if known.summary.is_none() && previews {
             known.summary = tool.summary;
@@ -1471,6 +1497,10 @@ fn start(mut tool: ToolUse, previews: bool, entry: &mut Activity) {
     if !entry.turn_open && entry.turn_ended.unwrap_or(DISTANT_PAST) <= started {
         entry.turn_open = true;
         entry.turn_started = Some(started);
+        entry.handoff.begin();
+    }
+    if let Some(seen) = seen {
+        entry.handoff.started(&id, *seen);
     }
     touch(started, entry);
 }
@@ -1482,6 +1512,7 @@ fn finish(id: &str, date: Time, failed: bool, entry: &mut Activity) {
         tool.finished = Some(date.max(tool.started));
         tool.failed = failed;
     }
+    entry.handoff.finished(id, Some(failed), None);
     // The tool that asked ran or was refused, here or in the terminal.
     entry
         .permissions
@@ -3969,6 +4000,184 @@ mod tests {
             mate(&engine.teams(at(21.0))["s1"], "researcher").state,
             MateState::Waiting,
             "a later wait of the lead's own is not the teammate's"
+        );
+    }
+
+    /// What a turn changed and checked, read from Claude Code's own lines
+    /// and hooks, reaches the session once the turn ends (#404).
+    #[test]
+    fn a_finished_turn_hands_off_what_it_changed_checked_and_left_open() {
+        use crate::sessions::hook_message::HookMessage;
+        use crate::sessions::transcript::{NoPricing, TranscriptReader};
+        let lines = [
+            r#"{"type":"user","timestamp":"2026-11-14T10:00:00Z","message":{"role":"user","content":"add retries"}}"#,
+            r#"{"type":"assistant","timestamp":"2026-11-14T10:00:02Z","message":{"role":"assistant","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"e1","name":"Edit","input":{"file_path":"/Users/me/code/app/src/a.ts","old_string":"x","new_string":"y"}}]}}"#,
+            r#"{"type":"user","timestamp":"2026-11-14T10:00:03Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"e1","content":"ok"}]},"toolUseResult":{"filePath":"/Users/me/code/app/src/a.ts","structuredPatch":[{"oldStart":1,"oldLines":2,"newStart":1,"newLines":3,"lines":[" keep","-old","+new","+more"]}]}}"#,
+            r#"{"type":"assistant","timestamp":"2026-11-14T10:00:04Z","message":{"role":"assistant","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"b1","name":"Bash","input":{"command":"npm test"}}]}}"#,
+            r#"{"type":"user","timestamp":"2026-11-14T10:00:09Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"b1","content":"1 failed","is_error":true}]}}"#,
+            r#"{"type":"assistant","timestamp":"2026-11-14T10:00:10Z","message":{"role":"assistant","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"b2","name":"Bash","input":{"command":"cargo clippy --all-targets"}}]}}"#,
+            r#"{"type":"user","timestamp":"2026-11-14T10:00:12Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"b2","content":"ok"}]}}"#,
+            r#"{"type":"assistant","timestamp":"2026-11-14T10:00:13Z","message":{"role":"assistant","model":"claude-opus-5-5","stop_reason":"end_turn","content":[{"type":"text","text":"Retries are in.\n\n## Next steps\n- Fix the failing test"}]}}"#,
+        ];
+        let read = |lines: &[&str]| {
+            let mut reader = TranscriptReader::new(ContentPolicy { previews: true }, "/t/s1.jsonl");
+            lines
+                .iter()
+                .flat_map(|line| reader.parse(line.as_bytes(), at(100.0), &NoPricing))
+                .collect::<Vec<_>>()
+        };
+        let started = super::super::transcript::parse_iso("2026-11-14T10:00:00Z").unwrap();
+        let mut engine = Engine::new(ContentPolicy { previews: true });
+        engine.ingest_records(vec![record(IDLE, -1000.0)], started);
+        let facts = read(&lines);
+        // Mid-turn, nothing is handed off yet.
+        engine.ingest_facts("s1", &read(&lines[..6]), started + 11.0);
+        let session = engine.snapshot(started + 11.0).sessions.remove(0);
+        assert!(session.handoff.is_none() && session.session_handoff.is_none());
+        // The hook tells of the same call again; it counts once.
+        let pre = br#"{"session_id":"s1","hook_event_name":"PreToolUse","tool_name":"Bash","tool_use_id":"b2","tool_input":{"command":"cargo clippy --all-targets"}}"#;
+        let message =
+            HookMessage::decode(pre, "r1", started + 11.5, ContentPolicy { previews: true })
+                .unwrap();
+        engine.ingest_hook(message.fact, started + 11.5);
+        engine.ingest_facts("s1", &read(&lines[6..]), started + 14.0);
+        let session = engine.snapshot(started + 14.0).sessions.remove(0);
+        let handoff = session.handoff.expect("a finished turn hands off");
+        let json = serde_json::to_value(&handoff).unwrap();
+        assert_eq!(
+            json["changed"],
+            json!([{"path": "src/a.ts", "added": 2, "removed": 1}])
+        );
+        assert_eq!(json["changedCount"], 1);
+        assert_eq!(
+            json["checks"],
+            json!([
+                {"kind": "test", "label": "npm test", "outcome": "failed"},
+                {"kind": "lint", "label": "cargo clippy --all-targets", "outcome": "passed"},
+            ])
+        );
+        assert_eq!(
+            json["open"],
+            json!([
+                {"source": "check", "text": "npm test"},
+                {"source": "reply", "text": "Fix the failing test"},
+            ])
+        );
+        assert_eq!(json["openCount"], 2);
+        assert_eq!(json["replyRead"], true);
+        assert_eq!(json["diffs"].as_array().map(Vec::len), Some(1));
+        assert!(session.session_handoff.is_some());
+
+        // Read again from the start, as turning previews on does: nothing doubles.
+        engine.ingest_facts("s1", &facts, started + 20.0);
+        let again = engine
+            .snapshot(started + 20.0)
+            .sessions
+            .remove(0)
+            .handoff
+            .unwrap();
+        assert_eq!(
+            (again.changed_count, again.added, again.checks.len()),
+            (1, 2, 2)
+        );
+
+        // Previews off: counts and kinds stay, every path, command and text goes.
+        engine.set_policy(ContentPolicy { previews: false });
+        let private = engine
+            .snapshot(started + 21.0)
+            .sessions
+            .remove(0)
+            .handoff
+            .unwrap();
+        let text = serde_json::to_string(&private).unwrap();
+        assert!(
+            !text.contains("a.ts") && !text.contains("npm") && !text.contains("Fix"),
+            "{text}"
+        );
+        assert_eq!((private.changed_count, private.open_count), (1, 1));
+        assert!(!private.reply_read && private.diffs.is_none());
+
+        // Previews on again, the transcript read once more: the paths,
+        // commands and diff come back, and nothing doubles.
+        engine.set_policy(ContentPolicy { previews: true });
+        engine.ingest_facts("s1", &facts, started + 22.0);
+        let back = engine
+            .snapshot(started + 22.0)
+            .sessions
+            .remove(0)
+            .handoff
+            .unwrap();
+        assert_eq!(serde_json::to_value(&back).unwrap(), json);
+
+        // The next turn starts empty, and a turn that did nothing hands off nothing.
+        engine.set_policy(ContentPolicy { previews: true });
+        engine.ingest_hook(
+            hook(HookEvent::PromptSubmitted, 30.0 + started - T0),
+            started + 30.0,
+        );
+        let session = engine.snapshot(started + 31.0).sessions.remove(0);
+        assert!(session.handoff.is_none(), "none while a turn runs");
+        engine.ingest_hook(
+            hook(
+                HookEvent::Stopped {
+                    last_text: Some("Nothing to change.".into()),
+                },
+                32.0 + started - T0,
+            ),
+            started + 32.0,
+        );
+        let session = engine.snapshot(started + 33.0).sessions.remove(0);
+        assert!(session.handoff.is_none());
+        assert_eq!(session.session_handoff.map(|h| h.changed_count), Some(1));
+    }
+
+    /// A check the person refused or stopped is not a failure to hand off:
+    /// its outcome is unknown and nothing is open, while Recent tools still
+    /// show the call as failed (#404).
+    #[test]
+    fn a_refused_or_stopped_check_hands_off_unknown() {
+        use crate::sessions::hook_message::HookMessage;
+        use crate::sessions::transcript::{NoPricing, TranscriptReader};
+        let lines = [
+            r#"{"type":"user","timestamp":"2026-11-14T10:00:00Z","message":{"role":"user","content":"run the tests"}}"#,
+            r#"{"type":"assistant","timestamp":"2026-11-14T10:00:02Z","message":{"role":"assistant","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"b1","name":"Bash","input":{"command":"npm test"}}]}}"#,
+            r#"{"type":"user","timestamp":"2026-11-14T10:00:03Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"b1","content":"The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file).","is_error":true}]}}"#,
+            r#"{"type":"assistant","timestamp":"2026-11-14T10:00:04Z","message":{"role":"assistant","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"b2","name":"Bash","input":{"command":"bash -lc 'cargo test'"}}]}}"#,
+            r#"{"type":"user","timestamp":"2026-11-14T10:00:09Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"b2","content":"[Request interrupted by user for tool use]","is_error":true}]}}"#,
+            r#"{"type":"user","timestamp":"2026-11-14T10:00:09Z","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user for tool use]"}]}}"#,
+        ];
+        let mut reader = TranscriptReader::new(ContentPolicy { previews: true }, "/t/s1.jsonl");
+        let facts: Vec<_> = lines
+            .iter()
+            .flat_map(|line| reader.parse(line.as_bytes(), at(100.0), &NoPricing))
+            .collect();
+        let started = super::super::transcript::parse_iso("2026-11-14T10:00:00Z").unwrap();
+        let mut engine = Engine::new(ContentPolicy { previews: true });
+        engine.ingest_records(vec![record(IDLE, -1000.0)], started);
+        engine.ingest_facts("s1", &facts, started + 10.0);
+        // A hook heard late says the stopped one failed: it stays unknown.
+        let failure = br#"{"session_id":"s1","hook_event_name":"PostToolUseFailure","tool_name":"Bash","tool_use_id":"b2"}"#;
+        let message = HookMessage::decode(
+            failure,
+            "r1",
+            started + 10.5,
+            ContentPolicy { previews: true },
+        )
+        .unwrap();
+        engine.ingest_hook(message.fact, started + 10.5);
+        let session = engine.snapshot(started + 11.0).sessions.remove(0);
+        let handoff = session.handoff.expect("a turn that ran checks hands off");
+        assert_eq!(
+            serde_json::to_value(&handoff).unwrap()["checks"],
+            json!([
+                {"kind": "test", "label": "npm test", "outcome": "unknown"},
+                {"kind": "test", "label": "cargo test", "outcome": "unknown"},
+            ])
+        );
+        assert_eq!(handoff.open_count, 0);
+        assert!(
+            session.timeline.iter().all(|tool| tool.failed),
+            "Recent tools keep their icon"
         );
     }
 }

@@ -124,6 +124,8 @@ impl HookMessage {
                 };
                 let mut started = ToolUse::new(tool_id, tool, summary, now);
                 started.input_key = Some(tool_summary::input_key(tool, input));
+                started.handoff = super::handoff::check_of(tool, input, policy.previews)
+                    .map(|run| Box::new(super::handoff::Seen::Check(run)));
                 HookEvent::ToolStarted(started)
             }
             "PostToolUse" | "PostToolUseFailure" => {

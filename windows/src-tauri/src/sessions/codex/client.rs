@@ -302,6 +302,7 @@ impl CodexClient {
             } else {
                 for thread in shared.state.threads.values_mut() {
                     thread.chat.clear();
+                    thread.handoff.purge();
                 }
             }
         }

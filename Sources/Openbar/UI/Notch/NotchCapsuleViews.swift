@@ -136,7 +136,7 @@ struct NotchCapsuleNoticeView: View {
                 .foregroundStyle(notice.event == .timer ? Color.orange : .white)
             if !notice.detail.isEmpty {
                 // A muted microphone's status is read in the red of its marks.
-                Text(notice.detail).capsuleDetail(tint: notice.voice?.muted == true ? NotchVoiceMarks.mutedTint
+                notice.detailText.capsuleDetail(tint: notice.voice?.muted == true ? NotchVoiceMarks.mutedTint
                                                     : .white.opacity(0.62))
                     .truncationMode(notice.event == .accessory ? .middle : .tail)
                     .padding(.leading, CapsuleLayout.groupSpacing - CapsuleLayout.spacing)

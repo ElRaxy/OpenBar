@@ -54,6 +54,17 @@ if (!inTauri && new URLSearchParams(location.search).has("recent")) {
   void import("./store").then(({ useIsland }) => setTimeout(() => useIsland.getState().open("sessions"), 500));
 }
 
+// ?sessions&handoff opens on the finished sample's page, where the handoff shows (#404).
+if (!inTauri && new URLSearchParams(location.search).has("handoff")) {
+  void Promise.all([import("../sessions/store"), import("./store")]).then(([store, island]) => {
+    setTimeout(() => {
+      island.useIsland.getState().open("sessions");
+      store.useSessions.getState().focus("d4");
+      setTimeout(() => document.querySelector(".s-handoff")?.scrollIntoView({ block: "start" }), 700);
+    }, 500);
+  });
+}
+
 // ?sessions&away opens the "while you were away" card on the samples (#215).
 if (!inTauri && new URLSearchParams(location.search).has("away")) {
   void Promise.all([import("../sessions/demo"), import("../sessions/progress/AwayCard")]).then(([demo, card]) => {

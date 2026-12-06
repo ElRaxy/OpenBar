@@ -13,6 +13,8 @@ struct NotchClaudeSessionLargeView: View {
     let open: () -> Void
     /// Open found the session's tmux or zellij with no terminal attached (#235).
     var detached = false
+    /// Opens the last turn's changes over the page (#404).
+    var showDiff: (() -> Void)? = nil
     @AppStorage(DefaultsKey.notchSessionsLargeTextSize) private var textSize = NotchClaudeSessionsSupport.largeTextSizes.lowerBound + 3
     @AppStorage(DefaultsKey.notchSessionsContentPreview) private var previews = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -183,6 +185,7 @@ struct NotchClaudeSessionLargeView: View {
                     Text(text.phase(session.phase))
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(session.tint)
+                    NotchHandoffOpenMark(session: session, text: text, size: 15, gap: 8)
                     if let clock = NotchClaudeSessionFormat.clock(session, now: now) {
                         Text(clock).font(.system(size: 14, weight: .medium)).monospacedDigit().foregroundStyle(.secondary)
                     }
@@ -256,6 +259,8 @@ struct NotchClaudeSessionLargeView: View {
     @ViewBuilder private var conversation: some View {
         if !previews {
             VStack(alignment: .leading, spacing: 8) {
+                // The turn's handoff counts files and checks without previews too (#404).
+                turnHandoff.padding(.bottom, 6)
                 Text(text.previewsOff(for: session.provider)).font(.system(size: size - 1)).foregroundStyle(.tertiary)
                 Button(text.contentPreview) {
                     previews = true
@@ -265,15 +270,19 @@ struct NotchClaudeSessionLargeView: View {
                 .help(text.contentPreviewHint)
             }
         } else if session.chat.isEmpty && !session.phase.isWorking {
-            Text(text.noMessages).font(.system(size: size - 1)).foregroundStyle(.tertiary)
+            VStack(alignment: .leading, spacing: 8) {
+                turnHandoff
+                Text(text.noMessages).font(.system(size: size - 1)).foregroundStyle(.tertiary)
+            }
         } else {
             let marks = NotchClaudeSessionsSupport.answers(in: session.chat)
+            let last = session.chat.last { marks.answers.contains($0.id) }?.id
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: size) {
                         ForEach(session.chat) { message in
                             bubble(message, answer: marks.answers.contains(message.id),
-                                   onTheWay: marks.onTheWay.contains(message.id))
+                                   onTheWay: marks.onTheWay.contains(message.id), handoff: message.id == last)
                                 .id(message.id)
                         }
                         if session.phase.isWorking {
@@ -304,7 +313,17 @@ struct NotchClaudeSessionLargeView: View {
         }
     }
 
-    @ViewBuilder private func bubble(_ message: ClaudeChatMessage, answer: Bool, onTheWay: Bool) -> some View {
+    /// What the last turn left behind, in the conversation's sizes (#404).
+    @ViewBuilder private var turnHandoff: some View {
+        if let handoff = NotchClaudeSessionFormat.shownHandoff(session) {
+            NotchSessionHandoffBlock(session: session, handoff: handoff, text: text, large: true,
+                                     onDiff: handoff.diffs.isEmpty ? nil : showDiff)
+                .id("handoff.\(session.id).\(session.turnEndedAt?.timeIntervalSince1970 ?? 0)")
+        }
+    }
+
+    @ViewBuilder private func bubble(_ message: ClaudeChatMessage, answer: Bool, onTheWay: Bool,
+                                     handoff: Bool = false) -> some View {
         switch message.role {
         case .user:
             let words = NotchClaudeSessionsSupport.withoutImageLabels(message.text, images: message.images.count)
@@ -330,6 +349,8 @@ struct NotchClaudeSessionLargeView: View {
             // The reply a turn ended on stands apart from the ones written
             // on the way, under a rule of its own.
             VStack(alignment: .leading, spacing: size * 0.6) {
+                // The turn's handoff, above the answer it ended on (#404).
+                if handoff { turnHandoff.padding(.bottom, size * 0.4) }
                 answerRule(message)
                 NotchClaudeRichText(markdown: message.text, size: size,
                                     color: .white.withAlphaComponent(0.96), lineSpacing: size * 0.25)
@@ -373,6 +394,11 @@ struct NotchClaudeSessionLargeView: View {
             if NotchClaudeTeam.team(session) != nil {
                 NotchTeamSection(session: session, text: text, now: now, large: true)
             } else if let tasks = session.tasks { tasksRow(tasks) }
+            // The whole session's files and checks (#404).
+            if let whole = session.sessionHandoff, !whole.checks.isEmpty || whole.changedCount > 0 {
+                NotchSessionHandoffBlock(session: session, handoff: whole, text: text, title: text.handoffWholeSession,
+                                         large: true, showsOpen: false)
+            }
             if !session.timeline.isEmpty {
                 let tools = Array(session.timeline.reversed())
                 fold(text.recentTools, count: tools.count, expanded: $allTools) {

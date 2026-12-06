@@ -632,6 +632,7 @@ pub(crate) fn tool_use(
         at,
     );
     tool.input_key = Some(tool_summary::input_key(name, input));
+    tool.handoff = super::handoff::seen_of(name, input, policy.previews);
     tool
 }
 
@@ -4022,6 +4023,8 @@ pub struct Entry {
     /// The agent shows its own dialog for `permission` now, which the island
     /// answers with keys (Qwen Code's, once its hook was let go, #239).
     pub in_dialog: bool,
+    /// What its turns changed and checked (#404).
+    handoff: super::handoff::Ledgers,
 }
 
 impl Entry {
@@ -4049,6 +4052,7 @@ impl Entry {
             usage: BTreeMap::new(),
             client: None,
             in_dialog: false,
+            handoff: Default::default(),
         }
     }
 
@@ -4096,6 +4100,7 @@ impl Entry {
         }
         self.turn_ended = None;
         self.completed = false;
+        self.handoff.begin();
     }
 
     fn append(&mut self, role: ChatRole, text: String, at: Time, id: &mut i64) {
@@ -4187,6 +4192,7 @@ impl Tracker {
                 entry.turn_started = Some(date);
                 entry.turn_ended = None;
                 entry.completed = false;
+                entry.handoff.begin();
                 entry.clear_wait();
                 if let Some(text) = text {
                     entry.append(ChatRole::User, text, date, &mut message_id);
@@ -4198,14 +4204,18 @@ impl Tracker {
                     entry.turn_started = Some(date);
                     entry.turn_ended = None;
                     entry.completed = false;
+                    entry.handoff.begin();
                 }
             }
-            Kind::ToolStarted(tool) => {
+            Kind::ToolStarted(mut tool) => {
                 if !entry.tools.iter().any(|t| t.id == tool.id) {
                     entry.open_turn(date);
                     // A tool that runs was allowed, wherever.
                     if !entry.answerable {
                         entry.clear_wait();
+                    }
+                    if let Some(seen) = tool.handoff.take() {
+                        entry.handoff.started(&tool.id, *seen);
                     }
                     entry.tools.push(tool);
                     entry.trim_tools();
@@ -4245,6 +4255,9 @@ impl Tracker {
                         let tool = &mut entry.tools[i];
                         tool.finished = Some(date.max(tool.started));
                         tool.failed = failed;
+                        // Aider never says a command failed: how it went is unknown.
+                        let failed = (event.provider != Provider::Aider).then_some(failed);
+                        entry.handoff.finished(&entry.tools[i].id, failed, None);
                     }
                     None => {
                         // Cursor tells of a tool only once it ran.
@@ -4331,8 +4344,11 @@ impl Tracker {
                     for tool in &mut entry.tools {
                         if tool.finished.is_none() {
                             tool.finished = Some(date.max(tool.started));
+                            // Stopped with the turn: an edit it made is not counted.
+                            entry.handoff.stopped(&tool.id);
                         }
                     }
+                    entry.handoff.end();
                     if let Some(text) = last_text {
                         entry.last_text = Some(text.clone());
                         let repeated = entry
@@ -4402,6 +4418,7 @@ impl Tracker {
             for tool in &mut entry.tools {
                 tool.summary = None;
             }
+            entry.handoff.purge();
         }
     }
 
@@ -4662,6 +4679,13 @@ fn session(
             .then(|| super::cline::editor_name(place.host_name.as_deref()))
     })
     .or_else(|| trae_ide.then(|| super::trae::editor_name(place.host_name.as_deref())));
+    let (handoff, session_handoff) = entry.handoff.handoffs(
+        !entry.turn_open && entry.turn_ended.is_some(),
+        None,
+        entry.last_text.as_deref(),
+        &entry.cwd,
+        previews,
+    );
     Session {
         id: id.to_owned(),
         provider: entry.provider,
@@ -4675,6 +4699,8 @@ fn session(
         model_name: entry.model.clone(),
         effort: None,
         edits: None,
+        handoff,
+        session_handoff,
         failed_at: None,
         started_at: None,
         turn_ended_at: entry.turn_ended,
@@ -12074,6 +12100,151 @@ mod tests {
                 .unwrap(),
             "config.json"
         );
+    }
+
+    /// An agent heard through hooks hands off its turn as Claude Code does:
+    /// its Edit and Bash calls, mapped from its own names (#404).
+    #[test]
+    fn a_hook_agents_finished_turn_hands_off_its_edits_and_checks() {
+        let mut tracker = Tracker::default();
+        let gemini = |hook: &str, extra: Value| {
+            let mut event = json!({ "session_id": "g1", "cwd": "C:/w/app" });
+            event
+                .as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            envelope("gemini", hook, event)
+        };
+        let edit = json!({ "tool_name": "replace", "tool_input":
+            { "file_path": "C:/w/app/src/main.py", "old_string": "a", "new_string": "b\nc" } });
+        let test =
+            json!({ "tool_name": "run_shell_command", "tool_input": { "command": "pytest -q" } });
+        feed(
+            &mut tracker,
+            &gemini("BeforeAgent", json!({ "prompt": "fix it" })),
+            ON,
+        );
+        feed(&mut tracker, &gemini("BeforeTool", edit.clone()), ON);
+        feed(&mut tracker, &gemini("AfterTool", edit), ON);
+        feed(&mut tracker, &gemini("BeforeTool", test.clone()), ON);
+        let mut failed = test;
+        failed["tool_response"] = json!({ "error": "1 failed" });
+        feed(&mut tracker, &gemini("AfterTool", failed), ON);
+        assert!(
+            snap(&mut tracker, NOW, true).0[0].handoff.is_none(),
+            "none while the turn runs"
+        );
+        feed(
+            &mut tracker,
+            &gemini(
+                "AfterAgent",
+                json!({ "prompt_response": "Fixed. It is not yet tested on Windows." }),
+            ),
+            ON,
+        );
+        let handoff = snap(&mut tracker, NOW, true).0[0].handoff.clone().unwrap();
+        let json = serde_json::to_value(&handoff).unwrap();
+        assert_eq!(
+            json["changed"],
+            json!([{ "path": "src/main.py", "added": 2, "removed": 1 }])
+        );
+        assert_eq!(
+            json["checks"],
+            json!([{ "kind": "test", "label": "pytest -q", "outcome": "failed" }])
+        );
+        assert_eq!(
+            json["open"],
+            json!([
+                { "source": "check", "text": "pytest -q" },
+                { "source": "reply", "text": "It is not yet tested on Windows." },
+            ])
+        );
+        // Previews off: no path, command or text, here or in memory.
+        tracker.purge_content();
+        let text = serde_json::to_string(&snap(&mut tracker, NOW, false).0[0].handoff).unwrap();
+        assert!(
+            !text.contains("main.py") && !text.contains("pytest"),
+            "{text}"
+        );
+    }
+
+    /// A turn that stops before a tool says it ended: the file it was
+    /// writing is not counted, and its check went nowhere anyone can tell
+    /// (#404).
+    #[test]
+    fn a_tool_the_turn_stopped_first_counts_for_nothing() {
+        let mut tracker = Tracker::default();
+        let event = |kind| AgentEvent {
+            provider: Provider::Gemini,
+            session_id: "g1".into(),
+            pid: 0,
+            cwd: Some("/w/app".into()),
+            date: NOW,
+            kind,
+        };
+        let write = json!({ "file_path": "/w/app/a.ts", "content": "a\nb\n" });
+        let test = json!({ "command": "npm test" });
+        tracker.ingest(event(Kind::Prompt(None)), NOW);
+        for (name, input) in [("Write", &write), ("Bash", &test)] {
+            let tool = tool_use(name, input.as_object().unwrap(), NOW, ON);
+            tracker.ingest(event(Kind::ToolStarted(tool)), NOW);
+        }
+        tracker.ingest(
+            event(Kind::Stopped {
+                last_text: None,
+                failed: false,
+            }),
+            NOW,
+        );
+        let handoff = snap(&mut tracker, NOW, true).0[0].handoff.clone().unwrap();
+        assert_eq!((handoff.changed_count, handoff.added), (0, 0));
+        assert_eq!(
+            handoff.checks[0].outcome,
+            crate::sessions::handoff::Outcome::Unknown
+        );
+        assert_eq!(handoff.open_count, 0);
+    }
+
+    /// Aider never says a command failed: its checks end unknown (#404).
+    #[test]
+    fn aiders_checks_end_unknown() {
+        let mut tracker = Tracker::default();
+        let event = |kind| AgentEvent {
+            provider: Provider::Aider,
+            session_id: "a1".into(),
+            pid: 0,
+            cwd: Some("/w/app".into()),
+            date: NOW,
+            kind,
+        };
+        let input = json!({ "command": "pytest" });
+        let tool = tool_use("Bash", input.as_object().unwrap(), NOW, ON);
+        tracker.ingest(event(Kind::Prompt(None)), NOW);
+        tracker.ingest(event(Kind::ToolStarted(tool.clone())), NOW);
+        tracker.ingest(
+            event(Kind::ToolFinished {
+                id: Some(tool.id.clone()),
+                name: tool.name.clone(),
+                input_key: tool.input_key,
+                failed: false,
+                started: Some(NOW),
+            }),
+            NOW,
+        );
+        tracker.ingest(
+            event(Kind::Stopped {
+                last_text: None,
+                failed: false,
+            }),
+            NOW,
+        );
+        let handoff = snap(&mut tracker, NOW, true).0[0].handoff.clone().unwrap();
+        assert_eq!(handoff.checks.len(), 1);
+        assert_eq!(
+            handoff.checks[0].outcome,
+            crate::sessions::handoff::Outcome::Unknown
+        );
+        assert_eq!(handoff.open_count, 0);
     }
 
     // MARK: Grok CLI (#243)

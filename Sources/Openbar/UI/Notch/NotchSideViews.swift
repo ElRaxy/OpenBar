@@ -294,7 +294,10 @@ struct NotchSideSessions: View {
                     }
                     .overlay(alignment: .bottomTrailing) {
                         if session.phase == .finished {
-                            Circle().fill(session.phase.tint).frame(width: 6, height: 6)
+                            // Amber when the turn left something open (#404).
+                            Circle().fill((session.handoff?.openCount ?? 0) > 0
+                                          ? NotchSessionHandoffBlock.amber : session.phase.tint)
+                                .frame(width: 6, height: 6)
                                 .overlay(Circle().strokeBorder(.black, lineWidth: 1.5).padding(-1.5))
                                 .offset(x: 1)
                                 .transition(.scale.combined(with: .opacity))

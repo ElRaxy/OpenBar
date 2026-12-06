@@ -10,7 +10,7 @@ import { marksWidth, stripWing, readingWidth, stripTextSize, SessionsStrip } fro
 import { subscribeSessions, useSessions } from "../sessions/store";
 import { currentStripLimit } from "../sessions/stripLimit";
 import { useAgents } from "../agents/store";
-import { displayName, duration } from "../sessions/format";
+import { displayName, finishedDetail, openCount, WAITING_TINT } from "../sessions/format";
 import { S } from "../sessions/strings";
 import type { Session, SessionEvent } from "../sessions/types";
 import { geometryOf, modulesOf, useIsland } from "./store";
@@ -227,19 +227,19 @@ function presentSessionEvent(event: SessionEvent) {
     sessions.focus(permissionQueue(presentedSnapshot(sessions).sessions).shows ? null : session.id);
     return;
   }
+  const open = event.kind === "finished" ? openCount(session) : 0;
   const detail =
     event.kind === "needsPermission"
       ? `${S.permissionNotice} · ${session.permission?.summary ?? event.tool}`
       : event.kind === "needsInput"
         ? `${S.inputNotice} · ${session.permission?.summary ?? ""}`
-        : event.duration
-          ? S.finishedAfter(duration(event.duration))
-          : S.finishedNotice;
+        : finishedDetail(session, event.duration);
   island.showNotice({
     id: `${event.kind}:${event.id}:${Date.now()}`,
     kind: "sessions",
     title: name,
     detail: detail.replace(/ · $/, ""),
+    accent: open ? { text: S.handoffOpen(open), color: WAITING_TINT } : undefined,
     priority: 2,
     duration: 6,
     opens: "sessions",

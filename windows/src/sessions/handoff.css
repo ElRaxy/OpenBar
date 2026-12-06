@@ -1,0 +1,192 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright (C) 2026 Vorssaint */
+
+/* What a turn left behind (#404), above the last reply. The chips take
+   .s-tool-chip from sessions.css, the look of the Recent tools. */
+
+.s-handoff-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.s-handoff-enter {
+  display: inline-flex;
+  min-width: 0;
+}
+.s-handoff .s-handoff-chip {
+  max-width: 200px;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  font-size: 10.5px;
+}
+.s-handoff .s-handoff-chip.is-button {
+  cursor: pointer;
+  transition:
+    background 0.14s ease-out,
+    transform 0.12s ease-out;
+}
+.s-handoff .s-handoff-chip.is-button:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+.s-handoff .s-handoff-chip.is-button:active {
+  transform: scale(0.96);
+}
+.s-handoff .s-handoff-chip.is-button:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.6);
+  outline-offset: 1px;
+}
+.s-handoff-chip.is-quiet {
+  color: rgba(255, 255, 255, 0.4);
+}
+.s-handoff .s-handoff-chip.is-open {
+  background: color-mix(in srgb, var(--h-open) 14%, transparent);
+}
+.s-handoff .s-handoff-chip.is-open:hover {
+  background: color-mix(in srgb, var(--h-open) 22%, transparent);
+}
+
+.s-handoff-check-icon {
+  display: inline-flex;
+  line-height: 0;
+}
+.s-handoff-check-icon.is-running svg {
+  animation: p-spin 1.4s linear infinite;
+}
+.s-handoff-chevron {
+  color: rgba(255, 255, 255, 0.45);
+  transition: transform 0.18s ease-out;
+}
+.s-handoff-chevron.is-open {
+  transform: rotate(180deg);
+}
+
+.s-open-mark {
+  white-space: nowrap;
+}
+.s-open-count {
+  display: inline-flex;
+  overflow: hidden;
+  font-weight: 600;
+  vertical-align: bottom;
+}
+.s-open-count > span {
+  display: inline-block;
+}
+
+.s-handoff-open {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: rgba(255, 255, 255, 0.82);
+}
+.s-handoff-open li {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.s-handoff-dot {
+  flex: none;
+  box-sizing: border-box;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1.5px solid var(--h-open);
+}
+.s-handoff-open .s-handoff-dot {
+  margin-top: 4.5px;
+}
+.s-handoff-code {
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.7);
+}
+.s-handoff-command {
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 10.5px;
+}
+.s-handoff-dot.is-check {
+  border-color: #ff453a;
+}
+
+/* The turn's changes, one page over the session. */
+.s-turn-diff {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  height: 100%;
+}
+.s-turn-diff .s-diff {
+  min-height: 0;
+  flex: 1;
+}
+.s-turn-diff .s-diff-scroll {
+  max-height: none;
+}
+.s-turn-diff-band {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.s-turn-diff-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 7px;
+  margin-left: -7px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    transform 0.2s cubic-bezier(0.3, 1.4, 0.5, 1),
+    background-color 0.15s;
+}
+.s-turn-diff-back:focus {
+  outline: none;
+}
+.s-turn-diff-back:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.6);
+  outline-offset: 1px;
+}
+.s-turn-diff-back:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.s-turn-diff-back:active {
+  transform: scale(0.96);
+}
+.s-turn-diff-back svg {
+  color: rgba(255, 255, 255, 0.55);
+}
+.s-turn-diff-counts {
+  display: inline-flex;
+  gap: 6px;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .s-handoff-check-icon.is-running svg {
+    animation: none;
+  }
+  .s-handoff .s-handoff-chip.is-button:active,
+  .s-turn-diff-back:active {
+    transform: none;
+  }
+  .s-handoff-chevron {
+    transition: none;
+  }
+}

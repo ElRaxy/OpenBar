@@ -535,6 +535,14 @@
   gap: 3px;
   color: rgba(255, 255, 255, 0.6);
 }
+/* What a finished turn left open (#404), a small amber pill on its tile. */
+.p-away-open {
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  font-weight: 600;
+  white-space: nowrap;
+}
 .p-plus {
   color: #5cd685;
 }
