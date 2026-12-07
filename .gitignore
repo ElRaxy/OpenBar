@@ -27,3 +27,6 @@ CLAUDE.md
 xcuserdata/
 .swiftpm/
 dist-linux/
+
+# Python bytecode (the agent check's scripts, tools)
+__pycache__/

@@ -1,0 +1,1121 @@
+{
+  "$comment": "The nightly agent check (#407): docs/agent-compat.md says how it works and how to bump `verified`; CONTRIBUTING.md says how to add an agent.",
+  "agents": [
+    {
+      "id": "claude",
+      "name": "Claude Code",
+      "kind": "cli",
+      "level": 3,
+      "linuxInstall": "npm `@anthropic-ai/claude-code`",
+      "headless": "Yes, `claude -p`",
+      "source": {
+        "type": "npm",
+        "package": "@anthropic-ai/claude-code"
+      },
+      "verified": "2.1.332",
+      "verifiedFrom": "docs/containers.md (agent teams spike: 2.1.318, docs/recent-sessions.md)",
+      "changelog": {
+        "url": "https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md",
+        "feed": {
+          "type": "markdown",
+          "url": "https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md"
+        }
+      },
+      "install": {
+        "npm": "@anthropic-ai/claude-code"
+      },
+      "bin": "claude",
+      "note": "Hooks in ~/.claude/settings.json; the island answers through PermissionRequest."
+    },
+    {
+      "id": "codex",
+      "name": "Codex",
+      "kind": "cli",
+      "level": 3,
+      "linuxInstall": "npm `@openai/codex`",
+      "headless": "Yes, `codex exec`",
+      "source": {
+        "type": "npm",
+        "package": "@openai/codex"
+      },
+      "verified": "0.172.0",
+      "verifiedFrom": "docs/containers.md",
+      "changelog": {
+        "url": "https://github.com/openai/codex/releases",
+        "feed": {
+          "type": "github-releases",
+          "repo": "openai/codex",
+          "tagPrefix": "rust-v"
+        }
+      },
+      "install": {
+        "npm": "@openai/codex"
+      },
+      "bin": "codex",
+      "folder": "~/.codex",
+      "trust": true,
+      "note": "The island hears Codex's own home through its app-server; the check puts the hooks Openbar writes into a Codex home added on the Hooks page, and trusts them as Codex's hook review would."
+    },
+    {
+      "id": "gemini",
+      "name": "Gemini CLI",
+      "kind": "cli",
+      "level": 2,
+      "linuxInstall": "npm `@google/gemini-cli`",
+      "headless": "Yes, `gemini -p`",
+      "source": {
+        "type": "npm",
+        "package": "@google/gemini-cli"
+      },
+      "verified": "0.66.0",
+      "verifiedFrom": "docs/more-session-agents.md",
+      "changelog": {
+        "url": "https://github.com/google-gemini/gemini-cli/releases",
+        "feed": {
+          "type": "github-releases",
+          "repo": "google-gemini/gemini-cli"
+        }
+      },
+      "install": {
+        "npm": "@google/gemini-cli"
+      },
+      "bin": "gemini",
+      "note": "Level 2 with a turn against the stand-in model: Openbar can't answer Gemini CLI's prompts, so there is no Allow or Deny to check."
+    },
+    {
+      "id": "copilot",
+      "name": "Copilot CLI",
+      "kind": "cli",
+      "level": 2,
+      "linuxInstall": "npm `@github/copilot`",
+      "headless": "Yes, `copilot -p`, with a GitHub sign-in",
+      "source": {
+        "type": "npm",
+        "package": "@github/copilot"
+      },
+      "verified": "1.0.105",
+      "verifiedFrom": "docs/more-session-agents.md",
+      "changelog": {
+        "url": "https://github.com/github/copilot-cli/blob/main/changelog.md",
+        "feed": {
+          "type": "markdown",
+          "url": "https://raw.githubusercontent.com/github/copilot-cli/main/changelog.md"
+        }
+      },
+      "install": {
+        "npm": "@github/copilot"
+      },
+      "bin": "copilot"
+    },
+    {
+      "id": "opencode",
+      "name": "OpenCode",
+      "kind": "cli",
+      "level": 2,
+      "linuxInstall": "npm `opencode-ai` (OpenCode 1)",
+      "headless": "Yes, `opencode run`",
+      "source": {
+        "type": "npm",
+        "package": "opencode-ai"
+      },
+      "verified": "1.19.5",
+      "verifiedFrom": "docs/more-session-agents.md",
+      "changelog": {
+        "url": "https://github.com/anomalyco/opencode/releases",
+        "feed": {
+          "type": "github-releases",
+          "repo": "anomalyco/opencode"
+        }
+      },
+      "install": {
+        "npm": "opencode-ai"
+      },
+      "bin": "opencode",
+      "plugin": {
+        "fetch": [
+          "@opencode-ai/sdk@{version}"
+        ],
+        "names": [
+          "postSessionIdPermissionsPermissionId",
+          "promptAsync",
+          "session.created",
+          "session.deleted",
+          "session.status",
+          "session.idle",
+          "session.updated",
+          "message.updated",
+          "message.part.updated",
+          "permission.asked",
+          "permission.replied"
+        ]
+      },
+      "note": "`opencode run` turns down every permission itself, so the island's Allow and Deny can't be driven headless."
+    },
+    {
+      "id": "opencode-v2",
+      "name": "OpenCode 2",
+      "kind": "cli",
+      "level": 2,
+      "openbarAgent": "opencode",
+      "linuxInstall": "npm `@opencode/cli`",
+      "headless": "Yes, `opencode run`",
+      "source": {
+        "type": "npm",
+        "package": "@opencode/cli"
+      },
+      "verified": null,
+      "verifiedFrom": "never verified: Openbar's plugin is written for OpenCode 1",
+      "changelog": {
+        "url": "https://github.com/anomalyco/opencode/releases",
+        "feed": {
+          "type": "github-releases",
+          "repo": "anomalyco/opencode"
+        }
+      },
+      "install": {
+        "npm": "@opencode/cli"
+      },
+      "bin": "opencode",
+      "note": "OpenCode 2 ships under a new package with a new plugin API. Tracked apart from OpenCode 1, which npm's `opencode-ai` and opencode.ai/install still give."
+    },
+    {
+      "id": "cursor",
+      "name": "Cursor",
+      "kind": "ide",
+      "level": 1,
+      "linuxInstall": "the app: download page; `cursor-agent`: cursor.com/install (needs a Cursor sign-in to run)",
+      "headless": "Yes, `cursor-agent -p`, with a Cursor sign-in",
+      "source": {
+        "type": "url",
+        "url": "https://cursor.com/install",
+        "regex": "downloads\\.cursor\\.com/lab/([0-9][0-9.]*-[0-9a-f]+)/"
+      },
+      "verified": null,
+      "verifiedFrom": "docs/more-session-agents.md: checked against cursor.com/docs/agent/hooks, no version",
+      "changelog": {
+        "url": "https://cursor.com/changelog"
+      }
+    },
+    {
+      "id": "cursor-app",
+      "name": "Cursor app",
+      "kind": "ide",
+      "level": 1,
+      "linuxInstall": "the app: download page",
+      "headless": "No",
+      "source": {
+        "type": "url",
+        "url": "https://cursor.com/api/download?platform=darwin-universal&releaseTrack=stable",
+        "jsonPath": "version"
+      },
+      "verified": null,
+      "verifiedFrom": "docs/more-session-agents.md: checked against cursor.com/docs/agent/hooks, no version",
+      "changelog": {
+        "url": "https://cursor.com/changelog"
+      },
+      "note": "The app reads the same hooks file as `cursor-agent` (the Cursor row); its own releases need a manual check."
+    },
+    {
+      "id": "pi",
+      "name": "Pi",
+      "kind": "cli",
+      "level": 2,
+      "linuxInstall": "npm `@earendil-works/pi-coding-agent`",
+      "headless": "Yes, `pi -p`",
+      "source": {
+        "type": "npm",
+        "package": "@earendil-works/pi-coding-agent"
+      },
+      "verified": "1.5.2",
+      "verifiedFrom": "docs/more-session-agents.md",
+      "changelog": {
+        "url": "https://github.com/earendil-works/pi-mono/blob/main/packages/coding-agent/CHANGELOG.md",
+        "feed": {
+          "type": "markdown",
+          "url": "https://raw.githubusercontent.com/earendil-works/pi-mono/main/packages/coding-agent/CHANGELOG.md"
+        }
+      },
+      "install": {
+        "npm": "@earendil-works/pi-coding-agent"
+      },
+      "bin": "pi",
+      "plugin": {
+        "packages": [
+          "@earendil-works/pi-coding-agent"
+        ],
+        "names": [
+          "sendUserMessage",
+          "session_start",
+          "session_shutdown",
+          "before_agent_start",
+          "agent_start",
+          "agent_settled",
+          "tool_execution_start",
+          "tool_execution_end",
+          "message_end",
+          "model_select",
+          "session_info_changed",
+          "ui_prompt_start",
+          "ui_prompt_end"
+        ]
+      }
+    },
+    {
+      "id": "vibe",
+      "name": "Mistral Vibe",
+      "kind": "cli",
+      "level": 2,
+      "linuxInstall": "PyPI `mistral-vibe` (uv)",
+      "headless": "Yes, `vibe --prompt`",
+      "source": {
+        "type": "pypi",
+        "package": "mistral-vibe"
+      },
+      "verified": "3.1.2",
+      "verifiedFrom": "docs/more-session-agents.md",
+      "changelog": {
+        "url": "https://github.com/mistralai/mistral-vibe/blob/main/CHANGELOG.md",
+        "feed": {
+          "type": "markdown",
+          "url": "https://raw.githubusercontent.com/mistralai/mistral-vibe/main/CHANGELOG.md"
+        }
+      },
+      "install": {
+        "pypi": "mistral-vibe",
+        "python": "3.12"
+      },
+      "bin": "vibe"
+    },
+    {
+      "id": "devin",
+      "name": "Devin CLI",
+      "kind": "cli",
+      "level": 2,
+      "linuxInstall": "cli.devin.ai/install.sh (sign-in needed to run)",
+      "headless": "Yes, with a Devin account",
+      "source": {
+        "type": "url",
+        "url": "https://static.devin.ai/cli/current/manifest.json",
+        "jsonPath": "version"
+      },
+      "verified": "3000.12.57",
+      "verifiedFrom": "docs/more-session-agents.md",
+      "changelog": {
+        "url": "https://docs.devin.ai/release-notes/overview"
+      },
+      "install": {
+        "script": "curl -fsSL https://cli.devin.ai/install.sh | sed '/\" setup$/d' | bash"
+      },
+      "bin": "devin"
+    },
+    {
+      "id": "antigravity",
+      "name": "Google Antigravity",
+      "kind": "ide",
+      "level": 1,
+      "linuxInstall": "the app and IDE: download page; `agy`: antigravity.google/cli/install.sh (Google sign-in to run)",
+      "headless": "Yes, `agy`, with a Google sign-in",
+      "source": {
+        "type": "url",
+        "url": "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json",
+        "jsonPath": "version"
+      },
+      "verified": "1.5.9",
+      "verifiedFrom": "docs/more-session-agents.md (agy 1.5.9; IDE 2.5.5, app 2.4.3)",
+      "changelog": {
+        "url": "https://antigravity.google/changelog"
+      }
+    },
+    {
+      "id": "antigravity-app",
+      "name": "Google Antigravity app",
+      "kind": "desktop",
+      "level": 1,
+      "linuxInstall": "the app: download page",
+      "headless": "No",
+      "source": {
+        "type": "homebrew",
+        "cask": "antigravity"
+      },
+      "verified": "2.4.3",
+      "verifiedFrom": "docs/more-session-agents.md (Antigravity 2.4.3)",
+      "changelog": {
+        "url": "https://antigravity.google/changelog"
+      },
+      "note": "Reads the same hooks file as `agy` (the Google Antigravity row); its own releases need a manual check."
+    },
+    {
+      "id": "antigravity-ide",
+      "name": "Google Antigravity IDE",
+      "kind": "ide",
+      "level": 1,
+      "linuxInstall": "the IDE: download page",
+      "headless": "No",
+      "source": {
+        "type": "homebrew",
+        "cask": "antigravity-ide"
+      },
+      "verified": "2.5.5",
+      "verifiedFrom": "docs/more-session-agents.md (Antigravity IDE 2.5.5)",
+      "changelog": {
+        "url": "https://antigravity.google/changelog"
+      },
+      "note": "Reads the same hooks file as `agy` (the Google Antigravity row); its own releases need a manual check."
+    },
+    {
+      "id": "grok",
+      "name": "Grok CLI",
+      "kind": "cli",
+      "level": 2,
+      "linuxInstall": "npm `@xai-official/grok`",
+      "headless": "Yes, `grok -p`",
+      "source": {
+        "type": "npm",
+        "package": "@xai-official/grok"
+      },
+      "verified": "1.0.89",
+      "verifiedFrom": "docs/more-session-agents.md",
+      "changelog": {
+        "url": "https://www.npmjs.com/package/@xai-official/grok?activeTab=versions"
+      },
+      "install": {
+        "npm": "@xai-official/grok"
+      },
+      "bin": "grok"
+    },
+    {
+      "id": "zcode",
+      "name": "ZCode",
+      "kind": "cli",
+      "level": 1,
+      "linuxInstall": "no released CLI: built from source with pnpm; the desktop app from its releases",
+      "headless": "No released CLI",
+      "source": {
+        "type": "github",
+        "repo": "zai-org/ZCode"
+      },
+      "verified": "3.18.2",
+      "verifiedFrom": "docs/more-session-agents.md (desktop app 3.18.2; CLI 0.17.1 built from source)",
+      "changelog": {
+        "url": "https://github.com/zai-org/ZCode/releases",
+        "feed": {
+          "type": "github-releases",
+          "repo": "zai-org/ZCode"
+        }
+      },
+      "note": "Its GitHub releases are the desktop app; the CLI has no release of its own to install."
+    },
+    {
+      "id": "hermes",
+      "name": "Hermes",
+      "kind": "cli",
+      "level": 2,
+      "linuxInstall": "the repo's scripts/install.sh (git clone and uv)",
+      "headless": "Yes, `hermes chat -q`",
+      "source": {
+        "type": "github",
+        "repo": "NousResearch/hermes-agent"
+      },
+      "verified": "0.23.3",
+      "verifiedFrom": "docs/more-session-agents.md",
+      "changelog": {
+        "url": "https://github.com/NousResearch/hermes-agent/releases",
+        "feed": {
+          "type": "github-releases",
+          "repo": "NousResearch/hermes-agent"
+        }
+      },
+      "install": {
+        "script": "curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.sh | bash -s -- --skip-setup --dir \"$PREFIX/hermes-agent\""
+      },
+      "bin": "hermes"
+    },
+    {
+      "id": "qwen",
+      "name": "Qwen Code",
+      "kind": "cli",
+      "level": 2,
+      "linuxInstall": "npm `@qwen-code/qwen-code`",
+      "headless": "Yes, `qwen -p`",
+      "source": {
+        "type": "npm",
+        "package": "@qwen-code/qwen-code"
+      },
+      "verified": "0.28.4",
+      "verifiedFrom": "docs/more-session-agents.md",
+      "changelog": {
+        "url": "https://github.com/QwenLM/qwen-code/blob/main/CHANGELOG.md",
+        "feed": {
+          "type": "markdown",
+          "url": "https://raw.githubusercontent.com/QwenLM/qwen-code/main/CHANGELOG.md"
+        }
+      },
+      "install": {
+        "npm": "@qwen-code/qwen-code"
+      },
+      "bin": "qwen"
+    },
+    {
+      "id": "droid",
+      "name": "Factory Droid",
+      "kind": "cli",
+      "level": 2,
+      "linuxInstall": "npm `droid`",
+      "headless": "Yes, `droid exec`",
+      "source": {
+        "type": "npm",
+        "package": "droid"
+      },
+      "verified": "1.19.0",
+      "verifiedFrom": "docs/more-session-agents.md",
+      "changelog": {
+        "url": "https://docs.factory.ai/changelog/release-notes"
+      },
+      "install": {
+        "npm": "droid"
+      },
+      "bin": "droid",
+      "checks": [
+        {
+          "run": [
+            "droid",
+            "doctor"
+          ],
+          "codes": [
+            0,
+            1
+          ],
+          "expect": "\u2713 PreToolUse hook",
+          "reject": "\u2717.*(hook|Configuration)"
+        }
+      ]
+    },
+    {
+      "id": "cline",
+      "name": "Cline",
+      "kind": "cli",
+      "level": 2,
+      "linuxInstall": "npm `cline` (the CLI; the VS Code extension from its marketplace)",
+      "headless": "Yes, `cline` task mode",
+      "source": {
+        "type": "npm",
+        "package": "cline"
+      },
+      "verified": "3.0.75",
+      "verifiedFrom": "docs/more-session-agents.md (CLI 3.0.75, extension 4.1.27)",
+      "changelog": {
+        "url": "https://github.com/cline/cline/blob/main/CHANGELOG.md",
+        "feed": {
+          "type": "markdown",
+          "url": "https://raw.githubusercontent.com/cline/cline/main/CHANGELOG.md"
+        }
+      },
+      "install": {
+        "npm": "cline"
+      },
+      "bin": "cline",
+      "openbarInstalls": false,
+      "note": "Openbar puts nothing into Cline: it reads its session store."
+    },
+    {
+      "id": "kimi",
+      "name": "Kimi Code",
+      "kind": "cli",
+      "level": 2,
+      "linuxInstall": "npm `@moonshot-ai/kimi-code`",
+      "headless": "Yes, `kimi --print`",
+      "source": {
+        "type": "npm",
+        "package": "@moonshot-ai/kimi-code"
+      },
+      "verified": "2.8.0",
+      "verifiedFrom": "docs/more-session-agents.md (CLI 2.8.0, app 1.5.0)",
+      "changelog": {
+        "url": "https://github.com/MoonshotAI/kimi-code/releases",
+        "feed": {
+          "type": "github-releases",
+          "repo": "MoonshotAI/kimi-code"
+        }
+      },
+      "install": {
+        "npm": "@moonshot-ai/kimi-code"
+      },
+      "bin": "kimi",
+      "checks": [
+        {
+          "run": [
+            "kimi",
+            "doctor"
+          ],
+          "expect": "OK\\s+config\\.toml"
+        }
+      ]
+    },
+    {
+      "id": "kiro",
+      "name": "Kiro CLI",
+      "kind": "cli",
+      "level": 2,
+      "linuxInstall": "release tarball from its manifest (AWS Builder ID sign-in to run)",
+      "headless": "Yes, `kiro-cli chat --no-interactive`, with a sign-in",
+      "source": {
+        "type": "url",
+        "url": "https://prod.download.cli.kiro.dev/stable/latest/manifest.json",
+        "jsonPath": "version"
+      },
+      "verified": "3.6.2",
+      "verifiedFrom": "docs/more-session-agents.md",
+      "changelog": {
+        "url": "https://kiro.dev/changelog/cli/"
+      },
+      "install": {
+        "script": "set -e; arch=$(uname -m); m=$(curl -fsSL https://prod.download.cli.kiro.dev/stable/latest/manifest.json); f=$(printf '%s' \"$m\" | python3 -c \"import json,sys;d=json.load(sys.stdin);print(next(p['download'] for p in d['packages'] if p['os']=='linux' and p['architecture']=='$arch' and p['fileType']=='tarGz' and 'musl' not in p['download']))\"); curl -fsSL \"https://prod.download.cli.kiro.dev/stable/$f\" -o \"$PREFIX/kiro.tgz\"; mkdir -p \"$PREFIX/kiro\"; tar -xzf \"$PREFIX/kiro.tgz\" -C \"$PREFIX/kiro\"; for b in $(find \"$PREFIX/kiro\" -type f -name 'kiro-cli*' -perm -u+x); do ln -sf \"$b\" \"$PREFIX/bin/\"; done"
+      },
+      "bin": "kiro-cli"
+    },
+    {
+      "id": "openclaw",
+      "name": "OpenClaw",
+      "kind": "cli",
+      "level": 2,
+      "linuxInstall": "npm `openclaw` (Node 24.16 or later)",
+      "headless": "Yes, its gateway (`openclaw gateway run`)",
+      "source": {
+        "type": "npm",
+        "package": "openclaw"
+      },
+      "verified": "2026.11.13",
+      "verifiedFrom": "docs/more-session-agents.md",
+      "changelog": {
+        "url": "https://github.com/openclaw/openclaw/blob/main/CHANGELOG.md",
+        "feed": {
+          "type": "markdown",
+          "url": "https://raw.githubusercontent.com/openclaw/openclaw/main/CHANGELOG.md"
+        }
+      },
+      "install": {
+        "script": "set -e; cd \"$PREFIX\"; echo '{\"private\":true,\"allowScripts\":{\"openclaw\":true}}' > package.json; npm install --no-fund --no-audit openclaw@latest; ln -sf \"$PREFIX/node_modules/.bin/openclaw\" \"$PREFIX/bin/openclaw\""
+      },
+      "bin": "openclaw",
+      "plugin": {
+        "packages": [
+          "../node_modules/openclaw"
+        ],
+        "names": [
+          "before_agent_run",
+          "model_call_started",
+          "before_tool_call",
+          "after_tool_call",
+          "agent_end",
+          "session_end",
+          "gateway_start",
+          "gateway_stop",
+          "exec.approval.requested",
+          "exec.approval.resolved",
+          "plugin.approval.requested",
+          "plugin.approval.resolved",
+          "approval.resolve",
+          "chat.send",
+          "connect.challenge",
+          "operator.approvals"
+        ]
+      }
+    },
+    {
+      "id": "goose",
+      "name": "Goose",
+      "kind": "cli",
+      "level": 2,
+      "linuxInstall": "download_cli.sh from its GitHub releases",
+      "headless": "Yes, `goose run -t`",
+      "source": {
+        "type": "github",
+        "repo": "aaif-goose/goose"
+      },
+      "verified": "1.61.1",
+      "verifiedFrom": "docs/more-session-agents.md",
+      "changelog": {
+        "url": "https://github.com/aaif-goose/goose/releases",
+        "feed": {
+          "type": "github-releases",
+          "repo": "aaif-goose/goose"
+        }
+      },
+      "install": {
+        "script": "curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh | CONFIGURE=false GOOSE_BIN_DIR=\"$PREFIX/bin\" bash"
+      },
+      "bin": "goose",
+      "openbarInstalls": false,
+      "note": "Openbar puts nothing into Goose: it reads its session store."
+    },
+    {
+      "id": "aider",
+      "name": "Aider",
+      "kind": "cli",
+      "level": 2,
+      "linuxInstall": "PyPI `aider-chat` (uv, Python 3.12)",
+      "headless": "Yes, `aider --message`",
+      "source": {
+        "type": "pypi",
+        "package": "aider-chat"
+      },
+      "verified": "0.86.2",
+      "verifiedFrom": "docs/more-session-agents.md",
+      "changelog": {
+        "url": "https://github.com/Aider-AI/aider/blob/main/HISTORY.md",
+        "feed": {
+          "type": "markdown",
+          "url": "https://raw.githubusercontent.com/Aider-AI/aider/main/HISTORY.md"
+        }
+      },
+      "install": {
+        "pypi": "aider-chat",
+        "python": "3.12"
+      },
+      "bin": "aider",
+      "openbarInstalls": false,
+      "note": "Openbar puts nothing into Aider: it reads its process, terminal and chat history."
+    },
+    {
+      "id": "amp",
+      "name": "Amp",
+      "kind": "cli",
+      "level": 2,
+      "linuxInstall": "npm `@ampcode/cli` (an Amp account to run a thread)",
+      "headless": "Yes, `amp -x`, with an Amp account",
+      "source": {
+        "type": "npm",
+        "package": "@ampcode/cli"
+      },
+      "verified": "0.0.1796169676",
+      "verifiedFrom": "docs/more-session-agents.md",
+      "changelog": {
+        "url": "https://ampcode.com/news"
+      },
+      "install": {
+        "npm": "@ampcode/cli"
+      },
+      "bin": "amp",
+      "plugin": {
+        "fetch": [
+          "@ampcode/plugin"
+        ],
+        "names": [
+          "appendUserMessage",
+          "activeThread",
+          "onDispose",
+          "configuration",
+          "filePathFromURI",
+          "shellCommandFromToolCall",
+          "workspaceRoot",
+          "session.start",
+          "tool.call",
+          "tool.result",
+          "agent.start",
+          "agent.end"
+        ]
+      }
+    },
+    {
+      "id": "deepseek",
+      "name": "DeepSeek Harness",
+      "kind": "cli",
+      "level": 2,
+      "linuxInstall": "npm `@deepseek-ai/dsh`",
+      "headless": "Yes, `dsh headless`",
+      "source": {
+        "type": "npm",
+        "package": "@deepseek-ai/dsh"
+      },
+      "verified": "0.2.2-rc.5",
+      "verifiedFrom": "docs/more-session-agents.md",
+      "changelog": {
+        "url": "https://www.npmjs.com/package/@deepseek-ai/dsh?activeTab=versions"
+      },
+      "install": {
+        "npm": "@deepseek-ai/dsh"
+      },
+      "bin": "dsh",
+      "checks": [
+        {
+          "run": [
+            "dsh",
+            "headless",
+            "--dump-config"
+          ],
+          "expect": "openbar-com\\.openbar\\.island\\.mjs"
+        }
+      ],
+      "plugin": {
+        "packages": [
+          "@deepseek-ai/dsh"
+        ],
+        "names": [
+          "approval/request",
+          "user-questions/request",
+          "agent/created",
+          "agent/disposed",
+          "agent/status",
+          "followup",
+          "profileContext",
+          "webServer",
+          "session/event",
+          "turn/end",
+          "tool/call",
+          "tool/result"
+        ]
+      }
+    },
+    {
+      "id": "codebuddy",
+      "name": "CodeBuddy",
+      "kind": "cli",
+      "level": 2,
+      "linuxInstall": "npm `@tencent-ai/codebuddy-code` (the CLI; the IDE has no Linux build)",
+      "headless": "Yes, `codebuddy -p`",
+      "source": {
+        "type": "npm",
+        "package": "@tencent-ai/codebuddy-code"
+      },
+      "verified": "2.188.1",
+      "verifiedFrom": "docs/more-session-agents.md (CLI 2.188.1, IDE 4.12.2)",
+      "changelog": {
+        "url": "https://www.codebuddy.ai/docs/cli/release-notes"
+      },
+      "install": {
+        "npm": "@tencent-ai/codebuddy-code"
+      },
+      "bin": "codebuddy"
+    },
+    {
+      "id": "codebuddy-ide",
+      "name": "CodeBuddy IDE",
+      "kind": "ide",
+      "level": 1,
+      "linuxInstall": "none: no Linux build",
+      "headless": "No",
+      "source": {
+        "type": "homebrew",
+        "cask": "codebuddy"
+      },
+      "verified": "4.12.2",
+      "verifiedFrom": "docs/more-session-agents.md (CodeBuddy IDE 4.12.2)",
+      "changelog": {
+        "url": "https://www.codebuddy.ai/ide/"
+      },
+      "note": "Shares the CodeBuddy CLI's hooks file, which the CodeBuddy row checks; the IDE's own releases need a manual check."
+    },
+    {
+      "id": "commandcode",
+      "name": "Command Code",
+      "kind": "cli",
+      "level": 2,
+      "linuxInstall": "npm `command-code`",
+      "headless": "Yes, `cmd -p`",
+      "source": {
+        "type": "npm",
+        "package": "command-code"
+      },
+      "verified": "1.94.0",
+      "verifiedFrom": "docs/more-session-agents.md",
+      "changelog": {
+        "url": "https://commandcode.ai/changelog"
+      },
+      "install": {
+        "npm": "command-code"
+      },
+      "bin": "commandcode",
+      "checks": [
+        {
+          "run": [
+            "commandcode",
+            "mods",
+            "list"
+          ],
+          "expect": "openbar-com\\.openbar\\.island"
+        }
+      ],
+      "plugin": {
+        "packages": [
+          "command-code"
+        ],
+        "names": [
+          "onSessionStart",
+          "onSessionEnd",
+          "sendUserMessage",
+          "getModel",
+          "isIdle",
+          "run_start",
+          "run_end",
+          "run_error",
+          "tool_queued",
+          "tool_running",
+          "tool_completed",
+          "tool_errored",
+          "tool_denied",
+          "session_titled",
+          "message_end"
+        ]
+      }
+    },
+    {
+      "id": "minimax",
+      "name": "MiniMax Code CLI",
+      "kind": "cli",
+      "level": 2,
+      "linuxInstall": "npm `@minimax-ai/code`",
+      "headless": "Yes, `mcode -p`",
+      "source": {
+        "type": "npm",
+        "package": "@minimax-ai/code"
+      },
+      "verified": "0.8.2",
+      "verifiedFrom": "docs/more-session-agents.md",
+      "changelog": {
+        "url": "https://www.npmjs.com/package/@minimax-ai/code?activeTab=versions"
+      },
+      "install": {
+        "npm": "@minimax-ai/code"
+      },
+      "bin": "mcode"
+    },
+    {
+      "id": "mimo",
+      "name": "MiMo Code",
+      "kind": "cli",
+      "level": 2,
+      "linuxInstall": "npm `@mimo-ai/cli`",
+      "headless": "Yes, `mimo run`",
+      "source": {
+        "type": "npm",
+        "package": "@mimo-ai/cli"
+      },
+      "verified": "0.1.18",
+      "verifiedFrom": "docs/more-session-agents.md",
+      "changelog": {
+        "url": "https://github.com/XiaomiMiMo/MiMo-Code/releases",
+        "feed": {
+          "type": "github-releases",
+          "repo": "XiaomiMiMo/MiMo-Code"
+        }
+      },
+      "install": {
+        "npm": "@mimo-ai/cli"
+      },
+      "bin": "mimo",
+      "plugin": {
+        "fetch": [
+          "@mimo-ai/sdk@{version}"
+        ],
+        "names": [
+          "postSessionIdPermissionsPermissionId",
+          "promptAsync",
+          "/question/{requestID}/reply",
+          "/question/{requestID}/reject",
+          "session.created",
+          "session.deleted",
+          "session.status",
+          "session.idle",
+          "session.updated",
+          "message.updated",
+          "message.part.updated",
+          "permission.asked",
+          "permission.replied"
+        ]
+      }
+    },
+    {
+      "id": "ohmypi",
+      "name": "Oh My Pi",
+      "kind": "cli",
+      "level": 2,
+      "linuxInstall": "its GitHub release binary `omp-linux-<arch>`",
+      "headless": "Yes, `omp -p`",
+      "source": {
+        "type": "github",
+        "repo": "can1357/oh-my-pi"
+      },
+      "verified": "19.4.3",
+      "verifiedFrom": "docs/more-session-agents.md",
+      "changelog": {
+        "url": "https://github.com/can1357/oh-my-pi/blob/main/packages/coding-agent/CHANGELOG.md",
+        "feed": {
+          "type": "markdown",
+          "url": "https://raw.githubusercontent.com/can1357/oh-my-pi/main/packages/coding-agent/CHANGELOG.md"
+        }
+      },
+      "install": {
+        "script": "set -e; case $(uname -m) in aarch64|arm64) a=arm64;; *) a=x64;; esac; curl -fsSL -o \"$PREFIX/bin/omp\" \"https://github.com/can1357/oh-my-pi/releases/latest/download/omp-linux-$a\"; chmod +x \"$PREFIX/bin/omp\""
+      },
+      "bin": "omp",
+      "plugin": {
+        "names": [
+          "sendUserMessage",
+          "resolveToolApproval",
+          "resolvePlanReview",
+          "tool_approval_requested",
+          "tool_approval_resolved",
+          "plan_review_requested",
+          "plan_review_resolved",
+          "session_start",
+          "session_switch",
+          "session_shutdown",
+          "agent_start",
+          "agent_end",
+          "tool_execution_start",
+          "tool_execution_end",
+          "message_end"
+        ]
+      }
+    },
+    {
+      "id": "qoder",
+      "name": "Qoder",
+      "kind": "cli",
+      "level": 2,
+      "linuxInstall": "npm `@qoder-ai/qodercli` (a Qoder account to run; the IDE from its download page)",
+      "headless": "Yes, `qodercli -p`, with a Qoder account",
+      "source": {
+        "type": "npm",
+        "package": "@qoder-ai/qodercli"
+      },
+      "verified": "1.1.106",
+      "verifiedFrom": "docs/more-session-agents.md (CLI 1.1.106, IDE 1.24.2)",
+      "changelog": {
+        "url": "https://docs.qoder.com/cli/changelog"
+      },
+      "install": {
+        "npm": "@qoder-ai/qodercli"
+      },
+      "bin": "qodercli",
+      "note": "The Qoder IDE shares the hooks file; its own updates need a manual check."
+    },
+    {
+      "id": "qoder-ide",
+      "name": "Qoder IDE",
+      "kind": "ide",
+      "level": 1,
+      "linuxInstall": "the IDE: a .deb or .rpm from its download page (a Qoder account to run)",
+      "headless": "No",
+      "source": {
+        "type": "homebrew",
+        "cask": "qoder"
+      },
+      "verified": null,
+      "verifiedFrom": "docs/more-session-agents.md names IDE 1.24.2, the version inside the app, not its release number",
+      "changelog": {
+        "url": "https://qoder.com/changelog"
+      },
+      "note": "Shares the Qoder CLI's hooks file, which the Qoder row checks; the IDE's own releases need a manual check."
+    },
+    {
+      "id": "kilo",
+      "name": "Kilo Code",
+      "kind": "cli",
+      "level": 2,
+      "linuxInstall": "npm `@kilocode/cli`",
+      "headless": "Yes, `kilo run`",
+      "source": {
+        "type": "npm",
+        "package": "@kilocode/cli"
+      },
+      "verified": "7.8.40",
+      "verifiedFrom": "docs/more-session-agents.md",
+      "changelog": {
+        "url": "https://github.com/Kilo-Org/kilocode/releases",
+        "feed": {
+          "type": "github-releases",
+          "repo": "Kilo-Org/kilocode"
+        }
+      },
+      "install": {
+        "npm": "@kilocode/cli"
+      },
+      "bin": "kilo",
+      "plugin": {
+        "fetch": [
+          "@kilocode/sdk@{version}"
+        ],
+        "names": [
+          "postSessionIdPermissionsPermissionId",
+          "promptAsync",
+          "/permission/{requestID}/reply",
+          "/question/{requestID}/reply",
+          "/question/{requestID}/reject",
+          "question.asked",
+          "tui.session.select",
+          "session.created",
+          "session.deleted",
+          "session.status",
+          "session.idle",
+          "session.updated",
+          "message.updated",
+          "message.part.updated",
+          "permission.asked",
+          "permission.replied"
+        ]
+      }
+    },
+    {
+      "id": "trae",
+      "name": "Trae",
+      "kind": "ide",
+      "level": 1,
+      "linuxInstall": "the TRAE IDE: download page, sign-in needed",
+      "headless": "No",
+      "source": {
+        "type": "url",
+        "url": "https://api.trae.ai/icube/api/v1/native/version/trae/latest",
+        "jsonPath": "data.manifest.darwin.versions.0.version"
+      },
+      "verified": "3.6.24",
+      "verifiedFrom": "docs/more-session-agents.md",
+      "changelog": {
+        "url": "https://docs.trae.ai/ide/changelog"
+      }
+    },
+    {
+      "id": "traecli",
+      "name": "Trae CLI",
+      "kind": "cli",
+      "level": 2,
+      "linuxInstall": "trae.cn/trae-cli/install_v2.sh",
+      "headless": "Yes, `traecli exec`",
+      "source": {
+        "type": "url",
+        "url": "https://lf-cdn.trae.com.cn/obj/trae-com-cn/trae-cli/v2/public/stable/latest.json",
+        "jsonPath": "version"
+      },
+      "verified": "0.219.0",
+      "verifiedFrom": "docs/more-session-agents.md",
+      "changelog": {
+        "url": "https://docs.trae.ai/cli"
+      },
+      "install": {
+        "script": "curl -fsSL https://trae.cn/trae-cli/install_v2.sh | TRAECLI_INSTALL_DIR=\"$PREFIX/bin\" sh -s -- --no-auto-update"
+      },
+      "bin": "traecli",
+      "folder": "~/.trae/cli",
+      "trust": true,
+      "note": "TRAE CLI runs hooks once the person trusts them; the check trusts them as its review would."
+    },
+    {
+      "id": "claude-desktop",
+      "name": "Claude Desktop",
+      "kind": "desktop",
+      "level": 1,
+      "linuxInstall": "none: no Linux build",
+      "headless": "No",
+      "source": {
+        "type": "homebrew",
+        "cask": "claude"
+      },
+      "verified": "6.6395.1",
+      "verifiedFrom": "docs/more-session-agents.md (with Claude Code 2.1.326 inside)",
+      "changelog": {
+        "url": "https://support.claude.com/en/articles/12138966-release-notes"
+      },
+      "note": "Not an agent of its own: its Code tab runs Claude Code, whose hooks the check covers."
+    }
+  ]
+}
