@@ -23,6 +23,18 @@ final class AppAppearanceController: ObservableObject {
         }
     }
 
+    /// Settings › General › Design. Liquid Glass also puts the panels and
+    /// HUDs on glass (the older `liquidGlassEnabled`), and the island draws
+    /// its own glass (NotchGlassPane), so the older island switch goes off.
+    @Published var design: AppDesign {
+        didSet {
+            guard design != oldValue else { return }
+            UserDefaults.standard.set(design.rawValue, forKey: DefaultsKey.appDesign)
+            liquidGlassEnabled = design == .liquidGlass
+            notchLiquidGlassEnabled = false
+        }
+    }
+
     @Published var liquidGlassEnabled: Bool {
         didSet {
             guard liquidGlassEnabled != oldValue else { return }
@@ -41,6 +53,7 @@ final class AppAppearanceController: ObservableObject {
         appearance = AppAppearance.sanitized(
             UserDefaults.standard.string(forKey: DefaultsKey.appearance)
         )
+        design = AppDesign.sanitized(UserDefaults.standard.string(forKey: DefaultsKey.appDesign))
         liquidGlassEnabled = UserDefaults.standard.bool(forKey: DefaultsKey.liquidGlassEnabled)
         notchLiquidGlassEnabled = UserDefaults.standard.bool(forKey: DefaultsKey.notchLiquidGlassEnabled)
     }

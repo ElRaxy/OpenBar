@@ -105,22 +105,21 @@ struct GeneralSettings: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-#if compiler(>=6.2)
-            if #available(macOS 26.0, *) {
-                Divider()
-                SettingsRow(symbol: "sparkles", title: appearanceStrings.liquidGlass,
-                            caption: text.liquidGlassCaption) { EmptyView() }
-                VStack(alignment: .leading, spacing: 8) {
-                    Toggle(text.liquidGlassOtherWindows, isOn: $appearance.liquidGlassEnabled)
-                        .accessibilityLabel("\(appearanceStrings.liquidGlass), \(text.liquidGlassOtherWindows)")
-                    Toggle(FeatureStrings.notch(l10n.language).title,
-                           isOn: $appearance.notchLiquidGlassEnabled)
-                        .accessibilityLabel("\(appearanceStrings.liquidGlass), \(FeatureStrings.notch(l10n.language).title)")
+            Divider()
+            SettingsRow(symbol: "sparkles", title: appearanceStrings.design,
+                        caption: AppDesign.isSupported ? appearanceStrings.designCaption
+                            : appearanceStrings.designNeedsMacOS26) { EmptyView() }
+            HStack(spacing: 10) {
+                ForEach(AppDesign.allCases) { option in
+                    DesignChoice(design: option,
+                                 title: option == .classic ? appearanceStrings.classic : appearanceStrings.liquidGlass,
+                                 selected: appearance.design == option) {
+                        appearance.design = option
+                    }
+                    .disabled(option == .liquidGlass && !AppDesign.isSupported)
                 }
-                .toggleStyle(TrailingSwitchToggleStyle())
-                .padding(.leading, settingsRowTextInset)
             }
-#endif
+            .padding(.leading, settingsRowTextInset)
         }
     }
 
@@ -258,6 +257,133 @@ private struct AppearanceChoice: View {
                 DesktopThumbnail(dark: true)
                     .mask(DiagonalHalf())
             }
+        }
+    }
+}
+
+/// Settings › General › Design: the island over a wallpaper and a window, in
+/// the classic black or in Liquid Glass, so the choice is made by looking. The
+/// same choice is on Windows and Linux (DesignPicker.tsx).
+private struct DesignChoice: View {
+    let design: AppDesign
+    let title: String
+    let selected: Bool
+    let action: () -> Void
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 8) {
+                DesignThumbnail(glass: design == .liquidGlass)
+                    .frame(height: 96)
+                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .strokeBorder(selected ? Color.brandAccent : Color.primary.opacity(0.12),
+                                          lineWidth: selected ? 2 : 1)
+                    }
+                Text(title)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(selected ? Color.brandAccent : .primary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(8)
+            .background(selected ? Color.brandAccent.opacity(0.08) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .opacity(enabled ? 1 : 0.45)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// A wallpaper, a window with lines of text, and the island over them with
+/// its tiles and floating buttons. In glass the window shows through blurred.
+private struct DesignThumbnail: View {
+    let glass: Bool
+
+    var body: some View {
+        GeometryReader { proxy in
+            let w = proxy.size.width
+            let h = proxy.size.height
+            let island = UnevenRoundedRectangle(bottomLeadingRadius: 14, bottomTrailingRadius: 14, style: .continuous)
+            ZStack(alignment: .topLeading) {
+                wallpaper
+                window
+                    .frame(width: w * 0.5, height: h * 0.72)
+                    .offset(x: w * 0.12, y: h * 0.16)
+                tiles
+                    .padding(EdgeInsets(top: 14, leading: 8, bottom: 8, trailing: 8))
+                    .frame(width: w * 0.56, height: h * 0.68)
+                    .background { surface(island) }
+                    .offset(x: w * 0.22)
+                ForEach([w * 0.22 - 22, w * 0.78 + 6], id: \.self) { x in
+                    Color.clear
+                        .frame(width: 16, height: 16)
+                        .background { surface(Circle()) }
+                        .offset(x: x, y: 10)
+                }
+            }
+        }
+        .environment(\.colorScheme, .dark)
+    }
+
+    private var wallpaper: some View {
+        ZStack {
+            LinearGradient(colors: [Color(red: 0.23, green: 0.11, blue: 0.38), Color(red: 0.07, green: 0.2, blue: 0.32)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            RadialGradient(colors: [Color(red: 1, green: 0.48, blue: 0.3), .clear],
+                           center: UnitPoint(x: 0.18, y: 0.28), startRadius: 0, endRadius: 70)
+            RadialGradient(colors: [Color(red: 0.44, green: 0.49, blue: 1), .clear],
+                           center: UnitPoint(x: 0.82, y: 0.22), startRadius: 0, endRadius: 80)
+            RadialGradient(colors: [Color(red: 0.18, green: 0.83, blue: 0.63), .clear],
+                           center: UnitPoint(x: 0.52, y: 0.92), startRadius: 0, endRadius: 80)
+        }
+    }
+
+    private var window: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Capsule().fill(Color(red: 0.16, green: 0.38, blue: 1)).frame(height: 3)
+            Capsule().fill(Color(white: 0.11)).frame(width: 40, height: 3)
+            Capsule().fill(Color(red: 1, green: 0.35, blue: 0.21)).frame(width: 52, height: 3)
+            Capsule().fill(Color(white: 0.11)).frame(width: 32, height: 3)
+            Spacer(minLength: 0)
+        }
+        .padding(10)
+        .background(Color(white: 0.96), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+        .shadow(color: .black.opacity(0.3), radius: 6, y: 3)
+    }
+
+    private var tiles: some View {
+        let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
+        return Grid(horizontalSpacing: 4, verticalSpacing: 4) {
+            ForEach(0..<2, id: \.self) { _ in
+                GridRow {
+                    ForEach(0..<3, id: \.self) { _ in
+                        shape.fill(.white.opacity(glass ? 0.08 : 0.06))
+                            .overlay { shape.strokeBorder(.white.opacity(glass ? 0.12 : 0), lineWidth: 0.5) }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func surface<S: Shape>(_ shape: S) -> some View {
+        if glass {
+#if compiler(>=6.2)
+            if #available(macOS 26, *) {
+                Color.clear.glassEffect(.regular.tint(.black.opacity(0.55)), in: shape)
+            } else {
+                shape.fill(Color.black.opacity(0.72))
+            }
+#else
+            shape.fill(Color.black.opacity(0.72))
+#endif
+        } else {
+            shape.fill(Color.black)
         }
     }
 }

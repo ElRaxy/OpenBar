@@ -11,6 +11,7 @@ import { launchAtLogin } from "../shared/prefs";
 import { useSettings } from "./state";
 import { T } from "./strings";
 import { UpdateRows } from "./UpdateRows";
+import { DesignPicker } from "./DesignPicker";
 import { Group, Page, Row, Toggle, Select, Slider } from "./ui";
 import { placeWidget, probeTaskbar, TASKBAR_MIN_ROOM, TASKBAR_OFFSET_MAX, type TaskbarLayout } from "../taskbar/probe";
 import type { ShellMode, TaskbarAlign, TaskbarDisplay, TaskbarSide } from "../island/settings";
@@ -65,6 +66,9 @@ export function GeneralSettings() {
 
   return (
     <Page title={T.nav.general}>
+      <Group>
+        <DesignPicker />
+      </Group>
       <Group>
         <Row icon={Languages} title={t("s.languageLabel")} caption={t("windows.settings.languageCaption")}>
           <Select<LanguagePreference>

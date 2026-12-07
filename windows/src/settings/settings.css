@@ -2112,3 +2112,188 @@ select {
   color: var(--st-on-accent);
   font-weight: 600;
 }
+
+/* Design (General): the classic island or Liquid Glass, picked by looking at
+   each over the same wallpaper (DesignPicker.tsx). The previews draw both
+   designs themselves, whichever one the app is in. */
+
+.st-design > .st-card {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  border-bottom: 0;
+}
+
+.st-design-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 4px 16px 16px;
+  border: 1px solid var(--st-stroke);
+  border-top: 0;
+  border-radius: 0 0 var(--st-radius) var(--st-radius);
+  background: var(--st-card);
+}
+
+.st-design-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 6px;
+  border: 1px solid var(--st-stroke);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--st-text-2);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    box-shadow 140ms ease,
+    color 140ms ease,
+    transform 160ms var(--st-ease);
+}
+
+.st-design-choice:hover {
+  color: var(--st-text);
+}
+
+.st-design-choice:active {
+  transform: scale(0.985);
+}
+
+.st-design-choice.is-selected {
+  border-color: var(--st-accent);
+  box-shadow: 0 0 0 1px var(--st-accent);
+  color: var(--st-text);
+}
+
+.st-design-choice:focus-visible {
+  outline: 2px solid var(--st-accent);
+  outline-offset: 2px;
+}
+
+.st-design-label {
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.st-design-preview {
+  position: relative;
+  display: block;
+  height: 118px;
+  overflow: hidden;
+  border-radius: 6px;
+}
+
+.st-design-wallpaper {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 18% 28%, #ff7a4d 0, transparent 42%),
+    radial-gradient(circle at 82% 22%, #6f7dff 0, transparent 48%),
+    radial-gradient(circle at 52% 92%, #2fd4a0 0, transparent 52%), linear-gradient(135deg, #3b1c60, #113352);
+}
+
+.st-design-window {
+  position: absolute;
+  top: 14%;
+  left: 12%;
+  width: 52%;
+  height: 74%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 10px;
+  border-radius: 6px;
+  background: #f4f4f6;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3);
+}
+
+.st-design-window span {
+  height: 4px;
+  border-radius: 2px;
+  background: #2a62ff;
+}
+
+.st-design-window span:nth-child(2) {
+  width: 70%;
+  background: #1c1c1e;
+}
+
+.st-design-window span:nth-child(3) {
+  width: 84%;
+  background: #ff5a36;
+}
+
+.st-design-window span:nth-child(4) {
+  width: 56%;
+  background: #1c1c1e;
+}
+
+.st-design-island {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 56%;
+  height: 68%;
+  translate: -50% 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  padding: 16px 9px 9px;
+  border-radius: 0 0 16px 16px;
+}
+
+.st-design-tile {
+  border-radius: 6px;
+}
+
+.st-design-bubble {
+  position: absolute;
+  top: 10px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+}
+
+.st-design-bubble.is-left {
+  left: calc(22% - 24px);
+}
+
+.st-design-bubble.is-right {
+  right: calc(22% - 24px);
+}
+
+.st-design-preview.is-classic :is(.st-design-island, .st-design-bubble) {
+  background: #000;
+}
+
+.st-design-preview.is-classic .st-design-tile {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.st-design-preview.is-glass :is(.st-design-island, .st-design-bubble) {
+  background: rgba(6, 6, 8, 0.72);
+  backdrop-filter: blur(12px) saturate(1.6);
+  -webkit-backdrop-filter: blur(12px) saturate(1.6);
+}
+
+.st-design-preview.is-glass .st-design-bubble {
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+}
+
+.st-design-preview.is-glass .st-design-tile {
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow:
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .st-design-choice {
+    transition: none;
+  }
+  .st-design-choice:active {
+    transform: none;
+  }
+}
