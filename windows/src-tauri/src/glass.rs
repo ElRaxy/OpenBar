@@ -81,16 +81,15 @@ pub fn apply_prefs<R: Runtime>(app: &AppHandle<R>, before: Option<&Value>, value
     }
     ON.store(on, Ordering::Relaxed);
     NATIVE.store(0, Ordering::Relaxed);
-    if !on {
-        if let Some(window) = app.get_webview_window(crate::island::LABEL) {
-            let w = window.clone();
-            let _ = window.run_on_main_thread(move || platform::clear(&w));
-        }
+    if !on && let Some(window) = app.get_webview_window(crate::island::LABEL) {
+        let w = window.clone();
+        let _ = window.run_on_main_thread(move || platform::clear(&w));
     }
 }
 
 /// One outline the page paints as glass: an SVG path in its CSS pixels, drawn at `x`, `y`.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+#[cfg_attr(not(windows), allow(dead_code))]
 pub struct GlassPath {
     pub d: String,
     pub x: f64,
@@ -118,11 +117,13 @@ enum Seg {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(not(windows), allow(dead_code))]
 enum Tok {
     Cmd(char),
     Num(f64),
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 fn tokens(d: &str) -> Option<Vec<Tok>> {
     let b = d.as_bytes();
     let mut out = Vec::new();
@@ -212,6 +213,7 @@ fn segments(d: &str, dx: f64, dy: f64, scale: f64) -> Option<Vec<Seg>> {
     (starts && nums.is_empty() && out.iter().all(Seg::is_finite)).then_some(out)
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 impl Seg {
     fn is_finite(&self) -> bool {
         match self {
