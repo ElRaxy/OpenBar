@@ -186,6 +186,12 @@ pub fn remove_ide_bridge_main() -> ! {
     std::process::exit(0)
 }
 
+/// `openbar --agent-compat install|state|trust <agent>`: the Hooks page's
+/// steps without the window, for the nightly agent check (#407).
+pub fn agent_compat_main(arguments: &[String]) -> ! {
+    hooks::agent_compat::main(arguments)
+}
+
 /// `Openbar.exe --codex-probe`: prints what Codex's app-server tells the island.
 pub fn codex_probe_main() -> ! {
     sessions::codex::client::probe()

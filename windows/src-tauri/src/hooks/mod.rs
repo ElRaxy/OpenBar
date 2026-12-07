@@ -4,6 +4,7 @@
 //! Claude Code hooks: the transport between a hook and the island, and the
 //! settings.json entries that run it.
 
+pub mod agent_compat;
 pub mod installer;
 pub mod page;
 pub mod page_service;

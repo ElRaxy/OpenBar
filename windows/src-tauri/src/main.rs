@@ -81,6 +81,10 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some("--remove-ide-bridge") {
         openbar_windows_lib::remove_ide_bridge_main();
     }
+    if std::env::args().nth(1).as_deref() == Some("--agent-compat") {
+        let arguments: Vec<String> = std::env::args().collect();
+        openbar_windows_lib::agent_compat_main(&arguments);
+    }
     if std::env::args().nth(1).as_deref() == Some("--codex-probe") {
         openbar_windows_lib::codex_probe_main();
     }
