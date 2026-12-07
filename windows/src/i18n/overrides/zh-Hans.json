@@ -409,6 +409,7 @@
   "windows.settings.general.designClassic": "经典",
   "windows.settings.general.designGlass": "Liquid Glass",
   "windows.settings.general.designSolid": "Windows 的透明效果已关闭，因此玻璃看起来不透明。可在 设置 › 个性化 › 颜色 中打开。",
+  "windows.settings.general.designSolidHardware": "此处 Windows 无法显示窗口后面的内容（没有图形加速或处于远程会话），因此玻璃看起来不透明。",
   "windows.settings.general.designSolidLinux": "您的桌面不会模糊窗口后面的内容，因此玻璃看起来不透明。",
   "windows.settings.layout.size": "扩展面板大小",
   "windows.settings.layout.sizeCaption": "打开岛屿时的宽度和最大内容高度。",

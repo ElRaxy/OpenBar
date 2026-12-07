@@ -4507,6 +4507,7 @@ export type CatalogKey =
   | "windows.settings.general.designClassic"
   | "windows.settings.general.designGlass"
   | "windows.settings.general.designSolid"
+  | "windows.settings.general.designSolidHardware"
   | "windows.settings.general.designSolidLinux"
   | "windows.settings.general.islandCaption"
   | "windows.settings.general.login"

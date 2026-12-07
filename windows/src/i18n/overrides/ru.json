@@ -409,6 +409,7 @@
   "windows.settings.general.designClassic": "Классическое",
   "windows.settings.general.designGlass": "Liquid Glass",
   "windows.settings.general.designSolid": "В Windows выключены эффекты прозрачности, поэтому стекло выглядит непрозрачным. Включите их в Параметры › Персонализация › Цвета.",
+  "windows.settings.general.designSolidHardware": "Здесь Windows не может показать то, что за окнами (нет графического ускорения или это удалённый сеанс), поэтому стекло выглядит непрозрачным.",
   "windows.settings.general.designSolidLinux": "Ваш рабочий стол не размывает то, что за окнами, поэтому стекло выглядит непрозрачным.",
   "windows.settings.layout.size": "Расширенный размер панели",
   "windows.settings.layout.sizeCaption": "Ширина и максимальная высота контента при открытии острова.",

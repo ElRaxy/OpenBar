@@ -408,6 +408,7 @@
   "windows.settings.general.designClassic": "Classic",
   "windows.settings.general.designGlass": "Liquid Glass",
   "windows.settings.general.designSolid": "Transparency effects are off in Windows, so the glass looks solid. Turn them on in Settings › Personalization › Colors.",
+  "windows.settings.general.designSolidHardware": "Windows can't show what's behind windows here (no graphics acceleration, or a remote session), so the glass looks solid.",
   "windows.settings.general.designSolidLinux": "Your desktop doesn't blur what's behind windows, so the glass looks solid.",
   "windows.settings.layout.size": "Expanded panel size",
   "windows.settings.layout.sizeCaption": "Width and maximum content height when you open the island.",

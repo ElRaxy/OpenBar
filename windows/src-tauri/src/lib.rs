@@ -335,6 +335,7 @@ pub fn run() {
             island::island_set_hit_rects,
             glass::glass_backdrop,
             glass::glass_set_shapes,
+            glass::glass_solid_reason,
             island::island_set_capture,
             island::island_set_focusable,
             island::island_set_room,

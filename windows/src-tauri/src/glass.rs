@@ -69,8 +69,35 @@ pub fn glass_backdrop() -> Backdrop {
     backdrop()
 }
 
+/// Why nothing behind can show, for Settings to say so: transparency effects
+/// are off ("effects"), or the session or the graphics can't draw them
+/// ("hardware"). None where the desktop shows through.
+fn solid_reason_for(remote: bool, effects: bool, gpu: bool) -> Option<&'static str> {
+    match backdrop_for(remote, effects, gpu) {
+        Backdrop::Native => None,
+        Backdrop::None if !effects && !remote => Some("effects"),
+        Backdrop::None => Some("hardware"),
+    }
+}
+
+#[tauri::command]
+pub fn glass_solid_reason() -> Option<&'static str> {
+    let (remote, effects, gpu) = platform::conditions();
+    solid_reason_for(remote, effects, gpu)
+}
+
 pub fn wants_glass(prefs: &Value) -> bool {
     prefs.pointer("/island/design").and_then(Value::as_str) == Some("glass")
+}
+
+/// The material behind a glass window (Settings): Acrylic, the desktop blurred
+/// behind it, where the compositor draws it; nothing where it would be flat.
+pub fn window_effects() -> Option<tauri::utils::config::WindowEffectsConfig> {
+    (backdrop() == Backdrop::Native).then(|| {
+        tauri::window::EffectsBuilder::new()
+            .effect(tauri::window::Effect::Acrylic)
+            .build()
+    })
 }
 
 /// Turns the backdrop on or off with the design (prefs::apply; `before` is None at launch).
@@ -81,6 +108,9 @@ pub fn apply_prefs<R: Runtime>(app: &AppHandle<R>, before: Option<&Value>, value
     }
     ON.store(on, Ordering::Relaxed);
     NATIVE.store(0, Ordering::Relaxed);
+    if before.is_some() {
+        crate::settings::apply_design(app, on);
+    }
     if !on && let Some(window) = app.get_webview_window(crate::island::LABEL) {
         let w = window.clone();
         let _ = window.run_on_main_thread(move || platform::clear(&w));
@@ -580,6 +610,14 @@ mod tests {
             serde_json::to_string(&Backdrop::Native).unwrap(),
             "\"native\""
         );
+    }
+
+    #[test]
+    fn settings_names_why_the_glass_is_solid() {
+        assert_eq!(solid_reason_for(false, true, true), None);
+        assert_eq!(solid_reason_for(false, false, true), Some("effects"));
+        assert_eq!(solid_reason_for(false, true, false), Some("hardware"));
+        assert_eq!(solid_reason_for(true, true, true), Some("hardware"));
     }
 
     #[test]

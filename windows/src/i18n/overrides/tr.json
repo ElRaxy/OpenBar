@@ -409,6 +409,7 @@
   "windows.settings.general.designClassic": "Klasik",
   "windows.settings.general.designGlass": "Liquid Glass",
   "windows.settings.general.designSolid": "Windows'ta saydamlık efektleri kapalı, bu yüzden cam opak görünüyor. Ayarlar › Kişiselleştirme › Renkler'den açabilirsiniz.",
+  "windows.settings.general.designSolidHardware": "Windows burada pencerelerin arkasını gösteremiyor (grafik hızlandırma yok veya uzak oturum), bu yüzden cam opak görünüyor.",
   "windows.settings.general.designSolidLinux": "Masaüstünüz pencerelerin arkasını bulanıklaştırmıyor, bu yüzden cam opak görünüyor.",
   "windows.settings.layout.size": "Genişletilmiş panel boyutu",
   "windows.settings.layout.sizeCaption": "Adayı açtığınızda genişlik ve maksimum içerik yüksekliği.",

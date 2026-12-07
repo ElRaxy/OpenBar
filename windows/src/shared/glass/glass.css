@@ -394,3 +394,59 @@
   background: rgba(255, 255, 255, 0.05);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
+
+/* ── The Settings window ──────────────────────────────────────────────
+   Liquid Glass is dark whatever the system's theme. On Windows the window
+   itself is Acrylic (settings.rs) and the page lets it through under a
+   dark veil; the sidebar floats on it as a pane. Where nothing behind can
+   show, the page is a solid dark. */
+
+:root[data-design="glass"] {
+  color-scheme: dark;
+  --st-bg: #19191b;
+  --st-nav-hover: rgba(255, 255, 255, 0.06);
+  --st-nav-selected: rgba(255, 255, 255, 0.09);
+  --st-card: rgba(255, 255, 255, 0.05);
+  --st-card-hover: rgba(255, 255, 255, 0.075);
+  --st-card-press: rgba(255, 255, 255, 0.035);
+  --st-stroke: rgba(255, 255, 255, 0.08);
+  --st-divider: rgba(255, 255, 255, 0.08);
+  --st-text: #ffffff;
+  --st-text-2: rgba(255, 255, 255, 0.79);
+  --st-text-3: rgba(255, 255, 255, 0.56);
+  --st-control: rgba(255, 255, 255, 0.06);
+  --st-control-hover: rgba(255, 255, 255, 0.09);
+  --st-control-stroke: rgba(255, 255, 255, 0.1);
+  --st-menu-bg: rgba(30, 30, 34, 0.96);
+  --st-menu-shadow: 0 12px 36px #0007, 0 2px 8px #0004;
+  --st-accent: #f2f2f3;
+  --st-on-accent: #111113;
+  --st-accent-hover: #dcdcde;
+  --st-focus: #ffffff;
+  --st-ok: #6ccb5f;
+  --st-warn: #fce100;
+  --st-off: rgba(255, 255, 255, 0.45);
+}
+
+:root[data-design="glass"] body:has(.st-app) {
+  background: transparent;
+}
+
+:root[data-design="glass"] .st-app {
+  background: rgba(12, 12, 14, 0.62);
+}
+
+:root[data-design="glass"]:not([data-glass-backdrop="native"]) .st-app {
+  background: var(--st-bg);
+}
+
+:root[data-design="glass"] .st-nav {
+  margin: 8px 0 8px 8px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.045);
+  box-shadow: var(--lg-card-edge);
+}
+
+:root[data-design="glass"] :is(.st-card, .st-design-choices) {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}

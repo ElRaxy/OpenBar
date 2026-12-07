@@ -409,6 +409,7 @@
   "windows.settings.general.designClassic": "Classique",
   "windows.settings.general.designGlass": "Liquid Glass",
   "windows.settings.general.designSolid": "Les effets de transparence sont désactivés dans Windows, le verre paraît donc opaque. Activez-les dans Paramètres › Personnalisation › Couleurs.",
+  "windows.settings.general.designSolidHardware": "Windows ne peut pas montrer ici ce qui se trouve derrière les fenêtres (pas d’accélération graphique, ou session à distance), le verre paraît donc opaque.",
   "windows.settings.general.designSolidLinux": "Votre bureau ne floute pas ce qui se trouve derrière les fenêtres, le verre paraît donc opaque.",
   "windows.settings.layout.size": "Taille du panneau étendue",
   "windows.settings.layout.sizeCaption": "Largeur et hauteur maximale du contenu lorsque vous ouvrez l'île.",

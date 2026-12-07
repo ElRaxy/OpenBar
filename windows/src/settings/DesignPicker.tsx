@@ -44,19 +44,19 @@ export function DesignPicker() {
   useLocale();
   const design = useSettings((s) => s.prefs.island.design);
   const set = useSettings((s) => s.island);
-  const [solid, setSolid] = useState(false);
+  const [solid, setSolid] = useState<"effects" | "hardware" | null>(null);
 
   // Liquid Glass picked where nothing behind a window can show (transparency
   // effects off, no graphics card): say why the glass looks solid.
   useEffect(() => {
     if (!inTauri || design !== "glass") {
-      setSolid(false);
+      setSolid(null);
       return;
     }
     let live = true;
-    void invoke<"native" | "none">("glass_backdrop")
-      .then((backdrop) => {
-        if (live) setSolid(backdrop === "none");
+    void invoke<"effects" | "hardware" | null>("glass_solid_reason")
+      .then((reason) => {
+        if (live) setSolid(reason);
       })
       .catch(() => {});
     return () => {
@@ -73,9 +73,13 @@ export function DesignPicker() {
         icon={Palette}
         title={t("windows.settings.general.design")}
         caption={
-          solid
-            ? t(onLinux() ? "windows.settings.general.designSolidLinux" : "windows.settings.general.designSolid")
-            : t("windows.settings.general.designCaption")
+          !solid
+            ? t("windows.settings.general.designCaption")
+            : onLinux()
+              ? t("windows.settings.general.designSolidLinux")
+              : solid === "effects"
+                ? t("windows.settings.general.designSolid")
+                : t("windows.settings.general.designSolidHardware")
         }
       />
       <div className="st-design-choices" role="radiogroup" aria-label={t("windows.settings.general.design")}>

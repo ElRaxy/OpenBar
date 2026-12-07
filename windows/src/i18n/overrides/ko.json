@@ -409,6 +409,7 @@
   "windows.settings.general.designClassic": "클래식",
   "windows.settings.general.designGlass": "Liquid Glass",
   "windows.settings.general.designSolid": "Windows의 투명 효과가 꺼져 있어 유리가 불투명하게 보입니다. 설정 › 개인 설정 › 색에서 켤 수 있습니다.",
+  "windows.settings.general.designSolidHardware": "여기서는 Windows가 창 뒤를 보여 줄 수 없어(그래픽 가속이 없거나 원격 세션) 유리가 불투명하게 보입니다.",
   "windows.settings.general.designSolidLinux": "이 데스크톱은 창 뒤를 흐리게 처리하지 않아 유리가 불투명하게 보입니다.",
   "windows.settings.layout.size": "확장된 패널 크기",
   "windows.settings.layout.sizeCaption": "아일랜드를 열 때의 너비 및 최대 콘텐츠 높이.",

@@ -409,6 +409,7 @@
   "windows.settings.general.designClassic": "Clásico",
   "windows.settings.general.designGlass": "Liquid Glass",
   "windows.settings.general.designSolid": "Los efectos de transparencia están desactivados en Windows, así que el cristal se ve opaco. Actívalos en Configuración › Personalización › Colores.",
+  "windows.settings.general.designSolidHardware": "Windows no puede mostrar aquí lo que hay detrás de las ventanas (sin aceleración gráfica o en una sesión remota), así que el cristal se ve opaco.",
   "windows.settings.general.designSolidLinux": "Tu escritorio no desenfoca lo que hay detrás de las ventanas, así que el cristal se ve opaco.",
   "windows.settings.layout.size": "Tamaño del panel ampliado",
   "windows.settings.layout.sizeCaption": "Ancho y altura máxima del contenido cuando abres la isla.",
