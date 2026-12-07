@@ -162,6 +162,7 @@ struct NotchClaudeSessionsView: View {
                 })
             }
             .scrollIndicators(.automatic)
+            .notchScrollEdgeFade()
             .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86), value: queue.shows)
         }
         // The open island shows every session, so the band leads with how
@@ -301,7 +302,7 @@ struct NotchClaudeSessionRow: View {
                 .frame(maxWidth: .infinity, minHeight: 46, maxHeight: 46)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(NotchButtonStyle(cornerRadius: 14, lifts: false))
+            .buttonStyle(NotchButtonStyle(cornerRadius: 14, lifts: false, highlights: false))
             .focused($focused)
             .accessibilityLabel([name, session.quiet.map { $0.mode == .hide ? text.quietHidden : text.quietMuted },
                                  text.agent(session.provider), session.project,

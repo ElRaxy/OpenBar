@@ -730,16 +730,57 @@ private final class NotchTranslucentView: NSVisualEffectView {
     }
 }
 
+/// The AI Agents card colors, shared by every panel: translucent white, so on
+/// the black island a card reads #070707, #0c0c0c under the pointer and
+/// #151515 when chosen, and a control inside a card still sits a step above it.
+/// Windows and Linux use the same values (windows/src/shared/panel-colors.css).
+enum NotchCardTone {
+    static let fill = 0.028
+    static let hover = 0.047
+    static let selected = 0.082
+    static let stroke = 0.1
+    static let hoverStroke = 0.17
+    static let hoverAnimation = Animation.easeOut(duration: 0.2)
+}
+
+/// A panel card drawn in the card colors that brightens under the pointer.
+struct NotchCardFill: ViewModifier {
+    let cornerRadius: CGFloat
+    var hovers = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovering = false
+
+    func body(content: Content) -> some View {
+        content
+            .background(.white.opacity(hovering ? NotchCardTone.hover : NotchCardTone.fill),
+                        in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .onHover { inside in
+                guard hovers else { return }
+                withAnimation(reduceMotion ? nil : NotchCardTone.hoverAnimation) { hovering = inside }
+            }
+    }
+}
+
 /// Controls on the glass shell use quiet translucent fills, leaving the
 /// refraction to the island rather than stacking separate glass lenses.
+/// Elsewhere they wear the card colors and brighten under the pointer.
 struct NotchControlSurface: ViewModifier {
     let cornerRadius: CGFloat
     var selected = false
     var interactive = true
+    /// Brightens under the pointer; interactive surfaces do unless told not to.
+    var hovers: Bool? = nil
     @AppStorage(DefaultsKey.notchLiquidGlassEnabled) private var glass = false
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.notchGlassSurface) private var glassSurface
+    @State private var hovering = false
+
+    private var cardFill: Color {
+        .white.opacity(selected ? NotchCardTone.selected
+                       : hovering && (hovers ?? interactive) ? NotchCardTone.hover : NotchCardTone.fill)
+    }
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -757,16 +798,20 @@ struct NotchControlSurface: ViewModifier {
                     content.background(.white.opacity(selected ? 0.12 : 0.065), in: shape)
                         .glassEffect(.regular.interactive(interactive), in: shape)
                 } else {
-                    content.background(.white.opacity(selected ? 0.12 : 0.065), in: shape)
+                    content.background(cardFill, in: shape)
                 }
 #else
-                content.background(.white.opacity(selected ? 0.12 : 0.065), in: shape)
+                content.background(cardFill, in: shape)
 #endif
             }
         }
         .overlay {
             shape.strokeBorder(.white.opacity(contrast == .increased ? 0.5 : 0), lineWidth: 0.75)
                 .allowsHitTesting(false)
+        }
+        .onHover { inside in
+            guard hovers ?? interactive else { return }
+            withAnimation(reduceMotion ? nil : NotchCardTone.hoverAnimation) { hovering = inside }
         }
     }
 }

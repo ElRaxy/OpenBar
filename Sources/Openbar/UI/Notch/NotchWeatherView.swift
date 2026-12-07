@@ -148,6 +148,7 @@ private func weatherCondition(_ code: Int) -> (String, String) {
         ScrollView {
             content
         }
+        .notchScrollEdgeFade()
     }
 
     @ViewBuilder private var content: some View {

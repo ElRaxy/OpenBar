@@ -69,11 +69,11 @@
   font: inherit;
   text-align: left;
   transition:
-    transform 0.2s cubic-bezier(0.3, 1.4, 0.5, 1),
-    background-color 0.15s;
+    background-color var(--n-card-hover-motion),
+    transform 0.2s cubic-bezier(0.3, 1.4, 0.5, 1);
 }
 .dl-open:is(button):hover {
-  background: rgba(255, 255, 255, 0.07);
+  background: var(--n-card-hover);
 }
 .dl-actions {
   display: flex;
@@ -88,7 +88,7 @@
   height: 58px;
   border-radius: 12px;
   color: #f2f2f3;
-  background: #1c1c1e;
+  background: var(--n-card-fill);
 }
 .dl-file-icon.is-completed {
   color: #69d69b;

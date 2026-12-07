@@ -59,16 +59,17 @@
   width: 32px;
   height: 32px;
   border-radius: 16px;
-  background: rgba(255, 255, 255, 0.065);
+  background: var(--n-card-fill);
   color: rgba(255, 255, 255, 0.85);
   transition:
-    background-color 0.15s ease-out,
+    background-color var(--n-card-hover-motion),
     transform 0.28s cubic-bezier(0.3, 1.4, 0.5, 1);
 }
 
+/* Hovering a cell selects it too, so the arrow keys and the pointer share one step. */
 .tl-cell:hover .tl-glyph,
 .tl-cell.is-selected .tl-glyph {
-  background: rgba(255, 255, 255, 0.14);
+  background: var(--n-card-selected);
 }
 
 .tl-cell:active .tl-glyph {
@@ -335,8 +336,13 @@
   display: flex;
   flex-direction: column;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.065);
+  background: var(--n-card-fill);
   overflow: hidden;
+  transition: background-color var(--n-card-hover-motion);
+}
+
+.tl-toggle-group:hover {
+  background-color: var(--n-card-hover);
 }
 
 .tl-toggle {
@@ -432,7 +438,7 @@
   padding: 14px;
   box-sizing: border-box;
   border-radius: 14px;
-  background: #1c1c1e;
+  background: var(--n-card-solid);
   box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.14);
   animation: tl-rise 0.18s cubic-bezier(0.2, 0.9, 0.3, 1);
 }
@@ -454,7 +460,7 @@
   padding: 0 8px;
   border: 0;
   border-radius: 7px;
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--n-card-fill);
   color: #fff;
   font: inherit;
   font-size: 12px;

@@ -18,13 +18,13 @@
   height: 46px;
   padding: 0 10px 0 11px;
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.065);
+  background: var(--n-card-fill);
   cursor: default;
-  transition: background-color 0.15s;
+  transition: background-color var(--n-card-hover-motion);
 }
 
 .s-row:hover {
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--n-card-hover);
 }
 
 .s-row.is-waiting {
@@ -554,7 +554,7 @@
 .s-conversation .is-user .s-message-text {
   padding: 9px 14px;
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--n-card-fill);
   color: rgba(255, 255, 255, 0.95);
 }
 .s-conversation .s-message-text,
@@ -668,7 +668,7 @@
   overflow: auto;
   padding: 0.6em 0.75em;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.07);
+  background: var(--n-card-fill);
 }
 .s-rich-text pre code {
   padding: 0;
@@ -883,7 +883,7 @@
   border: 1px solid #ffffff26;
   border-radius: 12px;
   overflow: hidden;
-  background: #101010;
+  background: var(--n-card-solid);
   box-shadow: 0 20px 80px #0009;
   opacity: 0;
   transform: translateY(10px) scale(0.96);
@@ -1106,7 +1106,7 @@
   padding: 6px 10px;
   border: 1px solid rgba(255, 255, 255, 0.15);
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--n-card-fill);
   color: rgba(255, 255, 255, 0.9);
   font: inherit;
   cursor: pointer;
@@ -1510,13 +1510,13 @@
   min-height: 32px;
   padding: 7px 9px;
   border-radius: 9px;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--n-card-fill);
   text-align: left;
-  transition: background-color 0.12s;
+  transition: background-color var(--n-card-hover-motion);
 }
 
 .s-option:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--n-card-hover);
 }
 
 .s-option.is-on {
@@ -1563,7 +1563,7 @@
   height: 28px;
   padding: 0 10px;
   border-radius: 9px;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--n-card-fill);
   font-size: 11.5px;
 }
 
@@ -1581,7 +1581,7 @@
   min-width: 0;
   padding: 10px 12px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--n-card-fill);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
   transition:
     background 160ms ease,
@@ -1589,7 +1589,7 @@
 }
 
 .s-rename-editor:focus-within {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--n-card-hover);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.24);
 }
 
@@ -1649,7 +1649,7 @@
   align-items: center;
   min-width: 0;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.07);
+  background: var(--n-card-fill);
 }
 
 .s-reply-images {
@@ -2095,7 +2095,7 @@
   height: 26px;
   padding: 0 8px;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.07);
+  background: var(--n-card-fill);
   color: rgba(255, 255, 255, 0.85);
   font-size: 11.5px;
   font-weight: 500;
@@ -2103,7 +2103,7 @@
 }
 
 .s-background-button:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.14);
+  background: var(--n-card-hover);
 }
 
 .s-background-button:active:not(:disabled) {
@@ -2111,7 +2111,7 @@
 }
 
 .s-background-button.is-selected {
-  background: rgba(255, 255, 255, 0.16);
+  background: var(--n-card-selected);
   color: #fff;
 }
 
@@ -2138,7 +2138,7 @@
   overflow: auto;
   padding: 10px;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--n-card-fill);
   user-select: text;
 }
 
@@ -2238,7 +2238,7 @@
   grid-template-columns: repeat(var(--count), minmax(max-content, 1fr));
   padding: 2px;
   border-radius: 9px;
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--n-card-fill);
 }
 
 /* Slides under the picked agent, its color fading across. */
@@ -2313,7 +2313,7 @@
   height: 30px;
   padding: 0 10px;
   border-radius: 9px;
-  background: rgba(255, 255, 255, 0.065);
+  background: var(--n-card-fill);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
   color: rgba(255, 255, 255, 0.9);
   font-size: 11.5px;
@@ -2333,7 +2333,7 @@
 
 .s-model-button:hover,
 .s-model-button.is-open {
-  background: rgba(255, 255, 255, 0.13);
+  background: var(--n-card-hover);
 }
 
 .s-model-button:active {
@@ -2390,7 +2390,7 @@
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
   border-radius: 12px;
-  background: linear-gradient(180deg, rgba(39, 39, 42, 0.98), rgba(28, 28, 31, 0.98));
+  background: var(--n-card-solid);
   box-shadow:
     inset 0 0 0 1px rgba(255, 255, 255, 0.09),
     0 12px 32px rgba(0, 0, 0, 0.5);
@@ -2591,7 +2591,7 @@
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 11px;
   outline: none;
-  background: rgba(255, 255, 255, 0.065);
+  background: var(--n-card-fill);
   box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.12);
   color: #fff;
   caret-color: rgba(255, 255, 255, 0.8);
@@ -2615,7 +2615,7 @@
 .s-new-prompt:focus-visible {
   outline: none;
   border-color: rgba(255, 255, 255, 0.18);
-  background: rgba(255, 255, 255, 0.075);
+  background: var(--n-card-hover);
   box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.12);
 }
 
@@ -2866,7 +2866,7 @@
   border: 1px solid rgba(255, 255, 255, 0.06);
   border-radius: 8px;
   outline: none;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--n-card-fill);
   color: #fff;
   font:
     11.5px ui-monospace,
@@ -3345,7 +3345,12 @@
   gap: 8px;
   padding-right: 6px;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--n-card-fill);
+  transition: background-color var(--n-card-hover-motion);
+}
+
+.s-queue-row:hover {
+  background-color: var(--n-card-hover);
 }
 
 .s-queue-open {
@@ -3632,12 +3637,12 @@
   width: 92px;
   height: 80px;
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--n-card-fill);
   color: rgba(255, 255, 255, 0.6);
   font-size: 12px;
   font-weight: 600;
   transition:
-    background 260ms var(--ease-spring),
+    background-color var(--n-card-hover-motion),
     box-shadow 260ms ease,
     color 200ms ease,
     transform 160ms var(--ease-spring);
@@ -3653,7 +3658,7 @@
 }
 
 .s-agent-tile:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--n-card-hover);
 }
 
 .s-agent-tile:active {
@@ -3717,7 +3722,7 @@
   gap: 6px;
   padding: 7px;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--n-card-fill);
 }
 
 .s-new-option-head {
@@ -3993,7 +3998,7 @@
   border: 1px solid rgba(var(--agent), 0);
   border-radius: 10px;
   outline: none;
-  background: rgba(255, 255, 255, 0.07);
+  background: var(--n-card-fill);
   color: #fff;
   font: inherit;
   font-size: 12.5px;
@@ -4004,7 +4009,7 @@
 
 .s-step-prompt:focus {
   border-color: rgba(var(--agent), 0.55);
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--n-card-hover);
 }
 
 .s-recipe {
@@ -4200,7 +4205,7 @@
   border: 0;
   outline: none;
   border-radius: 9px;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--n-card-fill);
   color: #fff;
   font: inherit;
   font-size: 11.5px;

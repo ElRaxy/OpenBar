@@ -138,7 +138,7 @@ private struct NotchNotificationRow: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14))
+        .modifier(NotchCardFill(cornerRadius: 14))
         .clipped()
         .accessibilityElement(children: .contain)
     }
@@ -227,7 +227,7 @@ struct NotchNotificationPreviewView: View {
                         .contentShape(Capsule())
                     }
                     .buttonStyle(NotchButtonStyle(cornerRadius: 12))
-                    .modifier(NotchControlSurface(cornerRadius: 12))
+                    .modifier(NotchControlSurface(cornerRadius: 12, hovers: false))
                     .help(text.title)
                     .accessibilityLabel(text.title)
                     .accessibilityValue(Text(notifications.items.count, format: .number))

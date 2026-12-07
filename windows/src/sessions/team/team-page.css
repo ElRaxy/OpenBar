@@ -19,11 +19,15 @@
   min-width: 0;
   padding: 6px 9px;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--n-card-fill);
   transition:
-    background-color 0.2s,
+    background-color var(--n-card-hover-motion),
     box-shadow 0.2s,
     opacity 0.3s;
+}
+
+.tp-member:not(.is-waiting, .is-failed):hover {
+  background-color: var(--n-card-hover);
 }
 
 .tp-member.is-waiting {
@@ -90,7 +94,7 @@
   margin: 6px 0 0 31px;
   padding: 3px 3px 3px 10px;
   border-radius: 9px;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--n-card-fill);
   transition: box-shadow 0.15s;
 }
 

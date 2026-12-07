@@ -395,6 +395,7 @@ private struct NotchMixerOptions: View {
             .padding(.bottom, 4)
         }
         .scrollIndicators(.automatic)
+        .notchScrollEdgeFade()
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 

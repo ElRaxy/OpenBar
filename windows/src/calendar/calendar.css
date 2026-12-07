@@ -110,7 +110,7 @@
   transition: background-color 140ms;
 }
 .cal-month-appointment:hover {
-  background: rgba(255, 255, 255, 0.055);
+  background: var(--n-card-hover);
 }
 .cal-month-appointment > span:last-child {
   display: flex;
@@ -151,7 +151,7 @@
     color 140ms;
 }
 .cal-month-add:hover {
-  background: rgba(255, 255, 255, 0.055);
+  background: var(--n-card-hover);
   color: rgba(255, 255, 255, 0.9);
 }
 .cal-wide-month .cal-month-heading {
@@ -208,7 +208,7 @@
   box-sizing: border-box;
   border: 1px solid rgba(255, 255, 255, 0.09);
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.055);
+  background: var(--n-card-fill);
   color: rgba(255, 255, 255, 0.92);
   padding: 9px 11px;
   font: inherit;
@@ -222,7 +222,7 @@
 .cal-editor input:not([type="checkbox"]):focus,
 .cal-editor textarea:focus {
   border-color: rgba(255, 255, 255, 0.27);
-  background: rgba(255, 255, 255, 0.075);
+  background: var(--n-card-hover);
 }
 .cal-editor input::placeholder,
 .cal-editor textarea::placeholder {
@@ -591,7 +591,8 @@
   background: color-mix(in srgb, var(--cal-color) 10%, transparent);
   box-shadow: inset 0 0 0 0.75px rgba(255, 255, 255, 0.05);
   transition:
-    background-color 0.15s,
+    background-color var(--n-card-hover-motion),
+    box-shadow var(--n-card-hover-motion),
     transform 0.2s cubic-bezier(0.3, 1.4, 0.5, 1);
 }
 .cal-card::before {
@@ -605,7 +606,8 @@
   background: var(--cal-color);
 }
 .cal-card:hover {
-  background: color-mix(in srgb, var(--cal-color) 15%, rgba(255, 255, 255, 0.03));
+  background: color-mix(in srgb, var(--cal-color) 10%, var(--n-card-hover));
+  box-shadow: inset 0 0 0 0.75px var(--n-card-hover-stroke);
 }
 .cal-card:active {
   transform: scale(0.985);

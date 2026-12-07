@@ -1,0 +1,21 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+
+/* The AI Agents card colors. Cards are translucent white, so on the black
+   island they read #070707 (hover #0c0c0c, selected #151515), and a field or
+   button inside a card still sits a step above it. Menus, sheets and other
+   surfaces that float over content take the solid colors instead. */
+:root {
+  --n-card-fill: rgba(255, 255, 255, 0.028);
+  --n-card-hover: rgba(255, 255, 255, 0.047);
+  --n-card-selected: rgba(255, 255, 255, 0.082);
+  --n-card-solid: #070707;
+  --n-card-selected-solid: #151515;
+  --n-card-hover-stroke: rgba(255, 255, 255, 0.17);
+  --n-card-hover-motion: 200ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --n-card-hover-motion: 0s;
+  }
+}

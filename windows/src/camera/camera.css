@@ -13,7 +13,12 @@
   overflow: hidden;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 16px;
-  background: #09090b;
+  background: var(--n-card-fill);
+  transition: background-color var(--n-card-hover-motion);
+}
+
+.cam-view:hover {
+  background-color: var(--n-card-hover);
 }
 .cam-view video {
   width: 100%;
@@ -90,8 +95,13 @@
   min-width: 0;
   border-radius: 12px;
   border: 1px solid rgba(255, 255, 255, 0.08);
-  background: #101012;
+  background: var(--n-card-fill);
   color: rgba(255, 255, 255, 0.6);
+  transition: background-color var(--n-card-hover-motion);
+}
+
+.cam-bar:hover {
+  background-color: var(--n-card-hover);
 }
 .cam-picker {
   flex: 1;

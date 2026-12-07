@@ -50,12 +50,16 @@
   padding: 11px;
   border-radius: 14px;
   border: 1px solid rgba(255, 255, 255, 0.07);
-  background: rgba(255, 255, 255, 0.055);
+  background: var(--n-card-fill);
   min-height: 0;
   overflow: hidden;
+  transition:
+    background-color var(--n-card-hover-motion),
+    border-color var(--n-card-hover-motion);
 }
 .cp-card:hover {
-  background: rgba(255, 255, 255, 0.075);
+  background: var(--n-card-hover);
+  border-color: var(--n-card-hover-stroke);
 }
 .cp-preview {
   width: 112px;

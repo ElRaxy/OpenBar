@@ -421,8 +421,13 @@
   display: grid;
   place-items: center;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--n-card-fill);
   color: rgba(255, 255, 255, 0.65);
+  transition: background-color var(--n-card-hover-motion);
+}
+
+.fl-tile:hover .fl-well {
+  background-color: var(--n-card-hover);
 }
 
 /* A real thumbnail sits 4 in; a generic icon 13 × 8 in. */
@@ -540,7 +545,7 @@
   max-width: 260px;
   padding: 6px 9px;
   border-radius: 8px;
-  background: rgba(30, 30, 32, 0.98);
+  background: var(--n-card-solid);
   border: 0.5px solid rgba(255, 255, 255, 0.14);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
   color: #fff;
