@@ -10,6 +10,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { Design } from "../../island/settings";
 import { inTauri } from "../bridge";
+import { designChanged } from "./native";
 import { followPointer } from "./pointer";
 import "./glass.css";
 
@@ -20,7 +21,10 @@ export function engineOf(userAgent: string): Engine {
 }
 
 export function applyDesign(design: Design, root: HTMLElement = document.documentElement): void {
-  if (root.dataset.design !== design) root.dataset.design = design;
+  if (root.dataset.design !== design) {
+    root.dataset.design = design;
+    designChanged();
+  }
   if (!root.dataset.engine) root.dataset.engine = engineOf(navigator.userAgent);
   if (design === "glass") {
     followPointer(root.ownerDocument);

@@ -9,6 +9,7 @@
 // before the island has grown into it (island.rs, `reshape`).
 
 import { bridge, type HitRect } from "../../shared/bridge";
+import { circlePath, setGlassShapes, type GlassShape } from "../../shared/glass/native";
 import { type Geometry, edgeHitShape } from "../geometry";
 import type { Size } from "../motion";
 import { surfaceOffset, type IslandEdge, type IslandPosition } from "../placement";
@@ -129,6 +130,8 @@ interface Circle {
 }
 
 let surface: Area | null = null;
+/** The island's outline as it is painted now, for the glass's backdrop. */
+let shell: GlassShape | null = null;
 let transitionOrigin: HitRect | null = null;
 let circles: Circle[] = [];
 /** How much of its size each button is drawn at now; 0 while it is not on screen. */
@@ -148,6 +151,10 @@ function flush() {
     ...circles.map((c) => c.reach),
   ];
   const drawn = [...(surface ? [surface.drawn] : []), ...shown];
+  setGlassShapes("island", [
+    ...(surface && shell ? [shell] : []),
+    ...shown.map((c) => ({ d: circlePath(c.width), x: c.x, y: c.y })),
+  ]);
   const key = JSON.stringify([rects, drawn]);
   if (key === published || sending) return;
   published = key;
@@ -163,6 +170,12 @@ function schedule() {
   if (queued) return;
   queued = true;
   queueMicrotask(flush);
+}
+
+/** The island's painted outline: its SVG path and where the path's origin is in the window. */
+export function setShell(next: GlassShape | null) {
+  shell = next;
+  schedule();
 }
 
 export function setSurface(area: Area, settled = true) {
@@ -187,6 +200,7 @@ export function setCircleScale(id: string, scale: number) {
 /** Nothing is drawn and nothing takes the pointer. */
 export function clearAreas() {
   surface = null;
+  shell = null;
   transitionOrigin = null;
   circles = [];
   scales.clear();

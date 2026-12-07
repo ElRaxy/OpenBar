@@ -5,17 +5,18 @@
 //!
 //! The page cannot see past its own window, so the desktop under the glass
 //! comes from the system compositor. On Windows that is Windows.UI.Composition's
-//! host backdrop: a visual under the transparent web view, clipped to each
-//! shape the page reports, that DWM fills with the blurred desktop behind the
-//! window. The page paints the tint, rim and highlights on top. The island
-//! stays in screenshots: DWM composes the backdrop like any window content.
+//! host backdrop: a visual under the transparent web view, which DWM fills with
+//! the blurred desktop behind the window, clipped to the exact outline the page
+//! paints (its SVG path, turned into a Direct2D geometry). Only the outlines the
+//! page paints as glass are sent, so nothing shows where the page draws nothing
+//! (the strip that keeps the pointer between the taskbar widget and its panel).
+//! The page paints the tint on top. The island stays in screenshots: DWM
+//! composes the backdrop like any window content.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
-
-use crate::island::Drawn;
 
 /// Settings › General › Design is Liquid Glass.
 static ON: AtomicBool = AtomicBool::new(false);
@@ -88,46 +89,158 @@ pub fn apply_prefs<R: Runtime>(app: &AppHandle<R>, before: Option<&Value>, value
     }
 }
 
-/// The shapes the island draws this frame, in its CSS pixels. Main thread only.
-pub fn island_drawn<R: Runtime>(window: &WebviewWindow<R>, shapes: &[Drawn]) {
+/// One outline the page paints as glass: an SVG path in its CSS pixels, drawn at `x`, `y`.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+pub struct GlassPath {
+    pub d: String,
+    pub x: f64,
+    pub y: f64,
+}
+
+/// The outlines the window paints as glass this frame, every one of them; an
+/// empty list takes the backdrop away. A synchronous command, so it runs on the
+/// main thread, where the compositor lives.
+#[tauri::command]
+pub fn glass_set_shapes<R: Runtime>(window: WebviewWindow<R>, shapes: Vec<GlassPath>) {
     if ON.load(Ordering::Relaxed) && native() {
-        platform::set_shapes(window, shapes);
+        platform::set_shapes(&window, &shapes);
     }
 }
 
-/// A shape in the window's physical pixels: where its backdrop goes and how it is rounded.
+/// A piece of an outline in the window's physical pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[cfg_attr(not(windows), allow(dead_code))]
-struct Plate {
-    x: f32,
-    y: f32,
-    width: f32,
-    height: f32,
-    radius: f32,
+enum Seg {
+    Move(f32, f32),
+    Line(f32, f32),
+    Cubic([f32; 6]),
+    Close,
 }
 
-/// The backdrop for one drawn shape. The compositor rounds all four corners
-/// alike, so a shape with square top corners (a notch against the screen's
-/// top edge) is lifted by its radius: the rounded corners it gains are above
-/// the window, where nothing shows.
-#[cfg_attr(not(windows), allow(dead_code))]
-fn plate(shape: &Drawn, scale: f64) -> Option<Plate> {
-    let r = shape.rect;
-    if !(r.width > 0.5 && r.height > 0.5) {
-        return None;
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Tok {
+    Cmd(char),
+    Num(f64),
+}
+
+fn tokens(d: &str) -> Option<Vec<Tok>> {
+    let b = d.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        let c = b[i] as char;
+        if c.is_whitespace() || c == ',' {
+            i += 1;
+        } else if c.is_ascii_alphabetic() && c != 'e' && c != 'E' {
+            out.push(Tok::Cmd(c));
+            i += 1;
+        } else {
+            let start = i;
+            i += 1;
+            while i < b.len() {
+                let ch = b[i] as char;
+                let exponent_sign = (ch == '-' || ch == '+') && matches!(b[i - 1], b'e' | b'E');
+                if ch.is_ascii_digit() || ch == '.' || ch == 'e' || ch == 'E' || exponent_sign {
+                    i += 1;
+                } else {
+                    break;
+                }
+            }
+            out.push(Tok::Num(d[start..i].parse().ok()?));
+        }
     }
-    let limit = (r.width / 2.0).min(r.height / 2.0);
-    let bottom = r.bottom_radius.clamp(0.0, limit);
-    let top = r.top_radius.clamp(0.0, limit);
-    let lift = if top + 0.5 < bottom { bottom } else { 0.0 };
-    let radius = if lift > 0.0 { bottom } else { top.max(bottom) };
-    Some(Plate {
-        x: (r.x * scale) as f32,
-        y: ((r.y - lift) * scale) as f32,
-        width: (r.width * scale) as f32,
-        height: ((r.height + lift) * scale) as f32,
-        radius: (radius * scale) as f32,
-    })
+    Some(out)
+}
+
+/// The commands the island's outlines are made of (geometry.ts): absolute M, L,
+/// C and Z, moved by `dx`, `dy` and scaled to physical pixels. None for
+/// anything else, so a path the parser does not know draws no glass rather
+/// than a wrong one.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn segments(d: &str, dx: f64, dy: f64, scale: f64) -> Option<Vec<Seg>> {
+    let at = |x: f64, y: f64| (((x + dx) * scale) as f32, ((y + dy) * scale) as f32);
+    let mut out = Vec::new();
+    let mut cmd = ' ';
+    let mut nums: Vec<f64> = Vec::new();
+    for tok in tokens(d)? {
+        match tok {
+            Tok::Cmd('Z') | Tok::Cmd('z') => {
+                if !nums.is_empty() {
+                    return None;
+                }
+                out.push(Seg::Close);
+                cmd = ' ';
+            }
+            Tok::Cmd(c @ ('M' | 'L' | 'C')) => {
+                if !nums.is_empty() {
+                    return None;
+                }
+                cmd = c;
+            }
+            Tok::Cmd(_) => return None,
+            Tok::Num(n) => {
+                if cmd == ' ' {
+                    return None;
+                }
+                nums.push(n);
+                let need = if cmd == 'C' { 6 } else { 2 };
+                if nums.len() == need {
+                    match cmd {
+                        'M' => {
+                            let (x, y) = at(nums[0], nums[1]);
+                            out.push(Seg::Move(x, y));
+                            // Pairs after a move are lines (SVG).
+                            cmd = 'L';
+                        }
+                        'L' => {
+                            let (x, y) = at(nums[0], nums[1]);
+                            out.push(Seg::Line(x, y));
+                        }
+                        _ => {
+                            let (a, b) = at(nums[0], nums[1]);
+                            let (c, e) = at(nums[2], nums[3]);
+                            let (f, g) = at(nums[4], nums[5]);
+                            out.push(Seg::Cubic([a, b, c, e, f, g]));
+                        }
+                    }
+                    nums.clear();
+                }
+            }
+        }
+    }
+    let starts = matches!(out.first(), Some(Seg::Move(..)));
+    (starts && nums.is_empty() && out.iter().all(Seg::is_finite)).then_some(out)
+}
+
+impl Seg {
+    fn is_finite(&self) -> bool {
+        match self {
+            Seg::Move(x, y) | Seg::Line(x, y) => x.is_finite() && y.is_finite(),
+            Seg::Cubic(p) => p.iter().all(|v| v.is_finite()),
+            Seg::Close => true,
+        }
+    }
+}
+
+/// The box around every point of an outline (control points included), whole pixels.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn bounds(segs: &[Seg]) -> Option<(f32, f32, f32, f32)> {
+    let mut points = segs.iter().flat_map(|s| match *s {
+        Seg::Move(x, y) | Seg::Line(x, y) => vec![(x, y)],
+        Seg::Cubic(p) => vec![(p[0], p[1]), (p[2], p[3]), (p[4], p[5])],
+        Seg::Close => vec![],
+    });
+    let first = points.next()?;
+    let (mut l, mut t, mut r, mut b) = (first.0, first.1, first.0, first.1);
+    for (x, y) in points {
+        l = l.min(x);
+        t = t.min(y);
+        r = r.max(x);
+        b = b.max(y);
+    }
+    let (l, t) = (l.floor(), t.floor());
+    let (w, h) = (r.ceil() - l, b.ceil() - t);
+    (w >= 1.0 && h >= 1.0).then_some((l, t, w, h))
 }
 
 #[cfg(windows)]
@@ -136,29 +249,40 @@ mod platform {
     use std::collections::HashMap;
 
     use tauri::{Runtime, WebviewWindow};
+    use windows::Graphics::IGeometrySource2D;
     use windows::System::{DispatcherQueue, DispatcherQueueController};
     use windows::UI::Composition::Desktop::DesktopWindowTarget;
     use windows::UI::Composition::{
-        CompositionBackdropBrush, CompositionRoundedRectangleGeometry, Compositor, ContainerVisual,
-        SpriteVisual,
+        CompositionBackdropBrush, CompositionPath, CompositionPathGeometry, Compositor,
+        ContainerVisual, SpriteVisual,
     };
     use windows::UI::ViewManagement::UISettings;
-    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Foundation::{E_NOTIMPL, HWND};
+    use windows::Win32::Graphics::Direct2D::Common::{
+        D2D1_BEZIER_SEGMENT, D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED,
+        D2D1_FIGURE_END_OPEN, D2D1_FILL_MODE_WINDING,
+    };
+    use windows::Win32::Graphics::Direct2D::{
+        D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1CreateFactory, ID2D1Factory, ID2D1Geometry,
+        ID2D1PathGeometry,
+    };
     use windows::Win32::Graphics::Dwm::{DWMWINDOWATTRIBUTE, DwmSetWindowAttribute};
     use windows::Win32::Graphics::Dxgi::{
         CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIFactory1,
     };
-    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_REMOTESESSION};
     use windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop;
+    use windows::Win32::System::WinRT::Graphics::Direct2D::{
+        IGeometrySource2DInterop, IGeometrySource2DInterop_Impl,
+    };
     use windows::Win32::System::WinRT::{
         CreateDispatcherQueueController, DQTAT_COM_NONE, DQTYPE_THREAD_CURRENT,
         DispatcherQueueOptions,
     };
-    use windows::core::{BOOL, Interface, Result};
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_REMOTESESSION};
+    use windows::core::{BOOL, Interface, Ref, Result, implement};
     use windows_numerics::{Vector2, Vector3};
 
-    use super::{Plate, plate};
-    use crate::island::Drawn;
+    use super::{GlassPath, Seg, bounds, segments};
 
     /// (remote session, transparency effects on, a GPU that draws them).
     pub fn conditions() -> (bool, bool, bool) {
@@ -193,13 +317,30 @@ mod platform {
     /// Lets a desktop (non-UWP) window use host backdrop brushes. Windows 11.
     const DWMWA_USE_HOSTBACKDROPBRUSH: DWMWINDOWATTRIBUTE = DWMWINDOWATTRIBUTE(17);
 
+    /// A Direct2D outline handed to the compositor as a `CompositionPath`.
+    #[implement(IGeometrySource2D, IGeometrySource2DInterop)]
+    struct Outline(ID2D1Geometry);
+
+    impl windows::Graphics::IGeometrySource2D_Impl for Outline_Impl {}
+
+    impl IGeometrySource2DInterop_Impl for Outline_Impl {
+        fn GetGeometry(&self) -> Result<ID2D1Geometry> {
+            Ok(self.0.clone())
+        }
+
+        fn TryGetGeometryUsingFactory(&self, _factory: Ref<ID2D1Factory>) -> Result<ID2D1Geometry> {
+            Err(E_NOTIMPL.into())
+        }
+    }
+
     struct Glass {
         /// Kept alive: the compositor needs a dispatcher queue on its thread.
         _queue: Option<DispatcherQueueController>,
         compositor: Compositor,
         brush: CompositionBackdropBrush,
+        d2d: ID2D1Factory,
         windows: HashMap<isize, Surface>,
-        /// Composition failed once; the page falls back to its own tint.
+        /// Composition failed once; the page's own tint is all there is.
         broken: bool,
     }
 
@@ -207,12 +348,13 @@ mod platform {
         _target: DesktopWindowTarget,
         root: ContainerVisual,
         shapes: Vec<Shape>,
-        last: Vec<Plate>,
+        last: Vec<GlassPath>,
+        last_scale: f64,
     }
 
     struct Shape {
         visual: SpriteVisual,
-        geometry: CompositionRoundedRectangleGeometry,
+        geometry: CompositionPathGeometry,
     }
 
     thread_local! {
@@ -233,10 +375,12 @@ mod platform {
         };
         let compositor = Compositor::new()?;
         let brush = compositor.CreateHostBackdropBrush()?;
+        let d2d = unsafe { D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)? };
         Ok(Glass {
             _queue: queue,
             compositor,
             brush,
+            d2d,
             windows: HashMap::new(),
             broken: false,
         })
@@ -263,37 +407,73 @@ mod platform {
             root,
             shapes: Vec::new(),
             last: Vec::new(),
+            last_scale: 0.0,
         })
     }
 
     fn shape(compositor: &Compositor, brush: &CompositionBackdropBrush) -> Result<Shape> {
         let visual = compositor.CreateSpriteVisual()?;
         visual.SetBrush(brush)?;
-        let geometry = compositor.CreateRoundedRectangleGeometry()?;
+        let geometry = compositor.CreatePathGeometry()?;
         visual.SetClip(&compositor.CreateGeometricClipWithGeometry(&geometry)?)?;
         Ok(Shape { visual, geometry })
     }
 
-    fn place(shape: &Shape, p: &Plate) -> Result<()> {
-        shape.visual.SetOffset(Vector3 {
-            X: p.x,
-            Y: p.y,
-            Z: 0.0,
-        })?;
-        let size = Vector2 {
-            X: p.width,
-            Y: p.height,
+    /// The outline as a Direct2D path, relative to its box's corner at `ox`, `oy`.
+    fn outline(d2d: &ID2D1Factory, segs: &[Seg], ox: f32, oy: f32) -> Result<ID2D1PathGeometry> {
+        let v = |x: f32, y: f32| Vector2 {
+            X: x - ox,
+            Y: y - oy,
         };
-        shape.visual.SetSize(size)?;
-        shape.geometry.SetSize(size)?;
-        shape.geometry.SetCornerRadius(Vector2 {
-            X: p.radius,
-            Y: p.radius,
-        })?;
-        Ok(())
+        let geometry = unsafe { d2d.CreatePathGeometry()? };
+        let sink = unsafe { geometry.Open()? };
+        let mut open = false;
+        unsafe {
+            sink.SetFillMode(D2D1_FILL_MODE_WINDING);
+            for seg in segs {
+                match *seg {
+                    Seg::Move(x, y) => {
+                        if open {
+                            sink.EndFigure(D2D1_FIGURE_END_OPEN);
+                        }
+                        sink.BeginFigure(v(x, y), D2D1_FIGURE_BEGIN_FILLED);
+                        open = true;
+                    }
+                    Seg::Line(x, y) if open => sink.AddLine(v(x, y)),
+                    Seg::Cubic(p) if open => sink.AddBezier(&D2D1_BEZIER_SEGMENT {
+                        point1: v(p[0], p[1]),
+                        point2: v(p[2], p[3]),
+                        point3: v(p[4], p[5]),
+                    }),
+                    Seg::Close if open => {
+                        sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                        open = false;
+                    }
+                    _ => {}
+                }
+            }
+            if open {
+                sink.EndFigure(D2D1_FIGURE_END_OPEN);
+            }
+            sink.Close()?;
+        }
+        Ok(geometry)
     }
 
-    fn update(glass: &mut Glass, hwnd: HWND, plates: &[Plate]) -> Result<()> {
+    fn place(d2d: &ID2D1Factory, shape: &Shape, segs: &[Seg]) -> Result<bool> {
+        let Some((l, t, w, h)) = bounds(segs) else {
+            return Ok(false);
+        };
+        let geometry: ID2D1Geometry = outline(d2d, segs, l, t)?.cast()?;
+        let source: IGeometrySource2D = Outline(geometry).into();
+        shape.geometry.SetPath(&CompositionPath::Create(&source)?)?;
+        // The visual covers only the outline's box: DWM blurs what the visual covers.
+        shape.visual.SetOffset(Vector3 { X: l, Y: t, Z: 0.0 })?;
+        shape.visual.SetSize(Vector2 { X: w, Y: h })?;
+        Ok(true)
+    }
+
+    fn update(glass: &mut Glass, hwnd: HWND, shapes: &[GlassPath], scale: f64) -> Result<()> {
         let key = hwnd.0 as isize;
         if !glass.windows.contains_key(&key) {
             let s = surface(&glass.compositor, hwnd)?;
@@ -302,36 +482,39 @@ mod platform {
         let Glass {
             compositor,
             brush,
+            d2d,
             windows,
             ..
         } = glass;
         let surface = windows.get_mut(&key).expect("inserted above");
-        if surface.last == plates {
+        if surface.last == shapes && surface.last_scale == scale {
             return Ok(());
         }
-        while surface.shapes.len() < plates.len() {
+        let outlines: Vec<Vec<Seg>> = shapes
+            .iter()
+            .filter_map(|s| segments(&s.d, s.x, s.y, scale))
+            .collect();
+        while surface.shapes.len() < outlines.len() {
             let s = shape(compositor, brush)?;
             surface.root.Children()?.InsertAtTop(&s.visual)?;
             surface.shapes.push(s);
         }
         for (i, s) in surface.shapes.iter().enumerate() {
-            match plates.get(i) {
-                Some(p) => {
-                    place(s, p)?;
-                    s.visual.SetIsVisible(true)?;
-                }
-                None => s.visual.SetIsVisible(false)?,
-            }
+            let shown = match outlines.get(i) {
+                Some(segs) => place(d2d, s, segs)?,
+                None => false,
+            };
+            s.visual.SetIsVisible(shown)?;
         }
-        surface.last = plates.to_vec();
+        surface.last = shapes.to_vec();
+        surface.last_scale = scale;
         Ok(())
     }
 
-    pub fn set_shapes<R: Runtime>(window: &WebviewWindow<R>, shapes: &[Drawn]) {
+    pub fn set_shapes<R: Runtime>(window: &WebviewWindow<R>, shapes: &[GlassPath]) {
         let Ok(handle) = window.hwnd() else { return };
         let hwnd = HWND(handle.0 as _);
         let scale = window.scale_factor().unwrap_or(1.0);
-        let plates: Vec<Plate> = shapes.iter().filter_map(|s| plate(s, scale)).collect();
         GLASS.with_borrow_mut(|glass| {
             if glass.is_none() {
                 match start() {
@@ -346,7 +529,7 @@ mod platform {
             if g.broken {
                 return;
             }
-            if let Err(e) = update(g, hwnd, &plates) {
+            if let Err(e) = update(g, hwnd, shapes, scale) {
                 eprintln!("glass: backdrop failed: {e}");
                 g.broken = true;
                 g.windows.remove(&(hwnd.0 as isize));
@@ -368,7 +551,7 @@ mod platform {
 
 #[cfg(not(windows))]
 mod platform {
-    use crate::island::Drawn;
+    use super::GlassPath;
     use tauri::{Runtime, WebviewWindow};
 
     /// Linux asks its compositor for blur in its own module; until then the page paints the plate.
@@ -376,8 +559,7 @@ mod platform {
         (false, true, false)
     }
 
-
-    pub fn set_shapes<R: Runtime>(_window: &WebviewWindow<R>, _shapes: &[Drawn]) {}
+    pub fn set_shapes<R: Runtime>(_window: &WebviewWindow<R>, _shapes: &[GlassPath]) {}
 
     pub fn clear<R: Runtime>(_window: &WebviewWindow<R>) {}
 }
@@ -385,18 +567,6 @@ mod platform {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::island::HitRect;
-
-    fn drawn(x: f64, y: f64, w: f64, h: f64, top: f64, bottom: f64) -> Drawn {
-        Drawn::from(HitRect {
-            x,
-            y,
-            width: w,
-            height: h,
-            top_radius: top,
-            bottom_radius: bottom,
-        })
-    }
 
     #[test]
     fn the_desktop_shows_through_only_with_a_gpu_effects_and_a_local_session() {
@@ -404,43 +574,61 @@ mod tests {
         assert_eq!(backdrop_for(true, true, true), Backdrop::None);
         assert_eq!(backdrop_for(false, false, true), Backdrop::None);
         assert_eq!(backdrop_for(false, true, false), Backdrop::None);
-        assert_eq!(serde_json::to_string(&Backdrop::Native).unwrap(), "\"native\"");
-    }
-
-    #[test]
-    fn design_reads_the_island_pref() {
-        assert!(wants_glass(&serde_json::json!({"island": {"design": "glass"}})));
-        assert!(!wants_glass(&serde_json::json!({"island": {"design": "classic"}})));
-        assert!(!wants_glass(&serde_json::json!({})));
-    }
-
-    #[test]
-    fn a_capsule_keeps_its_place_and_radius_in_physical_pixels() {
-        let p = plate(&drawn(100.0, 8.0, 200.0, 36.0, 18.0, 18.0), 1.5).unwrap();
         assert_eq!(
-            p,
-            Plate {
-                x: 150.0,
-                y: 12.0,
-                width: 300.0,
-                height: 54.0,
-                radius: 27.0
-            }
+            serde_json::to_string(&Backdrop::Native).unwrap(),
+            "\"native\""
         );
     }
 
     #[test]
-    fn a_notch_is_lifted_so_its_top_corners_stay_square_on_screen() {
-        let p = plate(&drawn(10.0, 0.0, 400.0, 200.0, 0.0, 28.0), 1.0).unwrap();
-        assert_eq!(p.y, -28.0);
-        assert_eq!(p.height, 228.0);
-        assert_eq!(p.radius, 28.0);
+    fn design_reads_the_island_pref() {
+        assert!(wants_glass(
+            &serde_json::json!({"island": {"design": "glass"}})
+        ));
+        assert!(!wants_glass(
+            &serde_json::json!({"island": {"design": "classic"}})
+        ));
+        assert!(!wants_glass(&serde_json::json!({})));
     }
 
     #[test]
-    fn radii_never_pass_half_the_shape_and_empty_shapes_draw_nothing() {
-        let p = plate(&drawn(0.0, 0.0, 40.0, 40.0, 30.0, 30.0), 1.0).unwrap();
-        assert_eq!(p.radius, 20.0);
-        assert!(plate(&drawn(0.0, 0.0, 0.0, 40.0, 0.0, 0.0), 1.0).is_none());
+    fn an_outline_is_moved_to_its_place_and_scaled_to_physical_pixels() {
+        let segs = segments("M0 0 L10 0 C10 5 5 10 0 10 Z", 100.0, 8.0, 1.5).unwrap();
+        assert_eq!(
+            segs,
+            vec![
+                Seg::Move(150.0, 12.0),
+                Seg::Line(165.0, 12.0),
+                Seg::Cubic([165.0, 19.5, 157.5, 27.0, 150.0, 27.0]),
+                Seg::Close,
+            ]
+        );
+        assert_eq!(bounds(&segs), Some((150.0, 12.0, 15.0, 15.0)));
+    }
+
+    #[test]
+    fn numbers_keep_their_signs_and_exponents() {
+        let segs = segments("M-1.5 2e-3 L3E1 -4", 0.0, 0.0, 1.0).unwrap();
+        assert_eq!(segs, vec![Seg::Move(-1.5, 0.002), Seg::Line(30.0, -4.0)]);
+    }
+
+    #[test]
+    fn the_islands_real_outline_parses() {
+        // A side-edge capsule as edgePath turns it (geometry.ts), with its curves.
+        let d = "M35.08 23.5852 L35.08 115.46480000000003 C35.08 124.59958976500002 27.674789765 132.00480000000002 18.54 132.00480000000002 L18.54 132.00480000000002 C9.405210234999998 132.00480000000002 2 124.599589 2 115.4648 L2 23.5852 C2 14.45 9.4 7.04 18.54 7.04 C27.67 7.04 35.08 14.45 35.08 23.5852 Z";
+        let segs = segments(d, 0.0, 0.0, 1.0).unwrap();
+        assert_eq!(segs.len(), 9);
+        assert_eq!(segs.last(), Some(&Seg::Close));
+    }
+
+    #[test]
+    fn paths_the_parser_does_not_know_draw_nothing() {
+        assert_eq!(segments("m0 0 l10 10", 0.0, 0.0, 1.0), None);
+        assert_eq!(segments("M0 0 A5 5 0 0 1 10 10", 0.0, 0.0, 1.0), None);
+        assert_eq!(segments("L10 10", 0.0, 0.0, 1.0), None);
+        assert_eq!(segments("M0 0 L10", 0.0, 0.0, 1.0), None);
+        assert_eq!(segments("M0 0 L10 Z", 0.0, 0.0, 1.0), None);
+        assert_eq!(segments("", 0.0, 0.0, 1.0), None);
+        assert_eq!(bounds(&[Seg::Move(1.0, 1.0)]), None);
     }
 }

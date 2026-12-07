@@ -37,6 +37,7 @@ import { useBattery } from "../island/battery";
 import { batteryWarning } from "../island/lowBattery";
 import { clearAreas } from "../island/surface/hits";
 import { pageStyles } from "../island/MirrorSource";
+import { roundedRectPath, setGlassShapes } from "../shared/glass/native";
 import { placeWidget, probeTaskbar, TASKBAR_MIN_ROOM, unsupportedLayout, type TaskbarLayout } from "./probe";
 import { taskbarShows } from "./shows";
 import { ProviderMark } from "../sessions/glyphs";
@@ -69,6 +70,9 @@ const STACK_STEP = 15;
 const PICKER_TOP = 8;
 /** The chooser strip's thickness in the panel, the Mac's compact strip. */
 const PICKER_STRIP = 32;
+
+/** The empty Sessions page: its glyph, the message and two lines of help, with room around them. */
+const EMPTY_SESSIONS_HEIGHT = 200;
 
 export function TaskbarMode({
   contextMenu,
@@ -319,15 +323,23 @@ export function TaskbarMode({
     sessionGrouping === "none"
       ? 0
       : new Set(sessions.sessions.map((s) => (sessionGrouping === "agent" ? s.provider : s.project))).size;
+  // An empty list shows its glyph and two lines of help, which the height of a short list would cut.
   const compactSessionList =
-    state.selected === "sessions" && !focusedSession && !composingSession && !awaySession && waiting === 0;
+    state.selected === "sessions" &&
+    sessions.sessions.length > 0 &&
+    !focusedSession &&
+    !composingSession &&
+    !awaySession &&
+    waiting === 0;
   const listHeight = Math.min(264, Math.max(82, sessions.sessions.length * 52 + groupCount * 30 + 10));
   const galleryRows = Math.min(3, Math.max(1, Math.ceil(modulesOf(state).length / galleryColumns(panelWidth - 56))));
   const contentHeight = state.showingSections
     ? galleryRows * 100 + (galleryRows - 1) * 10
     : compactSessionList
       ? listHeight
-      : (state.pageContent[state.selected] ?? (state.selected === "sessions" ? 300 : 220));
+      : state.selected === "sessions" && sessions.sessions.length === 0
+        ? EMPTY_SESSIONS_HEIGHT
+        : (state.pageContent[state.selected] ?? (state.selected === "sessions" ? 300 : 220));
   const header = headerMetrics(geometry, true);
   const panelHeight = Math.min(
     displayPicker
@@ -419,6 +431,9 @@ export function TaskbarMode({
     };
   }, []);
 
+  // Leaving taskbar mode takes the panel's glass with it.
+  useEffect(() => () => setGlassShapes("taskbar", []), []);
+
   useLayoutEffect(() => {
     let gap: (typeof rects)[number] | null = null;
     const rects = visible ? [{ x: left, y: top, width, height, topRadius: 8, bottomRadius: 8 }] : [];
@@ -462,6 +477,11 @@ export function TaskbarMode({
     // but is not drawn.
     const drawn = (list: typeof rects) => (linux ? list.filter((rect) => rect !== gap) : list);
     void bridge.setHitRects(rects, drawn(rects));
+    // The glass shows the desktop through the panel only, never through the gap or the widget.
+    setGlassShapes(
+      "taskbar",
+      panelVisible ? [{ d: roundedRectPath(panelWidth, panelHeight, 24), x: panelLeft, y: panelTop }] : [],
+    );
     if (rects.length < 4) return;
     const settledRects = [rects[0]!, rects[1]!, rects[3]!];
     const settled = window.setTimeout(() => void bridge.setHitRects(settledRects, drawn(settledRects)), 220);

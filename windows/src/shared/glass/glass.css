@@ -22,10 +22,12 @@
   --lg-fill: rgba(255, 255, 255, 0.06);
   --lg-fill-hover: rgba(255, 255, 255, 0.1);
   --lg-fill-press: rgba(255, 255, 255, 0.14);
-  --lg-rim-catch: rgba(255, 255, 255, 0.5);
-  --lg-rim-side: rgba(255, 255, 255, 0.1);
+  /* The edge of a pane: a hairline a little lighter where the light falls,
+     never an outline drawn around it. */
+  --lg-rim-catch: rgba(255, 255, 255, 0.16);
+  --lg-rim-side: rgba(255, 255, 255, 0.07);
   --lg-rim-low: rgba(255, 255, 255, 0.045);
-  --lg-rim-back: rgba(255, 255, 255, 0.3);
+  --lg-rim-back: rgba(255, 255, 255, 0.1);
   --lg-active: #fff;
   --lg-on-active: #0b0b0c;
   --lg-bloom: rgba(255, 255, 255, 0.2);
@@ -148,10 +150,10 @@
 
 :root[data-design="glass"] .n-tile.is-highlighted {
   --lg-pane: var(--lg-fill-hover);
-  --lg-rim-side: rgba(255, 255, 255, 0.32);
-  --lg-rim-low: rgba(255, 255, 255, 0.2);
-  --lg-rim-catch: rgba(255, 255, 255, 0.85);
-  --lg-rim-back: rgba(255, 255, 255, 0.6);
+  --lg-rim-catch: rgba(255, 255, 255, 0.3);
+  --lg-rim-side: rgba(255, 255, 255, 0.14);
+  --lg-rim-low: rgba(255, 255, 255, 0.1);
+  --lg-rim-back: rgba(255, 255, 255, 0.2);
 }
 
 :root[data-design="glass"] .n-tile-check {
@@ -181,8 +183,9 @@
 }
 
 :root[data-design="glass"] .n-bubble.is-selected {
-  --lg-rim-catch: rgba(255, 255, 255, 0.85);
-  --lg-rim-back: rgba(255, 255, 255, 0.6);
+  --lg-pane: var(--lg-fill-hover);
+  --lg-rim-catch: rgba(255, 255, 255, 0.3);
+  --lg-rim-back: rgba(255, 255, 255, 0.2);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -350,4 +353,11 @@
   :root[data-design="glass"] .u-menu {
     animation: none;
   }
+}
+
+/* ── Taskbar mode: the panel over the taskbar is the island's glass ── */
+
+:root[data-design="glass"] .tb-panel {
+  background: var(--lg-shell);
+  box-shadow: 0 16px 46px rgba(0, 0, 0, 0.35);
 }

@@ -14,12 +14,13 @@ use gtk::gdk::{Screen, WindowTypeHint};
 use gtk::glib::Propagation;
 use gtk::prelude::{Cast, GtkWindowExt, WidgetExt};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use serde::Deserialize;
 use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow};
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{AtomEnum, ClientMessageEvent, ConnectionExt, EventMask, KeyButMask};
 use x11rb::rust_connection::RustConnection;
 
-use super::{DisplayChoice, Drawn, Ears, HitRect, IslandState, LABEL, Mirror, MirrorFrame};
+use super::{DisplayChoice, HitRect, IslandState, LABEL, Mirror, MirrorFrame};
 use crate::linux::layer;
 
 static DISPLAY_CHANGES: AtomicU32 = AtomicU32::new(0);
@@ -308,6 +309,30 @@ pub fn style<R: Runtime>(window: &WebviewWindow<R>) {
         native.set_focus_on_map(false);
         native.shape_combine_region(Some(&gtk::cairo::Region::create()));
     });
+}
+
+/// How a notch flares out of the top corners of its rect: `width` out at the very
+/// top, narrowing to nothing `rise` below it (the ears `notchPath` draws).
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+pub struct Ears {
+    pub width: f64,
+    pub rise: f64,
+}
+
+/// A shape the page draws: its rect with the rounded corners, and the ears a notch has.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Drawn {
+    #[serde(flatten)]
+    pub rect: HitRect,
+    #[serde(default)]
+    pub ears: Option<Ears>,
+}
+
+impl From<HitRect> for Drawn {
+    fn from(rect: HitRect) -> Drawn {
+        Drawn { rect, ears: None }
+    }
 }
 
 /// How far a corner of radius `r` is cut in, `depth` from its centre line.

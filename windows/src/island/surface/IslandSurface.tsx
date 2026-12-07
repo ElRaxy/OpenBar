@@ -14,7 +14,7 @@ import { useIsland, visibleActivity } from "../store";
 import { type Geometry, edgePath } from "../geometry";
 import { MotionTimeline, type Size } from "../motion";
 import { DrawnOffset, DrawnSize } from "./DrawnSize";
-import { setSurface, surfaceArea, Trailing } from "./hits";
+import { setShell, setSurface, surfaceArea, Trailing } from "./hits";
 import { surfaceOffset, type IslandEdge, type IslandPosition } from "../placement";
 
 const now = () => performance.now() / 1000;
@@ -108,6 +108,9 @@ export function IslandSurface(props: {
       const held = settled ? size : trailing.current.push(size, now() * 1000);
       if (settled) trailing.current.reset();
       const bounds = frame.getBoundingClientRect();
+      // The glass's backdrop follows the outline as far as the screen has drawn it.
+      const at = offsetOf(held);
+      setShell({ d: shifted(shape, held, at.x, at.y, edge), x: bounds.left, y: bounds.top });
       setSurface(
         surfaceArea(shape, target, size, held, bounds.left, bounds.top, props.edge, props.position, offsetOf),
         settled,
@@ -193,9 +196,6 @@ export function IslandSurface(props: {
           stroke="#000"
           strokeWidth={2}
         />
-        {glass ? (
-          <GlassRim id={clipId} d={d} size={contentSize} attached={shape.silhouette === "notch" && edge === "top"} />
-        ) : null}
         {/* Settings › Layout › Show outline: keep the contour subdued against black. */}
         {outline ? (
           <path
@@ -213,40 +213,5 @@ export function IslandSurface(props: {
         </DrawnOffset.Provider>
       </div>
     </div>
-  );
-}
-
-/**
- * The glass's edge: light from the top left catches the rim there and again at
- * the bottom right, a soft bevel just inside it, and nothing along an edge the
- * island hangs from (the top of the screen).
- */
-function GlassRim(props: { id: string; d: string; size: Size; attached: boolean }) {
-  const { id, d, size } = props;
-  return (
-    <g className="island-rim" clipPath={`url(#${id})`} mask={props.attached ? `url(#${id}-hang)` : undefined}>
-      <defs>
-        <linearGradient id={`${id}-rim`} gradientUnits="userSpaceOnUse" x1={0} y1={0} x2={size.width} y2={size.height}>
-          <stop offset="0" stopColor="#fff" stopOpacity={0.55} />
-          <stop offset="0.28" stopColor="#fff" stopOpacity={0.14} />
-          <stop offset="0.62" stopColor="#fff" stopOpacity={0.06} />
-          <stop offset="1" stopColor="#fff" stopOpacity={0.34} />
-        </linearGradient>
-        <filter id={`${id}-soft`} x="-10%" y="-10%" width="120%" height="120%">
-          <feGaussianBlur stdDeviation="2.4" />
-        </filter>
-        {props.attached ? (
-          <mask id={`${id}-hang`} maskUnits="userSpaceOnUse" x={0} y={0} width={size.width} height={size.height}>
-            <linearGradient id={`${id}-hang-fade`} x1={0} y1={0} x2={0} y2={1}>
-              <stop offset="0" stopColor="#fff" stopOpacity={0} />
-              <stop offset={Math.min(0.5, 18 / Math.max(1, size.height))} stopColor="#fff" stopOpacity={1} />
-            </linearGradient>
-            <rect width={size.width} height={size.height} fill={`url(#${id}-hang-fade)`} />
-          </mask>
-        ) : null}
-      </defs>
-      <path d={d} fill="none" stroke={`url(#${id}-rim)`} strokeWidth={6} opacity={0.35} filter={`url(#${id}-soft)`} />
-      <path d={d} fill="none" stroke={`url(#${id}-rim)`} strokeWidth={2.2} />
-    </g>
   );
 }
