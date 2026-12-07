@@ -427,7 +427,6 @@
   "windows.settings.content.comingSoon": "Цей розділ переходить до Windows. Його параметри приходять разом із ним.",
   "windows.settings.content.comingSoonLinux": "Цей розділ приходить у Linux. Його параметри приходять разом із ним.",
   "windows.settings.content.showPlayingMusicCaption": "Пісня охоплює закритий острів із його обкладинкою та рухомими смужками.",
-  "windows.settings.content.showSectionTileLabels": "Показувати назви розділів і клавіатурні скорочення",
   "windows.settings.content.lyricsOnlineCaption": "Поки тексти відкриті, надішліть назву пісні, виконавця, альбом та тривалість на lrclib.net. Імпортовані тексти залишаються на цьому ПК.",
   "windows.settings.content.hideTimerCountdownCaption": "Запущений таймер залишається поза закритим островом. Завершений все ще показується.",
   "windows.settings.content.timerSoundCaption": "Дзвінок кожні 2 секунди протягом максимум 5 хвилин, поки ви не скинете таймер.",

@@ -427,7 +427,6 @@
   "windows.settings.content.comingSoon": "Táto sekcia prichádza na Windows. Jej možnosti prichádzajú s ňou.",
   "windows.settings.content.comingSoonLinux": "Táto sekcia prichádza na Linux. Jej možnosti prichádzajú s ňou.",
   "windows.settings.content.showPlayingMusicCaption": "Pieseň vezme zatvorený ostrov, s jeho krytom a pohyblivými lištami.",
-  "windows.settings.content.showSectionTileLabels": "Zobraziť názvy sekcií a klávesové skratky",
   "windows.settings.content.lyricsOnlineCaption": "Kým sú texty otvorené, pošlite názov skladby, interpreta, album a trvanie na lrclib.net. Importované texty zostávajú na tomto počítači.",
   "windows.settings.content.hideTimerCountdownCaption": "Bežiaci časovač zostáva mimo zatvoreného ostrova. Dokončený sa stále zobrazuje.",
   "windows.settings.content.timerSoundCaption": "Zvuková signalizácia každé 2 sekundy, až do 5 minút, kým nezrušíte časovač.",

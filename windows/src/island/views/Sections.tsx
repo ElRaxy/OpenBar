@@ -8,7 +8,7 @@
 import { useLocale, t } from "../../i18n";
 
 import { Check } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { moduleInfo, type ModuleId } from "../modules";
 import { galleryColumns, modulesOf, useIsland } from "../store";
 
@@ -34,7 +34,6 @@ export function SectionsGallery(props: { width: number; height: number; large?: 
   const [row, setRow] = useState(0);
   const [highlight, setHighlight] = useState(0);
   const pages = Math.max(1, rows - visibleRows + 1);
-  const viewport = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setHighlight(0);
@@ -42,10 +41,6 @@ export function SectionsGallery(props: { width: number; height: number; large?: 
   }, [query]);
 
   useEffect(() => setRow((current) => Math.min(current, pages - 1)), [pages]);
-
-  useLayoutEffect(() => {
-    viewport.current?.scrollTo({ top: row * (rowHeight + gap) });
-  }, [row, rowHeight, gap]);
 
   // Arrows move the highlight in grid order, Return opens it (spec §2.6).
   useEffect(() => {
@@ -81,7 +76,6 @@ export function SectionsGallery(props: { width: number; height: number; large?: 
   return (
     <div className="n-gallery" onWheel={onWheel}>
       <div
-        ref={viewport}
         className="n-gallery-viewport"
         style={{ height: Math.min(props.height, Math.max(0, Math.min(rows, visibleRows) * (rowHeight + gap) - gap)) }}
       >
@@ -91,6 +85,7 @@ export function SectionsGallery(props: { width: number; height: number; large?: 
             gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
             gridAutoRows: rowHeight,
             gap,
+            transform: `translateY(${-row * (rowHeight + gap)}px)`,
           }}
         >
           {shown.map((id, index) => (
@@ -100,7 +95,6 @@ export function SectionsGallery(props: { width: number; height: number; large?: 
               current={id === selected}
               highlighted={index === highlight}
               onSelect={select}
-              showLabels={settings.showSectionTileLabels}
               large={props.large}
             />
           ))}
@@ -128,35 +122,23 @@ function Tile(props: {
   current: boolean;
   highlighted: boolean;
   onSelect: (id: ModuleId) => void;
-  showLabels: boolean;
   large?: boolean;
 }) {
   useLocale();
   const info = moduleInfo(props.id);
   const Icon = info.icon;
-  const name = t(`module.${props.id}`);
-  const shortcut = info.shortcutKey.toUpperCase();
-  const iconSize = (props.large ? 28 : 22) + (props.showLabels ? 0 : 6);
   return (
     <button
       type="button"
       className={`n-tile${props.highlighted ? " is-highlighted" : ""}`}
-      aria-label={name}
-      aria-keyshortcuts={`Control+Alt+${shortcut}`}
       onClick={() => props.onSelect(props.id)}
     >
-      <span className="n-tile-face">
-        {props.current ? <Check className="n-tile-check" size={10} strokeWidth={3} /> : null}
-        <Icon className="n-tile-icon" size={iconSize} strokeWidth={1.85} aria-hidden />
-        {props.showLabels && (
-          <>
-            <span className="n-tile-title">{name}</span>
-            <span className="n-tile-shortcut">
-              {t("windows.island.ctrlAlt")}
-              {shortcut}
-            </span>
-          </>
-        )}
+      {props.current ? <Check className="n-tile-check" size={10} strokeWidth={3} /> : null}
+      <Icon size={props.large ? 28 : 22} strokeWidth={1.75} style={{ color: info.tint ?? "rgba(255,255,255,0.85)" }} />
+      <span className="n-tile-title">{t(`module.${props.id}`)}</span>
+      <span className="n-tile-shortcut">
+        {t("windows.island.ctrlAlt")}
+        {info.shortcutKey.toUpperCase()}
       </span>
     </button>
   );

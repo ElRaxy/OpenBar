@@ -471,9 +471,6 @@ export const T = {
     get sections() {
       return t("notchEditor.sections");
     },
-    get showSectionTileLabels() {
-      return t("windows.settings.content.showSectionTileLabels");
-    },
     get show() {
       return t("notchWatch.inIsland");
     },

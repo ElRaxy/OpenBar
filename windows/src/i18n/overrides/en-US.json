@@ -426,7 +426,6 @@
   "windows.settings.content.comingSoon": "This section is coming to Windows. Its options arrive with it.",
   "windows.settings.content.comingSoonLinux": "This section is coming to Linux. Its options arrive with it.",
   "windows.settings.content.showPlayingMusicCaption": "The song takes the closed island, with its cover and moving bars.",
-  "windows.settings.content.showSectionTileLabels": "Show section names and shortcuts",
   "windows.settings.content.lyricsOnlineCaption": "While lyrics are open, send the song title, artist, album and duration to lrclib.net. Imported lyrics stay on this PC.",
   "windows.settings.content.hideTimerCountdownCaption": "A running timer stays off the closed island. A finished one still shows.",
   "windows.settings.content.timerSoundCaption": "A chime every 2 seconds, for up to 5 minutes, until you dismiss the timer.",

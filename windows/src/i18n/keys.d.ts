@@ -4450,7 +4450,6 @@ export type CatalogKey =
   | "windows.settings.content.shelfCloseAfterDropCaption"
   | "windows.settings.content.shortcutCaption"
   | "windows.settings.content.showPlayingMusicCaption"
-  | "windows.settings.content.showSectionTileLabels"
   | "windows.settings.content.textSizeCaption"
   | "windows.settings.content.timerSoundCaption"
   | "windows.settings.content.toolsGridCaption"

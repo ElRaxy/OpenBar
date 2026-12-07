@@ -45,7 +45,7 @@ export async function checkCamera({ send, evaluate, base }) {
   assert.equal(await evaluate(`cameraCalls.length`), 0, "Camera must stay off outside its page");
   await wait(`!!document.querySelector('.n-tile')`);
   await evaluate(
-    `(async () => {const {t}=await import('/src/i18n/index.ts');[...document.querySelectorAll('.n-tile')].find(e=>e.getAttribute('aria-label')===t('module.camera')).click()})()`,
+    `(async () => {const {t}=await import('/src/i18n/index.ts');[...document.querySelectorAll('.n-tile')].find(e=>e.textContent.includes(t('module.camera'))).click()})()`,
   );
   await wait(`!!document.querySelector('.cam-live') && document.querySelector('video').videoWidth === 640`);
   assert(await evaluate(`cameraCalls.every(c=>c.audio === false)`), "No microphone access");

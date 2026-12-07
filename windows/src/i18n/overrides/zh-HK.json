@@ -427,7 +427,6 @@
   "windows.settings.content.comingSoon": "這個區段會到達 Windows。它的選項隨之而來。",
   "windows.settings.content.comingSoonLinux": "這個區段會到達 Linux。它的選項隨之而來。",
   "windows.settings.content.showPlayingMusicCaption": "這首歌會帶著封閉的島嶼，其封面和移動的欄位一起。",
-  "windows.settings.content.showSectionTileLabels": "顯示區段名稱和快速鍵",
   "windows.settings.content.lyricsOnlineCaption": "當歌詞打開時，將歌曲標題、藝術家、專輯和時長發送到 lrclib.net。匯入的歌詞保留在此電腦上。",
   "windows.settings.content.hideTimerCountdownCaption": "運行中的計時器不顯示在封閉的島嶼上。完成的計時器仍然顯示。",
   "windows.settings.content.timerSoundCaption": "每 2 秒響一次鈴聲，最多 5 分鐘，直到你解除計時器。",
