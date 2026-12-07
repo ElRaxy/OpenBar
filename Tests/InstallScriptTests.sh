@@ -43,7 +43,7 @@ fixture_pids() {
 cleanup() {
     local pid
     for pid in ${=$(fixture_pids 2>/dev/null)}; do kill -9 "$pid" 2>/dev/null || true; done
-    [[ -n "$server_pid" ]] && kill "$server_pid" 2>/dev/null
+    [[ -n "$server_pid" ]] && kill "$server_pid" 2>/dev/null || true
     defaults delete "$TEST_ID" >/dev/null 2>&1 || true
     # cfprefsd can write an emptied domain back once; give it a moment.
     for _ in 1 2 3; do rm -f "$HOME/Library/Preferences/$TEST_ID.plist"; sleep 0.3; done
@@ -58,7 +58,7 @@ pass() { passes=$((passes + 1)); print "ok   $1"; }
 flunk() {
     failures=$((failures + 1))
     print -u2 "FAIL $1"
-    [[ -f "$rig/out" ]] && sed 's/^/     | /' "$rig/out" >&2
+    [[ -f "$rig/out" ]] && sed 's/^/     | /' "$rig/out" >&2 || true
 }
 check() { # check <name> <condition...>
     local name=$1; shift
@@ -301,10 +301,11 @@ install OPENBAR_NO_OPEN=1
 check "explains why it asks for a password" said "Your account can't write to $apps, so macOS asks for your password"
 if [[ $install_status -eq 0 ]]; then
     # Where sudo needs no password (CI runners), it installs and hands the app back.
+    check "  installs it" [ "$(installed_version)" = 9.9.7 ]
     check "  installs with sudo and the app belongs to this account" [ "$(stat -f %u "$apps/Openbar.app")" = "$(id -u)" ]
 else
-    check "  without a terminal to ask in it stops, says why and leaves the old copy" \
-        [ "$(installed_version)" = 9.9.6 ] && said "this shell has no terminal to ask in"
+    check "  without a terminal to ask in it stops and says why" said "this shell has no terminal to ask in"
+    check "  and leaves the old copy" [ "$(installed_version)" = 9.9.6 ]
 fi
 chmod u+w "$apps"
 

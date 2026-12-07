@@ -462,7 +462,7 @@ check_signature() {
 quit_running() {
     match=""
     [ -z "${OPENBAR_INSTALL_DIR:-}" ] || match="$DEST"
-    pids="$(helper running "$BUNDLE" "$match")"
+    pids="$(helper running "$BUNDLE" "$match")" || fail "Couldn't check whether Openbar is running."
     [ -n "$pids" ] || return 0
     say "Quitting Openbar..."
     # shellcheck disable=SC2086 # one argument per PID
@@ -486,16 +486,20 @@ quit_running() {
 }
 
 install_app() {
-    if [ ! -w "$DIR" ] || { [ -e "$DEST" ] && [ ! -w "$DEST" ]; }; then
+    # The old app's owner, not -w: macOS reports a bundle as unwritable for a
+    # moment while it launches, though it can still be moved.
+    if [ ! -w "$DIR" ] || { [ -e "$DEST" ] && [ ! -O "$DEST" ]; }; then
         locked="$DIR"
         [ -w "$DIR" ] && locked="$DEST"
         say "Your account can't write to $locked, so macOS asks for your password to put Openbar there."
-        /usr/bin/true 2>/dev/null </dev/tty \
-            || fail "That needs a password, and this shell has no terminal to ask in. Run the command in Terminal."
         SUDO=1
-        # sudo asks on the terminal: under curl | sh the script itself is stdin.
-        # shellcheck disable=SC2024
-        /usr/bin/sudo -v </dev/tty || fail "Nothing was installed. Ask an administrator of this Mac to run this again."
+        if ! /usr/bin/sudo -n /usr/bin/true 2>/dev/null; then
+            /usr/bin/true 2>/dev/null </dev/tty \
+                || fail "That needs a password, and this shell has no terminal to ask in. Run the command in Terminal."
+            # sudo asks on the terminal: under curl | sh the script itself is stdin.
+            # shellcheck disable=SC2024
+            /usr/bin/sudo -v </dev/tty || fail "Nothing was installed. Ask an administrator of this Mac to run this again."
+        fi
     fi
 
     MOUNT="$WORK/mount"
