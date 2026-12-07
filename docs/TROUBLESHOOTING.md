@@ -6,12 +6,17 @@ The permission and uninstall commands below all point at Openbar's bundle identi
 
 ## The app will not open
 
-Official Openbar builds are signed with an Apple Developer ID and notarized, so they open with no security warning.
+Openbar isn't notarized by Apple yet, so whether macOS asks before the first launch depends on how you installed it.
 
-If you built the app yourself or grabbed an unofficial copy, macOS Gatekeeper may stop it on the first launch. To open it anyway, do one of these.
+- Homebrew (`brew install --cask wrr-studio/openbar/openbar`) and the Terminal line (`curl -fsSL https://openbar.run/install.sh | sh`) install it so it opens straight away.
+- A DMG downloaded in a browser carries macOS's "downloaded from the internet" flag, so the first launch says "Openbar" Not Opened. Let it through once:
+  1. Choose **Done** in that message.
+  2. Open System Settings › Privacy & Security and scroll down to Security, where it says "Openbar" was blocked.
+  3. Click **Open Anyway**, then **Open Anyway** again in the message that follows, and enter your password if macOS asks for it.
 
-1. Right click, or Control click, Openbar in Applications, choose Open, and confirm.
-2. Or open System Settings, Privacy and Security, find the note about Openbar being blocked, and click Open Anyway.
+  macOS keeps the Open Anyway button there for about an hour after the blocked launch. If it's gone, open Openbar again and it comes back.
+
+![macOS says Openbar was not opened; in System Settings, Privacy and Security, Open Anyway opens it](assets/readme/open-anyway.gif)
 
 Openbar lives in the menu bar, so once it starts, look for its icon up there rather than in the Dock.
 
