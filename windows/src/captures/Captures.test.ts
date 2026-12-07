@@ -72,6 +72,20 @@ describe("capture history", () => {
     expect(bridge.capture.syncSystem).toHaveBeenCalledOnce();
   });
 
+  it("keeps checking for Windows snips after a check fails", async () => {
+    vi.useFakeTimers();
+    vi.mocked(bridge.capture.onChanged).mockResolvedValue(() => {});
+    vi.mocked(bridge.capture.syncSystem).mockRejectedValueOnce(new Error("locked")).mockResolvedValue(undefined);
+    const dispose = subscribeCaptures();
+    try {
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(bridge.capture.syncSystem).toHaveBeenCalledTimes(2);
+    } finally {
+      dispose();
+      vi.useRealTimers();
+    }
+  });
+
   it("removes a capture and immediately reloads history", async () => {
     useCaptures.setState({ entries: [first] });
     await useCaptures.getState().perform("remove", first.id);

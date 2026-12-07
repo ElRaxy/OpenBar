@@ -62,6 +62,8 @@ export function subscribeCaptures(): () => void {
           syncing = true;
           try {
             await bridge.capture.syncSystem();
+          } catch {
+            // The next check retries; the list still shows what is saved.
           } finally {
             syncing = false;
           }

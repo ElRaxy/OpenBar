@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Import PNGs produced by Windows Snipping Tool into the private history.
+//!
+//! Snipping Tool keeps a snip in `TempState\Snips` when "Automatically save
+//! original screenshots" is off, and only writes it to the Screenshots folder
+//! when that setting is on (the default). Both folders are followed.
 
-use super::{Frame, LIMIT, MAX_IMPORT_BYTES, date, linked, regular, store_named, trim};
+use super::{Frame, LIMIT, MAX_IMPORT_BYTES, date, ids, linked, regular, store_named, trim};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -13,6 +17,7 @@ use std::{
 };
 
 const INDEX_FILE: &str = ".snipping-tool-index.json";
+const SAVED_INDEX_FILE: &str = ".saved-screenshots-index.json";
 const WRITE_GRACE: Duration = Duration::from_secs(1);
 
 /// Retain the identities independently of the thumbnails, including after
@@ -64,20 +69,64 @@ fn candidates(source: &Path, now: SystemTime) -> Result<Vec<(String, PathBuf)>, 
     Ok(files)
 }
 
+/// Snipping Tool's own recent snips, including the ones already there.
 pub(super) fn sync(root: &Path, source: &Path, now: SystemTime) -> Result<bool, String> {
+    sync_folder(root, source, INDEX_FILE, true, now)
+}
+
+/// The Screenshots folder, from the first sync on. What was there before is
+/// left to the one-time import, so removed or cleared captures stay out.
+pub(super) fn sync_saved(root: &Path, source: &Path, now: SystemTime) -> Result<bool, String> {
+    sync_folder(root, source, SAVED_INDEX_FILE, false, now)
+}
+
+/// Openbar saves its own screenshots to the Screenshots folder as well, with
+/// the same bytes it keeps in history. Those are already listed.
+fn kept(root: &Path, png: &[u8]) -> Result<bool, String> {
+    for id in ids(root)? {
+        let path = super::path(root, &id)?;
+        if fs::metadata(&path).is_ok_and(|m| m.len() == png.len() as u64)
+            && fs::read(&path).is_ok_and(|bytes| bytes == png)
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn sync_folder(
+    root: &Path,
+    source: &Path,
+    index_file: &str,
+    existing: bool,
+    now: SystemTime,
+) -> Result<bool, String> {
     match fs::symlink_metadata(source) {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(false),
         Err(e) => return Err(e.to_string()),
         Ok(metadata) if linked(&metadata) || !metadata.is_dir() => return Ok(false),
         Ok(_) => {}
     }
-    let index_path = root.join(INDEX_FILE);
-    let previous: Index = match fs::read(&index_path) {
-        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string())?,
-        Err(e) if e.kind() == ErrorKind::NotFound => Index::default(),
+    let index_path = root.join(index_file);
+    let (previous, first) = match fs::read(&index_path) {
+        Ok(bytes) => (
+            serde_json::from_slice::<Index>(&bytes).map_err(|e| e.to_string())?,
+            false,
+        ),
+        Err(e) if e.kind() == ErrorKind::NotFound => (Index::default(), true),
         Err(e) => return Err(e.to_string()),
     };
     let files = candidates(source, now)?;
+    if first && !existing {
+        // Nothing older than the newest file there now, even once newer ones
+        // are deleted.
+        let index = Index {
+            cutoff: files.first().map_or(0, |(id, _)| date(id)),
+            seen: files.into_iter().map(|(id, _)| id).collect(),
+        };
+        write_index(&index_path, &index)?;
+        return Ok(false);
+    }
     let cutoff = if files.len() == LIMIT {
         previous.cutoff.max(date(&files[LIMIT - 1].0))
     } else {
@@ -103,6 +152,10 @@ pub(super) fn sync(root: &Path, source: &Path, now: SystemTime) -> Result<bool, 
             {
                 continue;
             }
+            if kept(root, &png)? {
+                seen.push(id);
+                continue;
+            }
             if let Ok(image) = image::load_from_memory_with_format(&png, image::ImageFormat::Png) {
                 let image = image.into_rgba8();
                 let frame = Frame {
@@ -121,17 +174,21 @@ pub(super) fn sync(root: &Path, source: &Path, now: SystemTime) -> Result<bool, 
         seen.push(id);
     }
     let index = Index { cutoff, seen };
-    if index != previous {
-        let temporary = index_path.with_extension("tmp");
-        fs::write(
-            &temporary,
-            serde_json::to_vec(&index).map_err(|e| e.to_string())?,
-        )
-        .and_then(|_| fs::rename(&temporary, &index_path))
-        .map_err(|e| e.to_string())?;
+    if first || index != previous {
+        write_index(&index_path, &index)?;
     }
     if changed {
         trim(root)?;
     }
     Ok(changed)
+}
+
+fn write_index(path: &Path, index: &Index) -> Result<(), String> {
+    let temporary = path.with_extension("tmp");
+    fs::write(
+        &temporary,
+        serde_json::to_vec(index).map_err(|e| e.to_string())?,
+    )
+    .and_then(|_| fs::rename(&temporary, path))
+    .map_err(|e| e.to_string())
 }
