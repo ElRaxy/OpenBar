@@ -409,7 +409,7 @@
   "windows.settings.general.designClassic": "Klassisch",
   "windows.settings.general.designGlass": "Liquid Glass",
   "windows.settings.general.designSolid": "Transparenzeffekte sind in Windows aus, daher wirkt das Glas undurchsichtig. Schalte sie unter Einstellungen › Personalisierung › Farben ein.",
-  "windows.settings.general.designSolidHardware": "Windows kann hier nicht zeigen, was hinter Fenstern liegt (keine Grafikbeschleunigung oder eine Remotesitzung), daher wirkt das Glas undurchsichtig.",
+  "windows.settings.general.designSolidHardware": "Windows kann hier nicht zeigen, was hinter Fenstern liegt (dafür braucht es Windows 11, Grafikbeschleunigung und eine lokale Sitzung), daher wirkt das Glas undurchsichtig.",
   "windows.settings.general.designSolidLinux": "Dein Desktop zeichnet hinter Fenstern keine Unschärfe, daher wirkt das Glas undurchsichtig.",
   "windows.settings.layout.size": "Erweiterte Panelgröße",
   "windows.settings.layout.sizeCaption": "Breite und maximale Inhalts-Höhe, wenn du die Insel öffnest.",

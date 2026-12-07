@@ -395,6 +395,79 @@
   background: var(--lg-fill);
 }
 
+/* Blocks that sat on the black island as black (or near-black) plates are
+   panes on glass too: chips, the tools' options, triggers, the reply field,
+   a file's icon. Flat cards and rows get the pane's edge. */
+:root[data-design="glass"]
+  :is(.tl-chip, .tl-options, .m-preferred-trigger, .nt-reply, .dl-file-icon:not(.is-completed, .is-interrupted)) {
+  border-color: transparent;
+  background: var(--lg-fill);
+  box-shadow: var(--lg-card-edge);
+}
+
+:root[data-design="glass"] :is(.tl-chip:hover, .m-preferred-trigger[aria-expanded="true"]) {
+  background: var(--lg-fill-hover);
+}
+
+:root[data-design="glass"] .nt-reply:focus-within {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.38),
+    var(--lg-card-edge);
+}
+
+:root[data-design="glass"]
+  :is(
+    .nt-card,
+    .sy-card,
+    .sy-panel,
+    .weather-hours,
+    .weather-days,
+    .r-row,
+    .r-card.is-open,
+    .fl-well,
+    .mx-priority-row:not(.is-current),
+    .sp-tab,
+    .tl-glyph,
+    .cc-tile:not(.is-active),
+    .cc-icon
+  ) {
+  border-color: transparent;
+  box-shadow: var(--lg-card-edge);
+}
+
+/* Segmented control: a darker track, and the selection a lighter lens on it. */
+:root[data-design="glass"] .tl-segmented {
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.1);
+}
+
+:root[data-design="glass"] .tl-segmented-pill {
+  background: rgba(255, 255, 255, 0.2);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 2px 6px rgba(0, 0, 0, 0.3);
+}
+
+/* Popovers frost what is under them, as the menus do. */
+:root[data-design="glass"] :is(.m-preferred-menu, .m-volume-popover, .fl-popover.fl-folder-popover) {
+  border-color: transparent;
+  background: rgba(16, 16, 20, 0.8);
+  backdrop-filter: blur(24px) saturate(1.6);
+  -webkit-backdrop-filter: blur(24px) saturate(1.6);
+  box-shadow:
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 18px 40px -12px rgba(0, 0, 0, 0.6);
+}
+
+/* A session's details slide over its list: frosted and darker, so the list
+   under it does not show through sharp. */
+:root[data-design="glass"] .s-sidebar-layer {
+  background: rgba(10, 10, 12, 0.82);
+  backdrop-filter: blur(24px) saturate(1.4);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+}
+
 /* The camera's frame and bar sat on black; on glass they are panes. */
 :root[data-design="glass"] :is(.cam-view, .cam-bar) {
   border-color: rgba(255, 255, 255, 0.1);

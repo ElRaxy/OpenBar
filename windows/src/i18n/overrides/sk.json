@@ -409,7 +409,7 @@
   "windows.settings.general.designClassic": "Klasický",
   "windows.settings.general.designGlass": "Liquid Glass",
   "windows.settings.general.designSolid": "Efekty priehľadnosti sú vo Windows vypnuté, takže sklo vyzerá nepriehľadne. Zapnite ich v Nastavenia › Prispôsobenie › Farby.",
-  "windows.settings.general.designSolidHardware": "Windows tu nedokáže zobraziť, čo je za oknami (bez grafickej akcelerácie alebo vo vzdialenej relácii), takže sklo vyzerá nepriehľadne.",
+  "windows.settings.general.designSolidHardware": "Windows tu nedokáže zobraziť, čo je za oknami (treba Windows 11, grafickú akceleráciu a miestnu reláciu), takže sklo vyzerá nepriehľadne.",
   "windows.settings.general.designSolidLinux": "Vaša plocha nerozmazáva to, čo je za oknami, takže sklo vyzerá nepriehľadne.",
   "windows.settings.layout.size": "Rozšírená veľkosť panela",
   "windows.settings.layout.sizeCaption": "Šírka a maximálna výška obsahu pri otvorení ostrova.",

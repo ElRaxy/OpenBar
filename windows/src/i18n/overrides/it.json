@@ -409,7 +409,7 @@
   "windows.settings.general.designClassic": "Classico",
   "windows.settings.general.designGlass": "Liquid Glass",
   "windows.settings.general.designSolid": "Gli effetti di trasparenza sono disattivati in Windows, quindi il vetro appare opaco. Attivali in Impostazioni › Personalizzazione › Colori.",
-  "windows.settings.general.designSolidHardware": "Windows qui non può mostrare ciò che sta dietro le finestre (nessuna accelerazione grafica o sessione remota), quindi il vetro appare opaco.",
+  "windows.settings.general.designSolidHardware": "Windows qui non può mostrare ciò che sta dietro le finestre (servono Windows 11, l’accelerazione grafica e una sessione locale), quindi il vetro appare opaco.",
   "windows.settings.general.designSolidLinux": "Il desktop non sfoca ciò che sta dietro le finestre, quindi il vetro appare opaco.",
   "windows.settings.layout.size": "Dimensione del pannello espanso",
   "windows.settings.layout.sizeCaption": "Larghezza e altezza massima dei contenuti quando apri l'isola.",
