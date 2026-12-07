@@ -104,6 +104,7 @@ struct NotchClaudeSessionDetailView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollIndicators(.automatic)
+            .notchScrollEdgeFade()
             }
         }
     }

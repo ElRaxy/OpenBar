@@ -90,6 +90,7 @@ struct NotchClipboardView: View {
                         }
                     }
                     .scrollIndicators(.automatic)
+                    .notchScrollEdgeFade()
                     .coordinateSpace(.named(Self.listSpace))
                     .onChange(of: highlightedID) { previous, id in
                         guard let id else { return }
@@ -508,7 +509,7 @@ struct NotchClipboardView: View {
         }
         .padding(.horizontal, 12)
         .frame(height: NotchLayout.clipboardSearchHeight)
-        .modifier(NotchControlSurface(cornerRadius: 14))
+        .modifier(NotchControlSurface(cornerRadius: 14, hovers: false))
         .overlay {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .strokeBorder(.white.opacity(searching ? 0.34 : 0), lineWidth: 1)

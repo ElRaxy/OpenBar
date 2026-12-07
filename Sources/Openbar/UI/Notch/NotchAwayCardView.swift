@@ -26,6 +26,7 @@ struct NotchAwayCardView: View {
             .padding(.bottom, 4)
         }
         .scrollIndicators(.automatic)
+        .notchScrollEdgeFade()
         .onHover { card.held = $0 }
         .onAppear { card.appeared() }
         .accessibilityElement(children: .contain)
@@ -102,7 +103,7 @@ private struct NotchAwayTile: View {
             .frame(maxWidth: .infinity)
             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
-        .buttonStyle(NotchButtonStyle(cornerRadius: 16))
+        .buttonStyle(NotchButtonStyle(cornerRadius: 16, highlights: false))
         .modifier(NotchControlSurface(cornerRadius: 16))
         .overlay {
             RoundedRectangle(cornerRadius: 16, style: .continuous)

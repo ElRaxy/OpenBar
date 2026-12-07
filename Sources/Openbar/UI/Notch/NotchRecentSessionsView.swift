@@ -281,6 +281,7 @@ struct NotchRecentPage: View {
                         .animation(reduceMotion ? nil : listMotion, value: found.map(\.key))
                     }
                     .scrollIndicators(.never)
+                    .notchScrollEdgeFade()
                 }
                 .overlay(alignment: .bottom) { NotchRecentUndo(text: text) }
             }
@@ -722,7 +723,7 @@ private struct NotchRecentRow: View {
                     .frame(maxWidth: .infinity, minHeight: 44, maxHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(NotchButtonStyle(cornerRadius: 14, lifts: false, highlights: !open))
+                .buttonStyle(NotchButtonStyle(cornerRadius: 14, lifts: false, highlights: false))
                 .accessibilityLabel([name, row.provider.displayName, row.project, row.branch,
                                      endingLabel(row, now: now, text: text), RecentSessions.ago(row.endedAt, now: now)]
                     .compactMap { $0 }.joined(separator: ", "))

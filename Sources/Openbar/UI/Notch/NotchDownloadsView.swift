@@ -170,6 +170,7 @@ struct NotchDownloadsView: View {
                     }
                 }
                 .scrollIndicators(.automatic)
+                .notchScrollEdgeFade()
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         // The watched folder heads the island's top row, so the cards start at
@@ -252,7 +253,7 @@ struct NotchDownloadsView: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .modifier(NotchCardFill(cornerRadius: 14))
         .clipped()
         .accessibilityElement(children: .contain)
     }

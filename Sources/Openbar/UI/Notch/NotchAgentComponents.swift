@@ -30,6 +30,7 @@ struct NotchAgentCardChrome<Content: View>: View {
     var padding = EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12)
     @ViewBuilder let content: Content
     @AppStorage(DefaultsKey.notchLiquidGlassEnabled) private var glass = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
 
     var body: some View {
@@ -42,15 +43,16 @@ struct NotchAgentCardChrome<Content: View>: View {
                 framed.modifier(NotchControlSurface(cornerRadius: 18, interactive: false))
             } else {
                 framed
-                    .background(.white.opacity(hovering ? 0.045 : 0.028), in: shape)
+                    .background(.white.opacity(hovering ? NotchCardTone.hover : NotchCardTone.fill), in: shape)
                     .overlay {
-                        shape.strokeBorder(.white.opacity(hovering ? 0.17 : 0.1), lineWidth: 1)
+                        shape.strokeBorder(.white.opacity(hovering ? NotchCardTone.hoverStroke : NotchCardTone.stroke),
+                                           lineWidth: 1)
                             .allowsHitTesting(false)
                     }
             }
         }
         .onHover { inside in
-            withAnimation(.easeOut(duration: 0.2)) { hovering = inside }
+            withAnimation(reduceMotion ? nil : NotchCardTone.hoverAnimation) { hovering = inside }
         }
     }
 }

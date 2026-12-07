@@ -106,6 +106,7 @@ struct NotchSystemView: View {
                         grid(cards: cards, rows: rows).padding(inset)
                             .contentShape(Rectangle())
                     }
+                    .notchScrollEdgeFade()
                 } else {
                     grid(cards: cards, rows: rows).padding(inset)
                 }
@@ -148,7 +149,8 @@ struct NotchSystemView: View {
             .frame(height: NotchLayout.systemCardHeight)
             .modifier(NotchControlSurface(cornerRadius: 18))
         }
-        .buttonStyle(NotchButtonStyle(cornerRadius: 18))
+        // The card brightens under the pointer like the other panels' cards.
+        .buttonStyle(NotchButtonStyle(cornerRadius: 18, lifts: false, highlights: false))
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { select(card.kind) }

@@ -76,6 +76,7 @@ struct NotchClaudeSessionLargeView: View {
                         sidebarHandle
                         ScrollView { sidebar(now: context.date).padding(.bottom, 8) }
                             .scrollIndicators(.automatic)
+                            .notchScrollEdgeFade()
                             .frame(width: Self.sidebarWidth)
                             .opacity(sidebarHidden ? 0 : 1)
                             .allowsHitTesting(!sidebarHidden)
@@ -286,6 +287,7 @@ struct NotchClaudeSessionLargeView: View {
                     .padding(.vertical, 4)
                 }
                 .scrollIndicators(.automatic)
+                .notchScrollEdgeFade()
                 .defaultScrollAnchor(.bottom)
                 .modifier(NotchClaudeBottomHeld())
                 .accessibilityLabel(text.conversation)
@@ -698,6 +700,7 @@ struct NotchClaudeFittedScroll<Start: Equatable>: ViewModifier {
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             }
             .scrollIndicators(.automatic)
+            .notchScrollEdgeFade()
             .scrollBounceBehavior(.basedOnSize)
             .frame(height: min(height, maxHeight))
             .onChange(of: start) { proxy.scrollTo(Self.top, anchor: .top) }
