@@ -71,10 +71,14 @@ function followScale() {
     { once: true },
   );
 }
-if (inTauri) followScale();
+let followingScale = false;
 
 function send() {
   if (!inTauri || sending) return;
+  if (!followingScale) {
+    followingScale = true;
+    followScale();
+  }
   const list = glassOn() ? [...sources.values()].flat() : [];
   const key = JSON.stringify([devicePixelRatio, list]);
   if (key === sent) return;

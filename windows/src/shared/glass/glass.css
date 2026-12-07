@@ -34,11 +34,12 @@
   --lg-press-spring: cubic-bezier(0.3, 1.55, 0.5, 1);
 }
 
+/* Solid, as Settings says it is: a faint, sharp desktop through it would only look smudged. */
 :root[data-design="glass"][data-glass-backdrop="none"] {
-  --lg-shell: rgba(22, 22, 24, 0.94);
-  --lg-shell-closed: rgba(10, 10, 12, 0.97);
-  --lg-float: rgba(22, 22, 24, 0.94);
-  --lg-float-hover: rgba(40, 40, 44, 0.94);
+  --lg-shell: #141416;
+  --lg-shell-closed: #0a0a0c;
+  --lg-float: #141416;
+  --lg-float-hover: #232327;
 }
 
 @media (prefers-contrast: more) {

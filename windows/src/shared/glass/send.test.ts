@@ -5,7 +5,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const tauri = vi.hoisted(() => ({
-  invoke: vi.fn((command: string) => Promise.resolve(command === "glass_backdrop" ? "native" : undefined)),
+  invoke: vi.fn((command: string, _args?: unknown) =>
+    Promise.resolve(command === "glass_backdrop" ? "native" : undefined),
+  ),
   listen: vi.fn(() => Promise.resolve(() => {})),
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: tauri.invoke }));
@@ -28,7 +30,7 @@ const el = root as unknown as HTMLElement;
 const sent = () =>
   tauri.invoke.mock.calls
     .filter(([command]) => command === "glass_set_shapes")
-    .map(([, args]) => (args as unknown as { shapes: unknown[] }).shapes.length);
+    .map(([, args]) => (args as { shapes: unknown[] }).shapes.length);
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 const panel = { d: roundedRectPath(100, 60, 18), x: 10, y: 20 };
 

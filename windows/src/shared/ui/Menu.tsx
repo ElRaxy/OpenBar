@@ -12,6 +12,10 @@ import { Check, ChevronRight, type LucideIcon } from "lucide-react";
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePageLayer } from "../../island/pageLayer";
+import { useGlassOutline } from "../glass/native";
+
+/** How long a menu takes to materialize in Liquid Glass (glass.css `lg-materialize`). */
+const MATERIALIZE_MS = 320;
 
 export type MenuEntry =
   | {
@@ -84,6 +88,18 @@ export function Menu(props: {
   const [active, setActive] = useState(-1);
   const [sub, setSub] = useState<{ index: number; anchor: MenuAnchor } | null>(null);
   usePageLayer(!props.nested, props.onClose);
+
+  // The island's context menu reaches past the island, onto the desktop: in
+  // Liquid Glass the desktop shows through it too, once it has materialized,
+  // so the blur never runs ahead of the menu.
+  const placed = pos !== null;
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    if (!placed) return;
+    const timer = setTimeout(() => setSettled(true), MATERIALIZE_MS);
+    return () => clearTimeout(timer);
+  }, [placed]);
+  useGlassOutline(`menu${id}`, ref, 14, props.bounds === "viewport" && settled);
 
   useLayoutEffect(() => {
     if (props.bounds !== "viewport") return;
