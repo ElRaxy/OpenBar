@@ -337,7 +337,7 @@ export function TaskbarMode({
     ? galleryRows * 100 + (galleryRows - 1) * 10
     : compactSessionList
       ? listHeight
-      : state.selected === "sessions" && sessions.sessions.length === 0
+      : state.selected === "sessions" && sessions.sessions.length === 0 && !composingSession && !awaySession
         ? EMPTY_SESSIONS_HEIGHT
         : (state.pageContent[state.selected] ?? (state.selected === "sessions" ? 300 : 220));
   const header = headerMetrics(geometry, true);
@@ -477,16 +477,17 @@ export function TaskbarMode({
     // but is not drawn.
     const drawn = (list: typeof rects) => (linux ? list.filter((rect) => rect !== gap) : list);
     void bridge.setHitRects(rects, drawn(rects));
-    // The glass shows the desktop through the panel only, never through the gap or the widget.
+    // The glass shows the desktop through the panel only, never through the gap or the widget,
+    // and only while it is open: it fades in with the panel (glass.rs) and goes as the panel starts to close.
     setGlassShapes(
       "taskbar",
-      panelVisible ? [{ d: roundedRectPath(panelWidth, panelHeight, 24), x: panelLeft, y: panelTop }] : [],
+      panelVisible && panelOpen ? [{ d: roundedRectPath(panelWidth, panelHeight, 24), x: panelLeft, y: panelTop }] : [],
     );
     if (rects.length < 4) return;
     const settledRects = [rects[0]!, rects[1]!, rects[3]!];
     const settled = window.setTimeout(() => void bridge.setHitRects(settledRects, drawn(settledRects)), 220);
     return () => window.clearTimeout(settled);
-  }, [visible, left, top, width, height, panelVisible, panelLeft, panelTop, panelWidth, panelHeight]);
+  }, [visible, left, top, width, height, panelVisible, panelOpen, panelLeft, panelTop, panelWidth, panelHeight]);
 
   if (!visible) return null;
   return (

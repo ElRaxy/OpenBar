@@ -132,6 +132,8 @@ interface Circle {
 let surface: Area | null = null;
 /** The island's outline as it is painted now, for the glass's backdrop. */
 let shell: GlassShape | null = null;
+/** Hidden until hover: the island shows nothing, so neither does its glass. */
+let shellHidden = false;
 let transitionOrigin: HitRect | null = null;
 let circles: Circle[] = [];
 /** How much of its size each button is drawn at now; 0 while it is not on screen. */
@@ -152,7 +154,7 @@ function flush() {
   ];
   const drawn = [...(surface ? [surface.drawn] : []), ...shown];
   setGlassShapes("island", [
-    ...(surface && shell ? [shell] : []),
+    ...(surface && shell && !shellHidden ? [shell] : []),
     ...shown.map((c) => ({ d: circlePath(c.width), x: c.x, y: c.y })),
   ]);
   const key = JSON.stringify([rects, drawn]);
@@ -175,6 +177,12 @@ function schedule() {
 /** The island's painted outline: its SVG path and where the path's origin is in the window. */
 export function setShell(next: GlassShape | null) {
   shell = next;
+  schedule();
+}
+
+export function setShellHidden(hidden: boolean) {
+  if (shellHidden === hidden) return;
+  shellHidden = hidden;
   schedule();
 }
 

@@ -8,9 +8,10 @@
 // backdrop filter, WebKitGTK only blurs.
 
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import type { Design } from "../../island/settings";
 import { inTauri } from "../bridge";
-import { designChanged } from "./native";
+import { designChanged, resendGlass } from "./native";
 import { followPointer } from "./pointer";
 import "./glass.css";
 
@@ -21,20 +22,37 @@ export function engineOf(userAgent: string): Engine {
 }
 
 export function applyDesign(design: Design, root: HTMLElement = document.documentElement): void {
-  if (root.dataset.design !== design) {
+  const changed = root.dataset.design !== design;
+  if (changed) {
     root.dataset.design = design;
     designChanged();
   }
   if (!root.dataset.engine) root.dataset.engine = engineOf(navigator.userAgent);
   if (design === "glass") {
     followPointer(root.ownerDocument);
-    if (inTauri && !root.dataset.glassBackdrop) void askBackdrop(root);
+    // Asked again on each switch to glass: glass.rs looks again then too.
+    // A browser preview (`?glass`) keeps its own "css".
+    if (inTauri && changed && root.dataset.glassBackdrop !== "css") {
+      void askBackdrop(root);
+      followBackdrop(root);
+    }
   }
+}
+
+const following = new WeakSet<HTMLElement>();
+
+/** Transparency effects turned on or off while the window is open (glass.rs `BACKDROP_EVENT`). */
+function followBackdrop(root: HTMLElement): void {
+  if (following.has(root)) return;
+  following.add(root);
+  void listen("glass://backdrop", () => {
+    void askBackdrop(root).then(resendGlass);
+  }).catch(() => following.delete(root));
 }
 
 /** Who draws what is behind the glass in this window (glass.rs): the compositor, or nobody. */
 async function askBackdrop(root: HTMLElement): Promise<void> {
-  root.dataset.glassBackdrop = "none";
+  root.dataset.glassBackdrop ??= "none";
   try {
     root.dataset.glassBackdrop = await invoke<"native" | "none">("glass_backdrop");
   } catch {

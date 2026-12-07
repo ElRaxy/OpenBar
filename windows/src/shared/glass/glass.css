@@ -362,6 +362,13 @@
   box-shadow: 0 16px 46px rgba(0, 0, 0, 0.35);
 }
 
+/* The compositor's backdrop stands still under the panel and fades in with it
+   (glass.rs), so the tint fades in place rather than sliding or growing ahead of it. */
+:root[data-design="glass"][data-glass-backdrop="native"] .tb-panel {
+  transform: none;
+  transition: opacity 170ms ease;
+}
+
 /* ── Cards on the island's pages ──────────────────────────────────────
    Content cards become panes too: the glass's fill, a hairline that is a
    touch lighter along the top, and a soft shadow under them. The edge is a

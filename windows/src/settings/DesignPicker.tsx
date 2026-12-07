@@ -7,6 +7,7 @@
 // desktop. The same choice is on the Mac (GeneralSettings.swift).
 
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { Palette } from "lucide-react";
 import { useEffect, useState } from "react";
 import { t, useLocale } from "../i18n";
@@ -54,13 +55,18 @@ export function DesignPicker() {
       return;
     }
     let live = true;
-    void invoke<"effects" | "hardware" | null>("glass_solid_reason")
-      .then((reason) => {
-        if (live) setSolid(reason);
-      })
-      .catch(() => {});
+    const ask = () =>
+      void invoke<"effects" | "hardware" | null>("glass_solid_reason")
+        .then((reason) => {
+          if (live) setSolid(reason);
+        })
+        .catch(() => {});
+    ask();
+    // Transparency effects turned on or off while Settings is open.
+    const stop = listen("glass://backdrop", ask);
     return () => {
       live = false;
+      void stop.then((unlisten) => unlisten()).catch(() => {});
     };
   }, [design]);
 

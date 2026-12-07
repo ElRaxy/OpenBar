@@ -59,10 +59,24 @@ function glassOn(): boolean {
   return typeof document !== "undefined" && document.documentElement.dataset.design === "glass";
 }
 
+/** Moved to a display of another scale: the same outlines cover other physical pixels. */
+function followScale() {
+  if (typeof matchMedia === "undefined") return;
+  matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener(
+    "change",
+    () => {
+      followScale();
+      send();
+    },
+    { once: true },
+  );
+}
+if (inTauri) followScale();
+
 function send() {
   if (!inTauri || sending) return;
   const list = glassOn() ? [...sources.values()].flat() : [];
-  const key = JSON.stringify(list);
+  const key = JSON.stringify([devicePixelRatio, list]);
   if (key === sent) return;
   sent = key;
   sending = true;
@@ -82,6 +96,12 @@ export function setGlassShapes(source: string, shapes: GlassShape[]): void {
 
 /** The design changed: the compositor gets the outlines, or loses them. */
 export function designChanged(): void {
+  send();
+}
+
+/** The compositor dropped or can draw the backdrops again: every outline goes once more. */
+export function resendGlass(): void {
+  sent = null;
   send();
 }
 

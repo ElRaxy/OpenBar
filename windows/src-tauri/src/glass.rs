@@ -16,13 +16,17 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
+use tauri::{AppHandle, Emitter, Runtime, WebviewWindow};
 
 /// Settings › General › Design is Liquid Glass.
 static ON: AtomicBool = AtomicBool::new(false);
 /// `backdrop()` asked once while the glass is on (0 not yet, 1 native, 2 none):
 /// enumerating the adapters every frame would cost more than the frame.
 static NATIVE: AtomicU8 = AtomicU8::new(0);
+/// Composition failed in this window session (it does on Windows 10, which has
+/// no host backdrop): the pages paint their solid plate until the design is
+/// picked again.
+static BROKEN: AtomicBool = AtomicBool::new(false);
 
 fn native() -> bool {
     match NATIVE.load(Ordering::Relaxed) {
@@ -49,7 +53,7 @@ pub enum Backdrop {
 /// The compositor's materials need a real GPU, transparency effects on and a
 /// local session: Windows draws Mica and host backdrops as flat colour in a
 /// remote session, on the Basic Render Driver (a VM without a GPU) and with
-/// transparency effects or the energy saver turning them off.
+/// transparency effects turned off.
 fn backdrop_for(remote: bool, effects: bool, gpu: bool) -> Backdrop {
     if remote || !effects || !gpu {
         Backdrop::None
@@ -60,10 +64,14 @@ fn backdrop_for(remote: bool, effects: bool, gpu: bool) -> Backdrop {
 
 pub fn backdrop() -> Backdrop {
     let (remote, effects, gpu) = platform::conditions();
-    backdrop_for(remote, effects, gpu)
+    backdrop_for(remote, effects, gpu && !BROKEN.load(Ordering::Relaxed))
 }
 
-/// What the page shows behind its glass; asked again on `glass://backdrop`.
+/// Sent when transparency effects are turned on or off: every window asks
+/// `glass_backdrop` again and sends its outlines again.
+pub const BACKDROP_EVENT: &str = "glass://backdrop";
+
+/// What the page shows behind its glass; asked again on `BACKDROP_EVENT`.
 #[tauri::command]
 pub fn glass_backdrop() -> Backdrop {
     backdrop()
@@ -83,7 +91,7 @@ fn solid_reason_for(remote: bool, effects: bool, gpu: bool) -> Option<&'static s
 #[tauri::command]
 pub fn glass_solid_reason() -> Option<&'static str> {
     let (remote, effects, gpu) = platform::conditions();
-    solid_reason_for(remote, effects, gpu)
+    solid_reason_for(remote, effects, gpu && !BROKEN.load(Ordering::Relaxed))
 }
 
 pub fn wants_glass(prefs: &Value) -> bool {
@@ -108,13 +116,33 @@ pub fn apply_prefs<R: Runtime>(app: &AppHandle<R>, before: Option<&Value>, value
     }
     ON.store(on, Ordering::Relaxed);
     NATIVE.store(0, Ordering::Relaxed);
+    BROKEN.store(false, Ordering::Relaxed);
     if before.is_some() {
         crate::settings::apply_design(app, on);
+    } else {
+        watch(app);
     }
-    if !on && let Some(window) = app.get_webview_window(crate::island::LABEL) {
-        let w = window.clone();
-        let _ = window.run_on_main_thread(move || platform::clear(&w));
+    if !on {
+        // Every window's backdrop goes: the island's, the taskbar panel's, the
+        // sessions panel's and a screenshot preview's.
+        let _ = app.run_on_main_thread(platform::clear_all);
     }
+}
+
+/// Follows Windows' Transparency effects while the app runs: turned off, the
+/// backdrops go and the pages paint their solid plate; turned on, they come back.
+fn watch<R: Runtime>(app: &AppHandle<R>) {
+    static WATCHING: std::sync::Once = std::sync::Once::new();
+    WATCHING.call_once(|| {
+        let app = app.clone();
+        platform::on_effects_changed(move || {
+            NATIVE.store(0, Ordering::Relaxed);
+            if !native() {
+                let _ = app.run_on_main_thread(platform::clear_all);
+            }
+            let _ = app.emit(BACKDROP_EVENT, ());
+        });
+    });
 }
 
 /// One outline the page paints as glass: an SVG path in its CSS pixels, drawn at `x`, `y`.
@@ -131,8 +159,11 @@ pub struct GlassPath {
 /// main thread, where the compositor lives.
 #[tauri::command]
 pub fn glass_set_shapes<R: Runtime>(window: WebviewWindow<R>, shapes: Vec<GlassPath>) {
-    if ON.load(Ordering::Relaxed) && native() {
-        platform::set_shapes(&window, &shapes);
+    if ON.load(Ordering::Relaxed) && native() && !platform::set_shapes(&window, &shapes) {
+        // The pages paint their solid plate from now on.
+        BROKEN.store(true, Ordering::Relaxed);
+        NATIVE.store(0, Ordering::Relaxed);
+        let _ = window.emit(BACKDROP_EVENT, ());
     }
 }
 
@@ -155,6 +186,10 @@ enum Tok {
 
 #[cfg_attr(not(windows), allow(dead_code))]
 fn tokens(d: &str) -> Option<Vec<Tok>> {
+    // Paths are ASCII; anything else is not one of the island's outlines.
+    if !d.is_ascii() {
+        return None;
+    }
     let b = d.as_bytes();
     let mut out = Vec::new();
     let mut i = 0;
@@ -279,8 +314,10 @@ fn bounds(segs: &[Seg]) -> Option<(f32, f32, f32, f32)> {
 mod platform {
     use std::cell::RefCell;
     use std::collections::HashMap;
+    use std::time::Duration;
 
     use tauri::{Runtime, WebviewWindow};
+    use windows::Foundation::TypedEventHandler;
     use windows::Graphics::IGeometrySource2D;
     use windows::System::{DispatcherQueue, DispatcherQueueController};
     use windows::UI::Composition::Desktop::DesktopWindowTarget;
@@ -310,19 +347,29 @@ mod platform {
         CreateDispatcherQueueController, DQTAT_COM_NONE, DQTYPE_THREAD_CURRENT,
         DispatcherQueueOptions,
     };
-    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_REMOTESESSION};
-    use windows::core::{BOOL, Interface, Ref, Result, implement};
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, IsWindow, SM_REMOTESESSION};
+    use windows::core::{BOOL, HSTRING, Interface, Ref, Result, implement};
     use windows_numerics::{Vector2, Vector3};
 
     use super::{GlassPath, Seg, bounds, segments};
 
-    /// (remote session, transparency effects on, a GPU that draws them).
+    /// (remote session, transparency effects on, graphics that draw them:
+    /// a GPU and Windows 11, where host backdrops came in).
     pub fn conditions() -> (bool, bool, bool) {
         let remote = unsafe { GetSystemMetrics(SM_REMOTESESSION) } != 0;
         let effects = UISettings::new()
             .and_then(|u| u.AdvancedEffectsEnabled())
             .unwrap_or(true);
-        (remote, effects, has_gpu())
+        (remote, effects, windows_11() && has_gpu())
+    }
+
+    fn windows_11() -> bool {
+        crate::diagnostics::registry(
+            r"SOFTWARE\Microsoft\Windows NT\CurrentVersion",
+            "CurrentBuild",
+        )
+        .and_then(|build| build.parse::<u32>().ok())
+        .is_none_or(|build| build >= 22000)
     }
 
     /// Some adapter is real hardware: not a software one and not the Basic
@@ -387,7 +434,11 @@ mod platform {
     struct Shape {
         visual: SpriteVisual,
         geometry: CompositionPathGeometry,
+        shown: bool,
     }
+
+    /// How long a backdrop takes to come in: the panels' own fade (taskbar.css).
+    const FADE_IN: Duration = Duration::from_millis(170);
 
     thread_local! {
         static GLASS: RefCell<Option<Glass>> = const { RefCell::new(None) };
@@ -448,7 +499,12 @@ mod platform {
         visual.SetBrush(brush)?;
         let geometry = compositor.CreatePathGeometry()?;
         visual.SetClip(&compositor.CreateGeometricClipWithGeometry(&geometry)?)?;
-        Ok(Shape { visual, geometry })
+        visual.SetIsVisible(false)?;
+        Ok(Shape {
+            visual,
+            geometry,
+            shown: false,
+        })
     }
 
     /// The outline as a Direct2D path, relative to its box's corner at `ox`, `oy`.
@@ -508,6 +564,10 @@ mod platform {
     fn update(glass: &mut Glass, hwnd: HWND, shapes: &[GlassPath], scale: f64) -> Result<()> {
         let key = hwnd.0 as isize;
         if !glass.windows.contains_key(&key) {
+            // Screenshot previews come and go: a closed window's visuals go with it.
+            glass
+                .windows
+                .retain(|k, _| unsafe { IsWindow(Some(HWND(*k as _))) }.as_bool());
             let s = surface(&glass.compositor, hwnd)?;
             glass.windows.insert(key, s);
         }
@@ -531,20 +591,33 @@ mod platform {
             surface.root.Children()?.InsertAtTop(&s.visual)?;
             surface.shapes.push(s);
         }
-        for (i, s) in surface.shapes.iter().enumerate() {
+        for (i, s) in surface.shapes.iter_mut().enumerate() {
             let shown = match outlines.get(i) {
                 Some(segs) => place(d2d, s, segs)?,
                 None => false,
             };
+            if shown && !s.shown {
+                // Fades in with the tint the page paints over it, so the
+                // blurred desktop never shows bare.
+                let fade = compositor.CreateScalarKeyFrameAnimation()?;
+                fade.InsertKeyFrame(0.0, 0.0)?;
+                fade.InsertKeyFrame(1.0, 1.0)?;
+                fade.SetDuration(FADE_IN.into())?;
+                s.visual.StartAnimation(&HSTRING::from("Opacity"), &fade)?;
+            }
             s.visual.SetIsVisible(shown)?;
+            s.shown = shown;
         }
         surface.last = shapes.to_vec();
         surface.last_scale = scale;
         Ok(())
     }
 
-    pub fn set_shapes<R: Runtime>(window: &WebviewWindow<R>, shapes: &[GlassPath]) {
-        let Ok(handle) = window.hwnd() else { return };
+    /// False once composition has failed: nothing behind can show.
+    pub fn set_shapes<R: Runtime>(window: &WebviewWindow<R>, shapes: &[GlassPath]) -> bool {
+        let Ok(handle) = window.hwnd() else {
+            return true;
+        };
         let hwnd = HWND(handle.0 as _);
         let scale = window.scale_factor().unwrap_or(1.0);
         GLASS.with_borrow_mut(|glass| {
@@ -553,31 +626,49 @@ mod platform {
                     Ok(g) => *glass = Some(g),
                     Err(e) => {
                         eprintln!("glass: no compositor: {e}");
-                        return;
+                        return false;
                     }
                 }
             }
-            let Some(g) = glass.as_mut() else { return };
+            let Some(g) = glass.as_mut() else {
+                return false;
+            };
             if g.broken {
-                return;
+                return false;
             }
             if let Err(e) = update(g, hwnd, shapes, scale) {
                 eprintln!("glass: backdrop failed: {e}");
                 g.broken = true;
-                g.windows.remove(&(hwnd.0 as isize));
+                g.windows.clear();
+                return false;
+            }
+            true
+        })
+    }
+
+    /// Drops every window's backdrop: the visuals go with their targets. On the main thread.
+    pub fn clear_all() {
+        GLASS.with_borrow_mut(|glass| {
+            if let Some(g) = glass.as_mut() {
+                g.windows.clear();
+                g.broken = false;
             }
         });
     }
 
-    /// Drops the window's backdrop: its visuals go with the target.
-    pub fn clear<R: Runtime>(window: &WebviewWindow<R>) {
-        let Ok(handle) = window.hwnd() else { return };
-        GLASS.with_borrow_mut(|glass| {
-            if let Some(g) = glass.as_mut() {
-                g.windows.remove(&(handle.0 as isize));
-                g.broken = false;
-            }
+    /// Calls `changed` (on a thread of the system's) whenever Transparency effects
+    /// are turned on or off. The settings object lives as long as the app.
+    pub fn on_effects_changed(changed: impl Fn() + Send + 'static) {
+        let Ok(settings) = UISettings::new() else {
+            return;
+        };
+        let handler = TypedEventHandler::new(move |_, _| {
+            changed();
+            Ok(())
         });
+        if settings.AdvancedEffectsEnabledChanged(&handler).is_ok() {
+            std::mem::forget(settings);
+        }
     }
 }
 
@@ -591,9 +682,13 @@ mod platform {
         (false, true, false)
     }
 
-    pub fn set_shapes<R: Runtime>(_window: &WebviewWindow<R>, _shapes: &[GlassPath]) {}
+    pub fn set_shapes<R: Runtime>(_window: &WebviewWindow<R>, _shapes: &[GlassPath]) -> bool {
+        true
+    }
 
-    pub fn clear<R: Runtime>(_window: &WebviewWindow<R>) {}
+    pub fn clear_all() {}
+
+    pub fn on_effects_changed(_changed: impl Fn() + Send + 'static) {}
 }
 
 #[cfg(test)]
@@ -669,6 +764,8 @@ mod tests {
         assert_eq!(segments("M0 0 L10", 0.0, 0.0, 1.0), None);
         assert_eq!(segments("M0 0 L10 Z", 0.0, 0.0, 1.0), None);
         assert_eq!(segments("", 0.0, 0.0, 1.0), None);
+        // Not ASCII: refused whole rather than cut inside a character.
+        assert_eq!(segments("M0 0 L\u{e9}1 1", 0.0, 0.0, 1.0), None);
         assert_eq!(bounds(&[Seg::Move(1.0, 1.0)]), None);
     }
 }
