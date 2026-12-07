@@ -498,6 +498,7 @@ pub fn run() {
             brightness::brightness_set,
             capture::capture_run,
             capture::history::captures_list,
+            capture::history::captures_sync_system,
             capture::history::captures_open,
             capture::history::captures_remove,
             capture::history::captures_clear,

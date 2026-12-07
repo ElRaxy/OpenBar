@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../shared/bridge", () => ({
+  inTauri: true,
   bridge: {
     capture: {
       list: vi.fn(),
@@ -8,6 +9,7 @@ vi.mock("../shared/bridge", () => ({
       remove: vi.fn(),
       clear: vi.fn(),
       onChanged: vi.fn(),
+      syncSystem: vi.fn(),
     },
   },
 }));
@@ -53,6 +55,35 @@ describe("capture history", () => {
     await vi.waitFor(() => expect(useCaptures.getState().entries).toEqual([first]));
     dispose();
     expect(stop).toHaveBeenCalledOnce();
+  });
+
+  it("only checks for new Windows snips while the page is subscribed", async () => {
+    vi.useFakeTimers();
+    vi.mocked(bridge.capture.onChanged).mockResolvedValue(() => {});
+    const dispose = subscribeCaptures();
+    try {
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(bridge.capture.syncSystem).toHaveBeenCalledOnce();
+    } finally {
+      dispose();
+      await vi.advanceTimersByTimeAsync(3000);
+      vi.useRealTimers();
+    }
+    expect(bridge.capture.syncSystem).toHaveBeenCalledOnce();
+  });
+
+  it("keeps checking for Windows snips after a check fails", async () => {
+    vi.useFakeTimers();
+    vi.mocked(bridge.capture.onChanged).mockResolvedValue(() => {});
+    vi.mocked(bridge.capture.syncSystem).mockRejectedValueOnce(new Error("locked")).mockResolvedValue(undefined);
+    const dispose = subscribeCaptures();
+    try {
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(bridge.capture.syncSystem).toHaveBeenCalledTimes(2);
+    } finally {
+      dispose();
+      vi.useRealTimers();
+    }
   });
 
   it("removes a capture and immediately reloads history", async () => {

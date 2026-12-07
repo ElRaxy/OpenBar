@@ -2,14 +2,15 @@
 // Copyright (C) 2026 Vorssaint
 
 //! Private, bounded copies of captures. Never delete the user's saved PNGs.
-//! Filenames encode the date and a random ID, so history survives restarts
-//! without a second index that could become inconsistent with the files.
+//! Filenames encode the date and an ID, so the files alone are the history.
+//! The only index files (see `snipping`) remember which outside screenshots
+//! were already taken in, so removed or cleared ones stay out.
 
 use super::snapshot::Frame;
 use serde::Serialize;
 use std::{
     fs,
-    io::Read,
+    io::{Read, Write},
     path::{Path, PathBuf},
     sync::Mutex,
     time::{SystemTime, UNIX_EPOCH},
@@ -187,6 +188,11 @@ fn store_at(root: &Path, frame: &Frame, png: &[u8], created: SystemTime) -> Resu
             .map_err(|e| e.to_string())?
             .as_millis()
     );
+    store_named(root, frame, png, &id)?;
+    trim(root)
+}
+
+fn store_named(root: &Path, frame: &Frame, png: &[u8], id: &str) -> Result<(), String> {
     if png.len() as u64 > MAX_BYTES {
         return Err("capture exceeds history size limit".into());
     }
@@ -200,13 +206,51 @@ fn store_at(root: &Path, frame: &Frame, png: &[u8], created: SystemTime) -> Resu
     let small = image::imageops::thumbnail(&image, width, height);
     let thumb = crate::shell::encode_png(small.as_raw(), small.width(), small.height())
         .ok_or("could not encode thumbnail")?;
-    let full = path(root, &id)?;
-    fs::write(root.join(format!("{id}.thumb")), thumb).map_err(|e| e.to_string())?;
-    if let Err(e) = fs::write(&full, png) {
-        let _ = remove(root, &id);
-        return Err(e.to_string());
+    let full = path(root, id)?;
+    write_new(&full, png)?;
+    // A thumbnail can be absent, for example if a prior interrupted write
+    // left one at this path. The full-size capture is still usable.
+    let _ = write_new(&root.join(format!("{id}.thumb")), &thumb);
+    Ok(())
+}
+
+fn write_new(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let mut file = fs::File::create_new(path).map_err(|e| e.to_string())?;
+    if let Err(error) = file.write_all(bytes) {
+        drop(file);
+        let _ = fs::remove_file(path);
+        return Err(error.to_string());
     }
-    trim(root)
+    Ok(())
+}
+
+#[cfg(any(windows, test))]
+mod snipping;
+
+fn sync_system<R: Runtime>(app: &AppHandle<R>, root: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        let Ok(local) = app.path().local_data_dir() else {
+            return false;
+        };
+        let source = local.join("Packages/Microsoft.ScreenSketch_8wekyb3d8bbwe/TempState/Snips");
+        let snips = snipping::sync(root, &source, SystemTime::now()).unwrap_or_else(|error| {
+            eprintln!("could not sync Snipping Tool history: {error}");
+            false
+        });
+        let saved = super::platform::screenshots_folder().is_some_and(|folder| {
+            snipping::sync_saved(root, &folder, SystemTime::now()).unwrap_or_else(|error| {
+                eprintln!("could not sync saved screenshots: {error}");
+                false
+            })
+        });
+        snips || saved
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (app, root);
+        false
+    }
 }
 
 /// Recover screenshots saved before capture history was available. Keep the
@@ -264,7 +308,25 @@ pub async fn captures_list<R: Runtime>(app: AppHandle<R>) -> Result<Vec<Entry>, 
         {
             eprintln!("could not import saved screenshots: {error}");
         }
+        sync_system(&app, &root);
         list(&root)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn captures_sync_system<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let changed = {
+            let shared = app.state::<Shared>();
+            let _guard = shared.0.lock().map_err(|e| e.to_string())?;
+            sync_system(&app, &root(&app)?)
+        };
+        if changed {
+            let _ = app.emit(CHANGED, ());
+        }
+        Ok(())
     })
     .await
     .map_err(|e| e.to_string())?
@@ -475,6 +537,88 @@ mod tests {
         import_saved(&history, &saved).unwrap();
         assert!(list(&history).unwrap().is_empty());
         assert_eq!(fs::read(original).unwrap(), png);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn syncs_new_snips_and_keeps_removed_entries_out_of_history() {
+        use std::time::Duration;
+
+        let dir = fixture();
+        let source = dir.join("Snips");
+        let history = dir.join("history");
+        fs::create_dir_all(&source).unwrap();
+        fs::create_dir_all(&history).unwrap();
+        let png = crate::shell::encode_png(&[255, 0, 0, 255], 1, 1).unwrap();
+        let first = source.join("Zrzut ekranu 2026-12-06 183100.png");
+        fs::write(&first, &png).unwrap();
+        let now = || SystemTime::now() + Duration::from_secs(2);
+        assert!(snipping::sync(&history, &source, now()).unwrap());
+        let entry = list(&history).unwrap().pop().unwrap();
+        assert!(entry.thumbnail.is_some());
+        assert!(!snipping::sync(&history, &source, now()).unwrap());
+        remove(&history, &entry.id).unwrap();
+        let second = source.join("Zrzut ekranu 2026-12-06 183200.PNG");
+        fs::write(&second, &png).unwrap();
+        assert!(snipping::sync(&history, &source, now()).unwrap());
+        let entries = list(&history).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_ne!(entries[0].id, entry.id);
+        assert_eq!(fs::read(first).unwrap(), png);
+        assert_eq!(fs::read(second).unwrap(), png);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn saved_screenshots_sync_only_new_files_and_skips_openbars_own() {
+        use std::time::Duration;
+
+        let dir = fixture();
+        let folder = dir.join("Screenshots");
+        let history = dir.join("history");
+        fs::create_dir_all(&folder).unwrap();
+        fs::create_dir_all(&history).unwrap();
+        let red = crate::shell::encode_png(&[255, 0, 0, 255], 1, 1).unwrap();
+        let blue = crate::shell::encode_png(&[0, 0, 255, 255], 1, 1).unwrap();
+        let green = crate::shell::encode_png(&[0, 255, 0, 255], 1, 1).unwrap();
+        let now = || SystemTime::now() + Duration::from_secs(2);
+        // Already there on the first sync: left to the one-time import.
+        fs::write(folder.join("Screenshot 2026-12-07 205333.png"), &red).unwrap();
+        assert!(!snipping::sync_saved(&history, &folder, now()).unwrap());
+        assert!(list(&history).unwrap().is_empty());
+        // Openbar's own capture, saved to the folder and kept in history.
+        let frame = Frame {
+            width: 1,
+            height: 1,
+            rgba: vec![0, 0, 255, 255],
+        };
+        store(&history, &frame, &blue).unwrap();
+        fs::write(folder.join("Screenshot 2026-12-07 205400.png"), &blue).unwrap();
+        assert!(!snipping::sync_saved(&history, &folder, now()).unwrap());
+        assert_eq!(list(&history).unwrap().len(), 1);
+        // Deleting the newest file there does not bring older ones in.
+        let older = folder.join("Screenshot 2026-12-01 120000.png");
+        fs::write(&older, &red).unwrap();
+        let old = SystemTime::now() - Duration::from_secs(86_400);
+        fs::File::options()
+            .write(true)
+            .open(&older)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        assert!(!snipping::sync_saved(&history, &folder, now()).unwrap());
+        assert_eq!(list(&history).unwrap().len(), 1);
+        // A new Snipping Tool screenshot.
+        fs::write(folder.join("Screenshot 2026-12-07 205456.png"), &green).unwrap();
+        assert!(snipping::sync_saved(&history, &folder, now()).unwrap());
+        let entries = list(&history).unwrap();
+        assert_eq!(entries.len(), 2);
+        // Removing it keeps it out, as does removing Openbar's own capture.
+        for entry in &entries {
+            remove(&history, &entry.id).unwrap();
+        }
+        assert!(!snipping::sync_saved(&history, &folder, now()).unwrap());
+        assert!(list(&history).unwrap().is_empty());
         fs::remove_dir_all(dir).unwrap();
     }
 }
