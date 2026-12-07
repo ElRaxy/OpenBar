@@ -532,6 +532,23 @@
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
+/* The first-run window keeps Openbar's dark in Liquid Glass, whatever the system's theme. */
+:root[data-design="glass"] {
+  --ob-bg: #202020;
+  --ob-card: rgba(255, 255, 255, 0.05);
+  --ob-stroke: rgba(255, 255, 255, 0.07);
+  --ob-text: #ffffff;
+  --ob-text-2: rgba(255, 255, 255, 0.72);
+  --ob-text-3: rgba(255, 255, 255, 0.46);
+  --ob-control: rgba(255, 255, 255, 0.07);
+  --ob-control-hover: rgba(255, 255, 255, 0.11);
+  --ob-accent: #f2f2f3;
+  --ob-on-accent: #111113;
+  --ob-accent-hover: #dcdcde;
+  --ob-ok: #6ccb5f;
+  --ob-no: #ff9f43;
+}
+
 /* ── Windows of their own ─────────────────────────────────────────────
    The tray's sessions panel and the screenshot preview are glass like the
    island (their outline goes to the compositor, useGlassOutline). On the

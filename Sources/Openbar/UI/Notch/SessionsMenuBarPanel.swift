@@ -104,7 +104,8 @@ struct SessionsMenuBarPanelView: View {
                     shape.fill(.black)
                 }
             }
-            .overlay(shape.strokeBorder(.white.opacity(glass ? 0.1 : 0.08), lineWidth: glass ? 0.5 : 1))
+            // Liquid Glass draws no outline round the panel, as round the island.
+            .overlay(shape.strokeBorder(.white.opacity(glass ? 0 : 0.08), lineWidth: 1))
             .clipShape(shape)
             .contentShape(shape)
             .foregroundStyle(.white)

@@ -48,9 +48,13 @@ Windows draws its materials as flat colour with Transparency effects off, in a r
 graphics acceleration (the Basic Render Driver of a VM without a GPU); Windows 10 has no host backdrop at all.
 `glass_backdrop` reports `none` there and the page paints a solid, opaque plate; `glass_solid_reason` lets Settings say
 which. Turning Transparency effects on or off while Openbar runs sends `glass://backdrop`, and every window asks
-again. If composition fails, the backdrops go and the pages paint the plate until the design is picked again. Linux reports `none` until it asks
-its compositor for blur (`ext-background-effect-v1`); on X11 with picom, the compositor already blurs what is
-translucent inside the island's cut.
+again, and an open Settings window gains or loses its Acrylic. If composition fails, the backdrops go and the
+pages paint the plate until the design is picked again.
+
+Linux reports `none`: WebKitGTK can't see behind its window, and blur behind a window is the compositor's to give
+(`_KDE_NET_WM_BLUR_BEHIND_REGION` on KWin X11, `ext-background-effect-v1` or `org_kde_kwin_blur` on Wayland,
+picom's own rules). Asking for it, cut to the strips `linux/island.rs` already shapes the window to, is the next
+step; until then Linux has the panes on the solid plate.
 
 Reduce motion turns off the press swell and the materialize animation of menus; Increase contrast darkens the
 plate and brightens the edges.

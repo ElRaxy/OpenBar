@@ -140,6 +140,10 @@ fn watch<R: Runtime>(app: &AppHandle<R>) {
             if !native() {
                 let _ = app.run_on_main_thread(platform::clear_all);
             }
+            // An open Settings window gains or loses its Acrylic too.
+            if ON.load(Ordering::Relaxed) {
+                crate::settings::apply_design(&app, true);
+            }
             let _ = app.emit(BACKDROP_EVENT, ());
         });
     });

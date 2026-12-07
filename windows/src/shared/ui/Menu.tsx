@@ -96,7 +96,9 @@ export function Menu(props: {
   const [settled, setSettled] = useState(false);
   useEffect(() => {
     if (!placed) return;
-    const timer = setTimeout(() => setSettled(true), MATERIALIZE_MS);
+    // Reduce motion: the menu appears at once, and so does the blur under it.
+    const still = typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const timer = setTimeout(() => setSettled(true), still ? 0 : MATERIALIZE_MS);
     return () => clearTimeout(timer);
   }, [placed]);
   useGlassOutline(`menu${id}`, ref, 14, props.bounds === "viewport" && settled);
