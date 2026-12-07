@@ -102,7 +102,7 @@ struct NotchSettings: View {
     @AppStorage(DefaultsKey.notchCapsuleFitDrop) private var capsuleFitDrop = 0.0
     @AppStorage(DefaultsKey.notchHapticFeedback) private var hapticFeedback = true
     @AppStorage(DefaultsKey.notchTranslucentBackground) private var translucentBackground = false
-    @AppStorage(DefaultsKey.notchLiquidGlassEnabled) private var liquidGlass = false
+    @AppStorage(DefaultsKey.appDesign) private var design = AppDesign.fallback.rawValue
     @AppStorage(DefaultsKey.notchShelf) private var shelfWindow = true
     @AppStorage(DefaultsKey.notchDragReveal) private var dragReveal = true
     @AppStorage(DefaultsKey.notchCaptureControls) private var captureControls = true
@@ -312,14 +312,11 @@ struct NotchSettings: View {
         }
     }
 
-    /// Whether the open island draws Liquid Glass, by the island's own rule.
-    /// Reduce Transparency keeps it black, so the switch then shows the saved
-    /// choice as it does with the glass off.
+    /// Whether the open island draws Liquid Glass (Settings › General ›
+    /// Design), by the island's own rule. Reduce Transparency keeps it black,
+    /// so the switch then shows the saved choice as it does in Classic.
     private var liquidGlassIsOn: Bool {
-#if compiler(>=6.2)
-        if #available(macOS 26, *) { return liquidGlass && !reduceTransparency }
-#endif
-        return false
+        AppDesign.sanitized(design).drawsGlass(reduceTransparency: reduceTransparency)
     }
 
     /// The sections in a list of their own, the chosen one's options beside

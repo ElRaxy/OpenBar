@@ -12,7 +12,7 @@ struct NotchIslandPreview: View {
     var hidden = false
     @ObservedObject private var notch = NotchService.shared
     @ObservedObject private var l10n = L10n.shared
-    @AppStorage(DefaultsKey.notchLiquidGlassEnabled) private var glass = false
+    @AppStorage(DefaultsKey.appDesign) private var design = AppDesign.fallback.rawValue
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var monitoring = false
@@ -90,11 +90,9 @@ struct NotchIslandPreview: View {
         if wanted { SystemMonitor.shared.panelDidAppear() } else { SystemMonitor.shared.panelDidDisappear() }
     }
 
+    /// The preview's controls are panes of glass in the Liquid Glass design, as on the island.
     private var glassSurface: Bool {
-#if compiler(>=6.2)
-        if #available(macOS 26, *) { return glass && !reduceTransparency }
-#endif
-        return false
+        AppDesign.sanitized(design).drawsGlass(reduceTransparency: reduceTransparency)
     }
 
     /// The island as it opens on this section: the page, and its top row
@@ -136,6 +134,7 @@ struct NotchIslandPreview: View {
             .environment(\.colorScheme, .dark)
             .environment(\.notchPresentation, true)
             .environment(\.notchGlassSurface, glassSurface)
+            .environment(\.notchDesignGlass, glassSurface)
             .environment(\.notchSettingsPreview, true)
             .allowsHitTesting(false)
     }

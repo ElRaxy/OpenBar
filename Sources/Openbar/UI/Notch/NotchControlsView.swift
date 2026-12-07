@@ -406,6 +406,22 @@ enum NotchTileAccent {
     }
 }
 
+/// The circle behind a shortcut's glyph: on glass a pane of its own while
+/// off, and the accent's solid colour while on, as Control Center draws it.
+private struct ActionCircle: ViewModifier {
+    let active: Bool
+    let accent: NotchTileAccent
+    let glass: Bool
+
+    func body(content: Content) -> some View {
+        if glass && !active {
+            content.notchGlassPane(Circle())
+        } else {
+            content.background(active ? accent.fill : Color.white.opacity(0.075), in: Circle())
+        }
+    }
+}
+
 /// A glyph in its own circle over a two-line label, the shape every shortcut
 /// rail in the island shares. A live reading, such as a running timer's
 /// clock, takes the first line and leaves the title one line below it.
@@ -422,6 +438,7 @@ struct NotchActionTile: View {
     var accent: NotchTileAccent = .selection
     let action: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.notchDesignGlass) private var designGlass
     var body: some View {
         Button(action: action) {
             VStack(spacing: 6) {
@@ -429,7 +446,7 @@ struct NotchActionTile: View {
                     .foregroundStyle(active ? accent.glyph : .white.opacity(0.85))
                     .contentTransition(.symbolEffect(.replace))
                     .frame(width: 40, height: 40)
-                    .background(active ? accent.fill : Color.white.opacity(0.075), in: Circle())
+                    .modifier(ActionCircle(active: active, accent: accent, glass: designGlass))
                     .animation(reduceMotion ? nil : .smooth(duration: 0.26), value: symbol)
                 label
                     .frame(maxWidth: .infinity)
@@ -441,7 +458,7 @@ struct NotchActionTile: View {
             .animation(reduceMotion ? nil : .smooth(duration: 0.26), value: active)
             .contentShape(RoundedRectangle(cornerRadius: 14))
         }
-        .buttonStyle(NotchButtonStyle(cornerRadius: 14))
+        .buttonStyle(NotchButtonStyle(cornerRadius: 14, highlights: !designGlass))
         .accessibilityLabel(title)
         .accessibilityValue(reading ?? "")
         .accessibilityAddTraits(active ? .isSelected : [])

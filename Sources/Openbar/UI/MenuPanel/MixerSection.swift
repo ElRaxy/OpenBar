@@ -16,7 +16,8 @@ struct MixerSection: View {
     @ObservedObject private var audioPriority = AudioPriorityService.shared
     @ObservedObject private var micMute = MicMuteService.shared
     @AppStorage(DefaultsKey.liquidGlassEnabled) private var windowsGlass = false
-    @AppStorage(DefaultsKey.notchLiquidGlassEnabled) private var islandGlass = false
+    /// The island's Liquid Glass design (NotchView), which already leaves out Reduce Transparency.
+    @Environment(\.notchDesignGlass) private var islandGlass
     @AppStorage(DefaultsKey.mixerAppArrangement)
     private var arrangementValue = ""
     @AppStorage(DefaultsKey.mixerHideInactiveApps)

@@ -123,6 +123,7 @@ export function QuickAccess(props: {
 function Bubble({ placed, visible, delay }: { placed: Placed; visible: boolean; delay: number }) {
   useLocale();
   const reducedMotion = useReducedMotion();
+  const glass = useIsland((s) => s.settings.design === "glass");
   const showingSections = useIsland((s) => s.showingSections);
   const pinned = useIsland((s) => s.pinned);
   const selected = useIsland((s) => s.selected);
@@ -188,16 +189,18 @@ function Bubble({ placed, visible, delay }: { placed: Placed; visible: boolean; 
       animate={visible ? reveal(delay) : { scale: 0.4, opacity: 0, transition: { duration: 0.16, ease: "easeIn" } }}
     >
       <motion.button
+        // Glass paints its own pane: a fresh button carries no black the classic one left inline.
+        key={glass ? "glass" : "classic"}
         type="button"
         className={`n-bubble${isSelected ? " is-selected" : ""}`}
         aria-label={label}
         title={label}
         style={{ left: 0, top: 0, pointerEvents: visible ? "auto" : "none" }}
         initial={false}
-        animate={{ opacity: 1, backgroundColor: "#000000" }}
+        animate={glass ? { opacity: 1 } : { opacity: 1, backgroundColor: "#000000" }}
         transition={reducedMotion ? { duration: 0 } : { type: "spring", stiffness: 385.53, damping: 29.45 }}
         // Keep the glyph fixed on the pixel grid; animate only the wash and opacity.
-        whileHover={{ backgroundColor: "#171717" }}
+        whileHover={glass ? undefined : { backgroundColor: "#171717" }}
         whileTap={{
           opacity: 0.8,
           transition: reducedMotion ? { duration: 0 } : { type: "spring", stiffness: 503.55, damping: 31.42 },

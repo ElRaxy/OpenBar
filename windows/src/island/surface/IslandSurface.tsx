@@ -14,7 +14,7 @@ import { useIsland, visibleActivity } from "../store";
 import { type Geometry, edgePath } from "../geometry";
 import { MotionTimeline, type Size } from "../motion";
 import { DrawnOffset, DrawnSize } from "./DrawnSize";
-import { setSurface, surfaceArea, Trailing } from "./hits";
+import { setShell, setSurface, surfaceArea, Trailing } from "./hits";
 import { surfaceOffset, type IslandEdge, type IslandPosition } from "../placement";
 
 const now = () => performance.now() / 1000;
@@ -50,6 +50,8 @@ export function IslandSurface(props: {
   const { geometry, target, children } = props;
   const shape = props.outline ?? geometry;
   const outline = useIsland((s) => s.settings.outline);
+  const glass = useIsland((s) => s.settings.design === "glass");
+  const open = useIsland((s) => s.expanded || s.peeking || !!s.notice);
   // The outline turns system orange while the timer has the closed island (NotchService.swift:2837-2838).
   const timerShown = useIsland(
     (s) => !s.expanded && !s.notice && !s.peeking && !s.dropHint && visibleActivity(s) === "timer",
@@ -106,6 +108,9 @@ export function IslandSurface(props: {
       const held = settled ? size : trailing.current.push(size, now() * 1000);
       if (settled) trailing.current.reset();
       const bounds = frame.getBoundingClientRect();
+      // The glass's backdrop follows the outline as far as the screen has drawn it.
+      const at = offsetOf(held);
+      setShell({ d: shifted(shape, held, at.x, at.y, edge), x: bounds.left, y: bounds.top });
       setSurface(
         surfaceArea(shape, target, size, held, bounds.left, bounds.top, props.edge, props.position, offsetOf),
         settled,
@@ -178,11 +183,19 @@ export function IslandSurface(props: {
         transform: props.left === undefined ? undefined : "none",
       }}
     >
+      {glass ? <div className="island-glass-css" style={{ clipPath: `path("${d}")` }} aria-hidden /> : null}
       <svg className="island-backdrop" width={target.width} height={target.height} aria-hidden>
         <clipPath id={clipId}>
           <use href={`#${clipId}-shape`} />
         </clipPath>
-        <path id={`${clipId}-shape`} d={d} fill="#000" stroke="#000" strokeWidth={2} />
+        <path
+          id={`${clipId}-shape`}
+          className={`island-shape${glass && open ? " is-open" : ""}`}
+          d={d}
+          fill="#000"
+          stroke="#000"
+          strokeWidth={2}
+        />
         {/* Settings › Layout › Show outline: keep the contour subdued against black. */}
         {outline ? (
           <path

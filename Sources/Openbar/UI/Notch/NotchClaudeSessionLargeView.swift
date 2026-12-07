@@ -18,6 +18,7 @@ struct NotchClaudeSessionLargeView: View {
     @AppStorage(DefaultsKey.notchSessionsLargeTextSize) private var textSize = NotchClaudeSessionsSupport.largeTextSizes.lowerBound + 3
     @AppStorage(DefaultsKey.notchSessionsContentPreview) private var previews = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.notchDesignGlass) private var designGlass
     @AppStorage(DefaultsKey.notchSessionsSidebarHidden) private var storedSidebarHidden = false
     /// The page's own copy, so folding animates; a change read back from the
     /// preferences arrives outside the click's animation and would jump.
@@ -84,7 +85,17 @@ struct NotchClaudeSessionLargeView: View {
                             .accessibilityHidden(sidebarHidden)
                     }
                     .frame(maxHeight: .infinity)
-                    .background(Color.black)
+                    .background {
+                        // On glass the details frost the conversation they slide over.
+                        if designGlass {
+                            ZStack {
+                                Rectangle().fill(.ultraThinMaterial)
+                                Color.black.opacity(0.6)
+                            }
+                        } else {
+                            Color.black
+                        }
+                    }
                     .offset(x: sidebarHidden ? Self.sidebarWidth : 0)
                 }
                 .clipped()
@@ -596,6 +607,7 @@ struct NotchClaudeSessionComposer: View {
     @State private var problem: String?
     @State private var dropping = false
     @State private var stopFailed = false
+    @Environment(\.notchDesignGlass) private var designGlass
     @ObservedObject private var voice = VoiceReplyRecorder.shared
     @ObservedObject private var l10n = L10n.shared
     @AppStorage(DefaultsKey.notchSessionsVoiceReplies) private var voiceReplies = true
@@ -648,10 +660,11 @@ struct NotchClaudeSessionComposer: View {
                 // About three lines; the editor scrolls past that.
                 .frame(height: size * 4)
                 .padding(10)
-                .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .notchCardFill(0.07, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay {
+                    // A pane of glass has its own edge; the ring shows only for focus and a drop.
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(.white.opacity(dropping ? 0.6 : focused ? 0.3 : 0.08), lineWidth: 1)
+                        .strokeBorder(.white.opacity(dropping ? 0.6 : focused ? 0.3 : designGlass ? 0 : 0.08), lineWidth: 1)
                 }
                 .modifier(NotchClaudeImageInput(sessionID: session.id, dropping: $dropping))
                 if VoiceReplySupport.showsMicrophone(for: session, enabled: voiceReplies) {

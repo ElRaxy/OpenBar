@@ -18,6 +18,7 @@ import { subscribeSessions, useSessions } from "../sessions/store";
 import { S } from "../sessions/strings";
 import { useVoice } from "../sessions/voice";
 import { bridge, inTauri, type SessionsPanelFrame } from "../shared/bridge";
+import { useGlassOutline } from "../shared/glass/native";
 import { loadPrefs, onPrefs, type Prefs } from "../shared/prefs";
 
 /** The page inside, as the island lays out a page with a top row. */
@@ -150,6 +151,9 @@ export function Panel() {
   const width = frame ? Math.min(frame.width, room.width) : room.width;
   const height = frame ? Math.min(frame.height, room.height) : room.height;
   const page = useRef<HTMLDivElement>(null);
+  const surface = useRef<HTMLDivElement>(null);
+  // Liquid Glass: the desktop shows through the panel's own outline.
+  useGlassOutline("panel", surface, 18);
   const fillsPanel = useSessions((s) => s.focused !== null || s.composing || s.away !== null);
   const visible = useIsland((s) => s.expanded);
 
@@ -178,6 +182,7 @@ export function Panel() {
   const { Page, Leading, Trailing } = sessionsPage;
   return (
     <div
+      ref={surface}
       className="sp-surface"
       role="dialog"
       aria-label={S.trayName}

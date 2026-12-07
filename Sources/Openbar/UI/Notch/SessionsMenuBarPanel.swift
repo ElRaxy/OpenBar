@@ -70,6 +70,11 @@ final class SessionsMenuBarPanel: OverlayPanel {
 struct SessionsMenuBarPanelView: View {
     @ObservedObject private var menuBar = SessionsMenuBar.shared
     @ObservedObject private var l10n = L10n.shared
+    @AppStorage(DefaultsKey.appDesign) private var design = AppDesign.fallback.rawValue
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    /// Liquid Glass: the desktop shows through the panel as through the open island.
+    private var glass: Bool { AppDesign.sanitized(design).drawsGlass(reduceTransparency: reduceTransparency) }
 
     var body: some View {
         let size = menuBar.panelSize
@@ -89,14 +94,26 @@ struct SessionsMenuBarPanelView: View {
             .padding(.top, SessionsMenuBarSupport.headerTopInset)
             .padding(.bottom, NotchLayout.bottomInset)
             .frame(width: size.width, height: size.height, alignment: .top)
-            .background(shape.fill(.black))
-            .overlay(shape.strokeBorder(.white.opacity(0.08), lineWidth: 1))
+            .background {
+                if glass {
+                    ZStack {
+                        NotchGlassBackdrop(cornerRadius: SessionsMenuBarSupport.cornerRadius)
+                        shape.fill(.black.opacity(1 - NotchTranslucentTint.glassSee))
+                    }
+                } else {
+                    shape.fill(.black)
+                }
+            }
+            // Liquid Glass draws no outline round the panel, as round the island.
+            .overlay(shape.strokeBorder(.white.opacity(glass ? 0 : 0.08), lineWidth: 1))
             .clipShape(shape)
             .contentShape(shape)
             .foregroundStyle(.white)
             .tint(.white)
             .environment(\.colorScheme, .dark)
             .environment(\.notchPresentation, true)
+            .environment(\.notchGlassSurface, glass)
+            .environment(\.notchDesignGlass, glass)
             .environment(\.notchSessionsInPanel, true)
             .environment(\.locale, l10n.language.formattingLocale())
             .focusEffectDisabled(!menuBar.showsKeyboardFocus)

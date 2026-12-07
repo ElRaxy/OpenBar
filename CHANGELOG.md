@@ -6,8 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A Liquid Glass design on Mac, Windows and Linux, picked in Settings › General › Design next to the classic black island, with a preview of each. It follows macOS 26's Control Center, kept in Openbar's dark: the open island lets the desktop behind it show through, blurred and dimmed, and its tiles, cards, round buttons and menus are panes of glass that light up and swell a little where you press them. On the Mac the island's controls use the system's own glass (macOS 26 or later), the sessions panel in the menu bar turns to glass too, and Openbar's windows stay dark while Liquid Glass is on. The two Liquid Glass switches become this one choice, and anyone who had either on gets Liquid Glass. On Windows 11 the desktop comes from the system compositor, cut to the island's exact outline, and the island still shows up in screenshots; Settings, the tray's sessions panel, a screenshot preview and the island's context menu turn to glass too. Where Windows can't draw transparency (Transparency effects off, a remote session, no graphics acceleration, Windows 10), the glass is a solid dark plate and Settings says why; turning Transparency effects on or off applies at once. Linux gets the same panes on a solid dark plate, since apps there can't see what's behind their windows. The classic design is unchanged.
+
 ### Fixed
 
+- Windows and Linux: with Show Openbar as set to the taskbar and no sessions running, the Sessions panel is tall enough for its glyph and its two lines of help, which the height of a short list used to cut in half.
 - Windows: with Automatically hide the taskbar on, the taskbar comes up again when the pointer reaches the bottom edge of the screen while Openbar runs. Windows took the island's screen-sized, see-through window for a full-screen app and kept the taskbar down; the island and its copies on other displays now tell Windows they aren't one. A real full-screen app still hides the island (#412).
 
 ## [3.13.0] - 2026-12-05

@@ -151,23 +151,36 @@ struct NotchIconButton: View {
     var selected = false
     let action: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.notchDesignGlass) private var designGlass
 
     var body: some View {
         Button(action: action) {
-            SymbolImage(symbol)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(selected ? .white : .white.opacity(0.55))
-                .contentTransition(.symbolEffect(.replace))
-                .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: symbol)
-                .frame(width: 28, height: 28)
-                .background(.white.opacity(selected ? 0.12 : 0),
-                            in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            if designGlass {
+                // Control Center's round buttons: a pane of glass, solid white when on.
+                glyph(selected ? .black : .white.opacity(0.9))
+                    .frame(width: 28, height: 28)
+                    .notchGlassPane(Circle(), state: selected ? .active : .idle)
+                    .contentShape(Circle())
+            } else {
+                glyph(selected ? .white : .white.opacity(0.55))
+                    .frame(width: 28, height: 28)
+                    .background(.white.opacity(selected ? 0.12 : 0),
+                                in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            }
         }
-        .buttonStyle(NotchButtonStyle(cornerRadius: 9))
+        .buttonStyle(NotchButtonStyle(cornerRadius: designGlass ? 14 : 9, highlights: !designGlass))
         .help(title)
         .accessibilityLabel(title)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func glyph(_ color: Color) -> some View {
+        SymbolImage(symbol)
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(color)
+            .contentTransition(.symbolEffect(.replace))
+            .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: symbol)
     }
 }
 
@@ -213,7 +226,7 @@ struct NotchEmptyView<Actions: View>: View {
             .font(.system(size: 26, weight: .light))
             .foregroundStyle(.white.opacity(0.65))
             .frame(width: 56, height: 56)
-            .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .notchCardFill(0.05, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .accessibilityHidden(true)
     }
 
@@ -237,19 +250,30 @@ struct NotchPillButton: View {
     let title: String
     var prominent = false
     let action: () -> Void
+    @Environment(\.notchDesignGlass) private var designGlass
 
     var body: some View {
         Button(action: action) {
-            Text(title)
-                .font(.system(size: 12, weight: prominent ? .semibold : .medium))
-                .foregroundStyle(.white.opacity(prominent ? 1 : 0.7))
-                .lineLimit(1)
-                .padding(.horizontal, 14)
-                .frame(height: 28)
-                .background(.white.opacity(prominent ? 0.14 : 0), in: Capsule())
-                .contentShape(Capsule())
+            if designGlass {
+                label(prominent ? .black : .white.opacity(0.9))
+                    .notchGlassPane(Capsule(), state: prominent ? .active : .idle)
+                    .contentShape(Capsule())
+            } else {
+                label(.white.opacity(prominent ? 1 : 0.7))
+                    .background(.white.opacity(prominent ? 0.14 : 0), in: Capsule())
+                    .contentShape(Capsule())
+            }
         }
-        .buttonStyle(NotchButtonStyle(cornerRadius: 14))
+        .buttonStyle(NotchButtonStyle(cornerRadius: 14, highlights: !designGlass))
+    }
+
+    private func label(_ color: Color) -> some View {
+        Text(title)
+            .font(.system(size: 12, weight: prominent ? .semibold : .medium))
+            .foregroundStyle(color)
+            .lineLimit(1)
+            .padding(.horizontal, 14)
+            .frame(height: 28)
     }
 }
 
@@ -577,9 +601,17 @@ struct NotchWindowBackground: View {
     @ObservedObject var presentation: NotchBackdropPresentation
     @AppStorage(DefaultsKey.notchLiquidGlassEnabled) private var glass = false
     @AppStorage(DefaultsKey.notchTranslucentBackground) private var translucent = false
+    @AppStorage(DefaultsKey.appDesign) private var design = AppDesign.fallback.rawValue
 
     var body: some View {
-        NotchSurfaceBackground(presentation: presentation, glass: glass, translucent: translucent)
+        // Liquid Glass is Control Center's construction: the desktop behind,
+        // blurred and dimmed by half, under panes of glass (NotchGlassPane).
+        if AppDesign.sanitized(design) == .liquidGlass, AppDesign.isSupported {
+            NotchSurfaceBackground(presentation: presentation, glass: false, translucent: true,
+                                   see: NotchTranslucentTint.glassSee)
+        } else {
+            NotchSurfaceBackground(presentation: presentation, glass: glass, translucent: translucent)
+        }
     }
 }
 
@@ -588,6 +620,8 @@ struct NotchSurfaceBackground: View {
     @ObservedObject var presentation: NotchBackdropPresentation
     let glass: Bool
     var translucent = false
+    /// How much of the blur shows through (NotchTranslucentTint).
+    var see = NotchTranslucentTint.translucentSee
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -658,7 +692,7 @@ extension NotchSurfaceBackground {
             let height = presentation.contourBottom
             let stops = NotchTranslucentTint.stops(height: height, stripHeight: presentation.stripHeight,
                                                    openness: presentation.openness,
-                                                   increasedContrast: contrast == .increased)
+                                                   increasedContrast: contrast == .increased, see: see)
                 .map { Gradient.Stop(color: .black.opacity($0.opacity), location: $0.location) }
             // The blur covers only the island's box. Its mask image is drawn
             // again on every frame of a resize, and at the stage's size it
@@ -740,11 +774,14 @@ struct NotchControlSurface: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.notchGlassSurface) private var glassSurface
+    @Environment(\.notchDesignGlass) private var designGlass
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         Group {
-            if glassSurface {
+            if designGlass {
+                content.notchGlassPane(shape, state: selected ? .highlighted : .idle, interactive: interactive)
+            } else if glassSurface {
                 content
                     .background(.white.opacity(selected ? 0.11 : 0.045), in: shape)
                     .overlay {

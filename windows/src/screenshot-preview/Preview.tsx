@@ -10,6 +10,7 @@ import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { inTauri } from "../shared/bridge";
 import { onLinux } from "../shared/platform";
 import { usePageLayer } from "../island/pageLayer";
+import { useGlassOutline } from "../shared/glass/native";
 import { useIsland } from "../island/store";
 import { PreviewCountdown } from "./countdown";
 import { statusText, type PreviewStatus } from "./messages";
@@ -64,6 +65,9 @@ export function Preview({
     request("preview_close")
       .then(() => onClosed?.())
       .catch(report);
+  const root = useRef<HTMLElement>(null);
+  // In its own window (not inside the island) the preview is its window's glass.
+  useGlassOutline("preview", root, 16, !embedded);
   usePageLayer(embedded, () => {
     if (qr !== null) setQr(null);
     else if (!state.current.busy) void close();
@@ -210,6 +214,7 @@ export function Preview({
 
   return (
     <main
+      ref={root}
       className={`shot-preview${embedded ? " shot-preview--embedded" : ""}`}
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => {

@@ -255,6 +255,7 @@ if (( TEST )); then
         Sources/Openbar/Core/QuitProtectionSupport.swift
         Sources/Openbar/Core/QuitProtectionStrings.swift
         Sources/Openbar/Core/Defaults.swift
+        Sources/Openbar/Core/AppDesign.swift
         Sources/Openbar/Core/NotchStrings.swift
         Sources/Openbar/Core/NotchTourStrings.swift
         Sources/Openbar/Core/NotchEditorStrings.swift

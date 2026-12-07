@@ -3421,22 +3421,28 @@ enum NotchMenuBarLayout {
 enum NotchTranslucentTint {
     static let rampLength: CGFloat = 36
 
+    /// How much of the blur shows through below the strip: Translucent
+    /// background lets 62% through, Liquid Glass keeps Openbar dark and lets
+    /// 28% through. Increase Contrast lets 30% through, or less.
+    static let translucentSee = 0.62
+    static let glassSee = 0.28
+
     static func opacity(atDepth depth: CGFloat, stripHeight: CGFloat,
-                        openness: Double, increasedContrast: Bool) -> Double {
+                        openness: Double, increasedContrast: Bool, see: Double = translucentSee) -> Double {
         guard depth > stripHeight else { return 1 }
         let ramp = Double(min(1, (depth - stripHeight) / rampLength))
         let eased = ramp * ramp * (3 - 2 * ramp)
-        return 1 - min(1, max(0, openness)) * (increasedContrast ? 0.3 : 0.62) * eased
+        return 1 - min(1, max(0, openness)) * (increasedContrast ? min(0.3, see) : see) * eased
     }
 
     /// Gradient stops over an island `height` points tall, top to bottom.
     static func stops(height: CGFloat, stripHeight: CGFloat, openness: Double,
-                      increasedContrast: Bool) -> [(location: Double, opacity: Double)] {
+                      increasedContrast: Bool, see: Double = translucentSee) -> [(location: Double, opacity: Double)] {
         guard height > 0 else { return [(0, 1), (1, 1)] }
         let depths = [0, stripHeight] + (1...8).map { stripHeight + rampLength * CGFloat($0) / 8 } + [height]
         return depths.filter { $0 >= 0 && $0 <= height }.map {
             (Double($0 / height), opacity(atDepth: $0, stripHeight: stripHeight,
-                                          openness: openness, increasedContrast: increasedContrast))
+                                          openness: openness, increasedContrast: increasedContrast, see: see))
         }
     }
 }

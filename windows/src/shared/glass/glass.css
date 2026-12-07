@@ -1,0 +1,577 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright (C) 2026 MF DEV, Adrian and the Openbar contributors */
+
+/* Liquid Glass (Settings › General › Design), after macOS 26's Control Center
+   in Openbar's dark: the desktop shows through blurred and dimmed to about a
+   quarter, and every control on it is a pane of glass of its own, with a rim
+   that catches the light at the top left and again at the bottom right.
+   Every rule starts from :root[data-design="glass"], so the classic design is
+   never touched.
+
+   What is behind the glass: data-glass-backdrop says who draws it.
+   native  the system compositor, under the transparent window (glass.rs)
+   css     the page blurs its own backdrop (a browser, over ?desktop)
+   none    nothing can be seen through: a darker, solid plate */
+
+:root[data-design="glass"] {
+  --lg-shell: rgba(6, 6, 8, 0.72);
+  --lg-shell-closed: rgba(4, 4, 6, 0.9);
+  /* A pane straight on the desktop, with no island under it. */
+  --lg-float: rgba(8, 8, 10, 0.72);
+  --lg-float-hover: rgba(26, 26, 30, 0.72);
+  --lg-fill: rgba(255, 255, 255, 0.06);
+  --lg-fill-hover: rgba(255, 255, 255, 0.1);
+  --lg-fill-press: rgba(255, 255, 255, 0.14);
+  /* The edge of a pane: a hairline a little lighter where the light falls,
+     never an outline drawn around it. */
+  --lg-rim-catch: rgba(255, 255, 255, 0.16);
+  --lg-rim-side: rgba(255, 255, 255, 0.07);
+  --lg-rim-low: rgba(255, 255, 255, 0.045);
+  --lg-rim-back: rgba(255, 255, 255, 0.1);
+  --lg-active: #fff;
+  --lg-on-active: #0b0b0c;
+  --lg-bloom: rgba(255, 255, 255, 0.2);
+  --lg-press-spring: cubic-bezier(0.3, 1.55, 0.5, 1);
+}
+
+/* Solid, as Settings says it is: a faint, sharp desktop through it would only look smudged. */
+:root[data-design="glass"][data-glass-backdrop="none"] {
+  --lg-shell: #141416;
+  --lg-shell-closed: #0a0a0c;
+  --lg-float: #141416;
+  --lg-float-hover: #232327;
+}
+
+@media (prefers-contrast: more) {
+  :root[data-design="glass"] {
+    --lg-shell: rgba(4, 4, 6, 0.86);
+    --lg-float: rgba(4, 4, 6, 0.86);
+    --lg-rim-side: rgba(255, 255, 255, 0.3);
+    --lg-rim-low: rgba(255, 255, 255, 0.25);
+  }
+}
+
+/* ── The island's shell ───────────────────────────────────────────── */
+
+:root[data-design="glass"] .island-shape {
+  fill: var(--lg-shell-closed);
+  stroke: none;
+  transition: fill 240ms ease;
+}
+
+:root[data-design="glass"] .island-shape.is-open {
+  fill: var(--lg-shell);
+}
+
+.island-glass-css {
+  display: none;
+}
+
+:root[data-design="glass"][data-glass-backdrop="css"] .island-glass-css {
+  display: block;
+  position: absolute;
+  inset: 0;
+  backdrop-filter: blur(26px) saturate(1.8);
+  -webkit-backdrop-filter: blur(26px) saturate(1.8);
+}
+
+/* ── Panes ────────────────────────────────────────────────────────── */
+
+/* The rim is a gradient border drawn by ::before: a ring of the pane's own
+   shape, cut out of a 135° gradient, so it follows any radius. */
+:root[data-design="glass"] :is(.n-tile, .n-icon-button, .n-pill-button, .n-bubble) {
+  position: relative;
+  isolation: isolate;
+  background:
+    radial-gradient(circle at var(--lg-px, 50%) var(--lg-py, 30%), var(--lg-glow, transparent), transparent 70%)
+      padding-box,
+    var(--lg-pane, var(--lg-fill));
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.05),
+    0 8px 22px -10px rgba(0, 0, 0, 0.45);
+  transition:
+    background-color 160ms ease,
+    scale 260ms var(--lg-press-spring),
+    box-shadow 200ms ease,
+    color 160ms ease;
+}
+
+:root[data-design="glass"] :is(.n-tile, .n-icon-button, .n-pill-button, .n-bubble)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(
+    135deg,
+    var(--lg-rim-catch),
+    var(--lg-rim-side) 28%,
+    var(--lg-rim-low) 62%,
+    var(--lg-rim-back)
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  pointer-events: none;
+  transition: opacity 160ms ease;
+}
+
+:root[data-design="glass"] :is(.n-tile, .n-icon-button, .n-pill-button, .n-bubble):hover {
+  --lg-pane: var(--lg-fill-hover);
+  --lg-glow: rgba(255, 255, 255, 0.08);
+}
+
+/* Pressed glass swells a little and lights up where it was touched. */
+:root[data-design="glass"] :is(.n-tile, .n-icon-button, .n-pill-button, .n-bubble):active {
+  --lg-pane: var(--lg-fill-press);
+  --lg-glow: var(--lg-bloom);
+  transform: none;
+  opacity: 1;
+  scale: 1.045;
+}
+
+/* Square icon buttons become round panes, like Control Center's. */
+:root[data-design="glass"] .n-icon-button {
+  border-radius: 50%;
+  color: rgba(255, 255, 255, 0.86);
+}
+
+:root[data-design="glass"] :is(.n-icon-button.is-selected, .n-pill-button.is-prominent) {
+  --lg-pane: var(--lg-active);
+  --lg-fill-hover: var(--lg-active);
+  --lg-fill-press: var(--lg-active);
+  --lg-glow: transparent;
+  color: var(--lg-on-active);
+}
+
+:root[data-design="glass"] .n-tile.is-highlighted {
+  --lg-pane: var(--lg-fill-hover);
+  --lg-rim-catch: rgba(255, 255, 255, 0.3);
+  --lg-rim-side: rgba(255, 255, 255, 0.14);
+  --lg-rim-low: rgba(255, 255, 255, 0.1);
+  --lg-rim-back: rgba(255, 255, 255, 0.2);
+}
+
+:root[data-design="glass"] .n-tile-check {
+  color: var(--lg-on-active);
+  background: var(--lg-active);
+  border-radius: 50%;
+  padding: 2px;
+  width: 14px;
+  height: 14px;
+  top: 6px;
+  right: 6px;
+}
+
+/* The floating buttons sit straight on the desktop. */
+:root[data-design="glass"] .n-bubble {
+  --lg-pane: var(--lg-float);
+  --lg-fill-hover: var(--lg-float-hover);
+  --lg-fill-press: var(--lg-float-hover);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.06),
+    0 10px 26px -12px rgba(0, 0, 0, 0.55);
+}
+
+:root[data-design="glass"][data-glass-backdrop="css"] .n-bubble {
+  backdrop-filter: blur(22px) saturate(1.8);
+  -webkit-backdrop-filter: blur(22px) saturate(1.8);
+}
+
+:root[data-design="glass"] .n-bubble.is-selected {
+  --lg-pane: var(--lg-fill-hover);
+  --lg-rim-catch: rgba(255, 255, 255, 0.3);
+  --lg-rim-back: rgba(255, 255, 255, 0.2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-design="glass"] :is(.n-tile, .n-icon-button, .n-pill-button, .n-bubble) {
+    transition: none;
+  }
+  :root[data-design="glass"] :is(.n-tile, .n-icon-button, .n-pill-button, .n-bubble):active {
+    scale: none;
+  }
+}
+
+/* ── Cards ────────────────────────────────────────────────────────── */
+
+:root[data-design="glass"] .u-surface {
+  position: relative;
+  isolation: isolate;
+  background: var(--lg-fill);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.05),
+    0 10px 24px -14px rgba(0, 0, 0, 0.5);
+}
+
+:root[data-design="glass"] .u-surface.is-selected {
+  background: var(--lg-fill-hover);
+}
+
+:root[data-design="glass"] .u-surface::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(
+    135deg,
+    var(--lg-rim-catch),
+    var(--lg-rim-side) 28%,
+    var(--lg-rim-low) 62%,
+    var(--lg-rim-back)
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  pointer-events: none;
+}
+
+/* ── Switch: the knob turns into a lens while it is held ─────────── */
+
+:root[data-design="glass"] .u-switch {
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.28),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.12);
+}
+
+:root[data-design="glass"] .u-switch.is-on {
+  background: #30d158;
+}
+
+:root[data-design="glass"] .u-switch-knob {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  transition:
+    transform 0.32s var(--lg-press-spring),
+    scale 0.28s var(--lg-press-spring),
+    background-color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+:root[data-design="glass"] .u-switch:active:not(:disabled) .u-switch-knob {
+  scale: 1.6 1.32;
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 0 0 0.6px rgba(255, 255, 255, 0.75),
+    inset 1px 1px 1px rgba(255, 255, 255, 0.55),
+    inset -1px -1px 1px rgba(255, 255, 255, 0.28),
+    0 2px 6px rgba(0, 0, 0, 0.3);
+  backdrop-filter: saturate(1.7) brightness(1.2);
+  -webkit-backdrop-filter: saturate(1.7) brightness(1.2);
+}
+
+/* ── Slider: Control Center's track, with a lens at the fill's end while dragged ── */
+
+:root[data-design="glass"] .u-slider-track {
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.3),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.1);
+}
+
+:root[data-design="glass"] .u-slider:not(.is-vertical)::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: clamp(0px, calc(var(--u-fill) - 13px), calc(100% - 26px));
+  width: 26px;
+  height: calc(var(--u-thickness) + 8px);
+  border-radius: 999px;
+  translate: 0 -50%;
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow:
+    inset 0 0 0 0.6px rgba(255, 255, 255, 0.75),
+    inset 1px 1px 1px rgba(255, 255, 255, 0.5),
+    inset -1px -1px 1px rgba(255, 255, 255, 0.25),
+    0 2px 8px rgba(0, 0, 0, 0.3);
+  backdrop-filter: saturate(1.8) brightness(1.25);
+  -webkit-backdrop-filter: saturate(1.8) brightness(1.25);
+  opacity: 0;
+  scale: 0.6;
+  pointer-events: none;
+  transition:
+    opacity 0.16s ease,
+    scale 0.28s var(--lg-press-spring);
+}
+
+:root[data-design="glass"] .u-slider:not(.is-vertical):hover::after {
+  opacity: 0.6;
+  scale: 0.85;
+}
+
+:root[data-design="glass"] .u-slider.is-dragging:not(.is-vertical)::after {
+  opacity: 1;
+  scale: 1.15;
+}
+
+/* ── Menus: a frosted pane that grows out of what opened it ───────── */
+
+:root[data-design="glass"] .u-menu {
+  border-radius: 14px;
+  border-color: transparent;
+  background: rgba(16, 16, 20, 0.8);
+  backdrop-filter: blur(24px) saturate(1.6);
+  -webkit-backdrop-filter: blur(24px) saturate(1.8);
+  box-shadow:
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 18px 40px -12px rgba(0, 0, 0, 0.6);
+  animation: lg-materialize 0.32s var(--lg-press-spring) both;
+}
+
+@keyframes lg-materialize {
+  from {
+    opacity: 0;
+    scale: 0.86;
+    filter: blur(6px) brightness(1.4);
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+    filter: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-design="glass"] .u-switch-knob,
+  :root[data-design="glass"] .u-slider::after {
+    transition: none;
+  }
+  :root[data-design="glass"] .u-switch:active .u-switch-knob {
+    scale: none;
+  }
+  :root[data-design="glass"] .u-menu {
+    animation: none;
+  }
+}
+
+/* ── Taskbar mode: the panel over the taskbar is the island's glass ── */
+
+:root[data-design="glass"] .tb-panel {
+  background: var(--lg-shell);
+  box-shadow: 0 16px 46px rgba(0, 0, 0, 0.35);
+}
+
+/* The compositor's backdrop stands still under the panel and fades in with it
+   (glass.rs), so the tint fades in place rather than sliding or growing ahead of it. */
+:root[data-design="glass"][data-glass-backdrop="native"] .tb-panel {
+  transform: none;
+  transition: opacity 170ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-design="glass"][data-glass-backdrop="native"] .tb-panel {
+    transition-duration: 0ms;
+  }
+}
+
+/* ── Cards on the island's pages ──────────────────────────────────────
+   Content cards become panes too: the glass's fill, a hairline that is a
+   touch lighter along the top, and a soft shadow under them. The edge is a
+   box-shadow, so cards that already draw a ring with ::before/::after (a
+   highlighted clipboard card) keep it, and states that colour their own
+   ring (a session waiting for you, an over-limit one) are left alone. */
+
+:root[data-design="glass"] {
+  --lg-card-edge:
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 10px 22px -14px rgba(0, 0, 0, 0.55);
+}
+
+:root[data-design="glass"]
+  :is(.cb-card:not(.is-lifted), .rss-card, .s-row:not(.is-waiting, .is-limited), .s-queue-row, .ct-tile-circle) {
+  box-shadow: var(--lg-card-edge);
+}
+
+:root[data-design="glass"] :is(.cb-card:not(.is-pinned, .is-lifted), .rss-card:not(:hover), .s-row:not(:hover)) {
+  background-color: var(--lg-fill);
+}
+
+:root[data-design="glass"] .ag-card {
+  background: var(--lg-fill);
+}
+
+/* Blocks that sat on the black island as black (or near-black) plates are
+   panes on glass too: chips, the tools' options, triggers, the reply field,
+   a file's icon. Flat cards and rows get the pane's edge. */
+:root[data-design="glass"]
+  :is(.tl-chip, .tl-options, .m-preferred-trigger, .nt-reply, .dl-file-icon:not(.is-completed, .is-interrupted)) {
+  border-color: transparent;
+  background: var(--lg-fill);
+  box-shadow: var(--lg-card-edge);
+}
+
+:root[data-design="glass"] :is(.tl-chip:hover, .m-preferred-trigger[aria-expanded="true"]) {
+  background: var(--lg-fill-hover);
+}
+
+:root[data-design="glass"] .nt-reply:focus-within {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.38),
+    var(--lg-card-edge);
+}
+
+:root[data-design="glass"]
+  :is(
+    .nt-card,
+    .sy-card,
+    .sy-panel,
+    .weather-hours,
+    .weather-days,
+    .r-row,
+    .r-card.is-open,
+    .fl-well,
+    .mx-priority-row:not(.is-current),
+    .sp-tab,
+    .tl-glyph,
+    .cc-tile:not(.is-active),
+    .cc-icon
+  ) {
+  border-color: transparent;
+  box-shadow: var(--lg-card-edge);
+}
+
+/* Segmented control: a darker track, and the selection a lighter lens on it. */
+:root[data-design="glass"] .tl-segmented {
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.1);
+}
+
+:root[data-design="glass"] .tl-segmented-pill {
+  background: rgba(255, 255, 255, 0.2);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 2px 6px rgba(0, 0, 0, 0.3);
+}
+
+/* Popovers frost what is under them, as the menus do. */
+:root[data-design="glass"] :is(.m-preferred-menu, .m-volume-popover, .fl-popover.fl-folder-popover) {
+  border-color: transparent;
+  background: rgba(16, 16, 20, 0.8);
+  backdrop-filter: blur(24px) saturate(1.6);
+  -webkit-backdrop-filter: blur(24px) saturate(1.6);
+  box-shadow:
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 18px 40px -12px rgba(0, 0, 0, 0.6);
+}
+
+/* A session's details slide over its list: frosted and darker, so the list
+   under it does not show through sharp. */
+:root[data-design="glass"] .s-sidebar-layer {
+  background: rgba(10, 10, 12, 0.82);
+  backdrop-filter: blur(24px) saturate(1.4);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+}
+
+/* The camera's frame and bar sat on black; on glass they are panes. */
+:root[data-design="glass"] :is(.cam-view, .cam-bar) {
+  border-color: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+/* ── The Settings window ──────────────────────────────────────────────
+   Liquid Glass is dark whatever the system's theme. On Windows the window
+   itself is Acrylic (settings.rs) and the page lets it through under a
+   dark veil; the sidebar floats on it as a pane. Where nothing behind can
+   show, the page is a solid dark. */
+
+:root[data-design="glass"] {
+  color-scheme: dark;
+  --st-bg: #19191b;
+  --st-nav-hover: rgba(255, 255, 255, 0.06);
+  --st-nav-selected: rgba(255, 255, 255, 0.09);
+  --st-card: rgba(255, 255, 255, 0.05);
+  --st-card-hover: rgba(255, 255, 255, 0.075);
+  --st-card-press: rgba(255, 255, 255, 0.035);
+  --st-stroke: rgba(255, 255, 255, 0.08);
+  --st-divider: rgba(255, 255, 255, 0.08);
+  --st-text: #ffffff;
+  --st-text-2: rgba(255, 255, 255, 0.79);
+  --st-text-3: rgba(255, 255, 255, 0.56);
+  --st-control: rgba(255, 255, 255, 0.06);
+  --st-control-hover: rgba(255, 255, 255, 0.09);
+  --st-control-stroke: rgba(255, 255, 255, 0.1);
+  --st-menu-bg: rgba(30, 30, 34, 0.96);
+  --st-menu-shadow: 0 12px 36px #0007, 0 2px 8px #0004;
+  --st-accent: #f2f2f3;
+  --st-on-accent: #111113;
+  --st-accent-hover: #dcdcde;
+  --st-focus: #ffffff;
+  --st-ok: #6ccb5f;
+  --st-warn: #fce100;
+  --st-off: rgba(255, 255, 255, 0.45);
+}
+
+:root[data-design="glass"] body:has(.st-app) {
+  background: transparent;
+}
+
+:root[data-design="glass"] .st-app {
+  background: rgba(12, 12, 14, 0.62);
+}
+
+:root[data-design="glass"]:not([data-glass-backdrop="native"]) .st-app {
+  background: var(--st-bg);
+}
+
+:root[data-design="glass"] .st-nav {
+  margin: 8px 0 8px 8px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.045);
+  box-shadow: var(--lg-card-edge);
+}
+
+:root[data-design="glass"] :is(.st-card, .st-design-choices) {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+/* The first-run window keeps Openbar's dark in Liquid Glass, whatever the system's theme. */
+:root[data-design="glass"] {
+  --ob-bg: #202020;
+  --ob-card: rgba(255, 255, 255, 0.05);
+  --ob-stroke: rgba(255, 255, 255, 0.07);
+  --ob-text: #ffffff;
+  --ob-text-2: rgba(255, 255, 255, 0.72);
+  --ob-text-3: rgba(255, 255, 255, 0.46);
+  --ob-control: rgba(255, 255, 255, 0.07);
+  --ob-control-hover: rgba(255, 255, 255, 0.11);
+  --ob-accent: #f2f2f3;
+  --ob-on-accent: #111113;
+  --ob-accent-hover: #dcdcde;
+  --ob-ok: #6ccb5f;
+  --ob-no: #ff9f43;
+}
+
+/* ── Windows of their own ─────────────────────────────────────────────
+   The tray's sessions panel and the screenshot preview are glass like the
+   island (their outline goes to the compositor, useGlassOutline). On the
+   screen-capture overlay the labels and the controls sit over the frozen
+   screenshot, which the page blurs itself. */
+
+:root[data-design="glass"] .sp-surface,
+:root[data-design="glass"] .shot-preview:not(.shot-preview--embedded) {
+  background: var(--lg-shell);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+:root[data-design="glass"] :is(.cp-size, .cp-readout, .cp-hint, .cc-island) {
+  background: rgba(12, 12, 14, 0.66);
+  backdrop-filter: blur(18px) saturate(1.6);
+  -webkit-backdrop-filter: blur(18px) saturate(1.6);
+  box-shadow:
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}

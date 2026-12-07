@@ -168,6 +168,12 @@ if (!inTauri && new URLSearchParams(location.search).has("mascot")) {
   );
 }
 
+// ?glass shows the Liquid Glass design over the ?desktop backdrop, which the page blurs itself here.
+if (dev?.has("glass")) {
+  document.documentElement.dataset.glassBackdrop = "css";
+  void import("../shared/prefs").then((prefs) => prefs.setPrefs({ island: { design: "glass" } }));
+}
+
 void initializeLocalization().then(() => {
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>

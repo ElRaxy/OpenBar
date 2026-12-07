@@ -11,6 +11,7 @@ struct NotchView: View {
     @ObservedObject private var launcher = QuickLauncherService.shared
     @ObservedObject private var updates = UpdateService.shared
     @AppStorage(DefaultsKey.notchLiquidGlassEnabled) private var glass = false
+    @AppStorage(DefaultsKey.appDesign) private var design = AppDesign.fallback.rawValue
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -70,7 +71,8 @@ struct NotchView: View {
                    alignment: service.geometry.edge == .right ? .trailing : service.geometry.edge == .left ? .leading : .top)
             .environment(\.colorScheme, .dark)
             .environment(\.notchPresentation, true)
-            .environment(\.notchGlassSurface, usesGlassSurface)
+            .environment(\.notchGlassSurface, usesGlassSurface || designGlass)
+            .environment(\.notchDesignGlass, designGlass)
             .tint(.white)
             .accessibilityIdentifier("notch.surface")
     }
@@ -78,9 +80,15 @@ struct NotchView: View {
     /// The island stands on the left or right edge of the display.
     private var sideEdge: Bool { service.geometry.edge.isSide }
 
+    /// Liquid Glass (Settings › General › Design) where the island opens
+    /// onto the desktop; the resting and compact island stay black.
+    private var designGlass: Bool {
+        AppDesign.sanitized(design).drawsGlass(reduceTransparency: reduceTransparency) && service.usesGlassSurface
+    }
+
     private var usesGlassSurface: Bool {
 #if compiler(>=6.2)
-        if #available(macOS 26, *), glass, !reduceTransparency {
+        if #available(macOS 26, *), glass, !reduceTransparency, AppDesign.sanitized(design) == .classic {
             // Resting wings, compact activities and small status notices keep
             // blending into the physical camera cutout.
             return service.usesGlassSurface

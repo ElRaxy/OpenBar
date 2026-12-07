@@ -29,10 +29,41 @@ fn show<R: Runtime>(app: &AppHandle<R>) {
         ))
         .inner_size(860.0, 620.0)
         .min_inner_size(720.0, 480.0)
-        .center()
-        .build();
+        .center();
+    let window = glassy(app, window).build();
     if let Ok(window) = window {
         set_taskbar_identity(&window);
+    }
+}
+
+/// On Windows the window is transparent, so Liquid Glass can show the
+/// desktop through it (the classic page paints its own opaque background).
+fn glassy<'a, R: Runtime, M: Manager<R>>(
+    app: &AppHandle<R>,
+    builder: WebviewWindowBuilder<'a, R, M>,
+) -> WebviewWindowBuilder<'a, R, M> {
+    let builder = builder.transparent(cfg!(windows));
+    if !crate::glass::wants_glass(&app.state::<crate::prefs::Prefs>().get()) {
+        return builder;
+    }
+    let builder = builder.theme(Some(tauri::Theme::Dark));
+    match crate::glass::window_effects() {
+        Some(effects) => builder.effects(effects),
+        None => builder,
+    }
+}
+
+/// The design changed while the window is open.
+pub fn apply_design<R: Runtime>(app: &AppHandle<R>, glass: bool) {
+    let Some(window) = app.get_webview_window(LABEL) else {
+        return;
+    };
+    if glass {
+        let _ = window.set_effects(crate::glass::window_effects());
+        let _ = window.set_theme(Some(tauri::Theme::Dark));
+    } else {
+        let _ = window.set_effects(None);
+        let _ = window.set_theme(None);
     }
 }
 
@@ -95,8 +126,8 @@ fn show_page<R: Runtime>(app: &AppHandle<R>, page: &str, section: Option<&str>) 
         ))
         .inner_size(860.0, 620.0)
         .min_inner_size(720.0, 480.0)
-        .center()
-        .build();
+        .center();
+    let window = glassy(app, window).build();
     if let Ok(window) = window {
         set_taskbar_identity(&window);
     }

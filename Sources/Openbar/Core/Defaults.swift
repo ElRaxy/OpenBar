@@ -9,6 +9,7 @@ import Foundation
 enum DefaultsKey {
     static let language = "appLanguage"                   // AppLanguage.rawValue
     static let appearance = "appAppearance"               // AppAppearance.rawValue
+    static let appDesign = "appDesign"                    // AppDesign.rawValue: classic or Liquid Glass
     static let liquidGlassEnabled = "liquidGlassEnabled"  // Liquid Glass in windows and panels on macOS 26+
     static let notchLiquidGlassEnabled = "notchLiquidGlassEnabled" // Dynamic Island glass, independently controlled
     static let clamshellPreferred = "clamshellPreferred"  // apply closed-lid mode to every session
@@ -1426,6 +1427,7 @@ enum Defaults {
 
     static let registeredDefaults: [String: Any] = [
         DefaultsKey.appearance: AppAppearance.fallback.rawValue,
+        DefaultsKey.appDesign: AppDesign.fallback.rawValue,
         DefaultsKey.liquidGlassEnabled: false,
         DefaultsKey.notchLiquidGlassEnabled: false,
         DefaultsKey.clamshellPreferred: false,
@@ -2300,6 +2302,7 @@ enum Defaults {
         migrateNotchAgentsOptIn(in: defaults)
         migrateExistingNotchDefaults(in: defaults)
         migrateLiquidGlassIsland(in: defaults)
+        migrateAppDesign(in: defaults)
         migrateFanControlVisibility(in: defaults)
         migrateScrollInverterAxes(in: defaults)
         migrateLinearScrollAvailability(in: defaults)
@@ -2367,6 +2370,24 @@ enum Defaults {
         guard saved[DefaultsKey.notchLiquidGlassEnabled] == nil else { return }
         defaults.set(saved[DefaultsKey.liquidGlassEnabled] as? Bool ?? false,
                      forKey: DefaultsKey.notchLiquidGlassEnabled)
+    }
+
+    /// Before the Design choice there were two Liquid Glass switches, one for
+    /// the island and one for the other windows. Either one on means the
+    /// person wanted glass: they get Liquid Glass, which draws both, and the
+    /// island's own switch goes off because the design now draws the island.
+    static func migrateAppDesign(in defaults: UserDefaults,
+                                 domainName: String? = Bundle.main.bundleIdentifier) {
+        guard let domainName else { return }
+        let saved = defaults.persistentDomain(forName: domainName) ?? [:]
+        guard saved[DefaultsKey.appDesign] == nil else { return }
+        let glass = saved[DefaultsKey.liquidGlassEnabled] as? Bool == true
+            || saved[DefaultsKey.notchLiquidGlassEnabled] as? Bool == true
+        defaults.set((glass ? AppDesign.liquidGlass : .classic).rawValue, forKey: DefaultsKey.appDesign)
+        if glass {
+            defaults.set(true, forKey: DefaultsKey.liquidGlassEnabled)
+            defaults.set(false, forKey: DefaultsKey.notchLiquidGlassEnabled)
+        }
     }
 
     /// Keep the previous implicit choices for people who already configured

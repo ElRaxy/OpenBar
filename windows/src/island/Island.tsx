@@ -29,7 +29,7 @@ import {
 import { ContentStage } from "./surface/ContentStage";
 import { IslandSurface } from "./surface/IslandSurface";
 import { DrawnSize } from "./surface/DrawnSize";
-import { clearAreas } from "./surface/hits";
+import { clearAreas, setShellHidden } from "./surface/hits";
 import { NoticeTile, NoticeView, noticeTileLayout, noticeWidth, Peek, Resting } from "./views/Closed";
 import { restingSideSize } from "./views/SideStack";
 import { activitySideSizes } from "./views/Activity";
@@ -405,6 +405,19 @@ export function Island() {
     void bridge.setRoom(room);
   }, [room]);
 
+  // Hidden until hover: the closed island stays where it is (the pointer
+  // still finds it) but shows nothing, unless an activity or indicator may
+  // show (Settings › Behavior › Show activity and indicators).
+  const hidden =
+    !contextMenu.isOpen &&
+    state.settings.opening === "hiddenUntilHover" &&
+    !state.inside &&
+    (shown.kind === "resting" ||
+      ((shown.kind === "activity" || shown.kind === "notice") && !state.settings.hiddenShowsActivity));
+
+  // Its glass hides with it.
+  useEffect(() => setShellHidden(hidden), [hidden]);
+
   if (!state.settings.enabled) return <Disabled />;
   if (state.settings.shellMode === "taskbar") return <TaskbarMode contextMenu={contextMenu} />;
 
@@ -463,16 +476,6 @@ export function Island() {
         );
     }
   }
-
-  // Hidden until hover: the closed island stays where it is (the pointer
-  // still finds it) but shows nothing, unless an activity or indicator may
-  // show (Settings › Behavior › Show activity and indicators).
-  const hidden =
-    !contextMenu.isOpen &&
-    state.settings.opening === "hiddenUntilHover" &&
-    !state.inside &&
-    (shown.kind === "resting" ||
-      ((shown.kind === "activity" || shown.kind === "notice") && !state.settings.hiddenShowsActivity));
 
   if (along > 0)
     content = (
