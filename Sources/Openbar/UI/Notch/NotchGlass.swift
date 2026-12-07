@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 MF DEV, Adrian and the Openbar contributors
 
+import AppKit
 import SwiftUI
 
 private struct NotchDesignGlassKey: EnvironmentKey {
@@ -65,6 +66,30 @@ struct NotchGlassPane<S: Shape>: ViewModifier {
         }
     }
 #endif
+}
+
+/// What is behind a window, blurred and dark, as the open island shows it
+/// (a window of its own in Liquid Glass: the tray's sessions panel). The
+/// layer is rounded too: SwiftUI's clip does not reach a behind-window blur.
+struct NotchGlassBackdrop: NSViewRepresentable {
+    var cornerRadius: CGFloat = 0
+
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .hudWindow
+        view.blendingMode = .behindWindow
+        view.state = .active
+        view.appearance = NSAppearance(named: .darkAqua)
+        view.wantsLayer = true
+        updateNSView(view, context: context)
+        return view
+    }
+
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {
+        view.layer?.cornerRadius = cornerRadius
+        view.layer?.cornerCurve = .continuous
+        view.layer?.masksToBounds = true
+    }
 }
 
 /// A card's quiet white fill on the black island, or a pane of glass in the
