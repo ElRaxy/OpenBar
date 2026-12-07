@@ -4,7 +4,7 @@
 // What the shelf backend (src-tauri/src/files) sends: its items, as saved in
 // shelf\items.json, and the ZIP job's state.
 
-export type ItemKind = "file" | "text" | "link" | "batch";
+export type ItemKind = "file" | "text" | "link" | "batch" | "folder";
 
 export interface ShelfItem {
   id: string;
@@ -14,7 +14,7 @@ export interface ShelfItem {
   fileId?: string;
   text?: string;
   url?: string;
-  /** A pile's items. */
+  /** A pile or folder's items. */
   children?: ShelfItem[];
   pinned?: boolean;
 }

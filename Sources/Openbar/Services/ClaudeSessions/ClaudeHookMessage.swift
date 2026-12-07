@@ -76,11 +76,18 @@ struct ClaudeHookMessage {
         case "PreToolUse":
             guard !toolID.isEmpty else { return nil }
             let summary = policy.previews ? ClaudeToolSummary.summary(name: tool, input: input) : nil
-            event = .toolStarted(ClaudeToolUse(id: toolID, name: tool, summary: summary, started: now,
-                                               inputKey: ClaudeToolSummary.inputKey(name: tool, input: input)))
+            var use = ClaudeToolUse(id: toolID, name: tool, summary: summary, started: now,
+                                    inputKey: ClaudeToolSummary.inputKey(name: tool, input: input))
+            // The check a command runs, matched here; the command is not kept (#404).
+            use.handoff = SessionHandoffMark.of(tool: tool, input: input, previews: policy.previews, files: false)
+            event = .toolStarted(use)
         case "PostToolUse", "PostToolUseFailure":
             guard !toolID.isEmpty else { return nil }
-            event = .toolFinished(id: toolID, failed: name == "PostToolUseFailure")
+            let failed = name == "PostToolUseFailure"
+            // Turned down or cut short, a check never told how it went (#404).
+            let unknown = failed && (json["is_interrupt"] as? Bool == true
+                || SessionHandoff.isRefusal(ClaudeTranscriptReader.resultText(json["error"] ?? json["tool_response"])))
+            event = .toolFinished(id: toolID, failed: failed, unknown: unknown)
         case "PermissionRequest" where tool == ClaudeQuestion.tool && ClaudeQuestion.questions(in: input) == nil:
             // A question the island cannot show is asked in the terminal, never
             // allowed without its answers.

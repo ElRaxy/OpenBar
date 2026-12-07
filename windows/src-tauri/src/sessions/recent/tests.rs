@@ -436,7 +436,10 @@ fn snapshot(root: &Path) -> Vec<(PathBuf, u64, SystemTime, Vec<u8>)> {
     while let Some(dir) = stack.pop() {
         for entry in std::fs::read_dir(&dir).unwrap().flatten() {
             let path = entry.path();
-            let meta = entry.metadata().unwrap();
+            // Not entry.metadata(): on Windows that is the directory listing's
+            // copy, which NTFS updates late, so a folder's time could differ
+            // between two looks with nothing changed in it.
+            let meta = std::fs::metadata(&path).unwrap();
             if meta.is_dir() {
                 stack.push(path.clone());
             }

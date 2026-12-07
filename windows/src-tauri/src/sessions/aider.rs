@@ -1102,9 +1102,12 @@ pub fn waits_on(history: &History) -> Option<Question> {
     })
 }
 
+/// A history file's end and what tells a change: its date and size.
+pub type HistoryContents = Option<(Vec<u64>, String)>;
+
 /// The end of a history file, at most its last half megabyte, with what
 /// tells a change: its date and size.
-pub fn contents(path: &Path) -> Option<(Vec<u64>, String)> {
+pub fn contents(path: &Path) -> HistoryContents {
     use std::io::{Read, Seek, SeekFrom};
     let meta = std::fs::metadata(path).ok()?;
     let size = meta.len();
@@ -1199,7 +1202,7 @@ impl Watcher {
         look: &dyn Fn(&Running) -> Look,
         readable: &dyn Fn(&Running) -> bool,
         screen: &dyn Fn(&Running) -> Option<Vec<String>>,
-        text: &dyn Fn(&Path) -> Option<(Vec<u64>, String)>,
+        text: &dyn Fn(&Path) -> HistoryContents,
     ) -> Vec<AgentEvent> {
         let mut events = Vec::new();
         let mut live = HashSet::new();
@@ -1263,10 +1266,10 @@ impl Watcher {
             }
             if history.tokens != Tokens::default() && state.usage.as_ref() != Some(&history.tokens)
             {
-                state.usage = Some(history.tokens.clone());
+                state.usage = Some(history.tokens);
                 add(Kind::Usage {
                     key: "aider".into(),
-                    tokens: history.tokens.clone(),
+                    tokens: history.tokens,
                     cost: history.cost.unwrap_or(0.0),
                 });
             }

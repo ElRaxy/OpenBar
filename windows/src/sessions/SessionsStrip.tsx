@@ -6,6 +6,7 @@
 // sessions are in each phase on the other. Clicking opens the Sessions page,
 // on the first waiting session when there is one.
 
+import { Circle } from "lucide-react";
 import { useLocale } from "../i18n";
 import type { CSSProperties } from "react";
 
@@ -28,6 +29,10 @@ import { type Counts, PROVIDERS, type Provider, workingOf } from "./types";
 export const stripTextSize = (stripHeight: number) => Math.min(15, stripHeight - 7);
 const MARK = 14;
 
+function OpenRing({ size }: { size: number }) {
+  return <Circle size={size} strokeWidth={3.4} aria-hidden />;
+}
+
 /** Waiting, then each agent at work, then the ones a plan limit stopped,
  * then finished. The mark of who works shows once, beside the camera; the
  * counts use the phase's sparkle in each agent's color, as the Mac's counts
@@ -38,6 +43,8 @@ export function countItems(counts: Counts) {
     ...PROVIDERS.map((p) => ({ n: workingOf(counts, p), Icon: SparkleFill, tint: providerTint(p) })),
     { n: counts.limited ?? 0, Icon: GaugeFill, tint: LIMITED_TINT },
     { n: counts.finished, Icon: SparkleFill, tint: FINISHED_TINT },
+    // What the finished turns left open (#404): a hollow ring in the color of waiting work.
+    { n: counts.finished > 0 ? (counts.open ?? 0) : 0, Icon: OpenRing, tint: WAITING_TINT },
   ].filter((i) => i.n > 0);
 }
 

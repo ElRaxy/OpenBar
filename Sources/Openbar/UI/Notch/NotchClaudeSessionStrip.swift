@@ -164,13 +164,16 @@ struct NotchClaudeSessionStripCounts: View {
             ForEach(joint ? NotchClaudeSessionsSupport.stripJointReading(counts)
                           : NotchClaudeSessionsSupport.stripReading(counts)) { item in
                 HStack(spacing: 2) {
-                    Image(systemName: item.phase == .finished ? "sparkle" : NotchClaudeSessionsSupport.symbol(item.phase))
-                        .font(.system(size: size * 0.7, weight: .bold))
+                    // A hollow ring: open items the finished turns left (#404).
+                    Image(systemName: item.open ? "circle" : item.phase == .finished ? "sparkle" : NotchClaudeSessionsSupport.symbol(item.phase))
+                        .font(.system(size: size * (item.open ? 0.62 : 0.7), weight: .bold))
                     Text("\(item.count)")
                         .font(.system(size: size, weight: .semibold))
                         .monospacedDigit()
+                        .contentTransition(.numericText())
                 }
                 .foregroundStyle(item.tint)
+                .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
             }
             if let limit {
                 let tint = agentLimitTint(limit.provider, usedFraction: limit.window.usedFraction)
@@ -189,6 +192,7 @@ struct NotchClaudeSessionStripCounts: View {
             }
         }
         .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.8), value: limit?.share)
+        .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.8), value: counts.open)
         .lineLimit(1)
         .fixedSize()
         .accessibilityHidden(true)

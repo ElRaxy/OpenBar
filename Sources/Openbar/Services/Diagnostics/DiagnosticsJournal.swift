@@ -65,7 +65,7 @@ final class DiagnosticsJournal {
         case .sessionEnded: return ("sessionEnded", nil)
         case .promptSubmitted: return ("promptSubmitted", nil)
         case .toolStarted(let tool): return ("toolStarted", safe(tool.name))
-        case .toolFinished(_, let failed): return ("toolFinished", failed ? "failed" : nil)
+        case .toolFinished(_, let failed, _): return ("toolFinished", failed ? "failed" : nil)
         case .permissionRequested(let permission): return ("permissionRequested", safe(permission.tool))
         case .notification(let type): return ("notification", safe(type))
         case .stopped: return ("stopped", nil)

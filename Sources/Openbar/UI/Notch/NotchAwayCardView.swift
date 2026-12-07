@@ -122,7 +122,7 @@ private struct NotchAwayTile: View {
     }
 
     @ViewBuilder private var stats: some View {
-        if line.files > 0 || line.tasks != nil {
+        if line.files > 0 || line.tasks != nil || line.open > 0 {
             VStack(spacing: 4) {
                 if line.files > 0 {
                   HStack(spacing: 4) {
@@ -137,6 +137,18 @@ private struct NotchAwayTile: View {
                   }
                 }
                 if let tasks = line.tasks { NotchAwayTasks(tasks: tasks, tint: session.provider.tint, text: text) }
+                // What its last turn left open (#404).
+                if line.open > 0 {
+                    HStack(spacing: 3) {
+                        Circle().strokeBorder(NotchSessionHandoffBlock.amber, lineWidth: 1.2).frame(width: 6, height: 6)
+                        Text(text.handoffOpen(line.open))
+                    }
+                    .foregroundStyle(NotchSessionHandoffBlock.amber)
+                    .padding(.horizontal, 6)
+                    .frame(height: 16)
+                    .background(NotchSessionHandoffBlock.amber.opacity(0.14), in: Capsule())
+                    .accessibilityLabel(text.handoffOpen(line.open))
+                }
             }
             .font(.system(size: 10, weight: .semibold))
             .monospacedDigit()

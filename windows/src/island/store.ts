@@ -43,6 +43,8 @@ export interface Notice {
   kind: string;
   title: string;
   detail?: string;
+  /** The end of `detail` drawn in a colour of its own, as "2 open" after "Done after 4m" (#404). */
+  accent?: { text: string; color: string };
   /** 3 levels · 2 timer, watch, sessions · 1 battery, notifications, agents · 0 clipboard, downloads, track. */
   priority: number;
   /** Seconds on screen. */

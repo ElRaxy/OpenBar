@@ -41,6 +41,7 @@ import { placeWidget, probeTaskbar, TASKBAR_MIN_ROOM, unsupportedLayout, type Ta
 import { taskbarShows } from "./shows";
 import { ProviderMark } from "../sessions/glyphs";
 import { S } from "../sessions/strings";
+import { NoticeDetail } from "../island/NoticeDetail";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { onLinux } from "../shared/platform";
 import "./taskbar.css";
@@ -558,7 +559,9 @@ export function TaskbarMode({
                 subtitle && width >= 150 && height >= 34 ? (
                   <span className="tb-music-meta">
                     <span className="tb-music-title">{widgetLabel}</span>
-                    <span className="tb-music-artist">{subtitle}</span>
+                    <span className="tb-music-artist">
+                      {shown.kind === "done" && finished?.detail ? <NoticeDetail notice={finished} /> : subtitle}
+                    </span>
                   </span>
                 ) : (
                   <span className="tb-label">{widgetLabel}</span>

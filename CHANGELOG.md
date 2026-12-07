@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows: with Automatically hide the taskbar on, the taskbar comes up again when the pointer reaches the bottom edge of the screen while Openbar runs. Windows took the island's screen-sized, see-through window for a full-screen app and kept the taskbar down; the island and its copies on other displays now tell Windows they aren't one. A real full-screen app still hides the island (#412).
+
 ## [3.13.0] - 2026-12-05
 
 Windows 1.10.0 and Linux 1.8.0 ship the same changes.

@@ -10,7 +10,9 @@
 //! one comes back from the server as a conflict and is dropped. With the
 //! island not running, or nothing answering, the terminal asks as before.
 //!
-//!     Openbar --vibe-proxy <app> <vibe-app-server> [arguments]
+//! ```text
+//! Openbar --vibe-proxy <app> <vibe-app-server> [arguments]
+//! ```
 //!
 //! (VibeAppServerProxy.swift is the same on a Mac.)
 

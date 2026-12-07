@@ -476,7 +476,7 @@ mod tests {
             Some(vec![Step::Key(Key::Escape)])
         );
         assert_eq!(keys(&Decision::AllowAlways, &tool, true), None);
-        assert!(HOLD_LIMIT < 60.0);
+        const { assert!(HOLD_LIMIT < 60.0) };
         assert!(!answered_by_keys(&asked("Bash", Vec::new())));
         assert_eq!(
             keys(&Decision::Allow, &asked("Bash", Vec::new()), false),

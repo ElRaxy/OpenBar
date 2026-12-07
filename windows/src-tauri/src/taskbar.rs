@@ -38,12 +38,12 @@ fn free_slots(
     occupied.dedup();
     let mut groups = Vec::<(i32, i32, usize)>::new();
     for (left, right) in occupied {
-        if let Some(last) = groups.last_mut() {
-            if left <= last.1 + 16 {
-                last.1 = last.1.max(right);
-                last.2 += 1;
-                continue;
-            }
+        if let Some(last) = groups.last_mut()
+            && left <= last.1 + 16
+        {
+            last.1 = last.1.max(right);
+            last.2 += 1;
+            continue;
         }
         groups.push((left, right, 1));
     }
@@ -229,8 +229,7 @@ fn linux_probe(display: (i32, i32, i32, i32)) -> Layout {
             || y + height > display.1 + display.3 + 2
             || y < display.1 + display.3 - 120
             || width < display.2 / 2
-            || height < 24
-            || height > 100
+            || !(24..=100).contains(&height)
         {
             continue;
         }

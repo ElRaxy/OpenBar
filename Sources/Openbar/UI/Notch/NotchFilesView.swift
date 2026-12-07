@@ -17,8 +17,14 @@ struct NotchFilesView: View {
     @State private var supportedTools: [MediaTool] = []
     @State private var showingActions = false
     @State private var outputPanel: NSSavePanel?
+    @State private var namingFolder = false
+    @State private var folderName = ""
+    @State private var folderFailed = false
+    @FocusState private var folderNameFocused: Bool
     @Environment(\.notchSettingsPreview) private var preview
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var text: NotchFilesStrings { FeatureStrings.notchFiles(l10n.language) }
+    private var folderText: ShelfFolderStrings { FeatureStrings.shelfFolders(l10n.language) }
 
     /// Dragging media over the island asks where it goes.
     private var choosesDropDestination: Bool {
@@ -30,7 +36,12 @@ struct NotchFilesView: View {
     }
 
     private var showsTiles: Bool {
-        !choosesDropDestination && presentedMediaSession == nil && !shelf.items.isEmpty
+        !choosesDropDestination && presentedMediaSession == nil && !shelf.currentItems.isEmpty
+    }
+
+    /// The shelf's own page, not a drop choice or the media workspace.
+    private var showsShelf: Bool {
+        !choosesDropDestination && presentedMediaSession == nil
     }
 
     /// An archive's outcome, below whatever the shelf shows.
@@ -56,6 +67,10 @@ struct NotchFilesView: View {
                                    onContentHeightChange: { mediaHeightChanged($0, id: session.id) },
                                    onToolChange: { service.refreshPresentation(transitionContent: .replace) })
                     .id(session.id)
+            } else if shelf.openFolder != nil, shelf.currentItems.isEmpty {
+                NotchEmptyView(symbol: "folder", message: folderText.emptyFolder)
+                    .frame(maxHeight: .infinity)
+                    .transition(folderTransition)
             } else if shelf.items.isEmpty {
                 NotchEmptyView(symbol: "tray.and.arrow.down", message: FeatureStrings.notch(l10n.language).dropHint)
                     .frame(maxHeight: .infinity)
@@ -71,6 +86,9 @@ struct NotchFilesView: View {
                                revealSerial: shelf.addSerial,
                                sideways: true)
                     .frame(maxHeight: .infinity)
+                    // A folder opens as its own page, so its tiles start fresh.
+                    .id(shelf.openFolderID)
+                    .transition(folderTransition)
             }
             if showsArchiveStatus {
                 archiveStatus
@@ -84,15 +102,27 @@ struct NotchFilesView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         // The shelf's hint and its actions sit in the island's top row, so the
         // tiles take the whole page; a running archive shows its progress there.
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: shelf.openFolderID)
         .notchBand(leading: {
-            if showsArchiveStatus, archives.isRunning {
+            if showsShelf, let folder = shelf.openFolder {
+                folderHeading(folder)
+            } else if showsArchiveStatus, archives.isRunning {
                 archiveProgress
             } else if showsTiles {
                 shelfHint
             }
         }, trailing: {
-            if showsTiles { shelfActions }
+            if showsShelf {
+                HStack(spacing: 6) {
+                    if shelf.openFolder == nil { newFolderButton }
+                    if showsTiles { shelfActions }
+                }
+            }
         })
+        .onChange(of: shelf.openFolderID) { syncPageLayer() }
+        .onChange(of: shelf.selection.isEmpty) { syncPageLayer() }
+        .onAppear { syncPageLayer() }
+        .onChange(of: namingFolder) { _, naming in service.keepFileInteractionOpen(naming) }
         .onChange(of: archives.mediaSession?.id) {
             service.refreshPresentation()
         }
@@ -102,7 +132,10 @@ struct NotchFilesView: View {
             outputPanel?.cancel(nil)
             outputPanel = nil
             // Only the island's own page holds the island open.
-            if !preview { service.keepFileInteractionOpen(false) }
+            if !preview {
+                service.keepFileInteractionOpen(false)
+                service.setPageLayer(.files, close: nil)
+            }
         }
         .onChange(of: features.revision) {
             if !AppFeature.mediaTools.isAvailable {
@@ -212,14 +245,105 @@ struct NotchFilesView: View {
             .disabled(!shelf.hasFilesForActions)
             // The shelf's trash takes the selection first, the whole
             // shelf only when nothing is selected.
-            if shelf.selection.isEmpty {
+            if shelf.selection.isEmpty, shelf.openFolder == nil {
                 clearMenu
             } else {
                 NotchIconButton(symbol: "trash.fill", title: l10n.s.shelfRemoveSelected) {
                     shelf.removeItems(Array(shelf.selection))
                 }
-                .disabled(archives.isRunning)
+                .disabled(archives.isRunning || shelf.selection.isEmpty)
             }
+        }
+    }
+
+    private var folderTransition: AnyTransition {
+        reduceMotion ? .opacity : .opacity.combined(with: .offset(x: 4))
+    }
+
+    /// Escape lets go of the selection first, then leaves the folder.
+    private func syncPageLayer() {
+        guard !preview else { return }
+        if !shelf.selection.isEmpty {
+            service.setPageLayer(.files, close: { shelf.clearSelection() })
+        } else if shelf.openFolderID != nil {
+            service.setPageLayer(.files, close: { shelf.closeFolder() })
+        } else {
+            service.setPageLayer(.files, close: nil)
+        }
+    }
+
+    /// Back to the shelf, the folder's name, and what is selected in it.
+    private func folderHeading(_ folder: ShelfService.Item) -> some View {
+        HStack(spacing: 5) {
+            NotchIconButton(symbol: "chevron.left", title: folderText.back) { shelf.closeFolder() }
+            Text(folder.title)
+                .font(.system(size: 13, weight: .semibold))
+                .lineLimit(1).truncationMode(.tail)
+                .help(folder.title)
+                .accessibilityAddTraits(.isHeader)
+            if archives.isRunning, showsArchiveStatus {
+                archiveProgress
+            } else if !shelf.selection.isEmpty {
+                Text(String(format: l10n.s.shelfSelectedFormat, shelf.selection.count))
+                    .font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
+                    .padding(.leading, 4)
+            }
+        }
+    }
+
+    private var newFolderButton: some View {
+        NotchIconButton(symbol: "folder.badge.plus", title: folderText.newFolder, selected: namingFolder) {
+            folderName = ""
+            folderFailed = false
+            namingFolder.toggle()
+        }
+        .popover(isPresented: $namingFolder, arrowEdge: .bottom) { newFolderForm }
+    }
+
+    private var newFolderForm: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(folderText.folderName).font(.system(size: 12, weight: .medium))
+            TextField(folderText.folderName, text: $folderName)
+                .textFieldStyle(.roundedBorder)
+                .labelsHidden()
+                .focused($folderNameFocused)
+                .onSubmit(createFolder)
+                .onChange(of: folderName) { _, name in
+                    folderFailed = false
+                    if name.count > ShelfPersistenceSupport.maxFolderName {
+                        folderName = String(name.prefix(ShelfPersistenceSupport.maxFolderName))
+                    }
+                }
+            if folderFailed {
+                Text(folderText.folderFailed)
+                    .font(.caption).foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Spacer()
+                Button(l10n.s.uninstallerCancel) { namingFolder = false }
+                    .keyboardShortcut(.cancelAction)
+                Button(folderText.create, action: createFolder)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(folderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .controlSize(.small)
+        }
+        .padding(14)
+        .frame(width: 250)
+        .onAppear {
+            // The island does not take the keyboard by itself; the field needs it.
+            NSApp.activate(ignoringOtherApps: true)
+            DispatchQueue.main.async { folderNameFocused = true }
+        }
+    }
+
+    private func createFolder() {
+        guard !folderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        if shelf.createFolder(named: folderName) {
+            namingFolder = false
+        } else {
+            folderFailed = true
         }
     }
 

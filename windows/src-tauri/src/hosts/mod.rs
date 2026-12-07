@@ -120,17 +120,6 @@ impl Host {
         ) || matches!(self, Host::JetBrains { ide_pid, .. } if jetbrains::listening(*ide_pid))
     }
 
-    /// The tmux, zellij or Herdr the session's pane belongs to, for the
-    /// chip on its row (#235, #328).
-    pub fn multiplexer(&self) -> Option<&'static str> {
-        match self {
-            Host::Tmux { .. } => Some("tmux"),
-            Host::Zellij { .. } => Some("zellij"),
-            Host::Herdr { .. } => Some("Herdr"),
-            _ => None,
-        }
-    }
-
     /// The app as the person knows it, for "Open in …" and the notice
     /// that replies can't reach it.
     pub fn display_name(&self) -> Option<String> {

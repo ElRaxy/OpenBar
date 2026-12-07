@@ -32,6 +32,8 @@ export interface AwayLine {
   removed: number;
   /** Tasks ticked off while away, and where the list stands. */
   tasks?: { from: number; to: number; total: number };
+  /** What its finished turn left open (#404). */
+  open?: number;
 }
 
 export function awayMark(sessions: Session[], at: number): AwayMark {
@@ -76,6 +78,10 @@ export function awayLines(mark: AwayMark, sessions: Session[]): AwayLine[] {
       const from = Math.min(before?.done ?? 0, s.tasks.done);
       if (s.tasks.done > from) line.tasks = { from, to: s.tasks.done, total: s.tasks.total };
     }
+    // A turn that stopped on an error can leave work open too (NotchAwaySupport.swift).
+    // The session may have gone idle since; its last turn's handoff still counts.
+    const open = outcome === "finished" || outcome === "error" ? (s.handoff?.openCount ?? 0) : 0;
+    if (open) line.open = open;
     // A session still at work shows only when it moved on.
     if (outcome === "working" && !line.files && !line.tasks) continue;
     lines.push(line);

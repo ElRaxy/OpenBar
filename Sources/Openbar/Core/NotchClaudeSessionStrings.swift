@@ -121,6 +121,37 @@ struct NotchClaudeSessionStrings {
     }
     func minutes(_ n: Int) -> String { "\(n) min" }
     func awayFiles(_ n: Int) -> String { "\(n) files changed" }
+    // #404: what a turn left behind.
+    var handoff = "Handoff"
+    var handoffWholeSession = "Whole session"
+    var handoffNothingChecked = "Nothing checked"
+    var handoffTurnChanges = "Changes in this turn"
+    var handoffBack = "Back"
+    var handoffOpenTask = "A task not done yet"
+    var handoffPassed = "passed"
+    var handoffFailed = "failed"
+    var handoffUnknown = "ran, result unknown"
+    var handoffRunning = "running"
+    func handoffFiles(_ n: Int) -> String { n == 1 ? "1 file" : "\(n) files" }
+    func handoffOpen(_ n: Int) -> String { "\(n) open" }
+    func handoffKind(_ kind: SessionHandoff.CheckKind) -> String {
+        switch kind {
+        case .test: return "Tests"
+        case .build: return "Build"
+        case .lint: return "Lint"
+        case .typecheck: return "Typecheck"
+        case .format: return "Format"
+        }
+    }
+    func handoffCheckFailed(_ kind: SessionHandoff.CheckKind) -> String { "\(handoffKind(kind)) failed" }
+    func handoffOutcome(_ outcome: SessionHandoff.Outcome) -> String {
+        switch outcome {
+        case .passed: return handoffPassed
+        case .failed: return handoffFailed
+        case .unknown: return handoffUnknown
+        case .running: return handoffRunning
+        }
+    }
     // #233: the list in groups.
     var groupSessions = "Group sessions"
     var groupNone = "One list"

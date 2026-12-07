@@ -73,8 +73,14 @@ Builds should finish without warnings.
 ### Checks on pull requests
 
 Every pull request runs [PR checks](.github/workflows/pr.yml) for the parts it
-changes, each job capped at fifteen minutes, and **CI ok** sums them up as the one
-check to require before merging into `main`. Run the same checks before you push:
+changes, in two tiers. **CI ok**, the check `main` requires, waits only for the
+fast jobs: formatting, types, the UI and JetBrains bridge tests and the workflow
+lint, a minute or two. **Full checks** sums up the slow ones, the Mac tests, Rust
+clippy and tests on Windows and Linux and the mutation checks, up to about a
+quarter of an hour; they run on the same pull request and show red when they
+fail, but don't block the merge, so look at them before you merge when you can.
+Pull requests start from the Rust cache `main` saves and don't save their own.
+Run the same checks before you push:
 
 - Mac: `./build.sh --test`
 - Windows UI, in `windows/`: `bun run typecheck`, `bun run format:check`, `bun run test`
@@ -82,6 +88,13 @@ check to require before merging into `main`. Run the same checks before you push
   `cargo fmt --check`, `cargo xwin clippy --target x86_64-pc-windows-msvc --all-targets -- -D warnings`
   and `cargo test`. CI pins Rust 1.99.1 (`RUST_TOOLCHAIN` in the workflow), so a
   newer local toolchain can report lints CI does not.
+- Sessions, hooks or updates: `python3 Tests/mutation_checks.py --sessions` on the
+  Mac and `python3 windows/tools/mutation_checks.py` for Windows and Linux. Each
+  puts one dangerous mistake into the code, such as Deny reaching the agent as
+  allow or Install Hooks dropping the person's own hooks, and fails unless the
+  test meant for it notices. When you change the code a check edits, update its
+  text in the script; when a check is no longer caught, fix the test, not the
+  check.
 
 The release build and its selftest are not part of CI; run
 `./build.sh && ./build/Openbar --selftest` yourself for runtime, UI or bundled

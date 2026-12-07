@@ -338,6 +338,16 @@ struct NotchClaudeSessionRow: View {
 
     private var quickDecision: Bool { quickDecisions && session.permission?.fitsOnALine == true }
 
+    /// The second line, with what the last turn left open in amber (#404).
+    private var activityLine: Text {
+        let line = NotchClaudeSessionFormat.activity(session, text: text, title: session.title != name, now: now)
+        guard let open = NotchClaudeSessionFormat.openMark(session, text: text),
+              let range = line.range(of: " · " + open) else { return Text(line) }
+        return Text(line[..<range.lowerBound]) + Text(" · ")
+            + Text(open).foregroundColor(ClaudeSessionPhase.waitingPermission.tint).fontWeight(.semibold)
+            + Text(line[range.upperBound...])
+    }
+
     private var summary: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 5) {
@@ -377,7 +387,7 @@ struct NotchClaudeSessionRow: View {
                 // Then where it works: the branch, and a worktree's name (#233).
                 NotchSessionBranchChip(session: session)
                     .layoutPriority(2)
-                Text(NotchClaudeSessionFormat.activity(session, text: text, title: session.title != name, now: now))
+                activityLine
                     .foregroundStyle(session.phase.isWaiting || session.phase == .limited ? session.tint : .secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -551,6 +561,7 @@ extension NotchClaudeSessionsSupport.StripItem {
     /// An agent's count at work in its color; the rest in the phase's. A
     /// count joining several agents at work takes none of theirs.
     var tint: Color {
+        if open { return ClaudeSessionPhase.waitingPermission.tint }
         if phase == .generating, provider == nil { return .white.opacity(0.9) }
         return phase.tint(for: provider ?? .claude)
     }
@@ -581,6 +592,7 @@ enum NotchClaudeSessionFormat {
     static func counts(_ counts: ClaudeSessionCounts, text: NotchClaudeSessionStrings,
                        limit: (provider: AgentProvider, window: AgentLimitWindow, share: String)? = nil) -> String {
         let items = NotchClaudeSessionsSupport.stripReading(counts).map { item in
+            if item.open { return text.handoffOpen(item.count) }
             let reading = "\(item.count) \(text.phase(item.phase))"
             return item.provider.map { "\(reading) (\(text.agent($0)))" } ?? reading
         }
@@ -606,6 +618,17 @@ enum NotchClaudeSessionFormat {
         NotchClaudeSessionsSupport.backgroundPhase(session, text: text) ?? text.phase(session.phase)
     }
 
+    /// The handoff a session's page shows: its last turn's, once it ended
+    /// and nothing runs or waits (#404).
+    static func shownHandoff(_ session: ClaudeSession) -> SessionHandoff? {
+        NotchClaudeSessionsSupport.shownHandoff(session)
+    }
+
+    /// "2 open" for a finished session whose last turn left items open (#404).
+    static func openMark(_ session: ClaudeSession, text: NotchClaudeSessionStrings) -> String? {
+        NotchClaudeSessionsSupport.openMark(session, text: text)
+    }
+
     /// What the row's second line says: what the session does now. The
     /// title is left out where the session
     /// is already called by it.
@@ -616,6 +639,8 @@ enum NotchClaudeSessionFormat {
             return line
         }
         var parts = [phaseName(session, text: text)]
+        // What its last turn left open, right after "Done" (#404).
+        if let open = openMark(session, text: text) { parts.append(open) }
         switch session.phase {
         case .limited:
             // When it goes on: as the agent said, or as the limits reading has it.

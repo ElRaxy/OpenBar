@@ -26,6 +26,9 @@ final class ShelfService: ObservableObject {
             case text(String)
             case link(URL)
             case batch([Item])
+            /// A named folder the person made. Top level only; unlike a pile
+            /// it keeps its name and stays when it runs empty.
+            case folder([Item])
         }
         let payload: Payload
         let title: String
@@ -67,7 +70,7 @@ final class ShelfService: ObservableObject {
             case let (.file(lhs), .file(rhs)): return lhs == rhs
             case let (.text(lhs), .text(rhs)): return lhs == rhs
             case let (.link(lhs), .link(rhs)): return lhs == rhs
-            case let (.batch(lhs), .batch(rhs)):
+            case let (.batch(lhs), .batch(rhs)), let (.folder(lhs), .folder(rhs)):
                 return lhs.count == rhs.count && zip(lhs, rhs).allSatisfy { $0.hasSameContent(as: $1) }
             default: return false
             }
@@ -83,11 +86,29 @@ final class ShelfService: ObservableObject {
             return []
         }
 
+        var isFolder: Bool {
+            if case .folder = payload { return true }
+            return false
+        }
+
+        /// What a pile or a folder holds; empty for a single item.
+        var containedItems: [Item] {
+            switch payload {
+            case let .batch(items), let .folder(items): return items
+            case .file, .text, .link: return []
+            }
+        }
+
         var leafCount: Int {
             switch payload {
             case .file, .text, .link: return 1
-            case let .batch(items): return items.reduce(0) { $0 + $1.leafCount }
+            case let .batch(items), let .folder(items): return items.reduce(0) { $0 + $1.leafCount }
             }
+        }
+
+        /// Levels this item takes: 1 for a single item, more for piles in piles.
+        var depth: Int {
+            1 + (containedItems.map(\.depth).max() ?? 0)
         }
 
         /// This item flattened into the kinds ShelfTooltipSupport's pile
@@ -98,7 +119,7 @@ final class ShelfService: ObservableObject {
             case .file: return [isImage ? .image : .file]
             case .text: return [.note]
             case .link: return [.link]
-            case let .batch(items): return items.flatMap { $0.tooltipLeafKinds }
+            case let .batch(items), let .folder(items): return items.flatMap { $0.tooltipLeafKinds }
             }
         }
 
@@ -108,7 +129,7 @@ final class ShelfService: ObservableObject {
             switch payload {
             case .file: return true
             case .text, .link: return false
-            case let .batch(items): return items.contains(where: \.holdsFile)
+            case let .batch(items), let .folder(items): return items.contains(where: \.holdsFile)
             }
         }
     }
@@ -123,8 +144,15 @@ final class ShelfService: ObservableObject {
             // one, and that never runs through here.
             if items.isEmpty { dockedForcedOpen = false }
             scheduleDockedSync()
+            // A folder that went away (ungrouped, cleared) takes its view along.
+            if let openFolderID, !items.contains(where: { $0.id == openFolderID && $0.isFolder }) {
+                self.openFolderID = nil
+            }
         }
     }
+    /// The folder the tiles show, or nil for the shelf itself. Shared by the
+    /// island and the floating shelf, like the selection.
+    @Published private(set) var openFolderID: UUID?
     /// Ids of tiles the user has selected; a drag of any selected tile drags
     /// the whole selection out together.
     @Published private(set) var selection: Set<UUID> = []
@@ -225,6 +253,8 @@ final class ShelfService: ObservableObject {
     private var dragBeganInDock = false
     private var dragSourceBundleIdentifier: String?
     private var activeInternalDragIDs: [UUID] = []
+    /// The tiles the drag picked up (a pile stays a pile), for a drop on a folder.
+    private var activeInternalDragSourceIDs: [UUID] = []
     private weak var internalDragWindow: NSWindow?
     private var internalDragWasMerged = false
     /// The edge (and screen) a drag is currently dwelling near, before it has
@@ -278,7 +308,16 @@ final class ShelfService: ObservableObject {
 
     var isVisible: Bool { panel?.isVisible == true }
     var itemCount: Int { items.reduce(0) { $0 + $1.leafCount } }
-    var visibleItems: [Item] { visibleItems(in: items) }
+    /// Room the shelf's cap counts: every item, plus one for each folder.
+    private var occupiedSlots: Int { itemCount + items.filter(\.isFolder).count }
+    var visibleItems: [Item] { visibleItems(in: currentItems) }
+    var openFolder: Item? {
+        guard let openFolderID else { return nil }
+        return items.first { $0.id == openFolderID && $0.isFolder }
+    }
+    /// What the tiles show: the open folder's items, or the shelf.
+    var currentItems: [Item] { openFolder?.containedItems ?? items }
+    var folders: [Item] { items.filter(\.isFolder) }
 
     /// The tile the view should scroll into view, or nil when there is
     /// nothing to reveal. Resolved here because only the service knows the
@@ -286,16 +325,16 @@ final class ShelfService: ObservableObject {
     var revealTargetID: UUID? {
         guard let lastAddedID else { return nil }
         return ShelfRevealSupport.visibleAncestorID(of: lastAddedID,
-                                                    in: revealNodes(for: items),
+                                                    in: revealNodes(for: currentItems),
                                                     expanded: expandedBatches)
     }
 
     private func revealNodes(for items: [Item]) -> [ShelfRevealNode] {
         items.map { item in
-            guard case let .batch(children) = item.payload else {
-                return ShelfRevealNode(id: item.id)
-            }
-            return ShelfRevealNode(id: item.id, children: revealNodes(for: children))
+            // A folder is never expanded, so something new inside it
+            // reveals the folder's own tile.
+            guard !item.containedItems.isEmpty else { return ShelfRevealNode(id: item.id) }
+            return ShelfRevealNode(id: item.id, children: revealNodes(for: item.containedItems))
         }
     }
 
@@ -1125,7 +1164,12 @@ final class ShelfService: ObservableObject {
             ShelfTooltipPopover.shared.hide()
             return
         }
-        let removable = leafIDs(in: items).subtracting(protected)
+        var removable = leafIDs(in: items).subtracting(protected)
+        // A folder goes with Clear all unless it is pinned or keeps something pinned.
+        for folder in items where folder.isFolder && !protected.contains(folder.id)
+            && allIDs(in: folder.containedItems).isDisjoint(with: protected) {
+            removable.insert(folder.id)
+        }
         guard !removable.isEmpty else { return }
         removeItems(Array(removable))
     }
@@ -1140,7 +1184,7 @@ final class ShelfService: ObservableObject {
     private var protectedIDs: Set<UUID> {
         guard !pinnedIDs.isEmpty else { return [] }
         return items(withIDs: pinnedIDs, in: items).reduce(into: pinnedIDs) { ids, item in
-            ids.formUnion(allIDs(in: item.batchItems))
+            ids.formUnion(allIDs(in: item.containedItems))
         }
     }
 
@@ -1194,6 +1238,103 @@ final class ShelfService: ObservableObject {
 
     func selectedItems() -> [Item] {
         selectedItems(in: items)
+    }
+
+    // MARK: - Folders
+
+    /// Adds an empty named folder at the end of the shelf. False when the
+    /// name is blank or too long, or the shelf is full.
+    @discardableResult
+    func createFolder(named name: String) -> Bool {
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, title.count <= ShelfPersistenceSupport.maxFolderName,
+              ShelfPersistenceSupport.canAdd(existingLeaves: occupiedSlots, newLeaves: 1) else { return false }
+        let folder = folderItem(title: title, children: [])
+        items.append(folder)
+        lastAddedID = folder.id
+        addSerial &+= 1
+        noteInteraction()
+        return true
+    }
+
+    /// Moves items into a folder, or back onto the shelf with nil. Their
+    /// payloads stay where they are; only the shelf's order changes. A
+    /// selection keeps its shelf order. False when nothing moved.
+    @discardableResult
+    func moveItems(_ ids: [UUID], intoFolder folderID: UUID?) -> Bool {
+        var destination: Item?
+        if let folderID {
+            guard let folder = items.first(where: { $0.id == folderID && $0.isFolder }) else { return false }
+            destination = folder
+        }
+        var moving = Set<UUID>()
+        for id in ids {
+            guard let item = item(withID: id) else { continue }
+            // Folders stay on the shelf itself.
+            if item.isFolder { return false }
+            if let destination {
+                if allIDs(in: destination.containedItems).contains(id) { continue }
+                // Inside a folder a pile sits one level deeper.
+                if item.depth >= ShelfPersistenceSupport.maxDepth { return false }
+            } else if items.contains(where: { $0.id == id }) {
+                continue
+            }
+            moving.insert(id)
+        }
+        guard !moving.isEmpty else { return false }
+        var moved: [Item] = []
+        var remaining = items
+        removeItems(moving, from: &remaining, removed: &moved)
+        if let folderID, let index = remaining.firstIndex(where: { $0.id == folderID }) {
+            remaining[index] = folderItem(id: folderID, title: remaining[index].title,
+                                          children: remaining[index].containedItems + moved)
+        } else {
+            remaining += moved
+        }
+        items = remaining
+        cleanSelectionState()
+        noteInteraction()
+        ShelfTooltipPopover.shared.hide()
+        return true
+    }
+
+    /// Puts a folder's items back on the shelf where the folder was. They
+    /// keep the folder's pin.
+    func dissolveFolder(_ id: UUID) {
+        guard let index = items.firstIndex(where: { $0.id == id && $0.isFolder }) else { return }
+        let folder = items[index]
+        if pinnedIDs.contains(id) {
+            pinnedIDs.formUnion(folder.containedItems.map(\.id))
+        }
+        var remaining = items
+        remaining.replaceSubrange(index...index, with: folder.containedItems)
+        items = remaining
+        cleanSelectionState()
+        noteInteraction()
+        ShelfTooltipPopover.shared.hide()
+    }
+
+    func openFolder(_ id: UUID) {
+        guard items.contains(where: { $0.id == id && $0.isFolder }) else { return }
+        selection.removeAll()
+        selectionAnchor = nil
+        openFolderID = id
+        noteInteraction()
+        ShelfTooltipPopover.shared.hide()
+    }
+
+    func closeFolder() {
+        guard openFolderID != nil else { return }
+        selection.removeAll()
+        selectionAnchor = nil
+        openFolderID = nil
+        noteInteraction()
+        ShelfTooltipPopover.shared.hide()
+    }
+
+    /// The folder an item sits in, if any.
+    func folder(containing id: UUID) -> Item? {
+        folders.first { allIDs(in: $0.containedItems).contains(id) }
     }
 
     func dragItems(for item: Item) -> [Item] {
@@ -1260,6 +1401,13 @@ final class ShelfService: ObservableObject {
                 if items[index].id == replacement.id {
                     items[index] = replacement
                     return true
+                }
+                if case let .folder(children) = items[index].payload {
+                    var mutable = children
+                    if replace(in: &mutable) {
+                        items[index] = folderItem(id: items[index].id, title: items[index].title, children: mutable)
+                        return true
+                    }
                 }
                 if case let .batch(children) = items[index].payload {
                     var mutable = children
@@ -1333,7 +1481,7 @@ final class ShelfService: ObservableObject {
     }
 
     private var selectionOrEverything: [Item] {
-        selection.isEmpty ? items : selectedItems()
+        selection.isEmpty ? currentItems : selectedItems()
     }
 
     private func fileURLs(in candidates: [Item]) -> [URL] {
@@ -1345,8 +1493,9 @@ final class ShelfService: ObservableObject {
         }
     }
 
-    func beginInternalDrag(ids: [UUID], from window: NSWindow?) {
+    func beginInternalDrag(ids: [UUID], sources: [UUID]? = nil, from window: NSWindow?) {
         internalDragWindow = window
+        activeInternalDragSourceIDs = sources ?? ids
         if let window, window === NotchService.shared.presentationWindow {
             NotchService.shared.fileDragChanged(true, internalDrag: true)
         }
@@ -1365,6 +1514,7 @@ final class ShelfService: ObservableObject {
     func finishInternalDrag(dropAccepted: Bool) -> [UUID] {
         defer {
             activeInternalDragIDs = []
+            activeInternalDragSourceIDs = []
             internalDragWasMerged = false
             if let window = internalDragWindow, window === NotchService.shared.presentationWindow {
                 NotchService.shared.fileDragChanged(false, internalDrag: true)
@@ -1646,7 +1796,7 @@ final class ShelfService: ObservableObject {
     func shelveGeneratedFile(_ data: Data, named name: String) -> UUID? {
         guard AppFeature.shelf.isAvailable,
               UserDefaults.standard.bool(forKey: DefaultsKey.shelfEnabled),
-              ShelfPersistenceSupport.canAdd(existingLeaves: itemCount, newLeaves: 1) else { return nil }
+              ShelfPersistenceSupport.canAdd(existingLeaves: occupiedSlots, newLeaves: 1) else { return nil }
         let store = Self.storeDirectory ?? tempDir
         guard let url = ShelfPersistenceSupport.writeGeneratedFile(data, named: name, in: store) else {
             return nil
@@ -1665,7 +1815,7 @@ final class ShelfService: ObservableObject {
         case let .file(url): return url as NSURL
         case let .text(text): return text as NSString
         case let .link(url): return url as NSURL
-        case let .batch(items):
+        case let .batch(items), let .folder(items):
             guard let first = dragItems(for: items).first else { return item.title as NSString }
             return pasteboardWriter(for: first)
         }
@@ -1719,7 +1869,7 @@ final class ShelfService: ObservableObject {
     private func startContentThumbnails(for newItems: [Item]) {
         for item in newItems {
             switch item.payload {
-            case let .batch(children):
+            case let .batch(children), let .folder(children):
                 startContentThumbnails(for: children)
             case let .file(url):
                 guard !item.hasContentThumbnail,
@@ -1823,12 +1973,18 @@ final class ShelfService: ObservableObject {
 
     @discardableResult
     private func append(_ item: Item) -> Bool {
-        guard ShelfPersistenceSupport.canAdd(existingLeaves: itemCount,
+        guard ShelfPersistenceSupport.canAdd(existingLeaves: occupiedSlots,
                                              newLeaves: item.leafCount) else {
             discardOwnedPayloads(in: [item])
             return false
         }
         items.append(item)
+        // New things land on the shelf itself, so its view comes back to show them.
+        if openFolderID != nil {
+            openFolderID = nil
+            selection.removeAll()
+            selectionAnchor = nil
+        }
         startContentThumbnails(for: [item])
         lastAddedID = item.id
         addSerial &+= 1
@@ -1843,6 +1999,10 @@ final class ShelfService: ObservableObject {
     /// the same face after patching a child in place.
     private static func batchFace(of children: [Item]) -> (icon: NSImage?, hasContentThumbnail: Bool) {
         (children.first?.icon, children.first?.hasContentThumbnail ?? false)
+    }
+
+    private func folderItem(id: UUID = UUID(), title: String, children: [Item]) -> Item {
+        Item(id: id, payload: .folder(children), title: title, icon: symbol("folder.fill"), isImage: false)
     }
 
     private func batchItem(id: UUID = UUID(), children: [Item]) -> Item {
@@ -1931,7 +2091,7 @@ final class ShelfService: ObservableObject {
 
     private func pasteboardCanCreateItem(_ pasteboard: NSPasteboard) -> Bool {
         if pasteboard.canReadObject(forClasses: [NSFilePromiseReceiver.self], options: nil) {
-            return ShelfPersistenceSupport.canAdd(existingLeaves: itemCount, newLeaves: 1)
+            return ShelfPersistenceSupport.canAdd(existingLeaves: occupiedSlots, newLeaves: 1)
         }
         if !fileURLs(from: pasteboard).isEmpty {
             return true
@@ -1989,6 +2149,10 @@ final class ShelfService: ObservableObject {
     }
 
     private func canMergeInternalDrag(into targetID: UUID) -> Bool {
+        if let folder = items.first(where: { $0.id == targetID && $0.isFolder }) {
+            let inside = allIDs(in: folder.containedItems)
+            return activeInternalDragSourceIDs.contains { !inside.contains($0) && item(withID: $0) != nil }
+        }
         guard !activeInternalDragIDs.isEmpty,
               !activeInternalDragIDs.contains(targetID),
               let target = item(withID: targetID)
@@ -2000,6 +2164,11 @@ final class ShelfService: ObservableObject {
 
     private func mergeInternalDrag(into targetID: UUID) -> Bool {
         guard canMergeInternalDrag(into: targetID) else { return false }
+        if items.contains(where: { $0.id == targetID && $0.isFolder }) {
+            guard moveItems(activeInternalDragSourceIDs, intoFolder: targetID) else { return false }
+            internalDragWasMerged = true
+            return true
+        }
         let sourceIDs = Set(activeInternalDragIDs)
         let additions = dragItems(for: items(withIDs: sourceIDs, in: items))
         guard !additions.isEmpty else { return false }
@@ -2018,9 +2187,24 @@ final class ShelfService: ObservableObject {
     }
 
     private func merge(_ additions: [Item], into targetID: UUID) -> Bool {
+        if let index = items.firstIndex(where: { $0.id == targetID && $0.isFolder }) {
+            // Into a folder the drop lands the way it lands on the shelf:
+            // one item as itself, several as a pile.
+            guard !additions.isEmpty,
+                  ShelfPersistenceSupport.canAdd(existingLeaves: occupiedSlots,
+                                                 newLeaves: additions.reduce(0) { $0 + $1.leafCount })
+            else { return false }
+            let arrival = additions.count == 1 ? additions[0] : batchItem(children: additions)
+            let folder = items[index]
+            items[index] = folderItem(id: folder.id, title: folder.title,
+                                      children: folder.containedItems + [arrival])
+            cleanSelectionState()
+            noteInteraction()
+            return true
+        }
         let leaves = dragItems(for: additions)
         guard !leaves.isEmpty,
-              ShelfPersistenceSupport.canAdd(existingLeaves: itemCount,
+              ShelfPersistenceSupport.canAdd(existingLeaves: occupiedSlots,
                                              newLeaves: leaves.count),
               leaves.allSatisfy({ $0.id != targetID }),
               merge(leaves, into: targetID, in: &items)
@@ -2038,10 +2222,20 @@ final class ShelfService: ObservableObject {
                     items[index] = batchItem(id: items[index].id, children: children + additions)
                 case .file, .text, .link:
                     items[index] = batchItem(id: items[index].id, children: [items[index]] + additions)
+                case let .folder(children):
+                    items[index] = folderItem(id: items[index].id, title: items[index].title,
+                                              children: children + additions)
                 }
                 return true
             }
 
+            if case var .folder(children) = items[index].payload {
+                if merge(additions, into: targetID, in: &children) {
+                    items[index] = folderItem(id: items[index].id, title: items[index].title, children: children)
+                    return true
+                }
+                continue
+            }
             guard case var .batch(children) = items[index].payload else { continue }
             if merge(additions, into: targetID, in: &children) {
                 items[index] = batchItem(id: items[index].id, children: children)
@@ -2082,7 +2276,7 @@ final class ShelfService: ObservableObject {
             return isShelfOwnedFile(url) ? [url] : []
         case .text, .link:
             return []
-        case let .batch(items):
+        case let .batch(items), let .folder(items):
             return items.flatMap { ownedPayloadURLs(in: $0) }
         }
     }
@@ -2092,6 +2286,14 @@ final class ShelfService: ObservableObject {
         for item in items {
             if ids.contains(item.id) {
                 removed.append(item)
+                continue
+            }
+
+            // A folder stays, even when its last item leaves.
+            if case var .folder(children) = item.payload {
+                removeItems(ids, from: &children, removed: &removed)
+                kept.append(children.count == item.containedItems.count
+                    ? item : folderItem(id: item.id, title: item.title, children: children))
                 continue
             }
 
@@ -2130,9 +2332,7 @@ final class ShelfService: ObservableObject {
         var result: [Item] = []
         for item in items {
             if selection.contains(item.id) { result.append(item) }
-            if case let .batch(children) = item.payload {
-                result.append(contentsOf: selectedItems(in: children))
-            }
+            result.append(contentsOf: selectedItems(in: item.containedItems))
         }
         return result
     }
@@ -2142,7 +2342,7 @@ final class ShelfService: ObservableObject {
         case .file, .text, .link:
             guard seen.insert(item.id).inserted else { return }
             result.append(item)
-        case let .batch(items):
+        case let .batch(items), let .folder(items):
             for child in items {
                 appendDragLeaves(from: child, to: &result, seen: &seen)
             }
@@ -2156,8 +2356,7 @@ final class ShelfService: ObservableObject {
     private func item(withID id: UUID, in items: [Item]) -> Item? {
         for item in items {
             if item.id == id { return item }
-            if case let .batch(children) = item.payload,
-               let found = self.item(withID: id, in: children) {
+            if let found = self.item(withID: id, in: item.containedItems) {
                 return found
             }
         }
@@ -2168,9 +2367,7 @@ final class ShelfService: ObservableObject {
         var result: [Item] = []
         for item in items {
             if ids.contains(item.id) { result.append(item) }
-            if case let .batch(children) = item.payload {
-                result.append(contentsOf: self.items(withIDs: ids, in: children))
-            }
+            result.append(contentsOf: self.items(withIDs: ids, in: item.containedItems))
         }
         return result
     }
@@ -2179,9 +2376,7 @@ final class ShelfService: ObservableObject {
         var ids = Set<UUID>()
         for item in items {
             ids.insert(item.id)
-            if case let .batch(children) = item.payload {
-                ids.formUnion(allIDs(in: children))
-            }
+            ids.formUnion(allIDs(in: item.containedItems))
         }
         return ids
     }
@@ -2212,9 +2407,10 @@ final class ShelfService: ObservableObject {
     private func leafIDs(in items: [Item]) -> Set<UUID> {
         var ids = Set<UUID>()
         for item in items {
-            if case let .batch(children) = item.payload {
+            switch item.payload {
+            case let .batch(children), let .folder(children):
                 ids.formUnion(leafIDs(in: children))
-            } else {
+            case .file, .text, .link:
                 ids.insert(item.id)
             }
         }
@@ -2322,10 +2518,11 @@ final class ShelfService: ObservableObject {
                 let liveItemCount = self.itemCount
                 self.restoreCompleted = true
                 if !restored.isEmpty {
-                    var remaining = max(0, ShelfPersistenceSupport.maxLeaves - self.itemCount)
+                    var remaining = max(0, ShelfPersistenceSupport.maxLeaves - self.occupiedSlots)
                     let keptRestored = restored.filter { item in
-                        guard item.leafCount <= remaining else { return false }
-                        remaining -= item.leafCount
+                        let slots = item.leafCount + (item.isFolder ? 1 : 0)
+                        guard slots <= remaining else { return false }
+                        remaining -= slots
                         return true
                     }
                     self.items = keptRestored + self.items
@@ -2372,6 +2569,10 @@ final class ShelfService: ObservableObject {
             return ShelfPersistedItem(id: item.id, kind: .batch, title: item.title,
                                       children: children.map { persistedItem(from: $0, pinnedIDs: pinnedIDs) },
                                       pinned: pinned)
+        case let .folder(children):
+            return ShelfPersistedItem(id: item.id, kind: .folder, title: item.title,
+                                      children: children.map { persistedItem(from: $0, pinnedIDs: pinnedIDs) },
+                                      pinned: pinned)
         }
     }
 
@@ -2406,6 +2607,9 @@ final class ShelfService: ObservableObject {
             guard !children.isEmpty else { return nil }
             guard children.count > 1 else { return children[0] }
             return batchItem(id: persisted.id, children: children)
+        case .folder:
+            return folderItem(id: persisted.id, title: persisted.title,
+                              children: (persisted.children ?? []).compactMap { restoredItem(from: $0) })
         }
     }
 

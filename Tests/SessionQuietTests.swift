@@ -186,7 +186,7 @@ enum SessionQuietTests {
     }
 
     static func stored(_ suite: TestSuite) {
-        let defaults = UserDefaults(suiteName: "quiet-tests-\(UUID().uuidString)")!
+        let defaults = UserDefaults(suiteName: "com.openbar.tests.quiet-\(UUID().uuidString)")!
         var app = session(cwd: "/x/app/.claude/worktrees/feature")
         suite.expect(SessionQuiet.folder(of: app).path == "/x/app", "a worktree's folder is its repository")
         SessionQuiet.setFolderRule(of: app, .mute, defaults)

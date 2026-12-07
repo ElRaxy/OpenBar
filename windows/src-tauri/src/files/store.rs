@@ -19,6 +19,7 @@ use serde_json::Value;
 pub const MAX_LEAVES: usize = 200;
 pub const MAX_TEXT: usize = 200_000;
 pub const MAX_DEPTH: usize = 4;
+const MAX_FOLDER_NAME: usize = 80;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -27,6 +28,7 @@ pub enum Kind {
     Text,
     Link,
     Batch,
+    Folder,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -139,9 +141,17 @@ impl Item {
 
     pub fn leaf_count(&self) -> usize {
         match self.kind {
-            Kind::Batch => self.children.iter().map(Item::leaf_count).sum(),
+            Kind::Batch | Kind::Folder => self.children.iter().map(Item::leaf_count).sum(),
             _ => 1,
         }
+    }
+
+    fn depth(&self) -> usize {
+        1 + self.children.iter().map(Item::depth).max().unwrap_or(0)
+    }
+
+    fn contains(&self, id: &str) -> bool {
+        self.id == id || self.children.iter().any(|child| child.contains(id))
     }
 }
 
@@ -238,7 +248,94 @@ impl Shelf {
     }
 
     pub fn can_add(&self, new_leaves: usize) -> bool {
-        new_leaves > 0 && self.leaf_count() + new_leaves <= MAX_LEAVES
+        new_leaves > 0 && new_leaves <= self.remaining()
+    }
+
+    pub fn remaining(&self) -> usize {
+        let folders = self
+            .items
+            .iter()
+            .filter(|item| item.kind == Kind::Folder)
+            .count();
+        MAX_LEAVES.saturating_sub(self.leaf_count() + folders)
+    }
+
+    pub fn create_folder(&mut self, title: &str) -> bool {
+        let title = title.trim();
+        if title.is_empty() || title.chars().count() > MAX_FOLDER_NAME || !self.can_add(1) {
+            return false;
+        }
+        self.items.push(Item::leaf(Kind::Folder, title.to_string()));
+        true
+    }
+
+    /// Organize shelf entries without retiring their stored payloads.
+    pub fn move_items(&mut self, ids: &[String], folder_id: Option<&str>) -> bool {
+        let destination = if let Some(folder_id) = folder_id {
+            let Some(folder) = self
+                .items
+                .iter()
+                .find(|i| i.id == folder_id && i.kind == Kind::Folder)
+            else {
+                return false;
+            };
+            Some(folder)
+        } else {
+            None
+        };
+        let mut moving = HashSet::new();
+        for id in ids {
+            let Some(item) = self.find(id) else { continue };
+            if item.kind == Kind::Folder {
+                return false;
+            }
+            if let Some(folder) = destination {
+                if folder.contains(id) {
+                    continue;
+                }
+                if item.depth() >= MAX_DEPTH {
+                    return false;
+                }
+            } else if self.items.iter().any(|root| root.id == *id) {
+                continue;
+            }
+            moving.insert(id.clone());
+        }
+        if moving.is_empty() {
+            return false;
+        }
+        let moved = self.remove(&moving);
+        if let Some(folder_id) = folder_id {
+            // Removing a child never removes its folder.
+            self.items
+                .iter_mut()
+                .find(|i| i.id == folder_id)
+                .unwrap()
+                .children
+                .extend(moved);
+        } else {
+            self.items.extend(moved);
+        }
+        true
+    }
+
+    pub fn dissolve_folder(&mut self, id: &str) -> bool {
+        let Some(index) = self
+            .items
+            .iter()
+            .position(|i| i.id == id && i.kind == Kind::Folder)
+        else {
+            return false;
+        };
+        let folder = self.items.remove(index);
+        self.items.splice(
+            index..index,
+            folder.children.into_iter().map(|mut child| {
+                child.pinned |= folder.pinned;
+                child
+            }),
+        );
+        true
     }
 
     /// One item stays itself; several dropped together become a pile.
@@ -281,9 +378,14 @@ impl Shelf {
             removed: &mut Vec<Item>,
         ) -> Vec<Item> {
             let mut kept = Vec::new();
-            for item in items {
+            for mut item in items {
                 if ids.contains(&item.id) {
                     removed.push(item);
+                    continue;
+                }
+                if item.kind == Kind::Folder {
+                    item.children = remove_in(item.children, ids, removed);
+                    kept.push(item);
                     continue;
                 }
                 if item.kind != Kind::Batch {
@@ -318,10 +420,20 @@ impl Shelf {
         if protected.is_empty() {
             return std::mem::take(&mut self.items);
         }
-        let removable: HashSet<String> = leaf_ids(&self.items)
+        let mut removable: HashSet<String> = leaf_ids(&self.items)
             .difference(&protected)
             .cloned()
             .collect();
+        removable.extend(
+            self.items
+                .iter()
+                .filter(|i| {
+                    i.kind == Kind::Folder
+                        && !protected.contains(&i.id)
+                        && leaf_ids(&i.children).is_disjoint(&protected)
+                })
+                .map(|i| i.id.clone()),
+        );
         self.remove(&removable)
     }
 
@@ -383,21 +495,23 @@ impl Shelf {
             }
         }
         walk(&mut self.items, id, path);
-        for pile in self.items.iter_mut().filter(|i| i.kind == Kind::Batch) {
-            retitle(pile);
+        for item in &mut self.items {
+            retitle(item);
         }
     }
 }
 
 fn retitle(item: &mut Item) {
-    for child in item.children.iter_mut().filter(|c| c.kind == Kind::Batch) {
+    for child in &mut item.children {
         retitle(child);
     }
-    item.title = batch_title(&item.children);
+    if item.kind == Kind::Batch {
+        item.title = batch_title(&item.children);
+    }
 }
 
 fn collect_leaves(item: &Item, out: &mut Vec<Item>, seen: &mut HashSet<String>) {
-    if item.kind == Kind::Batch {
+    if matches!(item.kind, Kind::Batch | Kind::Folder) {
         for child in &item.children {
             collect_leaves(child, out, seen);
         }
@@ -559,6 +673,15 @@ pub fn sanitized(
                         }
                     }
                 }
+                Kind::Folder => {
+                    if depth != 0 || item.title.trim().is_empty() {
+                        continue;
+                    }
+                    *remaining -= 1;
+                    item.title = item.title.trim().chars().take(MAX_FOLDER_NAME).collect();
+                    item.children = walk(item.children, depth + 1, remaining, exists, refind);
+                    out.push(item);
+                }
             }
         }
         out
@@ -603,6 +726,46 @@ mod tests {
 
     fn file(path: &str) -> Item {
         Item::file(path, None)
+    }
+
+    #[test]
+    fn named_folders_keep_their_contents_across_loads_and_survive_becoming_empty() {
+        let mut shelf = Shelf::default();
+        let file = shelf.add(vec![file("C:/a/report.txt")]).unwrap();
+        assert!(shelf.create_folder("  Project  "));
+        let folder = shelf.items[1].id.clone();
+        assert!(shelf.move_items(std::slice::from_ref(&file), Some(&folder)));
+        assert!(!shelf.move_items(std::slice::from_ref(&folder), Some(&folder)));
+        assert_eq!(shelf.leaves(std::slice::from_ref(&folder))[0].id, file);
+        let Load::Items {
+            items,
+            complete: true,
+        } = load(Some(&encode(&shelf.items)))
+        else {
+            panic!("folder should load");
+        };
+        let mut loaded = Shelf {
+            items: sanitized(items, &|_| true, &|_| None),
+        };
+        assert_eq!(loaded.items, shelf.items);
+        assert!(loaded.move_items(std::slice::from_ref(&file), None));
+        assert_eq!(loaded.items[0].title, "Project");
+        assert!(loaded.items[0].children.is_empty());
+        assert!(loaded.move_items(std::slice::from_ref(&file), Some(&folder)));
+        assert!(loaded.dissolve_folder(&folder));
+        assert_eq!(loaded.items[0].id, file);
+    }
+
+    #[test]
+    fn a_selection_moves_into_a_folder_in_shelf_order() {
+        let mut shelf = Shelf::default();
+        let first = shelf.add(vec![file("C:/a/first.txt")]).unwrap();
+        let second = shelf.add(vec![file("C:/a/second.txt")]).unwrap();
+        assert!(shelf.create_folder("Project"));
+        let folder = shelf.items[2].id.clone();
+        assert!(shelf.move_items(&[second.clone(), first.clone()], Some(&folder)));
+        assert_eq!(ids(&shelf.items[0].children), ["first.txt", "second.txt"]);
+        assert!(!shelf.move_items(&[first, second], Some(&folder)));
     }
 
     #[test]

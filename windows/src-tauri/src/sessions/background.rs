@@ -191,6 +191,8 @@ pub fn ended_session(job: &Job, ended: Time, branch: Option<String>) -> Session 
         model_name: None,
         effort: None,
         edits: None,
+        handoff: None,
+        session_handoff: None,
         failed_at: None,
         started_at: None,
         turn_ended_at: None,

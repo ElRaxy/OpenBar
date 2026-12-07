@@ -353,7 +353,8 @@ enum ClaudeFileDiffTests {
         suite.expect(shown(mid, opened) == "1,2,3,4,5,6,7,8,9,10,10,11,12,13,[*7]",
                      "the file's start shows above the change: \(shown(mid, opened))")
         let both = click(mid, gapIndex(mid, .bottom), [.all], opened)
-        suite.expect(shown(mid, both) == (1...10).map(String.init).joined(separator: ",") + ",10," + (11...20).map(String.init).joined(separator: ","),
+        let everyLine: [String] = (1...10).map(String.init) + ["10"] + (11...20).map(String.init)
+        suite.expect(shown(mid, both) == everyLine.joined(separator: ","),
                      "both ends open, every line once: \(shown(mid, both))")
         // Lines shown from a gap are the file's unchanged lines.
         let rows = ClaudeFileDiffs.rows(mid?.lines ?? [], opened: both)

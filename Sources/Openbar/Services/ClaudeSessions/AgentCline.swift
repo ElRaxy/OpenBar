@@ -307,7 +307,7 @@ enum AgentCline {
     static func use(_ call: Call, at date: Date, policy: ClaudeContentPolicy) -> ClaudeToolUse {
         let tool = claudeTool(call)
         var use = AgentHookMessage.toolUse(tool.name, input: tool.input, at: call.at.map { min($0, date) } ?? date, policy: policy)
-        use = ClaudeToolUse(id: call.id, name: use.name, summary: use.summary, started: use.started, inputKey: use.inputKey)
+        use = use.with(id: call.id, started: use.started)
         return use
     }
 

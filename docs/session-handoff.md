@@ -1,0 +1,49 @@
+# Handoff when a turn ends
+
+When a session's turn ends, its page shows a **Handoff** line above **Last reply** (#404): which files the turn changed, which tests, builds or lints it ran and how they went, and what is still open. A turn that leaves something open reads **Done · 2 open** instead of a plain **Done**, so you can tell finished work from code that still needs deploying or checking. It works the same on the Mac, Windows and Linux.
+
+## What it shows
+
+The line is a row of chips, styled like the Recent tools:
+
+- The files chip gives how many files the turn changed and the lines added and removed. With Show previews on, clicking it opens **Changes in this turn**, the turn's edits file by file.
+- Each check the turn ran gets a chip with ✓ when it passed, ✗ when it failed and ? when the agent doesn't say. Hovering over a chip shows the command. A turn that ran no check says **Nothing checked**.
+- **N open** is an amber chip that folds out the list of open items.
+
+Open items come from three places:
+
+1. Tasks in the session's task list that aren't done.
+2. Checks whose last run failed. Running the same command again later in the turn replaces the earlier result.
+3. With Show previews on, the last reply: a list under a heading like "Next steps", "Still to do", "TODO" or "Remaining" (in every language Openbar ships, plus Polish), unchecked `- [ ]` items, and sentences like "You still need to deploy it".
+
+The count also shows after **Done** in the session's row and on its page, after **Done after 4m** in the notice when the turn ends, as an amber ring with the total on the closed island, and on the session's tile in **While you were away**. With the island on a side edge, a finished session's dot turns amber instead of green. A turn that ended on an error keeps its error state.
+
+The enlarged page shows the turn's handoff above its answer, and the whole session's files and checks in the sidebar.
+
+A session that never edits a file, runs a check or leaves anything open shows no handoff.
+
+## What counts as a check
+
+A shell command counts when it runs a test, build, lint, type check or format check, for example `npm test`, `bun run typecheck`, `pnpm lint`, `tsc`, `vitest`, `swift test`, `./build.sh`, `xcodebuild`, `cargo test`/`build`/`clippy`/`check`, `pytest`, `go test`/`vet`, `make`, `gradle`, `mvn`, `dotnet test`, `rspec`, `mix test` or `deno test`. A leading `cd`, environment variables, `npx`, `bunx`, `uv run`, `poetry run`, `bundle exec` or `timeout` is skipped, and in `a && b | c` the first part that is a check decides. Installs, dev servers and formatters that rewrite files (`prettier --write`, `cargo fmt`) don't count.
+
+The cases live in `Tests/Fixtures/handoff-commands.json` and `Tests/Fixtures/handoff-replies.json`. The Mac tests and the Windows/Linux tests both read them, so both sides decide the same way.
+
+## Pass or fail, per agent
+
+| Agent | Command | Result |
+|---|---|---|
+| Claude Code | the Bash call | failed when the call ends with an error (`PostToolUseFailure`, `is_error`); Claude Code gives no exit code. A command sent to the background shows **?** |
+| Codex | `commandExecution` | `exitCode` and status; the exit code is kept |
+| Gemini CLI, Devin and other hook agents | their shell tool, mapped to Bash | the agent's own failure flag |
+| Aider | the commands it runs | **?**, since Aider doesn't report a result |
+
+## Privacy
+
+Nothing is sent anywhere and no AI service is asked. Openbar works it out on your computer from what the Sessions page already reads.
+
+- With Show previews off, a shell command is matched in memory and only the kind of check and its result are kept, never the command. The files chip shows a count, and open items say only what kind they are ("Tests failed", "A task not done yet"). The last reply isn't read.
+- With Show previews on, the turn's file paths, the commands' first lines, the open items' words and the turn's changes (at most 30) are kept in memory too. Turning previews off clears them.
+
+[PRIVACY.md](PRIVACY.md) has the rest.
+
+Code: `Services/ClaudeSessions/SessionHandoff.swift` and `UI/Notch/NotchSessionHandoffView.swift` on the Mac; `windows/src-tauri/src/sessions/handoff.rs`, `windows/src/sessions/Handoff.tsx` and `handoff.css` on Windows and Linux.

@@ -478,7 +478,7 @@ enum AgentGoose {
     static func use(_ call: Call, at date: Date, policy: ClaudeContentPolicy) -> ClaudeToolUse {
         let tool = claudeTool(call.name, call.input)
         let use = AgentHookMessage.toolUse(tool.name, input: tool.input, at: call.at.map { min($0, date) } ?? date, policy: policy)
-        return ClaudeToolUse(id: call.id, name: use.name, summary: use.summary, started: use.started, inputKey: use.inputKey)
+        return use.with(id: call.id)
     }
 
     // MARK: Asks

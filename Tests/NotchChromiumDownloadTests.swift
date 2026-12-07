@@ -61,14 +61,21 @@ enum NotchChromiumDownloadTests {
     /// A DownloadDBEntry as Chromium writes it, URLs and all.
     static func record(current: String, target: String, received: Int64, total: Int64?, state: UInt64 = 0,
                        paused: Bool = false, extra: [UInt8] = []) -> [UInt8] {
-        var progress = field(1, bytes: Array("https://example.com/private?token=1".utf8))
-            + field(2, bytes: Array("https://example.com/referrer".utf8))
-            + field(4, bytes: Array("https://example.com/tab".utf8))
+        var progress: [UInt8] = field(1, bytes: Array("https://example.com/private?token=1".utf8))
+        progress += field(2, bytes: Array("https://example.com/referrer".utf8))
+        progress += field(4, bytes: Array("https://example.com/tab".utf8))
         if let total { progress += field(10, UInt64(bitPattern: total)) }
-        progress += field(13, bytes: pickle(current)) + field(14, bytes: pickle(target))
-            + field(15, UInt64(bitPattern: received)) + field(21, state) + field(24, paused ? 1 : 0)
-            // A fixed64 and a fixed32 field this reader does not know.
-            + [0x89, 0x02] + le64(7) + [0x95, 0x02] + le32(9) + extra
+        progress += field(13, bytes: pickle(current))
+        progress += field(14, bytes: pickle(target))
+        progress += field(15, UInt64(bitPattern: received))
+        progress += field(21, state)
+        progress += field(24, paused ? 1 : 0)
+        // A fixed64 and a fixed32 field this reader does not know.
+        progress += [0x89, 0x02] as [UInt8]
+        progress += le64(7)
+        progress += [0x95, 0x02] as [UInt8]
+        progress += le32(9)
+        progress += extra
         let info = field(1, bytes: Array("guid".utf8)) + field(2, 3) + field(4, bytes: progress)
         return field(1, bytes: info)
     }

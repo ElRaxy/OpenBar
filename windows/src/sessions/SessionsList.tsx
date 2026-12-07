@@ -4,6 +4,7 @@
 // The Sessions page: one row per running Claude Code session, the ones
 // waiting on the person first (NotchClaudeSessionsView.swift; spec §4.3).
 
+import { OpenMark } from "./Handoff";
 import { ModelLabel } from "./progress/ModelLabel";
 import { ContextRing } from "./progress/ContextRing";
 import { RowBar, TaskCount } from "./progress/TaskProgress";
@@ -298,7 +299,7 @@ function Row({
             )}
             <BranchChip session={session} />
             <span className="s-activity" style={waiting || limited ? { color: tint } : undefined}>
-              {activity}
+              <ActivityWithOpen session={session} activity={activity} />
             </span>
           </div>
         </div>
@@ -342,5 +343,19 @@ function QuickDecision({ session }: { session: Session }) {
         <Check size={12} strokeWidth={3} />
       </button>
     </div>
+  );
+}
+
+/** The row's words with the turn's open count after the phase, in its own color (#404). */
+function ActivityWithOpen({ session, activity }: { session: Session; activity: string }) {
+  const label = sessionPhaseLabel(session);
+  if (session.phase !== "finished" || !session.handoff?.openCount || !activity.startsWith(label))
+    return <>{activity}</>;
+  return (
+    <>
+      {label}
+      <OpenMark session={session} />
+      {activity.slice(label.length)}
+    </>
   );
 }

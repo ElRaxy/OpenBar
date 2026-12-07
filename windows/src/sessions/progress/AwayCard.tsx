@@ -159,7 +159,7 @@ function Tile({ line, session, name, i }: { line: AwayLine; session: Session; na
 }
 
 function Stats({ line, session }: { line: AwayLine; session: Session }) {
-  if (!line.files && !line.tasks) return null;
+  if (!line.files && !line.tasks && !line.open) return null;
   return (
     <span className="p-away-stats">
       {line.files > 0 ? (
@@ -173,6 +173,11 @@ function Stats({ line, session }: { line: AwayLine; session: Session }) {
         </>
       ) : null}
       {line.tasks ? <MiniTasks tasks={line.tasks} tint={providerTint(session.provider)} /> : null}
+      {line.open ? (
+        <span className="p-away-open" style={{ color: WAITING_TINT }}>
+          {S.handoffOpen(line.open)}
+        </span>
+      ) : null}
     </span>
   );
 }

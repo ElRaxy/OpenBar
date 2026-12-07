@@ -319,6 +319,7 @@ if (( TEST )); then
         Sources/Openbar/Services/ClaudeSessions/PermissionRisk.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeSessionSample.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeFileDiff.swift
+        Sources/Openbar/Services/ClaudeSessions/SessionHandoff.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeSessionEngine.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeTeams.swift
         Sources/Openbar/Services/Notch/NotchClaudeTeamSupport.swift
@@ -565,6 +566,7 @@ if (( TEST )); then
         Sources/Openbar/Services/Shelf/ShelfSupport.swift
         Sources/Openbar/Services/Shelf/ShelfFilePromiseTransfer.swift
         Sources/Openbar/Core/ShelfPromiseDeliveryStrings.swift
+        Sources/Openbar/Core/ShelfFolderStrings.swift
         Sources/Openbar/Services/Finder/FinderRenameSupport.swift
         Sources/Openbar/Services/Update/UpdateInstallerSupport.swift
         Sources/Openbar/Services/Update/UpdateServiceSupport.swift

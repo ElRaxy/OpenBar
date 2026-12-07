@@ -287,11 +287,17 @@ mod tests {
 
     #[test]
     fn prefs_are_checked() {
+        // Absolute on this system: "/u" has no drive on Windows.
+        let (base, sep) = if cfg!(windows) {
+            (r"C:\u", r"\")
+        } else {
+            ("/u", "/")
+        };
         let value = json!({"sessions": {"claudeAccounts": [
-            {"path": "/u/.claude-work", "name": "  Work  "},
-            {"path": "/u/.claude-work/", "name": "Twice"},
+            {"path": format!("{base}{sep}.claude-work"), "name": "  Work  "},
+            {"path": format!("{base}{sep}.claude-work{sep}"), "name": "Twice"},
             {"path": "relative", "name": "Nope"},
-            {"path": "/u/x", "name": "n".repeat(80), "hidden": true, "manual": true},
+            {"path": format!("{base}{sep}x"), "name": "n".repeat(80), "hidden": true, "manual": true},
             "garbage"
         ]}});
         let settings = settings_from_prefs(&value);
