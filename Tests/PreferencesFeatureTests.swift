@@ -83,6 +83,36 @@ enum PreferencesFeatureTests {
         Defaults.migrateLiquidGlassIsland(in: glassDefaults, domainName: glassDomain)
         suite.expect(!glassDefaults.bool(forKey: DefaultsKey.notchLiquidGlassEnabled),
                "an explicit island choice survives later launches")
+        // The Design choice replaces both switches (AppDesign).
+        let designDomain = "vorss.tests.design-migration.\(UUID().uuidString)"
+        let designDefaults = UserDefaults(suiteName: designDomain)!
+        defer { designDefaults.removePersistentDomain(forName: designDomain) }
+        Defaults.migrateAppDesign(in: designDefaults, domainName: designDomain)
+        suite.expect(designDefaults.string(forKey: DefaultsKey.appDesign) == AppDesign.classic.rawValue,
+                     "with neither glass switch on the design is classic")
+        designDefaults.removeObject(forKey: DefaultsKey.appDesign)
+        designDefaults.set(true, forKey: DefaultsKey.notchLiquidGlassEnabled)
+        Defaults.migrateAppDesign(in: designDefaults, domainName: designDomain)
+        suite.expect(designDefaults.string(forKey: DefaultsKey.appDesign) == AppDesign.liquidGlass.rawValue
+                     && designDefaults.bool(forKey: DefaultsKey.liquidGlassEnabled)
+                     && !designDefaults.bool(forKey: DefaultsKey.notchLiquidGlassEnabled),
+                     "the island's glass switch becomes Liquid Glass, with the panels on glass and the old island glass off")
+        designDefaults.removeObject(forKey: DefaultsKey.appDesign)
+        designDefaults.set(false, forKey: DefaultsKey.notchLiquidGlassEnabled)
+        designDefaults.set(true, forKey: DefaultsKey.liquidGlassEnabled)
+        Defaults.migrateAppDesign(in: designDefaults, domainName: designDomain)
+        suite.expect(designDefaults.string(forKey: DefaultsKey.appDesign) == AppDesign.liquidGlass.rawValue,
+                     "the other windows' glass switch becomes Liquid Glass too")
+        designDefaults.set(AppDesign.classic.rawValue, forKey: DefaultsKey.appDesign)
+        Defaults.migrateAppDesign(in: designDefaults, domainName: designDomain)
+        suite.expect(designDefaults.string(forKey: DefaultsKey.appDesign) == AppDesign.classic.rawValue,
+                     "a design already chosen is never migrated again")
+        suite.expect(AppDesign.sanitized(nil) == .classic && AppDesign.sanitized("glass") == .classic
+                     && AppDesign.sanitized("liquidGlass") == .liquidGlass,
+                     "an unknown or missing design reads as classic")
+        suite.expect(!AppDesign.liquidGlass.drawsGlass(reduceTransparency: true)
+                     && !AppDesign.classic.drawsGlass(reduceTransparency: false),
+                     "Reduce Transparency and the classic design draw no glass")
         let companionDomain = "vorss.tests.companion-beta.\(UUID().uuidString)"
         let companionDefaults = UserDefaults(suiteName: companionDomain)!
         defer { companionDefaults.removePersistentDomain(forName: companionDomain) }
