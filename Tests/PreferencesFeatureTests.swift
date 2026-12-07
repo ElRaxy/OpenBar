@@ -53,6 +53,9 @@ enum PreferencesFeatureTests {
                "liquid glass in other windows follows settings backups")
         suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.notchLiquidGlassEnabled),
                "liquid glass in Dynamic Island follows settings backups")
+        suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.appDesign)
+            && registeredDefaults[DefaultsKey.appDesign] as? String == AppDesign.classic.rawValue,
+               "the Design choice starts on Classic and follows settings backups")
         suite.expect(SettingsBackupSupport.keysToClear(whenImporting: [
             DefaultsKey.notchEnabled: true
         ]).contains(DefaultsKey.notchLiquidGlassEnabled)

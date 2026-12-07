@@ -67,7 +67,29 @@ struct NotchGlassPane<S: Shape>: ViewModifier {
 #endif
 }
 
+/// A card's quiet white fill on the black island, or a pane of glass in the
+/// Liquid Glass design. Only for cards that sit on the island itself: glass
+/// can't sample glass, so what sits on a pane keeps its fill.
+struct NotchCardFill<S: Shape>: ViewModifier {
+    let opacity: Double
+    let shape: S
+    var state: NotchGlassState = .idle
+    @Environment(\.notchDesignGlass) private var designGlass
+
+    func body(content: Content) -> some View {
+        if designGlass {
+            content.notchGlassPane(shape, state: state, interactive: false)
+        } else {
+            content.background(.white.opacity(opacity), in: shape)
+        }
+    }
+}
+
 extension View {
+    func notchCardFill<S: Shape>(_ opacity: Double, in shape: S, state: NotchGlassState = .idle) -> some View {
+        modifier(NotchCardFill(opacity: opacity, shape: shape, state: state))
+    }
+
     func notchGlassPane<S: Shape>(_ shape: S, state: NotchGlassState = .idle, interactive: Bool = true) -> some View {
         modifier(NotchGlassPane(shape: shape, state: state, interactive: interactive))
     }

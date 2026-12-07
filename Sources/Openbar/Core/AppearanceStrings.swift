@@ -13,6 +13,7 @@ struct AppearanceStrings {
     let classic: String
     let designCaption: String
     let designNeedsMacOS26: String
+    let designAlwaysDark: String
 }
 
 extension FeatureStrings {
@@ -47,7 +48,8 @@ extension AppearanceStrings {
         design: "Design",
         classic: "Classic",
         designCaption: "How the island and Openbar’s panels look. Liquid Glass lets the desktop show through, blurred and dimmed.",
-        designNeedsMacOS26: "Liquid Glass needs macOS 26 or later."
+        designNeedsMacOS26: "Liquid Glass needs macOS 26 or later.",
+        designAlwaysDark: "Liquid Glass is always dark, so Openbar’s windows are dark too."
     )
 
     static let ptBR = AppearanceStrings(
@@ -59,7 +61,8 @@ extension AppearanceStrings {
         design: "Design",
         classic: "Clássico",
         designCaption: "A aparência da ilha e dos painéis do Openbar. No Liquid Glass, a área de trabalho aparece por trás, desfocada e escurecida.",
-        designNeedsMacOS26: "O Liquid Glass requer o macOS 26 ou posterior."
+        designNeedsMacOS26: "O Liquid Glass requer o macOS 26 ou posterior.",
+        designAlwaysDark: "O Liquid Glass é sempre escuro, então as janelas do Openbar também ficam escuras."
     )
 
     static let tr = AppearanceStrings(
@@ -71,7 +74,8 @@ extension AppearanceStrings {
         design: "Tasarım",
         classic: "Klasik",
         designCaption: "Adanın ve Openbar panellerinin görünümü. Liquid Glass’ta masaüstü bulanık ve karartılmış olarak arkadan görünür.",
-        designNeedsMacOS26: "Liquid Glass için macOS 26 veya sonrası gerekir."
+        designNeedsMacOS26: "Liquid Glass için macOS 26 veya sonrası gerekir.",
+        designAlwaysDark: "Liquid Glass her zaman koyudur, bu yüzden Openbar’ın pencereleri de koyu olur."
     )
 
     static let ru = AppearanceStrings(
@@ -83,7 +87,8 @@ extension AppearanceStrings {
         design: "Стиль",
         classic: "Классический",
         designCaption: "Как выглядят остров и панели Openbar. В Liquid Glass рабочий стол просвечивает, размытый и затемнённый.",
-        designNeedsMacOS26: "Для Liquid Glass нужна macOS 26 или новее."
+        designNeedsMacOS26: "Для Liquid Glass нужна macOS 26 или новее.",
+        designAlwaysDark: "Liquid Glass всегда тёмный, поэтому окна Openbar тоже тёмные."
     )
 
     static let es = AppearanceStrings(
@@ -95,7 +100,8 @@ extension AppearanceStrings {
         design: "Diseño",
         classic: "Clásico",
         designCaption: "Cómo se ven la isla y los paneles de Openbar. Con Liquid Glass el escritorio se ve a través, desenfocado y atenuado.",
-        designNeedsMacOS26: "Liquid Glass requiere macOS 26 o posterior."
+        designNeedsMacOS26: "Liquid Glass requiere macOS 26 o posterior.",
+        designAlwaysDark: "Liquid Glass siempre es oscuro, así que las ventanas de Openbar también lo son."
     )
 
     static let sk = AppearanceStrings(
@@ -107,7 +113,8 @@ extension AppearanceStrings {
         design: "Dizajn",
         classic: "Klasický",
         designCaption: "Ako vyzerá ostrov a panely Openbaru. Pri Liquid Glass presvitá plocha, rozmazaná a stmavená.",
-        designNeedsMacOS26: "Liquid Glass vyžaduje macOS 26 alebo novší."
+        designNeedsMacOS26: "Liquid Glass vyžaduje macOS 26 alebo novší.",
+        designAlwaysDark: "Liquid Glass je vždy tmavý, takže aj okná Openbaru sú tmavé."
     )
 
     static let de = AppearanceStrings(
@@ -119,7 +126,8 @@ extension AppearanceStrings {
         design: "Design",
         classic: "Klassisch",
         designCaption: "So sehen die Insel und die Bereiche von Openbar aus. Bei Liquid Glass scheint der Schreibtisch durch, verschwommen und abgedunkelt.",
-        designNeedsMacOS26: "Liquid Glass benötigt macOS 26 oder neuer."
+        designNeedsMacOS26: "Liquid Glass benötigt macOS 26 oder neuer.",
+        designAlwaysDark: "Liquid Glass ist immer dunkel, daher sind auch die Fenster von Openbar dunkel."
     )
 
     static let fr = AppearanceStrings(
@@ -131,7 +139,8 @@ extension AppearanceStrings {
         design: "Style",
         classic: "Classique",
         designCaption: "L’aspect de l’île et des panneaux d’Openbar. Avec Liquid Glass, le bureau transparaît, flouté et assombri.",
-        designNeedsMacOS26: "Liquid Glass nécessite macOS 26 ou une version ultérieure."
+        designNeedsMacOS26: "Liquid Glass nécessite macOS 26 ou une version ultérieure.",
+        designAlwaysDark: "Liquid Glass est toujours sombre, les fenêtres d’Openbar le sont donc aussi."
     )
 
     static let it = AppearanceStrings(
@@ -143,7 +152,8 @@ extension AppearanceStrings {
         design: "Stile",
         classic: "Classico",
         designCaption: "L’aspetto dell’isola e dei pannelli di Openbar. Con Liquid Glass la scrivania traspare, sfocata e scurita.",
-        designNeedsMacOS26: "Liquid Glass richiede macOS 26 o versioni successive."
+        designNeedsMacOS26: "Liquid Glass richiede macOS 26 o versioni successive.",
+        designAlwaysDark: "Liquid Glass è sempre scuro, quindi anche le finestre di Openbar sono scure."
     )
 
     static let ja = AppearanceStrings(
@@ -155,7 +165,8 @@ extension AppearanceStrings {
         design: "デザイン",
         classic: "クラシック",
         designCaption: "アイランドと Openbar のパネルの見た目です。Liquid Glass ではデスクトップがぼかされ、暗く透けて見えます。",
-        designNeedsMacOS26: "Liquid Glass には macOS 26 以降が必要です。"
+        designNeedsMacOS26: "Liquid Glass には macOS 26 以降が必要です。",
+        designAlwaysDark: "Liquid Glass は常にダークなので、Openbar のウインドウもダークになります。"
     )
 
     static let ko = AppearanceStrings(
@@ -167,7 +178,8 @@ extension AppearanceStrings {
         design: "디자인",
         classic: "클래식",
         designCaption: "아일랜드와 Openbar 패널의 모양입니다. Liquid Glass에서는 데스크탑이 흐리고 어둡게 비쳐 보입니다.",
-        designNeedsMacOS26: "Liquid Glass를 사용하려면 macOS 26 이상이 필요합니다."
+        designNeedsMacOS26: "Liquid Glass를 사용하려면 macOS 26 이상이 필요합니다.",
+        designAlwaysDark: "Liquid Glass는 항상 어두우므로 Openbar의 윈도우도 어둡게 표시됩니다."
     )
 
     static let zhHans = AppearanceStrings(
@@ -179,7 +191,8 @@ extension AppearanceStrings {
         design: "设计",
         classic: "经典",
         designCaption: "岛屿和 Openbar 面板的外观。选择 Liquid Glass 时，桌面会模糊、变暗地透出来。",
-        designNeedsMacOS26: "Liquid Glass 需要 macOS 26 或更高版本。"
+        designNeedsMacOS26: "Liquid Glass 需要 macOS 26 或更高版本。",
+        designAlwaysDark: "Liquid Glass 始终为深色，因此 Openbar 的窗口也是深色。"
     )
 
     static let zhTW = AppearanceStrings(
@@ -191,7 +204,8 @@ extension AppearanceStrings {
         design: "設計",
         classic: "經典",
         designCaption: "動態島與 Openbar 面板的外觀。選擇 Liquid Glass 時，桌面會以模糊、變暗的方式透出。",
-        designNeedsMacOS26: "Liquid Glass 需要 macOS 26 或以上版本。"
+        designNeedsMacOS26: "Liquid Glass 需要 macOS 26 或以上版本。",
+        designAlwaysDark: "Liquid Glass 一律為深色，因此 Openbar 的視窗也是深色。"
     )
 
     static let zhHK = AppearanceStrings(
@@ -203,7 +217,8 @@ extension AppearanceStrings {
         design: "設計",
         classic: "經典",
         designCaption: "動態島與 Openbar 面板的外觀。選擇 Liquid Glass 時，桌面會以模糊、變暗的方式透出。",
-        designNeedsMacOS26: "Liquid Glass 需要 macOS 26 或以上版本。"
+        designNeedsMacOS26: "Liquid Glass 需要 macOS 26 或以上版本。",
+        designAlwaysDark: "Liquid Glass 一律為深色，因此 Openbar 的視窗也是深色。"
     )
     static let uk = AppearanceStrings(
         label: "Вигляд",
@@ -214,6 +229,7 @@ extension AppearanceStrings {
         design: "Стиль",
         classic: "Класичний",
         designCaption: "Як виглядають острів і панелі Openbar. У Liquid Glass робочий стіл просвічує, розмитий і затемнений.",
-        designNeedsMacOS26: "Для Liquid Glass потрібна macOS 26 або новіша."
+        designNeedsMacOS26: "Для Liquid Glass потрібна macOS 26 або новіша.",
+        designAlwaysDark: "Liquid Glass завжди темний, тому вікна Openbar теж темні."
     )
 }

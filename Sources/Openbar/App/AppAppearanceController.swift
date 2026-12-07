@@ -26,14 +26,19 @@ final class AppAppearanceController: ObservableObject {
     /// Settings › General › Design. Liquid Glass also puts the panels and
     /// HUDs on glass (the older `liquidGlassEnabled`), and the island draws
     /// its own glass (NotchGlassPane), so the older island switch goes off.
+    /// Liquid Glass is dark, so every window turns dark with it.
     @Published var design: AppDesign {
         didSet {
             guard design != oldValue else { return }
             UserDefaults.standard.set(design.rawValue, forKey: DefaultsKey.appDesign)
             liquidGlassEnabled = design == .liquidGlass
             notchLiquidGlassEnabled = false
+            apply()
         }
     }
+
+    /// Liquid Glass picked and drawn: the Light/System/Dark choice waits until Classic.
+    var designIsDark: Bool { design == .liquidGlass && AppDesign.isSupported }
 
     @Published var liquidGlassEnabled: Bool {
         didSet {
@@ -77,6 +82,7 @@ final class AppAppearanceController: ObservableObject {
     }
 
     private var nsAppearance: NSAppearance? {
+        if designIsDark { return NSAppearance(named: .darkAqua) }
         switch appearance {
         case .system: return nil
         case .light: return NSAppearance(named: .aqua)

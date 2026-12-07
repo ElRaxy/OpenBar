@@ -25,11 +25,11 @@ func agentLimitTint(_ provider: AgentProvider, usedFraction: Double) -> Color {
 }
 
 /// A card on the AI page: a faint fill inside a hairline that brightens on
-/// hover, or the island's glass surface while Liquid Glass is on.
+/// hover, or a pane of glass in the Liquid Glass design.
 struct NotchAgentCardChrome<Content: View>: View {
     var padding = EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12)
     @ViewBuilder let content: Content
-    @AppStorage(DefaultsKey.notchLiquidGlassEnabled) private var glass = false
+    @Environment(\.notchGlassSurface) private var glass
     @State private var hovering = false
 
     var body: some View {

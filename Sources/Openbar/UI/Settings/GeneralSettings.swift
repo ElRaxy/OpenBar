@@ -101,7 +101,8 @@ struct GeneralSettings: View {
                     }
                 }
             }
-            Text(text.appearanceCaption)
+            .disabled(appearance.designIsDark)
+            Text(appearance.designIsDark ? appearanceStrings.designAlwaysDark : text.appearanceCaption)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
