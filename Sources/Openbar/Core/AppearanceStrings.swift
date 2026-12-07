@@ -46,7 +46,7 @@ extension AppearanceStrings {
         liquidGlass: "Liquid Glass",
         design: "Design",
         classic: "Classic",
-        designCaption: "How the island and Openbar's panels look. Liquid Glass lets the desktop show through, blurred and dimmed.",
+        designCaption: "How the island and Openbar’s panels look. Liquid Glass lets the desktop show through, blurred and dimmed.",
         designNeedsMacOS26: "Liquid Glass needs macOS 26 or later."
     )
 
@@ -70,7 +70,7 @@ extension AppearanceStrings {
         liquidGlass: "Liquid Glass",
         design: "Tasarım",
         classic: "Klasik",
-        designCaption: "Adanın ve Openbar panellerinin görünümü. Liquid Glass'ta masaüstü bulanık ve karartılmış olarak arkadan görünür.",
+        designCaption: "Adanın ve Openbar panellerinin görünümü. Liquid Glass’ta masaüstü bulanık ve karartılmış olarak arkadan görünür.",
         designNeedsMacOS26: "Liquid Glass için macOS 26 veya sonrası gerekir."
     )
 
