@@ -361,3 +361,36 @@
   background: var(--lg-shell);
   box-shadow: 0 16px 46px rgba(0, 0, 0, 0.35);
 }
+
+/* ── Cards on the island's pages ──────────────────────────────────────
+   Content cards become panes too: the glass's fill, a hairline that is a
+   touch lighter along the top, and a soft shadow under them. The edge is a
+   box-shadow, so cards that already draw a ring with ::before/::after (a
+   highlighted clipboard card) keep it, and states that colour their own
+   ring (a session waiting for you, an over-limit one) are left alone. */
+
+:root[data-design="glass"] {
+  --lg-card-edge:
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 10px 22px -14px rgba(0, 0, 0, 0.55);
+}
+
+:root[data-design="glass"]
+  :is(.cb-card:not(.is-lifted), .rss-card, .s-row:not(.is-waiting, .is-limited), .s-queue-row, .ct-tile-circle) {
+  box-shadow: var(--lg-card-edge);
+}
+
+:root[data-design="glass"] :is(.cb-card:not(.is-pinned, .is-lifted), .rss-card:not(:hover), .s-row:not(:hover)) {
+  background-color: var(--lg-fill);
+}
+
+:root[data-design="glass"] .ag-card {
+  background: var(--lg-fill);
+}
+
+/* The camera's frame and bar sat on black; on glass they are panes. */
+:root[data-design="glass"] :is(.cam-view, .cam-bar) {
+  border-color: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
