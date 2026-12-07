@@ -72,13 +72,21 @@ struct NotchQuickAccessView: View {
     @ObservedObject private var microphone = MicMuteService.shared
     @ObservedObject private var recorder = ScreenRecorderService.shared
     @AppStorage(DefaultsKey.notchLiquidGlassEnabled) private var glass = false
+    @AppStorage(DefaultsKey.appDesign) private var design = AppDesign.fallback.rawValue
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
+
+    /// Liquid Glass: each button is a pane of glass of its own on the desktop.
+    private var designGlass: Bool {
+        AppDesign.sanitized(design).drawsGlass(reduceTransparency: reduceTransparency)
+    }
 
     /// Increase Contrast keeps the buttons solid beside a lip that barely opens.
     private var followsGlass: Bool {
 #if compiler(>=6.2)
-        if #available(macOS 26, *) { return glass && !reduceTransparency && contrast != .increased }
+        if #available(macOS 26, *) {
+            return glass && !reduceTransparency && contrast != .increased && AppDesign.sanitized(design) == .classic
+        }
 #endif
         return false
     }
@@ -95,7 +103,9 @@ struct NotchQuickAccessView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         Group {
-            if followsGlass {
+            if designGlass {
+                buttons.notchGlassGroup(true, spacing: 12)
+            } else if followsGlass {
                 buttons.modifier(NotchQuickAccessGlassSurface(presentation: backdrop, drops: drops))
             } else {
                 buttons.background { drops }
@@ -141,6 +151,14 @@ struct NotchQuickAccessView: View {
         return Button {
             service.activateQuickAction(action)
         } label: {
+            if designGlass {
+                SymbolImage(symbol)
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(selected ? Color.black : Color.white)
+                    .frame(width: NotchQuickAccessLayout.diameter, height: NotchQuickAccessLayout.diameter)
+                    .notchGlassPane(Circle(), state: selected ? .active : .idle)
+                    .contentShape(Circle())
+            } else {
             SymbolImage(symbol)
                 .font(.system(size: 17, weight: .medium))
                 .frame(width: NotchQuickAccessLayout.diameter, height: NotchQuickAccessLayout.diameter)
@@ -154,8 +172,10 @@ struct NotchQuickAccessView: View {
                         .allowsHitTesting(false)
                 }
                 .contentShape(Circle())
+            }
         }
-        .buttonStyle(NotchButtonStyle(cornerRadius: NotchQuickAccessLayout.diameter / 2, lifts: false))
+        .buttonStyle(NotchButtonStyle(cornerRadius: NotchQuickAccessLayout.diameter / 2, lifts: false,
+                                      highlights: !designGlass))
         .help(title)
         .accessibilityLabel(title)
         .accessibilityAddTraits(selected ? .isSelected : [])

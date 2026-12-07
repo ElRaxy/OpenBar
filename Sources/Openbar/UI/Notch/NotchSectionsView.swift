@@ -10,6 +10,7 @@ import SwiftUI
 /// resting position shows where it is and that more rows follow. Rows that
 /// have stepped away keep their place for the motion but take no clicks.
 struct NotchSectionsView: View {
+    @Environment(\.notchDesignGlass) private var designGlass
     @ObservedObject var service: NotchService
     @ObservedObject private var l10n = L10n.shared
     @Environment(\.colorSchemeContrast) private var contrast
@@ -58,6 +59,7 @@ struct NotchSectionsView: View {
                     .accessibilityHidden(!shown.contains(row))
                 }
             }
+            .notchGlassGroup(designGlass)
             .offset(y: -CGFloat(first) * Self.pitch)
             .frame(height: NotchLayout.railHeight(rows: visible, rowHeight: NotchLayout.sectionTileHeight,
                                                   spacing: NotchLayout.sectionSpacing), alignment: .top)
@@ -120,21 +122,19 @@ struct NotchSectionsView: View {
             .padding(.horizontal, 6)
             .frame(maxWidth: .infinity)
             .frame(height: NotchLayout.sectionTileHeight)
-            .background(.white.opacity(highlighted ? 0.12 : 0.045), in: shape)
-            .overlay {
-                shape.strokeBorder(.white.opacity(highlighted ? 0.55 : contrast == .increased ? 0.4 : 0.04), lineWidth: 1)
-            }
+            .modifier(SectionTileSurface(shape: shape, highlighted: highlighted, glass: designGlass, contrast: contrast))
             .overlay(alignment: .topTrailing) {
                 if current {
                     Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.white.opacity(0.7))
+                        .font(.system(size: designGlass ? 12 : 10))
+                        .foregroundStyle(.white.opacity(designGlass ? 1 : 0.7))
                         .padding(7)
                 }
             }
             .contentShape(shape)
         }
-        .buttonStyle(NotchButtonStyle(cornerRadius: 16, lifts: false))
+        // Glass answers a press itself (it swells and lights up), so the classic wash and lift stay off it.
+        .buttonStyle(NotchButtonStyle(cornerRadius: 16, lifts: false, highlights: !designGlass))
         .accessibilityLabel(module.title(l10n.language))
         .accessibilityAddTraits(current ? .isSelected : [])
         .accessibilityIdentifier("notch.module.\(module.rawValue)")
@@ -217,5 +217,26 @@ struct NotchSectionSearch: View {
         .onTapGesture { searching = true }
         .onAppear { searching = true }
         .help(text.searchSections)
+    }
+}
+
+/// A section tile's surface: a quiet fill and hairline in the classic design,
+/// a pane of glass in Liquid Glass.
+private struct SectionTileSurface: ViewModifier {
+    let shape: RoundedRectangle
+    let highlighted: Bool
+    let glass: Bool
+    let contrast: ColorSchemeContrast
+
+    func body(content: Content) -> some View {
+        if glass {
+            content.notchGlassPane(shape, state: highlighted ? .highlighted : .idle)
+        } else {
+            content
+                .background(.white.opacity(highlighted ? 0.12 : 0.045), in: shape)
+                .overlay {
+                    shape.strokeBorder(.white.opacity(highlighted ? 0.55 : contrast == .increased ? 0.4 : 0.04), lineWidth: 1)
+                }
+        }
     }
 }
