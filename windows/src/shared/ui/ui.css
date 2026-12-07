@@ -102,7 +102,7 @@
   max-width: 300px;
   padding: 4px;
   border-radius: 10px;
-  background: var(--n-card-fill);
+  background: var(--n-card-solid);
   border: 0.5px solid rgba(255, 255, 255, 0.14);
   box-shadow:
     0 0 0 1px rgba(0, 0, 0, 0.6),

@@ -66,9 +66,10 @@
     transform 0.28s cubic-bezier(0.3, 1.4, 0.5, 1);
 }
 
+/* Hovering a cell selects it too, so the arrow keys and the pointer share one step. */
 .tl-cell:hover .tl-glyph,
 .tl-cell.is-selected .tl-glyph {
-  background: var(--n-card-hover);
+  background: var(--n-card-selected);
 }
 
 .tl-cell:active .tl-glyph {
@@ -437,7 +438,7 @@
   padding: 14px;
   box-sizing: border-box;
   border-radius: 14px;
-  background: var(--n-card-fill);
+  background: var(--n-card-solid);
   box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.14);
   animation: tl-rise 0.18s cubic-bezier(0.2, 0.9, 0.3, 1);
 }
