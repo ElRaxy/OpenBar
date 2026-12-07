@@ -1,11 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright (C) 2026 MF DEV, Adrian and the Openbar contributors */
 
-/* Liquid Glass (Settings › General › Design), after macOS 26's Control Center:
-   the desktop shows through blurred and dimmed by about half, and every
-   control on it is a pane of glass of its own, with a rim that catches the
-   light at the top left and again at the bottom right. Every rule starts
-   from :root[data-design="glass"], so the classic design is never touched.
+/* Liquid Glass (Settings › General › Design), after macOS 26's Control Center
+   in Openbar's dark: the desktop shows through blurred and dimmed to about a
+   quarter, and every control on it is a pane of glass of its own, with a rim
+   that catches the light at the top left and again at the bottom right.
+   Every rule starts from :root[data-design="glass"], so the classic design is
+   never touched.
 
    What is behind the glass: data-glass-backdrop says who draws it.
    native  the system compositor, under the transparent window (glass.rs)
@@ -13,15 +14,15 @@
    none    nothing can be seen through: a darker, solid plate */
 
 :root[data-design="glass"] {
-  --lg-shell: rgba(8, 8, 10, 0.5);
-  --lg-shell-closed: rgba(6, 6, 8, 0.8);
+  --lg-shell: rgba(6, 6, 8, 0.72);
+  --lg-shell-closed: rgba(4, 4, 6, 0.9);
   /* A pane straight on the desktop, with no island under it. */
-  --lg-float: rgba(14, 14, 16, 0.52);
-  --lg-float-hover: rgba(34, 34, 38, 0.52);
-  --lg-fill: rgba(255, 255, 255, 0.085);
-  --lg-fill-hover: rgba(255, 255, 255, 0.135);
-  --lg-fill-press: rgba(255, 255, 255, 0.18);
-  --lg-rim-catch: rgba(255, 255, 255, 0.52);
+  --lg-float: rgba(8, 8, 10, 0.72);
+  --lg-float-hover: rgba(26, 26, 30, 0.72);
+  --lg-fill: rgba(255, 255, 255, 0.06);
+  --lg-fill-hover: rgba(255, 255, 255, 0.1);
+  --lg-fill-press: rgba(255, 255, 255, 0.14);
+  --lg-rim-catch: rgba(255, 255, 255, 0.5);
   --lg-rim-side: rgba(255, 255, 255, 0.1);
   --lg-rim-low: rgba(255, 255, 255, 0.045);
   --lg-rim-back: rgba(255, 255, 255, 0.3);
@@ -40,8 +41,8 @@
 
 @media (prefers-contrast: more) {
   :root[data-design="glass"] {
-    --lg-shell: rgba(6, 6, 8, 0.78);
-    --lg-float: rgba(6, 6, 8, 0.8);
+    --lg-shell: rgba(4, 4, 6, 0.86);
+    --lg-float: rgba(4, 4, 6, 0.86);
     --lg-rim-side: rgba(255, 255, 255, 0.3);
     --lg-rim-low: rgba(255, 255, 255, 0.25);
   }
@@ -315,8 +316,8 @@
 :root[data-design="glass"] .u-menu {
   border-radius: 14px;
   border-color: transparent;
-  background: rgba(24, 24, 28, 0.62);
-  backdrop-filter: blur(24px) saturate(1.8);
+  background: rgba(16, 16, 20, 0.8);
+  backdrop-filter: blur(24px) saturate(1.6);
   -webkit-backdrop-filter: blur(24px) saturate(1.8);
   box-shadow:
     inset 0 0 0 0.5px rgba(255, 255, 255, 0.18),

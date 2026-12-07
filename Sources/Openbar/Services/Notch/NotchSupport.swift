@@ -3422,17 +3422,17 @@ enum NotchTranslucentTint {
     static let rampLength: CGFloat = 36
 
     /// How much of the blur shows through below the strip: Translucent
-    /// background lets 62% through, Liquid Glass dims it by half as Control
-    /// Center does. Increase Contrast lets 30% through either way.
+    /// background lets 62% through, Liquid Glass keeps Openbar dark and lets
+    /// 28% through. Increase Contrast lets 30% through, or less.
     static let translucentSee = 0.62
-    static let glassSee = 0.5
+    static let glassSee = 0.28
 
     static func opacity(atDepth depth: CGFloat, stripHeight: CGFloat,
                         openness: Double, increasedContrast: Bool, see: Double = translucentSee) -> Double {
         guard depth > stripHeight else { return 1 }
         let ramp = Double(min(1, (depth - stripHeight) / rampLength))
         let eased = ramp * ramp * (3 - 2 * ramp)
-        return 1 - min(1, max(0, openness)) * (increasedContrast ? 0.3 : see) * eased
+        return 1 - min(1, max(0, openness)) * (increasedContrast ? min(0.3, see) : see) * eased
     }
 
     /// Gradient stops over an island `height` points tall, top to bottom.

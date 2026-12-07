@@ -58,8 +58,9 @@ struct NotchGlassPane<S: Shape>: ViewModifier {
     @available(macOS 26, *)
     private var glass: Glass {
         switch state {
-        case .idle: return .regular.interactive(interactive)
-        case .highlighted: return .regular.tint(.white.opacity(0.22)).interactive(interactive)
+        // A dark tint keeps the panes in Openbar's dark rather than the system's grey.
+        case .idle: return .regular.tint(.black.opacity(0.35)).interactive(interactive)
+        case .highlighted: return .regular.tint(.white.opacity(0.14)).interactive(interactive)
         case .active: return .regular.tint(.white).interactive(interactive)
         }
     }
