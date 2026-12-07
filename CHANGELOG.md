@@ -14,7 +14,6 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - Troubleshooting no longer says the Mac app is notarized. "The app will not open" now says which installs open straight away and walks through Open Anyway for a DMG from the browser (#408).
-
 - Windows: with Automatically hide the taskbar on, the taskbar comes up again when the pointer reaches the bottom edge of the screen while Openbar runs. Windows took the island's screen-sized, see-through window for a full-screen app and kept the taskbar down; the island and its copies on other displays now tell Windows they aren't one. A real full-screen app still hides the island (#412).
 
 ## [3.13.0] - 2026-12-05

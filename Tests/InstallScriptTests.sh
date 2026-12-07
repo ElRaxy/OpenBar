@@ -16,7 +16,8 @@ cd "$(dirname "$0")/.."
 REPO_ROOT=$PWD
 SCRIPT=$REPO_ROOT/Tools/install.sh
 FIXTURES=$REPO_ROOT/Tests/Fixtures/install-sh
-TEST_ID=com.openbar.install-test
+# Its own id per run, so two runs at once don't share an app or settings.
+TEST_ID=com.openbar.install-test.$$
 PORT=${OPENBAR_TEST_PORT:-18408}
 REAL=0
 [[ "${1:-}" == "--real" ]] && REAL=1
@@ -108,9 +109,14 @@ mac_release() { # JSON for a published Mac release with its two files
     print -r -- "{\"tag_name\":\"v$1\",\"draft\":false,\"prerelease\":false,\"assets\":[{\"name\":\"Openbar-$1.dmg\"},{\"name\":\"Openbar-$1.dmg.sig\"}]}"
 }
 
+if curl -s -o /dev/null "http://127.0.0.1:$PORT/"; then
+    print -u2 "Port $PORT is taken; run with OPENBAR_TEST_PORT=<a free port>."
+    exit 1
+fi
 python3 "$FIXTURES/server.py" "$srv" "$PORT" &
 server_pid=$!
-for _ in {1..50}; do curl -s -o /dev/null "http://127.0.0.1:$PORT/" && break; sleep 0.1; done
+for _ in {1..50}; do [[ -s "$srv/requests.log" ]] && break; curl -s -o /dev/null "http://127.0.0.1:$PORT/ready" || true; sleep 0.1; done
+[[ -s "$srv/requests.log" ]] || { print -u2 "The fixture server didn't start on port $PORT."; exit 1; }
 
 # install [env...] — runs the script as the one-liner does (curl | sh), with
 # the test switches. Output in $rig/out, status in $install_status.
@@ -121,7 +127,7 @@ install() {
     env OPENBAR_INSTALL_DIR="$apps" OPENBAR_GITHUB="http://127.0.0.1:$PORT/gh" \
         OPENBAR_API="http://127.0.0.1:$PORT/api" OPENBAR_PUBLIC_KEY="$test_key" \
         OPENBAR_BUNDLE_ID="$TEST_ID" OPENBAR_QUIT_TIMEOUT=6 TMPDIR="$rig/tmp/" "$@" \
-        sh -c 'curl -fsSL "file://$0" | ${OPENBAR_TEST_SHELL:-/bin/sh}' "${SCRIPT// /%20}" >"$rig/out" 2>&1 \
+        sh -c 'curl -q -fsSL "file://$0" | ${OPENBAR_TEST_SHELL:-/bin/sh}' "${SCRIPT// /%20}" >"$rig/out" 2>&1 \
         || install_status=$?
 }
 installed_version() {
@@ -174,7 +180,7 @@ check "the script's key is the in-app updater's" [ \
     "$(sed -n 's/.*publicKeyBase64 = "\(.*\)".*/\1/p' Sources/Openbar/Services/Update/UpdateSignature.swift)" ]
 
 print "▸ Building fixture releases"
-for v in 9.9.0 9.9.1 9.9.3 9.9.4 9.9.5 9.9.6; do release $v; done
+for v in 9.9.0 9.9.1 9.9.3 9.9.4 9.9.5 9.9.6 9.9.7 9.9.8; do release $v; done
 release 9.9.2 corrupt
 
 print "▸ Refusals before anything is downloaded"
@@ -277,7 +283,7 @@ print "▸ An Openbar that won't quit"
 open "$apps/Openbar.app"
 wait_report "launch 9.9.6 kept-408" || true
 defaults write "$TEST_ID" refuseQuit -bool true
-api "[$(mac_release 9.9.5)]"
+api "[$(mac_release 9.9.7)]"
 install
 check "stops with a clear message (status $install_status)" [ "$install_status" -ne 0 ]
 check "  saying how to quit it" said "Openbar is still open. Quit it from its menu bar icon"
@@ -289,7 +295,7 @@ defaults delete "$TEST_ID" refuseQuit
 for pid in ${=$(fixture_pids)}; do kill "$pid" 2>/dev/null || true; done
 
 print "▸ An install folder this account can't write to"
-api "[$(mac_release 9.9.5)]"
+api "[$(mac_release 9.9.7)]"
 chmod a-w "$apps"
 install OPENBAR_NO_OPEN=1
 check "explains why it asks for a password" said "Your account can't write to $apps, so macOS asks for your password"
@@ -297,7 +303,8 @@ if [[ $install_status -eq 0 ]]; then
     # Where sudo needs no password (CI runners), it installs and hands the app back.
     check "  installs with sudo and the app belongs to this account" [ "$(stat -f %u "$apps/Openbar.app")" = "$(id -u)" ]
 else
-    check "  without a password it stops and leaves the old copy" [ "$(installed_version)" = 9.9.6 ]
+    check "  without a terminal to ask in it stops, says why and leaves the old copy" \
+        [ "$(installed_version)" = 9.9.6 ] && said "this shell has no terminal to ask in"
 fi
 chmod u+w "$apps"
 
@@ -311,9 +318,22 @@ for cut in $((size / 3)) $((size / 2)) $((size - 12)); do
 done
 
 print "▸ The same under dash"
-api "[$(mac_release 9.9.5)]"
+api "[$(mac_release 9.9.7)]"
 OPENBAR_TEST_SHELL=/bin/dash install OPENBAR_NO_OPEN=1
-check "dash installs (status $install_status)" [ "$install_status" -eq 0 -a "$(installed_version)" = 9.9.5 ]
+check "dash installs (status $install_status)" [ "$install_status" -eq 0 -a "$(installed_version)" = 9.9.7 ]
+
+print "▸ An installed copy newer than the newest release"
+api "[$(mac_release 9.9.4)]"
+install OPENBAR_NO_OPEN=1
+check "is left alone (status $install_status)" [ "$install_status" -eq 0 -a "$(installed_version)" = 9.9.7 ]
+check "  and says so" said "is newer than the newest release"
+check "  before downloading anything" [ -z "$(grep download "$srv/requests.log" || true)" ]
+
+print "▸ A ~/.curlrc that adds output doesn't reach the script"
+mkdir -p "$rig/curlhome" && print -- '--write-out "%{http_code}\\n"' >"$rig/curlhome/.curlrc"
+api "[$(mac_release 9.9.8)]"
+install OPENBAR_NO_OPEN=1 CURL_HOME="$rig/curlhome"
+check "installs (status $install_status)" [ "$install_status" -eq 0 -a "$(installed_version)" = 9.9.8 ]
 
 if (( REAL )); then
     print "▸ The real newest release from GitHub, into a temporary folder"

@@ -331,14 +331,14 @@ jobs:
         run: python3 Tests/mutation_checks.py --sessions
 
   # The install script against a GitHub stand-in, then the real newest release
-  # into a temporary folder. macOS 14 is the oldest the app supports, so this
-  # shows the script gets by with what that version ships (LibreSSL without
-  # Ed25519, no jq): it calls every tool by its /usr/bin or /bin path.
+  # into a temporary folder, on the oldest macOS GitHub still runs (macos-14
+  # was retired in November 2026). It calls every tool by its /usr/bin or /bin
+  # path, so the runner's Homebrew tools can't stand in for the system's.
   install-script:
-    name: Install script (macOS 14)
+    name: Install script (macOS)
     needs: changes
     if: needs.changes.outputs.install == 'true'
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

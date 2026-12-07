@@ -28,6 +28,7 @@ In scope:
 
 - the local hook socket, Codex app-server and OpenCode plugin bridges, and anything that decides which agent request gets which answer;
 - reading or keeping session content beyond what [the privacy notes](docs/PRIVACY.md) describe;
-- the Windows installer and its elevated helper tasks.
+- the Windows installer and its elevated helper tasks;
+- the Mac install script (`Tools/install.sh`, served as openbar.run/install.sh) and its signature check.
 
 Out of scope: bugs in the agents themselves (Claude Code, Codex and the rest) and in outside services the app only talks to. Please report those to their makers.

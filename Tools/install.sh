@@ -27,7 +27,7 @@
 # openbar.run/install.sh is a copy of this file (public/install.sh in the
 # openbar-site repo). Edit it here; the site checks that its copy matches.
 #
-# Tests only (Tests/install-sh/run.sh), never needed for a normal install:
+# Tests only (Tests/InstallScriptTests.sh), never needed for a normal install:
 #   OPENBAR_INSTALL_DIR   folder to install into instead of /Applications
 #   OPENBAR_GITHUB        https://github.com stand-in (fixture server)
 #   OPENBAR_API           https://api.github.com stand-in
@@ -47,9 +47,11 @@ MIN_MACOS=14
 
 WORK=""
 MOUNT=""
+DEST=""
 STAGE=""
 BACKUP=""
 SUDO=""
+REOPEN=""
 
 say() { printf '%s\n' "$*"; }
 step() { printf '\342\234\223 %s\n' "$*"; }
@@ -67,7 +69,17 @@ as_owner() {
     fi
 }
 
+# Runs on every exit. When the run stopped half way through the swap (an
+# error or Ctrl-C), the old app goes back in place, and an Openbar this run
+# quit opens again.
 cleanup() {
+    status=$?
+    if [ -n "$BACKUP" ] && [ -e "$BACKUP" ] && [ ! -e "$DEST" ]; then
+        as_owner /bin/mv "$BACKUP" "$DEST" 2>/dev/null || true
+    fi
+    if [ "$status" -ne 0 ] && [ -n "$REOPEN" ] && [ -d "$DEST" ] && [ "${OPENBAR_NO_OPEN:-}" != "1" ]; then
+        /usr/bin/open "$DEST" </dev/null >/dev/null 2>&1 || true
+    fi
     if [ -n "$MOUNT" ]; then
         /usr/bin/hdiutil detach "$MOUNT" -quiet >/dev/null 2>&1 \
             || /usr/bin/hdiutil detach "$MOUNT" -force -quiet >/dev/null 2>&1 \
@@ -117,8 +129,10 @@ fetch() {
     else
         protocols="=https"
     fi
-    /usr/bin/curl --proto "$protocols" --proto-redir "$protocols" --fail --show-error \
-        --connect-timeout 20 --retry 2 "$@"
+    # -q first: a ~/.curlrc can't add output or headers to what the script reads.
+    # A connection that stalls for 30 seconds counts as failed.
+    /usr/bin/curl -q --proto "$protocols" --proto-redir "$protocols" --fail --show-error \
+        --connect-timeout 20 --speed-limit 1 --speed-time 30 --retry 2 "$@"
 }
 
 # The JavaScript osascript runs for the parts sh can't do: reading GitHub's
@@ -357,6 +371,8 @@ function run(argv) {
       return running(rest[0], rest[1] || "");
     case "quit":
       return quit(rest);
+    case "newer":
+      return newer(rest[0].split("-")[0], rest[1].split("-")[0]) ? "yes" : "no";
     default:
       throw new Error("unknown command " + command);
   }
@@ -458,7 +474,10 @@ quit_running() {
         for pid in $pids; do
             if /bin/kill -0 "$pid" 2>/dev/null; then alive="$pid"; fi
         done
-        [ -n "$alive" ] || return 0
+        if [ -z "$alive" ]; then
+            REOPEN=1
+            return 0
+        fi
         [ "$waited" -lt "$limit" ] \
             || fail "Openbar is still open. Quit it from its menu bar icon, then run this again."
         /bin/sleep 1
@@ -468,7 +487,11 @@ quit_running() {
 
 install_app() {
     if [ ! -w "$DIR" ] || { [ -e "$DEST" ] && [ ! -w "$DEST" ]; }; then
-        say "Your account can't write to $DIR, so macOS asks for your password to put Openbar there."
+        locked="$DIR"
+        [ -w "$DIR" ] && locked="$DEST"
+        say "Your account can't write to $locked, so macOS asks for your password to put Openbar there."
+        /usr/bin/true 2>/dev/null </dev/tty \
+            || fail "That needs a password, and this shell has no terminal to ask in. Run the command in Terminal."
         SUDO=1
         # sudo asks on the terminal: under curl | sh the script itself is stdin.
         # shellcheck disable=SC2024
@@ -508,22 +531,23 @@ install_app() {
     if [ -e "$DEST" ]; then
         as_owner /bin/mv "$DEST" "$BACKUP" || fail "Couldn't move the old Openbar aside; it's still in $DIR."
     fi
-    if ! as_owner /bin/mv "$STAGE" "$DEST"; then
-        if [ -e "$BACKUP" ]; then as_owner /bin/mv "$BACKUP" "$DEST" || true; fi
-        fail "Couldn't put the new Openbar in $DIR; the old one is back in place."
-    fi
+    # On a failure here, cleanup puts the old app back.
+    as_owner /bin/mv "$STAGE" "$DEST" || fail "Couldn't put the new Openbar in $DIR; the old one is back in place."
     STAGE=""
     if [ -e "$BACKUP" ]; then
         as_owner /bin/rm -rf "$BACKUP" 2>/dev/null || say "The old copy is left at $BACKUP; you can delete it."
     fi
+    BACKUP=""
     step "Openbar $version is in $DIR"
 }
 
 main() {
+    [ "$(/usr/bin/id -u)" != "0" ] \
+        || fail "Run this without sudo. It asks for your password itself if it needs to."
     check_mac
 
     DIR="${OPENBAR_INSTALL_DIR:-/Applications}"
-    [ "$DIR" = "/" ] || DIR="${DIR%/}"
+    while [ "$DIR" != "/" ] && [ "${DIR%/}" != "$DIR" ]; do DIR="${DIR%/}"; done
     [ -d "$DIR" ] || fail "$DIR doesn't exist."
     DEST="$DIR/$APP_NAME"
     BUNDLE="${OPENBAR_BUNDLE_ID:-$BUNDLE_ID}"
@@ -532,12 +556,18 @@ main() {
     trap 'exit 130' INT
     trap 'exit 143' TERM
     trap 'exit 129' HUP
-    WORK="$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/openbar-install.XXXXXX")"
+    WORK="$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/openbar-install.XXXXXX" 2>/dev/null)" \
+        || fail "Couldn't make a temporary folder in ${TMPDIR:-/tmp}."
     write_helper
 
     version="$(latest_version)" \
         || fail "Couldn't find the newest Openbar release on GitHub. Check your connection, or get it from https://openbar.run/download"
     step "Newest release: Openbar $version"
+    installed="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$DEST/Contents/Info.plist" 2>/dev/null || true)"
+    if [ -n "$installed" ] && [ "$(helper newer "$installed" "$version" 2>/dev/null || true)" = "yes" ]; then
+        say "Openbar $installed in $DIR is newer than the newest release, so it stays as it is."
+        return 0
+    fi
 
     download "$version"
     check_signature
