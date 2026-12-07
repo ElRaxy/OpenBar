@@ -7,6 +7,7 @@
 // sends them again, or takes them away.
 
 import { invoke } from "@tauri-apps/api/core";
+import { useEffect, type RefObject } from "react";
 import { inTauri } from "../bridge";
 
 export interface GlassShape {
@@ -82,4 +83,34 @@ export function setGlassShapes(source: string, shapes: GlassShape[]): void {
 /** The design changed: the compositor gets the outlines, or loses them. */
 export function designChanged(): void {
   send();
+}
+
+/**
+ * A window whose glass is one element (the tray's sessions panel, the
+ * screenshot preview): its box, rounded by `radius`, is the window's glass
+ * while it is mounted and `on`.
+ */
+export function useGlassOutline(source: string, ref: RefObject<HTMLElement | null>, radius: number, on = true): void {
+  useEffect(() => {
+    const element = ref.current;
+    if (!on || !element) return;
+    const report = () => {
+      const box = element.getBoundingClientRect();
+      setGlassShapes(
+        source,
+        box.width > 0 && box.height > 0
+          ? [{ d: roundedRectPath(box.width, box.height, radius), x: box.left, y: box.top }]
+          : [],
+      );
+    };
+    report();
+    const observer = new ResizeObserver(report);
+    observer.observe(element);
+    window.addEventListener("resize", report);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", report);
+      setGlassShapes(source, []);
+    };
+  }, [source, ref, radius, on]);
 }
