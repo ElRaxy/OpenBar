@@ -33,8 +33,9 @@ island's window covers the display. So `src-tauri/src/glass.rs`:
    between the taskbar widget and its panel never shows the desktop;
 3. lets the page paint the tint on top.
 
-The island (`island/surface/hits.ts`), the taskbar panel, the tray's sessions panel and a screenshot preview in
-its own window send their outlines (`useGlassOutline`). A hidden island (Hidden until hover) sends none. A
+The island (`island/surface/hits.ts`), the taskbar panel, the tray's sessions panel, a screenshot preview in
+its own window and the island's context menu, which reaches past the island, send their outlines
+(`useGlassOutline`; the menu once it has materialized). A hidden island (Hidden until hover) sends none. A
 backdrop that comes in fades in over 170 ms with the tint the page paints over it, so the blurred desktop never
 shows bare; outlines go again when the window moves to a display of another scale. The Settings window is transparent on Windows; in Liquid
 Glass it is Acrylic with a dark title bar.
@@ -45,7 +46,7 @@ The island stays in screenshots and recordings: DWM composes the backdrop like a
 
 Windows draws its materials as flat colour with Transparency effects off, in a remote session and without
 graphics acceleration (the Basic Render Driver of a VM without a GPU); Windows 10 has no host backdrop at all.
-`glass_backdrop` reports `none` there and the page paints a solid plate; `glass_solid_reason` lets Settings say
+`glass_backdrop` reports `none` there and the page paints a solid, opaque plate; `glass_solid_reason` lets Settings say
 which. Turning Transparency effects on or off while Openbar runs sends `glass://backdrop`, and every window asks
 again. If composition fails, the backdrops go and the pages paint the plate until the design is picked again. Linux reports `none` until it asks
 its compositor for blur (`ext-background-effect-v1`); on X11 with picom, the compositor already blurs what is
