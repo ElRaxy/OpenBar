@@ -40,11 +40,14 @@ export type TaskbarDisplay = "primary" | "all";
 export type HomeDestination = ModuleId | "explore";
 export type ColorPickerFormat = "hex" | "rgb" | "hsl";
 export type ScratchpadRetention = "never" | "day" | "week" | "month";
+/** Settings › General › Design: the classic black island, or dark Liquid Glass. */
+export type Design = "classic" | "glass";
 
 export interface IslandSettings {
   /** Camera device chosen in the live preview; empty follows the system default. */
   cameraDeviceId: string;
   enabled: boolean;
+  design: Design;
   shellMode: ShellMode;
   taskbarSide: TaskbarSide;
   /** Against the app buttons, or at the far end of the free space (Widgets or the tray). */
@@ -286,6 +289,7 @@ export const DEFAULT_SWITCHER_SHORTCUT = "Ctrl+Alt+Shift+KeyS";
 export const DEFAULT_SETTINGS: IslandSettings = {
   cameraDeviceId: "",
   enabled: true,
+  design: "classic",
   shellMode: "island",
   taskbarSide: "left",
   taskbarAlign: "apps",

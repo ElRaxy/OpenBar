@@ -73,6 +73,30 @@ impl HitRect {
     }
 }
 
+/// How a notch flares out of the top corners of its rect: `width` out at the very
+/// top, narrowing to nothing `rise` below it (the ears `notchPath` draws).
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq)]
+pub struct Ears {
+    pub width: f64,
+    pub rise: f64,
+}
+
+/// A shape the page draws: its rect with the rounded corners, and the ears a notch has.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Drawn {
+    #[serde(flatten)]
+    pub rect: HitRect,
+    #[serde(default)]
+    pub ears: Option<Ears>,
+}
+
+impl From<HitRect> for Drawn {
+    fn from(rect: HitRect) -> Drawn {
+        Drawn { rect, ears: None }
+    }
+}
+
 /// What a mirror draws: the closed island's markup, the page's styles, and
 /// its shape in CSS pixels from the frame's left and the window's top.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
@@ -244,7 +268,7 @@ pub struct IslandState {
     rects: Mutex<Vec<HitRect>>,
     /// What is on screen now (Linux), see `linux/island.rs`.
     #[cfg(target_os = "linux")]
-    drawn: Mutex<Option<Vec<platform::Drawn>>>,
+    drawn: Mutex<Option<Vec<Drawn>>>,
     /// While the page holds the pointer (a drag, a slider, an open menu) the
     /// window keeps mouse input even outside the shape.
     capture: Mutex<bool>,
@@ -699,7 +723,15 @@ fn pointer_in_window<R: Runtime>(window: &WebviewWindow<R>) -> Option<(f64, f64)
 
 #[cfg(not(target_os = "linux"))]
 #[tauri::command]
-pub fn island_set_hit_rects(state: tauri::State<'_, IslandState>, rects: Vec<HitRect>) {
+pub fn island_set_hit_rects<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: tauri::State<'_, IslandState>,
+    rects: Vec<HitRect>,
+    drawn: Option<Vec<Drawn>>,
+) {
+    // A synchronous command runs on the main thread, where the glass's compositor lives.
+    let shapes = drawn.unwrap_or_else(|| rects.iter().copied().map(Drawn::from).collect());
+    crate::glass::island_drawn(&window, &shapes);
     *state.rects.lock().unwrap() = rects;
 }
 
@@ -709,7 +741,7 @@ pub fn island_set_hit_rects<R: Runtime>(
     app: AppHandle<R>,
     state: tauri::State<'_, IslandState>,
     rects: Vec<HitRect>,
-    drawn: Option<Vec<platform::Drawn>>,
+    drawn: Option<Vec<Drawn>>,
 ) {
     platform::set_hit_rects(&app, &state, rects, drawn)
 }

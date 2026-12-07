@@ -1,0 +1,352 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright (C) 2026 MF DEV, Adrian and the Openbar contributors */
+
+/* Liquid Glass (Settings › General › Design), after macOS 26's Control Center:
+   the desktop shows through blurred and dimmed by about half, and every
+   control on it is a pane of glass of its own, with a rim that catches the
+   light at the top left and again at the bottom right. Every rule starts
+   from :root[data-design="glass"], so the classic design is never touched.
+
+   What is behind the glass: data-glass-backdrop says who draws it.
+   native  the system compositor, under the transparent window (glass.rs)
+   css     the page blurs its own backdrop (a browser, over ?desktop)
+   none    nothing can be seen through: a darker, solid plate */
+
+:root[data-design="glass"] {
+  --lg-shell: rgba(8, 8, 10, 0.5);
+  --lg-shell-closed: rgba(6, 6, 8, 0.8);
+  /* A pane straight on the desktop, with no island under it. */
+  --lg-float: rgba(14, 14, 16, 0.52);
+  --lg-float-hover: rgba(34, 34, 38, 0.52);
+  --lg-fill: rgba(255, 255, 255, 0.085);
+  --lg-fill-hover: rgba(255, 255, 255, 0.135);
+  --lg-fill-press: rgba(255, 255, 255, 0.18);
+  --lg-rim-catch: rgba(255, 255, 255, 0.52);
+  --lg-rim-side: rgba(255, 255, 255, 0.1);
+  --lg-rim-low: rgba(255, 255, 255, 0.045);
+  --lg-rim-back: rgba(255, 255, 255, 0.3);
+  --lg-active: #fff;
+  --lg-on-active: #0b0b0c;
+  --lg-bloom: rgba(255, 255, 255, 0.2);
+  --lg-press-spring: cubic-bezier(0.3, 1.55, 0.5, 1);
+}
+
+:root[data-design="glass"][data-glass-backdrop="none"] {
+  --lg-shell: rgba(22, 22, 24, 0.94);
+  --lg-shell-closed: rgba(10, 10, 12, 0.97);
+  --lg-float: rgba(22, 22, 24, 0.94);
+  --lg-float-hover: rgba(40, 40, 44, 0.94);
+}
+
+@media (prefers-contrast: more) {
+  :root[data-design="glass"] {
+    --lg-shell: rgba(6, 6, 8, 0.78);
+    --lg-float: rgba(6, 6, 8, 0.8);
+    --lg-rim-side: rgba(255, 255, 255, 0.3);
+    --lg-rim-low: rgba(255, 255, 255, 0.25);
+  }
+}
+
+/* ── The island's shell ───────────────────────────────────────────── */
+
+:root[data-design="glass"] .island-shape {
+  fill: var(--lg-shell-closed);
+  stroke: none;
+  transition: fill 240ms ease;
+}
+
+:root[data-design="glass"] .island-shape.is-open {
+  fill: var(--lg-shell);
+}
+
+.island-glass-css {
+  display: none;
+}
+
+:root[data-design="glass"][data-glass-backdrop="css"] .island-glass-css {
+  display: block;
+  position: absolute;
+  inset: 0;
+  backdrop-filter: blur(26px) saturate(1.8);
+  -webkit-backdrop-filter: blur(26px) saturate(1.8);
+}
+
+/* ── Panes ────────────────────────────────────────────────────────── */
+
+/* The rim is a gradient border drawn by ::before: a ring of the pane's own
+   shape, cut out of a 135° gradient, so it follows any radius. */
+:root[data-design="glass"] :is(.n-tile, .n-icon-button, .n-pill-button, .n-bubble) {
+  position: relative;
+  isolation: isolate;
+  background:
+    radial-gradient(circle at var(--lg-px, 50%) var(--lg-py, 30%), var(--lg-glow, transparent), transparent 70%)
+      padding-box,
+    var(--lg-pane, var(--lg-fill));
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.05),
+    0 8px 22px -10px rgba(0, 0, 0, 0.45);
+  transition:
+    background-color 160ms ease,
+    scale 260ms var(--lg-press-spring),
+    box-shadow 200ms ease,
+    color 160ms ease;
+}
+
+:root[data-design="glass"] :is(.n-tile, .n-icon-button, .n-pill-button, .n-bubble)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(
+    135deg,
+    var(--lg-rim-catch),
+    var(--lg-rim-side) 28%,
+    var(--lg-rim-low) 62%,
+    var(--lg-rim-back)
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  pointer-events: none;
+  transition: opacity 160ms ease;
+}
+
+:root[data-design="glass"] :is(.n-tile, .n-icon-button, .n-pill-button, .n-bubble):hover {
+  --lg-pane: var(--lg-fill-hover);
+  --lg-glow: rgba(255, 255, 255, 0.08);
+}
+
+/* Pressed glass swells a little and lights up where it was touched. */
+:root[data-design="glass"] :is(.n-tile, .n-icon-button, .n-pill-button, .n-bubble):active {
+  --lg-pane: var(--lg-fill-press);
+  --lg-glow: var(--lg-bloom);
+  transform: none;
+  opacity: 1;
+  scale: 1.045;
+}
+
+/* Square icon buttons become round panes, like Control Center's. */
+:root[data-design="glass"] .n-icon-button {
+  border-radius: 50%;
+  color: rgba(255, 255, 255, 0.86);
+}
+
+:root[data-design="glass"] :is(.n-icon-button.is-selected, .n-pill-button.is-prominent) {
+  --lg-pane: var(--lg-active);
+  --lg-fill-hover: var(--lg-active);
+  --lg-fill-press: var(--lg-active);
+  --lg-glow: transparent;
+  color: var(--lg-on-active);
+}
+
+:root[data-design="glass"] .n-tile.is-highlighted {
+  --lg-pane: var(--lg-fill-hover);
+  --lg-rim-side: rgba(255, 255, 255, 0.32);
+  --lg-rim-low: rgba(255, 255, 255, 0.2);
+  --lg-rim-catch: rgba(255, 255, 255, 0.85);
+  --lg-rim-back: rgba(255, 255, 255, 0.6);
+}
+
+:root[data-design="glass"] .n-tile-check {
+  color: var(--lg-on-active);
+  background: var(--lg-active);
+  border-radius: 50%;
+  padding: 2px;
+  width: 14px;
+  height: 14px;
+  top: 6px;
+  right: 6px;
+}
+
+/* The floating buttons sit straight on the desktop. */
+:root[data-design="glass"] .n-bubble {
+  --lg-pane: var(--lg-float);
+  --lg-fill-hover: var(--lg-float-hover);
+  --lg-fill-press: var(--lg-float-hover);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.06),
+    0 10px 26px -12px rgba(0, 0, 0, 0.55);
+}
+
+:root[data-design="glass"][data-glass-backdrop="css"] .n-bubble {
+  backdrop-filter: blur(22px) saturate(1.8);
+  -webkit-backdrop-filter: blur(22px) saturate(1.8);
+}
+
+:root[data-design="glass"] .n-bubble.is-selected {
+  --lg-rim-catch: rgba(255, 255, 255, 0.85);
+  --lg-rim-back: rgba(255, 255, 255, 0.6);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-design="glass"] :is(.n-tile, .n-icon-button, .n-pill-button, .n-bubble) {
+    transition: none;
+  }
+  :root[data-design="glass"] :is(.n-tile, .n-icon-button, .n-pill-button, .n-bubble):active {
+    scale: none;
+  }
+}
+
+/* ── Cards ────────────────────────────────────────────────────────── */
+
+:root[data-design="glass"] .u-surface {
+  position: relative;
+  isolation: isolate;
+  background: var(--lg-fill);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.05),
+    0 10px 24px -14px rgba(0, 0, 0, 0.5);
+}
+
+:root[data-design="glass"] .u-surface.is-selected {
+  background: var(--lg-fill-hover);
+}
+
+:root[data-design="glass"] .u-surface::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(
+    135deg,
+    var(--lg-rim-catch),
+    var(--lg-rim-side) 28%,
+    var(--lg-rim-low) 62%,
+    var(--lg-rim-back)
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  pointer-events: none;
+}
+
+/* ── Switch: the knob turns into a lens while it is held ─────────── */
+
+:root[data-design="glass"] .u-switch {
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.28),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.12);
+}
+
+:root[data-design="glass"] .u-switch.is-on {
+  background: #30d158;
+}
+
+:root[data-design="glass"] .u-switch-knob {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  transition:
+    transform 0.32s var(--lg-press-spring),
+    scale 0.28s var(--lg-press-spring),
+    background-color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+:root[data-design="glass"] .u-switch:active:not(:disabled) .u-switch-knob {
+  scale: 1.6 1.32;
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 0 0 0.6px rgba(255, 255, 255, 0.75),
+    inset 1px 1px 1px rgba(255, 255, 255, 0.55),
+    inset -1px -1px 1px rgba(255, 255, 255, 0.28),
+    0 2px 6px rgba(0, 0, 0, 0.3);
+  backdrop-filter: saturate(1.7) brightness(1.2);
+  -webkit-backdrop-filter: saturate(1.7) brightness(1.2);
+}
+
+/* ── Slider: Control Center's track, with a lens at the fill's end while dragged ── */
+
+:root[data-design="glass"] .u-slider-track {
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.3),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.1);
+}
+
+:root[data-design="glass"] .u-slider:not(.is-vertical)::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: clamp(0px, calc(var(--u-fill) - 13px), calc(100% - 26px));
+  width: 26px;
+  height: calc(var(--u-thickness) + 8px);
+  border-radius: 999px;
+  translate: 0 -50%;
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow:
+    inset 0 0 0 0.6px rgba(255, 255, 255, 0.75),
+    inset 1px 1px 1px rgba(255, 255, 255, 0.5),
+    inset -1px -1px 1px rgba(255, 255, 255, 0.25),
+    0 2px 8px rgba(0, 0, 0, 0.3);
+  backdrop-filter: saturate(1.8) brightness(1.25);
+  -webkit-backdrop-filter: saturate(1.8) brightness(1.25);
+  opacity: 0;
+  scale: 0.6;
+  pointer-events: none;
+  transition:
+    opacity 0.16s ease,
+    scale 0.28s var(--lg-press-spring);
+}
+
+:root[data-design="glass"] .u-slider:not(.is-vertical):hover::after {
+  opacity: 0.6;
+  scale: 0.85;
+}
+
+:root[data-design="glass"] .u-slider.is-dragging:not(.is-vertical)::after {
+  opacity: 1;
+  scale: 1.15;
+}
+
+/* ── Menus: a frosted pane that grows out of what opened it ───────── */
+
+:root[data-design="glass"] .u-menu {
+  border-radius: 14px;
+  border-color: transparent;
+  background: rgba(24, 24, 28, 0.62);
+  backdrop-filter: blur(24px) saturate(1.8);
+  -webkit-backdrop-filter: blur(24px) saturate(1.8);
+  box-shadow:
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 18px 40px -12px rgba(0, 0, 0, 0.6);
+  animation: lg-materialize 0.32s var(--lg-press-spring) both;
+}
+
+@keyframes lg-materialize {
+  from {
+    opacity: 0;
+    scale: 0.86;
+    filter: blur(6px) brightness(1.4);
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+    filter: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-design="glass"] .u-switch-knob,
+  :root[data-design="glass"] .u-slider::after {
+    transition: none;
+  }
+  :root[data-design="glass"] .u-switch:active .u-switch-knob {
+    scale: none;
+  }
+  :root[data-design="glass"] .u-menu {
+    animation: none;
+  }
+}

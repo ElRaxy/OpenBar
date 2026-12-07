@@ -27,6 +27,7 @@ mod discord_storage;
 mod downloads;
 mod files;
 mod fullscreen;
+mod glass;
 mod hooks;
 mod hosts;
 mod island;
@@ -332,6 +333,7 @@ pub fn run() {
             sessions_panel::sessions_panel_set_enlarged,
             sessions_panel::sessions_panel_set_pinned,
             island::island_set_hit_rects,
+            glass::glass_backdrop,
             island::island_set_capture,
             island::island_set_focusable,
             island::island_set_room,

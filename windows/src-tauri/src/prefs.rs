@@ -247,6 +247,8 @@ pub fn apply<R: Runtime>(app: &AppHandle<R>, before: Option<&Value>, value: &Val
     // Also applies Show in screenshots, which a watched display region overrides.
     crate::watch::apply_prefs(app);
     crate::usage_stats::apply_prefs(app, value);
+    // Settings › General › Design: the desktop behind the glass (glass.rs).
+    crate::glass::apply_prefs(app, before, value);
 }
 
 /// The hook agents whose switch is off (`/sessions/agentGemini` and the rest).

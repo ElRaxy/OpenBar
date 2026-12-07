@@ -2,6 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { inTauri } from "../shared/bridge";
+import { applyDesign } from "../shared/glass/design";
 import { loadPrefs, onPrefs } from "../shared/prefs";
 import { applyLanguage, setRegionalSettings, type RegionalSettings } from "./index";
 import "./localization.css";
@@ -28,10 +29,12 @@ export function initializeLocalization(): Promise<void> {
     let events = 0;
     await onPrefs((prefs) => {
       events++;
+      applyDesign(prefs.island.design);
       void applyPreference(prefs.island.language);
     });
     const before = events;
     const prefs = await loadPrefs();
+    if (events === before) applyDesign(prefs.island.design);
     if (events === before) await applyPreference(prefs.island.language);
     else await pending;
   })());

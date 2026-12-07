@@ -76,6 +76,8 @@ webview2-com = "0.39"
 # The `interface` and `implement` macros expand to `::windows_core` paths.
 windows-core = "0.62"
 windows-collections = "0.3"
+# Vector2/Vector3 of Windows.UI.Composition (glass.rs).
+windows-numerics = "0.3"
 windows = { version = "0.62", features = [
   "Win32_Networking_WinHttp",
   "ApplicationModel",
@@ -85,6 +87,7 @@ windows = { version = "0.62", features = [
   "Devices_Geolocation",
   "Foundation",
   "Foundation_Collections",
+  "Foundation_Numerics",
   "Graphics",
   "Graphics_Capture",
   "Graphics_DirectX",
@@ -98,8 +101,12 @@ windows = { version = "0.62", features = [
   "Security_Authorization_AppCapabilityAccess",
   "Storage",
   "Storage_Streams",
+  "System",
   "System_Power",
   "UI",
+  "UI_Composition",
+  "UI_Composition_Desktop",
+  "UI_ViewManagement",
   "UI_Notifications",
   "UI_Notifications_Management",
   "Wdk_System_SystemInformation",
@@ -153,6 +160,7 @@ windows = { version = "0.62", features = [
   "Win32_System_Variant",
   "Win32_System_WindowsProgramming",
   "Win32_System_WinRT",
+  "Win32_System_WinRT_Composition",
   "Win32_System_WinRT_Direct3D11",
   "Win32_System_WinRT_Graphics_Capture",
   "Win32_System_Wmi",
