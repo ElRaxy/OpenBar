@@ -138,7 +138,8 @@ private struct NotchNotificationRow: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .notchCardFill(0.06, in: RoundedRectangle(cornerRadius: 14))
+        // Its round buttons are panes of glass already; glass can't sample glass.
+        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14))
         .clipped()
         .accessibilityElement(children: .contain)
     }

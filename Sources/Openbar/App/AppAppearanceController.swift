@@ -37,7 +37,9 @@ final class AppAppearanceController: ObservableObject {
         }
     }
 
-    /// Liquid Glass picked and drawn: the Light/System/Dark choice waits until Classic.
+    /// Liquid Glass picked (on a macOS that has it): the Light/System/Dark
+    /// choice waits until Classic. Reduce Transparency takes the glass away,
+    /// not the dark.
     var designIsDark: Bool { design == .liquidGlass && AppDesign.isSupported }
 
     @Published var liquidGlassEnabled: Bool {

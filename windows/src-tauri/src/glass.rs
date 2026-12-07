@@ -83,7 +83,8 @@ pub fn glass_backdrop() -> Backdrop {
 fn solid_reason_for(remote: bool, effects: bool, gpu: bool) -> Option<&'static str> {
     match backdrop_for(remote, effects, gpu) {
         Backdrop::Native => None,
-        Backdrop::None if !effects && !remote => Some("effects"),
+        // Turning effects on helps only where the rest is there (not on Windows 10 or without a GPU).
+        Backdrop::None if !effects && !remote && gpu => Some("effects"),
         Backdrop::None => Some("hardware"),
     }
 }
@@ -367,6 +368,13 @@ mod platform {
         (remote, effects, windows_11() && has_gpu())
     }
 
+    /// Settings › Accessibility › Visual effects › Animation effects.
+    fn animations() -> bool {
+        UISettings::new()
+            .and_then(|u| u.AnimationsEnabled())
+            .unwrap_or(true)
+    }
+
     fn windows_11() -> bool {
         crate::diagnostics::registry(
             r"SOFTWARE\Microsoft\Windows NT\CurrentVersion",
@@ -600,7 +608,8 @@ mod platform {
                 Some(segs) => place(d2d, s, segs)?,
                 None => false,
             };
-            if shown && !s.shown {
+            // Windows' "Animation effects" off: the backdrop comes at once, as the page's tint does.
+            if shown && !s.shown && animations() {
                 // Fades in with the tint the page paints over it, so the
                 // blurred desktop never shows bare.
                 let fade = compositor.CreateScalarKeyFrameAnimation()?;
@@ -717,6 +726,7 @@ mod tests {
         assert_eq!(solid_reason_for(false, false, true), Some("effects"));
         assert_eq!(solid_reason_for(false, true, false), Some("hardware"));
         assert_eq!(solid_reason_for(true, true, true), Some("hardware"));
+        assert_eq!(solid_reason_for(false, false, false), Some("hardware"));
     }
 
     #[test]

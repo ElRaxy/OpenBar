@@ -370,6 +370,12 @@
   transition: opacity 170ms ease;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  :root[data-design="glass"][data-glass-backdrop="native"] .tb-panel {
+    transition-duration: 0ms;
+  }
+}
+
 /* ── Cards on the island's pages ──────────────────────────────────────
    Content cards become panes too: the glass's fill, a hairline that is a
    touch lighter along the top, and a soft shadow under them. The edge is a

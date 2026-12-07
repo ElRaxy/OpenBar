@@ -252,7 +252,8 @@ struct NotchDownloadsView: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .notchCardFill(0.07, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        // Its round buttons are panes of glass already; glass can't sample glass.
+        .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .clipped()
         .accessibilityElement(children: .contain)
     }
