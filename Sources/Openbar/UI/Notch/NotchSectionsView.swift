@@ -122,7 +122,8 @@ struct NotchSectionsView: View {
             .padding(.horizontal, 6)
             .frame(maxWidth: .infinity)
             .frame(height: NotchLayout.sectionTileHeight)
-            .modifier(SectionTileSurface(shape: shape, highlighted: highlighted, glass: designGlass, contrast: contrast))
+            // The mark is part of the tile's content, so on glass it is drawn
+            // crisp on the pane rather than blurred into it.
             .overlay(alignment: .topTrailing) {
                 if current {
                     Image(systemName: "checkmark.circle.fill")
@@ -131,6 +132,7 @@ struct NotchSectionsView: View {
                         .padding(7)
                 }
             }
+            .modifier(SectionTileSurface(shape: shape, highlighted: highlighted, glass: designGlass, contrast: contrast))
             .contentShape(shape)
         }
         // Glass answers a press itself (it swells and lights up), so the classic wash and lift stay off it.
