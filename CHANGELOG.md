@@ -6,8 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A Liquid Glass design on Mac, Windows and Linux, picked in Settings › General › Design next to the classic black island, with a preview of each. In the style of macOS 26's Control Center, kept in Openbar's dark: the open island lets the desktop behind it show through, blurred and dimmed, and its tiles, cards, round buttons and menus are panes of glass that swell and light up where they are pressed. On the Mac the island and its controls use the system's own glass (macOS 26 or later); the two Liquid Glass switches become this one choice, and anyone who had either on gets Liquid Glass. On Windows the desktop comes from the system compositor, clipped to the island's exact outline, and the island stays in screenshots; Settings, the tray's sessions panel and a screenshot preview turn to glass too. Where Windows draws no transparency (Transparency effects off, a remote session, no graphics acceleration) and on Linux, the glass is a solid dark plate and Settings says why. The classic design is unchanged.
+
 ### Fixed
 
+- Windows and Linux: with Show Openbar as set to the taskbar and no sessions running, the Sessions panel is tall enough for its glyph and its two lines of help, which the height of a short list used to cut in half.
 - Windows: with Automatically hide the taskbar on, the taskbar comes up again when the pointer reaches the bottom edge of the screen while Openbar runs. Windows took the island's screen-sized, see-through window for a full-screen app and kept the taskbar down; the island and its copies on other displays now tell Windows they aren't one. A real full-screen app still hides the island (#412).
 
 ## [3.13.0] - 2026-12-05
