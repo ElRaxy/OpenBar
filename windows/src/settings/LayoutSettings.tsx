@@ -5,10 +5,13 @@
 // and outline. Every Windows display is one without a notch, so the shape
 // and fit always apply; the notched-Mac cards have no place here.
 
-import { useLocale } from "../i18n";
+import { t, useLocale } from "../i18n";
 
 import { useLayoutEffect, useRef, useState } from "react";
-import { Maximize2, PersonStanding, Shapes, Square, SquareDashed } from "lucide-react";
+import { ChevronLeft, Maximize2, PersonStanding, Search, Shapes, Square, SquareDashed } from "lucide-react";
+import { moduleInfo } from "../island/modules";
+import { galleryColumns, modulesOf } from "../island/store";
+import { SectionTileFace } from "../island/views/SectionTileFace";
 import {
   edgeLayoutGeometry,
   restingSize,
@@ -20,7 +23,7 @@ import {
   type Silhouette,
 } from "../island/geometry";
 import { useSettings } from "./state";
-import type { SideFigures } from "../island/settings";
+import type { IslandSettings, SideFigures } from "../island/settings";
 import { restingSideSize } from "../island/views/SideStack";
 import {
   constrainIslandPosition,
@@ -203,6 +206,53 @@ function PositionPreview({
   );
 }
 
+const SECTION_PREVIEW_WIDTH = 560;
+
+function SectionStylePreview({ island, style }: { island: IslandSettings; style: IslandSettings["sectionTileStyle"] }) {
+  const scene = useRef<HTMLSpanElement>(null);
+  const [scale, setScale] = useState(0.45);
+  useLayoutEffect(() => {
+    const element = scene.current;
+    if (!element) return;
+    const fit = () => setScale(Math.min(1, element.clientWidth / SECTION_PREVIEW_WIDTH));
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  const columns = galleryColumns(SECTION_PREVIEW_WIDTH);
+  const modules = modulesOf({ settings: island });
+  const pages = Math.ceil(modules.length / columns) - 2;
+  return (
+    <span ref={scene} className="st-section-style-scene" aria-hidden="true">
+      <span className="st-section-style-preview" style={{ width: SECTION_PREVIEW_WIDTH, zoom: scale }}>
+        <span className="st-section-style-toolbar">
+          <ChevronLeft size={16} />
+          <Search size={16} />
+        </span>
+        <span className="st-section-style-gallery">
+          <span className="st-section-style-grid" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
+            {modules.slice(0, columns * 3).map((id, index) => (
+              <span key={id} className={`n-tile is-${style}${index === 0 ? " is-highlighted" : ""}`}>
+                <SectionTileFace
+                  info={moduleInfo(id)}
+                  name={t(`module.${id}`)}
+                  showLabels={island.showSectionTileLabels}
+                  classic={style === "classic"}
+                />
+              </span>
+            ))}
+          </span>
+          <span className="st-section-style-pages">
+            {pages > 1 && Array.from({ length: pages }, (_, page) => <span key={page} />)}
+          </span>
+        </span>
+      </span>
+    </span>
+  );
+}
+
 export function LayoutSettings() {
   useLocale();
   const island = useSettings((s) => s.prefs.island);
@@ -251,6 +301,39 @@ export function LayoutSettings() {
     <Page title={T.nav.layout}>
       <Group>
         <PositionPreview island={island} set={set} />
+      </Group>
+      <Group title={T.layout.sectionTileStyle}>
+        <div className="st-section-style-options" role="radiogroup" aria-label={T.layout.sectionTileStyle}>
+          {(
+            [
+              { value: "classic", label: T.layout.classicSectionTiles },
+              { value: "glass", label: T.layout.glassSectionTiles },
+            ] as const
+          ).map(({ value, label }) => (
+            <label key={value} className="st-section-style-option">
+              <SectionStylePreview island={island} style={value} />
+              <span className="st-section-style-label">
+                <input
+                  type="radio"
+                  name="section-tile-style"
+                  value={value}
+                  checked={island.sectionTileStyle === value}
+                  onChange={() => set("sectionTileStyle", value)}
+                />
+                {label}
+              </span>
+            </label>
+          ))}
+        </div>
+        <Row title={T.content.showSectionTileLabels}>
+          <Toggle
+            label={T.content.showSectionTileLabels}
+            checked={island.showSectionTileLabels}
+            onChange={(on) => set("showSectionTileLabels", on)}
+          />
+        </Row>
+      </Group>
+      <Group>
         <Row icon={Shapes} title={T.layout.shape} caption={T.layout.shapeCaption}>
           <Segmented<Silhouette>
             label={T.layout.shape}

@@ -438,6 +438,7 @@
   "windows.settings.content.comingSoon": "Dieser Abschnitt kommt zu Windows. Seine Optionen kommen mit ihm.",
   "windows.settings.content.comingSoonLinux": "Dieser Abschnitt kommt zu Linux. Seine Optionen kommen mit ihm.",
   "windows.settings.content.showPlayingMusicCaption": "Das Lied nimmt die geschlossene Insel, mit ihrem Cover und bewegenden Balken.",
+  "windows.settings.content.showSectionTileLabels": "Abschnittsnamen und Tastenkürzel anzeigen",
   "windows.settings.content.lyricsOnlineCaption": "Während die Texte offen sind, sende den Liedtitel, Künstler, Album und Dauer an lrclib.net. Importierte Texte bleiben auf diesem PC.",
   "windows.settings.content.hideTimerCountdownCaption": "Ein laufender Timer bleibt auf der geschlossenen Insel aus. Ein beendeter wird weiterhin angezeigt.",
   "windows.settings.content.timerSoundCaption": "Eine Glocke alle 2 Sekunden, bis zu 5 Minuten, bis du den Timer wegklickst.",

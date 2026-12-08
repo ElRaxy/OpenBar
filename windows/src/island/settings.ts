@@ -88,6 +88,8 @@ export interface IslandSettings {
   showInCaptures: boolean;
   hiddenModules: ModuleId[];
   moduleOrder: ModuleId[];
+  sectionTileStyle: "classic" | "glass";
+  showSectionTileLabels: boolean;
   quickAccess: QuickButton[];
   /** Per-section switches the Mac keeps as notch*Enabled. */
   sections: Partial<Record<ModuleId, boolean>>;
@@ -323,6 +325,8 @@ export const DEFAULT_SETTINGS: IslandSettings = {
   showInCaptures: true,
   hiddenModules: [],
   moduleOrder: [],
+  sectionTileStyle: "glass",
+  showSectionTileLabels: false,
   quickAccess: DEFAULT_QUICK_ACCESS,
   sections: { agents: true, sessions: true },
   language: "auto",
