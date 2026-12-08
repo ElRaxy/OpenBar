@@ -438,6 +438,7 @@
   "windows.settings.content.comingSoon": "Cette section arrive à Windows. Ses options l'accompagnent.",
   "windows.settings.content.comingSoonLinux": "Cette section arrive sur Linux. Ses options l'accompagnent.",
   "windows.settings.content.showPlayingMusicCaption": "La chanson prend l'île fermée, avec sa couverture et ses barres mobiles.",
+  "windows.settings.content.showSectionTileLabels": "Afficher les noms et raccourcis des sections",
   "windows.settings.content.lyricsOnlineCaption": "Pendant que les paroles sont ouvertes, envoyez le titre de la chanson, l'artiste, l'album et la durée à lrclib.net. Les paroles importées restent sur ce PC.",
   "windows.settings.content.hideTimerCountdownCaption": "Un minuteur en cours reste hors de l'île fermée. Un minuteur terminé s'affiche encore.",
   "windows.settings.content.timerSoundCaption": "Une sonnerie toutes les 2 secondes, pendant jusqu'à 5 minutes, jusqu'à ce que vous rejetiez le minuteur.",

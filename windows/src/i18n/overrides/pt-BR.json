@@ -438,6 +438,7 @@
   "windows.settings.content.comingSoon": "Esta seção está chegando a Windows. Suas opções chegam junto.",
   "windows.settings.content.comingSoonLinux": "Esta seção está chegando ao Linux. Suas opções chegam junto.",
   "windows.settings.content.showPlayingMusicCaption": "A música ocupa a ilha fechada, com sua capa e barras em movimento.",
+  "windows.settings.content.showSectionTileLabels": "Mostrar nomes e atalhos das seções",
   "windows.settings.content.lyricsOnlineCaption": "Enquanto as letras estão abertas, envie o título da música, artista, álbum e duração para lrclib.net. Letras importadas permanecem neste PC.",
   "windows.settings.content.hideTimerCountdownCaption": "Um cronômetro em execução permanece desligado na ilha fechada. Um cronômetro terminado ainda é exibido.",
   "windows.settings.content.timerSoundCaption": "Um som a cada 2 segundos, por até 5 minutos, até você dispensar o cronômetro.",

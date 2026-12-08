@@ -516,6 +516,7 @@ export function resolve(stored: StoredPrefs | null | undefined): Prefs {
     island: {
       ...DEFAULT_SETTINGS,
       ...island,
+      sectionTileStyle: raw.sectionTileStyle === "classic" ? "classic" : DEFAULT_SETTINGS.sectionTileStyle,
       position:
         isObject(raw.position) &&
         typeof raw.position.x === "number" &&
