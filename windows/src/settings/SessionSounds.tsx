@@ -2,10 +2,11 @@
 import { useEffect, useState } from "react";
 import { Play } from "lucide-react";
 import { t, tf, useLocale, type StringKey } from "../i18n";
-import { bridge, type SoundChoice } from "../shared/bridge";
+import { bridge, type SoundChoice, type SoundPack } from "../shared/bridge";
 import type { SessionPrefs } from "../shared/prefs";
-import { SOUND_EVENTS, SOUND_KEYS, soundsMuted } from "../sessions/soundPreferences";
+import { DEFAULT_SOUND_PREFS, SOUND_EVENTS, SOUND_KEYS, soundsMuted } from "../sessions/soundPreferences";
 import { Select } from "./Select";
+import { useSettings } from "./state";
 import { Slider, SubRow } from "./ui";
 
 export const soundText = (key: string) => t(`windows.settings.sessions.sounds.${key}` as StringKey);
@@ -48,7 +49,13 @@ export function SessionSounds({
   set: <K extends keyof SessionPrefs>(key: K, value: SessionPrefs[K]) => void;
 }) {
   useLocale();
+  const patch = useSettings((state) => state.patch);
   const [sounds, setSounds] = useState<SoundChoice[]>([]);
+  const [packs, setPacks] = useState<SoundPack[]>([]);
+  const [importOpen, setImportOpen] = useState(false);
+  const [applyPack, setApplyPack] = useState<SoundPack | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [packError, setPackError] = useState("");
   const [failure, setFailure] = useState(false);
   const muted = useSoundMute(prefs.soundMutedUntil);
   useEffect(() => {
@@ -59,37 +66,108 @@ export function SessionSounds({
         if (active) setSounds(list ?? []);
       })
       .catch(() => {});
+    void bridge.sound.packs().then((list) => {
+      if (active) setPacks(list ?? []);
+    }).catch((error: unknown) => {
+      if (active) setPackError(String(error));
+    });
     return () => {
       active = false;
     };
   }, []);
+  const runPackAction = async (action: () => Promise<void>) => {
+    setBusy(true);
+    setPackError("");
+    try {
+      await action();
+    } catch (error) {
+      setPackError(String(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const importPack = (folder: boolean) => {
+    setImportOpen(false);
+    void runPackAction(async () => {
+      const pack = await bridge.sound.importPack(folder);
+      if (!pack) return;
+      setPacks((current) => [...current.filter(({ id }) => id !== pack.id), pack]
+        .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)));
+      setApplyPack(pack);
+    });
+  };
+  const removePack = (pack: SoundPack) => void runPackAction(async () => {
+    if (SOUND_EVENTS.some((event) => useSettings.getState().prefs.sessions[SOUND_KEYS[event]].startsWith(`pack:${pack.id}/`))) {
+      await bridge.sound.stopSession();
+    }
+    await bridge.sound.removePack(pack.id);
+    setPacks((current) => current.filter(({ id }) => id !== pack.id));
+    setApplyPack((current) => current?.id === pack.id ? null : current);
+  });
   const options = [
     { value: "none", label: soundText("none") },
     { value: "", label: soundText("chime") },
     { value: "openbar:soft", label: soundText("soft") },
     { value: "openbar:alert", label: soundText("alert") },
-    ...sounds.map((sound) => ({ value: sound.id, label: sound.name })),
   ];
   return (
     <section className="st-session-sounds" aria-label={soundText("title")}>
       <h3 className="st-group-title">{soundText("title")}</h3>
       <p className="st-card-caption">{soundText("caption")}</p>
+      <SubRow title={soundText("packs")}>
+        {importOpen ? (
+          <>
+            <button type="button" className="st-button" onClick={() => importPack(true)}>{soundText("chooseFolder")}</button>
+            <button type="button" className="st-button" onClick={() => importPack(false)}>{soundText("chooseZip")}</button>
+            <button type="button" className="st-button" onClick={() => setImportOpen(false)}>{soundText("cancel")}</button>
+          </>
+        ) : (
+          <button type="button" className="st-button" disabled={busy} onClick={() => setImportOpen(true)}>
+            {soundText("importPack")}
+          </button>
+        )}
+      </SubRow>
+      {applyPack ? (
+        <SubRow title={tf("windows.settings.sessions.sounds.applyPrompt", applyPack.name)}>
+          <button type="button" className="st-button" disabled={busy} onClick={() => {
+            patch({ sessions: Object.fromEntries(applyPack.events.map((event) =>
+              [SOUND_KEYS[event], `pack:${applyPack.id}/${event}`],
+            )) });
+            setApplyPack(null);
+          }}>{soundText("applyPack")}</button>
+          <button type="button" className="st-button" onClick={() => setApplyPack(null)}>{soundText("keepChoices")}</button>
+        </SubRow>
+      ) : null}
+      {packs.map((pack) => (
+        <SubRow key={pack.id} title={pack.name}>
+          <button type="button" className="st-button" disabled={busy} onClick={() => removePack(pack)}>
+            {soundText("removePack")}
+          </button>
+        </SubRow>
+      ))}
+      {packError ? <p role="alert" className="st-card-caption">{packError}</p> : null}
       {SOUND_EVENTS.map((kind) => {
         const key = SOUND_KEYS[kind];
         const choice = prefs[key];
-        const available = options.some((option) => option.value === choice);
+        const eventOptions = [
+          ...options,
+          ...packs.filter((pack) => pack.events.includes(kind))
+            .map((pack) => ({ value: `pack:${pack.id}/${kind}`, label: pack.name })),
+          ...sounds.map((sound) => ({ value: sound.id, label: sound.name })),
+        ];
+        const available = eventOptions.some((option) => option.value === choice);
         const choices = available
-          ? options
-          : [...options, { value: choice, label: `${choice} — ${soundText("unavailable")}` }];
+          ? eventOptions
+          : [...eventOptions, { value: choice, label: `${choice} — ${soundText("unavailable")}` }];
         return (
           <SubRow key={kind} title={soundText(kind)}>
-            <Select label={soundText(kind)} value={choice} options={choices} onChange={(value) => set(key, value)} />
+            <Select label={soundText(kind)} value={choice} options={choices} disabled={busy} onChange={(value) => set(key, value)} />
             <button
               type="button"
               className="st-button st-sound-preview"
               aria-label={tf("windows.settings.sessions.sounds.preview" as StringKey, soundText(kind))}
               title={tf("windows.settings.sessions.sounds.preview" as StringKey, soundText(kind))}
-              disabled={choice === "none" || prefs.soundVolume === 0}
+              disabled={busy || choice === "none" || prefs.soundVolume === 0}
               onClick={() => {
                 setFailure(false);
                 void previewSound(choice, prefs.soundVolume)
@@ -102,6 +180,14 @@ export function SessionSounds({
           </SubRow>
         );
       })}
+      <div>
+        <button type="button" className="st-button" disabled={busy} onClick={() => {
+          patch({ sessions: Object.fromEntries(SOUND_EVENTS.map((event) => {
+            const key = SOUND_KEYS[event];
+            return [key, DEFAULT_SOUND_PREFS[key]];
+          })) });
+        }}>{soundText("restoreDefaults")}</button>
+      </div>
       <SubRow title={soundText("volume")}>
         <Slider
           label={soundText("volume")}

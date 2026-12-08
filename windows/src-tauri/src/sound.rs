@@ -15,6 +15,8 @@ use tauri::Manager;
 #[cfg(any(target_os = "linux", test))]
 #[path = "sound/pcm.rs"]
 pub(crate) mod pcm;
+#[path = "sound/packs.rs"]
+pub(crate) mod packs;
 #[cfg(windows)]
 #[path = "sound/windows.rs"]
 mod session_player;
@@ -280,7 +282,14 @@ pub async fn sound_play<R: tauri::Runtime>(
         .wrapping_add(1);
     let volume = volume.clamp(0.0, 100.0) / 100.0;
     tauri::async_runtime::spawn_blocking(move || {
-        let file = match sound_file(sound.as_deref()) {
+        let selected = sound.as_deref().and_then(|id| {
+            if id.starts_with("pack:") {
+                packs::sound_file(&packs::root(&app).ok()?, id)
+            } else {
+                sound_file(Some(id))
+            }
+        });
+        let file = match selected {
             Some(file) => file,
             None => {
                 let (name, bytes) = builtin_sound(sound.as_deref());
