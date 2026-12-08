@@ -555,6 +555,12 @@ fn probe_versions(found: &[(Provider, Option<PathBuf>)]) -> Vec<(Provider, Optio
 }
 
 fn version_of(path: &Path, timeout: Duration) -> Option<String> {
+    version_output(path, timeout).and_then(|output| report::version_in(&output))
+}
+
+/// What `<path> --version` printed, out and errors; None when it can't run
+/// or takes longer than `timeout`.
+pub(crate) fn version_output(path: &Path, timeout: Duration) -> Option<String> {
     let mut command = Command::new(path);
     command
         .arg("--version")
@@ -595,8 +601,7 @@ fn version_of(path: &Path, timeout: Duration) -> Option<String> {
     std::thread::spawn(move || {
         let _ = done.send(reader.join().unwrap_or_default());
     });
-    let output = wait.recv_timeout(Duration::from_millis(500)).ok()?;
-    report::version_in(&output)
+    wait.recv_timeout(Duration::from_millis(500)).ok()
 }
 
 // MARK: Hosts

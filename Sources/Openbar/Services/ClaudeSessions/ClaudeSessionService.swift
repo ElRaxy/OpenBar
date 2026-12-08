@@ -1868,12 +1868,18 @@ final class ClaudeSessionService: ObservableObject {
 
     /// Everything the rows are read from; off the main thread.
     private static func hookContext(_ env: HookMaintenance.Environment) -> HookTargets.Context {
-        let path = ClaudeCLI.shell(home: env.home).environment["PATH"]
+        let environment = ClaudeCLI.shell(home: env.home).environment
+        let path = environment["PATH"]
+        // OpenCode 2 keeps OpenCode's command; its row says which one it is (#424).
+        let openCode = OpenCodeEdition.name(command: AgentCLI.locate(.opencode, path: path, home: env.home)) {
+            OpenCodeEdition.versionOutput($0, environment: environment)
+        }
         return HookTargets.Context(home: env.home, socket: env.socket, bundle: env.bundle, path: path,
                                    accounts: ClaudeAccounts.all(home: env.home),
                                    shown: NotchClaudeSessionsSupport.shownAgents(), folders: AgentFolders.all(),
                                    tools: CustomHookTools.all(), optOut: HookMaintenance.optOut(),
-                                   records: HookRecords.all(), codexPresent: CodexCLI.locate(path: path, home: env.home) != nil)
+                                   records: HookRecords.all(), codexPresent: CodexCLI.locate(path: path, home: env.home) != nil,
+                                   names: [.opencode: openCode])
     }
 
     /// Reads every row again; with `repair`, puts back the hooks that were

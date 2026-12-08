@@ -67,6 +67,11 @@ pub fn context(env: &Env) -> page::Context {
     if crate::agent_usage::codex_executable().is_some() {
         found.insert(Provider::Codex);
     }
+    // OpenCode 2 keeps OpenCode's command; its row says which one it is (#424).
+    let opencode = crate::agent_usage::agent_executable("opencode");
+    let opencode = page::opencode_name_of(opencode.as_deref(), |p| {
+        crate::diagnostics::version_output(p, Duration::from_secs(3))
+    });
     page::Context {
         home: env.home.clone(),
         exe: env.exe.clone(),
@@ -82,6 +87,7 @@ pub fn context(env: &Env) -> page::Context {
         tools: settings.tools,
         opt_out: page::opt_out(),
         records: crate::diagnostics::hook_records::all(),
+        names: HashMap::from([(Provider::Opencode, opencode.to_owned())]),
     }
 }
 

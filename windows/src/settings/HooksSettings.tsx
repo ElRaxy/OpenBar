@@ -13,13 +13,14 @@ import { invoke } from "@tauri-apps/api/core";
 import { FolderOpen, MinusCircle, RefreshCw, SquareTerminal, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ProviderMark } from "../sessions/glyphs";
-import { PROVIDER_NAMES, type Provider } from "../sessions/types";
+import type { Provider } from "../sessions/types";
 import { bridge, inTauri } from "../shared/bridge";
 import { onLinux } from "../shared/platform";
 import {
   FOLDERS_BY_HAND,
   HOOK_PAGE_ORDER,
   type HookRow,
+  agentName,
   approvalNote,
   failureText,
   folderFailureText,
@@ -300,7 +301,7 @@ function AgentCard(props: {
           <ProviderMark provider={props.provider} size={15} />
         </span>
         <div className="st-card-text">
-          <div className="st-card-title">{PROVIDER_NAMES[props.provider]}</div>
+          <div className="st-card-title">{agentName(props.provider, props.rows)}</div>
           <div className="st-card-caption">
             {present ? t("windows.hooks.installedApp") : t("windows.hooks.notInstalled")}
           </div>

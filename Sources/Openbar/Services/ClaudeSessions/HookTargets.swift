@@ -134,6 +134,8 @@ enum HookTargets {
         var records: [String: HookRecords.Record]
         /// Whether Codex is installed, for the Codex rows.
         var codexPresent: Bool
+        /// Names an agent's own row goes by in place of the agent's: OpenCode 2 (#424).
+        var names: [ClaudeSessionProvider: String] = [:]
     }
 
     /// Every target, in the page's order: Claude Code's accounts, Codex,
@@ -186,7 +188,7 @@ enum HookTargets {
                                        enabled: context.shown.contains(provider), optedOut: context.optOut.contains(id),
                                        needsApproval: approval)
                 targets.append(HookTarget(id: id, provider: provider, place: .agent(provider, folder: nil),
-                                          name: provider.displayName, folder: folder, file: file.url,
+                                          name: context.names[provider] ?? provider.displayName, folder: folder, file: file.url,
                                           wholeFile: file.wholeFile, manual: false, present: present,
                                           derived: derived, state: state))
             }
@@ -269,6 +271,62 @@ enum HookTargets {
     /// One line for Settings › Sessions: how many files work, how many want a look.
     static func summary(_ targets: [HookTarget]) -> (working: Int, attention: Int) {
         (targets.filter { $0.state == .installed }.count, targets.filter { $0.state.needsAttention }.count)
+    }
+
+    /// The agent card's name: its own row's (OpenCode 2, #424), else the agent's.
+    static func agentName(_ provider: ClaudeSessionProvider, rows: [HookTarget]) -> String {
+        guard provider != .claude, let own = rows.first(where: { $0.provider == provider && !$0.manual }) else {
+            return provider.displayName
+        }
+        return own.name
+    }
+}
+
+// MARK: OpenCode 2 (#424)
+
+/// OpenCode 1 and 2 share the `opencode` command, its config folder and the
+/// plugin file, so only the name tells them apart on the Hooks page.
+/// `opencode --version` prints `1.19.6` on OpenCode 1 and `opencode v2.4.6`
+/// on OpenCode 2, whose beta builds print `0.0.0-beta-…`, a number OpenCode 1
+/// never shipped.
+enum OpenCodeEdition {
+    static let plain = "OpenCode"
+    static let two = "OpenCode 2"
+
+    /// The row's name from what `opencode --version` printed.
+    static func name(versionOutput: String) -> String {
+        guard let version = DiagnosticsReport.version(in: versionOutput) else { return plain }
+        if version.hasPrefix("0.0.0-") { return two }
+        return version.split(separator: ".").first == "2" ? two : plain
+    }
+
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var known: [String: (stamp: String, name: String)] = [:]
+
+    /// The name for the `opencode` at `command`. `probe` runs `--version`
+    /// once for each file and each change to it, never on the main thread;
+    /// a check that fails or times out leaves it plain OpenCode.
+    static func name(command: String?, probe: (String) -> String?) -> String {
+        guard let command else { return plain }
+        let real = URL(fileURLWithPath: command).resolvingSymlinksInPath().path
+        let modified = (try? FileManager.default.attributesOfItem(atPath: real))?[.modificationDate] as? Date
+        let stamp = "\(real)|\(modified?.timeIntervalSince1970 ?? 0)"
+        lock.lock()
+        let cached = known[command]
+        lock.unlock()
+        if let cached, cached.stamp == stamp { return cached.name }
+        guard !Thread.isMainThread else { return cached?.name ?? plain }
+        let name = probe(command).map { name(versionOutput: $0) } ?? plain
+        lock.lock()
+        known[command] = (stamp, name)
+        lock.unlock()
+        return name
+    }
+
+    /// What `opencode --version` printed, given three seconds as Diagnostics gives it.
+    static func versionOutput(_ command: String, environment: [String: String]) -> String? {
+        guard let output = ClaudeCLI.run(command, ["--version"], environment: environment, timeout: 3) else { return nil }
+        return String(decoding: output.out, as: UTF8.self) + "\n" + output.error
     }
 }
 
