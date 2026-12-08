@@ -37,13 +37,36 @@ function seeded(seed) {
   });
 }
 
-async function open(viewport, { scale = 1, reducedMotion = "no-preference", path = "/" } = {}) {
+/**
+ * Sets the MacBook's width on the hero (1 = 1000 CSS px), where the site would fit the whole
+ * device under the headline. The figures beside it then fill the picture's height instead of
+ * reaching down to the device's base, which is out of the picture.
+ */
+async function sizeMac(context, scale) {
+  const patches = [
+    // src/scripts/show.ts, measure(), the hero's framing
+    [/s0 = (Math\.min\(vw \* \.6, 880, \(vh - heroBottom - 36\) \/ \.8\) \/ 1e3);/, `s0 = ${scale};`],
+    // src/scripts/buddies/index.ts, layout()
+    [/const macBottom = (y0 \+ \(stageEl\?\.offsetHeight \?\? 800\) \* s0);/, "const macBottom = Math.min(vh, $1);"],
+  ];
+  await context.route(/\/src\/scripts\/(show|buddies\/index)\.ts(\?|$)/, async (route) => {
+    const response = await route.fetch();
+    let body = await response.text();
+    const [re, to] = route.request().url().includes("buddies") ? patches[1] : patches[0];
+    if (!re.test(body)) throw new Error(`the site's code changed: ${re} no longer matches ${route.request().url()}`);
+    body = body.replace(re, to);
+    await route.fulfill({ response, body });
+  });
+}
+
+async function open(viewport, { scale = 1, reducedMotion = "no-preference", path = "/", macScale = null } = {}) {
   const browser = await chromium.launch({ channel: "chrome" });
   const context = await browser.newContext({ viewport, deviceScaleFactor: scale, reducedMotion, colorScheme: "dark" });
   // Nothing leaves the machine: no visit counts, no GitHub API.
   await context.route("https://openbar-stats.vercel.app/**", (r) => r.fulfill({ status: 204 }));
   await context.route("https://api.github.com/**", (r) => r.fulfill({ status: 503, body: "{}" }));
   await context.addInitScript(seeded, SEED);
+  if (macScale) await sizeMac(context, macScale);
   const page = await context.newPage();
   await page.goto(SITE + path, { waitUntil: "load" });
   await page.evaluate(() => document.fonts.ready);
@@ -69,21 +92,25 @@ async function waitFor(fn, what, ms = 20000) {
 }
 const pad = (i) => String(i).padStart(5, "0");
 
-// The hero, as the top of openbar.run: the lockup where the nav sits, the headline, the MacBook
-// and the agents beside it. The demo screen shows a little larger text, so the island reads at
-// README size, and its island opens on the list of sessions, then closes again.
+// The hero, as the top of openbar.run in 16:9: the lockup where the nav sits, the headline, and
+// the upper part of a larger MacBook with the agents beside it. The demo screen shows a little
+// larger text, so the island reads at README size, and its island opens on the list of sessions,
+// then closes again.
 async function hero() {
-  const W = 1440, H = Number(process.env.HERO_H ?? 1120), FPS = 25, LOOP = 8, BLEND = 0.6;
+  const W = 1600, H = 900, FPS = 25, LOOP = 8, BLEND = 0.6;
   const ZOOM = Number(process.env.HERO_ZOOM ?? 1.4);
-  const { browser, page, freeze, tick } = await open({ width: W, height: H + 1 });
+  const MAC = Number(process.env.HERO_MAC ?? 1.04);
+  const { browser, page, freeze, tick } = await open({ width: W, height: H + 1 }, { macScale: MAC });
   await page.addStyleTag({
     content: `
       [data-nav], .show-ctas, .show-acts, .skip { display: none !important; }
-      .show-hero { top: 52px !important; }
-      .rd-lockup { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 0 0 34px; color: var(--color-ink); }
-      .rd-lockup .rd-helmet { width: 26px; height: 36px; background: var(--color-ink);
+      .show-hero { top: 34px !important; }
+      .show-title { font-size: 62px !important; }
+      .show-sub { margin-top: 12px !important; font-size: 17px !important; }
+      .rd-lockup { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 0 0 20px; color: var(--color-ink); }
+      .rd-lockup .rd-helmet { width: 20px; height: 28px; background: var(--color-ink);
         -webkit-mask: url(/brand/helmet.svg) center / contain no-repeat; mask: url(/brand/helmet.svg) center / contain no-repeat; }
-      .rd-lockup .wordmark { font-size: 30px; }
+      .rd-lockup .wordmark { font-size: 24px; }
       .mbp-frame { width: calc(1512px / ${ZOOM}) !important; height: calc(982px / ${ZOOM}) !important;
         transform: scale(calc(var(--wn) * 0.966 / 1512 * ${ZOOM})) !important; }
     `,
@@ -100,6 +127,8 @@ async function hero() {
   await waitFor(() => page.evaluate(() => !!document.querySelector(".buddies:not([hidden])")), "the figures");
   // The lid has opened and the figures have hopped in.
   await page.waitForTimeout(3500);
+  const camS = await page.evaluate(() => document.querySelector("[data-stage]").style.getPropertyValue("--cam-s"));
+  if (Math.abs(Number(camS) - MAC) > 1e-6) throw new Error(`the MacBook is at ${camS}, not ${MAC}: the site's show.ts changed`);
   const screen = screenFrame(page);
   await screen.evaluate((zoom) => {
     const { scenes, world } = window.__demo;
