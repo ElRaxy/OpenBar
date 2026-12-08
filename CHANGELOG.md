@@ -31,6 +31,8 @@ Windows 1.11.0 and Linux 1.9.0 ship the same changes.
 - Windows: with Automatically hide the taskbar on, the taskbar comes up again when the pointer reaches the bottom edge of the screen while Openbar runs. Windows took the island's screen-sized, see-through window for a full-screen app and kept the taskbar down; the island and its copies on other displays now tell Windows they aren't one. A real full-screen app still hides the island (#412).
 - Windows: screenshots taken with Snipping Tool show up in Recent captures again (#419). Openbar follows `Pictures\Screenshots` and Snipping Tool's own snips (which stay there when its auto-save is off), refreshes while the page is open, skips copies of its own screenshots and doesn't bring back captures you removed or cleared. If loading fails, the list you had stays and you can try again.
 
+Thanks to @ianperaltahirujo.
+
 ## [3.13.0] - 2026-12-05
 
 Windows 1.10.0 and Linux 1.8.0 ship the same changes.
