@@ -373,15 +373,6 @@ export const T = {
     get restorePosition() {
       return t("windows.settings.layout.restorePosition");
     },
-    get sectionTileStyle() {
-      return t("windows.settings.layout.sectionTileStyle");
-    },
-    get classicSectionTiles() {
-      return t("windows.settings.layout.classicSectionTiles");
-    },
-    get glassSectionTiles() {
-      return t("windows.settings.layout.glassSectionTiles");
-    },
     get capsuleFitCaptionBottom() {
       return t("windows.settings.layout.capsuleFitCaptionBottom");
     },
@@ -479,9 +470,6 @@ export const T = {
     },
     get sections() {
       return t("notchEditor.sections");
-    },
-    get showSectionTileLabels() {
-      return t("windows.settings.content.showSectionTileLabels");
     },
     get show() {
       return t("notchWatch.inIsland");

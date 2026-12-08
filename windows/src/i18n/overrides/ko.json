@@ -438,7 +438,6 @@
   "windows.settings.content.comingSoon": "이 섹션이 Windows로 이동합니다. 옵션도 함께 이동합니다.",
   "windows.settings.content.comingSoonLinux": "이 섹션이 Linux로 옵니다. 옵션도 함께 옵니다.",
   "windows.settings.content.showPlayingMusicCaption": "노래가 닫힌 섬을 가져오며, 커버와 움직이는 바를 포함합니다.",
-  "windows.settings.content.showSectionTileLabels": "섹션 이름 및 단축키 표시",
   "windows.settings.content.lyricsOnlineCaption": "가사가 열려 있는 동안 노래 제목, 아티스트, 앨범 및 재생 시간을 lrclib.net로 전송합니다. 가져온 가사는 이 PC에 남습니다.",
   "windows.settings.content.hideTimerCountdownCaption": "실행 중인 타이머는 닫힌 섬에서는 표시되지 않습니다. 완료된 타이머는 여전히 표시됩니다.",
   "windows.settings.content.timerSoundCaption": "타이머를 닫을 때까지 2초마다 최대 5분 동안 알림음을 재생합니다.",

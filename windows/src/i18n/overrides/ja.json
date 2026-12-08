@@ -438,7 +438,6 @@
   "windows.settings.content.comingSoon": "このセクションは Windows にやってきます。そのオプションも一緒に到着します。",
   "windows.settings.content.comingSoonLinux": "このセクションは Linux にやってきます。そのオプションも一緒に到着します。",
   "windows.settings.content.showPlayingMusicCaption": "曲はカバーと可動バー付きの閉じた島を取ります。",
-  "windows.settings.content.showSectionTileLabels": "セクション名とショートカットを表示",
   "windows.settings.content.lyricsOnlineCaption": "歌詞が開いている間、曲名、アーティスト、アルバム、再生時間を lrclib.net に送信します。インポートされた歌詞はこのPCに残ります。",
   "windows.settings.content.hideTimerCountdownCaption": "実行中のタイマーは閉じた島では表示されません。終了したものはまだ表示されます。",
   "windows.settings.content.timerSoundCaption": "タイマーを解除するまで、2秒ごとに最大5分間チャイムが鳴ります。",
