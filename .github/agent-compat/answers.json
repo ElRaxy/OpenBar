@@ -1,0 +1,64 @@
+{
+  "claude": {
+    "allow": {
+      "hookSpecificOutput": {
+        "decision": {
+          "behavior": "allow"
+        },
+        "hookEventName": "PermissionRequest"
+      }
+    },
+    "deny": {
+      "hookSpecificOutput": {
+        "decision": {
+          "behavior": "deny",
+          "message": "Denied from the Dynamic Island."
+        },
+        "hookEventName": "PermissionRequest"
+      }
+    }
+  },
+  "codex": {
+    "allow": {
+      "hookSpecificOutput": {
+        "decision": {
+          "behavior": "allow"
+        },
+        "hookEventName": "PermissionRequest"
+      }
+    },
+    "deny": {
+      "hookSpecificOutput": {
+        "decision": {
+          "behavior": "deny",
+          "message": "Denied from the Dynamic Island."
+        },
+        "hookEventName": "PermissionRequest"
+      }
+    }
+  },
+  "opencode": {
+    "allow": {
+      "reply": "once"
+    },
+    "deny": {
+      "reply": "reject"
+    }
+  },
+  "kilo": {
+    "allow": {
+      "reply": "once"
+    },
+    "deny": {
+      "reply": "reject"
+    }
+  },
+  "mimo": {
+    "allow": {
+      "reply": "once"
+    },
+    "deny": {
+      "reply": "reject"
+    }
+  }
+}

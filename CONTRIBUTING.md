@@ -96,6 +96,39 @@ Run the same checks before you push:
   text in the script; when a check is no longer caught, fix the test, not the
   check.
 
+### The nightly agent check
+
+[Agent compat](.github/workflows/agent-compat.yml) checks every night that the
+newest release of each agent still works with Openbar; [docs/agent-compat.md](docs/agent-compat.md)
+explains it. A pull request that adds an agent to Sessions adds it to the check too:
+
+1. Add the agent to [`docs/agent-compat.json`](docs/agent-compat.json): `id` (the
+   provider's key in the Rust app), `name`, `kind`, `level`, `source` (where its
+   releases are published), `verified` (the version you tested with, or `null`),
+   `verifiedFrom`, `changelog` (a link, and a `feed` when the changelog can be read
+   by machine), and the `linuxInstall` and `headless` text for the docs table.
+2. For a CLI that installs without a GUI, make it level 2: `install` (`npm`, `pypi`
+   or a `script` that puts the command in `$PREFIX/bin`) and `bin`. A plugin agent
+   lists the API names its plugin calls under `plugin.names`, and the package that
+   carries them under `plugin.packages` or `plugin.fetch`. When Openbar puts its files
+   in a config folder rather than the agent's default, name it in `folder` (and
+   `trust` when the agent's hook review must trust them, as Codex's and TRAE CLI's).
+   When the agent can check its own config, list that under `checks`: `run`, a
+   pattern its output must show (`expect`) and, if needed, one it must not show
+   (`reject`) and the exit codes that count as a pass (`codes`). Set
+   `openbarInstalls: false` for an agent Openbar only reads (it writes nothing
+   into it), and `openbarAgent` for a row that uses another agent's installer
+   (OpenCode 2 uses OpenCode's).
+3. When its headless mode can talk to a model of our own, add a turn to `PROFILES`
+   in [`check.py`](.github/agent-compat/check.py): how to point it at the stand-in
+   model and which events the island must hear. Level 3 also needs the agent's
+   Allow and Deny in [`answers.json`](.github/agent-compat/answers.json), with a line
+   in the Rust test in `hooks/agent_compat.rs` that keeps them equal to the island's.
+4. Add its row to the table in `docs/agent-compat.md`, then run
+   `python3 -m unittest discover -s .github/agent-compat -p "test_*.py"` (it checks the
+   file against the app's agents and the docs table) and, on Linux,
+   `python3 .github/agent-compat/check.py <id> --openbar <the built app> --out result.json`.
+
 The release build and its selftest are not part of CI; run
 `./build.sh && ./build/Openbar --selftest` yourself for runtime, UI or bundled
 resource changes.

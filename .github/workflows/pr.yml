@@ -8,8 +8,8 @@ name: PR checks
 # don't hold up a merge. Each part runs only when the pull request touches it.
 # Pushes to main run everything, which also keeps a Rust cache that new pull
 # requests can start from.
-# This is the fork's only workflow: the release build and selftest are run by
-# hand (./build.sh && ./build/Openbar --selftest).
+# The release build and selftest are run by hand (./build.sh &&
+# ./build/Openbar --selftest); agent-compat.yml is a nightly of its own.
 on:
   pull_request:
   push:
@@ -89,12 +89,19 @@ jobs:
               - 'Tests/Fixtures/diagnostics-redaction.json'
               - 'Tests/Fixtures/handoff-*.json'
               - 'Tools/JetBrainsBridge/**'
+              # The nightly agent check's stand-in answers, which a Rust test holds to the island's.
+              - '.github/agent-compat/answers.json'
               - '.github/workflows/pr.yml'
             jetbrains:
               - 'Tools/JetBrainsBridge/**'
               - '.github/workflows/pr.yml'
             workflows:
               - '.github/**'
+              # What the nightly agent check's tests read: its list of agents
+              # against the app's (agent-compat.yml).
+              - 'docs/agent-compat.*'
+              - 'Sources/Openbar/Services/ClaudeSessions/ClaudeSessionModels.swift'
+              - 'windows/src-tauri/src/sessions/hook_agents.rs'
             # The curl one-liner's script (openbar.run/install.sh) and what it
             # shares with the app: the update key and the signing tool.
             install:
@@ -137,6 +144,10 @@ jobs:
         run: |
           bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/914e7df21a07ef503a81201c76d2b11c789d3fca/scripts/download-actionlint.bash) 1.7.12
           ./actionlint -color
+
+      # The nightly agent check's scripts (agent-compat.yml): a second or two.
+      - name: Agent check scripts
+        run: python3 -m unittest discover -s .github/agent-compat -p "test_*.py"
 
   # A few seconds: the script people pipe into sh stays shellcheck clean.
   install-lint:
