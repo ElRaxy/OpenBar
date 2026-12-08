@@ -43,6 +43,7 @@ jobs:
       jetbrains: ${{ github.event_name != 'pull_request' || steps.filter.outputs.jetbrains == 'true' }}
       workflows: ${{ github.event_name != 'pull_request' || steps.filter.outputs.workflows == 'true' }}
       sessions: ${{ github.event_name != 'pull_request' || steps.filter.outputs.sessions == 'true' }}
+      install: ${{ github.event_name != 'pull_request' || steps.filter.outputs.install == 'true' }}
     steps:
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         if: github.event_name == 'pull_request'
@@ -94,6 +95,15 @@ jobs:
               - '.github/workflows/pr.yml'
             workflows:
               - '.github/**'
+            # The curl one-liner's script (openbar.run/install.sh) and what it
+            # shares with the app: the update key and the signing tool.
+            install:
+              - 'Tools/install.sh'
+              - 'Tools/sign-update.swift'
+              - 'Sources/Openbar/Services/Update/UpdateSignature.swift'
+              - 'Tests/InstallScriptTests.sh'
+              - 'Tests/Fixtures/install-sh/**'
+              - '.github/workflows/pr.yml'
             # What the mutation checks guard: answers to agents, the hooks
             # installer, the hook socket and update signatures, and their tests.
             sessions:
@@ -127,6 +137,21 @@ jobs:
         run: |
           bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/914e7df21a07ef503a81201c76d2b11c789d3fca/scripts/download-actionlint.bash) 1.7.12
           ./actionlint -color
+
+  # A few seconds: the script people pipe into sh stays shellcheck clean.
+  install-lint:
+    name: Install script lint
+    needs: changes
+    if: needs.changes.outputs.install == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: shellcheck
+        run: shellcheck Tools/install.sh
 
   windows-web:
     name: Windows UI (typecheck, format, vitest)
@@ -305,6 +330,27 @@ jobs:
         if: needs.changes.outputs.sessions == 'true'
         run: python3 Tests/mutation_checks.py --sessions
 
+  # The install script against a GitHub stand-in, then the real newest release
+  # into a temporary folder, on the oldest macOS GitHub still runs (macos-14
+  # was retired in November 2026). It calls every tool by its /usr/bin or /bin
+  # path, so the runner's Homebrew tools can't stand in for the system's.
+  install-script:
+    name: Install script (macOS)
+    needs: changes
+    if: needs.changes.outputs.install == 'true'
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: macOS version
+        run: sw_vers
+
+      - name: Install script tests
+        run: Tests/InstallScriptTests.sh --real
+
   jetbrains-bridge:
     name: JetBrains bridge plugin
     needs: changes
@@ -325,7 +371,7 @@ jobs:
   # Required by the main ruleset: the fast checks only.
   ci-ok:
     name: CI ok
-    needs: [changes, lint-workflows, windows-web, rust-fmt, jetbrains-bridge]
+    needs: [changes, lint-workflows, install-lint, windows-web, rust-fmt, jetbrains-bridge]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -343,7 +389,7 @@ jobs:
   # Not required: the slow jobs' sum, red on the pull request when one fails.
   full-checks:
     name: Full checks
-    needs: [changes, windows-rust, linux-rust, mac-tests]
+    needs: [changes, windows-rust, linux-rust, mac-tests, install-script]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

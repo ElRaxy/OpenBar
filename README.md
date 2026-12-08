@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/wrr-studio/OpenBar/releases?q=Mac&expanded=true"><img src="docs/assets/readme/download/mac.png" width="270" alt="Download for Mac, macOS 14 or later"></a>
+  <a href="#install"><img src="docs/assets/readme/download/mac.png" width="270" alt="Download for Mac, macOS 14 or later"></a>
   <a href="https://github.com/wrr-studio/OpenBar/releases?q=windows&expanded=true"><img src="docs/assets/readme/download/windows.png" width="270" alt="Download for Windows 11"></a>
   <a href="https://github.com/wrr-studio/OpenBar/releases?q=%22for+Linux%22&expanded=true"><img src="docs/assets/readme/download/linux.png" width="270" alt="Download for Linux: deb, rpm, AppImage"></a>
 </p>
@@ -75,7 +75,17 @@ brew trust wrr-studio/openbar
 brew install --cask wrr-studio/openbar/openbar
 ```
 
-Or get the DMG from the [latest Mac release](https://github.com/wrr-studio/OpenBar/releases?q=Mac&expanded=true) and drag Openbar to Applications. It isn't notarized yet, so the first time choose **Open Anyway** in System Settings › Privacy & Security.
+Or with one line in Terminal:
+
+```sh
+curl -fsSL https://openbar.run/install.sh | sh
+```
+
+Openbar isn't notarized yet; installed either of these ways, it opens without macOS's warning. The line runs [Tools/install.sh](Tools/install.sh), which checks the download's signature before it puts Openbar in Applications; run it again to update.
+
+Or get the DMG from the [latest Mac release](https://github.com/wrr-studio/OpenBar/releases?q=Mac&expanded=true) and drag Openbar to Applications. The first time, a DMG from the browser needs Open Anyway: choose **Done**, then **Open Anyway** in System Settings › Privacy & Security, and again to confirm.
+
+<p align="center"><img src="docs/assets/readme/open-anyway.gif" width="560" alt="macOS says Openbar was not opened; in System Settings, Privacy and Security, Open Anyway opens it"></p>
 
 **Windows 11**, with winget:
 

@@ -6,8 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Mac: a one-line install, `curl -fsSL https://openbar.run/install.sh | sh` (#408). It checks for Apple silicon and macOS 14 or later, downloads the newest Mac release from GitHub, checks its signature with the in-app updater's key and stops if it doesn't match, quits a running Openbar, swaps the new app into Applications and opens it. Run again, it updates in place and settings stay. Openbar isn't notarized yet, and installed this way it opens without macOS's warning, as it does from Homebrew. The script is `Tools/install.sh`; openbar.run serves a copy.
+- The README and openbar.run list the Mac install in the order that's easiest: Homebrew, the Terminal line, then the DMG, with a short recording of System Settings' Open Anyway beside the DMG (#408).
+
 ### Fixed
 
+- Troubleshooting no longer says the Mac app is notarized. "The app will not open" now says which installs open straight away and walks through Open Anyway for a DMG from the browser (#408).
 - Windows: with Automatically hide the taskbar on, the taskbar comes up again when the pointer reaches the bottom edge of the screen while Openbar runs. Windows took the island's screen-sized, see-through window for a full-screen app and kept the taskbar down; the island and its copies on other displays now tell Windows they aren't one. A real full-screen app still hides the island (#412).
 
 ## [3.13.0] - 2026-12-05
