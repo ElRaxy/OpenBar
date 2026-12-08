@@ -132,7 +132,8 @@ enum CommandLineTool {
 
     /// `'…'` for the shell.
     static func quoted(_ text: String) -> String {
-        "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        let escaped = text.replacingOccurrences(of: "'", with: "'\\''")
+        return "'\(escaped)'"
     }
 
     static let prompt = "Openbar wants to link its openbar command into /usr/local/bin."

@@ -29,6 +29,13 @@ enum IslandNoticeTests {
         return nil
     }
 
+    // Typed reads of decoded JSON: one cast per expression keeps the type
+    // checker quick on older compilers (CI's Swift 6.1).
+    static func dict(_ value: Any?) -> [String: Any] { value as? [String: Any] ?? [:] }
+    static func str(_ value: Any?) -> String? { value as? String }
+    static func flag(_ value: Any?) -> Bool? { value as? Bool }
+    static func int(_ value: Any?) -> Int? { value as? Int }
+
     static func object(_ data: Data) -> [String: Any] {
         (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
     }
@@ -41,11 +48,17 @@ enum IslandNoticeTests {
                                                       project: "/Users/me/code/shop", level: .success),
                      "a notice reads whole, its folder without the trailing slash: \(String(describing: notify))")
         let ask = request(#"{"openbar": "external", "v": 1, "hook": "ask", "event": {"source": "deploy.sh", "text": "Ship it?"}}"#)
-        suite.expect(ask?.options == ["yes", "no"] && ask?.timeout == 300 && ask?.isYesNo == true && ask?.pid == 0,
-                     "a question is yes or no for five minutes unless it says otherwise, spaces in the JSON or not")
+        let askOptions: [String]? = ask?.options
+        let askTimeout: Int? = ask?.timeout
+        let askYesNo: Bool = ask?.isYesNo ?? false
+        let askPid: Int32? = ask?.pid
+        suite.expect(askOptions == ["yes", "no"], "a question is yes or no unless it says otherwise, spaces in the JSON or not")
+        suite.expect(askTimeout == 300 && askYesNo && askPid == 0, "for five minutes, with no pid")
         let choices = request(#"{"openbar":"external","v":1.0,"hook":"ask","event":{"source":"s","text":"Where?","options":["staging","production"],"timeout":12.0}}"#)
-        suite.expect(choices?.options == ["staging", "production"] && choices?.timeout == 12 && choices?.isYesNo == false,
-                     "choices and a timeout in whole seconds, 12.0 as well as 12")
+        let choiceOptions: [String]? = choices?.options
+        let choiceTimeout: Int? = choices?.timeout
+        suite.expect(choiceOptions == ["staging", "production"], "choices")
+        suite.expect(choiceTimeout == 12 && choices?.isYesNo == false, "and a timeout in whole seconds, 12.0 as well as 12")
         suite.expect(request(#"{"openbar":"external","v":1,"hook":"ask","event":{"source":"s","text":"t","project":"relative/path"}}"#)?.project == nil,
                      "a folder that isn't absolute is left out")
         suite.expect(request(#"{"openbar":"external","v":1,"hook":"notify","event":{"source":"s","text":"t","project":"/a/b/../c/."}}"#)?.project == "/a/c",
@@ -250,17 +263,23 @@ enum IslandNoticeTests {
         let notify = IslandProtocol.Request(hook: .notify, source: "CI", title: "Build", text: "Done", project: "/w/shop", level: .error)
 
         guard case .refused(let hidden) = admit(ask, mode: .hide) else { return suite.expect(false, "a hidden folder's question goes back") }
-        suite.expect(object(hidden)["reason"] as? String == "hidden" && object(hidden)["answer"] is NSNull && board.items.isEmpty,
-                     "a hidden folder's question is answered hidden at once, never shown")
+        let hiddenReply = object(hidden)
+        suite.expect(str(hiddenReply["reason"]) == "hidden", "a hidden folder's question is answered hidden at once")
+        suite.expect(hiddenReply["answer"] is NSNull && board.items.isEmpty, "never shown")
         guard case .refused(let dropped) = admit(notify, mode: .hide) else { return suite.expect(false, "a hidden folder's notice goes") }
-        suite.expect(object(dropped)["ok"] as? Bool == true && board.items.isEmpty, "a hidden folder's notice is taken and dropped")
+        let droppedOK: Bool? = flag(object(dropped)["ok"])
+        suite.expect(droppedOK == true && board.items.isEmpty, "a hidden folder's notice is taken and dropped")
 
         guard case .shown(let muted) = admit(ask, mode: .mute, id: "m") else { return suite.expect(false, "a muted question shows") }
-        suite.expect(muted.muted && muted.deadline == now.addingTimeInterval(60) && muted.options == ["yes", "no"],
-                     "a muted folder's question shows, marked muted, until its deadline")
+        let mutedDeadline: Date? = muted.deadline
+        let expectedDeadline: Date = now.addingTimeInterval(60)
+        suite.expect(muted.muted && mutedDeadline == expectedDeadline, "a muted folder's question shows, marked muted, until its deadline")
+        suite.expect(muted.options == ["yes", "no"], "with its yes and no")
         guard case .shown(let plain) = admit(notify, previews: false, id: "p") else { return suite.expect(false, "a notice shows") }
-        suite.expect(plain.text == nil && plain.title == nil && plain.heading(FeatureStrings.notchClaudeSessions(.enUS)) == "Notice from CI" && !plain.muted
-                     && plain.kind == .notice(.error), "with previews off, a notice keeps no words")
+        let plainHeading: String = plain.heading(FeatureStrings.notchClaudeSessions(.enUS))
+        suite.expect(plain.text == nil && plain.title == nil, "with previews off, a notice keeps no words")
+        suite.expect(plainHeading == "Notice from CI" && !plain.muted, "only who sent it")
+        suite.expect(plain.kind == .notice(.error), "and its level")
 
         board = IslandNoticeBoard()
         for index in 0..<8 { _ = admit(IslandProtocol.Request(hook: .ask, source: "s\(index)", text: "q")) }
@@ -271,8 +290,10 @@ enum IslandNoticeTests {
         var flood: [IslandNoticeBoard.Admission] = []
         for _ in 0..<11 { flood.append(admit(IslandProtocol.Request(hook: .notify, source: "loop", text: "again"))) }
         if case .refused(let limited) = flood.last {
-            suite.expect(object(limited)["reason"] as? String == "rate-limited" && object(limited)["ok"] as? Bool == false,
-                         "a runaway loop is held back after ten")
+            let limitedReply = object(limited)
+            let limitedReason: String? = str(limitedReply["reason"])
+            let limitedOK: Bool? = flag(limitedReply["ok"])
+            suite.expect(limitedReason == "rate-limited" && limitedOK == false, "a runaway loop is held back after ten")
         } else {
             suite.expect(false, "the eleventh in a minute is refused")
         }
@@ -288,16 +309,20 @@ enum IslandNoticeTests {
     static func arguments(_ suite: TestSuite) {
         guard case .success(let notify) = parse("notify", "Deploy", "done", "--title", "CI", "--project=~/code/shop", "--level", "success", "--json")
         else { return suite.expect(false, "a full notify parses") }
-        suite.expect(notify.command == .notify && notify.json && notify.request?.text == "Deploy done"
-                     && notify.request?.title == "CI" && notify.request?.source == "CI"
-                     && notify.request?.project == "/Users/me/code/shop" && notify.request?.level == .success,
-                     "words join, the title names the source, ~ is home: \(String(describing: notify.request))")
+        let parsed: IslandProtocol.Request? = notify.request
+        suite.expect(notify.command == .notify && notify.json, "notify with --json")
+        suite.expect(parsed?.text == "Deploy done", "words join")
+        suite.expect(parsed?.title == "CI" && parsed?.source == "CI", "the title names the source")
+        suite.expect(parsed?.project == "/Users/me/code/shop", "~ is home: \(String(describing: parsed))")
+        suite.expect(parsed?.level == .success, "the level")
         guard case .success(let ask) = parse("ask", "--options", "Staging, Production ,cancel", "Where to?", "--timeout", "60",
                                              "--default", "CANCEL", "--project", "sub/dir", "--source", "deploy.sh")
         else { return suite.expect(false, "a full ask parses") }
-        suite.expect(ask.command == .ask && ask.request?.options == ["Staging", "Production", "cancel"] && ask.request?.timeout == 60
-                     && ask.fallback == "cancel" && ask.request?.project == "/work/app/sub/dir" && ask.request?.source == "deploy.sh",
-                     "options, timeout, a default in the option's own spelling, a relative folder")
+        let asked: IslandProtocol.Request? = ask.request
+        let askedOptions: [String]? = asked?.options
+        suite.expect(ask.command == .ask && askedOptions == ["Staging", "Production", "cancel"], "options")
+        suite.expect(asked?.timeout == 60 && ask.fallback == "cancel", "timeout, a default in the option's own spelling")
+        suite.expect(asked?.project == "/work/app/sub/dir" && asked?.source == "deploy.sh", "a relative folder, a source")
         if case .success(let literal) = parse("notify", "--", "--json", "-x") {
             suite.expect(literal.request?.text == "--json -x" && !literal.json, "after --, everything is text")
         } else { suite.expect(false, "-- parses") }
@@ -341,14 +366,22 @@ enum IslandNoticeTests {
         suite.expect(OpenbarCommand.defaultSource(Parent(name: "/usr/bin/make", arguments: ["make", "deploy"])) == "make",
                      "any other program names itself")
         suite.expect(OpenbarCommand.defaultSource(nil) == "Terminal", "nothing known: the Terminal")
-        suite.expect(OpenbarCommand.defaultSource(Parent(name: "bash", arguments: ["bash", "-lc", "openbar notify x; true"])) == "Terminal"
-                     && OpenbarCommand.defaultSource(Parent(name: "sh", arguments: ["sh", "-ec", "openbar notify x"])) == "Terminal"
-                     && OpenbarCommand.defaultSource(Parent(name: "node", arguments: ["node", "-e", "run('openbar')"])) == "node"
-                     && OpenbarCommand.defaultSource(Parent(name: "bash", arguments: ["bash", "-l", "./deploy.sh"])) == "deploy.sh",
-                     "flags run together with -c, and node -e, run a line")
-        var procargs = withUnsafeBytes(of: Int32(3)) { Array($0) }
-        procargs += Array("/bin/bash".utf8) + [0, 0, 0] + Array("bash".utf8) + [0] + Array("./d.sh".utf8) + [0] + Array("a b".utf8) + [0]
-        procargs += Array("HOME=/x".utf8) + [0]
+        let joined: [(Parent, String)] = [
+            (Parent(name: "bash", arguments: ["bash", "-lc", "openbar notify x; true"]), "Terminal"),
+            (Parent(name: "sh", arguments: ["sh", "-ec", "openbar notify x"]), "Terminal"),
+            (Parent(name: "node", arguments: ["node", "-e", "run('openbar')"]), "node"),
+            (Parent(name: "bash", arguments: ["bash", "-l", "./deploy.sh"]), "deploy.sh"),
+        ]
+        for (parent, expected) in joined {
+            suite.expect(OpenbarCommand.defaultSource(parent) == expected, "flags run together with -c, and node -e, run a line: \(parent)")
+        }
+        var procargs: [UInt8] = withUnsafeBytes(of: Int32(3)) { Array($0) }
+        procargs.append(contentsOf: Array("/bin/bash".utf8))
+        procargs.append(contentsOf: [0, 0, 0] as [UInt8])
+        for word in ["bash", "./d.sh", "a b", "HOME=/x"] {
+            procargs.append(contentsOf: Array(word.utf8))
+            procargs.append(0)
+        }
         suite.expect(Parent.parse(procargs: procargs) == Parent(name: "bash", arguments: ["bash", "./d.sh", "a b"]),
                      "the kernel's argument list is read up to argc")
         suite.expect(Parent.current() != nil, "the test's own parent can be read")
@@ -422,22 +455,30 @@ enum IslandNoticeTests {
         }
         let initialized = call(#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"claude-code","version":"2"}}}"#)
         let result = initialized?["result"] as? [String: Any]
-        suite.expect(result?["protocolVersion"] as? String == "2025-06-18" && (result?["capabilities"] as? [String: Any])?["tools"] != nil
-                     && (result?["serverInfo"] as? [String: Any])?["name"] as? String == "openbar" && initialized?["id"] as? Int == 1,
-                     "initialize keeps a version it knows and offers tools: \(String(describing: initialized))")
+        let version: String? = result?["protocolVersion"] as? String
+        let capabilities: [String: Any]? = result?["capabilities"] as? [String: Any]
+        let serverInfo: [String: Any]? = result?["serverInfo"] as? [String: Any]
+        let serverName: String? = serverInfo?["name"] as? String
+        let initializedID: Int? = initialized?["id"] as? Int
+        suite.expect(version == "2025-06-18", "initialize keeps a version it knows: \(String(describing: initialized))")
+        suite.expect(capabilities?["tools"] != nil && serverName == "openbar" && initializedID == 1, "and offers tools")
         let newer = call(#"{"jsonrpc":"2.0","id":"x","method":"initialize","params":{"protocolVersion":"2099-01-01"}}"#)
-        suite.expect((newer?["result"] as? [String: Any])?["protocolVersion"] as? String == OpenbarMCP.versions[0] && newer?["id"] as? String == "x",
-                     "an unknown version gets the newest, with a string id kept")
+        let newerVersion: String? = str(dict(newer?["result"])["protocolVersion"])
+        let newerID: String? = str(newer?["id"])
+        suite.expect(newerVersion == OpenbarMCP.versions[0] && newerID == "x", "an unknown version gets the newest, with a string id kept")
         suite.expect(call(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#) == nil, "a notification gets no answer")
-        suite.expect((call(#"{"jsonrpc":"2.0","id":2,"method":"ping"}"#)?["result"] as? [String: Any])?.isEmpty == true, "ping")
-        let tools = ((call(#"{"jsonrpc":"2.0","id":3,"method":"tools/list"}"#)?["result"] as? [String: Any])?["tools"] as? [[String: Any]]) ?? []
-        suite.expect(tools.compactMap { $0["name"] as? String } == ["notify", "ask"]
-                     && tools.allSatisfy { ($0["inputSchema"] as? [String: Any])?["required"] as? [String] == ["text"] },
-                     "two tools, each needing text")
-        suite.expect((call(#"{"jsonrpc":"2.0","id":4,"method":"resources/list"}"#)?["error"] as? [String: Any])?["code"] as? Int == -32601,
-                     "an unknown method")
-        suite.expect((call("{nope")?["error"] as? [String: Any])?["code"] as? Int == -32700, "a line that isn't JSON")
-        suite.expect((call(#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"shout","arguments":{}}}"#)?["error"] as? [String: Any])?["code"] as? Int == -32602,
+        let ping = dict(call(#"{"jsonrpc":"2.0","id":2,"method":"ping"}"#)?["result"])
+        suite.expect(ping.isEmpty, "ping")
+        let listed = dict(call(#"{"jsonrpc":"2.0","id":3,"method":"tools/list"}"#)?["result"])
+        let tools: [[String: Any]] = listed["tools"] as? [[String: Any]] ?? []
+        let toolNames: [String] = tools.compactMap { str($0["name"]) }
+        let required: [[String]] = tools.map { dict($0["inputSchema"])["required"] as? [String] ?? [] }
+        suite.expect(toolNames == ["notify", "ask"], "two tools")
+        suite.expect(required == [["text"], ["text"]], "each needing text")
+        func code(_ line: String) -> Int? { int(dict(call(line)?["error"])["code"]) }
+        suite.expect(code(#"{"jsonrpc":"2.0","id":4,"method":"resources/list"}"#) == -32601, "an unknown method")
+        suite.expect(code("{nope") == -32700, "a line that isn't JSON")
+        suite.expect(code(#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"shout","arguments":{}}}"#) == -32602,
                      "an unknown tool")
 
         func tool(_ name: String, _ arguments: String, _ outcome: IslandClient.Outcome) -> [String: Any] {
@@ -451,27 +492,36 @@ enum IslandNoticeTests {
         let shown = tool("notify", #"{"text":"Build finished","level":"success","title":"Build"}"#, reply(#"{"ok":true}"#))
         let request = lock.withLock { sent.last } ?? [:]
         let event = request["event"] as? [String: Any] ?? [:]
-        suite.expect((shown["structuredContent"] as? [String: Any])?["ok"] as? Bool == true && shown["isError"] == nil,
-                     "notify shows: \(shown)")
-        suite.expect(request["hook"] as? String == "notify" && event["source"] as? String == "claude-code"
-                     && event["project"] as? String == "/work/shop" && event["level"] as? String == "success",
-                     "the client names the source, and its folder is the project: \(request)")
+        let shownOK: Bool? = flag(dict(shown["structuredContent"])["ok"])
+        suite.expect(shownOK == true && shown["isError"] == nil, "notify shows: \(shown)")
+        let sentHook: String? = request["hook"] as? String
+        let sentSource: String? = event["source"] as? String
+        let sentProject: String? = event["project"] as? String
+        let sentLevel: String? = event["level"] as? String
+        suite.expect(sentHook == "notify" && sentSource == "claude-code", "the client names the source: \(request)")
+        suite.expect(sentProject == "/work/shop" && sentLevel == "success", "and its folder is the project")
         let answered = tool("ask", #"{"text":"Deploy?","options":["staging","prod"],"timeout":30}"#, reply(#"{"answer":"prod"}"#))
-        suite.expect(text(answered) == "prod" && (answered["structuredContent"] as? [String: Any])?["answer"] as? String == "prod",
-                     "ask returns the choice")
+        let answeredText: String? = text(answered)
+        let answeredChoice: String? = str(dict(answered["structuredContent"])["answer"])
+        suite.expect(answeredText == "prod" && answeredChoice == "prod", "ask returns the choice")
         let asked = (lock.withLock { sent.last }?["event"] as? [String: Any]) ?? [:]
-        suite.expect(asked["options"] as? [String] == ["staging", "prod"] && asked["timeout"] as? Int == 30, "ask sends its choices and time")
+        let askedOptions: [String] = asked["options"] as? [String] ?? []
+        suite.expect(askedOptions == ["staging", "prod"], "ask sends its choices")
+        suite.expect(int(asked["timeout"]) == 30, "and its time")
         let late = tool("ask", #"{"text":"Deploy?"}"#, reply(#"{"answer":null,"reason":"timeout"}"#))
-        suite.expect((late["structuredContent"] as? [String: Any])?["reason"] as? String == "timeout" && late["isError"] == nil,
-                     "a timeout is an answer of its own, not an error")
+        let lateReason: String? = str(dict(late["structuredContent"])["reason"])
+        suite.expect(lateReason == "timeout" && late["isError"] == nil, "a timeout is an answer of its own, not an error")
         let fallback = tool("ask", #"{"text":"Deploy?","default":"no"}"#, reply(#"{"answer":null,"reason":"timeout"}"#))
-        suite.expect(text(fallback) == "no" && (fallback["structuredContent"] as? [String: Any])?["default"] as? Bool == true,
-                     "the default stands in")
+        let fallbackText: String? = text(fallback)
+        let fallbackFlag: Bool? = flag(dict(fallback["structuredContent"])["default"])
+        suite.expect(fallbackText == "no" && fallbackFlag == true, "the default stands in")
         let away = tool("notify", #"{"text":"x"}"#, .noIsland)
-        suite.expect(away["isError"] as? Bool == true && text(away)?.contains("isn't running") == true, "no island is an error")
+        let awayText: String = text(away) ?? ""
+        suite.expect(flag(away["isError"]) == true && awayText.contains("isn't running"), "no island is an error")
         let before = lock.withLock { sent.count }
         let bad = tool("ask", #"{"text":"x","options":["a","A"]}"#, .noIsland)
-        suite.expect(bad["isError"] as? Bool == true && lock.withLock { sent.count } == before, "bad arguments never reach the island")
+        let sentAfter = lock.withLock { sent.count }
+        suite.expect(flag(bad["isError"]) == true && sentAfter == before, "bad arguments never reach the island")
         for bad in [#"{"text":"x","timeout":true}"#, #"{"text":"x","timeout":2.5}"#, #"{"text":"x","timeout":0}"#] {
             suite.expect(tool("ask", bad, .noIsland)["isError"] as? Bool == true, "\(bad) is refused before the island")
         }
@@ -479,8 +529,9 @@ enum IslandNoticeTests {
         suite.expect(missing["isError"] as? Bool == true, "text is required")
         let hidden = tool("ask", #"{"text":"x","project":"~/p"}"#, reply(#"{"answer":null,"reason":"hidden"}"#))
         let hiddenEvent = (lock.withLock { sent.last }?["event"] as? [String: Any]) ?? [:]
-        suite.expect((hidden["structuredContent"] as? [String: Any])?["reason"] as? String == "hidden"
-                     && hiddenEvent["project"] as? String == "/Users/me/p", "a hidden folder, and ~ in a project")
+        let hiddenReason: String? = str(dict(hidden["structuredContent"])["reason"])
+        let hiddenProject: String? = str(hiddenEvent["project"])
+        suite.expect(hiddenReason == "hidden" && hiddenProject == "/Users/me/p", "a hidden folder, and ~ in a project")
 
         // A pending ask does not hold up the next request.
         let slow = OpenbarMCP(socket: "/nowhere", cwd: "/w", home: "/h") { _, _, _ in
@@ -569,7 +620,8 @@ enum IslandNoticeTests {
                                              home: URL(fileURLWithPath: "/Users/me"))
                      == "/Users/me/Library/Application Support/com.openbar.app/claude-hooks.sock",
                      "the command finds the app's socket")
-        let deep = URL(fileURLWithPath: "/Users/" + String(repeating: "x", count: 80) + "/Library/Application Support")
+        let longName = String(repeating: "x", count: 80)
+        let deep = URL(fileURLWithPath: "/Users/\(longName)/Library/Application Support")
         suite.expect(IslandClient.socketPath(environment: [:], bundleID: "com.openbar.app.dev", support: deep,
                                              home: URL(fileURLWithPath: "/Users/me")) == "/Users/me/.openbar/com.openbar.app.dev.sock",
                      "and the short one beside the home when that path is too long")
@@ -586,7 +638,8 @@ enum IslandNoticeTests {
         try? manager.createDirectory(atPath: app + "/Contents/Helpers", withIntermediateDirectories: true)
         manager.createFile(atPath: app + "/Contents/Helpers/openbar", contents: Data("#!/bin/sh\n".utf8),
                            attributes: [.posixPermissions: 0o755])
-        let local = root + "/usr-local-bin", brew = root + "/opt-homebrew-bin"
+        let local = "\(root)/usr-local-bin"
+        let brew = "\(root)/opt-homebrew-bin"
         try? manager.createDirectory(atPath: local, withIntermediateDirectories: true)
         try? manager.createDirectory(atPath: brew, withIntermediateDirectories: true)
         let bundled = CommandLineTool.bundled(in: URL(fileURLWithPath: app))
@@ -629,7 +682,8 @@ enum IslandNoticeTests {
                      "an unwritable folder asks for a password, and a Cancel says so: \(asked)")
         suite.expect(CommandLineTool.install(bundled: nil, folders: folders, privileged: never) == .failure(.missing), "no command, no link")
         suite.expect(CommandLineTool.quoted("it's") == #"'it'\''s'"#, "quoting for the shell")
-        try? manager.createSymbolicLink(atPath: local + "/openbar", withDestinationPath: root + "/Gone.app/Contents/Helpers/openbar")
+        let gone = "\(root)/Gone.app/Contents/Helpers/openbar"
+        try? manager.createSymbolicLink(atPath: "\(local)/openbar", withDestinationPath: gone)
         suite.expect(CommandLineTool.state(bundled: bundled, folders: folders) == .notInstalled,
                      "a link into an app since moved runs nothing, so it isn't installed")
         suite.expect(CommandLineTool.install(bundled: bundled, folders: [local], privileged: never) == .success(local + "/openbar")

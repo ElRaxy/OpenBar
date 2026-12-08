@@ -219,7 +219,7 @@ final class OpenbarMCP {
         case .rateLimited?: "The island refused it: too many requests in the last minute."
         case .busy?: "The island refused it: too many questions are already waiting."
         case .unsupported?: "This Openbar doesn't understand the request; it may need an update."
-        default: "The island refused it" + (detail.map { " (\($0))" } ?? "") + "."
+        default: detail.map { "The island refused it (\($0))." } ?? "The island refused it."
         }
     }
 
