@@ -123,6 +123,12 @@ jobs:
               - 'Tests/SessionHandoffTests.swift'
               - 'Tests/UpdateFeatureTests.swift'
               - 'Tests/mutation_checks.py'
+              # Notices and questions from `openbar` and scripts (#410).
+              - 'Sources/IslandProtocol/**'
+              - 'Sources/OpenbarCLI/**'
+              - 'Sources/Openbar/Services/IslandNotices/**'
+              - 'Tests/IslandNoticeTests.swift'
+              - 'windows/src-tauri/src/external/**'
               - 'windows/src-tauri/src/sessions/**'
               - 'windows/src-tauri/src/hooks/**'
               - 'windows/src-tauri/src/linux/hooks.rs'

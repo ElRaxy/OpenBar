@@ -162,6 +162,8 @@ Download monitoring watches your Downloads folder, the folders your browsers sav
 
 **Optional.** Yes, and it is a one time choice. The rule is limited to `pmset disablesleep` and nothing else, and it goes away on its own when you uninstall Openbar or reset things from Settings under Advanced.
 
+**The command line tool asks too.** Settings › Sessions › Command line tool › Install links the `openbar` command into `/usr/local/bin`. When your account can't write that folder, macOS asks for an administrator password once, for that link and nothing else. Uninstall takes the link away again (with the password if needed), and so does uninstalling Openbar when it can.
+
 ## Automation
 
 **Why it comes up.** A few features ask another app to carry out an action you choose. macOS protects that interaction with permission for each target app.
