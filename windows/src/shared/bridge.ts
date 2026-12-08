@@ -25,7 +25,14 @@ import type { Access, Inbox, Item } from "../notifications/types";
 import type { DownloadSnapshot } from "../downloads/types";
 import type { MicrophoneSnapshot } from "../microphone/model";
 import type { BatteryReading, MetricKind, SpeedTestState, SystemSnapshot } from "../system/types";
-import type { CalendarAccess, CalendarSnapshot, EventDraft } from "../calendar/types";
+import type {
+  CalendarAccess,
+  CalendarImportSource,
+  CalendarSnapshot,
+  EventDraft,
+  ImportedCalendar,
+  ImportedEvent,
+} from "../calendar/types";
 import type { AudioState, BrightnessDisplay, KeepAwakeState } from "../audio/types";
 import type { CaptureOutcome, CapturePurpose, ToggleState } from "../tools/types";
 import type { CaptureSession, Pick } from "../capture/types";
@@ -481,6 +488,11 @@ export const bridge = {
     },
   },
   calendar: {
+    downloadGoogle: (address: string) => call<string>("calendar_download_google", { address }),
+    importEvents: (events: ImportedEvent[], source: CalendarImportSource) =>
+      call<CalendarSnapshot>("calendar_import_events", { events, source }),
+    listImports: () => call<ImportedCalendar[]>("calendar_list_imports"),
+    deleteImport: (id: string) => call<CalendarSnapshot>("calendar_delete_import", { id }),
     saveEvent: (draft: EventDraft) => call<CalendarSnapshot>("calendar_save_event", { draft }),
     deleteEvent: (id: string) => call<CalendarSnapshot>("calendar_delete_event", { id }),
     snapshot: () => call<CalendarSnapshot>("calendar_snapshot"),

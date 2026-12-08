@@ -7,9 +7,10 @@
 // opens the month grid over both. The title and the arrows head the page
 // from the island's top row.
 
-import { dateTimeFormat, useLocale } from "../i18n";
+import { dateTimeFormat, t, useLocale } from "../i18n";
 
 import {
+  CalendarArrowDown,
   CalendarCheck,
   CalendarClock,
   ChevronLeft,
@@ -49,15 +50,16 @@ import { C } from "./strings";
 import type { CalendarEvent } from "./types";
 import { LOCAL_CALENDAR } from "./types";
 import { EventEditor } from "./EventEditor";
+import { CalendarImport } from "./CalendarImport";
 import { MonthScroller } from "./MonthScroller";
 import { useMinute } from "./useMinute";
 import "./calendar.css";
 
 /** Today's circle (MonthView:100). */
 export const TODAY = "rgb(255, 92, 99)";
-/** Three 28 pt buttons, then Open Calendar 6 pt apart. */
+/** Three 28 pt navigation buttons, then two calendar actions. */
 const NAVIGATION_WIDTH = 28 * 3;
-const OPEN_WIDTH = 6 + 28;
+const ACTIONS_WIDTH = (6 + 28) * 2;
 
 const weekdayLetter = (day: number) => dateTimeFormat({ weekday: "narrow" }).format(day);
 const fullDate = (day: number) =>
@@ -74,6 +76,7 @@ export function CalendarPage({ width, height }: PageProps) {
   const access = useCalendar((s) => s.access);
   const received = useCalendar((s) => s.received);
   const editing = useCalendar((s) => s.editing);
+  const importing = useCalendar((s) => s.importing);
   const focus = useCalendar((s) => s.focus);
   const selectedDay = useCalendar((s) => s.selectedDay);
   const showingMonth = useCalendar((s) => s.showingMonth);
@@ -95,7 +98,7 @@ export function CalendarPage({ width, height }: PageProps) {
     () => () => {
       void showMonth(null);
       calendarView.reset();
-      useCalendar.setState({ editing: undefined });
+      useCalendar.setState({ editing: undefined, importing: false });
     },
     [],
   );
@@ -115,6 +118,7 @@ export function CalendarPage({ width, height }: PageProps) {
   }, [access]);
 
   if (!received) return <Spinner />;
+  if (importing) return <CalendarImport />;
   if (editing !== undefined) return <EventEditor key={editing?.id ?? "new"} event={editing} />;
   if (access !== "allowed") return <PermissionCard />;
   if (wide) {
@@ -162,6 +166,7 @@ function titleWidth(text: string) {
 export function MonthTitle() {
   useLocale();
   const editing = useCalendar((s) => s.editing);
+  const importing = useCalendar((s) => s.importing);
   const focus = useCalendar((s) => s.focus);
   const wide = useCalendar((s) => s.wide);
   const showingMonth = useCalendar((s) => s.showingMonth);
@@ -169,9 +174,10 @@ export function MonthTitle() {
   const row = useCalendar((s) => s.width);
   const ready = useCalendar((s) => s.received && s.access === "allowed");
   if (!ready) return null;
+  if (importing) return <h2 className="cal-title">{t("windows.calendar.import")}</h2>;
   if (editing !== undefined) return <h2 className="cal-title">{editing ? C.editEvent : C.newEvent}</h2>;
   const long = monthFormat("long").format(focus);
-  const fits = row === 0 || titleWidth(long) + 12 + NAVIGATION_WIDTH + OPEN_WIDTH <= row;
+  const fits = row === 0 || titleWidth(long) + 12 + NAVIGATION_WIDTH + ACTIONS_WIDTH <= row;
   const title = fits ? long : monthFormat("short").format(focus);
   if (wide) return <h2 className="cal-title">{title}</h2>;
   return (
@@ -192,10 +198,11 @@ export function MonthTitle() {
 export function Navigation() {
   useLocale();
   const editing = useCalendar((s) => s.editing);
+  const importing = useCalendar((s) => s.importing);
   const byWeek = useCalendar((s) => !s.wide && !s.showingMonth);
   // The band carries the month only once the page shows one (NotchCalendarView: notchBand).
   const ready = useCalendar((s) => s.received && s.access === "allowed");
-  if (!ready || editing !== undefined) return null;
+  if (!ready || importing || editing !== undefined) return null;
   return (
     <div className="cal-navigation">
       <div className="cal-arrows">
@@ -211,6 +218,11 @@ export function Navigation() {
           onClick={() => (byWeek ? calendarView.moveWeek(1) : calendarView.moveMonth(1))}
         />
       </div>
+      <IconButton
+        icon={CalendarArrowDown}
+        label={t("windows.calendar.import")}
+        onClick={() => useCalendar.setState({ importing: true })}
+      />
       <IconButton icon={Plus} label={C.newEvent} onClick={() => useCalendar.setState({ editing: null })} />
     </div>
   );

@@ -328,6 +328,81 @@
   opacity: 0.4;
   cursor: default;
 }
+.cal-import .cal-editor-fields {
+  flex: 0 1 auto;
+}
+.cal-import-hint {
+  margin: 0;
+  color: var(--n-dim);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.cal-import-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.cal-import-actions .n-pill-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.cal-import-list h3 {
+  margin: 4px 0 6px;
+  font-size: 12px;
+}
+.cal-import-list ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cal-import-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px 10px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: var(--n-card-fill);
+}
+.cal-import-row-name {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cal-import-row-name strong {
+  font-size: 12px;
+  font-weight: 550;
+}
+.cal-import-row-name span,
+.cal-import-confirm span {
+  color: var(--n-dim);
+  font-size: 11px;
+}
+.cal-import-confirm {
+  display: flex;
+  flex: 0 0 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 3px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
+}
+.cal-import-confirm > span {
+  flex-basis: 100%;
+  line-height: 1.4;
+}
+.cal-import-confirm .cal-import-delete {
+  color: #ff858a;
+}
 .cal-delete {
   display: flex;
   align-items: center;

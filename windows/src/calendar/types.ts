@@ -71,3 +71,16 @@ export interface EventDraft {
   description: string;
   color: string;
 }
+
+export type ImportedEvent = Omit<EventDraft, "id"> & { key: string };
+
+export interface CalendarImportSource {
+  key: string;
+  title: string;
+}
+
+export interface ImportedCalendar {
+  id: string;
+  title: string | null;
+  count: number;
+}
