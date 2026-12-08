@@ -4,6 +4,8 @@
 // Moving to another page of the settings window from inside one, as the
 // Sessions options' "Open Hooks" does (#236).
 
+import type { SettingsResult } from "./search";
+
 export const OPEN_PAGE_EVENT = "openbar:settings-page";
 
 export function openSettingsPage(id: string): void {
@@ -38,4 +40,44 @@ export function onSection(id: string, reveal: () => void): () => void {
   };
   window.addEventListener(OPEN_SECTION_EVENT, handler);
   return () => window.removeEventListener(OPEN_SECTION_EVENT, handler);
+}
+
+export function revealSearchResult(main: HTMLElement, result: SettingsResult): () => void {
+  const find = (title: string) =>
+    [
+      ...main.querySelectorAll<HTMLElement>(
+        ".st-card-title, .st-group-title, .st-download-folders label, .st-island-position-footer button",
+      ),
+    ].find((element) => element.textContent?.trim() === title);
+  const header = result.expander ? find(result.expander) : undefined;
+  const initial = result.target ? find(result.target) : undefined;
+  const toggle = (header ?? initial)?.closest(".st-expander")?.querySelector<HTMLButtonElement>(".st-expander-toggle");
+  const reveal = () => {
+    const title = (result.target && find(result.target)) || header || main.querySelector<HTMLElement>(".st-page-title");
+    const target = title?.closest<HTMLElement>(".st-card, .st-subrow") ?? title;
+    if (!target) return;
+    if (!target.matches("button, input, select")) target.tabIndex = -1;
+    target.focus({ preventScroll: true });
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    target.scrollIntoView({ block: result.target ? "center" : "start", behavior: still ? "auto" : "smooth" });
+    if (!still && result.target) {
+      target.animate([{ outline: "1px solid var(--st-accent)" }, { outline: "1px solid transparent" }], {
+        duration: 900,
+        easing: "ease-out",
+      });
+    }
+  };
+  let delayed: number | undefined;
+  const request = requestAnimationFrame(() => {
+    if (toggle?.getAttribute("aria-expanded") === "false") {
+      toggle.click();
+      delayed = window.setTimeout(reveal, 280);
+    } else {
+      reveal();
+    }
+  });
+  return () => {
+    cancelAnimationFrame(request);
+    clearTimeout(delayed);
+  };
 }

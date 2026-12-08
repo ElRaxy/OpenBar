@@ -20,7 +20,7 @@ import {
   Smile,
   Wand2,
 } from "lucide-react";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import ReactDOM from "react-dom/client";
 import { PageEnter, SlidingHighlight, SPRING_TAB } from "../shared/ui/motionKit";
 import { AboutSettings } from "./AboutSettings";
@@ -31,14 +31,16 @@ import { GeneralSettings } from "./GeneralSettings";
 import { HooksSettings } from "./HooksSettings";
 import { LayoutSettings } from "./LayoutSettings";
 import { MascotSettings } from "./MascotSettings";
-import { OPEN_PAGE_EVENT } from "./navigation";
+import { OPEN_PAGE_EVENT, revealSearchResult } from "./navigation";
+import { SettingsSearch } from "./SettingsSearch";
+import type { SettingsPageId, SettingsResult } from "./search";
 import { startSettings, useSettings } from "./state";
 import { inTauri } from "../shared/bridge";
 import { T } from "./strings";
 import "./settings.css";
 import "../shared/controls.css";
 
-type PageId = "general" | "hooks" | "layout" | "content" | "activity" | "behavior" | "mascot" | "about";
+type PageId = SettingsPageId;
 
 const PAGES: { id: PageId; icon: LucideIcon; label: string; Page: () => React.JSX.Element; island?: boolean }[] = [
   {
@@ -129,7 +131,9 @@ function initialPage(): PageId {
 function App() {
   useLocale();
   const [page, setPage] = useState<PageId>(initialPage);
+  const [searchResult, setSearchResult] = useState<SettingsResult | null>(null);
   const error = useSettings((s) => s.error);
+  const main = useRef<HTMLElement>(null);
   useEffect(() => {
     try {
       localStorage.setItem(PAGE_KEY, page);
@@ -137,13 +141,17 @@ function App() {
       // Remembering the page is only a convenience.
     }
     history.replaceState(null, "", `#${page}`);
-    document.querySelector(".st-main")?.scrollTo({ top: 0 });
+    main.current?.scrollTo({ top: 0 });
   }, [page]);
+  useEffect(() => {
+    if (searchResult?.page === page && main.current) return revealSearchResult(main.current, searchResult);
+  }, [page, searchResult]);
 
   const current = PAGES.find((p) => p.id === page)!;
   // The new page settles in from the side of the nav it was picked on.
   const [direction, setDirection] = useState<1 | -1>(1);
   const pick = (id: PageId) => {
+    setSearchResult(null);
     if (id === page) return;
     const from = PAGES.findIndex((p) => p.id === page);
     const to = PAGES.findIndex((p) => p.id === id);
@@ -172,6 +180,13 @@ function App() {
             <div className="st-brand-sub">{T.brand}</div>
           </span>
         </div>
+        <SettingsSearch
+          pages={PAGES}
+          onPick={(result) => {
+            pick(result.page);
+            setSearchResult(result);
+          }}
+        />
         {PAGES.map((p, i) => (
           <React.Fragment key={p.id}>
             {p.island && !PAGES[i - 1]?.island ? <div className="st-nav-heading">{T.nav.island}</div> : null}
@@ -192,7 +207,7 @@ function App() {
           </React.Fragment>
         ))}
       </nav>
-      <main className="st-main">
+      <main ref={main} className="st-main">
         <div className="st-main-content">
           {error ? (
             <div className="st-banner" role="alert">
