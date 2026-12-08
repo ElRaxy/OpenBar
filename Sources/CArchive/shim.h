@@ -11,6 +11,7 @@
 
 #define ARCHIVE_OK 0
 #define ARCHIVE_EOF 1
+#define ARCHIVE_WARN (-20)
 #define AE_IFDIR ((mode_t)0040000)
 #define AE_IFREG ((mode_t)0100000)
 

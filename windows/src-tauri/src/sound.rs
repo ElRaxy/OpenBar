@@ -12,11 +12,11 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::Manager;
 
+#[path = "sound/packs.rs"]
+pub(crate) mod packs;
 #[cfg(any(target_os = "linux", test))]
 #[path = "sound/pcm.rs"]
 pub(crate) mod pcm;
-#[path = "sound/packs.rs"]
-pub(crate) mod packs;
 #[cfg(windows)]
 #[path = "sound/windows.rs"]
 mod session_player;

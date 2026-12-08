@@ -133,7 +133,9 @@ enum SessionSoundPacks {
                 while true {
                     let result = archive_read_next_header(archive, &header)
                     if result == ARCHIVE_EOF { break }
-                    guard result == ARCHIVE_OK, let entry = header else { throw fail("ZIP") }
+                    // A link's target can fail charset conversion (ARCHIVE_WARN) before its type is
+                    // checked; read the entry anyway so links are rejected as links.
+                    guard result == ARCHIVE_OK || result == ARCHIVE_WARN, let entry = header else { throw fail("ZIP") }
                     guard let path = archive_entry_pathname_utf8(entry), let name = String(validatingUTF8: path) else {
                         throw Problem("ZIP entry name is not UTF-8.")
                     }
@@ -144,6 +146,7 @@ enum SessionSoundPacks {
                           archive_entry_hardlink(entry) == nil else {
                         throw Problem("\(name): links and special ZIP entries are not allowed.")
                     }
+                    guard result == ARCHIVE_OK else { throw fail(name) }
                     let size = archive_entry_size(entry)
                     if directory {
                         guard size == 0 else { throw Problem("\(name): directory entry contains data.") }

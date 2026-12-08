@@ -359,7 +359,10 @@ pub(crate) fn save_patch<R: Runtime>(app: &AppHandle<R>, patch: Value) -> Result
     Ok(next)
 }
 
-pub(crate) fn reset_removed_sound_pack<R: Runtime>(app: &AppHandle<R>, id: &str) -> Result<(), String> {
+pub(crate) fn reset_removed_sound_pack<R: Runtime>(
+    app: &AppHandle<R>,
+    id: &str,
+) -> Result<(), String> {
     let _update = UPDATES.lock().unwrap();
     let prefs = app.state::<Prefs>();
     let current = prefs.get();
@@ -373,7 +376,10 @@ pub(crate) fn reset_removed_sound_pack<R: Runtime>(app: &AppHandle<R>, id: &str)
         ("soundLimit", "none"),
         ("soundStarted", "none"),
     ] {
-        if current["sessions"][key].as_str().is_some_and(|choice| choice.starts_with(&prefix)) {
+        if current["sessions"][key]
+            .as_str()
+            .is_some_and(|choice| choice.starts_with(&prefix))
+        {
             defaults.insert(key.to_owned(), default.into());
         }
     }
