@@ -59,6 +59,7 @@ struct NotchClaudeSessionsSettingsControls: View {
             voice
             Divider()
             hooksLink
+            CommandLineToolSettings()
             ClaudeAccountsSettings()
             codex
             agents

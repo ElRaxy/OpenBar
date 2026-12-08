@@ -954,7 +954,10 @@ struct ClaudeSessionCounts: Equatable {
         self.finished = finished
     }
 
-    init(_ sessions: [ClaudeSession]) {
+    /// `external`: questions from scripts waiting in the list, which wait as
+    /// a session would (#410).
+    init(_ sessions: [ClaudeSession], external: Int = 0) {
+        waiting = max(0, external)
         // A hidden session is not listed, and a muted one never counts as waiting (#310).
         for session in sessions where !session.isHidden {
             if session.phase.isActive {

@@ -446,3 +446,44 @@ func refresh() {
 ---
 
 PR: https://github.com/wrr-studio/OpenBar/pull/370 and [the docs](https://example.com).`;
+
+/** Notices and questions from scripts and agents (#410), for ?sessions&external. */
+export function demoExternal(): import("./externalTypes").ExternalItem[] {
+  const t = Date.now() / 1000;
+  const item = (over: Partial<import("./externalTypes").ExternalItem>) => ({
+    id: Math.random().toString(36).slice(2),
+    kind: "notice" as const,
+    source: "CI",
+    text: "",
+    private: false,
+    level: "info" as const,
+    options: [],
+    yesNo: false,
+    at: t,
+    ...over,
+  });
+  return [
+    item({
+      kind: "question",
+      source: "deploy.sh",
+      title: "Release 2.4",
+      text: "Migrate the production database?",
+      project: "C:\\Users\\vors\\Projekty\\checkout-api",
+      projectName: "checkout-api",
+      options: ["yes", "no"],
+      yesNo: true,
+      at: t - 21,
+      deadline: t + 279,
+    }),
+    item({
+      kind: "question",
+      source: "claude-code",
+      text: "Which environment should I deploy to?",
+      options: ["staging", "production", "cancel"],
+      at: t - 8,
+      deadline: t + 112,
+    }),
+    item({ source: "CI", title: "Build", text: "All 214 tests passed in 3m 12s", level: "success", at: t - 30 }),
+    item({ source: "backup", text: "Snapshot upload failed: disk full", level: "error", at: t - 240 }),
+  ];
+}

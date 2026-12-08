@@ -1283,5 +1283,13 @@
   "windows.sessions.handoffShowChanges": "변경 사항 보기",
   "windows.sessions.handoffOpenTask": "아직 끝나지 않은 작업",
   "windows.sessions.handoffOpenItems": "아직 남은 일",
-  "windows.sessions.handoffSession": "전체 세션"
+  "windows.sessions.handoffSession": "전체 세션",
+  "windows.sessions.externalNoticeFrom": "%@의 알림",
+  "windows.sessions.externalQuestionFrom": "%@의 질문",
+  "windows.sessions.externalNow": "방금",
+  "windows.sessions.externalYes": "예",
+  "windows.sessions.externalNo": "아니요",
+  "windows.sessions.externalDismiss": "닫기",
+  "windows.sessions.externalNotice": "알림",
+  "windows.sessions.externalQuestion": "질문"
 }

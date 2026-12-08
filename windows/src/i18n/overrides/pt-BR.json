@@ -1283,5 +1283,13 @@
   "windows.sessions.handoffShowChanges": "Mostrar as mudanças",
   "windows.sessions.handoffOpenTask": "Uma tarefa ainda não feita",
   "windows.sessions.handoffOpenItems": "O que ainda falta",
-  "windows.sessions.handoffSession": "Sessão inteira"
+  "windows.sessions.handoffSession": "Sessão inteira",
+  "windows.sessions.externalNoticeFrom": "Aviso de %@",
+  "windows.sessions.externalQuestionFrom": "Pergunta de %@",
+  "windows.sessions.externalNow": "agora",
+  "windows.sessions.externalYes": "Sim",
+  "windows.sessions.externalNo": "Não",
+  "windows.sessions.externalDismiss": "Dispensar",
+  "windows.sessions.externalNotice": "Aviso",
+  "windows.sessions.externalQuestion": "Pergunta"
 }

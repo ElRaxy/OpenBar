@@ -824,6 +824,27 @@ export const S = {
     return t("windows.sessions.reminderStill");
   },
   reminderTitle: (n: number) => tf("windows.sessions.reminderTitle", n),
+  // #410: `openbar notify` and `openbar ask`.
+  noticeFrom: (source: string) => tf("windows.sessions.externalNoticeFrom", source),
+  questionFrom: (source: string) => tf("windows.sessions.externalQuestionFrom", source),
+  get justNow() {
+    return t("windows.sessions.externalNow");
+  },
+  get externalYes() {
+    return t("windows.sessions.externalYes");
+  },
+  get externalNo() {
+    return t("windows.sessions.externalNo");
+  },
+  get externalDismiss() {
+    return t("windows.sessions.externalDismiss");
+  },
+  get externalNotice() {
+    return t("windows.sessions.externalNotice");
+  },
+  get externalQuestion() {
+    return t("windows.sessions.externalQuestion");
+  },
   // #310: mute or hide a session or a folder.
   get quietMenu() {
     return t("windows.sessions.quietMenu");

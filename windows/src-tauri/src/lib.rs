@@ -25,6 +25,7 @@ mod discord_keys;
 mod discord_reply;
 mod discord_storage;
 mod downloads;
+mod external;
 mod files;
 mod fullscreen;
 mod hooks;
@@ -78,6 +79,16 @@ use tauri_plugin_global_shortcut::ShortcutState;
 /// never starts the app, only hands the event to the running island.
 pub fn hook_main() -> ! {
     hooks::transport::run_hook(hooks::APP_ID)
+}
+
+/// `openbar notify|ask|mcp …` (#410): the command line tool for scripts and
+/// agents. Never starts the app; talks to the running island.
+pub fn is_cli(first: Option<&str>) -> bool {
+    external::cli::is_cli(first) || external::cli::invoked_as_command()
+}
+
+pub fn cli_main() -> ! {
+    external::cli::main(std::env::args().skip(1).collect())
 }
 
 /// `Openbar.exe --vibe-proxy <app> <vibe-app-server> [arguments]`: the server of a
@@ -424,6 +435,8 @@ pub fn run() {
             sessions::service::sessions_agent_hooks_status,
             sessions::service::sessions_agent_hooks_install,
             sessions::service::sessions_quiet,
+            external::island::external_items,
+            external::island::external_answer,
             sessions::service::sessions_remote_hosts_status,
             sessions::service::sessions_remote_hosts_change,
             sessions::service::sessions_containers_list,

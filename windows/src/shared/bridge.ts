@@ -20,6 +20,7 @@ import type {
 } from "../sessions/types";
 import type { MusicCommand, NowPlaying } from "../music/types";
 import type { RecentSession } from "../sessions/recent";
+import type { ExternalItem } from "../sessions/externalTypes";
 import type { Access, Inbox, Item } from "../notifications/types";
 import type { DownloadSnapshot } from "../downloads/types";
 import type { MicrophoneSnapshot } from "../microphone/model";
@@ -249,6 +250,16 @@ export const bridge = {
   openSettings: (page?: string, section?: string) => call("open_settings", { page, section }),
   /** Lets the window take the keyboard (and takes it now when `take`), or gives it back. */
   setFocusable: (focusable: boolean, take: boolean) => call("island_set_focusable", { focusable, take }),
+  /** `openbar notify` and `openbar ask` (#410; external/island.rs). */
+  external: {
+    items: () => call<ExternalItem[]>("external_items"),
+    onItems(handler: (items: ExternalItem[]) => void): Promise<UnlistenFn> {
+      if (!inTauri) return Promise.resolve(() => {});
+      return listen<ExternalItem[]>("external://items", (e) => handler(e.payload));
+    },
+    /** A question's choice, or none to close it; a notice clicked away. */
+    answer: (id: string, answer: string | null) => call<boolean>("external_answer", { id, answer }),
+  },
   sessions: {
     registerPermissionKey: async (key: "y" | "n" | "always", handler: (event: ShortcutEvent) => void) => {
       if (!inTauri) return;

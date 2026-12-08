@@ -53,6 +53,10 @@ Two options:
 
 The schedule follows the wall clock, so the night the clocks change is as long as the clock says.
 
+## Notices and questions from scripts
+
+What `openbar notify`, `openbar ask` and `openbar mcp` send with a project folder follows that folder's rule: a muted folder's rows show with the bell mark and stay quiet, a hidden folder's notices are dropped and its questions are answered `hidden` at once. Quiet hours keep them quiet too, a question counting as a question, not as a permission ask. See [island-protocol.md](island-protocol.md#in-the-island).
+
 ## What is not covered yet
 
 - Phone messages (#214) are not in this build; when they arrive they must skip muted and hidden sessions.

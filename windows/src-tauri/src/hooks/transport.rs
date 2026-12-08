@@ -129,6 +129,12 @@ impl HookConnection {
         }
     }
 
+    /// Came over this computer's own pipe or socket, not from a remote host
+    /// or a container's relay (#410: only local processes may notify or ask).
+    pub fn is_local(&self) -> bool {
+        matches!(self.stream, HookStream::Local(_))
+    }
+
     /// Writes the answer and closes, waiting at most two seconds.
     pub fn reply(mut self, answer: &[u8]) -> io::Result<()> {
         self.stream.write_all(answer)?;
@@ -461,6 +467,15 @@ mod tests {
         assert!(!is_complete(b"{\"a\":\"}\""));
         assert!(is_complete(b"{\"a\":1}\n"));
         assert!(!is_complete(b"[1]"));
+    }
+
+    #[test]
+    fn only_a_local_connection_counts_as_local() {
+        let relayed = HookConnection::relayed(b"{}".to_vec(), Some(1), Box::new(|_| {}));
+        assert!(
+            !relayed.is_local(),
+            "a container's relay is not this computer's own process"
+        );
     }
 
     #[test]

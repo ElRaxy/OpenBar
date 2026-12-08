@@ -131,6 +131,7 @@ struct MetricsTests {
                 SessionLimitsTests.run(suite)
                 ClaudeSessionReaderTests.run(suite)
                 ClaudeHookTests.run(suite)
+                IslandNoticeTests.run(suite)
                 JetBrainsHostTests.run(suite)
                 CmuxHostTests.run(suite)
                 PermissionInspectionTests.run(suite)

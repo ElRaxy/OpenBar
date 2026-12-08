@@ -71,7 +71,7 @@ Every agent session on your machine, beside the camera. When one needs you, the 
 | Kilo Code | ✓ | ✓ permissions, questions and plans, racing Kilo's own dialog, in the terminal and in VS Code | ✓ |
 | Trae (TRAE IDE with SOLO, TRAE CLI) | ✓ | ✓ for `traecli`: approvals; its questions and plans, and the IDE's asks, in Trae | ✓ for `traecli` |
 
-Background sessions (`claude --bg`), plan limits and **New session** are there too. Each session started from New session gets [its own git worktree](session-worktrees.md), so agents working on one repo don't change each other's files. Sessions on [machines you reach over SSH](remote-hosts.md) and [in Docker containers and devcontainers](containers.md) can show up too, with the host's or the container's name on them. See [what each agent allows](more-session-agents.md) and [which terminals replies reach](terminal-hosts.md).
+Background sessions (`claude --bg`), plan limits and **New session** are there too. Each session started from New session gets [its own git worktree](session-worktrees.md), so agents working on one repo don't change each other's files. Sessions on [machines you reach over SSH](remote-hosts.md) and [in Docker containers and devcontainers](containers.md) can show up too, with the host's or the container's name on them. See [what each agent allows](more-session-agents.md) and [which terminals replies reach](terminal-hosts.md). Scripts and agents without an integration can post notices and ask yes/no questions in the island with [`openbar notify`, `openbar ask` and `openbar mcp`](island-protocol.md).
 
 ## The rest of your Mac
 
@@ -167,5 +167,6 @@ Then turn on Sessions as the [README](../README.md#install) describes.
 | [Terminals](terminal-hosts.md) | Every terminal and editor replies reach |
 | [Remote hosts](remote-hosts.md) | Sessions on machines reached over SSH |
 | [Containers](containers.md) | Sessions in Docker containers and devcontainers |
+| [Notices and questions](island-protocol.md) | `openbar notify`, `openbar ask`, `openbar mcp`, and the protocol for scripts and agents of your own |
 | [Windows](../windows/README.md) | The Windows island, installer and build |
 | [Linux](../windows/docs/linux.md) | The island under X11 and Wayland: the build and what works |

@@ -25,6 +25,7 @@ import { DEFAULT_SESSION_PREFS, type SessionPrefs } from "../shared/prefs";
 import type { AwayLine } from "./away";
 import { asks, type PermissionQueue } from "./queue";
 import { displayName } from "./format";
+import { startExternal } from "./external";
 
 /** A permission must be on screen this long before a click or Ctrl+Y can answer it. */
 export const SETTLE_DELAY = 0.8;
@@ -354,6 +355,8 @@ useSessions.subscribe((state, previous) => {
 });
 
 export function subscribeSessions(onEvent: (e: SessionEvent) => void): () => void {
+  // Notices and questions from scripts and agents (#410) show with the sessions.
+  startExternal();
   const a = bridge.sessions.onSnapshot((s) => useSessions.getState().receive(s));
   const b = bridge.sessions.onEvent(onEvent);
   return () => {

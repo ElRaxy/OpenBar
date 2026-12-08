@@ -1283,5 +1283,13 @@
   "windows.sessions.handoffShowChanges": "Показать изменения",
   "windows.sessions.handoffOpenTask": "Незавершённая задача",
   "windows.sessions.handoffOpenItems": "Что ещё осталось",
-  "windows.sessions.handoffSession": "Вся сессия"
+  "windows.sessions.handoffSession": "Вся сессия",
+  "windows.sessions.externalNoticeFrom": "Уведомление от %@",
+  "windows.sessions.externalQuestionFrom": "Вопрос от %@",
+  "windows.sessions.externalNow": "сейчас",
+  "windows.sessions.externalYes": "Да",
+  "windows.sessions.externalNo": "Нет",
+  "windows.sessions.externalDismiss": "Закрыть",
+  "windows.sessions.externalNotice": "Уведомление",
+  "windows.sessions.externalQuestion": "Вопрос"
 }

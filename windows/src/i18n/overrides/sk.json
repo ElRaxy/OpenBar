@@ -1283,5 +1283,13 @@
   "windows.sessions.handoffShowChanges": "Zobraziť zmeny",
   "windows.sessions.handoffOpenTask": "Nedokončená úloha",
   "windows.sessions.handoffOpenItems": "Čo ešte zostáva",
-  "windows.sessions.handoffSession": "Celá relácia"
+  "windows.sessions.handoffSession": "Celá relácia",
+  "windows.sessions.externalNoticeFrom": "Oznámenie od %@",
+  "windows.sessions.externalQuestionFrom": "Otázka od %@",
+  "windows.sessions.externalNow": "teraz",
+  "windows.sessions.externalYes": "Áno",
+  "windows.sessions.externalNo": "Nie",
+  "windows.sessions.externalDismiss": "Zavrieť",
+  "windows.sessions.externalNotice": "Oznámenie",
+  "windows.sessions.externalQuestion": "Otázka"
 }

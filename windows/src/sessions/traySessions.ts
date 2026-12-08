@@ -16,6 +16,7 @@ import { presentedSnapshot } from "./presentation";
 import { settled, useSessions } from "./store";
 import { iconSize, renderTrayIcon } from "./trayIcon";
 import { NewAsks, trayModel } from "./trayState";
+import { useExternal, waitingQuestions } from "./external";
 
 let panel: SessionsPanelState = { visible: false, focused: null };
 
@@ -70,7 +71,7 @@ export function followTraySessions(): () => void {
   const sync = () => {
     const { inTray } = usePlacement.getState();
     const state = useSessions.getState();
-    const model = trayModel(state, inTray);
+    const model = trayModel(state, inTray, waitingQuestions(useExternal.getState().items));
     const key = JSON.stringify(model);
     if (key !== toldModel) {
       toldModel = key;
@@ -87,6 +88,10 @@ export function followTraySessions(): () => void {
       state.names !== previous.names
     )
       sync();
+  });
+  // A question from a script or an agent waits too (#410).
+  const offExternal = useExternal.subscribe((state, previous) => {
+    if (state.items !== previous.items) sync();
   });
   const offPlacement = usePlacement.subscribe((state, previous) => {
     if (state.inTray !== previous.inTray) drawn = null;
@@ -139,6 +144,7 @@ export function followTraySessions(): () => void {
 
   return () => {
     offSessions();
+    offExternal();
     offPlacement();
     offLocale();
     offIsland();

@@ -1283,5 +1283,13 @@
   "windows.sessions.handoffShowChanges": "查看改动",
   "windows.sessions.handoffOpenTask": "未完成的任务",
   "windows.sessions.handoffOpenItems": "还有哪些没做",
-  "windows.sessions.handoffSession": "整个会话"
+  "windows.sessions.handoffSession": "整个会话",
+  "windows.sessions.externalNoticeFrom": "来自 %@ 的通知",
+  "windows.sessions.externalQuestionFrom": "来自 %@ 的问题",
+  "windows.sessions.externalNow": "刚刚",
+  "windows.sessions.externalYes": "是",
+  "windows.sessions.externalNo": "否",
+  "windows.sessions.externalDismiss": "关闭",
+  "windows.sessions.externalNotice": "通知",
+  "windows.sessions.externalQuestion": "问题"
 }

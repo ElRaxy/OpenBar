@@ -115,6 +115,12 @@ final class SessionsMenuBar: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] sessions in self?.sessionsChanged(sessions) }
             .store(in: &bindings)
+        // Questions from `openbar ask` and scripts count as waiting too (#410).
+        service.$counts
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshItem() }
+            .store(in: &bindings)
         service.$focusedID.combineLatest(service.$dressingID)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.scheduleKeysSync() }

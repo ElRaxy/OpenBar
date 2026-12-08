@@ -53,6 +53,8 @@ import { PermissionQueue } from "./PermissionQueue";
 import { permissionQueue } from "./queue";
 import { TeamRows } from "./team/TeamRows";
 import { teamActivity } from "./team/team";
+import { placeExternal, useExternal } from "./external";
+import { ExternalRows } from "./ExternalRows";
 
 /** waitingPermission 0 · waitingInput 1 · working 2 · limited 3 · background 4 · finished 5 · idle 6 (§3.6). */
 const RANK: Record<Session["phase"], number> = {
@@ -90,7 +92,9 @@ export function SessionsList() {
   const grouping = useSessions((s) => s.prefs.grouping);
   const hiddenCount = useSessions((s) => s.snapshot.sessions.filter((x) => x.quiet?.mode === "hide").length);
   const now = useNow();
-  if (sessions.length === 0) {
+  // Notices and questions from scripts and agents (#410).
+  const external = useExternal((s) => s.items);
+  if (sessions.length === 0 && external.length === 0) {
     return (
       <>
         <EmptyState icon={AgentFace} title={S.emptyTitle} detail={S.emptyDetail} />
@@ -114,6 +118,7 @@ export function SessionsList() {
     );
   return (
     <div className="s-list">
+      <ExternalRows items={placeExternal(external, grouping, []).top} now={now} />
       {top}
       <AnimatePresence initial={false}>
         {orderSessions(sessions).map((session) => (
@@ -153,8 +158,16 @@ function GroupedList({
 }) {
   const collapsed = useSessions((s) => s.prefs.collapsedGroups);
   const groups = groupSessions(orderSessions(sessions), by);
+  // A notice or question goes in its project's group, else on top (#410).
+  // A folded group files none, so a question never waits out of sight.
+  const external = placeExternal(
+    useExternal((s) => s.items),
+    by,
+    groups.map((g) => g.key).filter((key) => !collapsed.includes(key)),
+  );
   return (
     <div className="s-list is-grouped">
+      <ExternalRows items={external.top} now={now} />
       {top}
       <AnimatePresence initial={false}>
         {groups.map((group) => {
@@ -175,6 +188,7 @@ function GroupedList({
               <GroupHeader group={group} collapsed={folded} />
               <Collapse open={!folded}>
                 <div className="s-group-rows">
+                  <ExternalRows items={external.inGroup.get(group.key) ?? []} now={now} inProject={by === "project"} />
                   <AnimatePresence initial={false}>
                     {group.sessions.map((session) => (
                       <motion.div
