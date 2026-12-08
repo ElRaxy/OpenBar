@@ -237,6 +237,14 @@ final class ClaudeSessionService: ObservableObject {
     /// The question or plan review each MiniMax session waits on, by
     /// MiniMax's id, and the data folder its hooks came from (#320). Queue.
     private var minimaxWaits: [String: (request: String, folder: URL)] = [:]
+    /// Each Gemini CLI or Copilot CLI dialog the island shows a card for,
+    /// with the log that tells when it was answered in the agent (#417). Queue.
+    private var terminalAsks: [String: (request: String, log: URL, since: Date, copilot: String?)] = [:]
+    /// The Gemini CLI release each agent process runs, once read (#417). Queue.
+    private var geminiVersions: [Int32: String?] = [:]
+    /// Gemini CLI and Copilot CLI requests whose keys are being pressed, so
+    /// a second click can't press them again (#417). Queue.
+    private var pressing: Set<String> = []
     /// Cline's sessions, read from its own store (#241). Queue.
     private let clineWatcher = AgentClineWatcher()
     /// When Cline's store last changed, so it is read again only then.
@@ -864,6 +872,60 @@ final class ClaudeSessionService: ObservableObject {
                 actions.async { [self] in
                     guard ClaudeTerminalReply.press(keys, to: shown) == nil else { return }
                     queue.async { [self] in
+                        landed()
+                        hookAgents.acknowledge(id, now: Date())
+                        publish(now: Date())
+                    }
+                }
+                return
+            }
+            if hookAgents.owns(id), let entry = hookAgents.entry(id), entry.provider == .gemini || entry.provider == .copilot {
+                // Gemini CLI's and Copilot CLI's dialogs take a choice's
+                // number and Escape; whichever of the island and the terminal
+                // answers first wins: the tool running, or the session's
+                // log, tells the island it moved on (#417).
+                guard entry.answerable, !pressing.contains(request), let keys = AgentTerminalApprovals.keys(decision, current),
+                      let session = latest.first(where: { $0.id == id }), ClaudeTyping.takesKeys(session.host) else {
+                    DiagnosticsLog.info("sessions", "\(entry.provider.rawValue): its dialog can't take this answer here")
+                    return
+                }
+                // The terminal may have answered meanwhile: its log says so
+                // before any key goes to a dialog that is gone.
+                if let ask = terminalAsks[id], ask.request == request, entry.provider == .gemini || ask.copilot != nil,
+                   AgentTerminalApprovals.settled(entry.provider, lines: AgentTerminalApprovals.tail(ask.log, limit: 64 * 1024),
+                                                  since: ask.since, request: ask.copilot) != nil {
+                    settleTerminalAsks(now: Date())
+                    publish(now: Date())
+                    return
+                }
+                let entrySession = entry.sessionID, pid = entry.pid, cwd = entry.cwd, provider = entry.provider
+                let always = decision == .allowAlways
+                let subject = current.content?.full ?? current.detail
+                pressing.insert(request)
+                actions.async { [self] in
+                    // Where its screen can be read, the dialog must still be up, with Always where pressed.
+                    // A screen the Mac reads is the one shown: one with nothing of the agent on it says no.
+                    let shown = AgentAider.readsScreen(session.host)
+                        ? AgentAider.screen(session.host, pid: session.pid).map {
+                            AgentTerminalApprovals.dialogShows(provider, always: always, lines: $0, subject: subject) ?? false
+                        } : nil
+                    guard AgentHookSessions.isAlive(pid), shown != false,
+                          ClaudeTerminalReply.press(keys, to: session) == nil else {
+                        DiagnosticsLog.info("sessions", "\(provider.rawValue): its dialog took no keys (on screen: \(String(describing: shown)))")
+                        queue.async { [self] in pressing.remove(request) }
+                        return
+                    }
+                    queue.async { [self] in
+                        pressing.remove(request)
+                        // A newer request that came meanwhile keeps its card.
+                        guard hookAgents.entry(id)?.permission?.requestID == request else { return }
+                        hookAgents.resolve(id, request: request)
+                        if terminalAsks[id]?.request == request { terminalAsks[id] = nil }
+                        // Escape there ends the turn, and no hook says so.
+                        if case .deny = decision {
+                            hookAgents.ingest(AgentHookEvent(provider: provider, sessionID: entrySession, pid: pid, cwd: cwd,
+                                                             date: Date(), kind: .stopped(lastText: nil, failed: false)), now: Date())
+                        }
                         landed()
                         hookAgents.acknowledge(id, now: Date())
                         publish(now: Date())
@@ -2498,6 +2560,31 @@ final class ClaudeSessionService: ObservableObject {
                     kind = .stopped(lastText: AgentDroid.reply(transcript: path, message: message), failed: failed)
                 }
             }
+            // Gemini CLI's and Copilot CLI's dialogs: what the second choice
+            // offers, and whether this release's dialog takes the island's keys (#417).
+            var answeredHere: Bool?
+            var askLog: (URL, String?)?
+            if event.provider == .gemini || event.provider == .copilot, case .permission(var asked) = kind {
+                let version = event.provider == .copilot ? decoded.version : geminiVersion(of: agent)
+                answeredHere = AgentTerminalApprovals.supports(event.provider, version: version)
+                if event.provider == .gemini, let path = decoded.transcript {
+                    // Gemini's settings and trusted folders say whether its dialog offers Always here.
+                    if asked.offersAlways, !(AgentTerminalApprovals.geminiSettings(transcript: path).map {
+                        AgentTerminalApprovals.geminiAllowsAlways(settings: $0, folder: cwd ?? "")
+                    } ?? false) {
+                        asked = asked.offering(always: false)
+                    }
+                    askLog = (URL(fileURLWithPath: path), nil)
+                } else if event.provider == .copilot, decoded.via == nil,
+                          let log = AgentTerminalApprovals.copilotEvents(folder: AgentHookInstaller.copilotFolder(home: home),
+                                                                         session: event.sessionID) {
+                    let ask = AgentTerminalApprovals.copilotAsk(lines: AgentTerminalApprovals.tail(log, limit: 64 * 1024),
+                                                                since: asked.since)
+                    if let ask, ask.offersAlways { asked = asked.offering(always: true) }
+                    askLog = (log, ask?.request)
+                }
+                kind = .permission(asked)
+            }
             let placed = AgentHookEvent(provider: event.provider, sessionID: event.sessionID, pid: agent,
                                         cwd: cwd, date: event.date, kind: kind)
             if case .permissionSettled(let request) = event.kind {
@@ -2510,6 +2597,12 @@ final class ClaudeSessionService: ObservableObject {
                 }
             }
             hookAgents.ingest(placed, now: now)
+            if let answeredHere, case .permission(let asked) = placed.kind {
+                if !answeredHere { hookAgents.keepInAgent(placed.id, request: asked.requestID) }
+                if let (log, copilot) = askLog {
+                    terminalAsks[placed.id] = (asked.requestID, log, asked.since, copilot)
+                }
+            }
             heard.append(placed)
         }
         publish(now: now)
@@ -2637,6 +2730,7 @@ final class ClaudeSessionService: ObservableObject {
     /// too long, and of listeners whose OpenCode quit.
     private func releaseAgents(now: Date) {
         hookAgents.prune(now: now)
+        settleTerminalAsks(now: now)
         hermesPlaces.keep(Set(hookAgents.entries.values.filter { $0.provider == .hermes }.map(\.sessionID)))
         for (request, waiting) in agentPending {
             let entry = hookAgents.entry(waiting.session)
@@ -2671,6 +2765,54 @@ final class ClaudeSessionService: ObservableObject {
             listeners[pid] = nil
             listener.finish()
         }
+    }
+
+    /// Gemini CLI and Copilot CLI tell no hook when their dialog is turned
+    /// down there: their session's log does, and the island's card goes (#417).
+    private func settleTerminalAsks(now: Date) {
+        for (id, ask) in terminalAsks {
+            guard let entry = hookAgents.entry(id), entry.permission?.requestID == ask.request else {
+                terminalAsks[id] = nil
+                continue
+            }
+            let lines = AgentTerminalApprovals.tail(ask.log, limit: 64 * 1024)
+            // Copilot may log its prompt a moment after telling of it; until
+            // then no completion can be told to be this prompt's.
+            var copilot = ask.copilot
+            if entry.provider == .copilot, copilot == nil {
+                guard let found = AgentTerminalApprovals.copilotAsk(lines: lines, since: ask.since) else { continue }
+                terminalAsks[id]?.copilot = found.request
+                if found.offersAlways { hookAgents.offerAlways(id, request: ask.request) }
+                copilot = found.request
+            }
+            guard let settled = AgentTerminalApprovals.settled(entry.provider, lines: lines, since: ask.since,
+                                                               request: copilot) else { continue }
+            terminalAsks[id] = nil
+            let kind: AgentHookEvent.Kind = .permissionSettled(ask.request)
+            hookAgents.ingest(AgentHookEvent(provider: entry.provider, sessionID: entry.sessionID, pid: entry.pid,
+                                             cwd: entry.cwd, date: now, kind: kind), now: now)
+            // Turning it down there ends the turn, and no hook says so.
+            if settled == .denied {
+                hookAgents.ingest(AgentHookEvent(provider: entry.provider, sessionID: entry.sessionID, pid: entry.pid,
+                                                 cwd: entry.cwd, date: now, kind: .stopped(lastText: nil, failed: false)), now: now)
+            }
+        }
+    }
+
+    /// The Gemini CLI release an agent process runs, from the package its
+    /// script belongs to, or the `gemini` command's when that can't be read.
+    private func geminiVersion(of pid: Int32) -> String? {
+        if pid > 0, let known = geminiVersions[pid] { return known }
+        var version = pid > 0 ? AgentTerminalApprovals.geminiVersion(arguments: AgentAider.arguments(of: pid)) : nil
+        if version == nil, let command = AgentCLI.locate(.gemini, path: ProcessInfo.processInfo.environment["PATH"], home: home) {
+            version = AgentTerminalApprovals.packageVersion(above: command, name: AgentTerminalApprovals.geminiPackage)
+        }
+        // A version not read yet is looked for again at the next ask.
+        if pid > 0, version != nil {
+            geminiVersions = geminiVersions.filter { AgentHookSessions.isAlive($0.key) }
+            geminiVersions[pid] = .some(version)
+        }
+        return version
     }
 
     /// Lets go of hooks whose question was answered in the terminal, whose

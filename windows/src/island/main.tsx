@@ -43,7 +43,18 @@ if (!inTauri && teamDemo === null && new URLSearchParams(location.search).has("s
         .slice(0, 2);
       snapshot.canStart = true;
     }
+    // ?sessions&only[=gemini] opens a request only its own agent answers, or Gemini CLI's (#417).
+    const only = new URLSearchParams(location.search).get("only");
+    if (only !== null) snapshot.sessions = [...demo.demoOnly(), ...snapshot.sessions];
     store.useSessions.getState().receive(snapshot);
+    if (only !== null) {
+      void import("./store").then(({ useIsland }) =>
+        setTimeout(() => {
+          useIsland.getState().open("sessions");
+          store.useSessions.getState().focus(only === "gemini" ? "o2" : "o1");
+        }, 500),
+      );
+    }
   });
 }
 

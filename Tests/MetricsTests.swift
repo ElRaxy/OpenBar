@@ -183,6 +183,7 @@ struct MetricsTests {
                 QoderAgentTests.run(suite)
                 KiloAgentTests.run(suite)
                 TraeAgentTests.run(suite)
+                TerminalApprovalTests.run(suite)
                 ClaudeDesktopTests.run(suite)
                 AlacrittyHostTests.run(suite)
                 WarpHostTests.run(suite)
@@ -225,6 +226,7 @@ struct MetricsTests {
                 QoderAgentTests.run(suite)
                 KiloAgentTests.run(suite)
                 TraeAgentTests.run(suite)
+                TerminalApprovalTests.run(suite)
                 HookPageTests.run(suite)
             }),
             ("claude-desktop", { ClaudeDesktopTests.run(suite) }),

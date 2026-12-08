@@ -319,7 +319,24 @@ pub fn envelope(agent: &str, event: &str, via: Option<&str>, input: &[u8]) -> Op
     if let Some(via) = via.filter(|v| crate::sessions::hook_agents::is_tag(v)) {
         message["via"] = serde_json::json!(via);
     }
+    // Copilot CLI names its version to its hooks: the island answers its
+    // dialog only from releases it was checked with (#417).
+    if agent == "copilot"
+        && let Some(version) = copilot_version(std::env::var("COPILOT_CLI_BINARY_VERSION").ok())
+    {
+        message["version"] = serde_json::json!(version);
+    }
     serde_json::to_vec(&message).ok()
+}
+
+/// Copilot's version as its hooks get it, cut to its leading numbers.
+pub fn copilot_version(raw: Option<String>) -> Option<String> {
+    let version: String = raw?
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '.')
+        .take(40)
+        .collect();
+    (!version.is_empty()).then_some(version)
 }
 
 fn ask(app: &str, input: &[u8]) -> Option<Vec<u8>> {
@@ -458,6 +475,20 @@ mod tests {
             assert!(without.get("via").is_none(), "{bad}");
         }
         assert!(envelope("gemini", "Stop", None, b"[1]").is_none());
+    }
+
+    #[test]
+    fn copilot_versions_are_cut_to_their_numbers() {
+        assert_eq!(
+            copilot_version(Some("1.0.122".into())),
+            Some("1.0.122".into())
+        );
+        assert_eq!(
+            copilot_version(Some("1.0.122-3".into())),
+            Some("1.0.122".into())
+        );
+        assert_eq!(copilot_version(Some("\"; x".into())), None);
+        assert_eq!(copilot_version(None), None);
     }
 
     #[test]

@@ -10,6 +10,7 @@ import {
   type CheckKind,
   type CheckOutcome,
   isHookAgent,
+  NEVER_ANSWERED,
   PROVIDER_NAMES,
   type PermissionRisk,
   type PlanMode,
@@ -346,11 +347,13 @@ export const S = {
     if (provider === "codex") return this.replyPlaceholderCodex;
     return tf("windows.sessions.replyToAgent", PROVIDER_NAMES[provider]);
   },
-  /** Where a request the island can't answer is answered. */
+  /** Where a request the island can't answer is answered; an agent the
+   * island never answers says so plainly, so nobody waits on Allow (#417). */
   answerIn(provider: Provider) {
-    return isHookAgent(provider)
-      ? tf("windows.sessions.answerInAgent", PROVIDER_NAMES[provider])
-      : this.answerInTerminal;
+    if (!isHookAgent(provider)) return this.answerInTerminal;
+    return NEVER_ANSWERED.includes(provider)
+      ? tf("windows.sessions.onlyAgentAnswers", PROVIDER_NAMES[provider])
+      : tf("windows.sessions.answerInAgent", PROVIDER_NAMES[provider]);
   },
   /** The same for one session: the Claude app for its own sessions (#246). */
   answerInSession(session: Pick<Session, "provider" | "origin">) {

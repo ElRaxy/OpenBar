@@ -509,8 +509,11 @@ struct NotchClaudeSessionStrings {
     }
 
     /// Where a request the island can't answer is answered.
+    /// An agent the island never answers says so plainly, so nobody waits
+    /// on Allow there (#417).
     func answerIn(_ provider: ClaudeSessionProvider) -> String {
-        provider.reportsThroughHooks ? String(format: answerInAgentFormat, provider.displayName) : answerInTerminal
+        guard provider.reportsThroughHooks else { return answerInTerminal }
+        return String(format: provider.answersPermissions ? answerInAgentFormat : onlyAgentAnswersFormat, provider.displayName)
     }
 
     /// Where a session's request the island can't answer is answered: the
@@ -859,6 +862,7 @@ extension NotchClaudeSessionStrings {
     }
 
     var answerInAgentFormat: String { "Answer this one in %@." }
+    var onlyAgentAnswersFormat: String { "Only %@ can answer this." }
     /// The Claude app's two kinds of session, named on their rows (#246).
     func originBadge(_ origin: ClaudeSessionOrigin) -> String { origin == .cowork ? "Cowork" : "Desktop" }
     func originHelp(_ origin: ClaudeSessionOrigin) -> String {
@@ -891,10 +895,10 @@ extension NotchClaudeSessionStrings {
         "Each agent installed on this Mac is connected by itself: the island adds its hooks or plugin next to your own, after a backup. Turning an agent off takes out only what the island added."
     }
     var agentHintGemini: String {
-        "Hooks in ~/.gemini/settings.json, next to your own. Sessions show what runs and when Gemini CLI waits on you; you answer its permission prompts in the terminal, and replies are typed there."
+        "Hooks in ~/.gemini/settings.json, next to your own. Sessions show what runs and when Gemini CLI waits on you. Allow, Always and Deny press its prompt’s keys where its terminal takes them (Gemini CLI 0.66 or later); elsewhere you answer in Gemini CLI. Replies are typed into its terminal."
     }
     var agentHintCopilot: String {
-        "A hooks file of the island’s own in ~/.copilot/hooks. Sessions show what runs and when Copilot CLI waits on you; you answer its permission prompts in the terminal, and replies are typed there."
+        "A hooks file of the island’s own in ~/.copilot/hooks. Sessions show what runs and when Copilot CLI waits on you. Allow, Always and Deny press its prompt’s keys where its terminal takes them (Copilot CLI 1.0.105 or later); elsewhere you answer in Copilot CLI. Replies are typed into its terminal."
     }
     var agentHintOpenCode: String {
         "A plugin of the island’s own in ~/.config/opencode/plugins. It shows what each session does, and lets you allow or deny OpenCode’s permission requests and send replies from the island."

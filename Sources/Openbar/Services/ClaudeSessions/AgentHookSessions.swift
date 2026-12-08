@@ -152,12 +152,17 @@ final class AgentHookSessions {
                 entry.asking = true
                 break
             }
-            // Grok's and Droid's prompts name no tool: the one their last PreToolUse named waits.
+            // Grok's, Droid's and Copilot's prompts name no tool: the one their last PreToolUse named waits.
             if permission.tool.isEmpty {
                 let asked = permission
-                permission = entry.nextAsk ?? ClaudePermission(requestID: asked.requestID, tool: "Tool", summary: nil,
+                // A prompt's own message (Copilot's) is only a summary of it: Deny answers it, never Allow.
+                let message = asked.detail.isEmpty ? nil : PermissionContent(full: asked.detail, complete: false, originalLength: nil)
+                permission = entry.nextAsk ?? ClaudePermission(requestID: asked.requestID, tool: "Tool", summary: asked.summary,
+                                                               detail: message?.preview ?? asked.detail, content: message,
                                                                offersAlways: false, since: asked.since)
                 permission = permission.renewed(requestID: asked.requestID, since: asked.since)
+                // What the prompt itself says it offers (Copilot's second choice, #417).
+                if asked.offersAlways { permission = permission.offering(always: true) }
             }
             entry.permission = permission
             // Codex through hooks only hears of a request: Codex asks in its terminal.
@@ -213,6 +218,20 @@ final class AgentHookSessions {
     func resolve(_ id: String, request: String) {
         guard entries[id]?.permission?.requestID == request else { return }
         entries[id]?.clearWait()
+    }
+
+    /// The agent's release is too old for the island to answer its dialog,
+    /// or the island can't tell: the request is answered in the agent (#417).
+    func keepInAgent(_ id: String, request: String) {
+        guard entries[id]?.permission?.requestID == request else { return }
+        entries[id]?.answerable = false
+    }
+
+    /// The agent's dialog turned out to offer Always, as its log told a
+    /// moment after it asked (Copilot CLI, #417).
+    func offerAlways(_ id: String, request: String) {
+        guard let permission = entries[id]?.permission, permission.requestID == request, !permission.offersAlways else { return }
+        entries[id]?.permission = permission.offering(always: true)
     }
 
     /// The agent shows its own dialog for the request now: the island
@@ -352,7 +371,9 @@ final class AgentHookSessions {
         // MiniMax's tools through the hook the island holds for a few
         // seconds; its questions, plans and tools once let go by keys in its dialog (#320).
         let minimaxKeys = entry.provider == .minimax && entry.permission.map(AgentMiniMax.answeredByKeys) == true
-        let keyed = entry.provider == .grok || entry.provider == .droid || qwenKeys || kiroKeys || codebuddyKeys || minimaxKeys
+        // Gemini CLI's and Copilot CLI's dialogs take keys too (#417).
+        let keyed = entry.provider == .grok || entry.provider == .droid || entry.provider == .gemini || entry.provider == .copilot
+            || qwenKeys || kiroKeys || codebuddyKeys || minimaxKeys
         // Cline's CLI takes keys where its terminal does, and an approval
         // through Cline's hub anywhere; its extension asks in its own panel.
         let clineAnswers = entry.provider == .cline && entry.client != AgentCline.extensionClient

@@ -4253,6 +4253,7 @@ export type CatalogKey =
   | "windows.sessions.nextStep"
   | "windows.sessions.noImageOnClipboard"
   | "windows.sessions.noRecentFolders"
+  | "windows.sessions.onlyAgentAnswers"
   | "windows.sessions.openBridgeSettings"
   | "windows.sessions.openImageValue"
   | "windows.sessions.opensInTerminal"

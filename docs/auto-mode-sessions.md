@@ -29,8 +29,8 @@ The other agents were read from their hooks and from Openbar's code, not run.
 | Codex | `--dangerously-bypass-approvals-and-sandbox` (approval policy `never`) | None. Codex refuses escalations itself. | Nothing to stop. | Yes: `thread/resume` returns `approvalPolicy`; a `/permissions` switch arrives as `thread/settings/updated` when the next turn starts. An idle thread the island has not joined since Openbar started shows no mark until it works again. |
 | Codex | `--approve-for-me` (automatic review) | Codex's own reviewer decides and can still ask. | — | Not treated as no-ask. |
 | Claude Code | `auto` (classifier) | Asks on purpose when its classifier holds back. | — | Not treated as no-ask. |
-| Gemini CLI | `--yolo` | Openbar only hears of a prompt through `ToolPermission` notifications and cannot answer them. In yolo Gemini does not prompt. | Nothing to stop. | Not read. |
-| Copilot CLI | `--allow-all-tools` | Heard through its `permission_prompt` notification only. | Nothing to stop. | Not read. |
+| Gemini CLI | `--yolo` | A prompt is heard through its `ToolPermission` notification and answered with its dialog's keys from the island ([more-session-agents](more-session-agents.md#answering-gemini-cli-and-copilot-cli-from-the-island-417)); Always proceed doesn't cover it. In yolo Gemini does not prompt. | Nothing to stop. | Not read. |
+| Copilot CLI | `--allow-all-tools` | A prompt is heard through its `permission_prompt` notification and answered with its dialog's keys from the island; Always proceed doesn't cover it. | Nothing to stop. | Not read. |
 | OpenCode | `permission` set to `allow` in its config | `permission.asked` does not fire for allowed tools. | Nothing to stop. | Not read. Always proceed answers its requests. |
 | Mistral Vibe | `--auto-approve` | No approval callback. A New session's approvals go through the island's proxy. | Nothing to stop. | Not read. Always proceed answers the proxy's approvals. |
 | Cursor | `--force` | Its hooks only observe. | Nothing to stop. | Not read. |

@@ -420,6 +420,15 @@ export const SHORT_NAMES: Readonly<Record<Provider, string>> = {
 export const isHookAgent = (provider: Provider): provider is HookAgent =>
   (HOOK_AGENTS as readonly string[]).includes(provider);
 
+/**
+ * The agents whose own releases take no answer from outside, so the island
+ * never answers their requests (sessions::hook_agents::answers_permissions,
+ * #417): Cursor keeps its approvals, Pi asks none of its own, Mistral Vibe's
+ * and Devin CLI's hooks can't approve, Google Antigravity's would have to
+ * hold every call, Amp asks nothing, and TRAE IDE asks in its own window.
+ */
+export const NEVER_ANSWERED: readonly HookAgent[] = ["cursor", "pi", "vibe", "devin", "antigravity", "amp", "trae"];
+
 /** What the island calls each agent; product names, the same in every language. */
 /** The Allow all click an allow comes with, and the name its row showed (#281). */
 export interface BatchClick {

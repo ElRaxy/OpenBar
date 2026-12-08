@@ -97,9 +97,13 @@ enum AgentHookSessionTests {
                                              "details": ["type": "exec", "command": "npm test", "rootCommand": "npm"]]))
         let asked = snapshot(tracker)
         listed = asked.sessions
-        suite.expect(listed[0].phase == .waitingPermission && listed[0].permission == nil
-                     && listed[0].waitingFor == CodexSessionState.answerInTerminal,
-                     "a permission Gemini asks for waits in its terminal, where it is answered")
+        suite.expect(listed[0].phase == .waitingPermission && listed[0].permission?.tool == "Bash"
+                     && listed[0].permission?.detail == "npm test" && listed[0].permission?.offersAlways == true
+                     && listed[0].waitingFor == nil,
+                     "a permission Gemini asks for is answered on the island where its terminal takes keys (#417)")
+        let inEditor = snapshot(tracker, host: .ide(bundle: "com.microsoft.VSCode", port: nil)).sessions[0]
+        suite.expect(inEditor.permission == nil && inEditor.waitingFor == CodexSessionState.answerInTerminal,
+                     "where its terminal takes no keys, it waits there, where it is answered")
         suite.expect(asked.events == [.needsPermission(id: "gemini:g1", tool: "Bash")] || asked.events.contains {
             if case .needsPermission(let id, _) = $0 { return id == "gemini:g1" }
             return false
@@ -110,9 +114,12 @@ enum AgentHookSessionTests {
                                              "details": ["type": "edit", "filePath": "/w/app/a.ts", "fileName": "a.ts",
                                                          "originalContent": "a\nb\n", "newContent": "a\nc\n"]]))
         let edit = snapshot(tracker).sessions[0]
-        suite.expect(edit.permission == nil && edit.waitingDiffs.first?.path == "/w/app/a.ts"
-                     && edit.waitingDiffs.first?.added == 1 && edit.waitingDiffs.first?.removed == 1,
-                     "a Gemini edit shows its diff above the terminal's answer: \(edit.waitingDiffs)")
+        suite.expect(edit.permission?.diffs.first?.path == "/w/app/a.ts"
+                     && edit.permission?.diffs.first?.added == 1 && edit.permission?.diffs.first?.removed == 1,
+                     "a Gemini edit shows its diff on the card: \(String(describing: edit.permission?.diffs))")
+        let editElsewhere = snapshot(tracker, host: .ghostty(tty: "/dev/ttys004")).sessions[0]
+        suite.expect(editElsewhere.permission == nil && editElsewhere.waitingDiffs.first?.path == "/w/app/a.ts",
+                     "and above the terminal's answer where the island can't press its keys: \(editElsewhere.waitingDiffs)")
         feed(tracker, event("AfterTool", ["tool_name": "run_shell_command", "tool_input": ["command": "npm test"],
                                           "tool_response": ["llmContent": "ok"]]))
         listed = snapshot(tracker).sessions
@@ -166,8 +173,12 @@ enum AgentHookSessionTests {
         feed(tracker, event("notification", ["notification_type": "permission_prompt", "message": "Allow ls -la?",
                                              "hook_event_name": "Notification"]))
         listed = snapshot(tracker).sessions
-        suite.expect(listed[0].phase == .waitingPermission && listed[0].permission == nil,
-                     "a permission prompt Copilot shows is answered in its terminal")
+        suite.expect(listed[0].phase == .waitingPermission && listed[0].permission?.tool == "Bash"
+                     && listed[0].permission?.detail == "ls -la" && listed[0].permission?.offersAlways == false,
+                     "a permission prompt Copilot shows is the tool its preToolUse named, answered on the island (#417)")
+        let elsewhere = snapshot(tracker, host: .unknown).sessions[0]
+        suite.expect(elsewhere.permission == nil && elsewhere.waitingFor == CodexSessionState.answerInTerminal,
+                     "where its terminal takes no keys, it is answered there")
         feed(tracker, event("postToolUseFailure", ["toolName": "bash", "toolArgs": "{\"command\":\"ls -la\",\"description\":\"list\"}",
                                                    "error": "denied"]))
         listed = snapshot(tracker).sessions
@@ -382,6 +393,9 @@ enum AgentHookSessionTests {
         suite.expect(file?["version"] as? Int == 1 && events == Set(AgentHookInstaller.copilotEvents)
                      && !events.contains("permissionRequest"),
                      "Copilot gets a hooks file of its own, with no permission hook: \(events)")
+        let preToolUse = (((file?["hooks"] as? [String: Any])?["preToolUse"] as? [[String: Any]])?.first?["bash"] as? String) ?? ""
+        suite.expect(preToolUse.contains(#""version":"%s""#) && preToolUse.contains("${COPILOT_CLI_BINARY_VERSION%%[!0-9.]*}"),
+                     "its hook names Copilot's version, cut to its numbers (#417): \(preToolUse)")
         suite.expect(AgentHookInstaller.state(.copilot, home: home, socket: socket, bundle: bundle) == .installed,
                      "the file is known as the island's")
         let plugin = AgentHookInstaller.opencodePlugin(home: home, bundle: bundle, environment: none)

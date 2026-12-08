@@ -272,7 +272,7 @@ mod tests {
         assert_eq!(changed.passes(Provider::Vibe, false), None);
         assert!(
             !changed.always_proceed.contains(&Provider::Gemini),
-            "the island cannot answer Gemini"
+            "Always proceed doesn't cover Gemini"
         );
 
         let both = settings_from_prefs(
