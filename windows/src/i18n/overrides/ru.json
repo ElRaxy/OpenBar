@@ -703,6 +703,7 @@
   "notchClaudeSessions.limitsSetting": "Показывать лимиты тарифа",
   "windows.settings.sessions.limitsCaption": "Показывает лимит Claude или Codex на полоске, когда он близок, и сообщает, когда продолжится сеанс, остановленный лимитом. Если AI Agents выключен, остров продолжает читать лимиты для этого.",
   "windows.sessions.answerInAgent": "Ответьте на это в %@.",
+  "windows.sessions.onlyAgentAnswers": "Ответить на это можно только в %@.",
   "windows.sessions.replyInAgent": "Ответить в %@",
   "windows.sessions.replyToAgent": "Ответ для %@…",
   "windows.settings.sessions.moreAgents": "Другие агенты",

@@ -326,7 +326,7 @@ enum AntigravityAgentTests {
                      "named, listed last, and its approvals stay in Antigravity")
         let text = FeatureStrings.notchClaudeSessions(.enUS)
         suite.expect(text.agentHint(.antigravity).contains("~/.gemini/config/hooks.json")
-                     && text.answerIn(.antigravity) == "Answer this one in Google Antigravity."
+                     && text.answerIn(.antigravity) == "Only Google Antigravity can answer this."
                      && NotchClaudeSessionsSupport.agentKey(.antigravity) == DefaultsKey.notchSessionsAgentAntigravity,
                      "its hint, where it is answered, and its own switch")
         var session = NotchSessionAgentTests.session("g", .idle, provider: .antigravity)

@@ -404,6 +404,45 @@ export function demoSnapshot(): Snapshot {
 }
 
 /** The away card's tiles for the samples (?sessions&away). */
+/**
+ * A request only its own agent can answer (Cursor's), beside Gemini CLI's,
+ * which the island answers by its dialog's keys (?sessions&only, #417).
+ */
+export function demoOnly(): Session[] {
+  const t = Date.now() / 1000;
+  return [
+    base({
+      id: "o1",
+      provider: "cursor",
+      project: "mobile-app",
+      phase: "waitingPermission",
+      branch: "main",
+      waitingFor: "answerInTerminal",
+      currentTool: { id: "o1t", name: "Bash", summary: "pnpm install", started: t - 9, failed: false },
+      title: "Add the share sheet",
+    }),
+    base({
+      id: "o2",
+      provider: "gemini",
+      project: "landing-page",
+      phase: "waitingPermission",
+      branch: "main",
+      permission: {
+        requestId: "o2r",
+        tool: "Bash",
+        summary: "touch island-demo.txt",
+        detail: "touch island-demo.txt",
+        offersAlways: true,
+        since: t - 6,
+        questions: [],
+        fitsOnALine: true,
+      },
+      currentTool: { id: "o2t", name: "Bash", summary: "touch island-demo.txt", started: t - 6, failed: false },
+      title: "Hero copy",
+    }),
+  ];
+}
+
 export function demoAwayLines(): AwayLine[] {
   return [
     { id: "a1", outcome: "waiting", files: 2, added: 18, removed: 3 },

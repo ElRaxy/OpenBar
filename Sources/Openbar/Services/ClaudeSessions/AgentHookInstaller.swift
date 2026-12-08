@@ -395,6 +395,13 @@ enum AgentHookInstaller {
         // Kimi Code puts what a prompt's hook prints into the model's context: nothing is printed.
         // So does Kiro CLI, whose permission hook alone prints the island's answer.
         let quiet = provider == .kimi || (provider == .kiro && event != "PermissionRequest") ? " >/dev/null" : ""
+        if provider == .copilot {
+            // Copilot CLI names its version to its hooks: the island answers
+            // its dialog only from releases it was checked with (#417).
+            let versioned = "{\"\(AgentHookMessage.key)\":\"copilot\",\"hook\":\"\(event)\",\"pid\":%d,\"version\":\"%s\",\(tag)\"event\":"
+            return "{ printf '\(versioned)' \"$PPID\" \"${COPILOT_CLI_BINARY_VERSION%%[!0-9.]*}\"; cat; printf '}'; } "
+                + "| /usr/bin/nc -U \(quoted) 2>/dev/null; exit 0 \(marker(bundle: bundle))"
+        }
         var command = "{ printf '\(head)' \"$PPID\"; cat; printf '}'; } | /usr/bin/nc -U \(quoted)\(quiet) 2>/dev/null"
         if provider == .cursor, cursorContinues.contains(event) { command += "; printf '{\"continue\":true}'" }
         return command + "; exit 0 \(marker(bundle: bundle))"

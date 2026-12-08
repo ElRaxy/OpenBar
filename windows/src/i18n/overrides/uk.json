@@ -703,6 +703,7 @@
   "notchClaudeSessions.limitsSetting": "Показувати ліміти тарифу",
   "windows.settings.sessions.limitsCaption": "Показує ліміт Claude чи Codex на смужці, коли він близько, і каже, коли продовжиться сеанс, зупинений лімітом. Якщо AI Agents вимкнено, острів і далі читає ліміти для цього.",
   "windows.sessions.answerInAgent": "Дайте відповідь на це в %@.",
+  "windows.sessions.onlyAgentAnswers": "Відповісти на це можна лише в %@.",
   "windows.sessions.replyInAgent": "Відповісти в %@",
   "windows.sessions.replyToAgent": "Відповідь для %@…",
   "windows.settings.sessions.moreAgents": "Інші агенти",

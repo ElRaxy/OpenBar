@@ -393,7 +393,7 @@ enum TraeAgentTests {
         let text = FeatureStrings.notchClaudeSessions(.enUS)
         suite.expect(text.agentHint(.trae).contains("~/.trae/hooks.json") && text.agentHint(.trae).contains("Global")
                      && text.agentHint(.traecli).contains("~/.trae/cli/hooks.json")
-                     && text.answerIn(.trae) == "Answer this one in Trae." && text.answerIn(.traecli) == "Answer this one in Trae CLI."
+                     && text.answerIn(.trae) == "Only Trae can answer this." && text.answerIn(.traecli) == "Answer this one in Trae CLI."
                      && NotchClaudeSessionsSupport.agentKey(.trae) == DefaultsKey.notchSessionsAgentTrae
                      && NotchClaudeSessionsSupport.agentKey(.traecli) == DefaultsKey.notchSessionsAgentTraeCli
                      && HooksPageStrings.approvalNote(.traecli, folder: "/x")?.contains("Trust all") == true,

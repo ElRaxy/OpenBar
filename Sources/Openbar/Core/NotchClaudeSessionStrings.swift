@@ -509,8 +509,11 @@ struct NotchClaudeSessionStrings {
     }
 
     /// Where a request the island can't answer is answered.
+    /// An agent the island never answers says so plainly, so nobody waits
+    /// on Allow there (#417).
     func answerIn(_ provider: ClaudeSessionProvider) -> String {
-        provider.reportsThroughHooks ? String(format: answerInAgentFormat, provider.displayName) : answerInTerminal
+        guard provider.reportsThroughHooks else { return answerInTerminal }
+        return String(format: provider.answersPermissions ? answerInAgentFormat : onlyAgentAnswersFormat, provider.displayName)
     }
 
     /// Where a session's request the island can't answer is answered: the
@@ -859,6 +862,7 @@ extension NotchClaudeSessionStrings {
     }
 
     var answerInAgentFormat: String { "Answer this one in %@." }
+    var onlyAgentAnswersFormat: String { "Only %@ can answer this." }
     /// The Claude app's two kinds of session, named on their rows (#246).
     func originBadge(_ origin: ClaudeSessionOrigin) -> String { origin == .cowork ? "Cowork" : "Desktop" }
     func originHelp(_ origin: ClaudeSessionOrigin) -> String {

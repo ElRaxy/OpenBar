@@ -703,6 +703,7 @@
   "notchClaudeSessions.limitsSetting": "Zobraziť limity plánu",
   "windows.settings.sessions.limitsCaption": "Keď sa limit Claude alebo Codex blíži, ukáže ho na páse a povie, kedy bude pokračovať relácia zastavená limitom. Keď je AI Agents vypnuté, ostrov kvôli tomu limity číta ďalej.",
   "windows.sessions.answerInAgent": "Na toto odpovedz v %@.",
+  "windows.sessions.onlyAgentAnswers": "Na toto môže odpovedať len %@.",
   "windows.sessions.replyInAgent": "Odpovedať v %@",
   "windows.sessions.replyToAgent": "Odpoveď pre %@…",
   "windows.settings.sessions.moreAgents": "Ďalší agenti",

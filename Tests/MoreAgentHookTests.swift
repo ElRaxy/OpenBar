@@ -375,7 +375,7 @@ enum MoreAgentHookTests {
                      "the three are listed after the others; Vibe's and Devin's replies are typed into their terminal")
         let text = FeatureStrings.notchClaudeSessions(.enUS)
         suite.expect([ClaudeSessionProvider.pi, .vibe, .devin].allSatisfy { !text.agentHint($0).isEmpty }
-                     && text.answerIn(.vibe) == "Answer this one in Mistral Vibe." && text.answerIn(.devin) == "Answer this one in Devin CLI.",
+                     && text.answerIn(.vibe) == "Only Mistral Vibe can answer this." && text.answerIn(.devin) == "Only Devin CLI can answer this.",
                      "each has a hint in Settings, and a request says where to answer it")
         suite.expect(NotchClaudeSessionsSupport.agentKey(.pi) == DefaultsKey.notchSessionsAgentPi
                      && NotchClaudeSessionsSupport.agentKey(.vibe) == DefaultsKey.notchSessionsAgentVibe

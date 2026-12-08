@@ -703,6 +703,7 @@
   "notchClaudeSessions.limitsSetting": "Mostrar limites do plano",
   "windows.settings.sessions.limitsCaption": "Mostra um limite do Claude ou do Codex na faixa quando ele se aproxima e diz quando uma sessão parada pelo limite continua. Com AI Agents desligado, a ilha continua lendo os limites para isso.",
   "windows.sessions.answerInAgent": "Responda a esta no %@.",
+  "windows.sessions.onlyAgentAnswers": "Só o %@ pode responder a esta.",
   "windows.sessions.replyInAgent": "Responder no %@",
   "windows.sessions.replyToAgent": "Responder ao %@…",
   "windows.settings.sessions.moreAgents": "Mais agentes",

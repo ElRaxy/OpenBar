@@ -116,9 +116,15 @@ impl Provider {
         Self::HOOK_AGENTS.contains(&self)
     }
 
-    /// Gemini CLI's, Copilot CLI's and Mistral Vibe's hooks only hear of a
-    /// prompt, Cursor keeps its approvals, Pi asks none of its own, Devin
-    /// CLI's stay in Devin and Google Antigravity's hook can't approve a call;
+    /// Gemini CLI's and Copilot CLI's hooks can't approve a call they ask
+    /// about (Gemini's `allow` still goes on to its own check; Copilot's runs
+    /// before its own rules), so the island answers the dialog they open with
+    /// its keys, where the terminal takes them, from releases whose dialog
+    /// was checked (terminal_approvals.rs, #417); older ones are answered in
+    /// the agent. Mistral Vibe's hooks only hear of a prompt, Cursor keeps
+    /// its approvals, Pi asks none of its own, Devin CLI's stay in Devin and
+    /// Google Antigravity's hook can approve only by holding every tool call,
+    /// since it isn't told which ones Antigravity would ask about;
     /// the person answers those in the agent. Grok CLI's hooks can't approve
     /// either, but its prompt takes Return for yes and Ctrl-C for no, which
     /// the island presses in its terminal where it can (#243). ZCode's
@@ -161,6 +167,8 @@ impl Provider {
             self,
             Provider::Claude
                 | Provider::Codex
+                | Provider::Gemini
+                | Provider::Copilot
                 | Provider::Opencode
                 | Provider::Grok
                 | Provider::Zcode
@@ -409,6 +417,9 @@ pub struct Decoded {
     pub wait_id: Option<String>,
     /// The rules a Qoder permission request suggests, which Always adds (#318).
     pub suggestions: Option<Value>,
+    /// The agent's version, where its hook names it (Copilot CLI's
+    /// `COPILOT_CLI_BINARY_VERSION`, #417).
+    pub version: Option<String>,
     pub provider: Option<Provider>,
     pub pid: i32,
 }
@@ -529,10 +540,19 @@ pub fn decode(data: &[u8], now: Time, policy: ContentPolicy) -> Option<Decoded> 
     let mut decoded = Decoded {
         provider: Some(provider),
         pid,
+        version: json
+            .get("version")
+            .and_then(Value::as_str)
+            .filter(|v| !v.is_empty() && v.len() <= 40)
+            .map(str::to_owned),
         ..Default::default()
     };
     match provider {
-        Provider::Gemini => decoded.events = gemini(&hook, event, pid, now, policy),
+        Provider::Gemini => {
+            decoded.events = gemini(&hook, event, pid, now, policy);
+            // Its log tells when a dialog was turned down, which no hook does (#417).
+            decoded.transcript = text(event, "transcript_path");
+        }
         Provider::Copilot => decoded.events = copilot(&hook, event, pid, now, policy),
         Provider::Cursor => decoded.events = cursor(&hook, event, pid, now, policy),
         Provider::Opencode
@@ -724,13 +744,16 @@ fn gemini(
                 .get("tool_response")
                 .and_then(|r| r.get("error"))
                 .is_some_and(|e| !e.is_null());
-            event(Kind::ToolFinished {
+            // The tool ran: its dialog, if any, was answered, here or in Gemini (#417).
+            let mut events = event(Kind::PermissionSettled(None));
+            events.extend(event(Kind::ToolFinished {
                 id: None,
                 input_key: Some(tool_summary::input_key(&tool, &input)),
                 name: tool,
                 failed,
                 started: None,
-            })
+            }));
+            events
         }
         "Notification" if str_of(json.get("notification_type")) == Some("ToolPermission") => {
             let details = json
@@ -744,13 +767,24 @@ fn gemini(
                     .or_else(|| str_of(details.get("type")))
                     .unwrap_or(""),
             );
-            let detail = ["command", "fileName", "filePath", "url"]
+            // The command, file or address the dialog names is what the person
+            // allows, whole, so the card can allow it (#417); its message alone
+            // is only a summary, which only Deny answers.
+            let subject = ["command", "filePath", "fileName", "url"]
                 .iter()
-                .find_map(|k| text(&details, k))
+                .find_map(|k| text(&details, k));
+            let complete = subject.is_some();
+            let detail = subject
                 .or_else(|| text(json, "message"))
                 .unwrap_or_default();
-            let mut permission =
-                waiting_permission(&asked, detail, false, date, &format!("{:x}", rand_id()));
+            let mut permission = waiting_permission(
+                &asked,
+                detail.clone(),
+                super::terminal_approvals::gemini_offers_always(&details),
+                date,
+                &format!("{:x}", rand_id()),
+            );
+            permission.set_content(&detail, complete, Some(detail.chars().count()));
             permission.diffs = file_diff::gemini(&details);
             event(Kind::Permission(permission))
         }
@@ -796,19 +830,34 @@ fn copilot(
                 .then(|| reply_preview(json.get("prompt")))
                 .flatten(),
         )),
-        "preToolUse" => event(Kind::ToolStarted(tool_use(&tool, &input, date, policy))),
+        "preToolUse" => {
+            // What its dialog would ask, kept until its notification says it asks (#417).
+            let mut events = event(Kind::ToolStarted(tool_use(&tool, &input, date, policy)));
+            let claude = super::terminal_approvals::copilot_arguments(&input);
+            events.extend(event(Kind::MayAsk(grok_ask(
+                &tool,
+                &claude,
+                cwd.as_deref(),
+                false,
+                date,
+            ))));
+            events
+        }
         "postToolUse" | "postToolUseFailure" => {
             let result = json
                 .get("toolResult")
                 .and_then(|r| r.get("resultType"))
                 .and_then(Value::as_str);
-            event(Kind::ToolFinished {
+            // The tool ran or failed: its dialog, if any, was answered, here or in Copilot (#417).
+            let mut events = event(Kind::PermissionSettled(None));
+            events.extend(event(Kind::ToolFinished {
                 id: None,
                 input_key: Some(tool_summary::input_key(&tool, &input)),
                 name: tool,
                 failed: hook == "postToolUseFailure" || result.is_some_and(|r| r != "success"),
                 started: None,
-            })
+            }));
+            events
         }
         "agentStop" => event(Kind::Stopped {
             last_text: None,
@@ -822,16 +871,15 @@ fn copilot(
         }
         "notification" => match str_of(json.get("notification_type")) {
             Some("permission_prompt") => {
+                // Filled in from the tool the session's last preToolUse named;
+                // its message where none did (#417).
                 let message = text(json, "message")
                     .or_else(|| text(json, "title"))
                     .unwrap_or_default();
-                event(Kind::Permission(waiting_permission(
-                    "Tool",
-                    message,
-                    false,
-                    date,
-                    &format!("{:x}", rand_id()),
-                )))
+                let mut permission =
+                    waiting_permission("", message, false, date, &format!("{:x}", rand_id()));
+                permission.tool = String::new();
+                event(Kind::Permission(permission))
             }
             Some("elicitation_dialog") => event(Kind::Question),
             _ => vec![],
@@ -4028,6 +4076,11 @@ pub struct Entry {
 }
 
 impl Entry {
+    /// Whether the island can answer the request it waits on.
+    pub fn answerable(&self) -> bool {
+        self.answerable
+    }
+
     fn new(event: &AgentEvent, now: Time) -> Self {
         Entry {
             provider: event.provider,
@@ -4288,19 +4341,23 @@ impl Tracker {
             }
             Kind::Permission(mut permission) => {
                 entry.open_turn(date);
-                // Grok's prompt names no tool: the one its last PreToolUse named waits.
+                // Grok's and Copilot's prompts name no tool: the one their last PreToolUse named waits.
                 if permission.tool.is_empty() {
                     let mut asked = entry.next_ask.clone().unwrap_or_else(|| {
-                        Permission::new(
+                        let mut asked = Permission::new(
                             &permission.request_id,
                             "Tool",
-                            None,
+                            permission.summary.as_deref(),
                             false,
                             permission.since,
-                        )
+                        );
+                        asked.detail = permission.detail.clone();
+                        asked
                     });
                     asked.request_id = permission.request_id.clone();
                     asked.since = permission.since;
+                    // What the prompt itself says it offers (Copilot's second choice, #417).
+                    asked.offers_always |= permission.offers_always;
                     permission = asked;
                 }
                 // TRAE CLI asks its questions and plans in its own terminal (#317).
@@ -4390,6 +4447,32 @@ impl Tracker {
                 .is_some_and(|p| p.request_id == request)
         {
             entry.in_dialog = true;
+        }
+    }
+
+    /// The agent's release is too old for the island to answer its dialog,
+    /// or the island can't tell: the request is answered in the agent (#417).
+    pub fn keep_in_agent(&mut self, id: &str, request: &str) {
+        if let Some(entry) = self.entries.get_mut(id)
+            && entry
+                .permission
+                .as_ref()
+                .is_some_and(|p| p.request_id == request)
+        {
+            entry.answerable = false;
+        }
+    }
+
+    /// The agent's dialog turned out to offer Always, as its log told a
+    /// moment after it asked (Copilot CLI, #417).
+    pub fn offer_always(&mut self, id: &str, request: &str) {
+        if let Some(permission) = self
+            .entries
+            .get_mut(id)
+            .and_then(|entry| entry.permission.as_mut())
+            .filter(|p| p.request_id == request)
+        {
+            permission.offers_always = true;
         }
     }
 
@@ -4587,8 +4670,11 @@ fn session(
     // with keys in its classic terminal UI, through its gateway anywhere else.
     // Qwen Code's question or plan with keys, in its own dialog; its tools'
     // through the hook the island holds (#239).
+    // Gemini CLI's and Copilot CLI's dialogs take keys too (#417).
     let keyed = entry.provider == Provider::Grok
         || entry.provider == Provider::Droid
+        || entry.provider == Provider::Gemini
+        || entry.provider == Provider::Copilot
         || (entry.provider == Provider::Qwen
             && (entry.in_dialog
                 || entry
@@ -9326,17 +9412,40 @@ mod tests {
             &mut t,
             &ev(
                 "Notification",
-                json!({ "notification_type": "ToolPermission", "details": { "command": "npm test" } }),
+                json!({ "notification_type": "ToolPermission", "details": { "type": "exec", "command": "npm test" } }),
             ),
             ON,
         );
         let (sessions, events) = snap(&mut t, NOW, true);
         assert_eq!(sessions[0].phase, SessionPhase::WaitingPermission);
-        assert!(sessions[0].permission.is_none());
-        assert_eq!(sessions[0].waiting_for.as_deref(), Some(ANSWER_IN_TERMINAL));
+        // Answered on the island where its terminal takes keys (#417).
+        let asked = sessions[0].permission.as_ref().unwrap();
+        assert_eq!(
+            (asked.tool.as_str(), asked.detail.as_str()),
+            ("Bash", "npm test")
+        );
+        assert!(asked.content.as_ref().is_some_and(|c| c.complete));
+        assert!(sessions[0].waiting_for.is_none());
         assert!(matches!(events[0], SessionEvent::NeedsPermission { .. }));
-        assert!(sessions[0].waiting_diffs.is_empty());
-        // An edit Gemini asks about shows what it changes, though it is answered there.
+        // Where it takes none, it waits in its terminal, where it is answered.
+        let elsewhere = t.snapshot(
+            NOW,
+            ContentPolicy { previews: true },
+            |_| Place {
+                host: HostKind::WindowsTerminal,
+                takes_keys: false,
+                accepts_replies: true,
+                host_name: None,
+            },
+            |_| Some("main".into()),
+        );
+        assert!(elsewhere.0[0].permission.is_none());
+        assert_eq!(
+            elsewhere.0[0].waiting_for.as_deref(),
+            Some(ANSWER_IN_TERMINAL)
+        );
+        assert!(elsewhere.0[0].waiting_diffs.is_empty());
+        // An edit Gemini asks about shows what it changes.
         feed(
             &mut t,
             &ev(
@@ -9348,6 +9457,20 @@ mod tests {
             ON,
         );
         let (sessions, _) = snap(&mut t, NOW, true);
+        assert_eq!(sessions[0].permission.as_ref().unwrap().diffs.len(), 1);
+        let sessions = t
+            .snapshot(
+                NOW,
+                ContentPolicy { previews: true },
+                |_| Place {
+                    host: HostKind::WindowsTerminal,
+                    takes_keys: false,
+                    accepts_replies: true,
+                    host_name: None,
+                },
+                |_| Some("main".into()),
+            )
+            .0;
         assert!(sessions[0].permission.is_none());
         assert_eq!(sessions[0].waiting_diffs.len(), 1);
         assert_eq!(
@@ -9436,10 +9559,53 @@ mod tests {
             ),
             ON,
         );
+        let asked = snap(&mut t, NOW, true).0[0].clone();
+        assert_eq!(asked.phase, SessionPhase::WaitingPermission);
+        // The card is the tool its preToolUse named, answered on the island (#417).
+        let p = asked.permission.as_ref().unwrap();
         assert_eq!(
-            snap(&mut t, NOW, true).0[0].phase,
-            SessionPhase::WaitingPermission
+            (p.tool.as_str(), p.detail.as_str(), p.offers_always),
+            ("Bash", "ls", false)
         );
+        // Its log tells a moment later that the prompt offers Always (#417).
+        let request = p.request_id.clone();
+        t.offer_always("copilot:c1", "another");
+        assert!(
+            !snap(&mut t, NOW, true).0[0]
+                .permission
+                .as_ref()
+                .unwrap()
+                .offers_always
+        );
+        t.offer_always("copilot:c1", &request);
+        assert!(
+            snap(&mut t, NOW, true).0[0]
+                .permission
+                .as_ref()
+                .unwrap()
+                .offers_always
+        );
+        // A release too old for the island keeps it in the terminal.
+        t.keep_in_agent("copilot:c1", &request);
+        let kept = snap(&mut t, NOW, true).0[0].clone();
+        assert!(kept.permission.is_none());
+        assert_eq!(kept.waiting_for.as_deref(), Some(ANSWER_IN_TERMINAL));
+        // A prompt with no tool named before reads as its message, and only Deny answers it.
+        let mut fresh = Tracker::default();
+        feed(
+            &mut fresh,
+            &ev(
+                "notification",
+                json!({ "notification_type": "permission_prompt", "message": "Run command: rm a" }),
+            ),
+            ON,
+        );
+        let p = snap(&mut fresh, NOW, true).0[0].permission.clone().unwrap();
+        assert_eq!(
+            (p.tool.as_str(), p.detail.as_str()),
+            ("Tool", "Run command: rm a")
+        );
+        assert!(p.content.is_none());
         feed(
             &mut t,
             &ev(
@@ -9451,6 +9617,7 @@ mod tests {
         let s = &snap(&mut t, NOW, true).0[0];
         assert_eq!(s.phase, SessionPhase::Generating);
         assert!(s.timeline[0].failed);
+        assert!(s.permission.is_none());
 
         let mut k = Tracker::default();
         let cursor = |hook: &str, extra: Value| {

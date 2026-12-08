@@ -703,6 +703,7 @@
   "notchClaudeSessions.limitsSetting": "显示套餐额度",
   "windows.settings.sessions.limitsCaption": "Claude 或 Codex 额度将尽时显示在条带上，并告诉你因额度停止的会话何时继续。关闭 AI Agents 时，灵动岛仍会为此读取额度。",
   "windows.sessions.answerInAgent": "请在 %@ 中回应这个请求。",
+  "windows.sessions.onlyAgentAnswers": "只能在 %@ 中回应这个请求。",
   "windows.sessions.replyInAgent": "在 %@ 中回复",
   "windows.sessions.replyToAgent": "回复 %@…",
   "windows.settings.sessions.moreAgents": "更多代理",

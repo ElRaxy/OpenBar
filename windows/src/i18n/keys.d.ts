@@ -4122,6 +4122,7 @@ export type CatalogKey =
   | "windows.sessions.allowAll"
   | "windows.sessions.allowAllHelp"
   | "windows.sessions.answerInAgent"
+  | "windows.sessions.onlyAgentAnswers"
   | "windows.sessions.approvalWasNotAccepted"
   | "windows.sessions.attachedImages"
   | "windows.sessions.attachmentValue"

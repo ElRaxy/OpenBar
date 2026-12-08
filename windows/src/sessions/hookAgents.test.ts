@@ -36,7 +36,16 @@ import {
 import { MARK_SCALE, markOf } from "./glyphs";
 import { countItems, stripAgents } from "./SessionsStrip";
 import { S } from "./strings";
-import { HOOK_AGENTS, isHookAgent, PROVIDER_NAMES, PROVIDERS, SHORT_NAMES, workingOf, type Counts } from "./types";
+import {
+  HOOK_AGENTS,
+  isHookAgent,
+  NEVER_ANSWERED,
+  PROVIDER_NAMES,
+  PROVIDERS,
+  SHORT_NAMES,
+  workingOf,
+  type Counts,
+} from "./types";
 
 const counts = (working: number, others: Partial<Counts> = {}): Counts => ({
   working,
@@ -79,7 +88,12 @@ describe("Gemini CLI, Copilot CLI, OpenCode and Cursor in Sessions", () => {
   it("sends the person to the agent for what the island can't answer", () => {
     expect(HOOK_AGENTS.every(isHookAgent) && !isHookAgent("codex")).toBe(true);
     expect(S.answerIn("gemini")).toBe("Answer this one in Gemini CLI.");
+    expect(S.answerIn("copilot")).toBe("Answer this one in Copilot CLI.");
     expect(S.answerIn("codex")).toBe(S.answerInTerminal);
+    // An agent whose own releases take no answer from outside says so plainly (#417).
+    expect(S.answerIn("cursor")).toBe("Only Cursor can answer this.");
+    expect([...NEVER_ANSWERED].sort()).toEqual(["amp", "antigravity", "cursor", "devin", "pi", "trae", "vibe"]);
+    expect(NEVER_ANSWERED.every(isHookAgent)).toBe(true);
     expect(S.replyPlaceholderFor("copilot")).toBe("Reply to Copilot CLI…");
     expect(S.replyPlaceholderFor("codex")).toBe(S.replyPlaceholderCodex);
     expect(S.replyIn("cursor")).toBe("Reply in Cursor");
@@ -108,9 +122,9 @@ describe("Pi, Mistral Vibe and Devin CLI in Sessions (#220)", () => {
   });
 
   it("says where each one's requests and replies go", () => {
-    expect(S.answerIn("pi")).toBe("Answer this one in Pi.");
-    expect(S.answerIn("vibe")).toBe("Answer this one in Mistral Vibe.");
-    expect(S.answerIn("devin")).toBe("Answer this one in Devin CLI.");
+    expect(S.answerIn("pi")).toBe("Only Pi can answer this.");
+    expect(S.answerIn("vibe")).toBe("Only Mistral Vibe can answer this.");
+    expect(S.answerIn("devin")).toBe("Only Devin CLI can answer this.");
     expect(S.replyPlaceholderFor("vibe")).toBe("Reply to Mistral Vibe…");
   });
 });
@@ -129,7 +143,7 @@ describe("Google Antigravity in Sessions (#247)", () => {
   });
 
   it("sends its requests and replies to Antigravity", () => {
-    expect(S.answerIn("antigravity")).toBe("Answer this one in Google Antigravity.");
+    expect(S.answerIn("antigravity")).toBe("Only Google Antigravity can answer this.");
     expect(S.replyIn("antigravity")).toBe("Reply in Google Antigravity");
   });
 });
@@ -416,7 +430,7 @@ describe("Amp in Sessions (#312)", () => {
   });
 
   it("names Amp where an answer has to go there, and takes replies", () => {
-    expect(S.answerIn("amp")).toBe("Answer this one in Amp.");
+    expect(S.answerIn("amp")).toBe("Only Amp can answer this.");
     expect(S.replyPlaceholderFor("amp")).toBe("Reply to Amp…");
   });
 });
@@ -660,7 +674,7 @@ describe("Trae and TRAE CLI in Sessions (#317)", () => {
   });
 
   it("names Trae where an answer or a reply has to go there", () => {
-    expect(S.answerIn("trae")).toBe("Answer this one in Trae.");
+    expect(S.answerIn("trae")).toBe("Only Trae can answer this.");
     expect(S.answerIn("traecli")).toBe("Answer this one in Trae CLI.");
     expect(S.replyPlaceholderFor("traecli")).toBe("Reply to Trae CLI…");
   });

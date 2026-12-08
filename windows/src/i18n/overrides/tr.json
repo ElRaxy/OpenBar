@@ -703,6 +703,7 @@
   "notchClaudeSessions.limitsSetting": "Plan sınırlarını göster",
   "windows.settings.sessions.limitsCaption": "Bir Claude veya Codex sınırı yaklaştığında şeritte gösterir ve sınırda duran bir oturumun ne zaman devam edeceğini söyler. AI Agents kapalıyken ada bunun için sınırları okumaya devam eder.",
   "windows.sessions.answerInAgent": "Bunu %@ içinde yanıtla.",
+  "windows.sessions.onlyAgentAnswers": "Bunu yalnızca %@ yanıtlayabilir.",
   "windows.sessions.replyInAgent": "%@ içinde yanıtla",
   "windows.sessions.replyToAgent": "%@ için yanıt…",
   "windows.settings.sessions.moreAgents": "Diğer ajanlar",

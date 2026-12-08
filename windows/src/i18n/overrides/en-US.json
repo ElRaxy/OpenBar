@@ -704,6 +704,7 @@
   "notchClaudeSessions.limitsSetting": "Show plan limits",
   "windows.settings.sessions.limitsCaption": "Puts a Claude or Codex limit on the strip once it gets close, and says when a session stopped at its limit goes on. With AI Agents off, the island keeps reading the limits for this.",
   "windows.sessions.answerInAgent": "Answer this one in %@.",
+  "windows.sessions.onlyAgentAnswers": "Only %@ can answer this.",
   "windows.sessions.replyInAgent": "Reply in %@",
   "windows.sessions.replyToAgent": "Reply to %@…",
   "windows.settings.sessions.moreAgents": "More agents",

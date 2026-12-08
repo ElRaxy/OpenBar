@@ -103,6 +103,9 @@ enum AgentHookMessage {
         var waitID: String? = nil
         /// The rules a Qoder permission request suggests, which Always adds (#318).
         var suggestions: Any? = nil
+        /// The agent's version, where its hook names it (Copilot CLI's
+        /// `COPILOT_CLI_BINARY_VERSION`, #417).
+        var version: String? = nil
         let provider: ClaudeSessionProvider
         let pid: Int32
     }
@@ -165,8 +168,12 @@ enum AgentHookMessage {
         let hook = json["hook"] as? String ?? event["hook_event_name"] as? String ?? ""
         var decoded = Decoded(provider: provider, pid: pid)
         decoded.via = via
+        decoded.version = (json["version"] as? String).flatMap { $0.isEmpty || $0.count > 40 ? nil : $0 }
         switch provider {
-        case .gemini: decoded.events = gemini(hook, event, pid: pid, now: now, policy: policy)
+        case .gemini:
+            decoded.events = gemini(hook, event, pid: pid, now: now, policy: policy)
+            // Its log tells when a dialog was turned down, which no hook does (#417).
+            decoded.transcript = text(event, "transcript_path")
         case .copilot: decoded.events = copilot(hook, event, pid: pid, now: now, policy: policy)
         case .cursor: decoded.events = cursor(hook, event, pid: pid, now: now, policy: policy)
         case .opencode, .pi, .openclaw, .amp, .deepseek, .commandcode, .mimo, .ohmypi, .kilo:
@@ -207,8 +214,9 @@ enum AgentHookMessage {
 
     // MARK: Gemini CLI
 
-    /// Gemini CLI's hooks (docs/hooks/reference.md in its package): a
-    /// permission it asks for is only heard of, and answered in the terminal.
+    /// Gemini CLI's hooks (docs/hooks/reference.md in its package). Its
+    /// `Notification` comes as its permission dialog opens; the island
+    /// answers that dialog with its keys (AgentTerminalApprovals, #417).
     private static func gemini(_ hook: String, _ json: [String: Any], pid: Int32, now: Date,
                                policy: ClaudeContentPolicy) -> [AgentHookEvent] {
         guard let session = text(json, "session_id") else { return [] }
@@ -232,17 +240,24 @@ enum AgentHookMessage {
         case "AfterTool":
             let response = json["tool_response"] as? [String: Any]
             let failed = response.map { $0["error"] != nil && !($0["error"] is NSNull) } ?? false
-            return event(.toolFinished(id: nil, name: tool, inputKey: ClaudeToolSummary.inputKey(name: tool, input: input),
+            // The tool ran: its dialog, if any, was answered, here or in Gemini (#417).
+            return event(.permissionSettled(nil)) + event(.toolFinished(id: nil, name: tool, inputKey: ClaudeToolSummary.inputKey(name: tool, input: input),
                                        failed: failed, started: nil))
         case "Notification" where json["notification_type"] as? String == "ToolPermission":
             let details = json["details"] as? [String: Any] ?? [:]
             let asked = AgentHookTools.name(.gemini, (details["toolName"] as? String) ?? (details["type"] as? String) ?? "")
-            let detail = [details["command"], details["fileName"], details["filePath"], details["url"], json["message"]]
-                .compactMap { ($0 as? String).flatMap { $0.isEmpty ? nil : $0 } }.first ?? ""
+            // The command, file or address the dialog names is what the
+            // person allows, whole, so the card can allow it (#417); its
+            // message alone is only a summary, which only Deny answers.
+            let subject = [details["command"], details["filePath"], details["fileName"], details["url"]]
+                .compactMap { ($0 as? String).flatMap { $0.isEmpty ? nil : $0 } }.first
+            let detail = subject ?? (json["message"] as? String) ?? ""
+            let content = PermissionContent(full: detail, complete: subject != nil, originalLength: detail.unicodeScalars.count)
             return event(.permission(ClaudePermission(
                 requestID: UUID().uuidString, tool: asked.isEmpty ? "Tool" : asked,
                 summary: ClaudeToolSummary.clip(detail.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""),
-                detail: detail, offersAlways: false, since: date, diffs: ClaudeFileDiffs.gemini(details))))
+                detail: content.preview, content: content, offersAlways: AgentTerminalApprovals.geminiOffersAlways(details),
+                since: date, diffs: ClaudeFileDiffs.gemini(details))))
         default: return []
         }
     }
@@ -250,7 +265,10 @@ enum AgentHookMessage {
     // MARK: Copilot CLI
 
     /// Copilot CLI's camelCase hooks (docs.github.com, CLI hooks reference).
-    /// It hears of a permission prompt through a notification only.
+    /// A permission is told in two steps, as Grok CLI's: the tool's
+    /// `preToolUse`, then a `permission_prompt` notification as its dialog
+    /// opens, which names no tool; the island answers that dialog with its
+    /// keys (AgentTerminalApprovals, #417).
     private static func copilot(_ hook: String, _ json: [String: Any], pid: Int32, now: Date,
                                 policy: ClaudeContentPolicy) -> [AgentHookEvent] {
         guard let session = text(json, "sessionId") ?? text(json, "session_id") else { return [] }
@@ -265,10 +283,13 @@ enum AgentHookMessage {
         case "sessionStart": return event(.started)
         case "sessionEnd": return event(.ended)
         case "userPromptSubmitted": return event(.prompt(policy.previews ? preview(json["prompt"]) : nil))
-        case "preToolUse": return event(.toolStarted(toolUse(tool, input: input, at: date, policy: policy)))
+        case "preToolUse":
+            return event(.toolStarted(toolUse(tool, input: input, at: date, policy: policy)))
+                + event(.mayAsk(grokAsk(tool, input: copilotArguments(input), cwd: cwd, at: date)))
         case "postToolUse", "postToolUseFailure":
             let result = (json["toolResult"] as? [String: Any])?["resultType"] as? String
-            return event(.toolFinished(id: nil, name: tool, inputKey: ClaudeToolSummary.inputKey(name: tool, input: input),
+            // The tool ran or failed: its dialog, if any, was answered, here or in Copilot (#417).
+            return event(.permissionSettled(nil)) + event(.toolFinished(id: nil, name: tool, inputKey: ClaudeToolSummary.inputKey(name: tool, input: input),
                                        failed: hook == "postToolUseFailure" || (result != nil && result != "success"),
                                        started: nil))
         case "agentStop": return event(.stopped(lastText: nil, failed: false))
@@ -277,16 +298,29 @@ enum AgentHookMessage {
         case "notification":
             switch json["notification_type"] as? String {
             case "permission_prompt":
+                // Filled in from the tool the session's last preToolUse named; its message where none did.
                 let message = [json["message"], json["title"]].compactMap { ($0 as? String).flatMap { $0.isEmpty ? nil : $0 } }
                     .first ?? ""
                 return event(.permission(ClaudePermission(
-                    requestID: UUID().uuidString, tool: "Tool", summary: ClaudeToolSummary.clip(message),
+                    requestID: UUID().uuidString, tool: "", summary: ClaudeToolSummary.clip(message),
                     detail: message, offersAlways: false, since: date)))
             case "elicitation_dialog": return event(.question)
             default: return []
             }
         default: return []
         }
+    }
+
+    /// Copilot's file tools under Claude Code's argument names, so a
+    /// request and its diff read as Claude Code's: `path`, `old_str`,
+    /// `new_str`, `file_text`.
+    static func copilotArguments(_ input: [String: Any]) -> [String: Any] {
+        var claude = input
+        for (theirs, ours) in [("path", "file_path"), ("old_str", "old_string"), ("new_str", "new_string"), ("file_text", "content")]
+        where claude[ours] == nil {
+            if let value = input[theirs] { claude[ours] = value }
+        }
+        return claude
     }
 
     // MARK: Cursor
