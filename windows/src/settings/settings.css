@@ -107,7 +107,8 @@ select {
 
 .st-app {
   display: grid;
-  grid-template-columns: 280px minmax(0, 1fr);
+  grid-template-columns: clamp(200px, 80vw - 408px, 280px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   height: 100%;
 }
 
@@ -218,16 +219,28 @@ select {
   color: var(--st-text-2);
 }
 
+.st-nav-label,
+.st-brand-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .st-main {
+  container: settings-content / inline-size;
   overflow-y: auto;
-  scrollbar-gutter: stable;
+  scrollbar-gutter: stable both-edges;
+}
+
+.st-main-content {
+  max-inline-size: 1360px;
+  margin-inline: auto;
+  padding-inline: clamp(16px, 4cqi, 40px);
 }
 
 /* MARK: Page */
 
 .st-page {
-  max-width: 1000px;
-  padding: 28px 40px 48px 24px;
+  padding-block: 28px 48px;
   animation: st-page-in 260ms var(--st-ease) both;
 }
 
@@ -300,6 +313,7 @@ select {
   flex-direction: column;
   gap: 2px;
   text-align: left;
+  overflow-wrap: anywhere;
 }
 
 .st-card-title {
@@ -315,9 +329,12 @@ select {
 }
 
 .st-card-control {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -803,9 +820,6 @@ select {
 /* MARK: Narrow windows */
 
 @media (max-width: 760px) {
-  :root {
-    --st-subrow-inset: 16px;
-  }
   .st-app {
     grid-template-columns: 64px minmax(0, 1fr);
   }
@@ -815,14 +829,21 @@ select {
     display: none;
   }
   .st-brand {
-    padding: 4px 6px 16px;
+    justify-content: center;
+    padding: 4px 0 16px;
   }
   .st-nav-item {
     justify-content: center;
     padding: 0;
   }
+}
+
+@container settings-content (max-width: 540px) {
+  .st-main-content {
+    --st-subrow-inset: 16px;
+  }
   .st-page {
-    padding: 20px 16px 40px;
+    padding-block: 20px 40px;
   }
   /* The control drops under its title instead of squeezing it. */
   .st-card,
@@ -931,7 +952,7 @@ select {
 }
 
 .st-banner {
-  margin: 16px 40px 0 24px;
+  margin-block-start: 16px;
   padding: 10px 14px;
   border-radius: var(--st-radius);
   background: rgba(196, 43, 28, 0.18);
@@ -1171,12 +1192,18 @@ select {
 }
 .st-island-position-footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   padding-top: 12px;
   font-size: 13px;
   color: var(--st-text-2);
+}
+
+.st-island-position-footer > span {
+  flex: 1 1 16rem;
+  overflow-wrap: anywhere;
 }
 
 /* MARK: Calendar selection (NotchCalendarSelection.swift) */
@@ -1916,7 +1943,7 @@ select {
 }
 
 /* Narrow: a row's buttons drop under its state and path, as cards' do. */
-@media (max-width: 760px) {
+@container settings-content (max-width: 540px) {
   .st-hook-row,
   .st-hook-confirm {
     flex-wrap: wrap;

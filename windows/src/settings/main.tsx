@@ -179,6 +179,7 @@ function App() {
               type="button"
               className="st-nav-item"
               aria-current={p.id === page ? "page" : undefined}
+              aria-label={p.label}
               title={p.label}
               onClick={() => pick(p.id)}
             >
@@ -192,14 +193,16 @@ function App() {
         ))}
       </nav>
       <main className="st-main">
-        {error ? (
-          <div className="st-banner" role="alert">
-            {T.saveFailed} {error}
-          </div>
-        ) : null}
-        <PageEnter key={current.id} direction={direction} axis="y">
-          <current.Page />
-        </PageEnter>
+        <div className="st-main-content">
+          {error ? (
+            <div className="st-banner" role="alert">
+              {T.saveFailed} {error}
+            </div>
+          ) : null}
+          <PageEnter key={current.id} direction={direction} axis="y">
+            <current.Page />
+          </PageEnter>
+        </div>
       </main>
     </div>
   );
