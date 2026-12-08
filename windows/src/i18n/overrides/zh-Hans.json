@@ -438,7 +438,6 @@
   "windows.settings.content.comingSoon": "这一部分正在进入 Windows。其选项随之出现。",
   "windows.settings.content.comingSoonLinux": "这一部分正在进入 Linux。其选项随之出现。",
   "windows.settings.content.showPlayingMusicCaption": "歌曲占据闭合岛屿，包括其封面和移动条。",
-  "windows.settings.content.showSectionTileLabels": "显示板块名称和快捷键",
   "windows.settings.content.lyricsOnlineCaption": "当歌词打开时，将歌曲标题、艺术家、专辑和时长发送到 lrclib.net。导入的歌词保存在此电脑上。",
   "windows.settings.content.hideTimerCountdownCaption": "运行中的计时器不会显示在闭合岛屿上。完成的计时器仍会显示。",
   "windows.settings.content.timerSoundCaption": "每 2 秒响一次提示音，最多 5 分钟，直到你关闭计时器。",

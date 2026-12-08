@@ -30,20 +30,9 @@ function reducedMotion() {
   return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 }
 
-function animateIn(el: HTMLElement, kind: ContentTransition, gallery: boolean) {
+function animateIn(el: HTMLElement, kind: ContentTransition) {
   if (reducedMotion() && kind !== "none") {
     el.animate([{ opacity: 0 }, { opacity: 0, offset: 0.25 }, { opacity: 1 }], { duration: 200 });
-    return;
-  }
-  if (gallery && kind === "reveal") {
-    el.animate(
-      [
-        { opacity: 0, transform: "translateY(4px)" },
-        { opacity: 0, offset: 0.25, transform: "translateY(4px)", easing: EASE_OUT },
-        { opacity: 1, transform: "translateY(0)" },
-      ],
-      { duration: 360 },
-    );
     return;
   }
   switch (kind) {
@@ -151,14 +140,14 @@ export function ContentStage(props: {
     if (!pending) return;
     pendingIn.current = null;
     const entering = refs.current.get(pending.id);
-    if (entering) animateIn(entering, pending.kind, contentKey === "expanded:sections");
+    if (entering) animateIn(entering, pending.kind);
     for (const layer of layers) {
       if (!layer.leaving) continue;
       const el = refs.current.get(layer.id);
       const wait = el ? animateOut(el, pending.kind) : 0;
       setTimeout(() => setLayers((current) => current.filter((l) => l.id !== layer.id)), wait);
     }
-  }, [contentKey, layers]);
+  }, [layers]);
 
   return (
     <>
