@@ -105,14 +105,21 @@ enum TerminalApprovalTests {
         let idle = [" >   Type your message or @path/to/file", " workspace (/directory)"]
         let copilotScreen = ["│ Do you want to run this command?", "│ ❯ 1. Yes",
                              "│   2. Yes, and don't ask again for `rm` in this directory", "│   3. No, and tell Copilot what to do differently (Esc to stop)"]
-        suite.expect(A.dialogShows(.gemini, always: true, lines: geminiScreen) && A.dialogShows(.gemini, always: false, lines: editorScreen)
-                     && !A.dialogShows(.gemini, always: true, lines: editorScreen) && !A.dialogShows(.gemini, always: false, lines: idle),
+        let copilotIdle = ["❯", " ← open sidebar · Interactive · Manual Approval · / commands · ? help"]
+        suite.expect(A.dialogShows(.gemini, always: true, lines: geminiScreen) == true
+                     && A.dialogShows(.gemini, always: false, lines: editorScreen) == true
+                     && A.dialogShows(.gemini, always: true, lines: editorScreen) == false
+                     && A.dialogShows(.gemini, always: false, lines: idle) == false,
                      "Gemini's dialog must still be up, with its second choice allowing again for Always")
-        suite.expect(A.dialogShows(.copilot, always: true, lines: copilotScreen)
-                     && !A.dialogShows(.copilot, always: true, lines: ["│ ❯ 1. Yes", "│   2. No (Esc)"])
-                     && !A.dialogShows(.copilot, always: false, lines: idle) && !A.dialogShows(.claude, always: false, lines: copilotScreen),
+        suite.expect(A.dialogShows(.copilot, always: true, lines: copilotScreen) == true
+                     && A.dialogShows(.copilot, always: true, lines: ["│ ❯ 1. Yes", "│   2. No (Esc)"]) == false
+                     && A.dialogShows(.copilot, always: false, lines: copilotIdle) == false
+                     && A.dialogShows(.claude, always: false, lines: copilotScreen) == false,
                      "so must Copilot's")
-        suite.expect(!A.dialogShows(.gemini, always: false, lines: geminiScreen + Array(repeating: "output", count: 40)),
+        suite.expect(A.dialogShows(.copilot, always: false, lines: ["C:\\vors\\work>", ""]) == nil
+                     && A.dialogShows(.gemini, always: false, lines: []) == nil,
+                     "a screen showing nothing of the agent (a console's other buffer) leaves the check to its log")
+        suite.expect(A.dialogShows(.gemini, always: false, lines: geminiScreen + idle + Array(repeating: "output", count: 40)) != true,
                      "only the bottom of the screen counts: an old dialog scrolled up is none")
 
         // Its version, from the package its script belongs to, links followed.

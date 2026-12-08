@@ -3031,7 +3031,7 @@ impl Service {
                     let shown = super::aider::reads_screen(&located.host)
                         .then(|| super::aider::screen(entry.pid as u32, &located))
                         .flatten()
-                        .map(|lines| {
+                        .and_then(|lines| {
                             super::terminal_approvals::dialog_shows(entry.provider, always, &lines)
                         });
                     let pressed = hosts::process::is_running(entry.pid as u32)

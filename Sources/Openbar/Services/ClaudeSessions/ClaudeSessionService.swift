@@ -904,7 +904,7 @@ final class ClaudeSessionService: ObservableObject {
                 actions.async { [self] in
                     // Where its screen can be read, the dialog must still be up, with Always where pressed.
                     let shown = AgentAider.readsScreen(session.host)
-                        ? AgentAider.screen(session.host, pid: session.pid).map {
+                        ? AgentAider.screen(session.host, pid: session.pid).flatMap {
                             AgentTerminalApprovals.dialogShows(provider, always: always, lines: $0)
                         } : nil
                     guard AgentHookSessions.isAlive(pid), shown != false,

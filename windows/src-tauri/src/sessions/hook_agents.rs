@@ -846,13 +846,21 @@ fn copilot(
             // What its dialog would ask, kept until its notification says it asks (#417).
             let mut events = event(Kind::ToolStarted(tool_use(&tool, &input, date, policy)));
             let claude = super::terminal_approvals::copilot_arguments(&input);
-            events.extend(event(Kind::MayAsk(grok_ask(
-                &tool,
+            // Its PowerShell reads as a shell command, as Bash does.
+            let shell = tool == "PowerShell";
+            let mut asked = grok_ask(
+                if shell { "Bash" } else { &tool },
                 &claude,
                 cwd.as_deref(),
                 false,
                 date,
-            ))));
+            );
+            if shell {
+                asked.tool = tool.clone();
+            }
+            // The key its tool's own run is matched by.
+            asked.input_key = Some(tool_summary::input_key(&tool, &input));
+            events.extend(event(Kind::MayAsk(asked)));
             events
         }
         "postToolUse" | "postToolUseFailure" => {
@@ -5899,7 +5907,16 @@ pub mod installer {
         let arguments = arguments_via(provider, event, app, via);
         if cfg!(windows) {
             let path = exe.to_string_lossy().replace('\\', "/");
-            format!("& \"{path}\" {arguments}")
+            // PowerShell doesn't wait for a windowed program whose output
+            // isn't piped: Gemini CLI's shell then quits at once, and the
+            // island, finding no agent above the hook, drops the session.
+            // Piping it makes PowerShell wait (#417).
+            let waits = if provider == Provider::Gemini {
+                " | Write-Output"
+            } else {
+                ""
+            };
+            format!("& \"{path}\" {arguments}{waits}")
         } else {
             let path = exe.to_string_lossy().replace('\'', "'\\''");
             format!("'{path}' {arguments}")
@@ -9791,6 +9808,8 @@ mod tests {
             assert!(command.starts_with(
                 "& \"C:/Program Files/Openbar/Openbar.exe\" --hook --agent gemini --event BeforeTool"
             ));
+            // PowerShell waits for the hook only when its output is piped (#417).
+            assert!(command.ends_with(" | Write-Output"));
         } else {
             assert!(command.starts_with(
                 "'C:\\Program Files\\Openbar\\Openbar.exe' --hook --agent gemini --event BeforeTool"

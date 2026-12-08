@@ -114,7 +114,10 @@ pub fn keys(decision: &Decision, asked: &Permission) -> Option<Vec<Key>> {
 /// again: a dialog answered meanwhile, in the terminal, never gets keys meant
 /// for it (Escape would cancel Gemini's running turn, a digit would land in
 /// its prompt).
-pub fn dialog_shows(provider: Provider, always: bool, lines: &[String]) -> bool {
+/// None when the text read shows nothing of the agent at all, as a console's
+/// main buffer while a full-screen program draws on another (Copilot CLI on
+/// Windows): then the session's log is the check.
+pub fn dialog_shows(provider: Provider, always: bool, lines: &[String]) -> Option<bool> {
     let bottom: Vec<&str> = lines
         .iter()
         .map(|l| l.trim())
@@ -122,11 +125,31 @@ pub fn dialog_shows(provider: Provider, always: bool, lines: &[String]) -> bool 
         .collect();
     let bottom = &bottom[bottom.len().saturating_sub(30)..];
     let has = |choice: &str| bottom.iter().any(|l| l.contains(choice));
-    match provider {
-        Provider::Gemini => has("1. Allow once") && (!always || has("2. Allow")),
-        Provider::Copilot => has("1. Yes") && (!always || has("2. Yes, and")),
-        _ => false,
-    }
+    let (shown, marks): (bool, &[&str]) = match provider {
+        Provider::Gemini => (
+            has("1. Allow once") && (!always || has("2. Allow")),
+            &[
+                "1. Allow once",
+                "Type your message",
+                "workspace (/directory)",
+                "? for shortcuts",
+                "esc to cancel",
+            ],
+        ),
+        Provider::Copilot => (
+            has("1. Yes") && (!always || has("2. Yes, and")),
+            &[
+                "1. Yes",
+                "Do you want",
+                "esc to cancel",
+                "/ commands",
+                "ctrl+e",
+                "Copilot",
+            ],
+        ),
+        _ => return Some(false),
+    };
+    (shown || marks.iter().any(|m| has(m))).then_some(shown)
 }
 
 /// Whether Gemini's dialog for these details has "Allow for this session"
@@ -330,14 +353,42 @@ pub fn gemini_version(arguments: &[String]) -> Option<String> {
 /// The installed `gemini`'s version: npm's `gemini.cmd` on Windows sits
 /// beside the package's `node_modules`; elsewhere the command links into it.
 pub fn installed_gemini_version(command: &Path) -> Option<String> {
-    let beside = command
-        .parent()?
+    let dir = command.parent()?;
+    let beside = dir
         .join("node_modules")
         .join("@google")
         .join("gemini-cli")
         .join("package.json");
     package_name_version(&beside, GEMINI_PACKAGE)
+        .or_else(|| shim_target(command).and_then(|t| package_version_above(&t, GEMINI_PACKAGE)))
         .or_else(|| package_version_above(command, GEMINI_PACKAGE))
+}
+
+/// The script an npm shim (`gemini.cmd`, `gemini.ps1`, or the shell one in
+/// `node_modules/.bin`) runs: the path it names under `@google/gemini-cli`,
+/// relative to the shim's own folder (`%dp0%`, `$basedir`).
+pub fn shim_target(shim: &Path) -> Option<PathBuf> {
+    let meta = std::fs::metadata(shim).ok()?;
+    if !meta.is_file() || meta.len() > 64 * 1024 {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&std::fs::read(shim).ok()?).into_owned();
+    let normalized = text.replace('\\', "/");
+    let marker = "@google/gemini-cli/";
+    let at = normalized.find(marker)?;
+    let start = normalized[..at]
+        .rfind(['"', '\'', ' ', '='])
+        .map_or(0, |i| i + 1);
+    let end = normalized[at..]
+        .find(['"', '\'', ' ', '\n', '\r'])
+        .map_or(normalized.len(), |i| at + i);
+    let raw = &normalized[start..end];
+    let dir = shim.parent()?.to_string_lossy().replace('\\', "/");
+    let path = ["%dp0%", "%~dp0", "$basedir", "${basedir}", "$PSScriptRoot"]
+        .iter()
+        .fold(raw.to_owned(), |path, token| path.replace(token, &dir));
+    let path = PathBuf::from(path.replace("//", "/"));
+    path.is_absolute().then_some(path)
 }
 
 /// The version in the nearest package.json named `name` above `path`,
@@ -628,20 +679,28 @@ mod tests {
             "│   2. Yes, and don't ask again for `rm` in this directory",
             "│   3. No, and tell Copilot what to do differently (Esc to stop)",
         ]);
-        assert!(dialog_shows(Provider::Gemini, true, &gemini));
-        assert!(dialog_shows(Provider::Gemini, false, &editor));
-        assert!(!dialog_shows(Provider::Gemini, true, &editor));
-        assert!(!dialog_shows(Provider::Gemini, false, &idle));
-        assert!(dialog_shows(Provider::Copilot, true, &copilot));
-        assert!(!dialog_shows(
-            Provider::Copilot,
-            true,
-            &lines(&["│ ❯ 1. Yes", "│   2. No (Esc)"])
-        ));
-        assert!(!dialog_shows(Provider::Claude, false, &copilot));
+        assert_eq!(dialog_shows(Provider::Gemini, true, &gemini), Some(true));
+        assert_eq!(dialog_shows(Provider::Gemini, false, &editor), Some(true));
+        assert_eq!(dialog_shows(Provider::Gemini, true, &editor), Some(false));
+        assert_eq!(dialog_shows(Provider::Gemini, false, &idle), Some(false));
+        assert_eq!(dialog_shows(Provider::Copilot, true, &copilot), Some(true));
+        // A console's other buffer shows nothing of the agent: its log is the check.
+        assert_eq!(
+            dialog_shows(Provider::Copilot, false, &lines(&["C:\\\\vors>"])),
+            None
+        );
+        assert_eq!(
+            dialog_shows(
+                Provider::Copilot,
+                true,
+                &lines(&["│ ❯ 1. Yes", "│   2. No (Esc)"])
+            ),
+            Some(false)
+        );
+        assert_eq!(dialog_shows(Provider::Claude, false, &copilot), Some(false));
         let mut scrolled = gemini.clone();
         scrolled.extend(std::iter::repeat_n("output".to_string(), 40));
-        assert!(!dialog_shows(Provider::Gemini, false, &scrolled));
+        assert_ne!(dialog_shows(Provider::Gemini, false, &scrolled), Some(true));
     }
 
     #[test]
@@ -769,6 +828,23 @@ mod tests {
         let shim = dir.join("npm").join("gemini.cmd");
         std::fs::write(&shim, "@echo off").unwrap();
         assert_eq!(installed_gemini_version(&shim), Some("0.72.1".into()));
+        // A shim in node_modules/.bin (npm --prefix) names the script beside it.
+        let bin = dir.join("npm").join("node_modules").join(".bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let local = bin.join("gemini.cmd");
+        std::fs::write(
+            &local,
+            "@ECHO off\r\nCALL :find_dp0\r\nendLocal & \"%_prog%\"  \"%dp0%\\..\\@google\\gemini-cli\\bundle\\gemini.js\" %*\r\n",
+        )
+        .unwrap();
+        assert_eq!(installed_gemini_version(&local), Some("0.72.1".into()));
+        let sh = bin.join("gemini-sh");
+        std::fs::write(
+            &sh,
+            "#!/bin/sh\nexec node  \"$basedir/../@google/gemini-cli/bundle/gemini.js\" \"$@\"\n",
+        )
+        .unwrap();
+        assert_eq!(installed_gemini_version(&sh), Some("0.72.1".into()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

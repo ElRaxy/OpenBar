@@ -285,8 +285,16 @@ enum AgentHookMessage {
         case "sessionEnd": return event(.ended)
         case "userPromptSubmitted": return event(.prompt(policy.previews ? preview(json["prompt"]) : nil))
         case "preToolUse":
-            return event(.toolStarted(toolUse(tool, input: input, at: date, policy: policy)))
-                + event(.mayAsk(grokAsk(tool, input: copilotArguments(input), cwd: cwd, at: date)))
+            // Its PowerShell (on Windows) reads as a shell command, as Bash does.
+            var asked = grokAsk(tool == "PowerShell" ? "Bash" : tool, input: copilotArguments(input), cwd: cwd, at: date)
+            if tool == "PowerShell" {
+                asked = ClaudePermission(requestID: asked.requestID, tool: tool, summary: asked.summary, detail: asked.detail,
+                                         content: asked.content, offersAlways: false, since: asked.since)
+                    .renewing(from: asked)
+            }
+            // The key its tool's own run is matched by.
+            asked.inputKey = ClaudeToolSummary.inputKey(name: tool, input: input)
+            return event(.toolStarted(toolUse(tool, input: input, at: date, policy: policy))) + event(.mayAsk(asked))
         case "postToolUse", "postToolUseFailure":
             let result = (json["toolResult"] as? [String: Any])?["resultType"] as? String
             // The tool ran or failed: its dialog, if any, was answered, here or in Copilot (#417).
