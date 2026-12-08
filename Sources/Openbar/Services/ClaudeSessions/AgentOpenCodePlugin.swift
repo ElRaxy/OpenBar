@@ -11,60 +11,86 @@ import Foundation
 /// When the island is not running it connects to nothing and tries again a
 /// few seconds later. Subagents' sessions are left out, as their parent's
 /// tools tell of them.
+///
+/// One file serves OpenCode 1 and OpenCode 2 (#424): OpenCode 2 runs the
+/// default export's `setup`, OpenCode 1 its `server` or the named export.
+/// OpenCode 2's half names its release in each envelope, as its sessions
+/// live in a background server whose pid says nothing of where they show.
 enum AgentOpenCodePlugin {
+    /// What the island keeps as an OpenCode 2 session's client: a session of
+    /// its background server, which outlives it.
+    static let serverClient = "server"
+
+    /// Whether an envelope's release is OpenCode 2's or later.
+    static func servedBy(_ version: String?) -> Bool {
+        guard var version, !version.isEmpty else { return false }
+        if version.hasPrefix("v") { version.removeFirst() }
+        return version.split(separator: ".").first.flatMap { Int($0) }.map { $0 >= 2 } ?? false
+    }
+
     static let source = #"""
 // Openbar Dynamic Island: shows OpenCode's sessions in the island's Sessions list.
 // Installed and removed from the island's settings. __OPENBAR_MARKER__
 import { connect } from "node:net";
 import { createHash } from "node:crypto";
+import { isAbsolute, join } from "node:path";
 
 const SOCKET = "__OPENBAR_SOCKET__";
 const LIMIT = 4000;
 // A file change's patch, shown as a diff on the permission card.
 const PATCH_LIMIT = 200000;
+// What OpenCode 2's copies of this plugin share, one set per island they talk to (#424).
+const SHARED = Symbol.for("openbar.island.opencode2 " + SOCKET);
+const LISTEN = Symbol("listen");
+const DECISIONS = new Set(["once", "always", "reject"]);
+// OpenCode 2's events that tell of a session at work.
+const ACTIVITY =
+  /^(session\.(created|inbox\.enqueued|execution\.\w+|step\.\w+|tool\.[\w.]+|text\.ended)|permission\.asked|form\.created)$/;
 
-export const OpenbarIsland = async ({ client, directory }) => {
+const clip = (text) => (typeof text === "string" ? text.slice(0, LIMIT) : undefined);
+const clipPatch = (text) => (typeof text === "string" ? text.slice(0, PATCH_LIMIT) : undefined);
+const scalarCount = (text) => {
+  let count = 0;
+  for (const _ of text) count++;
+  return count;
+};
+const scalarPrefix = (text, limit = 8000) => {
+  let out = "",
+    count = 0;
+  for (const c of text) {
+    if (count++ === limit) break;
+    out += c;
+  }
+  return out;
+};
+const patternPreview = (values) => {
+  let out = "",
+    count = 0;
+  outer: for (let i = 0; i < values.length; i++) {
+    if (i) {
+      if (count++ === 8000) break;
+      out += "\n";
+    }
+    if (typeof values[i] !== "string") continue;
+    for (const c of values[i]) {
+      if (count++ === 8000) break outer;
+      out += c;
+    }
+  }
+  return out;
+};
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// The island's side of one OpenCode process: what it was told, and what waits on its answers.
+// `prompt` sends a reply the person typed to a session; `hand` gives OpenCode a permission's answer.
+function link({ directory, version, prompt, hand }) {
   const pid = process.pid;
-  const children = new Set();
-  const roles = new Map();
   const sent = new Map();
   const waiting = new Map();
   const permissionVersions = new Map();
   // What the island was told of each session, told again after it restarts.
   const known = new Map();
-  const clip = (text) => (typeof text === "string" ? text.slice(0, LIMIT) : undefined);
-  const clipPatch = (text) => (typeof text === "string" ? text.slice(0, PATCH_LIMIT) : undefined);
-  const scalarCount = (text) => {
-    let count = 0;
-    for (const _ of text) count++;
-    return count;
-  };
-  const scalarPrefix = (text, limit = 8000) => {
-    let out = "",
-      count = 0;
-    for (const c of text) {
-      if (count++ === limit) break;
-      out += c;
-    }
-    return out;
-  };
-  const patternPreview = (values) => {
-    let out = "",
-      count = 0;
-    outer: for (let i = 0; i < values.length; i++) {
-      if (i) {
-        if (count++ === 8000) break;
-        out += "\n";
-      }
-      if (typeof values[i] !== "string") continue;
-      for (const c of values[i]) {
-        if (count++ === 8000) break outer;
-        out += c;
-      }
-    }
-    return out;
-  };
-  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  let stopped = false;
 
   // One event on its own connection. One that waits gets the island's answer back.
   const send = (event, wait, key) =>
@@ -78,6 +104,7 @@ export const OpenbarIsland = async ({ client, directory }) => {
         resolve(value);
       };
       let socket;
+      if (stopped) return finish(null);
       try {
         socket = connect(SOCKET);
       } catch {
@@ -86,7 +113,13 @@ export const OpenbarIsland = async ({ client, directory }) => {
       if (key) waiting.set(key, socket);
       socket.on("error", () => finish(null));
       socket.on("connect", () => {
-        const data = JSON.stringify({ openbar: "opencode", pid, event: { directory, at: Date.now(), ...event } });
+        const data = JSON.stringify({
+          openbar: "opencode",
+          pid,
+          // OpenCode 2's release: its sessions live in a background server, and this pid is the server's.
+          ...(version ? { version } : {}),
+          event: { directory, at: Date.now(), ...event },
+        });
         // A Windows pipe closes as a whole on end(), so one that waits for an answer only writes.
         if (wait) socket.write(data);
         else socket.end(data);
@@ -104,6 +137,14 @@ export const OpenbarIsland = async ({ client, directory }) => {
       if (!wait) socket.setTimeout(3000, () => socket.destroy());
     });
 
+  // One connection after another, so the island hears them in the order they
+  // happened (a turn's start before its end), each stamped when it happened.
+  let line = Promise.resolve();
+  const queue = (event) => {
+    const stamped = { at: Date.now(), ...event };
+    line = line.then(() => send(stamped, false));
+  };
+
   // Sends what changed only: OpenCode repeats a part with every streamed word.
   const post = (event, dedupe) => {
     if (dedupe) {
@@ -112,14 +153,14 @@ export const OpenbarIsland = async ({ client, directory }) => {
       sent.set(dedupe, value);
       if (sent.size > 2000) sent.clear();
     }
-    void send(event, false);
+    queue(event);
   };
 
   const announce = () => {
     for (const [session, state] of known) {
-      void send({ kind: "created", session, directory: state.directory }, false);
-      if (state.status) void send({ kind: "status", session, status: state.status }, false);
-      if (state.title) void send({ kind: "title", session, title: state.title }, false);
+      queue({ kind: "created", session, directory: state.directory });
+      if (state.status) queue({ kind: "status", session, status: state.status });
+      if (state.title) queue({ kind: "title", session, title: state.title });
     }
   };
 
@@ -127,24 +168,21 @@ export const OpenbarIsland = async ({ client, directory }) => {
   // Each time the island is reached anew, as after it restarts, it hears of them again.
   const listen = async () => {
     let fresh = true;
-    for (;;) {
+    while (!stopped) {
       if (fresh) announce();
-      const answer = await send({ kind: "listen" }, true);
+      const answer = await send({ kind: "listen" }, true, LISTEN);
+      if (stopped) return;
       fresh = !answer;
-      const prompt = answer && answer.prompt;
-      if (prompt && prompt.session && prompt.text) {
+      const typed = answer && answer.prompt;
+      if (typed && typed.session && typed.text) {
         try {
-          await client.session.promptAsync({
-            path: { id: prompt.session },
-            body: { parts: [{ type: "text", text: prompt.text }] },
-          });
+          await prompt(typed.session, typed.text);
         } catch {}
         continue;
       }
       await sleep(answer ? 1000 : 5000);
     }
   };
-  void listen();
 
   const ask = async (p, version) => {
     const budget = 1048576;
@@ -225,12 +263,88 @@ export const OpenbarIsland = async ({ client, directory }) => {
     );
     if (permissionVersions.get(p.id)?.version !== version || !answer || !answer.reply) return;
     try {
-      await client.postSessionIdPermissionsPermissionId({
-        path: { id: p.sessionID, permissionID: p.id },
-        body: { response: answer.reply },
-      });
+      await hand(p, answer.reply);
     } catch {}
   };
+
+  // A permission request, asked again when OpenCode changes it.
+  const permission = (p, session) => {
+    if (!p.id) return;
+    let fingerprint;
+    try {
+      fingerprint = createHash("sha256")
+        .update(
+          JSON.stringify({
+            session,
+            permission: p.permission ?? p.type,
+            metadata: p.metadata,
+            patterns: p.patterns,
+            pattern: p.pattern,
+            always: p.always,
+          }),
+        )
+        .digest("hex");
+    } catch {
+      permissionVersions.delete(p.id);
+      waiting.get(p.id)?.destroy();
+      return;
+    }
+    if (permissionVersions.get(p.id)?.fingerprint === fingerprint && waiting.has(p.id)) return;
+    const version = Symbol();
+    permissionVersions.set(p.id, { fingerprint, version, session });
+    waiting.get(p.id)?.destroy();
+    void ask(p, version);
+  };
+
+  // Answered, in OpenCode or from the island: the island's card goes.
+  const replied = (id, session) => {
+    permissionVersions.delete(id);
+    const socket = waiting.get(id);
+    if (socket) socket.destroy();
+    post({ kind: "permissionReplied", session, id });
+  };
+
+  const deleted = (session) => {
+    for (const [id, pending] of permissionVersions) {
+      if (pending.session !== session) continue;
+      permissionVersions.delete(id);
+      waiting.get(id)?.destroy();
+    }
+    // A session that comes back is told of from scratch.
+    for (const key of ["status:", "title:", "model:"]) sent.delete(key + session);
+    post({ kind: "deleted", session });
+  };
+
+  // OpenCode let go of the plugin: nothing waits on the island any more.
+  const stop = () => {
+    stopped = true;
+    permissionVersions.clear();
+    for (const socket of [...waiting.values()]) socket.destroy();
+    waiting.clear();
+  };
+
+  return { known, post, listen, permission, replied, deleted, stop };
+}
+
+// OpenCode 1: one plugin per OpenCode process, told of each event by its `event` hook.
+const OpenbarIsland = async ({ client, directory }) => {
+  const children = new Set();
+  const roles = new Map();
+  const island = link({
+    directory,
+    prompt: (session, text) =>
+      client.session.promptAsync({
+        path: { id: session },
+        body: { parts: [{ type: "text", text }] },
+      }),
+    hand: (p, reply) =>
+      client.postSessionIdPermissionsPermissionId({
+        path: { id: p.sessionID, permissionID: p.id },
+        body: { response: reply },
+      }),
+  });
+  const { known, post } = island;
+  void island.listen();
 
   return {
     event: async ({ event }) => {
@@ -253,12 +367,7 @@ export const OpenbarIsland = async ({ client, directory }) => {
         case "session.created":
           return post({ kind: "created", session, directory: info.directory ?? directory });
         case "session.deleted":
-          for (const [id, pending] of permissionVersions) {
-            if (pending.session !== session) continue;
-            permissionVersions.delete(id);
-            waiting.get(id)?.destroy();
-          }
-          return post({ kind: "deleted", session });
+          return island.deleted(session);
         case "session.status":
           return post({ kind: "status", session, status: p.status && p.status.type }, "status:" + session);
         case "session.idle":
@@ -302,41 +411,10 @@ export const OpenbarIsland = async ({ client, directory }) => {
           return;
         }
         case "permission.asked":
-        case "permission.updated": {
-          if (!p.id) return;
-          let fingerprint;
-          try {
-            fingerprint = createHash("sha256")
-              .update(
-                JSON.stringify({
-                  session,
-                  permission: p.permission ?? p.type,
-                  metadata: p.metadata,
-                  patterns: p.patterns,
-                  pattern: p.pattern,
-                  always: p.always,
-                }),
-              )
-              .digest("hex");
-          } catch {
-            permissionVersions.delete(p.id);
-            waiting.get(p.id)?.destroy();
-            return;
-          }
-          if (permissionVersions.get(p.id)?.fingerprint === fingerprint && waiting.has(p.id)) return;
-          const version = Symbol();
-          permissionVersions.set(p.id, { fingerprint, version, session });
-          waiting.get(p.id)?.destroy();
-          void ask(p, version);
-          return;
-        }
-        case "permission.replied": {
-          const id = p.requestID ?? p.permissionID ?? p.id;
-          permissionVersions.delete(id);
-          const socket = waiting.get(id);
-          if (socket) socket.destroy();
-          return post({ kind: "permissionReplied", session, id });
-        }
+        case "permission.updated":
+          return island.permission(p, session);
+        case "permission.replied":
+          return island.replied(p.requestID ?? p.permissionID ?? p.id, session);
         case "question.asked":
           return post({ kind: "question", session });
         case "question.replied":
@@ -347,6 +425,247 @@ export const OpenbarIsland = async ({ client, directory }) => {
   };
 };
 
+// OpenCode 2 (#424) starts one copy of the plugin per project folder, all inside its
+// background server, and each copy hears every folder's events. The copies share one
+// link to the island: one of them reads the events for all, and a permission is
+// answered through the copy of its session's folder, the only one OpenCode lets answer it.
+async function setup(ctx) {
+  // OpenCode 1 calls this too (from 1.18.29), without events: its `server` half runs there.
+  if (!ctx || !ctx.event || typeof ctx.event.subscribe !== "function" || !ctx.location) return;
+  const shared = (globalThis[SHARED] ??= { copies: [], island: null, reader: null, seen: null });
+  shared.copies.push(ctx);
+  if (!shared.island) begin(shared, ctx);
+  if (!shared.reader) read(shared, ctx);
+  return () => {
+    const at = shared.copies.indexOf(ctx);
+    if (at >= 0) shared.copies.splice(at, 1);
+    if (shared.reader && shared.reader.ctx === ctx) {
+      shared.reader.abort.abort();
+      shared.reader = null;
+      if (shared.copies.length) read(shared, shared.copies[0]);
+    }
+    if (!shared.copies.length && shared.island) {
+      shared.island.stop();
+      shared.island = null;
+    }
+  };
+}
+
+function begin(shared, ctx) {
+  // The release, which tells the island the sessions live in OpenCode 2's server. Beta and
+  // dev builds name none it can read as 2 or later ("0.0.0-beta-19507"): they say 2.
+  const named = typeof ctx.app?.version === "string" ? ctx.app.version : "";
+  const version = Number.parseInt(named.replace(/^v/, ""), 10) >= 2 ? named : "2";
+  shared.seen = { children: new Set(), gone: new Set(), tools: new Map() };
+  shared.island = link({
+    version,
+    prompt: (session, text) => shared.copies[0]?.session.prompt({ sessionID: session, text }),
+    hand: async (p, reply) => {
+      if (!DECISIONS.has(reply)) return;
+      const own = shared.copies.filter((c) => c.location.directory === p.directory);
+      for (const copy of [...own, ...shared.copies.filter((c) => !own.includes(c))]) {
+        try {
+          // "Not found" once the request was answered in OpenCode: the first answer wins.
+          await copy.permission.reply({ sessionID: p.sessionID, requestID: p.id, decision: reply });
+          return;
+        } catch {}
+      }
+    },
+  });
+  void shared.island.listen();
+}
+
+function read(shared, ctx) {
+  const abort = new AbortController();
+  const reader = { ctx, abort };
+  shared.reader = reader;
+  void (async () => {
+    while (shared.reader === reader && !abort.signal.aborted) {
+      try {
+        for await (const event of ctx.event.subscribe({ signal: abort.signal })) {
+          if (shared.reader !== reader || !shared.island) return;
+          try {
+            heard(shared, event);
+          } catch {}
+        }
+      } catch {}
+      if (abort.signal.aborted || shared.reader !== reader) return;
+      await sleep(1000);
+    }
+  })();
+}
+
+// One OpenCode 2 event, told to the island in the words of OpenCode 1's half.
+function heard(shared, event) {
+  const { island, seen } = shared;
+  const type = event && event.type;
+  const d = (event && event.data) || {};
+  if (typeof type !== "string") return;
+  const session = type === "form.created" ? d.form && d.form.sessionID : d.sessionID;
+  if (typeof session !== "string" || !session) return;
+  // Subagents' sessions are left out, as their parent's tools tell of them.
+  if (type === "session.created" && d.parentID) seen.children.add(session);
+  if (seen.children.has(session)) return;
+  const { known, post } = island;
+  if (type === "session.deleted" || type === "session.archived") {
+    known.delete(session);
+    // What OpenCode settles for it afterwards (its requests turned down, its forms
+    // cancelled) mustn't bring the row back.
+    seen.gone.add(session);
+    if (seen.gone.size > 500) seen.gone.delete(seen.gone.values().next().value);
+    return island.deleted(session);
+  }
+  if (type === "session.unarchived") seen.gone.delete(session);
+  if (seen.gone.has(session)) return;
+  const place =
+    event.location && typeof event.location.directory === "string"
+      ? event.location.directory
+      : d.location && typeof d.location.directory === "string"
+        ? d.location.directory
+        : undefined;
+  let state = known.get(session);
+  if (!state) {
+    // A folder's first session starts before its copy of the plugin, so its
+    // `session.created` can go unheard: its work tells of it. Looking at an
+    // old session, or its usage being summed, isn't work.
+    if (!ACTIVITY.test(type)) return;
+    state = { directory: place };
+    known.set(session, state);
+    if (known.size > 200) known.delete(known.keys().next().value);
+    post({ kind: "created", session, directory: place });
+    // Some events name no folder: the session's own record does.
+    if (!place) void locate(shared, session, state);
+  } else if (!state.directory && place) state.directory = place;
+  const at = { session, directory: state.directory };
+  const title = (text) => {
+    if (typeof text !== "string" || !text || /^New session - /.test(text)) return;
+    state.title = clip(text);
+    post({ kind: "title", ...at, title: state.title }, "title:" + session);
+  };
+  switch (type) {
+    case "session.created":
+    case "session.renamed":
+      return title(d.title);
+    case "session.execution.started":
+      state.status = "busy";
+      // The island may have let the session go while it was quiet: its title comes again with each turn.
+      if (state.title) post({ kind: "title", ...at, title: state.title });
+      return post({ kind: "status", ...at, status: "busy" }, "status:" + session);
+    case "session.execution.succeeded":
+    case "session.execution.interrupted":
+      state.status = "idle";
+      return post({ kind: "status", ...at, status: "idle" }, "status:" + session);
+    case "session.execution.failed":
+      state.status = "idle";
+      post({ kind: "error", ...at });
+      return post({ kind: "status", ...at, status: "idle" }, "status:" + session);
+    case "session.inbox.enqueued": {
+      const item = d.item || {};
+      if (item.type === "user" && item.payload && typeof item.payload.text === "string")
+        post({ kind: "prompt", ...at, text: clip(item.payload.text) }, d.inboxID ? "inbox:" + d.inboxID : undefined);
+      return;
+    }
+    case "session.step.started":
+      if (d.model && typeof d.model.id === "string") {
+        state.model = d.model.id;
+        post({ kind: "model", ...at, model: d.model.id }, "model:" + session);
+      }
+      return;
+    case "session.step.ended":
+      if (typeof d.assistantMessageID === "string")
+        post(
+          { kind: "message", ...at, id: d.assistantMessageID, model: state.model, cost: d.cost, tokens: d.tokens },
+          "message:" + d.assistantMessageID,
+        );
+      return;
+    case "session.tool.input.started":
+      if (typeof d.id === "string") {
+        seen.tools.set(d.id, d.name);
+        if (seen.tools.size > 2000) seen.tools.clear();
+      }
+      return;
+    case "session.tool.called":
+      if (typeof d.id !== "string") return;
+      return post(
+        { kind: "tool", ...at, call: d.id, tool: seen.tools.get(d.id), status: "running", input: summarize(d.input) },
+        "tool:" + d.id + ":running",
+      );
+    case "session.tool.success":
+    case "session.tool.failed": {
+      if (typeof d.id !== "string") return;
+      const status = type === "session.tool.success" ? "completed" : "error";
+      const tool = seen.tools.get(d.id);
+      seen.tools.delete(d.id);
+      return post({ kind: "tool", ...at, call: d.id, tool, status }, "tool:" + d.id + ":" + status);
+    }
+    case "session.text.ended":
+      if (typeof d.text === "string" && d.text)
+        post({ kind: "reply", ...at, text: clip(d.text) }, "text:" + d.assistantMessageID + ":" + d.ordinal);
+      return;
+    case "permission.asked":
+      return island.permission(request(d, state.directory), session);
+    case "permission.replied":
+      return island.replied(d.requestID ?? d.id, session);
+    // The question tool's form, answered in OpenCode.
+    case "form.created":
+      return post({ kind: "question", ...at });
+    case "form.replied":
+    case "form.cancelled":
+      return post({ kind: "permissionReplied", ...at });
+  }
+}
+
+async function locate(shared, session, state) {
+  try {
+    const info = await shared.copies[0]?.session.get({ sessionID: session });
+    const directory = info && info.location && info.location.directory;
+    // Deleted, or told of anew, meanwhile: nothing to add.
+    if (typeof directory !== "string" || !directory || state.directory || shared.island?.known.get(session) !== state)
+      return;
+    state.directory = directory;
+    shared.island.post({ kind: "created", session, directory });
+  } catch {}
+}
+
+// An OpenCode 2 permission request in the shape OpenCode 1 gave it, which the island reads.
+function request(d, directory) {
+  let metadata = d.metadata;
+  if (metadata == null || (typeof metadata === "object" && !Array.isArray(metadata))) {
+    metadata = { ...(metadata ?? {}) };
+    if (d.action === "shell") {
+      // The shell's one resource is its whole command. More than one can't be
+      // shown as one command, so the island leaves the request to OpenCode.
+      if (Array.isArray(d.resources) && d.resources.length === 1 && typeof d.resources[0] === "string")
+        metadata.command = d.resources[0];
+      else delete metadata.command;
+    }
+    if (Array.isArray(metadata.files))
+      metadata.files = metadata.files.map((f) =>
+        f && typeof f === "object"
+          ? {
+              filePath: inside(f.filePath ?? f.file, directory),
+              type: f.type ?? (f.status === "added" ? "add" : f.status === "deleted" ? "delete" : "update"),
+              patch: f.patch,
+              movePath: f.movePath,
+            }
+          : f,
+      );
+  }
+  return {
+    sessionID: d.sessionID,
+    id: d.id,
+    permission: d.action,
+    patterns: d.resources,
+    metadata,
+    always: d.save,
+    directory,
+  };
+}
+
+function inside(path, directory) {
+  return typeof path === "string" && path && directory && !isAbsolute(path) ? join(directory, path) : path;
+}
+
 // What a tool works on, without the whole of what it was given.
 function summarize(input) {
   if (!input || typeof input !== "object") return undefined;
@@ -356,5 +675,12 @@ function summarize(input) {
   }
   return out;
 }
+
+// OpenCode 2 takes the default export's `setup`, OpenCode 1.18.29 and newer its `server`,
+// and older OpenCode 1 releases the named export; each leaves the others alone.
+// OpenCode 1.1 to 1.3.3 call every export: they run the named one, then fail on
+// the default object, which 1.1 and 1.2 can't get past (#424).
+export default { id: "openbar.island", server: OpenbarIsland, setup };
+export { OpenbarIsland };
 """#
 }

@@ -8,8 +8,8 @@ name: Agent compat
 #   2. install and load: the agent's latest release in a throwaway HOME,
 #      Openbar's installer (`openbar --agent-compat install`) puts its hooks or
 #      plugin in, and the agent must still take them;
-#   3. one real turn: Claude Code and Codex run a prompt against a local
-#      stand-in model (no key, no cost) and the stand-in island must hear the
+#   3. one real turn: Claude Code, Codex and OpenCode 2 (through its background
+#      server) run a prompt against a local stand-in model (no key, no cost) and the stand-in island must hear the
 #      events in order, Allow must run the command and Deny must stop it.
 # What it finds goes to one `agent-compat` issue per agent. Never on pull
 # requests: the scripts' own tests run in PR checks' workflow lint.

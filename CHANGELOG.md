@@ -10,6 +10,10 @@ All notable changes to this project are documented here. The format follows
 
 - The Hooks page in Settings names OpenCode's card OpenCode 2 when the `opencode` command is OpenCode 2, on Mac, Windows and Linux (#424). Both use the same command, config folder and plugin, so nothing else changes.
 
+### Fixed
+
+- OpenCode 2 sessions show in the Sessions list again, on Mac, Windows and Linux (#424). OpenCode 2 has a new plugin API and turned Openbar's plugin down without a word, so the island went quiet once OpenCode offered the upgrade. The same plugin file now serves OpenCode 1 and 2: prompts, tool runs, replies, titles and status come through, Allow, Always and Deny answer OpenCode 2's permission requests with OpenCode's own prompt still up, a reply typed in the island reaches the session, and two folders open at once never give two rows. OpenCode 2 runs every session in one background server, so its sessions have no Open button and leave when deleted, when the server quits, or after 30 quiet minutes. OpenCode 1 works as before from 1.3.4. OpenCode 1.3.0 to 1.3.3 still show their sessions but log a plugin error at each start, and `opencode run` on 1.1 and 1.2 stops with an error; 1.0 already refused the plugins folder.
+
 ## [3.14.0] - 2026-12-08
 
 Windows 1.11.0 and Linux 1.9.0 ship the same changes.

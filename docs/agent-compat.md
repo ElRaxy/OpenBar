@@ -18,9 +18,11 @@ For every agent that installs from the command line, a job on an Ubuntu runner i
 
 Claude Code (`claude -p`) and Codex (`codex exec`) run one prompt against the stand-in model, which calls their shell tool to write a file with `echo openbar-compat`. A listener takes the island's place on the hook socket, records what arrives and answers the permission request the way the island does. The check passes when session start, the permission request, the tool's result and the end of the turn arrive in that order, Allow lets the command run, and Deny stops it.
 
+OpenCode 2 runs the same turn through its background server (`opencode service start`, then `opencode api session.create` and `session.prompt`, driven by [`opencode_turn.py`](../.github/agent-compat/opencode_turn.py)), with the shell set to ask. There the request waits the way it does in OpenCode's terminal UI and app, and Openbar's plugin answers it with the stand-in island's Allow or Deny.
+
 For Codex the turn uses the hooks Openbar writes into a Codex home added on the Hooks page, trusted the way Codex's hook review trusts them, which also checks Openbar's trust hashes against Codex's own. Codex's own home reaches the island through Codex's app-server instead, so Codex also starts its app-server daemon and Openbar's client (`openbar --codex-probe`) has to join it and list the loaded threads.
 
-Other agents stop at level 2 for a reason of their own. Openbar can't answer Gemini CLI's prompts (its hooks only hear of them), so there is no Allow or Deny to check, and `opencode run` turns down every permission itself before OpenCode's plugin sees it.
+Other agents stop at level 2 for a reason of their own. Openbar can't answer Gemini CLI's prompts (its hooks only hear of them), so there is no Allow or Deny to check, and OpenCode 1's `opencode run` turns down every permission itself before OpenCode's plugin sees it.
 
 ## The stand-ins
 
@@ -41,7 +43,7 @@ Openbar's app knows 32 agents (`ClaudeSessionProvider` in the Mac app, `Provider
 | Gemini CLI | npm `@google/gemini-cli` | Yes, `gemini -p` | 2 | Install, Openbar's installer, start, a turn reaches the island |
 | Copilot CLI | npm `@github/copilot` | Yes, `copilot -p`, with a GitHub sign-in | 2 | Install, Openbar's installer, start |
 | OpenCode | npm `opencode-ai` (OpenCode 1) | Yes, `opencode run` | 2 | Install, Openbar's installer, start, plugin API names, a turn reaches the island |
-| OpenCode 2 | npm `@opencode/cli` | Yes, `opencode run` | 2 | Install, Openbar's installer, start, a turn reaches the island |
+| OpenCode 2 | npm `@opencode/cli` | Yes, through its background server (`opencode api`) | 3 | Install, Openbar's installer, start, plugin API names, a turn through its server: events in order, Allow runs, Deny stops |
 | Cursor | the app: download page; `cursor-agent`: cursor.com/install (needs a Cursor sign-in to run) | Yes, `cursor-agent -p`, with a Cursor sign-in | 1 | Version watch; a new release needs a manual check |
 | Cursor app | the app: download page | No | 1 | Version watch; a new release needs a manual check |
 | Pi | npm `@earendil-works/pi-coding-agent` | Yes, `pi -p` | 2 | Install, Openbar's installer, start, plugin API names, a turn reaches the island |
@@ -124,5 +126,5 @@ python3 -m unittest discover -s .github/agent-compat -p "test_*.py"
 
 ## What was found when the check was built
 
-- OpenCode 2 (`@opencode/cli`, 2.4.5 on 2026-12-08) does not run Openbar's plugin: it sees the file in `~/.config/opencode/plugins` but never loads it, so its sessions don't reach the island. Its plugin API is a new one, without the names Openbar's plugin calls. OpenCode 1 (`opencode-ai` on npm, 1.19.6, which opencode.ai/install still gives) works. The `opencode-v2` row stays red until Openbar has a plugin for OpenCode 2.
-- `opencode run` turns down every permission itself, so the island's Allow and Deny can't be driven headless for OpenCode. Its turn, and Kilo Code's and MiMo Code's, allow the shell in their config and check the plugin's events.
+- OpenCode 2 (`@opencode/cli`, 2.4.5 on 2026-12-08) didn't run Openbar's plugin: it found the file in `~/.config/opencode/plugins` but rejected it, as its plugin API is a new one. The same file now carries a half for each version (#424), and the `opencode-v2` row runs a full turn through OpenCode 2's background server.
+- `opencode run` turns down every permission itself, on OpenCode 1 and 2, so the island's Allow and Deny can't be driven through it. OpenCode 1's turn, and Kilo Code's and MiMo Code's, allow the shell in their config and check the plugin's events; OpenCode 2's goes through its server instead.

@@ -418,7 +418,7 @@ pub struct Decoded {
     /// The rules a Qoder permission request suggests, which Always adds (#318).
     pub suggestions: Option<Value>,
     /// The agent's version, where its hook names it (Copilot CLI's
-    /// `COPILOT_CLI_BINARY_VERSION`, #417).
+    /// `COPILOT_CLI_BINARY_VERSION`, #417; OpenCode 2's plugin, #424).
     pub version: Option<String>,
     pub provider: Option<Provider>,
     pub pid: i32,
@@ -563,7 +563,22 @@ pub fn decode(data: &[u8], now: Time, policy: ContentPolicy) -> Option<Decoded> 
         | Provider::Commandcode
         | Provider::Mimo
         | Provider::Ohmypi
-        | Provider::Kilo => plugin(provider, event, pid, now, policy, &mut decoded),
+        | Provider::Kilo => {
+            plugin(provider, event, pid, now, policy, &mut decoded);
+            // OpenCode 2's sessions live in its background server (#424).
+            if provider == Provider::Opencode && opencode_served(decoded.version.as_deref()) {
+                decoded.events = std::mem::take(&mut decoded.events)
+                    .into_iter()
+                    .flat_map(|event| {
+                        let served = (event.kind != Kind::Ended).then(|| AgentEvent {
+                            kind: Kind::Client(OPENCODE_SERVER_CLIENT.to_owned()),
+                            ..event.clone()
+                        });
+                        served.into_iter().chain(std::iter::once(event))
+                    })
+                    .collect();
+            }
+        }
         Provider::Vibe if hook == "proxy" => vibe_proxy(event, now, &mut decoded),
         Provider::Vibe => {
             decoded.events = vibe(&hook, event, pid, now, policy);
@@ -3349,6 +3364,30 @@ pub fn vibe_chunk_reply(data: &[u8]) -> Option<String> {
 
 // MARK: OpenCode and Pi
 
+/// What the island keeps as an OpenCode 2 session's client: a session of its
+/// background server, which outlives it (#424).
+pub const OPENCODE_SERVER_CLIENT: &str = "server";
+
+/// Whether an OpenCode envelope's release is OpenCode 2's or later: one file
+/// serves both, and only OpenCode 2's half names its release (#424).
+pub fn opencode_served(version: Option<&str>) -> bool {
+    let Some(version) = version.filter(|v| !v.is_empty()) else {
+        return false;
+    };
+    let version = version.strip_prefix('v').unwrap_or(version);
+    version
+        .split('.')
+        .next()
+        .and_then(|major| major.parse::<u32>().ok())
+        .is_some_and(|major| major >= 2)
+}
+
+/// An OpenCode 2 session, which lives in OpenCode's background server: the
+/// server's pid outlives it and says nothing of where it shows (#424).
+pub fn in_opencode_server(entry: &Entry) -> bool {
+    entry.provider == Provider::Opencode && entry.client.as_deref() == Some(OPENCODE_SERVER_CLIENT)
+}
+
 /// What the island's OpenCode plugin and Pi extension write.
 fn plugin(
     provider: Provider,
@@ -3648,6 +3687,11 @@ pub fn name(provider: Provider, tool: &str) -> String {
             ("todowrite", "TodoWrite"),
             ("todoread", "TodoRead"),
             ("external_directory", "Folder"),
+            // OpenCode 2's names (#424).
+            ("shell", "Bash"),
+            ("subagent", "Task"),
+            ("question", "AskUserQuestion"),
+            ("skill", "Skill"),
         ],
         // MiMo Code is a fork of OpenCode, with a few tools of its own (#322).
         Provider::Mimo => &[
@@ -4558,7 +4602,9 @@ impl Tracker {
                         || (e.provider == Provider::Codebuddy
                             && e.client
                                 .as_deref()
-                                .is_some_and(|c| c != super::codebuddy::CLI_CLIENT)))
+                                .is_some_and(|c| c != super::codebuddy::CLI_CLIENT))
+                        // So does OpenCode 2's background server, which runs every session (#424).
+                        || in_opencode_server(e))
                         && !e.turn_open
                         && e.permission.is_none()
                         && now - e.heard > QUIET_FOR)
@@ -9756,6 +9802,112 @@ mod tests {
             decode(&ev(json!({ "kind": "listen" })), NOW, ON)
                 .unwrap()
                 .listens
+        );
+    }
+
+    /// OpenCode 2's sessions, told by the same plugin file's other half from
+    /// inside OpenCode's background server (#424).
+    #[test]
+    fn opencode_2_sessions_live_in_its_server() {
+        assert!(opencode_served(Some("2.4.6")));
+        assert!(opencode_served(Some("v2.0.0")));
+        assert!(opencode_served(Some("10.1")));
+        assert!(!opencode_served(Some("1.19.6")));
+        assert!(!opencode_served(Some("")));
+        assert!(!opencode_served(Some("next")));
+        assert!(!opencode_served(None));
+        let two = |fields: Value| {
+            serde_json::to_vec(
+                &json!({ "openbar": "opencode", "pid": 4242, "version": "2.4.6", "event": fields }),
+            )
+            .unwrap()
+        };
+        let one = |fields: Value| {
+            serde_json::to_vec(&json!({ "openbar": "opencode", "pid": 5151, "event": fields }))
+                .unwrap()
+        };
+        let mut t = Tracker::default();
+        feed(
+            &mut t,
+            &two(json!({ "kind": "created", "session": "s2", "directory": "/w/two" })),
+            ON,
+        );
+        feed(
+            &mut t,
+            &two(
+                json!({ "kind": "tool", "session": "s2", "call": "c", "tool": "shell", "status": "running", "input": { "command": "ls" } }),
+            ),
+            ON,
+        );
+        feed(
+            &mut t,
+            &one(json!({ "kind": "created", "session": "s1", "directory": "/w/one" })),
+            ON,
+        );
+        assert!(in_opencode_server(t.entry("opencode:s2").unwrap()));
+        assert!(!in_opencode_server(t.entry("opencode:s1").unwrap()));
+        let s = snap(&mut t, NOW, true)
+            .0
+            .into_iter()
+            .find(|s| s.id == "opencode:s2")
+            .unwrap();
+        assert_eq!(s.phase, SessionPhase::RunningTool);
+        assert_eq!(s.timeline[0].name, "Bash");
+        let ask = two(
+            json!({ "kind": "permission", "session": "s2", "id": "per", "permission": "shell", "patterns": ["rm -rf build"], "permissionContentComplete": true, "permissionDetailLength": 12, "metadata": { "command": "rm -rf build", "commandComplete": true, "commandLength": 12 }, "always": ["rm *"] }),
+        );
+        assert_eq!(
+            decode(&ask, NOW, ON).unwrap().permission,
+            Some(("s2".into(), "per".into()))
+        );
+        feed(&mut t, &ask, ON);
+        let s = snap(&mut t, NOW, true)
+            .0
+            .into_iter()
+            .find(|s| s.id == "opencode:s2")
+            .unwrap();
+        let permission = s.permission.unwrap();
+        assert_eq!(permission.tool, "Bash");
+        assert!(permission.offers_always);
+        feed(
+            &mut t,
+            &two(json!({ "kind": "permissionReplied", "session": "s2", "id": "per" })),
+            ON,
+        );
+        feed(
+            &mut t,
+            &two(json!({ "kind": "status", "session": "s2", "status": "idle" })),
+            ON,
+        );
+        // The server outlives its sessions: one long quiet leaves; OpenCode 1's stays while it runs.
+        t.prune(NOW + QUIET_FOR + 60.0, |_| true);
+        assert!(t.entry("opencode:s2").is_none());
+        assert!(t.entry("opencode:s1").is_some());
+        // A session leaves when the server quits, or when it's deleted.
+        feed(
+            &mut t,
+            &two(json!({ "kind": "status", "session": "s3", "status": "busy" })),
+            ON,
+        );
+        t.prune(NOW, |pid| pid != 4242);
+        assert!(t.entry("opencode:s3").is_none());
+        feed(
+            &mut t,
+            &two(json!({ "kind": "created", "session": "s4" })),
+            ON,
+        );
+        feed(
+            &mut t,
+            &two(json!({ "kind": "deleted", "session": "s4" })),
+            ON,
+        );
+        assert!(t.entry("opencode:s4").is_none());
+        assert_eq!(
+            decode(&two(json!({ "kind": "deleted", "session": "s5" })), NOW, ON)
+                .unwrap()
+                .events
+                .len(),
+            1
         );
     }
 

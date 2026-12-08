@@ -104,7 +104,7 @@ enum AgentHookMessage {
         /// The rules a Qoder permission request suggests, which Always adds (#318).
         var suggestions: Any? = nil
         /// The agent's version, where its hook names it (Copilot CLI's
-        /// `COPILOT_CLI_BINARY_VERSION`, #417).
+        /// `COPILOT_CLI_BINARY_VERSION`, #417; OpenCode 2's plugin, #424).
         var version: String? = nil
         let provider: ClaudeSessionProvider
         let pid: Int32
@@ -178,6 +178,16 @@ enum AgentHookMessage {
         case .cursor: decoded.events = cursor(hook, event, pid: pid, now: now, policy: policy)
         case .opencode, .pi, .openclaw, .amp, .deepseek, .commandcode, .mimo, .ohmypi, .kilo:
             plugin(provider, event, pid: pid, now: now, policy: policy, into: &decoded)
+            // OpenCode 2's sessions live in its background server (#424).
+            if provider == .opencode, AgentOpenCodePlugin.servedBy(decoded.version) {
+                decoded.events = decoded.events.flatMap { event -> [AgentHookEvent] in
+                    if case .ended = event.kind { return [event] }
+                    let served = AgentHookEvent(provider: event.provider, sessionID: event.sessionID, pid: event.pid,
+                                                cwd: event.cwd, date: event.date,
+                                                kind: .client(AgentOpenCodePlugin.serverClient))
+                    return [served, event]
+                }
+            }
         case .vibe:
             if hook == "proxy" {
                 vibeProxy(event, pid: pid, now: now, policy: policy, into: &decoded)
@@ -1754,7 +1764,9 @@ enum AgentHookTools {
                    "glob": "Glob", "grep": "Grep", "web_fetch": "WebFetch", "task": "Task", "ask_user": "AskUserQuestion"],
         .opencode: ["bash": "Bash", "read": "Read", "write": "Write", "edit": "Edit", "patch": "Edit", "glob": "Glob",
                     "grep": "Grep", "list": "LS", "webfetch": "WebFetch", "websearch": "WebSearch", "task": "Task",
-                    "todowrite": "TodoWrite", "todoread": "TodoRead", "external_directory": "Folder"],
+                    "todowrite": "TodoWrite", "todoread": "TodoRead", "external_directory": "Folder",
+                    // OpenCode 2's names (#424).
+                    "shell": "Bash", "subagent": "Task", "question": "AskUserQuestion", "skill": "Skill"],
         // MiMo Code is a fork of OpenCode, with a few tools of its own (#322).
         .mimo: ["bash": "Bash", "bash_delete": "Bash", "read": "Read", "write": "Write", "edit": "Edit", "multiedit": "Edit", "patch": "Edit",
                 "apply_patch": "Edit", "notebook_edit": "NotebookEdit", "glob": "Glob", "grep": "Grep", "list": "LS",

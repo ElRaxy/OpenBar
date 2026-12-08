@@ -1297,6 +1297,8 @@ impl Service {
             let phase = phase_of(&inner, &id);
             before.entry(id).or_insert(phase);
         }
+        // OpenCode 2's events come from its background server, whose folder is no session's (#424).
+        let opencode_server = hook_agents::opencode_served(decoded.version.as_deref());
         for mut event in decoded.events {
             // Let through: nothing waits on the person (#234).
             if let hook_agents::Kind::Permission(p) | hook_agents::Kind::HeldPermission(p) =
@@ -1493,6 +1495,7 @@ impl Service {
             // Devin CLI names no folder: the agent's own is the session's.
             if event.cwd.is_none()
                 && event.pid > 0
+                && !(event.provider == models::Provider::Opencode && opencode_server)
                 && inner
                     .hook_agents
                     .entry(&event.id())
@@ -1921,6 +1924,9 @@ impl Service {
                 |entry| {
                     let host = if entry.provider == models::Provider::Openclaw {
                         openclaw_host
+                    } else if hook_agents::in_opencode_server(entry) {
+                        // OpenCode 2's server runs every session: it shows in none (#424).
+                        None
                     } else {
                         located.get(&entry.pid)
                     };
