@@ -1029,6 +1029,8 @@ pub struct Context {
     pub tools: Vec<Tool>,
     pub opt_out: HashSet<String>,
     pub records: BTreeMap<String, Record>,
+    /// Names an agent's own row goes by in place of the agent's: OpenCode 2 (#424).
+    pub names: HashMap<Provider, String>,
 }
 
 fn own_name(provider: Provider, app: &str) -> Option<String> {
@@ -1148,7 +1150,10 @@ pub fn list(ctx: &Context) -> Vec<Target> {
                 id,
                 provider,
                 Place::Agent(provider, None),
-                display_name(provider).into(),
+                ctx.names
+                    .get(&provider)
+                    .cloned()
+                    .unwrap_or_else(|| display_name(provider).into()),
                 folder,
                 Some(file),
                 whole,
@@ -1291,6 +1296,54 @@ pub fn display_name(provider: Provider) -> &'static str {
         Provider::Traecli => "Trae CLI",
         Provider::Custom => "Other tool",
     }
+}
+
+/// OpenCode 2's name. OpenCode 1 and 2 share the `opencode` command, its
+/// config folder and the plugin file, so only the name tells them apart on
+/// the page (#424). `opencode --version` prints `1.19.6` on OpenCode 1 and
+/// `opencode v2.4.6` on OpenCode 2, whose beta builds print `0.0.0-beta-…`,
+/// a number OpenCode 1 never shipped.
+pub const OPENCODE_TWO: &str = "OpenCode 2";
+
+/// OpenCode's row name from what `opencode --version` printed.
+pub fn opencode_name(output: &str) -> &'static str {
+    match crate::diagnostics::report::version_in(output) {
+        Some(v) if v.starts_with("0.0.0-") || v.split('.').next() == Some("2") => OPENCODE_TWO,
+        _ => display_name(Provider::Opencode),
+    }
+}
+
+/// What each `opencode` was found to be, by path: the file's stamp and the name.
+static OPENCODE_NAMES: Mutex<BTreeMap<PathBuf, (String, &'static str)>> =
+    Mutex::new(BTreeMap::new());
+
+/// The name for the `opencode` at `path`. `probe` runs `--version` once for
+/// each file and each change to it; a check that fails or times out leaves
+/// it plain OpenCode. Only off the UI thread: the check may take seconds.
+pub fn opencode_name_of(
+    path: Option<&Path>,
+    probe: impl FnOnce(&Path) -> Option<String>,
+) -> &'static str {
+    let Some(path) = path else {
+        return display_name(Provider::Opencode);
+    };
+    let real = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let modified = std::fs::metadata(&real).and_then(|m| m.modified()).ok();
+    let stamp = format!("{}|{modified:?}", real.display());
+    if let Some((known, name)) = OPENCODE_NAMES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(path)
+        && *known == stamp
+    {
+        return name;
+    }
+    let name = probe(path).map_or(display_name(Provider::Opencode), |o| opencode_name(&o));
+    OPENCODE_NAMES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(path.to_path_buf(), (stamp, name));
+    name
 }
 
 /// How many files work, and how many want a look, for Settings › Sessions.

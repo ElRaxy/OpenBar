@@ -7,7 +7,7 @@
 // this system writes them (hooks/page.rs keeps the rows).
 
 import { type StringKey, t, tf } from "../i18n";
-import { HOOK_AGENTS, type Provider } from "../sessions/types";
+import { HOOK_AGENTS, PROVIDER_NAMES, type Provider } from "../sessions/types";
 
 export type HookSkip =
   | "folderMissing"
@@ -121,6 +121,12 @@ export function summary(rows: readonly HookRow[]): { working: number; attention:
     working: rows.filter((r) => r.state.kind === "installed").length,
     attention: rows.filter((r) => needsAttention(r.state)).length,
   };
+}
+
+/** The agent card's name: its own row's (OpenCode 2, #424), else the agent's. */
+export function agentName(provider: Provider, rows: readonly Pick<HookRow, "provider" | "name" | "manual">[]): string {
+  const own = provider === "claude" ? undefined : rows.find((r) => r.provider === provider && !r.manual);
+  return own?.name ?? PROVIDER_NAMES[provider];
 }
 
 /** One line for Settings › Sessions: how many files work, how many want a look. */

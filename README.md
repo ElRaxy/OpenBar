@@ -5,7 +5,7 @@
 <h3 align="center">Your coding agents, in the notch.</h3>
 
 <p align="center">
-  Openbar lists every Claude Code and Codex session beside your Mac's camera.<br>
+  Openbar lists every session of Claude Code, Codex and 29 other coding agents at the top of your screen.<br>
   When one needs you, you allow it, answer it or reply from there.
 </p>
 

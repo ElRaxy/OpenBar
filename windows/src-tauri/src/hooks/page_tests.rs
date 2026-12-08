@@ -88,6 +88,7 @@ impl Sandbox {
             tools: tools.to_vec(),
             opt_out: opt_out(),
             records: hook_records::all(),
+            names: HashMap::new(),
         }
     }
 
@@ -1107,4 +1108,111 @@ fn leftovers_and_same_content() {
     ));
     assert!(!same_content(br#"{"a":2}"#, br#"{"a":1}"#));
     assert!(same_content(b"x = 1\n\n", b"x = 1\n"));
+}
+
+// MARK: OpenCode 2 (#424)
+
+#[test]
+fn opencode_two_from_its_version() {
+    assert_eq!(opencode_name("1.19.6"), "OpenCode");
+    assert_eq!(opencode_name("1.19.6\n"), "OpenCode");
+    assert_eq!(opencode_name("opencode v2.4.6"), "OpenCode 2");
+    assert_eq!(opencode_name("opencode v2.4.6\n\n"), "OpenCode 2");
+    // OpenCode 2's beta and dev builds; OpenCode 1 never shipped 0.0.0.
+    assert_eq!(opencode_name("0.0.0-beta-19507"), "OpenCode 2");
+    assert_eq!(opencode_name("0.0.0-dev-1"), "OpenCode 2");
+    for other in ["", "\n", "command not found", "v3.0.1", "0.0.0"] {
+        assert_eq!(opencode_name(other), "OpenCode", "{other:?}");
+    }
+}
+
+#[test]
+fn opencode_two_names_its_row() {
+    let box_ = Sandbox::new("oc2row");
+    let id = hook_records::agent_id(Provider::Opencode);
+    let mut ctx = box_.context(&[], &[Provider::Opencode], &[], &[]);
+    assert_eq!(row(&list(&ctx), &id).name, "OpenCode");
+    ctx.names.insert(Provider::Opencode, OPENCODE_TWO.into());
+    let targets = list(&ctx);
+    assert_eq!(row(&targets, &id).name, "OpenCode 2");
+    // Other agents keep their names.
+    assert_eq!(
+        row(&targets, &hook_records::agent_id(Provider::Gemini)).name,
+        "Gemini CLI"
+    );
+    // A folder added by hand keeps its own.
+    let folder = box_.folder("work/.config/opencode");
+    ctx.folders.push(FolderSetting {
+        agent: "opencode".into(),
+        path: folder.to_string_lossy().into_owned(),
+        name: None,
+    });
+    let added = list(&ctx)
+        .into_iter()
+        .find(|t| t.manual && t.provider == Provider::Opencode)
+        .unwrap();
+    assert_eq!(added.name, folder_name(&folder));
+}
+
+#[test]
+fn opencode_two_checked_once_per_file() {
+    let box_ = Sandbox::new("oc2once");
+    box_.write("bin/opencode", "#!/bin/sh\n");
+    let path = box_.path("bin/opencode");
+    let probes = std::cell::Cell::new(0);
+    let answer = |text: Option<&'static str>| {
+        let probes = &probes;
+        move |_: &Path| {
+            probes.set(probes.get() + 1);
+            text.map(str::to_owned)
+        }
+    };
+    let touch = |secs: u64| {
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(secs))
+            .unwrap();
+    };
+    assert_eq!(
+        opencode_name_of(None, answer(Some("opencode v2.4.6"))),
+        "OpenCode"
+    );
+    assert_eq!(probes.get(), 0, "no command, no check");
+    assert_eq!(
+        opencode_name_of(Some(&path), answer(Some("opencode v2.4.6"))),
+        OPENCODE_TWO
+    );
+    assert_eq!(
+        opencode_name_of(Some(&path), answer(Some("1.19.6"))),
+        OPENCODE_TWO
+    );
+    assert_eq!(probes.get(), 1, "the same file is checked once");
+    touch(60);
+    assert_eq!(
+        opencode_name_of(Some(&path), answer(Some("1.19.6"))),
+        "OpenCode"
+    );
+    assert_eq!(probes.get(), 2, "a changed file is checked again");
+    // A check that fails or times out is plain OpenCode, and kept too.
+    touch(120);
+    assert_eq!(opencode_name_of(Some(&path), answer(None)), "OpenCode");
+    assert_eq!(
+        opencode_name_of(Some(&path), answer(Some("opencode v2.4.6"))),
+        "OpenCode"
+    );
+    assert_eq!(probes.get(), 3);
+}
+
+#[test]
+#[cfg(unix)]
+fn opencode_two_from_the_command() {
+    use std::os::unix::fs::PermissionsExt;
+    let box_ = Sandbox::new("oc2run");
+    box_.write("bin/opencode", "#!/bin/sh\necho 'opencode v2.4.6'\n");
+    let path = box_.path("bin/opencode");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let probe = |p: &Path| crate::diagnostics::version_output(p, std::time::Duration::from_secs(3));
+    assert_eq!(opencode_name_of(Some(&path), probe), OPENCODE_TWO);
 }

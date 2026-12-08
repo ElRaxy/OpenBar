@@ -5,6 +5,7 @@ import { expect, it } from "vitest";
 import {
   type HookRow,
   type HookState,
+  agentName,
   failureText,
   folderFailureText,
   linkCaption,
@@ -85,4 +86,15 @@ it("says why a change or an add failed", () => {
   expect(folderFailureText("alreadyListed")).toBe("That folder is already on the page.");
   expect(toolFailureText("claudeAccount")).toBe("That file belongs to a Claude Code account, which is listed above.");
   expect(toolFailureText("tooMany")).toBe("Openbar keeps up to 8 tools.");
+});
+
+it("names a card after its own row, so OpenCode 2 says so (#424)", () => {
+  const own = (provider: HookRow["provider"], name: string, manual = false) => ({ provider, name, manual });
+  expect(agentName("opencode", [own("opencode", "OpenCode 2")])).toBe("OpenCode 2");
+  expect(agentName("opencode", [own("opencode", "OpenCode")])).toBe("OpenCode");
+  expect(agentName("opencode", [own("opencode", "work", true), own("opencode", "OpenCode 2")])).toBe("OpenCode 2");
+  expect(agentName("opencode", [own("opencode", "work", true)])).toBe("OpenCode");
+  expect(agentName("opencode", [])).toBe("OpenCode");
+  expect(agentName("claude", [own("claude", "Work")])).toBe("Claude Code");
+  expect(agentName("gemini", [own("gemini", "Gemini CLI")])).toBe("Gemini CLI");
 });
