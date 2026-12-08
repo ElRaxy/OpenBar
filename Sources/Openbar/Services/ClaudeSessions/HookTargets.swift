@@ -316,11 +316,11 @@ enum OpenCodeEdition {
         lock.unlock()
         if let cached, cached.stamp == stamp { return cached.name }
         guard !Thread.isMainThread else { return cached?.name ?? plain }
-        let name = probe(command).map { name(versionOutput: $0) } ?? plain
+        let found = probe(command).map { Self.name(versionOutput: $0) } ?? plain
         lock.lock()
-        known[command] = (stamp, name)
+        known[command] = (stamp, found)
         lock.unlock()
-        return name
+        return found
     }
 
     /// What `opencode --version` printed, given three seconds as Diagnostics gives it.
