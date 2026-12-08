@@ -13,6 +13,7 @@ enum AgentHookSessionTests {
         suite.run("hook agents: copilot") { copilot(suite) }
         suite.run("hook agents: cursor") { cursor(suite) }
         suite.run("hook agents: opencode") { opencode(suite) }
+        suite.run("hook agents: opencode 2") { opencode2(suite) }
         suite.run("hook agents: lifetime") { lifetime(suite) }
         suite.run("hook agents: previews") { previews(suite) }
         suite.run("hook agents: installer") { installer(suite) }
@@ -293,6 +294,73 @@ enum AgentHookSessionTests {
         suite.expect(source.contains(#"const SOCKET = "/Users/a b/it's.sock""#) && source.contains("# openbar-hook x.y")
                      && !source.contains("__OPENBAR"),
                      "the plugin has the socket and the marker written in")
+    }
+
+    // MARK: OpenCode 2
+
+    /// OpenCode 2's sessions, told by the same plugin file's other half from
+    /// inside OpenCode's background server (#424).
+    static func opencode2(_ suite: TestSuite) {
+        func event(_ fields: [String: Any], version: String? = "2.4.6", pid: Int = 4242) -> Data {
+            var json: [String: Any] = ["openbar": "opencode", "pid": pid,
+                                       "event": ["directory": "/w/two", "at": 1_800_000_000_000.0].merging(fields) { $1 }]
+            if let version { json["version"] = version }
+            return try! JSONSerialization.data(withJSONObject: json)
+        }
+        suite.expect(AgentOpenCodePlugin.servedBy("2.4.6") && AgentOpenCodePlugin.servedBy("v2.0.0")
+                     && AgentOpenCodePlugin.servedBy("10.1") && !AgentOpenCodePlugin.servedBy("1.19.6")
+                     && !AgentOpenCodePlugin.servedBy(nil) && !AgentOpenCodePlugin.servedBy("")
+                     && !AgentOpenCodePlugin.servedBy("next"),
+                     "OpenCode 2 is told by the release its plugin names")
+        let tracker = AgentHookSessions()
+        feed(tracker, event(["kind": "created", "session": "ses_2"]))
+        feed(tracker, event(["kind": "status", "session": "ses_2", "status": "busy"]))
+        feed(tracker, event(["kind": "tool", "session": "ses_2", "call": "call_1", "tool": "shell", "status": "running",
+                             "input": ["command": "ls"]]))
+        feed(tracker, event(["kind": "created", "session": "ses_1", "directory": "/w/one"], version: nil, pid: 5151))
+        suite.expect(tracker.entry("opencode:ses_2")?.inOpenCodeServer == true
+                     && tracker.entry("opencode:ses_1")?.inOpenCodeServer == false,
+                     "a session OpenCode 2's server runs is known as one; OpenCode 1's isn't")
+        var asked: [Int32] = []
+        let listed = tracker.snapshot(now: now, previews: true, host: { asked.append($0); return .terminal(tty: "/dev/ttys009") },
+                                      branch: { _ in nil }).sessions
+        let two = listed.first { $0.id == "opencode:ses_2" }
+        suite.expect(two?.phase == .runningTool && two?.timeline.first?.name == "Bash",
+                     "OpenCode 2's shell reads as Bash: \(String(describing: two?.timeline))")
+        suite.expect(asked.contains(0) && asked.contains(5151) && !asked.contains(4242),
+                     "the server's pid says nothing of where a session shows; an OpenCode 1 process's does: \(asked)")
+
+        let ask = event(["kind": "permission", "session": "ses_2", "id": "per_1", "permission": "shell",
+                         "patterns": ["rm -rf build"], "permissionContentComplete": true, "permissionDetailLength": 12,
+                         "metadata": ["command": "rm -rf build", "commandComplete": true, "commandLength": 12],
+                         "always": ["rm *"]])
+        feed(tracker, ask)
+        let permission = snapshot(tracker).sessions.first { $0.id == "opencode:ses_2" }?.permission
+        suite.expect(permission?.tool == "Bash" && permission?.content?.complete == true && permission?.offersAlways == true,
+                     "OpenCode 2's shell request is answerable from the island: \(String(describing: permission))")
+        let patch = "--- a.txt\n+++ a.txt\n@@ -1 +1 @@\n-hello\n+world\n"
+        feed(tracker, event(["kind": "permission", "session": "ses_2", "id": "per_2", "permission": "edit",
+                             "patterns": ["a.txt"], "permissionContentComplete": true, "permissionDetailLength": 5,
+                             "metadata": ["files": [["filePath": "/w/two/a.txt", "type": "update", "patch": patch]],
+                                          "commandComplete": false],
+                             "always": ["*"]]))
+        let edit = snapshot(tracker).sessions.first { $0.id == "opencode:ses_2" }?.permission
+        suite.expect(edit?.tool == "Edit" && edit?.diffs.first?.path == "/w/two/a.txt",
+                     "an edit's request shows its patch: \(String(describing: edit?.diffs))")
+        feed(tracker, event(["kind": "permissionReplied", "session": "ses_2", "id": "per_2"]))
+        feed(tracker, event(["kind": "status", "session": "ses_2", "status": "idle"]))
+
+        tracker.prune(now: now.addingTimeInterval(AgentHookSessions.quietFor * 3)) { _ in true }
+        suite.expect(tracker.entry("opencode:ses_2") == nil && tracker.entry("opencode:ses_1") != nil,
+                     "an OpenCode 2 session long quiet leaves, as its server outlives it; OpenCode 1's stays while it runs")
+        feed(tracker, event(["kind": "status", "session": "ses_3", "status": "busy"]))
+        tracker.prune(now: now) { $0 != 4242 }
+        suite.expect(tracker.entry("opencode:ses_3") == nil, "a session leaves when OpenCode 2's server quits")
+        feed(tracker, event(["kind": "created", "session": "ses_4"]))
+        feed(tracker, event(["kind": "deleted", "session": "ses_4"]))
+        suite.expect(tracker.entry("opencode:ses_4") == nil, "a deleted OpenCode 2 session leaves")
+        let decoded = AgentHookMessage.decode(event(["kind": "deleted", "session": "ses_5"]), now: now, policy: on)?.events ?? []
+        suite.expect(decoded.count == 1, "nothing is added to a deletion, so it leaves no row behind: \(decoded)")
     }
 
     // MARK: Lifetime

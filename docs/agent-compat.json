@@ -155,16 +155,16 @@
       "id": "opencode-v2",
       "name": "OpenCode 2",
       "kind": "cli",
-      "level": 2,
+      "level": 3,
       "openbarAgent": "opencode",
       "linuxInstall": "npm `@opencode/cli`",
-      "headless": "Yes, `opencode run`",
+      "headless": "Yes, through its background server (`opencode api`)",
       "source": {
         "type": "npm",
         "package": "@opencode/cli"
       },
-      "verified": null,
-      "verifiedFrom": "never verified: Openbar's plugin is written for OpenCode 1",
+      "verified": "2.4.6",
+      "verifiedFrom": "#424: check.py opencode-v2 at level 3 (Allow and Deny) on Linux, and the island on Mac and Linux",
       "changelog": {
         "url": "https://github.com/anomalyco/opencode/releases",
         "feed": {
@@ -176,7 +176,39 @@
         "npm": "@opencode/cli"
       },
       "bin": "opencode",
-      "note": "OpenCode 2 ships under a new package with a new plugin API. Tracked apart from OpenCode 1, which npm's `opencode-ai` and opencode.ai/install still give."
+      "plugin": {
+        "fetch": [
+          "@opencode/plugin@{version}",
+          "@opencode/schema@{version}"
+        ],
+        "names": [
+          "subscribe",
+          "\"reply\"",
+          "\"prompt\"",
+          "session.created",
+          "session.deleted",
+          "session.archived",
+          "session.renamed",
+          "session.inbox.enqueued",
+          "session.execution.started",
+          "session.execution.succeeded",
+          "session.execution.interrupted",
+          "session.execution.failed",
+          "session.step.started",
+          "session.step.ended",
+          "session.tool.input.started",
+          "session.tool.called",
+          "session.tool.success",
+          "session.tool.failed",
+          "session.text.ended",
+          "permission.asked",
+          "permission.replied",
+          "form.created",
+          "form.replied",
+          "form.cancelled"
+        ]
+      },
+      "note": "OpenCode 2 ships under a new package with a new plugin API; the same plugin file serves it through its `setup` half. Its turn runs through the background server, as `opencode run` turns down every permission itself."
     },
     {
       "id": "cursor",

@@ -821,7 +821,8 @@ class LevelThree(unittest.TestCase):
             if agent["level"] == 3:
                 with self.subTest(agent=agent["id"]):
                     profile = check.PROFILES[agent["id"]]
-                    self.assertIn("PermissionRequest", profile["permission"], "Deny looks for it")
+                    # A hook's request, or a plugin's (OpenCode 2, #424).
+                    self.assertTrue({"PermissionRequest", "permission"} & set(profile["permission"]), "Deny looks for it")
                     self.assertTrue(profile["expect"])
 
 

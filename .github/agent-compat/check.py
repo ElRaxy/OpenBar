@@ -400,14 +400,16 @@ def gemini_prepare(run: Run):
     write(run.home / ".gemini" / "settings.json", json.dumps({"security": {"auth": {"selectedType": "gemini-api-key"}}}))
 
 
-def opencode_config(run: Run) -> str:
+def opencode_config(run: Run, ask: bool = False) -> str:
     """OpenCode's config (and Kilo Code's and MiMo Code's, forks of it):
-    the stand-in model as an OpenAI-compatible provider, shell allowed."""
+    the stand-in model as an OpenAI-compatible provider, shell allowed, or
+    asked about for a turn the island answers."""
+    rule = "ask" if ask else "allow"
     return json.dumps({
         "provider": {"mock": {"npm": "@ai-sdk/openai-compatible", "name": "Openbar stand-in",
                               "options": {"baseURL": f"{run.env['MOCK_BASE']}/v1", "apiKey": "openbar-mock"},
                               "models": {"m": {"name": "m", "tool_call": True}}}},
-        "model": "mock/m", "permission": {"bash": "allow", "edit": "allow"},
+        "model": "mock/m", "permission": {"bash": rule, "edit": rule},
         "autoupdate": False, "share": "disabled",
     })
 
@@ -493,10 +495,14 @@ PROFILES: dict[str, dict] = {
         "command": lambda r: ["opencode", "run", PROMPT],
         "expect": PLUGIN_EVENTS,
     },
+    # OpenCode 2's turn goes through its background server, where a request
+    # waits for the island as it does in OpenCode's terminal UI and app; `opencode
+    # run` turns every one down itself (#424).
     "opencode-v2": {
-        "prepare": lambda r: write(r.home / ".config" / "opencode" / "opencode.json", opencode_config(r)),
-        "command": lambda r: ["opencode", "run", "--standalone", PROMPT],
+        "prepare": lambda r: write(r.home / ".config" / "opencode" / "opencode.json", opencode_config(r, ask=True)),
+        "command": lambda r: [sys.executable, "-I", str(HERE / "opencode_turn.py"), PROMPT],
         "expect": PLUGIN_EVENTS,
+        "permission": ["created", "prompt", "permission", "tool"],
     },
     "kilo": {
         "prepare": lambda r: write(r.home / ".config" / "kilo" / "kilo.json", opencode_config(r)),

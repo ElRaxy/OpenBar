@@ -55,6 +55,10 @@ final class AgentHookSessions {
 
         var openTool: ClaudeToolUse? { tools.last { $0.finished == nil } }
 
+        /// An OpenCode 2 session, which lives in OpenCode's background server:
+        /// the server's pid outlives it and says nothing of where it shows (#424).
+        var inOpenCodeServer: Bool { provider == .opencode && client == AgentOpenCodePlugin.serverClient }
+
         /// The config folder's tag or tool id of a Codex session or tool
         /// heard through hooks the Hooks page wrote (#236).
         var via: String? {
@@ -277,6 +281,8 @@ final class AgentHookSessions {
                 // So does the TRAE IDE's helper process, which runs every task's hooks (#317).
                 || entry.provider == .trae
                 || (entry.provider == .kimi && (entry.client == AgentKimi.kapClient || entry.client == AgentKimi.vscodeClient))
+                // So does OpenCode 2's background server, which runs every session (#424).
+                || entry.inOpenCodeServer
             let quiet = outlived && !entry.turnOpen && entry.permission == nil
                 && now.timeIntervalSince(entry.heard) > Self.quietFor
             if gone || quiet {
@@ -329,7 +335,7 @@ final class AgentHookSessions {
                 }
             }
             sessions.append(session(id: id, entry, phase: phase, since: since, previews: previews,
-                                    host: host(entry.pid), branch: branch(entry.cwd)))
+                                    host: host(entry.inOpenCodeServer ? 0 : entry.pid), branch: branch(entry.cwd)))
         }
         return (sessions, events)
     }
