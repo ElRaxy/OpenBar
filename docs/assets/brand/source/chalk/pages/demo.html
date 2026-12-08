@@ -1,0 +1,54 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="fonts.css">
+<style>
+html, body { margin: 0; width: 100vw; height: 100vh; overflow: hidden; background: #050505; }
+canvas { position: absolute; left: 0; top: 0; }
+</style></head>
+<body>
+<canvas id="c"></canvas>
+<canvas id="top"></canvas>
+<script src="lib.js"></script>
+<script src="rough.js"></script>
+<script src="board.js"></script>
+<script src="glass.js"></script>
+<script src="common.js"></script>
+<script src="clawd.js"></script>
+<script src="mascot.js"></script>
+<script>
+// Demo: the real take (island + terminal panes) on the scene's drawing. Layers, bottom up:
+// #c (board + glass), the panes, #top (notes that sit over the panes, the pointer).
+const W = innerWidth, H = innerHeight, $ = (id) => document.getElementById(id);
+const out = $('c'); out.width = W; out.height = H; const oc = out.getContext('2d', { willReadFrequently: true });
+const top_ = $('top'); top_.width = W; top_.height = H; const tc = top_.getContext('2d', { willReadFrequently: true });
+const board = mkCanvas(W, H), bc = board.getContext('2d', { willReadFrequently: true });
+const K = { W, H, bc, oc, tc, board, B: Ink(bc), O: Ink(oc), T: Ink(tc), P: [],
+  blit() { oc.clearRect(0, 0, W, H); oc.drawImage(board, 0, 0); },
+  glass(sdf, bbox, o) { drawGlass(oc, board, sdf, bbox, o); },
+  // a pane's box ('island' / 'window') in page px: [x, y, w, h]
+  rect(p, name) { const b = Rec.box(name) || p.box; return [p.x + (b[0] - p.box[0]) * p.s, p.y + (b[1] - p.box[1]) * p.s, b[2] * p.s, b[3] * p.s]; },
+  fit(box, w, h, max = 1.2) { return Math.min(w / box[2], h / box[3], max); },
+  pane(p) { p.before = top_; const q = Rec.pane(p); K.P.push(q); return q; },
+  // Under-layer for the pointer lens: everything visible so far.
+  under() { const c = K.__u || (K.__u = mkCanvas(W, H)), g = c.getContext('2d'); g.clearRect(0, 0, W, H); g.drawImage(out, 0, 0); for (const p of K.P) if (+p.cv.style.opacity !== 0) { g.globalAlpha = +(p.cv.style.opacity || 1); g.drawImage(p.cv, p.x, p.y); g.globalAlpha = 1; } return c; },
+};
+(async () => {
+  const S = await loadScene();
+  await loadFonts(); await loadMarks(); await loadX();
+  await Rec.load();
+  const D = S.demo, IN = D.IN ?? 0.8, OUT = D.OUT ?? 0.8;
+  await D.layout(K);
+  window.LOOP = IN + Rec.dur + OUT;
+  window.seek = async (t) => {
+    const tt = t - IN;
+    await Rec.drawPanes(Math.max(0, Math.min(Rec.dur - 1e-3, tt)), K.P);
+    const a = ease.inOut(ramp(t, 0, IN)) * (1 - ease.inOut(ramp(t, LOOP - OUT, LOOP)));
+    bc.clearRect(0, 0, W, H); bc.fillStyle = (window.SCENE && SCENE.bg) || '#050505'; bc.fillRect(0, 0, W, H); tc.clearRect(0, 0, W, H);
+    const cur = tt >= 0 && tt < Rec.dur ? Rec.cursorAt(tt, [...K.P].reverse()) : null;
+    D.draw(t + 0, tt, a, K, cur);
+  };
+  await seek(0);
+  window.__ready = true;
+})();
+</script>
+</body></html>

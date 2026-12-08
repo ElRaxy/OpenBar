@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/brand/openbar-hero.gif" width="100%" alt="Openbar in iron blackletter beside the helmet logo, before a castle at night under a moon that carries the helmet">
+  <img src="docs/assets/brand/openbar-hero.gif" width="100%" alt="Openbar written in white chalk beside a chalk helmet on black; on the right a clear glass island hangs over a chalk sketch of its session list, a costumed Clawd in each row, while a glass bubble carrying a Clawd in a top hat rises into it">
 </p>
 
 <h3 align="center">Your coding agents, in the notch.</h3>
@@ -10,10 +10,10 @@
 </p>
 
 <p align="center">
-  <a href="#install"><img alt="macOS 14 or later" src="https://img.shields.io/badge/macOS-14%2B-2A1660?style=flat-square&labelColor=0B0718&logo=apple&logoColor=white"></a>
-  <a href="windows/README.md"><img alt="Windows 11" src="https://img.shields.io/badge/Windows%2011-1.0-2A1660?style=flat-square&labelColor=0B0718"></a>
-  <a href="windows/docs/linux.md"><img alt="Linux under X11 and Wayland" src="https://img.shields.io/badge/Linux-X11%20%7C%20Wayland-2A1660?style=flat-square&labelColor=0B0718&logo=linux&logoColor=white"></a>
-  <a href="LICENSE"><img alt="License GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-C8962E?style=flat-square&labelColor=0B0718"></a>
+  <a href="#install"><img alt="macOS 14 or later" src="https://img.shields.io/badge/macOS-14%2B-1C1C1C?style=flat&labelColor=080808&logo=apple&logoColor=white"></a>
+  <a href="windows/README.md"><img alt="Windows 11" src="https://img.shields.io/badge/Windows%2011-1.0-1C1C1C?style=flat&labelColor=080808"></a>
+  <a href="windows/docs/linux.md"><img alt="Linux under X11 and Wayland" src="https://img.shields.io/badge/Linux-X11%20%7C%20Wayland-1C1C1C?style=flat&labelColor=080808&logo=linux&logoColor=white"></a>
+  <a href="LICENSE"><img alt="License GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-EDEDED?style=flat&labelColor=080808"></a>
 </p>
 
 <p align="center">
@@ -51,10 +51,8 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/readme/openbar-demo.gif" width="100%" alt="A laptop on a stone table by a campfire with knights around it; the camera moves in to the notch, where Openbar lists Claude Code, Codex, Gemini CLI and OpenCode sessions, and a reply typed in the island lands in the session's terminal">
+  <img src="docs/assets/readme/openbar-demo.gif" width="100%" alt="Openbar's island on a black chalkboard beside a terminal and a row of costumed agent mascots: a permission is allowed from the island, then a reply typed in the island lands in the terminal, while a chalk Clawd drawn beside it is wiped into the note and it lands here">
 </p>
-
-<p align="center"><sub>Models: knights by mp4967qwp, JakeHoughton and best3deu, trees by Yag1z and evolveduk, laptop "2021 Macbook Pro 14" (M1 Pro / M1 Max)" by akshatmittal, all on Sketchfab under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>; scans from Poly Haven (CC0). <a href="docs/assets/brand/source/fantasy/MODELS.md">Sources</a>.</sub></p>
 
 ## What Openbar does
 

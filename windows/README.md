@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="../docs/assets/brand/openbar-hero.gif" width="100%" alt="Openbar in iron blackletter beside the helmet logo, before a castle at night">
+  <img src="../docs/assets/brand/openbar-hero.gif" width="100%" alt="Openbar written in white chalk beside a chalk helmet on black, with a clear glass island and costumed Clawds">
 </p>
 
 <h3 align="center">Openbar for Windows</h3>

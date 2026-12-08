@@ -1,0 +1,38 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="fonts.css">
+<style>
+html, body { margin: 0; width: 1120px; height: 320px; overflow: hidden; background: transparent; }
+canvas { position: absolute; left: 0; top: 0; }
+</style></head>
+<body>
+<canvas id="c" width="1120" height="320"></canvas>
+<script src="lib.js"></script>
+<script src="rough.js"></script>
+<script src="board.js"></script>
+<script src="glass.js"></script>
+<script src="common.js"></script>
+<script>
+// Buttons: drawn at 2x (scene works in 560 x 160 units), transparent outside the plate.
+const R = 2, W = 1120, H = 320;
+const out = document.getElementById('c'), oc = out.getContext('2d', { willReadFrequently: true });
+const board = mkCanvas(W, H), bc = board.getContext('2d', { willReadFrequently: true });
+bc.scale(R, R);
+const K = { W: 560, H: 160, R, bc, oc, board, B: Ink(bc),
+  blit() { oc.clearRect(0, 0, W, H); oc.drawImage(board, 0, 0); },
+  // sdf and bbox in scene units; glass options in scene px too
+  glass(sdf, bbox, o = {}) {
+    const sc = (v) => (v == null ? v : v * R);
+    drawGlass(oc, board, (x, y) => sdf(x / R, y / R) * R, bbox.map((v) => v * R),
+      { ...o, band: sc(o.band), bend: sc(o.bend), blur: sc(o.blur), blurIn: sc(o.blurIn), shadowY: sc(o.shadowY), shadowR: sc(o.shadowR), pad: sc(o.pad ?? 0) });
+  },
+  over() { const I = Ink(oc); oc.setTransform(R, 0, 0, R, 0, 0); return I; } };
+(async () => {
+  const S = await loadScene();
+  await loadFonts(); await loadMarks(); await loadX();
+  const k = Q.get('os') || 'mac';
+  S.button(K, k, BUTTONS[k]);
+  window.__ready = true;
+})();
+</script>
+</body></html>
