@@ -249,7 +249,8 @@ enum AgentHookMessage {
             // The command, file or address the dialog names is what the
             // person allows, whole, so the card can allow it (#417); its
             // message alone is only a summary, which only Deny answers.
-            let subject = [details["command"], details["filePath"], details["fileName"], details["url"]]
+            let urls = (details["urls"] as? [String])?.filter { !$0.isEmpty }.joined(separator: "\n")
+            let subject = [details["command"], details["filePath"], details["fileName"], details["url"], urls]
                 .compactMap { ($0 as? String).flatMap { $0.isEmpty ? nil : $0 } }.first
             let detail = subject ?? (json["message"] as? String) ?? ""
             let content = PermissionContent(full: detail, complete: subject != nil, originalLength: detail.unicodeScalars.count)

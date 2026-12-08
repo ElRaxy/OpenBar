@@ -311,12 +311,12 @@ extension ClaudeSessionProvider {
     var reportsThroughHooks: Bool { Self.hookAgents.contains(self) }
 
     /// Whether the island can answer the agent's permission requests. Gemini
-    /// CLI's and Copilot CLI's hooks can't approve a call they ask about
-    /// (Gemini's `allow` still goes on to its own check; Copilot's runs before
-    /// its own rules), so the island answers the dialog they open with its
-    /// keys, where the terminal takes them, from releases whose dialog was
-    /// checked (AgentTerminalApprovals, #417); older ones are answered in the
-    /// agent. Mistral Vibe's hooks only hear of a prompt,
+    /// CLI's hook can't approve a call past its own prompt (its `allow` still
+    /// goes on to its own check), and Copilot CLI's runs before its own rules,
+    /// so holding it would ask about calls Copilot runs by itself; the island
+    /// answers the dialog they open with its keys instead, where the terminal
+    /// takes them, from releases whose dialog was checked
+    /// (AgentTerminalApprovals, #417); older ones are answered in the agent. Mistral Vibe's hooks only hear of a prompt,
     /// Cursor keeps its approvals, Pi asks for none of its own (an extension's
     /// dialog is answered in Pi), Devin CLI's are left to Devin until its
     /// permission hook is seen holding a request live, and Google

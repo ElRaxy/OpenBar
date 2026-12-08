@@ -272,6 +272,9 @@ struct Inner {
     /// its request, the log that tells when it was answered in the agent,
     /// when it was asked, and Copilot's own id for it (#417).
     terminal_asks: HashMap<String, TerminalAsk>,
+    /// Gemini CLI and Copilot CLI requests whose keys are being pressed, so a
+    /// second click can't press them again (#417).
+    pressing: HashSet<String>,
     /// The Gemini CLI release each agent process runs, once read (#417).
     gemini_versions: HashMap<i32, Option<String>>,
     /// Cline's sessions, read from its own store (#241).
@@ -451,6 +454,7 @@ impl Service {
                 sessions: Vec::new(),
                 ticks: 0,
                 terminal_asks: HashMap::new(),
+                pressing: HashSet::new(),
                 gemini_versions: HashMap::new(),
                 hooks_installed: false,
                 background_jobs: Vec::new(),
@@ -1676,7 +1680,7 @@ impl Service {
             }
             // Gemini CLI's and Copilot CLI's dialogs: what the second choice
             // offers, and whether this release's dialog takes the island's keys (#417).
-            let mut terminal_ask: Option<(bool, String, Option<TerminalLog>)> = None;
+            let mut terminal_ask: Option<(bool, String, Time, Option<TerminalLog>)> = None;
             if matches!(
                 provider,
                 models::Provider::Gemini | models::Provider::Copilot
@@ -1693,9 +1697,12 @@ impl Service {
                 if provider == models::Provider::Gemini
                     && let Some(path) = decoded.transcript.as_deref()
                 {
+                    // Gemini's settings and trusted folders say whether its dialog offers Always here.
+                    let folder = event.cwd.clone().unwrap_or_default();
                     if asked.offers_always
-                        && super::terminal_approvals::gemini_settings(path)
-                            .is_some_and(|s| super::terminal_approvals::gemini_folder_trust(&s))
+                        && !super::terminal_approvals::gemini_settings(path).is_some_and(|s| {
+                            super::terminal_approvals::gemini_allows_always(&s, &folder)
+                        })
                     {
                         asked.offers_always = false;
                     }
@@ -1722,7 +1729,7 @@ impl Service {
                         copilot: ask.map(|a| a.request),
                     });
                 }
-                terminal_ask = Some((answered_here, asked.request_id.clone(), log));
+                terminal_ask = Some((answered_here, asked.request_id.clone(), asked.since, log));
             }
             heard.push((
                 event.provider,
@@ -1731,8 +1738,15 @@ impl Service {
             ));
             let id = event.id();
             inner.hook_agents.ingest(event, t);
-            if let Some((answered_here, request, log)) = terminal_ask {
+            if let Some((answered_here, request, since, log)) = terminal_ask {
                 if !answered_here {
+                    crate::diagnostics::log::info(
+                        "sessions",
+                        &format!(
+                            "{}: this release's dialog is answered in the agent",
+                            provider.key()
+                        ),
+                    );
                     inner.hook_agents.keep_in_agent(&id, &request);
                 }
                 if let Some(log) = log {
@@ -1741,7 +1755,7 @@ impl Service {
                         TerminalAsk {
                             request,
                             log,
-                            since: t,
+                            since,
                         },
                     );
                 }
@@ -2967,11 +2981,19 @@ impl Service {
                     })
                     .cloned()
                 {
-                    if !entry.answerable() {
-                        return false;
+                    let name = entry.provider.key();
+                    let refuse = |why: &str| {
+                        crate::diagnostics::log::info(
+                            "sessions",
+                            &format!("{name}: its dialog took no keys ({why})"),
+                        );
+                        false
+                    };
+                    if !entry.answerable() || inner.pressing.contains(request) {
+                        return refuse("not answerable here");
                     }
                     let Some(keys) = super::terminal_approvals::keys(&decision, p) else {
-                        return false;
+                        return refuse("no keys for this answer");
                     };
                     let Some(located) = inner
                         .hosts
@@ -2979,16 +3001,65 @@ impl Service {
                         .cloned()
                         .filter(|l| hosts::takes_keys(&l.host))
                     else {
-                        return false;
+                        return refuse("its terminal takes no keys");
                     };
-                    drop(inner);
-                    if hosts::press_all(entry.pid as u32, &located, &keys).is_err() {
-                        return false;
+                    // The terminal may have answered meanwhile: its log says so
+                    // before any key goes to a dialog that is gone.
+                    if let Some(ask) = inner
+                        .terminal_asks
+                        .get(session)
+                        .filter(|a| a.request == request)
+                        .cloned()
+                        && super::terminal_approvals::settled(
+                            entry.provider,
+                            &super::terminal_approvals::tail(&ask.log.path, 64 * 1024),
+                            ask.since,
+                            ask.log.copilot.as_deref(),
+                        )
+                        .is_some()
+                    {
+                        let t = now();
+                        settle_terminal_asks(&mut inner, t);
+                        self.publish(&mut inner, t);
+                        return refuse("answered in the terminal");
                     }
+                    inner.pressing.insert(request.to_owned());
+                    drop(inner);
+                    // Where its screen can be read, the dialog must still be up,
+                    // with Always where pressed.
+                    let always = matches!(decision, Decision::AllowAlways);
+                    let shown = super::aider::reads_screen(&located.host)
+                        .then(|| super::aider::screen(entry.pid as u32, &located))
+                        .flatten()
+                        .map(|lines| {
+                            super::terminal_approvals::dialog_shows(entry.provider, always, &lines)
+                        });
+                    let pressed = hosts::process::is_running(entry.pid as u32)
+                        && shown != Some(false)
+                        && hosts::press_all(entry.pid as u32, &located, &keys).is_ok();
                     let mut inner = self.inner.lock().unwrap();
+                    inner.pressing.remove(request);
+                    if !pressed {
+                        return refuse(&format!("on screen: {shown:?}"));
+                    }
                     let t = now();
+                    // A newer request that came meanwhile keeps its card.
+                    if inner
+                        .hook_agents
+                        .entry(session)
+                        .and_then(|e| e.permission.as_ref())
+                        .is_none_or(|p| p.request_id != request)
+                    {
+                        return true;
+                    }
                     inner.hook_agents.resolve(session, request);
-                    inner.terminal_asks.remove(session);
+                    if inner
+                        .terminal_asks
+                        .get(session)
+                        .is_some_and(|a| a.request == request)
+                    {
+                        inner.terminal_asks.remove(session);
+                    }
                     // Escape there ends the turn, and no hook says so.
                     if matches!(decision, Decision::Deny) {
                         inner.hook_agents.ingest(
@@ -5419,12 +5490,13 @@ fn settle_terminal_asks(inner: &mut Inner, t: Time) {
             continue;
         };
         let lines = super::terminal_approvals::tail(&log, 64 * 1024);
-        // Copilot may log its prompt a moment after telling of it.
+        // Copilot may log its prompt a moment after telling of it; until then
+        // no completion can be told to be this prompt's.
         let mut copilot = copilot;
-        if entry.provider == models::Provider::Copilot
-            && copilot.is_none()
-            && let Some(found) = super::terminal_approvals::copilot_ask(&lines, Some(since))
-        {
+        if entry.provider == models::Provider::Copilot && copilot.is_none() {
+            let Some(found) = super::terminal_approvals::copilot_ask(&lines, Some(since)) else {
+                continue;
+            };
             if let Some(ask) = inner.terminal_asks.get_mut(&id) {
                 ask.log.copilot = Some(found.request.clone());
             }
@@ -5488,7 +5560,8 @@ fn gemini_version(inner: &mut Inner, pid: i32) -> Option<String> {
         version = crate::agent_usage::agent_executable("gemini")
             .and_then(|command| super::terminal_approvals::installed_gemini_version(&command));
     }
-    if pid > 0 {
+    // A version not read yet is looked for again at the next ask.
+    if pid > 0 && version.is_some() {
         inner
             .gemini_versions
             .retain(|pid, _| hosts::process::is_running(*pid as u32));

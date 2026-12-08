@@ -116,12 +116,12 @@ impl Provider {
         Self::HOOK_AGENTS.contains(&self)
     }
 
-    /// Gemini CLI's and Copilot CLI's hooks can't approve a call they ask
-    /// about (Gemini's `allow` still goes on to its own check; Copilot's runs
-    /// before its own rules), so the island answers the dialog they open with
-    /// its keys, where the terminal takes them, from releases whose dialog
-    /// was checked (terminal_approvals.rs, #417); older ones are answered in
-    /// the agent. Mistral Vibe's hooks only hear of a prompt, Cursor keeps
+    /// Gemini CLI's hook can't approve a call past its own prompt (its
+    /// `allow` still goes on to its own check), and Copilot CLI's runs before
+    /// its own rules, so holding it would ask about calls Copilot runs by
+    /// itself; the island answers the dialog they open with its keys instead,
+    /// where the terminal takes them, from releases whose dialog was checked
+    /// (terminal_approvals.rs, #417); older ones are answered in the agent. Mistral Vibe's hooks only hear of a prompt, Cursor keeps
     /// its approvals, Pi asks none of its own, Devin CLI's stay in Devin and
     /// Google Antigravity's hook can approve only by holding every tool call,
     /// since it isn't told which ones Antigravity would ask about;
@@ -770,9 +770,21 @@ fn gemini(
             // The command, file or address the dialog names is what the person
             // allows, whole, so the card can allow it (#417); its message alone
             // is only a summary, which only Deny answers.
+            let urls = details
+                .get("urls")
+                .and_then(Value::as_array)
+                .map(|list| {
+                    list.iter()
+                        .filter_map(Value::as_str)
+                        .filter(|u| !u.is_empty())
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                })
+                .filter(|u| !u.is_empty());
             let subject = ["command", "filePath", "fileName", "url"]
                 .iter()
-                .find_map(|k| text(&details, k));
+                .find_map(|k| text(&details, k))
+                .or(urls);
             let complete = subject.is_some();
             let detail = subject
                 .or_else(|| text(json, "message"))
@@ -4351,7 +4363,11 @@ impl Tracker {
                             false,
                             permission.since,
                         );
-                        asked.detail = permission.detail.clone();
+                        // A prompt's own message (Copilot's) is only a summary
+                        // of it: Deny answers it, never Allow (#417).
+                        if !permission.detail.is_empty() {
+                            asked.set_content(&permission.detail, false, None);
+                        }
                         asked
                     });
                     asked.request_id = permission.request_id.clone();
@@ -9601,11 +9617,13 @@ mod tests {
             ON,
         );
         let p = snap(&mut fresh, NOW, true).0[0].permission.clone().unwrap();
-        assert_eq!(
-            (p.tool.as_str(), p.detail.as_str()),
-            ("Tool", "Run command: rm a")
+        assert_eq!(p.tool, "Tool");
+        assert!(p.detail.starts_with("Run command: rm a"));
+        assert!(
+            p.content
+                .as_ref()
+                .is_some_and(|c| !c.complete && &*c.full == "Run command: rm a")
         );
-        assert!(p.content.is_none());
         feed(
             &mut t,
             &ev(

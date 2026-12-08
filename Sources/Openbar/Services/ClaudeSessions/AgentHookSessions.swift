@@ -155,8 +155,11 @@ final class AgentHookSessions {
             // Grok's, Droid's and Copilot's prompts name no tool: the one their last PreToolUse named waits.
             if permission.tool.isEmpty {
                 let asked = permission
+                // A prompt's own message (Copilot's) is only a summary of it: Deny answers it, never Allow.
+                let message = asked.detail.isEmpty ? nil : PermissionContent(full: asked.detail, complete: false, originalLength: nil)
                 permission = entry.nextAsk ?? ClaudePermission(requestID: asked.requestID, tool: "Tool", summary: asked.summary,
-                                                               detail: asked.detail, offersAlways: false, since: asked.since)
+                                                               detail: message?.preview ?? asked.detail, content: message,
+                                                               offersAlways: false, since: asked.since)
                 permission = permission.renewed(requestID: asked.requestID, since: asked.since)
                 // What the prompt itself says it offers (Copilot's second choice, #417).
                 if asked.offersAlways { permission = permission.offering(always: true) }

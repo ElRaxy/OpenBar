@@ -6,14 +6,13 @@ import Foundation
 /// Gemini CLI's and Copilot CLI's permission dialogs, answered from the
 /// island (#417).
 ///
-/// Neither CLI lets a hook approve a call it is about to ask about. Gemini
-/// CLI runs `BeforeTool` before its policy check, and an `allow` there only
-/// lets the call go on to the check, which still asks (checked in 0.72.1's
-/// scheduler: only `deny` and `ask` change anything). Copilot CLI runs
-/// `preToolUse` and `permissionRequest` before its own rules, its session
-/// approvals and its read-only commands, so a hook held there would ask for
-/// calls Copilot allows by itself, and its own dialog would not show until
-/// the island let go. So the island waits for the dialog itself: Gemini's
+/// Gemini CLI runs `BeforeTool` before its policy check, and an `allow`
+/// there only lets the call go on to the check, which still asks (checked in
+/// 0.72.1's scheduler: only `deny` and `ask` change anything). Copilot CLI's
+/// `preToolUse` and `permissionRequest` can allow, but run before its own
+/// rules, its approvals for a folder and its read-only commands, so a hook
+/// held there would ask for calls Copilot allows by itself, and its own
+/// dialog would not show until the island let go. So the island waits for the dialog itself: Gemini's
 /// `Notification` (`ToolPermission`) and Copilot's `notification`
 /// (`permission_prompt`) come as it opens, and the island answers it the way
 /// the person would, with the dialog's keys in the session's terminal, while
@@ -84,12 +83,30 @@ enum AgentTerminalApprovals {
         }
     }
 
+    /// Whether the dialog the keys answer is on the terminal's screen, read
+    /// just before they are pressed, and for Always whether its second
+    /// choice allows again: a dialog answered meanwhile, in the terminal,
+    /// never gets keys meant for it (Escape would cancel Gemini's running
+    /// turn, a digit would land in its prompt).
+    static func dialogShows(_ provider: ClaudeSessionProvider, always: Bool, lines: [String]) -> Bool {
+        let bottom = lines.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.suffix(30)
+        func has(_ choice: String) -> Bool { bottom.contains { $0.contains(choice) } }
+        switch provider {
+        case .gemini: return has("1. Allow once") && (!always || bottom.contains { $0.contains("2. Allow") })
+        case .copilot: return has("1. Yes") && (!always || has("2. Yes, and"))
+        default: return false
+        }
+    }
+
     // MARK: Gemini CLI
 
     /// Whether Gemini's dialog for these details has "Allow for this
     /// session" second (its ToolConfirmationMessage): a shell command, a
-    /// file edit or a fetch, in a folder Gemini trusts, without flags or
-    /// build files it won't let be allowed for good.
+    /// file edit or a fetch, but not an edit of a build file, which Gemini
+    /// won't let be allowed for good. Its hooks don't say which commands
+    /// carry flags Gemini doesn't trust: where the terminal's screen can be
+    /// read, the island checks the second choice before pressing it
+    /// (`dialogShows`); elsewhere "2" there answers no, which runs nothing.
     static func geminiOffersAlways(_ details: [String: Any]) -> Bool {
         let type = details["type"] as? String
         guard type == "exec" || type == "edit" || type == "info" else { return false }
@@ -97,7 +114,26 @@ enum AgentTerminalApprovals {
         for flag in ["untrustedFlags", "modifiedBuildFiles"] {
             if let list = details[flag] as? [Any], !list.isEmpty { return false }
         }
+        if type == "edit", let path = (details["filePath"] as? String) ?? (details["fileName"] as? String),
+           isGeminiBuildFile(path) { return false }
         return true
+    }
+
+    /// Gemini's build files (`isBuildFile` in its core): an edit of one
+    /// is never allowed for the session.
+    static let geminiBuildFiles: Set<String> = [
+        "BUILD", "BUILD.bazel", "WORKSPACE", "WORKSPACE.bazel", "MODULE.bazel", ".bazelrc", ".blazerc",
+        "Makefile", "makefile", "GNUmakefile", "CMakeLists.txt", "package.json", "package-lock.json",
+        "pnpm-lock.yaml", "yarn.lock", "bun.lockb", "setup.py", "setup.cfg", "pyproject.toml", "go.mod", "go.sum",
+        "Cargo.toml", "Cargo.lock", "pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle",
+        "settings.gradle.kts", "Dockerfile", "Containerfile",
+    ]
+
+    static func isGeminiBuildFile(_ path: String) -> Bool {
+        let name = String(path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last ?? Substring(path))
+        if geminiBuildFiles.contains(name) || name.hasPrefix("Dockerfile.") || name.hasPrefix("Containerfile.") { return true }
+        let ext = (name as NSString).pathExtension.lowercased()
+        return ["bzl", "bazel", "bzlmod", "mk", "cmake"].contains(ext)
     }
 
     /// Gemini's settings.json for a session, from its transcript path
@@ -111,16 +147,45 @@ enum AgentTerminalApprovals {
         return tmp.deletingLastPathComponent().appending(path: "settings.json")
     }
 
-    /// Whether Gemini's folder trust is on: then a folder it doesn't trust
-    /// gets no "Allow for this session", so the island offers no Always.
-    /// Settings it can't read count as on.
-    static func geminiFolderTrust(settings: URL) -> Bool {
-        guard let data = try? Data(contentsOf: settings) else { return false }
-        guard let json = (try? JSONSerialization.jsonObject(with: data, options: [.json5Allowed])) as? [String: Any] else {
-            return true
+    /// Whether Gemini offers "Allow for this session" in `folder` at all:
+    /// not with `security.disableAlwaysAllow` or `admin.secureModeEnabled`
+    /// on, and with folder trust on (Gemini's default) only in a folder its
+    /// `trustedFolders.json` trusts. Settings it can't read offer nothing.
+    static func geminiAllowsAlways(settings: URL, folder: String) -> Bool {
+        var json: [String: Any] = [:]
+        if FileManager.default.fileExists(atPath: settings.path) {
+            guard let data = try? Data(contentsOf: settings),
+                  let read = (try? JSONSerialization.jsonObject(with: data, options: [.json5Allowed])) as? [String: Any]
+            else { return false }
+            json = read
         }
-        let trust = (json["security"] as? [String: Any])?["folderTrust"] as? [String: Any]
-        return trust?["enabled"] as? Bool ?? false
+        let security = json["security"] as? [String: Any]
+        if security?["disableAlwaysAllow"] as? Bool == true { return false }
+        if (json["admin"] as? [String: Any])?["secureModeEnabled"] as? Bool == true { return false }
+        let trust = (security?["folderTrust"] as? [String: Any])?["enabled"] as? Bool ?? true
+        guard trust else { return true }
+        let file = settings.deletingLastPathComponent().appending(path: "trustedFolders.json")
+        guard let data = try? Data(contentsOf: file),
+              let rules = (try? JSONSerialization.jsonObject(with: data, options: [.json5Allowed])) as? [String: String]
+        else { return false }
+        return geminiTrusts(rules, folder: folder)
+    }
+
+    /// Gemini's `isPathTrusted`: the longest rule whose folder holds this
+    /// one decides; `TRUST_PARENT` trusts the folder above its path.
+    static func geminiTrusts(_ rules: [String: String], folder: String) -> Bool {
+        func clean(_ path: String) -> String {
+            let real = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+            return real.count > 1 && real.hasSuffix("/") ? String(real.dropLast()) : real
+        }
+        let target = clean(folder)
+        var best: (length: Int, level: String)?
+        for (path, level) in rules {
+            let effective = clean(level == "TRUST_PARENT" ? (path as NSString).deletingLastPathComponent : path)
+            guard target == effective || target.hasPrefix(effective == "/" ? "/" : effective + "/") else { continue }
+            if best.map({ path.count > $0.length }) ?? true { best = (path.count, level) }
+        }
+        return best?.level == "TRUST_FOLDER" || best?.level == "TRUST_PARENT"
     }
 
     /// The version of the Gemini CLI a process runs, read from the
@@ -219,12 +284,14 @@ enum AgentTerminalApprovals {
 
     /// The last lines of a log, at most `limit` bytes of it.
     static func tail(_ url: URL, limit: Int = 256 * 1024) -> [Substring] {
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return [] }
+        // The path comes from a hook: only a plain file is read, and only its end.
+        guard let kind = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType,
+              kind == .typeRegular, let handle = try? FileHandle(forReadingFrom: url) else { return [] }
         defer { try? handle.close() }
         guard let size = try? handle.seekToEnd() else { return [] }
         let start = size > UInt64(limit) ? size - UInt64(limit) : 0
         try? handle.seek(toOffset: start)
-        guard let data = try? handle.readToEnd(), let text = String(data: data, encoding: .utf8)
+        guard let data = try? handle.read(upToCount: limit), let text = String(data: data, encoding: .utf8)
                 ?? String(data: data, encoding: .isoLatin1) else { return [] }
         var lines = text.split(separator: "\n")
         // A cut first line is no whole record.

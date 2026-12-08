@@ -403,7 +403,6 @@ export function demoSnapshot(): Snapshot {
   };
 }
 
-/** The away card's tiles for the samples (?sessions&away). */
 /**
  * A request only its own agent can answer (Cursor's), beside Gemini CLI's,
  * which the island answers by its dialog's keys (?sessions&only, #417).
@@ -443,6 +442,7 @@ export function demoOnly(): Session[] {
   ];
 }
 
+/** The away card's tiles for the samples (?sessions&away). */
 export function demoAwayLines(): AwayLine[] {
   return [
     { id: "a1", outcome: "waiting", files: 2, added: 18, removed: 3 },

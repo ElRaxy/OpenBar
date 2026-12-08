@@ -4,13 +4,13 @@
 //! Gemini CLI's and Copilot CLI's permission dialogs, answered from the
 //! island (#417), as the Mac's AgentTerminalApprovals.swift.
 //!
-//! Neither CLI lets a hook approve a call it is about to ask about. Gemini
-//! CLI runs `BeforeTool` before its policy check, and an `allow` there only
-//! lets the call go on to the check, which still asks (0.72.1's scheduler
-//! acts only on `deny` and `ask`). Copilot CLI runs `preToolUse` and
-//! `permissionRequest` before its own rules, its session approvals and its
-//! read-only commands, so a hook held there would ask for calls Copilot
-//! allows by itself, and its dialog would not show until the island let go.
+//! Gemini CLI runs `BeforeTool` before its policy check, and an `allow`
+//! there only lets the call go on to the check, which still asks (0.72.1's
+//! scheduler acts only on `deny` and `ask`). Copilot CLI's `preToolUse` and
+//! `permissionRequest` can allow, but run before its own rules, its
+//! approvals for a folder and its read-only commands, so a hook held there
+//! would ask for calls Copilot allows by itself, and its dialog would not
+//! show until the island let go.
 //! So the island waits for the dialog itself: Gemini's `Notification`
 //! (`ToolPermission`) and Copilot's `notification` (`permission_prompt`)
 //! come as it opens, and the island answers it with the dialog's keys in
@@ -109,9 +109,33 @@ pub fn keys(decision: &Decision, asked: &Permission) -> Option<Vec<Key>> {
 
 // MARK: Gemini CLI
 
+/// Whether the dialog the keys answer is on the terminal's screen, read just
+/// before they are pressed, and for Always whether its second choice allows
+/// again: a dialog answered meanwhile, in the terminal, never gets keys meant
+/// for it (Escape would cancel Gemini's running turn, a digit would land in
+/// its prompt).
+pub fn dialog_shows(provider: Provider, always: bool, lines: &[String]) -> bool {
+    let bottom: Vec<&str> = lines
+        .iter()
+        .map(|l| l.trim())
+        .filter(|l| !l.is_empty())
+        .collect();
+    let bottom = &bottom[bottom.len().saturating_sub(30)..];
+    let has = |choice: &str| bottom.iter().any(|l| l.contains(choice));
+    match provider {
+        Provider::Gemini => has("1. Allow once") && (!always || has("2. Allow")),
+        Provider::Copilot => has("1. Yes") && (!always || has("2. Yes, and")),
+        _ => false,
+    }
+}
+
 /// Whether Gemini's dialog for these details has "Allow for this session"
 /// second (its ToolConfirmationMessage): a shell command, a file edit or a
-/// fetch, without flags or build files it won't let be allowed for good.
+/// fetch, but not an edit of a build file, which Gemini won't let be allowed
+/// for good. Its hooks don't say which commands carry flags Gemini doesn't
+/// trust: where the terminal's screen can be read, the island checks the
+/// second choice before pressing it (`dialog_shows`); elsewhere "2" there
+/// answers no, which runs nothing.
 pub fn gemini_offers_always(details: &Map<String, Value>) -> bool {
     let kind = details.get("type").and_then(Value::as_str);
     if !matches!(kind, Some("exec" | "edit" | "info")) {
@@ -122,11 +146,70 @@ pub fn gemini_offers_always(details: &Map<String, Value>) -> bool {
     {
         return false;
     }
-    !["untrustedFlags", "modifiedBuildFiles"].iter().any(|flag| {
+    if ["untrustedFlags", "modifiedBuildFiles"].iter().any(|flag| {
         details
             .get(*flag)
             .and_then(Value::as_array)
             .is_some_and(|list| !list.is_empty())
+    }) {
+        return false;
+    }
+    !(kind == Some("edit")
+        && details
+            .get("filePath")
+            .or_else(|| details.get("fileName"))
+            .and_then(Value::as_str)
+            .is_some_and(is_gemini_build_file))
+}
+
+/// Gemini's build files (`isBuildFile` in its core): an edit of one is never
+/// allowed for the session.
+const GEMINI_BUILD_FILES: &[&str] = &[
+    "BUILD",
+    "BUILD.bazel",
+    "WORKSPACE",
+    "WORKSPACE.bazel",
+    "MODULE.bazel",
+    ".bazelrc",
+    ".blazerc",
+    "Makefile",
+    "makefile",
+    "GNUmakefile",
+    "CMakeLists.txt",
+    "package.json",
+    "package-lock.json",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+    "bun.lockb",
+    "setup.py",
+    "setup.cfg",
+    "pyproject.toml",
+    "go.mod",
+    "go.sum",
+    "Cargo.toml",
+    "Cargo.lock",
+    "pom.xml",
+    "build.gradle",
+    "build.gradle.kts",
+    "settings.gradle",
+    "settings.gradle.kts",
+    "Dockerfile",
+    "Containerfile",
+];
+
+pub fn is_gemini_build_file(path: &str) -> bool {
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    if GEMINI_BUILD_FILES.contains(&name)
+        || name.starts_with("Dockerfile.")
+        || name.starts_with("Containerfile.")
+    {
+        return true;
+    }
+    name.rsplit_once('.').is_some_and(|(_, ext)| {
+        matches!(
+            ext.to_lowercase().as_str(),
+            "bzl" | "bazel" | "bzlmod" | "mk" | "cmake"
+        )
     })
 }
 
@@ -145,21 +228,93 @@ pub fn gemini_settings(transcript: &str) -> Option<PathBuf> {
     Some(tmp.parent()?.join("settings.json"))
 }
 
-/// Whether Gemini's folder trust is on: then a folder it doesn't trust gets
-/// no "Allow for this session", so the island offers no Always. Settings it
-/// can't read as JSON (comments included) count as on.
-pub fn gemini_folder_trust(settings: &Path) -> bool {
-    let Ok(data) = std::fs::read(settings) else {
+/// Whether Gemini offers "Allow for this session" in `folder` at all: not
+/// with `security.disableAlwaysAllow` or `admin.secureModeEnabled` on, and
+/// with folder trust on (Gemini's default) only in a folder its
+/// `trustedFolders.json` trusts. Settings it can't read as JSON (comments
+/// included) offer nothing.
+pub fn gemini_allows_always(settings: &Path, folder: &str) -> bool {
+    let json = if settings.exists() {
+        let Ok(data) = std::fs::read(settings) else {
+            return false;
+        };
+        let Ok(json) = crate::hooks::installer::parse(&data) else {
+            return false;
+        };
+        json
+    } else {
+        Value::Object(Map::new())
+    };
+    let security = json.get("security");
+    if security
+        .and_then(|s| s.get("disableAlwaysAllow"))
+        .and_then(Value::as_bool)
+        == Some(true)
+        || json
+            .get("admin")
+            .and_then(|a| a.get("secureModeEnabled"))
+            .and_then(Value::as_bool)
+            == Some(true)
+    {
         return false;
-    };
-    let Ok(json) = crate::hooks::installer::parse(&data) else {
-        return true;
-    };
-    json.get("security")
+    }
+    let trust = security
         .and_then(|s| s.get("folderTrust"))
         .and_then(|t| t.get("enabled"))
         .and_then(Value::as_bool)
-        .unwrap_or(false)
+        .unwrap_or(true);
+    if !trust {
+        return true;
+    }
+    let file = settings.with_file_name("trustedFolders.json");
+    let Some(rules) = std::fs::read(&file)
+        .ok()
+        .and_then(|data| crate::hooks::installer::parse(&data).ok())
+    else {
+        return false;
+    };
+    let rules: Vec<(String, String)> = rules
+        .as_object()
+        .map(|m| {
+            m.iter()
+                .filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_owned())))
+                .collect()
+        })
+        .unwrap_or_default();
+    gemini_trusts(&rules, folder)
+}
+
+/// Gemini's `isPathTrusted`: the longest rule whose folder holds this one
+/// decides; `TRUST_PARENT` trusts the folder above its path.
+pub fn gemini_trusts(rules: &[(String, String)], folder: &str) -> bool {
+    let clean = |path: &Path| {
+        let real = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let text = real.to_string_lossy().replace('\\', "/");
+        let text = text.strip_prefix("//?/").unwrap_or(&text).to_owned();
+        if cfg!(windows) {
+            text.to_lowercase()
+        } else {
+            text
+        }
+    };
+    let target = clean(Path::new(folder));
+    let mut best: Option<(usize, &str)> = None;
+    for (path, level) in rules {
+        let effective = if level == "TRUST_PARENT" {
+            Path::new(path).parent().unwrap_or(Path::new(path))
+        } else {
+            Path::new(path)
+        };
+        let effective = clean(effective);
+        let base = effective.trim_end_matches('/');
+        if !(target == effective || target.starts_with(&format!("{base}/"))) {
+            continue;
+        }
+        if best.is_none_or(|(length, _)| path.len() > length) {
+            best = Some((path.len(), level.as_str()));
+        }
+    }
+    matches!(best, Some((_, "TRUST_FOLDER" | "TRUST_PARENT")))
 }
 
 /// The version of the Gemini CLI a process runs, read from the package.json
@@ -259,13 +414,15 @@ pub struct CopilotAsk {
 /// Copilot may write the line a moment after its notification ran, so one
 /// from before the card (`since`) is another prompt's.
 pub fn copilot_ask(lines: &[String], since: Option<Time>) -> Option<CopilotAsk> {
-    let line = lines.iter().rev().find(|line| {
-        line.contains("\"permission.requested\"")
-            && serde_json::from_str::<Value>(line).is_ok_and(|json| {
-                json.get("type").and_then(Value::as_str) == Some("permission.requested")
-            })
+    let (json, request) = lines.iter().rev().find_map(|line| {
+        if !line.contains("\"permission.requested\"") {
+            return None;
+        }
+        let json: Value = serde_json::from_str(line).ok()?;
+        (json.get("type").and_then(Value::as_str) == Some("permission.requested")).then_some(())?;
+        let request = json.get("data")?.get("requestId")?.as_str()?.to_owned();
+        Some((json, request))
     })?;
-    let json: Value = serde_json::from_str(line).ok()?;
     if let Some(since) = since {
         let stamp = super::hook_agents::timestamp(json.get("timestamp"))?;
         if stamp < since - 1.0 {
@@ -273,7 +430,6 @@ pub fn copilot_ask(lines: &[String], since: Option<Time>) -> Option<CopilotAsk> 
         }
     }
     let data = json.get("data")?;
-    let request = data.get("requestId")?.as_str()?.to_owned();
     let prompt = data.get("promptRequest");
     let always = prompt.and_then(|p| p.get("kind")).and_then(Value::as_str) == Some("commands")
         && prompt
@@ -370,6 +526,10 @@ pub fn settled(
 
 /// The last lines of a log, at most `limit` bytes of it.
 pub fn tail(path: &Path, limit: u64) -> Vec<String> {
+    // The path comes from a hook: only a plain file is read, and only its end.
+    if !std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file()) {
+        return Vec::new();
+    }
     let Ok(mut file) = std::fs::File::open(path) else {
         return Vec::new();
     };
@@ -381,7 +541,7 @@ pub fn tail(path: &Path, limit: u64) -> Vec<String> {
         return Vec::new();
     }
     let mut data = Vec::new();
-    if file.read_to_end(&mut data).is_err() {
+    if file.take(limit).read_to_end(&mut data).is_err() {
         return Vec::new();
     }
     let text = String::from_utf8_lossy(&data);
@@ -449,6 +609,61 @@ mod tests {
     }
 
     #[test]
+    fn the_dialog_must_still_be_on_screen() {
+        let lines = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let gemini = lines(&[
+            "│ Allow execution of [Shell]?",
+            "│ ● 1. Allow once",
+            "│   2. Allow for this session",
+            "│   3. No, suggest changes (esc)",
+        ]);
+        let editor = lines(&[
+            "│ ● 1. Allow once",
+            "│   2. Modify with external editor",
+            "│   3. No, suggest changes (esc)",
+        ]);
+        let idle = lines(&[" >   Type your message or @path/to/file"]);
+        let copilot = lines(&[
+            "│ ❯ 1. Yes",
+            "│   2. Yes, and don't ask again for `rm` in this directory",
+            "│   3. No, and tell Copilot what to do differently (Esc to stop)",
+        ]);
+        assert!(dialog_shows(Provider::Gemini, true, &gemini));
+        assert!(dialog_shows(Provider::Gemini, false, &editor));
+        assert!(!dialog_shows(Provider::Gemini, true, &editor));
+        assert!(!dialog_shows(Provider::Gemini, false, &idle));
+        assert!(dialog_shows(Provider::Copilot, true, &copilot));
+        assert!(!dialog_shows(
+            Provider::Copilot,
+            true,
+            &lines(&["│ ❯ 1. Yes", "│   2. No (Esc)"])
+        ));
+        assert!(!dialog_shows(Provider::Claude, false, &copilot));
+        let mut scrolled = gemini.clone();
+        scrolled.extend(std::iter::repeat_n("output".to_string(), 40));
+        assert!(!dialog_shows(Provider::Gemini, false, &scrolled));
+    }
+
+    #[test]
+    fn gemini_build_files_have_no_always() {
+        let map = |v: Value| v.as_object().cloned().unwrap();
+        for path in [
+            "/w/package.json",
+            "/w/Dockerfile.dev",
+            "/w/tools/rules.MK",
+            "C:\\w\\Cargo.toml",
+        ] {
+            assert!(
+                !gemini_offers_always(&map(json!({"type": "edit", "filePath": path}))),
+                "{path}"
+            );
+        }
+        assert!(gemini_offers_always(&map(
+            json!({"type": "edit", "filePath": "/w/src/package.ts"})
+        )));
+    }
+
+    #[test]
     fn gemini_always_only_where_it_is_second() {
         let map = |v: Value| v.as_object().cloned().unwrap();
         assert!(gemini_offers_always(&map(
@@ -485,17 +700,40 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let settings = dir.join("settings.json");
-        assert!(!gemini_folder_trust(&settings));
+        let project = dir.join("code").join("app");
+        std::fs::create_dir_all(&project).unwrap();
+        let project = project.to_string_lossy().into_owned();
+        let code = dir.join("code").to_string_lossy().into_owned();
+        // Folder trust is on by default: a folder no rule trusts gets no Always.
+        assert!(!gemini_allows_always(&settings, &project));
+        let trusted = dir.join("trustedFolders.json");
+        let write_rules = |rules: Value| std::fs::write(&trusted, rules.to_string()).unwrap();
+        write_rules(json!({ code.clone(): "TRUST_FOLDER" }));
+        assert!(gemini_allows_always(&settings, &project));
+        write_rules(json!({ code.clone(): "TRUST_FOLDER", project.clone(): "DO_NOT_TRUST" }));
+        assert!(!gemini_allows_always(&settings, &project));
+        write_rules(json!({ format!("{project}/x"): "TRUST_PARENT" }));
+        assert!(gemini_allows_always(&settings, &project));
         std::fs::write(
             &settings,
-            r#"{"security": {"folderTrust": {"enabled": true}}}"#,
+            r#"{"security": {"folderTrust": {"enabled": false}}}"#,
         )
         .unwrap();
-        assert!(gemini_folder_trust(&settings));
-        std::fs::write(&settings, "{\"security\": {\"auth\": {}}}\n").unwrap();
-        assert!(!gemini_folder_trust(&settings));
+        assert!(gemini_allows_always(&settings, "/anywhere"));
+        std::fs::write(
+            &settings,
+            r#"{"security": {"folderTrust": {"enabled": false}, "disableAlwaysAllow": true}}"#,
+        )
+        .unwrap();
+        assert!(!gemini_allows_always(&settings, "/anywhere"));
+        std::fs::write(
+            &settings,
+            r#"{"security": {"folderTrust": {"enabled": false}}, "admin": {"secureModeEnabled": true}}"#,
+        )
+        .unwrap();
+        assert!(!gemini_allows_always(&settings, "/anywhere"));
         std::fs::write(&settings, "{not json").unwrap();
-        assert!(gemini_folder_trust(&settings));
+        assert!(!gemini_allows_always(&settings, "/anywhere"));
 
         let package = dir
             .join("npm")

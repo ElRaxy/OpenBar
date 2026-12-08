@@ -61,6 +61,13 @@ enum TerminalApprovalTests {
                      && !A.geminiOffersAlways(["type": "mcp"]) && !A.geminiOffersAlways([:]),
                      "not where Gemini leaves it out, or for a kind not checked")
         suite.expect(A.geminiOffersAlways(["type": "exec", "untrustedFlags": [] as [String]]), "an empty list is no flag")
+        // Gemini's hooks don't say an edit is of a build file: the island tells it from the name, as Gemini does.
+        suite.expect(!A.geminiOffersAlways(["type": "edit", "filePath": "/w/package.json", "fileName": "package.json"])
+                     && !A.geminiOffersAlways(["type": "edit", "filePath": "/w/Dockerfile.dev"])
+                     && !A.geminiOffersAlways(["type": "edit", "filePath": "/w/tools/rules.MK"])
+                     && !A.geminiOffersAlways(["type": "edit", "filePath": "C:\\w\\Cargo.toml"])
+                     && A.geminiOffersAlways(["type": "edit", "filePath": "/w/src/package.ts"]),
+                     "an edit of a build file has no Allow for this session")
         let path = "/Users/someone/.gemini/tmp/work/chats/session-2026-12-07T23-05-a2f00832.jsonl"
         suite.expect(A.geminiSettings(transcript: path)?.path == "/Users/someone/.gemini/settings.json"
                      && A.geminiSettings(transcript: "/tmp/x.jsonl") == nil,
@@ -69,13 +76,44 @@ enum TerminalApprovalTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let settings = folder.appending(path: "settings.json")
-        suite.expect(!A.geminiFolderTrust(settings: settings), "no settings: folder trust is off, as by default")
-        try? Data(#"{"security": {"folderTrust": {"enabled": true}}}"#.utf8).write(to: settings)
-        suite.expect(A.geminiFolderTrust(settings: settings), "folder trust on: no Always")
-        try? Data("// mine\n{\"security\": {\"auth\": {\"selectedType\": \"oauth-personal\"}},}\n".utf8).write(to: settings)
-        suite.expect(!A.geminiFolderTrust(settings: settings), "comments and a trailing comma are read")
+        let project = folder.appending(path: "code/app").path
+        try? FileManager.default.createDirectory(atPath: project, withIntermediateDirectories: true)
+        suite.expect(!A.geminiAllowsAlways(settings: settings, folder: project),
+                     "folder trust is on by default: a folder no rule trusts gets no Always")
+        let trusted = folder.appending(path: "trustedFolders.json")
+        try? JSONSerialization.data(withJSONObject: [folder.appending(path: "code").path: "TRUST_FOLDER"]).write(to: trusted)
+        suite.expect(A.geminiAllowsAlways(settings: settings, folder: project), "a folder under a trusted one has it")
+        try? JSONSerialization.data(withJSONObject: [folder.appending(path: "code").path: "TRUST_FOLDER",
+                                                     project: "DO_NOT_TRUST"]).write(to: trusted)
+        suite.expect(!A.geminiAllowsAlways(settings: settings, folder: project), "the longest rule decides")
+        try? JSONSerialization.data(withJSONObject: [project + "/x": "TRUST_PARENT"]).write(to: trusted)
+        suite.expect(A.geminiAllowsAlways(settings: settings, folder: project), "TRUST_PARENT trusts the folder above")
+        try? Data("// mine\n{\"security\": {\"folderTrust\": {\"enabled\": false}},}\n".utf8).write(to: settings)
+        suite.expect(A.geminiAllowsAlways(settings: settings, folder: "/anywhere"),
+                     "folder trust off, comments and a trailing comma read: every folder has it")
+        try? Data(#"{"security": {"folderTrust": {"enabled": false}, "disableAlwaysAllow": true}}"#.utf8).write(to: settings)
+        suite.expect(!A.geminiAllowsAlways(settings: settings, folder: "/anywhere"), "disableAlwaysAllow takes it away")
+        try? Data(#"{"security": {"folderTrust": {"enabled": false}}, "admin": {"secureModeEnabled": true}}"#.utf8).write(to: settings)
+        suite.expect(!A.geminiAllowsAlways(settings: settings, folder: "/anywhere"), "so does secure mode")
         try? Data("{not json".utf8).write(to: settings)
-        suite.expect(A.geminiFolderTrust(settings: settings), "settings that can't be read count as trust on")
+        suite.expect(!A.geminiAllowsAlways(settings: settings, folder: "/anywhere"), "settings that can't be read offer nothing")
+
+        // The dialog on the terminal's screen, read just before keys are pressed (Gemini 0.72.1, Copilot 1.0.122).
+        let geminiScreen = ["│ ? Shell  touch g1.txt", "│ Allow execution of [Shell]?", "│ ● 1. Allow once",
+                            "│   2. Allow for this session", "│   3. No, suggest changes (esc)", "╰────╯"]
+        let editorScreen = ["│ ● 1. Allow once", "│   2. Modify with external editor", "│   3. No, suggest changes (esc)"]
+        let idle = [" >   Type your message or @path/to/file", " workspace (/directory)"]
+        let copilotScreen = ["│ Do you want to run this command?", "│ ❯ 1. Yes",
+                             "│   2. Yes, and don't ask again for `rm` in this directory", "│   3. No, and tell Copilot what to do differently (Esc to stop)"]
+        suite.expect(A.dialogShows(.gemini, always: true, lines: geminiScreen) && A.dialogShows(.gemini, always: false, lines: editorScreen)
+                     && !A.dialogShows(.gemini, always: true, lines: editorScreen) && !A.dialogShows(.gemini, always: false, lines: idle),
+                     "Gemini's dialog must still be up, with its second choice allowing again for Always")
+        suite.expect(A.dialogShows(.copilot, always: true, lines: copilotScreen)
+                     && !A.dialogShows(.copilot, always: true, lines: ["│ ❯ 1. Yes", "│   2. No (Esc)"])
+                     && !A.dialogShows(.copilot, always: false, lines: idle) && !A.dialogShows(.claude, always: false, lines: copilotScreen),
+                     "so must Copilot's")
+        suite.expect(!A.dialogShows(.gemini, always: false, lines: geminiScreen + Array(repeating: "output", count: 40)),
+                     "only the bottom of the screen counts: an old dialog scrolled up is none")
 
         // Its version, from the package its script belongs to, links followed.
         let package = folder.appending(path: "lib/node_modules/@google/gemini-cli")
@@ -118,6 +156,17 @@ enum TerminalApprovalTests {
         shown = T.snapshot(tracker).sessions[0]
         suite.expect(shown.permission == nil && shown.waitingFor == CodexSessionState.answerInTerminal,
                      "a release too old for the island waits in Gemini, as before")
+        // A fetch names its addresses, which the card shows whole.
+        let fetch = AgentHookMessage.decode(event("Notification", [
+            "notification_type": "ToolPermission", "message": "Tool Web Fetch requires information",
+            "details": ["type": "info", "title": "Confirm Web Fetch", "prompt": "summarize",
+                        "urls": ["https://example.com/a", "https://example.com/b"]]]), now: T.now, policy: T.on)
+        if case .permission(let p)? = fetch?.events.first?.kind {
+            suite.expect(p.detail == "https://example.com/a\nhttps://example.com/b" && p.content?.complete == true,
+                         "a fetch's card names its addresses: \(p.detail)")
+        } else {
+            suite.expect(false, "a fetch's notification is a permission")
+        }
         T.feed(tracker, event("AfterTool", ["tool_name": "run_shell_command", "tool_input": ["command": "touch g1.txt"],
                                             "tool_response": ["llmContent": "ok"]]))
         shown = T.snapshot(tracker).sessions[0]
@@ -137,6 +186,9 @@ enum TerminalApprovalTests {
         ]
         suite.expect(A.copilotAsk(lines: asked) == .init(request: "ceea", offersAlways: true),
                      "a command's prompt that can approve it for the folder offers Always")
+        let at = ISO8601DateFormatter().date(from: "2026-12-07T23:02:15Z")!
+        suite.expect(A.copilotAsk(lines: asked, since: at)?.request == "ceea" && A.copilotAsk(lines: asked, since: at.addingTimeInterval(60)) == nil,
+                     "a prompt logged before the card is another's")
         let write: [Substring] = [
             #"{"type":"permission.requested","data":{"requestId":"w1","promptRequest":{"kind":"write","canOfferSessionApproval":true}},"timestamp":"2026-12-07T23:02:15.217Z"}"#,
         ]
@@ -159,8 +211,10 @@ enum TerminalApprovalTests {
         T.feed(tracker, event("notification", ["notification_type": "permission_prompt", "message": "Run command: rm made1.txt",
                                                "title": "Permission needed"]))
         var shown = T.snapshot(tracker).sessions[0]
-        suite.expect(shown.permission?.tool == "Tool" && shown.permission?.detail == "Run command: rm made1.txt",
-                     "a prompt with no tool named before reads as its message: \(String(describing: shown.permission))")
+        suite.expect(shown.permission?.tool == "Tool" && shown.permission?.content?.full == "Run command: rm made1.txt"
+                     && shown.permission?.detail.hasPrefix("Run command: rm made1.txt") == true
+                     && shown.permission?.content?.complete == false,
+                     "a prompt with no tool named before reads as its message, which only Deny answers: \(String(describing: shown.permission))")
         T.feed(tracker, event("postToolUseFailure", ["toolName": "bash", "toolArgs": ["command": "rm made1.txt"]]))
         T.feed(tracker, event("preToolUse", ["toolCallId": "call_1", "toolName": "edit",
                                              "toolArgs": ["path": "/w/work/a.ts", "old_str": "a\n", "new_str": "b\n"]]))

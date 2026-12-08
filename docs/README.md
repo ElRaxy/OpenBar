@@ -42,8 +42,8 @@ Every agent session on your machine, beside the camera. When one needs you, the 
 | Claude Code | ✓ | ✓ | ✓ |
 | Codex | ✓ | ✓ | ✓ |
 | OpenCode | ✓ | ✓ | ✓ |
-| Gemini CLI | ✓ | in Gemini CLI | ✓ |
-| Copilot CLI | ✓ | in Copilot CLI | ✓ |
+| Gemini CLI | ✓ | ✓ where its terminal takes keys (0.66 or later); in Gemini CLI otherwise | ✓ |
+| Copilot CLI | ✓ | ✓ where its terminal takes keys (1.0.105 or later); in Copilot CLI otherwise | ✓ |
 | Cursor | ✓ | in Cursor | `cursor-agent` only |
 | Pi | ✓ | asks none | ✓ |
 | Mistral Vibe | ✓ | ✓ from New session; in Mistral Vibe otherwise | ✓ |

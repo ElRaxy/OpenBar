@@ -22,9 +22,11 @@ and Linux.
   reading. When the island opens because of a new ask and more than one is
   waiting, it opens on the queue.
 
-Rows only list asks the island can answer: Claude Code, Codex, OpenCode, and
-Mistral Vibe through its app server. Agents that are answered in their own
-terminal keep doing that.
+Rows only list asks the island can answer: Claude Code's, Codex's, those of
+the agents whose hook or plugin the island holds, and those it answers with
+keys in the agent's own terminal (Grok CLI, Factory Droid, Gemini CLI,
+Copilot CLI and others, where the terminal takes keys). Asks the island
+can't answer stay in the agent.
 
 ## What Allow all leaves out
 
