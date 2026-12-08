@@ -197,6 +197,13 @@ rm -rf "$HOME/Library/HTTPStorages/$BUNDLE" "$HOME/Library/HTTPStorages/$BUNDLE.
 # shared ~/.openbar folder and Antigravity extension if no other build
 # needs them; without the app, only this build's own socket goes.
 rm -f "$HOME/.openbar/$BUNDLE.sock"
+# The `openbar` command's link that Settings put in /usr/local/bin (#410),
+# when it led into this app. Homebrew's own link goes with `brew uninstall`.
+if [[ -L /usr/local/bin/openbar && "$(readlink /usr/local/bin/openbar)" == "$APP/Contents/Helpers/openbar" ]]; then
+    rm -f /usr/local/bin/openbar 2>/dev/null \
+        || osascript -e 'do shell script "rm -f /usr/local/bin/openbar" with administrator privileges with prompt "Openbar uninstaller"' \
+        || echo "  /usr/local/bin/openbar still leads to the removed app; delete it to tidy up."
+fi
 if grep -qF "# openbar-hook $BUNDLE" "$HOME/.claude/settings.json" 2>/dev/null; then
     echo "  Claude Code hooks for $BUNDLE are still in ~/.claude/settings.json. They do nothing without the app;"
     echo "  remove the entries marked \"# openbar-hook $BUNDLE\" to tidy up."

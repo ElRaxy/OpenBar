@@ -89,6 +89,25 @@ struct NotchClaudeSessionStrings {
     var quietShowHidden = "Show"
     var quietHideAgain = "Hide again"
     func quietHiddenCount(_ count: Int) -> String { "\(count) hidden" }
+    // #410: notices and questions from `openbar` and scripts.
+    func noticeFrom(_ source: String) -> String { "Notice from \(source)" }
+    func questionFrom(_ source: String) -> String { "Question from \(source)" }
+    var noticeNow = "now"
+    var noticeDismiss = "Dismiss"
+    var noticeYes = "Yes"
+    var noticeNo = "No"
+    func noticeLeft(_ time: String) -> String { "\(time) left" }
+    var cliTitle = "Command line tool"
+    var cliCaption = "Scripts and agents can post notices and ask questions here with openbar notify, openbar ask and openbar mcp."
+    var cliInstall = "Install"
+    var cliUninstall = "Uninstall"
+    var cliNotInstalled = "Not installed"
+    func cliInstalled(_ path: String) -> String { "Installed at \(path)" }
+    func cliOccupied(_ path: String) -> String { "Something else is already at \(path)" }
+    var cliCancelled = "Cancelled"
+    func cliFailed(_ reason: String) -> String { "Couldn’t do it: \(reason)" }
+    var cliMissing = "This copy of Openbar has no command line tool."
+    var cliDocs = "How it works"
     var quietFolders = "Muted and hidden folders"
     var quietFoldersCaption = "A folder covers its subfolders and git worktrees. Muted sessions stay in the list without sounds, island or reminders. Hidden ones leave the list, and their permission asks go to the terminal."
     var quietFoldersEmpty = "No folders yet. Use Mute this folder in a session’s menu, or add one below."

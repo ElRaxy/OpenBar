@@ -4,6 +4,9 @@
 import AppKit
 import Combine
 import Foundation
+#if canImport(IslandProtocol)
+import IslandProtocol
+#endif
 
 /// Follows every Claude Code session running on this Mac while the Sessions
 /// section is on. It reads Claude Code's process registry and the new lines
@@ -20,6 +23,14 @@ final class ClaudeSessionService: ObservableObject {
 
     @Published private(set) var sessions: [ClaudeSession] = []
     @Published private(set) var counts = ClaudeSessionCounts()
+    /// Questions from `openbar ask` and scripts waiting on the person, not
+    /// muted (#410): the closed island counts them with the sessions waiting.
+    var externalWaiting = 0 {
+        didSet {
+            guard externalWaiting != oldValue, running else { return }
+            counts = ClaudeSessionCounts(sessions, external: externalWaiting)
+        }
+    }
     /// The session whose page is open.
     @Published var focusedID: String?
     /// What the person is writing to each session, kept while the island closes.
@@ -389,6 +400,8 @@ final class ClaudeSessionService: ObservableObject {
         counts = ClaudeSessionCounts()
         autoAllowed = []
         composingSession = false
+        // Questions from scripts go back unanswered, as no island listens now (#410).
+        IslandNoticeService.shared.stop()
         queue.async { [self] in
             backgroundJobs = []
             backgroundEndings = [:]
@@ -2130,6 +2143,16 @@ final class ClaudeSessionService: ObservableObject {
         // Hooks get their own queue: a long transcript read must not keep a
         // session waiting on its hook.
         let created = ClaudeHookServer(path: path, queue: hookQueue) { [weak self] payload, connection in
+            // A notice or question from `openbar` or a script (#410), not an
+            // agent's hook. Only from this Mac: one coming through a remote
+            // host's or a container's relay is let go unanswered.
+            if IslandProtocol.isExternal(payload) {
+                guard let self else { return connection.finish() }
+                return self.queue.async {
+                    if self.isRemotePeer(connection.peer) { return connection.finish() }
+                    IslandNoticeService.shared.receive(payload, from: connection)
+                }
+            }
             // Only a permission waits for an answer; every other hook is let
             // go here, so a long read on the session queue never holds it.
             let delivered = Date()
@@ -3563,7 +3586,7 @@ final class ClaudeSessionService: ObservableObject {
                 let known = Set(accounts.map(\.id))
                 if ClaudeAccounts.inUse(shown).contains(where: { !known.contains($0) }) { checkHooks() }
                 updateAccountLabels()
-                counts = ClaudeSessionCounts(shown)
+                counts = ClaudeSessionCounts(shown, external: externalWaiting)
                 if autoAllowed != allowed { autoAllowed = allowed }
                 // An answered ask, or a session that left, forgets its
                 // request: one coming back (Codex numbers requests afresh

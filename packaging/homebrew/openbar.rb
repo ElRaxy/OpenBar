@@ -31,6 +31,8 @@ cask "openbar" do
   depends_on macos: :sonoma
 
   app "Openbar.app"
+  # `openbar notify`, `openbar ask` and `openbar mcp` (docs/island-protocol.md).
+  binary "#{appdir}/Openbar.app/Contents/Helpers/openbar"
 
   # Openbar isn't notarized yet, so Gatekeeper would refuse to open it after
   # the download. The release DMG is the one GitHub serves for this tag, and

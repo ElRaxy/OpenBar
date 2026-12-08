@@ -18,6 +18,7 @@ struct NotchNoticeView: View {
         notice.event == .track ? NotchNoticeMetrics(stripHeight: geometry.stripHeight) : nil
     }
     private var tint: Color {
+        if let tint = notice.tint { return tint.color }
         switch notice.event {
         // A warning reads as one in any agent's color; other AI notices wear it.
         case .agents: return notice.symbol.hasPrefix("exclamationmark") ? .orange : notice.agent?.tint ?? .white

@@ -32,6 +32,11 @@ if [[ ! -d "$APP" ]]; then
 fi
 xattr -cr "$APP"
 codesign --verify --deep --strict "$APP"
+# The `openbar` command the Homebrew cask links (#410) travels in the bundle.
+if [[ ! -x "$APP/Contents/Helpers/openbar" ]] || ! "$APP/Contents/Helpers/openbar" --help >/dev/null; then
+    echo "✗ $APP has no working Contents/Helpers/openbar — run ./build.sh again" >&2
+    exit 1
+fi
 
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$APP/Contents/Info.plist")"
 OUT="dist/Openbar-$VERSION.dmg"
@@ -44,6 +49,7 @@ STAGING="$(mktemp -d)"
 ditto "$APP" "$STAGING/$APP_NAME.app"
 xattr -cr "$STAGING/$APP_NAME.app"
 codesign --verify --deep --strict "$STAGING/$APP_NAME.app"
+codesign --verify --strict "$STAGING/$APP_NAME.app/Contents/Helpers/openbar"
 ln -s /Applications "$STAGING/Applications"
 mkdir "$STAGING/.background"
 cp build/dmg-background.png "$STAGING/.background/background.png"

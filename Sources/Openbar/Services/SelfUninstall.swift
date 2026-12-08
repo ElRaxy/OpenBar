@@ -123,6 +123,9 @@ enum SelfUninstall {
                     // could still leave this app installed.
                     detachLoginItem()
                     removePreferences()
+                    // The `openbar` link Settings made (#410); one only an
+                    // administrator may remove stays, leading nowhere.
+                    _ = CommandLineTool.uninstall(privileged: { _ in nil })
                     DispatchQueue.main.async { trashOwnBundleAndQuit() }
                 }
             }

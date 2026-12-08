@@ -18,6 +18,8 @@ struct NotchClaudeSessionsView: View {
     @AppStorage(DefaultsKey.notchSessionsCollapsedGroups) private var collapsedRaw = ""
     @AppStorage(DefaultsKey.notchSessionsRecentEnabled) private var recentEnabled = true
     @ObservedObject private var recent = NotchRecentModel.shared
+    /// Notices and questions from `openbar` and scripts (#410).
+    @ObservedObject private var notices = IslandNoticeService.shared
 
     private var text: NotchClaudeSessionStrings { FeatureStrings.notchClaudeSessions(l10n.language) }
     private var grouping: NotchSessionGrouping { NotchSessionGrouping(rawValue: groupingRaw) ?? .none }
@@ -55,7 +57,8 @@ struct NotchClaudeSessionsView: View {
                 NotchRecentPage(text: text)
                     .notchBand(leading: { bandLeading }, trailing: { NotchRecentClearButton(text: text) })
                     .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
-            } else if service.sessions.isEmpty || (preview && service.listedSessions.isEmpty) {
+            } else if (service.sessions.isEmpty && (preview || notices.items.isEmpty))
+                        || (preview && service.listedSessions.isEmpty) {
                 NotchEmptyView(symbol: NotchModule.sessions.symbol, message: text.emptyTitle + "\n" + text.emptyDetail)
                     .notchBand(leading: { if !preview { NotchRecentToggle(text: text) } }, trailing: { newSessionButton })
                     .preference(key: NotchSessionsListHeightKey.self, value: NotchSessionsListHeightKey.empty)
@@ -121,6 +124,16 @@ struct NotchClaudeSessionsView: View {
         }
     }
 
+    /// The notices and questions on top, and those filed in a project's
+    /// group while the list is grouped by project (#410). A folded group
+    /// files none: its rows go on top, where a question can't go unseen.
+    private var placedNotices: (top: [IslandNotice], grouped: [String: [IslandNotice]]) {
+        let folded = Set(NotchSessionGroupStore.keys(collapsedRaw))
+        let groups: Set<String>? = grouping == .project
+            ? Set(NotchSessionGroups.groups(service.listedSessions, by: grouping).map(\.key)).subtracting(folded) : nil
+        return IslandNoticeBoard.placement(notices.items, groups: groups)
+    }
+
     /// Recent shows in place of the list: asked for, on, and nothing else in front.
     private var recentShown: Bool { recent.open && recentEnabled && !preview }
 
@@ -137,6 +150,12 @@ struct NotchClaudeSessionsView: View {
         return TimelineView(.periodic(from: .now, by: 1)) { context in
             ScrollView {
                 VStack {
+                    // Notices and questions from scripts, above everything
+                    // else unless they sit in their project's group (#410).
+                    if !preview, !placedNotices.top.isEmpty {
+                        NotchIslandNoticeStack(notices: placedNotices.top, now: context.date, text: text)
+                            .padding(.bottom, 4)
+                    }
                     // More than one ask waiting: all of them first, in one queue (#269).
                     if queue.shows, !preview {
                         NotchPermissionQueueView(queue: queue, text: text)
@@ -208,6 +227,9 @@ struct NotchClaudeSessionsView: View {
                     }
                     if !folded {
                         VStack(spacing: 6) {
+                            if !preview, let filed = placedNotices.grouped[group.key], !filed.isEmpty {
+                                NotchIslandNoticeStack(notices: filed, now: now, text: text, inProject: true)
+                            }
                             ForEach(group.sessions) { session in row(session, now: now, inProject: group.kind == .project) }
                         }
                         .transition(reduceMotion ? .opacity

@@ -30,6 +30,8 @@ struct NotchNotice: Equatable {
     /// The end of the detail drawn in amber: what a finished turn left
     /// open, as in "Done after 4m · 2 open" (#404).
     var accent: String? = nil
+    /// A mark's own color, for a notice from outside the agents (#410).
+    var tint: NotchArtworkTint? = nil
 
     /// Each side as wide as what it shows, so neither ends in a band of
     /// empty black: the island reaches further toward its wider side.
@@ -4674,6 +4676,29 @@ final class NotchService: ObservableObject {
                              symbol: NotchClaudeSessionsSupport.symbol(.finished), agent: session.provider.agent, sessionID: id,
                              accent: notice.accent))
         }
+    }
+
+    /// A notice or question from `openbar` or a script (#410): a question
+    /// opens the island on the list as a session's question would, when
+    /// allowed; otherwise, and for a notice, a notice says so. Quiet hours
+    /// and muted folders were weighed by `IslandNoticeService`.
+    func presentIslandNotice(_ item: IslandNotice) {
+        guard NotchSupport.routes(.sessions) else { return }
+        // The menu bar's panel shows the list already (#331).
+        if SessionsMenuBar.shared.panelShown { return }
+        let text = FeatureStrings.notchClaudeSessions(L10n.shared.language)
+        if item.isQuestion, sessionsMayPresent,
+           NotchClaudeSessionsSupport.shouldAutoExpand(.needsInput(id: item.id), enabled: NotchClaudeSessionsSupport.autoExpands(),
+                                                       expanded: expanded, suspended: suspended || hiddenInFullscreen) {
+            open(.sessions, takeFocus: false, automatic: true)
+            ClaudeSessionService.shared.focus(nil)
+            return
+        }
+        if item.isQuestion, expanded, selected == .sessions { return }
+        let heading = item.heading(text)
+        let detail = [item.byline, item.text].compactMap { $0 }.joined(separator: " · ")
+        show(NotchNotice(event: .sessions, title: heading, detail: detail, symbol: IslandNoticeStyle.symbol(item),
+                         tint: IslandNoticeStyle.rgb(item)))
     }
 
     func showCurrentVolume() {
