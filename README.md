@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="#install"><img alt="macOS 14 or later" src="https://img.shields.io/badge/macOS-14%2B-1C1C1C?style=flat&labelColor=080808&logo=apple&logoColor=white"></a>
-  <a href="windows/README.md"><img alt="Windows 11" src="https://img.shields.io/badge/Windows%2011-1.0-1C1C1C?style=flat&labelColor=080808"></a>
+  <a href="windows/README.md"><img alt="Windows 11" src="https://img.shields.io/badge/Windows-11-1C1C1C?style=flat&labelColor=080808"></a>
   <a href="windows/docs/linux.md"><img alt="Linux under X11 and Wayland" src="https://img.shields.io/badge/Linux-X11%20%7C%20Wayland-1C1C1C?style=flat&labelColor=080808&logo=linux&logoColor=white"></a>
   <a href="LICENSE"><img alt="License GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-EDEDED?style=flat&labelColor=080808"></a>
 </p>

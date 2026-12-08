@@ -20,7 +20,7 @@ You need a checkout of openbar-site, the site's repository, with its packages in
 bash docs/assets/brand/source/site/build.sh            # or: hero | buttons | grids | demo
 ```
 
-`build.sh` uses the site's dev server: one already running for that checkout, or one it starts on port 4399 and stops at the end. `SITE_URL` points it at another one. A production build won't do, because the demo screen exposes the controls the hero needs only in dev.
+`build.sh` uses the site's dev server: one already running for that checkout, or one it starts on port 4399 and stops at the end (it refuses to start when something else holds that port). `SITE_URL` points it at another one. A production build won't do, because the demo screen exposes the controls the hero needs only in dev.
 
 `render.mjs` opens the site's home page in Chrome through the site's own `playwright-core`, hides what a README can't use (the nav, the page's buttons, the demo's Pause button) and records. Anything that moves is recorded in Chrome's virtual time: the page's clock, timers and animations stand still between two frames, so no frame comes out late or missing on a slow machine. `Math.random` is seeded, so the agents usually wear the same outfits from one run to the next.
 

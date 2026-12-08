@@ -7,7 +7,7 @@
 // animations stand still between frames, so no frame is ever dropped or late.
 import { createRequire } from "node:module";
 import { mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 const [part, out] = process.argv.slice(2);
 const SITE = (process.env.SITE_URL ?? "http://localhost:4321").replace(/\/$/, "");
@@ -16,8 +16,7 @@ if (!part || !out || !SITE_DIR) {
   console.error("usage: SITE_URL=… SITE_DIR=… node render.mjs hero|buttons|grids|demo <out dir>");
   process.exit(2);
 }
-const { chromium } = createRequire(join(SITE_DIR, "package.json"))("playwright-core");
-mkdirSync(out, { recursive: true });
+const { chromium } = createRequire(resolve(SITE_DIR, "package.json"))("playwright-core");
 
 /** Same outfits and moods on every run: the figures and the demo draw from Math.random. */
 const SEED = Number(process.env.SEED ?? 7);
@@ -43,6 +42,7 @@ async function open(viewport, { scale = 1, reducedMotion = "no-preference", path
   const context = await browser.newContext({ viewport, deviceScaleFactor: scale, reducedMotion, colorScheme: "dark" });
   // Nothing leaves the machine: no visit counts, no GitHub API.
   await context.route("https://openbar-stats.vercel.app/**", (r) => r.fulfill({ status: 204 }));
+  await context.route("https://api.github.com/**", (r) => r.fulfill({ status: 503, body: "{}" }));
   await context.addInitScript(seeded, SEED);
   const page = await context.newPage();
   await page.goto(SITE + path, { waitUntil: "load" });
@@ -105,7 +105,7 @@ async function hero() {
     const { scenes, world } = window.__demo;
     scenes.sceneSee();
     // The screen is 1512 / zoom points wide now: both windows sit lower and narrower, side by side,
-    // so the open island has the wallpaper around it and the terminals show below it.
+    // so the open island has the wallpaper around it and covers only their title bars.
     const w = Math.round(1512 / zoom);
     const frames = {
       "t-pay": { x: 34, y: 300, w: Math.round(w * 0.5) - 44, h: 330 },
@@ -161,7 +161,17 @@ async function buttons() {
       if (it.name === "linux") mark.style.width = "16px";
       if (it.name === "x") mark.style.width = "14px";
       btn.querySelector(".dl-label").textContent = it.label;
-      btn.querySelector(".dl-version").textContent = it.tail;
+      // Without release data at build time the site's button has no version: add the slot.
+      let tail = btn.querySelector(".dl-version");
+      if (!tail) {
+        tail = document.createElement("span");
+        tail.className = "dl-version";
+        // The site's scoped styles match on the component's data-astro-cid attribute.
+        for (const a of btn.querySelector(".dl-label").attributes)
+          if (a.name.startsWith("data-astro-cid")) tail.setAttribute(a.name, a.value);
+        btn.append(tail);
+      }
+      tail.textContent = it.tail;
       // The site's white glow under the button would end in a hard edge at the picture's border,
       // and on GitHub's light theme the white pill needs a hairline to stand out.
       btn.style.boxShadow = "inset 0 1px 0 rgb(255 255 255 / 0.9), 0 0 0 1px rgb(0 0 0 / 0.1), 0 1px 2px rgb(0 0 0 / 0.3)";
@@ -312,4 +322,5 @@ if (!run) {
   console.error(`unknown part ${part}`);
   process.exit(2);
 }
+mkdirSync(out, { recursive: true });
 await run();

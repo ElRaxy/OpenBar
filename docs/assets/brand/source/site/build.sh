@@ -14,6 +14,7 @@ case "$PART" in all | hero | buttons | grids | demo) ;; *)
   ;;
 esac
 SITE_DIR="${SITE_DIR:-$(cd "$REPO/.." && pwd)/openbar-site}"
+[ -d "$SITE_DIR" ] && SITE_DIR="$(cd "$SITE_DIR" && pwd)"
 BRAND="$REPO/docs/assets/brand"
 READ="$REPO/docs/assets/readme"
 HERO_MAX=$((5 * 1024 * 1024))
@@ -36,17 +37,38 @@ want() { [ "$PART" = all ] || [ "$PART" = "$1" ]; }
   exit 1
 }
 
+# Everything the slow parts need, checked before anything renders.
+if want hero || want demo; then
+  command -v gifski >/dev/null || {
+    echo "gifski is missing (brew install gifski)" >&2
+    exit 1
+  }
+fi
+python3 -c 'import PIL, numpy' 2>/dev/null || {
+  echo "Python 3 needs Pillow and NumPy (pip3 install pillow numpy)" >&2
+  exit 1
+}
+
 # The site's dev server: its demo screen exposes the controls the hero needs only in dev.
 if [ -z "${SITE_URL:-}" ]; then
   ASTRO="$SITE_DIR/node_modules/.bin/astro"
   SITE_URL="$(cd "$SITE_DIR" && "$ASTRO" dev status 2>/dev/null | grep -o 'http://localhost:[0-9]*' | head -1 || true)"
   if [ -z "$SITE_URL" ]; then
+    PORT=4399
+    # Astro moves to another port when this one is taken, and the pages there may be anything.
+    if curl -s -o /dev/null "http://localhost:$PORT/"; then
+      echo "port $PORT is taken; free it or start the site's dev server yourself" >&2
+      exit 1
+    fi
     (cd "$SITE_DIR" && node scripts/vendor.mjs >/dev/null)
-    (cd "$SITE_DIR" && exec "$ASTRO" dev --port 4399 >"$TMP/dev.log" 2>&1) &
+    # In the foreground: under a coding agent, Astro would otherwise detach the server, and it
+    # would keep running after this script.
+    (cd "$SITE_DIR" && ASTRO_DEV_BACKGROUND=0 exec "$ASTRO" dev --port "$PORT" >"$TMP/dev.log" 2>&1) &
     SERVER=$!
-    SITE_URL="http://localhost:4399"
+    SITE_URL="http://localhost:$PORT"
     for _ in $(seq 1 90); do
       curl -fs -o /dev/null "$SITE_URL/" && break
+      kill -0 "$SERVER" 2>/dev/null || break
       sleep 1
     done
     curl -fs -o /dev/null "$SITE_URL/" || {
@@ -64,17 +86,18 @@ size() { stat -f%z "$1" 2>/dev/null || stat -c%s "$1"; }
 # gif <frames dir> <fps> <width> <out.gif> <max bytes>: the best quality that fits, never lossy
 # (gifski's lossy mode leaves ghosts of faded parts), then checked against its frames.
 gif() {
-  local dir="$1" fps="$2" w="$3" out="$4" max="$5" q s=0
+  local dir="$1" fps="$2" w="$3" out="$4" max="$5" q s=0 tmp="$TMP/$(basename "$4")"
   for q in 90 85 80 75 70 65 60; do
-    gifski --quiet --fps "$fps" --width "$w" --quality "$q" --motion-quality 100 --lossy-quality 100 -o "$out" "$dir"/f*.png
-    s=$(size "$out")
+    gifski --quiet --fps "$fps" --width "$w" --quality "$q" --motion-quality 100 --lossy-quality 100 -o "$tmp" "$dir"/f*.png
+    s=$(size "$tmp")
     if [ "$s" -le "$max" ]; then
       echo "  $(basename "$out"): ${w}px q$q ${fps} fps $((s / 1024)) KB"
-      python3 "$C/frames.py" check "$out" "$dir"
+      python3 "$C/frames.py" check "$tmp" "$dir" "$fps"
+      cp "$tmp" "$out"
       return 0
     fi
   done
-  echo "  $out is still $((s / 1024)) KB, over $((max / 1024)) KB" >&2
+  echo "  $(basename "$out") is still $((s / 1024)) KB, over $((max / 1024)) KB; left as it was" >&2
   return 1
 }
 
