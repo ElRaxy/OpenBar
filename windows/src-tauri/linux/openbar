@@ -1,0 +1,4 @@
+#!/bin/sh
+# Openbar's command line tool: openbar notify, ask, mcp (docs/island-protocol.md).
+# --cli: a typo or no arguments print the usage instead of starting the app.
+exec /usr/bin/Openbar --cli "$@"

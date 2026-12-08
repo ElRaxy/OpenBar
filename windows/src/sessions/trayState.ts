@@ -56,9 +56,11 @@ export function badgeText(waiting: number): string {
 export function trayModel(
   state: { snapshot: Snapshot; autoAllow: Record<string, boolean>; names: Record<string, string> },
   visible: boolean,
+  /** Questions from `openbar ask` and scripts waiting, not muted (#410): counted as the Mac's menu bar item counts them. */
+  questions = 0,
 ): TraySessionsModel {
   const presented = presentedSnapshot(state);
-  const waiting = presented.counts.waiting;
+  const waiting = presented.counts.waiting + Math.max(0, questions);
   const status = S.trayWaiting(waiting);
   return {
     visible,

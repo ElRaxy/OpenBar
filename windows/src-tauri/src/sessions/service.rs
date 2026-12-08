@@ -2233,6 +2233,21 @@ impl Service {
     // MARK: Hooks
 
     fn on_hook(&self, connection: HookConnection) {
+        // `openbar notify`/`ask`, scripts and MCP clients (#410).
+        if crate::external::protocol::is_external(&connection.payload) {
+            // Only this computer's own processes: on Linux a remote host's
+            // forwarded hooks come in on the same socket, from its `ssh`.
+            if self
+                .inner
+                .lock()
+                .unwrap()
+                .remote
+                .is_peer(connection.peer_pid)
+            {
+                return;
+            }
+            return crate::external::island::receive(&self.app, connection);
+        }
         if hook_agents::is_envelope(&connection.payload) {
             return self.on_agent(connection);
         }

@@ -3,6 +3,10 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 fn main() {
+    // `openbar notify|ask|mcp` (#410), before anything that could start the app.
+    if openbar_windows_lib::is_cli(std::env::args().nth(1).as_deref()) {
+        openbar_windows_lib::cli_main();
+    }
     if std::env::args().nth(1).as_deref() == Some("--music-queue-probe") {
         let path = std::env::args()
             .nth(2)

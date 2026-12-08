@@ -1283,5 +1283,13 @@
   "windows.sessions.handoffShowChanges": "変更を表示",
   "windows.sessions.handoffOpenTask": "未完了のタスク",
   "windows.sessions.handoffOpenItems": "まだ残っていること",
-  "windows.sessions.handoffSession": "セッション全体"
+  "windows.sessions.handoffSession": "セッション全体",
+  "windows.sessions.externalNoticeFrom": "%@ からのお知らせ",
+  "windows.sessions.externalQuestionFrom": "%@ からの質問",
+  "windows.sessions.externalNow": "今",
+  "windows.sessions.externalYes": "はい",
+  "windows.sessions.externalNo": "いいえ",
+  "windows.sessions.externalDismiss": "閉じる",
+  "windows.sessions.externalNotice": "お知らせ",
+  "windows.sessions.externalQuestion": "質問"
 }

@@ -1283,5 +1283,13 @@
   "windows.sessions.handoffShowChanges": "Değişiklikleri göster",
   "windows.sessions.handoffOpenTask": "Henüz bitmemiş bir görev",
   "windows.sessions.handoffOpenItems": "Hâlâ açık olanlar",
-  "windows.sessions.handoffSession": "Tüm oturum"
+  "windows.sessions.handoffSession": "Tüm oturum",
+  "windows.sessions.externalNoticeFrom": "%@ bildirimi",
+  "windows.sessions.externalQuestionFrom": "%@ sorusu",
+  "windows.sessions.externalNow": "şimdi",
+  "windows.sessions.externalYes": "Evet",
+  "windows.sessions.externalNo": "Hayır",
+  "windows.sessions.externalDismiss": "Kapat",
+  "windows.sessions.externalNotice": "Bildirim",
+  "windows.sessions.externalQuestion": "Soru"
 }

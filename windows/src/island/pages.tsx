@@ -68,6 +68,15 @@ import { applyPlacement, islandSettings, sessionsFollowed, usePlacement } from "
 import { followTraySessions, openPanelByItself, panelShows, panelVisible, pulseTray } from "../sessions/traySessions";
 import { startSharedState } from "../sessions/sharedState";
 import { opensBySelf } from "../sessions/opensBySelf";
+import {
+  arrivals,
+  heading,
+  useExternal,
+  waitingQuestions,
+  withQuestions,
+  type ExternalItem,
+} from "../sessions/external";
+import { externalAttracts, externalSound, isFresh } from "../sessions/externalAttention";
 
 activityViews.microphone = MicrophoneStrip;
 activitySideSizes.microphone = microphoneSideSize;
@@ -137,7 +146,11 @@ let lastLimitShare: string | null = null;
 
 /** Sessions show beside the camera while any is working, waiting, stopped by a limit or done. */
 function syncSessionsActivity() {
-  const { counts } = presentedSnapshot(useSessions.getState());
+  // A waiting question from a script or an agent counts as waiting (#410).
+  const counts = withQuestions(
+    presentedSnapshot(useSessions.getState()).counts,
+    waitingQuestions(useExternal.getState().items),
+  );
   const island = useIsland.getState();
   const empty = counts.working + counts.waiting + (counts.limited ?? 0) + counts.finished === 0;
   if (empty || !shown("sessions") || !useSessions.getState().prefs.live) {
@@ -365,6 +378,59 @@ if (import.meta.hot)
 subscribeSessions((event) => {
   void sessionAttention.handle(event);
 });
+
+// MARK: Notices and questions from scripts and agents (#410)
+
+let externalSoundAt = 0;
+/** A new notice or question: its sound, then a notice in the island, or for a question the island itself. */
+async function presentExternal(item: ExternalItem) {
+  if (!sessionsFollowed()) return;
+  const sessions = useSessions.getState();
+  const island = useIsland.getState();
+  const now = new Date();
+  const listInView = inView(island, sessions.focused, "") || panelVisible();
+  const sound = externalSound(item, sessions.prefs, now, focusOn, listInView);
+  // One sound for a burst, as the sessions' own (SOUND_BURST_MS).
+  if (sound !== null && Date.now() - externalSoundAt > 1000) {
+    externalSoundAt = Date.now();
+    void bridge.sound.play(sound, sessions.prefs.soundVolume);
+  }
+  if (!externalAttracts(item, sessions.prefs, now, focusOn)) return;
+  if (!shown("sessions")) {
+    if (item.kind === "question" && usePlacement.getState().inTray) void openPanelByItself(null);
+    return;
+  }
+  if (panelVisible()) return;
+  if (island.expanded && island.selected === "sessions" && sessions.focused === null) return;
+  if (item.kind === "question" && !island.expanded && opensBySelf()) {
+    const allowed = await bridge.attention
+      .current()
+      .then((context) => context.canAutoPresent)
+      .catch(() => false);
+    if (allowed) {
+      island.open("sessions", { takeFocus: false, automatic: true });
+      useSessions.getState().focus(null);
+      return;
+    }
+  }
+  island.showNotice({
+    id: `external:${item.id}`,
+    kind: "sessions",
+    title: heading(item),
+    detail: item.text.split("\n")[0] || undefined,
+    priority: 2,
+    duration: 6,
+    opens: "sessions",
+    onOpen: () => useSessions.getState().focus(null),
+  });
+}
+const stopExternal = useExternal.subscribe((s, prev) => {
+  if (s.items === prev.items) return;
+  if (waitingQuestions(s.items) !== waitingQuestions(prev.items)) syncSessionsActivity();
+  const now = Date.now() / 1000;
+  for (const item of arrivals(prev.items, s.items)) if (isFresh(item, now)) void presentExternal(item);
+});
+if (import.meta.hot) import.meta.hot.dispose(stopExternal);
 
 // MARK: Reminders (#231)
 

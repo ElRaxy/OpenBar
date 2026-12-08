@@ -21,6 +21,7 @@ import { FINISHED_TINT, LIMITED_TINT, providerTint, WAITING_TINT } from "./forma
 import { S } from "./strings";
 import { useSessions } from "./store";
 import { presentedSnapshot } from "./presentation";
+import { useExternal, waitingQuestions, withQuestions } from "./external";
 import { StripTasksRing } from "./progress/TaskProgress";
 import { currentStripLimit, type StripLimit } from "./stripLimit";
 import { type Counts, PROVIDERS, type Provider, workingOf } from "./types";
@@ -140,7 +141,10 @@ export function SessionsStrip({ geometry, size }: { geometry: Geometry; size: Si
 
 function SessionsLandscape({ geometry, size }: { geometry: Geometry; size: Size }) {
   useLocale();
-  const counts = useSessions((s) => presentedSnapshot(s).counts);
+  const sessionCounts = useSessions((s) => presentedSnapshot(s).counts);
+  // A question from a script or an agent waits too (#410).
+  const questions = useExternal((s) => waitingQuestions(s.items));
+  const counts = withQuestions(sessionCounts, questions);
   // Read again when the limits, the settings or the sessions change.
   useAgents((s) => s.snapshot);
   useIsland((s) => s.settings);

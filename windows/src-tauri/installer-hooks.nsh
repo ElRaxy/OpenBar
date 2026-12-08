@@ -15,6 +15,14 @@
 ; the package for this user; uninstalling removes the package, an update
 ; keeps it. None of it can fail the install: the island runs without an
 ; identity, only without those two sections.
+;
+; The `openbar` command (#410: openbar notify, ask, mcp) is $INSTDIR\bin\openbar.exe,
+; a copy of Openbar.exe marked as a console program, in a folder of its own
+; on this user's Path. Openbar.exe itself is a windowed program a terminal
+; would not wait for; a batch file in between would let cmd.exe read the
+; text it passes on (an & in a notice would run a command). The copy acts
+; as the command line tool only. Uninstalling takes the folder off the Path
+; again; an update makes the copy afresh.
 
 ; The native PowerShell: the installer is a 32-bit process, and the Appx
 ; cmdlets refuse to run in 32-bit PowerShell.
@@ -25,9 +33,69 @@
   ${EndIf}
 !macroend
 
+; $INSTDIR\bin added to the user's Path, or taken off it, keeping the other
+; entries as written (%VARIABLES% unexpanded, a trailing ';' kept), so the
+; two undo each other.
+!define OPENBAR_PATH_SCRIPT "$$d = Join-Path $$env:OPENBAR_INSTDIR 'bin'; $$k = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment'); $$p = [string]$$k.GetValue('Path', '', 'DoNotExpandEnvironmentNames'); $$parts = @($$p -split ';' | Where-Object { $$_.TrimEnd('\') -ne $$d.TrimEnd('\') -or $$_ -eq '' }); $$p = $$parts -join ';'; if ($$env:OPENBAR_PATH_ACTION -eq 'add') { if ($$p -eq '') { $$p = $$d } elseif ($$p.EndsWith(';')) { $$p = $$p + $$d + ';' } else { $$p = $$p + ';' + $$d } }; $$k.SetValue('Path', $$p, 'ExpandString')"
+
+!macro OPENBAR_PATH ACTION
+  !insertmacro OPENBAR_POWERSHELL
+  System::Call 'Kernel32::SetEnvironmentVariable(t "OPENBAR_INSTDIR", t "$INSTDIR")'
+  System::Call 'Kernel32::SetEnvironmentVariable(t "OPENBAR_PATH_ACTION", t "${ACTION}")'
+  nsExec::Exec `"$R9" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "${OPENBAR_PATH_SCRIPT}"`
+  Pop $0
+  ; Terminals opened from now on see the new Path.
+  ; SMTO_ABORTIFHUNG: a window that doesn't answer must not hold the installer.
+  System::Call 'user32::SendMessageTimeout(p 0xFFFF, i 0x1A, p 0, t "Environment", i 0x2, i 1000, *p .r0)'
+!macroend
+
+; Openbar.exe copied to $INSTDIR\bin\openbar.exe with its PE header's
+; Subsystem (at e_lfanew + 0x5C, the same for 32 and 64 bits) changed from
+; Windows GUI (2) to Windows console (3). Anything that isn't that header
+; leaves no copy behind.
+!macro OPENBAR_CONSOLE_COPY
+  CreateDirectory "$INSTDIR\bin"
+  Delete "$INSTDIR\bin\openbar.exe"
+  CopyFiles /SILENT "$INSTDIR\Openbar.exe" "$INSTDIR\bin\openbar.exe"
+  ClearErrors
+  FileOpen $0 "$INSTDIR\bin\openbar.exe" a
+  ${IfNot} ${Errors}
+    FileSeek $0 0x3C SET
+    FileReadByte $0 $1
+    FileReadByte $0 $2
+    FileReadByte $0 $3
+    IntOp $2 $2 << 8
+    IntOp $3 $3 << 16
+    IntOp $1 $1 + $2
+    IntOp $1 $1 + $3
+    FileSeek $0 $1 SET
+    FileReadByte $0 $2
+    FileReadByte $0 $3
+    IntOp $4 $1 + 0x5C
+    FileSeek $0 $4 SET
+    FileReadByte $0 $5
+    ${If} $2 = 0x50
+    ${AndIf} $3 = 0x45
+    ${AndIf} $5 = 2
+      FileSeek $0 $4 SET
+      FileWriteByte $0 3
+      StrCpy $6 "ok"
+    ${Else}
+      StrCpy $6 ""
+    ${EndIf}
+    FileClose $0
+    ${If} $6 != "ok"
+      Delete "$INSTDIR\bin\openbar.exe"
+    ${EndIf}
+  ${EndIf}
+!macroend
+
 !define OPENBAR_IDENTITY '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\identity\identity.ps1"'
 
 !macro NSIS_HOOK_POSTINSTALL
+  ; `openbar notify`, `openbar ask` and `openbar mcp` in any terminal (#410).
+  !insertmacro OPENBAR_CONSOLE_COPY
+  !insertmacro OPENBAR_PATH "add"
   ; The island used to install as Vorssaint. Bring its settings, hooks and
   ; Start with Windows entry over to Openbar, then remove the old app with its
   ; own uninstaller, so the two never run side by side.
@@ -77,6 +145,9 @@
     ; administrator again, so Windows asks only on PCs that have it.
     nsExec::Exec '"$INSTDIR\Openbar.exe" --remove-network-helper'
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Openbar"
+    !insertmacro OPENBAR_PATH "remove"
+    Delete "$INSTDIR\bin\openbar.exe"
+    RMDir "$INSTDIR\bin"
     ${If} ${FileExists} "$INSTDIR\identity\identity.ps1"
       !insertmacro OPENBAR_POWERSHELL
       nsExec::Exec '"$R9" ${OPENBAR_IDENTITY} -Action Unregister'

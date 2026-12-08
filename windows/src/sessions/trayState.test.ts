@@ -135,3 +135,14 @@ it("pulses once for each new wait, never for the ones already there", () => {
     asks.arrived([session("api", [ask("a2", 5)]), session("web", [], { phase: "waitingInput", phaseSince: 7 })]),
   ).toBe(true);
 });
+
+it("counts a question from a script with the asks waiting (#410)", () => {
+  const empty = {
+    snapshot: { ...demoSnapshot(), sessions: [], counts: { ...demoSnapshot().counts, waiting: 0 } },
+    autoAllow: {},
+    names: {},
+  };
+  const model = trayModel(empty, true, 2);
+  expect(model.waiting).toBe(2);
+  expect(model.label).toBe("2");
+});

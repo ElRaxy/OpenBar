@@ -206,6 +206,9 @@ pub fn apply<R: Runtime>(app: &AppHandle<R>, before: Option<&Value>, value: &Val
         .pointer("/sessions/previews")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    // `openbar notify`/`ask` (#410): Show previews, and whether anyone follows the sessions.
+    crate::external::island::set_previews(previews);
+    crate::external::island::set_enabled(sessions_followed(value));
     if let Some(service) = app.try_state::<crate::sessions::service::Shared>() {
         service.set_previews(previews);
         // Gemini CLI, Copilot CLI, OpenCode and Cursor each have a switch.
@@ -229,6 +232,7 @@ pub fn apply<R: Runtime>(app: &AppHandle<R>, before: Option<&Value>, value: &Val
         service
             .inner()
             .set_quiet_folders(crate::sessions::quiet::rules_from_prefs(value));
+        crate::external::island::rules_changed();
         // Claude accounts the person named, hid or added (#216).
         crate::sessions::accounts::set_settings(crate::sessions::accounts::settings_from_prefs(
             value,
@@ -249,6 +253,29 @@ pub fn apply<R: Runtime>(app: &AppHandle<R>, before: Option<&Value>, value: &Val
     crate::usage_stats::apply_prefs(app, value);
 }
 
+/// Whether the sessions are followed anywhere, the island or their tray
+/// icon (placement.ts `sessionsFollowed`): `openbar notify` and `ask` get no
+/// island otherwise (#410).
+pub fn sessions_followed(value: &Value) -> bool {
+    let switched_on = value
+        .pointer("/island/sections/sessions")
+        .and_then(Value::as_bool)
+        != Some(false)
+        && !value
+            .pointer("/island/hiddenModules")
+            .and_then(Value::as_array)
+            .is_some_and(|m| m.iter().any(|id| id.as_str() == Some("sessions")));
+    let placement = value
+        .pointer("/sessions/placement")
+        .and_then(Value::as_str)
+        .unwrap_or("island");
+    let island = value
+        .pointer("/island/enabled")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    switched_on && ((island && placement != "tray") || placement != "island")
+}
+
 /// The hook agents whose switch is off (`/sessions/agentGemini` and the rest).
 pub fn hidden_agents(
     value: &Value,
@@ -261,6 +288,31 @@ pub fn hidden_agents(
             value.pointer(&pointer).and_then(Value::as_bool) == Some(false)
         })
         .collect()
+}
+
+#[cfg(test)]
+mod external_tests {
+    use super::*;
+
+    #[test]
+    fn notices_need_the_sessions_followed_somewhere() {
+        assert!(sessions_followed(&serde_json::json!({})));
+        assert!(!sessions_followed(
+            &serde_json::json!({"island": {"sections": {"sessions": false}}})
+        ));
+        assert!(!sessions_followed(
+            &serde_json::json!({"island": {"hiddenModules": ["sessions"]}})
+        ));
+        assert!(!sessions_followed(
+            &serde_json::json!({"island": {"enabled": false}})
+        ));
+        assert!(sessions_followed(
+            &serde_json::json!({"island": {"enabled": false}, "sessions": {"placement": "tray"}})
+        ));
+        assert!(sessions_followed(
+            &serde_json::json!({"island": {"enabled": false}, "sessions": {"placement": "both"}})
+        ));
+    }
 }
 
 #[tauri::command]

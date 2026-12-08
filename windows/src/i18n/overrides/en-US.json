@@ -1286,5 +1286,13 @@
   "windows.sessions.handoffShowChanges": "Show the changes",
   "windows.sessions.handoffOpenTask": "A task not done yet",
   "windows.sessions.handoffOpenItems": "What is still open",
-  "windows.sessions.handoffSession": "Whole session"
+  "windows.sessions.handoffSession": "Whole session",
+  "windows.sessions.externalNoticeFrom": "Notice from %@",
+  "windows.sessions.externalQuestionFrom": "Question from %@",
+  "windows.sessions.externalNow": "now",
+  "windows.sessions.externalYes": "Yes",
+  "windows.sessions.externalNo": "No",
+  "windows.sessions.externalDismiss": "Dismiss",
+  "windows.sessions.externalNotice": "Notice",
+  "windows.sessions.externalQuestion": "Question"
 }

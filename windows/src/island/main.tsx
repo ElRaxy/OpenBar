@@ -47,6 +47,19 @@ if (!inTauri && teamDemo === null && new URLSearchParams(location.search).has("s
   });
 }
 
+// ?sessions&external shows notices and questions from scripts (#410).
+if (!inTauri && new URLSearchParams(location.search).has("external")) {
+  void Promise.all([import("../sessions/demo"), import("../sessions/external"), import("./store")]).then(
+    ([demo, external, island]) => {
+      external.useExternal.getState().receive(demo.demoExternal());
+      setTimeout(
+        () => island.useIsland.setState({ expanded: true, selected: "sessions", showingSections: false, notice: null }),
+        400,
+      );
+    },
+  );
+}
+
 // ?sessions&recent[=a|b|c] fills Recent with ended samples (#332).
 if (!inTauri && new URLSearchParams(location.search).has("recent")) {
   void Promise.all([import("../sessions/recentDemo"), import("../sessions/recentStore")]).then(([demo, store]) => {

@@ -1283,5 +1283,13 @@
   "windows.sessions.handoffShowChanges": "Показати зміни",
   "windows.sessions.handoffOpenTask": "Незавершене завдання",
   "windows.sessions.handoffOpenItems": "Що ще залишилось",
-  "windows.sessions.handoffSession": "Уся сесія"
+  "windows.sessions.handoffSession": "Уся сесія",
+  "windows.sessions.externalNoticeFrom": "Сповіщення від %@",
+  "windows.sessions.externalQuestionFrom": "Питання від %@",
+  "windows.sessions.externalNow": "зараз",
+  "windows.sessions.externalYes": "Так",
+  "windows.sessions.externalNo": "Ні",
+  "windows.sessions.externalDismiss": "Закрити",
+  "windows.sessions.externalNotice": "Сповіщення",
+  "windows.sessions.externalQuestion": "Питання"
 }

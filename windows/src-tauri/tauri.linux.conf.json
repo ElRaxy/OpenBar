@@ -17,7 +17,10 @@
           "grim",
           "wtype",
           "wf-recorder"
-        ]
+        ],
+        "files": {
+          "/usr/bin/openbar": "linux/openbar"
+        }
       },
       "rpm": {
         "recommends": [
@@ -30,7 +33,10 @@
           "grim",
           "wtype",
           "wf-recorder"
-        ]
+        ],
+        "files": {
+          "/usr/bin/openbar": "linux/openbar"
+        }
       }
     }
   }

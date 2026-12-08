@@ -82,6 +82,10 @@ Open the island's settings with the gear beside it, go to **Content › Sessions
 
 Nothing to install. While Codex runs, the island talks to the app server Codex starts for its terminal sessions, so approvals and replies go to Codex itself.
 
+### Scripts and other agents
+
+The installer puts `openbar` on your user `PATH` (open a new terminal afterwards). `openbar notify "Deploy done"` shows a notice in the Sessions list, `openbar ask "Ship it?"` asks and exits 0 for yes and 1 for no, and `openbar mcp` gives MCP clients the same two tools (`claude mcp add openbar -- openbar mcp`). See [docs/island-protocol.md](../docs/island-protocol.md).
+
 **Behavior → Dynamic Island Gestures** (on by default) opens the island when you scroll down over it and closes it when you scroll up over its top row. A two-finger swipe left or right over the music changes tracks. Lists keep their own scrolling. The directions assume Windows's default touchpad setting, **Down motion scrolls up**.
 
 While a capture tool waits for a selection, the top of the screen shows **Screen capture** controls: compact at first, open when you rest the pointer on them. Switch tools there or with keys **1** to **4**, and press **R** to take the last area again. **Content → Tools → Capture controls** hides them; the keys keep working.
