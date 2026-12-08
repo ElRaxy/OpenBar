@@ -1,8 +1,6 @@
 <p align="center">
-  <img src="docs/assets/brand/openbar-hero.gif" width="100%" alt="Openbar written in white chalk beside a chalk helmet on black; on the right a clear glass island hangs over a chalk sketch of its session list, a costumed Clawd in each row, while a glass bubble carrying a Clawd in a top hat rises into it">
+  <img src="docs/assets/brand/openbar-hero.gif" width="100%" alt="Openbar. Your coding agents, in the notch. A MacBook on a dark stage with its notch opened into a list of coding agent sessions, and little voxel agents in costumes floating beside it">
 </p>
-
-<h3 align="center">Your coding agents, in the notch.</h3>
 
 <p align="center">
   Openbar lists every session of Claude Code, Codex and 29 other coding agents at the top of your screen.<br>
@@ -11,15 +9,15 @@
 
 <p align="center">
   <a href="#install"><img alt="macOS 14 or later" src="https://img.shields.io/badge/macOS-14%2B-1C1C1C?style=flat&labelColor=080808&logo=apple&logoColor=white"></a>
-  <a href="windows/README.md"><img alt="Windows 11" src="https://img.shields.io/badge/Windows%2011-1.0-1C1C1C?style=flat&labelColor=080808"></a>
+  <a href="windows/README.md"><img alt="Windows 11" src="https://img.shields.io/badge/Windows-11-1C1C1C?style=flat&labelColor=080808"></a>
   <a href="windows/docs/linux.md"><img alt="Linux under X11 and Wayland" src="https://img.shields.io/badge/Linux-X11%20%7C%20Wayland-1C1C1C?style=flat&labelColor=080808&logo=linux&logoColor=white"></a>
   <a href="LICENSE"><img alt="License GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-EDEDED?style=flat&labelColor=080808"></a>
 </p>
 
 <p align="center">
-  <a href="#install"><img src="docs/assets/readme/download/mac.png" width="270" alt="Download for Mac, macOS 14 or later"></a>
-  <a href="https://github.com/wrr-studio/OpenBar/releases?q=windows&expanded=true"><img src="docs/assets/readme/download/windows.png" width="270" alt="Download for Windows 11"></a>
-  <a href="https://github.com/wrr-studio/OpenBar/releases?q=%22for+Linux%22&expanded=true"><img src="docs/assets/readme/download/linux.png" width="270" alt="Download for Linux: deb, rpm, AppImage"></a>
+  <a href="#install"><img src="docs/assets/readme/download/mac.png" width="245" alt="Download for Mac, macOS 14 or later"></a>
+  <a href="https://github.com/wrr-studio/OpenBar/releases?q=windows&expanded=true"><img src="docs/assets/readme/download/windows.png" width="277" alt="Download for Windows 11"></a>
+  <a href="https://github.com/wrr-studio/OpenBar/releases?q=%22for+Linux%22&expanded=true"><img src="docs/assets/readme/download/linux.png" width="247" alt="Download for Linux: deb, rpm, AppImage"></a>
 </p>
 
 <p align="center">
@@ -31,27 +29,19 @@
 </p>
 
 <p align="center">
-  <a href="https://x.com/_Openbar_"><img src="docs/assets/readme/social/x.png" width="210" alt="Follow @_Openbar_ on X"></a>
+  <a href="https://x.com/_Openbar_"><img src="docs/assets/readme/social/x.png" width="226" alt="Follow @_Openbar_ on X"></a>
 </p>
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/agents/agents-dark.svg">
-    <img src="docs/assets/readme/agents/agents-light.svg" width="640" alt="Works with Claude Code, Codex, OpenCode, Gemini CLI, Copilot CLI, Cursor, Pi, Mistral Vibe, Devin CLI, Google Antigravity, Grok CLI, ZCode, Hermes, Qwen Code, Factory Droid, Cline, Kimi Code, Kiro CLI, OpenClaw, Goose, Aider, Amp, DeepSeek Harness, CodeBuddy, Command Code, MiniMax Code CLI, MiMo Code, Oh My Pi, Qoder, Kilo Code and Trae">
-  </picture>
+  <img src="docs/assets/readme/agents/agents.png" width="100%" alt="31 agents share one list: Claude Code, Codex, OpenCode, Gemini CLI, Copilot CLI, Cursor, Pi, Mistral Vibe, Devin CLI, Google Antigravity, Grok CLI, ZCode, Hermes, Qwen Code, Factory Droid, Cline, Kimi Code, Kiro CLI, OpenClaw, Goose, Aider, Amp, DeepSeek Harness, CodeBuddy, Command Code, MiniMax Code CLI, MiMo Code, Oh My Pi, Qoder, Kilo Code and Trae">
 </p>
 
 <p align="center">
-  <a href="docs/terminal-hosts.md">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/terminals/terminals-dark.svg">
-      <img src="docs/assets/readme/terminals/terminals-light.svg" width="640" alt="Open and Reply reach sessions in Terminal, iTerm2, Ghostty, WezTerm, kitty, Alacritty, cmux, Warp, Windows Terminal, tmux, zellij, Herdr, the terminals of VS Code, Cursor, Windsurf and JetBrains IDEs, and Docker containers">
-    </picture>
-  </a>
+  <a href="docs/terminal-hosts.md"><img src="docs/assets/readme/terminals/terminals.png" width="100%" alt="Open lands in the right window: Open and Reply reach sessions in Terminal, iTerm2, Ghostty, WezTerm, kitty, Alacritty, cmux, Warp, Windows Terminal, tmux, zellij, Herdr, the terminals of VS Code, Cursor, Windsurf and JetBrains IDEs, and Docker containers"></a>
 </p>
 
 <p align="center">
-  <img src="docs/assets/readme/openbar-demo.gif" width="100%" alt="Openbar's island on a black chalkboard beside a terminal and a row of costumed agent mascots: a permission is allowed from the island, then a reply typed in the island lands in the terminal, while a chalk Clawd drawn beside it is wiped into the note and it lands here">
+  <img src="docs/assets/readme/openbar-demo.gif" width="100%" alt="The demo from openbar.run: a MacBook, then a close-up of its notch, where Openbar lists every session, allows a command, approves a plan, sends a reply to the terminal, compacts a long conversation and starts a new agent">
 </p>
 
 ## What Openbar does
