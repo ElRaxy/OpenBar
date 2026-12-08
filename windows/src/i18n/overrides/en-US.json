@@ -544,6 +544,8 @@
   "windows.settings.agents.cardsKeys": "Alt+arrow keys move the focused card.",
   "windows.settings.agents.cardShown": "shown",
   "windows.settings.saveFailed": "Couldn't save this change.",
+  "windows.settings.search": "Search settings",
+  "windows.settings.searchNoResults": "No matching settings",
   "windows.settings.backupE": "Backup\nE:",
   "windows.settings.screenshotPreviewDuration": "Screenshot preview duration",
   "windows.settings.pausesWhileHoveredNeverAffectsPinnedScreenshots": "Pauses while hovered. Never affects pinned screenshots.",
