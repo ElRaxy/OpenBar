@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The Hooks page in Settings names OpenCode's card OpenCode 2 when the `opencode` command is OpenCode 2, on Mac, Windows and Linux (#424). Both use the same command, config folder and plugin, so nothing else changes.
+
 ## [3.14.0] - 2026-12-08
 
 Windows 1.11.0 and Linux 1.9.0 ship the same changes.

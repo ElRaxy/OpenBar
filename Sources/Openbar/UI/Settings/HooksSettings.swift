@@ -156,7 +156,7 @@ private struct HookAgentCard: View {
                 NotchSessionAgentGlyph(provider: provider, size: 15, working: false)
                     .frame(width: 26, height: 26)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(provider.displayName)
+                    Text(HookTargets.agentName(provider, rows: rows))
                     Text(present ? HooksPageStrings.installedApp : HooksPageStrings.notInstalled)
                         .font(.caption)
                         .foregroundStyle(.secondary)

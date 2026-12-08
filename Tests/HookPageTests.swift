@@ -16,6 +16,7 @@ enum HookPageTests {
         suite.run("hooks page: rows on disk") { rows(suite) }
         suite.run("hooks page: putting lost hooks back") { repairs(suite) }
         suite.run("hooks page: remove everything") { removeEverything(suite) }
+        suite.run("hooks page: opencode 2's name") { openCodeTwo(suite) }
     }
 
     static let socket = "/tmp/ob.sock"
@@ -71,12 +72,12 @@ enum HookPageTests {
 
         func context(shown: Set<ClaudeSessionProvider> = Set(ClaudeSessionProvider.allCases),
                      folders: [AgentFolderSetting] = [], tools: [CustomHookTool] = [],
-                     codexPresent: Bool = true) -> HookTargets.Context {
+                     codexPresent: Bool = true, names: [ClaudeSessionProvider: String] = [:]) -> HookTargets.Context {
             HookTargets.Context(home: home, socket: HookPageTests.socket, bundle: HookPageTests.bundle, environment: [:],
                                 path: home.appending(path: "bin").path,
                                 accounts: ClaudeAccounts.all(found: [home.appending(path: ".claude")], settings: [], home: home),
                                 shown: shown, folders: folders, tools: tools, optOut: HookMaintenance.optOut(defaults),
-                                records: HookRecords.all(in: defaults), codexPresent: codexPresent)
+                                records: HookRecords.all(in: defaults), codexPresent: codexPresent, names: names)
         }
     }
 
@@ -480,5 +481,76 @@ enum HookPageTests {
                      "a row that never had hooks isn't marked as removed")
         suite.expect(kept["theme"] as? String == "light" && kept["model"] as? String == "opus" && kept["hooks"] == nil,
                      "a later change of the person's stays: \(kept)")
+    }
+
+    // MARK: OpenCode 2 (#424)
+
+    static func openCodeTwo(_ suite: TestSuite) {
+        let name = OpenCodeEdition.name(versionOutput:)
+        suite.expect(name("1.19.6") == "OpenCode" && name("1.19.6\n") == "OpenCode", "OpenCode 1's version reads as OpenCode")
+        suite.expect(name("opencode v2.4.6") == "OpenCode 2" && name("opencode v2.4.6\n\n") == "OpenCode 2",
+                     "OpenCode 2's version reads as OpenCode 2")
+        suite.expect(name("0.0.0-beta-19507") == "OpenCode 2" && name("0.0.0-dev-1") == "OpenCode 2",
+                     "OpenCode 2's beta and dev builds read as OpenCode 2")
+        suite.expect(name("") == "OpenCode" && name("command not found") == "OpenCode" && name("v3.0.1") == "OpenCode"
+                     && name("0.0.0") == "OpenCode" && name("\n") == "OpenCode",
+                     "anything else stays OpenCode")
+
+        // The row and its card take the name the context gives.
+        let box = Sandbox()
+        box.install("opencode")
+        box.folder(".config/opencode")
+        let row = { (targets: [HookTarget]) in targets.first { $0.id == HookRecords.agentID(.opencode) } }
+        let plain = HookTargets.list(box.context())
+        suite.expect(row(plain)?.name == "OpenCode" && HookTargets.agentName(.opencode, rows: plain) == "OpenCode",
+                     "OpenCode's row is OpenCode by default: \(String(describing: row(plain)?.name))")
+        let two = HookTargets.list(box.context(names: [.opencode: "OpenCode 2"]))
+        suite.expect(row(two)?.name == "OpenCode 2" && HookTargets.agentName(.opencode, rows: two) == "OpenCode 2",
+                     "OpenCode 2's row and card say OpenCode 2: \(String(describing: row(two)?.name))")
+        let folder = box.folder("work/.config/opencode")
+        let added = HookTargets.list(box.context(folders: [AgentFolderSetting(agent: "opencode", path: folder.path)],
+                                                 names: [.opencode: "OpenCode 2"]))
+        suite.expect(added.first { $0.manual && $0.provider == .opencode }?.name == AgentFolders.name(of: folder),
+                     "a folder added by hand keeps its own name")
+        suite.expect(HookTargets.agentName(.gemini, rows: two.filter { $0.provider == .gemini }) == "Gemini CLI"
+                     && HookTargets.agentName(.claude, rows: two.filter { $0.provider == .claude }) == "Claude Code"
+                     && HookTargets.agentName(.opencode, rows: []) == "OpenCode",
+                     "other cards keep the agent's name")
+
+        // `--version` runs once per file and change, and never on the main thread.
+        let command = box.home.appending(path: "bin/opencode").path
+        var probes = 0
+        let probe = { (_: String) -> String? in probes += 1; return "opencode v2.4.6" }
+        suite.expect(OpenCodeEdition.name(command: command, probe: probe) == "OpenCode" && probes == 0,
+                     "the main thread never runs the check")
+        func offMain(_ work: @escaping () -> String) -> String {
+            var result = ""
+            let done = DispatchSemaphore(value: 0)
+            Thread.detachNewThread { result = work(); done.signal() }
+            done.wait()
+            return result
+        }
+        suite.expect(offMain { OpenCodeEdition.name(command: command, probe: probe) } == "OpenCode 2" && probes == 1,
+                     "off the main thread the check runs")
+        suite.expect(offMain { OpenCodeEdition.name(command: command, probe: probe) } == "OpenCode 2"
+                     && OpenCodeEdition.name(command: command, probe: probe) == "OpenCode 2" && probes == 1,
+                     "the answer is kept for the same file: \(probes) checks")
+        try? FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: 60)], ofItemAtPath: command)
+        suite.expect(offMain { OpenCodeEdition.name(command: command) { _ in probes += 1; return "1.19.6" } } == "OpenCode"
+                     && probes == 2, "a changed file is checked again")
+        try? FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: 120)], ofItemAtPath: command)
+        suite.expect(offMain { OpenCodeEdition.name(command: command) { _ in probes += 1; return nil } } == "OpenCode"
+                     && offMain { OpenCodeEdition.name(command: command, probe: probe) } == "OpenCode" && probes == 3,
+                     "a check that fails is plain OpenCode, and kept too")
+        suite.expect(OpenCodeEdition.name(command: nil, probe: probe) == "OpenCode" && probes == 3,
+                     "no command, no check")
+
+        // A real command run for its version, as Diagnostics runs it.
+        let script = box.home.appending(path: "bin/opencode-two")
+        FileManager.default.createFile(atPath: script.path, contents: Data("#!/bin/sh\necho 'opencode v2.4.6'\n".utf8),
+                                       attributes: [.posixPermissions: 0o755])
+        suite.expect(offMain {
+            OpenCodeEdition.name(command: script.path) { OpenCodeEdition.versionOutput($0, environment: [:]) }
+        } == "OpenCode 2", "a command printing OpenCode 2's version is named so")
     }
 }
