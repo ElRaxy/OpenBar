@@ -20,11 +20,18 @@
   min-width: 0;
   min-height: 0;
   border-radius: inherit;
-  transform: var(--n-tile-transform, none);
+  scale: var(--n-tile-scale, 1);
   transition:
-    transform var(--n-tile-motion, 320ms) cubic-bezier(0.22, 1, 0.36, 1),
+    scale var(--n-tile-motion, 320ms) var(--n-tile-ease, cubic-bezier(0.22, 0.74, 0.28, 1)),
     background-color 240ms ease-out,
     box-shadow 240ms ease-out;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  button.n-tile .n-tile-face {
+    /* Keep the same paint layer when the face returns to full size. */
+    will-change: scale;
+  }
 }
 
 .n-tile.is-glass .n-tile-face::before,
@@ -56,8 +63,9 @@
 }
 
 button.n-tile:hover {
-  --n-tile-transform: scale(0.982);
+  --n-tile-scale: 0.982;
   --n-tile-motion: 260ms;
+  --n-tile-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .n-tile.is-glass:is(.is-highlighted, :focus-visible) .n-tile-face::before {
@@ -70,8 +78,9 @@ button.n-tile:hover {
 }
 
 button.n-tile:active {
-  --n-tile-transform: scale(0.959);
+  --n-tile-scale: 0.959;
   --n-tile-motion: 150ms;
+  --n-tile-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .n-tile.is-classic {
@@ -109,7 +118,7 @@ button.n-tile.is-classic:hover .n-tile-face,
 @media (prefers-reduced-motion: reduce) {
   .n-tile-face {
     transition: none;
-    transform: none;
+    scale: 1;
   }
 }
 
