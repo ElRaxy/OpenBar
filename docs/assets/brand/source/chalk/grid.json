@@ -1,0 +1,9 @@
+{
+  "font": {"file": "fonts/Caveat[wght].ttf", "family": "Caveat", "weight": 700, "size": 19,
+           "title_size": 26, "title_weight": 700, "fit": 108, "cw": 0.42},
+  "dark":  {"label": "#F0F0F0", "title": "#FFFFFF", "rule": "#BDBDBD", "rule_width": 2.2},
+  "light": {"label": "#F0F0F0", "title": "#FFFFFF", "rule": "#BDBDBD", "rule_width": 2.2},
+  "sheet": {"style": "chalk", "alpha": 0.6, "width": 2.2, "rough": 1.4, "w": 120, "h": 96, "seed": 5,
+            "panel_border": "rough", "panel_double": true, "panel_filter": "chalk", "panel_alpha": 0.85, "panel_width": 2.6,
+            "panel_inset": 6, "panel_over": 0, "panel_radius": 16, "panel_fill": "#080808"}
+}
