@@ -488,7 +488,7 @@ quit_running() {
 install_app() {
     # The old app's owner, not -w: macOS reports a bundle as unwritable for a
     # moment while it launches, though it can still be moved.
-    if [ ! -w "$DIR" ] || { [ -e "$DEST" ] && [ ! -O "$DEST" ]; }; then
+    if [ ! -w "$DIR" ] || { [ -e "$DEST" ] && [ "$(/usr/bin/stat -f %u "$DEST")" != "$(/usr/bin/id -u)" ]; }; then
         locked="$DIR"
         [ -w "$DIR" ] && locked="$DEST"
         say "Your account can't write to $locked, so macOS asks for your password to put Openbar there."
