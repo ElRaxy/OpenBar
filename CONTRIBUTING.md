@@ -73,21 +73,18 @@ Builds should finish without warnings.
 ### Checks on pull requests
 
 Every pull request runs [PR checks](.github/workflows/pr.yml) for the parts it
-changes, in two tiers. **CI ok**, the check `main` requires, waits only for the
-fast jobs: formatting, types, the UI and JetBrains bridge tests and the workflow
-lint, a minute or two. **Full checks** sums up the slow ones, the Mac tests, Rust
-clippy and tests on Windows and Linux and the mutation checks, up to about a
-quarter of an hour; they run on the same pull request and show red when they
-fail, but don't block the merge, so look at them before you merge when you can.
-Pull requests start from the Rust cache `main` saves and don't save their own.
+changes, and only fast jobs, a minute or two: formatting, types, the UI and
+JetBrains bridge tests and the workflow lint. **CI ok** is the check `main`
+requires. The Mac tests, Rust clippy and tests and the mutation checks don't run
+in CI; run them yourself before you merge.
 Run the same checks before you push:
 
 - Mac: `./build.sh --test`
 - Windows UI, in `windows/`: `bun run typecheck`, `bun run format:check`, `bun run test`
 - Windows backend, in `windows/src-tauri/`, after `bun run build` in `windows/`:
   `cargo fmt --check`, `cargo xwin clippy --target x86_64-pc-windows-msvc --all-targets -- -D warnings`
-  and `cargo test`. CI pins Rust 1.99.1 (`RUST_TOOLCHAIN` in the workflow), so a
-  newer local toolchain can report lints CI does not.
+  and `cargo test`. The project pins Rust 1.99.1 (`RUST_TOOLCHAIN` in the workflow), so a
+  newer local toolchain can report lints it does not.
 - Sessions, hooks or updates: `python3 Tests/mutation_checks.py --sessions` on the
   Mac and `python3 windows/tools/mutation_checks.py` for Windows and Linux. Each
   puts one dangerous mistake into the code, such as Deny reaching the agent as
