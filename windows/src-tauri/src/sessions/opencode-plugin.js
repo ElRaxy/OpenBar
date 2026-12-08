@@ -12,6 +12,9 @@ const PATCH_LIMIT = 200000;
 const SHARED = Symbol.for("openbar.island.opencode2 " + SOCKET);
 const LISTEN = Symbol("listen");
 const DECISIONS = new Set(["once", "always", "reject"]);
+// OpenCode 2's events that tell of a session at work.
+const ACTIVITY =
+  /^(session\.(created|inbox\.enqueued|execution\.\w+|step\.\w+|tool\.[\w.]+|text\.ended)|permission\.asked|form\.created)$/;
 
 const clip = (text) => (typeof text === "string" ? text.slice(0, LIMIT) : undefined);
 const clipPatch = (text) => (typeof text === "string" ? text.slice(0, PATCH_LIMIT) : undefined);
@@ -103,6 +106,14 @@ function link({ directory, version, prompt, hand }) {
       if (!wait) socket.setTimeout(3000, () => socket.destroy());
     });
 
+  // One connection after another, so the island hears them in the order they
+  // happened (a turn's start before its end), each stamped when it happened.
+  let line = Promise.resolve();
+  const queue = (event) => {
+    const stamped = { at: Date.now(), ...event };
+    line = line.then(() => send(stamped, false));
+  };
+
   // Sends what changed only: OpenCode repeats a part with every streamed word.
   const post = (event, dedupe) => {
     if (dedupe) {
@@ -111,14 +122,14 @@ function link({ directory, version, prompt, hand }) {
       sent.set(dedupe, value);
       if (sent.size > 2000) sent.clear();
     }
-    void send(event, false);
+    queue(event);
   };
 
   const announce = () => {
     for (const [session, state] of known) {
-      void send({ kind: "created", session, directory: state.directory }, false);
-      if (state.status) void send({ kind: "status", session, status: state.status }, false);
-      if (state.title) void send({ kind: "title", session, title: state.title }, false);
+      queue({ kind: "created", session, directory: state.directory });
+      if (state.status) queue({ kind: "status", session, status: state.status });
+      if (state.title) queue({ kind: "title", session, title: state.title });
     }
   };
 
@@ -268,6 +279,8 @@ function link({ directory, version, prompt, hand }) {
       permissionVersions.delete(id);
       waiting.get(id)?.destroy();
     }
+    // A session that comes back is told of from scratch.
+    for (const key of ["status:", "title:", "model:"]) sent.delete(key + session);
     post({ kind: "deleted", session });
   };
 
@@ -408,8 +421,11 @@ async function setup(ctx) {
 }
 
 function begin(shared, ctx) {
-  const version = typeof ctx.app?.version === "string" && ctx.app.version ? ctx.app.version : "2";
-  shared.seen = { children: new Set(), tools: new Map() };
+  // The release, which tells the island the sessions live in OpenCode 2's server. Beta and
+  // dev builds name none it can read as 2 or later ("0.0.0-beta-19507"): they say 2.
+  const named = typeof ctx.app?.version === "string" ? ctx.app.version : "";
+  const version = Number.parseInt(named.replace(/^v/, ""), 10) >= 2 ? named : "2";
+  shared.seen = { children: new Set(), gone: new Set(), tools: new Map() };
   shared.island = link({
     version,
     prompt: (session, text) => shared.copies[0]?.session.prompt({ sessionID: session, text }),
@@ -462,8 +478,14 @@ function heard(shared, event) {
   const { known, post } = island;
   if (type === "session.deleted" || type === "session.archived") {
     known.delete(session);
+    // What OpenCode settles for it afterwards (its requests turned down, its forms
+    // cancelled) mustn't bring the row back.
+    seen.gone.add(session);
+    if (seen.gone.size > 500) seen.gone.delete(seen.gone.values().next().value);
     return island.deleted(session);
   }
+  if (type === "session.unarchived") seen.gone.delete(session);
+  if (seen.gone.has(session)) return;
   const place =
     event.location && typeof event.location.directory === "string"
       ? event.location.directory
@@ -473,7 +495,9 @@ function heard(shared, event) {
   let state = known.get(session);
   if (!state) {
     // A folder's first session starts before its copy of the plugin, so its
-    // `session.created` can go unheard: any event of a new session tells of it.
+    // `session.created` can go unheard: its work tells of it. Looking at an
+    // old session, or its usage being summed, isn't work.
+    if (!ACTIVITY.test(type)) return;
     state = { directory: place };
     known.set(session, state);
     if (known.size > 200) known.delete(known.keys().next().value);
@@ -493,6 +517,8 @@ function heard(shared, event) {
       return title(d.title);
     case "session.execution.started":
       state.status = "busy";
+      // The island may have let the session go while it was quiet: its title comes again with each turn.
+      if (state.title) post({ kind: "title", ...at, title: state.title });
       return post({ kind: "status", ...at, status: "busy" }, "status:" + session);
     case "session.execution.succeeded":
     case "session.execution.interrupted":
@@ -562,7 +588,9 @@ async function locate(shared, session, state) {
   try {
     const info = await shared.copies[0]?.session.get({ sessionID: session });
     const directory = info && info.location && info.location.directory;
-    if (typeof directory !== "string" || !directory || state.directory || !shared.island) return;
+    // Deleted, or told of anew, meanwhile: nothing to add.
+    if (typeof directory !== "string" || !directory || state.directory || shared.island?.known.get(session) !== state)
+      return;
     state.directory = directory;
     shared.island.post({ kind: "created", session, directory });
   } catch {}
@@ -619,6 +647,7 @@ function summarize(input) {
 
 // OpenCode 2 takes the default export's `setup`, OpenCode 1.18.29 and newer its `server`,
 // and older OpenCode 1 releases the named export; each leaves the others alone.
-// OpenCode 1.1 and 1.2 can't load a file with a default object at all (#424).
+// OpenCode 1.1 to 1.3.3 call every export: they run the named one, then fail on
+// the default object, which 1.1 and 1.2 can't get past (#424).
 export default { id: "openbar.island", server: OpenbarIsland, setup };
 export { OpenbarIsland };

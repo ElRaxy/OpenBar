@@ -104,7 +104,7 @@ enum AgentHookMessage {
         /// The rules a Qoder permission request suggests, which Always adds (#318).
         var suggestions: Any? = nil
         /// The agent's version, where its hook names it (Copilot CLI's
-        /// `COPILOT_CLI_BINARY_VERSION`, #417).
+        /// `COPILOT_CLI_BINARY_VERSION`, #417; OpenCode 2's plugin, #424).
         var version: String? = nil
         let provider: ClaudeSessionProvider
         let pid: Int32

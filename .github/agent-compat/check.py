@@ -503,6 +503,8 @@ PROFILES: dict[str, dict] = {
         "command": lambda r: [sys.executable, "-I", str(HERE / "opencode_turn.py"), PROMPT],
         "expect": PLUGIN_EVENTS,
         "permission": ["created", "prompt", "permission", "tool"],
+        # Starting the server and the turn's own wait, with room to stop the server after.
+        "timeout": 360,
     },
     "kilo": {
         "prepare": lambda r: write(r.home / ".config" / "kilo" / "kilo.json", opencode_config(r)),

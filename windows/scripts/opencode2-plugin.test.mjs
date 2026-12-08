@@ -184,7 +184,8 @@ it("tells of a session once, however many folders' copies hear it", async () => 
   server.emit("session.execution.started", { sessionID: "ses_o" });
   await vi.waitFor(() => expect(kinds()).toContain("status"));
   await settle();
-  expect(kinds()).toEqual(["created", "title", "status"]);
+  // The turn tells its title again.
+  expect(kinds()).toEqual(["created", "title", "title", "status"]);
   expect(events()[0].directory).toBe(OTHER);
   // One copy listens for replies typed in the island.
   expect(sent.filter((p) => p.event.kind === "listen")).toHaveLength(1);
@@ -228,6 +229,73 @@ it("finds the folder of a session whose first event names none", async () => {
   await vi.waitFor(() => expect(events()).toHaveLength(4));
   expect(events()[3]).toMatchObject({ status: "idle", directory: OTHER });
 });
+
+it("says 2 for a beta or dev build, whose release names no major", async () => {
+  const server = new Server();
+  await start(server.copy(WORK, "0.0.0-beta-19507"));
+  server.emit("session.execution.started", { sessionID: "ses_b" }, WORK);
+  await vi.waitFor(() => expect(kinds()).toEqual(["created", "status"]));
+  for (const envelope of sent) expect(envelope.version).toBe("2");
+});
+
+it("a session deleted while its folder is looked up stays gone", async () => {
+  const server = new Server();
+  const ctx = server.copy(WORK);
+  let found;
+  ctx.session.get.mockImplementation(() => new Promise((resolve) => (found = resolve)));
+  await start(ctx);
+  server.emit("session.execution.started", { sessionID: "ses_g" });
+  server.emit("session.deleted", { sessionID: "ses_g" });
+  await vi.waitFor(() => expect(kinds()).toEqual(["created", "status", "deleted"]));
+  found({ id: "ses_g", location: { directory: WORK } });
+  await settle();
+  expect(kinds()).toEqual(["created", "status", "deleted"]);
+});
+
+it("a turn tells the title again, for an island that let the quiet session go", async () => {
+  const server = new Server();
+  await start(server.copy(WORK));
+  server.emit("session.execution.started", { sessionID: "ses_t" });
+  server.emit("session.renamed", { sessionID: "ses_t", title: "Fix the build" }, WORK);
+  server.emit("session.execution.succeeded", { sessionID: "ses_t" });
+  server.emit("session.execution.started", { sessionID: "ses_t" });
+  await vi.waitFor(() => expect(kinds().filter((k) => k === "title")).toHaveLength(2));
+});
+
+it("what OpenCode settles for a deleted session doesn't bring it back", async () => {
+  const server = new Server();
+  await start(server.copy(WORK));
+  server.emit("session.execution.started", { sessionID: "ses_d" });
+  server.emit("permission.asked", { id: "per_d", sessionID: "ses_d", action: "shell", resources: ["ls"] }, WORK);
+  server.emit("session.deleted", { sessionID: "ses_d" });
+  server.emit("permission.replied", { sessionID: "ses_d", requestID: "per_d", reply: "reject" });
+  server.emit("form.cancelled", { id: "frm_d", sessionID: "ses_d" }, WORK);
+  await vi.waitFor(() => expect(kinds()).toContain("deleted"));
+  await settle();
+  expect([...kinds()].sort()).toEqual(["created", "deleted", "permission", "status"]);
+  expect(kinds().at(-1)).toBe("deleted");
+});
+
+it("an archived session comes back once unarchived and at work again", async () => {
+  const server = new Server();
+  await start(server.copy(WORK));
+  server.emit("session.execution.started", { sessionID: "ses_u" });
+  server.emit("session.archived", { sessionID: "ses_u" });
+  server.emit("session.unarchived", { sessionID: "ses_u" });
+  server.emit("session.execution.started", { sessionID: "ses_u" });
+  await vi.waitFor(() => expect(kinds()).toEqual(["created", "status", "deleted", "created", "status"]));
+});
+
+it.each(["session.viewed", "session.usage.updated", "session.model.selected", "session.renamed", "permission.replied"])(
+  "%s of a session not at work lists nothing",
+  async (type) => {
+    const server = new Server();
+    await start(server.copy(WORK));
+    server.emit(type, { sessionID: "ses_old", title: "Old", requestID: "per_x" }, WORK);
+    await settle();
+    expect(kinds()).toEqual([]);
+  },
+);
 
 it("leaves subagents' sessions out", async () => {
   const server = new Server();
