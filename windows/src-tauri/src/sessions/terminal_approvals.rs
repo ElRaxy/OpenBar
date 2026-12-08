@@ -117,7 +117,12 @@ pub fn keys(decision: &Decision, asked: &Permission) -> Option<Vec<Key>> {
 /// None when the text read shows nothing of the agent at all, as a console's
 /// main buffer while a full-screen program draws on another (Copilot CLI on
 /// Windows): then the session's log is the check.
-pub fn dialog_shows(provider: Provider, always: bool, lines: &[String]) -> Option<bool> {
+pub fn dialog_shows(
+    provider: Provider,
+    always: bool,
+    lines: &[String],
+    subject: &str,
+) -> Option<bool> {
     let bottom: Vec<&str> = lines
         .iter()
         .map(|l| l.trim())
@@ -125,9 +130,13 @@ pub fn dialog_shows(provider: Provider, always: bool, lines: &[String]) -> Optio
         .collect();
     let bottom = &bottom[bottom.len().saturating_sub(30)..];
     let has = |choice: &str| bottom.iter().any(|l| l.contains(choice));
+    // The dialog must name what the card asks about: another call's that
+    // opened meanwhile is never answered with this one's keys.
+    let needle = screen_needle(subject);
+    let named = needle.is_empty() || has(&needle);
     let (shown, marks): (bool, &[&str]) = match provider {
         Provider::Gemini => (
-            has("1. Allow once") && (!always || has("2. Allow")),
+            named && has("1. Allow once") && (!always || has("2. Allow")),
             &[
                 "1. Allow once",
                 "Type your message",
@@ -137,7 +146,7 @@ pub fn dialog_shows(provider: Provider, always: bool, lines: &[String]) -> Optio
             ],
         ),
         Provider::Copilot => (
-            has("1. Yes") && (!always || has("2. Yes, and")),
+            named && has("1. Yes") && (!always || has("2. Yes, and")),
             &[
                 "1. Yes",
                 "Do you want",
@@ -149,7 +158,20 @@ pub fn dialog_shows(provider: Provider, always: bool, lines: &[String]) -> Optio
         ),
         _ => return Some(false),
     };
-    (shown || marks.iter().any(|m| has(m))).then_some(shown)
+    // Only a Windows console can show a buffer other than the agent's.
+    (shown || marks.iter().any(|m| has(m)) || !cfg!(windows)).then_some(shown)
+}
+
+/// The part of a card's subject a dialog shows whole on one line, however
+/// narrow the terminal: a file's name, or a command's first 20 characters.
+pub fn screen_needle(subject: &str) -> String {
+    let line = subject.lines().next().unwrap_or("").trim();
+    let name = if !line.contains(' ') && line.contains(['/', '\\']) {
+        line.rsplit(['/', '\\']).next().unwrap_or(line)
+    } else {
+        line
+    };
+    name.chars().take(20).collect()
 }
 
 /// Whether Gemini's dialog for these details has "Allow for this session"
@@ -679,28 +701,62 @@ mod tests {
             "│   2. Yes, and don't ask again for `rm` in this directory",
             "│   3. No, and tell Copilot what to do differently (Esc to stop)",
         ]);
-        assert_eq!(dialog_shows(Provider::Gemini, true, &gemini), Some(true));
-        assert_eq!(dialog_shows(Provider::Gemini, false, &editor), Some(true));
-        assert_eq!(dialog_shows(Provider::Gemini, true, &editor), Some(false));
-        assert_eq!(dialog_shows(Provider::Gemini, false, &idle), Some(false));
-        assert_eq!(dialog_shows(Provider::Copilot, true, &copilot), Some(true));
-        // A console's other buffer shows nothing of the agent: its log is the check.
         assert_eq!(
-            dialog_shows(Provider::Copilot, false, &lines(&["C:\\\\vors>"])),
-            None
+            dialog_shows(Provider::Gemini, true, &gemini, ""),
+            Some(true)
+        );
+        assert_eq!(
+            dialog_shows(Provider::Gemini, false, &editor, ""),
+            Some(true)
+        );
+        assert_eq!(
+            dialog_shows(Provider::Gemini, true, &editor, ""),
+            Some(false)
+        );
+        assert_eq!(
+            dialog_shows(Provider::Gemini, false, &idle, ""),
+            Some(false)
+        );
+        assert_eq!(
+            dialog_shows(Provider::Copilot, true, &copilot, ""),
+            Some(true)
+        );
+        // A Windows console's other buffer shows nothing of the agent: its log
+        // is the check there; any other screen read is the one shown.
+        assert_eq!(
+            dialog_shows(Provider::Copilot, false, &lines(&["C:\\\\vors>"]), ""),
+            if cfg!(windows) { None } else { Some(false) }
         );
         assert_eq!(
             dialog_shows(
                 Provider::Copilot,
                 true,
-                &lines(&["│ ❯ 1. Yes", "│   2. No (Esc)"])
+                &lines(&["│ ❯ 1. Yes", "│   2. No (Esc)"]),
+                ""
             ),
             Some(false)
         );
-        assert_eq!(dialog_shows(Provider::Claude, false, &copilot), Some(false));
+        // The dialog must name what the card asks about.
+        assert_eq!(
+            dialog_shows(Provider::Gemini, false, &gemini, "rm -rf build"),
+            Some(false)
+        );
+        assert_eq!(screen_needle("/w/app/src/package.ts"), "package.ts");
+        assert_eq!(screen_needle("C:\\\\w\\\\a.ts"), "a.ts");
+        assert_eq!(
+            screen_needle("npm run build -- --watch --verbose\nmore"),
+            "npm run build -- --w"
+        );
+        assert_eq!(
+            dialog_shows(Provider::Claude, false, &copilot, ""),
+            Some(false)
+        );
         let mut scrolled = gemini.clone();
         scrolled.extend(std::iter::repeat_n("output".to_string(), 40));
-        assert_ne!(dialog_shows(Provider::Gemini, false, &scrolled), Some(true));
+        assert_ne!(
+            dialog_shows(Provider::Gemini, false, &scrolled, ""),
+            Some(true)
+        );
     }
 
     #[test]

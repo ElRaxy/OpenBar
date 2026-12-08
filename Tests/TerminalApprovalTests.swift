@@ -121,6 +121,13 @@ enum TerminalApprovalTests {
                      "a screen showing nothing of the agent (a console's other buffer) leaves the check to its log")
         suite.expect(A.dialogShows(.gemini, always: false, lines: geminiScreen + idle + Array(repeating: "output", count: 40)) != true,
                      "only the bottom of the screen counts: an old dialog scrolled up is none")
+        suite.expect(A.dialogShows(.gemini, always: false, lines: geminiScreen, subject: "touch g1.txt") == true
+                     && A.dialogShows(.gemini, always: false, lines: geminiScreen, subject: "rm -rf build") == false
+                     && A.dialogShows(.copilot, always: false, lines: copilotScreen + ["│ rm made1.txt"], subject: "rm made1.txt") == true,
+                     "the dialog must name what the card asks about: another call's dialog is none")
+        suite.expect(A.screenNeedle("/w/app/src/package.ts") == "package.ts" && A.screenNeedle("C:\\w\\a.ts") == "a.ts"
+                     && A.screenNeedle("npm run build -- --watch --verbose\nmore") == "npm run build -- --w",
+                     "a file by its name, a command by its start")
 
         // Its version, from the package its script belongs to, links followed.
         let package = folder.appending(path: "lib/node_modules/@google/gemini-cli")

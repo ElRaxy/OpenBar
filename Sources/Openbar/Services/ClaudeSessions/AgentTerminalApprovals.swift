@@ -91,19 +91,33 @@ enum AgentTerminalApprovals {
     /// Nil when the text read shows nothing of the agent at all, as a
     /// console's main buffer while a full-screen program draws on another
     /// (Copilot CLI on Windows): then the session's log is the check.
-    static func dialogShows(_ provider: ClaudeSessionProvider, always: Bool, lines: [String]) -> Bool? {
+    /// `subject` is what the card asks about: the dialog must name it too,
+    /// so a card never answers another call's dialog that opened meanwhile.
+    static func dialogShows(_ provider: ClaudeSessionProvider, always: Bool, lines: [String], subject: String = "") -> Bool? {
         let bottom = lines.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.suffix(30)
         func has(_ choice: String) -> Bool { bottom.contains { $0.contains(choice) } }
+        let needle = screenNeedle(subject)
+        let named = needle.isEmpty || has(needle)
         switch provider {
         case .gemini:
-            let shown = has("1. Allow once") && (!always || has("2. Allow"))
+            let shown = named && has("1. Allow once") && (!always || has("2. Allow"))
             return shown || ["1. Allow once", "Type your message", "workspace (/directory)", "? for shortcuts", "esc to cancel"].contains(where: has)
                 ? shown : nil
         case .copilot:
-            let shown = has("1. Yes") && (!always || has("2. Yes, and"))
+            let shown = named && has("1. Yes") && (!always || has("2. Yes, and"))
             return shown || ["1. Yes", "Do you want", "esc to cancel", "/ commands", "ctrl+e", "Copilot"].contains(where: has) ? shown : nil
         default: return false
         }
+    }
+
+    /// The part of a card's subject a dialog shows whole on one line, however
+    /// narrow the terminal: a file's name, or a command's first 20 characters.
+    static func screenNeedle(_ subject: String) -> String {
+        let line = subject.split(whereSeparator: \.isNewline).first.map(String.init)?
+            .trimmingCharacters(in: .whitespaces) ?? ""
+        let name = !line.contains(" ") && (line.contains("/") || line.contains("\\"))
+            ? String(line.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last ?? Substring(line)) : line
+        return String(name.prefix(20))
     }
 
     // MARK: Gemini CLI

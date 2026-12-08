@@ -891,7 +891,7 @@ final class ClaudeSessionService: ObservableObject {
                 }
                 // The terminal may have answered meanwhile: its log says so
                 // before any key goes to a dialog that is gone.
-                if let ask = terminalAsks[id], ask.request == request,
+                if let ask = terminalAsks[id], ask.request == request, entry.provider == .gemini || ask.copilot != nil,
                    AgentTerminalApprovals.settled(entry.provider, lines: AgentTerminalApprovals.tail(ask.log, limit: 64 * 1024),
                                                   since: ask.since, request: ask.copilot) != nil {
                     settleTerminalAsks(now: Date())
@@ -900,12 +900,14 @@ final class ClaudeSessionService: ObservableObject {
                 }
                 let entrySession = entry.sessionID, pid = entry.pid, cwd = entry.cwd, provider = entry.provider
                 let always = decision == .allowAlways
+                let subject = current.content?.full ?? current.detail
                 pressing.insert(request)
                 actions.async { [self] in
                     // Where its screen can be read, the dialog must still be up, with Always where pressed.
+                    // A screen the Mac reads is the one shown: one with nothing of the agent on it says no.
                     let shown = AgentAider.readsScreen(session.host)
-                        ? AgentAider.screen(session.host, pid: session.pid).flatMap {
-                            AgentTerminalApprovals.dialogShows(provider, always: always, lines: $0)
+                        ? AgentAider.screen(session.host, pid: session.pid).map {
+                            AgentTerminalApprovals.dialogShows(provider, always: always, lines: $0, subject: subject) ?? false
                         } : nil
                     guard AgentHookSessions.isAlive(pid), shown != false,
                           ClaudeTerminalReply.press(keys, to: session) == nil else {

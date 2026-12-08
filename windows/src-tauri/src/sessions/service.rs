@@ -2989,12 +2989,19 @@ impl Service {
                         );
                         false
                     };
-                    if !entry.answerable() || inner.pressing.contains(request) {
+                    if !entry.answerable() {
                         return refuse("not answerable here");
+                    }
+                    if inner.pressing.contains(request) {
+                        return refuse("its keys are being pressed already");
                     }
                     let Some(keys) = super::terminal_approvals::keys(&decision, p) else {
                         return refuse("no keys for this answer");
                     };
+                    let subject = p
+                        .content
+                        .as_ref()
+                        .map_or_else(|| p.detail.clone(), |c| c.full.to_string());
                     let Some(located) = inner
                         .hosts
                         .get(&entry.pid)
@@ -3008,7 +3015,11 @@ impl Service {
                     if let Some(ask) = inner
                         .terminal_asks
                         .get(session)
-                        .filter(|a| a.request == request)
+                        .filter(|a| {
+                            a.request == request
+                                && (entry.provider == models::Provider::Gemini
+                                    || a.log.copilot.is_some())
+                        })
                         .cloned()
                         && super::terminal_approvals::settled(
                             entry.provider,
@@ -3032,7 +3043,12 @@ impl Service {
                         .then(|| super::aider::screen(entry.pid as u32, &located))
                         .flatten()
                         .and_then(|lines| {
-                            super::terminal_approvals::dialog_shows(entry.provider, always, &lines)
+                            super::terminal_approvals::dialog_shows(
+                                entry.provider,
+                                always,
+                                &lines,
+                                &subject,
+                            )
                         });
                     let pressed = hosts::process::is_running(entry.pid as u32)
                         && shown != Some(false)
