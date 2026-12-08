@@ -9,6 +9,8 @@ Tools/release.sh --windows --notes-windows notes-windows.md
 
 Both flags can go together. Bump the versions in a PR first (`Resources/Info.plist`, `Tests/SwitcherModelFeatureTests.swift`, and for Windows `windows/package.json`, `tauri.conf.json`, `Cargo.toml`, `Cargo.lock`), merge it, and run the script from that commit. `--dry-run` builds and signs into `dist/` and stops before tagging.
 
+The README's download buttons show each platform's version. In the bump PR, run `bash docs/assets/brand/source/site/build.sh buttons`, which reads the new versions from `Resources/Info.plist`, `windows/src-tauri/tauri.conf.json` and `windows/src-tauri/tauri.linux.conf.json` ([brand notes](assets/brand/README.md)), and commit the new `docs/assets/readme/download/*.png`.
+
 ## What gets published
 
 | Platform | Tag | Files |
