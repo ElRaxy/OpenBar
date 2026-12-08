@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="../docs/assets/brand/openbar-hero.gif" width="100%" alt="Openbar in iron blackletter beside the helmet logo, before a castle at night">
+  <img src="../docs/assets/brand/openbar-hero.gif" width="100%" alt="Openbar. Your coding agents, in the notch. A MacBook on a dark stage with its notch opened into a list of coding agent sessions, and little voxel agents in costumes floating beside it">
 </p>
 
 <h3 align="center">Openbar for Windows</h3>

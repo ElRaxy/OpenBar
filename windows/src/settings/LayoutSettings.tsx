@@ -118,7 +118,7 @@ function PositionPreview({
         className="st-island-monitor"
         ref={surface}
         style={{
-          maxWidth: `${(360 * screen.width) / screen.height}px`,
+          maxWidth: `calc(clamp(156px, 54dvh, 360px) * ${screen.width / screen.height})`,
           aspectRatio: `${screen.width} / ${screen.height}`,
         }}
         onPointerMove={(event) => {

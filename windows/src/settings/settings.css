@@ -109,7 +109,8 @@ select {
 
 .st-app {
   display: grid;
-  grid-template-columns: 280px minmax(0, 1fr);
+  grid-template-columns: clamp(200px, 80vw - 408px, 280px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   height: 100%;
 }
 
@@ -145,6 +146,105 @@ select {
 .st-brand-sub {
   font-size: 12px;
   color: var(--st-text-3);
+}
+
+.st-settings-search-trigger,
+.st-settings-search-field {
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 10px;
+  border: 1px solid var(--st-control-stroke);
+  border-radius: var(--st-radius);
+  background: var(--st-control);
+  color: var(--st-text-2);
+}
+
+.st-settings-search-trigger {
+  flex: none;
+  margin: 0 0 8px;
+  text-align: left;
+  cursor: text;
+}
+
+.st-settings-search-trigger:hover {
+  background: var(--st-control-hover);
+}
+
+.st-settings-search-trigger svg,
+.st-settings-search-field svg {
+  flex: none;
+}
+
+.st-settings-search {
+  position: fixed;
+  z-index: 1100;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 9px;
+  background: var(--st-menu-bg);
+  box-shadow: var(--st-menu-shadow);
+}
+
+.st-settings-search-field {
+  flex: none;
+  border-color: var(--st-accent);
+  border-radius: 9px;
+}
+
+.st-settings-search-field input {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--st-text);
+}
+
+.st-settings-search-field input::placeholder {
+  color: var(--st-text-3);
+}
+
+.st-settings-search-results {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.st-settings-search-results:not(:empty) {
+  padding: 4px;
+}
+
+.st-settings-search-results button {
+  display: grid;
+  gap: 1px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.st-settings-search-results button[aria-selected="true"],
+.st-settings-search-results button:hover {
+  background: var(--st-nav-selected);
+}
+
+.st-settings-search-results small,
+.st-settings-search > p {
+  font-size: 12px;
+  color: var(--st-text-2);
+}
+
+.st-settings-search > p {
+  margin: 0;
+  padding: 8px 11px 10px;
 }
 
 .st-nav-heading {
@@ -220,16 +320,28 @@ select {
   color: var(--st-text-2);
 }
 
+.st-nav-label,
+.st-brand-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .st-main {
+  container: settings-content / inline-size;
   overflow-y: auto;
-  scrollbar-gutter: stable;
+  scrollbar-gutter: stable both-edges;
+}
+
+.st-main-content {
+  max-inline-size: 1360px;
+  margin-inline: auto;
+  padding-inline: clamp(16px, 4cqi, 40px);
 }
 
 /* MARK: Page */
 
 .st-page {
-  max-width: 1000px;
-  padding: 28px 40px 48px 24px;
+  padding-block: 28px 48px;
   animation: st-page-in 260ms var(--st-ease) both;
 }
 
@@ -431,6 +543,7 @@ select {
   flex-direction: column;
   gap: 2px;
   text-align: left;
+  overflow-wrap: anywhere;
 }
 
 .st-card-title {
@@ -446,9 +559,12 @@ select {
 }
 
 .st-card-control {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -617,6 +733,9 @@ select {
 
 .st-segmented {
   display: inline-flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
   padding: 2px;
   gap: 2px;
   border-radius: 6px;
@@ -626,6 +745,8 @@ select {
 
 .st-segmented button {
   position: relative;
+  min-width: 0;
+  max-width: 100%;
   min-height: 32px;
   padding: 0 14px;
   border: 0;
@@ -633,7 +754,7 @@ select {
   background: transparent;
   color: var(--st-text-2);
   cursor: pointer;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   transition:
     background-color 140ms ease,
     color 140ms ease,
@@ -934,9 +1055,6 @@ select {
 /* MARK: Narrow windows */
 
 @media (max-width: 760px) {
-  :root {
-    --st-subrow-inset: 16px;
-  }
   .st-app {
     grid-template-columns: 64px minmax(0, 1fr);
   }
@@ -946,14 +1064,28 @@ select {
     display: none;
   }
   .st-brand {
-    padding: 4px 6px 16px;
+    justify-content: center;
+    padding: 4px 0 16px;
   }
   .st-nav-item {
     justify-content: center;
     padding: 0;
   }
+  .st-settings-search-trigger {
+    justify-content: center;
+    padding-inline: 0;
+  }
+  .st-settings-search-trigger span {
+    display: none;
+  }
+}
+
+@container settings-content (max-width: 540px) {
+  .st-main-content {
+    --st-subrow-inset: 16px;
+  }
   .st-page {
-    padding: 20px 16px 40px;
+    padding-block: 20px 40px;
   }
   /* The control drops under its title instead of squeezing it. */
   .st-card,
@@ -966,9 +1098,11 @@ select {
   }
   .st-card > .st-card-control {
     margin-left: 34px;
+    max-width: calc(100% - 34px);
   }
   .st-card:not(:has(.st-card-icon)) > .st-card-control {
     margin-left: 0;
+    max-width: 100%;
   }
   .st-subrow > .st-card-text {
     flex: 1 1 100%;
@@ -985,6 +1119,7 @@ select {
   .st-expander-head > .st-card-control {
     order: 2;
     margin: -4px 0 12px 50px;
+    max-width: calc(100% - 50px);
   }
   .st-note {
     padding-left: 16px;
@@ -1062,7 +1197,7 @@ select {
 }
 
 .st-banner {
-  margin: 16px 40px 0 24px;
+  margin-block-start: 16px;
   padding: 10px 14px;
   border-radius: var(--st-radius);
   background: rgba(196, 43, 28, 0.18);
@@ -1302,12 +1437,18 @@ select {
 }
 .st-island-position-footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   padding-top: 12px;
   font-size: 13px;
   color: var(--st-text-2);
+}
+
+.st-island-position-footer > span {
+  flex: 1 1 16rem;
+  overflow-wrap: anywhere;
 }
 
 /* MARK: Calendar selection (NotchCalendarSelection.swift) */
@@ -2047,7 +2188,7 @@ select {
 }
 
 /* Narrow: a row's buttons drop under its state and path, as cards' do. */
-@media (max-width: 760px) {
+@container settings-content (max-width: 540px) {
   .st-hook-row,
   .st-hook-confirm {
     flex-wrap: wrap;
@@ -2059,6 +2200,7 @@ select {
   .st-hook-row > .st-card-control {
     flex-wrap: wrap;
     margin-left: 28px;
+    max-width: calc(100% - 28px);
   }
   .st-hook-confirm,
   .st-hook-form {

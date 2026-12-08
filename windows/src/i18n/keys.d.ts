@@ -4566,6 +4566,8 @@ export type CatalogKey =
   | "windows.settings.redIndicatorsWhenYourMicrophoneOrDiscordHeadphones"
   | "windows.settings.saveFailed"
   | "windows.settings.screenshotPreviewDuration"
+  | "windows.settings.search"
+  | "windows.settings.searchNoResults"
   | "windows.settings.sessions.agentConnected"
   | "windows.settings.sessions.agentConnecting"
   | "windows.settings.sessions.agentHintAntigravity"
