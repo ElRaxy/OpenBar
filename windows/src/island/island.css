@@ -804,6 +804,18 @@ input:focus-visible {
     left 160ms ease-out,
     top 160ms ease-out;
 }
+.n-quick-bubble {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  scale: var(--n-quick-bubble-scale, 1);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .n-quick-bubble {
+    will-change: scale;
+  }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .island-root .island-frame.is-position-moving {
