@@ -118,7 +118,7 @@ struct NotchHiddenSessionsFooter: View {
                         .foregroundStyle(.white.opacity(0.85))
                         .padding(.horizontal, 9)
                         .frame(height: 22)
-                        .notchSurface(0.1, in: Capsule(), compact: true)
+                        .background(.white.opacity(0.1), in: Capsule())
                         .contentShape(Capsule())
                 }
                 .buttonStyle(NotchButtonStyle(cornerRadius: 11))

@@ -32,7 +32,6 @@ struct NotchAgentCardChrome<Content: View>: View {
     @AppStorage(DefaultsKey.notchLiquidGlassEnabled) private var glass = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
-    private let look = NotchIslandLook()
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
@@ -43,15 +42,12 @@ struct NotchAgentCardChrome<Content: View>: View {
             if glass {
                 framed.modifier(NotchControlSurface(cornerRadius: 18, interactive: false))
             } else {
-                // Glass lights the card's edge in place of the hairline.
                 framed
-                    .notchSurface(hovering ? NotchCardTone.hover : NotchCardTone.fill, in: shape)
+                    .background(.white.opacity(hovering ? NotchCardTone.hover : NotchCardTone.fill), in: shape)
                     .overlay {
-                        if !look.drawsGlassSurfaces {
-                            shape.strokeBorder(.white.opacity(hovering ? NotchCardTone.hoverStroke : NotchCardTone.stroke),
-                                               lineWidth: 1)
-                                .allowsHitTesting(false)
-                        }
+                        shape.strokeBorder(.white.opacity(hovering ? NotchCardTone.hoverStroke : NotchCardTone.stroke),
+                                           lineWidth: 1)
+                            .allowsHitTesting(false)
                     }
             }
         }

@@ -88,7 +88,7 @@ struct NotchTimerView: View {
                 .padding(.horizontal, NotchTimerSupport.StartButton.padding)
                 .frame(height: NotchLayout.timerStartHeight)
                 .foregroundStyle(.orange)
-                .notchSurface(Color.orange.opacity(0.18), in: Capsule(), compact: true)
+                .background(.orange.opacity(0.18), in: Capsule())
                 .contentShape(Capsule())
         }
         .buttonStyle(NotchButtonStyle(cornerRadius: NotchLayout.timerStartHeight / 2))
@@ -335,7 +335,7 @@ struct NotchTimerView: View {
                 .font(.system(size: 23, weight: .semibold))
                 .foregroundStyle(.orange)
                 .frame(width: 52, height: 52)
-                .notchSurface(Color.orange.opacity(0.28), in: Circle(), drop: false)
+                .background(Color.orange.opacity(0.28), in: Circle())
                 .contentShape(Circle())
         }
         .buttonStyle(NotchButtonStyle(cornerRadius: 26))

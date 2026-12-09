@@ -11,7 +11,8 @@ name: Agent compat
 #   3. one real turn: Claude Code, Codex and OpenCode 2 (through its background
 #      server) run a prompt against a local stand-in model (no key, no cost) and the stand-in island must hear the
 #      events in order, Allow must run the command and Deny must stop it.
-# What it finds goes to one `agent-compat` issue per agent. Never on pull
+# Failures and releases CI can't check go to one `agent-compat` issue per
+# agent; releases whose checks passed, to one "new releases" issue. Never on pull
 # requests: the scripts' own tests run in PR checks' workflow lint.
 on:
   schedule:

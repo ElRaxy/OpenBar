@@ -28,16 +28,12 @@
 }
 
 .s-row.is-waiting {
-  box-shadow:
-    var(--n-glass),
-    inset 0 0 0 1px rgba(255, 199, 71, 0.55);
+  box-shadow: inset 0 0 0 1px rgba(255, 199, 71, 0.55);
 }
 
 /* Stopped by the plan's limit: a quieter coral ring than waiting's amber. */
 .s-row.is-limited {
-  box-shadow:
-    var(--n-glass),
-    inset 0 0 0 1px rgba(255, 117, 107, 0.4);
+  box-shadow: inset 0 0 0 1px rgba(255, 117, 107, 0.4);
 }
 
 .s-strip-limit {
@@ -1525,9 +1521,7 @@
 
 .s-option.is-on {
   background: rgba(255, 199, 71, 0.18);
-  box-shadow:
-    var(--n-glass),
-    inset 0 0 0 1px rgba(255, 199, 71, 0.6);
+  box-shadow: inset 0 0 0 1px rgba(255, 199, 71, 0.6);
 }
 
 .s-option > svg {
@@ -1695,9 +1689,7 @@
 }
 
 .s-reply-row:focus-within {
-  box-shadow:
-    var(--n-glass-hover),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.3);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3);
 }
 
 .s-reply-field {
@@ -2322,9 +2314,7 @@
   padding: 0 10px;
   border-radius: 9px;
   background: var(--n-card-fill);
-  box-shadow:
-    var(--n-glass),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
   color: rgba(255, 255, 255, 0.9);
   font-size: 11.5px;
   font-weight: 500;
@@ -2337,7 +2327,6 @@
 .s-model-button:focus-visible {
   outline: none;
   box-shadow:
-    var(--n-glass-hover),
     inset 0 0 0 1px rgba(var(--agent), 0.5),
     0 0 0 3px rgba(var(--agent), 0.12);
 }
@@ -2603,9 +2592,7 @@
   border-radius: 11px;
   outline: none;
   background: var(--n-card-fill);
-  box-shadow:
-    var(--n-glass),
-    inset 0 1px 1px rgba(0, 0, 0, 0.12);
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.12);
   color: #fff;
   caret-color: rgba(255, 255, 255, 0.8);
   font-family: inherit;
@@ -2629,9 +2616,7 @@
   outline: none;
   border-color: rgba(255, 255, 255, 0.18);
   background: var(--n-card-hover);
-  box-shadow:
-    var(--n-glass-hover),
-    inset 0 1px 1px rgba(0, 0, 0, 0.12);
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.12);
 }
 
 @media (forced-colors: active) {
@@ -3682,9 +3667,7 @@
 
 .s-agent-tile.is-selected {
   background: rgba(var(--agent), 0.22);
-  box-shadow:
-    var(--n-glass-hover),
-    inset 0 0 0 1px rgba(var(--agent), 0.5);
+  box-shadow: inset 0 0 0 1px rgba(var(--agent), 0.5);
   color: #fff;
 }
 

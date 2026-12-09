@@ -174,10 +174,10 @@ struct NotchRecentToggle: View {
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.white.opacity(model.open ? 1 : 0.5))
                     .frame(width: 24, height: 22)
-                    .notchSurface(model.open ? 0.18 : 0, in: RoundedRectangle(cornerRadius: 7, style: .continuous), compact: true)
+                    .background(.white.opacity(model.open ? 0.18 : 0), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                     .animation(PanelMotion.tab, value: model.open)
                     .padding(2)
-                    .notchSurface(0.08, in: RoundedRectangle(cornerRadius: 9, style: .continuous), compact: true)
+                    .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -368,7 +368,7 @@ private struct NotchRecentGroupHeader: View {
                     .foregroundStyle(.white.opacity(0.62))
                     .padding(.horizontal, 5)
                     .frame(minWidth: 16, minHeight: 15)
-                    .notchSurface(0.1, in: Capsule(), compact: true)
+                    .background(.white.opacity(0.1), in: Capsule())
                 Spacer(minLength: 4)
             }
             .padding(.leading, 4)
@@ -392,7 +392,6 @@ private struct NotchRecentFace: View {
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
             Circle().fill(.white.opacity(0.07)).frame(width: size, height: size)
-                .notchGlassEdge(in: Circle(), compact: true)
                 .overlay { NotchSessionAgentGlyph(provider: row.provider, size: size * 0.46, working: false) }
             NotchRecentEndingBadge(ending: row.ending).offset(x: 3, y: 2)
         }
@@ -532,7 +531,7 @@ private struct NotchRecentTrayButton: View {
             }
             .foregroundStyle(.white.opacity(item.action == .hide ? 0.5 : 0.85))
             .frame(width: 32, height: 28)
-            .notchSurface(hovered == item.action ? 0.16 : 0.07, in: RoundedRectangle(cornerRadius: 9, style: .continuous), compact: true)
+            .background(.white.opacity(hovered == item.action ? 0.16 : 0.07), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
         .buttonStyle(NotchPressStyle())
@@ -646,7 +645,7 @@ private struct NotchRecentTray: View {
             .foregroundStyle(.white.opacity(0.9))
             .padding(.horizontal, 9)
             .frame(height: 26)
-            .notchSurface(0.1, in: Capsule(), compact: true)
+            .background(.white.opacity(0.1), in: Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(NotchPressStyle())
@@ -677,7 +676,7 @@ private struct NotchRecentAsk: View {
             }
             .padding(.horizontal, 10)
             .frame(height: 28)
-            .notchSurface(0.09, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             Button { model.act(row, .background, prompt: prompt) } label: {
                 Group {
                     if working { ProgressView().controlSize(.mini) } else { Image(systemName: "arrow.up").font(.system(size: 11, weight: .bold)) }
@@ -823,7 +822,7 @@ private struct NotchRecentHero: View {
                         Image(systemName: "ellipsis").font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.85))
                             .frame(width: 32, height: 28)
-                            .notchSurface(0.07, in: RoundedRectangle(cornerRadius: 9, style: .continuous), compact: true)
+                            .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                     }
                     .menuStyle(.borderlessButton)
                     .menuIndicator(.hidden)
@@ -841,8 +840,6 @@ private struct NotchRecentHero: View {
             }
         }
         .padding(12)
-        // The rim lies over the hero's fill and tint, under its content.
-        .notchGlassEdge(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .background {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(.white.opacity(0.075))
@@ -874,7 +871,7 @@ private struct NotchRecentHero: View {
             .font(.system(size: 11.5, weight: .medium))
             .foregroundStyle(.white.opacity(0.85))
             .frame(width: 32, height: 28)
-            .notchSurface(0.07, in: RoundedRectangle(cornerRadius: 9, style: .continuous), compact: true)
+            .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
         .buttonStyle(NotchPressStyle())
@@ -916,7 +913,7 @@ private struct NotchRecentSearch: View {
         .padding(.leading, 10)
         .padding(.trailing, 6)
         .frame(height: 28)
-        .notchSurface(focused ? 0.09 : 0.06, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(.white.opacity(focused ? 0.09 : 0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.white.opacity(focused ? 0.16 : 0), lineWidth: 1)
         }

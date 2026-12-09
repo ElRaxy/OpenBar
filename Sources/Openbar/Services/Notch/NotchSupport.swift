@@ -128,11 +128,11 @@ enum NotchSilhouette: String, CaseIterable {
     }
 }
 
-/// How the whole open island draws its surfaces. Classic keeps the flat
-/// cards; Glass gives every card, well and section tile the same lit rim and
-/// soft shadow, as Windows and Linux do: the whole island's values are in
-/// windows/src/shared/island-style.css, the gallery's tiles in
-/// windows/src/island/views/section-tiles.css.
+/// Section tile style: how the section gallery draws its tiles. Classic keeps
+/// the flat cards with coloured icons; Glass Icons gives each tile a lit rim,
+/// a soft shadow and plain light icons, as Windows and Linux do
+/// (windows/src/island/views/section-tiles.css). Only the gallery changes;
+/// the rest of the island keeps its own look.
 enum NotchIslandStyle: String, CaseIterable {
     case classic, glass
 

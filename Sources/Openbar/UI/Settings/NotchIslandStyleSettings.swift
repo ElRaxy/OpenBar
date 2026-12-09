@@ -3,9 +3,10 @@
 
 import SwiftUI
 
-/// Island style: Classic or Glass, each shown as the section gallery it
-/// draws with the person's own sections, and whether the gallery's tiles
-/// carry their names and shortcuts (windows/src/settings/LayoutSettings.tsx).
+/// Section tile style: Classic or Glass Icons, each shown as the section
+/// gallery it draws with the person's own sections, and whether the
+/// gallery's tiles carry their names and shortcuts
+/// (windows/src/settings/LayoutSettings.tsx). Only the gallery changes.
 struct NotchIslandStyleSettings: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var notch = NotchService.shared
@@ -15,13 +16,13 @@ struct NotchIslandStyleSettings: View {
     private var style: NotchIslandStyle { NotchIslandStyle(stored: storedStyle) }
 
     var body: some View {
-        SettingsCard(title: text.islandStyle) {
+        SettingsCard(title: text.sectionTileStyle) {
             HStack(alignment: .top, spacing: 12) {
                 option(.classic, title: text.classic)
-                option(.glass, title: text.glass)
+                option(.glass, title: text.glassIcons)
             }
             .accessibilityElement(children: .contain)
-            .accessibilityLabel(text.islandStyle)
+            .accessibilityLabel(text.sectionTileStyle)
             Text(text.hint).font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             SettingsRow(symbol: "text.below.photo", title: text.showSectionLabels) {

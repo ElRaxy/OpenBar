@@ -8,6 +8,8 @@ and the stand-in island are run for real on loopback and a temp socket.
 """
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import socket
@@ -177,21 +179,110 @@ class Issues(unittest.TestCase):
         self.assertEqual(issues.plan(AGENT, {"latest": "1", "newer": False}, None, None), [])
 
     def test_a_new_release_is_noted_once(self):
+        # Without a result of tonight's checks (a local dry run without them)
+        # the release still goes to the agent's own issue.
         version = {"latest": "0.71.0", "verified": "0.66.0", "newer": True, "changelog": "https://c",
                    "lines": ["Hooks renamed"]}
-        actions = issues.plan(AGENT, version, self.passing(), None)
+        actions = issues.plan(AGENT, version, None, None)
         self.assertEqual([a["do"] for a in actions], ["open"])
         body = actions[0]["body"]
         self.assertIn("**New release:** Gemini CLI 0.71.0 (verified: 0.66.0)", body)
         self.assertIn("- Hooks renamed", body)
         self.assertIn("bump `verified`", body)
-        self.assertNotIn("manual check", body, "the automatic checks ran on it")
+        self.assertNotIn("manual check", body, "the automatic checks run on it")
         issue = {"number": 3, "body": body}
-        self.assertEqual(issues.plan(AGENT, version, self.passing(), issue), [], "the same version is not noted twice")
+        self.assertEqual(issues.plan(AGENT, version, None, issue), [], "the same version is not noted twice")
         newer = dict(version, latest="0.72.0")
-        actions = issues.plan(AGENT, newer, self.passing(), issue)
+        actions = issues.plan(AGENT, newer, None, issue)
         self.assertEqual([a["do"] for a in actions], ["comment", "state"])
         self.assertEqual(issues.read_state(actions[1]["body"])["noted"], ["0.71.0", "0.72.0"])
+
+    def test_a_release_that_passed_opens_no_issue_of_its_own(self):
+        version = {"latest": "0.71.0", "verified": "0.66.0", "newer": True, "lines": []}
+        self.assertEqual(issues.plan(AGENT, version, self.passing("0.71.0"), None), [])
+        self.assertEqual(issues.plan(AGENT, version, self.passing("v0.71.0"), None), [], "the same version")
+        self.assertEqual(issues.plan(AGENT, version, self.passing(None), None), [], "no version to tell")
+        # CI installed an older one than the lookup found: this release wasn't checked.
+        self.assertEqual([a["do"] for a in issues.plan(AGENT, version, self.passing("0.70.0"), None)], ["open"])
+        self.assertEqual(issues.plan_releases([(AGENT, version, self.passing("0.70.0"), [])], None), [])
+        # A level 1 agent has no checks to pass: its release still needs a person.
+        trae = {"id": "trae", "name": "Trae", "level": 1}
+        self.assertEqual([a["do"] for a in issues.plan(trae, version, {"failed": None}, None)], ["open"])
+
+    def test_releases_that_passed_go_to_one_issue_once(self):
+        gemini = {"latest": "0.71.0", "verified": "0.66.0", "newer": True, "changelog": "https://c",
+                  "lines": ["Hooks renamed"]}
+        codex = {"latest": "0.175.0", "verified": "0.172.0", "newer": True, "lines": []}
+        entries = [(AGENT, gemini, self.passing("0.71.0"), []),
+                   ({"id": "codex", "name": "Codex", "level": 3}, codex, {"failed": None}, []),
+                   ({"id": "kilo", "name": "Kilo", "level": 2}, dict(codex, newer=False), {"failed": None}, []),
+                   ({"id": "droid", "name": "Droid", "level": 2}, codex, self.failing(), []),
+                   ({"id": "trae", "name": "Trae", "level": 1}, codex, None, [])]
+        actions = issues.plan_releases(entries, None, "https://run")
+        self.assertEqual([a["do"] for a in actions], ["open", "comment"])
+        self.assertEqual(actions[0]["title"], "Agent check: new releases")
+        self.assertIn("<!-- agent-compat:releases -->", actions[0]["body"])
+        self.assertIsNone(actions[1]["number"], "the note goes on the issue just opened")
+        self.assertNotIn("Gemini", actions[0]["body"], "the body stays short; the note is a comment")
+        body = actions[1]["body"]
+        self.assertIn("### Gemini CLI 0.71.0 (verified: 0.66.0)", body)
+        self.assertIn("- Hooks renamed", body)
+        self.assertIn("### Codex 0.175.0", body)
+        self.assertNotIn("Kilo", body, "not newer than verified")
+        self.assertNotIn("Droid", body, "a failure goes to the agent's own issue")
+        self.assertNotIn("Trae", body, "a manual check goes to the agent's own issue")
+        self.assertIn("https://run", body)
+        self.assertEqual(issues.read_releases_state(actions[0]["body"])["noted"],
+                         {"codex": ["0.175.0"], "gemini": ["0.71.0"]})
+        issue = {"number": 9, "body": actions[0]["body"]}
+        self.assertEqual(issues.plan_releases(entries, issue), [], "the same releases are not listed twice")
+        entries[0] = (AGENT, dict(gemini, latest="0.72.0"), self.passing("0.72.0"), [])
+        actions = issues.plan_releases(entries, issue)
+        self.assertEqual([a["do"] for a in actions], ["comment", "state"])
+        self.assertIn("0.72.0", actions[0]["body"])
+        self.assertNotIn("Codex", actions[0]["body"])
+        self.assertEqual(issues.read_releases_state(actions[1]["body"])["noted"]["gemini"], ["0.71.0", "0.72.0"])
+
+    def test_the_releases_note_fits_in_one_comment(self):
+        long = {"latest": "2.0", "verified": "1.0", "newer": True, "changelog": "https://c",
+                "lines": ["x" * 400] * issues.MAX_CHANGELOG_LINES}
+        entries = [({"id": f"a{i}", "name": f"Agent {i}", "level": 2}, long, {"failed": None}, []) for i in range(40)]
+        body = issues.plan_releases(entries, None, "https://run")[1]["body"]
+        self.assertLess(len(body), 65536)
+        self.assertIn("### Agent 39 2.0", body, "every agent is still listed")
+        self.assertIn("https://run", body)
+        few = issues.plan_releases(entries[:1], None)[1]["body"]
+        self.assertEqual(few.count("- " + "x" * 400), issues.MAX_CHANGELOG_LINES, "one agent keeps all its lines")
+
+    def test_no_agent_is_named_like_the_releases_issue(self):
+        self.assertNotIn(issues.RELEASES, [a["id"] for a in REGISTRY["agents"]])
+
+    def test_the_releases_issue_skips_what_was_already_said(self):
+        version = {"latest": "0.71.0", "verified": "0.66.0", "newer": True, "lines": []}
+        # Noted in the agent's own issue before this change, or in a closed releases issue.
+        self.assertEqual(issues.plan_releases([(AGENT, version, self.passing(), ["0.71.0"])], None), [])
+        closed = {"number": 4, "body": issues.plan_releases([(AGENT, version, self.passing("0.71.0"), [])], None)[0]["body"]}
+        self.assertEqual(issues.plan_releases([(AGENT, version, self.passing("0.71.0"), [])], None, closed=closed), [])
+        later = dict(version, latest="0.72.0")
+        actions = issues.plan_releases([(AGENT, later, self.passing("0.72.0"), [])], None, closed=closed)
+        self.assertEqual([(a["do"], a["number"]) for a in actions], [("comment", 4), ("state", 4)],
+                         "a closed releases issue gets the next note; no new issue")
+        self.assertEqual(issues.read_releases_state("<!-- agent-compat-releases {bad} -->"), {"noted": {}})
+        self.assertEqual(issues.read_releases_state('<!-- agent-compat-releases {"noted": [1]} -->'),
+                         {"noted": {}})
+        self.assertEqual(issues.read_releases_state(None), {"noted": {}})
+
+    def test_the_releases_state_stays_small(self):
+        issue = {"number": 9, "body": issues.write_releases_state(issues.releases_body(), {"noted": {}})}
+        for night in range(200):
+            entries = [({"id": f"agent-{i}", "name": f"Agent {i}", "level": 2},
+                        {"latest": f"1.{night}.0", "verified": "1.0.0", "newer": True, "lines": []},
+                        {"failed": None}, []) for i in range(40)]
+            actions = issues.plan_releases(entries, issue)
+            issue["body"] = actions[-1]["body"]
+        self.assertLess(len(issue["body"]), 65536)
+        self.assertEqual(issues.read_releases_state(issue["body"])["noted"]["agent-0"],
+                         ["1.197.0", "1.198.0", "1.199.0"])
 
     def test_an_agent_ci_cant_run_needs_a_manual_check(self):
         version = {"latest": "3.7.0", "verified": None, "newer": None, "changelog": None, "lines": []}
@@ -639,6 +730,86 @@ class IssuesEdges(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(out, ['claude: open "Agent check: Claude Code"', 'trae: open "Agent check: Trae"',
                                "1 agent(s) failing"])
+
+
+RM_GEMINI = {"id": "gemini", "name": "Gemini CLI", "level": 2}
+RM_TRAE = {"id": "trae", "name": "Trae", "level": 1}
+RM_NEW = {"id": "gemini", "latest": "0.73.0", "verified": "0.66.0", "newer": True, "lines": []}
+
+
+class ReleasesThroughMain(unittest.TestCase):
+    def run_main(self, open_items, closed_items, results, planned=""):
+        calls = []
+
+        class Fake(issues.GitHub):
+            def call(self, method, path, data=None):
+                calls.append((method, path, data))
+                if method == "GET" and path.startswith("/labels/"):
+                    return {}
+                if method == "GET":
+                    return open_items if "state=open" in path else closed_items
+                if method == "POST" and path == "/issues":
+                    return {"number": 999}
+                return None
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            (tmp / "reg.json").write_text(json.dumps({"agents": [RM_GEMINI, RM_TRAE]}))
+            (tmp / "v.json").write_text(json.dumps([RM_NEW, dict(RM_NEW, id="trae", latest="3.7.0")]))
+            (tmp / "r").mkdir()
+            for r in results:
+                (tmp / "r" / f"{r['id']}.json").write_text(json.dumps(r))
+            real, issues.GitHub = issues.GitHub, Fake
+            env = dict(os.environ)
+            os.environ.update(GITHUB_REPOSITORY="o/r", GITHUB_TOKEN="t")
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    issues.main(["--registry", str(tmp / "reg.json"), "--versions", str(tmp / "v.json"),
+                                 "--results", str(tmp / "r"), "--planned", planned])
+            finally:
+                issues.GitHub = real
+                os.environ.clear()
+                os.environ.update(env)
+        return [(m, p, d) for m, p, d in calls if m != "GET"]
+
+    PASS = {"id": "gemini", "version": "0.73.0", "steps": [], "failed": None}
+    FAIL = {"id": "gemini", "version": "0.73.0", "steps": [], "failed": {"step": "install", "ok": False, "log": ""}}
+
+    def test_an_open_releases_issue_gets_the_comment_and_is_not_an_agent(self):
+        body = issues.write_releases_state(issues.releases_body(), {"noted": {"codex": ["1"]}})
+        writes = self.run_main([{"number": 7, "body": body}], [], [self.PASS])
+        self.assertEqual([(m, p) for m, p, _ in writes if p != "/issues"],
+                         [("POST", "/issues/7/comments"), ("PATCH", "/issues/7")])
+        opened = [d["title"] for m, p, d in writes if p == "/issues"]
+        self.assertEqual(opened, ["Agent check: Trae"], "no issue of Gemini's own, no second releases issue")
+        state = issues.read_releases_state(writes[-1][2]["body"])["noted"]
+        self.assertEqual(state, {"codex": ["1"], "gemini": ["0.73.0"]})
+
+    def test_a_closed_releases_issue_keeps_its_notes(self):
+        body = issues.write_releases_state(issues.releases_body(), {"noted": {"gemini": ["0.73.0"]}})
+        writes = self.run_main([], [{"number": 5, "body": body}], [self.PASS])
+        self.assertEqual([d["title"] for m, p, d in writes], ["Agent check: Trae"])
+
+    def test_a_version_noted_in_the_agents_own_issue_is_not_repeated(self):
+        own = issues.write_state(issues.opening_body(RM_GEMINI), {"failing": None, "noted": ["0.73.0"]})
+        writes = self.run_main([{"number": 3, "body": own}], [], [self.PASS])
+        self.assertEqual([d["title"] for m, p, d in writes], ["Agent check: Trae"])
+
+    def test_a_failing_release_stays_in_the_agents_issue(self):
+        writes = self.run_main([], [], [self.FAIL])
+        opened = {d["title"]: d["body"] for m, p, d in writes if p == "/issues"}
+        self.assertEqual(set(opened), {"Agent check: Gemini CLI", "Agent check: Trae"})
+        self.assertIn("**New release:** Gemini CLI 0.73.0", opened["Agent check: Gemini CLI"])
+
+    def test_a_planned_check_without_a_result_waits(self):
+        writes = self.run_main([], [], [], planned="gemini")
+        self.assertEqual([d["title"] for m, p, d in writes], ["Agent check: Trae"])
+
+    def test_a_new_releases_issue_gets_its_note_as_a_comment(self):
+        writes = self.run_main([], [], [self.PASS])
+        self.assertEqual([(m, p) for m, p, _ in writes],
+                         [("POST", "/issues"), ("POST", "/issues"), ("POST", "/issues/999/comments")])
+        self.assertIn("### Gemini CLI 0.73.0", writes[-1][2]["body"])
 
 
 class PlanOutput(unittest.TestCase):

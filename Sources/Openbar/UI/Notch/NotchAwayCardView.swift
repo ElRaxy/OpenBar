@@ -237,7 +237,6 @@ private struct NotchAwayClose: View {
                 Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.white.opacity(0.8))
             }
             .frame(width: 22, height: 22)
-            .notchGlassEdge(in: Circle(), compact: true)
             .contentShape(Circle())
         }
         .buttonStyle(NotchButtonStyle(cornerRadius: 11))

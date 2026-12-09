@@ -28,6 +28,7 @@ export async function checkQuickAccessEditor({ send, evaluate, base }) {
     await frames();
   };
   const read = () => evaluate(`structuredClone(settings.getState().prefs.island.quickAccess)`);
+  const initialButtons = await read();
   await select(".st-quick-add button", "Sessions");
   let buttons = await read();
   assert.equal(buttons.length, 6);
@@ -133,6 +134,24 @@ export async function checkQuickAccessEditor({ send, evaluate, base }) {
   await evaluate(`document.querySelector('.n-bubble[aria-label="Unpin"]').click()`);
   await frames();
   assert.equal(await evaluate(`island.getState().pinned`), false);
+
+  for (const x of [0, 1]) {
+    await evaluate(`island.setState(s=>({expanded:true,pinned:true,selected:'sessions',settings:{...s.settings,
+      position:{x:${x},y:0.5},silhouette:'notch',notchWidth:150,notchHeight:34,
+      shoulderWidth:0,shoulderHeight:300,quickAccess:${JSON.stringify(initialButtons)}}}))`);
+    await new Promise((r) => setTimeout(r, 900));
+    const gaps = await evaluate(`(() => {
+      const outline = document.querySelector('.island-backdrop path').getBoundingClientRect();
+      const bubbles = [...document.querySelectorAll('.n-bubble')].map(button => button.getBoundingClientRect());
+      if (bubbles.length !== 5) throw Error('Expected five shortcuts for the side notch');
+      return [...bubbles.slice(0, 2).map(button => outline.top - button.bottom),
+              ...bubbles.slice(2, 4).map(button => button.top - outline.bottom)];
+    })()`);
+    assert(
+      gaps.every((gap) => Math.abs(gap - 12) < 1),
+      `Side notch shortcut gaps at edge ${x}: ${gaps}`,
+    );
+  }
   console.log(
     "Quick access editor passed: add, change action, move side, reorder, remove, nine-circle capacity, island actions and relocated hit areas. Screenshot: build/quick-access-editor.png",
   );

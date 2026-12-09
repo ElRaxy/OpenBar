@@ -397,10 +397,6 @@ select {
   transition: background-color 120ms ease;
 }
 
-.st-section-style-caption {
-  margin: -2px 0 2px;
-}
-
 .st-section-style-options {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));

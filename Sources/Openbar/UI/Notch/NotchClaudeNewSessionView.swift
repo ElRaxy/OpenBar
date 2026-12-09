@@ -537,7 +537,6 @@ struct NotchClaudeNewSessionView: View {
                     .minimumScaleFactor(0.8)
             }
             .frame(width: 92, height: 80)
-            .notchGlassEdge(in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .background {
                 RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.white.opacity(0.05))
                 if selected {
@@ -658,7 +657,7 @@ struct NotchClaudeNewSessionView: View {
         }
         .padding(.horizontal, 12)
         .frame(height: 32)
-        .notchSurface(0.07, in: RoundedRectangle(cornerRadius: 9, style: .continuous), compact: true)
+        .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         .clipped()
     }
@@ -714,7 +713,7 @@ struct NotchClaudeNewSessionView: View {
         }
         .padding(7)
         .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .topLeading)
-        .notchSurface(0.04, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private func toggle(_ isOn: Binding<Bool>, label: String) -> some View {
@@ -738,7 +737,7 @@ struct NotchClaudeNewSessionView: View {
                         .padding(.horizontal, 8)
                         .frame(maxWidth: .infinity)
                         .frame(height: 24)
-                        .notchSurface(0.06, in: RoundedRectangle(cornerRadius: 7, style: .continuous), compact: true)
+                        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                         .accessibilityLabel(text.worktreeNamePlaceholder)
                         .transition(.opacity.combined(with: .offset(x: -6)))
                 }
@@ -829,7 +828,7 @@ struct NotchClaudeNewSessionView: View {
                 .frame(width: 130)
                 .padding(.horizontal, 8)
                 .frame(height: 22)
-                .notchSurface(0.08, in: Capsule(style: .continuous), compact: true)
+                .background(.white.opacity(0.08), in: Capsule(style: .continuous))
                 .overlay(Capsule(style: .continuous)
                     .strokeBorder(commandRefused ? Color(red: 1.0, green: 0.55, blue: 0.5) : agent.tint.opacity(0.5), lineWidth: 1))
                 .offset(x: commandRefused && !reduceMotion ? 3 : 0)
@@ -845,7 +844,7 @@ struct NotchClaudeNewSessionView: View {
                     .font(.system(size: 9.5, weight: .bold))
                     .foregroundStyle(.white.opacity(0.7))
                     .frame(width: 26, height: 22)
-                    .notchSurface(0.06, in: Capsule(style: .continuous), compact: true)
+                    .background(.white.opacity(0.06), in: Capsule(style: .continuous))
                     .contentShape(Capsule(style: .continuous))
             }
             .buttonStyle(NotchButtonStyle(cornerRadius: 11))
@@ -891,7 +890,7 @@ struct NotchClaudeNewSessionView: View {
                     mode("terminal", text.runInTerminal, selected: !inBackground) { inBackground = false }
                 }
                 .padding(2)
-                .notchSurface(0.05, in: RoundedRectangle(cornerRadius: 8, style: .continuous), compact: true)
+                .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             } detail: { EmptyView() }
         } else {
             option("terminal", text.runInTerminal, on: true, fillsHeight: true) { EmptyView() } detail: {
@@ -910,7 +909,7 @@ struct NotchClaudeNewSessionView: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.white.opacity(selected ? 1 : 0.5))
                 .frame(width: 34, height: 22)
-                .notchSurface(selected ? 0.16 : 0, in: RoundedRectangle(cornerRadius: 6, style: .continuous), compact: true)
+                .background(.white.opacity(selected ? 0.16 : 0), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
         .buttonStyle(NotchButtonStyle(cornerRadius: 6))
@@ -932,7 +931,7 @@ struct NotchClaudeNewSessionView: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 8)
                 .frame(maxWidth: .infinity, minHeight: 58, alignment: .topLeading)
-                .notchSurface(promptFocused ? 0.1 : 0.07, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(.white.opacity(promptFocused ? 0.1 : 0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .strokeBorder(agent.tint.opacity(promptFocused ? 0.55 : 0), lineWidth: 1))
                 .animation(.easeOut(duration: 0.18), value: promptFocused)
@@ -1039,7 +1038,7 @@ struct NotchClaudeNewSessionView: View {
                 .font(.system(size: 11, weight: .bold))
                 .foregroundStyle(.white.opacity(0.75))
                 .frame(width: 28, height: 28)
-                .notchSurface(0.07, in: RoundedRectangle(cornerRadius: 8, style: .continuous), compact: true)
+                .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(NotchButtonStyle(cornerRadius: 8))
@@ -1137,7 +1136,7 @@ private extension View {
             .foregroundStyle(.white.opacity(0.75))
             .padding(.horizontal, 7)
             .frame(height: 22)
-            .notchSurface(0.06, in: Capsule(style: .continuous), compact: true)
+            .background(.white.opacity(0.06), in: Capsule(style: .continuous))
             .contentShape(Capsule(style: .continuous))
     }
 }

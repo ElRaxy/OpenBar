@@ -2,19 +2,24 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Reports the nightly agent check (#407) on GitHub issues.
 
-One open issue per agent, labelled `agent-compat`, carries everything the
-check has to say about it:
+Issues labelled `agent-compat`: at most one open per agent, for what needs a
+person, and one shared issue for the new releases whose checks passed:
 
 - a check that fails opens the issue (agent, version, the step that failed,
   the end of its log), or comments on the one already open;
 - a check that fails again comments again, never a second issue;
 - a check that passes after failing says so, so the issue can be closed;
-- a release newer than the verified version gets one note per version, with
-  the changelog link and the lines that mention hooks, plugins, extensions,
-  permissions or approvals. An agent CI can't run says it needs a manual check.
+- a release newer than the verified version that CI can't run gets one note
+  per version in the agent's issue, with the changelog link and the lines that
+  mention hooks, plugins, extensions, permissions or approvals: it needs a
+  manual check;
+- a release whose level 2/3 checks passed is no reason for an issue of its
+  own: it goes to the one `Agent check: new releases` issue, one comment a
+  night for every such release, so the changelog lines are still read.
 
-The issue's body keeps a hidden state line (what failed, which versions were
-noted) that the next run reads. `plan()` decides; `apply()` talks to GitHub.
+The issues' bodies keep a hidden state line (what failed, which versions were
+noted) that the next run reads. `plan()` and `plan_releases()` decide;
+`apply()` talks to GitHub.
 
     python3 issues.py --versions versions.json --results results/ [--dry-run]
 
@@ -31,12 +36,23 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import versions as version_math  # noqa: E402
+
 LABEL = "agent-compat"
 LABEL_COLOR = "d93f0b"
 LABEL_TEXT = "The nightly agent check found something (#407)"
 STATE = re.compile(r"<!-- agent-compat-state (\{.*?\}) -->")
+RELEASES = "releases"  # the marker id of the new-releases issue; no agent has it
+RELEASES_STATE = re.compile(r"<!-- agent-compat-releases (\{.*?\}) -->")
 LOG_LINES = 40
 MAX_CHANGELOG_LINES = 25  # versions.MAX_LINES
+# GitHub refuses an issue body or comment over 65,536 characters; the releases
+# issue's note lists every agent of the night, so it keeps under this.
+MAX_NOTE = 60000
+# The releases issue's state keeps this many versions per agent: enough to not
+# list one twice, small enough that the body never outgrows GitHub's limit.
+KEEP_NOTED = 3
 
 
 def marker(agent_id: str) -> str:
@@ -65,6 +81,26 @@ def read_state(body: str | None) -> dict:
     if not isinstance(state.get("lookup"), (str, type(None))):
         state["lookup"] = None
     return state
+
+
+def read_releases_state(body: str | None) -> dict:
+    """The releases issue's state: the versions noted, by agent id."""
+    match = RELEASES_STATE.search(body or "")
+    try:
+        state = json.loads(match.group(1)) if match else {}
+    except ValueError:
+        state = {}
+    noted = state.get("noted") if isinstance(state, dict) else None
+    if not isinstance(noted, dict):
+        return {"noted": {}}
+    return {"noted": {str(k): [str(v) for v in vs] for k, vs in noted.items() if isinstance(vs, list)}}
+
+
+def write_releases_state(body: str, state: dict) -> str:
+    line = f"<!-- agent-compat-releases {json.dumps(state, sort_keys=True)} -->"
+    if RELEASES_STATE.search(body):
+        return RELEASES_STATE.sub(lambda _: line, body, count=1)
+    return body.rstrip() + "\n\n" + line + "\n"
 
 
 def write_state(body: str, state: dict) -> str:
@@ -130,7 +166,7 @@ def version_text(agent: dict, version: dict, checked: bool, run_url: str | None)
                       "(or the changelog can't be read by machine; the link above has it all)."]
     lines.append("")
     if checked:
-        lines.append("The automatic checks ran on this version; see above for their result. Once someone "
+        lines.append("The automatic checks run on this agent; see above or the run for their result. Once someone "
                      "has read the changelog, bump `verified` for this agent in `docs/agent-compat.json`.")
     else:
         lines.append("CI can't run this agent, so this version **needs a manual check** with Openbar. "
@@ -149,14 +185,71 @@ def lookup_text(agent: dict, version: dict, run_url: str | None) -> str:
     return text
 
 
+def release_text(agent: dict, version: dict, most: int = MAX_CHANGELOG_LINES) -> str:
+    """One agent's entry in the night's comment on the releases issue, with
+    at most `most` of its changelog lines."""
+    verified = version.get("verified") or "none on record"
+    head = f"### {agent['name']} {version['latest']} (verified: {verified})"
+    lines = [head]
+    if version.get("changelog"):
+        lines.append(f"Changelog: {version['changelog']}")
+    found = version.get("lines") or []
+    if found and most:
+        cut = " (the first ones)" if len(found) > most or len(found) >= MAX_CHANGELOG_LINES else ""
+        lines += ["", f"<details><summary>{min(len(found), most)} line(s) that mention hooks, plugins, "
+                      f"extensions, permissions or approvals{cut}</summary>", ""]
+        lines += [f"- {line}" for line in found[:most]]
+        lines += ["", "</details>"]
+    elif found:
+        lines.append(f"{len(found)} changelog line(s) mention hooks, plugins, extensions, permissions or "
+                     "approvals; the changelog has them.")
+    else:
+        lines.append("No changelog line mentions hooks, plugins, extensions, permissions or approvals.")
+    return "\n".join(lines)
+
+
+def releases_note(entries: list[tuple[dict, dict]], run_url: str | None) -> str:
+    lines = ["**New releases that passed the nightly checks.** Nothing to fix; read the lines about hooks, "
+             "plugins or permissions in case a change the checks can't see is coming, and bump `verified` "
+             "in `docs/agent-compat.json` now and then so the changelog lines start from there.", ""]
+    tail = ["", f"Run: {run_url}"] if run_url else []
+    # Fewer changelog lines per agent until the note fits in one comment.
+    for most in (MAX_CHANGELOG_LINES, 10, 5, 2, 0):
+        text = "\n".join(lines + ["\n\n".join(release_text(a, v, most) for a, v in entries)] + tail)
+        if len(text) <= MAX_NOTE:
+            break
+    return text
+
+
+def releases_body() -> str:
+    return (f"{marker(RELEASES)}\n"
+            "The nightly agent check (`.github/workflows/agent-compat.yml`, #407) lists here the new releases "
+            "of the agents CI checks whose checks passed: one comment a night, only when there is one. A failed "
+            "check, or a release CI can't check, gets an issue of the agent's own. Close this one whenever "
+            "you've read it: the next notes still come here, as comments. How to read it: "
+            "`docs/agent-compat.md`.\n")
+
+
 def opening_body(agent: dict) -> str:
     return (f"{marker(agent['id'])}\n"
             f"The nightly agent check (`.github/workflows/agent-compat.yml`, #407) tracks **{agent['name']}** "
-            f"here. It comments when a check fails or passes again and when a new release is out. "
+            f"here. It comments when a check fails or passes again and when a new release needs a person. "
             f"How to read it and how to bump the verified version: `docs/agent-compat.md`.\n")
 
 
 # MARK: Deciding
+
+
+def passed(agent: dict, result: dict | None, version: dict | None = None) -> bool:
+    """CI ran this agent's checks tonight on its latest release and they all
+    passed: a new release of it is news, not a task. A check that installed
+    another version than the lookup found (a release out in between) didn't
+    check this one."""
+    if agent.get("level", 1) < 2 or result is None or result.get("failed"):
+        return False
+    tested = version_math.parse(str(result.get("version") or ""))
+    latest = version_math.parse(str((version or {}).get("latest") or ""))
+    return tested is None or latest is None or tested == latest
 
 
 def plan(agent: dict, version: dict | None, result: dict | None, issue: dict | None,
@@ -182,7 +275,7 @@ def plan(agent: dict, version: dict | None, result: dict | None, issue: dict | N
         state["failing"] = None
     waits = planned and result is None
     if version and version.get("latest") and version.get("newer") is not False \
-            and version["latest"] not in state["noted"] and not waits:
+            and version["latest"] not in state["noted"] and not waits and not passed(agent, result, version):
         notes.append(version_text(agent, version, checked=agent.get("level", 1) >= 2, run_url=run_url))
         state["noted"] = sorted(set(state["noted"]) | {version["latest"]})
     # A source that moved leaves the agent unwatched: said once, and once
@@ -205,6 +298,36 @@ def plan(agent: dict, version: dict | None, result: dict | None, issue: dict | N
     if json.dumps(state, sort_keys=True) != before:
         actions.append({"do": "state", "number": issue["number"], "body": write_state(issue["body"], state)})
     return actions
+
+
+def plan_releases(entries: list[tuple[dict, dict | None, dict | None, list[str]]], issue: dict | None,
+                  run_url: str | None = None, closed: dict | None = None) -> list[dict]:
+    """The actions for the releases issue. `entries`: (agent, version,
+    result, versions its own issue already noted) for every agent tonight.
+    A closed releases issue keeps getting the notes: closing it is how one
+    says "read", and a new issue every night would be the noise this avoids."""
+    issue = issue or closed
+    state = read_releases_state(issue["body"] if issue else None)
+    fresh: list[tuple[dict, dict]] = []
+    for agent, version, result, noted in entries:
+        if not (version and version.get("latest") and version.get("newer") is not False
+                and passed(agent, result, version)):
+            continue
+        seen = state["noted"].get(agent["id"], [])
+        if version["latest"] in seen or version["latest"] in noted:
+            continue
+        fresh.append((agent, version))
+        state["noted"][agent["id"]] = (seen + [version["latest"]])[-KEEP_NOTED:]
+    if not fresh:
+        return []
+    note = releases_note(fresh, run_url)
+    if issue is None:
+        # The body stays short and every night's note is a comment, so the
+        # body (rewritten with the state each night) can't grow past the limit.
+        return [{"do": "open", "title": title("new releases"), "body": write_releases_state(releases_body(), state)},
+                {"do": "comment", "number": None, "body": note}]
+    return [{"do": "comment", "number": issue["number"], "body": note},
+            {"do": "state", "number": issue["number"], "body": write_releases_state(issue["body"], state)}]
 
 
 # MARK: GitHub
@@ -324,18 +447,31 @@ def main(argv=None) -> int:
         github.ensure_label()
         issues = github.open_issues()
         closed = github.closed_issues()
+    def run(who: str, actions: list[dict]):
+        opened = None  # a comment with no number goes on the issue just opened
+        for action in actions:
+            if "number" in action and action["number"] is None:
+                action = dict(action, number=opened)
+            where = f" #{action['number'] or 'new'}" if "number" in action else f" \"{action['title']}\""
+            print(f"{who}: {action['do']}{where}", flush=True)
+            if github:
+                made = github.apply(action)
+                if action["do"] == "open":
+                    opened = made
+
     failures = 0
+    entries = []
     for agent in registry["agents"]:
         if wanted and agent["id"] not in wanted:
             continue
         result = results.get(agent["id"])
         failures += bool(result and result.get("failed"))
-        for action in plan(agent, versions.get(agent["id"]), result, issues.get(agent["id"]), args.run_url,
-                           planned=agent["id"] in planned, closed=closed.get(agent["id"])):
-            summary = action["do"] + (f" #{action['number']}" if "number" in action else f" \"{action['title']}\"")
-            print(f"{agent['id']}: {summary}", flush=True)
-            if github:
-                github.apply(action)
+        version = versions.get(agent["id"])
+        own = issues.get(agent["id"]) or closed.get(agent["id"])
+        entries.append((agent, version, result, read_state(own["body"] if own else None)["noted"]))
+        run(agent["id"], plan(agent, version, result, issues.get(agent["id"]), args.run_url,
+                              planned=agent["id"] in planned, closed=closed.get(agent["id"])))
+    run(RELEASES, plan_releases(entries, issues.get(RELEASES), args.run_url, closed=closed.get(RELEASES)))
     print(f"{failures} agent(s) failing", flush=True)
     return 0
 
