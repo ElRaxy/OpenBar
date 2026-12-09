@@ -4361,7 +4361,10 @@ final class NotchService: ObservableObject {
                 .sink { [weak self] in self?.showSessionEvent($0) }
                 .store(in: &subscriptions)
             // Requests reach the phone while the person is away (#214).
-            Task { @MainActor in TelegramBridge.shared.start() }
+            Task { @MainActor in
+                TelegramBridge.shared.start()
+                AwayNotifier.shared.start()
+            }
             // The sessions themselves tell what waits, so a request whose
             // event came before launch or was missed still takes its turn.
             ClaudeSessionService.shared.$sessions
@@ -4394,7 +4397,10 @@ final class NotchService: ObservableObject {
                 .store(in: &subscriptions)
         }
         if !NotchSupport.routes(.sessions) {
-            Task { @MainActor in TelegramBridge.shared.stop() }
+            Task { @MainActor in
+                TelegramBridge.shared.stop()
+                AwayNotifier.shared.stop()
+            }
             // Nothing follows the requests any more, so the keys go back now.
             sessionKeysWork?.cancel(); sessionKeysWork = nil
             sessionAllowKey.unregister()

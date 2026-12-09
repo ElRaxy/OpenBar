@@ -563,7 +563,8 @@ final class TelegramBridge: ObservableObject {
                 let rows = folders.enumerated().map { [PhoneButton(title: $0.element.name, action: .newIn($0.offset))] }
                 let keyboard = self.numbered(rows, key: "new").keyboard
                 self.enqueue { [self] in
-                    _ = try? await call("sendMessage", message(chat: link.chat, text: PhoneMessages.newWhere, buttons: keyboard))
+                    _ = try? await self.call("sendMessage", self.message(chat: link.chat, text: PhoneMessages.newWhere,
+                                                                          buttons: keyboard))
                 }
             }
         }
@@ -687,6 +688,9 @@ final class TelegramBridge: ObservableObject {
         case .send:
             guard let answers = PhoneMessages.answers(ask, picked: entry.picked, typed: entry.typed) else { return }
             answer(key, .answer(answers), outcome: .answered(Self.labels(answers, ask)))
+        case .write, .stop, .deliver, .newIn, .newWith, .test:
+            // Not a request's: `command` took it.
+            return
         }
     }
 

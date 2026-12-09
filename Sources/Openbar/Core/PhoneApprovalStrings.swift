@@ -48,6 +48,21 @@ enum PhoneApprovalStrings {
     static let feed = "Keep a card per session up to date with what it’s doing"
     static let keychainLabel = "Openbar Telegram bot"
 
+    // MARK: Other channels (#214)
+
+    static func channelIncomplete(_ kind: AwayChannelKind) -> String {
+        switch kind {
+        case .ntfy: return "Give ntfy a topic of at least 12 letters, digits, - or _, and a server address that starts with https:// if you use your own."
+        case .bark: return "Paste the device key the Bark app shows."
+        case .slack: return "Paste the incoming webhook address Slack gave you; it starts with https://."
+        case .discord: return "Paste the webhook address from the Discord channel’s Integrations; it starts with https://."
+        case .webhook: return "Give an address that starts with https:// or http://."
+        }
+    }
+    static func channelFailed(_ kind: AwayChannelKind) -> String {
+        "The last message to \(kind.title) didn’t go through. Check the address and that this computer is online."
+    }
+
     /// The session page's list of answers from the phone.
     static let answeredTitle = "From your phone"
 
