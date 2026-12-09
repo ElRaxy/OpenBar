@@ -6,8 +6,8 @@ import Foundation
 /// Settings › Sessions › Notifications away from the computer, #214.
 enum PhoneApprovalStrings {
     static let title = "Notifications away from the computer"
-    static let hint = "When you step away, sessions that need you reach your phone. In Telegram you can also answer: allow, deny, reply or start a session. Everything here is off until you set it up."
-    static let privacy = "These messages leave your computer. Each one holds the agent, the project and the request (the command, file names and a short diff, a question, a plan) and goes through the servers of the channel you pick: Telegram, Bark, Slack, Discord, or an address of your own. With Don’t send code on, it holds only the agent, the project and the kind of request."
+    static let hint = "When you step away, sessions that need you reach your phone in Telegram or Discord. In Telegram you can also answer: allow, deny, reply or start a session. Everything here is off until you set it up."
+    static let privacy = "These messages leave your computer. Each one holds the agent, the project and the request (the command, file names and a short diff, a question, a plan) and goes through the servers of the channel you pick: Telegram or Discord. With Don’t send code on, it holds only the agent, the project and the kind of request."
     static let howTo = "How to set it up"
     static let guide = "https://openbar.run/phone"
     static func guide(_ anchor: String) -> URL { URL(string: guide + "#" + anchor)! }
@@ -20,17 +20,11 @@ enum PhoneApprovalStrings {
     static let remove = "Remove"
     static let removeConfirmTitle = "Remove %@?"
     static let removeConfirm = "Openbar stops sending there right away and deletes what it kept in your keychain for it."
-    static let server = "Server"
-    static let deviceKey = "Device key"
     static let webhookAddress = "Webhook address"
-    static let address = "Address"
     static let on = "On"
     static func channelHint(_ kind: AwayChannelKind) -> String {
         switch kind {
-        case .bark: return "Notifications on your iPhone and Apple Watch. It only tells; you answer on the computer."
-        case .slack: return "Posts to a Slack channel through an incoming webhook. It only tells."
         case .discord: return "Posts to a Discord channel through its webhook, and edits the post once you answer. It only tells."
-        case .webhook: return "Posts JSON to an address of yours, for Home Assistant, n8n and the like. The fields are in docs/away-webhook.md."
         }
     }
     static let step1 = "In Telegram, open BotFather and send /newbot."
@@ -77,10 +71,7 @@ enum PhoneApprovalStrings {
 
     static func channelIncomplete(_ kind: AwayChannelKind) -> String {
         switch kind {
-        case .bark: return "Paste the device key the Bark app shows."
-        case .slack: return "Paste the incoming webhook address Slack gave you; it starts with https://."
         case .discord: return "Paste the webhook address from the Discord channel’s Integrations; it starts with https://."
-        case .webhook: return "Give an address that starts with https:// or http://."
         }
     }
     static func channelFailed(_ kind: AwayChannelKind) -> String {

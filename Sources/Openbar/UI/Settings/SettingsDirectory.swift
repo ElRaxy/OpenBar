@@ -381,7 +381,7 @@ enum SettingsDirectory {
                                                  "Clawd", "outfit", "costume",
                                                  // Notifications away from the computer (#214).
                                                  PhoneApprovalStrings.title, "Telegram", "BotFather", "phone",
-                                                 "Bark", "Slack", "Discord", "webhook",
+                                                 "Discord", "webhook",
                                                  FeatureStrings.notchLockScreen(language).title,
                                                  FeatureStrings.notchLockScreen(language).sounds]
                                           // The fit card only appears with a camera housing to fit.

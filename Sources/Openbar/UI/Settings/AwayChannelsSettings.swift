@@ -3,9 +3,9 @@
 
 import SwiftUI
 
-/// The channels besides Telegram (#214): Bark, Slack, Discord and a
-/// webhook, which only tell. Each one added shows its switch, the events it hears of, Don't
-/// send code, Send test and Remove; adding one asks for what reaches it.
+/// The channels besides Telegram (#214): Discord, which only tells. Each
+/// one added shows its switch, the events it hears of, Don't send code, Send
+/// test and Remove; adding one asks for what reaches it.
 struct AwayChannelsSettings: View {
     @ObservedObject private var notifier = AwayNotifier.shared
     @AppStorage(DefaultsKey.notchSessionsAwayChannels) private var stored = "[]"
@@ -30,12 +30,12 @@ struct AwayChannelsSettings: View {
             } else {
                 let left = AwayChannelKind.allCases.filter { kind in !channels.contains { $0.kind == kind } }
                 if !left.isEmpty {
-                    Menu(PhoneApprovalStrings.addChannel) {
+                    HStack(spacing: 8) {
+                        Text(PhoneApprovalStrings.addChannel).font(.callout).foregroundStyle(.secondary)
                         ForEach(left, id: \.self) { kind in
                             Button(kind.title) { startAdding(kind) }
                         }
                     }
-                    .fixedSize()
                 }
             }
         }
@@ -117,13 +117,8 @@ struct AwayChannelsSettings: View {
             Text(PhoneApprovalStrings.channelHint(kind)).font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             switch kind {
-            case .bark:
-                field(PhoneApprovalStrings.deviceKey, text: $draft.key, secure: true)
-                field(PhoneApprovalStrings.server, text: $draft.server, placeholder: kind.defaultServer)
-            case .slack, .discord:
+            case .discord:
                 field(PhoneApprovalStrings.webhookAddress, text: $draft.url, secure: true)
-            case .webhook:
-                field(PhoneApprovalStrings.address, text: $draft.url, secure: true)
             }
             if let problem = notifier.problems[kind] {
                 Label(problem, systemImage: "exclamationmark.triangle.fill")
@@ -144,16 +139,16 @@ struct AwayChannelsSettings: View {
         .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
-    private func field(_ title: String, text: Binding<String?>, placeholder: String? = nil, secure: Bool = false) -> some View {
+    private func field(_ title: String, text: Binding<String?>, secure: Bool = false) -> some View {
         let value = Binding(get: { text.wrappedValue ?? "" },
                             set: { text.wrappedValue = $0.isEmpty ? nil : $0 })
         return VStack(alignment: .leading, spacing: 2) {
             Text(title).font(.caption).foregroundStyle(.secondary)
             Group {
                 if secure {
-                    SecureField(placeholder ?? title, text: value)
+                    SecureField(title, text: value)
                 } else {
-                    TextField(placeholder ?? title, text: value)
+                    TextField(title, text: value)
                 }
             }
             .textFieldStyle(.roundedBorder)

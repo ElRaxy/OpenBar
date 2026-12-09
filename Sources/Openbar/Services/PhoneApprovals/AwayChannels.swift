@@ -4,44 +4,26 @@
 import Foundation
 
 // Notifications away from the computer through channels other than
-// Telegram (#214): Bark, Slack, Discord and a webhook, which only tell. What needs no network
-// lives here: the settings, the secrets' shape and what each channel is
-// sent. Windows follows the same cases in `windows/src-tauri/src/phone/`,
-// both checked against `phone_cases.json`.
+// Telegram (#214): Discord, which only tells and edits its post once a
+// request ends. What needs no network lives here: the settings, the
+// secrets' shape and what each channel is sent. Windows follows the same
+// cases in `windows/src-tauri/src/phone/`, both checked against
+// `phone_cases.json`.
 
 enum AwayChannelKind: String, CaseIterable, Codable, Hashable {
-    case bark
-    case slack
     case discord
-    case webhook
 
     var title: String {
         switch self {
-        case .bark: return "Bark"
-        case .slack: return "Slack"
         case .discord: return "Discord"
-        case .webhook: return "Webhook"
         }
     }
-
-    /// Where it goes when the person names no server of their own.
-    var defaultServer: String? {
-        switch self {
-        case .bark: return "https://api.day.app"
-        default: return nil
-        }
-    }
-
-    /// Its message can be changed afterwards to say how the request ended.
-    var edits: Bool { self == .discord }
-    /// It can arrive without a sound; the others are skipped in quiet hours.
-    var silent: Bool { self != .slack }
 
     /// The keychain item that holds its secret.
     var secretName: String { "away-" + rawValue }
 }
 
-/// One channel as Settings keeps it; its keys and addresses are in the keychain.
+/// One channel as Settings keeps it; what reaches it is in the keychain.
 struct AwayChannelSettings: Codable, Equatable, Identifiable {
     var kind: AwayChannelKind
     var enabled = true
@@ -55,11 +37,18 @@ struct AwayChannelSettings: Codable, Equatable, Identifiable {
     init(kind: AwayChannelKind) { self.kind = kind }
 
     /// The channels in Settings, one of each kind at most, in the order added.
+    /// A kind this build doesn't have is passed over, not the whole list.
     static func load(_ defaults: UserDefaults = .standard) -> [AwayChannelSettings] {
         guard let text = defaults.string(forKey: DefaultsKey.notchSessionsAwayChannels),
-              let list = try? JSONDecoder().decode([AwayChannelSettings].self, from: Data(text.utf8)) else { return [] }
+              let list = try? JSONDecoder().decode([Known].self, from: Data(text.utf8)) else { return [] }
         var seen: Set<AwayChannelKind> = []
-        return list.filter { seen.insert($0.kind).inserted }
+        return list.compactMap(\.channel).filter { seen.insert($0.kind).inserted }
+    }
+
+    /// One entry of the stored list, nil when it doesn't read.
+    private struct Known: Decodable {
+        let channel: AwayChannelSettings?
+        init(from decoder: Decoder) throws { channel = try? AwayChannelSettings(from: decoder) }
     }
 
     static func save(_ channels: [AwayChannelSettings], _ defaults: UserDefaults = .standard) {
@@ -70,11 +59,7 @@ struct AwayChannelSettings: Codable, Equatable, Identifiable {
 
 /// What a channel needs to reach the person, kept in the keychain as JSON.
 struct AwayChannelSecret: Codable, Equatable {
-    /// Bark: the person's own server; the public one when nil.
-    var server: String?
-    /// Bark: the device key.
-    var key: String?
-    /// Slack, Discord, webhook: the address to post to.
+    /// Discord: the webhook address to post to.
     var url: String?
 
     static func decode(_ text: String?) -> AwayChannelSecret? {
@@ -84,19 +69,10 @@ struct AwayChannelSecret: Codable, Equatable {
 
     var text: String { (try? JSONEncoder().encode(self)).map { String(decoding: $0, as: UTF8.self) } ?? "{}" }
 
-    /// The server, without a trailing slash, or the kind's own.
-    func base(_ kind: AwayChannelKind) -> URL? {
-        var text = (server ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if text.isEmpty { text = kind.defaultServer ?? "" }
-        while text.hasSuffix("/") { text.removeLast() }
-        return AwayChannelSecret.webURL(text)
-    }
-
     /// Everything the kind needs is there and reads.
     func complete(_ kind: AwayChannelKind) -> Bool {
         switch kind {
-        case .bark: return base(kind) != nil && !(key ?? "").trimmingCharacters(in: .whitespaces).isEmpty
-        case .slack, .discord, .webhook: return AwayChannelSecret.webURL(url ?? "") != nil
+        case .discord: return AwayChannelSecret.webURL(url ?? "") != nil
         }
     }
 
@@ -109,20 +85,12 @@ struct AwayChannelSecret: Codable, Equatable {
     }
 }
 
-/// A notice's id: 128 random bits, the same on a request and its end.
-enum AwayID {
-    static func make() -> String {
-        var generator = SystemRandomNumberGenerator()
-        return (0..<16).map { _ in String(format: "%02x", UInt8.random(in: 0...255, using: &generator)) }.joined()
-    }
-}
-
 /// What every channel but Telegram is told about one thing, in plain words.
 struct AwayNotice: Equatable {
     enum Kind: String {
         /// A session waits on the person.
         case request
-        /// A request ended; only Discord and the webhook hear of it.
+        /// A request ended; Discord edits its post to say how.
         case settled
         /// A turn ended: finished, an error or a plan's limit.
         case ended
@@ -132,10 +100,7 @@ struct AwayNotice: Equatable {
 
     var kind: Kind
     var event: AwayEvent?
-    /// The request's id, the same on the notice that it ended, or the end's.
-    var id: String
     var agent: String
-    var agentID: String
     var project: String
     var session: String
     /// "Wants to run a command.", "Finished.", …
@@ -145,9 +110,8 @@ struct AwayNotice: Equatable {
     var detail: String?
     /// How a request ended, for `settled`.
     var outcome: String?
-    /// In quiet hours: no sound where the channel can arrive without one.
+    /// In quiet hours: delivered without a sound.
     var silent = false
-    var at: Date
 
     var title: String { session.isEmpty || session == project ? "\(agent) · \(project)" : "\(agent) · \(project) · \(session)" }
 }
@@ -178,17 +142,16 @@ enum AwayNotices {
         return left > 0 ? shown.trimmingCharacters(in: .whitespaces) + "…\n" + note : shown
     }
 
-    static func request(_ ask: ClaudePermission, of session: ClaudeSession, name: String, id: String, hideCode: Bool,
-                        silent: Bool, at: Date) -> AwayNotice {
+    static func request(_ ask: ClaudePermission, of session: ClaudeSession, name: String, hideCode: Bool,
+                        silent: Bool) -> AwayNotice {
         let detail = plain(ask)
-        return AwayNotice(kind: .request, event: AwayEvent.of(ask), id: id, agent: session.provider.displayName,
-                          agentID: session.provider.rawValue, project: session.project, session: name,
-                          summary: PhoneMessages.kind(ask), detail: hideCode || detail.isEmpty ? nil : cut(detail),
-                          silent: silent, at: at)
+        return AwayNotice(kind: .request, event: AwayEvent.of(ask), agent: session.provider.displayName,
+                          project: session.project, session: name, summary: PhoneMessages.kind(ask),
+                          detail: hideCode || detail.isEmpty ? nil : cut(detail), silent: silent)
     }
 
-    static func ended(_ kind: SessionSoundKind, of session: ClaudeSession, name: String, id: String, hideCode: Bool,
-                      silent: Bool, at: Date) -> AwayNotice {
+    static func ended(_ kind: SessionSoundKind, of session: ClaudeSession, name: String, hideCode: Bool,
+                      silent: Bool) -> AwayNotice {
         let summary: String
         switch kind {
         case .error: summary = "Stopped on an error."
@@ -197,15 +160,14 @@ enum AwayNotices {
         }
         let last = session.lastText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let detail = !hideCode && kind == .finished && !last.isEmpty ? cut(last, more: "The rest is on the computer.") : nil
-        return AwayNotice(kind: .ended, event: AwayEvent.of(kind), id: id, agent: session.provider.displayName,
-                          agentID: session.provider.rawValue, project: session.project, session: name, summary: summary,
-                          detail: detail, silent: silent, at: at)
+        return AwayNotice(kind: .ended, event: AwayEvent.of(kind), agent: session.provider.displayName,
+                          project: session.project, session: name, summary: summary, detail: detail, silent: silent)
     }
 
-    static func test(at: Date) -> AwayNotice {
-        AwayNotice(kind: .test, event: nil, id: String(repeating: "0", count: 32), agent: "Openbar", agentID: "openbar",
-                   project: "Test", session: "", summary: "Test from Openbar. Requests from your sessions come here while you’re away from the computer.",
-                   detail: nil, at: at)
+    static func test() -> AwayNotice {
+        AwayNotice(kind: .test, event: nil, agent: "Openbar", project: "Test", session: "",
+                   summary: "Test from Openbar. Requests from your sessions come here while you’re away from the computer.",
+                   detail: nil)
     }
 
     /// How a request ended, in the words Telegram's messages end with.
@@ -228,31 +190,6 @@ enum AwayNotices {
 
 /// The body each channel is sent.
 enum AwayPayloads {
-    static func text(_ notice: AwayNotice) -> String {
-        var lines = [notice.summary]
-        if let detail = notice.detail { lines.append(detail) }
-        if let outcome = notice.outcome { lines.append(outcome) }
-        return lines.joined(separator: "\n\n")
-    }
-
-    static func bark(_ notice: AwayNotice, key: String) -> [String: Any] {
-        ["device_key": key, "title": notice.title, "body": text(notice), "group": notice.project,
-         "level": notice.silent ? "passive" : (notice.kind == .request ? "timeSensitive" : "active")]
-    }
-
-    /// Slack's `mrkdwn`: only &, < and > mean anything.
-    static func slackEscape(_ text: String) -> String {
-        text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
-            .replacingOccurrences(of: ">", with: "&gt;")
-    }
-
-    static func slack(_ notice: AwayNotice) -> [String: Any] {
-        var lines = ["*\(slackEscape(notice.title))*", slackEscape(notice.summary)]
-        if let detail = notice.detail { lines.append("```\(slackEscape(detail).replacingOccurrences(of: "```", with: "`\u{200B}``"))```") }
-        if let outcome = notice.outcome { lines.append("_\(slackEscape(outcome))_") }
-        return ["text": lines.joined(separator: "\n")]
-    }
-
     /// Discord's markdown, at most 2,000 characters, never pinging anyone.
     static func discord(_ notice: AwayNotice) -> [String: Any] {
         var lines = ["**\(discordEscape(notice.title))**", discordEscape(notice.summary)]
@@ -274,26 +211,5 @@ enum AwayPayloads {
             out.append(character)
         }
         return out
-    }
-
-    /// The webhook's documented JSON (docs/away-webhook.md).
-    static func webhook(_ notice: AwayNotice) -> [String: Any] {
-        let formatter = ISO8601DateFormatter()
-        var body: [String: Any] = [
-            "version": 1,
-            "type": notice.kind.rawValue,
-            "id": notice.id,
-            "agent": notice.agent,
-            "agentId": notice.agentID,
-            "project": notice.project,
-            "session": notice.session,
-            "summary": notice.summary,
-            "quiet": notice.silent,
-            "at": formatter.string(from: notice.at),
-        ]
-        if let event = notice.event { body["event"] = event.rawValue }
-        if let detail = notice.detail { body["detail"] = detail }
-        if let outcome = notice.outcome { body["outcome"] = outcome }
-        return body
     }
 }

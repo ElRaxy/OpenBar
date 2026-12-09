@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 MF DEV, Adrian and the Openbar contributors
 
-// The channels besides Telegram (#214): Bark, Slack, Discord and a webhook,
-// which only tell. The same as the Mac's AwayChannelsSettings.swift; their keys and
-// addresses go to the system's credential store through phone/ in Rust,
-// never into the prefs.
+// The channels besides Telegram (#214): Discord, which only tells. The same
+// as the Mac's AwayChannelsSettings.swift; its webhook address goes to the
+// system's credential store through phone/ in Rust, never into the prefs.
 
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
@@ -12,7 +11,6 @@ import { t, tf, useLocale } from "../i18n";
 import { inTauri } from "../shared/bridge";
 import { AWAY_KINDS, type AwayChannel, type AwayKind } from "../shared/prefs";
 import { AwayEventPicker, GUIDE, open } from "./awayShared";
-import { Select } from "./Select";
 import { useSettings } from "./state";
 import { Button, SubRow, Toggle } from "./ui";
 
@@ -21,7 +19,6 @@ export interface AwayChannelStatus {
   hasSecret: boolean;
   problem: string | null;
   busy: boolean;
-  server: string | null;
 }
 
 export interface AwayStatus {
@@ -30,19 +27,12 @@ export interface AwayStatus {
 
 /** What reaches a channel, as it is saved. */
 export interface AwaySecret {
-  server?: string;
-  key?: string;
   url?: string;
 }
 
 export const KIND_TITLES: Record<AwayKind, string> = {
-  bark: "Bark",
-  slack: "Slack",
   discord: "Discord",
-  webhook: "Webhook",
 };
-
-const DEFAULT_SERVERS: Partial<Record<AwayKind, string>> = { bark: "https://api.day.app" };
 
 /** An http or https address with a host. */
 export function webAddress(text: string): boolean {
@@ -56,38 +46,23 @@ export function webAddress(text: string): boolean {
 
 /** Everything the kind needs is there and reads, as phone/ checks it too. */
 export function complete(kind: AwayKind, secret: AwaySecret): boolean {
-  const server = secret.server?.trim() || DEFAULT_SERVERS[kind] || "";
   switch (kind) {
-    case "bark":
-      return webAddress(server) && !!secret.key?.trim();
-    default:
+    case "discord":
       return webAddress(secret.url ?? "");
   }
 }
 
 export function hintText(kind: AwayKind): string {
   switch (kind) {
-    case "bark":
-      return t("windows.settings.sessions.awayHintBark");
-    case "slack":
-      return t("windows.settings.sessions.awayHintSlack");
     case "discord":
       return t("windows.settings.sessions.awayHintDiscord");
-    case "webhook":
-      return t("windows.settings.sessions.awayHintWebhook");
   }
 }
 
 export function incompleteText(kind: AwayKind): string {
   switch (kind) {
-    case "bark":
-      return t("windows.settings.sessions.awayIncompleteBark");
-    case "slack":
-      return t("windows.settings.sessions.awayIncompleteSlack");
     case "discord":
       return t("windows.settings.sessions.awayIncompleteDiscord");
-    case "webhook":
-      return t("windows.settings.sessions.awayIncompleteWebhook");
   }
 }
 
@@ -97,7 +72,6 @@ const EMPTY: AwayStatus = {
     hasSecret: false,
     problem: null,
     busy: false,
-    server: null,
   })),
 };
 
@@ -177,14 +151,14 @@ export function AwayChannels() {
     );
   };
 
-  const field = (label: string, key: keyof AwaySecret, secret: boolean, placeholder?: string) => (
+  const field = (label: string, key: keyof AwaySecret, secret: boolean) => (
     <label className="st-away-field">
       <span>{label}</span>
       <input
         className="ag-st-input"
         type={secret ? "password" : "text"}
         value={draft[key] ?? ""}
-        placeholder={placeholder ?? label}
+        placeholder={label}
         aria-label={label}
         spellCheck={false}
         autoComplete="off"
@@ -266,16 +240,7 @@ export function AwayChannels() {
         <div className="st-away-editor" role="group" aria-label={KIND_TITLES[adding]}>
           <div className="st-card-title">{KIND_TITLES[adding]}</div>
           <p className="st-card-caption">{hintText(adding)}</p>
-          {adding === "bark" ? (
-            <>
-              {field(t("windows.settings.sessions.awayDeviceKey"), "key", true)}
-              {field(t("windows.settings.sessions.awayServer"), "server", false, DEFAULT_SERVERS.bark)}
-            </>
-          ) : adding === "webhook" ? (
-            field(t("windows.settings.sessions.awayAddress"), "url", true)
-          ) : (
-            field(t("windows.settings.sessions.awayWebhook"), "url", true)
-          )}
+          {field(t("windows.settings.sessions.awayWebhook"), "url", true)}
           {problem ? <div className="st-error">{problem}</div> : null}
           <div className="st-phone-actions">
             <Button accent busy={saving} onClick={() => void save()}>
@@ -289,15 +254,11 @@ export function AwayChannels() {
         </div>
       ) : left.length > 0 ? (
         <SubRow title={t("windows.settings.sessions.awayAdd")}>
-          <Select<string>
-            label={t("windows.settings.sessions.awayAdd")}
-            value=""
-            options={[
-              { value: "", label: t("windows.settings.sessions.awayAddPick") },
-              ...left.map((kind) => ({ value: kind, label: KIND_TITLES[kind] })),
-            ]}
-            onChange={(value) => value && startAdding(value as AwayKind)}
-          />
+          {left.map((kind) => (
+            <Button key={kind} onClick={() => startAdding(kind)}>
+              {KIND_TITLES[kind]}
+            </Button>
+          ))}
         </SubRow>
       ) : null}
     </div>

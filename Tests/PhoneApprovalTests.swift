@@ -232,40 +232,59 @@ enum PhoneApprovalTests {
         }
 
         suite.run("away notifications: channel payloads") {
-            let iso = ISO8601DateFormatter()
             func canonical(_ value: Any) -> String {
                 (try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys, .fragmentsAllowed]))
                     .map { String(decoding: $0, as: UTF8.self) } ?? "?"
             }
+            var checked: Set<String> = []
             for item in cases["channelPayloads"] as? [[String: Any]] ?? [] {
                 let name = item["name"] as? String ?? "?"
                 let json = item["notice"] as? [String: Any] ?? [:]
                 let notice = AwayNotice(kind: AwayNotice.Kind(rawValue: json["kind"] as? String ?? "") ?? .request,
-                                        event: AwayEvent(rawValue: json["event"] as? String ?? ""), id: json["id"] as? String ?? "",
-                                        agent: json["agent"] as? String ?? "", agentID: json["agentId"] as? String ?? "",
-                                        project: json["project"] as? String ?? "", session: json["session"] as? String ?? "",
-                                        summary: json["summary"] as? String ?? "", detail: json["detail"] as? String,
-                                        outcome: json["outcome"] as? String, silent: json["silent"] as? Bool ?? false,
-                                        at: iso.date(from: json["at"] as? String ?? "") ?? start)
+                                        event: AwayEvent(rawValue: json["event"] as? String ?? ""),
+                                        agent: json["agent"] as? String ?? "", project: json["project"] as? String ?? "",
+                                        session: json["session"] as? String ?? "", summary: json["summary"] as? String ?? "",
+                                        detail: json["detail"] as? String, outcome: json["outcome"] as? String,
+                                        silent: json["silent"] as? Bool ?? false)
+                let channel = item["channel"] as? String ?? ""
                 let got: [String: Any]
-                switch item["channel"] as? String {
-                case "bark": got = AwayPayloads.bark(notice, key: item["key"] as? String ?? "")
-                case "slack": got = AwayPayloads.slack(notice)
-                case "discord": got = AwayPayloads.discord(notice)
-                default: got = AwayPayloads.webhook(notice)
+                switch AwayChannelKind(rawValue: channel) {
+                case .discord: got = AwayPayloads.discord(notice)
+                case nil:
+                    suite.expect(false, "payload \(name): a channel Openbar doesn't have, \(channel)")
+                    continue
                 }
+                checked.insert(channel)
                 let want = item["expect"] ?? [:]
                 suite.expect(canonical(got) == canonical(want), "payload \(name)\n\(canonical(got))\n\(canonical(want))")
             }
-            var secret = AwayChannelSecret()
-            suite.expect(!secret.complete(.bark), "Bark needs a key")
-            secret.key = "KEY"
-            suite.expect(secret.complete(.bark) && secret.base(.bark)?.absoluteString == "https://api.day.app", "api.day.app by default")
-            secret.server = "https://bark.example.com/"
-            suite.expect(secret.base(.bark)?.absoluteString == "https://bark.example.com", "a server of your own")
-            suite.expect(AwayID.make().count == 32 && AwayID.make() != AwayID.make(), "ids")
-            suite.expect(AwayChannelSecret(url: "ftp://x.y/z").complete(.webhook) == false
-                         && AwayChannelSecret(url: "https://hooks.slack.com/services/a").complete(.slack), "only web addresses")
+            for kind in AwayChannelKind.allCases {
+                suite.expect(checked.contains(kind.rawValue), "a case for \(kind.rawValue)")
+            }
+            suite.expect(!AwayChannelSecret().complete(.discord), "Discord needs a webhook address")
+            suite.expect(AwayChannelSecret(url: "ftp://x.y/z").complete(.discord) == false
+                         && AwayChannelSecret(url: "https://").complete(.discord) == false
+                         && AwayChannelSecret(url: " https://discord.com/api/webhooks/1/abc ").complete(.discord),
+                         "only web addresses")
+            suite.expect(AwayChannelSecret.decode(AwayChannelSecret(url: "https://a.b/c").text)?.url == "https://a.b/c"
+                         && AwayChannelSecret.decode(#"{"key":"K","server":"https://a.b","url":"https://c.d/e"}"#)?.url
+                         == "https://c.d/e", "secrets read back, old fields passed over")
+
+            // A channel this build doesn't have keeps the rest of the list.
+            let suiteName = "com.openbar.tests.away-channels"
+            let defaults = UserDefaults(suiteName: suiteName)!
+            defaults.removePersistentDomain(forName: suiteName)
+            defer { defaults.removePersistentDomain(forName: suiteName) }
+            defaults.set(#"[{"kind":"bark","enabled":true,"events":["permission"],"hideCode":false},"#
+                         + #"{"kind":"discord","enabled":false,"events":["finished"],"hideCode":true},"#
+                         + #"{"kind":"discord","enabled":true,"events":[],"hideCode":false}]"#,
+                         forKey: DefaultsKey.notchSessionsAwayChannels)
+            let loaded = AwayChannelSettings.load(defaults)
+            suite.expect(loaded.count == 1 && loaded.first?.kind == .discord && loaded.first?.enabled == false
+                         && loaded.first?.eventSet == [.finished] && loaded.first?.hideCode == true,
+                         "unknown kinds passed over, one Discord kept: \(loaded)")
+            defaults.set("not json", forKey: DefaultsKey.notchSessionsAwayChannels)
+            suite.expect(AwayChannelSettings.load(defaults).isEmpty, "unreadable list")
         }
 
         suite.run("phone approvals: the phone answers what its message showed") {

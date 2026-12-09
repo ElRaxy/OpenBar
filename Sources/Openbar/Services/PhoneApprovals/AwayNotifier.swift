@@ -6,10 +6,10 @@ import Combine
 import CoreGraphics
 import os
 
-/// Notifications away from the computer through Bark, Slack, Discord and a
-/// webhook (#214), next to Telegram's own bridge. While the person is away,
-/// each request and end of turn a channel is set to hear of goes out there.
-/// They only tell: answers come from the computer or from Telegram.
+/// Notifications away from the computer through Discord (#214), next to
+/// Telegram's own bridge. While the person is away, each request and end of
+/// turn a channel is set to hear of goes out there. It only tells: answers
+/// come from the computer or from Telegram.
 @MainActor
 final class AwayNotifier: ObservableObject {
     static let shared = AwayNotifier()
@@ -179,7 +179,7 @@ final class AwayNotifier: ObservableObject {
     func sendTest(_ kind: AwayChannelKind) {
         guard let secret = secrets[kind] else { return }
         busy.insert(kind)
-        let notice = AwayNotices.test(at: Date())
+        let notice = AwayNotices.test()
         Task {
             let result = await post(notice, to: kind, secret: secret)
             busy.remove(kind)
@@ -222,15 +222,13 @@ final class AwayNotifier: ObservableObject {
                 let wanted = targets.filter { $0.eventSet.contains(event) }
                 guard delivery != .skip, !wanted.isEmpty else { continue }
                 if Date().timeIntervalSince(item.ask.since) < 1.5 { fresh = true; continue }
-                let id = AwayID.make()
                 let name = service.displayName(item.session)
                 open[key] = Open(session: item.session.id, request: item.ask.requestID, revision: Self.revision(item.ask),
-                                 notice: AwayNotices.request(item.ask, of: item.session, name: name, id: id, hideCode: false,
-                                                             silent: delivery == .silent, at: Date()))
+                                 notice: AwayNotices.request(item.ask, of: item.session, name: name, hideCode: false,
+                                                             silent: delivery == .silent))
                 for channel in wanted {
-                    guard delivery == .ring || channel.kind.silent else { continue }
-                    let notice = AwayNotices.request(item.ask, of: item.session, name: name, id: id, hideCode: channel.hideCode,
-                                                     silent: delivery == .silent, at: Date())
+                    let notice = AwayNotices.request(item.ask, of: item.session, name: name, hideCode: channel.hideCode,
+                                                     silent: delivery == .silent)
                     send(notice, to: channel.kind, key: key)
                 }
             }
@@ -246,9 +244,9 @@ final class AwayNotifier: ObservableObject {
             let delivery = PhoneAway.delivery(session, event: event)
             guard delivery != .skip else { continue }
             let name = service.displayName(session)
-            for channel in targets where channel.eventSet.contains(event) && (delivery == .ring || channel.kind.silent) {
-                let notice = AwayNotices.ended(ending.kind, of: session, name: name, id: AwayID.make(),
-                                               hideCode: channel.hideCode, silent: delivery == .silent, at: Date())
+            for channel in targets where channel.eventSet.contains(event) {
+                let notice = AwayNotices.ended(ending.kind, of: session, name: name, hideCode: channel.hideCode,
+                                               silent: delivery == .silent)
                 send(notice, to: channel.kind, key: nil)
             }
         }
@@ -280,7 +278,7 @@ final class AwayNotifier: ObservableObject {
         }
     }
 
-    /// Tells the channels that edit, and the webhook, how a request ended.
+    /// Edits Discord's post about a request to say how it ended.
     private func settle(_ key: String, _ outcome: PhoneOutcome, targets: [AwayChannelSettings]) {
         guard var entry = open[key], !entry.settled else { return }
         entry.settled = true
@@ -288,7 +286,6 @@ final class AwayNotifier: ObservableObject {
         var notice = entry.notice
         notice.kind = .settled
         notice.outcome = AwayNotices.outcome(outcome)
-        notice.at = Date()
         for channel in targets where channel.eventSet.contains(notice.event ?? .permission) {
             switch channel.kind {
             case .discord:
@@ -297,12 +294,6 @@ final class AwayNotifier: ObservableObject {
                 var edited = notice
                 edited.detail = channel.hideCode ? nil : entry.notice.detail
                 Task { _ = await http.send(AwayPayloads.discord(edited), to: Self.discordMessage(base, message), method: "PATCH") }
-            case .webhook:
-                var told = notice
-                told.detail = nil
-                send(told, to: .webhook, key: nil)
-            default:
-                continue
             }
         }
     }
@@ -310,21 +301,12 @@ final class AwayNotifier: ObservableObject {
     /// Posts one notice; the message id Discord gave it.
     private func post(_ notice: AwayNotice, to kind: AwayChannelKind, secret: AwayChannelSecret) async -> AwayHTTP.Result {
         switch kind {
-        case .bark:
-            guard let base = secret.base(.bark), let key = secret.key else { return .init(failed: true) }
-            return await http.send(AwayPayloads.bark(notice, key: key), to: base.appendingPathComponent("push"))
-        case .slack:
-            guard let url = AwayChannelSecret.webURL(secret.url ?? "") else { return .init(failed: true) }
-            return await http.send(AwayPayloads.slack(notice), to: url)
         case .discord:
             guard let url = AwayChannelSecret.webURL(secret.url ?? ""),
                   var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return .init(failed: true) }
             parts.queryItems = (parts.queryItems ?? []).filter { $0.name != "wait" } + [URLQueryItem(name: "wait", value: "true")]
             guard let waiting = parts.url else { return .init(failed: true) }
             return await http.send(AwayPayloads.discord(notice), to: waiting)
-        case .webhook:
-            guard let url = AwayChannelSecret.webURL(secret.url ?? "") else { return .init(failed: true) }
-            return await http.send(AwayPayloads.webhook(notice), to: url)
         }
     }
 

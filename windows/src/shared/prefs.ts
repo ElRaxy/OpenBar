@@ -192,14 +192,14 @@ export interface SessionPrefs extends SessionSoundPrefs {
   phoneHideCode: boolean;
   phoneEvents: AwayEvent[];
   phoneFeed: boolean;
-  /** The other channels, one of each kind; their keys and addresses are in
-   * the system's credential store, never here. */
+  /** The other channels (Discord), one of each kind; their webhook
+   * addresses are in the system's credential store, never here. */
   awayChannels: AwayChannel[];
 }
 
 export const AWAY_EVENTS = ["permission", "question", "finished", "error", "limit"] as const;
 export type AwayEvent = (typeof AWAY_EVENTS)[number];
-export const AWAY_KINDS = ["bark", "slack", "discord", "webhook"] as const;
+export const AWAY_KINDS = ["discord"] as const;
 export type AwayKind = (typeof AWAY_KINDS)[number];
 export interface AwayChannel {
   kind: AwayKind;

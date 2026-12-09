@@ -8814,13 +8814,13 @@
   {
     "file": "src/settings/PhoneApprovals.tsx",
     "key": "windows.settings.sessions.phoneCaption",
-    "english": "When you step away, sessions that need you reach your phone. In Telegram you can also answer: allow, deny, reply or start a session. Everything here is off until you set it up.",
+    "english": "When you step away, sessions that need you reach your phone in Telegram or Discord. In Telegram you can also answer: allow, deny, reply or start a session. Everything here is off until you set it up.",
     "source": null
   },
   {
     "file": "src/settings/PhoneApprovals.tsx",
     "key": "windows.settings.sessions.phonePrivacy",
-    "english": "These messages leave your computer. Each one holds the agent, the project and the request (the command, file names and a short diff, a question, a plan) and goes through the servers of the channel you pick: Telegram, Bark, Slack, Discord, or an address of your own. With Don't send code on, it holds only the agent, the project and the kind of request.",
+    "english": "These messages leave your computer. Each one holds the agent, the project and the request (the command, file names and a short diff, a question, a plan) and goes through the servers of the channel you pick: Telegram or Discord. With Don't send code on, it holds only the agent, the project and the kind of request.",
     "source": null
   },
   {
@@ -9149,12 +9149,6 @@
   },
   {
     "file": "src/settings/AwayChannels.tsx",
-    "key": "windows.settings.sessions.awayAddPick",
-    "english": "Choose…",
-    "source": null
-  },
-  {
-    "file": "src/settings/AwayChannels.tsx",
     "key": "windows.settings.sessions.awaySave",
     "english": "Save",
     "source": null
@@ -9179,38 +9173,8 @@
   },
   {
     "file": "src/settings/AwayChannels.tsx",
-    "key": "windows.settings.sessions.awayServer",
-    "english": "Server",
-    "source": null
-  },
-  {
-    "file": "src/settings/AwayChannels.tsx",
-    "key": "windows.settings.sessions.awayDeviceKey",
-    "english": "Device key",
-    "source": null
-  },
-  {
-    "file": "src/settings/AwayChannels.tsx",
     "key": "windows.settings.sessions.awayWebhook",
     "english": "Webhook address",
-    "source": null
-  },
-  {
-    "file": "src/settings/AwayChannels.tsx",
-    "key": "windows.settings.sessions.awayAddress",
-    "english": "Address",
-    "source": null
-  },
-  {
-    "file": "src/settings/AwayChannels.tsx",
-    "key": "windows.settings.sessions.awayHintBark",
-    "english": "Notifications on your iPhone and Apple Watch. It only tells; you answer on the computer.",
-    "source": null
-  },
-  {
-    "file": "src/settings/AwayChannels.tsx",
-    "key": "windows.settings.sessions.awayHintSlack",
-    "english": "Posts to a Slack channel through an incoming webhook. It only tells.",
     "source": null
   },
   {
@@ -9221,32 +9185,8 @@
   },
   {
     "file": "src/settings/AwayChannels.tsx",
-    "key": "windows.settings.sessions.awayHintWebhook",
-    "english": "Posts JSON to an address of yours, for Home Assistant, n8n and the like. The fields are in docs/away-webhook.md.",
-    "source": null
-  },
-  {
-    "file": "src/settings/AwayChannels.tsx",
-    "key": "windows.settings.sessions.awayIncompleteBark",
-    "english": "Paste the device key the Bark app shows.",
-    "source": null
-  },
-  {
-    "file": "src/settings/AwayChannels.tsx",
-    "key": "windows.settings.sessions.awayIncompleteSlack",
-    "english": "Paste the incoming webhook address Slack gave you; it starts with https://.",
-    "source": null
-  },
-  {
-    "file": "src/settings/AwayChannels.tsx",
     "key": "windows.settings.sessions.awayIncompleteDiscord",
     "english": "Paste the webhook address from the Discord channel's Integrations; it starts with https://.",
-    "source": null
-  },
-  {
-    "file": "src/settings/AwayChannels.tsx",
-    "key": "windows.settings.sessions.awayIncompleteWebhook",
-    "english": "Give an address that starts with https:// or http://.",
     "source": null
   },
   {

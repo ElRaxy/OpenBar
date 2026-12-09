@@ -3,8 +3,8 @@
 Step away and a session that needs you just waits until you come back. This
 feature sends it to your phone instead. Telegram gets everything: each request
 with the island's buttons, a live card per session, and the chance to write
-to a session or start a new one. Bark, Slack, Discord and a webhook of your
-own only tell you.
+to a session or start a new one. Discord only tells you, and edits its post
+once a request ends.
 
 Everything here is off until you set it up, and Settings says what is sent and
 to whom before you start. It works the same on Mac, Windows and Linux. The
@@ -19,17 +19,16 @@ has three parts:
   keyboard or mouse input (five by default), or as soon as the screen locks.
   **Send even while I'm at the computer** skips the wait.
 - **Telegram**, set up with a bot you make yourself.
-- **Other channels**: Bark, Slack, Discord and a webhook, one of each.
+- **Other channels**: Discord.
 
-The island's quiet hours and muted folders apply to all of them. A muted or
-hidden folder sends nothing. In quiet hours a message arrives without a sound
-where the channel allows it (Telegram, Bark, Discord). Slack has no
-silent message, so it gets nothing then, and the webhook gets `"quiet": true`.
-A permission ask still rings when the island lets asks through quiet hours.
+The island's quiet hours and muted folders apply to both channels. A muted
+or hidden folder sends nothing. In quiet hours Telegram and Discord messages
+arrive without a sound. A permission ask still rings when the island lets
+asks through quiet hours.
 
 Each channel picks what it hears of: **needs permission**, **asks a
 question**, **finishes a turn**, **stops on an error**, **hits a plan limit**.
-Telegram starts with all five. A channel you add starts with the first two.
+Telegram starts with all five. Discord starts with the first two.
 
 **Don't send code** is per channel. With it on, a message holds only the
 agent, the project, the session's name and the kind of request ("wants to run
@@ -98,20 +97,15 @@ A typed message goes into the session like one typed in the island. A reply
 can't reach a session that is waiting on a request (answer that first) or one
 in an app the island can't type into.
 
-## Bark, Slack, Discord, webhook
+## Discord
 
-- **Bark** (iPhone, mirrored to Apple Watch): the device key from the Bark
-  app, and a server if you run your own. Requests are time-sensitive, the rest
-  active, quiet hours passive.
-- **Slack**: an incoming webhook address.
-- **Discord**: a channel's webhook address (channel settings › Integrations ›
-  Webhooks). Once a request is answered, its post is edited to say how. It
-  never pings anyone.
-- **Webhook**: any address of yours gets JSON, described in
-  [away-webhook.md](away-webhook.md).
+Paste a channel's webhook address (channel settings › Integrations ›
+Webhooks). Requests and the ends of turns are posted there. Once a request is
+answered, its post is edited to say how. It never pings anyone.
 
-These only tell you. Every channel has **Send test**. **Remove** stops it at
-once and deletes what was kept for it.
+Discord only tells you; answer on the computer or in Telegram. **Send test**
+posts a test message. **Remove** stops it at once and deletes what was kept
+for it.
 
 ## Safety
 
@@ -128,8 +122,8 @@ once and deletes what was kept for it.
   characters, can be allowed only after opening its full view. From the phone
   it can be allowed from the preview the message showed. A command Openbar
   couldn't read in full is never allowed from either.
-- Tokens, keys and webhook addresses live in the system's credential store.
-  Settings exports leave the channels out.
+- Bot tokens and Discord's webhook address live in the system's credential
+  store. Settings exports leave the channels out.
 
 ## Code
 
@@ -138,7 +132,7 @@ once and deletes what was kept for it.
 | Settings | `UI/Settings/PhoneApprovalsSettings.swift`, `AwayChannelsSettings.swift` | `windows/src/settings/PhoneApprovals.tsx`, `AwayChannels.tsx` |
 | Events, gate, Telegram messages, cards | `Services/PhoneApprovals/PhoneApprovalsSupport.swift` | `windows/src-tauri/src/phone/messages.rs` |
 | Telegram bridge, commands, cards | `Services/PhoneApprovals/TelegramBridge.swift` | `windows/src-tauri/src/phone/bridge.rs` |
-| Other channels | `Services/PhoneApprovals/AwayChannels.swift`, `AwayNotifier.swift` | `windows/src-tauri/src/phone/channels.rs`, `notifier.rs` |
+| Discord | `Services/PhoneApprovals/AwayChannels.swift`, `AwayNotifier.swift` | `windows/src-tauri/src/phone/channels.rs`, `notifier.rs` |
 
 Both platforms check their messages, cards and channel payloads against the
 same cases, `windows/src-tauri/src/phone/phone_cases.json`.
@@ -147,10 +141,8 @@ same cases, `windows/src-tauri/src/phone/phone_cases.json`.
 
 `OPENBAR_TELEGRAM_API` points the apps at a stand-in Bot API (for example
 `http://127.0.0.1:8793`). Development builds also read a stand-in bot's token
-from `OPENBAR_TELEGRAM_TEST_TOKEN`, and the other channels from
+from `OPENBAR_TELEGRAM_TEST_TOKEN`, and Discord's webhook address from
 `OPENBAR_PHONE_TEST_SECRETS` (JSON keyed by channel, such as
-`{"slack":{"url":"http://127.0.0.1:8793/slack"}}`), so a test copy never
-touches the keychain. Bark, Slack, Discord and the webhook take any address,
-so they point at a stand-in the same way. The end-to-end
-runs used real Claude Code and Codex against local model stand-ins, never a
-real account.
+`{"discord":{"url":"http://127.0.0.1:8793/discord"}}`), so a test copy never
+touches the keychain. The end-to-end runs used real Claude Code and Codex
+against local model stand-ins, never a real account.

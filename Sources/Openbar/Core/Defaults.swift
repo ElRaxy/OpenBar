@@ -1051,8 +1051,8 @@ enum DefaultsKey {
     static let notchSessionsPhoneEvents = "notchSessionsPhoneEvents"
     /// Telegram keeps a card per session up to date with what it does.
     static let notchSessionsPhoneFeed = "notchSessionsPhoneFeed"
-    /// The other channels (Bark, Slack, Discord, a webhook), as JSON
-    /// `[AwayChannelSettings]`; their keys and addresses are in the keychain.
+    /// The other channels (Discord), as JSON `[AwayChannelSettings]`;
+    /// their webhook addresses are in the keychain.
     static let notchSessionsAwayChannels = "notchSessionsAwayChannels"
     /// The linked chat, as JSON `{"chat", "user", "name"}` (PhoneLink), and
     /// the bot's @name; this Mac's, never exported.
