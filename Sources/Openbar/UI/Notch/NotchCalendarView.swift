@@ -130,8 +130,8 @@ struct NotchCalendarView: View {
                     title
                         .padding(.horizontal, 7)
                         .frame(height: 28)
-                        .background(.white.opacity(showingMonth ? 0.12 : 0),
-                                    in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .notchSurface(showingMonth ? 0.12 : 0, in: RoundedRectangle(cornerRadius: 9, style: .continuous),
+                                      compact: true)
                         .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                 }
                 .buttonStyle(NotchButtonStyle(cornerRadius: 9))
@@ -442,8 +442,8 @@ private struct NotchCalendarEventRow: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(event.color.color.opacity(ongoing ? 0.2 : 0.1),
-                    in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .notchSurface(event.color.color.opacity(ongoing ? 0.2 : 0.1),
+                      in: RoundedRectangle(cornerRadius: 11, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 11, style: .continuous)
                 .strokeBorder(.white.opacity(contrast == .increased ? 0.5 : ongoing ? 0.16 : 0.05), lineWidth: 0.75)

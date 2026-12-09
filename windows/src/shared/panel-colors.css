@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 
+@import "./island-style.css";
+
 /* The AI Agents card colors. Cards are translucent white, so on the black
    island they read #070707 (hover #0c0c0c, selected #151515), and a field or
    button inside a card still sits a step above it. Menus, sheets and other

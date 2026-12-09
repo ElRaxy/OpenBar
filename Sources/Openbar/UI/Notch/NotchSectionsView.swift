@@ -14,6 +14,8 @@ struct NotchSectionsView: View {
     @ObservedObject private var l10n = L10n.shared
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(DefaultsKey.notchShowSectionTileLabels) private var showsLabels = false
+    private let look = NotchIslandLook()
     private var text: NotchStrings { FeatureStrings.notch(l10n.language) }
     private var sections: [NotchModule] { service.filteredSections }
     private static let pitch = NotchLayout.sectionTileHeight + NotchLayout.sectionSpacing
@@ -98,58 +100,24 @@ struct NotchSectionsView: View {
     }
 
     private func tile(_ module: NotchModule, visible: Bool) -> some View {
-        let highlighted = service.highlightedSection == module
         let current = service.selected == module
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let title = module.title(l10n.language)
+        let shortcut = "⌥⌘" + module.shortcutKey.uppercased()
         return Button { service.select(module) } label: {
-            VStack(spacing: 6) {
-                SymbolImage(module.symbol)
-                    .font(.system(size: 22, weight: .medium))
-                    .foregroundStyle(tint(for: module))
-                    .frame(width: 25, height: 25)
-                Text(module.title(l10n.language))
-                    .font(.system(size: 11, weight: .medium))
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.85)
-                    .multilineTextAlignment(.center)
-                    .frame(height: 27)
-                Text("⌥⌘" + module.shortcutKey.uppercased())
-                    .font(.system(size: 10, weight: .medium, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.6))
-            }
-            .padding(.horizontal, 6)
-            .frame(maxWidth: .infinity)
-            .frame(height: NotchLayout.sectionTileHeight)
-            .background(.white.opacity(highlighted ? 0.12 : 0.045), in: shape)
-            .overlay {
-                shape.strokeBorder(.white.opacity(highlighted ? 0.55 : contrast == .increased ? 0.4 : 0.04), lineWidth: 1)
-            }
-            .overlay(alignment: .topTrailing) {
-                if current {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.white.opacity(0.7))
-                        .padding(7)
-                }
-            }
-            .contentShape(shape)
+            NotchSectionTileFace(module: module, title: title, shortcut: shortcut,
+                                 style: look.style, showsLabels: showsLabels,
+                                 highlighted: service.highlightedSection == module, current: current,
+                                 lit: !look.liquidGlassIsland)
+                .frame(maxWidth: .infinity)
+                .frame(height: NotchLayout.sectionTileHeight)
         }
-        .buttonStyle(NotchButtonStyle(cornerRadius: 16, lifts: false))
-        .accessibilityLabel(module.title(l10n.language))
+        .modifier(NotchSectionTileButton(style: look.style))
+        .accessibilityLabel(title)
         .accessibilityAddTraits(current ? .isSelected : [])
         .accessibilityIdentifier("notch.module.\(module.rawValue)")
         // A stepped-away row sits under the header, clipped; it keeps no
         // tooltip there.
-        .help(visible ? module.title(l10n.language) + "  ⌥⌘" + module.shortcutKey.uppercased() : "")
-    }
-
-    private func tint(for module: NotchModule) -> Color {
-        switch module {
-        case .music: return .pink
-        case .calendar: return .red
-        case .timer: return .orange
-        default: return .white.opacity(0.85)
-        }
+        .help(visible ? title + "  " + shortcut : "")
     }
 }
 
@@ -208,7 +176,7 @@ struct NotchSectionSearch: View {
         }
         .padding(.trailing, expanded ? 8 : 0)
         .frame(height: 28)
-        .background(.white.opacity(expanded ? 0.07 : 0), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .notchSurface(expanded ? 0.07 : 0, in: RoundedRectangle(cornerRadius: 9, style: .continuous), compact: true)
         .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         .clipped()
         .onHover { hovering in

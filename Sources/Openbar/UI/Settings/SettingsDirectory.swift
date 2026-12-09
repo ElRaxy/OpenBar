@@ -383,7 +383,11 @@ enum SettingsDirectory {
                                                  PhoneApprovalStrings.title, "Telegram", "BotFather", "phone",
                                                  "Discord", "webhook",
                                                  FeatureStrings.notchLockScreen(language).title,
-                                                 FeatureStrings.notchLockScreen(language).sounds]
+                                                 FeatureStrings.notchLockScreen(language).sounds,
+                                                 FeatureStrings.notchIslandStyle(language).islandStyle,
+                                                 FeatureStrings.notchIslandStyle(language).classic,
+                                                 FeatureStrings.notchIslandStyle(language).glass,
+                                                 FeatureStrings.notchIslandStyle(language).showSectionLabels]
                                           // The fit card only appears with a camera housing to fit.
                                           + (NotchSupport.hasNotchedDisplay ? [FeatureStrings.notch(language).cameraFit] : [])
                                           + (NotchSupport.hasDisplayWithoutNotch

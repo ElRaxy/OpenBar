@@ -115,7 +115,7 @@ export async function checkIslandContextMenu({ send, evaluate, base }) {
   assert.equal(await surfaceColour(), "rgb(0, 0, 0)", "The expanded island has the same black as the compact island");
   assert.equal((await state()).sections, true);
   assert.equal(
-    await evaluate(`[...document.querySelectorAll('.n-tile-title')].some(e=>e.textContent==='Camera')`),
+    await evaluate(`[...document.querySelectorAll('.n-tile')].some(e=>e.getAttribute('aria-label')==='Camera')`),
     false,
   );
   await open();
@@ -124,7 +124,7 @@ export async function checkIslandContextMenu({ send, evaluate, base }) {
   await key("Escape");
   assert.equal((await state()).sections, true, "Escape dismisses menu before the gallery");
   await evaluate(
-    `[...document.querySelectorAll('.n-tile')].find(e=>e.querySelector('.n-tile-title').textContent==='Now Playing').click()`,
+    `[...document.querySelectorAll('.n-tile')].find(e=>e.getAttribute('aria-label')==='Now Playing').click()`,
   );
   await settle();
   assert.equal((await state()).selected, "music");

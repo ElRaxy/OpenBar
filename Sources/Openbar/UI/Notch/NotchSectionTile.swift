@@ -1,0 +1,171 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Vorssaint
+
+import SwiftUI
+
+/// One destination of the section gallery, in either island style, with or
+/// without its name and shortcut. The island and the style previews in
+/// Settings draw the same face (windows/src/island/views/SectionTileFace.tsx).
+///
+/// Everything a tile shows stays inside the shape that is seen: Glass draws
+/// its pane a little inside the cell, keeps six points above the icon and
+/// below the shortcut, and lets a long name take two lines or shrink before
+/// it would reach the rounded edge.
+struct NotchSectionTileFace: View {
+    let module: NotchModule
+    let title: String
+    let shortcut: String
+    let style: NotchIslandStyle
+    let showsLabels: Bool
+    var highlighted = false
+    var current = false
+    /// Whether the pane wears the lit rim and shadow. Off while macOS 26's
+    /// Liquid Glass draws the island: the tile keeps the Glass shape and
+    /// icons, on the same quiet plate as every card there.
+    var lit = true
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        switch style {
+        case .classic: classic
+        case .glass: glass
+        }
+    }
+
+    // MARK: Classic, the island's original flat card
+
+    private var classic: some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        return Group {
+            if showsLabels {
+                VStack(spacing: 6) {
+                    icon(size: 22).frame(width: 25, height: 25)
+                    titleText.frame(height: 27)
+                    shortcutText
+                }
+            } else {
+                icon(size: 28).frame(width: 32, height: 32)
+            }
+        }
+        .padding(.horizontal, 6)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.white.opacity(highlighted ? 0.12 : 0.045), in: shape)
+        .overlay {
+            shape.strokeBorder(.white.opacity(highlighted ? 0.55 : contrast == .increased ? 0.4 : 0.04), lineWidth: 1)
+        }
+        .overlay(alignment: .topTrailing) { check.padding(7) }
+        .contentShape(shape)
+    }
+
+    // MARK: Glass, the lit pane shared with Windows and Linux
+
+    private var glassShape: NotchTileShape {
+        showsLabels ? NotchTileShape(roundness: nil, radius: NotchGlass.labeledTileRadius) : NotchTileShape()
+    }
+
+    private var glass: some View {
+        let shape = glassShape
+        return Group {
+            if showsLabels {
+                VStack(spacing: 0) {
+                    // Tall glyphs, such as the clipboard's, reach well past
+                    // their line; at 20 pt they still clear the top by six.
+                    icon(size: 20).frame(width: 28, height: 26)
+                    titleText.frame(height: 27).padding(.top, 3)
+                    shortcutText.padding(.top, 1)
+                }
+            } else {
+                icon(size: 28).frame(width: 32, height: 32)
+            }
+        }
+        // Six points clear of the pane's edge on every side.
+        .padding(6)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            ZStack {
+                if lit {
+                    NotchGlassShadow(shape: shape)
+                    shape.fill(.white.opacity(NotchCardTone.fill))
+                } else {
+                    // NotchControlSurface's plate on a Liquid Glass island.
+                    shape.fill(.white.opacity(0.045))
+                    shape.strokeBorder(.white.opacity(0.065), lineWidth: 0.5)
+                }
+                if highlighted {
+                    shape.strokeBorder(.white.opacity(contrast == .increased ? NotchGlass.focusStroke : NotchGlass.highlightStroke),
+                                       lineWidth: contrast == .increased ? 1.5 : 1)
+                }
+                if lit { NotchGlassRim(shape: shape) }
+            }
+        }
+        // Inside the corner's curve, not on it.
+        .overlay(alignment: .topTrailing) { check.padding(showsLabels ? 8 : 10) }
+        // Names take the cell's full height, so the icon keeps its distance
+        // from the top edge; the tiles still read apart across the gaps.
+        .padding(showsLabels ? NotchGlass.labeledTileInset : NotchGlass.tileInset)
+        .contentShape(Rectangle())
+    }
+
+    // MARK: Parts
+
+    private func icon(size: CGFloat) -> some View {
+        SymbolImage(module.symbol)
+            .font(.system(size: size, weight: .medium))
+            .foregroundStyle(style == .glass ? NotchGlass.light : Self.tint(for: module))
+            .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private var titleText: some View {
+        if showsLabels {
+            Text(title)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(style == .glass ? NotchGlass.light : .white)
+                .lineLimit(2)
+                // Classic keeps its own measure; a Glass pane has less room.
+                .minimumScaleFactor(style == .glass ? 0.75 : 0.85)
+                .allowsTightening(true)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    private var shortcutText: some View {
+        Text(shortcut)
+            .font(.system(size: 10, weight: .medium, design: .rounded))
+            .foregroundStyle(.white.opacity(0.6))
+            .lineLimit(1)
+    }
+
+    @ViewBuilder private var check: some View {
+        if current {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 10))
+                .foregroundStyle(.white.opacity(0.7))
+                .accessibilityHidden(true)
+        }
+    }
+
+    /// Classic keeps a few sections in their own colours; Glass draws every
+    /// icon in the rim's light.
+    static func tint(for module: NotchModule) -> Color {
+        switch module {
+        case .music: return .pink
+        case .calendar: return .red
+        case .timer: return .orange
+        default: return .white.opacity(0.85)
+        }
+    }
+}
+
+/// Classic tiles keep the island's wash under the pointer; Glass tiles give
+/// and settle instead.
+struct NotchSectionTileButton: ViewModifier {
+    let style: NotchIslandStyle
+
+    func body(content: Content) -> some View {
+        switch style {
+        case .classic: content.buttonStyle(NotchButtonStyle(cornerRadius: 16, lifts: false))
+        case .glass: content.buttonStyle(NotchGlassTileButtonStyle())
+        }
+    }
+}

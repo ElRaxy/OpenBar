@@ -1146,7 +1146,7 @@ private struct NotchAgentResetsCard: View {
             .foregroundStyle(prominent ? AnyShapeStyle(tint) : AnyShapeStyle(.white.opacity(0.85)))
             .padding(.horizontal, 9)
             .frame(height: 20)
-            .background(prominent ? tint.opacity(0.2) : .white.opacity(0.1), in: Capsule(style: .continuous))
+            .notchSurface(prominent ? tint.opacity(0.2) : .white.opacity(0.1), in: Capsule(style: .continuous), compact: true)
             .contentShape(Capsule(style: .continuous))
         }
         .buttonStyle(NotchButtonStyle(cornerRadius: 10))

@@ -19,6 +19,7 @@ import { S } from "../sessions/strings";
 import { useVoice } from "../sessions/voice";
 import { bridge, inTauri, type SessionsPanelFrame } from "../shared/bridge";
 import { loadPrefs, onPrefs, type Prefs } from "../shared/prefs";
+import { useIslandStyle } from "../island/islandStyle";
 
 /** The page inside, as the island lays out a page with a top row. */
 export const PANEL_INSET = 18;
@@ -143,6 +144,7 @@ function useWindowSize() {
 }
 
 export function Panel() {
+  useIslandStyle();
   useLocale();
   const room = useWindowSize();
   const frame = usePanelFrame((s) => s.frame);

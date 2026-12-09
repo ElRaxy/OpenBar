@@ -100,7 +100,7 @@ private struct NotchDownloadsSetupView: View {
             .font(.system(size: 26, weight: .light))
             .foregroundStyle(.white.opacity(0.65))
             .frame(width: 56, height: 56)
-            .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .notchSurface(0.05, in: RoundedRectangle(cornerRadius: 18, style: .continuous), drop: false)
             .accessibilityHidden(true)
     }
 
@@ -136,7 +136,7 @@ private struct NotchDownloadsSetupView: View {
                 .font(.system(size: 12, weight: .semibold))
                 .padding(.horizontal, 14)
                 .frame(height: 28)
-                .background(.white.opacity(0.14), in: Capsule())
+                .notchSurface(0.14, in: Capsule(), compact: true)
                 .contentShape(Capsule())
         }
         .buttonStyle(NotchButtonStyle(cornerRadius: 14))
