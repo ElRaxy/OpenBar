@@ -8,7 +8,7 @@
 import { useLocale, t } from "../../i18n";
 
 import { Pin, PinOff, Settings, LayoutGrid, Undo2, type LucideIcon } from "lucide-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion, type Transition } from "motion/react";
 import { useEffect, useRef } from "react";
 
 import { bridge } from "../../shared/bridge";
@@ -21,15 +21,14 @@ import { modulesOf, useIsland } from "../store";
 import { setCircles, setCircleScale, windowIsCut } from "../surface/hits";
 
 const DIAMETER = QUICK_LAYOUT.diameter;
-/** Spring(0.38, 0.12) → stiffness (2π/0.38)², damping 2·0.88·(2π/0.38). */
-const REVEAL = { type: "spring", stiffness: 273.4, damping: 29.1, mass: 1 } as const;
+// Match the easing used when section tiles return to their resting size.
+const REVEAL: Transition = { type: "tween", duration: 0.32, ease: [0.22, 0.74, 0.28, 1] };
 
 /** The circles grow in; where the window is cut to what is drawn they do not fade as well. */
 function reveal(delay: number) {
-  const transition = windowIsCut
-    ? { scale: { ...REVEAL, delay }, opacity: { duration: 0, delay } }
-    : { ...REVEAL, delay };
-  return { scale: 1, opacity: 1, transition };
+  const scale = { ...REVEAL, delay };
+  const transition = windowIsCut ? { "--n-quick-bubble-scale": scale, opacity: { duration: 0, delay } } : scale;
+  return { "--n-quick-bubble-scale": 1, opacity: 1, transition };
 }
 
 export function QuickAccess(props: {
@@ -165,18 +164,15 @@ function Bubble({ placed, visible, delay }: { placed: Placed; visible: boolean; 
   const Icon = icon;
   const label = placed.button.label || title;
   const id = placed.button.id;
+  const hidden = { "--n-quick-bubble-scale": reducedMotion ? 1 : 0.4, opacity: 0 };
+  const hide = { ...hidden, transition: { duration: 0.16, ease: "easeIn" as const } };
 
   // The window is cut to what is drawn, so the circle is only cut out at the size it has now.
   useEffect(() => () => setCircleScale(id, 0), [id]);
 
   return (
     <motion.div
-      layout="position"
-      onUpdate={(latest) => {
-        const scale = Number(latest.scale);
-        setCircleScale(id, Number(latest.opacity) > 0.01 && scale > 0 ? scale : 0);
-      }}
-      exit={{ scale: 0.4, opacity: 0, transition: { duration: 0.16 } }}
+      layout={reducedMotion ? false : "position"}
       style={{
         position: "absolute",
         left: placed.cx - DIAMETER / 2,
@@ -184,29 +180,38 @@ function Bubble({ placed, visible, delay }: { placed: Placed; visible: boolean; 
         width: DIAMETER,
         height: DIAMETER,
       }}
-      initial={{ scale: 0.4, opacity: 0 }}
-      animate={visible ? reveal(delay) : { scale: 0.4, opacity: 0, transition: { duration: 0.16, ease: "easeIn" } }}
     >
-      <motion.button
-        type="button"
-        className={`n-bubble${isSelected ? " is-selected" : ""}`}
-        aria-label={label}
-        title={label}
-        style={{ left: 0, top: 0, pointerEvents: visible ? "auto" : "none" }}
-        initial={false}
-        animate={{ opacity: 1, backgroundColor: "#000000" }}
-        transition={reducedMotion ? { duration: 0 } : { type: "spring", stiffness: 385.53, damping: 29.45 }}
-        // Keep the glyph fixed on the pixel grid; animate only the wash and opacity.
-        whileHover={{ backgroundColor: "#171717" }}
-        whileTap={{
-          opacity: 0.8,
-          transition: reducedMotion ? { duration: 0 } : { type: "spring", stiffness: 503.55, damping: 31.42 },
+      <motion.div
+        className="n-quick-bubble"
+        onUpdate={(latest) => {
+          const scale = Number(latest["--n-quick-bubble-scale"]);
+          setCircleScale(id, Number(latest.opacity) > 0.01 && scale > 0 ? scale : 0);
         }}
-        onClick={run}
-        tabIndex={visible ? 0 : -1}
+        initial={hidden}
+        animate={visible ? reveal(delay) : hide}
+        exit={hide}
       >
-        <Icon size={19} strokeWidth={1.75} />
-      </motion.button>
+        <motion.button
+          type="button"
+          className={`n-bubble${isSelected ? " is-selected" : ""}`}
+          aria-label={label}
+          title={label}
+          style={{ left: 0, top: 0, pointerEvents: visible ? "auto" : "none" }}
+          initial={false}
+          animate={{ opacity: 1, backgroundColor: "#000000" }}
+          transition={reducedMotion ? { duration: 0 } : { type: "spring", stiffness: 385.53, damping: 29.45 }}
+          // Keep the glyph fixed on the pixel grid; animate only the wash and opacity.
+          whileHover={{ backgroundColor: "#171717" }}
+          whileTap={{
+            opacity: 0.8,
+            transition: reducedMotion ? { duration: 0 } : { type: "spring", stiffness: 503.55, damping: 31.42 },
+          }}
+          onClick={run}
+          tabIndex={visible ? 0 : -1}
+        >
+          <Icon size={19} strokeWidth={1.75} />
+        </motion.button>
+      </motion.div>
     </motion.div>
   );
 }

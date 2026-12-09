@@ -6,7 +6,7 @@
 
 import { useLocale } from "../i18n";
 
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { bridge, inTauri } from "../shared/bridge";
 import { roomHeight } from "./room";
 import { constrainIslandPosition, insetUsableEdge, islandEdge, placeIsland, usableDisplayArea } from "./placement";
@@ -392,12 +392,11 @@ export function Island() {
   }
 
   // Bubbles slide out once the island has arrived at its open size.
-  const [bubbleDelay, setBubbleDelay] = useState(0);
   const closedSize = useRef<Size>(shown.size);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (shown.kind !== "expanded") closedSize.current = shown.size;
-    else setBubbleDelay(arrivalTime(closedSize.current, shown.size));
-  }, [shown.kind, shown.size.width, shown.size.height]);
+  });
+  const bubbleDelay = shown.kind === "expanded" ? arrivalTime(closedSize.current, shown.size) : 0;
 
   // Maximized windows start below the closed island (Settings › Behavior, Linux).
   const room = state.settings.shellMode === "taskbar" ? 0 : roomHeight(state.settings, geometry);
@@ -505,7 +504,7 @@ export function Island() {
         </ContentStage>
       </IslandSurface>
       <QuickAccess
-        geometry={geometry}
+        geometry={side ? outline : geometry}
         size={shown.size}
         visible={shown.kind === "expanded"}
         delay={bubbleDelay}
