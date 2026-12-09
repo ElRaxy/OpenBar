@@ -37,6 +37,9 @@ const IDES: &[(&str, &str)] = &[
     ("code - insiders", "vscode"),
     ("code-insiders", "vscode"),
     ("cursor", "cursor"),
+    // Cursor 3.33's program, with `cursor` only a link to it; /proc names
+    // the process by what the link points at.
+    ("grokbuild", "cursor"),
     ("antigravity", "antigravity"),
     ("antigravity ide", "antigravity"),
     ("windsurf", "windsurf"),
@@ -432,6 +435,14 @@ mod tests {
             l.host,
             Host::Vscode {
                 ide: "vscode".into(),
+                ide_pid: 102
+            }
+        );
+        let l = classify(&chain(&["claude", "zsh", "grokbuild", "systemd"]));
+        assert_eq!(
+            l.host,
+            Host::Vscode {
+                ide: "cursor".into(),
                 ide_pid: 102
             }
         );

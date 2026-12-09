@@ -4003,7 +4003,7 @@ pub fn name(provider: Provider, tool: &str) -> String {
             ("read_url_content", "WebFetch"),
             ("search_web", "WebSearch"),
             // Since app 2.39 / IDE 2.10 / agy 1.5.27 its file tools have
-            // these names (docs "Hooks").
+            // these names (antigravity.google/docs/hooks).
             ("read_file", "Read"),
             ("write_file", "Write"),
             ("edit_file", "Edit"),
@@ -12067,6 +12067,13 @@ mod tests {
                 .unwrap(),
         );
         assert_eq!(renamed["file_path"], json!("/w/src/main.rs"));
+        let kept = antigravity_input(
+            json!({ "Path": "/a/x.rs", "AbsolutePath": "/b/y.rs" })
+                .as_object()
+                .unwrap(),
+        );
+        assert_eq!(kept["file_path"], json!("/b/y.rs"));
+        assert_eq!(name(Provider::Grok, "edit_file"), "Edit_file");
         let late = decode(
             &envelope(
                 "antigravity",

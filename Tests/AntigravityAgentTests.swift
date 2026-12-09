@@ -71,6 +71,12 @@ enum AntigravityAgentTests {
                      && T.snapshot(tracker).sessions[0].currentTool?.summary == "b.ts",
                      "the renamed edit tool shows as Edit, by its file: \(T.snapshot(tracker).sessions[0].currentTool as Any)")
         send("PostToolUse", ["stepIdx": 7, "error": ""])
+        send("PreToolUse", ["stepIdx": 8, "toolCall": ["name": "read_file", "args": ["Path": "/w/rocket/README.md", "StartLine": 3]]])
+        suite.expect(T.snapshot(tracker).sessions[0].currentTool?.name == "Read"
+                     && T.snapshot(tracker).sessions[0].currentTool?.summary == "README.md", "the renamed read tool shows by its file")
+        send("PostToolUse", ["stepIdx": 8, "error": ""])
+        let both = AgentHookTools.antigravityInput(["Path": "/a/x.ts", "AbsolutePath": "/b/y.ts"])
+        suite.expect(both["file_path"] as? String == "/b/y.ts", "AbsolutePath wins over Path, as on Windows and Linux")
         suite.expect(AgentHookTools.name(.antigravity, "read_file") == "Read" && AgentHookTools.name(.antigravity, "write_file") == "Write",
                      "the renamed read and write tools keep Claude Code's names")
         send("PostToolUse", ["stepIdx": 9, "error": "", "toolCall": ["name": "manage_task", "args": [:] as [String: Any]]])
