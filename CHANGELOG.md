@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Notifications away from the computer, on Mac, Windows and Linux (#214). When you step away, a session that needs you reaches your phone instead of waiting. Set it up in Settings › Sessions; everything is off until you do. Telegram, through a bot you make in BotFather and link with a QR code, gets each request with the island's buttons (Allow, Deny, Always, a plan's modes, a question's options), keeps a live card per session that says what it's doing, takes replies and prompts for any session, and starts new ones with `/new`. Discord is told of requests and the ends of turns through a channel's webhook, and its post says how a request ended. Each channel picks its events (needs permission, asks a question, finishes, stops on an error, hits a plan limit) and can leave code out. Nothing goes out while you're at the computer, unless you ask for it; the island's quiet hours and muted folders apply. The bot's token and Discord's webhook address stay in the system's credential store. See [docs/away-notifications.md](docs/away-notifications.md) and [openbar.run/phone](https://openbar.run/phone).
+
 ### Changed
 
 - The Hooks page in Settings names OpenCode's card OpenCode 2 when the `opencode` command is OpenCode 2, on Mac, Windows and Linux (#424). Both use the same command, config folder and plugin, so nothing else changes.

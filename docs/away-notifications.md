@@ -1,0 +1,153 @@
+# Notifications away from the computer (#214)
+
+Step away and a session that needs you just waits until you come back. This
+feature sends it to your phone instead. Telegram gets everything: each request
+with the island's buttons, a live card per session, and the chance to write
+to a session or start a new one. Discord only tells you, and edits its post
+once a request ends.
+
+Everything here is off until you set it up, and Settings says what is sent and
+to whom before you start. It works the same on Mac, Windows and Linux. The
+step-by-step guide with pictures is at [openbar.run/phone](https://openbar.run/phone).
+
+## Where it lives
+
+Settings › Sessions › **Notifications away from the computer**. The section
+has three parts:
+
+- **When to send**, shared by every channel: after a few minutes without
+  keyboard or mouse input (five by default), or as soon as the screen locks.
+  **Send even while I'm at the computer** skips the wait.
+- **Telegram**, set up with a bot you make yourself.
+- **Other channels**: Discord.
+
+The island's quiet hours and muted folders apply to both channels. A muted
+or hidden folder sends nothing. In quiet hours Telegram and Discord messages
+arrive without a sound. A permission ask still rings when the island lets
+asks through quiet hours.
+
+Each channel picks what it hears of: **needs permission**, **asks a
+question**, **finishes a turn**, **stops on an error**, **hits a plan limit**.
+Telegram starts with all five. Discord starts with the first two.
+
+**Don't send code** is per channel. With it on, a message holds only the
+agent, the project, the session's name and the kind of request ("wants to run
+a command"). Allow and Deny still work.
+
+## Telegram
+
+### Setting it up
+
+1. **Open BotFather** in Settings opens `t.me/BotFather`. Send `/newbot`,
+   give the bot a name and a username that ends in `bot`.
+2. BotFather replies with a token. Paste it into Settings and press
+   **Connect**. Openbar checks it with Telegram and keeps it in the macOS
+   keychain, Windows Credential Manager or the Linux keyring (GNOME Keyring,
+   KWallet). It never goes into a settings file.
+3. Openbar shows a QR code and a link, `t.me/<your bot>?start=<code>`. Scan
+   it, or press **Open in Telegram**, then press **Start** in Telegram; there's
+   no code to type. Sending the bot the code works too (**Copy code** copies
+   it). The bot answers "Connected to <computer>".
+4. **Send a test message** puts a test request with Allow and Deny on the
+   phone. Its buttons answer nothing; they only show that taps come back.
+
+The code works for ten minutes and stops after five wrong tries; **Link a
+phone** makes a new one. Use one bot per computer: Telegram lets only one
+program read a bot's messages at a time.
+
+### What arrives
+
+- A request rings, with the agent, the project, the session's name and
+  what it wants: the command (up to about 3,500 characters, then "N more
+  characters. The full request is on the computer."), the files a change
+  touches with up to 40 diff lines, a question with its options, or the plan.
+  The buttons are the island's: Deny, Always where the island offers it
+  (Claude Code's rules; for Codex, the rest of the turn) and Allow; Keep
+  planning and Approve for a plan; the options, Send and Skip for a question.
+  Reply to a question's message to give your own answer.
+- A card per session, while you're away. One quiet message a turn, edited
+  at most every four seconds with what the island's row says: the phase
+  (Working, Running, Needs permission, Needs you, Done…), since when, what it
+  runs, its tasks and the last thing it said. **Write to this session** and,
+  while a Claude Code turn runs where the island can stop it, **Stop**. When
+  you come back to the computer the card says "Paused while you're at the
+  computer". When the turn ends, the card makes way for the message about the
+  end.
+- The end of a turn rings: finished (with the session's last reply),
+  stopped on an error, or stopped at a plan's limit. Reply to it to send the
+  next prompt.
+
+Once a request is answered its message ends with how and when ("Allowed from
+your phone · 21:37") and loses its buttons. Answered on the computer, it says
+so. If the request changed after its message went out, the old buttons don't
+answer the new one.
+
+### Writing to sessions
+
+- Reply to any message of a session, or tap **Write to this session**; the
+  next messages go there until you pick another.
+- A plain message with only one session that can take it goes there. With
+  several, the bot asks which and keeps your text until you tap one.
+- `/sessions` lists what runs, with Write and Stop.
+- `/new` starts a session: pick a folder you started sessions in before, then
+  the agent, then send the prompt. On the Mac it starts the way the island's
+  New session would in that folder, with its last account, model, effort and
+  background choice; on Windows and Linux with the agent's defaults.
+- `/help` says all this in the chat.
+
+A typed message goes into the session like one typed in the island. A reply
+can't reach a session that is waiting on a request (answer that first) or one
+in an app the island can't type into.
+
+## Discord
+
+Copy a channel's webhook address in Discord (channel settings › Integrations ›
+Webhooks › **Copy Webhook URL**). In Settings, under **Other channels**, press
+**Discord** beside **Add a channel**, paste it into **Webhook address** and
+press **Save**. Requests and the ends of turns are posted there. Once a
+request is answered, its post is edited to say how. It never pings anyone.
+
+Discord only tells you; answer on the computer or in Telegram. **Send a test
+message** posts a test message. **Remove** stops it at once and deletes what was kept
+for it.
+
+## Safety
+
+- Only the Telegram account that sent the code, in its private chat with the
+  bot, is listened to. Anyone else gets no answer, except "That code doesn't
+  match" when they send something shaped like a code while a code waits.
+- Every button carries a number for this run of Openbar. A tap on a message
+  from before a restart does nothing, and taps sent while nothing listened
+  (Openbar closed, Telegram switched off) are dropped when listening starts
+  again, so they never act later.
+- A phone answer goes the island's own way, marked as coming from the phone:
+  the session's page lists it under **From your phone**, and Claude Code's
+  transcript says "Denied from the phone, through Openbar." for a denial.
+- On the island, a command too long to show whole, or holding hidden
+  characters, can be allowed only after opening its full view. From the phone
+  it can be allowed from the preview the message showed. A command Openbar
+  couldn't read in full is never allowed from either.
+- Bot tokens and Discord's webhook address live in the system's credential
+  store. Settings exports leave the channels out.
+
+## Code
+
+| | Mac | Windows and Linux |
+| --- | --- | --- |
+| Settings | `UI/Settings/PhoneApprovalsSettings.swift`, `AwayChannelsSettings.swift` | `windows/src/settings/PhoneApprovals.tsx`, `AwayChannels.tsx` |
+| Events, gate, Telegram messages, cards | `Services/PhoneApprovals/PhoneApprovalsSupport.swift` | `windows/src-tauri/src/phone/messages.rs` |
+| Telegram bridge, commands, cards | `Services/PhoneApprovals/TelegramBridge.swift` | `windows/src-tauri/src/phone/bridge.rs` |
+| Discord | `Services/PhoneApprovals/AwayChannels.swift`, `AwayNotifier.swift` | `windows/src-tauri/src/phone/channels.rs`, `notifier.rs` |
+
+Both platforms check their messages, cards and channel payloads against the
+same cases, `windows/src-tauri/src/phone/phone_cases.json`.
+
+## Testing without the real services
+
+`OPENBAR_TELEGRAM_API` points the apps at a stand-in Bot API (for example
+`http://127.0.0.1:8793`). Development builds also read a stand-in bot's token
+from `OPENBAR_TELEGRAM_TEST_TOKEN`, and Discord's webhook address from
+`OPENBAR_PHONE_TEST_SECRETS` (JSON keyed by channel, such as
+`{"discord":{"url":"http://127.0.0.1:8793/discord"}}`), so a test copy never
+touches the keychain. The end-to-end runs used real Claude Code and Codex
+against local model stand-ins, never a real account.

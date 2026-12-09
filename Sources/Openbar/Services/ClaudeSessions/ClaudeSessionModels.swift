@@ -869,6 +869,8 @@ struct ClaudeSession: Equatable, Identifiable {
 
     var isMuted: Bool { quiet?.mode == .mute }
     var isHidden: Bool { quiet?.mode == .hide }
+    /// Requests answered from the phone, newest last (#214).
+    var phoneAnswers: [ClaudePhoneAnswer] = []
 
     /// Codex heard through its app-server, which the island answers and
     /// replies through; a Codex session heard through hooks is not (#236).

@@ -181,6 +181,31 @@ export interface SessionPrefs extends SessionSoundPrefs {
   recentHidden: string[];
   /** Everything that ended before this (epoch seconds) is cleared from Recent. */
   recentClearedAt: number;
+  /** Notifications away from the computer (#214; phone/ in Rust). For every
+   * channel: the minutes without input before anything goes out, or always;
+   * the island's quiet hours and muted folders apply. Telegram: on once a
+   * bot is linked, messages without code, the events it hears of, and a
+   * live card per session. */
+  phoneEnabled: boolean;
+  phoneAwayMinutes: number;
+  phoneSendAlways: boolean;
+  phoneHideCode: boolean;
+  phoneEvents: AwayEvent[];
+  phoneFeed: boolean;
+  /** The other channels (Discord), one of each kind; their webhook
+   * addresses are in the system's credential store, never here. */
+  awayChannels: AwayChannel[];
+}
+
+export const AWAY_EVENTS = ["permission", "question", "finished", "error", "limit"] as const;
+export type AwayEvent = (typeof AWAY_EVENTS)[number];
+export const AWAY_KINDS = ["discord"] as const;
+export type AwayKind = (typeof AWAY_KINDS)[number];
+export interface AwayChannel {
+  kind: AwayKind;
+  enabled: boolean;
+  events: AwayEvent[];
+  hideCode: boolean;
 }
 
 export const SESSIONS_PLACEMENTS = ["island", "tray", "both"] as const;
@@ -291,6 +316,13 @@ export const DEFAULT_SESSION_PREFS: SessionPrefs = {
   recentDays: 14,
   recentHidden: [],
   recentClearedAt: 0,
+  phoneEnabled: false,
+  phoneAwayMinutes: 5,
+  phoneSendAlways: false,
+  phoneHideCode: false,
+  phoneEvents: [...AWAY_EVENTS],
+  phoneFeed: true,
+  awayChannels: [],
 };
 
 /** The days Recent can show, as Settings offers them. */
@@ -601,7 +633,33 @@ function sessionPrefs(stored: unknown): SessionPrefs {
   if (!Number.isFinite(sessions.recentClearedAt) || sessions.recentClearedAt < 0) sessions.recentClearedAt = 0;
   sessions.quietFolders = quietFolders(sessions.quietFolders);
   sessions.quietDays = [...new Set(sessions.quietDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort();
+  sessions.phoneEvents = awayEvents(sessions.phoneEvents) ?? [...AWAY_EVENTS];
+  sessions.awayChannels = awayChannels(sessions.awayChannels);
   return sessions;
+}
+
+/** Known events, each once, in their order; null for anything but a list. */
+export function awayEvents(value: unknown): AwayEvent[] | null {
+  if (!Array.isArray(value)) return null;
+  return AWAY_EVENTS.filter((e) => value.includes(e));
+}
+
+/** Channels of a known kind, one of each, in the order they were added. */
+export function awayChannels(value: unknown): AwayChannel[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const channels: AwayChannel[] = [];
+  for (const entry of value) {
+    if (!isObject(entry) || !AWAY_KINDS.includes(entry.kind as AwayKind) || seen.has(entry.kind as string)) continue;
+    seen.add(entry.kind as string);
+    channels.push({
+      kind: entry.kind as AwayKind,
+      enabled: entry.enabled !== false,
+      events: awayEvents(entry.events) ?? ["permission", "question"],
+      hideCode: entry.hideCode === true,
+    });
+  }
+  return channels;
 }
 
 /** Folders with a path and a known mode, each once. */

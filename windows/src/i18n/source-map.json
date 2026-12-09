@@ -8804,5 +8804,425 @@
     "key": "windows.settings.sessions.quietFocusCaption",
     "english": "Uses the same detection as reminders. Where the system does not tell, only the schedule counts.",
     "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneTitle",
+    "english": "Notifications away from the computer",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneCaption",
+    "english": "When you step away, sessions that need you reach your phone in Telegram or Discord. In Telegram you can also answer: allow, deny, reply or start a session. Everything here is off until you set it up.",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phonePrivacy",
+    "english": "These messages leave your computer. Each one holds the agent, the project and the request (the command, file names and a short diff, a question, a plan) and goes through the servers of the channel you pick: Telegram or Discord. With Don't send code on, it holds only the agent, the project and the kind of request.",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneStep1",
+    "english": "In Telegram, open BotFather and send /newbot.",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneStep2",
+    "english": "Give the bot a name. BotFather replies with a token.",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneStep3",
+    "english": "Paste the token here and press Connect. Openbar keeps it in the system's credential store.",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneOpenBotFather",
+    "english": "Open BotFather",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneToken",
+    "english": "Bot token",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneUseToken",
+    "english": "Connect",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneCodeIntro",
+    "english": "Send this code to @%@ in Telegram, or scan it with your phone to open the chat with the code filled in.",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneCodeExpires",
+    "english": "The code works for 10 minutes.",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneOpenInTelegram",
+    "english": "Open in Telegram",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneCopyCode",
+    "english": "Copy code",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneLinkPhone",
+    "english": "Link a phone",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneForgetBot",
+    "english": "Forget bot",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneBotReady",
+    "english": "Bot @%@ is ready to link.",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneLinked",
+    "english": "Linked to %1$@ through @%2$@.",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneSendTest",
+    "english": "Send a test message",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneUnlink",
+    "english": "Unlink",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneUnlinkTitle",
+    "english": "Unlink your phone?",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneUnlinkMessage",
+    "english": "Openbar stops sending and reading messages right away and removes the bot's token from the system's credential store. The bot stays in Telegram; delete it in BotFather if you no longer need it.",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneEnable",
+    "english": "Send requests to my phone",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneAwayAfter",
+    "english": "Send after",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneMinutes",
+    "english": "%@ min without input",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneAwayHint",
+    "english": "Messages also go out as soon as the screen locks.",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneSendAlways",
+    "english": "Send even while I'm at the computer",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneQuietHint",
+    "english": "The island's quiet hours and muted folders apply here too: nothing comes from a muted folder, and in quiet hours messages arrive without a sound.",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneHideCode",
+    "english": "Don't send code",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneHideCodeHint",
+    "english": "Messages carry only the agent, the project and the kind of request. Allow and Deny still work.",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneProblemInvalidToken",
+    "english": "That isn't a working bot token. Copy the whole token BotFather sent.",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneProblemCredentialFailed",
+    "english": "Openbar couldn't save the token in the system's credential store.",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneProblemOffline",
+    "english": "Can't reach Telegram right now. Openbar keeps trying.",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneProblemConflict",
+    "english": "Something else is reading this bot's messages: a webhook, or Openbar on another computer. Use a separate bot for each computer.",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneProblemRevoked",
+    "english": "Telegram no longer accepts this bot's token. Unlink and set the bot up again.",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneProblemCodeExpired",
+    "english": "The code expired. Make a new one.",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneProblemTooManyTries",
+    "english": "Too many wrong codes were sent to the bot. Make a new one.",
+    "source": null
+  },
+  {
+    "file": "src/sessions/PhoneAnswers.tsx",
+    "key": "windows.sessions.phoneTitle",
+    "english": "From your phone",
+    "source": null
+  },
+  {
+    "file": "src/sessions/PhoneAnswers.tsx",
+    "key": "windows.sessions.phoneAllowed",
+    "english": "Allowed",
+    "source": null
+  },
+  {
+    "file": "src/sessions/PhoneAnswers.tsx",
+    "key": "windows.sessions.phoneAlways",
+    "english": "Always allowed",
+    "source": null
+  },
+  {
+    "file": "src/sessions/PhoneAnswers.tsx",
+    "key": "windows.sessions.phoneDenied",
+    "english": "Denied",
+    "source": null
+  },
+  {
+    "file": "src/sessions/PhoneAnswers.tsx",
+    "key": "windows.sessions.phonePlanApproved",
+    "english": "Plan approved",
+    "source": null
+  },
+  {
+    "file": "src/sessions/PhoneAnswers.tsx",
+    "key": "windows.sessions.phoneKeptPlanning",
+    "english": "Kept planning",
+    "source": null
+  },
+  {
+    "file": "src/sessions/PhoneAnswers.tsx",
+    "key": "windows.sessions.phoneAnswered",
+    "english": "Answered",
+    "source": null
+  },
+  {
+    "file": "src/sessions/PhoneAnswers.tsx",
+    "key": "windows.sessions.phoneSkipped",
+    "english": "Skipped",
+    "source": null
+  },
+  {
+    "file": "src/settings/awayShared.tsx",
+    "key": "windows.settings.sessions.phoneHowTo",
+    "english": "How to set it up",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneWhenTitle",
+    "english": "When to send",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneTelegramTitle",
+    "english": "Telegram",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneTelegramHint",
+    "english": "Your own bot sends you each request with the island's buttons and keeps a card per session. Reply to write to a session, or use /new to start one.",
+    "source": null
+  },
+  {
+    "file": "src/settings/awayShared.tsx",
+    "key": "windows.settings.sessions.phoneEventsTitle",
+    "english": "Tell me when a session",
+    "source": null
+  },
+  {
+    "file": "src/settings/awayShared.tsx",
+    "key": "windows.settings.sessions.phoneEventPermission",
+    "english": "Needs permission",
+    "source": null
+  },
+  {
+    "file": "src/settings/awayShared.tsx",
+    "key": "windows.settings.sessions.phoneEventQuestion",
+    "english": "Asks a question",
+    "source": null
+  },
+  {
+    "file": "src/settings/awayShared.tsx",
+    "key": "windows.settings.sessions.phoneEventFinished",
+    "english": "Finishes a turn",
+    "source": null
+  },
+  {
+    "file": "src/settings/awayShared.tsx",
+    "key": "windows.settings.sessions.phoneEventError",
+    "english": "Stops on an error",
+    "source": null
+  },
+  {
+    "file": "src/settings/awayShared.tsx",
+    "key": "windows.settings.sessions.phoneEventLimit",
+    "english": "Hits a plan limit",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneFeed",
+    "english": "Keep a card per session up to date with what it's doing",
+    "source": null
+  },
+  {
+    "file": "src/settings/AwayChannels.tsx",
+    "key": "windows.settings.sessions.awayChannelsTitle",
+    "english": "Other channels",
+    "source": null
+  },
+  {
+    "file": "src/settings/AwayChannels.tsx",
+    "key": "windows.settings.sessions.awayAdd",
+    "english": "Add a channel",
+    "source": null
+  },
+  {
+    "file": "src/settings/AwayChannels.tsx",
+    "key": "windows.settings.sessions.awaySave",
+    "english": "Save",
+    "source": null
+  },
+  {
+    "file": "src/settings/AwayChannels.tsx",
+    "key": "windows.settings.sessions.awayRemove",
+    "english": "Remove",
+    "source": null
+  },
+  {
+    "file": "src/settings/AwayChannels.tsx",
+    "key": "windows.settings.sessions.awayRemoveTitle",
+    "english": "Remove %@?",
+    "source": null
+  },
+  {
+    "file": "src/settings/AwayChannels.tsx",
+    "key": "windows.settings.sessions.awayRemoveMessage",
+    "english": "Openbar stops sending there right away and deletes what it kept for it in the system's credential store.",
+    "source": null
+  },
+  {
+    "file": "src/settings/AwayChannels.tsx",
+    "key": "windows.settings.sessions.awayWebhook",
+    "english": "Webhook address",
+    "source": null
+  },
+  {
+    "file": "src/settings/AwayChannels.tsx",
+    "key": "windows.settings.sessions.awayHintDiscord",
+    "english": "Posts to a Discord channel through its webhook, and edits the post once you answer. It only tells.",
+    "source": null
+  },
+  {
+    "file": "src/settings/AwayChannels.tsx",
+    "key": "windows.settings.sessions.awayIncompleteDiscord",
+    "english": "Paste the webhook address from the Discord channel's Integrations; it starts with https://.",
+    "source": null
+  },
+  {
+    "file": "src/settings/AwayChannels.tsx",
+    "key": "windows.settings.sessions.awayFailed",
+    "english": "The last message to %@ didn't go through. Check the address and that this computer is online.",
+    "source": null
+  },
+  {
+    "file": "src/settings/AwayChannels.tsx",
+    "key": "windows.settings.sessions.awayStoreFailed",
+    "english": "Openbar couldn't save the webhook address in the system's credential store.",
+    "source": null
+  },
+  {
+    "file": "src/settings/AwayChannels.tsx",
+    "key": "windows.settings.sessions.awayNoKeyring",
+    "english": "No keyring is running. Openbar keeps these keys in GNOME Keyring or KWallet.",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneProblemTokenUnreadable",
+    "english": "Openbar couldn't read the bot's token from the system's credential store. Unlink the bot, then paste its token again.",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneProblemBlocked",
+    "english": "Telegram won't deliver to your chat: the bot was stopped or blocked there. Open the bot's chat and press Start or Restart bot.",
+    "source": null
+  },
+  {
+    "file": "src/settings/AwayChannels.tsx",
+    "key": "windows.settings.sessions.awayPasteAddress",
+    "english": "Paste the address",
+    "source": null
   }
 ]

@@ -47,6 +47,7 @@ mod notification_history;
 mod notifications;
 mod ocr;
 mod onboarding;
+mod phone;
 mod power_saver;
 mod prefs;
 mod recorder;
@@ -424,6 +425,16 @@ pub fn run() {
             sessions::service::sessions_decide,
             sessions::service::sessions_batch_approvals,
             sessions::service::sessions_clear_batch_approvals,
+            phone::phone_status,
+            phone::phone_use_token,
+            phone::phone_start_link,
+            phone::phone_cancel_link,
+            phone::phone_unlink,
+            phone::phone_test,
+            phone::away_status,
+            phone::away_save,
+            phone::away_remove,
+            phone::away_test,
             sessions::service::sessions_inspect_command,
             sessions::service::sessions_close_inspection,
             sessions::service::sessions_show_sample,
@@ -665,6 +676,8 @@ pub fn run() {
             usage_stats::start(app.handle());
             let prefs = app.state::<prefs::Prefs>().get();
             prefs::apply(app.handle(), None, &prefs);
+            // Requests reach the phone while the person is away (#214).
+            phone::start(app.handle().clone());
             tray::create(app.handle())?;
             onboarding::start(app.handle());
             updater::restore_windows(app.handle());

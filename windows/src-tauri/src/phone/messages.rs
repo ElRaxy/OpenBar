@@ -1,0 +1,1943 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 MF DEV, Adrian and the Openbar contributors
+
+//! Phone approvals through a Telegram bot (#214): what needs no network and
+//! no window. The settings, when a message may go out, what it says and
+//! which buttons it carries, the linking code, and how a tap is read. The
+//! Mac follows the same cases in `PhoneApprovalsSupport.swift`; both are
+//! checked against `phone_cases.json`.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde_json::{Value, json};
+
+use super::answers::Verdict;
+use crate::sessions::file_diff::{Change, FileDiff, LineKind};
+use crate::sessions::models::{Permission, Provider, Question, Session, SessionPhase, Time};
+use crate::sessions::plan_modes::PlanMode;
+
+/// What a channel away from the computer can be told of (#214).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Event {
+    /// A request that needs a yes or no: a tool, a change, a plan.
+    Permission,
+    Question,
+    Finished,
+    Error,
+    /// Stopped at a plan's usage limit.
+    Limit,
+}
+
+impl Event {
+    pub const ALL: [Event; 5] = [
+        Event::Permission,
+        Event::Question,
+        Event::Finished,
+        Event::Error,
+        Event::Limit,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Event::Permission => "permission",
+            Event::Question => "question",
+            Event::Finished => "finished",
+            Event::Error => "error",
+            Event::Limit => "limit",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Event> {
+        Event::ALL.into_iter().find(|e| e.name() == name.trim())
+    }
+
+    /// Events written as `permission,question`, as the Mac keeps them;
+    /// unknown words are skipped.
+    pub fn parse(text: &str) -> BTreeSet<Event> {
+        text.split(',').filter_map(Event::from_name).collect()
+    }
+
+    /// Events as Windows' prefs keep them: a list of names.
+    pub fn from_list(value: Option<&Value>) -> Option<BTreeSet<Event>> {
+        let list = value?.as_array()?;
+        Some(
+            list.iter()
+                .filter_map(Value::as_str)
+                .filter_map(Event::from_name)
+                .collect(),
+        )
+    }
+
+    /// As the Mac writes them; the shared cases check both ways.
+    #[cfg(test)]
+    pub fn text(events: &BTreeSet<Event>) -> String {
+        events
+            .iter()
+            .map(|e| e.name())
+            .collect::<Vec<_>>()
+            .join(",")
+    }
+
+    /// The event a request is: a question, or anything else that waits for a yes.
+    pub fn of_ask(ask: &Permission) -> Event {
+        if ask.asks_questions() {
+            Event::Question
+        } else {
+            Event::Permission
+        }
+    }
+
+    /// The event a session's end is.
+    pub fn of_end(end: End) -> Event {
+        match end {
+            End::Finished => Event::Finished,
+            End::Error => Event::Error,
+            End::Limit => Event::Limit,
+        }
+    }
+
+    /// What a channel added in Settings starts with.
+    pub fn requests() -> BTreeSet<Event> {
+        [Event::Permission, Event::Question].into_iter().collect()
+    }
+}
+
+/// The island's quiet hours (`quiet.ts`, `SessionQuiet.Hours` on the Mac),
+/// read from the same prefs.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Hours {
+    pub on: bool,
+    /// Minutes after midnight; none for a time that doesn't read.
+    pub from: Option<u32>,
+    pub to: Option<u32>,
+    /// The days a period starts, 0 is Sunday.
+    pub days: BTreeSet<u32>,
+    /// A permission ask still sounds.
+    pub asks_through: bool,
+    /// Do Not Disturb counts as quiet hours too.
+    pub focus: bool,
+}
+
+impl Default for Hours {
+    fn default() -> Self {
+        Hours {
+            on: false,
+            from: Some(22 * 60),
+            to: Some(8 * 60),
+            days: (0..7).collect(),
+            asks_through: true,
+            focus: false,
+        }
+    }
+}
+
+/// Minutes after midnight of "HH:MM", or none for anything else.
+pub fn minutes_of(text: &str) -> Option<u32> {
+    let (hours, minutes) = text.trim().split_once(':')?;
+    if hours.is_empty() || hours.len() > 2 || minutes.len() != 2 {
+        return None;
+    }
+    if !hours
+        .bytes()
+        .chain(minutes.bytes())
+        .all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    let (hours, minutes): (u32, u32) = (hours.parse().ok()?, minutes.parse().ok()?);
+    (hours < 24 && minutes < 60).then_some(hours * 60 + minutes)
+}
+
+impl Hours {
+    pub fn from_prefs(value: &Value) -> Hours {
+        let d = Hours::default();
+        let at = |name: &str| value.pointer(&format!("/sessions/{name}"));
+        Hours {
+            on: at("quietHours").and_then(Value::as_bool).unwrap_or(d.on),
+            from: at("quietFrom")
+                .and_then(Value::as_str)
+                .map_or(d.from, minutes_of),
+            to: at("quietTo")
+                .and_then(Value::as_str)
+                .map_or(d.to, minutes_of),
+            days: at("quietDays")
+                .and_then(Value::as_array)
+                .map_or(d.days.clone(), |days| {
+                    days.iter()
+                        .filter_map(Value::as_u64)
+                        .filter(|day| *day <= 6)
+                        .map(|day| day as u32)
+                        .collect()
+                }),
+            asks_through: at("quietAsksThrough")
+                .and_then(Value::as_bool)
+                .unwrap_or(d.asks_through),
+            focus: at("quietFocus").and_then(Value::as_bool).unwrap_or(d.focus),
+        }
+    }
+
+    /// Inside the schedule: from–to on the chosen days, across midnight
+    /// when `to` is earlier. A day names the day the period starts.
+    /// `weekday` is 0 for Sunday, as the prefs keep it.
+    pub fn scheduled(&self, minute: u32, weekday: u32) -> bool {
+        let (Some(from), Some(to)) = (self.from, self.to) else {
+            return false;
+        };
+        if !self.on || from == to {
+            return false;
+        }
+        let yesterday = (weekday + 6) % 7;
+        if from < to {
+            return self.days.contains(&weekday) && minute >= from && minute < to;
+        }
+        (minute >= from && self.days.contains(&weekday))
+            || (minute < to && self.days.contains(&yesterday))
+    }
+
+    /// In force now: the schedule says so, or Do Not Disturb does where asked.
+    pub fn active(&self, minute: u32, weekday: u32, focus_on: Option<bool>) -> bool {
+        self.on && (self.scheduled(minute, weekday) || (self.focus && focus_on == Some(true)))
+    }
+
+    /// Whether something may make a sound now.
+    pub fn allows(
+        &self,
+        permission: bool,
+        minute: u32,
+        weekday: u32,
+        focus_on: Option<bool>,
+    ) -> bool {
+        !self.active(minute, weekday, focus_on) || (permission && self.asks_through)
+    }
+}
+
+/// How a message about a session goes out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Delivery {
+    /// The person muted or hid the session or its folder.
+    Skip,
+    Ring,
+    /// Quiet hours: it arrives without a sound.
+    Silent,
+}
+
+impl Delivery {
+    /// As the shared cases name it.
+    #[cfg(test)]
+    pub fn name(self) -> &'static str {
+        match self {
+            Delivery::Skip => "skip",
+            Delivery::Ring => "ring",
+            Delivery::Silent => "silent",
+        }
+    }
+}
+
+pub fn delivery(
+    session: &Session,
+    event: Event,
+    hours: &Hours,
+    minute: u32,
+    weekday: u32,
+    focus_on: Option<bool>,
+) -> Delivery {
+    if session.quiet.is_some() {
+        return Delivery::Skip;
+    }
+    if hours.allows(event == Event::Permission, minute, weekday, focus_on) {
+        Delivery::Ring
+    } else {
+        Delivery::Silent
+    }
+}
+
+/// How things stand as a look begins, read before it takes its lock: the
+/// system may take a while to say, and the sessions must not wait on it.
+#[derive(Clone, Copy, Debug)]
+pub struct Moment {
+    pub locked: bool,
+    pub idle: f64,
+    /// Minutes since midnight, local time.
+    pub minute: u32,
+    /// 0 for Sunday, as quiet hours count days.
+    pub weekday: u32,
+    /// Do Not Disturb, read only where quiet hours count it.
+    pub focus_on: Option<bool>,
+}
+
+impl Moment {
+    /// How a message about this session goes out now.
+    pub fn delivery(&self, session: &Session, event: Event, hours: &Hours) -> Delivery {
+        let focus = if hours.focus { self.focus_on } else { None };
+        delivery(session, event, hours, self.minute, self.weekday, focus)
+    }
+}
+
+/// What the person set for Telegram under `/sessions/phone*`, and for when
+/// anything goes out at all.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Settings {
+    pub enabled: bool,
+    /// Minutes without keyboard or mouse input before messages go out, on every channel.
+    pub away_minutes: u32,
+    /// Messages go out even while the person sits at the computer, on every channel.
+    pub send_always: bool,
+    /// Messages carry only the agent, the project and the kind of request.
+    pub hide_code: bool,
+    /// What Telegram is told of.
+    pub events: BTreeSet<Event>,
+    /// A card per session, kept up to date with what it does.
+    pub feed: bool,
+    /// The island's quiet hours, which every channel keeps.
+    pub hours: Hours,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            enabled: false,
+            away_minutes: 5,
+            send_always: false,
+            hide_code: false,
+            events: Event::ALL.into_iter().collect(),
+            feed: true,
+            hours: Hours::default(),
+        }
+    }
+}
+
+impl Settings {
+    pub fn from_prefs(value: &Value) -> Settings {
+        let d = Settings::default();
+        let flag = |name: &str, default: bool| {
+            value
+                .pointer(&format!("/sessions/{name}"))
+                .and_then(Value::as_bool)
+                .unwrap_or(default)
+        };
+        let number = |name: &str, default: u32| {
+            value
+                .pointer(&format!("/sessions/{name}"))
+                .and_then(Value::as_u64)
+                .map_or(default, |n| n.min(24 * 60 - 1) as u32)
+        };
+        Settings {
+            enabled: flag("phoneEnabled", d.enabled),
+            away_minutes: number("phoneAwayMinutes", d.away_minutes).max(1),
+            send_always: flag("phoneSendAlways", d.send_always),
+            hide_code: flag("phoneHideCode", d.hide_code),
+            events: Event::from_list(value.pointer("/sessions/phoneEvents")).unwrap_or(d.events),
+            feed: flag("phoneFeed", d.feed),
+            hours: Hours::from_prefs(value),
+        }
+    }
+}
+
+/// Away: the screen is locked, or nobody touched the keyboard or mouse for
+/// the minutes set; or the person asked for messages all the time.
+pub fn sends(settings: &Settings, locked: bool, idle: f64) -> bool {
+    settings.send_always || locked || idle >= f64::from(settings.away_minutes.max(1)) * 60.0
+}
+
+// MARK: Linking
+
+/// Letters and digits that can't be mistaken for one another.
+pub const CODE_ALPHABET: &str = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+pub const CODE_LENGTH: usize = 8;
+pub const CODE_VALID_FOR: f64 = 10.0 * 60.0;
+/// Wrong codes allowed before the code stops working.
+pub const CODE_TRIES: u32 = 5;
+
+/// Random bytes from the system, for codes, button runs and notices' ids.
+pub(super) fn random_bytes(count: usize) -> Vec<u8> {
+    let mut bytes = vec![0u8; count];
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::Security::Cryptography::{
+            BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom,
+        };
+        let _ = BCryptGenRandom(None, &mut bytes, BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+    }
+    #[cfg(not(windows))]
+    {
+        use std::io::Read;
+        if let Ok(mut file) = std::fs::File::open("/dev/urandom") {
+            let _ = file.read_exact(&mut bytes);
+        }
+    }
+    bytes
+}
+
+fn random_text(alphabet: &str, length: usize) -> String {
+    let letters: Vec<char> = alphabet.chars().collect();
+    // Bytes over the largest multiple of the alphabet are drawn again, so
+    // every letter is as likely.
+    let limit = 256 - 256 % letters.len();
+    let mut out = String::new();
+    while out.chars().count() < length {
+        for byte in random_bytes(length * 2) {
+            if (byte as usize) < limit && out.chars().count() < length {
+                out.push(letters[byte as usize % letters.len()]);
+            }
+        }
+    }
+    out
+}
+
+pub fn make_code() -> String {
+    random_text(CODE_ALPHABET, CODE_LENGTH)
+}
+
+/// The code a message carries, in capitals without spaces or dashes:
+/// sent as is, or by the `t.me/<bot>?start=<code>` link as `/start <code>`.
+pub fn code_in(text: &str) -> Option<String> {
+    let mut body = text.trim().to_owned();
+    if body.to_lowercase().starts_with("/start") {
+        body = body["/start".len()..].to_owned();
+        if body.starts_with('@') {
+            body = body
+                .split_once(char::is_whitespace)
+                .map(|(_, rest)| rest.to_owned())
+                .unwrap_or_default();
+        }
+    }
+    let code: String = body
+        .to_uppercase()
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '-')
+        .collect();
+    (code.chars().count() == CODE_LENGTH && code.chars().all(|c| CODE_ALPHABET.contains(c)))
+        .then_some(code)
+}
+
+/// The link that opens the bot in Telegram with the code filled in.
+pub fn link(bot: &str, code: &str) -> String {
+    format!("https://t.me/{bot}?start={code}")
+}
+
+/// A button's data (at most 64 bytes): which run of Openbar made it and its
+/// number in that run, so a tap on a message an earlier run sent can never
+/// answer a request of this one.
+pub fn new_run() -> String {
+    random_text("abcdefghijkmnopqrstuvwxyz23456789", 6)
+}
+
+pub fn callback_data(run: &str, number: u64) -> String {
+    format!("{run}:{number}")
+}
+
+pub fn parse_callback(data: &str) -> Option<(String, u64)> {
+    let parts: Vec<&str> = data.split(':').collect();
+    if parts.len() != 2 || parts[0].is_empty() {
+        return None;
+    }
+    let number = parts[1].parse::<u64>().ok()?;
+    Some((parts[0].to_owned(), number))
+}
+
+// MARK: Messages
+
+/// What a button does.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Action {
+    Allow,
+    /// Claude Code's rules for next time; for Codex, every request of the turn.
+    Always,
+    Deny,
+    /// A plan approved into this mode, or plainly when it offers none.
+    ApprovePlan(Option<PlanMode>),
+    KeepPlanning,
+    /// Picks (or for several, toggles) one option of one question.
+    Pick(usize, usize),
+    /// Sends the options picked so far.
+    Send,
+    Skip,
+    /// The next message goes to the card's session.
+    Write,
+    /// Stops the card's session's turn, as the island's Stop does.
+    Stop,
+    /// Sends a typed message that waited for its session to be picked.
+    Deliver(u64),
+    /// New session: the folder picked from the list the message offered.
+    NewIn(usize),
+    /// New session: the agent.
+    NewWith(Provider),
+    /// The test message's buttons, which answer nothing.
+    Test(bool),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Button {
+    pub title: String,
+    pub action: Action,
+}
+
+/// A message to the phone: HTML text Telegram renders, and rows of buttons.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Message {
+    pub text: String,
+    pub buttons: Vec<Vec<Button>>,
+}
+
+/// How a request ended, told at the foot of its message.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Outcome {
+    Allowed,
+    Always,
+    Denied,
+    PlanApproved(Option<String>),
+    KeptPlanning,
+    Answered(Vec<String>),
+    Skipped,
+    AnsweredElsewhere,
+    Gone,
+    Changed,
+    Failed,
+}
+
+impl Outcome {
+    /// How a request answered from the phone, through any channel, ended.
+    pub fn of_verdict(verdict: Verdict) -> Outcome {
+        match verdict {
+            Verdict::Allowed => Outcome::Allowed,
+            Verdict::Always => Outcome::Always,
+            Verdict::Denied => Outcome::Denied,
+            Verdict::PlanApproved => Outcome::PlanApproved(None),
+            Verdict::KeptPlanning => Outcome::KeptPlanning,
+            Verdict::Answered => Outcome::Answered(Vec::new()),
+            Verdict::Skipped => Outcome::Skipped,
+        }
+    }
+
+    /// A request that is no longer waiting: answered from the phone through
+    /// another channel, on the computer, or gone with its session.
+    pub fn ended(request: &str, session: Option<&Session>) -> Outcome {
+        let Some(session) = session else {
+            return Outcome::Gone;
+        };
+        session
+            .phone_answers
+            .iter()
+            .rev()
+            .find(|a| a.id == request)
+            .map_or(Outcome::AnsweredElsewhere, |a| {
+                Outcome::of_verdict(a.verdict)
+            })
+    }
+}
+
+/// Telegram takes 4096 characters; the rest is room for the outcome line.
+pub const LIMIT: usize = 3600;
+/// The most diff lines a message shows.
+pub const DIFF_LINES: usize = 40;
+/// The most of a plan, or of a session's last words, a message shows.
+pub const PROSE_LIMIT: usize = 1500;
+pub const PLAN_TOOL: &str = "ExitPlanMode";
+
+/// Only &, < and > mean anything in Telegram's HTML.
+pub fn escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+fn utf16_len(text: &str) -> usize {
+    text.encode_utf16().count()
+}
+
+/// The text cut to whole characters within a count of UTF-16 units, the
+/// length Telegram measures, and how many characters were left out.
+pub fn clip(text: &str, limit: usize) -> (String, usize) {
+    if utf16_len(text) <= limit {
+        return (text.to_owned(), 0);
+    }
+    let mut used = 0;
+    let mut end = 0;
+    for (index, c) in text.char_indices() {
+        let size = c.len_utf16();
+        if used + size > limit {
+            break;
+        }
+        used += size;
+        end = index + c.len_utf8();
+    }
+    let shown = &text[..end];
+    (
+        shown.to_owned(),
+        text.chars().count() - shown.chars().count(),
+    )
+}
+
+/// The agent's name as the island says it.
+pub fn agent_name(provider: Provider) -> &'static str {
+    crate::hooks::page::display_name(provider)
+}
+
+pub fn header(session: &Session, name: &str) -> String {
+    let mut line = format!(
+        "<b>{}</b> · {}",
+        escape(agent_name(session.provider)),
+        escape(&session.project)
+    );
+    let name = name.trim();
+    if !name.is_empty() && name != session.project {
+        line.push_str(&format!("\n<i>{}</i>", escape(name)));
+    }
+    line
+}
+
+pub fn is_plan(ask: &Permission) -> bool {
+    ask.tool == PLAN_TOOL
+}
+
+/// What the request is, in a line that holds no code.
+pub fn kind(ask: &Permission) -> String {
+    if !ask.questions.is_empty() {
+        return if ask.questions.len() == 1 {
+            "Asks you a question.".into()
+        } else {
+            format!("Asks you {} questions.", ask.questions.len())
+        };
+    }
+    if is_plan(ask) {
+        return "Has a plan for you to review.".into();
+    }
+    if !ask.diffs.is_empty() {
+        return if ask.diffs.len() == 1 {
+            "Wants to change a file.".into()
+        } else {
+            format!("Wants to change {} files.", ask.diffs.len())
+        };
+    }
+    match ask.tool.as_str() {
+        "Bash" | "Command" | "PowerShell" => "Wants to run a command.".into(),
+        tool => format!("Wants to use {tool}."),
+    }
+}
+
+/// Whether one tap on an option answers: one question, one choice.
+pub fn answers_on_tap(ask: &Permission) -> bool {
+    ask.questions.len() == 1 && !ask.questions[0].multi_select
+}
+
+pub type Picked = BTreeMap<usize, BTreeSet<usize>>;
+
+/// The message for one request. `picked` holds the options toggled so far
+/// for a question answered in more than one tap.
+pub fn ask(
+    ask: &Permission,
+    session: &Session,
+    name: &str,
+    hide_code: bool,
+    picked: &Picked,
+) -> Message {
+    let mut parts = vec![header(session, name), kind(ask)];
+    if hide_code {
+        parts.push(if ask.questions.is_empty() {
+            "<i>Hidden because Don’t send code is on.</i>".into()
+        } else {
+            "<i>Don’t send code is on, so answer this one on the computer.</i>".into()
+        });
+    } else {
+        let used = utf16_len(&parts.join("\n")) + 2;
+        parts.push(body(ask, LIMIT.saturating_sub(used).max(200)));
+    }
+    Message {
+        text: parts
+            .into_iter()
+            .filter(|p| !p.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n"),
+        buttons: buttons(ask, session, hide_code, picked),
+    }
+}
+
+/// The request itself, cut to the room left.
+pub fn body(ask: &Permission, room: usize) -> String {
+    if !ask.questions.is_empty() {
+        return questions(&ask.questions, room);
+    }
+    if is_plan(ask) {
+        let (text, left) = clip(ask.detail.trim(), room.min(PROSE_LIMIT));
+        return escape(&text)
+            + &if left > 0 {
+                format!("\n{}", more(left, "plan"))
+            } else {
+                String::new()
+            };
+    }
+    if !ask.diffs.is_empty() {
+        return diff(&ask.diffs, room);
+    }
+    let detail = ask.detail.trim_matches(|c| c == '\n' || c == '\r');
+    if detail.is_empty() {
+        return String::new();
+    }
+    // The island's preview already marks what it left out; the phone
+    // counts both.
+    let (text, cut) = clip(detail, room.saturating_sub(80));
+    let left = cut
+        + if cut > 0 {
+            ask.content
+                .as_ref()
+                .and_then(|c| c.metadata(ask).remaining)
+                .unwrap_or(0)
+        } else {
+            0
+        };
+    format!("<pre>{}</pre>", escape(&text))
+        + &if left > 0 {
+            format!("\n{}", more(left, "request"))
+        } else {
+            String::new()
+        }
+}
+
+pub fn more(left: usize, what: &str) -> String {
+    format!(
+        "<i>… {left} more character{}. The full {what} is on the computer.</i>",
+        if left == 1 { "" } else { "s" }
+    )
+}
+
+pub fn questions(questions: &[Question], room: usize) -> String {
+    let mut lines = Vec::new();
+    for (index, question) in questions.iter().enumerate() {
+        let number = if questions.len() > 1 {
+            format!("{}. ", index + 1)
+        } else {
+            String::new()
+        };
+        lines.push(format!("<b>{number}{}</b>", escape(&question.question)));
+        for option in &question.options {
+            let mut line = format!("• {}", escape(&option.label));
+            if let Some(description) = &option.description {
+                line.push_str(&format!(" — {}", escape(description)));
+            }
+            lines.push(line);
+        }
+        if question.multi_select {
+            lines.push("<i>Pick any, then Send.</i>".into());
+        }
+    }
+    lines.push("<i>Or reply to this message with your own answer.</i>".into());
+    let text = lines.join("\n");
+    if utf16_len(&text) <= room {
+        return text;
+    }
+    // Escaped text can't be cut inside an entity or a tag, so the plain
+    // questions are shown instead.
+    let plain = questions
+        .iter()
+        .map(|q| q.question.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let (cut, left) = clip(&plain, room.saturating_sub(80));
+    escape(&cut)
+        + &if left > 0 {
+            format!("\n{}", more(left, "question"))
+        } else {
+            String::new()
+        }
+}
+
+pub fn diff(diffs: &[FileDiff], room: usize) -> String {
+    let mut lines = Vec::new();
+    let mut shown = 0;
+    let mut hidden = 0;
+    for file in diffs {
+        let verb = match file.change {
+            Change::Delete => "deleted",
+            Change::Add => "new",
+            _ => "edit",
+        };
+        lines.push(format!("{verb} {}", file.path));
+        for line in &file.lines {
+            if shown >= DIFF_LINES {
+                hidden += 1;
+                continue;
+            }
+            shown += 1;
+            lines.push(match line.kind {
+                LineKind::Added => format!("+ {}", line.text),
+                LineKind::Removed => format!("- {}", line.text),
+                LineKind::Context => format!("  {}", line.text),
+                LineKind::Gap => "  ⋯".into(),
+            });
+        }
+    }
+    let (text, left) = clip(&lines.join("\n"), room.saturating_sub(80));
+    let note = if hidden > 0 || left > 0 {
+        "\n<i>The rest of the change is on the computer.</i>"
+    } else {
+        ""
+    };
+    format!("<pre>{}</pre>{note}", escape(&text))
+}
+
+pub fn plan_label(mode: PlanMode) -> &'static str {
+    match mode {
+        PlanMode::Auto => "Auto mode",
+        PlanMode::AcceptEdits => "Accept edits",
+        PlanMode::Bypass => "Bypass",
+        PlanMode::Manual => "Manual",
+    }
+}
+
+fn button(title: impl Into<String>, action: Action) -> Button {
+    Button {
+        title: title.into(),
+        action,
+    }
+}
+
+/// The buttons the island offers for the same request.
+pub fn buttons(
+    ask: &Permission,
+    session: &Session,
+    hide_code: bool,
+    picked: &Picked,
+) -> Vec<Vec<Button>> {
+    if !ask.questions.is_empty() {
+        let skip = button("Skip", Action::Skip);
+        if hide_code {
+            return vec![vec![skip]];
+        }
+        let several = ask.questions.len() > 1;
+        let mut rows = Vec::new();
+        for (q, question) in ask.questions.iter().enumerate() {
+            for (o, option) in question.options.iter().enumerate() {
+                let mark = if picked.get(&q).is_some_and(|p| p.contains(&o)) {
+                    "✓ "
+                } else {
+                    ""
+                };
+                let number = if several {
+                    format!("{}. ", q + 1)
+                } else {
+                    String::new()
+                };
+                rows.push(vec![button(
+                    format!("{mark}{number}{}", option.label),
+                    Action::Pick(q, o),
+                )]);
+            }
+        }
+        if answers_on_tap(ask) {
+            rows.push(vec![skip]);
+            return rows;
+        }
+        let complete =
+            (0..ask.questions.len()).all(|q| picked.get(&q).is_some_and(|p| !p.is_empty()));
+        rows.push(if complete {
+            vec![skip, button("Send", Action::Send)]
+        } else {
+            vec![skip]
+        });
+        return rows;
+    }
+    if is_plan(ask) {
+        let mut rows = vec![vec![button("Keep planning", Action::KeepPlanning)]];
+        if let Some(first) = ask.plan_modes.first() {
+            rows.push(vec![button(
+                format!("Approve · {}", plan_label(*first)),
+                Action::ApprovePlan(Some(*first)),
+            )]);
+            let others: Vec<Button> = ask.plan_modes[1..]
+                .iter()
+                .map(|m| button(plan_label(*m), Action::ApprovePlan(Some(*m))))
+                .collect();
+            if !others.is_empty() {
+                rows.push(others);
+            }
+        } else {
+            rows[0].push(button("Approve", Action::ApprovePlan(None)));
+        }
+        return rows;
+    }
+    let mut row = vec![button("Deny", Action::Deny)];
+    if session.codex_server() || ask.offers_always {
+        row.push(button("Always", Action::Always));
+    }
+    row.push(button("Allow", Action::Allow));
+    vec![row]
+}
+
+/// The answers picked and typed, keyed by question text, as the island sends them.
+pub fn answers(
+    ask: &Permission,
+    picked: &Picked,
+    typed: &BTreeMap<usize, String>,
+) -> Option<BTreeMap<String, Vec<String>>> {
+    if ask.questions.is_empty() {
+        return None;
+    }
+    let mut out = BTreeMap::new();
+    for (q, question) in ask.questions.iter().enumerate() {
+        let mut chosen: Vec<String> = question
+            .options
+            .iter()
+            .enumerate()
+            .filter(|(o, _)| picked.get(&q).is_some_and(|p| p.contains(o)))
+            .map(|(_, option)| option.label.clone())
+            .collect();
+        let own = typed
+            .get(&q)
+            .map(|t| t.trim().to_owned())
+            .unwrap_or_default();
+        if !own.is_empty() {
+            if question.multi_select {
+                chosen.push(own);
+            } else {
+                chosen = vec![own];
+            }
+        }
+        if !question.multi_select {
+            chosen.truncate(1);
+        }
+        if chosen.is_empty() {
+            return None;
+        }
+        out.insert(question.question.clone(), chosen);
+    }
+    Some(out)
+}
+
+/// The labels an answer gave, in the questions' order.
+pub fn labels(answers: &BTreeMap<String, Vec<String>>, ask: &Permission) -> Vec<String> {
+    ask.questions
+        .iter()
+        .flat_map(|q| answers.get(&q.question).cloned().unwrap_or_default())
+        .collect()
+}
+
+/// The line a request's message ends with once it is settled.
+pub fn outcome(outcome: &Outcome, minute: u32) -> String {
+    let time = format!("{:02}:{:02}", minute / 60, minute % 60);
+    let text = match outcome {
+        Outcome::Allowed => "<b>Allowed from your phone</b>".to_owned(),
+        Outcome::Always => "<b>Always allowed from your phone</b>".to_owned(),
+        Outcome::Denied => "<b>Denied from your phone</b>".to_owned(),
+        Outcome::PlanApproved(mode) => format!(
+            "<b>Plan approved from your phone</b>{}",
+            mode.as_ref()
+                .map(|m| format!(" · {}", escape(m)))
+                .unwrap_or_default()
+        ),
+        Outcome::KeptPlanning => "<b>Kept planning, from your phone</b>".to_owned(),
+        Outcome::Answered(answers) => {
+            let joined = answers.join(", ");
+            if joined.is_empty() {
+                "<b>Answered from your phone</b>".to_owned()
+            } else {
+                format!(
+                    "<b>Answered from your phone</b>: {}",
+                    escape(&clip(&joined, 200).0)
+                )
+            }
+        }
+        Outcome::Skipped => "<b>Skipped from your phone</b>".to_owned(),
+        Outcome::AnsweredElsewhere => "<i>Answered on the computer.</i>".to_owned(),
+        Outcome::Gone => "<i>No longer waiting.</i>".to_owned(),
+        Outcome::Changed => "<i>The request changed. Look at it on the computer.</i>".to_owned(),
+        Outcome::Failed => {
+            "<i>That didn’t reach the session. Look at it on the computer.</i>".to_owned()
+        }
+    };
+    format!("{text} · {time}")
+}
+
+/// How a turn ended, for its message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum End {
+    Finished,
+    Error,
+    Limit,
+}
+
+/// The end of a session's last turn, as the session sounds tell it
+/// (`terminalSound` in sessions/waitingSound.ts): its kind and when.
+pub fn terminal(session: &Session) -> Option<(End, Time)> {
+    if session.phase.is_working() || session.phase.is_waiting() {
+        return None;
+    }
+    let began = session.turn_started.unwrap_or(f64::NEG_INFINITY);
+    if session.phase == SessionPhase::Limited
+        && let Some(stop) = session.limit_stop.as_ref().filter(|s| s.at >= began)
+    {
+        return Some((End::Limit, stop.at));
+    }
+    if let (Some(failed), Some(ended)) = (session.failed_at, session.turn_ended_at)
+        && failed >= began
+        && failed <= ended
+    {
+        return Some((End::Error, failed));
+    }
+    if session.turn_completed
+        && let Some(ended) = session.turn_ended_at.filter(|e| *e >= began)
+    {
+        return Some((End::Finished, ended));
+    }
+    None
+}
+
+/// A session finished its turn, stopped on an error or hit a usage limit.
+pub fn ended(end: End, session: &Session, name: &str, hide_code: bool) -> Message {
+    let what = match end {
+        End::Error => "Stopped on an error.",
+        End::Limit => "Stopped at its usage limit.",
+        End::Finished => "Finished.",
+    };
+    let mut parts = vec![header(session, name), what.to_owned()];
+    if !hide_code
+        && end == End::Finished
+        && let Some(last) = session
+            .last_text
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+    {
+        let (text, left) = clip(last, PROSE_LIMIT);
+        parts.push(format!(
+            "<blockquote>{}{}</blockquote>",
+            escape(&text),
+            if left > 0 { "…" } else { "" }
+        ));
+    }
+    parts.push("<i>Reply to this message to send it your next prompt.</i>".into());
+    Message {
+        text: parts.join("\n\n"),
+        buttons: Vec::new(),
+    }
+}
+
+pub fn linked(computer: &str) -> String {
+    format!("<b>Connected to {}.</b>\n\n{HELP}", escape(computer))
+}
+
+/// What the bot does, for /help and right after linking.
+pub const HELP: &str = "While you’re away from the computer, sessions that need you show up here, and each one keeps a card that says what it’s doing. Tap a button to answer.\n\nTo write to a session, reply to one of its messages or tap <b>Write to this session</b>.\n/sessions lists what’s running.\n/new starts a session in a folder you used before.";
+
+/// The test message from Settings, with buttons that answer nothing.
+pub const TEST: &str = "<b>Test from Openbar.</b>\n\nThis is how a request looks. The buttons below answer nothing; requests from your sessions come here while you’re away from the computer.";
+
+pub fn test_buttons() -> Vec<Vec<Button>> {
+    vec![vec![
+        button("Deny", Action::Test(false)),
+        button("Allow", Action::Test(true)),
+    ]]
+}
+
+pub fn test_answered(allow: bool) -> &'static str {
+    if allow {
+        "Test: Allow works."
+    } else {
+        "Test: Deny works."
+    }
+}
+
+/// The commands Telegram lists under the message field.
+pub fn commands() -> Value {
+    json!([
+        {"command": "sessions", "description": "What each session is doing"},
+        {"command": "new", "description": "Start a session"},
+        {"command": "help", "description": "What this bot can do"},
+    ])
+}
+
+pub const WRONG_CODE: &str = "That code doesn’t match. Check the code Openbar shows in Settings.";
+pub const EARLIER_RUN: &str =
+    "This button is from before Openbar restarted. Look at the request on the computer.";
+pub const SETTLED: &str = "Already settled.";
+pub const NO_SESSION: &str = "No session can take a reply right now.";
+
+pub fn writing(name: &str) -> String {
+    format!(
+        "Writing to <b>{}</b>. Send your message; the next ones go there too until you pick another session.",
+        escape(name)
+    )
+}
+
+pub const WHICH_ONE: &str = "Which session is this for?";
+pub const CANT_WRITE: &str = "That session can’t take a message right now.";
+
+pub fn stopped(name: &str) -> String {
+    format!("Stopped {}’s turn.", escape(name))
+}
+
+/// Why Stop didn't stop it, as the island's Stop says why: "waiting",
+/// "idle", or anything else for a session it can't reach.
+pub fn stop_refused(refusal: &str, name: &str) -> String {
+    match refusal {
+        "waiting" => format!(
+            "{} is waiting on a request. Answer that instead.",
+            escape(name)
+        ),
+        "idle" => format!("{} isn’t working on anything.", escape(name)),
+        _ => format!(
+            "Openbar can’t stop {} from here. Look at it on the computer.",
+            escape(name)
+        ),
+    }
+}
+
+/// /sessions: every session with what it does.
+pub fn session_list(sessions: &[(&Session, String)], computer: &str, hide_code: bool) -> String {
+    if sessions.is_empty() {
+        return format!("No sessions are running on {}.", escape(computer));
+    }
+    let mut lines = vec![format!("<b>Sessions on {}</b>", escape(computer))];
+    for (index, (session, name)) in sessions.iter().enumerate() {
+        let mut line = format!(
+            "{}. <b>{}</b> · {} — {}",
+            index + 1,
+            escape(agent_name(session.provider)),
+            escape(name),
+            phase_name(session.phase)
+        );
+        if !hide_code && let Some(doing) = doing(session, name) {
+            line.push_str(&format!(" · {}", escape(&clipped(&doing, 120))));
+        }
+        lines.push(line);
+    }
+    lines.join("\n")
+}
+
+pub const NEW_WHERE: &str = "Start a session in which folder?";
+pub const NEW_NO_FOLDERS: &str = "There are no folders to start in yet. Start a session on the computer once, and its folder shows up here.";
+pub const NEW_NO_AGENTS: &str = "No agent Openbar can start is installed on this computer.";
+
+pub fn new_which(folder: &str) -> String {
+    format!("Which agent, in <b>{}</b>?", escape(folder))
+}
+
+pub fn new_prompt(agent: &str, folder: &str) -> String {
+    format!(
+        "Send the prompt for <b>{}</b> in <b>{}</b>.",
+        escape(agent),
+        escape(folder)
+    )
+}
+
+pub fn new_started(agent: &str, folder: &str) -> String {
+    format!(
+        "Started <b>{}</b> in <b>{}</b>. Its card shows up here once it’s running.",
+        escape(agent),
+        escape(folder)
+    )
+}
+
+pub fn new_failed(problem: &str) -> String {
+    format!("Couldn’t start it: {}", escape(problem))
+}
+
+/// What a code New session's start gives back means, as the island words
+/// it (`problemText` in sessions/format.ts); the agent's own words pass as
+/// they are.
+pub fn start_problem(code: &str) -> String {
+    const WORKTREE: &str = "Couldn’t make a worktree";
+    match code {
+        "unavailable" => "Claude Code couldn’t do that".into(),
+        "needsPrompt" => "In the background, a session needs a first prompt.".into(),
+        "codexNotStarted" => "Codex’s background server didn’t start. Try Terminal.".into(),
+        "notTrusted" => {
+            "Claude Code doesn’t trust this folder yet. Start it in a terminal once and say yes."
+                .into()
+        }
+        "worktreeFailed" => WORKTREE.into(),
+        other => match other.strip_prefix("worktreeFailed: ") {
+            Some(said) => format!("{WORKTREE}: {said}"),
+            None => other.to_owned(),
+        },
+    }
+}
+pub const PICK_THE_REST: &str = "Saved. Pick answers for the other questions, then tap Send.";
+
+pub fn sent_to(name: &str) -> String {
+    format!("Sent to {}.", escape(name))
+}
+
+pub fn reply_failed(refusal: &str, name: &str) -> String {
+    if refusal == "waiting" {
+        format!(
+            "{} is waiting on a request. Answer that first.",
+            escape(name)
+        )
+    } else {
+        format!(
+            "Couldn’t reach {}. Look at it on the computer.",
+            escape(name)
+        )
+    }
+}
+
+/// Whether a reply typed into the session could reach it now (`canReply`
+/// in sessions/voice.ts).
+pub fn can_reply(session: &Session) -> bool {
+    session.accepts_replies
+        && !session.phase.is_waiting()
+        && session.waiting_for.is_none()
+        && !session.background.as_ref().is_some_and(|b| b.ended)
+}
+
+/// Where a typed message goes: the session whose message it replies to,
+/// else the only session that can take a reply.
+pub fn reply_target(replying_to: Option<&str>, sessions: &[Session]) -> Option<String> {
+    if let Some(id) = replying_to {
+        return sessions.iter().any(|s| s.id == id).then(|| id.to_owned());
+    }
+    let open: Vec<&Session> = sessions
+        .iter()
+        .filter(|s| s.id != crate::sessions::sample::ID && can_reply(s))
+        .collect();
+    (open.len() == 1).then(|| open[0].id.clone())
+}
+
+// MARK: Cards
+
+/// How a session's card ends: its last line. A card is the one message a
+/// session keeps in the chat a turn while the person is away, edited as
+/// the session goes on, saying what the island's row says.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Footer {
+    /// Kept up to date; the time of the last change.
+    Live(Time),
+    /// The person came back to the computer, so it stopped changing.
+    Paused(Time),
+    /// The turn ended and no message about the end went out instead.
+    Ended(Time),
+    /// The session is gone.
+    Closed(Time),
+}
+
+impl Footer {
+    /// The same kind of footer at another time.
+    pub fn at(self, at: Time) -> Footer {
+        match self {
+            Footer::Live(_) => Footer::Live(at),
+            Footer::Paused(_) => Footer::Paused(at),
+            Footer::Ended(_) => Footer::Ended(at),
+            Footer::Closed(_) => Footer::Closed(at),
+        }
+    }
+}
+
+/// The longest the card quotes of what the session last said.
+pub const QUOTE_LIMIT: usize = 600;
+/// The longest the line of what it does now runs.
+pub const DOING_LIMIT: usize = 300;
+
+/// The phase in words, as the island says it in English.
+pub fn phase_name(phase: SessionPhase) -> &'static str {
+    match phase {
+        SessionPhase::Generating => "Working",
+        SessionPhase::RunningTool => "Running",
+        SessionPhase::WaitingPermission => "Needs permission",
+        SessionPhase::WaitingInput => "Needs you",
+        SessionPhase::Background => "In background",
+        SessionPhase::Limited => "Limit reached",
+        SessionPhase::Finished => "Done",
+        SessionPhase::Idle => "Idle",
+    }
+}
+
+/// What it does now, after its phase, as the island's row has it; the
+/// title only where the session isn't already called by it.
+pub fn doing(session: &Session, name: &str) -> Option<String> {
+    let title = session.title.clone().filter(|t| t != name);
+    let ask = session.permission.as_ref();
+    let parts: Vec<Option<String>> = match session.phase {
+        SessionPhase::RunningTool => {
+            vec![
+                session
+                    .current_tool
+                    .as_ref()
+                    .map(|tool| match &tool.summary {
+                        Some(summary) => format!("{}: {summary}", tool.name),
+                        None => tool.name.clone(),
+                    }),
+            ]
+        }
+        SessionPhase::WaitingPermission => vec![
+            ask.map(|a| a.tool.clone())
+                .or_else(|| session.current_tool.as_ref().map(|t| t.name.clone())),
+            ask.map(|a| {
+                if a.fits_on_a_line() {
+                    a.detail.clone()
+                } else {
+                    a.summary.clone().unwrap_or_default()
+                }
+            }),
+        ],
+        SessionPhase::WaitingInput => vec![if ask.is_some_and(Permission::asks_questions) {
+            ask.and_then(|a| a.summary.clone())
+        } else {
+            title
+        }],
+        SessionPhase::Generating | SessionPhase::Limited => vec![title],
+        SessionPhase::Background => vec![session.background_label.clone().or(title)],
+        SessionPhase::Finished | SessionPhase::Idle => vec![
+            session.stopped_at.map(|_| "Stopped by you".to_owned()),
+            title,
+        ],
+    };
+    let line = parts
+        .into_iter()
+        .flatten()
+        .map(|part| part.trim().to_owned())
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
+    (!line.is_empty()).then_some(line)
+}
+
+/// A time as the card says it; `minute_of` gives a moment's minutes since
+/// midnight (local time, or UTC in tests).
+pub fn clock(at: Time, minute_of: &dyn Fn(Time) -> u32) -> String {
+    let minute = minute_of(at);
+    format!("{:02}:{:02}", minute / 60, minute % 60)
+}
+
+pub fn footer(footer: Footer, minute_of: &dyn Fn(Time) -> u32) -> String {
+    match footer {
+        Footer::Live(at) => format!("Live · updated {}", clock(at, minute_of)),
+        Footer::Paused(at) => format!(
+            "Paused while you’re at the computer · {}",
+            clock(at, minute_of)
+        ),
+        Footer::Ended(at) => format!("Turn ended · {}", clock(at, minute_of)),
+        Footer::Closed(at) => format!("Session closed · {}", clock(at, minute_of)),
+    }
+}
+
+/// The card's text and buttons.
+pub fn card(
+    session: &Session,
+    name: &str,
+    hide_code: bool,
+    shown: Footer,
+    minute_of: &dyn Fn(Time) -> u32,
+) -> Message {
+    let mut parts = vec![header(session, name)];
+    let mut state = format!("<b>{}</b>", phase_name(session.phase));
+    if session.phase.is_active() || session.phase.is_waiting() {
+        let since = if session.phase.is_working() {
+            session.turn_started.unwrap_or(session.phase_since)
+        } else {
+            session.phase_since
+        };
+        state.push_str(&format!(" · since {}", clock(since, minute_of)));
+    }
+    let mut lines = vec![state];
+    if !hide_code && let Some(doing) = doing(session, name) {
+        lines.push(escape(&clipped(&doing, DOING_LIMIT)));
+    }
+    if let Some(tasks) = session.tasks.as_ref().filter(|t| t.total > 0) {
+        let mut line = format!("Tasks {}/{}", tasks.done, tasks.total);
+        if !hide_code
+            && let Some(current) = tasks
+                .current
+                .as_deref()
+                .map(str::trim)
+                .filter(|c| !c.is_empty())
+        {
+            line.push_str(&format!(" · {}", escape(&clipped(current, DOING_LIMIT))));
+        }
+        lines.push(line);
+    }
+    parts.push(lines.join("\n"));
+    if !hide_code
+        && let Some(last) = session
+            .last_text
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+    {
+        parts.push(format!(
+            "<blockquote>{}</blockquote>",
+            escape(&clipped(last, QUOTE_LIMIT))
+        ));
+    }
+    parts.push(format!("<i>{}</i>", footer(shown, minute_of)));
+    Message {
+        text: parts.join("\n\n"),
+        buttons: card_buttons(session, shown),
+    }
+}
+
+/// Write while the card is up; Stop while a turn the island can stop runs.
+pub fn card_buttons(session: &Session, shown: Footer) -> Vec<Vec<Button>> {
+    if matches!(shown, Footer::Closed(_)) {
+        return Vec::new();
+    }
+    let mut row = Vec::new();
+    if session.accepts_replies {
+        row.push(button("Write to this session", Action::Write));
+    }
+    if matches!(shown, Footer::Live(_)) && session.can_stop && session.phase.is_working() {
+        row.push(button("Stop", Action::Stop));
+    }
+    if row.is_empty() {
+        Vec::new()
+    } else {
+        vec![row]
+    }
+}
+
+/// The text cut to a count of UTF-16 units, with an ellipsis where it was cut.
+pub fn clipped(text: &str, limit: usize) -> String {
+    let (shown, left) = clip(text, limit);
+    if left == 0 {
+        return shown;
+    }
+    format!("{}…", shown.trim_end())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sessions::file_diff::Line;
+    use crate::sessions::models::{QuestionOption, TaskProgress, ToolUse};
+    use serde_json::json;
+
+    fn cases() -> Value {
+        serde_json::from_str(include_str!("phone_cases.json")).unwrap()
+    }
+
+    fn session(json: &Value, asks: Vec<Permission>, last_text: Option<String>) -> Session {
+        let mut s = crate::sessions::sample::waiting(1, "/w", 0.0);
+        s.id = format!("s-{}", json["project"].as_str().unwrap_or("p"));
+        s.provider = match json["provider"].as_str() {
+            Some("codex") => Provider::Codex,
+            _ => Provider::Claude,
+        };
+        s.project = json["project"].as_str().unwrap_or("p").to_owned();
+        s.name = json["name"].as_str().unwrap_or("").to_owned();
+        s.via = None;
+        s.permission = asks.first().cloned();
+        s.later_asks = asks.into_iter().skip(1).collect();
+        s.last_text = last_text;
+        s
+    }
+
+    fn permission(json: &Value) -> Permission {
+        let text = json["detail"]
+            .as_str()
+            .unwrap_or("")
+            .repeat(json["repeat"].as_u64().unwrap_or(1) as usize);
+        let mut p = Permission::new(
+            "r1",
+            json["tool"].as_str().unwrap_or("Bash"),
+            None,
+            json["offersAlways"].as_bool().unwrap_or(false),
+            0.0,
+        );
+        p.set_content(&text, true, Some(text.chars().count()));
+        p.questions = json["questions"]
+            .as_array()
+            .map(|qs| {
+                qs.iter()
+                    .map(|q| Question {
+                        question: q["question"].as_str().unwrap_or("").into(),
+                        header: None,
+                        options: q["options"]
+                            .as_array()
+                            .map(|os| {
+                                os.iter()
+                                    .map(|o| QuestionOption {
+                                        label: o["label"].as_str().unwrap_or("").into(),
+                                        description: o["description"].as_str().map(Into::into),
+                                        preview: None,
+                                    })
+                                    .collect()
+                            })
+                            .unwrap_or_default(),
+                        multi_select: q["multiSelect"].as_bool().unwrap_or(false),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        p.plan_modes = json["planModes"]
+            .as_array()
+            .map(|ms| {
+                ms.iter()
+                    .filter_map(|m| serde_json::from_value(m.clone()).ok())
+                    .collect()
+            })
+            .unwrap_or_default();
+        p.diffs = json["diffs"]
+            .as_array()
+            .map(|ds| {
+                ds.iter()
+                    .map(|d| FileDiff {
+                        path: d["path"].as_str().unwrap_or("").into(),
+                        change: match d["change"].as_str() {
+                            Some("add") => Change::Add,
+                            Some("delete") => Change::Delete,
+                            Some("replace") => Change::Replace,
+                            _ => Change::Update,
+                        },
+                        lines: d["lines"]
+                            .as_array()
+                            .map(|ls| {
+                                ls.iter()
+                                    .map(|l| Line {
+                                        kind: match l[0].as_str() {
+                                            Some("added") => LineKind::Added,
+                                            Some("removed") => LineKind::Removed,
+                                            Some("gap") => LineKind::Gap,
+                                            _ => LineKind::Context,
+                                        },
+                                        text: l[1].as_str().unwrap_or("").into(),
+                                        number: None,
+                                        gap: None,
+                                    })
+                                    .collect()
+                            })
+                            .unwrap_or_default(),
+                        ..Default::default()
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        p
+    }
+
+    #[test]
+    fn away_quiet_codes_and_callbacks_follow_the_shared_cases() {
+        let cases = cases();
+        for item in cases["away"].as_array().unwrap() {
+            let settings = Settings {
+                away_minutes: item["awayMinutes"].as_u64().unwrap() as u32,
+                send_always: item["sendAlways"].as_bool().unwrap(),
+                ..Default::default()
+            };
+            assert_eq!(
+                sends(
+                    &settings,
+                    item["locked"].as_bool().unwrap(),
+                    item["idle"].as_f64().unwrap()
+                ),
+                item["expect"].as_bool().unwrap(),
+                "{item}"
+            );
+        }
+        for item in cases["events"].as_array().unwrap() {
+            let want: BTreeSet<Event> = item["expect"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| Event::from_name(e.as_str().unwrap()).unwrap())
+                .collect();
+            assert_eq!(Event::parse(item["text"].as_str().unwrap()), want, "{item}");
+            assert_eq!(Event::parse(&Event::text(&want)), want, "round trip {item}");
+            let list = json!(want.iter().map(|e| e.name()).collect::<Vec<_>>());
+            assert_eq!(Event::from_list(Some(&list)), Some(want), "list {item}");
+        }
+        for item in cases["delivery"].as_array().unwrap() {
+            let hours = Hours::from_prefs(&json!({"sessions": {
+                "quietHours": item["hours"]["on"],
+                "quietFrom": item["hours"]["from"],
+                "quietTo": item["hours"]["to"],
+                "quietDays": item["hours"]["days"],
+                "quietAsksThrough": item["hours"]["asksThrough"],
+                "quietFocus": item["hours"]["focus"],
+            }}));
+            let mut subject = session(&json!({"project": "web"}), Vec::new(), None);
+            subject.quiet = match item["quiet"].as_str() {
+                Some("mute") => Some(crate::sessions::quiet::Quiet {
+                    mode: crate::sessions::quiet::Mode::Mute,
+                    by_folder: true,
+                }),
+                Some("hide") => Some(crate::sessions::quiet::Quiet {
+                    mode: crate::sessions::quiet::Mode::Hide,
+                    by_folder: false,
+                }),
+                _ => None,
+            };
+            let at = chrono::DateTime::parse_from_rfc3339(item["at"].as_str().unwrap())
+                .unwrap()
+                .with_timezone(&chrono::Utc);
+            use chrono::{Datelike, Timelike};
+            let got = delivery(
+                &subject,
+                Event::from_name(item["event"].as_str().unwrap()).unwrap(),
+                &hours,
+                at.hour() * 60 + at.minute(),
+                at.weekday().num_days_from_sunday(),
+                item["focusOn"].as_bool(),
+            );
+            assert_eq!(
+                got.name(),
+                item["expect"].as_str().unwrap(),
+                "{}",
+                item["about"]
+            );
+        }
+        for item in cases["codes"].as_array().unwrap() {
+            assert_eq!(
+                code_in(item["text"].as_str().unwrap()).as_deref(),
+                item["expect"].as_str(),
+                "{item}"
+            );
+        }
+        for item in cases["callbacks"].as_array().unwrap() {
+            let got = parse_callback(item["data"].as_str().unwrap());
+            assert_eq!(
+                got.as_ref().map(|g| g.0.as_str()),
+                item["run"].as_str(),
+                "{item}"
+            );
+            if let Some((_, number)) = got {
+                assert_eq!(Some(number), item["number"].as_u64());
+            }
+        }
+        let code = make_code();
+        assert_eq!(code_in(&code), Some(code.clone()));
+        assert_ne!(make_code(), make_code());
+        let run = new_run();
+        assert_eq!(
+            parse_callback(&callback_data(&run, 42)),
+            Some((run.clone(), 42))
+        );
+        assert!(callback_data(&run, 999_999).len() <= 64);
+    }
+
+    #[test]
+    fn escaping_and_clipping_follow_the_shared_cases() {
+        let cases = cases();
+        for item in cases["escape"].as_array().unwrap() {
+            assert_eq!(
+                escape(item["text"].as_str().unwrap()),
+                item["expect"].as_str().unwrap()
+            );
+        }
+        for item in cases["clip"].as_array().unwrap() {
+            let (shown, left) = clip(
+                item["text"].as_str().unwrap(),
+                item["limit"].as_u64().unwrap() as usize,
+            );
+            assert_eq!(shown, item["shown"].as_str().unwrap(), "{item}");
+            assert_eq!(left as u64, item["left"].as_u64().unwrap(), "{item}");
+        }
+    }
+
+    #[test]
+    fn messages_and_buttons_follow_the_shared_cases() {
+        for item in cases()["messages"].as_array().unwrap() {
+            let name = item["name"].as_str().unwrap();
+            let p = permission(&item["ask"]);
+            let s = session(&item["session"], vec![p.clone()], None);
+            let mut picked = Picked::new();
+            if let Some(map) = item["picked"].as_object() {
+                for (key, value) in map {
+                    picked.insert(
+                        key.parse().unwrap(),
+                        value
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .map(|v| v.as_u64().unwrap() as usize)
+                            .collect(),
+                    );
+                }
+            }
+            let message = ask(
+                &p,
+                &s,
+                item["session"]["name"].as_str().unwrap_or(""),
+                item["hideCode"].as_bool().unwrap_or(false),
+                &picked,
+            );
+            if let Some(text) = item["text"].as_str() {
+                assert_eq!(message.text, text, "{name}");
+            }
+            for part in item["contains"].as_array().into_iter().flatten() {
+                assert!(
+                    message.text.contains(part.as_str().unwrap()),
+                    "{name}: {}",
+                    message.text
+                );
+            }
+            if let Some(most) = item["maxLength"].as_u64() {
+                assert!(utf16_len(&message.text) as u64 <= most, "{name}");
+            }
+            if let Some(expected) = item["buttons"].as_array() {
+                let titles: Vec<Vec<String>> = message
+                    .buttons
+                    .iter()
+                    .map(|r| r.iter().map(|b| b.title.clone()).collect())
+                    .collect();
+                let expected: Vec<Vec<String>> = expected
+                    .iter()
+                    .map(|r| {
+                        r.as_array()
+                            .unwrap()
+                            .iter()
+                            .map(|t| t.as_str().unwrap().to_owned())
+                            .collect()
+                    })
+                    .collect();
+                assert_eq!(titles, expected, "{name}");
+            }
+            if let Some(expected) = item["answers"].as_object() {
+                let got = answers(&p, &picked, &BTreeMap::new()).unwrap();
+                let want: BTreeMap<String, Vec<String>> = expected
+                    .iter()
+                    .map(|(k, v)| (k.clone(), serde_json::from_value(v.clone()).unwrap()))
+                    .collect();
+                assert_eq!(got, want, "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn outcomes_and_ends_follow_the_shared_cases() {
+        let cases = cases();
+        for item in cases["outcomes"].as_array().unwrap() {
+            let o = match item["outcome"].as_str().unwrap() {
+                "allowed" => Outcome::Allowed,
+                "always" => Outcome::Always,
+                "denied" => Outcome::Denied,
+                "planApproved" => Outcome::PlanApproved(item["mode"].as_str().map(Into::into)),
+                "keptPlanning" => Outcome::KeptPlanning,
+                "answered" => {
+                    Outcome::Answered(serde_json::from_value(item["answers"].clone()).unwrap())
+                }
+                "skipped" => Outcome::Skipped,
+                "answeredElsewhere" => Outcome::AnsweredElsewhere,
+                "gone" => Outcome::Gone,
+                "changed" => Outcome::Changed,
+                _ => Outcome::Failed,
+            };
+            assert_eq!(
+                outcome(&o, item["minute"].as_u64().unwrap() as u32),
+                item["expect"].as_str().unwrap()
+            );
+        }
+        for item in cases["ended"].as_array().unwrap() {
+            let end = match item["kind"].as_str().unwrap() {
+                "error" => End::Error,
+                "limit" => End::Limit,
+                _ => End::Finished,
+            };
+            let s = session(
+                &item["session"],
+                vec![],
+                item["lastText"].as_str().map(Into::into),
+            );
+            let got = ended(
+                end,
+                &s,
+                item["session"]["name"].as_str().unwrap_or(""),
+                item["hideCode"].as_bool().unwrap(),
+            );
+            assert_eq!(got.text, item["expect"].as_str().unwrap());
+            assert!(got.buttons.is_empty());
+        }
+    }
+
+    #[test]
+    fn settings_come_from_the_prefs() {
+        let s = Settings::from_prefs(&json!({"sessions": {
+            "phoneEnabled": true, "phoneAwayMinutes": 0, "phoneHideCode": true,
+            "phoneEvents": ["question", "limit", "nope"], "phoneFeed": false,
+            "quietHours": true, "quietFrom": "23:30", "quietTo": "7:5"}}));
+        assert!(s.enabled && s.hide_code && !s.feed);
+        assert_eq!(s.away_minutes, 1, "at least a minute");
+        assert_eq!(Event::text(&s.events), "question,limit");
+        assert!(s.hours.on);
+        assert_eq!(s.hours.from, Some(23 * 60 + 30));
+        assert_eq!(s.hours.to, None, "a time that doesn't read");
+        assert_eq!(Settings::from_prefs(&json!({})), Settings::default());
+        assert_eq!(
+            Settings::default().events.len(),
+            5,
+            "Telegram hears of everything at first"
+        );
+    }
+
+    #[test]
+    fn replies_go_only_where_they_point() {
+        let a = session(&json!({"project": "a"}), vec![], None);
+        let b = session(&json!({"project": "b"}), vec![], None);
+        let sessions = vec![a, b];
+        assert_eq!(reply_target(Some("s-b"), &sessions).as_deref(), Some("s-b"));
+        assert_eq!(reply_target(Some("gone"), &sessions), None);
+    }
+
+    #[test]
+    fn a_request_no_longer_waiting_says_where_it_was_answered() {
+        let bash = Permission::new("b", "Bash", None, false, 0.0);
+        let mut answered = session(&json!({"project": "web"}), vec![], None);
+        answered.phone_answers = vec![super::super::answers::PhoneAnswer::new(
+            Some(&bash),
+            "b",
+            &crate::sessions::hook_message::Decision::Deny,
+            1.0,
+        )];
+        assert_eq!(
+            Outcome::ended("b", Some(&answered)),
+            Outcome::Denied,
+            "answered through another channel says so"
+        );
+        assert_eq!(
+            Outcome::ended("x", Some(&answered)),
+            Outcome::AnsweredElsewhere,
+            "else it was the computer"
+        );
+        assert_eq!(
+            Outcome::ended("b", None),
+            Outcome::Gone,
+            "a session that left"
+        );
+    }
+
+    /// A card's session from a shared case, as the Mac's test builds it.
+    fn card_session(json: &Value) -> Session {
+        let date = |value: &Value| {
+            value.as_str().map(|text| {
+                chrono::DateTime::parse_from_rfc3339(text)
+                    .unwrap()
+                    .timestamp() as Time
+            })
+        };
+        let asks = json
+            .get("permission")
+            .map(|p| vec![permission(p)])
+            .unwrap_or_default();
+        let mut s = session(json, asks, json["lastText"].as_str().map(Into::into));
+        s.phase = match json["phase"].as_str() {
+            Some("generating") => SessionPhase::Generating,
+            Some("runningTool") => SessionPhase::RunningTool,
+            Some("waitingPermission") => SessionPhase::WaitingPermission,
+            Some("waitingInput") => SessionPhase::WaitingInput,
+            Some("background") => SessionPhase::Background,
+            Some("limited") => SessionPhase::Limited,
+            Some("finished") => SessionPhase::Finished,
+            _ => SessionPhase::Idle,
+        };
+        s.turn_started = date(&json["turnStarted"]);
+        s.phase_since = date(&json["phaseSince"]).or(s.turn_started).unwrap_or(0.0);
+        s.stopped_at = date(&json["stoppedAt"]);
+        s.title = json["title"].as_str().map(Into::into);
+        s.can_stop = json["canStop"].as_bool().unwrap_or(false);
+        s.accepts_replies = json["replies"].as_bool() == Some(true);
+        s.current_tool = json["tool"]
+            .as_str()
+            .map(|tool| ToolUse::new("t", tool, json["toolSummary"].as_str().map(Into::into), 0.0));
+        s.tasks = json.get("tasks").map(|t| TaskProgress {
+            done: t["done"].as_i64().unwrap_or(0),
+            total: t["total"].as_i64().unwrap_or(0),
+            current: t["current"].as_str().map(Into::into),
+            ..Default::default()
+        });
+        s
+    }
+
+    #[test]
+    fn cards_follow_the_shared_cases() {
+        // The cases' times are UTC; the app says them in local time.
+        let utc = |t: Time| (t.rem_euclid(86_400.0) / 60.0) as u32;
+        let cases = cases();
+        let list = cases["cards"].as_array().unwrap();
+        assert!(!list.is_empty());
+        for item in list {
+            let name = item["name"].as_str().unwrap();
+            let json = &item["session"];
+            let s = card_session(json);
+            let at = item["at"]
+                .as_str()
+                .map(|text| {
+                    chrono::DateTime::parse_from_rfc3339(text)
+                        .unwrap()
+                        .timestamp() as Time
+                })
+                .unwrap_or(0.0);
+            let shown = match item["footer"].as_str() {
+                Some("paused") => Footer::Paused(at),
+                Some("ended") => Footer::Ended(at),
+                Some("closed") => Footer::Closed(at),
+                _ => Footer::Live(at),
+            };
+            let message = card(
+                &s,
+                json["name"].as_str().unwrap_or(""),
+                item["hideCode"].as_bool().unwrap_or(false),
+                shown,
+                &utc,
+            );
+            if let Some(text) = item["text"].as_str() {
+                assert_eq!(message.text, text, "card {name}");
+            }
+            for part in item["contains"].as_array().into_iter().flatten() {
+                assert!(
+                    message.text.contains(part.as_str().unwrap()),
+                    "card {name}: {}",
+                    message.text
+                );
+            }
+            if let Some(most) = item["maxLength"].as_u64() {
+                assert!(utf16_len(&message.text) as u64 <= most, "card {name}");
+            }
+            if let Some(expected) = item["buttons"].as_array() {
+                let titles: Vec<Vec<String>> = message
+                    .buttons
+                    .iter()
+                    .map(|r| r.iter().map(|b| b.title.clone()).collect())
+                    .collect();
+                let expected: Vec<Vec<String>> =
+                    serde_json::from_value(Value::Array(expected.clone())).unwrap();
+                assert_eq!(titles, expected, "card {name}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_bots_own_texts() {
+        assert!(
+            linked("PC & co").starts_with("<b>Connected to PC &amp; co.</b>\n\nWhile you’re away")
+        );
+        assert!(linked("PC").ends_with("/new starts a session in a folder you used before."));
+        assert_eq!(test_answered(true), "Test: Allow works.");
+        assert_eq!(test_answered(false), "Test: Deny works.");
+        let buttons = test_buttons();
+        let titles: Vec<&str> = buttons[0].iter().map(|b| b.title.as_str()).collect();
+        assert_eq!(titles, ["Deny", "Allow"]);
+        assert_eq!(commands().as_array().unwrap().len(), 3);
+        assert_eq!(
+            stop_refused("waiting", "web"),
+            "web is waiting on a request. Answer that instead."
+        );
+        assert_eq!(
+            stop_refused("idle", "web"),
+            "web isn’t working on anything."
+        );
+        assert_eq!(
+            stop_refused("unreachable", "web"),
+            "Openbar can’t stop web from here. Look at it on the computer."
+        );
+        assert_eq!(
+            start_problem("worktreeFailed: no git"),
+            "Couldn’t make a worktree: no git"
+        );
+        assert_eq!(start_problem("it broke"), "it broke");
+        assert_eq!(clipped("ab  cd", 4), "ab…");
+        assert_eq!(clipped("abcd", 4), "abcd");
+        assert_eq!(
+            session_list(&[], "PC", false),
+            "No sessions are running on PC."
+        );
+        let mut s = session(&json!({"project": "web", "name": "fix"}), vec![], None);
+        s.phase = SessionPhase::Generating;
+        s.title = Some("Add <tests>".into());
+        assert_eq!(
+            session_list(&[(&s, "fix".into())], "PC", false),
+            "<b>Sessions on PC</b>\n1. <b>Claude Code</b> · fix — Working · Add &lt;tests&gt;"
+        );
+        assert_eq!(
+            session_list(&[(&s, "fix".into())], "PC", true),
+            "<b>Sessions on PC</b>\n1. <b>Claude Code</b> · fix — Working"
+        );
+    }
+}

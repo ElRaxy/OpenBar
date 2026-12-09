@@ -324,6 +324,8 @@ if (( TEST )); then
         Sources/Openbar/Services/Notch/NotchSessionWaitingSound.swift
         Sources/Openbar/Services/Notch/NotchSessionReminders.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeSessionModels.swift
+        Sources/Openbar/Services/PhoneApprovals/PhoneApprovalsSupport.swift
+        Sources/Openbar/Services/PhoneApprovals/AwayChannels.swift
         Sources/Openbar/Services/ClaudeSessions/SessionAutoMode.swift
         Sources/Openbar/Services/ClaudeSessions/SessionQuiet.swift
         Sources/Openbar/Services/Notch/NotchFocusStatus.swift

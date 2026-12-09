@@ -425,6 +425,7 @@ final class ClaudeSessionService: ObservableObject {
             autoAllowWork = [:]
             publishedAutoAllow = []
             SessionAutoMode.log.clear()
+            PhoneAnswerLog.shared.clear()
             readers = [:]
             transcripts = [:]
             subagentMeta = []
@@ -582,27 +583,40 @@ final class ClaudeSessionService: ObservableObject {
         }
     }
 
+
     /// Answers the permission the session waits on, if its hook still waits.
     /// Answers the request the person saw, and only that one: a newer request
     /// for the same session, or one already settled, is left alone.
     /// `batch` is what Allow all showed of the ask; it is listed once the
-    /// agent took the allow (#281).
-    func decide(_ id: String, request: String, _ decision: ClaudeHookMessage.Decision, revision: String? = nil, inspectionToken: String? = nil, autoAllowTurn: Bool = false, batch: BatchApproval? = nil) {
+    /// agent took the allow (#281). `origin` says where the answer came from,
+    /// and `completion`, on the main thread, whether the agent took it: the
+    /// phone (#214) waits for it to say so in its message.
+    func decide(_ id: String, request: String, _ decision: ClaudeHookMessage.Decision, revision: String? = nil, inspectionToken: String? = nil,
+                autoAllowTurn: Bool = false, batch: BatchApproval? = nil, origin: DecisionOrigin = .island,
+                completion: ((Bool) -> Void)? = nil) {
+        // Says no on its own once nothing holds it any more, whichever way
+        // the answer went nowhere.
+        let reply = DecisionReply(completion)
         // Deny waits the same moment, so a ⌘N meant for the request before cannot deny this one.
         guard settled(id, request: request) else { return }
         let revision = revision ?? sessions.first(where: { $0.id == id })?.ask(request)
             .flatMap { p in p.content.map { $0.revision(p) } }
         queue.async { [self] in
-            if id == ClaudeSessionSample.id { return answerSample(request: request, decision) }
-            // Called where the agent took the answer, and only for an allow.
-            let landed = {
-                guard let batch, case .allow = decision else { return }
-                BatchApprovalLog.shared.record(batch)
+            if id == ClaudeSessionSample.id {
+                answerSample(request: request, decision)
+                return reply.answer(true)
+            }
+            // Called where the agent took the answer, whatever the answer.
+            let took = { (asked: ClaudePermission?) in
+                if let batch, case .allow = decision { BatchApprovalLog.shared.record(batch) }
+                if origin == .phone { self.phoneAnswered(id, request: request, decision, tool: asked) }
+                reply.answer(true)
             }
             // Codex takes its answer through its own server; the first answer wins there.
             if let codex = codexOwner(id) {
-                if codex.answer(id, requestID: request, answer: CodexAnswer(decision), revision: revision, inspectionToken: inspectionToken) {
-                    landed()
+                if codex.answer(id, requestID: request, answer: CodexAnswer(decision), revision: revision,
+                                inspectionToken: inspectionToken, origin: origin) {
+                    took(nil)
                     codex.acknowledge(id, now: Date())
                     if autoAllowTurn, case .allow = decision {
                         _ = autoAllow.set(id, on: true, session: latest.first { $0.id == id }, now: Date())
@@ -615,10 +629,11 @@ final class ClaudeSessionService: ObservableObject {
             // answers them in any order (#269).
             let current = hookAgents.owns(id) ? hookAgents.entry(id)?.permission : engine.permission(request, of: id)
             guard let current, current.requestID == request else { return }
+            let landed = { took(current) }
             switch decision {
             case .deny, .answer: break
             default:
-                guard inspection.allows(id, current, revision: revision, token: inspectionToken) else { return }
+                guard inspection.allows(id, current, revision: revision, token: inspectionToken, origin: origin) else { return }
             }
             if hookAgents.owns(id), let entry = hookAgents.entry(id), entry.provider == .aider {
                 // Aider's question takes its letter and Return in its terminal,
@@ -1015,12 +1030,19 @@ final class ClaudeSessionService: ObservableObject {
             }
             pending[request] = nil
             asked.connection.finish(ClaudeHookMessage.reply(decision, suggestions: asked.suggestions, input: asked.question,
-                                                                   approved: asked.approved))
+                                                                   approved: asked.approved, origin: origin))
             engine.resolvePermission(requestID: request)
             landed()
             engine.acknowledge(id, now: Date())
             publish(now: Date())
         }
+    }
+
+    /// Lists a request answered from the phone on its session's page (#214).
+    /// On the service's queue.
+    private func phoneAnswered(_ id: String, request: String, _ decision: ClaudeHookMessage.Decision, tool: ClaudePermission? = nil) {
+        let permission = tool ?? latest.first { $0.id == id }?.ask(request)
+        PhoneAnswerLog.shared.add(ClaudePhoneAnswer(permission, request: request, decision: decision, at: Date()), to: id)
     }
 
     /// Allows every ask of the queue that looks safe and has been on screen
@@ -3700,14 +3722,15 @@ final class ClaudeSessionService: ObservableObject {
             return hosts[pid] ?? .unknown
         }, branch: { [self] folder in branches.branch(of: folder, now: now) })
         let agentSessions = fromAgents.sessions.filter { shownAgents.contains($0.provider) }
-        let sorted = SessionAutoMode.log.decorate(NotchClaudeSessionsSupport.sorted(
+        let sorted = PhoneAnswerLog.shared.decorate(SessionAutoMode.log.decorate(NotchClaudeSessionsSupport.sorted(
             withBackground(claude, now: now) + codexSessions + agentSessions + fromCowork.sessions + (sample.map { [$0] } ?? [])
-        ).map { withLiveBranch($0, now: now) })
+        ).map { withLiveBranch($0, now: now) }))
         // Muted and hidden by the person, one by one or by folder (#310).
         let assessed = SessionQuiet.decorate(withStopAndCompact(risks.assess(sorted, now: now)),
                                              marks: quietMarks, rules: quietRules)
         inspection.retain(assessed)
         SessionAutoMode.log.prune(listed: Set(assessed.map(\.id)), now: now)
+        PhoneAnswerLog.shared.prune(listed: Set(assessed.map(\.id)), now: now)
         let shown = autoAllowing(assessed, now: now)
         let allowed = autoAllow.sessions
         let hidden = Set(assessed.filter { NotchClaudeSessionsSupport.hidesAutoApproval($0, autoAllowed: allowed, now: now) }

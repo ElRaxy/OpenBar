@@ -1037,6 +1037,27 @@ enum DefaultsKey {
     static let notchSessionsLastAccount = "notchSessionsLastAccount"
     /// Replies spoken into a session's reply field, recognized on this Mac only.
     static let notchSessionsVoiceReplies = "notchSessionsVoiceReplies"
+    /// Notifications away from the computer (#214). Telegram: off until the
+    /// person links a bot, whose token is in the keychain, never here.
+    static let notchSessionsPhoneEnabled = "notchSessionsPhoneEnabled"
+    /// Minutes without input before anything goes out, for every channel.
+    static let notchSessionsPhoneAwayMinutes = "notchSessionsPhoneAwayMinutes"
+    /// Messages go out even while the person is at the Mac, for every channel.
+    static let notchSessionsPhoneSendAlways = "notchSessionsPhoneSendAlways"
+    /// Telegram's messages carry only the agent, the project and the kind of request.
+    static let notchSessionsPhoneHideCode = "notchSessionsPhoneHideCode"
+    /// What Telegram is told of: `permission`, `question`, `finished`,
+    /// `error` and `limit`, comma-separated (AwayEvent).
+    static let notchSessionsPhoneEvents = "notchSessionsPhoneEvents"
+    /// Telegram keeps a card per session up to date with what it does.
+    static let notchSessionsPhoneFeed = "notchSessionsPhoneFeed"
+    /// The other channels (Discord), as JSON `[AwayChannelSettings]`;
+    /// their webhook addresses are in the keychain.
+    static let notchSessionsAwayChannels = "notchSessionsAwayChannels"
+    /// The linked chat, as JSON `{"chat", "user", "name"}` (PhoneLink), and
+    /// the bot's @name; this Mac's, never exported.
+    static let notchSessionsPhoneLink = "notchSessionsPhoneLink"
+    static let notchSessionsPhoneBot = "notchSessionsPhoneBot"
     /// Sessions on machines reached over SSH (issue #189); off until turned on.
     static let notchSessionsRemoteHostsEnabled = "notchSessionsRemoteHostsEnabled"
     /// The hosts, as JSON: `[{"alias": "<ssh config alias>"}]`.
@@ -1771,6 +1792,13 @@ enum Defaults {
         DefaultsKey.notchSessionsCollapsedGroups: "",
         DefaultsKey.notchSessionsAwayCard: true,
         DefaultsKey.notchSessionsAwayMinutes: 10,
+        DefaultsKey.notchSessionsPhoneEnabled: false,
+        DefaultsKey.notchSessionsPhoneAwayMinutes: 5,
+        DefaultsKey.notchSessionsPhoneSendAlways: false,
+        DefaultsKey.notchSessionsPhoneHideCode: false,
+        DefaultsKey.notchSessionsPhoneEvents: "permission,question,finished,error,limit",
+        DefaultsKey.notchSessionsPhoneFeed: true,
+        DefaultsKey.notchSessionsAwayChannels: "[]",
         DefaultsKey.notchSessionsRemindPermission: false,
         DefaultsKey.notchSessionsRemindQuestion: false,
         DefaultsKey.notchSessionsRemindFinished: false,

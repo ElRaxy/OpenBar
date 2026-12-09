@@ -1,0 +1,1005 @@
+{
+  "about": "Notifications away from the computer (#214): shared by the Mac tests (Tests/PhoneApprovalTests.swift) and the Rust tests (phone/messages.rs). Message text is Telegram HTML. Dates are UTC.",
+  "away": [
+    {
+      "awayMinutes": 5,
+      "sendAlways": false,
+      "locked": false,
+      "idle": 120,
+      "expect": false
+    },
+    {
+      "awayMinutes": 5,
+      "sendAlways": false,
+      "locked": false,
+      "idle": 300,
+      "expect": true
+    },
+    {
+      "awayMinutes": 5,
+      "sendAlways": false,
+      "locked": true,
+      "idle": 0,
+      "expect": true
+    },
+    {
+      "awayMinutes": 5,
+      "sendAlways": true,
+      "locked": false,
+      "idle": 0,
+      "expect": true
+    },
+    {
+      "awayMinutes": 1,
+      "sendAlways": false,
+      "locked": false,
+      "idle": 59,
+      "expect": false
+    },
+    {
+      "awayMinutes": 1,
+      "sendAlways": false,
+      "locked": false,
+      "idle": 60,
+      "expect": true
+    }
+  ],
+  "events": [
+    {
+      "text": "permission,question",
+      "expect": ["permission", "question"]
+    },
+    {
+      "text": "finished, limit ,nope",
+      "expect": ["finished", "limit"]
+    },
+    {
+      "text": "",
+      "expect": []
+    },
+    {
+      "text": "error,error",
+      "expect": ["error"]
+    }
+  ],
+  "delivery": [
+    {
+      "about": "outside quiet hours",
+      "hours": {
+        "on": true,
+        "from": "22:00",
+        "to": "07:00",
+        "days": [0, 1, 2, 3, 4, 5, 6],
+        "asksThrough": true,
+        "focus": false
+      },
+      "at": "2027-01-15T12:00:00Z",
+      "event": "finished",
+      "expect": "ring"
+    },
+    {
+      "about": "quiet hours off",
+      "hours": {
+        "on": false,
+        "from": "22:00",
+        "to": "07:00",
+        "days": [0, 1, 2, 3, 4, 5, 6],
+        "asksThrough": true,
+        "focus": false
+      },
+      "at": "2027-01-15T23:30:00Z",
+      "event": "finished",
+      "expect": "ring"
+    },
+    {
+      "about": "late evening is quiet",
+      "hours": {
+        "on": true,
+        "from": "22:00",
+        "to": "07:00",
+        "days": [0, 1, 2, 3, 4, 5, 6],
+        "asksThrough": true,
+        "focus": false
+      },
+      "at": "2027-01-15T23:30:00Z",
+      "event": "finished",
+      "expect": "silent"
+    },
+    {
+      "about": "early morning after a quiet night",
+      "hours": {
+        "on": true,
+        "from": "22:00",
+        "to": "07:00",
+        "days": [0, 1, 2, 3, 4, 5, 6],
+        "asksThrough": true,
+        "focus": false
+      },
+      "at": "2027-01-16T06:59:00Z",
+      "event": "question",
+      "expect": "silent"
+    },
+    {
+      "about": "the end of quiet hours is not quiet",
+      "hours": {
+        "on": true,
+        "from": "22:00",
+        "to": "07:00",
+        "days": [0, 1, 2, 3, 4, 5, 6],
+        "asksThrough": true,
+        "focus": false
+      },
+      "at": "2027-01-16T07:00:00Z",
+      "event": "question",
+      "expect": "ring"
+    },
+    {
+      "about": "a permission ask gets through",
+      "hours": {
+        "on": true,
+        "from": "22:00",
+        "to": "07:00",
+        "days": [0, 1, 2, 3, 4, 5, 6],
+        "asksThrough": true,
+        "focus": false
+      },
+      "at": "2027-01-15T23:30:00Z",
+      "event": "permission",
+      "expect": "ring"
+    },
+    {
+      "about": "unless asks don't get through",
+      "hours": {
+        "on": true,
+        "from": "22:00",
+        "to": "07:00",
+        "days": [0, 1, 2, 3, 4, 5, 6],
+        "asksThrough": false,
+        "focus": false
+      },
+      "at": "2027-01-15T23:30:00Z",
+      "event": "permission",
+      "expect": "silent"
+    },
+    {
+      "about": "a day off the schedule (Friday is 5)",
+      "hours": {
+        "on": true,
+        "from": "22:00",
+        "to": "07:00",
+        "days": [0, 1, 2, 3, 4, 6],
+        "asksThrough": true,
+        "focus": false
+      },
+      "at": "2027-01-15T23:30:00Z",
+      "event": "error",
+      "expect": "ring"
+    },
+    {
+      "about": "after midnight counts for the day it started",
+      "hours": {
+        "on": true,
+        "from": "22:00",
+        "to": "07:00",
+        "days": [5],
+        "asksThrough": true,
+        "focus": false
+      },
+      "at": "2027-01-16T03:00:00Z",
+      "event": "error",
+      "expect": "silent"
+    },
+    {
+      "about": "Focus counts where asked",
+      "hours": {
+        "on": true,
+        "from": "22:00",
+        "to": "07:00",
+        "days": [0, 1, 2, 3, 4, 5, 6],
+        "asksThrough": true,
+        "focus": true
+      },
+      "at": "2027-01-15T12:00:00Z",
+      "focusOn": true,
+      "event": "limit",
+      "expect": "silent"
+    },
+    {
+      "about": "Focus is ignored where not asked",
+      "hours": {
+        "on": true,
+        "from": "22:00",
+        "to": "07:00",
+        "days": [0, 1, 2, 3, 4, 5, 6],
+        "asksThrough": true,
+        "focus": false
+      },
+      "at": "2027-01-15T12:00:00Z",
+      "focusOn": true,
+      "event": "limit",
+      "expect": "ring"
+    },
+    {
+      "about": "a daytime period",
+      "hours": {
+        "on": true,
+        "from": "09:00",
+        "to": "17:00",
+        "days": [0, 1, 2, 3, 4, 5, 6],
+        "asksThrough": true,
+        "focus": false
+      },
+      "at": "2027-01-15T12:00:00Z",
+      "event": "finished",
+      "expect": "silent"
+    },
+    {
+      "about": "from equals to is never quiet",
+      "hours": {
+        "on": true,
+        "from": "09:00",
+        "to": "09:00",
+        "days": [0, 1, 2, 3, 4, 5, 6],
+        "asksThrough": true,
+        "focus": false
+      },
+      "at": "2027-01-15T09:00:00Z",
+      "event": "finished",
+      "expect": "ring"
+    },
+    {
+      "about": "a muted session sends nothing",
+      "hours": {
+        "on": false,
+        "from": "22:00",
+        "to": "07:00",
+        "days": [0, 1, 2, 3, 4, 5, 6],
+        "asksThrough": true,
+        "focus": false
+      },
+      "at": "2027-01-15T12:00:00Z",
+      "quiet": "mute",
+      "event": "permission",
+      "expect": "skip"
+    },
+    {
+      "about": "a hidden session sends nothing",
+      "hours": {
+        "on": false,
+        "from": "22:00",
+        "to": "07:00",
+        "days": [0, 1, 2, 3, 4, 5, 6],
+        "asksThrough": true,
+        "focus": false
+      },
+      "at": "2027-01-15T12:00:00Z",
+      "quiet": "hide",
+      "event": "finished",
+      "expect": "skip"
+    }
+  ],
+  "codes": [
+    {
+      "text": "/start ABCD2345",
+      "expect": "ABCD2345"
+    },
+    {
+      "text": "abcd-2345",
+      "expect": "ABCD2345"
+    },
+    {
+      "text": " ABCD 2345 ",
+      "expect": "ABCD2345"
+    },
+    {
+      "text": "/start@openbar_bot ABCD2345",
+      "expect": "ABCD2345"
+    },
+    {
+      "text": "/start",
+      "expect": null
+    },
+    {
+      "text": "ABCD1234",
+      "expect": null
+    },
+    {
+      "text": "ABCD23456",
+      "expect": null
+    },
+    {
+      "text": "hello there",
+      "expect": null
+    }
+  ],
+  "callbacks": [
+    {
+      "data": "k3x9ab:7",
+      "run": "k3x9ab",
+      "number": 7
+    },
+    {
+      "data": "k3x9ab:0",
+      "run": "k3x9ab",
+      "number": 0
+    },
+    {
+      "data": "k3x9ab:x",
+      "run": null
+    },
+    {
+      "data": ":7",
+      "run": null
+    },
+    {
+      "data": "a:b:7",
+      "run": null
+    },
+    {
+      "data": "k3x9ab:-1",
+      "run": null
+    }
+  ],
+  "escape": [
+    {
+      "text": "a<b>&c",
+      "expect": "a&lt;b&gt;&amp;c"
+    },
+    {
+      "text": "plain \"quotes\" 'too'",
+      "expect": "plain \"quotes\" 'too'"
+    }
+  ],
+  "clip": [
+    {
+      "text": "hello",
+      "limit": 10,
+      "shown": "hello",
+      "left": 0
+    },
+    {
+      "text": "hello",
+      "limit": 3,
+      "shown": "hel",
+      "left": 2
+    },
+    {
+      "text": "😀😀",
+      "limit": 3,
+      "shown": "😀",
+      "left": 1
+    }
+  ],
+  "messages": [
+    {
+      "name": "command",
+      "session": {
+        "provider": "claude",
+        "project": "web",
+        "name": "web"
+      },
+      "ask": {
+        "tool": "Bash",
+        "detail": "rm -rf build",
+        "offersAlways": true
+      },
+      "hideCode": false,
+      "text": "<b>Claude Code</b> · web\n\nWants to run a command.\n\n<pre>rm -rf build</pre>",
+      "buttons": [["Deny", "Always", "Allow"]]
+    },
+    {
+      "name": "escaped command in a named session",
+      "session": {
+        "provider": "claude",
+        "project": "web",
+        "name": "Fix login"
+      },
+      "ask": {
+        "tool": "Bash",
+        "detail": "echo '<a>' && ls",
+        "offersAlways": false
+      },
+      "hideCode": false,
+      "text": "<b>Claude Code</b> · web\n<i>Fix login</i>\n\nWants to run a command.\n\n<pre>echo '&lt;a&gt;' &amp;&amp; ls</pre>",
+      "buttons": [["Deny", "Allow"]]
+    },
+    {
+      "name": "code hidden",
+      "session": {
+        "provider": "claude",
+        "project": "web",
+        "name": "web"
+      },
+      "ask": {
+        "tool": "Bash",
+        "detail": "rm -rf build",
+        "offersAlways": true
+      },
+      "hideCode": true,
+      "text": "<b>Claude Code</b> · web\n\nWants to run a command.\n\n<i>Hidden because Don’t send code is on.</i>",
+      "buttons": [["Deny", "Always", "Allow"]]
+    },
+    {
+      "name": "Codex command: Always for the turn",
+      "session": {
+        "provider": "codex",
+        "project": "api",
+        "name": "api"
+      },
+      "ask": {
+        "tool": "Command",
+        "detail": "cargo test",
+        "offersAlways": false
+      },
+      "hideCode": false,
+      "text": "<b>Codex</b> · api\n\nWants to run a command.\n\n<pre>cargo test</pre>",
+      "buttons": [["Deny", "Always", "Allow"]]
+    },
+    {
+      "name": "another tool",
+      "session": {
+        "provider": "claude",
+        "project": "web",
+        "name": ""
+      },
+      "ask": {
+        "tool": "WebFetch",
+        "detail": "https://example.com",
+        "offersAlways": false
+      },
+      "hideCode": false,
+      "text": "<b>Claude Code</b> · web\n\nWants to use WebFetch.\n\n<pre>https://example.com</pre>",
+      "buttons": [["Deny", "Allow"]]
+    },
+    {
+      "name": "file change",
+      "session": {
+        "provider": "claude",
+        "project": "web",
+        "name": "web"
+      },
+      "ask": {
+        "tool": "Edit",
+        "detail": "a.txt",
+        "offersAlways": true,
+        "diffs": [
+          {
+            "path": "a.txt",
+            "change": "update",
+            "lines": [
+              ["removed", "old"],
+              ["added", "new"],
+              ["context", "same"]
+            ]
+          }
+        ]
+      },
+      "hideCode": false,
+      "text": "<b>Claude Code</b> · web\n\nWants to change a file.\n\n<pre>edit a.txt\n- old\n+ new\n  same</pre>",
+      "buttons": [["Deny", "Always", "Allow"]]
+    },
+    {
+      "name": "one question",
+      "session": {
+        "provider": "claude",
+        "project": "web",
+        "name": "web"
+      },
+      "ask": {
+        "tool": "AskUserQuestion",
+        "detail": "",
+        "offersAlways": false,
+        "questions": [
+          {
+            "question": "Which color?",
+            "multiSelect": false,
+            "options": [
+              {
+                "label": "Red"
+              },
+              {
+                "label": "Blue",
+                "description": "Calm"
+              }
+            ]
+          }
+        ]
+      },
+      "hideCode": false,
+      "text": "<b>Claude Code</b> · web\n\nAsks you a question.\n\n<b>Which color?</b>\n• Red\n• Blue — Calm\n<i>Or reply to this message with your own answer.</i>",
+      "buttons": [["Red"], ["Blue"], ["Skip"]]
+    },
+    {
+      "name": "one question, code hidden",
+      "session": {
+        "provider": "claude",
+        "project": "web",
+        "name": "web"
+      },
+      "ask": {
+        "tool": "AskUserQuestion",
+        "detail": "",
+        "offersAlways": false,
+        "questions": [
+          {
+            "question": "Which color?",
+            "multiSelect": false,
+            "options": [
+              {
+                "label": "Red"
+              }
+            ]
+          }
+        ]
+      },
+      "hideCode": true,
+      "text": "<b>Claude Code</b> · web\n\nAsks you a question.\n\n<i>Don’t send code is on, so answer this one on the computer.</i>",
+      "buttons": [["Skip"]]
+    },
+    {
+      "name": "two questions, some picked",
+      "session": {
+        "provider": "claude",
+        "project": "web",
+        "name": "web"
+      },
+      "ask": {
+        "tool": "AskUserQuestion",
+        "detail": "",
+        "offersAlways": false,
+        "questions": [
+          {
+            "question": "Color?",
+            "multiSelect": false,
+            "options": [
+              {
+                "label": "Red"
+              },
+              {
+                "label": "Blue"
+              }
+            ]
+          },
+          {
+            "question": "Sizes?",
+            "multiSelect": true,
+            "options": [
+              {
+                "label": "S"
+              },
+              {
+                "label": "L"
+              }
+            ]
+          }
+        ]
+      },
+      "picked": {
+        "0": [1],
+        "1": [0]
+      },
+      "hideCode": false,
+      "text": "<b>Claude Code</b> · web\n\nAsks you 2 questions.\n\n<b>1. Color?</b>\n• Red\n• Blue\n<b>2. Sizes?</b>\n• S\n• L\n<i>Pick any, then Send.</i>\n<i>Or reply to this message with your own answer.</i>",
+      "buttons": [["1. Red"], ["✓ 1. Blue"], ["✓ 2. S"], ["2. L"], ["Skip", "Send"]],
+      "answers": {
+        "Color?": ["Blue"],
+        "Sizes?": ["S"]
+      }
+    },
+    {
+      "name": "two questions, none picked",
+      "session": {
+        "provider": "claude",
+        "project": "web",
+        "name": "web"
+      },
+      "ask": {
+        "tool": "AskUserQuestion",
+        "detail": "",
+        "offersAlways": false,
+        "questions": [
+          {
+            "question": "Color?",
+            "multiSelect": false,
+            "options": [
+              {
+                "label": "Red"
+              }
+            ]
+          },
+          {
+            "question": "Sizes?",
+            "multiSelect": true,
+            "options": [
+              {
+                "label": "S"
+              }
+            ]
+          }
+        ]
+      },
+      "hideCode": false,
+      "buttons": [["1. Red"], ["2. S"], ["Skip"]]
+    },
+    {
+      "name": "plan with modes",
+      "session": {
+        "provider": "claude",
+        "project": "web",
+        "name": "web"
+      },
+      "ask": {
+        "tool": "ExitPlanMode",
+        "detail": "# Plan\nDo <it>",
+        "offersAlways": false,
+        "planModes": ["auto", "acceptEdits"]
+      },
+      "hideCode": false,
+      "text": "<b>Claude Code</b> · web\n\nHas a plan for you to review.\n\n# Plan\nDo &lt;it&gt;",
+      "buttons": [["Keep planning"], ["Approve · Auto mode"], ["Accept edits"]]
+    },
+    {
+      "name": "plan without modes",
+      "session": {
+        "provider": "claude",
+        "project": "web",
+        "name": "web"
+      },
+      "ask": {
+        "tool": "ExitPlanMode",
+        "detail": "Do it",
+        "offersAlways": false
+      },
+      "hideCode": true,
+      "text": "<b>Claude Code</b> · web\n\nHas a plan for you to review.\n\n<i>Hidden because Don’t send code is on.</i>",
+      "buttons": [["Keep planning", "Approve"]]
+    },
+    {
+      "name": "long command",
+      "session": {
+        "provider": "claude",
+        "project": "web",
+        "name": "web"
+      },
+      "ask": {
+        "tool": "Bash",
+        "detail": "x",
+        "repeat": 5000,
+        "offersAlways": true
+      },
+      "hideCode": false,
+      "contains": ["<pre>xxxx", "more characters. The full request is on the computer.</i>"],
+      "maxLength": 3700,
+      "buttons": [["Deny", "Always", "Allow"]]
+    }
+  ],
+  "outcomes": [
+    {
+      "outcome": "allowed",
+      "minute": 845,
+      "expect": "<b>Allowed from your phone</b> · 14:05"
+    },
+    {
+      "outcome": "always",
+      "minute": 845,
+      "expect": "<b>Always allowed from your phone</b> · 14:05"
+    },
+    {
+      "outcome": "denied",
+      "minute": 61,
+      "expect": "<b>Denied from your phone</b> · 01:01"
+    },
+    {
+      "outcome": "planApproved",
+      "mode": "Auto mode",
+      "minute": 845,
+      "expect": "<b>Plan approved from your phone</b> · Auto mode · 14:05"
+    },
+    {
+      "outcome": "keptPlanning",
+      "minute": 845,
+      "expect": "<b>Kept planning, from your phone</b> · 14:05"
+    },
+    {
+      "outcome": "answered",
+      "answers": ["Red", "<b>"],
+      "minute": 845,
+      "expect": "<b>Answered from your phone</b>: Red, &lt;b&gt; · 14:05"
+    },
+    {
+      "outcome": "skipped",
+      "minute": 845,
+      "expect": "<b>Skipped from your phone</b> · 14:05"
+    },
+    {
+      "outcome": "answeredElsewhere",
+      "minute": 845,
+      "expect": "<i>Answered on the computer.</i> · 14:05"
+    },
+    {
+      "outcome": "gone",
+      "minute": 845,
+      "expect": "<i>No longer waiting.</i> · 14:05"
+    },
+    {
+      "outcome": "changed",
+      "minute": 845,
+      "expect": "<i>The request changed. Look at it on the computer.</i> · 14:05"
+    },
+    {
+      "outcome": "failed",
+      "minute": 845,
+      "expect": "<i>That didn’t reach the session. Look at it on the computer.</i> · 14:05"
+    }
+  ],
+  "ended": [
+    {
+      "kind": "finished",
+      "session": {
+        "provider": "claude",
+        "project": "web",
+        "name": "web"
+      },
+      "lastText": "All <done>",
+      "hideCode": false,
+      "expect": "<b>Claude Code</b> · web\n\nFinished.\n\n<blockquote>All &lt;done&gt;</blockquote>\n\n<i>Reply to this message to send it your next prompt.</i>"
+    },
+    {
+      "kind": "finished",
+      "session": {
+        "provider": "claude",
+        "project": "web",
+        "name": "web"
+      },
+      "lastText": "All done",
+      "hideCode": true,
+      "expect": "<b>Claude Code</b> · web\n\nFinished.\n\n<i>Reply to this message to send it your next prompt.</i>"
+    },
+    {
+      "kind": "error",
+      "session": {
+        "provider": "codex",
+        "project": "api",
+        "name": "api"
+      },
+      "lastText": null,
+      "hideCode": false,
+      "expect": "<b>Codex</b> · api\n\nStopped on an error.\n\n<i>Reply to this message to send it your next prompt.</i>"
+    },
+    {
+      "kind": "limit",
+      "session": {
+        "provider": "claude",
+        "project": "web",
+        "name": "web"
+      },
+      "lastText": "x",
+      "hideCode": false,
+      "expect": "<b>Claude Code</b> · web\n\nStopped at its usage limit.\n\n<i>Reply to this message to send it your next prompt.</i>"
+    }
+  ],
+  "cards": [
+    {
+      "name": "running a tool",
+      "session": {
+        "provider": "claude",
+        "project": "web",
+        "name": "fix login",
+        "phase": "runningTool",
+        "turnStarted": "2027-01-15T14:00:00Z",
+        "tool": "Bash",
+        "toolSummary": "bun test src/auth",
+        "tasks": {
+          "done": 3,
+          "total": 5,
+          "current": "Write the tests"
+        },
+        "lastText": "Fixing the <login> test.",
+        "replies": true,
+        "canStop": true
+      },
+      "hideCode": false,
+      "footer": "live",
+      "at": "2027-01-15T14:05:00Z",
+      "text": "<b>Claude Code</b> · web\n<i>fix login</i>\n\n<b>Running</b> · since 14:00\nBash: bun test src/auth\nTasks 3/5 · Write the tests\n\n<blockquote>Fixing the &lt;login&gt; test.</blockquote>\n\n<i>Live · updated 14:05</i>",
+      "buttons": [["Write to this session", "Stop"]]
+    },
+    {
+      "name": "don't send code",
+      "session": {
+        "provider": "claude",
+        "project": "web",
+        "name": "fix login",
+        "phase": "runningTool",
+        "turnStarted": "2027-01-15T14:00:00Z",
+        "tool": "Bash",
+        "toolSummary": "rm -rf build",
+        "tasks": {
+          "done": 3,
+          "total": 5,
+          "current": "Secret task"
+        },
+        "lastText": "secret",
+        "replies": true,
+        "canStop": true
+      },
+      "hideCode": true,
+      "footer": "live",
+      "at": "2027-01-15T14:05:00Z",
+      "text": "<b>Claude Code</b> · web\n<i>fix login</i>\n\n<b>Running</b> · since 14:00\nTasks 3/5\n\n<i>Live · updated 14:05</i>",
+      "buttons": [["Write to this session", "Stop"]]
+    },
+    {
+      "name": "paused",
+      "session": {
+        "provider": "codex",
+        "project": "api",
+        "name": "api",
+        "phase": "generating",
+        "turnStarted": "2027-01-15T09:30:00Z",
+        "title": "Add the endpoint",
+        "replies": true,
+        "canStop": false
+      },
+      "hideCode": false,
+      "footer": "paused",
+      "at": "2027-01-15T09:41:00Z",
+      "text": "<b>Codex</b> · api\n\n<b>Working</b> · since 09:30\nAdd the endpoint\n\n<i>Paused while you’re at the computer · 09:41</i>",
+      "buttons": [["Write to this session"]]
+    },
+    {
+      "name": "waiting on a request",
+      "session": {
+        "provider": "claude",
+        "project": "web",
+        "name": "web",
+        "phase": "waitingPermission",
+        "phaseSince": "2027-01-15T14:02:00Z",
+        "turnStarted": "2027-01-15T14:00:00Z",
+        "permission": {
+          "tool": "Bash",
+          "detail": "ls -la"
+        },
+        "replies": true,
+        "canStop": false
+      },
+      "hideCode": false,
+      "footer": "live",
+      "at": "2027-01-15T14:02:00Z",
+      "text": "<b>Claude Code</b> · web\n\n<b>Needs permission</b> · since 14:02\nBash · ls -la\n\n<i>Live · updated 14:02</i>",
+      "buttons": [["Write to this session"]]
+    },
+    {
+      "name": "ended, stopped from the island",
+      "session": {
+        "provider": "claude",
+        "project": "web",
+        "name": "web",
+        "phase": "finished",
+        "title": "Refactor",
+        "stoppedAt": "2027-01-15T14:10:00Z",
+        "replies": true
+      },
+      "hideCode": false,
+      "footer": "ended",
+      "at": "2027-01-15T14:10:00Z",
+      "text": "<b>Claude Code</b> · web\n\n<b>Done</b>\nStopped by you · Refactor\n\n<i>Turn ended · 14:10</i>",
+      "buttons": [["Write to this session"]]
+    },
+    {
+      "name": "closed",
+      "session": {
+        "provider": "claude",
+        "project": "web",
+        "name": "web",
+        "phase": "idle",
+        "replies": true
+      },
+      "hideCode": false,
+      "footer": "closed",
+      "at": "2027-01-15T14:10:00Z",
+      "text": "<b>Claude Code</b> · web\n\n<b>Idle</b>\n\n<i>Session closed · 14:10</i>",
+      "buttons": []
+    },
+    {
+      "name": "an app replies can't reach",
+      "session": {
+        "provider": "claude",
+        "project": "web",
+        "name": "web",
+        "phase": "generating",
+        "turnStarted": "2027-01-15T14:00:00Z",
+        "replies": false,
+        "canStop": false
+      },
+      "hideCode": false,
+      "footer": "live",
+      "at": "2027-01-15T14:01:00Z",
+      "text": "<b>Claude Code</b> · web\n\n<b>Working</b> · since 14:00\n\n<i>Live · updated 14:01</i>",
+      "buttons": []
+    },
+    {
+      "name": "a long last reply is cut",
+      "session": {
+        "provider": "claude",
+        "project": "web",
+        "name": "web",
+        "phase": "generating",
+        "turnStarted": "2027-01-15T14:00:00Z",
+        "lastText": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word ",
+        "replies": false
+      },
+      "hideCode": false,
+      "footer": "live",
+      "at": "2027-01-15T14:01:00Z",
+      "contains": [
+        "<blockquote>word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word…</blockquote>"
+      ],
+      "maxLength": 800
+    }
+  ],
+  "channelPayloads": [
+    {
+      "name": "discord request",
+      "notice": {
+        "kind": "request",
+        "event": "permission",
+        "agent": "Claude Code",
+        "project": "web",
+        "session": "fix login",
+        "summary": "Wants to run a command.",
+        "detail": "rm -rf build && echo <done>",
+        "silent": false
+      },
+      "channel": "discord",
+      "expect": {
+        "content": "**Claude Code · web · fix login**\nWants to run a command.\n```\nrm -rf build && echo <done>\n```",
+        "allowed_mentions": {
+          "parse": []
+        }
+      }
+    },
+    {
+      "name": "discord quiet end escapes markdown",
+      "notice": {
+        "kind": "ended",
+        "event": "finished",
+        "agent": "Codex",
+        "project": "api",
+        "session": "api",
+        "summary": "Finished.",
+        "detail": "All *done* here_now",
+        "silent": true
+      },
+      "channel": "discord",
+      "expect": {
+        "content": "**Codex · api**\nFinished.\n```\nAll *done* here_now\n```",
+        "allowed_mentions": {
+          "parse": []
+        },
+        "flags": 4096
+      }
+    },
+    {
+      "name": "discord settled",
+      "notice": {
+        "kind": "settled",
+        "event": "permission",
+        "agent": "Claude Code",
+        "project": "web",
+        "session": "fix login",
+        "summary": "Wants to run a command.",
+        "detail": null,
+        "silent": false,
+        "outcome": "Allowed from your phone"
+      },
+      "channel": "discord",
+      "expect": {
+        "content": "**Claude Code · web · fix login**\nWants to run a command.\n*Allowed from your phone*",
+        "allowed_mentions": {
+          "parse": []
+        }
+      }
+    }
+  ]
+}

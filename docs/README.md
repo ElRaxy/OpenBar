@@ -149,7 +149,7 @@ Then turn on Sessions as the [README](../README.md#install) describes.
 ## Private by default
 
 > [!IMPORTANT]
-> Prompts, replies and commands never leave your machine. They stay hidden until you turn on **Show previews**, and even then they're kept in memory only. Openbar sends one anonymous usage ping a day, which you can switch off. With the app closed, your agents ask in the terminal as usual. See [everything the app reads and writes](PRIVACY.md).
+> Prompts, replies and commands never leave your machine, unless you set up [notifications away from the computer](away-notifications.md), which are off until you do. They stay hidden until you turn on **Show previews**, and even then they're kept in memory only. Openbar sends one anonymous usage ping a day, which you can switch off. With the app closed, your agents ask in the terminal as usual. See [everything the app reads and writes](PRIVACY.md).
 
 ## Guides
 
@@ -168,5 +168,6 @@ Then turn on Sessions as the [README](../README.md#install) describes.
 | [Remote hosts](remote-hosts.md) | Sessions on machines reached over SSH |
 | [Containers](containers.md) | Sessions in Docker containers and devcontainers |
 | [Notices and questions](island-protocol.md) | `openbar notify`, `openbar ask`, `openbar mcp`, and the protocol for scripts and agents of your own |
+| [Notifications away from the computer](away-notifications.md) | Requests, a live card per session, prompts and new sessions from Telegram; requests and ends of turns on Discord |
 | [Windows](../windows/README.md) | The Windows island, installer and build |
 | [Linux](../windows/docs/linux.md) | The island under X11 and Wayland: the build and what works |

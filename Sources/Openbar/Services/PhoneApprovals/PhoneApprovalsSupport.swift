@@ -1,0 +1,798 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 MF DEV, Adrian and the Openbar contributors
+
+import Foundation
+
+// Phone approvals through a Telegram bot (#214). What needs no network and no
+// window lives here: the settings, when a message may go out, what it says
+// and which buttons it carries, the linking code, and the record of what was
+// answered from the phone. Windows follows the same cases in
+// `windows/src-tauri/src/phone/messages.rs`, both checked against
+// `windows/src-tauri/src/phone/phone_cases.json`.
+
+/// What a channel away from the computer can be told of (#214).
+enum AwayEvent: String, CaseIterable, Codable, Hashable {
+    /// A request that needs a yes or no: a tool, a change, a plan.
+    case permission
+    case question
+    case finished
+    case error
+    /// Stopped at a plan's usage limit.
+    case limit
+
+    static let all = Set(allCases)
+    /// What a channel added in Settings starts with.
+    static let requests: Set<AwayEvent> = [.permission, .question]
+
+    /// Events written as `permission,question`; unknown words are skipped.
+    static func parse(_ text: String?) -> Set<AwayEvent>? {
+        guard let text else { return nil }
+        return Set(text.split(separator: ",").compactMap { AwayEvent(rawValue: $0.trimmingCharacters(in: .whitespaces)) })
+    }
+
+    static func text(_ events: Set<AwayEvent>) -> String {
+        allCases.filter(events.contains).map(\.rawValue).joined(separator: ",")
+    }
+
+    /// The event a request is: a question, or anything else that waits for a yes.
+    static func of(_ ask: ClaudePermission) -> AwayEvent { ask.asksQuestions ? .question : .permission }
+
+    /// The event a session's end is, as the island's sounds tell them apart.
+    static func of(_ kind: SessionSoundKind) -> AwayEvent? {
+        switch kind {
+        case .finished: return .finished
+        case .error: return .error
+        case .limit: return .limit
+        default: return nil
+        }
+    }
+}
+
+/// What the person set for Telegram, and for when anything goes out at all.
+struct PhoneSettings: Equatable {
+    var enabled = false
+    /// Minutes without keyboard or mouse input before messages go out, on every channel.
+    var awayMinutes = 5
+    /// Messages go out even while the person sits at the computer, on every channel.
+    var sendAlways = false
+    /// Messages carry only the agent, the project and the kind of request.
+    var hideCode = false
+    /// What Telegram is told of.
+    var events = AwayEvent.all
+    /// A card per session, kept up to date with what it does.
+    var feed = true
+
+    static let awayChoices = [1, 2, 5, 10, 15, 30]
+
+    static func load(_ defaults: UserDefaults = .standard) -> PhoneSettings {
+        var settings = PhoneSettings()
+        settings.enabled = defaults.object(forKey: DefaultsKey.notchSessionsPhoneEnabled) as? Bool ?? false
+        settings.awayMinutes = max(1, defaults.object(forKey: DefaultsKey.notchSessionsPhoneAwayMinutes) as? Int ?? 5)
+        settings.sendAlways = defaults.object(forKey: DefaultsKey.notchSessionsPhoneSendAlways) as? Bool ?? false
+        settings.hideCode = defaults.object(forKey: DefaultsKey.notchSessionsPhoneHideCode) as? Bool ?? false
+        settings.events = AwayEvent.parse(defaults.string(forKey: DefaultsKey.notchSessionsPhoneEvents)) ?? AwayEvent.all
+        settings.feed = defaults.object(forKey: DefaultsKey.notchSessionsPhoneFeed) as? Bool ?? true
+        return settings
+    }
+}
+
+/// The Telegram chat linked to this computer: only its person, in a private
+/// chat with the bot, is listened to.
+struct PhoneLink: Codable, Equatable {
+    let chat: Int64
+    let user: Int64
+    /// How the person goes by in Telegram, to show in Settings.
+    let name: String
+
+    static func load(_ defaults: UserDefaults = .standard) -> PhoneLink? {
+        guard let text = defaults.string(forKey: DefaultsKey.notchSessionsPhoneLink) else { return nil }
+        return try? JSONDecoder().decode(PhoneLink.self, from: Data(text.utf8))
+    }
+
+    func save(_ defaults: UserDefaults = .standard) {
+        guard let data = try? JSONEncoder().encode(self) else { return }
+        defaults.set(String(decoding: data, as: UTF8.self), forKey: DefaultsKey.notchSessionsPhoneLink)
+    }
+
+    static func clear(_ defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: DefaultsKey.notchSessionsPhoneLink)
+        defaults.removeObject(forKey: DefaultsKey.notchSessionsPhoneBot)
+    }
+}
+
+/// When a message may go out, and whether it sounds.
+enum PhoneAway {
+    /// Away: the screen is locked, or nobody touched the keyboard or mouse for
+    /// the minutes set; or the person asked for messages all the time.
+    static func sends(_ settings: PhoneSettings, locked: Bool, idle: TimeInterval) -> Bool {
+        settings.sendAlways || locked || idle >= Double(max(1, settings.awayMinutes)) * 60
+    }
+
+    /// How a message about a session goes out: never for a session or folder
+    /// the person muted or hid; without a sound in the island's quiet hours,
+    /// where a permission ask may still sound as the island lets it.
+    enum Delivery: String, Equatable {
+        case skip
+        case ring
+        case silent
+    }
+
+    static func delivery(_ session: ClaudeSession, event: AwayEvent, hours: SessionQuiet.Hours, at now: Date,
+                         focusOn: Bool?, calendar: Calendar = .current) -> Delivery {
+        guard session.quiet == nil else { return .skip }
+        return hours.allows(event == .permission, at: now, focusOn: focusOn, calendar: calendar) ? .ring : .silent
+    }
+
+    /// The island's quiet hours as they stand, with Focus where they ask for it.
+    static func delivery(_ session: ClaudeSession, event: AwayEvent, now: Date = Date()) -> Delivery {
+        let hours = SessionQuiet.Hours.load()
+        return delivery(session, event: event, hours: hours, at: now, focusOn: SessionQuiet.FocusReading.shared.current(hours))
+    }
+
+    static func minute(of date: Date, calendar: Calendar = .current) -> Int {
+        let parts = calendar.dateComponents([.hour, .minute], from: date)
+        return (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+    }
+}
+
+/// The one-time code that links a Telegram chat: sent to the bot as is, or by
+/// the `t.me/<bot>?start=<code>` link, which sends `/start <code>`.
+enum PhoneLinkCode {
+    /// Letters and digits that can't be mistaken for one another.
+    static let alphabet = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
+    static let length = 8
+    static let validFor: TimeInterval = 10 * 60
+    /// Wrong codes allowed before the code stops working.
+    static let tries = 5
+
+    static func make() -> String {
+        var generator = SystemRandomNumberGenerator()
+        return String((0..<length).map { _ in alphabet.randomElement(using: &generator)! })
+    }
+
+    /// The code a message carries, in capitals without spaces or dashes.
+    static func code(in text: String) -> String? {
+        var body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if body.lowercased().hasPrefix("/start") {
+            body = String(body.dropFirst("/start".count))
+            // "/start@bot CODE" in a group; private chats send "/start CODE".
+            if body.hasPrefix("@") { body = String(body.drop { !$0.isWhitespace }) }
+        }
+        let code = body.uppercased().filter { !$0.isWhitespace && $0 != "-" }
+        guard code.count == length, code.allSatisfy({ alphabet.contains($0) }) else { return nil }
+        return code
+    }
+
+    /// The link that opens the bot in Telegram with the code filled in.
+    static func link(bot: String, code: String) -> String { "https://t.me/\(bot)?start=\(code)" }
+}
+
+/// A button's data in Telegram (at most 64 bytes): which run of Openbar made
+/// it and its number in that run, so a tap on a message an earlier run sent
+/// can never answer a request of this one.
+enum PhoneCallback {
+    static func newRun() -> String {
+        let letters = Array("abcdefghijkmnopqrstuvwxyz23456789")
+        var generator = SystemRandomNumberGenerator()
+        return String((0..<6).map { _ in letters.randomElement(using: &generator)! })
+    }
+
+    static func data(run: String, number: Int) -> String { "\(run):\(number)" }
+
+    static func parse(_ data: String) -> (run: String, number: Int)? {
+        let parts = data.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 2, !parts[0].isEmpty, let number = Int(parts[1]), number >= 0 else { return nil }
+        return (String(parts[0]), number)
+    }
+}
+
+/// What a button does.
+enum PhoneAction: Equatable {
+    case allow
+    /// Claude Code's rules for next time; for Codex, every request of the turn under way.
+    case always
+    case deny
+    /// A plan approved into this mode, or plainly when it offers none.
+    case approvePlan(ClaudePlanMode?)
+    case keepPlanning
+    /// Picks (or for several, toggles) one option of one question.
+    case pick(question: Int, option: Int)
+    /// Sends the options picked so far.
+    case send
+    case skip
+    /// The next message goes to the card's session.
+    case write
+    /// Stops the card's session's turn, as the island's Stop does.
+    case stop
+    /// Sends a typed message that waited for its session to be picked.
+    case deliver(Int)
+    /// New session: the folder picked from the list the message offered.
+    case newIn(Int)
+    /// New session: the agent.
+    case newWith(ClaudeSessionProvider)
+    /// The test message's buttons, which answer nothing.
+    case test(allow: Bool)
+}
+
+struct PhoneButton: Equatable {
+    let title: String
+    let action: PhoneAction
+}
+
+/// A message to the phone: HTML text Telegram renders, and rows of buttons.
+struct PhoneMessage: Equatable {
+    var text: String
+    var buttons: [[PhoneButton]] = []
+}
+
+/// How a request ended, told at the foot of its message.
+enum PhoneOutcome: Equatable {
+    case allowed
+    case always
+    case denied
+    case planApproved(String?)
+    case keptPlanning
+    case answered([String])
+    case skipped
+    case answeredElsewhere
+    case gone
+    case changed
+    case failed
+}
+
+extension PhoneOutcome {
+    /// How a request answered from the phone, through any channel, ended.
+    init(_ verdict: ClaudePhoneAnswer.Verdict) {
+        switch verdict {
+        case .allowed: self = .allowed
+        case .always: self = .always
+        case .denied: self = .denied
+        case .planApproved: self = .planApproved(nil)
+        case .keptPlanning: self = .keptPlanning
+        case .answered: self = .answered([])
+        case .skipped: self = .skipped
+        }
+    }
+
+    /// A request that is no longer waiting: answered from the phone through
+    /// another channel, on the computer, or gone with its session.
+    static func ended(_ request: String, in session: ClaudeSession?) -> PhoneOutcome {
+        guard let session else { return .gone }
+        return session.phoneAnswers.last { $0.id == request }.map { PhoneOutcome($0.verdict) } ?? .answeredElsewhere
+    }
+}
+
+/// Escapes text for Telegram's HTML: only &, < and > mean anything there.
+enum PhoneHTML {
+    static func escape(_ text: String) -> String {
+        text.replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+    }
+
+    /// The text cut to whole characters within a count of UTF-16 units, the
+    /// length Telegram measures, with how many characters (Unicode scalars, as
+    /// the island counts them) were left out.
+    static func clip(_ text: String, utf16 limit: Int) -> (text: String, left: Int) {
+        guard text.utf16.count > limit else { return (text, 0) }
+        var used = 0
+        var end = text.startIndex
+        for index in text.indices {
+            let size = text[index].utf16.count
+            guard used + size <= limit else { break }
+            used += size
+            end = text.index(after: index)
+        }
+        let shown = String(text[..<end])
+        return (shown, text.unicodeScalars.count - shown.unicodeScalars.count)
+    }
+}
+
+/// What the messages say.
+enum PhoneMessages {
+    /// Telegram takes 4096 characters; the rest is room for the outcome line.
+    static let limit = 3600
+    /// The most diff lines a message shows.
+    static let diffLines = 40
+    /// The most of a plan, or of a session's last words, a message shows.
+    static let proseLimit = 1500
+
+    static func header(_ session: ClaudeSession, name: String) -> String {
+        var line = "<b>\(PhoneHTML.escape(session.provider.displayName))</b> · \(PhoneHTML.escape(session.project))"
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty, name != session.project { line += "\n<i>\(PhoneHTML.escape(name))</i>" }
+        return line
+    }
+
+    static func isPlan(_ ask: ClaudePermission) -> Bool { ask.tool == ClaudeToolSummary.planTool }
+
+    /// What the request is, in a line that holds no code.
+    static func kind(_ ask: ClaudePermission) -> String {
+        if ask.asksQuestions { return ask.questions.count == 1 ? "Asks you a question." : "Asks you \(ask.questions.count) questions." }
+        if isPlan(ask) { return "Has a plan for you to review." }
+        if !ask.diffs.isEmpty {
+            return ask.diffs.count == 1 ? "Wants to change a file." : "Wants to change \(ask.diffs.count) files."
+        }
+        switch ask.tool {
+        case "Bash", "Command", "PowerShell": return "Wants to run a command."
+        default: return "Wants to use \(ask.tool)."
+        }
+    }
+
+    /// Whether one tap on an option answers: one question, one choice.
+    static func answersOnTap(_ ask: ClaudePermission) -> Bool {
+        ask.questions.count == 1 && !ask.questions[0].multiSelect
+    }
+
+    /// The message for one request. `picked` holds the options toggled so
+    /// far for a question answered in more than one tap.
+    static func ask(_ ask: ClaudePermission, of session: ClaudeSession, name: String, hideCode: Bool,
+                    picked: [Int: Set<Int>] = [:]) -> PhoneMessage {
+        var parts = [header(session, name: name), kind(ask)]
+        if hideCode {
+            parts.append(ask.asksQuestions ? "<i>Don’t send code is on, so answer this one on the computer.</i>"
+                         : "<i>Hidden because Don’t send code is on.</i>")
+        } else {
+            let used = parts.joined(separator: "\n").utf16.count + 2
+            parts.append(body(ask, room: max(200, limit - used)))
+        }
+        return PhoneMessage(text: parts.filter { !$0.isEmpty }.joined(separator: "\n\n"),
+                            buttons: buttons(ask, of: session, hideCode: hideCode, picked: picked))
+    }
+
+    /// The request itself, cut to the room left.
+    static func body(_ ask: ClaudePermission, room: Int) -> String {
+        if ask.asksQuestions { return questions(ask.questions, room: room) }
+        if isPlan(ask) {
+            let (text, left) = PhoneHTML.clip(ask.detail.trimmingCharacters(in: .whitespacesAndNewlines), utf16: min(room, proseLimit))
+            return PhoneHTML.escape(text) + (left > 0 ? "\n" + more(left, what: "plan") : "")
+        }
+        if !ask.diffs.isEmpty { return diff(ask.diffs, room: room) }
+        let detail = ask.detail.trimmingCharacters(in: .newlines)
+        guard !detail.isEmpty else { return "" }
+        // The island's preview already marks what it left out; the phone
+        // counts both.
+        let (text, cut) = PhoneHTML.clip(detail, utf16: room - 80)
+        let left = cut + (cut > 0 ? (ask.content?.remaining ?? 0) : 0)
+        return "<pre>\(PhoneHTML.escape(text))</pre>" + (left > 0 ? "\n" + more(left, what: "request") : "")
+    }
+
+    static func more(_ left: Int, what: String) -> String {
+        "<i>… \(left) more character\(left == 1 ? "" : "s"). The full \(what) is on the computer.</i>"
+    }
+
+    static func questions(_ questions: [ClaudeQuestion], room: Int) -> String {
+        var lines: [String] = []
+        for (index, question) in questions.enumerated() {
+            let number = questions.count > 1 ? "\(index + 1). " : ""
+            lines.append("<b>\(number)\(PhoneHTML.escape(question.question))</b>")
+            for option in question.options {
+                var line = "• \(PhoneHTML.escape(option.label))"
+                if let description = option.description { line += " — \(PhoneHTML.escape(description))" }
+                lines.append(line)
+            }
+            if question.multiSelect { lines.append("<i>Pick any, then Send.</i>") }
+        }
+        lines.append("<i>Or reply to this message with your own answer.</i>")
+        let text = lines.joined(separator: "\n")
+        guard text.utf16.count > room else { return text }
+        // Escaped text can't be cut in the middle of an entity or a tag, so the
+        // plain questions are shown instead.
+        let plain = questions.map(\.question).joined(separator: "\n")
+        let (cut, left) = PhoneHTML.clip(plain, utf16: room - 80)
+        return PhoneHTML.escape(cut) + (left > 0 ? "\n" + more(left, what: "question") : "")
+    }
+
+    static func diff(_ diffs: [ClaudeFileDiff], room: Int) -> String {
+        var lines: [String] = []
+        var shown = 0
+        var hidden = 0
+        for file in diffs {
+            lines.append("\(file.change == .delete ? "deleted" : file.change == .add ? "new" : "edit") \(file.path)")
+            for line in file.lines {
+                guard shown < diffLines else { hidden += 1; continue }
+                shown += 1
+                switch line.kind {
+                case .added: lines.append("+ " + line.text)
+                case .removed: lines.append("- " + line.text)
+                case .context: lines.append("  " + line.text)
+                case .gap: lines.append("  ⋯")
+                }
+            }
+        }
+        let (text, left) = PhoneHTML.clip(lines.joined(separator: "\n"), utf16: room - 80)
+        let note = hidden > 0 || left > 0 ? "\n<i>The rest of the change is on the computer.</i>" : ""
+        return "<pre>\(PhoneHTML.escape(text))</pre>" + note
+    }
+
+    static func planLabel(_ mode: ClaudePlanMode) -> String {
+        switch mode {
+        case .auto: return "Auto mode"
+        case .acceptEdits: return "Accept edits"
+        case .bypass: return "Bypass"
+        case .manual: return "Manual"
+        }
+    }
+
+    /// The buttons the island offers for the same request.
+    static func buttons(_ ask: ClaudePermission, of session: ClaudeSession, hideCode: Bool,
+                        picked: [Int: Set<Int>] = [:]) -> [[PhoneButton]] {
+        if ask.asksQuestions {
+            let skip = PhoneButton(title: "Skip", action: .skip)
+            guard !hideCode else { return [[skip]] }
+            var rows: [[PhoneButton]] = []
+            let several = ask.questions.count > 1
+            for (q, question) in ask.questions.enumerated() {
+                for (o, option) in question.options.enumerated() {
+                    let mark = picked[q]?.contains(o) == true ? "✓ " : ""
+                    rows.append([PhoneButton(title: mark + (several ? "\(q + 1). " : "") + option.label,
+                                             action: .pick(question: q, option: o))])
+                }
+            }
+            if answersOnTap(ask) { return rows + [[skip]] }
+            let complete = ask.questions.indices.allSatisfy { picked[$0]?.isEmpty == false }
+            return rows + [complete ? [skip, PhoneButton(title: "Send", action: .send)] : [skip]]
+        }
+        if isPlan(ask) {
+            var rows = [[PhoneButton(title: "Keep planning", action: .keepPlanning)]]
+            if let first = ask.planModes.first {
+                rows.append([PhoneButton(title: "Approve · " + planLabel(first), action: .approvePlan(first))])
+                let others = ask.planModes.dropFirst().map { PhoneButton(title: planLabel($0), action: .approvePlan($0)) }
+                if !others.isEmpty { rows.append(Array(others)) }
+            } else {
+                rows[0].append(PhoneButton(title: "Approve", action: .approvePlan(nil)))
+            }
+            return rows
+        }
+        var row = [PhoneButton(title: "Deny", action: .deny)]
+        if session.codexServer || ask.offersAlways { row.append(PhoneButton(title: "Always", action: .always)) }
+        row.append(PhoneButton(title: "Allow", action: .allow))
+        return [row]
+    }
+
+    /// The answers picked and typed, keyed by question text, as the island sends them.
+    static func answers(_ ask: ClaudePermission, picked: [Int: Set<Int>], typed: [Int: String] = [:]) -> [String: [String]]? {
+        var byLabel: [Int: Set<String>] = [:]
+        for (q, options) in picked where ask.questions.indices.contains(q) {
+            let question = ask.questions[q]
+            byLabel[q] = Set(options.compactMap { question.options.indices.contains($0) ? question.options[$0].label : nil })
+        }
+        return NotchClaudeSessionsSupport.answers(ask.questions, picked: byLabel, typed: typed)
+    }
+
+    /// The line a request's message ends with once it is settled.
+    static func outcome(_ outcome: PhoneOutcome, at date: Date, calendar: Calendar = .current) -> String {
+        let minute = PhoneAway.minute(of: date, calendar: calendar)
+        let time = String(format: "%02d:%02d", minute / 60, minute % 60)
+        let text: String
+        switch outcome {
+        case .allowed: text = "<b>Allowed from your phone</b>"
+        case .always: text = "<b>Always allowed from your phone</b>"
+        case .denied: text = "<b>Denied from your phone</b>"
+        case .planApproved(let mode): text = "<b>Plan approved from your phone</b>" + (mode.map { " · " + PhoneHTML.escape($0) } ?? "")
+        case .keptPlanning: text = "<b>Kept planning, from your phone</b>"
+        case .answered(let answers):
+            let joined = answers.joined(separator: ", ")
+            text = "<b>Answered from your phone</b>" + (joined.isEmpty ? "" : ": " + PhoneHTML.escape(PhoneHTML.clip(joined, utf16: 200).text))
+        case .skipped: text = "<b>Skipped from your phone</b>"
+        case .answeredElsewhere: text = "<i>Answered on the computer.</i>"
+        case .gone: text = "<i>No longer waiting.</i>"
+        case .changed: text = "<i>The request changed. Look at it on the computer.</i>"
+        case .failed: text = "<i>That didn’t reach the session. Look at it on the computer.</i>"
+        }
+        return text + " · " + time
+    }
+
+    /// A session finished its turn, stopped on an error or hit a usage limit.
+    static func ended(_ kind: SessionSoundKind, of session: ClaudeSession, name: String, hideCode: Bool) -> PhoneMessage {
+        let what: String
+        switch kind {
+        case .error: what = "Stopped on an error."
+        case .limit: what = "Stopped at its usage limit."
+        default: what = "Finished."
+        }
+        var parts = [header(session, name: name), what]
+        if !hideCode, kind == .finished, let last = session.lastText?.trimmingCharacters(in: .whitespacesAndNewlines), !last.isEmpty {
+            let (text, left) = PhoneHTML.clip(last, utf16: proseLimit)
+            parts.append("<blockquote>\(PhoneHTML.escape(text))\(left > 0 ? "…" : "")</blockquote>")
+        }
+        parts.append("<i>Reply to this message to send it your next prompt.</i>")
+        return PhoneMessage(text: parts.joined(separator: "\n\n"))
+    }
+
+    static func linked(computer: String) -> String {
+        "<b>Connected to \(PhoneHTML.escape(computer)).</b>\n\n" + help
+    }
+
+    /// What the bot does, for /help and right after linking.
+    static let help = """
+        While you’re away from the computer, sessions that need you show up here, and each one keeps a card that says what it’s doing. Tap a button to answer.
+
+        To write to a session, reply to one of its messages or tap <b>Write to this session</b>.
+        /sessions lists what’s running.
+        /new starts a session in a folder you used before.
+        """
+
+    /// The test message from Settings, with buttons that answer nothing.
+    static let test = "<b>Test from Openbar.</b>\n\nThis is how a request looks. The buttons below answer nothing; requests from your sessions come here while you’re away from the computer."
+    static let testButtons = [[PhoneButton(title: "Deny", action: .test(allow: false)),
+                               PhoneButton(title: "Allow", action: .test(allow: true))]]
+    static func testAnswered(allow: Bool) -> String { allow ? "Test: Allow works." : "Test: Deny works." }
+
+    /// The commands Telegram lists under the message field.
+    static let commands: [[String: String]] = [
+        ["command": "sessions", "description": "What each session is doing"],
+        ["command": "new", "description": "Start a session"],
+        ["command": "help", "description": "What this bot can do"],
+    ]
+
+    static func writing(to name: String) -> String {
+        "Writing to <b>\(PhoneHTML.escape(name))</b>. Send your message; the next ones go there too until you pick another session."
+    }
+    static let whichOne = "Which session is this for?"
+    static let cantWrite = "That session can’t take a message right now."
+    static func stopped(_ name: String) -> String { "Stopped \(PhoneHTML.escape(name))’s turn." }
+    static func stopRefused(_ refusal: ClaudeSessionStop.Refusal, name: String) -> String {
+        switch refusal {
+        case .waiting: return "\(PhoneHTML.escape(name)) is waiting on a request. Answer that instead."
+        case .idle: return "\(PhoneHTML.escape(name)) isn’t working on anything."
+        case .working, .unreachable: return "Openbar can’t stop \(PhoneHTML.escape(name)) from here. Look at it on the computer."
+        }
+    }
+
+    /// /sessions: every session with what it does.
+    static func sessionList(_ sessions: [(ClaudeSession, String)], computer: String, hideCode: Bool) -> String {
+        guard !sessions.isEmpty else { return "No sessions are running on \(PhoneHTML.escape(computer))." }
+        var lines = ["<b>Sessions on \(PhoneHTML.escape(computer))</b>"]
+        for (index, item) in sessions.enumerated() {
+            let (session, name) = item
+            var line = "\(index + 1). <b>\(PhoneHTML.escape(session.provider.displayName))</b> · \(PhoneHTML.escape(name))"
+            line += " — " + PhoneCard.phase(session)
+            if !hideCode, let doing = PhoneCard.doing(session, name: name) {
+                line += " · " + PhoneHTML.escape(PhoneCard.clipped(doing, 120))
+            }
+            lines.append(line)
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    static let newWhere = "Start a session in which folder?"
+    static let newNoFolders = "There are no folders to start in yet. Start a session on the computer once, and its folder shows up here."
+    static func newWhich(folder: String) -> String { "Which agent, in <b>\(PhoneHTML.escape(folder))</b>?" }
+    static let newNoAgents = "No agent Openbar can start is installed on this computer."
+    static func newPrompt(agent: String, folder: String) -> String {
+        "Send the prompt for <b>\(PhoneHTML.escape(agent))</b> in <b>\(PhoneHTML.escape(folder))</b>."
+    }
+    static func newStarted(agent: String, folder: String) -> String {
+        "Started <b>\(PhoneHTML.escape(agent))</b> in <b>\(PhoneHTML.escape(folder))</b>. Its card shows up here once it’s running."
+    }
+    static func newFailed(_ problem: String) -> String { "Couldn’t start it: \(PhoneHTML.escape(problem))" }
+    static let wrongCode = "That code doesn’t match. Check the code Openbar shows in Settings."
+    static let earlierRun = "This button is from before Openbar restarted. Look at the request on the computer."
+    static let settled = "Already settled."
+    static let whichSession = "Reply to a session’s message so Openbar knows where this goes."
+    static let noSession = "No session can take a reply right now."
+
+    static func sent(to name: String) -> String { "Sent to \(PhoneHTML.escape(name))." }
+
+    static func replyFailed(_ failure: ClaudeReplyFailure, name: String) -> String {
+        switch failure {
+        case .waiting: return "\(PhoneHTML.escape(name)) is waiting on a request. Answer that first."
+        case .unreachable: return "Couldn’t reach \(PhoneHTML.escape(name)). Look at it on the computer."
+        case .unsure: return "Couldn’t tell which tab is \(PhoneHTML.escape(name)), so nothing was typed. Look at it on the computer."
+        }
+    }
+}
+
+/// The card a session keeps in the chat while the person is away (#214):
+/// one message a turn, edited as the session goes on, saying what the
+/// island's row says.
+enum PhoneCard {
+    /// How the card's last line reads.
+    enum Footer: Equatable {
+        /// Kept up to date; the time of the last change.
+        case live(Date)
+        /// The person came back to the computer, so it stopped changing.
+        case paused(Date)
+        /// The turn ended and no message about the end went out instead.
+        case ended(Date)
+        /// The session is gone.
+        case closed(Date)
+    }
+
+    /// The longest the card quotes of what the session last said.
+    static let quoteLimit = 600
+    /// The longest the line of what it does now runs.
+    static let doingLimit = 300
+
+    /// The phase in words, as the island says it in English.
+    static func phase(_ session: ClaudeSession) -> String {
+        switch session.phase {
+        case .generating: return "Working"
+        case .runningTool: return "Running"
+        case .waitingPermission: return "Needs permission"
+        case .waitingInput: return "Needs you"
+        case .background: return "In background"
+        case .limited: return "Limit reached"
+        case .finished: return "Done"
+        case .idle: return "Idle"
+        }
+    }
+
+    /// What it does now, after its phase, as the island's row has it; the
+    /// title only where the session isn't already called by it.
+    static func doing(_ session: ClaudeSession, name: String) -> String? {
+        let title = session.title.flatMap { $0 == name ? nil : $0 }
+        let parts: [String?]
+        switch session.phase {
+        case .runningTool:
+            parts = [session.currentTool.map { tool in tool.summary.map { "\(tool.name): \($0)" } ?? tool.name }]
+        case .waitingPermission:
+            let ask = session.permission
+            parts = [ask?.tool ?? session.currentTool?.name, ask.map { $0.fitsOnALine ? $0.detail : ($0.summary ?? "") }]
+        case .waitingInput:
+            parts = [session.permission?.asksQuestions == true ? session.permission?.summary : title]
+        case .generating, .limited:
+            parts = [title]
+        case .background:
+            parts = [session.backgroundLabel ?? title]
+        case .finished, .idle:
+            parts = [session.stoppedAt != nil ? "Stopped by you" : nil, title]
+        }
+        let line = parts.compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
+        return line.isEmpty ? nil : line
+    }
+
+    static func time(_ date: Date, calendar: Calendar = .current) -> String {
+        let minute = PhoneAway.minute(of: date, calendar: calendar)
+        return String(format: "%02d:%02d", minute / 60, minute % 60)
+    }
+
+    static func footer(_ footer: Footer, calendar: Calendar = .current) -> String {
+        switch footer {
+        case .live(let at): return "Live · updated \(time(at, calendar: calendar))"
+        case .paused(let at): return "Paused while you’re at the computer · \(time(at, calendar: calendar))"
+        case .ended(let at): return "Turn ended · \(time(at, calendar: calendar))"
+        case .closed(let at): return "Session closed · \(time(at, calendar: calendar))"
+        }
+    }
+
+    /// The card's text and buttons.
+    static func message(_ session: ClaudeSession, name: String, hideCode: Bool, footer: Footer,
+                        calendar: Calendar = .current) -> PhoneMessage {
+        var parts = [PhoneMessages.header(session, name: name)]
+        var state = "<b>\(phase(session))</b>"
+        if session.phase.isActive || session.phase.isWaiting {
+            let since = session.phase.isWorking ? (session.turnStarted ?? session.phaseSince) : session.phaseSince
+            state += " · since \(time(since, calendar: calendar))"
+        }
+        var lines = [state]
+        if !hideCode, let doing = doing(session, name: name) {
+            lines.append(PhoneHTML.escape(clipped(doing, doingLimit)))
+        }
+        if let tasks = session.tasks, tasks.total > 0 {
+            var line = "Tasks \(tasks.done)/\(tasks.total)"
+            if !hideCode, let current = tasks.current?.trimmingCharacters(in: .whitespacesAndNewlines), !current.isEmpty {
+                line += " · " + PhoneHTML.escape(clipped(current, doingLimit))
+            }
+            lines.append(line)
+        }
+        parts.append(lines.joined(separator: "\n"))
+        if !hideCode, let last = session.lastText?.trimmingCharacters(in: .whitespacesAndNewlines), !last.isEmpty {
+            parts.append("<blockquote>\(PhoneHTML.escape(clipped(last, quoteLimit)))</blockquote>")
+        }
+        parts.append("<i>\(PhoneCard.footer(footer, calendar: calendar))</i>")
+        return PhoneMessage(text: parts.joined(separator: "\n\n"), buttons: buttons(session, footer: footer))
+    }
+
+    /// Write while the card is up; Stop while a turn the island can stop runs.
+    static func buttons(_ session: ClaudeSession, footer: Footer) -> [[PhoneButton]] {
+        if case .closed = footer { return [] }
+        var row: [PhoneButton] = []
+        if NotchClaudeSessionsSupport.repliesReach(session) {
+            row.append(PhoneButton(title: "Write to this session", action: .write))
+        }
+        if case .live = footer, session.canStop, session.phase.isWorking {
+            row.append(PhoneButton(title: "Stop", action: .stop))
+        }
+        return row.isEmpty ? [] : [row]
+    }
+
+    /// The text cut to a count of UTF-16 units, with an ellipsis where it was cut.
+    static func clipped(_ text: String, _ limit: Int) -> String {
+        let (shown, left) = PhoneHTML.clip(text, utf16: limit)
+        guard left > 0 else { return shown }
+        var end = shown.endIndex
+        while end > shown.startIndex, shown[shown.index(before: end)].isWhitespace { end = shown.index(before: end) }
+        return String(shown[..<end]) + "…"
+    }
+}
+
+/// Where a typed message goes: the session whose message it replies to, else
+/// the only session that can take a reply.
+enum PhoneReplyTarget {
+    static func session(replyingTo session: String?, sessions: [ClaudeSession]) -> String? {
+        if let session { return sessions.contains { $0.id == session } ? session : nil }
+        let open = sessions.filter { $0.id != ClaudeSessionSample.id && NotchClaudeSessionsSupport.canReply($0) }
+        return open.count == 1 ? open[0].id : nil
+    }
+}
+
+/// A request answered from the phone, listed on its session's page.
+struct ClaudePhoneAnswer: Equatable, Identifiable {
+    enum Verdict: Equatable {
+        case allowed, always, denied, planApproved, keptPlanning, answered, skipped
+
+        /// The request did not go ahead as asked.
+        var refused: Bool { self == .denied || self == .keptPlanning || self == .skipped }
+    }
+
+    let id: String
+    let tool: String
+    let summary: String?
+    let at: Date
+    let verdict: Verdict
+
+    init(id: String, tool: String, summary: String?, at: Date, verdict: Verdict) {
+        self.id = id
+        self.tool = tool
+        self.summary = summary
+        self.at = at
+        self.verdict = verdict
+    }
+
+    init(_ permission: ClaudePermission?, request: String, decision: ClaudeHookMessage.Decision, at: Date) {
+        let plan = permission?.tool == ClaudeToolSummary.planTool
+        let question = permission?.asksQuestions == true
+        let verdict: Verdict
+        switch decision {
+        case .allow: verdict = plan ? .planApproved : .allowed
+        case .allowAlways: verdict = .always
+        case .approvePlan: verdict = .planApproved
+        case .deny: verdict = question ? .skipped : plan ? .keptPlanning : .denied
+        case .answer: verdict = .answered
+        }
+        self.init(id: request, tool: permission?.tool ?? "Request", summary: permission?.summary, at: at, verdict: verdict)
+    }
+}
+
+/// What was answered from the phone, by session, newest last; written from
+/// the hook queue and Codex's connections alike, like `SessionAutoMode.Log`.
+final class PhoneAnswerLog: @unchecked Sendable {
+    static let shared = PhoneAnswerLog()
+    static let kept = 30
+    private let lock = NSLock()
+    private var entries: [String: [ClaudePhoneAnswer]] = [:]
+
+    func add(_ entry: ClaudePhoneAnswer, to session: String) {
+        lock.withLock {
+            var list = entries[session] ?? []
+            list.append(entry)
+            if list.count > Self.kept { list.removeFirst(list.count - Self.kept) }
+            entries[session] = list
+        }
+    }
+
+    func decorate(_ sessions: [ClaudeSession]) -> [ClaudeSession] {
+        lock.withLock {
+            sessions.map { session in
+                guard let list = entries[session.id], list != session.phoneAnswers else { return session }
+                var session = session
+                session.phoneAnswers = list
+                return session
+            }
+        }
+    }
+
+    func prune(listed ids: Set<String>, now: Date) {
+        lock.withLock {
+            entries = entries.filter { id, list in
+                ids.contains(id) || (list.last.map { now.timeIntervalSince($0.at) < 600 } ?? false)
+            }
+        }
+    }
+
+    func clear() { lock.withLock { entries = [:] } }
+}

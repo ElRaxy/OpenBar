@@ -2,8 +2,9 @@
 // Copyright (C) 2026 MF DEV, Adrian and the Openbar contributors
 
 //! What the parts that talk to the network through libsoup share: the speed test
-//! (`speed_test.rs`) and the daily price list (`agent_usage/prices.rs`) on Linux,
-//! where Windows has WinHTTP.
+//! (`speed_test.rs`), the daily price list (`agent_usage/prices.rs`) and
+//! notifications away from the computer (`phone/http.rs`) on Linux, where
+//! Windows has WinHTTP.
 
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Instant;
