@@ -75,8 +75,16 @@ export function PhoneApprovals() {
     };
   }, []);
 
-  // Nothing until the app has answered; every Windows and Linux build has the section.
-  if (!status?.supported) return null;
+  // The app answers in a moment. Its title and caption are there from the start,
+  // so a search for the section (search.ts) has somewhere to land.
+  if (!status?.supported) {
+    return (
+      <section className="st-session-sounds st-phone" aria-label={t("windows.settings.sessions.phoneTitle")}>
+        <h3 className="st-group-title">{t("windows.settings.sessions.phoneTitle")}</h3>
+        <p className="st-card-caption">{t("windows.settings.sessions.phoneCaption")}</p>
+      </section>
+    );
+  }
 
   const call = async (command: string, args?: Record<string, unknown>) => {
     if (!inTauri) return;
