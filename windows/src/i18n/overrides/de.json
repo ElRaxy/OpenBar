@@ -1293,5 +1293,9 @@
   "windows.sessions.externalNo": "Nein",
   "windows.sessions.externalDismiss": "Schließen",
   "windows.sessions.externalNotice": "Hinweis",
-  "windows.sessions.externalQuestion": "Frage"
+  "windows.sessions.externalQuestion": "Frage",
+  "windows.settings.layout.sectionTileStyle": "Inselstil",
+  "windows.settings.layout.classicSectionTiles": "Klassisch",
+  "windows.settings.layout.glassSectionTiles": "Glas",
+  "windows.settings.layout.islandStyleCaption": "Gilt für die ganze Insel: Bereichskacheln, Karten und Tasten."
 }

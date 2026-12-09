@@ -1293,5 +1293,9 @@
   "windows.sessions.externalNo": "Нет",
   "windows.sessions.externalDismiss": "Закрыть",
   "windows.sessions.externalNotice": "Уведомление",
-  "windows.sessions.externalQuestion": "Вопрос"
+  "windows.sessions.externalQuestion": "Вопрос",
+  "windows.settings.layout.sectionTileStyle": "Стиль острова",
+  "windows.settings.layout.classicSectionTiles": "Классический",
+  "windows.settings.layout.glassSectionTiles": "Стекло",
+  "windows.settings.layout.islandStyleCaption": "Применяется ко всему острову: плиткам разделов, карточкам и кнопкам."
 }

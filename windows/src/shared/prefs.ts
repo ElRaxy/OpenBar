@@ -326,6 +326,7 @@ const CHOICES: Partial<Record<keyof IslandSettings | keyof SessionPrefs, readonl
   taskbarDisplay: ["primary", "all"],
   language: ["auto", ...LANGUAGES.map((language) => language.value)],
   silhouette: ["notch", "capsule"],
+  sectionTileStyle: ["classic", "glass"],
   layout: ["compact", "spacious", "custom"],
   opening: ["click", "hoverPreview", "hoverExpand", "hiddenUntilHover"],
   idleContent: ["none", "battery", "music", "agents"],
@@ -516,7 +517,6 @@ export function resolve(stored: StoredPrefs | null | undefined): Prefs {
     island: {
       ...DEFAULT_SETTINGS,
       ...island,
-      sectionTileStyle: raw.sectionTileStyle === "classic" ? "classic" : DEFAULT_SETTINGS.sectionTileStyle,
       position:
         isObject(raw.position) &&
         typeof raw.position.x === "number" &&

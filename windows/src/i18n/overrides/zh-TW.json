@@ -1293,5 +1293,9 @@
   "windows.sessions.externalNo": "否",
   "windows.sessions.externalDismiss": "關閉",
   "windows.sessions.externalNotice": "通知",
-  "windows.sessions.externalQuestion": "問題"
+  "windows.sessions.externalQuestion": "問題",
+  "windows.settings.layout.sectionTileStyle": "動態島樣式",
+  "windows.settings.layout.classicSectionTiles": "經典",
+  "windows.settings.layout.glassSectionTiles": "玻璃",
+  "windows.settings.layout.islandStyleCaption": "套用至整個動態島：區段方塊、卡片和按鈕。"
 }

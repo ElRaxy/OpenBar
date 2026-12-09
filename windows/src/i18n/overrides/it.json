@@ -1293,5 +1293,9 @@
   "windows.sessions.externalNo": "No",
   "windows.sessions.externalDismiss": "Chiudi",
   "windows.sessions.externalNotice": "Avviso",
-  "windows.sessions.externalQuestion": "Domanda"
+  "windows.sessions.externalQuestion": "Domanda",
+  "windows.settings.layout.sectionTileStyle": "Stile dell’isola",
+  "windows.settings.layout.classicSectionTiles": "Classico",
+  "windows.settings.layout.glassSectionTiles": "Vetro",
+  "windows.settings.layout.islandStyleCaption": "Vale per tutta l’isola: riquadri delle sezioni, schede e pulsanti."
 }

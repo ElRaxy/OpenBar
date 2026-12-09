@@ -382,6 +382,9 @@ export const T = {
     get glassSectionTiles() {
       return t("windows.settings.layout.glassSectionTiles");
     },
+    get islandStyleCaption() {
+      return t("windows.settings.layout.islandStyleCaption");
+    },
     get capsuleFitCaptionBottom() {
       return t("windows.settings.layout.capsuleFitCaptionBottom");
     },

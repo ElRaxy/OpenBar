@@ -1,0 +1,142 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright (C) 2026 Vorssaint */
+
+/* The island's Glass style. One setting dresses the whole island, so every
+   card, tile and round button wears the glass of the section tiles: a bright
+   rim at the top-left fading towards the bottom-right, a faint sheen and a
+   soft drop shadow. The style sits on the document (island/islandStyle.ts)
+   or on a Settings preview. The Mac draws the same values.
+
+   The glass is a set of tokens that are empty in Classic. The rules below
+   carry no specificity, so a component's own shadow always wins; a component
+   that draws a state ring (waiting, chosen, focused) lists var(--n-glass)
+   first in its own box-shadow, so the state keeps its color in either style. */
+
+:root {
+  --n-glass: 0 0 #0000;
+  --n-glass-hover: 0 0 #0000;
+  --n-glass-inner: 0 0 #0000;
+  --n-glass-inner-hover: 0 0 #0000;
+  --n-glass-sheen: none;
+}
+
+[data-island-style="glass"] {
+  --n-glass-rim:
+    inset 1px 1px 1.5px rgb(248 245 245 / 0.3), inset -1px -1px 1px rgb(248 245 245 / 0.05),
+    inset 0 0 8px rgb(248 245 245 / 0.07);
+  --n-glass-rim-hover:
+    inset 1px 1px 1.5px rgb(248 245 245 / 0.42), inset -1px -1px 1px rgb(248 245 245 / 0.08),
+    inset 0 0 10px rgb(248 245 245 / 0.1);
+  --n-glass-drop: 0 3px 6px rgb(0 0 0 / 0.33);
+  --n-glass: var(--n-glass-rim), var(--n-glass-drop);
+  --n-glass-hover: var(--n-glass-rim-hover), var(--n-glass-drop);
+  /* Small shapes and the floating buttons: no drop shadow, which would smudge
+     them or fall outside a window cut to their shape. */
+  --n-glass-inner: var(--n-glass-rim);
+  --n-glass-inner-hover: var(--n-glass-rim-hover);
+  --n-glass-sheen: linear-gradient(
+    150deg,
+    rgb(248 245 245 / 0.06) 0%,
+    rgb(248 245 245 / 0.015) 45%,
+    rgb(248 245 245 / 0) 75%
+  );
+}
+
+/* Cards and panels: the surfaces that sit on the island in the card fill. */
+:where(
+  .u-surface,
+  .ag-card,
+  .cal-card,
+  .cam-bar,
+  .cp-card,
+  .cb-card,
+  .cb-search,
+  .m-preferred-trigger,
+  .mx-priority-row,
+  .nt-card,
+  .nt-search,
+  .rss-card,
+  .sp-tab,
+  .p-away-line,
+  .p-away-tile,
+  .r-search,
+  .r-card.is-open,
+  .r-row,
+  .r-hero,
+  .s-row,
+  .s-option,
+  .s-background-button,
+  .s-agent-picker,
+  .s-model-button,
+  .s-queue-row,
+  .s-agent-tile,
+  .s-new-option,
+  .tp-member,
+  .sy-card,
+  .sy-panel,
+  .tl-toggle-group,
+  .wt-card,
+  .weather-hours,
+  .weather-days,
+  .n-activity-choice
+) {
+  background-image: var(--n-glass-sheen);
+  box-shadow: var(--n-glass);
+}
+
+:where(
+  .u-surface.is-selected,
+  .sp-tab.is-selected,
+  .s-background-button.is-selected,
+  .m-preferred-trigger[aria-expanded="true"],
+  .nt-search:focus-within
+) {
+  box-shadow: var(--n-glass-hover);
+}
+
+:where(
+  .u-surface,
+  .cam-bar,
+  .cp-card,
+  .cb-card,
+  .m-preferred-trigger,
+  .nt-card,
+  .rss-card,
+  .sp-tab,
+  .p-away-line,
+  .p-away-tile,
+  .r-card.is-open,
+  .r-row,
+  .s-row,
+  .s-option,
+  .s-background-button,
+  .s-queue-row,
+  .s-agent-tile,
+  .tp-member,
+  .sy-card,
+  .sy-panel,
+  .tl-toggle-group,
+  .wt-card,
+  .weather-hours,
+  .weather-days,
+  .n-activity-choice
+):hover {
+  box-shadow: var(--n-glass-hover);
+}
+
+/* Round and square icon wells. */
+:where(.ct-tile-circle, .tl-glyph, .fl-well, .dl-file-icon, .n-bubble) {
+  background-image: var(--n-glass-sheen);
+}
+
+:where(.ct-tile-circle, .tl-glyph, .fl-well, .dl-file-icon) {
+  box-shadow: var(--n-glass-inner);
+}
+
+:where(
+  .ct-tile:is(:hover, :focus-visible) .ct-tile-circle,
+  .tl-cell:is(:hover, .is-selected) .tl-glyph,
+  .fl-tile:hover .fl-well
+) {
+  box-shadow: var(--n-glass-inner-hover);
+}

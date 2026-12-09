@@ -226,7 +226,11 @@ function SectionStylePreview({ island, style }: { island: IslandSettings; style:
   const pages = Math.ceil(modules.length / columns) - 2;
   return (
     <span ref={scene} className="st-section-style-scene" aria-hidden="true">
-      <span className="st-section-style-preview" style={{ width: SECTION_PREVIEW_WIDTH, zoom: scale }}>
+      <span
+        className="st-section-style-preview"
+        data-island-style={style}
+        style={{ width: SECTION_PREVIEW_WIDTH, zoom: scale }}
+      >
         <span className="st-section-style-toolbar">
           <ChevronLeft size={16} />
           <Search size={16} />
@@ -303,7 +307,15 @@ export function LayoutSettings() {
         <PositionPreview island={island} set={set} />
       </Group>
       <Group title={T.layout.sectionTileStyle}>
-        <div className="st-section-style-options" role="radiogroup" aria-label={T.layout.sectionTileStyle}>
+        <p id="island-style-caption" className="st-card-caption st-section-style-caption">
+          {T.layout.islandStyleCaption}
+        </p>
+        <div
+          className="st-section-style-options"
+          role="radiogroup"
+          aria-label={T.layout.sectionTileStyle}
+          aria-describedby="island-style-caption"
+        >
           {(
             [
               { value: "classic", label: T.layout.classicSectionTiles },

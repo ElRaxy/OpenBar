@@ -24,7 +24,9 @@
   overflow: hidden;
   opacity: 0;
   pointer-events: none;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0);
+  box-shadow:
+    var(--n-glass),
+    inset 0 0 0 1px rgba(255, 255, 255, 0);
   transition:
     box-shadow 0.15s ease-out,
     opacity 0.15s ease-out;
@@ -36,7 +38,9 @@
 }
 
 .cb-search:focus-within {
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.34);
+  box-shadow:
+    var(--n-glass-hover),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.34);
 }
 
 .cb-search input {
@@ -130,6 +134,7 @@
   background-color: var(--n-card-selected-solid);
   background-image: linear-gradient(rgba(255, 255, 255, 0.065), rgba(255, 255, 255, 0.065));
   box-shadow:
+    var(--n-glass-inner-hover),
     0 0 0 1px #000,
     0 4px 10px rgba(0, 0, 0, 0.5);
   animation: cb-open 0.18s ease-out;

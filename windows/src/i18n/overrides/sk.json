@@ -1293,5 +1293,9 @@
   "windows.sessions.externalNo": "Nie",
   "windows.sessions.externalDismiss": "Zavrieť",
   "windows.sessions.externalNotice": "Oznámenie",
-  "windows.sessions.externalQuestion": "Otázka"
+  "windows.sessions.externalQuestion": "Otázka",
+  "windows.settings.layout.sectionTileStyle": "Štýl ostrova",
+  "windows.settings.layout.classicSectionTiles": "Klasický",
+  "windows.settings.layout.glassSectionTiles": "Sklo",
+  "windows.settings.layout.islandStyleCaption": "Platí pre celý ostrov: dlaždice sekcií, karty a tlačidlá."
 }

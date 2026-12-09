@@ -589,7 +589,9 @@
   border-radius: 11px;
   text-align: left;
   background: color-mix(in srgb, var(--cal-color) 10%, transparent);
-  box-shadow: inset 0 0 0 0.75px rgba(255, 255, 255, 0.05);
+  box-shadow:
+    var(--n-glass),
+    inset 0 0 0 0.75px rgba(255, 255, 255, 0.05);
   transition:
     background-color var(--n-card-hover-motion),
     box-shadow var(--n-card-hover-motion),
@@ -607,14 +609,18 @@
 }
 .cal-card:hover {
   background: color-mix(in srgb, var(--cal-color) 10%, var(--n-card-hover));
-  box-shadow: inset 0 0 0 0.75px var(--n-card-hover-stroke);
+  box-shadow:
+    var(--n-glass-hover),
+    inset 0 0 0 0.75px var(--n-card-hover-stroke);
 }
 .cal-card:active {
   transform: scale(0.985);
 }
 .cal-card.is-ongoing {
   background: color-mix(in srgb, var(--cal-color) 20%, transparent);
-  box-shadow: inset 0 0 0 0.75px rgba(255, 255, 255, 0.16);
+  box-shadow:
+    var(--n-glass-hover),
+    inset 0 0 0 0.75px rgba(255, 255, 255, 0.16);
 }
 .cal-kicker {
   font-size: 9px;
@@ -661,7 +667,9 @@
 @media (prefers-contrast: more) {
   .cal-card,
   .cal-card.is-ongoing {
-    box-shadow: inset 0 0 0 0.75px rgba(255, 255, 255, 0.5);
+    box-shadow:
+      var(--n-glass),
+      inset 0 0 0 0.75px rgba(255, 255, 255, 0.5);
   }
 }
 

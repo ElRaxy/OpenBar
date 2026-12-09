@@ -1293,5 +1293,9 @@
   "windows.sessions.externalNo": "Não",
   "windows.sessions.externalDismiss": "Dispensar",
   "windows.sessions.externalNotice": "Aviso",
-  "windows.sessions.externalQuestion": "Pergunta"
+  "windows.sessions.externalQuestion": "Pergunta",
+  "windows.settings.layout.sectionTileStyle": "Estilo da ilha",
+  "windows.settings.layout.classicSectionTiles": "Clássico",
+  "windows.settings.layout.glassSectionTiles": "Vidro",
+  "windows.settings.layout.islandStyleCaption": "Vale para a ilha inteira: blocos das seções, cartões e botões."
 }

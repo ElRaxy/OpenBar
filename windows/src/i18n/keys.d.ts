@@ -4534,6 +4534,7 @@ export type CatalogKey =
   | "windows.settings.layout.fromLeft"
   | "windows.settings.layout.fromRight"
   | "windows.settings.layout.glassSectionTiles"
+  | "windows.settings.layout.islandStyleCaption"
   | "windows.settings.layout.notchFitCaption"
   | "windows.settings.layout.notchPreview"
   | "windows.settings.layout.notchPreviewCaption"

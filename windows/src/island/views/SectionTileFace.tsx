@@ -17,7 +17,7 @@ export function SectionTileFace(props: {
   const Icon = props.info.icon;
   const size = (props.large ? 28 : 22) + (props.showLabels ? 0 : 6);
   return (
-    <span className="n-tile-face">
+    <span className={`n-tile-face${props.showLabels ? " has-labels" : ""}`}>
       {props.current ? <Check className="n-tile-check" size={10} strokeWidth={3} /> : null}
       <Icon
         className="n-tile-icon"

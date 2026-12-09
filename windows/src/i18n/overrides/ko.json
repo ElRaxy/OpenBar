@@ -1293,5 +1293,9 @@
   "windows.sessions.externalNo": "아니요",
   "windows.sessions.externalDismiss": "닫기",
   "windows.sessions.externalNotice": "알림",
-  "windows.sessions.externalQuestion": "질문"
+  "windows.sessions.externalQuestion": "질문",
+  "windows.settings.layout.sectionTileStyle": "아일랜드 스타일",
+  "windows.settings.layout.classicSectionTiles": "클래식",
+  "windows.settings.layout.glassSectionTiles": "글래스",
+  "windows.settings.layout.islandStyleCaption": "아일랜드 전체에 적용됩니다: 섹션 타일, 카드, 버튼."
 }
