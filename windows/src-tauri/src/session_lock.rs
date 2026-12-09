@@ -102,9 +102,7 @@ pub fn start(app: AppHandle) {
             ) else {
                 return;
             };
-            if WTSRegisterSessionNotification(window, NOTIFY_FOR_THIS_SESSION).is_err() {
-                return;
-            }
+            let _ = WTSRegisterSessionNotification(window, NOTIFY_FOR_THIS_SESSION);
             // The display going off or coming back (#231). Registering
             // reports the state at once, so it is known from the start.
             let _ = windows::Win32::System::Power::RegisterPowerSettingNotification(
@@ -139,8 +137,8 @@ unsafe extern "system" fn window_proc(
     use windows::Win32::System::Power::POWERBROADCAST_SETTING;
     use windows::Win32::System::SystemServices::GUID_CONSOLE_DISPLAY_STATE;
     use windows::Win32::UI::WindowsAndMessaging::{
-        DefWindowProcW, PBT_POWERSETTINGCHANGE, WM_POWERBROADCAST, WM_WTSSESSION_CHANGE,
-        WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
+        DefWindowProcW, PBT_APMRESUMEAUTOMATIC, PBT_APMSUSPEND, PBT_POWERSETTINGCHANGE,
+        WM_POWERBROADCAST, WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
     };
     if message == WM_WTSSESSION_CHANGE
         && let Some(app) = APP.get()
@@ -153,12 +151,26 @@ unsafe extern "system" fn window_proc(
             let _ = app.emit(LOCKED, ());
         }
     }
-    if message == WM_POWERBROADCAST && wparam.0 == PBT_POWERSETTINGCHANGE as usize && lparam.0 != 0
-    {
-        let setting = unsafe { &*(lparam.0 as *const POWERBROADCAST_SETTING) };
-        if setting.PowerSetting == GUID_CONSOLE_DISPLAY_STATE && setting.DataLength >= 1 {
-            // 0 off, 1 on, 2 dimmed: a dimmed display still shows the island.
-            DISPLAY_OFF.store(setting.Data[0] == 0, Ordering::Relaxed);
+    if message == WM_POWERBROADCAST {
+        match wparam.0 as u32 {
+            PBT_APMSUSPEND => {
+                if let Some(app) = APP.get() {
+                    crate::keep_awake::suspend(app);
+                }
+            }
+            PBT_APMRESUMEAUTOMATIC => {
+                if let Some(app) = APP.get() {
+                    crate::keep_awake::resume(app);
+                }
+            }
+            PBT_POWERSETTINGCHANGE if lparam.0 != 0 => {
+                let setting = unsafe { &*(lparam.0 as *const POWERBROADCAST_SETTING) };
+                if setting.PowerSetting == GUID_CONSOLE_DISPLAY_STATE && setting.DataLength >= 1 {
+                    // 0 off, 1 on, 2 dimmed: a dimmed display still shows the island.
+                    DISPLAY_OFF.store(setting.Data[0] == 0, Ordering::Relaxed);
+                }
+            }
+            _ => {}
         }
     }
     unsafe { DefWindowProcW(window, message, wparam, lparam) }
