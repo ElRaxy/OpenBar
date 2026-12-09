@@ -6,9 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [3.15.0] - 2026-12-10
+
+Windows 1.12.0 and Linux 1.10.0 ship the same changes, except where an entry names its systems.
+
 ### Added
 
 - Notifications away from the computer, on Mac, Windows and Linux (#214). When you step away, a session that needs you reaches your phone instead of waiting. Set it up in Settings › Sessions; everything is off until you do. Telegram, through a bot you make in BotFather and link with a QR code, gets each request with the island's buttons (Allow, Deny, Always, a plan's modes, a question's options), keeps a live card per session that says what it's doing, takes replies and prompts for any session, and starts new ones with `/new`. Discord is told of requests and the ends of turns through a channel's webhook, and its post says how a request ended. Each channel picks its events (needs permission, asks a question, finishes, stops on an error, hits a plan limit) and can leave code out. Nothing goes out while you're at the computer, unless you ask for it; the island's quiet hours and muted folders apply. The bot's token and Discord's webhook address stay in the system's credential store. See [docs/away-notifications.md](docs/away-notifications.md) and [openbar.run/phone](https://openbar.run/phone).
+- Sound packs for session sounds, on Mac, Windows and Linux (#409). In Settings › Sessions › Sounds, Import sound pack… takes a folder or a ZIP of WAV files with a manifest. Openbar checks the pack, keeps its own copy and offers to apply the pack's sounds; each event can then pick any of its sounds, with a preview. Remove pack takes it out, and Restore default sounds goes back to Openbar's own. The format is in [docs/session-sounds.md](docs/session-sounds.md), with a ready-made Retro pack in `docs/examples/session-sounds-retro.zip`.
+- A section tile style for the section gallery, on Mac, Windows and Linux (#432, #444): Glass Icons, the new default, or Classic. Pick it in the island's Layout settings, below the position preview; both previews show the whole gallery in your order. Names and shortcuts can show in either style, and without them a tile's name and shortcut appear as a tooltip. The rest of the island looks as before.
+- Windows and Linux: Import calendar in the Calendar section (#439). Paste a Google Calendar iCal address or choose an exported `.ics` file, and its events are copied into Openbar. Imported calendars are listed with how many events each has, and removing one deletes its imported events after asking. Imports from before this version appear under Earlier imports.
+- Windows and Linux: a search field in Settings, above General (#433). It suggests pages and single options as you type and opens the one you pick, even inside a folded section. Ctrl+F jumps to it, and the arrow keys, Enter and Escape work in the list. Settings pages also use the window's width now, and their controls wrap in a narrow window.
 
 ### Changed
 
@@ -17,6 +25,10 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - OpenCode 2 sessions show in the Sessions list again, on Mac, Windows and Linux (#424). OpenCode 2 has a new plugin API and turned Openbar's plugin down without a word, so the island went quiet once OpenCode offered the upgrade. The same plugin file now serves OpenCode 1 and 2: prompts, tool runs, replies, titles and status come through, Allow, Always and Deny answer OpenCode 2's permission requests with OpenCode's own prompt still up, a reply typed in the island reaches the session, and two folders open at once never give two rows. OpenCode 2 runs every session in one background server, so its sessions have no Open button and leave when deleted, when the server quits, or after 30 quiet minutes. OpenCode 1 works as before from 1.3.4. OpenCode 1.3.0 to 1.3.3 still show their sessions but log a plugin error at each start, and `opencode run` on 1.1 and 1.2 stops with an error; 1.0 already refused the plugins folder.
+- Windows: Keep Awake stays on after the computer sleeps and wakes up, with the same end time. Windows drops a program's request to stay awake when you put the computer to sleep, so Openbar now makes it again on wake (#480).
+- Windows: with the island on the left or right edge, its shortcut circles keep a 12 px gap from it. They now appear as the island finishes opening, each icon easing in with its circle (#479).
+- Windows: section tiles ease back to their place after a hover or a press, without a jump on the last frame (#432, #435).
+- Cursor 3.33 installs as "Grok Build". The Mac finds it under the new name, and on Linux a Claude Code session in its terminal counts as Cursor's again. Qoder IDE 1.43's new install names (`Qoder IDE.app` on the Mac, `Programs\Qoder IDE` on Windows) are found too, and Antigravity's renamed file tools (`read_file`, `write_file`, `edit_file`) show their file again (#482).
 
 ## [3.14.0] - 2026-12-08
 
