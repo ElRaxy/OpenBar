@@ -133,38 +133,58 @@ struct PhoneApprovalsSettings: View {
     }
 
     private func code(_ linking: TelegramBridge.Linking, bot: String) -> some View {
-        HStack(alignment: .top, spacing: 14) {
-            if let url = bridge.linkURL, let image = Self.qrCode(url) {
-                Image(nsImage: image)
-                    .interpolation(.none)
-                    .resizable()
-                    .frame(width: 132, height: 132)
-                    .padding(6)
-                    .background(Color.white, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .accessibilityLabel(PhoneApprovalStrings.openInTelegram)
+        // Side by side where the column is wide enough; the QR code above the
+        // words where it isn't, so the code never breaks across lines.
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 14) {
+                qr
+                // An ideal width, so the long line of text doesn't make the pair look too wide to fit.
+                codeDetails(linking, bot: bot).frame(idealWidth: 300, maxWidth: .infinity, alignment: .leading)
             }
-            VStack(alignment: .leading, spacing: 8) {
-                Text(String(format: PhoneApprovalStrings.codeIntro, bot))
-                    .font(.callout)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(linking.code)
-                    .font(.system(size: 22, weight: .semibold, design: .monospaced))
-                    .tracking(3)
-                    .textSelection(.enabled)
-                Text(PhoneApprovalStrings.codeExpires).font(.caption).foregroundStyle(.secondary)
-                HStack(spacing: 8) {
-                    if let url = bridge.linkURL.flatMap(URL.init(string:)) {
-                        Link(PhoneApprovalStrings.openInTelegram, destination: url).font(.callout)
-                    }
-                    Button(PhoneApprovalStrings.copyCode) {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(linking.code, forType: .string)
-                    }
-                    .controlSize(.small)
-                    Button(PhoneApprovalStrings.cancel) { bridge.cancelLinking() }.controlSize(.small)
-                }
+            VStack(alignment: .leading, spacing: 10) {
+                qr
+                codeDetails(linking, bot: bot)
             }
         }
+    }
+
+    @ViewBuilder private var qr: some View {
+        if let url = bridge.linkURL, let image = Self.qrCode(url) {
+            Image(nsImage: image)
+                .interpolation(.none)
+                .resizable()
+                .frame(width: 132, height: 132)
+                .padding(6)
+                .background(Color.white, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .accessibilityLabel(PhoneApprovalStrings.openInTelegram)
+        }
+    }
+
+    private func codeDetails(_ linking: TelegramBridge.Linking, bot: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(String(format: PhoneApprovalStrings.codeIntro, bot))
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(linking.code)
+                .font(.system(size: 22, weight: .semibold, design: .monospaced))
+                .tracking(3)
+                .fixedSize()
+                .textSelection(.enabled)
+            Text(PhoneApprovalStrings.codeExpires).font(.caption).foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                if let url = bridge.linkURL.flatMap(URL.init(string:)) {
+                    Link(PhoneApprovalStrings.openInTelegram, destination: url).font(.callout).fixedSize()
+                }
+                Button(PhoneApprovalStrings.copyCode) {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(linking.code, forType: .string)
+                }
+                .controlSize(.small)
+                .fixedSize()
+                Button(PhoneApprovalStrings.cancel) { bridge.cancelLinking() }.controlSize(.small).fixedSize()
+            }
+        }
+        .frame(minWidth: 250, alignment: .leading)
     }
 
     private func linked(_ link: PhoneLink) -> some View {
