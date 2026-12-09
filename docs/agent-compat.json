@@ -222,8 +222,8 @@
         "url": "https://cursor.com/install",
         "regex": "downloads\\.cursor\\.com/lab/([0-9][0-9.]*-[0-9a-f]+)/"
       },
-      "verified": null,
-      "verifiedFrom": "docs/more-session-agents.md: checked against cursor.com/docs/agent/hooks, no version",
+      "verified": "2026.12.04-3564be9",
+      "verifiedFrom": "static check of this release's build on 2026-12-09, not run live: hooks file, events and fields unchanged in the cursor-agent package; before that docs/more-session-agents.md: checked against cursor.com/docs/agent/hooks, no version",
       "changelog": {
         "url": "https://cursor.com/changelog"
       }
@@ -240,8 +240,8 @@
         "url": "https://cursor.com/api/download?platform=darwin-universal&releaseTrack=stable",
         "jsonPath": "version"
       },
-      "verified": null,
-      "verifiedFrom": "docs/more-session-agents.md: checked against cursor.com/docs/agent/hooks, no version",
+      "verified": "3.33.38",
+      "verifiedFrom": "static check of this release's build on 2026-12-09, not run live: hooks unchanged; the app now installs as Grok Build.app (found since #482); before that docs/more-session-agents.md: checked against cursor.com/docs/agent/hooks, no version",
       "changelog": {
         "url": "https://cursor.com/changelog"
       },
@@ -352,8 +352,8 @@
         "url": "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json",
         "jsonPath": "version"
       },
-      "verified": "1.5.9",
-      "verifiedFrom": "docs/more-session-agents.md (agy 1.5.9; IDE 2.5.5, app 2.4.3)",
+      "verified": "1.5.27",
+      "verifiedFrom": "static check of this release's build on 2026-12-09, not run live: hooks unchanged; file tools renamed read_file/write_file/edit_file (read since #482); before that docs/more-session-agents.md (agy 1.5.9; IDE 2.5.5, app 2.4.3)",
       "changelog": {
         "url": "https://antigravity.google/changelog"
       }
@@ -369,8 +369,8 @@
         "type": "homebrew",
         "cask": "antigravity"
       },
-      "verified": "2.4.3",
-      "verifiedFrom": "docs/more-session-agents.md (Antigravity 2.4.3)",
+      "verified": "2.39.0",
+      "verifiedFrom": "static check of this release's build on 2026-12-09, not run live: hooks unchanged; file tools renamed (read since #482); before that docs/more-session-agents.md (Antigravity 2.4.3)",
       "changelog": {
         "url": "https://antigravity.google/changelog"
       },
@@ -387,8 +387,8 @@
         "type": "homebrew",
         "cask": "antigravity-ide"
       },
-      "verified": "2.5.5",
-      "verifiedFrom": "docs/more-session-agents.md (Antigravity IDE 2.5.5)",
+      "verified": "2.10.0",
+      "verifiedFrom": "static check of this release's build on 2026-12-09, not run live: hooks unchanged, now run by agy inside the IDE; file tools renamed (read since #482); before that docs/more-session-agents.md (Antigravity IDE 2.5.5)",
       "changelog": {
         "url": "https://antigravity.google/changelog"
       },
@@ -426,8 +426,8 @@
         "type": "github",
         "repo": "zai-org/ZCode"
       },
-      "verified": "3.18.2",
-      "verifiedFrom": "docs/more-session-agents.md (desktop app 3.18.2; CLI 0.17.1 built from source)",
+      "verified": "4.0.0",
+      "verifiedFrom": "static check of this release's build on 2026-12-09, not run live: hook input and events identical to 3.18.2 in the app's zcode.cjs; before that docs/more-session-agents.md (desktop app 3.18.2; CLI 0.17.1 built from source)",
       "changelog": {
         "url": "https://github.com/zai-org/ZCode/releases",
         "feed": {
@@ -830,8 +830,8 @@
         "type": "homebrew",
         "cask": "codebuddy"
       },
-      "verified": "4.12.2",
-      "verifiedFrom": "docs/more-session-agents.md (CodeBuddy IDE 4.12.2)",
+      "verified": "4.12.2.41207131",
+      "verifiedFrom": "static check of this release's build on 2026-12-09, not run live: the same 4.12.2 build; before that docs/more-session-agents.md (CodeBuddy IDE 4.12.2)",
       "changelog": {
         "url": "https://www.codebuddy.ai/ide/"
       },
@@ -1034,8 +1034,8 @@
         "url": "https://changelog.qoder.com/ide",
         "regex": "<a id=\"([0-9]+\\.[0-9]+\\.[0-9]+)\""
       },
-      "verified": "1.24.2",
-      "verifiedFrom": "docs/more-session-agents.md (IDE 1.24.2). The Homebrew cask `qoder` it watched before is the Qoder desktop app (com.qoder.app), not the IDE",
+      "verified": "1.43.0",
+      "verifiedFrom": "static check of this release's build on 2026-12-09, not run live: hook strings match 1.24.2; the app is now Qoder IDE.app (found since #482); before that docs/more-session-agents.md (IDE 1.24.2). The Homebrew cask `qoder` it watched before is the Qoder desktop app (com.qoder.app), not the IDE",
       "changelog": {
         "url": "https://changelog.qoder.com/ide"
       },
@@ -1143,8 +1143,8 @@
         "type": "homebrew",
         "cask": "claude"
       },
-      "verified": "6.6395.1",
-      "verifiedFrom": "docs/more-session-agents.md (with Claude Code 2.1.326 inside)",
+      "verified": "18.57950.1",
+      "verifiedFrom": "static check of this release's build on 2026-12-09, not run live: Code tab still loads user hooks; Claude Code 2.1.337 inside; before that docs/more-session-agents.md (with Claude Code 2.1.326 inside)",
       "changelog": {
         "url": "https://support.claude.com/en/articles/12138966-release-notes"
       },
