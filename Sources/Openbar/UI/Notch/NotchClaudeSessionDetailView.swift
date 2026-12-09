@@ -253,7 +253,7 @@ struct NotchClaudeSessionDetailView: View {
             .onSubmit(saveName)
             .padding(.horizontal, 12)
             .frame(height: 34)
-            .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .notchSurface(0.08, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.white.opacity(0.25), lineWidth: 1)
             }
@@ -345,7 +345,7 @@ struct NotchClaudeSessionDetailView: View {
         }
         .padding(.horizontal, 7)
         .frame(height: 22)
-        .background(.white.opacity(tool.isRunning ? 0.12 : 0.06), in: Capsule())
+        .notchSurface(tool.isRunning ? 0.12 : 0.06, in: Capsule(), compact: true)
         .accessibilityElement(children: .combine)
     }
 
@@ -727,7 +727,7 @@ struct NotchClaudeQuestionForm: View {
                     .foregroundStyle(.white.opacity(0.55))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
-                    .background(.white.opacity(0.08), in: Capsule())
+                    .notchSurface(0.08, in: Capsule(), compact: true)
             }
             Text(question.question)
                 .font(.system(size: 12, weight: .semibold))
@@ -820,7 +820,7 @@ struct NotchClaudeQuestionForm: View {
             .font(.system(size: 11.5))
             .padding(.horizontal, 9)
             .frame(height: 28)
-            .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .notchSurface(0.06, in: RoundedRectangle(cornerRadius: 9, style: .continuous), compact: true)
             .onSubmit(send)
             .disabled(settling || sent)
             .accessibilityLabel(text.ownAnswer)
@@ -1025,7 +1025,7 @@ struct NotchClaudeSessionReplyField: View {
             .padding(.leading, 10)
             .padding(.trailing, 4)
             .frame(height: 32)
-            .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .notchSurface(0.07, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .strokeBorder(.white.opacity(dropping ? 0.6 : focused ? 0.3 : 0), lineWidth: 1)

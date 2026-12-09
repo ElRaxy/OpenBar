@@ -54,7 +54,7 @@ struct NotchSessionGroupingSwitch: View {
                 .animation(PanelMotion.tab, value: index)
         }
         .padding(2)
-        .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .notchSurface(0.08, in: RoundedRectangle(cornerRadius: 9, style: .continuous), compact: true)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(text.groupSessions)
     }
@@ -123,7 +123,7 @@ struct NotchSessionGroupHeader: View {
                     .foregroundStyle(.white.opacity(0.62))
                     .padding(.horizontal, 5)
                     .frame(minWidth: 16, minHeight: 15)
-                    .background(.white.opacity(0.1), in: Capsule())
+                    .notchSurface(0.1, in: Capsule(), compact: true)
                 Spacer(minLength: 4)
                 if collapsed {
                     NotchSessionFaceStack(sessions: group.sessions)
@@ -170,7 +170,7 @@ struct NotchSessionGroupHeader: View {
         if let provider = group.provider {
             NotchSessionAgentGlyph(provider: provider, size: 10, working: false)
                 .frame(width: 16, height: 16)
-                .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                .notchSurface(0.08, in: RoundedRectangle(cornerRadius: 5, style: .continuous), compact: true)
                 .accessibilityHidden(true)
         } else {
             Text(group.title.first.map { String($0).uppercased() } ?? "?")

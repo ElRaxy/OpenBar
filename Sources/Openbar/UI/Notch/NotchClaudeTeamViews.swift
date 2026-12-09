@@ -183,7 +183,7 @@ private struct NotchTeammateRow: View {
                     .foregroundStyle(.white.opacity(0.55))
                     .lineLimit(1)
                     .padding(.horizontal, 5).padding(.vertical, 1)
-                    .background(.white.opacity(0.07), in: Capsule())
+                    .notchSurface(0.07, in: Capsule(), compact: true)
             }
             Text(NotchClaudeTeam.detail(mate, text: text))
                 .font(.system(size: 10.5))
@@ -311,7 +311,7 @@ private struct NotchTeamMember: View {
                         if let type = NotchClaudeTeam.shownType(mate) {
                             Text(type).font(.system(size: 9.5, weight: .medium)).foregroundStyle(.white.opacity(0.55))
                                 .padding(.horizontal, 5).padding(.vertical, 1)
-                                .background(.white.opacity(0.07), in: Capsule())
+                                .notchSurface(0.07, in: Capsule(), compact: true)
                         }
                         if let pane = mate.pane {
                             Text(pane.rawValue).font(.system(size: 9, weight: .semibold)).foregroundStyle(.white.opacity(0.45))
@@ -368,7 +368,7 @@ private struct NotchTeamMember: View {
         Button(action: perform) {
             Image(systemName: symbol).font(.system(size: 10.5, weight: .semibold))
                 .frame(width: 24, height: 24)
-                .background(.white.opacity(on ? 0.1 : 0), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .notchSurface(on ? 0.1 : 0, in: RoundedRectangle(cornerRadius: 7, style: .continuous), compact: true)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -402,7 +402,7 @@ private struct NotchTeamMember: View {
             .accessibilityLabel(text.teamSend)
         }
         .padding(.leading, 10).padding(.trailing, 3).padding(.vertical, 3)
-        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .notchSurface(0.06, in: RoundedRectangle(cornerRadius: 9, style: .continuous), compact: true)
         .padding(.leading, 31)
     }
 

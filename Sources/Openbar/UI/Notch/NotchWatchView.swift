@@ -253,7 +253,7 @@ private struct NotchWatchRuleRow: View {
             .padding(.horizontal, 8)
             .frame(height: 24)
             .frame(maxWidth: 180)
-            .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .notchSurface(0.08, in: RoundedRectangle(cornerRadius: 7, style: .continuous), compact: true)
             .overlay {
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
                     .strokeBorder(.white.opacity(focused ? 0.34 : 0), lineWidth: 1)
@@ -304,7 +304,7 @@ private struct NotchWatchSetupView: View {
             .font(.system(size: 26, weight: .light))
             .foregroundStyle(.white.opacity(0.65))
             .frame(width: 56, height: 56)
-            .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .notchSurface(0.05, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .accessibilityHidden(true)
     }
 

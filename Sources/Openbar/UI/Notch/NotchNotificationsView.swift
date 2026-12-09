@@ -23,7 +23,7 @@ struct NotchNotificationsView: View {
                 HStack(spacing: 14) {
                     Image(systemName: "bell").font(.system(size: 26, weight: .light)).foregroundStyle(.white.opacity(0.6))
                         .frame(width: 56, height: 56)
-                        .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .notchSurface(0.05, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     VStack(alignment: .leading, spacing: 4) {
                         Text(service.monitoring ? text.empty : text.waiting).font(.headline)
                         Text(text.privacy).font(.caption).foregroundStyle(.white.opacity(0.65))
@@ -266,7 +266,7 @@ struct NotchNotificationAppIcon: View {
                     .font(.system(size: size * 0.48, weight: .medium))
                     .foregroundStyle(.white.opacity(0.85))
                     .frame(width: size, height: size)
-                    .background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: size * 0.24))
+                    .notchSurface(0.09, in: RoundedRectangle(cornerRadius: size * 0.24))
             }
         }
         .frame(width: size, height: size)
@@ -335,7 +335,7 @@ struct NotchDiscordReplyField: View {
                 .accessibilityLabel(text.sendLabel)
             }
             .padding(.horizontal, 8).padding(.vertical, 5)
-            .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .notchSurface(0.07, in: RoundedRectangle(cornerRadius: 9, style: .continuous), compact: true)
             Text(service.replyFailures[id].map(text.failure) ?? text.hint)
                 .font(.system(size: 10))
                 .foregroundStyle(service.replyFailures[id] == nil ? Color.white.opacity(0.5) : .orange)

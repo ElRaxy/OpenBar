@@ -263,6 +263,9 @@ struct QuickLauncherView: View {
                     RoundedRectangle(cornerRadius: notchSize == nil ? 12 : 16, style: .continuous)
                         .fill(iconBackground(item, isSelected: isSelected, isHovered: isHovered))
                         .frame(width: notchSize == nil ? 46 : 32, height: notchSize == nil ? 46 : 32)
+                        // In the island the well wears the island's style.
+                        .notchGlassEdge(in: RoundedRectangle(cornerRadius: 16, style: .continuous), compact: true,
+                                        active: notchSize != nil)
                         .overlay(
                             Image(systemName: icon(for: item))
                                 .font(.system(size: notchSize == nil ? 19 : 16, weight: .semibold))

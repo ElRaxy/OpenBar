@@ -114,6 +114,7 @@ struct MetricsTests {
                 NotchCompactTests.run(suite)
                 NotchCapsuleTests.run(suite)
                 NotchSideLayoutTests.run(suite)
+                NotchIslandStyleTests.run(suite)
                 PlainTextLineMoverTests.run(suite)
                 NotchVolumeKeyTests.run(suite)
                 NotchSettingsTabRowTests.run(suite)
