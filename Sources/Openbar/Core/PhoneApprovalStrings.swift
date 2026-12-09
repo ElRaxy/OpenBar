@@ -6,8 +6,8 @@ import Foundation
 /// Settings › Sessions › Notifications away from the computer, #214.
 enum PhoneApprovalStrings {
     static let title = "Notifications away from the computer"
-    static let hint = "When you step away, sessions that need you reach your phone. Telegram and ntfy can also answer: allow, deny, reply or start a session. Everything here is off until you set it up."
-    static let privacy = "These messages leave your computer. Each one holds the agent, the project and the request (the command, file names and a short diff, a question, a plan) and goes through the servers of the channel you pick: Telegram, ntfy, Bark, Slack, Discord, or an address of your own. With Don’t send code on, it holds only the agent, the project and the kind of request."
+    static let hint = "When you step away, sessions that need you reach your phone. In Telegram you can also answer: allow, deny, reply or start a session. Everything here is off until you set it up."
+    static let privacy = "These messages leave your computer. Each one holds the agent, the project and the request (the command, file names and a short diff, a question, a plan) and goes through the servers of the channel you pick: Telegram, Bark, Slack, Discord, or an address of your own. With Don’t send code on, it holds only the agent, the project and the kind of request."
     static let howTo = "How to set it up"
     static let guide = "https://openbar.run/phone"
     static func guide(_ anchor: String) -> URL { URL(string: guide + "#" + anchor)! }
@@ -20,20 +20,13 @@ enum PhoneApprovalStrings {
     static let remove = "Remove"
     static let removeConfirmTitle = "Remove %@?"
     static let removeConfirm = "Openbar stops sending there right away and deletes what it kept in your keychain for it."
-    static let connectPhone = "Connect phone"
-    static let hidePhone = "Hide the code"
-    static let ntfyScan = "Scan this in the ntfy app (+, then scan), or subscribe to this topic by hand:"
-    static let copyTopic = "Copy topic"
-    static let topic = "Topic"
     static let server = "Server"
-    static let accessToken = "Access token (optional)"
     static let deviceKey = "Device key"
     static let webhookAddress = "Webhook address"
     static let address = "Address"
     static let on = "On"
     static func channelHint(_ kind: AwayChannelKind) -> String {
         switch kind {
-        case .ntfy: return "Free, no account. Notifications carry Allow and Deny. Anyone who knows the topic can read it, so keep the long name Openbar picked."
         case .bark: return "Notifications on your iPhone and Apple Watch. It only tells; you answer on the computer."
         case .slack: return "Posts to a Slack channel through an incoming webhook. It only tells."
         case .discord: return "Posts to a Discord channel through its webhook, and edits the post once you answer. It only tells."
@@ -84,7 +77,6 @@ enum PhoneApprovalStrings {
 
     static func channelIncomplete(_ kind: AwayChannelKind) -> String {
         switch kind {
-        case .ntfy: return "Give ntfy a topic of at least 12 letters, digits, - or _, and a server address that starts with https:// if you use your own."
         case .bark: return "Paste the device key the Bark app shows."
         case .slack: return "Paste the incoming webhook address Slack gave you; it starts with https://."
         case .discord: return "Paste the webhook address from the Discord channel’s Integrations; it starts with https://."

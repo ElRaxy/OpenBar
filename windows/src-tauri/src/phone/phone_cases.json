@@ -938,184 +938,7 @@
       "maxLength": 800
     }
   ],
-  "ntfyAnswers": [
-    {
-      "text": "0123456789abcdef0123456789abcdef:allow",
-      "id": "0123456789abcdef0123456789abcdef",
-      "allow": true
-    },
-    {
-      "text": " 0123456789ABCDEF0123456789ABCDEF:deny\n",
-      "id": "0123456789abcdef0123456789abcdef",
-      "allow": false
-    },
-    {
-      "text": "0123456789abcdef0123456789abcdef:maybe",
-      "id": null
-    },
-    {
-      "text": "abc:allow",
-      "id": null
-    },
-    {
-      "text": "0123456789abcdef0123456789abcdef0:allow",
-      "id": null
-    },
-    {
-      "text": "0123456789abcdef0123456789abcdef",
-      "id": null
-    },
-    {
-      "text": "zz23456789abcdef0123456789abcdef:allow",
-      "id": null
-    }
-  ],
-  "ntfyTopics": [
-    {
-      "topic": "openbar-abcdefghijkmnopq",
-      "valid": true
-    },
-    {
-      "topic": "short",
-      "valid": false
-    },
-    {
-      "topic": "has space in it here",
-      "valid": false
-    },
-    {
-      "topic": "slash/inside-topic-name",
-      "valid": false
-    },
-    {
-      "topic": "Under_score-and-Dash-12",
-      "valid": true
-    }
-  ],
   "channelPayloads": [
-    {
-      "name": "ntfy request",
-      "notice": {
-        "kind": "request",
-        "event": "permission",
-        "id": "0123456789abcdef0123456789abcdef",
-        "agent": "Claude Code",
-        "agentId": "claude",
-        "project": "web",
-        "session": "fix login",
-        "summary": "Wants to run a command.",
-        "detail": "rm -rf build && echo <done>",
-        "answerable": true,
-        "silent": false,
-        "at": "2027-01-15T14:05:00Z"
-      },
-      "channel": "ntfy",
-      "topic": "openbar-abcdefghijkmnopq",
-      "server": "https://ntfy.sh",
-      "token": null,
-      "expect": {
-        "topic": "openbar-abcdefghijkmnopq",
-        "title": "Claude Code · web · fix login",
-        "message": "Wants to run a command.\n\nrm -rf build && echo <done>",
-        "priority": 4,
-        "actions": [
-          {
-            "action": "http",
-            "label": "Allow",
-            "url": "https://ntfy.sh/openbar-abcdefghijkmnopq-answers",
-            "method": "POST",
-            "body": "0123456789abcdef0123456789abcdef:allow",
-            "clear": true
-          },
-          {
-            "action": "http",
-            "label": "Deny",
-            "url": "https://ntfy.sh/openbar-abcdefghijkmnopq-answers",
-            "method": "POST",
-            "body": "0123456789abcdef0123456789abcdef:deny",
-            "clear": true
-          }
-        ]
-      }
-    },
-    {
-      "name": "ntfy with a token, quiet",
-      "notice": {
-        "kind": "request",
-        "event": "permission",
-        "id": "0123456789abcdef0123456789abcdef",
-        "agent": "Claude Code",
-        "agentId": "claude",
-        "project": "web",
-        "session": "fix login",
-        "summary": "Wants to run a command.",
-        "detail": "rm -rf build && echo <done>",
-        "answerable": true,
-        "silent": true,
-        "at": "2027-01-15T14:05:00Z"
-      },
-      "channel": "ntfy",
-      "topic": "openbar-abcdefghijkmnopq",
-      "server": "https://ntfy.example.com",
-      "token": "tk_secret",
-      "expect": {
-        "topic": "openbar-abcdefghijkmnopq",
-        "title": "Claude Code · web · fix login",
-        "message": "Wants to run a command.\n\nrm -rf build && echo <done>",
-        "priority": 1,
-        "actions": [
-          {
-            "action": "http",
-            "label": "Allow",
-            "url": "https://ntfy.example.com/openbar-abcdefghijkmnopq-answers",
-            "method": "POST",
-            "body": "0123456789abcdef0123456789abcdef:allow",
-            "clear": true,
-            "headers": {
-              "Authorization": "Bearer tk_secret"
-            }
-          },
-          {
-            "action": "http",
-            "label": "Deny",
-            "url": "https://ntfy.example.com/openbar-abcdefghijkmnopq-answers",
-            "method": "POST",
-            "body": "0123456789abcdef0123456789abcdef:deny",
-            "clear": true,
-            "headers": {
-              "Authorization": "Bearer tk_secret"
-            }
-          }
-        ]
-      }
-    },
-    {
-      "name": "ntfy end has no buttons",
-      "notice": {
-        "kind": "ended",
-        "event": "finished",
-        "id": "0123456789abcdef0123456789abcdef",
-        "agent": "Codex",
-        "agentId": "codex",
-        "project": "api",
-        "session": "api",
-        "summary": "Finished.",
-        "detail": "All *done* here_now",
-        "answerable": false,
-        "silent": true,
-        "at": "2027-01-15T23:30:00Z"
-      },
-      "channel": "ntfy",
-      "topic": "openbar-abcdefghijkmnopq",
-      "server": "https://ntfy.sh",
-      "token": null,
-      "expect": {
-        "topic": "openbar-abcdefghijkmnopq",
-        "title": "Codex · api",
-        "message": "Finished.\n\nAll *done* here_now",
-        "priority": 1
-      }
-    },
     {
       "name": "bark request",
       "notice": {
@@ -1128,7 +951,6 @@
         "session": "fix login",
         "summary": "Wants to run a command.",
         "detail": "rm -rf build && echo <done>",
-        "answerable": true,
         "silent": false,
         "at": "2027-01-15T14:05:00Z"
       },
@@ -1154,7 +976,6 @@
         "session": "api",
         "summary": "Finished.",
         "detail": "All *done* here_now",
-        "answerable": false,
         "silent": true,
         "at": "2027-01-15T23:30:00Z"
       },
@@ -1180,7 +1001,6 @@
         "session": "fix login",
         "summary": "Wants to run a command.",
         "detail": "rm -rf build && echo <done>",
-        "answerable": true,
         "silent": false,
         "at": "2027-01-15T14:05:00Z"
       },
@@ -1201,7 +1021,6 @@
         "session": "fix login",
         "summary": "Wants to run a command.",
         "detail": null,
-        "answerable": true,
         "silent": false,
         "at": "2027-01-15T14:05:00Z",
         "outcome": "Allowed from your phone"
@@ -1223,7 +1042,6 @@
         "session": "fix login",
         "summary": "Wants to run a command.",
         "detail": "rm -rf build && echo <done>",
-        "answerable": true,
         "silent": false,
         "at": "2027-01-15T14:05:00Z"
       },
@@ -1247,7 +1065,6 @@
         "session": "api",
         "summary": "Finished.",
         "detail": "All *done* here_now",
-        "answerable": false,
         "silent": true,
         "at": "2027-01-15T23:30:00Z"
       },
@@ -1272,7 +1089,6 @@
         "session": "fix login",
         "summary": "Wants to run a command.",
         "detail": null,
-        "answerable": true,
         "silent": false,
         "at": "2027-01-15T14:05:00Z",
         "outcome": "Allowed from your phone"
@@ -1297,7 +1113,6 @@
         "session": "fix login",
         "summary": "Wants to run a command.",
         "detail": "rm -rf build && echo <done>",
-        "answerable": true,
         "silent": false,
         "at": "2027-01-15T14:05:00Z"
       },
@@ -1329,7 +1144,6 @@
         "session": "fix login",
         "summary": "Wants to run a command.",
         "detail": null,
-        "answerable": true,
         "silent": false,
         "at": "2027-01-15T14:05:00Z",
         "outcome": "Allowed from your phone"

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 MF DEV, Adrian and the Openbar contributors
 
-// The channels besides Telegram (#214): ntfy, Bark, Slack, Discord and a
-// webhook. The same as the Mac's AwayChannelsSettings.swift; their keys and
+// The channels besides Telegram (#214): Bark, Slack, Discord and a webhook,
+// which only tell. The same as the Mac's AwayChannelsSettings.swift; their keys and
 // addresses go to the system's credential store through phone/ in Rust,
 // never into the prefs.
 
@@ -21,10 +21,7 @@ export interface AwayChannelStatus {
   hasSecret: boolean;
   problem: string | null;
   busy: boolean;
-  topic: string | null;
   server: string | null;
-  subscribe: string | null;
-  qr: string | null;
 }
 
 export interface AwayStatus {
@@ -33,36 +30,19 @@ export interface AwayStatus {
 
 /** What reaches a channel, as it is saved. */
 export interface AwaySecret {
-  topic?: string;
-  token?: string;
   server?: string;
   key?: string;
   url?: string;
 }
 
 export const KIND_TITLES: Record<AwayKind, string> = {
-  ntfy: "ntfy",
   bark: "Bark",
   slack: "Slack",
   discord: "Discord",
   webhook: "Webhook",
 };
 
-const DEFAULT_SERVERS: Partial<Record<AwayKind, string>> = { ntfy: "https://ntfy.sh", bark: "https://api.day.app" };
-
-/** A long random topic: an ntfy topic is only as private as its name. */
-export function makeTopic(random: (n: number) => number = (n) => Math.floor(Math.random() * n)): string {
-  const letters = "abcdefghijkmnopqrstuvwxyz23456789";
-  let topic = "openbar-";
-  const bytes = new Uint32Array(24);
-  if (typeof crypto !== "undefined" && crypto.getRandomValues) crypto.getRandomValues(bytes);
-  for (let i = 0; i < 24; i++) topic += letters[(bytes[i] || random(1 << 30)) % letters.length];
-  return topic;
-}
-
-export function validTopic(topic: string): boolean {
-  return /^[A-Za-z0-9_-]{12,64}$/.test(topic);
-}
+const DEFAULT_SERVERS: Partial<Record<AwayKind, string>> = { bark: "https://api.day.app" };
 
 /** An http or https address with a host. */
 export function webAddress(text: string): boolean {
@@ -78,8 +58,6 @@ export function webAddress(text: string): boolean {
 export function complete(kind: AwayKind, secret: AwaySecret): boolean {
   const server = secret.server?.trim() || DEFAULT_SERVERS[kind] || "";
   switch (kind) {
-    case "ntfy":
-      return webAddress(server) && validTopic(secret.topic ?? "");
     case "bark":
       return webAddress(server) && !!secret.key?.trim();
     default:
@@ -89,8 +67,6 @@ export function complete(kind: AwayKind, secret: AwaySecret): boolean {
 
 export function hintText(kind: AwayKind): string {
   switch (kind) {
-    case "ntfy":
-      return t("windows.settings.sessions.awayHintNtfy");
     case "bark":
       return t("windows.settings.sessions.awayHintBark");
     case "slack":
@@ -104,8 +80,6 @@ export function hintText(kind: AwayKind): string {
 
 export function incompleteText(kind: AwayKind): string {
   switch (kind) {
-    case "ntfy":
-      return t("windows.settings.sessions.awayIncompleteNtfy");
     case "bark":
       return t("windows.settings.sessions.awayIncompleteBark");
     case "slack":
@@ -123,10 +97,7 @@ const EMPTY: AwayStatus = {
     hasSecret: false,
     problem: null,
     busy: false,
-    topic: null,
     server: null,
-    subscribe: null,
-    qr: null,
   })),
 };
 
@@ -140,7 +111,6 @@ export function AwayChannels() {
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [removing, setRemoving] = useState<AwayKind | null>(null);
-  const [showCode, setShowCode] = useState(false);
 
   useEffect(() => {
     if (!inTauri) return;
@@ -170,7 +140,7 @@ export function AwayChannels() {
   const startAdding = (kind: AwayKind) => {
     setAdding(kind);
     setProblem(null);
-    setDraft(kind === "ntfy" ? { topic: makeTopic() } : {});
+    setDraft({});
   };
   const save = async () => {
     if (!adding) return;
@@ -188,7 +158,6 @@ export function AwayChannels() {
           ? channels.map((c) => (c.kind === adding ? { ...c, enabled: true } : c))
           : [...channels, { kind: adding, enabled: true, events: ["permission", "question"], hideCode: false }],
       );
-      if (adding === "ntfy") setShowCode(true);
       setAdding(null);
       setDraft({});
     } catch (error) {
@@ -243,30 +212,6 @@ export function AwayChannels() {
             {live?.problem ? (
               <div className="st-error">{tf("windows.settings.sessions.awayFailed", KIND_TITLES[channel.kind])}</div>
             ) : null}
-            {channel.kind === "ntfy" && showCode && live?.topic ? (
-              <div className="st-phone-link">
-                {live.qr ? (
-                  <div
-                    className="st-phone-qr"
-                    role="img"
-                    aria-label={t("windows.settings.sessions.awayConnectPhone")}
-                    dangerouslySetInnerHTML={{ __html: live.qr }}
-                  />
-                ) : null}
-                <div className="st-phone-code-side">
-                  <p className="st-card-caption">{t("windows.settings.sessions.awayNtfyScan")}</p>
-                  <div className="st-away-topic">{live.topic}</div>
-                  {live.server && live.server !== DEFAULT_SERVERS.ntfy ? (
-                    <p className="st-card-caption">{live.server}</p>
-                  ) : null}
-                  <div className="st-phone-actions">
-                    <Button onClick={() => void navigator.clipboard?.writeText(live.topic ?? "")}>
-                      {t("windows.settings.sessions.awayCopyTopic")}
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            ) : null}
             <AwayEventPicker
               events={channel.events}
               disabled={!channel.enabled}
@@ -299,13 +244,6 @@ export function AwayChannels() {
               </div>
             ) : (
               <div className="st-phone-actions">
-                {channel.kind === "ntfy" ? (
-                  <Button onClick={() => setShowCode(!showCode)}>
-                    {showCode
-                      ? t("windows.settings.sessions.awayHideCode")
-                      : t("windows.settings.sessions.awayConnectPhone")}
-                  </Button>
-                ) : null}
                 <Button
                   busy={live?.busy}
                   disabled={!channel.enabled || (inTauri && !live?.hasSecret)}
@@ -328,13 +266,7 @@ export function AwayChannels() {
         <div className="st-away-editor" role="group" aria-label={KIND_TITLES[adding]}>
           <div className="st-card-title">{KIND_TITLES[adding]}</div>
           <p className="st-card-caption">{hintText(adding)}</p>
-          {adding === "ntfy" ? (
-            <>
-              {field(t("windows.settings.sessions.awayTopic"), "topic", false)}
-              {field(t("windows.settings.sessions.awayServer"), "server", false, DEFAULT_SERVERS.ntfy)}
-              {field(t("windows.settings.sessions.awayToken"), "token", true)}
-            </>
-          ) : adding === "bark" ? (
+          {adding === "bark" ? (
             <>
               {field(t("windows.settings.sessions.awayDeviceKey"), "key", true)}
               {field(t("windows.settings.sessions.awayServer"), "server", false, DEFAULT_SERVERS.bark)}

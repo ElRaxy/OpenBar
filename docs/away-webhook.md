@@ -49,5 +49,4 @@ Pushover through a small relay, or anything else that takes an HTTP POST. See
 | `quiet` | yes | `true` in the island's quiet hours, so your automation can stay quiet too. |
 | `at` | yes | When it happened, ISO 8601 in UTC. |
 
-The webhook can't answer a request; answer it on the computer, in Telegram or
-with ntfy's buttons.
+The webhook can't answer a request; answer it on the computer or in Telegram.

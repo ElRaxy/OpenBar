@@ -4,14 +4,12 @@
 import Foundation
 
 // Notifications away from the computer through channels other than
-// Telegram (#214): ntfy, which can also answer Allow and Deny, and Bark,
-// Slack, Discord and a webhook, which only tell. What needs no network
+// Telegram (#214): Bark, Slack, Discord and a webhook, which only tell. What needs no network
 // lives here: the settings, the secrets' shape and what each channel is
 // sent. Windows follows the same cases in `windows/src-tauri/src/phone/`,
 // both checked against `phone_cases.json`.
 
 enum AwayChannelKind: String, CaseIterable, Codable, Hashable {
-    case ntfy
     case bark
     case slack
     case discord
@@ -19,7 +17,6 @@ enum AwayChannelKind: String, CaseIterable, Codable, Hashable {
 
     var title: String {
         switch self {
-        case .ntfy: return "ntfy"
         case .bark: return "Bark"
         case .slack: return "Slack"
         case .discord: return "Discord"
@@ -30,7 +27,6 @@ enum AwayChannelKind: String, CaseIterable, Codable, Hashable {
     /// Where it goes when the person names no server of their own.
     var defaultServer: String? {
         switch self {
-        case .ntfy: return "https://ntfy.sh"
         case .bark: return "https://api.day.app"
         default: return nil
         }
@@ -38,8 +34,6 @@ enum AwayChannelKind: String, CaseIterable, Codable, Hashable {
 
     /// Its message can be changed afterwards to say how the request ended.
     var edits: Bool { self == .discord }
-    /// Its notification can carry Allow and Deny.
-    var answers: Bool { self == .ntfy }
     /// It can arrive without a sound; the others are skipped in quiet hours.
     var silent: Bool { self != .slack }
 
@@ -76,11 +70,7 @@ struct AwayChannelSettings: Codable, Equatable, Identifiable {
 
 /// What a channel needs to reach the person, kept in the keychain as JSON.
 struct AwayChannelSecret: Codable, Equatable {
-    /// ntfy: the topic; its answers come back on `<topic>-answers`.
-    var topic: String?
-    /// ntfy: an access token for a server that wants one.
-    var token: String?
-    /// ntfy and Bark: the person's own server; the public one when nil.
+    /// Bark: the person's own server; the public one when nil.
     var server: String?
     /// Bark: the device key.
     var key: String?
@@ -105,7 +95,6 @@ struct AwayChannelSecret: Codable, Equatable {
     /// Everything the kind needs is there and reads.
     func complete(_ kind: AwayChannelKind) -> Bool {
         switch kind {
-        case .ntfy: return base(kind) != nil && AwayNtfy.validTopic(topic ?? "")
         case .bark: return base(kind) != nil && !(key ?? "").trimmingCharacters(in: .whitespaces).isEmpty
         case .slack, .discord, .webhook: return AwayChannelSecret.webURL(url ?? "") != nil
         }
@@ -120,44 +109,9 @@ struct AwayChannelSecret: Codable, Equatable {
     }
 }
 
-/// ntfy's topics and the answers that come back on them.
-enum AwayNtfy {
-    /// A topic is only as private as its name, so the suggested one is long and random.
-    static func makeTopic() -> String {
-        let letters = Array("abcdefghijkmnopqrstuvwxyz23456789")
-        var generator = SystemRandomNumberGenerator()
-        return "openbar-" + String((0..<24).map { _ in letters.randomElement(using: &generator)! })
-    }
-
-    /// Letters, digits, `-` and `_`, as ntfy takes them, long enough not to be guessed.
-    static func validTopic(_ topic: String) -> Bool {
-        topic.range(of: #"^[A-Za-z0-9_-]{12,64}$"#, options: .regularExpression) != nil
-    }
-
-    static func answerTopic(_ topic: String) -> String { topic + "-answers" }
-
-    /// The link the ntfy app subscribes from: `ntfy://<host>/<topic>`, with
-    /// `secure=false` for a server of one's own without https.
-    static func subscribeLink(_ secret: AwayChannelSecret) -> String? {
-        guard let base = secret.base(.ntfy), let host = base.host, let topic = secret.topic, validTopic(topic) else { return nil }
-        let port = base.port.map { ":\($0)" } ?? ""
-        let path = base.path.isEmpty || base.path == "/" ? "" : base.path
-        return "ntfy://\(host)\(port)\(path)/\(topic)" + (base.scheme == "http" ? "?secure=false" : "")
-    }
-
-    /// An answer as the notification's buttons publish it: `<id>:allow` or `<id>:deny`.
-    static func answer(_ message: String) -> (id: String, allow: Bool)? {
-        let parts = message.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: ":", omittingEmptySubsequences: false)
-        guard parts.count == 2, parts[0].count == 32, parts[0].allSatisfy(\.isHexDigit) else { return nil }
-        switch parts[1] {
-        case "allow": return (String(parts[0]).lowercased(), true)
-        case "deny": return (String(parts[0]).lowercased(), false)
-        default: return nil
-        }
-    }
-
-    /// A one-time id for a request's buttons: 128 random bits.
-    static func makeID() -> String {
+/// A notice's id: 128 random bits, the same on a request and its end.
+enum AwayID {
+    static func make() -> String {
         var generator = SystemRandomNumberGenerator()
         return (0..<16).map { _ in String(format: "%02x", UInt8.random(in: 0...255, using: &generator)) }.joined()
     }
@@ -178,7 +132,7 @@ struct AwayNotice: Equatable {
 
     var kind: Kind
     var event: AwayEvent?
-    /// The request's one-time id, or the end's; ntfy's buttons carry it.
+    /// The request's id, the same on the notice that it ended, or the end's.
     var id: String
     var agent: String
     var agentID: String
@@ -193,8 +147,6 @@ struct AwayNotice: Equatable {
     var outcome: String?
     /// In quiet hours: no sound where the channel can arrive without one.
     var silent = false
-    /// ntfy may offer Allow and Deny.
-    var answerable = false
     var at: Date
 
     var title: String { session.isEmpty || session == project ? "\(agent) · \(project)" : "\(agent) · \(project) · \(session)" }
@@ -232,7 +184,7 @@ enum AwayNotices {
         return AwayNotice(kind: .request, event: AwayEvent.of(ask), id: id, agent: session.provider.displayName,
                           agentID: session.provider.rawValue, project: session.project, session: name,
                           summary: PhoneMessages.kind(ask), detail: hideCode || detail.isEmpty ? nil : cut(detail),
-                          silent: silent, answerable: !ask.asksQuestions, at: at)
+                          silent: silent, at: at)
     }
 
     static func ended(_ kind: SessionSoundKind, of session: ClaudeSession, name: String, id: String, hideCode: Bool,
@@ -253,7 +205,7 @@ enum AwayNotices {
     static func test(at: Date) -> AwayNotice {
         AwayNotice(kind: .test, event: nil, id: String(repeating: "0", count: 32), agent: "Openbar", agentID: "openbar",
                    project: "Test", session: "", summary: "Test from Openbar. Requests from your sessions come here while you’re away from the computer.",
-                   detail: nil, answerable: true, at: at)
+                   detail: nil, at: at)
     }
 
     /// How a request ended, in the words Telegram's messages end with.
@@ -281,28 +233,6 @@ enum AwayPayloads {
         if let detail = notice.detail { lines.append(detail) }
         if let outcome = notice.outcome { lines.append(outcome) }
         return lines.joined(separator: "\n\n")
-    }
-
-    /// ntfy's JSON publish, to the server's root.
-    static func ntfy(_ notice: AwayNotice, topic: String, server: URL, token: String?) -> [String: Any] {
-        var body: [String: Any] = [
-            "topic": topic,
-            "title": notice.title,
-            "message": text(notice),
-            "priority": notice.silent ? 1 : (notice.kind == .request ? 4 : 3),
-        ]
-        if notice.answerable, notice.kind == .request || notice.kind == .test {
-            let answers = server.appendingPathComponent(AwayNtfy.answerTopic(topic)).absoluteString
-            var headers: [String: String] = [:]
-            if let token, !token.isEmpty { headers["Authorization"] = "Bearer " + token }
-            body["actions"] = [("Allow", "allow"), ("Deny", "deny")].map { label, word -> [String: Any] in
-                var action: [String: Any] = ["action": "http", "label": label, "url": answers, "method": "POST",
-                                             "body": "\(notice.id):\(word)", "clear": true]
-                if !headers.isEmpty { action["headers"] = headers }
-                return action
-            }
-        }
-        return body
     }
 
     static func bark(_ notice: AwayNotice, key: String) -> [String: Any] {

@@ -3,8 +3,8 @@
 
 import SwiftUI
 
-/// The channels besides Telegram (#214): ntfy, Bark, Slack, Discord and a
-/// webhook. Each one added shows its switch, the events it hears of, Don't
+/// The channels besides Telegram (#214): Bark, Slack, Discord and a
+/// webhook, which only tell. Each one added shows its switch, the events it hears of, Don't
 /// send code, Send test and Remove; adding one asks for what reaches it.
 struct AwayChannelsSettings: View {
     @ObservedObject private var notifier = AwayNotifier.shared
@@ -12,7 +12,6 @@ struct AwayChannelsSettings: View {
     @State private var adding: AwayChannelKind?
     @State private var draft = AwayChannelSecret()
     @State private var removing: AwayChannelKind?
-    @State private var showingCode: Set<AwayChannelKind> = []
 
     private var channels: [AwayChannelSettings] {
         _ = stored
@@ -74,9 +73,6 @@ struct AwayChannelsSettings: View {
                 Label(problem, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
-            if channel.kind == .ntfy, showingCode.contains(.ntfy), let secret = notifier.secrets[.ntfy] {
-                ntfyCode(secret)
-            }
             Group {
                 AwayEventToggles(events: Binding(get: { channel.eventSet }, set: { events in
                     var next = channel
@@ -87,11 +83,6 @@ struct AwayChannelsSettings: View {
             }
             .disabled(!channel.enabled)
             HStack(spacing: 8) {
-                if channel.kind == .ntfy {
-                    Button(showingCode.contains(.ntfy) ? PhoneApprovalStrings.hidePhone : PhoneApprovalStrings.connectPhone) {
-                        if showingCode.contains(.ntfy) { showingCode.remove(.ntfy) } else { showingCode.insert(.ntfy) }
-                    }
-                }
                 if notifier.busy.contains(channel.kind) {
                     ProgressView().controlSize(.small)
                 } else {
@@ -113,39 +104,10 @@ struct AwayChannelsSettings: View {
         })
     }
 
-    /// The QR code the ntfy app scans to subscribe, and the topic to type by hand.
-    private func ntfyCode(_ secret: AwayChannelSecret) -> some View {
-        let address = AwayNtfy.subscribeLink(secret)
-        return HStack(alignment: .top, spacing: 14) {
-            if let address, let image = PhoneApprovalsSettings.qrCode(address) {
-                Image(nsImage: image)
-                    .interpolation(.none)
-                    .resizable()
-                    .frame(width: 120, height: 120)
-                    .padding(6)
-                    .background(Color.white, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .accessibilityLabel(PhoneApprovalStrings.connectPhone)
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                Text(PhoneApprovalStrings.ntfyScan).font(.callout).fixedSize(horizontal: false, vertical: true)
-                Text(secret.topic ?? "").font(.system(.callout, design: .monospaced)).textSelection(.enabled)
-                if let server = secret.base(.ntfy)?.absoluteString, server != AwayChannelKind.ntfy.defaultServer {
-                    Text(server).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-                }
-                Button(PhoneApprovalStrings.copyTopic) {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(secret.topic ?? "", forType: .string)
-                }
-                .controlSize(.small)
-            }
-        }
-    }
-
     // MARK: Adding
 
     private func startAdding(_ kind: AwayChannelKind) {
         draft = AwayChannelSecret()
-        if kind == .ntfy { draft.topic = AwayNtfy.makeTopic() }
         adding = kind
     }
 
@@ -155,10 +117,6 @@ struct AwayChannelsSettings: View {
             Text(PhoneApprovalStrings.channelHint(kind)).font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             switch kind {
-            case .ntfy:
-                field(PhoneApprovalStrings.topic, text: $draft.topic)
-                field(PhoneApprovalStrings.server, text: $draft.server, placeholder: kind.defaultServer)
-                field(PhoneApprovalStrings.accessToken, text: $draft.token, secure: true)
             case .bark:
                 field(PhoneApprovalStrings.deviceKey, text: $draft.key, secure: true)
                 field(PhoneApprovalStrings.server, text: $draft.server, placeholder: kind.defaultServer)
@@ -207,10 +165,7 @@ struct AwayChannelsSettings: View {
     private func save(_ kind: AwayChannelKind) {
         let secret = draft
         Task {
-            if await notifier.save(kind, secret: secret) {
-                adding = nil
-                if kind == .ntfy { showingCode.insert(.ntfy) }
-            }
+            if await notifier.save(kind, secret: secret) { adding = nil }
         }
     }
 }

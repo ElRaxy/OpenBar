@@ -3,8 +3,8 @@
 Step away and a session that needs you just waits until you come back. This
 feature sends it to your phone instead. Telegram gets everything: each request
 with the island's buttons, a live card per session, and the chance to write
-to a session or start a new one. ntfy can allow and deny. Bark, Slack, Discord
-and a webhook of your own only tell you.
+to a session or start a new one. Bark, Slack, Discord and a webhook of your
+own only tell you.
 
 Everything here is off until you set it up, and Settings says what is sent and
 to whom before you start. It works the same on Mac, Windows and Linux. The
@@ -19,11 +19,11 @@ has three parts:
   keyboard or mouse input (five by default), or as soon as the screen locks.
   **Send even while I'm at the computer** skips the wait.
 - **Telegram**, set up with a bot you make yourself.
-- **Other channels**: ntfy, Bark, Slack, Discord and a webhook, one of each.
+- **Other channels**: Bark, Slack, Discord and a webhook, one of each.
 
 The island's quiet hours and muted folders apply to all of them. A muted or
 hidden folder sends nothing. In quiet hours a message arrives without a sound
-where the channel allows it (Telegram, ntfy, Bark, Discord). Slack has no
+where the channel allows it (Telegram, Bark, Discord). Slack has no
 silent message, so it gets nothing then, and the webhook gets `"quiet": true`.
 A permission ask still rings when the island lets asks through quiet hours.
 
@@ -98,21 +98,6 @@ A typed message goes into the session like one typed in the island. A reply
 can't reach a session that is waiting on a request (answer that first) or one
 in an app the island can't type into.
 
-## ntfy
-
-ntfy is free and needs no account. **Add a channel › ntfy** suggests a long
-random topic (a topic is only as private as its name), and takes a server and
-an access token if you run your own. **Connect phone** shows a QR code
-(`ntfy://<server>/<topic>`) to scan in the ntfy app, and the topic to type by
-hand.
-
-A request arrives with **Allow** and **Deny**. They publish `<id>:allow` or
-`<id>:deny` to `<topic>-answers`, which Openbar listens to. An answer is taken
-only for a request that is still waiting, by the 128-bit one-time id its own
-notification carried, and only while the request says what it said then. An
-old, guessed or repeated answer does nothing. Questions arrive without
-buttons; answer them on the computer or in Telegram.
-
 ## Bark, Slack, Discord, webhook
 
 - **Bark** (iPhone, mirrored to Apple Watch): the device key from the Bark
@@ -164,8 +149,8 @@ same cases, `windows/src-tauri/src/phone/phone_cases.json`.
 `http://127.0.0.1:8793`). Development builds also read a stand-in bot's token
 from `OPENBAR_TELEGRAM_TEST_TOKEN`, and the other channels from
 `OPENBAR_PHONE_TEST_SECRETS` (JSON keyed by channel, such as
-`{"ntfy":{"topic":"…","server":"http://127.0.0.1:8793"}}`), so a test copy
-never touches the keychain. ntfy, Bark, Slack, Discord and the webhook take
-any server address, so they point at a stand-in the same way. The end-to-end
+`{"slack":{"url":"http://127.0.0.1:8793/slack"}}`), so a test copy never
+touches the keychain. Bark, Slack, Discord and the webhook take any address,
+so they point at a stand-in the same way. The end-to-end
 runs used real Claude Code and Codex against local model stand-ins, never a
 real account.

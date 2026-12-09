@@ -231,17 +231,7 @@ enum PhoneApprovalTests {
             }
         }
 
-        suite.run("away notifications: ntfy answers, topics and channel payloads") {
-            for item in cases["ntfyAnswers"] as? [[String: Any]] ?? [] {
-                let got = AwayNtfy.answer(item["text"] as? String ?? "")
-                suite.expect(got?.id == item["id"] as? String && (got == nil || got?.allow == item["allow"] as? Bool),
-                             "ntfy answer \(item["text"] ?? "")")
-            }
-            for item in cases["ntfyTopics"] as? [[String: Any]] ?? [] {
-                suite.expect(AwayNtfy.validTopic(item["topic"] as? String ?? "") == item["valid"] as? Bool, "topic \(item["topic"] ?? "")")
-            }
-            suite.expect(AwayNtfy.validTopic(AwayNtfy.makeTopic()) && AwayNtfy.makeTopic() != AwayNtfy.makeTopic(), "made topics")
-            suite.expect(AwayNtfy.answer(AwayNtfy.makeID() + ":allow") != nil, "made ids read back")
+        suite.run("away notifications: channel payloads") {
             let iso = ISO8601DateFormatter()
             func canonical(_ value: Any) -> String {
                 (try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys, .fragmentsAllowed]))
@@ -256,13 +246,9 @@ enum PhoneApprovalTests {
                                         project: json["project"] as? String ?? "", session: json["session"] as? String ?? "",
                                         summary: json["summary"] as? String ?? "", detail: json["detail"] as? String,
                                         outcome: json["outcome"] as? String, silent: json["silent"] as? Bool ?? false,
-                                        answerable: json["answerable"] as? Bool ?? false,
                                         at: iso.date(from: json["at"] as? String ?? "") ?? start)
                 let got: [String: Any]
                 switch item["channel"] as? String {
-                case "ntfy":
-                    got = AwayPayloads.ntfy(notice, topic: item["topic"] as? String ?? "",
-                                            server: URL(string: item["server"] as? String ?? "")!, token: item["token"] as? String)
                 case "bark": got = AwayPayloads.bark(notice, key: item["key"] as? String ?? "")
                 case "slack": got = AwayPayloads.slack(notice)
                 case "discord": got = AwayPayloads.discord(notice)
@@ -272,11 +258,12 @@ enum PhoneApprovalTests {
                 suite.expect(canonical(got) == canonical(want), "payload \(name)\n\(canonical(got))\n\(canonical(want))")
             }
             var secret = AwayChannelSecret()
-            suite.expect(!secret.complete(.ntfy), "ntfy needs a topic")
-            secret.topic = "openbar-abcdefghijkmnopq"
-            suite.expect(secret.complete(.ntfy) && secret.base(.ntfy)?.absoluteString == "https://ntfy.sh", "ntfy.sh by default")
-            secret.server = "https://ntfy.example.com/"
-            suite.expect(secret.base(.ntfy)?.absoluteString == "https://ntfy.example.com", "a server of your own")
+            suite.expect(!secret.complete(.bark), "Bark needs a key")
+            secret.key = "KEY"
+            suite.expect(secret.complete(.bark) && secret.base(.bark)?.absoluteString == "https://api.day.app", "api.day.app by default")
+            secret.server = "https://bark.example.com/"
+            suite.expect(secret.base(.bark)?.absoluteString == "https://bark.example.com", "a server of your own")
+            suite.expect(AwayID.make().count == 32 && AwayID.make() != AwayID.make(), "ids")
             suite.expect(AwayChannelSecret(url: "ftp://x.y/z").complete(.webhook) == false
                          && AwayChannelSecret(url: "https://hooks.slack.com/services/a").complete(.slack), "only web addresses")
         }

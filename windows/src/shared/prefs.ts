@@ -199,7 +199,7 @@ export interface SessionPrefs extends SessionSoundPrefs {
 
 export const AWAY_EVENTS = ["permission", "question", "finished", "error", "limit"] as const;
 export type AwayEvent = (typeof AWAY_EVENTS)[number];
-export const AWAY_KINDS = ["ntfy", "bark", "slack", "discord", "webhook"] as const;
+export const AWAY_KINDS = ["bark", "slack", "discord", "webhook"] as const;
 export type AwayKind = (typeof AWAY_KINDS)[number];
 export interface AwayChannel {
   kind: AwayKind;
