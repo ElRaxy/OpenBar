@@ -3256,6 +3256,7 @@ pub fn antigravity_input(args: &Map<String, Value>) -> Map<String, Value> {
         ("CommandLine", "command"),
         ("AbsolutePath", "file_path"),
         ("TargetFile", "file_path"),
+        ("Path", "file_path"),
         ("Query", "pattern"),
         ("Pattern", "pattern"),
         ("SearchPath", "path"),
@@ -4001,6 +4002,11 @@ pub fn name(provider: Provider, tool: &str) -> String {
             ("list_dir", "LS"),
             ("read_url_content", "WebFetch"),
             ("search_web", "WebSearch"),
+            // Since app 2.39 / IDE 2.10 / agy 1.5.27 its file tools have
+            // these names (docs "Hooks").
+            ("read_file", "Read"),
+            ("write_file", "Write"),
+            ("edit_file", "Edit"),
         ],
         // Codex's hooks name its shell `Bash` already; its patch tool is an edit.
         Provider::Codex => &[
@@ -5797,7 +5803,12 @@ pub mod installer {
             let local = std::env::var_os("LOCALAPPDATA")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| home.join("AppData").join("Local"));
-            vec![local.join("Programs").join("Qoder").join("Qoder.exe")]
+            // Since 1.43 its installer's folder is "Qoder IDE" (product.json
+            // win32DirName); the program keeps its name.
+            vec![
+                local.join("Programs").join("Qoder").join("Qoder.exe"),
+                local.join("Programs").join("Qoder IDE").join("Qoder.exe"),
+            ]
         } else {
             Vec::new()
         }
@@ -12046,6 +12057,16 @@ mod tests {
         assert_eq!(command_name(Provider::Antigravity), Some("agy"));
         assert_eq!(start_arguments(Provider::Antigravity, "go"), ["-i", "go"]);
         assert_eq!(name(Provider::Antigravity, "view_file"), "Read");
+        // The file tools' names and argument since app 2.39 / IDE 2.10 / agy 1.5.27.
+        assert_eq!(name(Provider::Antigravity, "read_file"), "Read");
+        assert_eq!(name(Provider::Antigravity, "write_file"), "Write");
+        assert_eq!(name(Provider::Antigravity, "edit_file"), "Edit");
+        let renamed = antigravity_input(
+            json!({ "Path": "/w/src/main.rs", "Target": "a" })
+                .as_object()
+                .unwrap(),
+        );
+        assert_eq!(renamed["file_path"], json!("/w/src/main.rs"));
         let late = decode(
             &envelope(
                 "antigravity",

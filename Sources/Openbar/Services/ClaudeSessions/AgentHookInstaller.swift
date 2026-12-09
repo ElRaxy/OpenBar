@@ -311,7 +311,8 @@ enum AgentHookInstaller {
         }
         let apps: [String]
         switch provider {
-        case .cursor: apps = ["Cursor.app"]
+        // Cursor's download (3.33) installs as "Grok Build.app", the same app (bundle id) inside.
+        case .cursor: apps = ["Cursor.app", "Grok Build.app"]
         case .opencode: apps = ["OpenCode.app"]
         case .antigravity: apps = ["Antigravity.app", "Antigravity IDE.app"]
         case .zcode: apps = ["ZCode.app"]
@@ -322,7 +323,8 @@ enum AgentHookInstaller {
         // The Xiaomi MiMo app's engine is MiMo Code, which loads the same plugins.
         case .mimo: apps = AgentMiMo.apps
         // The Qoder IDE's agent runs the same hooks as `qodercli`.
-        case .qoder: apps = ["Qoder.app"]
+        // Since 1.43 the IDE installs as "Qoder IDE.app" (bundle id unchanged).
+        case .qoder: apps = ["Qoder.app", "Qoder IDE.app"]
         // The TRAE IDE, whose SOLO mode and Agent window run the same agent (#317).
         case .trae: apps = AgentTrae.apps
         default: apps = []

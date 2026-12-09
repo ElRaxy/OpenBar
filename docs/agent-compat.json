@@ -1030,13 +1030,14 @@
       "linuxInstall": "the IDE: a .deb or .rpm from its download page (a Qoder account to run)",
       "headless": "No",
       "source": {
-        "type": "homebrew",
-        "cask": "qoder"
+        "type": "url",
+        "url": "https://changelog.qoder.com/ide",
+        "regex": "<a id=\"([0-9]+\\.[0-9]+\\.[0-9]+)\""
       },
-      "verified": null,
-      "verifiedFrom": "docs/more-session-agents.md names IDE 1.24.2, the version inside the app, not its release number",
+      "verified": "1.24.2",
+      "verifiedFrom": "docs/more-session-agents.md (IDE 1.24.2). The Homebrew cask `qoder` it watched before is the Qoder desktop app (com.qoder.app), not the IDE",
       "changelog": {
-        "url": "https://qoder.com/changelog"
+        "url": "https://changelog.qoder.com/ide"
       },
       "note": "Shares the Qoder CLI's hooks file, which the Qoder row checks; the IDE's own releases need a manual check."
     },

@@ -336,6 +336,8 @@ enum QoderAgentTests {
                      && AgentHookInstaller.isPresent(.qoder, home: home, path: nil, isExecutable: { _ in false },
                                                      exists: { $0 == "/Applications/Qoder.app" })
                      && AgentHookInstaller.isPresent(.qoder, home: home, path: nil, isExecutable: { _ in false },
+                                                     exists: { $0 == "/Applications/Qoder IDE.app" })
+                     && AgentHookInstaller.isPresent(.qoder, home: home, path: nil, isExecutable: { _ in false },
                                                      exists: { $0 == "/Users/someone/.qoder" })
                      && !AgentHookInstaller.isPresent(.qoder, home: home, path: nil, isExecutable: { _ in false }, exists: { _ in false }),
                      "found by its command, where its installer puts it, its IDE or the folder it makes; else skipped")

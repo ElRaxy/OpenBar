@@ -1814,7 +1814,9 @@ enum AgentHookTools {
                        "write_to_file": "Write", "replace_file_content": "Edit", "multi_replace_file_content": "Edit",
                        "grep_search": "Grep", "find_by_name": "Glob", "list_dir": "LS", "read_url_content": "WebFetch",
                        "search_web": "WebSearch", "command_status": "BashOutput", "send_command_input": "Bash",
-                       "manage_task": "BashOutput"],
+                       "manage_task": "BashOutput",
+                       // Since app 2.39 / IDE 2.10 / agy 1.5.27 its file tools have these names (docs "Hooks").
+                       "read_file": "Read", "write_file": "Write", "edit_file": "Edit"],
         .grok: ["run_terminal_command": "Bash", "read_file": "Read", "write": "Write", "search_replace": "Edit",
                 "list_dir": "LS", "grep": "Grep", "todo_write": "TodoWrite", "spawn_subagent": "Task",
                 "get_command_or_subagent_output": "BashOutput", "kill_command_or_subagent": "KillShell",
@@ -1877,7 +1879,7 @@ enum AgentHookTools {
     /// one, comes last.
     static func antigravityInput(_ args: [String: Any]) -> [String: Any] {
         var input = args
-        let renames = ["CommandLine": "command", "AbsolutePath": "file_path", "TargetFile": "file_path",
+        let renames = ["CommandLine": "command", "AbsolutePath": "file_path", "TargetFile": "file_path", "Path": "file_path",
                        "Query": "pattern", "SearchPath": "path", "DirectoryPath": "path", "SearchDirectory": "path",
                        "Pattern": "pattern", "Url": "url", "toolSummary": "description"]
         for (from, to) in renames where input[to] == nil {
