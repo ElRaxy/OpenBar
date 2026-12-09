@@ -617,9 +617,11 @@ enum AgentHookSessionTests {
                                                   exists: { _ in false })
                      && AgentHookInstaller.isPresent(.cursor, home: home, path: nil, isExecutable: { _ in false },
                                                      exists: { $0 == "/Applications/Cursor.app" })
+                     && AgentHookInstaller.isPresent(.cursor, home: home, path: nil, isExecutable: { _ in false },
+                                                     exists: { $0 == "/Applications/Grok Build.app" })
                      && !AgentHookInstaller.isPresent(.copilot, home: home, path: nil, isExecutable: { _ in false },
                                                       exists: { _ in false }),
-                     "an agent is found by its command, or Cursor by its app")
+                     "an agent is found by its command, or Cursor by its app, under its new name too")
         let text = FeatureStrings.notchClaudeSessions(.enUS)
         suite.expect(text.agentAutoState(.installed, present: true, shown: true) == "Connected"
                      && text.agentAutoState(.missing, present: false, shown: true) == text.codexNotFound

@@ -65,6 +65,20 @@ enum AntigravityAgentTests {
                      && listed[0].timeline[1].failed, "a failed write shows by its file: \(listed[0].timeline)")
         send("PreToolUse", ["stepIdx": 6, "toolCall": ["name": "browser_click", "args": [:] as [String: Any]]])
         suite.expect(T.snapshot(tracker).sessions[0].currentTool?.name == "Browser_click", "a tool of its own keeps its name")
+        // App 2.39, IDE 2.10 and agy 1.5.27 name their file tools read_file, write_file and edit_file, with a Path.
+        send("PreToolUse", ["stepIdx": 7, "toolCall": ["name": "edit_file", "args": ["Path": "/w/rocket/src/b.ts", "Target": "x"]]])
+        suite.expect(T.snapshot(tracker).sessions[0].currentTool?.name == "Edit"
+                     && T.snapshot(tracker).sessions[0].currentTool?.summary == "b.ts",
+                     "the renamed edit tool shows as Edit, by its file: \(T.snapshot(tracker).sessions[0].currentTool as Any)")
+        send("PostToolUse", ["stepIdx": 7, "error": ""])
+        send("PreToolUse", ["stepIdx": 8, "toolCall": ["name": "read_file", "args": ["Path": "/w/rocket/README.md", "StartLine": 3]]])
+        suite.expect(T.snapshot(tracker).sessions[0].currentTool?.name == "Read"
+                     && T.snapshot(tracker).sessions[0].currentTool?.summary == "README.md", "the renamed read tool shows by its file")
+        send("PostToolUse", ["stepIdx": 8, "error": ""])
+        let both = AgentHookTools.antigravityInput(["Path": "/a/x.ts", "AbsolutePath": "/b/y.ts"])
+        suite.expect(both["file_path"] as? String == "/b/y.ts", "AbsolutePath wins over Path, as on Windows and Linux")
+        suite.expect(AgentHookTools.name(.antigravity, "read_file") == "Read" && AgentHookTools.name(.antigravity, "write_file") == "Write",
+                     "the renamed read and write tools keep Claude Code's names")
         send("PostToolUse", ["stepIdx": 9, "error": "", "toolCall": ["name": "manage_task", "args": [:] as [String: Any]]])
         suite.expect(T.snapshot(tracker).sessions[0].timeline.last?.name == "BashOutput",
                      "a tool whose start the island missed is named by its end")
