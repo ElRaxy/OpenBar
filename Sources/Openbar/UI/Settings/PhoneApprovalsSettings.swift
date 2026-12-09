@@ -96,11 +96,14 @@ struct PhoneApprovalsSettings: View {
 
     private var setup: some View {
         VStack(alignment: .leading, spacing: 6) {
-            step(1, PhoneApprovalStrings.step1) {
+            step(1, PhoneApprovalStrings.step1)
+            // The links get a line of their own, so the step keeps its width.
+            HStack(spacing: 12) {
                 Link(PhoneApprovalStrings.openBotFather, destination: URL(string: "https://t.me/BotFather")!)
-                    .font(.caption)
-                Link(PhoneApprovalStrings.howTo, destination: PhoneApprovalStrings.guide("telegram")).font(.caption)
+                Link(PhoneApprovalStrings.howTo, destination: PhoneApprovalStrings.guide("telegram"))
             }
+            .font(.callout)
+            .padding(.leading, 18)
             step(2, PhoneApprovalStrings.step2)
             step(3, PhoneApprovalStrings.step3)
             HStack(spacing: 6) {
