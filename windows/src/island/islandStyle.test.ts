@@ -65,13 +65,32 @@ describe("island style sheet", () => {
     expect(read("shared/panel-colors.css")).toContain('@import "./island-style.css";');
   });
 
+  it("carries no specificity, so a component's own state shadow always wins", () => {
+    const css = stripComments(read("shared/island-style.css"));
+    for (const rule of css.matchAll(/([^{}]+)\{[^{}]*\}/g)) {
+      const selector = rule[1].trim();
+      if (selector.startsWith(":root") || selector.startsWith("[data-island-style")) continue;
+      // The whole selector is one :where(...), with nothing outside it.
+      expect(selector, selector).toMatch(/^:where\([\s\S]*\)$/);
+      let depth = 0;
+      for (const [index, char] of [...selector].entries()) {
+        if (char === "(") depth++;
+        if (char === ")") depth--;
+        if (depth === 0 && index > ":where".length) expect(index, selector).toBe(selector.length - 1);
+      }
+    }
+  });
+
+  it("draws no sheen a component fill would hide", () => {
+    expect(stripComments(read("shared/island-style.css"))).not.toMatch(/background(-image)?\s*:/);
+  });
+
   it("is empty in Classic: every glass token has a no-op default", () => {
     const css = stripComments(read("shared/island-style.css"));
     const root = /:root\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
     for (const token of ["--n-glass", "--n-glass-hover", "--n-glass-inner", "--n-glass-inner-hover"]) {
       expect(root).toMatch(new RegExp(`${token}:\\s*0 0 #0000;`));
     }
-    expect(root).toMatch(/--n-glass-sheen:\s*none;/);
   });
 
   // A component shadow on a dressed class replaces the glass, which carries no

@@ -3,12 +3,12 @@
 
 /* The island's Glass style. One setting dresses the whole island, so every
    card, tile and round button wears the glass of the section tiles: a bright
-   rim at the top-left fading towards the bottom-right, a faint sheen and a
-   soft drop shadow. The style sits on the document (island/islandStyle.ts)
+   rim at the top-left fading towards the bottom-right, a soft inner glow and
+   a drop shadow. The style sits on the document (island/islandStyle.ts)
    or on a Settings preview. The Mac draws the same values.
 
    The glass is a set of tokens that are empty in Classic. The rules below
-   carry no specificity, so a component's own shadow always wins; a component
+   carry no specificity (a pseudo-class stays inside :where too), so a component's own shadow always wins; a component
    that draws a state ring (waiting, chosen, focused) lists var(--n-glass)
    first in its own box-shadow, so the state keeps its color in either style. */
 
@@ -17,7 +17,6 @@
   --n-glass-hover: 0 0 #0000;
   --n-glass-inner: 0 0 #0000;
   --n-glass-inner-hover: 0 0 #0000;
-  --n-glass-sheen: none;
 }
 
 [data-island-style="glass"] {
@@ -34,12 +33,14 @@
      them or fall outside a window cut to their shape. */
   --n-glass-inner: var(--n-glass-rim);
   --n-glass-inner-hover: var(--n-glass-rim-hover);
-  --n-glass-sheen: linear-gradient(
-    150deg,
-    rgb(248 245 245 / 0.06) 0%,
-    rgb(248 245 245 / 0.015) 45%,
-    rgb(248 245 245 / 0) 75%
-  );
+}
+
+/* More contrast: a firm line instead of the soft glow, as on the Mac. */
+@media (prefers-contrast: more) {
+  [data-island-style="glass"] {
+    --n-glass-rim: inset 0 0 0 1px rgb(255 255 255 / 0.5);
+    --n-glass-rim-hover: inset 0 0 0 1px rgb(255 255 255 / 0.63);
+  }
 }
 
 /* Cards and panels: the surfaces that sit on the island in the card fill. */
@@ -57,7 +58,6 @@
   .nt-search,
   .rss-card,
   .sp-tab,
-  .p-away-line,
   .p-away-tile,
   .r-search,
   .r-card.is-open,
@@ -78,9 +78,15 @@
   .wt-card,
   .weather-hours,
   .weather-days,
-  .n-activity-choice
+  .n-activity-choice,
+  .s-reply-row,
+  .s-new-prompt,
+  .s-background-screen,
+  .s-enable-previews,
+  .s-run-modes,
+  .tp-reply,
+  .cal-import-row
 ) {
-  background-image: var(--n-glass-sheen);
   box-shadow: var(--n-glass);
 }
 
@@ -95,48 +101,94 @@
 }
 
 :where(
-  .u-surface,
-  .cam-bar,
-  .cp-card,
-  .cb-card,
-  .m-preferred-trigger,
-  .nt-card,
-  .rss-card,
-  .sp-tab,
-  .p-away-line,
-  .p-away-tile,
-  .r-card.is-open,
-  .r-row,
-  .s-row,
-  .s-option,
-  .s-background-button,
-  .s-queue-row,
-  .s-agent-tile,
-  .tp-member,
-  .sy-card,
-  .sy-panel,
-  .tl-toggle-group,
-  .wt-card,
-  .weather-hours,
-  .weather-days,
-  .n-activity-choice
-):hover {
+  :where(
+    .u-surface,
+    .cam-bar,
+    .cp-card,
+    .cb-card,
+    .m-preferred-trigger,
+    .nt-card,
+    .rss-card,
+    .sp-tab,
+    .p-away-tile,
+    .r-card.is-open,
+    .r-row,
+    .s-row,
+    .s-option,
+    .s-background-button,
+    .s-queue-row,
+    .s-agent-tile,
+    .tp-member,
+    .sy-card,
+    .sy-panel,
+    .tl-toggle-group,
+    .wt-card,
+    .weather-hours,
+    .weather-days,
+    .n-activity-choice
+  ):hover
+) {
   box-shadow: var(--n-glass-hover);
 }
 
-/* Round and square icon wells. */
-:where(.ct-tile-circle, .tl-glyph, .fl-well, .dl-file-icon, .n-bubble) {
-  background-image: var(--n-glass-sheen);
-}
-
-:where(.ct-tile-circle, .tl-glyph, .fl-well, .dl-file-icon) {
+/* Icon wells, chips and the small buttons on cards. */
+:where(
+  .ct-tile-circle,
+  .tl-glyph,
+  .fl-well,
+  .dl-file-icon,
+  .s-tool-chip,
+  .s-stop,
+  .s-compact-open,
+  .s-compact-go,
+  .s-background-mark,
+  .s-chip,
+  .s-grouping,
+  .s-send,
+  .s-mic,
+  .s-new-option-icon,
+  .s-ext-choice,
+  .r-tray-button,
+  .r-pill,
+  .r-face,
+  .r-resume,
+  .tm-type,
+  .tm-start,
+  .tm-round,
+  .m-queue-open,
+  .sy-speed-button,
+  .tl-sheet-button,
+  .tl-toggle-icon,
+  .cb-enable,
+  .fl-status-button,
+  .weather-search,
+  .side-more
+) {
   box-shadow: var(--n-glass-inner);
 }
 
 :where(
   .ct-tile:is(:hover, :focus-visible) .ct-tile-circle,
   .tl-cell:is(:hover, .is-selected) .tl-glyph,
-  .fl-tile:hover .fl-well
+  .fl-tile:hover .fl-well,
+  :where(
+    .s-stop,
+    .s-compact-open,
+    .s-compact-go,
+    .s-send,
+    .s-mic,
+    .s-ext-choice,
+    .r-tray-button,
+    .r-resume,
+    .tm-start,
+    .tm-round,
+    .m-queue-open,
+    .sy-speed-button,
+    .tl-sheet-button,
+    .cb-enable,
+    .fl-status-button,
+    .side-more
+  ):hover
 ) {
   box-shadow: var(--n-glass-inner-hover);
 }
