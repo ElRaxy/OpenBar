@@ -30,6 +30,14 @@ struct Inner {
     generation: u64,
 }
 
+impl Inner {
+    fn finish(&mut self) {
+        self.request = None;
+        self.generation += 1;
+        self.state = State::default();
+    }
+}
+
 #[derive(Clone, Default)]
 pub struct Shared(Arc<Mutex<Inner>>);
 
@@ -127,6 +135,36 @@ fn emit(app: &AppHandle, state: &State) {
     let _ = app.emit_to(crate::island::LABEL, "keepawake://state", state);
 }
 
+#[cfg(windows)]
+pub(crate) fn suspend(app: &AppHandle) {
+    app.state::<Shared>().0.lock().unwrap().request = None;
+}
+
+/// Windows clears power requests on user-initiated sleep. Restore the request,
+/// while keeping the session's original deadline and its existing timer.
+#[cfg(windows)]
+pub(crate) fn resume(app: &AppHandle) {
+    let shared = app.state::<Shared>();
+    let state = {
+        let mut inner = shared.0.lock().unwrap();
+        if !inner.state.active {
+            return;
+        }
+        if inner.state.ends_at.is_none_or(|end| end > now_ms()) {
+            match Request::create() {
+                Ok(request) => {
+                    inner.request = Some(request);
+                    return;
+                }
+                Err(error) => eprintln!("keep awake: could not renew the power request: {error}"),
+            }
+        }
+        inner.finish();
+        inner.state.clone()
+    };
+    emit(app, &state);
+}
+
 /// Starts a session of `minutes` (0 = until turned off), replacing any running one.
 fn start(app: &AppHandle, shared: &Shared, minutes: u32) -> Result<State, String> {
     let minutes = sanitized(minutes);
@@ -161,9 +199,7 @@ fn stop_if(app: &AppHandle, shared: &Shared, generation: Option<u64>) -> Option<
         if generation.is_some_and(|g| g != inner.generation) {
             return None;
         }
-        inner.request = None;
-        inner.generation += 1;
-        inner.state = State::default();
+        inner.finish();
         inner.state.clone()
     };
     emit(app, &state);
