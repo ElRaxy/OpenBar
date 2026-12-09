@@ -32,12 +32,20 @@ enum PhoneApprovalStrings {
     static let awayMinutes = "%d min without input"
     static let awayHint = "Messages also go out as soon as the screen locks."
     static let sendAlways = "Send even while I’m at the computer"
-    static let quietHours = "Quiet hours"
-    static let quietTo = "to"
-    static let quietHint = "Messages still arrive, just without a sound."
+    static let quietHint = "The island’s quiet hours and muted folders apply here too: nothing comes from a muted folder, and in quiet hours messages arrive without a sound."
     static let hideCode = "Don’t send code"
     static let hideCodeHint = "Messages carry only the agent, the project and the kind of request. Allow and Deny still work."
-    static let tellEnds = "Tell me when a session finishes or stops on an error"
+    static let eventsTitle = "Tell me when a session"
+    static func event(_ event: AwayEvent) -> String {
+        switch event {
+        case .permission: return "Needs permission"
+        case .question: return "Asks a question"
+        case .finished: return "Finishes a turn"
+        case .error: return "Stops on an error"
+        case .limit: return "Hits a plan limit"
+        }
+    }
+    static let feed = "Keep a card per session up to date with what it’s doing"
     static let keychainLabel = "Openbar Telegram bot"
 
     /// The session page's list of answers from the phone.

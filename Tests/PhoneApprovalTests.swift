@@ -71,7 +71,7 @@ enum PhoneApprovalTests {
         var utc = Calendar(identifier: .gregorian)
         utc.timeZone = TimeZone(identifier: "UTC")!
 
-        suite.run("phone approvals: away, quiet hours, codes, callbacks") {
+        suite.run("phone approvals: away, events, quiet hours, codes, callbacks") {
             for item in cases["away"] as? [[String: Any]] ?? [] {
                 var settings = PhoneSettings()
                 settings.awayMinutes = item["awayMinutes"] as? Int ?? 5
@@ -80,12 +80,32 @@ enum PhoneApprovalTests {
                                           idle: TimeInterval(item["idle"] as? Int ?? 0))
                 suite.expect(got == item["expect"] as? Bool, "away \(item)")
             }
-            for item in cases["quiet"] as? [[String: Any]] ?? [] {
-                var settings = PhoneSettings()
-                settings.quietHours = item["on"] as? Bool ?? false
-                settings.quietFrom = item["from"] as? Int ?? 0
-                settings.quietTo = item["to"] as? Int ?? 0
-                suite.expect(PhoneAway.quiet(settings, minute: item["minute"] as? Int ?? 0) == item["expect"] as? Bool, "quiet \(item)")
+            for item in cases["events"] as? [[String: Any]] ?? [] {
+                let got = AwayEvent.parse(item["text"] as? String ?? "")
+                let want = Set((item["expect"] as? [String] ?? []).compactMap(AwayEvent.init(rawValue:)))
+                suite.expect(got == want, "events in \(item["text"] ?? "")")
+                suite.expect(AwayEvent.parse(AwayEvent.text(want)) == want, "events round trip \(want)")
+            }
+            let iso = ISO8601DateFormatter()
+            for item in cases["delivery"] as? [[String: Any]] ?? [] {
+                let json = item["hours"] as? [String: Any] ?? [:]
+                let hours = SessionQuiet.Hours(on: json["on"] as? Bool ?? false,
+                                               from: SessionQuiet.Hours.minutes(json["from"] as? String) ?? 0,
+                                               to: SessionQuiet.Hours.minutes(json["to"] as? String) ?? 0,
+                                               days: Set(json["days"] as? [Int] ?? []),
+                                               asksThrough: json["asksThrough"] as? Bool ?? true,
+                                               focus: json["focus"] as? Bool ?? false)
+                var subject = session(["project": "web"])
+                switch item["quiet"] as? String {
+                case "mute": subject.quiet = SessionQuiet.State(mode: .mute, byFolder: true)
+                case "hide": subject.quiet = SessionQuiet.State(mode: .hide, byFolder: false)
+                default: break
+                }
+                let event = AwayEvent(rawValue: item["event"] as? String ?? "") ?? .finished
+                let at = iso.date(from: item["at"] as? String ?? "") ?? start
+                let got = PhoneAway.delivery(subject, event: event, hours: hours, at: at,
+                                             focusOn: item["focusOn"] as? Bool, calendar: utc)
+                suite.expect(got.rawValue == item["expect"] as? String, "delivery: \(item["about"] ?? "") → \(got)")
             }
             for item in cases["codes"] as? [[String: Any]] ?? [] {
                 let got = PhoneLinkCode.code(in: item["text"] as? String ?? "")

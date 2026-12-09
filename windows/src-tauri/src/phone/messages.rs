@@ -15,22 +15,254 @@ use crate::sessions::file_diff::{Change, FileDiff, LineKind};
 use crate::sessions::models::{Permission, Provider, Question, Session, SessionPhase, Time};
 use crate::sessions::plan_modes::PlanMode;
 
-/// What the person set for phone approvals, under `/sessions/phone*`.
+/// What a channel away from the computer can be told of (#214).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Event {
+    /// A request that needs a yes or no: a tool, a change, a plan.
+    Permission,
+    Question,
+    Finished,
+    Error,
+    /// Stopped at a plan's usage limit.
+    Limit,
+}
+
+impl Event {
+    pub const ALL: [Event; 5] = [
+        Event::Permission,
+        Event::Question,
+        Event::Finished,
+        Event::Error,
+        Event::Limit,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Event::Permission => "permission",
+            Event::Question => "question",
+            Event::Finished => "finished",
+            Event::Error => "error",
+            Event::Limit => "limit",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Event> {
+        Event::ALL.into_iter().find(|e| e.name() == name.trim())
+    }
+
+    /// Events written as `permission,question`, as the Mac keeps them;
+    /// unknown words are skipped.
+    pub fn parse(text: &str) -> BTreeSet<Event> {
+        text.split(',').filter_map(Event::from_name).collect()
+    }
+
+    /// Events as Windows' prefs keep them: a list of names.
+    pub fn from_list(value: Option<&Value>) -> Option<BTreeSet<Event>> {
+        let list = value?.as_array()?;
+        Some(
+            list.iter()
+                .filter_map(Value::as_str)
+                .filter_map(Event::from_name)
+                .collect(),
+        )
+    }
+
+    pub fn text(events: &BTreeSet<Event>) -> String {
+        events
+            .iter()
+            .map(|e| e.name())
+            .collect::<Vec<_>>()
+            .join(",")
+    }
+
+    /// The event a request is: a question, or anything else that waits for a yes.
+    pub fn of_ask(ask: &Permission) -> Event {
+        if ask.asks_questions() {
+            Event::Question
+        } else {
+            Event::Permission
+        }
+    }
+
+    /// The event a session's end is.
+    pub fn of_end(end: End) -> Event {
+        match end {
+            End::Finished => Event::Finished,
+            End::Error => Event::Error,
+            End::Limit => Event::Limit,
+        }
+    }
+
+    /// What a channel added in Settings starts with.
+    pub fn requests() -> BTreeSet<Event> {
+        [Event::Permission, Event::Question].into_iter().collect()
+    }
+}
+
+/// The island's quiet hours (`quiet.ts`, `SessionQuiet.Hours` on the Mac),
+/// read from the same prefs.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Hours {
+    pub on: bool,
+    /// Minutes after midnight; none for a time that doesn't read.
+    pub from: Option<u32>,
+    pub to: Option<u32>,
+    /// The days a period starts, 0 is Sunday.
+    pub days: BTreeSet<u32>,
+    /// A permission ask still sounds.
+    pub asks_through: bool,
+    /// Do Not Disturb counts as quiet hours too.
+    pub focus: bool,
+}
+
+impl Default for Hours {
+    fn default() -> Self {
+        Hours {
+            on: false,
+            from: Some(22 * 60),
+            to: Some(8 * 60),
+            days: (0..7).collect(),
+            asks_through: true,
+            focus: false,
+        }
+    }
+}
+
+/// Minutes after midnight of "HH:MM", or none for anything else.
+pub fn minutes_of(text: &str) -> Option<u32> {
+    let (hours, minutes) = text.trim().split_once(':')?;
+    if hours.is_empty() || hours.len() > 2 || minutes.len() != 2 {
+        return None;
+    }
+    if !hours
+        .bytes()
+        .chain(minutes.bytes())
+        .all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    let (hours, minutes): (u32, u32) = (hours.parse().ok()?, minutes.parse().ok()?);
+    (hours < 24 && minutes < 60).then_some(hours * 60 + minutes)
+}
+
+impl Hours {
+    pub fn from_prefs(value: &Value) -> Hours {
+        let d = Hours::default();
+        let at = |name: &str| value.pointer(&format!("/sessions/{name}"));
+        Hours {
+            on: at("quietHours").and_then(Value::as_bool).unwrap_or(d.on),
+            from: at("quietFrom")
+                .and_then(Value::as_str)
+                .map_or(d.from, minutes_of),
+            to: at("quietTo")
+                .and_then(Value::as_str)
+                .map_or(d.to, minutes_of),
+            days: at("quietDays")
+                .and_then(Value::as_array)
+                .map_or(d.days.clone(), |days| {
+                    days.iter()
+                        .filter_map(Value::as_u64)
+                        .filter(|day| *day <= 6)
+                        .map(|day| day as u32)
+                        .collect()
+                }),
+            asks_through: at("quietAsksThrough")
+                .and_then(Value::as_bool)
+                .unwrap_or(d.asks_through),
+            focus: at("quietFocus").and_then(Value::as_bool).unwrap_or(d.focus),
+        }
+    }
+
+    /// Inside the schedule: from–to on the chosen days, across midnight
+    /// when `to` is earlier. A day names the day the period starts.
+    /// `weekday` is 0 for Sunday, as the prefs keep it.
+    pub fn scheduled(&self, minute: u32, weekday: u32) -> bool {
+        let (Some(from), Some(to)) = (self.from, self.to) else {
+            return false;
+        };
+        if !self.on || from == to {
+            return false;
+        }
+        let yesterday = (weekday + 6) % 7;
+        if from < to {
+            return self.days.contains(&weekday) && minute >= from && minute < to;
+        }
+        (minute >= from && self.days.contains(&weekday))
+            || (minute < to && self.days.contains(&yesterday))
+    }
+
+    /// In force now: the schedule says so, or Do Not Disturb does where asked.
+    pub fn active(&self, minute: u32, weekday: u32, focus_on: Option<bool>) -> bool {
+        self.on && (self.scheduled(minute, weekday) || (self.focus && focus_on == Some(true)))
+    }
+
+    /// Whether something may make a sound now.
+    pub fn allows(
+        &self,
+        permission: bool,
+        minute: u32,
+        weekday: u32,
+        focus_on: Option<bool>,
+    ) -> bool {
+        !self.active(minute, weekday, focus_on) || (permission && self.asks_through)
+    }
+}
+
+/// How a message about a session goes out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Delivery {
+    /// The person muted or hid the session or its folder.
+    Skip,
+    Ring,
+    /// Quiet hours: it arrives without a sound.
+    Silent,
+}
+
+impl Delivery {
+    pub fn name(self) -> &'static str {
+        match self {
+            Delivery::Skip => "skip",
+            Delivery::Ring => "ring",
+            Delivery::Silent => "silent",
+        }
+    }
+}
+
+pub fn delivery(
+    session: &Session,
+    event: Event,
+    hours: &Hours,
+    minute: u32,
+    weekday: u32,
+    focus_on: Option<bool>,
+) -> Delivery {
+    if session.quiet.is_some() {
+        return Delivery::Skip;
+    }
+    if hours.allows(event == Event::Permission, minute, weekday, focus_on) {
+        Delivery::Ring
+    } else {
+        Delivery::Silent
+    }
+}
+
+/// What the person set for Telegram under `/sessions/phone*`, and for when
+/// anything goes out at all.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub enabled: bool,
-    /// Minutes without keyboard or mouse input before messages go out.
+    /// Minutes without keyboard or mouse input before messages go out, on every channel.
     pub away_minutes: u32,
-    /// Messages go out even while the person sits at the computer.
+    /// Messages go out even while the person sits at the computer, on every channel.
     pub send_always: bool,
-    /// Between these minutes of the day messages arrive without a sound.
-    pub quiet_hours: bool,
-    pub quiet_from: u32,
-    pub quiet_to: u32,
     /// Messages carry only the agent, the project and the kind of request.
     pub hide_code: bool,
-    /// A message when a session finishes or stops on an error.
-    pub tell_ends: bool,
+    /// What Telegram is told of.
+    pub events: BTreeSet<Event>,
+    /// A card per session, kept up to date with what it does.
+    pub feed: bool,
+    /// The island's quiet hours, which every channel keeps.
+    pub hours: Hours,
 }
 
 impl Default for Settings {
@@ -39,11 +271,10 @@ impl Default for Settings {
             enabled: false,
             away_minutes: 5,
             send_always: false,
-            quiet_hours: false,
-            quiet_from: 22 * 60,
-            quiet_to: 7 * 60,
             hide_code: false,
-            tell_ends: true,
+            events: Event::ALL.into_iter().collect(),
+            feed: true,
+            hours: Hours::default(),
         }
     }
 }
@@ -67,11 +298,10 @@ impl Settings {
             enabled: flag("phoneEnabled", d.enabled),
             away_minutes: number("phoneAwayMinutes", d.away_minutes).max(1),
             send_always: flag("phoneSendAlways", d.send_always),
-            quiet_hours: flag("phoneQuietHours", d.quiet_hours),
-            quiet_from: number("phoneQuietFrom", d.quiet_from),
-            quiet_to: number("phoneQuietTo", d.quiet_to),
             hide_code: flag("phoneHideCode", d.hide_code),
-            tell_ends: flag("phoneTellEnds", d.tell_ends),
+            events: Event::from_list(value.pointer("/sessions/phoneEvents")).unwrap_or(d.events),
+            feed: flag("phoneFeed", d.feed),
+            hours: Hours::from_prefs(value),
         }
     }
 }
@@ -80,19 +310,6 @@ impl Settings {
 /// the minutes set; or the person asked for messages all the time.
 pub fn sends(settings: &Settings, locked: bool, idle: f64) -> bool {
     settings.send_always || locked || idle >= f64::from(settings.away_minutes.max(1)) * 60.0
-}
-
-/// Quiet hours, which may run past midnight: the message still goes out,
-/// without a sound.
-pub fn quiet(settings: &Settings, minute: u32) -> bool {
-    if !settings.quiet_hours || settings.quiet_from == settings.quiet_to {
-        return false;
-    }
-    if settings.quiet_from < settings.quiet_to {
-        minute >= settings.quiet_from && minute < settings.quiet_to
-    } else {
-        minute >= settings.quiet_from || minute < settings.quiet_to
-    }
 }
 
 // MARK: Linking
@@ -909,17 +1126,56 @@ mod tests {
                 "{item}"
             );
         }
-        for item in cases["quiet"].as_array().unwrap() {
-            let settings = Settings {
-                quiet_hours: item["on"].as_bool().unwrap(),
-                quiet_from: item["from"].as_u64().unwrap() as u32,
-                quiet_to: item["to"].as_u64().unwrap() as u32,
-                ..Default::default()
+        for item in cases["events"].as_array().unwrap() {
+            let want: BTreeSet<Event> = item["expect"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| Event::from_name(e.as_str().unwrap()).unwrap())
+                .collect();
+            assert_eq!(Event::parse(item["text"].as_str().unwrap()), want, "{item}");
+            assert_eq!(Event::parse(&Event::text(&want)), want, "round trip {item}");
+            let list = json!(want.iter().map(|e| e.name()).collect::<Vec<_>>());
+            assert_eq!(Event::from_list(Some(&list)), Some(want), "list {item}");
+        }
+        for item in cases["delivery"].as_array().unwrap() {
+            let hours = Hours::from_prefs(&json!({"sessions": {
+                "quietHours": item["hours"]["on"],
+                "quietFrom": item["hours"]["from"],
+                "quietTo": item["hours"]["to"],
+                "quietDays": item["hours"]["days"],
+                "quietAsksThrough": item["hours"]["asksThrough"],
+                "quietFocus": item["hours"]["focus"],
+            }}));
+            let mut subject = session(&json!({"project": "web"}), Vec::new(), None);
+            subject.quiet = match item["quiet"].as_str() {
+                Some("mute") => Some(crate::sessions::quiet::Quiet {
+                    mode: crate::sessions::quiet::Mode::Mute,
+                    by_folder: true,
+                }),
+                Some("hide") => Some(crate::sessions::quiet::Quiet {
+                    mode: crate::sessions::quiet::Mode::Hide,
+                    by_folder: false,
+                }),
+                _ => None,
             };
+            let at = chrono::DateTime::parse_from_rfc3339(item["at"].as_str().unwrap())
+                .unwrap()
+                .with_timezone(&chrono::Utc);
+            use chrono::{Datelike, Timelike};
+            let got = delivery(
+                &subject,
+                Event::from_name(item["event"].as_str().unwrap()).unwrap(),
+                &hours,
+                at.hour() * 60 + at.minute(),
+                at.weekday().num_days_from_sunday(),
+                item["focusOn"].as_bool(),
+            );
             assert_eq!(
-                quiet(&settings, item["minute"].as_u64().unwrap() as u32),
-                item["expect"].as_bool().unwrap(),
-                "{item}"
+                got.name(),
+                item["expect"].as_str().unwrap(),
+                "{}",
+                item["about"]
             );
         }
         for item in cases["codes"].as_array().unwrap() {
@@ -1087,14 +1343,22 @@ mod tests {
 
     #[test]
     fn settings_come_from_the_prefs() {
-        let s = Settings::from_prefs(
-            &json!({"sessions": {"phoneEnabled": true, "phoneAwayMinutes": 0,
-            "phoneQuietFrom": 99999, "phoneHideCode": true}}),
-        );
-        assert!(s.enabled && s.hide_code && s.tell_ends);
+        let s = Settings::from_prefs(&json!({"sessions": {
+            "phoneEnabled": true, "phoneAwayMinutes": 0, "phoneHideCode": true,
+            "phoneEvents": ["question", "limit", "nope"], "phoneFeed": false,
+            "quietHours": true, "quietFrom": "23:30", "quietTo": "7:5"}}));
+        assert!(s.enabled && s.hide_code && !s.feed);
         assert_eq!(s.away_minutes, 1, "at least a minute");
-        assert_eq!(s.quiet_from, 24 * 60 - 1);
+        assert_eq!(Event::text(&s.events), "question,limit");
+        assert!(s.hours.on);
+        assert_eq!(s.hours.from, Some(23 * 60 + 30));
+        assert_eq!(s.hours.to, None, "a time that doesn't read");
         assert_eq!(Settings::from_prefs(&json!({})), Settings::default());
+        assert_eq!(
+            Settings::default().events.len(),
+            5,
+            "Telegram hears of everything at first"
+        );
     }
 
     #[test]

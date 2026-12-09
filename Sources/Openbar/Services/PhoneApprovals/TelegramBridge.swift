@@ -523,26 +523,32 @@ final class TelegramBridge: ObservableObject {
         var fresh = false
         if away {
             for (key, item) in live where sent[key] == nil {
+                let event = AwayEvent.of(item.ask)
+                guard settings.events.contains(event) else { continue }
+                let delivery = PhoneAway.delivery(item.session, event: event)
+                guard delivery != .skip else { continue }
                 // A moment first, for what the island answers by itself.
                 if Date().timeIntervalSince(item.ask.since) < 1.5 { fresh = true; continue }
-                send(item.ask, of: item.session, key: key)
+                send(item.ask, of: item.session, key: key, silent: delivery == .silent)
             }
         }
         if fresh { scheduleResync() }
         // Ends seen when the bridge starts, or while the person was here,
         // are never sent later.
-        guard settings.tellEnds else { endsReady = false; return }
         var current: Set<String> = []
         for session in sessions {
-            guard let event = NotchSessionWaitingSound.terminal(session) else { continue }
+            guard let ending = NotchSessionWaitingSound.terminal(session) else { continue }
             // One message a turn: the turn's end time can still move a
             // moment as the hooks and the transcript catch up.
-            let turn = session.turnStarted.map { String($0.timeIntervalSince1970) } ?? event.id
+            let turn = session.turnStarted.map { String($0.timeIntervalSince1970) } ?? ending.id
             let id = "\(session.id)\u{1}\(turn)"
             current.insert(id)
-            guard endsReady, away, !ends.contains(id) else { continue }
-            let message = PhoneMessages.ended(event.kind, of: session, name: service.displayName(session), hideCode: settings.hideCode)
-            post(message, about: session.id)
+            guard endsReady, away, !ends.contains(id), let event = AwayEvent.of(ending.kind),
+                  settings.events.contains(event) else { continue }
+            let delivery = PhoneAway.delivery(session, event: event)
+            guard delivery != .skip else { continue }
+            let message = PhoneMessages.ended(ending.kind, of: session, name: service.displayName(session), hideCode: settings.hideCode)
+            post(message, about: session.id, silent: delivery == .silent)
         }
         ends.formUnion(current)
         if ends.count > 2048 { ends = current }
@@ -556,7 +562,7 @@ final class TelegramBridge: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.6, execute: work)
     }
 
-    private func send(_ ask: ClaudePermission, of session: ClaudeSession, key: String) {
+    private func send(_ ask: ClaudePermission, of session: ClaudeSession, key: String, silent: Bool) {
         guard let link else { return }
         let message = PhoneMessages.ask(ask, of: session, name: ClaudeSessionService.shared.displayName(session),
                                         hideCode: settings.hideCode)
@@ -565,10 +571,9 @@ final class TelegramBridge: ObservableObject {
         var entry = Sent(serial: serial, session: session.id, request: ask.requestID, revision: Self.revision(ask), text: message.text)
         let keyboard = issue(message.buttons, key: key, entry: &entry)
         sent[key] = entry
-        let quiet = PhoneAway.quiet(settings, minute: PhoneAway.minute(of: Date()))
         enqueue { [self] in
             var body = self.message(chat: link.chat, text: message.text, buttons: keyboard)
-            body["disable_notification"] = quiet
+            body["disable_notification"] = silent
             guard let result = try? await call("sendMessage", body) as? [String: Any], let id = Self.int(result["message_id"]) else {
                 // Not sent: the next look tries again.
                 owed[serial] = nil
@@ -585,12 +590,11 @@ final class TelegramBridge: ObservableObject {
     }
 
     /// A message that isn't a request, as a session's end.
-    private func post(_ message: PhoneMessage, about session: String) {
+    private func post(_ message: PhoneMessage, about session: String, silent: Bool) {
         guard let link else { return }
-        let quiet = PhoneAway.quiet(settings, minute: PhoneAway.minute(of: Date()))
         enqueue { [self] in
             var body = self.message(chat: link.chat, text: message.text, buttons: [])
-            body["disable_notification"] = quiet
+            body["disable_notification"] = silent
             if let result = try? await call("sendMessage", body) as? [String: Any], let id = Self.int(result["message_id"]) {
                 remember(id, session: session)
             }

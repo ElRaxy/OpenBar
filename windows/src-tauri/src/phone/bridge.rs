@@ -67,6 +67,10 @@ pub trait Host: Send + Sync {
     fn idle(&self) -> f64;
     /// Minutes since midnight, local time.
     fn minute(&self) -> u32;
+    /// Today, 0 for Sunday, as quiet hours count days.
+    fn weekday(&self) -> u32;
+    /// Do Not Disturb, or none where the system doesn't tell.
+    fn focus_on(&self) -> Option<bool>;
     fn now(&self) -> f64;
     fn computer(&self) -> String;
     /// Settings shows what changed.
@@ -1110,12 +1114,26 @@ impl Bridge {
                 if state.sent.contains_key(k) {
                     continue;
                 }
+                let event = messages::Event::of_ask(ask);
+                if !state.settings.events.contains(&event) {
+                    continue;
+                }
+                let delivery = self.delivery(&state, session, event);
+                if delivery == messages::Delivery::Skip {
+                    continue;
+                }
                 // A moment first, for what the island answers by itself.
                 if now - ask.since < 1.5 {
                     fresh = true;
                     continue;
                 }
-                self.send_ask(&mut state, k, session, ask);
+                self.send_ask(
+                    &mut state,
+                    k,
+                    session,
+                    ask,
+                    delivery == messages::Delivery::Silent,
+                );
             }
             if fresh {
                 state.resync_at = Some(now + 1.6);
@@ -1123,10 +1141,6 @@ impl Bridge {
         }
         // Ends seen when the bridge starts, or while the person was here,
         // are never sent later.
-        if !state.settings.tell_ends {
-            state.ends_ready = false;
-            return;
-        }
         let mut current = HashSet::new();
         for session in sessions
             .iter()
@@ -1138,14 +1152,27 @@ impl Bridge {
             // One message a turn: its end can still move a moment.
             let turn = session.turn_started.unwrap_or(at);
             let id = format!("{}\u{1}{turn}", session.id);
-            if state.ends_ready && away && !state.ends.contains(&id) {
-                let message = messages::ended(
-                    end,
-                    session,
-                    &display_name(session),
-                    state.settings.hide_code,
-                );
-                self.post(&state, message, &session.id);
+            let event = messages::Event::of_end(end);
+            if state.ends_ready
+                && away
+                && !state.ends.contains(&id)
+                && state.settings.events.contains(&event)
+            {
+                let delivery = self.delivery(&state, session, event);
+                if delivery != messages::Delivery::Skip {
+                    let message = messages::ended(
+                        end,
+                        session,
+                        &display_name(session),
+                        state.settings.hide_code,
+                    );
+                    self.post(
+                        &state,
+                        message,
+                        &session.id,
+                        delivery == messages::Delivery::Silent,
+                    );
+                }
             }
             current.insert(id);
         }
@@ -1156,7 +1183,36 @@ impl Bridge {
         state.ends_ready = true;
     }
 
-    fn send_ask(&self, state: &mut State, k: &str, session: &Session, ask: &Permission) {
+    /// How a message about this session goes out now.
+    fn delivery(
+        &self,
+        state: &State,
+        session: &Session,
+        event: messages::Event,
+    ) -> messages::Delivery {
+        let focus = if state.settings.hours.focus {
+            self.host.focus_on()
+        } else {
+            None
+        };
+        messages::delivery(
+            session,
+            event,
+            &state.settings.hours,
+            self.host.minute(),
+            self.host.weekday(),
+            focus,
+        )
+    }
+
+    fn send_ask(
+        &self,
+        state: &mut State,
+        k: &str,
+        session: &Session,
+        ask: &Permission,
+        silent: bool,
+    ) {
         let Some(link) = state.link.clone() else {
             return;
         };
@@ -1187,7 +1243,7 @@ impl Bridge {
         );
         let keyboard = self.issue(state, &message.buttons, k);
         let mut body = message_body(link.chat, &message.text, keyboard);
-        body["disable_notification"] = json!(messages::quiet(&state.settings, self.host.minute()));
+        body["disable_notification"] = json!(silent);
         self.enqueue(Job::Send {
             body,
             serial: Some(serial),
@@ -1196,10 +1252,10 @@ impl Bridge {
         });
     }
 
-    fn post(&self, state: &State, message: Message, session: &str) {
+    fn post(&self, state: &State, message: Message, session: &str, silent: bool) {
         let Some(link) = &state.link else { return };
         let mut body = message_body(link.chat, &message.text, json!([]));
-        body["disable_notification"] = json!(messages::quiet(&state.settings, self.host.minute()));
+        body["disable_notification"] = json!(silent);
         self.enqueue(Job::Send {
             body,
             serial: None,
@@ -1465,6 +1521,12 @@ mod tests {
         }
         fn minute(&self) -> u32 {
             600
+        }
+        fn weekday(&self) -> u32 {
+            5
+        }
+        fn focus_on(&self) -> Option<bool> {
+            None
         }
         fn now(&self) -> f64 {
             1000.0

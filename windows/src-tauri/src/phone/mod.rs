@@ -92,6 +92,13 @@ mod host {
             let now = chrono::Local::now();
             now.hour() * 60 + now.minute()
         }
+        fn weekday(&self) -> u32 {
+            use chrono::Datelike;
+            chrono::Local::now().weekday().num_days_from_sunday()
+        }
+        fn focus_on(&self) -> Option<bool> {
+            crate::session_quiet::read().dnd
+        }
         fn now(&self) -> f64 {
             crate::sessions::service::now()
         }

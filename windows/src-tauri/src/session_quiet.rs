@@ -24,7 +24,7 @@ pub async fn session_quiet() -> SessionQuiet {
         .unwrap_or_default()
 }
 
-fn read() -> SessionQuiet {
+pub(crate) fn read() -> SessionQuiet {
     #[cfg(windows)]
     {
         SessionQuiet {

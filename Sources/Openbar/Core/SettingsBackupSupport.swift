@@ -114,6 +114,8 @@ enum SettingsBackupSupport {
         // A Telegram link belongs to this computer's bot, whose token stays
         // in this Mac's keychain (#214).
         DefaultsKey.notchSessionsPhoneEnabled,
+        // The other channels' keys and addresses stay in this Mac's keychain too.
+        DefaultsKey.notchSessionsAwayChannels,
         DefaultsKey.dockPreviewRestoreAutohide,
         // The Space arrangement setting to put back, and a Dock restart still
         // owed, belong to this Mac's Dock.

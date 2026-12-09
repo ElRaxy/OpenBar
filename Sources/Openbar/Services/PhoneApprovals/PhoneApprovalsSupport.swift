@@ -10,21 +10,57 @@ import Foundation
 // `windows/src-tauri/src/phone/messages.rs`, both checked against
 // `windows/src-tauri/src/phone/phone_cases.json`.
 
-/// What the person set for phone approvals.
+/// What a channel away from the computer can be told of (#214).
+enum AwayEvent: String, CaseIterable, Codable, Hashable {
+    /// A request that needs a yes or no: a tool, a change, a plan.
+    case permission
+    case question
+    case finished
+    case error
+    /// Stopped at a plan's usage limit.
+    case limit
+
+    static let all = Set(allCases)
+    /// What a channel added in Settings starts with.
+    static let requests: Set<AwayEvent> = [.permission, .question]
+
+    /// Events written as `permission,question`; unknown words are skipped.
+    static func parse(_ text: String?) -> Set<AwayEvent>? {
+        guard let text else { return nil }
+        return Set(text.split(separator: ",").compactMap { AwayEvent(rawValue: $0.trimmingCharacters(in: .whitespaces)) })
+    }
+
+    static func text(_ events: Set<AwayEvent>) -> String {
+        allCases.filter(events.contains).map(\.rawValue).joined(separator: ",")
+    }
+
+    /// The event a request is: a question, or anything else that waits for a yes.
+    static func of(_ ask: ClaudePermission) -> AwayEvent { ask.asksQuestions ? .question : .permission }
+
+    /// The event a session's end is, as the island's sounds tell them apart.
+    static func of(_ kind: SessionSoundKind) -> AwayEvent? {
+        switch kind {
+        case .finished: return .finished
+        case .error: return .error
+        case .limit: return .limit
+        default: return nil
+        }
+    }
+}
+
+/// What the person set for Telegram, and for when anything goes out at all.
 struct PhoneSettings: Equatable {
     var enabled = false
-    /// Minutes without keyboard or mouse input before messages go out.
+    /// Minutes without keyboard or mouse input before messages go out, on every channel.
     var awayMinutes = 5
-    /// Messages go out even while the person sits at the computer.
+    /// Messages go out even while the person sits at the computer, on every channel.
     var sendAlways = false
-    /// Between these minutes of the day messages arrive without a sound.
-    var quietHours = false
-    var quietFrom = 22 * 60
-    var quietTo = 7 * 60
     /// Messages carry only the agent, the project and the kind of request.
     var hideCode = false
-    /// A message when a session finishes or stops on an error.
-    var tellEnds = true
+    /// What Telegram is told of.
+    var events = AwayEvent.all
+    /// A card per session, kept up to date with what it does.
+    var feed = true
 
     static let awayChoices = [1, 2, 5, 10, 15, 30]
 
@@ -33,15 +69,11 @@ struct PhoneSettings: Equatable {
         settings.enabled = defaults.object(forKey: DefaultsKey.notchSessionsPhoneEnabled) as? Bool ?? false
         settings.awayMinutes = max(1, defaults.object(forKey: DefaultsKey.notchSessionsPhoneAwayMinutes) as? Int ?? 5)
         settings.sendAlways = defaults.object(forKey: DefaultsKey.notchSessionsPhoneSendAlways) as? Bool ?? false
-        settings.quietHours = defaults.object(forKey: DefaultsKey.notchSessionsPhoneQuietHours) as? Bool ?? false
-        settings.quietFrom = Self.minute(defaults.object(forKey: DefaultsKey.notchSessionsPhoneQuietFrom) as? Int ?? 22 * 60)
-        settings.quietTo = Self.minute(defaults.object(forKey: DefaultsKey.notchSessionsPhoneQuietTo) as? Int ?? 7 * 60)
         settings.hideCode = defaults.object(forKey: DefaultsKey.notchSessionsPhoneHideCode) as? Bool ?? false
-        settings.tellEnds = defaults.object(forKey: DefaultsKey.notchSessionsPhoneTellEnds) as? Bool ?? true
+        settings.events = AwayEvent.parse(defaults.string(forKey: DefaultsKey.notchSessionsPhoneEvents)) ?? AwayEvent.all
+        settings.feed = defaults.object(forKey: DefaultsKey.notchSessionsPhoneFeed) as? Bool ?? true
         return settings
     }
-
-    private static func minute(_ value: Int) -> Int { min(max(value, 0), 24 * 60 - 1) }
 }
 
 /// The Telegram chat linked to this computer: only its person, in a private
@@ -76,12 +108,25 @@ enum PhoneAway {
         settings.sendAlways || locked || idle >= Double(max(1, settings.awayMinutes)) * 60
     }
 
-    /// Quiet hours, which may run past midnight: the message still goes out,
-    /// without a sound.
-    static func quiet(_ settings: PhoneSettings, minute: Int) -> Bool {
-        guard settings.quietHours, settings.quietFrom != settings.quietTo else { return false }
-        if settings.quietFrom < settings.quietTo { return minute >= settings.quietFrom && minute < settings.quietTo }
-        return minute >= settings.quietFrom || minute < settings.quietTo
+    /// How a message about a session goes out: never for a session or folder
+    /// the person muted or hid; without a sound in the island's quiet hours,
+    /// where a permission ask may still sound as the island lets it.
+    enum Delivery: String, Equatable {
+        case skip
+        case ring
+        case silent
+    }
+
+    static func delivery(_ session: ClaudeSession, event: AwayEvent, hours: SessionQuiet.Hours, at now: Date,
+                         focusOn: Bool?, calendar: Calendar = .current) -> Delivery {
+        guard session.quiet == nil else { return .skip }
+        return hours.allows(event == .permission, at: now, focusOn: focusOn, calendar: calendar) ? .ring : .silent
+    }
+
+    /// The island's quiet hours as they stand, with Focus where they ask for it.
+    static func delivery(_ session: ClaudeSession, event: AwayEvent, now: Date = Date()) -> Delivery {
+        let hours = SessionQuiet.Hours.load()
+        return delivery(session, event: event, hours: hours, at: now, focusOn: SessionQuiet.FocusReading.shared.current(hours))
     }
 
     static func minute(of date: Date, calendar: Calendar = .current) -> Int {

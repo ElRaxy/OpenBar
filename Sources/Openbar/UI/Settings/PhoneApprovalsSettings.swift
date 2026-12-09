@@ -12,11 +12,9 @@ struct PhoneApprovalsSettings: View {
     @AppStorage(DefaultsKey.notchSessionsPhoneEnabled) private var enabled = false
     @AppStorage(DefaultsKey.notchSessionsPhoneAwayMinutes) private var awayMinutes = 5
     @AppStorage(DefaultsKey.notchSessionsPhoneSendAlways) private var sendAlways = false
-    @AppStorage(DefaultsKey.notchSessionsPhoneQuietHours) private var quietHours = false
-    @AppStorage(DefaultsKey.notchSessionsPhoneQuietFrom) private var quietFrom = 22 * 60
-    @AppStorage(DefaultsKey.notchSessionsPhoneQuietTo) private var quietTo = 7 * 60
     @AppStorage(DefaultsKey.notchSessionsPhoneHideCode) private var hideCode = false
-    @AppStorage(DefaultsKey.notchSessionsPhoneTellEnds) private var tellEnds = true
+    @AppStorage(DefaultsKey.notchSessionsPhoneEvents) private var events = AwayEvent.text(AwayEvent.all)
+    @AppStorage(DefaultsKey.notchSessionsPhoneFeed) private var feed = true
     @State private var draft = ""
     @State private var confirmingUnlink = false
 
@@ -155,21 +153,13 @@ struct PhoneApprovalsSettings: View {
             }
             Text(PhoneApprovalStrings.awayHint).font(.caption).foregroundStyle(.secondary)
             Toggle(PhoneApprovalStrings.sendAlways, isOn: $sendAlways)
-            HStack(spacing: 6) {
-                Toggle(PhoneApprovalStrings.quietHours, isOn: $quietHours)
-                DatePicker(PhoneApprovalStrings.quietHours, selection: minuteBinding($quietFrom), displayedComponents: .hourAndMinute)
-                    .labelsHidden()
-                    .disabled(!quietHours)
-                Text(PhoneApprovalStrings.quietTo)
-                DatePicker(PhoneApprovalStrings.quietTo, selection: minuteBinding($quietTo), displayedComponents: .hourAndMinute)
-                    .labelsHidden()
-                    .disabled(!quietHours)
-            }
             Text(PhoneApprovalStrings.quietHint).font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            AwayEventToggles(events: $events)
+            Toggle(PhoneApprovalStrings.feed, isOn: $feed)
             Toggle(PhoneApprovalStrings.hideCode, isOn: $hideCode)
             Text(PhoneApprovalStrings.hideCodeHint).font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Toggle(PhoneApprovalStrings.tellEnds, isOn: $tellEnds)
         }
         .toggleStyle(.checkbox)
         .disabled(!enabled)
@@ -193,15 +183,6 @@ struct PhoneApprovalsSettings: View {
         }
     }
 
-    /// Minutes of the day, as the time pickers take them.
-    private func minuteBinding(_ minutes: Binding<Int>) -> Binding<Date> {
-        Binding(get: {
-            Calendar.current.startOfDay(for: Date()).addingTimeInterval(TimeInterval(minutes.wrappedValue * 60))
-        }, set: { date in
-            minutes.wrappedValue = PhoneAway.minute(of: date)
-        })
-    }
-
     /// The link as a QR code a phone's camera opens in Telegram.
     static func qrCode(_ text: String) -> NSImage? {
         let filter = CIFilter.qrCodeGenerator()
@@ -211,5 +192,29 @@ struct PhoneApprovalsSettings: View {
         let scaled = output.transformed(by: CGAffineTransform(scaleX: 8, y: 8))
         guard let cgImage = CIContext().createCGImage(scaled, from: scaled.extent) else { return nil }
         return NSImage(cgImage: cgImage, size: NSSize(width: scaled.extent.width, height: scaled.extent.height))
+    }
+}
+
+/// Which events a channel is told of, one checkbox each (#214).
+struct AwayEventToggles: View {
+    /// The events, comma-separated as they are stored.
+    @Binding var events: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(PhoneApprovalStrings.eventsTitle).font(.callout)
+            ForEach(AwayEvent.allCases, id: \.self) { event in
+                Toggle(PhoneApprovalStrings.event(event), isOn: binding(event))
+            }
+        }
+    }
+
+    private func binding(_ event: AwayEvent) -> Binding<Bool> {
+        Binding(get: { (AwayEvent.parse(events) ?? []).contains(event) },
+                set: { on in
+                    var set = AwayEvent.parse(events) ?? []
+                    if on { set.insert(event) } else { set.remove(event) }
+                    events = AwayEvent.text(set)
+                })
     }
 }

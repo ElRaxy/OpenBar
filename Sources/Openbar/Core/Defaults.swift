@@ -1037,21 +1037,23 @@ enum DefaultsKey {
     static let notchSessionsLastAccount = "notchSessionsLastAccount"
     /// Replies spoken into a session's reply field, recognized on this Mac only.
     static let notchSessionsVoiceReplies = "notchSessionsVoiceReplies"
-    /// Phone approvals through a Telegram bot (#214); off until the person
-    /// links a bot. The bot's token is in the keychain, never here.
+    /// Notifications away from the computer (#214). Telegram: off until the
+    /// person links a bot, whose token is in the keychain, never here.
     static let notchSessionsPhoneEnabled = "notchSessionsPhoneEnabled"
-    /// Minutes without input before requests go to the phone.
+    /// Minutes without input before anything goes out, for every channel.
     static let notchSessionsPhoneAwayMinutes = "notchSessionsPhoneAwayMinutes"
-    /// Requests go to the phone even while the person is at the Mac.
+    /// Messages go out even while the person is at the Mac, for every channel.
     static let notchSessionsPhoneSendAlways = "notchSessionsPhoneSendAlways"
-    /// Quiet hours, as minutes of the day: messages arrive without a sound.
-    static let notchSessionsPhoneQuietHours = "notchSessionsPhoneQuietHours"
-    static let notchSessionsPhoneQuietFrom = "notchSessionsPhoneQuietFrom"
-    static let notchSessionsPhoneQuietTo = "notchSessionsPhoneQuietTo"
-    /// Messages carry only the agent, the project and the kind of request.
+    /// Telegram's messages carry only the agent, the project and the kind of request.
     static let notchSessionsPhoneHideCode = "notchSessionsPhoneHideCode"
-    /// A message when a session finishes or stops on an error.
-    static let notchSessionsPhoneTellEnds = "notchSessionsPhoneTellEnds"
+    /// What Telegram is told of: `permission`, `question`, `finished`,
+    /// `error` and `limit`, comma-separated (AwayEvent).
+    static let notchSessionsPhoneEvents = "notchSessionsPhoneEvents"
+    /// Telegram keeps a card per session up to date with what it does.
+    static let notchSessionsPhoneFeed = "notchSessionsPhoneFeed"
+    /// The other channels (ntfy, Bark, Slack, Discord, a webhook), as JSON
+    /// `[AwayChannelSettings]`; their keys and addresses are in the keychain.
+    static let notchSessionsAwayChannels = "notchSessionsAwayChannels"
     /// The linked chat, as JSON `{"chat", "user", "name"}` (PhoneLink), and
     /// the bot's @name; this Mac's, never exported.
     static let notchSessionsPhoneLink = "notchSessionsPhoneLink"
@@ -1789,11 +1791,10 @@ enum Defaults {
         DefaultsKey.notchSessionsPhoneEnabled: false,
         DefaultsKey.notchSessionsPhoneAwayMinutes: 5,
         DefaultsKey.notchSessionsPhoneSendAlways: false,
-        DefaultsKey.notchSessionsPhoneQuietHours: false,
-        DefaultsKey.notchSessionsPhoneQuietFrom: 22 * 60,
-        DefaultsKey.notchSessionsPhoneQuietTo: 7 * 60,
         DefaultsKey.notchSessionsPhoneHideCode: false,
-        DefaultsKey.notchSessionsPhoneTellEnds: true,
+        DefaultsKey.notchSessionsPhoneEvents: "permission,question,finished,error,limit",
+        DefaultsKey.notchSessionsPhoneFeed: true,
+        DefaultsKey.notchSessionsAwayChannels: "[]",
         DefaultsKey.notchSessionsRemindPermission: false,
         DefaultsKey.notchSessionsRemindQuestion: false,
         DefaultsKey.notchSessionsRemindFinished: false,
