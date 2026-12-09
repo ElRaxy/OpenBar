@@ -7,7 +7,7 @@ import Foundation
 enum PhoneApprovalStrings {
     static let title = "Notifications away from the computer"
     static let hint = "When you step away, sessions that need you reach your phone. Telegram and ntfy can also answer: allow, deny, reply or start a session. Everything here is off until you set it up."
-    static let privacy = "This is the one part of Openbar that sends data off your computer. A message holds the agent, the project and the request (the command, file names and a short diff, a question, a plan) and goes through the servers of the channel you pick: Telegram, ntfy, Bark, Slack, Discord, or your own address. With Don’t send code on, it holds only the agent, the project and the kind of request."
+    static let privacy = "These messages leave your computer. Each one holds the agent, the project and the request (the command, file names and a short diff, a question, a plan) and goes through the servers of the channel you pick: Telegram, ntfy, Bark, Slack, Discord, or an address of your own. With Don’t send code on, it holds only the agent, the project and the kind of request."
     static let howTo = "How to set it up"
     static let guide = "https://openbar.run/phone"
     static func guide(_ anchor: String) -> URL { URL(string: guide + "#" + anchor)! }
