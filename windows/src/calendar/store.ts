@@ -26,6 +26,7 @@ import { rememberPlace, restoredPlace } from "./viewPrefs";
 export interface CalendarState extends CalendarSnapshot {
   /** Undefined closes the editor; null creates a new event. */
   editing: CalendarEvent | null | undefined;
+  importing: boolean;
   /** A first answer from calendar.rs has arrived. */
   received: boolean;
   /** The page asked for other days and they have not arrived yet. */
@@ -62,6 +63,7 @@ const EMPTY: CalendarSnapshot = {
 
 export const useCalendar = create<CalendarState>(() => ({
   editing: undefined,
+  importing: false,
   ...EMPTY,
   received: !inTauri,
   loading: false,

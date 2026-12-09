@@ -11,7 +11,9 @@ enum SessionSoundPlayer {
         stop()
         guard choice != "none", volume.isFinite, volume > 0 else { return true }
         let sound: NSSound?
-        if TextSnippetSupport.alertSoundNames.contains(choice) {
+        if let file = SessionSoundPacks.soundFile(choice) {
+            sound = NSSound(contentsOf: file, byReference: true)
+        } else if TextSnippetSupport.alertSoundNames.contains(choice) {
             sound = NSSound(contentsOfFile: TextSnippetSupport.systemSoundsPath + "/" + choice + ".aiff", byReference: true)
         } else {
             let name = choice == "openbar:soft" ? "soft" : choice == "openbar:alert" ? "alert" : "chime"

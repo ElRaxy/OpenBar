@@ -16,6 +16,12 @@ struct SessionSoundStrings {
     let hour = "Mute session sounds for 1 hour"
     let tomorrow = "Mute session sounds until tomorrow"
     let failed = "Could not play the sound. Check the audio output and try again."
+    let packs = "Sound packs"
+    let importPack = "Import sound pack…"
+    let applyPack = "Apply sounds"
+    let keepChoices = "Keep current sounds"
+    let removePack = "Remove pack"
+    let restoreDefaults = "Restore default sounds"
     static func forLanguage(_ language: AppLanguage) -> Self { Self() }
     func event(_ kind: SessionSoundKind) -> String {
         switch kind {
@@ -28,4 +34,5 @@ struct SessionSoundStrings {
         }
     }
     func preview(_ kind: SessionSoundKind) -> String { "Preview: " + event(kind) }
+    func applyPrompt(_ pack: String) -> String { "Apply the sounds from \(pack)?" }
 }

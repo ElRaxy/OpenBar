@@ -25,7 +25,14 @@ import type { Access, Inbox, Item } from "../notifications/types";
 import type { DownloadSnapshot } from "../downloads/types";
 import type { MicrophoneSnapshot } from "../microphone/model";
 import type { BatteryReading, MetricKind, SpeedTestState, SystemSnapshot } from "../system/types";
-import type { CalendarAccess, CalendarSnapshot, EventDraft } from "../calendar/types";
+import type {
+  CalendarAccess,
+  CalendarImportSource,
+  CalendarSnapshot,
+  EventDraft,
+  ImportedCalendar,
+  ImportedEvent,
+} from "../calendar/types";
 import type { AudioState, BrightnessDisplay, KeepAwakeState } from "../audio/types";
 import type { CaptureOutcome, CapturePurpose, ToggleState } from "../tools/types";
 import type { CaptureSession, Pick } from "../capture/types";
@@ -161,6 +168,12 @@ export interface RecordingEnded {
 export interface SoundChoice {
   id: string;
   name: string;
+}
+
+export interface SoundPack {
+  id: string;
+  name: string;
+  events: import("../sessions/soundPreferences").SoundEventKind[];
 }
 
 export const bridge = {
@@ -481,6 +494,11 @@ export const bridge = {
     },
   },
   calendar: {
+    downloadGoogle: (address: string) => call<string>("calendar_download_google", { address }),
+    importEvents: (events: ImportedEvent[], source: CalendarImportSource) =>
+      call<CalendarSnapshot>("calendar_import_events", { events, source }),
+    listImports: () => call<ImportedCalendar[]>("calendar_list_imports"),
+    deleteImport: (id: string) => call<CalendarSnapshot>("calendar_delete_import", { id }),
     saveEvent: (draft: EventDraft) => call<CalendarSnapshot>("calendar_save_event", { draft }),
     deleteEvent: (id: string) => call<CalendarSnapshot>("calendar_delete_event", { id }),
     snapshot: () => call<CalendarSnapshot>("calendar_snapshot"),
@@ -579,6 +597,9 @@ export const bridge = {
     stopSession: () => call("sound_session_stop"),
     /** The system's sounds that can stand in for the chime. */
     list: () => call<SoundChoice[]>("sound_list"),
+    packs: () => call<SoundPack[]>("sound_pack_list"),
+    importPack: (folder: boolean) => call<SoundPack | null>("sound_pack_import", { folder }),
+    removePack: (id: string) => call<void>("sound_pack_remove", { id }),
     /** The chime every 2 s for up to 5 min, until turned off (timer, watch). */
     alarm: (key: string, on: boolean) => call("sound_alarm", { key, on }),
   },
