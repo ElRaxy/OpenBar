@@ -2252,18 +2252,43 @@ impl Bridge {
             } => {
                 let result = call("sendMessage", &body);
                 let mut state = self.state.lock().unwrap();
-                let Some(id) = result.ok().and_then(|sent| int(&sent["message_id"])) else {
-                    // Not sent: the next look starts it again.
-                    if state
-                        .cards
-                        .get(&session)
-                        .is_some_and(|c| c.serial == serial)
-                        && let Some(card) = state.cards.remove(&session)
-                    {
-                        forget(&mut state, card.numbers);
+                let sent = match result {
+                    Ok(sent) => sent,
+                    Err(failure) => {
+                        let refused = matches!(failure, Failure::Refused(_));
+                        let numbers = match state.cards.get_mut(&session) {
+                            Some(card) if card.serial == serial && refused => {
+                                // Refused for good (the bot blocked, say): no card this
+                                // turn, rather than one started again at every look.
+                                card.done = true;
+                                card.owed = None;
+                                std::mem::take(&mut card.numbers)
+                            }
+                            Some(card) if card.serial == serial => {
+                                // Not sent: the next look starts it again.
+                                let numbers = std::mem::take(&mut card.numbers);
+                                state.cards.remove(&session);
+                                numbers
+                            }
+                            _ => Vec::new(),
+                        };
+                        forget(&mut state, numbers);
+                        if let Failure::Refused(reason) = &failure
+                            && blocked(reason)
+                        {
+                            state.problem = Some("blocked".into());
+                            self.refresh(&mut state);
+                        }
+                        return;
                     }
+                };
+                let Some(id) = int(&sent["message_id"]) else {
                     return;
                 };
+                if state.problem.as_deref() == Some("blocked") {
+                    state.problem = None;
+                    self.refresh(&mut state);
+                }
                 remember(&mut state, id, session.clone());
                 let Some(card) = state.cards.get_mut(&session).filter(|c| c.serial == serial)
                 else {
@@ -3045,6 +3070,32 @@ mod tests {
         bridge.sync();
         flush(&bridge);
         assert_eq!(calls(&transport, "editMessageText").len(), 1);
+    }
+
+    #[test]
+    fn a_card_telegram_refuses_is_not_started_again_and_again() {
+        let (bridge, transport, host) = bridge_with(400.0, true);
+        *transport.refuse.lock().unwrap() = Some("Forbidden: bot was blocked by the user".into());
+        let mut s = working("s1", "web");
+        for step in 0..4 {
+            s.last_text = Some(format!("Step {step}"));
+            bridge.publish(&[s.clone()]);
+            later(&host, 5.0);
+            bridge.sync();
+            flush(&bridge);
+        }
+        assert_eq!(sent_messages(&transport).len(), 1, "tried once this turn");
+        assert!(calls(&transport, "editMessageText").is_empty());
+        assert_eq!(bridge.status().problem.as_deref(), Some("blocked"));
+        // Unblocked: the next turn has its card, and the problem clears.
+        *transport.refuse.lock().unwrap() = None;
+        s.turn_started = Some(1100.0);
+        bridge.publish(&[s.clone()]);
+        bridge.sync();
+        flush(&bridge);
+        assert_eq!(sent_messages(&transport).len(), 2);
+        assert!(bridge.state.lock().unwrap().cards["s1"].message.is_some());
+        assert_eq!(bridge.status().problem, None);
     }
 
     #[test]

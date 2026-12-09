@@ -916,12 +916,28 @@ final class TelegramBridge: ObservableObject {
         enqueue { [self] in
             var body = self.message(chat: link.chat, text: message.text, buttons: issued.keyboard)
             body["disable_notification"] = true
-            guard let result = try? await call("sendMessage", body) as? [String: Any],
+            let answer: Result<Any?, Error>
+            do { answer = .success(try await call("sendMessage", body)) } catch { answer = .failure(error) }
+            guard case .success(let reply) = answer, let result = reply as? [String: Any],
                   let messageID = Self.int(result["message_id"]) else {
-                // Not sent: the next look starts it again.
-                if cards[id]?.serial == serial { cards[id] = nil }
+                if case .failure(TelegramAPI.Failure.refused(_, let reason)) = answer {
+                    // Refused for good (the bot blocked, say): no card this turn,
+                    // rather than one started again at every look.
+                    if var card = cards[id], card.serial == serial {
+                        forget(card.numbers)
+                        card.numbers = []
+                        card.owed = nil
+                        card.done = true
+                        cards[id] = card
+                    }
+                    if Self.blocked(reason) { problem = PhoneApprovalStrings.blocked }
+                } else if cards[id]?.serial == serial {
+                    // Not sent: the next look starts it again.
+                    cards[id] = nil
+                }
                 return
             }
+            if problem == PhoneApprovalStrings.blocked { problem = nil }
             remember(messageID, session: id)
             guard var card = cards[id], card.serial == serial else { return }
             card.message = messageID
