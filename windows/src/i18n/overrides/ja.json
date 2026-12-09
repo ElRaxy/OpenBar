@@ -1294,8 +1294,7 @@
   "windows.sessions.externalDismiss": "閉じる",
   "windows.sessions.externalNotice": "お知らせ",
   "windows.sessions.externalQuestion": "質問",
-  "windows.settings.layout.sectionTileStyle": "アイランドのスタイル",
+  "windows.settings.layout.sectionTileStyle": "セクションタイルのスタイル",
   "windows.settings.layout.classicSectionTiles": "クラシック",
-  "windows.settings.layout.glassSectionTiles": "ガラス",
-  "windows.settings.layout.islandStyleCaption": "アイランド全体に適用されます：セクションのタイル、カード、ボタン。"
+  "windows.settings.layout.glassSectionTiles": "ガラスアイコン"
 }

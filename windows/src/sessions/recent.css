@@ -39,9 +39,7 @@
 
 .r-search:focus-within {
   background: var(--n-card-hover);
-  box-shadow:
-    var(--n-glass-hover),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
   color: rgba(255, 255, 255, 0.7);
 }
 
@@ -395,9 +393,7 @@
   background:
     radial-gradient(120% 160% at 0% 0%, color-mix(in srgb, var(--r-tint) 16%, transparent), transparent 55%),
     var(--n-card-fill);
-  box-shadow:
-    var(--n-glass),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
 }
 
 .r-hero-text {

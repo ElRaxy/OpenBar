@@ -1294,8 +1294,7 @@
   "windows.sessions.externalDismiss": "Kapat",
   "windows.sessions.externalNotice": "Bildirim",
   "windows.sessions.externalQuestion": "Soru",
-  "windows.settings.layout.sectionTileStyle": "Ada stili",
+  "windows.settings.layout.sectionTileStyle": "Bölüm kutucuğu stili",
   "windows.settings.layout.classicSectionTiles": "Klasik",
-  "windows.settings.layout.glassSectionTiles": "Cam",
-  "windows.settings.layout.islandStyleCaption": "Adanın tamamına uygulanır: bölüm kutucukları, kartlar ve düğmeler."
+  "windows.settings.layout.glassSectionTiles": "Cam simgeler"
 }

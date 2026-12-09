@@ -36,10 +36,7 @@ function settingsByPage(): Record<SettingsPageId, Setting[]> {
     [layout.sideFigures, layout.sideFiguresCaption],
   ];
   layoutSettings.push(
-    [
-      layout.sectionTileStyle,
-      `${layout.islandStyleCaption} ${layout.classicSectionTiles} ${layout.glassSectionTiles} Classic Glass`,
-    ],
+    [layout.sectionTileStyle, `${layout.classicSectionTiles} ${layout.glassSectionTiles} Classic Glass`],
     [
       content.showSectionTileLabels,
       `${layout.sectionTileStyle} ${layout.classicSectionTiles} ${layout.glassSectionTiles}`,

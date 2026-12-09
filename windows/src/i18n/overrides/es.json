@@ -1294,8 +1294,7 @@
   "windows.sessions.externalDismiss": "Descartar",
   "windows.sessions.externalNotice": "Aviso",
   "windows.sessions.externalQuestion": "Pregunta",
-  "windows.settings.layout.sectionTileStyle": "Estilo de la isla",
+  "windows.settings.layout.sectionTileStyle": "Estilo de los mosaicos de sección",
   "windows.settings.layout.classicSectionTiles": "Clásico",
-  "windows.settings.layout.glassSectionTiles": "Cristal",
-  "windows.settings.layout.islandStyleCaption": "Se aplica a toda la isla: mosaicos de secciones, tarjetas y botones."
+  "windows.settings.layout.glassSectionTiles": "Iconos de cristal"
 }

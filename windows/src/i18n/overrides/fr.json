@@ -1294,8 +1294,7 @@
   "windows.sessions.externalDismiss": "Fermer",
   "windows.sessions.externalNotice": "Avis",
   "windows.sessions.externalQuestion": "Question",
-  "windows.settings.layout.sectionTileStyle": "Style de l’îlot",
+  "windows.settings.layout.sectionTileStyle": "Style des tuiles de section",
   "windows.settings.layout.classicSectionTiles": "Classique",
-  "windows.settings.layout.glassSectionTiles": "Verre",
-  "windows.settings.layout.islandStyleCaption": "S’applique à tout l’îlot : tuiles des sections, cartes et boutons."
+  "windows.settings.layout.glassSectionTiles": "Icônes en verre"
 }
