@@ -12,15 +12,11 @@ const pages: { id: SettingsPageId; label: string }[] = [
 
 const titles = (query: string) => searchSettings(query, pages).map((result) => `${result.page}: ${result.title}`);
 
-describe("settings search: island style", () => {
-  it("finds the island style by its name and by either style", () => {
-    for (const query of ["island style", "glass", "classic"]) {
+describe("settings search: section tile style", () => {
+  it("finds the tile style by its name and by either style", () => {
+    for (const query of ["tile style", "glass", "classic"]) {
       expect(titles(query)[0]).toBe(`layout: ${T.layout.sectionTileStyle}`);
     }
-  });
-
-  it("finds the style by what its caption says it covers", () => {
-    expect(titles("cards and buttons")).toContain(`layout: ${T.layout.sectionTileStyle}`);
   });
 
   it("finds the section names switch on the Layout page, next to the style", () => {
@@ -29,7 +25,7 @@ describe("settings search: island style", () => {
   });
 
   it("points a result at the title it reveals", () => {
-    const [result] = searchSettings("island style", pages);
+    const [result] = searchSettings("tile style", pages);
     expect(result).toMatchObject({ page: "layout", target: T.layout.sectionTileStyle });
   });
 });

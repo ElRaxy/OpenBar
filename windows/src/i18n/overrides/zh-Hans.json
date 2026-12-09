@@ -1294,8 +1294,7 @@
   "windows.sessions.externalDismiss": "关闭",
   "windows.sessions.externalNotice": "通知",
   "windows.sessions.externalQuestion": "问题",
-  "windows.settings.layout.sectionTileStyle": "灵动岛样式",
+  "windows.settings.layout.sectionTileStyle": "板块磁贴样式",
   "windows.settings.layout.classicSectionTiles": "经典",
-  "windows.settings.layout.glassSectionTiles": "玻璃",
-  "windows.settings.layout.islandStyleCaption": "应用于整个灵动岛：板块磁贴、卡片和按钮。"
+  "windows.settings.layout.glassSectionTiles": "玻璃图标"
 }

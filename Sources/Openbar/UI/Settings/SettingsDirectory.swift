@@ -381,9 +381,9 @@ enum SettingsDirectory {
                                                  "Clawd", "outfit", "costume",
                                                  FeatureStrings.notchLockScreen(language).title,
                                                  FeatureStrings.notchLockScreen(language).sounds,
-                                                 FeatureStrings.notchIslandStyle(language).islandStyle,
+                                                 FeatureStrings.notchIslandStyle(language).sectionTileStyle,
                                                  FeatureStrings.notchIslandStyle(language).classic,
-                                                 FeatureStrings.notchIslandStyle(language).glass,
+                                                 FeatureStrings.notchIslandStyle(language).glassIcons,
                                                  FeatureStrings.notchIslandStyle(language).showSectionLabels]
                                           // The fit card only appears with a camera housing to fit.
                                           + (NotchSupport.hasNotchedDisplay ? [FeatureStrings.notch(language).cameraFit] : [])

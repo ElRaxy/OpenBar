@@ -1127,7 +1127,7 @@ enum DefaultsKey {
     static let notchSideOffset = "notchSideOffset"
     /// moving, still or off (NotchSideFigures): the sessions' figures on a side edge.
     static let notchSideFigures = "notchSideFigures"
-    /// classic or glass (NotchIslandStyle): how every card and section tile of the open island is drawn.
+    /// classic or glass (NotchIslandStyle): the section tile style of the island's section gallery.
     static let notchIslandStyle = "notchIslandStyle"
     /// The section gallery's tiles show their names and shortcuts under the icon.
     static let notchShowSectionTileLabels = "notchShowSectionTileLabels"

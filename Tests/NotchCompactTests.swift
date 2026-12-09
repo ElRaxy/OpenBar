@@ -852,21 +852,3 @@ struct NotchBandMenuLabel: View {
 
     var body: some View { Text(title).lineLimit(1).truncationMode(truncation) }
 }
-
-/// The pages under test draw their cards through the island style's surface;
-/// the harness only needs the fill (NotchGlassStyle.swift).
-extension View {
-    func notchSurface<S: InsettableShape>(_ opacity: Double, in shape: S, compact: Bool = false,
-                                          drop: Bool = true) -> some View {
-        background(Color.white.opacity(opacity), in: shape)
-    }
-
-    func notchSurface<S: InsettableShape, Fill: ShapeStyle>(_ fill: Fill, in shape: S, compact: Bool = false,
-                                                            drop: Bool = true) -> some View {
-        background(fill, in: shape)
-    }
-
-    func notchGlassEdge<S: InsettableShape>(in shape: S, compact: Bool = false, active: Bool = true) -> some View {
-        self
-    }
-}

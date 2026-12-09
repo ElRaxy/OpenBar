@@ -135,7 +135,7 @@ struct NotchPermissionQueueRow: View {
             buttons.disabled(settling)
         }
         .padding(.trailing, 6)
-        .notchSurface(0.05, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .task(id: row.id) {
             settling = true
             try? await Task.sleep(for: .seconds(NotchClaudeSessionsSupport.settleDelay))

@@ -3,7 +3,7 @@
 
 import SwiftUI
 
-/// One destination of the section gallery, in either island style, with or
+/// One destination of the section gallery, in either section tile style, with or
 /// without its name and shortcut. The island and the style previews in
 /// Settings draw the same face (windows/src/island/views/SectionTileFace.tsx).
 ///

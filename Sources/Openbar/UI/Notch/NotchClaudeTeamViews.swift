@@ -183,7 +183,7 @@ private struct NotchTeammateRow: View {
                     .foregroundStyle(.white.opacity(0.55))
                     .lineLimit(1)
                     .padding(.horizontal, 5).padding(.vertical, 1)
-                    .notchSurface(0.07, in: Capsule(), compact: true)
+                    .background(.white.opacity(0.07), in: Capsule())
             }
             Text(NotchClaudeTeam.detail(mate, text: text))
                 .font(.system(size: 10.5))
@@ -199,8 +199,7 @@ private struct NotchTeammateRow: View {
             // The elbow from the rail to the teammate's Clawd.
             Rectangle().fill(.white.opacity(0.14)).frame(width: 9, height: 1).offset(x: -0.5)
         }
-        // A row this low wears only the rim; its state tint stays the fill.
-        .notchSurface(background, in: RoundedRectangle(cornerRadius: 10, style: .continuous), compact: true)
+        .background(background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay {
             if waiting {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -312,7 +311,7 @@ private struct NotchTeamMember: View {
                         if let type = NotchClaudeTeam.shownType(mate) {
                             Text(type).font(.system(size: 9.5, weight: .medium)).foregroundStyle(.white.opacity(0.55))
                                 .padding(.horizontal, 5).padding(.vertical, 1)
-                                .notchSurface(0.07, in: Capsule(), compact: true)
+                                .background(.white.opacity(0.07), in: Capsule())
                         }
                         if let pane = mate.pane {
                             Text(pane.rawValue).font(.system(size: 9, weight: .semibold)).foregroundStyle(.white.opacity(0.45))
@@ -347,7 +346,7 @@ private struct NotchTeamMember: View {
             }
         }
         .padding(.horizontal, 9).padding(.vertical, 6)
-        .notchSurface(background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay {
             if mate.state == .waiting {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -369,7 +368,7 @@ private struct NotchTeamMember: View {
         Button(action: perform) {
             Image(systemName: symbol).font(.system(size: 10.5, weight: .semibold))
                 .frame(width: 24, height: 24)
-                .notchSurface(on ? 0.1 : 0, in: RoundedRectangle(cornerRadius: 7, style: .continuous), compact: true)
+                .background(.white.opacity(on ? 0.1 : 0), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -403,7 +402,7 @@ private struct NotchTeamMember: View {
             .accessibilityLabel(text.teamSend)
         }
         .padding(.leading, 10).padding(.trailing, 3).padding(.vertical, 3)
-        .notchSurface(0.06, in: RoundedRectangle(cornerRadius: 9, style: .continuous), compact: true)
+        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         .padding(.leading, 31)
     }
 

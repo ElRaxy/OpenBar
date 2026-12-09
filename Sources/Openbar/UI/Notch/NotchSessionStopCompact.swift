@@ -62,7 +62,7 @@ struct NotchSessionStopButton: View {
                 .font(.system(size: side * 0.36, weight: .bold))
                 .foregroundStyle(.white.opacity(hovered || hold.holding ? 1 : 0.8))
                 .frame(width: side, height: side)
-                .notchSurface(hovered || focused ? 0.16 : 0.1, in: Circle(), compact: true)
+                .background(.white.opacity(hovered || focused ? 0.16 : 0.1), in: Circle())
                 .background(alignment: .bottom) {
                     // The fill rises for as long as Stop is held.
                     NotchSessionStopCompact.fill.opacity(0.9)
@@ -189,7 +189,7 @@ struct NotchSessionCompactControl: View {
                 .onExitCommand(perform: close)
                 .padding(.horizontal, 9)
                 .frame(height: large ? 28 : 24)
-                .notchSurface(0.08, in: RoundedRectangle(cornerRadius: 8, style: .continuous), compact: true)
+                .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .overlay {
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .strokeBorder(.white.opacity(fieldFocused ? 0.28 : 0.12), lineWidth: 1)
@@ -212,7 +212,7 @@ struct NotchSessionCompactControl: View {
             .foregroundStyle(.white.opacity(0.85))
             .padding(.horizontal, large ? 11 : 9)
             .frame(height: large ? 26 : 22)
-            .notchSurface(0.09, in: Capsule(style: .continuous), compact: true)
+            .background(.white.opacity(0.09), in: Capsule(style: .continuous))
             .contentShape(Capsule(style: .continuous))
         }
         .buttonStyle(NotchButtonStyle(cornerRadius: 11))
