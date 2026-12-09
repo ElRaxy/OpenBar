@@ -34,6 +34,12 @@ final class SessionAlerts {
         guard NotchClaudeSessionsSupport.isEnabled() else { stop(); return }
         guard !running else { return }
         running = true
+        // Requests reach the phone while the person is away (#214), with the
+        // island or with the sessions only in the menu bar.
+        Task { @MainActor in
+            TelegramBridge.shared.start()
+            AwayNotifier.shared.start()
+        }
         // Requests already waiting when the sessions come up stay quiet.
         waitingSound = NotchSessionWaitingSound()
         ClaudeSessionService.shared.$sessions
@@ -56,6 +62,10 @@ final class SessionAlerts {
     func stop() {
         guard running else { return }
         running = false
+        Task { @MainActor in
+            TelegramBridge.shared.stop()
+            AwayNotifier.shared.stop()
+        }
         subscriptions.removeAll()
         if let unlockObserver { DistributedNotificationCenter.default().removeObserver(unlockObserver) }
         unlockObserver = nil

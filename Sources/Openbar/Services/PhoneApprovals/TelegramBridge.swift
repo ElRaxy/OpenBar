@@ -182,6 +182,7 @@ final class TelegramBridge: ObservableObject {
         self.token = token
         api = TelegramAPI(token: token)
         Self.log.notice("phone approvals: the bot's token is ready")
+        if link != nil { setCommands() }
         listen()
         sync()
     }
@@ -794,7 +795,7 @@ final class TelegramBridge: ObservableObject {
                     sent[key] = nil
                 }
             } else {
-                if !entry.settled { settle(key, sessions.contains { $0.id == entry.session } ? .answeredElsewhere : .gone) }
+                if !entry.settled { settle(key, .ended(entry.request, in: sessions.first { $0.id == entry.session })) }
                 sent[key] = nil
             }
         }

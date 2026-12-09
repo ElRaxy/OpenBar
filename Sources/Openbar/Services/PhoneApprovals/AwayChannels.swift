@@ -136,6 +136,15 @@ enum AwayNtfy {
 
     static func answerTopic(_ topic: String) -> String { topic + "-answers" }
 
+    /// The link the ntfy app subscribes from: `ntfy://<host>/<topic>`, with
+    /// `secure=false` for a server of one's own without https.
+    static func subscribeLink(_ secret: AwayChannelSecret) -> String? {
+        guard let base = secret.base(.ntfy), let host = base.host, let topic = secret.topic, validTopic(topic) else { return nil }
+        let port = base.port.map { ":\($0)" } ?? ""
+        let path = base.path.isEmpty || base.path == "/" ? "" : base.path
+        return "ntfy://\(host)\(port)\(path)/\(topic)" + (base.scheme == "http" ? "?secure=false" : "")
+    }
+
     /// An answer as the notification's buttons publish it: `<id>:allow` or `<id>:deny`.
     static func answer(_ message: String) -> (id: String, allow: Bool)? {
         let parts = message.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: ":", omittingEmptySubsequences: false)

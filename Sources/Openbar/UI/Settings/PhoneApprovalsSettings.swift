@@ -4,9 +4,10 @@
 import CoreImage.CIFilterBuiltins
 import SwiftUI
 
-/// Settings › Sessions › Phone approvals (Telegram), #214: what leaves the
-/// Mac and where to, a bot's token from BotFather, the one-time code that
-/// links the phone, and when messages go out.
+/// Settings › Sessions › Notifications away from the computer, #214: what
+/// leaves the Mac and where to, when messages go out, Telegram (a bot's token
+/// from BotFather and the one-time code that links the phone) and the other
+/// channels.
 struct PhoneApprovalsSettings: View {
     @ObservedObject private var bridge = TelegramBridge.shared
     @AppStorage(DefaultsKey.notchSessionsPhoneEnabled) private var enabled = false
@@ -21,15 +22,26 @@ struct PhoneApprovalsSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             SettingsRow(symbol: "iphone.gen3", title: PhoneApprovalStrings.title, caption: PhoneApprovalStrings.hint) {
-                if bridge.link != nil {
-                    Toggle(PhoneApprovalStrings.enable, isOn: $enabled).labelsHidden().toggleStyle(.switch)
-                }
+                Link(PhoneApprovalStrings.howTo, destination: URL(string: PhoneApprovalStrings.guide)!).font(.callout)
             }
             Group {
                 Label(PhoneApprovalStrings.privacy, systemImage: "paperplane")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                when
+                Divider()
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(PhoneApprovalStrings.telegramTitle).font(.headline)
+                        Text(PhoneApprovalStrings.telegramHint).font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer()
+                    if bridge.link != nil {
+                        Toggle(PhoneApprovalStrings.enable, isOn: $enabled).labelsHidden().toggleStyle(.switch)
+                    }
+                }
                 if let link = bridge.link {
                     linked(link)
                 } else if let linking = bridge.linking, let bot = bridge.bot {
@@ -45,6 +57,8 @@ struct PhoneApprovalsSettings: View {
                         .foregroundStyle(.orange)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                Divider()
+                AwayChannelsSettings()
             }
             .padding(.leading, settingsRowTextInset)
         }
@@ -58,11 +72,34 @@ struct PhoneApprovalsSettings: View {
 
     // MARK: States
 
+    /// When anything goes out, on every channel.
+    private var when: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(PhoneApprovalStrings.whenTitle).font(.headline)
+            HStack(spacing: 6) {
+                Text(PhoneApprovalStrings.awayAfter)
+                Picker(PhoneApprovalStrings.awayAfter, selection: $awayMinutes) {
+                    ForEach(PhoneSettings.awayChoices, id: \.self) { minutes in
+                        Text(String(format: PhoneApprovalStrings.awayMinutes, minutes)).tag(minutes)
+                    }
+                }
+                .labelsHidden()
+                .fixedSize()
+                .disabled(sendAlways)
+            }
+            Text(PhoneApprovalStrings.awayHint).font(.caption).foregroundStyle(.secondary)
+            Toggle(PhoneApprovalStrings.sendAlways, isOn: $sendAlways).toggleStyle(.checkbox)
+            Text(PhoneApprovalStrings.quietHint).font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     private var setup: some View {
         VStack(alignment: .leading, spacing: 6) {
             step(1, PhoneApprovalStrings.step1) {
                 Link(PhoneApprovalStrings.openBotFather, destination: URL(string: "https://t.me/BotFather")!)
                     .font(.caption)
+                Link(PhoneApprovalStrings.howTo, destination: PhoneApprovalStrings.guide("telegram")).font(.caption)
             }
             step(2, PhoneApprovalStrings.step2)
             step(3, PhoneApprovalStrings.step3)
@@ -140,22 +177,7 @@ struct PhoneApprovalsSettings: View {
                 Button(PhoneApprovalStrings.sendTest) { bridge.sendTest() }.controlSize(.small)
                 Button(PhoneApprovalStrings.unlink) { confirmingUnlink = true }.controlSize(.small)
             }
-            HStack(spacing: 6) {
-                Text(PhoneApprovalStrings.awayAfter)
-                Picker(PhoneApprovalStrings.awayAfter, selection: $awayMinutes) {
-                    ForEach(PhoneSettings.awayChoices, id: \.self) { minutes in
-                        Text(String(format: PhoneApprovalStrings.awayMinutes, minutes)).tag(minutes)
-                    }
-                }
-                .labelsHidden()
-                .fixedSize()
-                .disabled(sendAlways)
-            }
-            Text(PhoneApprovalStrings.awayHint).font(.caption).foregroundStyle(.secondary)
-            Toggle(PhoneApprovalStrings.sendAlways, isOn: $sendAlways)
-            Text(PhoneApprovalStrings.quietHint).font(.caption).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            AwayEventToggles(events: $events)
+            AwayEventToggles(events: eventSet)
             Toggle(PhoneApprovalStrings.feed, isOn: $feed)
             Toggle(PhoneApprovalStrings.hideCode, isOn: $hideCode)
             Text(PhoneApprovalStrings.hideCodeHint).font(.caption).foregroundStyle(.secondary)
@@ -166,6 +188,10 @@ struct PhoneApprovalsSettings: View {
     }
 
     // MARK: Helpers
+
+    private var eventSet: Binding<Set<AwayEvent>> {
+        Binding(get: { AwayEvent.parse(events) ?? [] }, set: { events = AwayEvent.text($0) })
+    }
 
     private func step(_ number: Int, _ text: String, @ViewBuilder trailing: () -> some View = { EmptyView() }) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -197,24 +223,17 @@ struct PhoneApprovalsSettings: View {
 
 /// Which events a channel is told of, one checkbox each (#214).
 struct AwayEventToggles: View {
-    /// The events, comma-separated as they are stored.
-    @Binding var events: String
+    @Binding var events: Set<AwayEvent>
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(PhoneApprovalStrings.eventsTitle).font(.callout)
             ForEach(AwayEvent.allCases, id: \.self) { event in
-                Toggle(PhoneApprovalStrings.event(event), isOn: binding(event))
+                Toggle(PhoneApprovalStrings.event(event), isOn: Binding(
+                    get: { events.contains(event) },
+                    set: { on in if on { events.insert(event) } else { events.remove(event) } }))
             }
         }
-    }
-
-    private func binding(_ event: AwayEvent) -> Binding<Bool> {
-        Binding(get: { (AwayEvent.parse(events) ?? []).contains(event) },
-                set: { on in
-                    var set = AwayEvent.parse(events) ?? []
-                    if on { set.insert(event) } else { set.remove(event) }
-                    events = AwayEvent.text(set)
-                })
+        .toggleStyle(.checkbox)
     }
 }

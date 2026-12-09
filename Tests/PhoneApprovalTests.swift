@@ -342,6 +342,12 @@ enum PhoneApprovalTests {
             waiting.phase = .waitingPermission
             suite.expect(PhoneReplyTarget.session(replyingTo: "s-api", sessions: [idle, waiting]) == "s-api", "a reply goes where it points")
             suite.expect(PhoneReplyTarget.session(replyingTo: "gone", sessions: [idle]) == nil, "never to a session that left")
+
+            var answered = session(["project": "web"])
+            answered.phoneAnswers = [ClaudePhoneAnswer(bash, request: "b", decision: .deny, at: start)]
+            suite.expect(PhoneOutcome.ended("b", in: answered) == .denied, "answered through another channel says so")
+            suite.expect(PhoneOutcome.ended("x", in: answered) == .answeredElsewhere, "else it was the computer")
+            suite.expect(PhoneOutcome.ended("b", in: nil) == .gone, "a session that left")
         }
     }
 }

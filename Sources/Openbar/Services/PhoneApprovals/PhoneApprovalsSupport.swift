@@ -240,6 +240,28 @@ enum PhoneOutcome: Equatable {
     case failed
 }
 
+extension PhoneOutcome {
+    /// How a request answered from the phone, through any channel, ended.
+    init(_ verdict: ClaudePhoneAnswer.Verdict) {
+        switch verdict {
+        case .allowed: self = .allowed
+        case .always: self = .always
+        case .denied: self = .denied
+        case .planApproved: self = .planApproved(nil)
+        case .keptPlanning: self = .keptPlanning
+        case .answered: self = .answered([])
+        case .skipped: self = .skipped
+        }
+    }
+
+    /// A request that is no longer waiting: answered from the phone through
+    /// another channel, on the computer, or gone with its session.
+    static func ended(_ request: String, in session: ClaudeSession?) -> PhoneOutcome {
+        guard let session else { return .gone }
+        return session.phoneAnswers.last { $0.id == request }.map { PhoneOutcome($0.verdict) } ?? .answeredElsewhere
+    }
+}
+
 /// Escapes text for Telegram's HTML: only &, < and > mean anything there.
 enum PhoneHTML {
     static func escape(_ text: String) -> String {

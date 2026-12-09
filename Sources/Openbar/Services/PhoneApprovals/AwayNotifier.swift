@@ -223,10 +223,8 @@ final class AwayNotifier: ObservableObject {
         for (key, entry) in open where !entry.answering {
             if let now = live[key], !entry.settled, Self.revision(now.ask) == entry.revision { continue }
             if !entry.settled {
-                let session = sessions.first { $0.id == entry.session }
-                let answer = session?.phoneAnswers.last { $0.id == entry.request }
                 let outcome: PhoneOutcome = live[key] != nil ? .changed
-                    : answer.map { Self.outcome(of: $0.verdict) } ?? (session == nil ? .gone : .answeredElsewhere)
+                    : .ended(entry.request, in: sessions.first { $0.id == entry.session })
                 settle(key, outcome, targets: targets)
             }
             open[key] = nil
@@ -436,18 +434,6 @@ final class AwayNotifier: ObservableObject {
     private static func key(_ session: String, _ request: String) -> String { session + "\u{1}" + request }
 
     private static func revision(_ ask: ClaudePermission) -> String? { ask.content.map { $0.revision(ask) } }
-
-    private static func outcome(of verdict: ClaudePhoneAnswer.Verdict) -> PhoneOutcome {
-        switch verdict {
-        case .allowed: return .allowed
-        case .always: return .always
-        case .denied: return .denied
-        case .planApproved: return .planApproved(nil)
-        case .keptPlanning: return .keptPlanning
-        case .answered: return .answered([])
-        case .skipped: return .skipped
-        }
-    }
 
     private static func locked() -> Bool {
         KeepAwakeAutomationSupport.isScreenLocked(sessionDictionary: CGSessionCopyCurrentDictionary() as? [String: Any])
