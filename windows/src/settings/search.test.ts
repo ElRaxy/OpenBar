@@ -44,3 +44,16 @@ describe("settings search: notifications away from the computer", () => {
     }
   });
 });
+
+describe("settings search: session sounds", () => {
+  it("finds the sound packs row by sound, pack, ZIP and WAV", () => {
+    const title = t("windows.settings.sessions.sounds.packs");
+    for (const query of ["sound pack", "Sounds", "zip", "WAV"]) {
+      const hit = searchSettings(query, pages).find((r) => r.title === title);
+      expect(hit, query).toBeDefined();
+      expect(hit?.page, query).toBe("content");
+      expect(hit?.target, query).toBe(title);
+      expect(hit?.expander, query).toBe(t("module.sessions"));
+    }
+  });
+});
