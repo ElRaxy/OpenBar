@@ -16,6 +16,10 @@ let package = Package(
             name: "VMStatisticsCompat",
             path: "Sources/VMStatisticsCompat"
         ),
+        .systemLibrary(
+            name: "CArchive",
+            path: "Sources/CArchive"
+        ),
         // The protocol scripts and agents reach the island with (#410),
         // shared by the app and the `openbar` command.
         .target(
@@ -24,7 +28,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "Openbar",
-            dependencies: ["VMStatisticsCompat", "HIDEventSystem", "IslandProtocol"],
+            dependencies: ["VMStatisticsCompat", "HIDEventSystem", "IslandProtocol", "CArchive"],
             path: "Sources/Openbar"
         ),
         // `openbar notify`, `openbar ask` and `openbar mcp`; build.sh stages

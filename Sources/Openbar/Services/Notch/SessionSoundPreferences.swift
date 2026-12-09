@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import Foundation
 
-enum SessionSoundKind: String, CaseIterable, Hashable {
+enum SessionSoundKind: String, CaseIterable, Hashable, Codable, Sendable {
     case permission, question, finished, error, limit, started
     var preferenceKey: String { "notchSessionsSound" + rawValue.prefix(1).uppercased() + String(rawValue.dropFirst()) }
     var priority: Int {
@@ -15,6 +15,9 @@ enum SessionSoundKind: String, CaseIterable, Hashable {
 enum SessionSoundPreferences {
     static let volumeKey = "notchSessionsSoundVolume"
     static let muteKey = "notchSessionsSoundMutedUntil"
+    static func defaultChoice(_ kind: SessionSoundKind) -> String {
+        kind == .permission || kind == .question ? "" : "none"
+    }
     static func choice(_ kind: SessionSoundKind, in defaults: UserDefaults = .standard) -> String {
         if let choice = defaults.string(forKey: kind.preferenceKey) { return choice }
         guard kind == .permission || kind == .question else { return "none" }

@@ -61,3 +61,36 @@ temporarily muted.
 Windows verification can be performed locally. macOS and Linux builds and
 live agent/audio-device behavior require those operating systems; a Windows
 build cannot establish their runtime behavior.
+
+## Custom sound packs
+
+Open **Settings → Sessions → Sounds → Import sound pack…** and choose a folder or a ZIP file. On Windows and Linux, find **Sessions** under **Content**. Openbar copies the sounds into its app data folder. You can move or delete the original pack after importing it.
+
+After importing, choose **Apply sounds** to apply every event mapped by the pack, or keep your current choices and select the pack in individual event pickers. Use the play button to preview an event at the session sound volume. **Remove pack** resets events using that pack. **Restore default sounds** restores the Openbar chime for permission requests and questions and silence for the other four events. Volume, temporary mute, and installed packs are preserved when you restore defaults.
+
+### Pack format
+
+Place `openbar-sounds.json` at the root of your folder or ZIP. The [Retro example](examples/session-sounds-retro.zip) is a ready-to-import pack with three short PCM WAV files.
+
+```json
+{
+  "name": "Retro",
+  "author": "Openbar",
+  "sounds": {
+    "permission": "ask.wav",
+    "question": "ask.wav",
+    "finished": "done.wav",
+    "error": "oops.wav",
+    "limit": "oops.wav",
+    "started": "done.wav"
+  }
+}
+```
+
+`author` is optional. Include at least one of the six event keys. Applying a pack leaves choices for omitted events as they are. WAV paths are relative to the pack root, use `/` as the separator and must match the file names exactly. A folder without a manifest uses the folder name and looks for WAV files named after the events, such as `permission.wav` and `finished.wav`, in the root. ZIPs always require a manifest.
+
+- Use uncompressed PCM WAV audio (8-, 16-, 24-, or 32-bit integer samples). Each sound can be up to 2 MB and 10 seconds long.
+- A pack can contain at most 20 files, including its manifest, and 10 MB of uncompressed data. Use MB as 1,000,000 bytes. ZIP files can be up to 12 MB including archive overhead.
+- Use UTF-8 filenames. Absolute paths, `..` path components, symbolic links, and other special files are rejected. For ZIP compression, use Store or Deflate.
+
+The same pack generates the same `pack:<id>/<event>` choice on macOS, Windows, and Linux. Import it on another computer to use the same choices with a copied settings file.

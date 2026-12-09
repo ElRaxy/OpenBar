@@ -170,6 +170,12 @@ export interface SoundChoice {
   name: string;
 }
 
+export interface SoundPack {
+  id: string;
+  name: string;
+  events: import("../sessions/soundPreferences").SoundEventKind[];
+}
+
 export const bridge = {
   /** Voice replies: speech recognized on this PC (src-tauri/src/voice). */
   voice: {
@@ -591,6 +597,9 @@ export const bridge = {
     stopSession: () => call("sound_session_stop"),
     /** The system's sounds that can stand in for the chime. */
     list: () => call<SoundChoice[]>("sound_list"),
+    packs: () => call<SoundPack[]>("sound_pack_list"),
+    importPack: (folder: boolean) => call<SoundPack | null>("sound_pack_import", { folder }),
+    removePack: (id: string) => call<void>("sound_pack_remove", { id }),
     /** The chime every 2 s for up to 5 min, until turned off (timer, watch). */
     alarm: (key: string, on: boolean) => call("sound_alarm", { key, on }),
   },
