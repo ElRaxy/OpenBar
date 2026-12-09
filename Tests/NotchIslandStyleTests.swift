@@ -3,14 +3,14 @@
 
 import Foundation
 
-/// The island's look (Classic or Glass) and the section gallery's names, as
-/// Windows and Linux store them: Glass and no names unless chosen, and a
-/// value this version does not know reads as Glass.
+/// The section gallery's tile style (Classic or Glass Icons) and its names,
+/// as Windows and Linux store them: Glass Icons and no names unless chosen,
+/// and a value this version does not know reads as Glass Icons.
 enum NotchIslandStyleTests {
     static func run(_ suite: TestSuite) {
-        suite.run("The island starts in Glass without section names, and unknown styles read as Glass") {
+        suite.run("Section tiles start in Glass Icons without names, and unknown styles read as Glass Icons") {
             let defaults = UserDefaults(suiteName: "com.openbar.tests.island-style-\(UUID().uuidString)")!
-            suite.expect(NotchIslandStyle.current(in: defaults) == .glass, "a new install draws the island in Glass")
+            suite.expect(NotchIslandStyle.current(in: defaults) == .glass, "a new install draws Glass Icons tiles")
             suite.expect(!NotchIslandStyle.showsSectionLabels(in: defaults), "section names are opt-in")
             defaults.set("classic", forKey: DefaultsKey.notchIslandStyle)
             suite.expect(NotchIslandStyle.current(in: defaults) == .classic, "Classic is kept once chosen")
@@ -43,21 +43,22 @@ enum NotchIslandStyleTests {
                          "a backup restores the style and the names")
         }
 
-        suite.run("Island style is worded in every language the Mac speaks") {
+        suite.run("Section tile style is worded in every language the Mac speaks") {
             let english = FeatureStrings.notchIslandStyle(.enUS)
-            suite.expect(english.islandStyle == "Island style" && english.classic == "Classic"
-                         && english.glass == "Glass" && english.showSectionLabels == "Show section names and shortcuts",
+            suite.expect(english.sectionTileStyle == "Section tile style" && english.classic == "Classic"
+                         && english.glassIcons == "Glass Icons"
+                         && english.showSectionLabels == "Show section names and shortcuts",
                          "English matches the Windows island's wording")
             for language in AppLanguage.allCases {
                 let words = FeatureStrings.notchIslandStyle(language)
-                let all = [words.islandStyle, words.classic, words.glass, words.hint, words.showSectionLabels]
+                let all = [words.sectionTileStyle, words.classic, words.glassIcons, words.hint, words.showSectionLabels]
                 suite.expect(all.allSatisfy { !$0.trimmingCharacters(in: .whitespaces).isEmpty },
-                             "\(language.rawValue) has every island style string")
+                             "\(language.rawValue) has every section tile style string")
                 guard language != .enUS else { continue }
-                suite.expect(words.islandStyle != english.islandStyle && words.classic != english.classic
-                             && words.glass != english.glass && words.hint != english.hint
+                suite.expect(words.sectionTileStyle != english.sectionTileStyle && words.classic != english.classic
+                             && words.glassIcons != english.glassIcons && words.hint != english.hint
                              && words.showSectionLabels != english.showSectionLabels,
-                             "\(language.rawValue) translates the island style strings")
+                             "\(language.rawValue) translates the section tile style strings")
             }
         }
     }

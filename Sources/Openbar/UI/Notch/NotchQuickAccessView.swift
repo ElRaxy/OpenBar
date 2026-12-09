@@ -74,7 +74,6 @@ struct NotchQuickAccessView: View {
     @AppStorage(DefaultsKey.notchLiquidGlassEnabled) private var glass = false
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
-    private let look = NotchIslandLook()
 
     /// Increase Contrast keeps the buttons solid beside a lip that barely opens.
     private var followsGlass: Bool {
@@ -151,19 +150,8 @@ struct NotchQuickAccessView: View {
                 // the app behind, not just the glyph.
                 .background(followsGlass ? Color.black.opacity(0.02) : Color.black, in: Circle())
                 .overlay {
-                    // Glass lights the circle's edge from inside, as on
-                    // Windows and Linux, with no drop shadow beside the island;
-                    // a chosen button still carries its firm ring.
-                    if look.drawsGlassSurfaces {
-                        ZStack {
-                            NotchGlassRim(shape: Circle())
-                            if selected { Circle().strokeBorder(.white.opacity(0.6), lineWidth: 0.75) }
-                        }
+                    Circle().strokeBorder(.white.opacity(selected || contrast == .increased ? 0.6 : 0.16), lineWidth: 0.75)
                         .allowsHitTesting(false)
-                    } else {
-                        Circle().strokeBorder(.white.opacity(selected || contrast == .increased ? 0.6 : 0.16), lineWidth: 0.75)
-                            .allowsHitTesting(false)
-                    }
                 }
                 .contentShape(Circle())
         }
