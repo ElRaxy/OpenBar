@@ -1357,5 +1357,7 @@
   "windows.settings.sessions.awayWebhook": "Webhook のアドレス",
   "windows.settings.sessions.awayHintDiscord": "Webhook で Discord チャンネルに投稿し、応答後に投稿を更新します。知らせるだけです。",
   "windows.settings.sessions.awayIncompleteDiscord": "Discord チャンネルの「連携サービス」にある Webhook のアドレスを貼り付けてください（https:// で始まります）。",
-  "windows.settings.sessions.awayFailed": "%@ への最後のメッセージが届きませんでした。アドレスと、このパソコンがオンラインかを確認してください。"
+  "windows.settings.sessions.awayFailed": "%@ への最後のメッセージが届きませんでした。アドレスと、このパソコンがオンラインかを確認してください。",
+  "windows.settings.sessions.awayStoreFailed": "Openbar は Webhook のアドレスをシステムの資格情報ストアに保存できませんでした。",
+  "windows.settings.sessions.awayNoKeyring": "キーリングが動いていません。Openbar はこれらのキーを GNOME Keyring または KWallet に保存します。"
 }

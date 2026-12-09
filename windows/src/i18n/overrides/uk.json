@@ -1357,5 +1357,7 @@
   "windows.settings.sessions.awayWebhook": "Адреса вебхука",
   "windows.settings.sessions.awayHintDiscord": "Публікує в канал Discord через його вебхук і змінює допис, коли ви відповісте. Лише повідомляє.",
   "windows.settings.sessions.awayIncompleteDiscord": "Вставте адресу вебхука з «Інтеграцій» каналу Discord; вона починається з https://.",
-  "windows.settings.sessions.awayFailed": "Останнє повідомлення в %@ не дійшло. Перевірте адресу й чи комп'ютер у мережі."
+  "windows.settings.sessions.awayFailed": "Останнє повідомлення в %@ не дійшло. Перевірте адресу й чи комп'ютер у мережі.",
+  "windows.settings.sessions.awayStoreFailed": "Openbar не зміг зберегти адресу вебхука в системному сховищі облікових даних.",
+  "windows.settings.sessions.awayNoKeyring": "Жодна в'язка ключів не запущена. Openbar зберігає ці ключі в GNOME Keyring або KWallet."
 }

@@ -1357,5 +1357,7 @@
   "windows.settings.sessions.awayWebhook": "Endereço do webhook",
   "windows.settings.sessions.awayHintDiscord": "Publica num canal do Discord pelo webhook e edita a mensagem quando você responde. Só avisa.",
   "windows.settings.sessions.awayIncompleteDiscord": "Cole o endereço do webhook das Integrações do canal do Discord; começa com https://.",
-  "windows.settings.sessions.awayFailed": "A última mensagem para %@ não chegou. Confira o endereço e se este computador está online."
+  "windows.settings.sessions.awayFailed": "A última mensagem para %@ não chegou. Confira o endereço e se este computador está online.",
+  "windows.settings.sessions.awayStoreFailed": "O Openbar não conseguiu salvar o endereço do webhook no armazenamento de credenciais do sistema.",
+  "windows.settings.sessions.awayNoKeyring": "Nenhum chaveiro está em execução. O Openbar guarda estas chaves no GNOME Keyring ou no KWallet."
 }

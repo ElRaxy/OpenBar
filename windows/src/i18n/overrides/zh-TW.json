@@ -1357,5 +1357,7 @@
   "windows.settings.sessions.awayWebhook": "Webhook 位址",
   "windows.settings.sessions.awayHintDiscord": "透過 Webhook 張貼到 Discord 頻道，你回覆後會修改該則貼文。只會提醒。",
   "windows.settings.sessions.awayIncompleteDiscord": "請貼上 Discord 頻道「整合」中的 Webhook 位址，以 https:// 開頭。",
-  "windows.settings.sessions.awayFailed": "最後一則傳到 %@ 的訊息未能送出。請檢查位址，以及這台電腦是否已連線。"
+  "windows.settings.sessions.awayFailed": "最後一則傳到 %@ 的訊息未能送出。請檢查位址，以及這台電腦是否已連線。",
+  "windows.settings.sessions.awayStoreFailed": "Openbar 無法將 Webhook 位址存入系統的憑證儲存區。",
+  "windows.settings.sessions.awayNoKeyring": "沒有正在執行的鑰匙圈。Openbar 會將這些金鑰存放在 GNOME Keyring 或 KWallet。"
 }

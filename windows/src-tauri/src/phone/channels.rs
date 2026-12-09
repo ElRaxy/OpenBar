@@ -322,30 +322,16 @@ pub fn outcome(outcome: &Outcome) -> &'static str {
 
 // MARK: Problems Settings shows
 
-/// What a channel still needs before it can be saved.
-pub fn incomplete(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Discord => {
-            "Paste the webhook address from the Discord channel’s Integrations; it starts with https://."
-        }
-    }
-}
+// Codes; Settings puts them into words in the user's language.
 
-pub fn failed(kind: Kind) -> String {
-    format!(
-        "The last message to {} didn’t go through. Check the address and that this computer is online.",
-        kind.title()
-    )
-}
-
+/// A channel's fields don't hold what it needs (a Discord webhook address).
+pub const INCOMPLETE: &str = "incomplete";
+/// The last message to a channel didn't go through.
+pub const FAILED: &str = "failed";
 /// The secret store refused to keep it.
-#[cfg(windows)]
-pub const STORE_FAILED: &str = "Openbar couldn’t save the webhook address in Credential Manager.";
-#[cfg(not(windows))]
-pub const STORE_FAILED: &str = "Openbar couldn’t save the webhook address in your keyring.";
+pub const STORE_FAILED: &str = "storeFailed";
 /// Linux without a Secret Service.
-pub const NO_KEYRING: &str =
-    "No keyring is running. Openbar keeps these keys in GNOME Keyring or KWallet.";
+pub const NO_KEYRING: &str = "noKeyring";
 
 // MARK: Discord
 

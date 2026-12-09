@@ -66,6 +66,22 @@ export function incompleteText(kind: AwayKind): string {
   }
 }
 
+/** A problem code from the app (phone/channels.rs) in the user's words; anything else as it came. */
+export function problemText(kind: AwayKind, problem: string): string {
+  switch (problem) {
+    case "incomplete":
+      return incompleteText(kind);
+    case "failed":
+      return tf("windows.settings.sessions.awayFailed", KIND_TITLES[kind]);
+    case "storeFailed":
+      return t("windows.settings.sessions.awayStoreFailed");
+    case "noKeyring":
+      return t("windows.settings.sessions.awayNoKeyring");
+    default:
+      return problem;
+  }
+}
+
 const EMPTY: AwayStatus = {
   channels: AWAY_KINDS.map((kind) => ({
     kind,
@@ -135,9 +151,7 @@ export function AwayChannels() {
       setAdding(null);
       setDraft({});
     } catch (error) {
-      // The credential store's own words; anything else means the fields didn't read.
-      const text = String(error);
-      setProblem(/keyring|credential|keychain/i.test(text) ? text : incompleteText(adding));
+      setProblem(problemText(adding, String(error)));
     } finally {
       setSaving(false);
     }
@@ -183,9 +197,7 @@ export function AwayChannels() {
               />
             </SubRow>
             {live && !live.hasSecret && inTauri ? <div className="st-error">{incompleteText(channel.kind)}</div> : null}
-            {live?.problem ? (
-              <div className="st-error">{tf("windows.settings.sessions.awayFailed", KIND_TITLES[channel.kind])}</div>
-            ) : null}
+            {live?.problem ? <div className="st-error">{problemText(channel.kind, live.problem)}</div> : null}
             <AwayEventPicker
               events={channel.events}
               disabled={!channel.enabled}

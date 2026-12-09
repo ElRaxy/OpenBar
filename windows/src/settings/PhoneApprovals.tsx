@@ -75,7 +75,7 @@ export function PhoneApprovals() {
     };
   }, []);
 
-  // Not on this system (Linux): the section is left out.
+  // Nothing until the app has answered; every Windows and Linux build has the section.
   if (!status?.supported) return null;
 
   const call = async (command: string, args?: Record<string, unknown>) => {

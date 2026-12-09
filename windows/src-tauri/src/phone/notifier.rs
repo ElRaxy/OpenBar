@@ -316,7 +316,7 @@ impl Notifier {
     /// needs; Settings puts the channel in the prefs.
     pub fn save(&self, kind: Kind, secret: Secret) -> Result<AwayStatus, String> {
         if !secret.complete(kind) {
-            let problem = channels::incomplete(kind).to_owned();
+            let problem = channels::INCOMPLETE.to_owned();
             let mut state = self.state.lock().unwrap();
             state.problems.insert(kind, problem.clone());
             self.changed(&mut state);
@@ -703,7 +703,7 @@ impl Notifier {
                     self.changed(&mut state);
                     return;
                 }
-                let problem = channels::failed(kind);
+                let problem = channels::FAILED.to_owned();
                 if failed {
                     state.problems.insert(kind, problem);
                 } else if test || state.problems.get(&kind) == Some(&problem) {
@@ -1104,7 +1104,7 @@ mod tests {
         assert_eq!(sent.len(), 1, "{sent:?}");
         assert_eq!(
             notifier.status().channels[0].problem,
-            Some(channels::failed(Kind::Discord))
+            Some(channels::FAILED.to_owned())
         );
     }
 
@@ -1163,7 +1163,7 @@ mod tests {
         host.kept.lock().unwrap().clear();
         assert_eq!(
             notifier.save(Kind::Discord, Secret::default()),
-            Err(channels::incomplete(Kind::Discord).to_owned())
+            Err(channels::INCOMPLETE.to_owned())
         );
         assert!(host.kept.lock().unwrap().is_empty());
         let mine = Secret {
@@ -1216,7 +1216,7 @@ mod tests {
         assert!(!status.channels[0].busy);
         assert_eq!(
             status.channels[0].problem,
-            Some(channels::failed(Kind::Discord))
+            Some(channels::FAILED.to_owned())
         );
         let sent = sent(&web);
         assert_eq!(sent[0].1, format!("{HOOK}?wait=true"));

@@ -1357,5 +1357,7 @@
   "windows.settings.sessions.awayWebhook": "Adresa webhooku",
   "windows.settings.sessions.awayHintDiscord": "Posiela do kanála Discord cez jeho webhook a po vašej odpovedi príspevok upraví. Len informuje.",
   "windows.settings.sessions.awayIncompleteDiscord": "Vložte adresu webhooku z Integrácií kanála Discord; začína sa https://.",
-  "windows.settings.sessions.awayFailed": "Posledná správa do %@ neprešla. Skontrolujte adresu a či je počítač online."
+  "windows.settings.sessions.awayFailed": "Posledná správa do %@ neprešla. Skontrolujte adresu a či je počítač online.",
+  "windows.settings.sessions.awayStoreFailed": "Openbar nedokázal uložiť adresu webhooku do systémového úložiska poverení.",
+  "windows.settings.sessions.awayNoKeyring": "Nebeží žiadna kľúčenka. Openbar uchováva tieto kľúče v GNOME Keyring alebo KWallet."
 }

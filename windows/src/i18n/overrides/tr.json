@@ -1357,5 +1357,7 @@
   "windows.settings.sessions.awayWebhook": "Webhook adresi",
   "windows.settings.sessions.awayHintDiscord": "Webhook ile bir Discord kanalına gönderir ve yanıtladığınızda gönderiyi düzenler. Yalnızca haber verir.",
   "windows.settings.sessions.awayIncompleteDiscord": "Discord kanalının Entegrasyonlar bölümündeki webhook adresini yapıştırın; https:// ile başlar.",
-  "windows.settings.sessions.awayFailed": "%@ hedefine giden son mesaj ulaşmadı. Adresi ve bu bilgisayarın çevrimiçi olduğunu kontrol edin."
+  "windows.settings.sessions.awayFailed": "%@ hedefine giden son mesaj ulaşmadı. Adresi ve bu bilgisayarın çevrimiçi olduğunu kontrol edin.",
+  "windows.settings.sessions.awayStoreFailed": "Openbar webhook adresini sistemin kimlik bilgisi deposuna kaydedemedi.",
+  "windows.settings.sessions.awayNoKeyring": "Çalışan bir anahtarlık yok. Openbar bu anahtarları GNOME Keyring ya da KWallet'ta saklar."
 }

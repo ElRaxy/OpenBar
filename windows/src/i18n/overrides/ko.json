@@ -1357,5 +1357,7 @@
   "windows.settings.sessions.awayWebhook": "웹후크 주소",
   "windows.settings.sessions.awayHintDiscord": "웹후크로 Discord 채널에 올리고, 응답하면 글을 고칩니다. 알리기만 합니다.",
   "windows.settings.sessions.awayIncompleteDiscord": "Discord 채널의 연동에서 웹후크 주소를 붙여 넣으세요. https://로 시작합니다.",
-  "windows.settings.sessions.awayFailed": "%@(으)로 보낸 마지막 메시지가 전달되지 않았습니다. 주소와 이 컴퓨터의 인터넷 연결을 확인하세요."
+  "windows.settings.sessions.awayFailed": "%@(으)로 보낸 마지막 메시지가 전달되지 않았습니다. 주소와 이 컴퓨터의 인터넷 연결을 확인하세요.",
+  "windows.settings.sessions.awayStoreFailed": "Openbar가 웹후크 주소를 시스템 자격 증명 저장소에 저장하지 못했습니다.",
+  "windows.settings.sessions.awayNoKeyring": "실행 중인 키링이 없습니다. Openbar는 이 키를 GNOME Keyring 또는 KWallet에 보관합니다."
 }

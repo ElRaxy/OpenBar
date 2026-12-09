@@ -9194,5 +9194,17 @@
     "key": "windows.settings.sessions.awayFailed",
     "english": "The last message to %@ didn't go through. Check the address and that this computer is online.",
     "source": null
+  },
+  {
+    "file": "src/settings/AwayChannels.tsx",
+    "key": "windows.settings.sessions.awayStoreFailed",
+    "english": "Openbar couldn't save the webhook address in the system's credential store.",
+    "source": null
+  },
+  {
+    "file": "src/settings/AwayChannels.tsx",
+    "key": "windows.settings.sessions.awayNoKeyring",
+    "english": "No keyring is running. Openbar keeps these keys in GNOME Keyring or KWallet.",
+    "source": null
   }
 ]
