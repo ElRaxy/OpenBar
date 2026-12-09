@@ -8,7 +8,7 @@ It runs at 03:17 UTC on `main`, and by hand from the Actions tab (**Agent compat
 
 ### 1. Version watch
 
-For every agent, the workflow looks up the latest release where the agent publishes it (npm, PyPI, GitHub releases, Homebrew, a download manifest) and compares it with `verified` in [`agent-compat.json`](agent-compat.json). When a newer one is out, the agent's issue gets a note with the changelog link and the changelog lines that mention hooks, plugins, extensions, permissions or approvals.
+For every agent, the workflow looks up the latest release where the agent publishes it (npm, PyPI, GitHub releases, Homebrew, a download manifest) and compares it with `verified` in [`agent-compat.json`](agent-compat.json). When a newer one is out, it gets a note with the changelog link and the changelog lines that mention hooks, plugins, extensions, permissions or approvals: in the one "new releases" issue when the agent's level 2 or 3 checks passed on it that night, in the agent's own issue when they failed or CI can't run the agent.
 
 ### 2. Install and load
 
@@ -78,7 +78,7 @@ Openbar's app knows 32 agents (`ClaudeSessionProvider` in the Mac app, `Provider
 | Trae CLI | trae.cn/trae-cli/install_v2.sh | Yes, `traecli exec` | 2 | Install, Openbar's installer, start, a turn reaches the island |
 | Claude Desktop | none: no Linux build | No | 1 | Version watch; a new release needs a manual check |
 
-Level 1 only: the apps and IDEs, which install through a GUI (the TRAE IDE, Claude Desktop, the Cursor app, Google Antigravity's app and IDE, the Qoder and CodeBuddy IDEs), and ZCode, whose CLI has no release to install. The Cursor and Google Antigravity rows watch their CLIs (`cursor-agent`, `agy`) and stay at level 1 too: the hooks file those CLIs read is the app's, so a new release needs a look by hand either way. Their CLIs install from a script and could get the same install-and-start check as Devin CLI's if that turns out useful. Their issue says that a new version needs a manual check. The Qoder and CodeBuddy IDEs share their CLIs' hooks files, so the CLI's check covers the file; the IDEs' own releases get their own rows and a manual check.
+Level 1 only: the apps and IDEs, which install through a GUI (the TRAE IDE, Claude Desktop, the Cursor app, Google Antigravity's app and IDE, the Qoder and CodeBuddy IDEs), and ZCode, whose CLI has no release to install. The Cursor and Google Antigravity rows watch their CLIs (`cursor-agent`, `agy`) and stay at level 1 too: the hooks file those CLIs read is the app's, so a new release needs a look by hand either way. Their CLIs install from a script and could get the same install-and-start check as Devin CLI's if that turns out useful. Their own issue says that a new version needs a manual check. The Qoder and CodeBuddy IDEs share their CLIs' hooks files, so the CLI's check covers the file; the IDEs' own releases get their own rows and a manual check.
 
 Some CLIs install and start without an account but can't run a prompt without one: Copilot CLI, Devin CLI, Kiro CLI, Amp and Qoder. For those, level 2 is the install, Openbar's installer and a start with Openbar's files in place. Amp's own plugin runner (`amp plugins exec`) loads Openbar's plugin and hands it an event without an account, so Amp's plugin is checked to load and to reach the island. Cline, Goose and Aider get nothing from Openbar (it reads the sessions they keep), so their level 2 is the install and a start.
 
@@ -86,19 +86,20 @@ The headless modes in the table come from each agent's documentation; the ones w
 
 ## When something fails
 
-Each agent has at most one open issue, labelled `agent-compat` and titled "Agent check: <agent>". The workflow makes the label when it isn't there.
+Each agent has at most one open issue, labelled `agent-compat` and titled "Agent check: <agent>", for what needs a person: a failing check, or a release of an agent CI can't run. New releases whose checks passed share one more issue, "Agent check: new releases". The workflow makes the label when it isn't there.
 
 - A check that fails opens the issue, or comments on the one already open, with the version, the step that failed and the end of its log. The run's artifacts hold the rest: the events the stand-in island heard and the requests the stand-in model got.
 - A check that fails again adds a comment, not a second issue.
 - A check that passes after failing says "Passing again", so the issue can be closed.
-- A new release gets one note per version, in the same issue.
+- A new release of a level 1 agent, or one whose checks failed or didn't run, gets one note per version in the agent's issue: it needs a manual check.
+- A new release whose level 2 or 3 checks passed opens no issue of its own. The night's releases go in one comment on the "new releases" issue, each once, with their changelog lines. The issue is opened once; close it when you've read it, and the next nights' comments still go to it. A release CI didn't install itself (one out between the lookup and the install) goes to the agent's own issue instead.
 - A version lookup that stops working because the source moved (a page or package gone) is said once, and once more when it works again; a network hiccup is not reported.
 
-The issue's body keeps a hidden state line that the next run reads (what failed, which versions were noted). Closing the issue starts afresh: the next failure or a release not noted before opens a new one. Releases noted in the agent's last closed issue are not noted again. If Openbar's own build fails, no agent is blamed: the run is red, the build job says why, and new releases of the agents CI installs wait to be noted until their checks run.
+The issues' bodies keep a hidden state line that the next run reads (what failed, which versions were noted). Closing the issue starts afresh: the next failure or a release not noted before opens a new one. Releases noted in the agent's last closed issue are not noted again. If Openbar's own build fails, no agent is blamed: the run is red, the build job says why, and new releases of the agents CI installs wait to be noted until their checks run.
 
 ## Bumping the verified version
 
-When an agent's issue notes a new release:
+When an agent's issue notes a new release (and now and then for the ones in the "new releases" issue, so their changelog lines start from a recent version):
 
 1. Read the changelog lines in the note, and the full changelog when they touch hooks, plugins or permissions.
 2. For a level 1 agent, try the new version with Openbar by hand. For a level 2 or 3 agent, look at the night's run for that agent.
