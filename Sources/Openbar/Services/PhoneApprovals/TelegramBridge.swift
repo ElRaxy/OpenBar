@@ -420,6 +420,8 @@ final class TelegramBridge: ObservableObject {
         }
         // Anyone but the linked person, or a group, is not answered at all.
         guard active, let link, chatID == link.chat, userID == link.user else { return }
+        // The linked person wrote (pressed Start, say): the bot isn't blocked any more.
+        if problem == PhoneApprovalStrings.blocked { problem = nil }
         // Nothing typed while Openbar was not running reaches a session later.
         let date = Date(timeIntervalSince1970: (message["date"] as? Double) ?? 0)
         guard date >= startedAt.addingTimeInterval(-120) else { return }
@@ -930,7 +932,7 @@ final class TelegramBridge: ObservableObject {
                         card.done = true
                         cards[id] = card
                     }
-                    if Self.blocked(reason) { problem = PhoneApprovalStrings.blocked }
+                    if Self.blocked(reason), self.link != nil { problem = PhoneApprovalStrings.blocked }
                 } else if cards[id]?.serial == serial {
                     // Not sent: the next look starts it again.
                     cards[id] = nil
@@ -1086,7 +1088,7 @@ final class TelegramBridge: ObservableObject {
                 if case .failure(TelegramAPI.Failure.refused(_, let reason)) = answer {
                     // Refused for good (the bot blocked, say): kept as sent, so it isn't sent again at every look.
                     sent[key]?.settled = true
-                    if Self.blocked(reason) { problem = PhoneApprovalStrings.blocked }
+                    if Self.blocked(reason), self.link != nil { problem = PhoneApprovalStrings.blocked }
                 } else {
                     // Not sent: the next look tries again.
                     sent[key] = nil

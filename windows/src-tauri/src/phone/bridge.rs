@@ -132,8 +132,8 @@ pub struct Status {
     pub bot: Option<String>,
     pub linked: Option<String>,
     pub linking: Option<LinkingStatus>,
-    /// invalidToken, credentialFailed, offline, conflict, revoked,
-    /// codeExpired or tooManyTries.
+    /// invalidToken, credentialFailed, tokenUnreadable, offline, conflict,
+    /// revoked, blocked, codeExpired or tooManyTries.
     pub problem: Option<String>,
     pub checking: bool,
 }
@@ -944,6 +944,11 @@ impl Bridge {
         };
         if !state.active() || chat_id != link.chat || user_id != link.user {
             return Vec::new();
+        }
+        // The linked person wrote (pressed Start, say): the bot isn't blocked any more.
+        if state.problem.as_deref() == Some("blocked") {
+            state.problem = None;
+            self.refresh(state);
         }
         // Nothing typed while Openbar was not running reaches a session later.
         if message["date"].as_f64().unwrap_or(0.0) < state.started - 120.0 {
@@ -2210,8 +2215,10 @@ impl Bridge {
                                 state.sent.remove(&k);
                             }
                         }
+                        // Only while linked: an answer that comes after Unlink says nothing.
                         if let Failure::Refused(reason) = &failure
                             && blocked(reason)
+                            && state.link.is_some()
                         {
                             state.problem = Some("blocked".into());
                             self.refresh(&mut state);
@@ -2273,8 +2280,10 @@ impl Bridge {
                             _ => Vec::new(),
                         };
                         forget(&mut state, numbers);
+                        // Only while linked: an answer that comes after Unlink says nothing.
                         if let Failure::Refused(reason) = &failure
                             && blocked(reason)
+                            && state.link.is_some()
                         {
                             state.problem = Some("blocked".into());
                             self.refresh(&mut state);
@@ -2283,6 +2292,15 @@ impl Bridge {
                     }
                 };
                 let Some(id) = int(&sent["message_id"]) else {
+                    // No message to edit: the next look starts it again.
+                    if state
+                        .cards
+                        .get(&session)
+                        .is_some_and(|c| c.serial == serial)
+                        && let Some(card) = state.cards.remove(&session)
+                    {
+                        forget(&mut state, card.numbers);
+                    }
                     return;
                 };
                 if state.problem.as_deref() == Some("blocked") {
@@ -2604,6 +2622,29 @@ mod tests {
         bridge.sync();
         flush(&bridge);
         assert_eq!(sent_messages(&transport).len(), 2);
+        assert_eq!(bridge.status().problem, None);
+    }
+
+    #[test]
+    fn blocked_clears_once_the_linked_person_writes_again() {
+        let (bridge, transport, _) = bridge(400.0);
+        *transport.refuse.lock().unwrap() = Some("Forbidden: bot was blocked by the user".into());
+        bridge.publish(&[waiting(false)]);
+        bridge.sync();
+        flush(&bridge);
+        assert_eq!(bridge.status().problem.as_deref(), Some("blocked"));
+        *transport.refuse.lock().unwrap() = None;
+        let start = |from: i64| {
+            json!({"update_id": 7, "message": {"message_id": 9, "date": 1_000_000_000,
+            "chat": {"id": from, "type": "private"}, "from": {"id": from}, "text": "/start"}})
+        };
+        bridge.handle(&start(999));
+        assert_eq!(
+            bridge.status().problem.as_deref(),
+            Some("blocked"),
+            "not from a stranger"
+        );
+        bridge.handle(&start(555));
         assert_eq!(bridge.status().problem, None);
     }
 
