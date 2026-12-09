@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::sessions::file_diff::{Change, FileDiff, LineKind};
 use crate::sessions::models::{Permission, Provider, Question, Session, SessionPhase, Time};
@@ -425,6 +425,18 @@ pub enum Action {
     /// Sends the options picked so far.
     Send,
     Skip,
+    /// The next message goes to the card's session.
+    Write,
+    /// Stops the card's session's turn, as the island's Stop does.
+    Stop,
+    /// Sends a typed message that waited for its session to be picked.
+    Deliver(u64),
+    /// New session: the folder picked from the list the message offered.
+    NewIn(usize),
+    /// New session: the agent.
+    NewWith(Provider),
+    /// The test message's buttons, which answer nothing.
+    Test(bool),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -942,19 +954,145 @@ pub fn ended(end: End, session: &Session, name: &str, hide_code: bool) -> Messag
 }
 
 pub fn linked(computer: &str) -> String {
-    format!(
-        "<b>Linked to Openbar on {}.</b>\n\nWhile you’re away from the computer, sessions that need you show up here. Tap a button to answer, or reply to a message to write to its session.",
-        escape(computer)
-    )
+    format!("<b>Connected to {}.</b>\n\n{HELP}", escape(computer))
 }
 
-pub const TEST: &str = "<b>Test message from Openbar.</b>\n\nPhone approvals are working, and requests will show up here while you’re away from the computer.";
+/// What the bot does, for /help and right after linking.
+pub const HELP: &str = "While you’re away from the computer, sessions that need you show up here, and each one keeps a card that says what it’s doing. Tap a button to answer.\n\nTo write to a session, reply to one of its messages or tap <b>Write to this session</b>.\n/sessions lists what’s running.\n/new starts a session in a folder you used before.";
+
+/// The test message from Settings, with buttons that answer nothing.
+pub const TEST: &str = "<b>Test from Openbar.</b>\n\nThis is how a request looks. The buttons below answer nothing; requests from your sessions come here while you’re away from the computer.";
+
+pub fn test_buttons() -> Vec<Vec<Button>> {
+    vec![vec![
+        button("Deny", Action::Test(false)),
+        button("Allow", Action::Test(true)),
+    ]]
+}
+
+pub fn test_answered(allow: bool) -> &'static str {
+    if allow {
+        "Test: Allow works."
+    } else {
+        "Test: Deny works."
+    }
+}
+
+/// The commands Telegram lists under the message field.
+pub fn commands() -> Value {
+    json!([
+        {"command": "sessions", "description": "What each session is doing"},
+        {"command": "new", "description": "Start a session"},
+        {"command": "help", "description": "What this bot can do"},
+    ])
+}
+
 pub const WRONG_CODE: &str = "That code doesn’t match. Check the code Openbar shows in Settings.";
 pub const EARLIER_RUN: &str =
     "This button is from before Openbar restarted. Look at the request on the computer.";
 pub const SETTLED: &str = "Already settled.";
-pub const WHICH_SESSION: &str = "Reply to a session’s message so Openbar knows where this goes.";
 pub const NO_SESSION: &str = "No session can take a reply right now.";
+
+pub fn writing(name: &str) -> String {
+    format!(
+        "Writing to <b>{}</b>. Send your message; the next ones go there too until you pick another session.",
+        escape(name)
+    )
+}
+
+pub const WHICH_ONE: &str = "Which session is this for?";
+pub const CANT_WRITE: &str = "That session can’t take a message right now.";
+
+pub fn stopped(name: &str) -> String {
+    format!("Stopped {}’s turn.", escape(name))
+}
+
+/// Why Stop didn't stop it, as the island's Stop says why: "waiting",
+/// "idle", or anything else for a session it can't reach.
+pub fn stop_refused(refusal: &str, name: &str) -> String {
+    match refusal {
+        "waiting" => format!(
+            "{} is waiting on a request. Answer that instead.",
+            escape(name)
+        ),
+        "idle" => format!("{} isn’t working on anything.", escape(name)),
+        _ => format!(
+            "Openbar can’t stop {} from here. Look at it on the computer.",
+            escape(name)
+        ),
+    }
+}
+
+/// /sessions: every session with what it does.
+pub fn session_list(sessions: &[(&Session, String)], computer: &str, hide_code: bool) -> String {
+    if sessions.is_empty() {
+        return format!("No sessions are running on {}.", escape(computer));
+    }
+    let mut lines = vec![format!("<b>Sessions on {}</b>", escape(computer))];
+    for (index, (session, name)) in sessions.iter().enumerate() {
+        let mut line = format!(
+            "{}. <b>{}</b> · {} — {}",
+            index + 1,
+            escape(agent_name(session.provider)),
+            escape(name),
+            phase_name(session.phase)
+        );
+        if !hide_code && let Some(doing) = doing(session, name) {
+            line.push_str(&format!(" · {}", escape(&clipped(&doing, 120))));
+        }
+        lines.push(line);
+    }
+    lines.join("\n")
+}
+
+pub const NEW_WHERE: &str = "Start a session in which folder?";
+pub const NEW_NO_FOLDERS: &str = "There are no folders to start in yet. Start a session on the computer once, and its folder shows up here.";
+pub const NEW_NO_AGENTS: &str = "No agent Openbar can start is installed on this computer.";
+
+pub fn new_which(folder: &str) -> String {
+    format!("Which agent, in <b>{}</b>?", escape(folder))
+}
+
+pub fn new_prompt(agent: &str, folder: &str) -> String {
+    format!(
+        "Send the prompt for <b>{}</b> in <b>{}</b>.",
+        escape(agent),
+        escape(folder)
+    )
+}
+
+pub fn new_started(agent: &str, folder: &str) -> String {
+    format!(
+        "Started <b>{}</b> in <b>{}</b>. Its card shows up here once it’s running.",
+        escape(agent),
+        escape(folder)
+    )
+}
+
+pub fn new_failed(problem: &str) -> String {
+    format!("Couldn’t start it: {}", escape(problem))
+}
+
+/// What a code New session's start gives back means, as the island words
+/// it (`problemText` in sessions/format.ts); the agent's own words pass as
+/// they are.
+pub fn start_problem(code: &str) -> String {
+    const WORKTREE: &str = "Couldn’t make a worktree";
+    match code {
+        "unavailable" => "Claude Code couldn’t do that".into(),
+        "needsPrompt" => "In the background, a session needs a first prompt.".into(),
+        "codexNotStarted" => "Codex’s background server didn’t start. Try Terminal.".into(),
+        "notTrusted" => {
+            "Claude Code doesn’t trust this folder yet. Start it in a terminal once and say yes."
+                .into()
+        }
+        "worktreeFailed" => WORKTREE.into(),
+        other => match other.strip_prefix("worktreeFailed: ") {
+            Some(said) => format!("{WORKTREE}: {said}"),
+            None => other.to_owned(),
+        },
+    }
+}
 pub const PICK_THE_REST: &str = "Saved. Pick answers for the other questions, then tap Send.";
 
 pub fn sent_to(name: &str) -> String {
@@ -997,11 +1135,211 @@ pub fn reply_target(replying_to: Option<&str>, sessions: &[Session]) -> Option<S
     (open.len() == 1).then(|| open[0].id.clone())
 }
 
+// MARK: Cards
+
+/// How a session's card ends: its last line. A card is the one message a
+/// session keeps in the chat a turn while the person is away, edited as
+/// the session goes on, saying what the island's row says.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Footer {
+    /// Kept up to date; the time of the last change.
+    Live(Time),
+    /// The person came back to the computer, so it stopped changing.
+    Paused(Time),
+    /// The turn ended and no message about the end went out instead.
+    Ended(Time),
+    /// The session is gone.
+    Closed(Time),
+}
+
+impl Footer {
+    /// The same kind of footer at another time.
+    pub fn at(self, at: Time) -> Footer {
+        match self {
+            Footer::Live(_) => Footer::Live(at),
+            Footer::Paused(_) => Footer::Paused(at),
+            Footer::Ended(_) => Footer::Ended(at),
+            Footer::Closed(_) => Footer::Closed(at),
+        }
+    }
+}
+
+/// The longest the card quotes of what the session last said.
+pub const QUOTE_LIMIT: usize = 600;
+/// The longest the line of what it does now runs.
+pub const DOING_LIMIT: usize = 300;
+
+/// The phase in words, as the island says it in English.
+pub fn phase_name(phase: SessionPhase) -> &'static str {
+    match phase {
+        SessionPhase::Generating => "Working",
+        SessionPhase::RunningTool => "Running",
+        SessionPhase::WaitingPermission => "Needs permission",
+        SessionPhase::WaitingInput => "Needs you",
+        SessionPhase::Background => "In background",
+        SessionPhase::Limited => "Limit reached",
+        SessionPhase::Finished => "Done",
+        SessionPhase::Idle => "Idle",
+    }
+}
+
+/// What it does now, after its phase, as the island's row has it; the
+/// title only where the session isn't already called by it.
+pub fn doing(session: &Session, name: &str) -> Option<String> {
+    let title = session.title.clone().filter(|t| t != name);
+    let ask = session.permission.as_ref();
+    let parts: Vec<Option<String>> = match session.phase {
+        SessionPhase::RunningTool => {
+            vec![
+                session
+                    .current_tool
+                    .as_ref()
+                    .map(|tool| match &tool.summary {
+                        Some(summary) => format!("{}: {summary}", tool.name),
+                        None => tool.name.clone(),
+                    }),
+            ]
+        }
+        SessionPhase::WaitingPermission => vec![
+            ask.map(|a| a.tool.clone())
+                .or_else(|| session.current_tool.as_ref().map(|t| t.name.clone())),
+            ask.map(|a| {
+                if a.fits_on_a_line() {
+                    a.detail.clone()
+                } else {
+                    a.summary.clone().unwrap_or_default()
+                }
+            }),
+        ],
+        SessionPhase::WaitingInput => vec![if ask.is_some_and(Permission::asks_questions) {
+            ask.and_then(|a| a.summary.clone())
+        } else {
+            title
+        }],
+        SessionPhase::Generating | SessionPhase::Limited => vec![title],
+        SessionPhase::Background => vec![session.background_label.clone().or(title)],
+        SessionPhase::Finished | SessionPhase::Idle => vec![
+            session.stopped_at.map(|_| "Stopped by you".to_owned()),
+            title,
+        ],
+    };
+    let line = parts
+        .into_iter()
+        .flatten()
+        .map(|part| part.trim().to_owned())
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
+    (!line.is_empty()).then_some(line)
+}
+
+/// A time as the card says it; `minute_of` gives a moment's minutes since
+/// midnight (local time, or UTC in tests).
+pub fn clock(at: Time, minute_of: &dyn Fn(Time) -> u32) -> String {
+    let minute = minute_of(at);
+    format!("{:02}:{:02}", minute / 60, minute % 60)
+}
+
+pub fn footer(footer: Footer, minute_of: &dyn Fn(Time) -> u32) -> String {
+    match footer {
+        Footer::Live(at) => format!("Live · updated {}", clock(at, minute_of)),
+        Footer::Paused(at) => format!(
+            "Paused while you’re at the computer · {}",
+            clock(at, minute_of)
+        ),
+        Footer::Ended(at) => format!("Turn ended · {}", clock(at, minute_of)),
+        Footer::Closed(at) => format!("Session closed · {}", clock(at, minute_of)),
+    }
+}
+
+/// The card's text and buttons.
+pub fn card(
+    session: &Session,
+    name: &str,
+    hide_code: bool,
+    shown: Footer,
+    minute_of: &dyn Fn(Time) -> u32,
+) -> Message {
+    let mut parts = vec![header(session, name)];
+    let mut state = format!("<b>{}</b>", phase_name(session.phase));
+    if session.phase.is_active() || session.phase.is_waiting() {
+        let since = if session.phase.is_working() {
+            session.turn_started.unwrap_or(session.phase_since)
+        } else {
+            session.phase_since
+        };
+        state.push_str(&format!(" · since {}", clock(since, minute_of)));
+    }
+    let mut lines = vec![state];
+    if !hide_code && let Some(doing) = doing(session, name) {
+        lines.push(escape(&clipped(&doing, DOING_LIMIT)));
+    }
+    if let Some(tasks) = session.tasks.as_ref().filter(|t| t.total > 0) {
+        let mut line = format!("Tasks {}/{}", tasks.done, tasks.total);
+        if !hide_code
+            && let Some(current) = tasks
+                .current
+                .as_deref()
+                .map(str::trim)
+                .filter(|c| !c.is_empty())
+        {
+            line.push_str(&format!(" · {}", escape(&clipped(current, DOING_LIMIT))));
+        }
+        lines.push(line);
+    }
+    parts.push(lines.join("\n"));
+    if !hide_code
+        && let Some(last) = session
+            .last_text
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+    {
+        parts.push(format!(
+            "<blockquote>{}</blockquote>",
+            escape(&clipped(last, QUOTE_LIMIT))
+        ));
+    }
+    parts.push(format!("<i>{}</i>", footer(shown, minute_of)));
+    Message {
+        text: parts.join("\n\n"),
+        buttons: card_buttons(session, shown),
+    }
+}
+
+/// Write while the card is up; Stop while a turn the island can stop runs.
+pub fn card_buttons(session: &Session, shown: Footer) -> Vec<Vec<Button>> {
+    if matches!(shown, Footer::Closed(_)) {
+        return Vec::new();
+    }
+    let mut row = Vec::new();
+    if session.accepts_replies {
+        row.push(button("Write to this session", Action::Write));
+    }
+    if matches!(shown, Footer::Live(_)) && session.can_stop && session.phase.is_working() {
+        row.push(button("Stop", Action::Stop));
+    }
+    if row.is_empty() {
+        Vec::new()
+    } else {
+        vec![row]
+    }
+}
+
+/// The text cut to a count of UTF-16 units, with an ellipsis where it was cut.
+pub fn clipped(text: &str, limit: usize) -> String {
+    let (shown, left) = clip(text, limit);
+    if left == 0 {
+        return shown;
+    }
+    format!("{}…", shown.trim_end())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::sessions::file_diff::Line;
-    use crate::sessions::models::QuestionOption;
+    use crate::sessions::models::{QuestionOption, TaskProgress, ToolUse};
     use serde_json::json;
 
     fn cases() -> Value {
@@ -1368,5 +1706,153 @@ mod tests {
         let sessions = vec![a, b];
         assert_eq!(reply_target(Some("s-b"), &sessions).as_deref(), Some("s-b"));
         assert_eq!(reply_target(Some("gone"), &sessions), None);
+    }
+
+    /// A card's session from a shared case, as the Mac's test builds it.
+    fn card_session(json: &Value) -> Session {
+        let date = |value: &Value| {
+            value.as_str().map(|text| {
+                chrono::DateTime::parse_from_rfc3339(text)
+                    .unwrap()
+                    .timestamp() as Time
+            })
+        };
+        let asks = json
+            .get("permission")
+            .map(|p| vec![permission(p)])
+            .unwrap_or_default();
+        let mut s = session(json, asks, json["lastText"].as_str().map(Into::into));
+        s.phase = match json["phase"].as_str() {
+            Some("generating") => SessionPhase::Generating,
+            Some("runningTool") => SessionPhase::RunningTool,
+            Some("waitingPermission") => SessionPhase::WaitingPermission,
+            Some("waitingInput") => SessionPhase::WaitingInput,
+            Some("background") => SessionPhase::Background,
+            Some("limited") => SessionPhase::Limited,
+            Some("finished") => SessionPhase::Finished,
+            _ => SessionPhase::Idle,
+        };
+        s.turn_started = date(&json["turnStarted"]);
+        s.phase_since = date(&json["phaseSince"]).or(s.turn_started).unwrap_or(0.0);
+        s.stopped_at = date(&json["stoppedAt"]);
+        s.title = json["title"].as_str().map(Into::into);
+        s.can_stop = json["canStop"].as_bool().unwrap_or(false);
+        s.accepts_replies = json["replies"].as_bool() == Some(true);
+        s.current_tool = json["tool"]
+            .as_str()
+            .map(|tool| ToolUse::new("t", tool, json["toolSummary"].as_str().map(Into::into), 0.0));
+        s.tasks = json.get("tasks").map(|t| TaskProgress {
+            done: t["done"].as_i64().unwrap_or(0),
+            total: t["total"].as_i64().unwrap_or(0),
+            current: t["current"].as_str().map(Into::into),
+            ..Default::default()
+        });
+        s
+    }
+
+    #[test]
+    fn cards_follow_the_shared_cases() {
+        // The cases' times are UTC; the app says them in local time.
+        let utc = |t: Time| (t.rem_euclid(86_400.0) / 60.0) as u32;
+        let cases = cases();
+        let list = cases["cards"].as_array().unwrap();
+        assert!(!list.is_empty());
+        for item in list {
+            let name = item["name"].as_str().unwrap();
+            let json = &item["session"];
+            let s = card_session(json);
+            let at = item["at"]
+                .as_str()
+                .map(|text| {
+                    chrono::DateTime::parse_from_rfc3339(text)
+                        .unwrap()
+                        .timestamp() as Time
+                })
+                .unwrap_or(0.0);
+            let shown = match item["footer"].as_str() {
+                Some("paused") => Footer::Paused(at),
+                Some("ended") => Footer::Ended(at),
+                Some("closed") => Footer::Closed(at),
+                _ => Footer::Live(at),
+            };
+            let message = card(
+                &s,
+                json["name"].as_str().unwrap_or(""),
+                item["hideCode"].as_bool().unwrap_or(false),
+                shown,
+                &utc,
+            );
+            if let Some(text) = item["text"].as_str() {
+                assert_eq!(message.text, text, "card {name}");
+            }
+            for part in item["contains"].as_array().into_iter().flatten() {
+                assert!(
+                    message.text.contains(part.as_str().unwrap()),
+                    "card {name}: {}",
+                    message.text
+                );
+            }
+            if let Some(most) = item["maxLength"].as_u64() {
+                assert!(utf16_len(&message.text) as u64 <= most, "card {name}");
+            }
+            if let Some(expected) = item["buttons"].as_array() {
+                let titles: Vec<Vec<String>> = message
+                    .buttons
+                    .iter()
+                    .map(|r| r.iter().map(|b| b.title.clone()).collect())
+                    .collect();
+                let expected: Vec<Vec<String>> =
+                    serde_json::from_value(Value::Array(expected.clone())).unwrap();
+                assert_eq!(titles, expected, "card {name}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_bots_own_texts() {
+        assert!(
+            linked("PC & co").starts_with("<b>Connected to PC &amp; co.</b>\n\nWhile you’re away")
+        );
+        assert!(linked("PC").ends_with("/new starts a session in a folder you used before."));
+        assert_eq!(test_answered(true), "Test: Allow works.");
+        assert_eq!(test_answered(false), "Test: Deny works.");
+        let buttons = test_buttons();
+        let titles: Vec<&str> = buttons[0].iter().map(|b| b.title.as_str()).collect();
+        assert_eq!(titles, ["Deny", "Allow"]);
+        assert_eq!(commands().as_array().unwrap().len(), 3);
+        assert_eq!(
+            stop_refused("waiting", "web"),
+            "web is waiting on a request. Answer that instead."
+        );
+        assert_eq!(
+            stop_refused("idle", "web"),
+            "web isn’t working on anything."
+        );
+        assert_eq!(
+            stop_refused("unreachable", "web"),
+            "Openbar can’t stop web from here. Look at it on the computer."
+        );
+        assert_eq!(
+            start_problem("worktreeFailed: no git"),
+            "Couldn’t make a worktree: no git"
+        );
+        assert_eq!(start_problem("it broke"), "it broke");
+        assert_eq!(clipped("ab  cd", 4), "ab…");
+        assert_eq!(clipped("abcd", 4), "abcd");
+        assert_eq!(
+            session_list(&[], "PC", false),
+            "No sessions are running on PC."
+        );
+        let mut s = session(&json!({"project": "web", "name": "fix"}), vec![], None);
+        s.phase = SessionPhase::Generating;
+        s.title = Some("Add <tests>".into());
+        assert_eq!(
+            session_list(&[(&s, "fix".into())], "PC", false),
+            "<b>Sessions on PC</b>\n1. <b>Claude Code</b> · fix — Working · Add &lt;tests&gt;"
+        );
+        assert_eq!(
+            session_list(&[(&s, "fix".into())], "PC", true),
+            "<b>Sessions on PC</b>\n1. <b>Claude Code</b> · fix — Working"
+        );
     }
 }

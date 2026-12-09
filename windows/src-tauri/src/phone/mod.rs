@@ -52,7 +52,10 @@ mod host {
     use tauri::{AppHandle, Emitter, Manager, Wry};
 
     use super::bridge::{Host, Status, Stored};
+    use crate::sessions::background::RecentFolder;
     use crate::sessions::hook_message::Decision;
+    use crate::sessions::models::Provider;
+    use crate::sessions::service::Shared;
 
     pub struct AppHost {
         pub app: AppHandle<Wry>,
@@ -91,6 +94,12 @@ mod host {
             use chrono::Timelike;
             let now = chrono::Local::now();
             now.hour() * 60 + now.minute()
+        }
+        fn minute_at(&self, at: f64) -> u32 {
+            use chrono::Timelike;
+            chrono::DateTime::from_timestamp_millis((at * 1000.0) as i64)
+                .map(|t| t.with_timezone(&chrono::Local))
+                .map_or_else(|| self.minute(), |t| t.hour() * 60 + t.minute())
         }
         fn weekday(&self) -> u32 {
             use chrono::Datelike;
@@ -144,6 +153,49 @@ mod host {
                     .light_color(qrcode::render::svg::Color("#ffffff"))
                     .build(),
             )
+        }
+        fn stop(&self, session: &str) -> Option<&'static str> {
+            match self.app.try_state::<Shared>() {
+                Some(s) => s.phone_stop(session),
+                None => Some("unreachable"),
+            }
+        }
+        fn recent_folders(&self) -> Vec<RecentFolder> {
+            let Some(home) = crate::hooks::installer::home_dir() else {
+                return Vec::new();
+            };
+            crate::sessions::background::recent_folders(
+                &crate::sessions::registry::homes(&home),
+                &home,
+            )
+        }
+        fn startable(&self) -> Vec<Provider> {
+            self.app
+                .try_state::<Shared>()
+                .map(|s| s.phone_agents())
+                .unwrap_or_default()
+        }
+        /// New session's per-folder choices live in the island's web
+        /// storage, out of reach here, so the phone starts the agent with
+        /// its own defaults: in a terminal, the folder's Claude account.
+        fn start(&self, folder: &RecentFolder, agent: Provider, prompt: &str) -> Option<String> {
+            let Some(service) = self.app.try_state::<Shared>() else {
+                return Some("unavailable".into());
+            };
+            tauri::async_runtime::block_on(crate::sessions::service::sessions_start(
+                service,
+                folder.path.clone(),
+                folder.config_home.clone(),
+                prompt.to_owned(),
+                false,
+                Some(agent.key().to_owned()),
+                None,
+                None,
+                None,
+                None,
+                None,
+            ))
+            .unwrap_or_else(|_| Some("unavailable".into()))
         }
     }
 }

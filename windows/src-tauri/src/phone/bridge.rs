@@ -22,9 +22,10 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::messages::{self, Action, Message, Outcome, Picked, Settings};
+use super::messages::{self, Action, Button, Footer, Message, Outcome, Picked, Settings};
+use crate::sessions::background::RecentFolder;
 use crate::sessions::hook_message::Decision;
-use crate::sessions::models::{Permission, Session};
+use crate::sessions::models::{Permission, Provider, Session};
 
 /// Why a Bot API call failed.
 #[derive(Clone, Debug, PartialEq)]
@@ -67,6 +68,8 @@ pub trait Host: Send + Sync {
     fn idle(&self) -> f64;
     /// Minutes since midnight, local time.
     fn minute(&self) -> u32;
+    /// The same of another moment, for the times a card shows.
+    fn minute_at(&self, at: f64) -> u32;
     /// Today, 0 for Sunday, as quiet hours count days.
     fn weekday(&self) -> u32;
     /// Do Not Disturb, or none where the system doesn't tell.
@@ -81,6 +84,16 @@ pub trait Host: Send + Sync {
     /// Writes the switch to the prefs, as Settings shows it. Called with the
     /// bridge's state let go: the prefs come back through `set_settings`.
     fn set_enabled(&self, on: bool);
+    /// Stops a session's turn as the island's Stop does: None when it went,
+    /// else why not ("waiting", "idle", "unreachable").
+    fn stop(&self, session: &str) -> Option<&'static str>;
+    /// The folders New session offers, most recently used first.
+    fn recent_folders(&self) -> Vec<RecentFolder>;
+    /// The agents New session can start on this computer, in its order.
+    fn startable(&self) -> Vec<Provider>;
+    /// Starts a session in a folder with a prompt, as New session would:
+    /// None when it started, else the problem's code or the agent's words.
+    fn start(&self, folder: &RecentFolder, agent: Provider, prompt: &str) -> Option<String>;
 }
 
 /// The linked chat: only its person, in a private chat with the bot.
@@ -146,6 +159,38 @@ struct Sent {
     settled: bool,
 }
 
+/// A session's card while the person is away: one message a turn, edited
+/// as the session goes on.
+struct Card {
+    serial: u64,
+    turn: String,
+    message: Option<i64>,
+    /// What it says but for its footer's time; an edit goes only when this changes.
+    content: String,
+    edited_at: f64,
+    /// An edit waiting for the card's message, or for its turn.
+    owed: Option<Message>,
+    numbers: Vec<u64>,
+    paused: bool,
+    /// No more edits: the turn ended, or the session went quiet or away.
+    done: bool,
+    /// The card gave way to the message about its turn's end.
+    retired: bool,
+}
+
+/// At most one edit of a card this often, in seconds.
+const CARD_INTERVAL: f64 = 4.0;
+
+/// A session being started from the phone: its folder, then its agent,
+/// then its prompt.
+struct Starting {
+    folder: RecentFolder,
+    agent: Option<Provider>,
+    /// The message asking for the prompt; a reply to it is the prompt.
+    prompt: Option<i64>,
+    since: f64,
+}
+
 enum Job {
     Send {
         body: Value,
@@ -156,6 +201,17 @@ enum Job {
     Call {
         method: &'static str,
         body: Value,
+    },
+    /// A session's card; its message is kept for the edits that follow.
+    Card {
+        body: Value,
+        session: String,
+        serial: u64,
+    },
+    /// New session's question for the prompt.
+    Prompt {
+        body: Value,
+        agent: Provider,
     },
 }
 
@@ -176,6 +232,28 @@ enum Effect {
         session: String,
         text: String,
         name: String,
+        chat: i64,
+    },
+    /// A card's or the list's Stop.
+    Stop {
+        session: String,
+        name: String,
+        chat: i64,
+    },
+    /// /new: the folders to offer.
+    Folders {
+        chat: i64,
+    },
+    /// New session: the agents to offer once a folder is picked.
+    Agents {
+        folder: usize,
+        chat: i64,
+    },
+    /// New session, with its prompt.
+    Start {
+        folder: RecentFolder,
+        agent: Provider,
+        prompt: String,
         chat: i64,
     },
 }
@@ -207,6 +285,17 @@ struct State {
     sessions: Arc<Vec<Session>>,
     resync_at: Option<f64>,
     running: bool,
+    /// Each session's card, by session.
+    cards: HashMap<String, Card>,
+    /// Where messages go after Write was tapped, until another session is picked.
+    write_target: Option<String>,
+    /// Messages typed while it wasn't clear where they go, by number.
+    waiting_texts: BTreeMap<u64, String>,
+    next_text: u64,
+    starting: Option<Starting>,
+    /// The folders /new last offered, in its buttons' order.
+    start_folders: Vec<RecentFolder>,
+    commands_set: bool,
 }
 
 impl State {
@@ -276,6 +365,67 @@ fn display_name(session: &Session) -> String {
     }
 }
 
+/// A button's key that names a session, not a request.
+fn session_key(session: &str) -> String {
+    format!("session\u{2}{session}")
+}
+
+fn session_of(key: &str) -> Option<&str> {
+    key.strip_prefix("session\u{2}")
+}
+
+/// A turn's mark: when it started, or the session's own while none says.
+fn turn_of(session: &Session) -> String {
+    session
+        .turn_started
+        .map_or_else(|| "session".to_owned(), |t| t.to_string())
+}
+
+/// What the list shows: not the sample, nor a session the person hid.
+fn listed(session: &Session) -> bool {
+    session.id != crate::sessions::sample::ID
+        && !session
+            .quiet
+            .is_some_and(|q| q.mode == crate::sessions::quiet::Mode::Hide)
+}
+
+/// The sessions a typed message could reach, as the list shows them.
+fn reachable(sessions: &[Session]) -> Vec<&Session> {
+    sessions
+        .iter()
+        .filter(|s| listed(s) && s.accepts_replies)
+        .collect()
+}
+
+/// Sends the next look no later than `at`.
+fn resync_by(state: &mut State, at: f64) {
+    state.resync_at = Some(state.resync_at.map_or(at, |r| r.min(at)));
+}
+
+/// Keeps which session a sent message is about, for replies to it.
+fn remember(state: &mut State, message: i64, session: String) {
+    state.message_sessions.insert(message, session);
+    state.order.push_back(message);
+    if state.order.len() > 500
+        && let Some(old) = state.order.pop_front()
+    {
+        state.message_sessions.remove(&old);
+    }
+}
+
+fn forget(state: &mut State, numbers: Vec<u64>) {
+    for n in numbers {
+        state.actions.remove(&n);
+    }
+}
+
+/// A message the next one the person types answers.
+fn asking(chat: i64, text: &str, placeholder: &str) -> Value {
+    let mut body = message_body(chat, text, json!([]));
+    body["reply_markup"] = json!({"force_reply": true, "input_field_placeholder": placeholder});
+    body
+}
+
 impl Bridge {
     pub fn new(
         host: Arc<dyn Host>,
@@ -316,6 +466,13 @@ impl Bridge {
                 sessions: Arc::new(Vec::new()),
                 resync_at: None,
                 running: false,
+                cards: HashMap::new(),
+                write_target: None,
+                waiting_texts: BTreeMap::new(),
+                next_text: 0,
+                starting: None,
+                start_folders: Vec::new(),
+                commands_set: false,
             }),
             poll_wake: Condvar::new(),
             outbox: Mutex::new(VecDeque::new()),
@@ -500,6 +657,12 @@ impl Bridge {
         state.message_sessions.clear();
         state.order.clear();
         state.ends_ready = false;
+        state.cards.clear();
+        state.write_target = None;
+        state.waiting_texts.clear();
+        state.starting = None;
+        state.start_folders.clear();
+        state.commands_set = false;
         self.host.save_token(None);
         self.host.save(&Stored::default());
         state.settings.enabled = false;
@@ -510,14 +673,17 @@ impl Bridge {
         status
     }
 
+    /// The test message, with buttons that answer nothing.
     pub fn send_test(&self) {
-        let state = self.state.lock().unwrap();
-        if let Some(link) = &state.link {
-            self.enqueue(Job::Call {
-                method: "sendMessage",
-                body: message_body(link.chat, messages::TEST, json!([])),
-            });
-        }
+        let mut state = self.state.lock().unwrap();
+        let Some(chat) = state.link.as_ref().map(|l| l.chat) else {
+            return;
+        };
+        let (keyboard, _) = self.numbered(&mut state, &messages::test_buttons(), "test");
+        self.enqueue(Job::Call {
+            method: "sendMessage",
+            body: message_body(chat, messages::TEST, json!(keyboard)),
+        });
     }
 
     // MARK: Reading updates
@@ -672,6 +838,7 @@ impl Bridge {
                     link: state.link.clone(),
                 });
                 self.say(chat_id, &messages::linked(&self.host.computer()));
+                self.set_commands(state);
                 self.refresh(state);
                 return vec![Effect::Enable];
             } else {
@@ -714,11 +881,33 @@ impl Bridge {
         if text.is_empty() {
             return Vec::new();
         }
-        if text.starts_with('/') {
-            if text.to_lowercase().starts_with("/start") {
-                self.say(link.chat, &messages::linked(&self.host.computer()));
+        if let Some(rest) = text.strip_prefix('/') {
+            let command = rest
+                .chars()
+                .take_while(|c| !c.is_whitespace() && *c != '@')
+                .collect::<String>()
+                .to_lowercase();
+            match command.as_str() {
+                "start" => self.say(link.chat, &messages::linked(&self.host.computer())),
+                "sessions" => self.list_sessions(state, link.chat),
+                "new" => return vec![Effect::Folders { chat: link.chat }],
+                _ => self.say(link.chat, messages::HELP),
             }
             return Vec::new();
+        }
+        // The prompt of a session being started from the phone.
+        if let Some(starting) = &state.starting
+            && let (Some(agent), Some(prompt)) = (starting.agent, starting.prompt)
+            && (reply_to == Some(prompt)
+                || (reply_to.is_none() && self.host.now() - starting.since < 600.0))
+        {
+            let folder = state.starting.take().map(|s| s.folder).unwrap();
+            return vec![Effect::Start {
+                folder,
+                agent,
+                prompt: text,
+                chat: link.chat,
+            }];
         }
         let sessions = state.sessions.clone();
         // A reply to a question's message is the person's own answer.
@@ -773,19 +962,24 @@ impl Bridge {
                     return Vec::new();
                 }
             },
-            None => messages::reply_target(None, &sessions),
+            None => match state
+                .write_target
+                .as_ref()
+                .filter(|id| sessions.iter().any(|s| &s.id == *id))
+            {
+                Some(id) => Some(id.clone()),
+                None => messages::reply_target(None, &sessions),
+            },
         };
         let Some(session) = target.and_then(|id| sessions.iter().find(|s| s.id == id).cloned())
         else {
-            let any = sessions.iter().any(messages::can_reply);
-            self.say(
-                link.chat,
-                if any {
-                    messages::WHICH_SESSION
-                } else {
-                    messages::NO_SESSION
-                },
-            );
+            // Several could take it: the person picks, and the text waits.
+            let open = reachable(&sessions);
+            if reply_to.is_some() || open.is_empty() {
+                self.say(link.chat, messages::NO_SESSION);
+            } else {
+                self.ask_which(state, text, &open, link.chat);
+            }
             return Vec::new();
         };
         vec![Effect::Reply {
@@ -794,6 +988,177 @@ impl Bridge {
             text,
             chat: link.chat,
         }]
+    }
+
+    /// Asks where a message goes, one button a session; the text waits.
+    fn ask_which(&self, state: &mut State, text: String, sessions: &[&Session], chat: i64) {
+        state.next_text += 1;
+        let number = state.next_text;
+        state.waiting_texts.insert(number, text);
+        if state.waiting_texts.len() > 20 {
+            state.waiting_texts.pop_first();
+        }
+        let mut keyboard = Vec::new();
+        for session in sessions.iter().take(8) {
+            let title = format!(
+                "{} · {}",
+                messages::agent_name(session.provider),
+                display_name(session)
+            );
+            let row = [vec![Button {
+                title,
+                action: Action::Deliver(number),
+            }]];
+            keyboard.extend(self.numbered(state, &row, &session_key(&session.id)).0);
+        }
+        self.enqueue(Job::Call {
+            method: "sendMessage",
+            body: message_body(chat, messages::WHICH_ONE, json!(keyboard)),
+        });
+    }
+
+    /// The commands Telegram lists under the message field, once a run.
+    fn set_commands(&self, state: &mut State) {
+        if state.commands_set || state.transport.is_none() {
+            return;
+        }
+        state.commands_set = true;
+        self.enqueue(Job::Call {
+            method: "setMyCommands",
+            body: json!({"commands": messages::commands(), "scope": {"type": "all_private_chats"}}),
+        });
+    }
+
+    /// /sessions: what each one does, with Write and Stop.
+    fn list_sessions(&self, state: &mut State, chat: i64) {
+        let shown: Vec<Session> = state
+            .sessions
+            .iter()
+            .filter(|s| listed(s))
+            .take(12)
+            .cloned()
+            .collect();
+        let named: Vec<(&Session, String)> = shown.iter().map(|s| (s, display_name(s))).collect();
+        let text = messages::session_list(&named, &self.host.computer(), state.settings.hide_code);
+        let mut keyboard = Vec::new();
+        for (index, session) in shown.iter().enumerate() {
+            let mut row = Vec::new();
+            if session.accepts_replies {
+                row.push(Button {
+                    title: format!("{}. Write", index + 1),
+                    action: Action::Write,
+                });
+            }
+            if session.can_stop && session.phase.is_working() {
+                row.push(Button {
+                    title: format!("{}. Stop", index + 1),
+                    action: Action::Stop,
+                });
+            }
+            if !row.is_empty() {
+                keyboard.extend(self.numbered(state, &[row], &session_key(&session.id)).0);
+            }
+        }
+        // A reply to a list of one goes to that session.
+        let only = match shown.as_slice() {
+            [only] => Some(only.id.clone()),
+            _ => None,
+        };
+        self.enqueue(Job::Send {
+            body: message_body(chat, &text, json!(keyboard)),
+            serial: None,
+            key: None,
+            session: only,
+        });
+    }
+
+    /// A button that isn't a request's: a card's, a list's, New session's
+    /// or the test's. None for a request's button.
+    fn command(
+        &self,
+        state: &mut State,
+        action: &Action,
+        key: &str,
+        query: &str,
+        chat: i64,
+    ) -> Option<Vec<Effect>> {
+        let session = session_of(key)
+            .and_then(|id| state.sessions.iter().find(|s| s.id == id))
+            .cloned();
+        match action {
+            Action::Write => {
+                let Some(session) = session.filter(|s| s.accepts_replies) else {
+                    self.answer_tap(state, query, Some(messages::CANT_WRITE));
+                    return Some(Vec::new());
+                };
+                self.answer_tap(state, query, None);
+                state.write_target = Some(session.id.clone());
+                let text = messages::writing(&display_name(&session));
+                self.enqueue(Job::Send {
+                    body: asking(chat, &text, "Message"),
+                    serial: None,
+                    key: None,
+                    session: Some(session.id),
+                });
+            }
+            Action::Stop => {
+                let Some(session) = session else {
+                    self.answer_tap(state, query, Some(messages::SETTLED));
+                    return Some(Vec::new());
+                };
+                self.answer_tap(state, query, None);
+                return Some(vec![Effect::Stop {
+                    name: display_name(&session),
+                    session: session.id,
+                    chat,
+                }]);
+            }
+            Action::Deliver(number) => {
+                let Some((session, text)) =
+                    session.and_then(|s| Some((s, state.waiting_texts.remove(number)?)))
+                else {
+                    self.answer_tap(state, query, Some(messages::SETTLED));
+                    return Some(Vec::new());
+                };
+                self.answer_tap(state, query, None);
+                state.write_target = Some(session.id.clone());
+                return Some(vec![Effect::Reply {
+                    name: display_name(&session),
+                    session: session.id,
+                    text,
+                    chat,
+                }]);
+            }
+            Action::NewIn(folder) => {
+                self.answer_tap(state, query, None);
+                return Some(vec![Effect::Agents {
+                    folder: *folder,
+                    chat,
+                }]);
+            }
+            Action::NewWith(agent) => {
+                self.answer_tap(state, query, None);
+                self.picked_agent(state, *agent, chat);
+            }
+            Action::Test(allow) => {
+                self.answer_tap(state, query, Some(messages::test_answered(*allow)));
+            }
+            _ => return None,
+        }
+        Some(Vec::new())
+    }
+
+    /// New session: the agent picked, so the prompt is asked for.
+    fn picked_agent(&self, state: &mut State, agent: Provider, chat: i64) {
+        let Some(starting) = state.starting.as_mut() else {
+            return;
+        };
+        starting.agent = Some(agent);
+        let text = messages::new_prompt(messages::agent_name(agent), &starting.folder.name);
+        self.enqueue(Job::Prompt {
+            body: asking(chat, &text, "Prompt"),
+            agent,
+        });
     }
 
     fn handle_tap(&self, state: &mut State, query: &Value) -> Vec<Effect> {
@@ -817,6 +1182,12 @@ impl Bridge {
             return Vec::new();
         }
         let found = state.actions.get(&number).cloned();
+        if state.active()
+            && let Some((k, action)) = &found
+            && let Some(effects) = self.command(state, action, k, &id, link.chat)
+        {
+            return effects;
+        }
         let live = found.as_ref().and_then(|(k, action)| {
             let entry = state.sent.get(k)?;
             if entry.settled || entry.answering || !state.active() {
@@ -921,6 +1292,13 @@ impl Bridge {
                     Outcome::Answered(labels),
                 )
             }
+            // Not a request's: `command` took it.
+            Action::Write
+            | Action::Stop
+            | Action::Deliver(_)
+            | Action::NewIn(_)
+            | Action::NewWith(_)
+            | Action::Test(_) => Vec::new(),
         }
     }
 
@@ -1006,25 +1384,120 @@ impl Bridge {
                 text,
                 name,
                 chat,
-            } => {
-                let host = self.host.clone();
-                let me = self.state.lock().unwrap().transport.clone();
-                thread::spawn(move || {
-                    let refusal = host.reply(&session, &text);
-                    let words = match refusal {
-                        None => messages::sent_to(&name),
-                        Some(why) => messages::reply_failed(why, &name),
-                    };
-                    if let Some(transport) = me {
-                        let _ = transport.call(
-                            "sendMessage",
-                            &message_body(chat, &words, json!([])),
-                            Duration::from_secs(20),
-                        );
-                    }
+            } => self.aside(chat, move |host| match host.reply(&session, &text) {
+                None => messages::sent_to(&name),
+                Some(why) => messages::reply_failed(why, &name),
+            }),
+            Effect::Stop {
+                session,
+                name,
+                chat,
+            } => self.aside(chat, move |host| match host.stop(&session) {
+                None => messages::stopped(&name),
+                Some(why) => messages::stop_refused(why, &name),
+            }),
+            Effect::Start {
+                folder,
+                agent,
+                prompt,
+                chat,
+            } => self.aside(chat, move |host| {
+                match host.start(&folder, agent, &prompt) {
+                    None => messages::new_started(messages::agent_name(agent), &folder.name),
+                    Some(problem) => messages::new_failed(&messages::start_problem(&problem)),
+                }
+            }),
+            Effect::Folders { chat } => {
+                let mut folders = self.host.recent_folders();
+                folders.sort_by(|a, b| {
+                    b.used
+                        .unwrap_or(f64::NEG_INFINITY)
+                        .total_cmp(&a.used.unwrap_or(f64::NEG_INFINITY))
+                });
+                folders.truncate(8);
+                let mut state = self.state.lock().unwrap();
+                state.starting = None;
+                state.start_folders = folders;
+                if state.start_folders.is_empty() {
+                    self.say(chat, messages::NEW_NO_FOLDERS);
+                    return;
+                }
+                let rows: Vec<Vec<Button>> = state
+                    .start_folders
+                    .iter()
+                    .enumerate()
+                    .map(|(index, folder)| {
+                        vec![Button {
+                            title: folder.name.clone(),
+                            action: Action::NewIn(index),
+                        }]
+                    })
+                    .collect();
+                let (keyboard, _) = self.numbered(&mut state, &rows, "new");
+                self.enqueue(Job::Call {
+                    method: "sendMessage",
+                    body: message_body(chat, messages::NEW_WHERE, json!(keyboard)),
+                });
+            }
+            Effect::Agents { folder, chat } => {
+                let Some(folder) = self
+                    .state
+                    .lock()
+                    .unwrap()
+                    .start_folders
+                    .get(folder)
+                    .cloned()
+                else {
+                    return;
+                };
+                let agents = self.host.startable();
+                let mut state = self.state.lock().unwrap();
+                if agents.is_empty() {
+                    self.say(chat, messages::NEW_NO_AGENTS);
+                    return;
+                }
+                let rows: Vec<Vec<Button>> = agents
+                    .chunks(2)
+                    .map(|pair| {
+                        pair.iter()
+                            .map(|agent| Button {
+                                title: messages::agent_name(*agent).to_owned(),
+                                action: Action::NewWith(*agent),
+                            })
+                            .collect()
+                    })
+                    .collect();
+                let (keyboard, _) = self.numbered(&mut state, &rows, "new");
+                let text = messages::new_which(&folder.name);
+                state.starting = Some(Starting {
+                    folder,
+                    agent: None,
+                    prompt: None,
+                    since: self.host.now(),
+                });
+                self.enqueue(Job::Call {
+                    method: "sendMessage",
+                    body: message_body(chat, &text, json!(keyboard)),
                 });
             }
         }
+    }
+
+    /// Runs what may take a while off the thread that reads updates, then
+    /// says on the phone how it went.
+    fn aside(&self, chat: i64, work: impl FnOnce(&dyn Host) -> String + Send + 'static) {
+        let host = self.host.clone();
+        let me = self.state.lock().unwrap().transport.clone();
+        thread::spawn(move || {
+            let words = work(host.as_ref());
+            if let Some(transport) = me {
+                let _ = transport.call(
+                    "sendMessage",
+                    &message_body(chat, &words, json!([])),
+                    Duration::from_secs(20),
+                );
+            }
+        });
     }
 
     // MARK: Sending
@@ -1166,6 +1639,14 @@ impl Bridge {
                         &display_name(session),
                         state.settings.hide_code,
                     );
+                    // The turn's card gives way to the message about its end.
+                    if state
+                        .cards
+                        .get(&session.id)
+                        .is_some_and(|c| c.turn == turn_of(session))
+                    {
+                        self.retire(&mut state, &session.id);
+                    }
                     self.post(
                         &state,
                         message,
@@ -1181,6 +1662,237 @@ impl Bridge {
             state.ends = current;
         }
         state.ends_ready = true;
+        self.sync_cards(&mut state, &sessions, away, now);
+    }
+
+    // MARK: Cards
+
+    /// Starts, edits, pauses and closes the sessions' cards.
+    fn sync_cards(&self, state: &mut State, sessions: &[Session], away: bool, now: f64) {
+        if !state.settings.feed {
+            for card in state.cards.values_mut() {
+                card.done = true;
+            }
+            return;
+        }
+        let mut here = HashSet::new();
+        for session in sessions
+            .iter()
+            .filter(|s| s.id != crate::sessions::sample::ID)
+        {
+            here.insert(session.id.clone());
+            let turn = turn_of(session);
+            let in_turn = session.phase.is_active() || session.phase.is_waiting();
+            if session.quiet.is_some() {
+                // Muted or hidden: its card stays as it was.
+                if let Some(card) = state.cards.get_mut(&session.id) {
+                    card.done = true;
+                }
+                continue;
+            }
+            match state.cards.get(&session.id) {
+                Some(card) if card.turn == turn => {
+                    if card.done {
+                        continue;
+                    }
+                    if !away {
+                        if !card.paused {
+                            self.update_card(state, session, Footer::Paused(now));
+                        }
+                    } else if in_turn {
+                        self.update_card(state, session, Footer::Live(now));
+                    } else {
+                        let ended = session.turn_ended_at.unwrap_or(now);
+                        self.update_card(state, session, Footer::Ended(ended));
+                    }
+                }
+                _ if away && in_turn => self.start_card(state, session, turn, now),
+                _ => {}
+            }
+        }
+        let gone: Vec<String> = state
+            .cards
+            .keys()
+            .filter(|id| !here.contains(*id))
+            .cloned()
+            .collect();
+        for id in gone {
+            if state.cards.get(&id).is_some_and(|c| !c.done && !c.retired) {
+                self.close_card(state, &id, now);
+            }
+            state.cards.remove(&id);
+        }
+        let owing: Vec<String> = state
+            .cards
+            .iter()
+            .filter(|(_, c)| c.owed.is_some())
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in owing {
+            self.flush_card(state, &id, now);
+        }
+    }
+
+    fn card_message(&self, state: &State, session: &Session, shown: Footer) -> Message {
+        messages::card(
+            session,
+            &display_name(session),
+            state.settings.hide_code,
+            shown,
+            &|at| self.host.minute_at(at),
+        )
+    }
+
+    /// The card's words without the time its footer gives, and its buttons.
+    fn card_content(&self, state: &State, session: &Session, shown: Footer) -> String {
+        let message = self.card_message(state, session, shown.at(0.0));
+        let titles: Vec<&str> = message
+            .buttons
+            .iter()
+            .flatten()
+            .map(|b| b.title.as_str())
+            .collect();
+        format!("{}\u{1}{}", message.text, titles.join("\u{1}"))
+    }
+
+    fn start_card(&self, state: &mut State, session: &Session, turn: String, now: f64) {
+        let Some(chat) = state.link.as_ref().map(|l| l.chat) else {
+            return;
+        };
+        state.serial += 1;
+        let serial = state.serial;
+        let shown = Footer::Live(now);
+        let message = self.card_message(state, session, shown);
+        let content = self.card_content(state, session, shown);
+        if let Some(old) = state.cards.remove(&session.id) {
+            forget(state, old.numbers);
+        }
+        let (keyboard, numbers) = self.numbered(state, &message.buttons, &session_key(&session.id));
+        state.cards.insert(
+            session.id.clone(),
+            Card {
+                serial,
+                turn,
+                message: None,
+                content,
+                edited_at: now,
+                owed: None,
+                numbers,
+                paused: false,
+                done: false,
+                retired: false,
+            },
+        );
+        let mut body = message_body(chat, &message.text, json!(keyboard));
+        body["disable_notification"] = json!(true);
+        self.enqueue(Job::Card {
+            body,
+            session: session.id.clone(),
+            serial,
+        });
+    }
+
+    /// Owes the card an edit when what it says changed.
+    fn update_card(&self, state: &mut State, session: &Session, shown: Footer) {
+        let content = self.card_content(state, session, shown);
+        if !state
+            .cards
+            .get(&session.id)
+            .is_some_and(|c| !c.done && !c.retired && c.content != content)
+        {
+            return;
+        }
+        let message = self.card_message(state, session, shown);
+        let card = state.cards.get_mut(&session.id).unwrap();
+        card.content = content;
+        match shown {
+            Footer::Paused(_) => card.paused = true,
+            Footer::Ended(_) | Footer::Closed(_) => card.done = true,
+            Footer::Live(_) => card.paused = false,
+        }
+        card.owed = Some(message);
+    }
+
+    /// The session is gone: the card says so and stops.
+    fn close_card(&self, state: &mut State, id: &str, now: f64) {
+        let Some(chat) = state.link.as_ref().map(|l| l.chat) else {
+            return;
+        };
+        let Some(card) = state.cards.get_mut(id) else {
+            return;
+        };
+        let Some(message) = card.message else {
+            return;
+        };
+        card.done = true;
+        let numbers = std::mem::take(&mut card.numbers);
+        let words = card.content.split('\u{1}').next().unwrap_or("");
+        // The footer is the last part; the session's own lines stay.
+        let mut parts: Vec<&str> = words.split("\n\n").collect();
+        parts.pop();
+        let closed = messages::footer(Footer::Closed(now), &|at| self.host.minute_at(at));
+        let text = format!("{}\n\n<i>{closed}</i>", parts.join("\n\n"));
+        forget(state, numbers);
+        let mut body = message_body(chat, &text, json!([]));
+        body["message_id"] = json!(message);
+        self.enqueue(Job::Call {
+            method: "editMessageText",
+            body,
+        });
+    }
+
+    /// Edits the card with what it owes, at most once every few seconds; a
+    /// last edit (paused, ended) goes at once.
+    fn flush_card(&self, state: &mut State, id: &str, now: f64) {
+        let Some(chat) = state.link.as_ref().map(|l| l.chat) else {
+            return;
+        };
+        let Some(card) = state.cards.get(id) else {
+            return;
+        };
+        let (Some(owed), Some(message)) = (card.owed.clone(), card.message) else {
+            return;
+        };
+        let due = card.edited_at + CARD_INTERVAL;
+        if due > now && !card.done && !card.paused {
+            resync_by(state, due);
+            return;
+        }
+        let old = std::mem::take(&mut state.cards.get_mut(id).unwrap().numbers);
+        forget(state, old);
+        let (keyboard, numbers) = self.numbered(state, &owed.buttons, &session_key(id));
+        let card = state.cards.get_mut(id).unwrap();
+        card.numbers = numbers;
+        card.owed = None;
+        card.edited_at = now;
+        let mut body = message_body(chat, &owed.text, json!(keyboard));
+        body["message_id"] = json!(message);
+        self.enqueue(Job::Call {
+            method: "editMessageText",
+            body,
+        });
+    }
+
+    /// The turn's end has its own message, so the card goes.
+    fn retire(&self, state: &mut State, id: &str) {
+        let Some(chat) = state.link.as_ref().map(|l| l.chat) else {
+            return;
+        };
+        let Some(card) = state.cards.get_mut(id).filter(|c| !c.retired) else {
+            return;
+        };
+        card.retired = true;
+        card.done = true;
+        card.owed = None;
+        let numbers = std::mem::take(&mut card.numbers);
+        let message = card.message;
+        forget(state, numbers);
+        if let Some(message) = message {
+            self.enqueue(Job::Call {
+                method: "deleteMessage",
+                body: json!({"chat_id": chat, "message_id": message}),
+            });
+        }
     }
 
     /// How a message about this session goes out now.
@@ -1299,11 +2011,37 @@ impl Bridge {
         }
     }
 
-    /// Numbers the buttons of a message for this run.
-    fn issue(&self, state: &mut State, rows: &[Vec<messages::Button>], k: &str) -> Value {
+    /// Numbers the buttons of a request's message for this run.
+    fn issue(&self, state: &mut State, rows: &[Vec<Button>], k: &str) -> Value {
+        let (keyboard, numbers) = self.numbered(state, rows, k);
+        if let Some(entry) = state.sent.get_mut(k) {
+            entry.numbers.extend(numbers);
+        }
+        json!(keyboard)
+    }
+
+    /// Numbers buttons for this run, each standing for its action on `k`:
+    /// the keyboard's rows, and the numbers given.
+    fn numbered(
+        &self,
+        state: &mut State,
+        rows: &[Vec<Button>],
+        k: &str,
+    ) -> (Vec<Vec<Value>>, Vec<u64>) {
+        // Old buttons of lists and New session are let go after a while.
+        if state.actions.len() > 4000 {
+            let live: HashSet<u64> = state
+                .sent
+                .values()
+                .flat_map(|e| e.numbers.iter().copied())
+                .chain(state.cards.values().flat_map(|c| c.numbers.iter().copied()))
+                .collect();
+            let recent = state.next.saturating_sub(400);
+            state.actions.retain(|n, _| live.contains(n) || *n > recent);
+        }
         let run = state.run.clone();
         let mut numbers = Vec::new();
-        let keyboard: Vec<Vec<Value>> = rows
+        let keyboard = rows
             .iter()
             .map(|row| {
                 row.iter()
@@ -1317,10 +2055,7 @@ impl Bridge {
                     .collect()
             })
             .collect();
-        if let Some(entry) = state.sent.get_mut(k) {
-            entry.numbers.extend(numbers);
-        }
-        json!(keyboard)
+        (keyboard, numbers)
     }
 
     fn say(&self, chat: i64, text: &str) {
@@ -1400,13 +2135,7 @@ impl Bridge {
                     return;
                 };
                 if let Some(session) = session {
-                    state.message_sessions.insert(id, session);
-                    state.order.push_back(id);
-                    if state.order.len() > 500
-                        && let Some(old) = state.order.pop_front()
-                    {
-                        state.message_sessions.remove(&old);
-                    }
+                    remember(&mut state, id, session);
                 }
                 let Some(serial) = serial else { return };
                 if let Some(entry) = key
@@ -1422,6 +2151,59 @@ impl Bridge {
                     body["message_id"] = json!(id);
                     drop(state);
                     let _ = call("editMessageText", &body);
+                }
+            }
+            Job::Card {
+                body,
+                session,
+                serial,
+            } => {
+                let result = call("sendMessage", &body);
+                let mut state = self.state.lock().unwrap();
+                let Some(id) = result.ok().and_then(|sent| int(&sent["message_id"])) else {
+                    // Not sent: the next look starts it again.
+                    if state
+                        .cards
+                        .get(&session)
+                        .is_some_and(|c| c.serial == serial)
+                        && let Some(card) = state.cards.remove(&session)
+                    {
+                        forget(&mut state, card.numbers);
+                    }
+                    return;
+                };
+                remember(&mut state, id, session.clone());
+                let Some(card) = state.cards.get_mut(&session).filter(|c| c.serial == serial)
+                else {
+                    return;
+                };
+                card.message = Some(id);
+                if card.retired {
+                    let Some(chat) = state.link.as_ref().map(|l| l.chat) else {
+                        return;
+                    };
+                    drop(state);
+                    let _ = call("deleteMessage", &json!({"chat_id": chat, "message_id": id}));
+                    return;
+                }
+                let now = self.host.now();
+                self.flush_card(&mut state, &session, now);
+                // An edit not due yet waits for the next look, which may be far off.
+                if state.cards.get(&session).is_some_and(|c| c.owed.is_some()) {
+                    drop(state);
+                    self.wake_look();
+                }
+            }
+            Job::Prompt { body, agent } => {
+                let Some(id) = call("sendMessage", &body)
+                    .ok()
+                    .and_then(|sent| int(&sent["message_id"]))
+                else {
+                    return;
+                };
+                let mut state = self.state.lock().unwrap();
+                if let Some(starting) = state.starting.as_mut().filter(|s| s.agent == Some(agent)) {
+                    starting.prompt = Some(id);
                 }
             }
         }
@@ -1483,12 +2265,22 @@ mod tests {
     /// Session, request, decision and revision of an answer.
     type Decided = (String, String, Decision, Option<String>);
 
+    /// A session started from the phone: its folder, agent and prompt.
+    type Started = (String, Provider, String);
+
     #[derive(Default)]
     struct FakeHost {
         decided: StdMutex<Vec<Decided>>,
         auto: StdMutex<Vec<String>>,
         idle: StdMutex<f64>,
         enabled: StdMutex<Option<bool>>,
+        /// Seconds since the test began.
+        later: StdMutex<f64>,
+        replied: StdMutex<Vec<(String, String)>>,
+        stopped: StdMutex<Vec<String>>,
+        started: StdMutex<Vec<Started>>,
+        folders: StdMutex<Vec<RecentFolder>>,
+        agents: StdMutex<Vec<Provider>>,
     }
 
     impl Host for FakeHost {
@@ -1507,7 +2299,11 @@ mod tests {
             ));
             true
         }
-        fn reply(&self, _: &str, _: &str) -> Option<&'static str> {
+        fn reply(&self, session: &str, text: &str) -> Option<&'static str> {
+            self.replied
+                .lock()
+                .unwrap()
+                .push((session.into(), text.into()));
             None
         }
         fn auto_allow(&self, session: &str) {
@@ -1522,6 +2318,10 @@ mod tests {
         fn minute(&self) -> u32 {
             600
         }
+        /// UTC, so the tests read the same anywhere.
+        fn minute_at(&self, at: f64) -> u32 {
+            (at.rem_euclid(86_400.0) / 60.0) as u32
+        }
         fn weekday(&self) -> u32 {
             5
         }
@@ -1529,7 +2329,7 @@ mod tests {
             None
         }
         fn now(&self) -> f64 {
-            1000.0
+            1000.0 + *self.later.lock().unwrap()
         }
         fn computer(&self) -> String {
             "PC".into()
@@ -1545,9 +2345,31 @@ mod tests {
         fn set_enabled(&self, on: bool) {
             *self.enabled.lock().unwrap() = Some(on);
         }
+        fn stop(&self, session: &str) -> Option<&'static str> {
+            self.stopped.lock().unwrap().push(session.into());
+            None
+        }
+        fn recent_folders(&self) -> Vec<RecentFolder> {
+            self.folders.lock().unwrap().clone()
+        }
+        fn startable(&self) -> Vec<Provider> {
+            self.agents.lock().unwrap().clone()
+        }
+        fn start(&self, folder: &RecentFolder, agent: Provider, prompt: &str) -> Option<String> {
+            self.started
+                .lock()
+                .unwrap()
+                .push((folder.path.clone(), agent, prompt.into()));
+            None
+        }
     }
 
+    /// Requests alone; the cards' tests turn the cards on.
     fn bridge(idle: f64) -> (Arc<Bridge>, Arc<FakeTransport>, Arc<FakeHost>) {
+        bridge_with(idle, false)
+    }
+
+    fn bridge_with(idle: f64, feed: bool) -> (Arc<Bridge>, Arc<FakeTransport>, Arc<FakeHost>) {
         let transport = Arc::new(FakeTransport::default());
         let host = Arc::new(FakeHost::default());
         *host.idle.lock().unwrap() = idle;
@@ -1558,6 +2380,7 @@ mod tests {
         };
         let settings = Settings {
             enabled: true,
+            feed,
             ..Default::default()
         };
         let bridge = Bridge::new(
@@ -1764,9 +2587,543 @@ mod tests {
             Some(true),
             "Settings shows the switch on"
         );
+        flush(&bridge);
+        let commands = calls(&transport, "setMyCommands");
+        assert_eq!(commands.len(), 1, "the commands are set once linked");
+        assert_eq!(commands[0]["commands"], messages::commands());
+        assert!(
+            sent_messages(&transport)
+                .iter()
+                .any(|m| text(m).starts_with("<b>Connected to PC.</b>"))
+        );
         bridge.unlink();
         assert_eq!(*host.enabled.lock().unwrap(), Some(false));
         assert!(bridge.status().linked.is_none() && bridge.status().bot.is_none());
+    }
+
+    fn calls(transport: &FakeTransport, method: &str) -> Vec<Value> {
+        transport
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(m, _)| m == method)
+            .map(|(_, b)| b.clone())
+            .collect()
+    }
+
+    fn titles(message: &Value) -> Vec<Vec<String>> {
+        message["reply_markup"]["inline_keyboard"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|row| {
+                row.as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|b| b["text"].as_str().unwrap().to_owned())
+                    .collect()
+            })
+            .collect()
+    }
+
+    fn text(message: &Value) -> &str {
+        message["text"].as_str().unwrap_or("")
+    }
+
+    /// Time passes.
+    fn later(host: &FakeHost, seconds: f64) {
+        *host.later.lock().unwrap() += seconds;
+    }
+
+    /// Waits for what the bridge does on a thread of its own.
+    fn eventually(what: &str, done: impl Fn() -> bool) {
+        for _ in 0..300 {
+            if done() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        panic!("never happened: {what}");
+    }
+
+    /// The linked person types a message, maybe as a reply.
+    fn type_text(bridge: &Bridge, text: &str, reply_to: Option<i64>) {
+        let mut message = json!({"message_id": 9, "date": 1000,
+            "chat": {"id": 555, "type": "private"}, "from": {"id": 555}, "text": text});
+        if let Some(id) = reply_to {
+            message["reply_to_message"] = json!({"message_id": id});
+        }
+        bridge.handle(&json!({"update_id": 3, "message": message}));
+    }
+
+    /// Taps a button of this message.
+    fn press_on(bridge: &Bridge, message: &Value, title: &str) {
+        let data = message["reply_markup"]["inline_keyboard"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .flat_map(|row| row.as_array().cloned().unwrap_or_default())
+            .find(|b| b["text"] == title)
+            .unwrap_or_else(|| panic!("no button {title} in {message}"))["callback_data"]
+            .clone();
+        bridge.handle(
+            &json!({"update_id": 1, "callback_query": {"id": "q", "from": {"id": 555},
+            "message": {"message_id": 101, "chat": {"id": 555, "type": "private"}}, "data": data}}),
+        );
+    }
+
+    /// Taps the newest button with this title, on a message sent or edited.
+    fn press(bridge: &Bridge, transport: &FakeTransport, title: &str) {
+        let message = transport
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .rev()
+            .filter(|(m, _)| m == "sendMessage" || m == "editMessageText")
+            .map(|(_, b)| b.clone())
+            .find(|b| titles(b).iter().flatten().any(|t| t == title))
+            .unwrap_or_else(|| panic!("no button {title}"));
+        press_on(bridge, &message, title);
+    }
+
+    fn tap_answered(transport: &FakeTransport, words: &str) -> bool {
+        calls(transport, "answerCallbackQuery")
+            .iter()
+            .any(|b| b["text"] == words)
+    }
+
+    /// A session at work that takes replies and can be stopped.
+    fn working(id: &str, project: &str) -> Session {
+        let mut s = crate::sessions::sample::waiting(1, "/w", 0.0);
+        s.id = id.into();
+        s.project = project.into();
+        s.name = project.into();
+        s.via = None;
+        s.phase = crate::sessions::models::SessionPhase::Generating;
+        s.phase_since = 990.0;
+        s.turn_started = Some(990.0);
+        s.permission = None;
+        s.accepts_replies = true;
+        s.can_stop = true;
+        s
+    }
+
+    fn card_of(bridge: &Bridge, session: &str) -> i64 {
+        bridge.state.lock().unwrap().cards[session].message.unwrap()
+    }
+
+    #[test]
+    fn a_card_starts_silently_when_away_and_follows_the_session() {
+        let (bridge, transport, host) = bridge_with(400.0, true);
+        let mut s = working("s1", "web");
+        bridge.publish(&[s.clone()]);
+        bridge.sync();
+        flush(&bridge);
+        let sent = sent_messages(&transport);
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0]["disable_notification"], json!(true), "silent");
+        assert_eq!(
+            text(&sent[0]),
+            "<b>Claude Code</b> · web\n\n<b>Working</b> · since 00:16\n\n<i>Live · updated 00:16</i>"
+        );
+        assert_eq!(titles(&sent[0]), [["Write to this session", "Stop"]]);
+        let card = card_of(&bridge, "s1");
+        // Nothing changed: nothing is edited.
+        later(&host, 1.0);
+        bridge.sync();
+        flush(&bridge);
+        assert!(calls(&transport, "editMessageText").is_empty());
+        // A change within four seconds of the last edit waits for the look then.
+        s.last_text = Some("Reading the tests".into());
+        bridge.publish(&[s.clone()]);
+        bridge.sync();
+        flush(&bridge);
+        assert!(calls(&transport, "editMessageText").is_empty());
+        assert_eq!(bridge.state.lock().unwrap().resync_at, Some(1004.0));
+        s.phase = crate::sessions::models::SessionPhase::RunningTool;
+        s.current_tool = Some(crate::sessions::models::ToolUse::new(
+            "t",
+            "Bash",
+            Some("bun test".into()),
+            1001.0,
+        ));
+        bridge.publish(&[s.clone()]);
+        later(&host, 1.0);
+        bridge.sync();
+        flush(&bridge);
+        assert!(calls(&transport, "editMessageText").is_empty());
+        later(&host, 3.0);
+        bridge.sync();
+        flush(&bridge);
+        let edits = calls(&transport, "editMessageText");
+        assert_eq!(edits.len(), 1, "both changes in one edit");
+        assert_eq!(edits[0]["message_id"], json!(card));
+        assert_eq!(
+            text(&edits[0]),
+            "<b>Claude Code</b> · web\n\n<b>Running</b> · since 00:16\nBash: bun test\n\n<blockquote>Reading the tests</blockquote>\n\n<i>Live · updated 00:16</i>"
+        );
+        assert_eq!(titles(&edits[0]), [["Write to this session", "Stop"]]);
+        // Its Stop stops the session's turn.
+        press(&bridge, &transport, "Stop");
+        eventually("stopped", || {
+            host.stopped.lock().unwrap().as_slice() == ["s1"]
+                && sent_messages(&transport)
+                    .iter()
+                    .any(|m| text(m) == "Stopped web’s turn.")
+        });
+        // A session muted since keeps its card as it was.
+        s.quiet = Some(crate::sessions::quiet::Quiet {
+            mode: crate::sessions::quiet::Mode::Mute,
+            by_folder: false,
+        });
+        s.last_text = Some("Muted now".into());
+        bridge.publish(&[s.clone()]);
+        later(&host, 10.0);
+        bridge.sync();
+        flush(&bridge);
+        assert_eq!(calls(&transport, "editMessageText").len(), 1);
+    }
+
+    #[test]
+    fn a_card_pauses_while_the_person_is_back() {
+        let (bridge, transport, host) = bridge_with(400.0, true);
+        let mut s = working("s1", "web");
+        bridge.publish(&[s.clone()]);
+        bridge.sync();
+        flush(&bridge);
+        // Back at the computer: the card says so at once, without Stop.
+        *host.idle.lock().unwrap() = 10.0;
+        later(&host, 1.0);
+        bridge.sync();
+        flush(&bridge);
+        let edits = calls(&transport, "editMessageText");
+        assert_eq!(edits.len(), 1);
+        assert!(
+            text(&edits[0]).ends_with("<i>Paused while you’re at the computer · 00:16</i>"),
+            "{}",
+            text(&edits[0])
+        );
+        assert_eq!(titles(&edits[0]), [["Write to this session"]]);
+        // It stays as it was while the person is here.
+        s.last_text = Some("More words".into());
+        bridge.publish(&[s.clone()]);
+        later(&host, 5.0);
+        bridge.sync();
+        flush(&bridge);
+        assert_eq!(calls(&transport, "editMessageText").len(), 1);
+        // Away again, it goes on.
+        *host.idle.lock().unwrap() = 400.0;
+        later(&host, 5.0);
+        bridge.sync();
+        flush(&bridge);
+        let edits = calls(&transport, "editMessageText");
+        assert_eq!(edits.len(), 2);
+        assert!(text(&edits[1]).contains("<blockquote>More words</blockquote>"));
+        assert!(text(&edits[1]).contains("<i>Live · updated"));
+        assert_eq!(sent_messages(&transport).len(), 1, "the same card");
+    }
+
+    #[test]
+    fn a_card_gives_way_to_the_message_about_its_turns_end() {
+        let (bridge, transport, host) = bridge_with(400.0, true);
+        let mut s = working("s1", "web");
+        bridge.publish(&[s.clone()]);
+        bridge.sync();
+        flush(&bridge);
+        let card = card_of(&bridge, "s1");
+        later(&host, 2.0);
+        s.phase = crate::sessions::models::SessionPhase::Finished;
+        s.turn_completed = true;
+        s.turn_ended_at = Some(1001.0);
+        s.last_text = Some("All done.".into());
+        bridge.publish(&[s.clone()]);
+        bridge.sync();
+        flush(&bridge);
+        let deleted = calls(&transport, "deleteMessage");
+        assert_eq!(deleted.len(), 1);
+        assert_eq!(deleted[0]["message_id"], json!(card));
+        let sent = sent_messages(&transport);
+        assert_eq!(sent.len(), 2);
+        assert!(text(&sent[1]).contains("Finished."));
+        assert!(calls(&transport, "editMessageText").is_empty());
+        let methods: Vec<String> = transport
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(m, _)| m.clone())
+            .collect();
+        let gone = methods.iter().position(|m| m == "deleteMessage").unwrap();
+        let end = methods.iter().rposition(|m| m == "sendMessage").unwrap();
+        assert!(gone < end, "the card goes first: {methods:?}");
+        // A next turn starts a new card.
+        s.phase = crate::sessions::models::SessionPhase::Generating;
+        s.turn_started = Some(1010.0);
+        s.turn_completed = false;
+        later(&host, 10.0);
+        bridge.publish(&[s.clone()]);
+        bridge.sync();
+        flush(&bridge);
+        assert_eq!(sent_messages(&transport).len(), 3);
+        assert_ne!(card_of(&bridge, "s1"), card);
+    }
+
+    #[test]
+    fn a_card_ends_with_its_turn_when_no_message_says_so() {
+        let (bridge, transport, host) = bridge_with(400.0, true);
+        bridge.state.lock().unwrap().settings.events = messages::Event::requests();
+        let mut s = working("s1", "web");
+        bridge.publish(&[s.clone()]);
+        bridge.sync();
+        flush(&bridge);
+        later(&host, 1.0);
+        s.phase = crate::sessions::models::SessionPhase::Finished;
+        s.turn_completed = true;
+        s.turn_ended_at = Some(1001.0);
+        bridge.publish(&[s.clone()]);
+        bridge.sync();
+        flush(&bridge);
+        let edits = calls(&transport, "editMessageText");
+        assert_eq!(edits.len(), 1, "the last edit goes at once");
+        assert!(text(&edits[0]).ends_with("<i>Turn ended · 00:16</i>"));
+        assert_eq!(titles(&edits[0]), [["Write to this session"]]);
+        // The session goes away: a card that ended stays as it was.
+        bridge.publish(&[]);
+        later(&host, 5.0);
+        bridge.sync();
+        flush(&bridge);
+        assert_eq!(calls(&transport, "editMessageText").len(), 1);
+        assert!(bridge.state.lock().unwrap().cards.is_empty());
+    }
+
+    #[test]
+    fn a_card_says_when_its_session_is_gone() {
+        let (bridge, transport, host) = bridge_with(400.0, true);
+        bridge.publish(&[working("s1", "web")]);
+        bridge.sync();
+        flush(&bridge);
+        bridge.publish(&[]);
+        later(&host, 1.0);
+        bridge.sync();
+        flush(&bridge);
+        let edits = calls(&transport, "editMessageText");
+        assert_eq!(edits.len(), 1);
+        assert_eq!(
+            text(&edits[0]),
+            "<b>Claude Code</b> · web\n\n<b>Working</b> · since 00:16\n\n<i>Session closed · 00:16</i>"
+        );
+        assert!(titles(&edits[0]).is_empty());
+    }
+
+    #[test]
+    fn write_sends_the_next_messages_to_that_session() {
+        let (bridge, transport, host) = bridge_with(400.0, true);
+        bridge.publish(&[working("s1", "web"), working("s2", "api")]);
+        bridge.sync();
+        flush(&bridge);
+        let api = sent_messages(&transport)
+            .into_iter()
+            .find(|m| text(m).contains("· api"))
+            .unwrap();
+        press_on(&bridge, &api, "Write to this session");
+        flush(&bridge);
+        let asked = sent_messages(&transport).last().cloned().unwrap();
+        assert_eq!(
+            text(&asked),
+            "Writing to <b>api</b>. Send your message; the next ones go there too until you pick another session."
+        );
+        assert_eq!(asked["reply_markup"]["force_reply"], json!(true));
+        type_text(&bridge, "run the tests", None);
+        eventually("reaches api", || {
+            host.replied.lock().unwrap().as_slice()
+                == [("s2".to_owned(), "run the tests".to_owned())]
+        });
+        type_text(&bridge, "and lint", None);
+        eventually("so does the next", || {
+            host.replied.lock().unwrap().as_slice()
+                == [
+                    ("s2".to_owned(), "run the tests".to_owned()),
+                    ("s2".to_owned(), "and lint".to_owned()),
+                ]
+        });
+        eventually("told so", || {
+            sent_messages(&transport)
+                .iter()
+                .filter(|m| text(m) == "Sent to api.")
+                .count()
+                == 2
+        });
+    }
+
+    #[test]
+    fn a_message_two_sessions_could_take_asks_which() {
+        let (bridge, transport, host) = bridge(10.0);
+        bridge.publish(&[working("s1", "web"), working("s2", "api")]);
+        type_text(&bridge, "hello", None);
+        flush(&bridge);
+        let asked = sent_messages(&transport).last().cloned().unwrap();
+        assert_eq!(text(&asked), "Which session is this for?");
+        assert_eq!(
+            titles(&asked),
+            [["Claude Code · web"], ["Claude Code · api"]]
+        );
+        assert!(host.replied.lock().unwrap().is_empty(), "the text waits");
+        press(&bridge, &transport, "Claude Code · api");
+        eventually("delivered", || {
+            host.replied.lock().unwrap().as_slice() == [("s2".to_owned(), "hello".to_owned())]
+        });
+        // The next message goes there too.
+        type_text(&bridge, "more", None);
+        eventually("followed", || host.replied.lock().unwrap().len() == 2);
+        assert_eq!(host.replied.lock().unwrap()[1].0, "s2");
+        // The text went once.
+        press(&bridge, &transport, "Claude Code · web");
+        eventually("settled", || tap_answered(&transport, messages::SETTLED));
+        assert_eq!(host.replied.lock().unwrap().len(), 2);
+        eventually("told so", || {
+            sent_messages(&transport)
+                .iter()
+                .filter(|m| text(m) == "Sent to api.")
+                .count()
+                == 2
+        });
+        // With none to take it, it says so.
+        bridge.publish(&[]);
+        type_text(&bridge, "anyone?", None);
+        flush(&bridge);
+        assert_eq!(
+            text(sent_messages(&transport).last().unwrap()),
+            messages::NO_SESSION
+        );
+    }
+
+    #[test]
+    fn sessions_lists_what_runs() {
+        let (bridge, transport, host) = bridge(10.0);
+        let mut api = working("s2", "api");
+        api.phase = crate::sessions::models::SessionPhase::Idle;
+        api.can_stop = false;
+        let mut hidden = working("s3", "secret");
+        hidden.quiet = Some(crate::sessions::quiet::Quiet {
+            mode: crate::sessions::quiet::Mode::Hide,
+            by_folder: true,
+        });
+        bridge.publish(&[working("s1", "web"), api, hidden]);
+        type_text(&bridge, "/sessions", None);
+        flush(&bridge);
+        let list = sent_messages(&transport).last().cloned().unwrap();
+        assert_eq!(
+            text(&list),
+            "<b>Sessions on PC</b>\n1. <b>Claude Code</b> · web — Working\n2. <b>Claude Code</b> · api — Idle"
+        );
+        assert_eq!(
+            titles(&list),
+            [vec!["1. Write", "1. Stop"], vec!["2. Write"]]
+        );
+        press(&bridge, &transport, "1. Stop");
+        eventually("stopped", || {
+            host.stopped.lock().unwrap().as_slice() == ["s1"]
+                && sent_messages(&transport)
+                    .iter()
+                    .any(|m| text(m) == "Stopped web’s turn.")
+        });
+        // /help, and anything it doesn't know, says what the bot does.
+        type_text(&bridge, "/help", None);
+        type_text(&bridge, "/what@openbar_test_bot", None);
+        flush(&bridge);
+        let sent = sent_messages(&transport);
+        assert_eq!(text(&sent[sent.len() - 2]), messages::HELP);
+        assert_eq!(text(&sent[sent.len() - 1]), messages::HELP);
+    }
+
+    #[test]
+    fn new_starts_a_session_from_the_phone() {
+        let (bridge, transport, host) = bridge(10.0);
+        *host.folders.lock().unwrap() = vec![
+            RecentFolder {
+                path: "C:\\p\\web".into(),
+                name: "web".into(),
+                config_home: Some("C:\\h\\.claude".into()),
+                used: Some(5.0),
+            },
+            RecentFolder {
+                path: "C:\\p\\api".into(),
+                name: "api".into(),
+                config_home: None,
+                used: Some(9.0),
+            },
+        ];
+        *host.agents.lock().unwrap() = vec![Provider::Claude, Provider::Codex, Provider::Gemini];
+        type_text(&bridge, "/new", None);
+        flush(&bridge);
+        let asked = sent_messages(&transport).last().cloned().unwrap();
+        assert_eq!(text(&asked), messages::NEW_WHERE);
+        assert_eq!(titles(&asked), [["api"], ["web"]], "the latest first");
+        press(&bridge, &transport, "web");
+        flush(&bridge);
+        let asked = sent_messages(&transport).last().cloned().unwrap();
+        assert_eq!(text(&asked), "Which agent, in <b>web</b>?");
+        assert_eq!(
+            titles(&asked),
+            [vec!["Claude Code", "Codex"], vec!["Gemini CLI"]]
+        );
+        press(&bridge, &transport, "Codex");
+        flush(&bridge);
+        let asked = sent_messages(&transport).last().cloned().unwrap();
+        assert_eq!(
+            text(&asked),
+            "Send the prompt for <b>Codex</b> in <b>web</b>."
+        );
+        assert_eq!(asked["reply_markup"]["force_reply"], json!(true));
+        let prompt = bridge
+            .state
+            .lock()
+            .unwrap()
+            .starting
+            .as_ref()
+            .and_then(|s| s.prompt)
+            .unwrap();
+        type_text(&bridge, "add a readme", Some(prompt));
+        eventually("started", || {
+            host.started.lock().unwrap().as_slice()
+                == [(
+                    "C:\\p\\web".to_owned(),
+                    Provider::Codex,
+                    "add a readme".to_owned(),
+                )]
+        });
+        eventually("told so", || {
+            sent_messages(&transport).iter().any(|m| {
+                text(m)
+                    == "Started <b>Codex</b> in <b>web</b>. Its card shows up here once it’s running."
+            })
+        });
+        assert!(bridge.state.lock().unwrap().starting.is_none());
+        // With no folder to offer, it says so.
+        host.folders.lock().unwrap().clear();
+        type_text(&bridge, "/new", None);
+        flush(&bridge);
+        assert_eq!(
+            text(sent_messages(&transport).last().unwrap()),
+            messages::NEW_NO_FOLDERS
+        );
+    }
+
+    #[test]
+    fn the_test_messages_buttons_answer_nothing() {
+        let (bridge, transport, host) = bridge(10.0);
+        bridge.send_test();
+        flush(&bridge);
+        let test = sent_messages(&transport).last().cloned().unwrap();
+        assert_eq!(text(&test), messages::TEST);
+        assert_eq!(titles(&test), [["Deny", "Allow"]]);
+        press(&bridge, &transport, "Allow");
+        eventually("allow", || tap_answered(&transport, "Test: Allow works."));
+        press(&bridge, &transport, "Deny");
+        eventually("deny", || tap_answered(&transport, "Test: Deny works."));
+        assert!(host.decided.lock().unwrap().is_empty());
     }
 
     #[test]

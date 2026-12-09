@@ -2556,6 +2556,37 @@ impl Service {
         self.reply(session, &text, &[])
     }
 
+    /// Stops a session's turn from the phone, as the island's Stop does.
+    pub(crate) fn phone_stop(&self, session: &str) -> Option<&'static str> {
+        self.stop(session)
+    }
+
+    /// The agents New session lists, in its order: Claude Code, Codex, then
+    /// those found on this PC that the person didn't switch off.
+    pub(crate) fn phone_agents(&self) -> Vec<models::Provider> {
+        let hidden = self
+            .app
+            .try_state::<crate::prefs::Prefs>()
+            .map(|prefs| crate::prefs::hidden_agents(&prefs.get()))
+            .unwrap_or_default();
+        let inner = self.inner.lock().unwrap();
+        let mut agents = Vec::new();
+        if inner.can_start {
+            agents.push(models::Provider::Claude);
+        }
+        if inner.can_start_codex {
+            agents.push(models::Provider::Codex);
+        }
+        agents.extend(
+            inner
+                .startable_agents
+                .iter()
+                .filter_map(|key| models::Provider::from_key(key))
+                .filter(|agent| !hidden.contains(agent)),
+        );
+        agents
+    }
+
     fn answer_inspected(
         &self,
         session: &str,
