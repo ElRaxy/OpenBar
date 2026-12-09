@@ -379,6 +379,9 @@ enum SettingsDirectory {
                                                  "Claude Code", "hooks", "permission", "Antigravity", "Terminal",
                                                  "VS Code", "Cursor", "Windsurf", "iTerm2", "Ghostty", "tmux", "zellij", "Herdr", "cmux", "Warp", "WezTerm", "kitty",
                                                  "Clawd", "outfit", "costume",
+                                                 // Notifications away from the computer (#214).
+                                                 PhoneApprovalStrings.title, "Telegram", "BotFather", "phone",
+                                                 "Bark", "Slack", "Discord", "webhook",
                                                  FeatureStrings.notchLockScreen(language).title,
                                                  FeatureStrings.notchLockScreen(language).sounds]
                                           // The fit card only appears with a camera housing to fit.
