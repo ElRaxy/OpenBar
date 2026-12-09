@@ -281,21 +281,9 @@ pub fn clip(text: &str, limit: usize) -> (String, usize) {
     )
 }
 
+/// The agent's name as the island says it.
 pub fn agent_name(provider: Provider) -> &'static str {
-    match provider {
-        Provider::Claude => "Claude Code",
-        Provider::Codex => "Codex",
-        Provider::Gemini => "Gemini CLI",
-        Provider::Copilot => "Copilot CLI",
-        Provider::Opencode => "OpenCode",
-        Provider::Cursor => "Cursor",
-        Provider::Pi => "Pi",
-        Provider::Vibe => "Mistral Vibe",
-        Provider::Devin => "Devin CLI",
-        Provider::Antigravity => "Google Antigravity",
-        Provider::Grok => "Grok CLI",
-        Provider::Custom => "Other tool",
-    }
+    crate::hooks::page::display_name(provider)
 }
 
 pub fn header(session: &Session, name: &str) -> String {
