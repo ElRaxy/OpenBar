@@ -46,7 +46,7 @@ struct NotchRSSView: View {
         HStack(spacing: 14) {
             Image(systemName: symbol).font(.system(size: 24, weight: .light)).foregroundStyle(.white.opacity(0.6))
                 .frame(width: 56, height: 56)
-                .notchSurface(0.05, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .notchSurface(0.05, in: RoundedRectangle(cornerRadius: 18, style: .continuous), drop: false)
             VStack(alignment: .leading, spacing: 6) {
                 Text(title).font(.headline)
                 if let detail {

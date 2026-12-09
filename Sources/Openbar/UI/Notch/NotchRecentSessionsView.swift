@@ -841,6 +841,8 @@ private struct NotchRecentHero: View {
             }
         }
         .padding(12)
+        // The rim lies over the hero's fill and tint, under its content.
+        .notchGlassEdge(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .background {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(.white.opacity(0.075))
@@ -853,7 +855,6 @@ private struct NotchRecentHero: View {
                     RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(0.06), lineWidth: 1)
                 }
         }
-        .notchGlassEdge(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .contextMenu {
             ForEach(trayActions(row, text: text)) { item in Button(item.title) { model.act(row, item.action) } }
         }

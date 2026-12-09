@@ -311,7 +311,7 @@ struct NotchSideSessions: View {
                     .font(.system(size: 11, weight: .semibold)).monospacedDigit()
                     .foregroundStyle(.white.opacity(0.72))
                     .padding(.horizontal, 5).padding(.vertical, 3)
-                    .background(Capsule().fill(.white.opacity(0.1)))
+                    .notchSurface(0.1, in: Capsule(), compact: true)
                     .frame(height: NotchSideContent.moreLength)
                     .transition(.scale(scale: 0.6).combined(with: .opacity))
             }

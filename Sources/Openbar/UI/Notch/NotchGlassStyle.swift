@@ -28,16 +28,20 @@ struct NotchIslandLook: DynamicProperty {
     var style: NotchIslandStyle { override ?? NotchIslandStyle(stored: stored) }
     var isGlass: Bool { style == .glass }
 
-    /// Cards and wells take the Glass rim unless macOS 26's Liquid Glass
-    /// already draws the island: its own lenses keep precedence there, as
-    /// they do in NotchControlSurface, rather than stacking two kinds of glass.
-    var drawsGlassSurfaces: Bool {
-        guard isGlass, !glassSurface else { return false }
+    /// macOS 26's Liquid Glass draws the island: its own lenses keep
+    /// precedence there, as they do in NotchControlSurface.
+    var liquidGlassIsland: Bool {
+        if glassSurface { return true }
 #if compiler(>=6.2)
-        if #available(macOS 26, *), liquidGlass, !reduceTransparency { return false }
+        if #available(macOS 26, *), liquidGlass, !reduceTransparency { return true }
 #endif
-        return true
+        return false
     }
+
+    /// Cards, wells and section tiles take the Glass rim and shadow unless
+    /// Liquid Glass already draws the island, so the island never stacks two
+    /// kinds of glass, nor mixes lit tiles with plain cards.
+    var drawsGlassSurfaces: Bool { isGlass && !liquidGlassIsland }
 }
 
 /// The Glass recipe shared with Windows and Linux
@@ -46,7 +50,8 @@ enum NotchGlass {
     /// #f8f5f5, the rim's light and the colour of a Glass tile's icon.
     static let light = Color(.sRGB, red: 0.973, green: 0.961, blue: 0.961, opacity: 1)
     static let shadowOpacity = 0.33
-    static let highlightStroke = 0.28
+    /// The keyboard's tile: 50 % white keeps a 3:1 contrast against the pane.
+    static let highlightStroke = 0.5
     static let focusStroke = 0.63
     /// The visible tile sits this far inside its cell, so neighbours read apart.
     static let tileInset = EdgeInsets(top: 2, leading: 4, bottom: 2, trailing: 4)
@@ -59,8 +64,10 @@ enum NotchGlass {
     static let pressScale: CGFloat = 0.959
 }
 
-/// A rounded rectangle whose corner follows its own size, as CSS's
-/// `border-radius: 36%` does, or a fixed radius.
+/// A rounded rectangle whose corner is a share of its shorter side, or a
+/// fixed radius. CSS's `border-radius: 36%` is per axis and would make an
+/// ellipse of a wide tile; Windows and Linux round by 36 % of the shorter
+/// side too, so both draw the same squircle.
 struct NotchTileShape: InsettableShape {
     var roundness: CGFloat? = NotchGlass.tileRoundness
     var radius: CGFloat = NotchGlass.labeledTileRadius
@@ -162,13 +169,16 @@ struct NotchSurfaceFill<S: InsettableShape, Fill: ShapeStyle>: ViewModifier {
     let shape: S
     var visible = true
     var compact = false
+    /// Cards drop a shadow; small shapes and wells wear only the rim, as on
+    /// Windows and Linux (--n-glass-inner).
+    var drop = true
     private let look = NotchIslandLook()
 
     func body(content: Content) -> some View {
         content.background {
             if look.drawsGlassSurfaces && visible {
                 ZStack {
-                    NotchGlassShadow(shape: shape)
+                    if drop && !compact { NotchGlassShadow(shape: shape) }
                     shape.fill(fill)
                     NotchGlassRim(shape: shape, compact: compact)
                 }
@@ -180,16 +190,19 @@ struct NotchSurfaceFill<S: InsettableShape, Fill: ShapeStyle>: ViewModifier {
 }
 
 extension View {
-    /// A white fill at `opacity` in `shape`; in Glass also its rim and shadow.
+    /// A white fill at `opacity` in `shape`; in Glass also its rim, and a
+    /// card's shadow unless `drop` is off (a well) or the shape is `compact`.
     /// A fill of zero, a control at rest with no plate, stays bare.
-    func notchSurface<S: InsettableShape>(_ opacity: Double, in shape: S, compact: Bool = false) -> some View {
+    func notchSurface<S: InsettableShape>(_ opacity: Double, in shape: S, compact: Bool = false,
+                                          drop: Bool = true) -> some View {
         modifier(NotchSurfaceFill(fill: Color.white.opacity(opacity), shape: shape,
-                                  visible: opacity > 0, compact: compact))
+                                  visible: opacity > 0, compact: compact, drop: drop))
     }
 
     /// Any fill, such as a state colour, in `shape`; in Glass also its rim and shadow.
-    func notchSurface<S: InsettableShape, Fill: ShapeStyle>(_ fill: Fill, in shape: S, compact: Bool = false) -> some View {
-        modifier(NotchSurfaceFill(fill: fill, shape: shape, compact: compact))
+    func notchSurface<S: InsettableShape, Fill: ShapeStyle>(_ fill: Fill, in shape: S, compact: Bool = false,
+                                                            drop: Bool = true) -> some View {
+        modifier(NotchSurfaceFill(fill: fill, shape: shape, compact: compact, drop: drop))
     }
 
     /// Only the Glass rim and shadow, for a surface that paints its own fill.
@@ -210,7 +223,7 @@ struct NotchGlassEdge<S: InsettableShape>: ViewModifier {
             // Under the content, over whatever fill the surface lays beneath.
             content.background {
                 ZStack {
-                    NotchGlassShadow(shape: shape)
+                    if !compact { NotchGlassShadow(shape: shape) }
                     NotchGlassRim(shape: shape, compact: compact)
                 }
             }

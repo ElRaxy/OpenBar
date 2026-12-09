@@ -335,7 +335,7 @@ struct NotchTimerView: View {
                 .font(.system(size: 23, weight: .semibold))
                 .foregroundStyle(.orange)
                 .frame(width: 52, height: 52)
-                .notchSurface(Color.orange.opacity(0.28), in: Circle())
+                .notchSurface(Color.orange.opacity(0.28), in: Circle(), drop: false)
                 .contentShape(Circle())
         }
         .buttonStyle(NotchButtonStyle(cornerRadius: 26))

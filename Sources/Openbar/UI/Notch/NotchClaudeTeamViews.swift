@@ -199,7 +199,8 @@ private struct NotchTeammateRow: View {
             // The elbow from the rail to the teammate's Clawd.
             Rectangle().fill(.white.opacity(0.14)).frame(width: 9, height: 1).offset(x: -0.5)
         }
-        .background(background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        // A row this low wears only the rim; its state tint stays the fill.
+        .notchSurface(background, in: RoundedRectangle(cornerRadius: 10, style: .continuous), compact: true)
         .overlay {
             if waiting {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -346,7 +347,7 @@ private struct NotchTeamMember: View {
             }
         }
         .padding(.horizontal, 9).padding(.vertical, 6)
-        .background(background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .notchSurface(background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay {
             if mate.state == .waiting {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)

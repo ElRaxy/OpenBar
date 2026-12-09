@@ -21,7 +21,7 @@ struct NotchCameraView: View {
                     Image(systemName: "web.camera").font(.system(size: 30, weight: .light))
                         .foregroundStyle(.secondary).accessibilityHidden(true)
                         .frame(width: 56, height: 56)
-                        .notchSurface(0.05, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .notchSurface(0.05, in: RoundedRectangle(cornerRadius: 18, style: .continuous), drop: false)
                     VStack(alignment: .leading, spacing: 8) {
                         Text(text.cameraHint).font(.callout).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)

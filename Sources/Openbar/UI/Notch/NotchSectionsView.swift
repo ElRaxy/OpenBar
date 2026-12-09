@@ -106,7 +106,8 @@ struct NotchSectionsView: View {
         return Button { service.select(module) } label: {
             NotchSectionTileFace(module: module, title: title, shortcut: shortcut,
                                  style: look.style, showsLabels: showsLabels,
-                                 highlighted: service.highlightedSection == module, current: current)
+                                 highlighted: service.highlightedSection == module, current: current,
+                                 lit: !look.liquidGlassIsland)
                 .frame(maxWidth: .infinity)
                 .frame(height: NotchLayout.sectionTileHeight)
         }

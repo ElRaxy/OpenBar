@@ -19,6 +19,10 @@ struct NotchSectionTileFace: View {
     let showsLabels: Bool
     var highlighted = false
     var current = false
+    /// Whether the pane wears the lit rim and shadow. Off while macOS 26's
+    /// Liquid Glass draws the island: the tile keeps the Glass shape and
+    /// icons, on the same quiet plate as every card there.
+    var lit = true
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
@@ -79,13 +83,19 @@ struct NotchSectionTileFace: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
             ZStack {
-                NotchGlassShadow(shape: shape)
-                shape.fill(.white.opacity(NotchCardTone.fill))
+                if lit {
+                    NotchGlassShadow(shape: shape)
+                    shape.fill(.white.opacity(NotchCardTone.fill))
+                } else {
+                    // NotchControlSurface's plate on a Liquid Glass island.
+                    shape.fill(.white.opacity(0.045))
+                    shape.strokeBorder(.white.opacity(0.065), lineWidth: 0.5)
+                }
                 if highlighted {
                     shape.strokeBorder(.white.opacity(contrast == .increased ? NotchGlass.focusStroke : NotchGlass.highlightStroke),
                                        lineWidth: contrast == .increased ? 1.5 : 1)
                 }
-                NotchGlassRim(shape: shape)
+                if lit { NotchGlassRim(shape: shape) }
             }
         }
         // Inside the corner's curve, not on it.

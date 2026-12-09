@@ -64,6 +64,8 @@ struct NotchSectionStylePreview: View {
     let showsLabels: Bool
     let modules: [NotchModule]
     @ObservedObject private var l10n = L10n.shared
+    /// The previews light their tiles as the island would.
+    private let look = NotchIslandLook()
 
     private static let columns = 5
     private static let rows = 3
@@ -138,7 +140,8 @@ struct NotchSectionStylePreview: View {
     private func tile(_ module: NotchModule, highlighted: Bool) -> some View {
         NotchSectionTileFace(module: module, title: module.title(l10n.language),
                              shortcut: "⌥⌘" + module.shortcutKey.uppercased(),
-                             style: style, showsLabels: showsLabels, highlighted: highlighted)
+                             style: style, showsLabels: showsLabels, highlighted: highlighted,
+                             lit: !look.liquidGlassIsland)
             .frame(maxWidth: .infinity)
             .frame(height: NotchLayout.sectionTileHeight)
     }

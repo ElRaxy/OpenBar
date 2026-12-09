@@ -951,6 +951,8 @@ struct NotchActivityPicker: View {
                     .frame(maxWidth: .infinity)
                     .frame(height: NotchActivityPickerLayout.rowHeight)
                     .foregroundStyle(chosen ? Color.black : Color.white)
+                    // Over the plate below, under the label.
+                    .notchGlassEdge(in: RoundedRectangle(cornerRadius: 8))
                     .background {
                         ZStack {
                             RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.12))

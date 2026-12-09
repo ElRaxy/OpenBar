@@ -212,7 +212,7 @@ struct NotchEmptyView<Actions: View>: View {
             .font(.system(size: 26, weight: .light))
             .foregroundStyle(.white.opacity(0.65))
             .frame(width: 56, height: 56)
-            .notchSurface(0.05, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .notchSurface(0.05, in: RoundedRectangle(cornerRadius: 18, style: .continuous), drop: false)
             .accessibilityHidden(true)
     }
 
