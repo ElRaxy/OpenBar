@@ -94,7 +94,7 @@ struct AwayNotice: Equatable {
         case settled
         /// A turn ended: finished, an error or a plan's limit.
         case ended
-        /// Send test from Settings.
+        /// Send a test message, from Settings.
         case test
     }
 
@@ -190,6 +190,16 @@ enum AwayNotices {
 
 /// The body each channel is sent.
 enum AwayPayloads {
+    /// Where a post is edited: the webhook's messages, keeping its thread_id,
+    /// since Discord finds a post in a thread or forum only with it.
+    static func discordMessage(_ webhook: URL, _ message: String) -> URL {
+        guard var parts = URLComponents(url: webhook, resolvingAgainstBaseURL: false) else { return webhook }
+        let thread = (parts.queryItems ?? []).filter { $0.name == "thread_id" }
+        parts.path += "/messages/" + message
+        parts.queryItems = thread.isEmpty ? nil : thread
+        return parts.url ?? webhook
+    }
+
     /// Discord's markdown, at most 2,000 characters, never pinging anyone.
     static func discord(_ notice: AwayNotice) -> [String: Any] {
         var lines = ["**\(discordEscape(notice.title))**", discordEscape(notice.summary)]

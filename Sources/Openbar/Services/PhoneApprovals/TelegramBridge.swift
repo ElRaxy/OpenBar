@@ -63,6 +63,8 @@ final class TelegramBridge: ObservableObject {
     private var offset: Int64 = 0
     private let run = PhoneCallback.newRun()
     private var startedAt = Date()
+    /// "Link a phone" was pressed before the keychain gave the token back.
+    private var linkWhenReady = false
     private var subscriptions: Set<AnyCancellable> = []
     private var timer: Timer?
     private var resync: DispatchWorkItem?
@@ -130,7 +132,8 @@ final class TelegramBridge: ObservableObject {
         settings = PhoneSettings.load()
         link = PhoneLink.load()
         bot = UserDefaults.standard.string(forKey: DefaultsKey.notchSessionsPhoneBot)
-        if token == nil, link != nil || settings.enabled { loadToken() }
+        // A bot kept from before counts too: its token was accepted, and "Link a phone" needs it.
+        if token == nil, link != nil || settings.enabled || bot != nil { loadToken() }
         ClaudeSessionService.shared.$sessions
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in MainActor.assumeIsolated { self?.sync() } }
@@ -178,11 +181,20 @@ final class TelegramBridge: ObservableObject {
     }
 
     private func tokenLoaded(_ token: String?) {
-        guard let token, self.token == nil else { return }
+        guard let token else {
+            // Asked for by "Link a phone" and not in the keychain: say so instead of doing nothing.
+            if linkWhenReady { linkWhenReady = false; problem = PhoneApprovalStrings.tokenUnreadable }
+            return
+        }
+        guard self.token == nil else { return }
         self.token = token
         api = TelegramAPI(token: token)
         Self.log.notice("phone approvals: the bot's token is ready")
         if link != nil { setCommands() }
+        if linkWhenReady {
+            linkWhenReady = false
+            startLinking()
+        }
         listen()
         sync()
     }
@@ -248,7 +260,13 @@ final class TelegramBridge: ObservableObject {
 
     /// A new one-time code; the bot links the chat that sends it.
     func startLinking() {
-        guard token != nil, link == nil else { return }
+        guard link == nil else { return }
+        // The token may still be on its way from the keychain.
+        guard token != nil else {
+            linkWhenReady = true
+            loadToken()
+            return
+        }
         linking = Linking(code: PhoneLinkCode.make(), expires: Date().addingTimeInterval(PhoneLinkCode.validFor))
         problem = nil
         listen()

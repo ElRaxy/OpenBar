@@ -197,17 +197,20 @@ struct PhoneApprovalsSettings: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 8) {
-                Button(PhoneApprovalStrings.sendTest) { bridge.sendTest() }.controlSize(.small)
+                Button(PhoneApprovalStrings.sendTest) { bridge.sendTest() }.controlSize(.small).disabled(!enabled)
+                // Unlinking works with Telegram switched off too: it is how the token leaves the keychain.
                 Button(PhoneApprovalStrings.unlink) { confirmingUnlink = true }.controlSize(.small)
             }
-            AwayEventToggles(events: eventSet)
-            Toggle(PhoneApprovalStrings.feed, isOn: $feed)
-            Toggle(PhoneApprovalStrings.hideCode, isOn: $hideCode)
-            Text(PhoneApprovalStrings.hideCodeHint).font(.caption).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            Group {
+                AwayEventToggles(events: eventSet)
+                Toggle(PhoneApprovalStrings.feed, isOn: $feed)
+                Toggle(PhoneApprovalStrings.hideCode, isOn: $hideCode)
+                Text(PhoneApprovalStrings.hideCodeHint).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .disabled(!enabled)
         }
         .toggleStyle(.checkbox)
-        .disabled(!enabled)
     }
 
     // MARK: Helpers

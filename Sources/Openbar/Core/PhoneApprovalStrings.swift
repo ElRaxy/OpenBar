@@ -95,6 +95,7 @@ enum PhoneApprovalStrings {
 
     static let invalidToken = "That isn’t a working bot token. Copy the whole token BotFather sent."
     static let keychainFailed = "Openbar couldn’t save the token in your keychain."
+    static let tokenUnreadable = "Openbar couldn’t read the bot’s token from your keychain. Press Forget bot, then paste the token again."
     static let offline = "Can’t reach Telegram right now. Openbar keeps trying."
     static let conflict = "Something else is reading this bot’s messages: a webhook, or Openbar on another computer. Use a separate bot for each computer."
     static let revoked = "Telegram no longer accepts this bot’s token. Unlink and set the bot up again."

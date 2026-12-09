@@ -293,7 +293,7 @@ final class AwayNotifier: ObservableObject {
                       let base = AwayChannelSecret.webURL(secret.url ?? "") else { continue }
                 var edited = notice
                 edited.detail = channel.hideCode ? nil : entry.notice.detail
-                Task { _ = await http.send(AwayPayloads.discord(edited), to: Self.discordMessage(base, message), method: "PATCH") }
+                Task { _ = await http.send(AwayPayloads.discord(edited), to: AwayPayloads.discordMessage(base, message), method: "PATCH") }
             }
         }
     }
@@ -310,11 +310,6 @@ final class AwayNotifier: ObservableObject {
         }
     }
 
-    private static func discordMessage(_ webhook: URL, _ message: String) -> URL {
-        var parts = URLComponents(url: webhook, resolvingAgainstBaseURL: false)
-        parts?.query = nil
-        return (parts?.url ?? webhook).appendingPathComponent("messages").appendingPathComponent(message)
-    }
 
     // MARK: Helpers
 

@@ -261,6 +261,11 @@ enum PhoneApprovalTests {
             for kind in AwayChannelKind.allCases {
                 suite.expect(checked.contains(kind.rawValue), "a case for \(kind.rawValue)")
             }
+            suite.expect(AwayPayloads.discordMessage(URL(string: "https://discord.com/api/webhooks/1/abc?thread_id=9&wait=false")!, "42").absoluteString
+                         == "https://discord.com/api/webhooks/1/abc/messages/42?thread_id=9"
+                         && AwayPayloads.discordMessage(URL(string: "https://discord.com/api/webhooks/1/abc")!, "42").absoluteString
+                         == "https://discord.com/api/webhooks/1/abc/messages/42",
+                         "a post is edited where it is, in its thread too")
             suite.expect(!AwayChannelSecret().complete(.discord), "Discord needs a webhook address")
             suite.expect(AwayChannelSecret(url: "ftp://x.y/z").complete(.discord) == false
                          && AwayChannelSecret(url: "https://").complete(.discord) == false

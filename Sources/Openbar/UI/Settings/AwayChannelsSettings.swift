@@ -5,7 +5,7 @@ import SwiftUI
 
 /// The channels besides Telegram (#214): Discord, which only tells. Each
 /// one added shows its switch, the events it hears of, Don't send code, Send
-/// test and Remove; adding one asks for what reaches it.
+/// a test message and Remove; adding one asks for what reaches it.
 struct AwayChannelsSettings: View {
     @ObservedObject private var notifier = AwayNotifier.shared
     @AppStorage(DefaultsKey.notchSessionsAwayChannels) private var stored = "[]"

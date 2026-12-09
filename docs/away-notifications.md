@@ -45,13 +45,15 @@ a command"). Allow and Deny still work.
    keychain, Windows Credential Manager or the Linux keyring (GNOME Keyring,
    KWallet). It never goes into a settings file.
 3. Openbar shows a QR code and a link, `t.me/<your bot>?start=<code>`. Scan
-   it or click it, then press **Start** in Telegram; there's no code to type.
-   The bot answers "Connected to <computer>".
+   it, or press **Open in Telegram**, then press **Start** in Telegram; there's
+   no code to type. Sending the bot the code works too (**Copy code** copies
+   it). The bot answers "Connected to <computer>".
 4. **Send a test message** puts a test request with Allow and Deny on the
    phone. Its buttons answer nothing; they only show that taps come back.
 
-The code works for ten minutes and stops after five wrong tries. Use one bot
-per computer: Telegram lets only one program read a bot's messages at a time.
+The code works for ten minutes and stops after five wrong tries; **Link a
+phone** makes a new one. Use one bot per computer: Telegram lets only one
+program read a bot's messages at a time.
 
 ### What arrives
 
@@ -99,18 +101,21 @@ in an app the island can't type into.
 
 ## Discord
 
-Paste a channel's webhook address (channel settings › Integrations ›
-Webhooks). Requests and the ends of turns are posted there. Once a request is
-answered, its post is edited to say how. It never pings anyone.
+Copy a channel's webhook address in Discord (channel settings › Integrations ›
+Webhooks › **Copy Webhook URL**). In Settings, under **Other channels**, press
+**Discord** beside **Add a channel**, paste it into **Webhook address** and
+press **Save**. Requests and the ends of turns are posted there. Once a
+request is answered, its post is edited to say how. It never pings anyone.
 
-Discord only tells you; answer on the computer or in Telegram. **Send test**
-posts a test message. **Remove** stops it at once and deletes what was kept
+Discord only tells you; answer on the computer or in Telegram. **Send a test
+message** posts a test message. **Remove** stops it at once and deletes what was kept
 for it.
 
 ## Safety
 
 - Only the Telegram account that sent the code, in its private chat with the
-  bot, is listened to. Anyone else gets no answer at all.
+  bot, is listened to. Anyone else gets no answer, except "That code doesn't
+  match" when they send something shaped like a code while a code waits.
 - Every button carries a number for this run of Openbar. A tap on a message
   from before a restart does nothing, and taps sent while nothing listened
   (Openbar closed, Telegram switched off) are dropped when listening starts

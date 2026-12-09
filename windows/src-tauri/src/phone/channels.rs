@@ -289,7 +289,7 @@ pub fn ended(end: End, session: &Session, name: &str, hide_code: bool, silent: b
     }
 }
 
-/// Send test from Settings.
+/// Send a test message, from Settings.
 pub fn test() -> Notice {
     Notice {
         event: None,
