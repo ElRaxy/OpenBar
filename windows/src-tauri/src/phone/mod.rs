@@ -1,19 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 MF DEV, Adrian and the Openbar contributors
 
-//! Phone approvals through a Telegram bot (#214): Settings › Sessions ›
-//! Phone approvals. Windows only for now; elsewhere the section says it is
-//! not available and nothing here runs.
+//! Notifications away from the computer (#214): Settings › Sessions.
+//! Telegram's bot, and Discord, on Windows
+//! and Linux; elsewhere the section says it is not available and nothing
+//! here runs.
 
 pub mod answers;
-// Runs only on Windows; elsewhere it is built for its tests.
-#[cfg_attr(not(windows), allow(dead_code))]
+// Runs on Windows and Linux; elsewhere it is built for its tests.
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 pub mod bridge;
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+pub mod channels;
+#[cfg(any(windows, target_os = "linux"))]
+mod http;
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 pub mod messages;
-#[cfg(windows)]
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+pub mod notifier;
+#[cfg(any(windows, target_os = "linux"))]
 mod secret;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod telegram;
 
 use std::sync::{Arc, Mutex, OnceLock};
@@ -23,35 +30,48 @@ use tauri::{AppHandle, Wry};
 
 use crate::sessions::models::Session;
 use bridge::{Bridge, Status};
+use channels::{ChannelSettings, Kind, Secret};
 use messages::Settings;
+use notifier::{AwayStatus, Notifier};
 
 static BRIDGE: OnceLock<Arc<Bridge>> = OnceLock::new();
-/// The choices as the prefs last said, also before the bridge starts.
-static SETTINGS: Mutex<Option<Settings>> = Mutex::new(None);
+static NOTIFIER: OnceLock<Arc<Notifier>> = OnceLock::new();
+/// The choices as the prefs last said, also before the bridges start.
+static PREFS: Mutex<Option<(Settings, Vec<ChannelSettings>)>> = Mutex::new(None);
 
 /// The sessions as the island now shows them.
 pub fn publish(sessions: &[Session]) {
     if let Some(bridge) = BRIDGE.get() {
         bridge.publish(sessions);
     }
-}
-
-/// Prefs changed (`/sessions/phone*`).
-pub fn apply(value: &Value) {
-    let settings = Settings::from_prefs(value);
-    *SETTINGS.lock().unwrap() = Some(settings.clone());
-    if let Some(bridge) = BRIDGE.get() {
-        bridge.set_settings(settings);
+    if let Some(notifier) = NOTIFIER.get() {
+        notifier.publish(sessions);
     }
 }
 
-#[cfg(windows)]
+/// Prefs changed (`/sessions/phone*`, `/sessions/awayChannels`, quiet hours).
+pub fn apply(value: &Value) {
+    let settings = Settings::from_prefs(value);
+    let channels = ChannelSettings::from_prefs(value);
+    *PREFS.lock().unwrap() = Some((settings.clone(), channels.clone()));
+    if let Some(bridge) = BRIDGE.get() {
+        bridge.set_settings(settings.clone());
+    }
+    if let Some(notifier) = NOTIFIER.get() {
+        notifier.set_prefs(channels, settings);
+    }
+}
+
+#[cfg(any(windows, target_os = "linux"))]
 mod host {
     use std::path::PathBuf;
 
     use tauri::{AppHandle, Emitter, Manager, Wry};
 
     use super::bridge::{Host, Status, Stored};
+    use super::channels::{self, Kind};
+    use super::notifier::{self, AwayStatus};
+    use super::secret;
     use crate::sessions::background::RecentFolder;
     use crate::sessions::hook_message::Decision;
     use crate::sessions::models::Provider;
@@ -61,6 +81,134 @@ mod host {
         pub app: AppHandle<Wry>,
         pub identifier: String,
         pub store: Option<PathBuf>,
+        #[cfg(target_os = "linux")]
+        pub seen: system::Seen,
+    }
+
+    /// What Linux says of the session costs a few D-Bus calls (and Do Not
+    /// Disturb a `gsettings`), and both bridges ask on every look: a
+    /// reading holds for a moment. The same readings as `session_quiet`.
+    #[cfg(target_os = "linux")]
+    pub mod system {
+        use std::sync::Mutex;
+        use std::time::{Duration, Instant};
+
+        const FRESH: Duration = Duration::from_secs(2);
+
+        #[derive(Default)]
+        pub struct Seen {
+            locked: Mutex<Option<(Instant, bool)>>,
+            dnd: Mutex<Option<(Instant, Option<bool>)>>,
+            idle: Mutex<Option<(Instant, f64)>>,
+        }
+
+        fn kept<T: Copy>(slot: &Mutex<Option<(Instant, T)>>, read: impl FnOnce() -> T) -> T {
+            let mut slot = slot.lock().unwrap();
+            if let Some((at, value)) = *slot
+                && at.elapsed() < FRESH
+            {
+                return value;
+            }
+            let value = read();
+            *slot = Some((Instant::now(), value));
+            value
+        }
+
+        impl Seen {
+            pub fn locked(&self) -> bool {
+                kept(&self.locked, crate::linux::session_lock::locked_now)
+            }
+            /// Read only where quiet hours count Do Not Disturb.
+            pub fn dnd(&self) -> Option<bool> {
+                kept(&self.dnd, crate::linux::session_lock::do_not_disturb)
+            }
+            pub fn idle(&self) -> f64 {
+                kept(&self.idle, || {
+                    crate::session_lock::session_idle_seconds().unwrap_or(0.0)
+                })
+            }
+        }
+    }
+
+    impl AppHost {
+        fn answer(
+            &self,
+            session: &str,
+            request: &str,
+            decision: Decision,
+            revision: Option<&str>,
+        ) -> bool {
+            self.app
+                .try_state::<Shared>()
+                .is_some_and(|s| s.phone_decide(session, request, decision, revision))
+        }
+
+        fn away_locked(&self) -> bool {
+            #[cfg(windows)]
+            return crate::session_lock::screen_away();
+            #[cfg(target_os = "linux")]
+            return self.seen.locked();
+        }
+
+        fn away_idle(&self) -> f64 {
+            #[cfg(windows)]
+            return crate::session_lock::session_idle_seconds().unwrap_or(0.0);
+            #[cfg(target_os = "linux")]
+            return self.seen.idle();
+        }
+
+        fn do_not_disturb(&self) -> Option<bool> {
+            #[cfg(windows)]
+            return crate::session_quiet::read().dnd;
+            #[cfg(target_os = "linux")]
+            return self.seen.dnd();
+        }
+    }
+
+    fn qr_svg(text: &str) -> Option<String> {
+        let code = qrcode::QrCode::new(text.as_bytes()).ok()?;
+        Some(
+            code.render::<qrcode::render::svg::Color>()
+                .min_dimensions(200, 200)
+                .dark_color(qrcode::render::svg::Color("#000000"))
+                .light_color(qrcode::render::svg::Color("#ffffff"))
+                .build(),
+        )
+    }
+
+    fn minute_now() -> u32 {
+        use chrono::Timelike;
+        let now = chrono::Local::now();
+        now.hour() * 60 + now.minute()
+    }
+
+    fn weekday_now() -> u32 {
+        use chrono::Datelike;
+        chrono::Local::now().weekday().num_days_from_sunday()
+    }
+
+    /// The computer's name, as the person knows it.
+    fn computer_name() -> String {
+        #[cfg(windows)]
+        let name = std::env::var("COMPUTERNAME").ok();
+        #[cfg(target_os = "linux")]
+        let name = {
+            let mut buffer = [0u8; 256];
+            let read = unsafe { libc::gethostname(buffer.as_mut_ptr().cast(), buffer.len()) } == 0;
+            read.then(|| {
+                let end = buffer.iter().position(|b| *b == 0).unwrap_or(buffer.len());
+                String::from_utf8_lossy(&buffer[..end]).into_owned()
+            })
+        };
+        name.map(|n| n.trim().to_owned())
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| {
+                if cfg!(windows) {
+                    "this PC".into()
+                } else {
+                    "this computer".into()
+                }
+            })
     }
 
     impl Host for AppHost {
@@ -71,12 +219,10 @@ mod host {
             decision: Decision,
             revision: Option<&str>,
         ) -> bool {
-            self.app
-                .try_state::<crate::sessions::service::Shared>()
-                .is_some_and(|s| s.phone_decide(session, request, decision, revision))
+            self.answer(session, request, decision, revision)
         }
         fn reply(&self, session: &str, text: &str) -> Option<&'static str> {
-            match self.app.try_state::<crate::sessions::service::Shared>() {
+            match self.app.try_state::<Shared>() {
                 Some(s) => s.phone_reply(session, text),
                 None => Some("unreachable"),
             }
@@ -85,37 +231,31 @@ mod host {
             let _ = self.app.emit("phone://auto-allow", session);
         }
         fn locked(&self) -> bool {
-            crate::session_lock::screen_away()
+            self.away_locked()
         }
         fn idle(&self) -> f64 {
-            crate::session_lock::session_idle_seconds().unwrap_or(0.0)
+            self.away_idle()
         }
         fn minute(&self) -> u32 {
-            use chrono::Timelike;
-            let now = chrono::Local::now();
-            now.hour() * 60 + now.minute()
+            minute_now()
         }
         fn minute_at(&self, at: f64) -> u32 {
             use chrono::Timelike;
             chrono::DateTime::from_timestamp_millis((at * 1000.0) as i64)
                 .map(|t| t.with_timezone(&chrono::Local))
-                .map_or_else(|| self.minute(), |t| t.hour() * 60 + t.minute())
+                .map_or_else(minute_now, |t| t.hour() * 60 + t.minute())
         }
         fn weekday(&self) -> u32 {
-            use chrono::Datelike;
-            chrono::Local::now().weekday().num_days_from_sunday()
+            weekday_now()
         }
         fn focus_on(&self) -> Option<bool> {
-            crate::session_quiet::read().dnd
+            self.do_not_disturb()
         }
         fn now(&self) -> f64 {
             crate::sessions::service::now()
         }
         fn computer(&self) -> String {
-            std::env::var("COMPUTERNAME")
-                .ok()
-                .filter(|n| !n.is_empty())
-                .unwrap_or_else(|| "this PC".into())
+            computer_name()
         }
         fn changed(&self, status: &Status) {
             let _ = self.app.emit("phone://status", status);
@@ -131,8 +271,8 @@ mod host {
         }
         fn save_token(&self, token: Option<&str>) -> bool {
             match token {
-                Some(token) => super::secret::write(&self.identifier, token),
-                None => super::secret::delete(&self.identifier),
+                Some(token) => secret::write(&self.identifier, &secret::TELEGRAM, token).is_ok(),
+                None => secret::delete(&self.identifier, &secret::TELEGRAM),
             }
         }
         fn set_enabled(&self, on: bool) {
@@ -145,14 +285,7 @@ mod host {
             });
         }
         fn qr(&self, text: &str) -> Option<String> {
-            let code = qrcode::QrCode::new(text.as_bytes()).ok()?;
-            Some(
-                code.render::<qrcode::render::svg::Color>()
-                    .min_dimensions(200, 200)
-                    .dark_color(qrcode::render::svg::Color("#000000"))
-                    .light_color(qrcode::render::svg::Color("#ffffff"))
-                    .build(),
-            )
+            qr_svg(text)
         }
         fn stop(&self, session: &str) -> Option<&'static str> {
             match self.app.try_state::<Shared>() {
@@ -198,11 +331,89 @@ mod host {
             .unwrap_or_else(|_| Some("unavailable".into()))
         }
     }
+
+    impl notifier::Host for AppHost {
+        fn locked(&self) -> bool {
+            self.away_locked()
+        }
+        fn idle(&self) -> f64 {
+            self.away_idle()
+        }
+        fn minute(&self) -> u32 {
+            minute_now()
+        }
+        fn weekday(&self) -> u32 {
+            weekday_now()
+        }
+        fn focus_on(&self) -> Option<bool> {
+            self.do_not_disturb()
+        }
+        fn now(&self) -> f64 {
+            crate::sessions::service::now()
+        }
+        fn keep_secret(&self, kind: Kind, text: Option<&str>) -> Result<(), String> {
+            let name = kind.secret_name();
+            let label = kind.secret_label();
+            let item = secret::Item {
+                name: &name,
+                label: &label,
+            };
+            let Some(text) = text else {
+                secret::delete(&self.identifier, &item);
+                return Ok(());
+            };
+            secret::write(&self.identifier, &item, text).map_err(|failure| {
+                match failure {
+                    secret::Failure::NoKeyring => channels::NO_KEYRING,
+                    secret::Failure::Failed => channels::STORE_FAILED,
+                }
+                .to_owned()
+            })
+        }
+        fn changed(&self, status: &AwayStatus) {
+            let _ = self.app.emit("away://status", status);
+        }
+    }
 }
 
-/// Starts with the app, once the sessions and the prefs are there.
+/// Development builds only: a stand-in bot's token for tests against a
+/// stand-in Bot API, which never reaches the secret store.
+#[cfg(any(windows, target_os = "linux"))]
+fn stand_in_token() -> Option<String> {
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    std::env::var("OPENBAR_TELEGRAM_TEST_TOKEN")
+        .ok()
+        .filter(|t| bridge::valid_token(t))
+}
+
+/// Development builds only: stand-in channels for tests, keyed by kind,
+/// never the secret store.
+#[cfg(any(windows, target_os = "linux"))]
+fn stand_in_secrets() -> Option<std::collections::HashMap<Kind, Secret>> {
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    let text = std::env::var("OPENBAR_PHONE_TEST_SECRETS").ok()?;
+    let json = serde_json::from_str::<Value>(&text).ok()?;
+    Some(
+        json.as_object()?
+            .iter()
+            .filter_map(|(key, value)| {
+                Some((
+                    Kind::from_name(key)?,
+                    serde_json::from_value(value.clone()).ok()?,
+                ))
+            })
+            .collect(),
+    )
+}
+
+/// Starts with the app, once the sessions and the prefs are there. The
+/// secrets are read after: the keyring may ask the person first.
 pub fn start(app: AppHandle<Wry>) {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     {
         use tauri::Manager;
         let identifier = app.config().identifier.clone();
@@ -212,24 +423,71 @@ pub fn start(app: AppHandle<Wry>) {
             .and_then(|p| std::fs::read_to_string(p).ok())
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_default();
-        let token = secret::read(&identifier);
-        let settings = SETTINGS.lock().unwrap().clone().unwrap_or_default();
+        let (settings, channels) = PREFS.lock().unwrap().clone().unwrap_or_default();
         let host = Arc::new(host::AppHost {
             app,
-            identifier,
+            identifier: identifier.clone(),
             store,
+            #[cfg(target_os = "linux")]
+            seen: Default::default(),
         });
-        let bridge = Bridge::new(host, Arc::new(telegram::Telegram), stored, token, settings);
-        if BRIDGE.set(bridge.clone()).is_ok() {
-            bridge.start();
+        let bridge = Bridge::new(
+            host.clone(),
+            Arc::new(telegram::Telegram),
+            stored,
+            None,
+            settings.clone(),
+        );
+        let notifier = Notifier::new(host, Arc::new(http::Live), settings, channels);
+        if BRIDGE.set(bridge.clone()).is_err() || NOTIFIER.set(notifier.clone()).is_err() {
+            return;
         }
+        bridge.start();
+        notifier.start();
+        std::thread::Builder::new()
+            .name("phone-secrets".into())
+            .spawn(move || {
+                let token = stand_in_token();
+                let secrets = stand_in_secrets();
+                // What the store is asked for, in one go: the token, then the channels.
+                let names: Vec<(Kind, String, String)> = Kind::ALL
+                    .into_iter()
+                    .map(|kind| (kind, kind.secret_name(), kind.secret_label()))
+                    .collect();
+                let mut items = Vec::new();
+                if token.is_none() {
+                    items.push(secret::TELEGRAM);
+                }
+                if secrets.is_none() {
+                    items.extend(
+                        names
+                            .iter()
+                            .map(|(_, name, label)| secret::Item { name, label }),
+                    );
+                }
+                let mut read = secret::read_all(&identifier, &items).into_iter();
+                let token = match token {
+                    Some(token) => Some(token),
+                    None => read.next().flatten(),
+                };
+                bridge.token_loaded(token);
+                let secrets = secrets.unwrap_or_else(|| {
+                    names
+                        .iter()
+                        .zip(read)
+                        .filter_map(|((kind, _, _), text)| Some((*kind, Secret::decode(&text?)?)))
+                        .collect()
+                });
+                notifier.secrets_loaded(secrets);
+            })
+            .ok();
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     let _ = app;
 }
 
-/// Runs a step that may make or drop the HTTP client off the async runtime,
-/// where the blocking client must not be dropped.
+/// Runs a step that calls the network or the secret store off the async
+/// runtime, where blocking calls must not run.
 async fn blocking(step: impl FnOnce(&Bridge) -> Status + Send + 'static) -> Status {
     let Some(bridge) = BRIDGE.get().cloned() else {
         return Status::default();
@@ -268,5 +526,52 @@ pub async fn phone_unlink() -> Status {
 pub fn phone_test() {
     if let Some(bridge) = BRIDGE.get() {
         bridge.send_test();
+    }
+}
+
+// MARK: The other channels
+
+/// Every channel, added or not (Discord, for now the only one): whether
+/// its address is kept, what went wrong last, and whether it is busy.
+#[tauri::command]
+pub fn away_status() -> AwayStatus {
+    NOTIFIER.get().map_or_else(AwayStatus::none, |n| n.status())
+}
+
+/// Checks a channel's secret (`{url}`, the webhook's address) and
+/// keeps it in the secret store; the error is the problem to show. Settings
+/// adds the channel to `/sessions/awayChannels` itself.
+#[tauri::command]
+pub async fn away_save(kind: String, secret: Value) -> Result<AwayStatus, String> {
+    let Some(kind) = Kind::from_name(&kind) else {
+        return Err(format!("Openbar doesn’t know the channel {kind}."));
+    };
+    let Some(notifier) = NOTIFIER.get().cloned() else {
+        return Err("Notifications away from the computer aren’t available here.".into());
+    };
+    let secret = Secret::from_value(&secret);
+    tauri::async_runtime::spawn_blocking(move || notifier.save(kind, secret))
+        .await
+        .unwrap_or_else(|_| Err(channels::STORE_FAILED.into()))
+}
+
+/// Deletes a channel's secret and stops it at once; Settings takes it out
+/// of the prefs itself.
+#[tauri::command]
+pub async fn away_remove(kind: String) -> AwayStatus {
+    let (Some(kind), Some(notifier)) = (Kind::from_name(&kind), NOTIFIER.get().cloned()) else {
+        return away_status();
+    };
+    tauri::async_runtime::spawn_blocking(move || notifier.remove(kind))
+        .await
+        .unwrap_or_else(|_| away_status())
+}
+
+/// A test notification; how it went comes with `away://status`.
+#[tauri::command]
+pub fn away_test(kind: String) -> AwayStatus {
+    match (Kind::from_name(&kind), NOTIFIER.get()) {
+        (Some(kind), Some(notifier)) => notifier.send_test(kind),
+        _ => away_status(),
     }
 }

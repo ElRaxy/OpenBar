@@ -2540,13 +2540,17 @@ impl Service {
         };
         let entry =
             crate::phone::answers::PhoneAnswer::new(asked.as_ref(), request, &decision, now());
+        // Listed before the answer goes: the snapshot it publishes is the
+        // first where the request is gone, and the other channels read
+        // from it how it ended.
+        crate::phone::answers::LOG.add(entry.clone(), session);
         let sent = self.answer_inspected(session, request, decision, revision, None, Origin::Phone);
-        if sent {
-            crate::phone::answers::LOG.add(entry, session);
-            let mut inner = self.inner.lock().unwrap();
-            let t = now();
-            self.publish(&mut inner, t);
+        if !sent {
+            crate::phone::answers::LOG.withdraw(&entry, session);
         }
+        let mut inner = self.inner.lock().unwrap();
+        let t = now();
+        self.publish(&mut inner, t);
         sent
     }
 

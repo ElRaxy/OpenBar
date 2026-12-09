@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
 
+use super::answers::Verdict;
 use crate::sessions::file_diff::{Change, FileDiff, LineKind};
 use crate::sessions::models::{Permission, Provider, Question, Session, SessionPhase, Time};
 use crate::sessions::plan_modes::PlanMode;
@@ -67,6 +68,8 @@ impl Event {
         )
     }
 
+    /// As the Mac writes them; the shared cases check both ways.
+    #[cfg(test)]
     pub fn text(events: &BTreeSet<Event>) -> String {
         events
             .iter()
@@ -219,6 +222,8 @@ pub enum Delivery {
 }
 
 impl Delivery {
+    /// As the shared cases name it.
+    #[cfg(test)]
     pub fn name(self) -> &'static str {
         match self {
             Delivery::Skip => "skip",
@@ -243,6 +248,28 @@ pub fn delivery(
         Delivery::Ring
     } else {
         Delivery::Silent
+    }
+}
+
+/// How things stand as a look begins, read before it takes its lock: the
+/// system may take a while to say, and the sessions must not wait on it.
+#[derive(Clone, Copy, Debug)]
+pub struct Moment {
+    pub locked: bool,
+    pub idle: f64,
+    /// Minutes since midnight, local time.
+    pub minute: u32,
+    /// 0 for Sunday, as quiet hours count days.
+    pub weekday: u32,
+    /// Do Not Disturb, read only where quiet hours count it.
+    pub focus_on: Option<bool>,
+}
+
+impl Moment {
+    /// How a message about this session goes out now.
+    pub fn delivery(&self, session: &Session, event: Event, hours: &Hours) -> Delivery {
+        let focus = if hours.focus { self.focus_on } else { None };
+        delivery(session, event, hours, self.minute, self.weekday, focus)
     }
 }
 
@@ -321,8 +348,8 @@ pub const CODE_VALID_FOR: f64 = 10.0 * 60.0;
 /// Wrong codes allowed before the code stops working.
 pub const CODE_TRIES: u32 = 5;
 
-/// Random bytes from the system, for codes and button runs.
-fn random_bytes(count: usize) -> Vec<u8> {
+/// Random bytes from the system, for codes, button runs and notices' ids.
+pub(super) fn random_bytes(count: usize) -> Vec<u8> {
     let mut bytes = vec![0u8; count];
     #[cfg(windows)]
     unsafe {
@@ -466,6 +493,37 @@ pub enum Outcome {
     Gone,
     Changed,
     Failed,
+}
+
+impl Outcome {
+    /// How a request answered from the phone, through any channel, ended.
+    pub fn of_verdict(verdict: Verdict) -> Outcome {
+        match verdict {
+            Verdict::Allowed => Outcome::Allowed,
+            Verdict::Always => Outcome::Always,
+            Verdict::Denied => Outcome::Denied,
+            Verdict::PlanApproved => Outcome::PlanApproved(None),
+            Verdict::KeptPlanning => Outcome::KeptPlanning,
+            Verdict::Answered => Outcome::Answered(Vec::new()),
+            Verdict::Skipped => Outcome::Skipped,
+        }
+    }
+
+    /// A request that is no longer waiting: answered from the phone through
+    /// another channel, on the computer, or gone with its session.
+    pub fn ended(request: &str, session: Option<&Session>) -> Outcome {
+        let Some(session) = session else {
+            return Outcome::Gone;
+        };
+        session
+            .phone_answers
+            .iter()
+            .rev()
+            .find(|a| a.id == request)
+            .map_or(Outcome::AnsweredElsewhere, |a| {
+                Outcome::of_verdict(a.verdict)
+            })
+    }
 }
 
 /// Telegram takes 4096 characters; the rest is room for the outcome line.
@@ -1706,6 +1764,33 @@ mod tests {
         let sessions = vec![a, b];
         assert_eq!(reply_target(Some("s-b"), &sessions).as_deref(), Some("s-b"));
         assert_eq!(reply_target(Some("gone"), &sessions), None);
+    }
+
+    #[test]
+    fn a_request_no_longer_waiting_says_where_it_was_answered() {
+        let bash = Permission::new("b", "Bash", None, false, 0.0);
+        let mut answered = session(&json!({"project": "web"}), vec![], None);
+        answered.phone_answers = vec![super::super::answers::PhoneAnswer::new(
+            Some(&bash),
+            "b",
+            &crate::sessions::hook_message::Decision::Deny,
+            1.0,
+        )];
+        assert_eq!(
+            Outcome::ended("b", Some(&answered)),
+            Outcome::Denied,
+            "answered through another channel says so"
+        );
+        assert_eq!(
+            Outcome::ended("x", Some(&answered)),
+            Outcome::AnsweredElsewhere,
+            "else it was the computer"
+        );
+        assert_eq!(
+            Outcome::ended("b", None),
+            Outcome::Gone,
+            "a session that left"
+        );
     }
 
     /// A card's session from a shared case, as the Mac's test builds it.

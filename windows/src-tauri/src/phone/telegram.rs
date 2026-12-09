@@ -2,8 +2,9 @@
 // Copyright (C) 2026 MF DEV, Adrian and the Openbar contributors
 
 //! The few calls of Telegram's Bot API that phone approvals make (#214),
-//! over Windows' own TLS without cookies or redirects. The bot's token is
-//! part of every address, so neither the address nor the token is logged.
+//! through `http.rs`: the system's own TLS, without cookies or redirects.
+//! The bot's token is part of every address, so neither the address nor
+//! the token is logged.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -31,38 +32,30 @@ impl Api for Telegram {
     fn connect(&self, token: &str) -> Arc<dyn Transport> {
         Arc::new(Client {
             token: token.to_owned(),
-            http: reqwest::blocking::Client::builder()
-                .redirect(reqwest::redirect::Policy::none())
-                .user_agent(concat!("Openbar/", env!("CARGO_PKG_VERSION")))
-                .timeout(None)
-                .build()
-                .ok(),
         })
     }
 }
 
 struct Client {
     token: String,
-    http: Option<reqwest::blocking::Client>,
 }
 
 impl Transport for Client {
     fn call(&self, method: &str, body: &Value, timeout: Duration) -> Result<Value, Failure> {
-        let http = self.http.as_ref().ok_or(Failure::Network)?;
-        let response = http
-            .post(format!("{}/bot{}/{method}", base(), self.token))
-            .timeout(timeout)
-            .header("content-type", "application/json")
-            .body(body.to_string())
-            .send()
-            .map_err(|_| Failure::Network)?;
-        let status = response.status().as_u16();
-        let text = response.text().map_err(|_| Failure::Network)?;
-        let json: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+        let reply = super::http::send(
+            "POST",
+            &format!("{}/bot{}/{method}", base(), self.token),
+            body.to_string().as_bytes(),
+            timeout,
+        )
+        .ok_or(Failure::Network)?;
+        let json: Value = serde_json::from_slice(&reply.body).unwrap_or(Value::Null);
         if json["ok"].as_bool() == Some(true) {
             return Ok(json["result"].clone());
         }
-        let code = json["error_code"].as_u64().map_or(status, |c| c as u16);
+        let code = json["error_code"]
+            .as_u64()
+            .map_or(reply.status, |c| c as u16);
         Err(match code {
             // A malformed token answers Not Found.
             401 | 404 => Failure::Unauthorized,

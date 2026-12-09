@@ -940,110 +940,16 @@
   ],
   "channelPayloads": [
     {
-      "name": "bark request",
-      "notice": {
-        "kind": "request",
-        "event": "permission",
-        "id": "0123456789abcdef0123456789abcdef",
-        "agent": "Claude Code",
-        "agentId": "claude",
-        "project": "web",
-        "session": "fix login",
-        "summary": "Wants to run a command.",
-        "detail": "rm -rf build && echo <done>",
-        "silent": false,
-        "at": "2027-01-15T14:05:00Z"
-      },
-      "channel": "bark",
-      "key": "KEY123",
-      "expect": {
-        "device_key": "KEY123",
-        "title": "Claude Code · web · fix login",
-        "body": "Wants to run a command.\n\nrm -rf build && echo <done>",
-        "group": "web",
-        "level": "timeSensitive"
-      }
-    },
-    {
-      "name": "bark quiet end",
-      "notice": {
-        "kind": "ended",
-        "event": "finished",
-        "id": "0123456789abcdef0123456789abcdef",
-        "agent": "Codex",
-        "agentId": "codex",
-        "project": "api",
-        "session": "api",
-        "summary": "Finished.",
-        "detail": "All *done* here_now",
-        "silent": true,
-        "at": "2027-01-15T23:30:00Z"
-      },
-      "channel": "bark",
-      "key": "KEY123",
-      "expect": {
-        "device_key": "KEY123",
-        "title": "Codex · api",
-        "body": "Finished.\n\nAll *done* here_now",
-        "group": "api",
-        "level": "passive"
-      }
-    },
-    {
-      "name": "slack request",
-      "notice": {
-        "kind": "request",
-        "event": "permission",
-        "id": "0123456789abcdef0123456789abcdef",
-        "agent": "Claude Code",
-        "agentId": "claude",
-        "project": "web",
-        "session": "fix login",
-        "summary": "Wants to run a command.",
-        "detail": "rm -rf build && echo <done>",
-        "silent": false,
-        "at": "2027-01-15T14:05:00Z"
-      },
-      "channel": "slack",
-      "expect": {
-        "text": "*Claude Code · web · fix login*\nWants to run a command.\n```rm -rf build &amp;&amp; echo &lt;done&gt;```"
-      }
-    },
-    {
-      "name": "slack settled",
-      "notice": {
-        "kind": "settled",
-        "event": "permission",
-        "id": "0123456789abcdef0123456789abcdef",
-        "agent": "Claude Code",
-        "agentId": "claude",
-        "project": "web",
-        "session": "fix login",
-        "summary": "Wants to run a command.",
-        "detail": null,
-        "silent": false,
-        "at": "2027-01-15T14:05:00Z",
-        "outcome": "Allowed from your phone"
-      },
-      "channel": "slack",
-      "expect": {
-        "text": "*Claude Code · web · fix login*\nWants to run a command.\n_Allowed from your phone_"
-      }
-    },
-    {
       "name": "discord request",
       "notice": {
         "kind": "request",
         "event": "permission",
-        "id": "0123456789abcdef0123456789abcdef",
         "agent": "Claude Code",
-        "agentId": "claude",
         "project": "web",
         "session": "fix login",
         "summary": "Wants to run a command.",
         "detail": "rm -rf build && echo <done>",
-        "silent": false,
-        "at": "2027-01-15T14:05:00Z"
+        "silent": false
       },
       "channel": "discord",
       "expect": {
@@ -1058,15 +964,12 @@
       "notice": {
         "kind": "ended",
         "event": "finished",
-        "id": "0123456789abcdef0123456789abcdef",
         "agent": "Codex",
-        "agentId": "codex",
         "project": "api",
         "session": "api",
         "summary": "Finished.",
         "detail": "All *done* here_now",
-        "silent": true,
-        "at": "2027-01-15T23:30:00Z"
+        "silent": true
       },
       "channel": "discord",
       "expect": {
@@ -1082,15 +985,12 @@
       "notice": {
         "kind": "settled",
         "event": "permission",
-        "id": "0123456789abcdef0123456789abcdef",
         "agent": "Claude Code",
-        "agentId": "claude",
         "project": "web",
         "session": "fix login",
         "summary": "Wants to run a command.",
         "detail": null,
         "silent": false,
-        "at": "2027-01-15T14:05:00Z",
         "outcome": "Allowed from your phone"
       },
       "channel": "discord",
@@ -1099,69 +999,6 @@
         "allowed_mentions": {
           "parse": []
         }
-      }
-    },
-    {
-      "name": "webhook request",
-      "notice": {
-        "kind": "request",
-        "event": "permission",
-        "id": "0123456789abcdef0123456789abcdef",
-        "agent": "Claude Code",
-        "agentId": "claude",
-        "project": "web",
-        "session": "fix login",
-        "summary": "Wants to run a command.",
-        "detail": "rm -rf build && echo <done>",
-        "silent": false,
-        "at": "2027-01-15T14:05:00Z"
-      },
-      "channel": "webhook",
-      "expect": {
-        "version": 1,
-        "type": "request",
-        "event": "permission",
-        "id": "0123456789abcdef0123456789abcdef",
-        "agent": "Claude Code",
-        "agentId": "claude",
-        "project": "web",
-        "session": "fix login",
-        "summary": "Wants to run a command.",
-        "detail": "rm -rf build && echo <done>",
-        "quiet": false,
-        "at": "2027-01-15T14:05:00Z"
-      }
-    },
-    {
-      "name": "webhook settled",
-      "notice": {
-        "kind": "settled",
-        "event": "permission",
-        "id": "0123456789abcdef0123456789abcdef",
-        "agent": "Claude Code",
-        "agentId": "claude",
-        "project": "web",
-        "session": "fix login",
-        "summary": "Wants to run a command.",
-        "detail": null,
-        "silent": false,
-        "at": "2027-01-15T14:05:00Z",
-        "outcome": "Allowed from your phone"
-      },
-      "channel": "webhook",
-      "expect": {
-        "version": 1,
-        "type": "settled",
-        "event": "permission",
-        "id": "0123456789abcdef0123456789abcdef",
-        "agent": "Claude Code",
-        "agentId": "claude",
-        "project": "web",
-        "session": "fix login",
-        "summary": "Wants to run a command.",
-        "outcome": "Allowed from your phone",
-        "quiet": false,
-        "at": "2027-01-15T14:05:00Z"
       }
     }
   ]

@@ -105,7 +105,7 @@ pub struct Link {
     pub name: String,
 }
 
-/// What stays on this PC between runs, beside the token in Credential Manager.
+/// What stays on this computer between runs, beside the token in the secret store.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Stored {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -296,6 +296,12 @@ struct State {
     /// The folders /new last offered, in its buttons' order.
     start_folders: Vec<RecentFolder>,
     commands_set: bool,
+    /// A token was given or taken away since the start, so a late read of
+    /// the secret store no longer counts.
+    token_settled: bool,
+    /// The sessions came since copying began, so they say how things stand:
+    /// a look before them would take ends long past for news.
+    snapshot: bool,
 }
 
 impl State {
@@ -322,11 +328,11 @@ pub struct Bridge {
     copies: AtomicBool,
 }
 
-fn key(session: &str, request: &str) -> String {
+pub(super) fn key(session: &str, request: &str) -> String {
     format!("{session}\u{1}{request}")
 }
 
-fn revision(ask: &Permission) -> Option<String> {
+pub(super) fn revision(ask: &Permission) -> Option<String> {
     ask.content.as_ref().map(|c| c.metadata(ask).revision)
 }
 
@@ -356,7 +362,7 @@ fn message_body(chat: i64, text: &str, buttons: Value) -> Value {
            "reply_markup": {"inline_keyboard": buttons}})
 }
 
-fn display_name(session: &Session) -> String {
+pub(super) fn display_name(session: &Session) -> String {
     let name = session.name.trim();
     if name.is_empty() {
         session.project.clone()
@@ -473,6 +479,8 @@ impl Bridge {
                 starting: None,
                 start_folders: Vec::new(),
                 commands_set: false,
+                token_settled: false,
+                snapshot: false,
             }),
             poll_wake: Condvar::new(),
             outbox: Mutex::new(VecDeque::new()),
@@ -485,11 +493,7 @@ impl Bridge {
 
     /// Starts the three threads; they run for the app's life.
     pub fn start(self: &Arc<Self>) {
-        {
-            let mut state = self.state.lock().unwrap();
-            state.running = true;
-            self.refresh(&mut state);
-        }
+        self.begin();
         let me = self.clone();
         thread::Builder::new()
             .name("phone-updates".into())
@@ -507,6 +511,36 @@ impl Bridge {
             .ok();
     }
 
+    /// Runs from now: with a phone linked already, Telegram lists the
+    /// commands again, as it does right after linking.
+    fn begin(&self) {
+        let mut state = self.state.lock().unwrap();
+        state.running = true;
+        if state.link.is_some() {
+            self.set_commands(&mut state);
+        }
+        self.refresh(&mut state);
+    }
+
+    /// The bot's token, read from the secret store once the bridge runs:
+    /// reading may wait on the person (a locked keyring), and the app must
+    /// not wait with it.
+    pub fn token_loaded(&self, token: Option<String>) {
+        let Some(token) = token else { return };
+        let mut state = self.state.lock().unwrap();
+        if state.token.is_some() || state.token_settled {
+            return;
+        }
+        state.transport = Some(self.api.connect(&token));
+        state.token = Some(token);
+        if state.link.is_some() {
+            self.set_commands(&mut state);
+        }
+        self.refresh(&mut state);
+        drop(state);
+        self.wake_look();
+    }
+
     // MARK: From the app
 
     /// The sessions as the island now shows them.
@@ -514,7 +548,11 @@ impl Bridge {
         if !self.copies.load(Ordering::Relaxed) {
             return;
         }
-        self.state.lock().unwrap().sessions = Arc::new(sessions.to_vec());
+        {
+            let mut state = self.state.lock().unwrap();
+            state.sessions = Arc::new(sessions.to_vec());
+            state.snapshot = true;
+        }
         self.wake_look();
     }
 
@@ -566,13 +604,15 @@ impl Bridge {
             state.listen_epoch += 1;
         }
         state.listening = listens;
-        self.copies
-            .store(state.running && state.active(), Ordering::Relaxed);
+        let copies = state.running && state.active();
+        if self.copies.swap(copies, Ordering::Relaxed) != copies {
+            state.snapshot = false;
+        }
         self.poll_wake.notify_all();
         self.host.changed(&self.status_of(state));
     }
 
-    /// Checks a token BotFather gave and keeps it in Credential Manager.
+    /// Checks a token BotFather gave and keeps it in the secret store.
     pub fn use_token(&self, raw: &str) -> Status {
         let token = raw.trim().to_owned();
         if !valid_token(&token) {
@@ -588,11 +628,18 @@ impl Bridge {
         }
         let transport = self.api.connect(&token);
         let me = transport.call("getMe", &json!({}), Duration::from_secs(20));
+        // Kept before the state is taken again: the keyring may ask the
+        // person first, and the sessions must not wait on it.
+        let saved = me
+            .as_ref()
+            .is_ok_and(|me| me["username"].as_str().is_some_and(|n| !n.is_empty()))
+            && self.host.save_token(Some(&token));
         let mut state = self.state.lock().unwrap();
         state.checking = false;
         match me {
             Ok(me) => match me["username"].as_str().filter(|n| !n.is_empty()) {
-                Some(name) if self.host.save_token(Some(&token)) => {
+                Some(name) if saved => {
+                    state.token_settled = true;
                     state.token = Some(token);
                     state.transport = Some(transport);
                     state.bot = Some(name.to_owned());
@@ -663,12 +710,14 @@ impl Bridge {
         state.starting = None;
         state.start_folders.clear();
         state.commands_set = false;
-        self.host.save_token(None);
-        self.host.save(&Stored::default());
+        state.token_settled = true;
         state.settings.enabled = false;
         self.refresh(&mut state);
         let status = self.status_of(&state);
         drop(state);
+        // Nothing is sent or read from here on; the store may take a while.
+        self.host.save_token(None);
+        self.host.save(&Stored::default());
         self.host.set_enabled(false);
         status
     }
@@ -1530,9 +1579,24 @@ impl Bridge {
 
     /// Looks at what waits and sends, updates or settles messages.
     pub fn sync(&self) {
+        let focus = {
+            let mut state = self.state.lock().unwrap();
+            state.resync_at = None;
+            if !state.running || !state.active() || !state.snapshot {
+                return;
+            }
+            state.settings.hours.focus
+        };
+        // Read with no lock held: the system may take a while to say.
+        let moment = messages::Moment {
+            locked: self.host.locked(),
+            idle: self.host.idle(),
+            minute: self.host.minute(),
+            weekday: self.host.weekday(),
+            focus_on: if focus { self.host.focus_on() } else { None },
+        };
         let mut state = self.state.lock().unwrap();
-        state.resync_at = None;
-        if !state.running || !state.active() {
+        if !state.running || !state.active() || !state.snapshot {
             return;
         }
         let sessions = state.sessions.clone();
@@ -1562,22 +1626,18 @@ impl Bridge {
                 }
                 None => {
                     if !entry.settled {
-                        let here = sessions.iter().any(|s| s.id == entry.session);
-                        self.settle(
-                            &mut state,
-                            &k,
-                            if here {
-                                Outcome::AnsweredElsewhere
-                            } else {
-                                Outcome::Gone
-                            },
+                        // The session's answers from the phone say whether it was one.
+                        let outcome = Outcome::ended(
+                            &entry.request,
+                            sessions.iter().find(|s| s.id == entry.session),
                         );
+                        self.settle(&mut state, &k, outcome);
                     }
                     state.sent.remove(&k);
                 }
             }
         }
-        let away = messages::sends(&state.settings, self.host.locked(), self.host.idle());
+        let away = messages::sends(&state.settings, moment.locked, moment.idle);
         let now = self.host.now();
         if away {
             let mut fresh = false;
@@ -1591,7 +1651,7 @@ impl Bridge {
                 if !state.settings.events.contains(&event) {
                     continue;
                 }
-                let delivery = self.delivery(&state, session, event);
+                let delivery = moment.delivery(session, event, &state.settings.hours);
                 if delivery == messages::Delivery::Skip {
                     continue;
                 }
@@ -1631,7 +1691,7 @@ impl Bridge {
                 && !state.ends.contains(&id)
                 && state.settings.events.contains(&event)
             {
-                let delivery = self.delivery(&state, session, event);
+                let delivery = moment.delivery(session, event, &state.settings.hours);
                 if delivery != messages::Delivery::Skip {
                     let message = messages::ended(
                         end,
@@ -1893,28 +1953,6 @@ impl Bridge {
                 body: json!({"chat_id": chat, "message_id": message}),
             });
         }
-    }
-
-    /// How a message about this session goes out now.
-    fn delivery(
-        &self,
-        state: &State,
-        session: &Session,
-        event: messages::Event,
-    ) -> messages::Delivery {
-        let focus = if state.settings.hours.focus {
-            self.host.focus_on()
-        } else {
-            None
-        };
-        messages::delivery(
-            session,
-            event,
-            &state.settings.hours,
-            self.host.minute(),
-            self.host.weekday(),
-            focus,
-        )
     }
 
     fn send_ask(
@@ -2538,6 +2576,100 @@ mod tests {
                 .contains("Answered on the computer.")
         );
         assert_eq!(edits[0]["reply_markup"]["inline_keyboard"], json!([]));
+    }
+
+    #[test]
+    fn an_answer_from_another_channel_reads_as_from_the_phone() {
+        let (bridge, transport, _) = bridge(400.0);
+        let asked = waiting(false);
+        bridge.publish(std::slice::from_ref(&asked));
+        bridge.sync();
+        flush(&bridge);
+        let mut answered = asked.clone();
+        answered.permission = None;
+        answered.phone_answers = vec![crate::phone::answers::PhoneAnswer::new(
+            asked.permission.as_ref(),
+            "r1",
+            &Decision::Deny,
+            1000.0,
+        )];
+        bridge.publish(&[answered]);
+        bridge.sync();
+        flush(&bridge);
+        let edits = calls(&transport, "editMessageText");
+        assert!(
+            text(&edits[0]).contains("<b>Denied from your phone</b> · 10:00"),
+            "{}",
+            text(&edits[0])
+        );
+    }
+
+    #[test]
+    fn a_look_before_the_sessions_come_takes_nothing_for_news() {
+        let (bridge, transport, _) = bridge(400.0);
+        // Copying just began (the token was read late): no sessions yet.
+        bridge.sync();
+        let mut s = working("s1", "web");
+        s.phase = crate::sessions::models::SessionPhase::Finished;
+        s.turn_completed = true;
+        s.turn_ended_at = Some(995.0);
+        s.last_text = Some("Done long ago.".into());
+        bridge.publish(&[s]);
+        bridge.sync();
+        flush(&bridge);
+        assert!(
+            sent_messages(&transport).is_empty(),
+            "an end from before is not news"
+        );
+    }
+
+    #[test]
+    fn telegram_lists_the_commands_when_a_linked_phone_starts_again() {
+        // The token comes with the bridge.
+        let (bridge, transport, _) = bridge(10.0);
+        bridge.begin();
+        flush(&bridge);
+        assert_eq!(calls(&transport, "setMyCommands").len(), 1);
+        // The token comes later, read from the secret store.
+        let transport = Arc::new(FakeTransport::default());
+        let host = Arc::new(FakeHost::default());
+        let bridge = Bridge::new(
+            host,
+            Arc::new(FakeApi(transport.clone())),
+            Stored {
+                bot: Some("openbar_test_bot".into()),
+                link: Some(Link {
+                    chat: 555,
+                    user: 555,
+                    name: "@me".into(),
+                }),
+            },
+            None,
+            Settings {
+                enabled: true,
+                ..Default::default()
+            },
+        );
+        bridge.begin();
+        flush(&bridge);
+        assert!(
+            calls(&transport, "setMyCommands").is_empty(),
+            "no token yet"
+        );
+        bridge.token_loaded(Some(TOKEN.into()));
+        bridge.token_loaded(Some("123:other".into()));
+        flush(&bridge);
+        assert_eq!(calls(&transport, "setMyCommands").len(), 1, "once a run");
+        assert_eq!(
+            bridge.state.lock().unwrap().token.as_deref(),
+            Some(TOKEN),
+            "the first token read stays"
+        );
+        // Unlinked before the store answered: the late read is ignored.
+        let (bridge, _, _) = bridge_with(10.0, false);
+        bridge.unlink();
+        bridge.token_loaded(Some(TOKEN.into()));
+        assert!(bridge.state.lock().unwrap().token.is_none());
     }
 
     #[test]

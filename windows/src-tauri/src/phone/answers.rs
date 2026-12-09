@@ -89,6 +89,16 @@ impl Log {
         }
     }
 
+    /// Takes back an entry whose answer didn't reach the session.
+    pub fn withdraw(&self, entry: &PhoneAnswer, session: &str) {
+        let mut entries = self.entries.lock().unwrap();
+        if let Some(list) = entries.get_mut(session)
+            && let Some(at) = list.iter().rposition(|e| e == entry)
+        {
+            list.remove(at);
+        }
+    }
+
     pub fn decorate(&self, sessions: &mut [Session]) {
         let entries = self.entries.lock().unwrap();
         for session in sessions {
@@ -160,6 +170,13 @@ mod tests {
         sessions[0].id = "a".into();
         log.decorate(&mut sessions);
         assert_eq!(sessions[0].phone_answers.len(), 1);
+        // An answer that didn't go out is taken back.
+        let failed = PhoneAnswer::new(None, "q", &Decision::Deny, 2.0);
+        log.add(failed.clone(), "a");
+        log.withdraw(&failed, "a");
+        log.decorate(&mut sessions);
+        assert_eq!(sessions[0].phone_answers.len(), 1);
+        assert_eq!(sessions[0].phone_answers[0].id, "r");
         log.prune(&HashSet::new(), 700.0);
         let mut again = vec![crate::sessions::sample::waiting(1, "/w", 0.0)];
         again[0].id = "a".into();

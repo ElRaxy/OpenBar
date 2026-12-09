@@ -73,8 +73,8 @@ qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 # which doesn't cross-build for Arm64 Windows from a Mac.
 tauri-plugin-updater = { version = "2", default-features = false, features = ["native-tls", "system-proxy"] }
 uds_windows = "1"
-# Notifications away from the computer (#214): the Bot API, ntfy and the
-# webhooks over Windows' own TLS, as the updater does.
+# Notifications away from the computer (#214): the Bot API and Discord's
+# webhook over Windows' own TLS, as the updater does.
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "native-tls", "system-proxy"] }
 widestring = "1"
 webview2-com = "0.39"

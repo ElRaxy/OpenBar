@@ -246,7 +246,7 @@ pub fn apply<R: Runtime>(app: &AppHandle<R>, before: Option<&Value>, value: &Val
             .inner()
             .set_containers(crate::sessions::containers::targets_from_prefs(value));
     }
-    // Phone approvals through Telegram (#214).
+    // Notifications away from the computer: Telegram and the other channels (#214).
     crate::phone::apply(value);
     crate::clipboard::apply_prefs(app, before, value);
     crate::audio::apply_prefs(app, value);
