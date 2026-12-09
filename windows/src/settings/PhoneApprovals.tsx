@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 MF DEV, Adrian and the Openbar contributors
 
-// Settings › Sessions › Phone approvals (Telegram), #214: what leaves the PC
-// and where to, a bot's token from BotFather, the one-time code that links
-// the phone, and when messages go out. The same as the Mac's
-// PhoneApprovalsSettings.swift; the bridge is phone/ in the Rust side.
+// Settings › Sessions › Notifications away from the computer, #214: what
+// leaves the PC and where to, when messages go out, Telegram (a bot's token
+// from BotFather and the one-time code that links the phone) and the other
+// channels. The same as the Mac's PhoneApprovalsSettings.swift and
+// AwayChannelsSettings.swift; the bridge is phone/ in the Rust side.
 
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { t, tf, useLocale } from "../i18n";
 import { inTauri } from "../shared/bridge";
+import { AwayChannels } from "./AwayChannels";
+import { AwayEventPicker, GUIDE, open } from "./awayShared";
 import { Select } from "./Select";
 import { useSettings } from "./state";
 import { Button, SubRow, Toggle } from "./ui";
@@ -45,28 +48,6 @@ export function problemText(problem: string): string {
     default:
       return t("windows.settings.sessions.phoneProblemTooManyTries");
   }
-}
-
-/** Minutes after midnight as the time field writes them, and back. */
-export function timeText(minutes: number): string {
-  const m = Math.min(Math.max(Math.round(minutes), 0), 24 * 60 - 1);
-  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
-}
-
-export function timeMinutes(text: string): number | null {
-  const match = /^(\d{1,2}):(\d{2})$/.exec(text);
-  if (!match) return null;
-  const minutes = Number(match[1]) * 60 + Number(match[2]);
-  return minutes < 24 * 60 ? minutes : null;
-}
-
-async function open(url: string) {
-  if (!inTauri) {
-    window.open(url);
-    return;
-  }
-  const { openUrl } = await import("@tauri-apps/plugin-opener");
-  void openUrl(url);
 }
 
 export function PhoneApprovals() {
@@ -126,7 +107,41 @@ export function PhoneApprovals() {
       <h3 className="st-group-title">{t("windows.settings.sessions.phoneTitle")}</h3>
       <p className="st-card-caption">{t("windows.settings.sessions.phoneCaption")}</p>
       <p className="st-card-caption st-phone-privacy">{t("windows.settings.sessions.phonePrivacy")}</p>
+      <p className="st-card-caption">
+        <button type="button" className="st-link" onClick={() => void open(GUIDE)}>
+          {t("windows.settings.sessions.phoneHowTo")}
+        </button>
+      </p>
 
+      <h4 className="st-phone-subtitle">{t("windows.settings.sessions.phoneWhenTitle")}</h4>
+      <SubRow
+        title={t("windows.settings.sessions.phoneAwayAfter")}
+        caption={t("windows.settings.sessions.phoneAwayHint")}
+      >
+        <Select<string>
+          label={t("windows.settings.sessions.phoneAwayAfter")}
+          value={String(prefs.phoneAwayMinutes)}
+          disabled={prefs.phoneSendAlways}
+          options={AWAY_CHOICES.map((m) => ({
+            value: String(m),
+            label: tf("windows.settings.sessions.phoneMinutes", m),
+          }))}
+          onChange={(value) => set("phoneAwayMinutes", Number(value))}
+        />
+      </SubRow>
+      <SubRow
+        title={t("windows.settings.sessions.phoneSendAlways")}
+        caption={t("windows.settings.sessions.phoneQuietHint")}
+      >
+        <Toggle
+          label={t("windows.settings.sessions.phoneSendAlways")}
+          checked={prefs.phoneSendAlways}
+          onChange={(on) => set("phoneSendAlways", on)}
+        />
+      </SubRow>
+
+      <h4 className="st-phone-subtitle">{t("windows.settings.sessions.phoneTelegramTitle")}</h4>
+      <p className="st-card-caption">{t("windows.settings.sessions.phoneTelegramHint")}</p>
       {status.linked ? (
         <>
           <SubRow
@@ -140,63 +155,19 @@ export function PhoneApprovals() {
             />
           </SubRow>
           {problem}
-          <SubRow
-            title={t("windows.settings.sessions.phoneAwayAfter")}
-            caption={t("windows.settings.sessions.phoneAwayHint")}
-          >
-            <Select<string>
-              label={t("windows.settings.sessions.phoneAwayAfter")}
-              value={String(prefs.phoneAwayMinutes)}
-              disabled={prefs.phoneSendAlways}
-              options={AWAY_CHOICES.map((m) => ({
-                value: String(m),
-                label: tf("windows.settings.sessions.phoneMinutes", m),
-              }))}
-              onChange={(value) => set("phoneAwayMinutes", Number(value))}
-            />
-          </SubRow>
-          <SubRow title={t("windows.settings.sessions.phoneSendAlways")}>
+          <AwayEventPicker
+            events={prefs.phoneEvents}
+            disabled={!prefs.phoneEnabled}
+            onChange={(events) => set("phoneEvents", events)}
+          />
+          <SubRow title={t("windows.settings.sessions.phoneFeed")} disabled={!prefs.phoneEnabled}>
             <Toggle
-              label={t("windows.settings.sessions.phoneSendAlways")}
-              checked={prefs.phoneSendAlways}
-              onChange={(on) => set("phoneSendAlways", on)}
+              label={t("windows.settings.sessions.phoneFeed")}
+              checked={prefs.phoneFeed}
+              disabled={!prefs.phoneEnabled}
+              onChange={(on) => set("phoneFeed", on)}
             />
           </SubRow>
-          <SubRow
-            title={t("windows.settings.sessions.phoneQuietHours")}
-            caption={t("windows.settings.sessions.phoneQuietHint")}
-          >
-            <Toggle
-              label={t("windows.settings.sessions.phoneQuietHours")}
-              checked={prefs.phoneQuietHours}
-              onChange={(on) => set("phoneQuietHours", on)}
-            />
-          </SubRow>
-          {prefs.phoneQuietHours ? (
-            <div className="st-phone-quiet">
-              <input
-                className="ag-st-input st-phone-time"
-                type="time"
-                aria-label={`${t("windows.settings.sessions.phoneQuietHours")} 1`}
-                value={timeText(prefs.phoneQuietFrom)}
-                onChange={(e) => {
-                  const m = timeMinutes(e.target.value);
-                  if (m !== null) set("phoneQuietFrom", m);
-                }}
-              />
-              <span aria-hidden="true">–</span>
-              <input
-                className="ag-st-input st-phone-time"
-                type="time"
-                aria-label={`${t("windows.settings.sessions.phoneQuietHours")} 2`}
-                value={timeText(prefs.phoneQuietTo)}
-                onChange={(e) => {
-                  const m = timeMinutes(e.target.value);
-                  if (m !== null) set("phoneQuietTo", m);
-                }}
-              />
-            </div>
-          ) : null}
           <SubRow
             title={t("windows.settings.sessions.phoneHideCode")}
             caption={t("windows.settings.sessions.phoneHideCodeHint")}
@@ -205,13 +176,6 @@ export function PhoneApprovals() {
               label={t("windows.settings.sessions.phoneHideCode")}
               checked={prefs.phoneHideCode}
               onChange={(on) => set("phoneHideCode", on)}
-            />
-          </SubRow>
-          <SubRow title={t("windows.settings.sessions.phoneTellEnds")}>
-            <Toggle
-              label={t("windows.settings.sessions.phoneTellEnds")}
-              checked={prefs.phoneTellEnds}
-              onChange={(on) => set("phoneTellEnds", on)}
             />
           </SubRow>
           {confirming ? (
@@ -284,6 +248,9 @@ export function PhoneApprovals() {
               {t("windows.settings.sessions.phoneStep1")}{" "}
               <button type="button" className="st-link" onClick={() => void open("https://t.me/BotFather")}>
                 {t("windows.settings.sessions.phoneOpenBotFather")}
+              </button>{" "}
+              <button type="button" className="st-link" onClick={() => void open(`${GUIDE}#telegram`)}>
+                {t("windows.settings.sessions.phoneHowTo")}
               </button>
             </li>
             <li>{t("windows.settings.sessions.phoneStep2")}</li>
@@ -307,6 +274,8 @@ export function PhoneApprovals() {
           </SubRow>
         </>
       )}
+
+      <AwayChannels />
     </section>
   );
 }

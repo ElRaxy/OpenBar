@@ -2254,8 +2254,9 @@ select {
   color: var(--st-on-accent);
   font-weight: 600;
 }
-/* Phone approvals through Telegram (#214, PhoneApprovals.tsx): what leaves
- * the PC, the BotFather steps, and the code with its QR while linking. */
+/* Notifications away from the computer (#214, PhoneApprovals.tsx and
+ * AwayChannels.tsx): what leaves the PC, when, Telegram's steps and its code
+ * with a QR while linking, and the other channels. */
 .st-phone-privacy {
   box-sizing: border-box;
   margin-right: 16px;
@@ -2287,15 +2288,45 @@ select {
 .st-phone-token {
   max-width: 280px;
 }
-.st-phone-quiet {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 0 10px 50px;
+.st-phone-subtitle {
+  margin: 14px 0 2px;
+  color: var(--st-text);
+  font-size: 13px;
+  font-weight: 600;
 }
-.st-phone-time {
-  width: 132px;
-  max-width: 132px;
+.st-away-events button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.st-away-channel {
+  padding-top: 4px;
+  border-top: 1px solid var(--st-divider);
+}
+.st-away-editor {
+  display: grid;
+  gap: 8px;
+  margin: 8px 16px 10px 0;
+  padding: 12px;
+  border: 1px solid var(--st-control-stroke);
+  border-radius: 8px;
+  background: var(--st-control);
+}
+.st-away-field {
+  display: grid;
+  gap: 3px;
+  max-width: 420px;
+  color: var(--st-text-2);
+  font-size: 12px;
+}
+.st-away-topic {
+  margin: 4px 0;
+  font:
+    500 13px/1.3 "Cascadia Mono",
+    Consolas,
+    ui-monospace,
+    monospace;
+  overflow-wrap: anywhere;
+  user-select: all;
 }
 .st-phone-link {
   display: flex;
