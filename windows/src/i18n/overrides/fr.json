@@ -1364,5 +1364,8 @@
   "windows.settings.sessions.awayIncompleteDiscord": "Collez l'adresse du webhook depuis les Intégrations du canal Discord ; elle commence par https://.",
   "windows.settings.sessions.awayFailed": "Le dernier message vers %@ n'est pas passé. Vérifiez l'adresse et que cet ordinateur est en ligne.",
   "windows.settings.sessions.awayStoreFailed": "Openbar n'a pas pu enregistrer l'adresse du webhook dans le magasin d'identifiants du système.",
-  "windows.settings.sessions.awayNoKeyring": "Aucun trousseau n'est lancé. Openbar garde ces clés dans GNOME Keyring ou KWallet."
+  "windows.settings.sessions.awayNoKeyring": "Aucun trousseau n'est lancé. Openbar garde ces clés dans GNOME Keyring ou KWallet.",
+  "windows.settings.sessions.phoneProblemTokenUnreadable": "Openbar n'a pas pu lire le jeton du bot dans le magasin d'identifiants du système. Dissociez le bot, puis recollez son jeton.",
+  "windows.settings.sessions.phoneProblemBlocked": "Telegram ne distribue plus rien dans votre conversation : le bot y a été arrêté ou bloqué. Ouvrez la conversation du bot et appuyez sur Démarrer ou Redémarrer le bot.",
+  "windows.settings.sessions.awayPasteAddress": "Coller l'adresse"
 }

@@ -1364,5 +1364,8 @@
   "windows.settings.sessions.awayIncompleteDiscord": "請貼上 Discord 頻道「整合」中的 Webhook 位址，以 https:// 開頭。",
   "windows.settings.sessions.awayFailed": "最後一則傳到 %@ 的訊息未能送出。請檢查位址，以及這部電腦是否已連線。",
   "windows.settings.sessions.awayStoreFailed": "Openbar 無法把 Webhook 位址存入系統的憑證儲存區。",
-  "windows.settings.sessions.awayNoKeyring": "沒有正在執行的鑰匙圈。Openbar 會把這些金鑰存放在 GNOME Keyring 或 KWallet。"
+  "windows.settings.sessions.awayNoKeyring": "沒有正在執行的鑰匙圈。Openbar 會把這些金鑰存放在 GNOME Keyring 或 KWallet。",
+  "windows.settings.sessions.phoneProblemTokenUnreadable": "Openbar 無法從系統的憑證儲存區讀取機器人的權杖。請解除連結機器人，再重新貼上權杖。",
+  "windows.settings.sessions.phoneProblemBlocked": "Telegram 無法傳送到你的聊天：機器人已在那裡停止或被封鎖。請開啟機器人的聊天，然後按「開始」或「重新啟動機器人」。",
+  "windows.settings.sessions.awayPasteAddress": "貼上位址"
 }

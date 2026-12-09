@@ -1364,5 +1364,8 @@
   "windows.settings.sessions.awayIncompleteDiscord": "Cole o endereço do webhook das Integrações do canal do Discord; começa com https://.",
   "windows.settings.sessions.awayFailed": "A última mensagem para %@ não chegou. Confira o endereço e se este computador está online.",
   "windows.settings.sessions.awayStoreFailed": "O Openbar não conseguiu salvar o endereço do webhook no armazenamento de credenciais do sistema.",
-  "windows.settings.sessions.awayNoKeyring": "Nenhum chaveiro está em execução. O Openbar guarda estas chaves no GNOME Keyring ou no KWallet."
+  "windows.settings.sessions.awayNoKeyring": "Nenhum chaveiro está em execução. O Openbar guarda estas chaves no GNOME Keyring ou no KWallet.",
+  "windows.settings.sessions.phoneProblemTokenUnreadable": "O Openbar não conseguiu ler o token do bot no armazenamento de credenciais do sistema. Desvincule o bot e cole o token de novo.",
+  "windows.settings.sessions.phoneProblemBlocked": "O Telegram não entrega nada na sua conversa: o bot foi parado ou bloqueado lá. Abra a conversa do bot e toque em Iniciar ou Reiniciar bot.",
+  "windows.settings.sessions.awayPasteAddress": "Colar o endereço"
 }

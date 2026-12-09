@@ -1037,6 +1037,12 @@ final class TelegramBridge: ObservableObject {
         for number in numbers { actions[number] = nil }
     }
 
+    /// Telegram's word that the person stopped or blocked the bot.
+    static func blocked(_ reason: String) -> Bool {
+        let reason = reason.lowercased()
+        return reason.contains("blocked") || reason.contains("deactivated") || reason.contains("chat not found")
+    }
+
     private func scheduleResync() {
         resync?.cancel()
         let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.sync() } }
@@ -1056,12 +1062,22 @@ final class TelegramBridge: ObservableObject {
         enqueue { [self] in
             var body = self.message(chat: link.chat, text: message.text, buttons: keyboard)
             body["disable_notification"] = silent
-            guard let result = try? await call("sendMessage", body) as? [String: Any], let id = Self.int(result["message_id"]) else {
-                // Not sent: the next look tries again.
+            let answer: Result<Any?, Error>
+            do { answer = .success(try await call("sendMessage", body)) } catch { answer = .failure(error) }
+            guard case .success(let reply) = answer, let result = reply as? [String: Any], let id = Self.int(result["message_id"]) else {
                 owed[serial] = nil
-                if sent[key]?.serial == serial, sent[key]?.settled == false { sent[key] = nil }
+                guard sent[key]?.serial == serial, sent[key]?.settled == false else { return }
+                if case .failure(TelegramAPI.Failure.refused(_, let reason)) = answer {
+                    // Refused for good (the bot blocked, say): kept as sent, so it isn't sent again at every look.
+                    sent[key]?.settled = true
+                    if Self.blocked(reason) { problem = PhoneApprovalStrings.blocked }
+                } else {
+                    // Not sent: the next look tries again.
+                    sent[key] = nil
+                }
                 return
             }
+            if problem == PhoneApprovalStrings.blocked { problem = nil }
             remember(id, session: session.id)
             if var entry = sent[key], entry.serial == serial {
                 entry.message = id

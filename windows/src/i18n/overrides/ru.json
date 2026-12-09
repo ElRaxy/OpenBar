@@ -1364,5 +1364,8 @@
   "windows.settings.sessions.awayIncompleteDiscord": "Вставьте адрес вебхука из «Интеграций» канала Discord; он начинается с https://.",
   "windows.settings.sessions.awayFailed": "Последнее сообщение в %@ не дошло. Проверьте адрес и что компьютер в сети.",
   "windows.settings.sessions.awayStoreFailed": "Openbar не смог сохранить адрес вебхука в системном хранилище учётных данных.",
-  "windows.settings.sessions.awayNoKeyring": "Связка ключей не запущена. Openbar хранит эти ключи в GNOME Keyring или KWallet."
+  "windows.settings.sessions.awayNoKeyring": "Связка ключей не запущена. Openbar хранит эти ключи в GNOME Keyring или KWallet.",
+  "windows.settings.sessions.phoneProblemTokenUnreadable": "Openbar не смог прочитать токен бота из системного хранилища учётных данных. Отвяжите бота и вставьте его токен заново.",
+  "windows.settings.sessions.phoneProblemBlocked": "Telegram не доставляет сообщения в ваш чат: бот там остановлен или заблокирован. Откройте чат с ботом и нажмите «Запустить» или «Перезапустить бота».",
+  "windows.settings.sessions.awayPasteAddress": "Вставить адрес"
 }

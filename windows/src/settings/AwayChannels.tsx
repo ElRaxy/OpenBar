@@ -196,7 +196,18 @@ export function AwayChannels() {
                 onChange={(on) => change(channel.kind, { enabled: on })}
               />
             </SubRow>
-            {live && !live.hasSecret && inTauri ? <div className="st-error">{incompleteText(channel.kind)}</div> : null}
+            {live && !live.hasSecret && inTauri ? (
+              // Added, but its address isn't in the store (another computer's settings, a keyring that said no):
+              // it can be pasted again here.
+              <div className="st-error st-away-missing">
+                {incompleteText(channel.kind)}{" "}
+                {adding !== channel.kind ? (
+                  <button type="button" className="st-link" onClick={() => startAdding(channel.kind)}>
+                    {t("windows.settings.sessions.awayPasteAddress")}
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
             {live?.problem ? <div className="st-error">{problemText(channel.kind, live.problem)}</div> : null}
             <AwayEventPicker
               events={channel.events}

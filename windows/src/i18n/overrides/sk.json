@@ -1364,5 +1364,8 @@
   "windows.settings.sessions.awayIncompleteDiscord": "Vložte adresu webhooku z Integrácií kanála Discord; začína sa https://.",
   "windows.settings.sessions.awayFailed": "Posledná správa do %@ neprešla. Skontrolujte adresu a či je počítač online.",
   "windows.settings.sessions.awayStoreFailed": "Openbar nedokázal uložiť adresu webhooku do systémového úložiska poverení.",
-  "windows.settings.sessions.awayNoKeyring": "Nebeží žiadna kľúčenka. Openbar uchováva tieto kľúče v GNOME Keyring alebo KWallet."
+  "windows.settings.sessions.awayNoKeyring": "Nebeží žiadna kľúčenka. Openbar uchováva tieto kľúče v GNOME Keyring alebo KWallet.",
+  "windows.settings.sessions.phoneProblemTokenUnreadable": "Openbar nedokázal prečítať token bota zo systémového úložiska poverení. Odpojte bota a vložte jeho token znova.",
+  "windows.settings.sessions.phoneProblemBlocked": "Telegram nedoručuje nič do vášho chatu: bot je tam zastavený alebo zablokovaný. Otvorte chat s botom a stlačte Štart alebo Reštartovať bota.",
+  "windows.settings.sessions.awayPasteAddress": "Vložiť adresu"
 }

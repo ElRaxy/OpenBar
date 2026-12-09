@@ -41,6 +41,11 @@ final class AwayNotifier: ObservableObject {
     private var resync: DispatchWorkItem?
     private var settings = PhoneSettings.load()
     private var open: [String: Open] = [:]
+    /// Requests whose post failed: the tries so far and when the next may go.
+    private var retries: [String: (tries: Int, at: Date)] = [:]
+    /// A failed post goes again this long after, times the try, at most this many times.
+    private static let retryAfter: TimeInterval = 20
+    private static let retryLimit = 3
     private var ends: Set<String> = []
     private var endsReady = false
     private lazy var http = AwayHTTP()
@@ -204,6 +209,7 @@ final class AwayNotifier: ObservableObject {
         for session in sessions where !service.autoAllowed.contains(session.id) {
             for ask in session.asks { live[Self.key(session.id, ask.requestID)] = (session, ask) }
         }
+        retries = retries.filter { live[$0.key] != nil }
         for (key, entry) in open {
             if let now = live[key], !entry.settled, Self.revision(now.ask) == entry.revision { continue }
             if !entry.settled {
@@ -216,7 +222,13 @@ final class AwayNotifier: ObservableObject {
         let away = PhoneAway.sends(settings, locked: Self.locked(), idle: Self.idle())
         if away {
             var fresh = false
+            var retry: Date?
             for (key, item) in live where open[key] == nil {
+                // A post that failed goes again once its wait is over.
+                if let due = retries[key]?.at, due > Date() {
+                    retry = min(retry ?? due, due)
+                    continue
+                }
                 let event = AwayEvent.of(item.ask)
                 let delivery = PhoneAway.delivery(item.session, event: event)
                 let wanted = targets.filter { $0.eventSet.contains(event) }
@@ -233,6 +245,7 @@ final class AwayNotifier: ObservableObject {
                 }
             }
             if fresh { scheduleResync() }
+            if let retry, !fresh { scheduleResync(after: retry.timeIntervalSinceNow + 0.1) }
         }
         var current: Set<String> = []
         for session in sessions {
@@ -255,11 +268,11 @@ final class AwayNotifier: ObservableObject {
         endsReady = true
     }
 
-    private func scheduleResync() {
+    private func scheduleResync(after delay: TimeInterval = 1.6) {
         resync?.cancel()
         let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.sync() } }
         resync = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0.05, delay), execute: work)
     }
 
     private func send(_ notice: AwayNotice, to kind: AwayChannelKind, key: String?) {
@@ -268,8 +281,19 @@ final class AwayNotifier: ObservableObject {
             let result = await post(notice, to: kind, secret: secret)
             if result.failed {
                 problems[kind] = PhoneApprovalStrings.channelFailed(kind)
-            } else if problems[kind] == PhoneApprovalStrings.channelFailed(kind) {
-                problems[kind] = nil
+                // Posted again a little later, a few times; the request stays open meanwhile.
+                if let key, open[key]?.settled == false {
+                    let tries = (retries[key]?.tries ?? 0) + 1
+                    if tries <= Self.retryLimit {
+                        open[key] = nil
+                        let due = Date().addingTimeInterval(Self.retryAfter * Double(tries))
+                        retries[key] = (tries, due)
+                        scheduleResync(after: due.timeIntervalSinceNow + 0.1)
+                    }
+                }
+            } else {
+                if problems[kind] == PhoneApprovalStrings.channelFailed(kind) { problems[kind] = nil }
+                if let key { retries[key] = nil }
             }
             if kind == .discord, let key, let message = result.message, var entry = open[key] {
                 entry.discord = message

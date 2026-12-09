@@ -1398,5 +1398,8 @@
   "windows.settings.sessions.awayIncompleteDiscord": "Paste the webhook address from the Discord channel's Integrations; it starts with https://.",
   "windows.settings.sessions.awayFailed": "The last message to %@ didn't go through. Check the address and that this computer is online.",
   "windows.settings.sessions.awayStoreFailed": "Openbar couldn't save the webhook address in the system's credential store.",
-  "windows.settings.sessions.awayNoKeyring": "No keyring is running. Openbar keeps these keys in GNOME Keyring or KWallet."
+  "windows.settings.sessions.awayNoKeyring": "No keyring is running. Openbar keeps these keys in GNOME Keyring or KWallet.",
+  "windows.settings.sessions.phoneProblemTokenUnreadable": "Openbar couldn't read the bot's token from the system's credential store. Unlink the bot, then paste its token again.",
+  "windows.settings.sessions.phoneProblemBlocked": "Telegram won't deliver to your chat: the bot was stopped or blocked there. Open the bot's chat and press Start or Restart bot.",
+  "windows.settings.sessions.awayPasteAddress": "Paste the address"
 }

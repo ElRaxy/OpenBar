@@ -9206,5 +9206,23 @@
     "key": "windows.settings.sessions.awayNoKeyring",
     "english": "No keyring is running. Openbar keeps these keys in GNOME Keyring or KWallet.",
     "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneProblemTokenUnreadable",
+    "english": "Openbar couldn't read the bot's token from the system's credential store. Unlink the bot, then paste its token again.",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneProblemBlocked",
+    "english": "Telegram won't deliver to your chat: the bot was stopped or blocked there. Open the bot's chat and press Start or Restart bot.",
+    "source": null
+  },
+  {
+    "file": "src/settings/AwayChannels.tsx",
+    "key": "windows.settings.sessions.awayPasteAddress",
+    "english": "Paste the address",
+    "source": null
   }
 ]

@@ -45,6 +45,10 @@ export function problemText(problem: string): string {
       return t("windows.settings.sessions.phoneProblemRevoked");
     case "codeExpired":
       return t("windows.settings.sessions.phoneProblemCodeExpired");
+    case "tokenUnreadable":
+      return t("windows.settings.sessions.phoneProblemTokenUnreadable");
+    case "blocked":
+      return t("windows.settings.sessions.phoneProblemBlocked");
     default:
       return t("windows.settings.sessions.phoneProblemTooManyTries");
   }

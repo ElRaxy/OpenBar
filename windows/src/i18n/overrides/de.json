@@ -1364,5 +1364,8 @@
   "windows.settings.sessions.awayIncompleteDiscord": "Füge die Webhook-Adresse aus den Integrationen des Discord-Kanals ein; sie beginnt mit https://.",
   "windows.settings.sessions.awayFailed": "Die letzte Nachricht an %@ ist nicht angekommen. Prüfe die Adresse und ob dieser Computer online ist.",
   "windows.settings.sessions.awayStoreFailed": "Openbar konnte die Webhook-Adresse nicht im Anmeldeinformationsspeicher des Systems sichern.",
-  "windows.settings.sessions.awayNoKeyring": "Es läuft kein Schlüsselbund. Openbar bewahrt diese Schlüssel in GNOME Keyring oder KWallet auf."
+  "windows.settings.sessions.awayNoKeyring": "Es läuft kein Schlüsselbund. Openbar bewahrt diese Schlüssel in GNOME Keyring oder KWallet auf.",
+  "windows.settings.sessions.phoneProblemTokenUnreadable": "Openbar konnte das Token des Bots nicht aus dem Anmeldeinformationsspeicher des Systems lesen. Trenne den Bot und füge sein Token erneut ein.",
+  "windows.settings.sessions.phoneProblemBlocked": "Telegram stellt nichts in deinen Chat zu: Der Bot wurde dort gestoppt oder blockiert. Öffne den Chat mit dem Bot und tippe auf Starten oder Bot neu starten.",
+  "windows.settings.sessions.awayPasteAddress": "Adresse einfügen"
 }

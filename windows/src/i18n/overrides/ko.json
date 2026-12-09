@@ -1364,5 +1364,8 @@
   "windows.settings.sessions.awayIncompleteDiscord": "Discord 채널의 연동에서 웹후크 주소를 붙여 넣으세요. https://로 시작합니다.",
   "windows.settings.sessions.awayFailed": "%@(으)로 보낸 마지막 메시지가 전달되지 않았습니다. 주소와 이 컴퓨터의 인터넷 연결을 확인하세요.",
   "windows.settings.sessions.awayStoreFailed": "Openbar가 웹후크 주소를 시스템 자격 증명 저장소에 저장하지 못했습니다.",
-  "windows.settings.sessions.awayNoKeyring": "실행 중인 키링이 없습니다. Openbar는 이 키를 GNOME Keyring 또는 KWallet에 보관합니다."
+  "windows.settings.sessions.awayNoKeyring": "실행 중인 키링이 없습니다. Openbar는 이 키를 GNOME Keyring 또는 KWallet에 보관합니다.",
+  "windows.settings.sessions.phoneProblemTokenUnreadable": "Openbar가 시스템 자격 증명 저장소에서 봇 토큰을 읽지 못했습니다. 봇 연결을 해제한 다음 토큰을 다시 붙여 넣으세요.",
+  "windows.settings.sessions.phoneProblemBlocked": "Telegram이 대화방에 메시지를 전달하지 못합니다. 봇이 중지되었거나 차단되었습니다. 봇 대화방을 열고 시작 또는 봇 다시 시작을 누르세요.",
+  "windows.settings.sessions.awayPasteAddress": "주소 붙여 넣기"
 }

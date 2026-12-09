@@ -1364,5 +1364,8 @@
   "windows.settings.sessions.awayIncompleteDiscord": "Discord kanalının Entegrasyonlar bölümündeki webhook adresini yapıştırın; https:// ile başlar.",
   "windows.settings.sessions.awayFailed": "%@ hedefine giden son mesaj ulaşmadı. Adresi ve bu bilgisayarın çevrimiçi olduğunu kontrol edin.",
   "windows.settings.sessions.awayStoreFailed": "Openbar webhook adresini sistemin kimlik bilgisi deposuna kaydedemedi.",
-  "windows.settings.sessions.awayNoKeyring": "Çalışan bir anahtarlık yok. Openbar bu anahtarları GNOME Keyring ya da KWallet'ta saklar."
+  "windows.settings.sessions.awayNoKeyring": "Çalışan bir anahtarlık yok. Openbar bu anahtarları GNOME Keyring ya da KWallet'ta saklar.",
+  "windows.settings.sessions.phoneProblemTokenUnreadable": "Openbar botun belirtecini sistemin kimlik bilgisi deposundan okuyamadı. Botun bağlantısını kaldırıp belirtecini yeniden yapıştırın.",
+  "windows.settings.sessions.phoneProblemBlocked": "Telegram sohbetinize ileti teslim etmiyor: bot orada durdurulmuş ya da engellenmiş. Botun sohbetini açıp Başlat'a ya da Botu yeniden başlat'a dokunun.",
+  "windows.settings.sessions.awayPasteAddress": "Adresi yapıştır"
 }

@@ -299,6 +299,10 @@ struct State {
     /// A token was given or taken away since the start, so a late read of
     /// the secret store no longer counts.
     token_settled: bool,
+    /// The secret store answered, with a token or without one.
+    token_read: bool,
+    /// "Link a phone" came before the store answered: it links once the token is there.
+    link_when_ready: bool,
     /// The sessions came since copying began, so they say how things stand:
     /// a look before them would take ends long past for news.
     snapshot: bool,
@@ -480,6 +484,8 @@ impl Bridge {
                 start_folders: Vec::new(),
                 commands_set: false,
                 token_settled: false,
+                token_read: false,
+                link_when_ready: false,
                 snapshot: false,
             }),
             poll_wake: Condvar::new(),
@@ -526,8 +532,21 @@ impl Bridge {
     /// reading may wait on the person (a locked keyring), and the app must
     /// not wait with it.
     pub fn token_loaded(&self, token: Option<String>) {
-        let Some(token) = token else { return };
         let mut state = self.state.lock().unwrap();
+        state.token_read = true;
+        let Some(token) = token else {
+            // A bot or a phone kept from before, and no token to go with it:
+            // say so, instead of looking linked while nothing goes out.
+            let waited = std::mem::take(&mut state.link_when_ready);
+            if state.token.is_none()
+                && !state.token_settled
+                && (state.link.is_some() || state.bot.is_some() || waited)
+            {
+                state.problem = Some("tokenUnreadable".into());
+                self.refresh(&mut state);
+            }
+            return;
+        };
         if state.token.is_some() || state.token_settled {
             return;
         }
@@ -535,6 +554,9 @@ impl Bridge {
         state.token = Some(token);
         if state.link.is_some() {
             self.set_commands(&mut state);
+        }
+        if std::mem::take(&mut state.link_when_ready) && state.link.is_none() {
+            self.begin_linking(&mut state);
         }
         self.refresh(&mut state);
         drop(state);
@@ -668,16 +690,28 @@ impl Bridge {
 
     pub fn start_linking(&self) -> Status {
         let mut state = self.state.lock().unwrap();
-        if state.token.is_some() && state.link.is_none() {
-            state.linking = Some(Linking {
-                code: messages::make_code(),
-                expires: self.host.now() + messages::CODE_VALID_FOR,
-                tries: 0,
-            });
-            state.problem = None;
+        if state.link.is_none() {
+            if state.token.is_some() {
+                self.begin_linking(&mut state);
+            } else if state.token_read {
+                // The store answered without a token: linking can't start.
+                state.problem = Some("tokenUnreadable".into());
+            } else {
+                // Still reading it (the keyring may be asking first).
+                state.link_when_ready = true;
+            }
         }
         self.refresh(&mut state);
         self.status_of(&state)
+    }
+
+    fn begin_linking(&self, state: &mut State) {
+        state.linking = Some(Linking {
+            code: messages::make_code(),
+            expires: self.host.now() + messages::CODE_VALID_FOR,
+            tries: 0,
+        });
+        state.problem = None;
     }
 
     pub fn cancel_linking(&self) -> Status {
@@ -2155,20 +2189,40 @@ impl Bridge {
             } => {
                 let result = call("sendMessage", &body);
                 let mut state = self.state.lock().unwrap();
-                let Ok(sent) = result else {
-                    // Not sent: the next look tries again.
-                    if let (Some(serial), Some(k)) = (serial, key) {
-                        state.owed.remove(&serial);
-                        if state
-                            .sent
-                            .get(&k)
-                            .is_some_and(|e| e.serial == serial && !e.settled)
-                        {
-                            state.sent.remove(&k);
+                let sent = match result {
+                    Ok(sent) => sent,
+                    Err(failure) => {
+                        // Refused for good (the bot blocked, say) stays sent, so it
+                        // isn't sent again at every look; anything else is tried again.
+                        let refused = matches!(failure, Failure::Refused(_));
+                        if let (Some(serial), Some(k)) = (serial, key) {
+                            state.owed.remove(&serial);
+                            let open = state
+                                .sent
+                                .get(&k)
+                                .is_some_and(|e| e.serial == serial && !e.settled);
+                            if open
+                                && refused
+                                && let Some(entry) = state.sent.get_mut(&k)
+                            {
+                                entry.settled = true;
+                            } else if open {
+                                state.sent.remove(&k);
+                            }
                         }
+                        if let Failure::Refused(reason) = &failure
+                            && blocked(reason)
+                        {
+                            state.problem = Some("blocked".into());
+                            self.refresh(&mut state);
+                        }
+                        return;
                     }
-                    return;
                 };
+                if state.problem.as_deref() == Some("blocked") {
+                    state.problem = None;
+                    self.refresh(&mut state);
+                }
                 let Some(id) = int(&sent["message_id"]) else {
                     return;
                 };
@@ -2253,6 +2307,14 @@ fn revision_of(ask: &Permission) -> Option<String> {
 }
 
 /// A token as BotFather hands it out: the bot's number, a colon, a secret.
+/// Telegram's word that the person stopped or blocked the bot.
+fn blocked(reason: &str) -> bool {
+    let reason = reason.to_ascii_lowercase();
+    reason.contains("blocked")
+        || reason.contains("deactivated")
+        || reason.contains("chat not found")
+}
+
 pub fn valid_token(token: &str) -> bool {
     let Some((id, secret)) = token.split_once(':') else {
         return false;
@@ -2275,6 +2337,8 @@ mod tests {
     #[derive(Default)]
     struct FakeTransport {
         calls: StdMutex<Vec<(String, Value)>>,
+        /// Telegram's words when it won't take a message.
+        refuse: StdMutex<Option<String>>,
     }
 
     impl Transport for FakeTransport {
@@ -2285,9 +2349,12 @@ mod tests {
                 .push((method.to_owned(), body.clone()));
             match method {
                 "getMe" => Ok(json!({"username": "openbar_test_bot"})),
-                "sendMessage" => {
-                    Ok(json!({"message_id": 100 + self.calls.lock().unwrap().len() as i64}))
-                }
+                "sendMessage" => match self.refuse.lock().unwrap().clone() {
+                    Some(reason) => Err(Failure::Refused(reason)),
+                    None => {
+                        Ok(json!({"message_id": 100 + self.calls.lock().unwrap().len() as i64}))
+                    }
+                },
                 _ => Ok(json!(true)),
             }
         }
@@ -2491,6 +2558,68 @@ mod tests {
             &json!({"update_id": 1, "callback_query": {"id": "q", "from": {"id": from},
             "message": {"message_id": 101, "chat": {"id": 555, "type": "private"}}, "data": data}}),
         );
+    }
+
+    #[test]
+    fn a_message_telegram_refuses_is_not_sent_again_and_again() {
+        let (bridge, transport, _) = bridge(400.0);
+        *transport.refuse.lock().unwrap() = Some("Forbidden: bot was blocked by the user".into());
+        for _ in 0..3 {
+            bridge.publish(&[waiting(false)]);
+            bridge.sync();
+            flush(&bridge);
+        }
+        assert_eq!(sent_messages(&transport).len(), 1);
+        assert_eq!(bridge.status().problem.as_deref(), Some("blocked"));
+        // Unblocked: the next request goes out, and the problem clears.
+        *transport.refuse.lock().unwrap() = None;
+        let mut next = waiting(false);
+        next.permission.as_mut().unwrap().request_id = "r2".into();
+        bridge.publish(&[next]);
+        bridge.sync();
+        flush(&bridge);
+        assert_eq!(sent_messages(&transport).len(), 2);
+        assert_eq!(bridge.status().problem, None);
+    }
+
+    #[test]
+    fn a_token_the_store_cant_give_back_says_so() {
+        let fresh = |token: Option<String>| {
+            let transport = Arc::new(FakeTransport::default());
+            Bridge::new(
+                Arc::new(FakeHost::default()),
+                Arc::new(FakeApi(transport)),
+                Stored {
+                    bot: Some("openbar_test_bot".into()),
+                    link: None,
+                },
+                token,
+                Settings::default(),
+            )
+        };
+        // Link a phone before the store answered: it links once the token comes.
+        let bridge = fresh(None);
+        bridge.start_linking();
+        assert!(bridge.status().linking.is_none());
+        bridge.token_loaded(Some(TOKEN.into()));
+        assert!(bridge.status().linking.is_some());
+        // The store answered without it: Settings says so, and Link a phone too.
+        let bridge = fresh(None);
+        bridge.token_loaded(None);
+        assert_eq!(bridge.status().problem.as_deref(), Some("tokenUnreadable"));
+        bridge.start_linking();
+        assert!(bridge.status().linking.is_none());
+        assert_eq!(bridge.status().problem.as_deref(), Some("tokenUnreadable"));
+        // Nothing kept from before: nothing to say.
+        let bridge = Bridge::new(
+            Arc::new(FakeHost::default()),
+            Arc::new(FakeApi(Arc::new(FakeTransport::default()))),
+            Stored::default(),
+            None,
+            Settings::default(),
+        );
+        bridge.token_loaded(None);
+        assert_eq!(bridge.status().problem, None);
     }
 
     #[test]

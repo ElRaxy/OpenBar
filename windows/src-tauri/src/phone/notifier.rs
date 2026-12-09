@@ -57,7 +57,7 @@ pub struct AwayChannelStatus {
     pub kind: String,
     /// Its secret is in the store (or a test build's stand-in).
     pub has_secret: bool,
-    /// What went wrong last, in English, as the Mac says it.
+    /// What went wrong last, a code (channels.rs) Settings puts into words.
     pub problem: Option<String>,
     /// A save or a test under way.
     pub busy: bool,
@@ -136,6 +136,8 @@ struct State {
     /// The sessions came since they were last let go, so they say how things stand.
     snapshot: bool,
     resync_at: Option<f64>,
+    /// Requests whose post failed, by request: the tries so far and when the next may go.
+    retries: HashMap<String, (u32, f64)>,
     shown: Option<AwayStatus>,
 }
 
@@ -173,6 +175,10 @@ pub struct Notifier {
 
 /// A moment first, for what the island answers by itself.
 const SETTLING: f64 = 1.5;
+/// A request whose post failed is posted again this long after, times the try.
+const RETRY_AFTER: f64 = 20.0;
+/// How many times a failed post is tried again before it is left to the computer.
+const RETRIES: u32 = 3;
 
 impl Notifier {
     pub fn new(
@@ -201,6 +207,7 @@ impl Notifier {
                 sessions: Arc::new(Vec::new()),
                 snapshot: false,
                 resync_at: None,
+                retries: HashMap::new(),
                 shown: None,
             }),
             outbox: Mutex::new(VecDeque::new()),
@@ -494,6 +501,7 @@ impl Notifier {
                 live.insert(key(&session.id, &ask.request_id), (session, ask));
             }
         }
+        state.retries.retain(|k, _| live.contains_key(k));
         let keys: Vec<String> = state.open.keys().cloned().collect();
         for k in keys {
             let entry = &state.open[&k];
@@ -519,10 +527,18 @@ impl Notifier {
         let now = self.host.now();
         if away {
             let mut fresh = false;
+            let mut retry: Option<f64> = None;
             let mut waiting: Vec<(&String, &(&Session, &Permission))> = live.iter().collect();
             waiting.sort_by(|a, b| a.1.1.since.total_cmp(&b.1.1.since).then(a.0.cmp(b.0)));
             for (k, (session, ask)) in waiting {
                 if state.open.contains_key(k) {
+                    continue;
+                }
+                // A post that failed goes again once its wait is over.
+                if let Some(&(_, at)) = state.retries.get(k)
+                    && at > now
+                {
+                    retry = Some(retry.map_or(at, |r| r.min(at)));
                     continue;
                 }
                 let event = Event::of_ask(ask);
@@ -564,9 +580,11 @@ impl Notifier {
                     );
                 }
             }
-            if fresh {
-                state.resync_at = Some(now + SETTLING + 0.1);
-            }
+            let settled = fresh.then_some(now + SETTLING + 0.1);
+            state.resync_at = match (settled, retry) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            };
         }
         // Ends seen when the channels start, or while the person was here,
         // are never sent later.
@@ -706,8 +724,21 @@ impl Notifier {
                 let problem = channels::FAILED.to_owned();
                 if failed {
                     state.problems.insert(kind, problem);
+                    // Posted again a little later, a few times; the request stays open meanwhile.
+                    if let Some(key) = key.as_ref().filter(|_| !test) {
+                        let tries = state.retries.get(key).map_or(0, |r| r.0) + 1;
+                        if tries <= RETRIES && state.open.get(key).is_some_and(|o| !o.settled) {
+                            state.open.remove(key);
+                            let at = self.host.now() + RETRY_AFTER * f64::from(tries);
+                            state.retries.insert(key.clone(), (tries, at));
+                            self.wake_look();
+                        }
+                    }
                 } else if test || state.problems.get(&kind) == Some(&problem) {
                     state.problems.remove(&kind);
+                }
+                if !failed && let Some(key) = &key {
+                    state.retries.remove(key);
                 }
                 if let (Some(key), Some(message)) = (key, message) {
                     // Left by requests whose edit never came (Discord off by then).
@@ -724,11 +755,23 @@ impl Notifier {
     /// Posts one notice: whether it failed, and the id of the message
     /// Discord made.
     fn post(&self, notice: &Notice, kind: Kind, secret: &Secret) -> (bool, Option<String>) {
-        let send = |url: &str, body: Value| match self.web.send("POST", url, &body) {
-            Some((status, reply)) if (200..300).contains(&status) => {
-                (false, reply["id"].as_str().map(str::to_owned))
+        let send = |url: &str, body: Value| {
+            let mut answer = self.web.send("POST", url, &body);
+            // Too many at once: Discord says how long to wait; one more try after it.
+            if let Some((429, reply)) = &answer {
+                let wait = reply["retry_after"]
+                    .as_f64()
+                    .unwrap_or(1.0)
+                    .clamp(0.2, 10.0);
+                std::thread::sleep(Duration::from_secs_f64(wait));
+                answer = self.web.send("POST", url, &body);
             }
-            _ => (true, None),
+            match answer {
+                Some((status, reply)) if (200..300).contains(&status) => {
+                    (false, reply["id"].as_str().map(str::to_owned))
+                }
+                _ => (true, None),
+            }
         };
         match kind {
             Kind::Discord => match secret.url.as_deref().and_then(channels::discord_waiting) {
@@ -915,6 +958,44 @@ mod tests {
 
     fn content(call: &Call) -> &str {
         call.2["content"].as_str().unwrap_or("")
+    }
+
+    #[test]
+    fn a_failed_post_goes_again_a_little_later_then_is_edited() {
+        let (notifier, web, host) = self::notifier(400.0, Settings::default());
+        *web.status.lock().unwrap() = Some(500);
+        look(&notifier, &[waiting()]);
+        assert_eq!(sent(&web).len(), 1);
+        // Too soon for another try, and a look is booked for when it's due.
+        look(&notifier, &[waiting()]);
+        assert!(sent(&web).is_empty());
+        assert!(notifier.state.lock().unwrap().resync_at.is_some());
+        *web.status.lock().unwrap() = None;
+        *host.later.lock().unwrap() = RETRY_AFTER + 1.0;
+        look(&notifier, &[waiting()]);
+        let calls = sent(&web);
+        assert_eq!(calls.len(), 1, "{calls:?}");
+        assert_eq!(calls[0].0, "POST");
+        assert!(
+            notifier.status().channels[0].problem.is_none(),
+            "the problem clears"
+        );
+        // Answered: its post gets the outcome.
+        look(&notifier, &[]);
+        let calls = sent(&web);
+        assert_eq!(calls.len(), 1, "{calls:?}");
+        assert_eq!(calls[0].0, "PATCH");
+    }
+
+    #[test]
+    fn a_post_that_keeps_failing_stops_after_a_few_tries() {
+        let (notifier, web, host) = self::notifier(400.0, Settings::default());
+        *web.status.lock().unwrap() = Some(500);
+        for step in 0..10 {
+            *host.later.lock().unwrap() = f64::from(step) * RETRY_AFTER * f64::from(RETRIES);
+            look(&notifier, &[waiting()]);
+        }
+        assert_eq!(sent(&web).len(), 1 + RETRIES as usize);
     }
 
     #[test]

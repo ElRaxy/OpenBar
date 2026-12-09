@@ -1364,5 +1364,8 @@
   "windows.settings.sessions.awayIncompleteDiscord": "请粘贴 Discord 频道“整合”中的 Webhook 地址，以 https:// 开头。",
   "windows.settings.sessions.awayFailed": "最后一条发到 %@ 的消息没有送达。请检查地址以及这台电脑是否联网。",
   "windows.settings.sessions.awayStoreFailed": "Openbar 无法将 Webhook 地址保存到系统的凭据存储中。",
-  "windows.settings.sessions.awayNoKeyring": "没有正在运行的密钥环。Openbar 会把这些密钥保存在 GNOME Keyring 或 KWallet 中。"
+  "windows.settings.sessions.awayNoKeyring": "没有正在运行的密钥环。Openbar 会把这些密钥保存在 GNOME Keyring 或 KWallet 中。",
+  "windows.settings.sessions.phoneProblemTokenUnreadable": "Openbar 无法从系统的凭据存储中读取机器人的令牌。请取消关联机器人，然后重新粘贴令牌。",
+  "windows.settings.sessions.phoneProblemBlocked": "Telegram 无法投递到你的聊天：机器人在那里已停止或被屏蔽。请打开机器人的聊天，然后点按“开始”或“重新启动机器人”。",
+  "windows.settings.sessions.awayPasteAddress": "粘贴地址"
 }

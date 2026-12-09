@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { problemText } from "./AwayChannels";
+import { problemText as telegramProblem } from "./PhoneApprovals";
 
 describe("away channel problems", () => {
   it("puts each code from the app into words, and passes anything else on", () => {
@@ -17,5 +18,11 @@ describe("away channel problems", () => {
   it("never shows a send failure for a channel that only lacks its address", () => {
     expect(problemText("discord", "incomplete")).not.toContain("didn't go through");
     expect(problemText("discord", "storeFailed")).not.toContain("didn't go through");
+  });
+
+  it("words the bot's own problems, a token the store can't give back and a blocked chat among them", () => {
+    expect(telegramProblem("tokenUnreadable")).toContain("credential store");
+    expect(telegramProblem("blocked")).toContain("blocked");
+    expect(telegramProblem("offline")).not.toBe(telegramProblem("blocked"));
   });
 });
