@@ -52,6 +52,7 @@ import { mascotShows, useMascot } from "../mascot/service";
 import { MirrorSource } from "./MirrorSource";
 import { useGestures } from "./useGestures";
 import { TaskbarMode } from "../taskbar/TaskbarMode";
+import { useIslandStyle } from "./islandStyle";
 
 function useWindowScreen() {
   const setScreen = useIsland((s) => s.setScreen);
@@ -243,6 +244,7 @@ function AlongInset(props: { inset: number; vertical?: boolean; children: React.
 
 export function Island() {
   useLocale();
+  useIslandStyle();
   useWindowScreen();
   useKeyboard();
   useGestures();

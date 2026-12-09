@@ -1610,3 +1610,38 @@ extension FeatureStrings {
                                 moving: words[7], still: words[8], off: words[9])
     }
 }
+
+/// The island's look (NotchIslandStyle) and the section gallery's labels,
+/// worded as the Windows island's Settings word them.
+struct NotchIslandStyleStrings {
+    let islandStyle: String
+    let classic: String
+    let glass: String
+    let hint: String
+    let showSectionLabels: String
+}
+
+extension FeatureStrings {
+    static func notchIslandStyle(_ language: AppLanguage) -> NotchIslandStyleStrings {
+        let words: [String]
+        switch language {
+        case .enUS: words = ["Island style", "Classic", "Glass", "Applies to every card, button and section tile of the open Dynamic Island.", "Show section names and shortcuts"]
+        case .ptBR: words = ["Estilo da ilha", "Clássico", "Vidro", "Vale para todos os cartões, botões e blocos de seção da Dynamic Island aberta.", "Mostrar nomes e atalhos das seções"]
+        case .es: words = ["Estilo de la isla", "Clásico", "Cristal", "Se aplica a todas las tarjetas, botones y mosaicos de sección de Dynamic Island abierta.", "Mostrar nombres y atajos de las secciones"]
+        case .sk: words = ["Štýl ostrova", "Klasický", "Sklo", "Platí pre všetky karty, tlačidlá a dlaždice sekcií otvoreného Dynamic Island.", "Zobraziť názvy a skratky sekcií"]
+        case .de: words = ["Inselstil", "Klassisch", "Glas", "Gilt für alle Karten, Schaltflächen und Bereichskacheln der geöffneten Dynamic Island.", "Namen und Kurzbefehle der Bereiche anzeigen"]
+        case .fr: words = ["Style de l’île", "Classique", "Verre", "S’applique à toutes les cartes, à tous les boutons et à toutes les tuiles de section de Dynamic Island ouverte.", "Afficher les noms et raccourcis des sections"]
+        case .it: words = ["Stile dell’isola", "Classico", "Vetro", "Vale per tutte le schede, i pulsanti e i riquadri delle sezioni di Dynamic Island aperta.", "Mostra nomi e scorciatoie delle sezioni"]
+        case .ru: words = ["Стиль острова", "Классический", "Стекло", "Применяется ко всем карточкам, кнопкам и плиткам разделов открытого Dynamic Island.", "Показывать названия и сочетания клавиш разделов"]
+        case .tr: words = ["Ada stili", "Klasik", "Cam", "Açık Dynamic Island’daki tüm kartlara, düğmelere ve bölüm kutucuklarına uygulanır.", "Bölüm adlarını ve kısayollarını göster"]
+        case .ja: words = ["アイランドのスタイル", "クラシック", "ガラス", "開いた Dynamic Island のすべてのカード、ボタン、セクションタイルに適用されます。", "セクション名とショートカットを表示"]
+        case .ko: words = ["아일랜드 스타일", "클래식", "글래스", "열린 Dynamic Island의 모든 카드, 버튼, 섹션 타일에 적용됩니다.", "섹션 이름과 단축키 표시"]
+        case .zhHans: words = ["灵动岛样式", "经典", "玻璃", "应用于展开的 Dynamic Island 中的所有卡片、按钮和分区磁贴。", "显示分区名称和快捷键"]
+        case .zhTW: words = ["動態島樣式", "經典", "玻璃", "套用於展開的 Dynamic Island 中的所有卡片、按鈕與區塊磚。", "顯示區塊名稱與快速鍵"]
+        case .zhHK: words = ["動態島樣式", "經典", "玻璃", "套用於展開的 Dynamic Island 中的所有卡片、按鈕及區塊磚。", "顯示區塊名稱及快捷鍵"]
+        case .uk: words = ["Стиль острова", "Класичний", "Скло", "Застосовується до всіх карток, кнопок і плиток розділів відкритого Dynamic Island.", "Показувати назви та сполучення клавіш розділів"]
+        }
+        return NotchIslandStyleStrings(islandStyle: words[0], classic: words[1], glass: words[2],
+                                       hint: words[3], showSectionLabels: words[4])
+    }
+}

@@ -32,7 +32,7 @@ export async function checkCaptures({ send, evaluate, base }) {
   await evaluate(
     `(async () => {
       const { t } = await import('/src/i18n/index.ts');
-      Array.from(document.querySelectorAll('.n-tile')).find(e => e.querySelector('.n-tile-title').textContent === t('module.captures')).click();
+      Array.from(document.querySelectorAll('.n-tile')).find(e => e.getAttribute('aria-label') === t('module.captures')).click();
     })()`,
   );
   await wait(`document.querySelectorAll('.cp-card').length === 8`);

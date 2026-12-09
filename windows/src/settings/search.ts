@@ -35,12 +35,16 @@ function settingsByPage(): Record<SettingsPageId, Setting[]> {
     [layout.outline, layout.outlineCaption],
     [layout.sideFigures, layout.sideFiguresCaption],
   ];
-  if ("sectionTileStyle" in layout && typeof layout.sectionTileStyle === "string") {
-    layoutSettings.push([layout.sectionTileStyle, "Classic Glass Icons"]);
-  }
-  if ("showSectionTileLabels" in content && typeof content.showSectionTileLabels === "string") {
-    layoutSettings.push([content.showSectionTileLabels, "labels Classic Glass Icons"]);
-  }
+  layoutSettings.push(
+    [
+      layout.sectionTileStyle,
+      `${layout.islandStyleCaption} ${layout.classicSectionTiles} ${layout.glassSectionTiles} Classic Glass`,
+    ],
+    [
+      content.showSectionTileLabels,
+      `${layout.sectionTileStyle} ${layout.classicSectionTiles} ${layout.glassSectionTiles}`,
+    ],
+  );
   return {
     general: [
       [t("s.languageLabel"), t("windows.settings.languageCaption")],

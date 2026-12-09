@@ -241,6 +241,7 @@ struct NotchSettings: View {
             NotchLayoutEditor(configuration: access, size: $size, width: $customWidth, height: $customHeight) {
                 selectedModule = .controls; tab = .content
             }
+            NotchIslandStyleSettings()
             SettingsCard(title: sideText.position) {
                 HStack(spacing: 10) {
                     // An edge this version does not offer reads as the top, as the island does.

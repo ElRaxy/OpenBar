@@ -438,6 +438,7 @@
   "windows.settings.content.comingSoon": "Цей розділ переходить до Windows. Його параметри приходять разом із ним.",
   "windows.settings.content.comingSoonLinux": "Цей розділ приходить у Linux. Його параметри приходять разом із ним.",
   "windows.settings.content.showPlayingMusicCaption": "Пісня охоплює закритий острів із його обкладинкою та рухомими смужками.",
+  "windows.settings.content.showSectionTileLabels": "Показувати назви розділів і клавіатурні скорочення",
   "windows.settings.content.lyricsOnlineCaption": "Поки тексти відкриті, надішліть назву пісні, виконавця, альбом та тривалість на lrclib.net. Імпортовані тексти залишаються на цьому ПК.",
   "windows.settings.content.hideTimerCountdownCaption": "Запущений таймер залишається поза закритим островом. Завершений все ще показується.",
   "windows.settings.content.timerSoundCaption": "Дзвінок кожні 2 секунди протягом максимум 5 хвилин, поки ви не скинете таймер.",
@@ -1292,5 +1293,9 @@
   "windows.sessions.externalNo": "Ні",
   "windows.sessions.externalDismiss": "Закрити",
   "windows.sessions.externalNotice": "Сповіщення",
-  "windows.sessions.externalQuestion": "Питання"
+  "windows.sessions.externalQuestion": "Питання",
+  "windows.settings.layout.sectionTileStyle": "Стиль острова",
+  "windows.settings.layout.classicSectionTiles": "Класичний",
+  "windows.settings.layout.glassSectionTiles": "Скло",
+  "windows.settings.layout.islandStyleCaption": "Застосовується до всього острова: плиток розділів, карток і кнопок."
 }

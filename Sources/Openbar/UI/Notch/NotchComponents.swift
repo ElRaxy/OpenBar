@@ -160,8 +160,7 @@ struct NotchIconButton: View {
                 .contentTransition(.symbolEffect(.replace))
                 .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: symbol)
                 .frame(width: 28, height: 28)
-                .background(.white.opacity(selected ? 0.12 : 0),
-                            in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .notchSurface(selected ? 0.12 : 0, in: RoundedRectangle(cornerRadius: 9, style: .continuous), compact: true)
                 .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
         .buttonStyle(NotchButtonStyle(cornerRadius: 9))
@@ -213,7 +212,7 @@ struct NotchEmptyView<Actions: View>: View {
             .font(.system(size: 26, weight: .light))
             .foregroundStyle(.white.opacity(0.65))
             .frame(width: 56, height: 56)
-            .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .notchSurface(0.05, in: RoundedRectangle(cornerRadius: 18, style: .continuous), drop: false)
             .accessibilityHidden(true)
     }
 
@@ -246,7 +245,7 @@ struct NotchPillButton: View {
                 .lineLimit(1)
                 .padding(.horizontal, 14)
                 .frame(height: 28)
-                .background(.white.opacity(prominent ? 0.14 : 0), in: Capsule())
+                .notchSurface(prominent ? 0.14 : 0, in: Capsule(), compact: true)
                 .contentShape(Capsule())
         }
         .buttonStyle(NotchButtonStyle(cornerRadius: 14))
@@ -752,8 +751,8 @@ struct NotchCardFill: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .background(.white.opacity(hovering ? NotchCardTone.hover : NotchCardTone.fill),
-                        in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .notchSurface(hovering ? NotchCardTone.hover : NotchCardTone.fill,
+                          in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .onHover { inside in
                 guard hovers else { return }
                 withAnimation(reduceMotion ? nil : NotchCardTone.hoverAnimation) { hovering = inside }
@@ -776,6 +775,7 @@ struct NotchControlSurface: ViewModifier {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.notchGlassSurface) private var glassSurface
     @State private var hovering = false
+    private let look = NotchIslandLook()
 
     private var cardFill: Color {
         .white.opacity(selected ? NotchCardTone.selected
@@ -798,15 +798,16 @@ struct NotchControlSurface: ViewModifier {
                     content.background(.white.opacity(selected ? 0.12 : 0.065), in: shape)
                         .glassEffect(.regular.interactive(interactive), in: shape)
                 } else {
-                    content.background(cardFill, in: shape)
+                    content.notchSurface(cardFill, in: shape)
                 }
 #else
-                content.background(cardFill, in: shape)
+                content.notchSurface(cardFill, in: shape)
 #endif
             }
         }
         .overlay {
-            shape.strokeBorder(.white.opacity(contrast == .increased ? 0.5 : 0), lineWidth: 0.75)
+            // Glass draws this firmer line in place of its rim.
+            shape.strokeBorder(.white.opacity(contrast == .increased && !look.drawsGlassSurfaces ? 0.5 : 0), lineWidth: 0.75)
                 .allowsHitTesting(false)
         }
         .onHover { inside in

@@ -438,6 +438,7 @@
   "windows.settings.content.comingSoon": "Bu bölüm Windows'a geliyor. Seçenekleri onunla birlikte gelir.",
   "windows.settings.content.comingSoonLinux": "Bu bölüm Linux'a geliyor. Seçenekleri onunla birlikte gelir.",
   "windows.settings.content.showPlayingMusicCaption": "Şarkı, kapalı adayı, kapağı ve hareketli çubuklarıyla alır.",
+  "windows.settings.content.showSectionTileLabels": "Bölüm adlarını ve klavye kısayollarını göster",
   "windows.settings.content.lyricsOnlineCaption": "Sözler açıksa, şarkı başlığını, sanatçısını, albümünü ve süresini lrclib.net'a gönderin. İçe aktarılan sözler bu bilgisayarda kalır.",
   "windows.settings.content.hideTimerCountdownCaption": "Çalışan bir zamanlayıcı kapalı adada kapalı kalır. Bitmiş olan hâlâ gösterilir.",
   "windows.settings.content.timerSoundCaption": "Zamanlayıcıyı kapatana kadar, 5 dakikaya kadar her 2 saniyede bir çalan bir zil.",
@@ -1292,5 +1293,9 @@
   "windows.sessions.externalNo": "Hayır",
   "windows.sessions.externalDismiss": "Kapat",
   "windows.sessions.externalNotice": "Bildirim",
-  "windows.sessions.externalQuestion": "Soru"
+  "windows.sessions.externalQuestion": "Soru",
+  "windows.settings.layout.sectionTileStyle": "Ada stili",
+  "windows.settings.layout.classicSectionTiles": "Klasik",
+  "windows.settings.layout.glassSectionTiles": "Cam",
+  "windows.settings.layout.islandStyleCaption": "Adanın tamamına uygulanır: bölüm kutucukları, kartlar ve düğmeler."
 }

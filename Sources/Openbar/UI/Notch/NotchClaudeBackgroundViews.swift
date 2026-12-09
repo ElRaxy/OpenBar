@@ -16,7 +16,7 @@ struct NotchClaudeBackgroundMark: View {
             .fixedSize()
             .padding(.horizontal, 5)
             .padding(.vertical, 1)
-            .background(.white.opacity(0.1), in: Capsule())
+            .notchSurface(0.1, in: Capsule(), compact: true)
             .help(text.backgroundHelp)
     }
 }
@@ -116,7 +116,7 @@ struct NotchClaudeBackgroundBar: View {
             .foregroundStyle(destructive ? Color(red: 1.0, green: 0.55, blue: 0.5) : .white.opacity(active ? 1 : 0.85))
             .padding(.horizontal, 8)
             .frame(height: 26)
-            .background(.white.opacity(active ? 0.16 : 0.07), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .notchSurface(active ? 0.16 : 0.07, in: RoundedRectangle(cornerRadius: 8, style: .continuous), compact: true)
             .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(NotchButtonStyle(cornerRadius: 8))
@@ -230,7 +230,7 @@ struct NotchClaudeWorktreeBar: View {
             .foregroundStyle(destructive ? Color(red: 1.0, green: 0.55, blue: 0.5) : .white.opacity(0.85))
             .padding(.horizontal, 8)
             .frame(height: 26)
-            .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .notchSurface(0.07, in: RoundedRectangle(cornerRadius: 8, style: .continuous), compact: true)
             .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(NotchButtonStyle(cornerRadius: 8))
@@ -270,7 +270,7 @@ struct NotchClaudeBackgroundLogsView: View {
                     .padding(10)
                     Color.clear.frame(height: 1).id("end")
                 }
-                .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .notchSurface(0.05, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .onChange(of: logs) { _, _ in reader.scrollTo("end", anchor: .bottom) }
             }
         }
@@ -300,7 +300,7 @@ struct NotchClaudeAccountBadge: View {
             .fixedSize()
             .padding(.horizontal, 5)
             .padding(.vertical, 1)
-            .background(.white.opacity(0.1), in: Capsule())
+            .notchSurface(0.1, in: Capsule(), compact: true)
             .help(ClaudeAccountStrings.sessionAccount(name))
             .accessibilityLabel(ClaudeAccountStrings.sessionAccount(name))
     }
@@ -322,7 +322,7 @@ struct NotchClaudeOriginBadge: View {
             .fixedSize()
             .padding(.horizontal, 5)
             .padding(.vertical, 1)
-            .background(.white.opacity(0.1), in: Capsule())
+            .notchSurface(0.1, in: Capsule(), compact: true)
             .help(text.originHelp(origin))
             .accessibilityLabel(text.originHelp(origin))
     }
@@ -345,7 +345,7 @@ struct NotchMultiplexerBadge: View {
             .fixedSize()
             .padding(.horizontal, 5)
             .padding(.vertical, 1)
-            .background(.white.opacity(0.1), in: Capsule())
+            .notchSurface(0.1, in: Capsule(), compact: true)
             .help(detached ? text.detachedHelp(name) : text.inMultiplexer(name))
             .accessibilityLabel(detached ? text.detachedHelp(name) : text.inMultiplexer(name))
             .animation(.easeOut(duration: 0.15), value: detached)
@@ -368,7 +368,7 @@ struct NotchEditorBadge: View {
             .fixedSize()
             .padding(.horizontal, 5)
             .padding(.vertical, 1)
-            .background(.white.opacity(0.1), in: Capsule())
+            .notchSurface(0.1, in: Capsule(), compact: true)
             .help(text.agentInEditor(agent, editor))
             .accessibilityLabel(text.agentInEditor(agent, editor))
     }
@@ -391,7 +391,7 @@ struct NotchRemoteHostBadge: View {
             .fixedSize()
             .padding(.horizontal, 5)
             .padding(.vertical, 1)
-            .background(.white.opacity(0.1), in: Capsule())
+            .notchSurface(0.1, in: Capsule(), compact: true)
             .help(RemoteHostName.help(alias))
             .accessibilityLabel(RemoteHostName.isContainer(alias) ? "In container " + title : "On remote host " + alias)
     }

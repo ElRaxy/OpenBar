@@ -80,6 +80,10 @@ export function Expanded(props: { geometry: Geometry; size: Size; hasRow: boolea
     },
     { width: contentWidth, height: layoutHeight },
   );
+  // Lay out the gallery at its display size so WebView paints the SVG icons
+  // at that size, including at fractional Windows display scales.
+  const galleryZoom = showingSections && fit.scale > 0 ? fit.scale : undefined;
+  const layoutZoom = galleryZoom ?? 1;
   const page = pages[selected];
 
   let leading: ReactNode = null;
@@ -110,9 +114,10 @@ export function Expanded(props: { geometry: Geometry; size: Size; hasRow: boolea
         style={{
           width: contentWidth,
           height: layoutHeight,
-          left: insets.horizontal + fit.x,
-          top: header.headerTopInset + fit.y,
-          transform: `scale(${fit.scale})`,
+          left: (insets.horizontal + fit.x) / layoutZoom,
+          top: (header.headerTopInset + fit.y) / layoutZoom,
+          zoom: galleryZoom,
+          transform: galleryZoom === undefined ? `scale(${fit.scale})` : undefined,
         }}
       >
         {header.headerRowHeight > 0 ? (

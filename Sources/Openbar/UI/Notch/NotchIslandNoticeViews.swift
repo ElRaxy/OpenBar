@@ -232,7 +232,7 @@ struct NotchIslandOptionButton: View {
                 .lineLimit(1)
                 .padding(.horizontal, 11)
                 .frame(height: 28)
-                .background(.white.opacity(hovered ? 0.18 : 0.11), in: Capsule())
+                .notchSurface(hovered ? 0.18 : 0.11, in: Capsule(), compact: true)
                 .contentShape(Capsule())
         }
         .buttonStyle(NotchButtonStyle(cornerRadius: 14))

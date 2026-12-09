@@ -437,6 +437,7 @@
   "windows.settings.content.comingSoon": "This section is coming to Windows. Its options arrive with it.",
   "windows.settings.content.comingSoonLinux": "This section is coming to Linux. Its options arrive with it.",
   "windows.settings.content.showPlayingMusicCaption": "The song takes the closed island, with its cover and moving bars.",
+  "windows.settings.content.showSectionTileLabels": "Show section names and shortcuts",
   "windows.settings.content.lyricsOnlineCaption": "While lyrics are open, send the song title, artist, album and duration to lrclib.net. Imported lyrics stay on this PC.",
   "windows.settings.content.hideTimerCountdownCaption": "A running timer stays off the closed island. A finished one still shows.",
   "windows.settings.content.timerSoundCaption": "A chime every 2 seconds, for up to 5 minutes, until you dismiss the timer.",
@@ -1141,6 +1142,9 @@
   "windows.settings.layout.dragIsland": "Drag the island",
   "windows.settings.layout.positionHint": "Drag the island along any screen edge. Its position is saved.",
   "windows.settings.layout.restorePosition": "Restore default position",
+  "windows.settings.layout.sectionTileStyle": "Island style",
+  "windows.settings.layout.classicSectionTiles": "Classic",
+  "windows.settings.layout.glassSectionTiles": "Glass",
   "windows.settings.layout.fromBottom": "Distance from bottom",
   "windows.settings.layout.fromLeft": "Distance from left",
   "windows.settings.layout.fromRight": "Distance from right",
@@ -1326,5 +1330,6 @@
   "windows.sessions.externalNo": "No",
   "windows.sessions.externalDismiss": "Dismiss",
   "windows.sessions.externalNotice": "Notice",
-  "windows.sessions.externalQuestion": "Question"
+  "windows.sessions.externalQuestion": "Question",
+  "windows.settings.layout.islandStyleCaption": "Applies to the whole island: section tiles, cards and buttons."
 }

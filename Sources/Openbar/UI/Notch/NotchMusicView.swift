@@ -392,7 +392,7 @@ private struct NotchMusicSideButton: View {
                 .foregroundStyle(active ? tint : .white.opacity(isEnabled ? 0.55 : 0.3))
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: plate, height: plate)
-                .background(.white.opacity(active ? 0.12 : 0), in: Circle())
+                .notchSurface(active ? 0.12 : 0, in: Circle(), compact: true)
                 .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: active)
                 .frame(width: height, height: height)
                 .contentShape(Circle())
