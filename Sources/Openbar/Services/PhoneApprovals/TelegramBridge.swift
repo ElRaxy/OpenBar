@@ -77,6 +77,44 @@ final class TelegramBridge: ObservableObject {
     private var outbox: [() async -> Void] = []
     private var pumping = false
 
+    /// A session's card while the person is away: one message a turn,
+    /// edited as the session goes on.
+    private struct Card {
+        let serial: Int
+        let turn: String
+        var message: Int64?
+        /// What it says but for its footer's time; an edit goes only when this changes.
+        var content = ""
+        var editedAt = Date.distantPast
+        /// An edit waiting for the card's message, or for its turn.
+        var owed: PhoneMessage?
+        var numbers: [Int] = []
+        var paused = false
+        /// No more edits: the turn ended, or the session went quiet or away.
+        var done = false
+        /// The card gave way to the message about its turn's end.
+        var retired = false
+    }
+    private var cards: [String: Card] = [:]
+    private var cardFlush: DispatchWorkItem?
+    /// At most one edit of a card this often.
+    static let cardInterval: TimeInterval = 4
+    /// Where messages go after Write was tapped, until another session is picked.
+    private var writeTarget: String?
+    /// Messages typed while it wasn't clear where they go, by number.
+    private var waitingTexts: [Int: String] = [:]
+    private var nextText = 0
+    /// A session being started from the phone: its folder, then its agent, then its prompt.
+    private struct Starting {
+        let folder: ClaudeRecentFolder
+        var provider: ClaudeSessionProvider?
+        var prompt: Int64?
+        let since = Date()
+    }
+    private var starting: Starting?
+    private var startFolders: [ClaudeRecentFolder] = []
+    private var commandsSet = false
+
     /// The person can be reached: switched on, a token, a linked chat.
     private var active: Bool { running && settings.enabled && token != nil && link != nil }
     /// Updates are read while linked, and while a code waits to be sent.
@@ -247,12 +285,18 @@ final class TelegramBridge: ObservableObject {
         messageSessions = [:]
         messageOrder = []
         endsReady = false
+        cards = [:]
+        writeTarget = nil
+        waitingTexts = [:]
+        starting = nil
+        commandsSet = false
     }
 
     func sendTest() {
         guard let link else { return }
+        let keyboard = numbered(PhoneMessages.testButtons, key: "test").keyboard
         enqueue { [self] in
-            _ = try? await call("sendMessage", message(chat: link.chat, text: PhoneMessages.test, buttons: []))
+            _ = try? await call("sendMessage", message(chat: link.chat, text: PhoneMessages.test, buttons: keyboard))
         }
     }
 
@@ -373,8 +417,19 @@ final class TelegramBridge: ObservableObject {
         settings = PhoneSettings.load()
         endsReady = false
         say(PhoneMessages.linked(computer: Self.computerName), to: link.chat)
+        setCommands()
         listen()
         sync()
+    }
+
+    /// The commands Telegram lists under the message field, once a run.
+    private func setCommands() {
+        guard !commandsSet, api != nil else { return }
+        commandsSet = true
+        enqueue { [self] in
+            _ = try? await call("setMyCommands", ["commands": PhoneMessages.commands,
+                                                 "scope": ["type": "all_private_chats"]])
+        }
     }
 
     /// Text the linked person typed: their own answer to a question, or a
@@ -383,10 +438,24 @@ final class TelegramBridge: ObservableObject {
         let text = String(raw.trimmingCharacters(in: .whitespacesAndNewlines).prefix(4000))
         guard !text.isEmpty, let link else { return }
         if text.hasPrefix("/") {
-            if text.lowercased().hasPrefix("/start") { say(PhoneMessages.linked(computer: Self.computerName), to: link.chat) }
+            let command = text.dropFirst().prefix { !$0.isWhitespace && $0 != "@" }.lowercased()
+            switch command {
+            case "start": say(PhoneMessages.linked(computer: Self.computerName), to: link.chat)
+            case "help": say(PhoneMessages.help, to: link.chat)
+            case "sessions": listSessions()
+            case "new": startNew()
+            default: say(PhoneMessages.help, to: link.chat)
+            }
             return
         }
         let service = ClaudeSessionService.shared
+        // The prompt of a session being started from the phone.
+        if var starting, starting.provider != nil, let prompt = starting.prompt,
+           replyTo == prompt || (replyTo == nil && Date().timeIntervalSince(starting.since) < 600) {
+            starting.prompt = nil
+            self.starting = nil
+            return start(starting, prompt: text)
+        }
         if let replyTo, let key = sent.first(where: { $0.value.message == replyTo })?.key, var entry = sent[key],
            !entry.settled, !entry.answering,
            let ask = service.sessions.first(where: { $0.id == entry.session })?.ask(entry.request), ask.asksQuestions {
@@ -405,17 +474,165 @@ final class TelegramBridge: ObservableObject {
         if let replyTo {
             guard let session = messageSessions[replyTo] else { return say(PhoneMessages.earlierRun, to: link.chat) }
             target = PhoneReplyTarget.session(replyingTo: session, sessions: service.sessions)
+        } else if let writeTarget, service.sessions.contains(where: { $0.id == writeTarget }) {
+            target = writeTarget
         } else {
             target = PhoneReplyTarget.session(replyingTo: nil, sessions: service.sessions)
         }
         guard let target, let session = service.sessions.first(where: { $0.id == target }) else {
-            let any = service.sessions.contains { NotchClaudeSessionsSupport.canReply($0) }
-            return say(any ? PhoneMessages.whichSession : PhoneMessages.noSession, to: link.chat)
+            // Several could take it: the person picks, and the text waits.
+            let open = Self.reachable(service.sessions)
+            guard replyTo == nil, !open.isEmpty else { return say(PhoneMessages.noSession, to: link.chat) }
+            return askWhich(text, among: open)
         }
+        deliver(text, to: session)
+    }
+
+    private func deliver(_ text: String, to session: ClaudeSession) {
+        guard let link else { return }
+        let service = ClaudeSessionService.shared
         let name = service.displayName(session)
         service.send(text, to: session) { [weak self] failure in
             MainActor.assumeIsolated {
                 self?.say(failure.map { PhoneMessages.replyFailed($0, name: name) } ?? PhoneMessages.sent(to: name), to: link.chat)
+            }
+        }
+    }
+
+    /// The sessions a typed message could reach, as the list shows them.
+    private static func reachable(_ sessions: [ClaudeSession]) -> [ClaudeSession] {
+        sessions.filter { $0.id != ClaudeSessionSample.id && !$0.isHidden && NotchClaudeSessionsSupport.repliesReach($0) }
+    }
+
+    /// Asks where a message goes, one button a session; the text waits.
+    private func askWhich(_ text: String, among sessions: [ClaudeSession]) {
+        guard let link else { return }
+        nextText += 1
+        let number = nextText
+        waitingTexts[number] = text
+        if waitingTexts.count > 20, let oldest = waitingTexts.keys.min() { waitingTexts[oldest] = nil }
+        let service = ClaudeSessionService.shared
+        var keyboard: [[[String: Any]]] = []
+        for session in sessions.prefix(8) {
+            let title = "\(session.provider.displayName) · \(service.displayName(session))"
+            keyboard += numbered([[PhoneButton(title: title, action: .deliver(number))]], key: Self.sessionKey(session.id)).keyboard
+        }
+        enqueue { [self] in
+            _ = try? await call("sendMessage", message(chat: link.chat, text: PhoneMessages.whichOne, buttons: keyboard))
+        }
+    }
+
+    // MARK: Commands
+
+    /// /sessions: what each one does, with Write and Stop.
+    private func listSessions() {
+        guard let link else { return }
+        let service = ClaudeSessionService.shared
+        let shown = service.sessions.filter { $0.id != ClaudeSessionSample.id && !$0.isHidden }.prefix(12)
+        let named = shown.map { ($0, service.displayName($0)) }
+        let text = PhoneMessages.sessionList(Array(named), computer: Self.computerName, hideCode: settings.hideCode)
+        var keyboard: [[[String: Any]]] = []
+        for (index, session) in shown.enumerated() {
+            var row: [PhoneButton] = []
+            if NotchClaudeSessionsSupport.repliesReach(session) {
+                row.append(PhoneButton(title: "\(index + 1). Write", action: .write))
+            }
+            if session.canStop, session.phase.isWorking {
+                row.append(PhoneButton(title: "\(index + 1). Stop", action: .stop))
+            }
+            if !row.isEmpty { keyboard += numbered([row], key: Self.sessionKey(session.id)).keyboard }
+        }
+        enqueue { [self] in
+            if let result = try? await call("sendMessage", message(chat: link.chat, text: text, buttons: keyboard)) as? [String: Any],
+               let id = Self.int(result["message_id"]), shown.count == 1, let only = shown.first {
+                remember(id, session: only.id)
+            }
+        }
+    }
+
+    /// /new: a folder the island has started sessions in, then the agent, then the prompt.
+    private func startNew() {
+        guard let link else { return }
+        ClaudeSessionService.shared.recentFolders { [weak self] found in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let folders = Array(found.sorted { ($0.used ?? .distantPast) > ($1.used ?? .distantPast) }.prefix(8))
+                self.startFolders = folders
+                self.starting = nil
+                guard !folders.isEmpty else { return self.say(PhoneMessages.newNoFolders, to: link.chat) }
+                let rows = folders.enumerated().map { [PhoneButton(title: $0.element.name, action: .newIn($0.offset))] }
+                let keyboard = self.numbered(rows, key: "new").keyboard
+                self.enqueue { [self] in
+                    _ = try? await call("sendMessage", message(chat: link.chat, text: PhoneMessages.newWhere, buttons: keyboard))
+                }
+            }
+        }
+    }
+
+    /// The agents New session can start here, the folder's last one first.
+    private func startableAgents(for folder: ClaudeRecentFolder) -> [ClaudeSessionProvider] {
+        let service = ClaudeSessionService.shared
+        var agents: [ClaudeSessionProvider] = []
+        if service.canStartSessions { agents.append(.claude) }
+        if service.canStartCodex { agents.append(.codex) }
+        agents += ClaudeSessionProvider.allCases.filter { $0 != .claude && $0 != .codex && service.startableAgents.contains($0) }
+        if let last = NewSessionChoiceStore.load(folder.path)?.agent.flatMap(ClaudeSessionProvider.init(rawValue:)),
+           let at = agents.firstIndex(of: last) {
+            agents.insert(agents.remove(at: at), at: 0)
+        }
+        return agents
+    }
+
+    private func pickedFolder(_ index: Int) {
+        guard let link, startFolders.indices.contains(index) else { return }
+        let folder = startFolders[index]
+        let agents = startableAgents(for: folder)
+        guard !agents.isEmpty else { return say(PhoneMessages.newNoAgents, to: link.chat) }
+        starting = Starting(folder: folder)
+        let rows = stride(from: 0, to: agents.count, by: 2).map { at in
+            agents[at..<min(at + 2, agents.count)].map { PhoneButton(title: $0.displayName, action: .newWith($0)) }
+        }
+        let keyboard = numbered(rows, key: "new").keyboard
+        enqueue { [self] in
+            _ = try? await call("sendMessage", message(chat: link.chat, text: PhoneMessages.newWhich(folder: folder.name),
+                                                       buttons: keyboard))
+        }
+    }
+
+    private func pickedAgent(_ provider: ClaudeSessionProvider) {
+        guard let link, var starting else { return }
+        starting.provider = provider
+        self.starting = starting
+        let text = PhoneMessages.newPrompt(agent: provider.displayName, folder: starting.folder.name)
+        enqueue { [self] in
+            var body = message(chat: link.chat, text: text, buttons: [])
+            body["reply_markup"] = ["force_reply": true, "input_field_placeholder": "Prompt"]
+            guard let result = try? await call("sendMessage", body) as? [String: Any], let id = Self.int(result["message_id"]),
+                  var current = self.starting, current.provider == provider else { return }
+            current.prompt = id
+            self.starting = current
+        }
+    }
+
+    /// Starts the session the way the island's New session would in that
+    /// folder: its last account, model, effort and background choice.
+    private func start(_ starting: Starting, prompt: String) {
+        guard let link, let provider = starting.provider else { return }
+        let service = ClaudeSessionService.shared
+        let folder = starting.folder
+        let choices = NewSessionChoiceStore.load(folder.path)
+        let modelKey = choices?.models?[provider.rawValue] ?? ""
+        let model = modelKey.isEmpty ? nil : modelKey
+        let effortKey = NewSessionChoices.effortKey(agent: provider.rawValue, model: modelKey)
+        let effort = (choices?.efforts?[effortKey]).flatMap { $0.isEmpty ? nil : $0 }
+        let background = (choices?.background ?? false)
+            && (provider == .codex || (provider == .claude && service.backgroundAvailable))
+        let configHome = provider == .claude ? (choices?.account ?? folder.configHome) : folder.configHome
+        service.startSession(in: folder.path, configHome: configHome, prompt: prompt, background: background,
+                             provider: provider, model: model, effort: effort) { [weak self] problem in
+            MainActor.assumeIsolated {
+                self?.say(problem.map(PhoneMessages.newFailed)
+                          ?? PhoneMessages.newStarted(agent: provider.displayName, folder: folder.name), to: link.chat)
             }
         }
     }
@@ -427,6 +644,7 @@ final class TelegramBridge: ObservableObject {
               let chat = message["chat"] as? [String: Any], Self.int(chat["id"]) == link.chat else { return }
         guard let data = query["data"] as? String, let tap = PhoneCallback.parse(data) else { return reply(to: id) }
         guard tap.run == run else { return reply(to: id, PhoneMessages.earlierRun) }
+        if active, let found = actions[tap.number], command(found.action, key: found.key, query: id) { return }
         guard active, let found = actions[tap.number], var entry = sent[found.key], !entry.settled, !entry.answering,
               let session = ClaudeSessionService.shared.sessions.first(where: { $0.id == entry.session }),
               let ask = session.ask(entry.request) else { return reply(to: id, PhoneMessages.settled) }
@@ -470,6 +688,63 @@ final class TelegramBridge: ObservableObject {
             guard let answers = PhoneMessages.answers(ask, picked: entry.picked, typed: entry.typed) else { return }
             answer(key, .answer(answers), outcome: .answered(Self.labels(answers, ask)))
         }
+    }
+
+    /// A button that isn't a request's: a card's, a list's, New session's or
+    /// the test's. False for a request's button.
+    private func command(_ action: PhoneAction, key: String, query: String) -> Bool {
+        guard let link else { return false }
+        let service = ClaudeSessionService.shared
+        let session = Self.session(of: key).flatMap { id in service.sessions.first { $0.id == id } }
+        switch action {
+        case .write:
+            guard let session, NotchClaudeSessionsSupport.repliesReach(session) else {
+                reply(to: query, PhoneMessages.cantWrite)
+                return true
+            }
+            reply(to: query)
+            writeTarget = session.id
+            let id = session.id
+            let text = PhoneMessages.writing(to: service.displayName(session))
+            enqueue { [self] in
+                var body = message(chat: link.chat, text: text, buttons: [])
+                body["reply_markup"] = ["force_reply": true, "input_field_placeholder": "Message"]
+                if let result = try? await call("sendMessage", body) as? [String: Any], let message = Self.int(result["message_id"]) {
+                    remember(message, session: id)
+                }
+            }
+        case .stop:
+            guard let session else {
+                reply(to: query, PhoneMessages.settled)
+                return true
+            }
+            reply(to: query)
+            let name = service.displayName(session)
+            service.stop(session.id) { [weak self] refusal in
+                MainActor.assumeIsolated {
+                    self?.say(refusal.map { PhoneMessages.stopRefused($0, name: name) } ?? PhoneMessages.stopped(name), to: link.chat)
+                }
+            }
+        case .deliver(let number):
+            guard let session, let text = waitingTexts.removeValue(forKey: number) else {
+                reply(to: query, PhoneMessages.settled)
+                return true
+            }
+            reply(to: query)
+            writeTarget = session.id
+            deliver(text, to: session)
+        case .newIn(let index):
+            reply(to: query)
+            pickedFolder(index)
+        case .newWith(let provider):
+            reply(to: query)
+            pickedAgent(provider)
+        case .test(let allow):
+            reply(to: query, PhoneMessages.testAnswered(allow: allow))
+        default:
+            return false
+        }
+        return true
     }
 
     /// Answers the request as the island would, and tells on the phone how it went.
@@ -548,11 +823,195 @@ final class TelegramBridge: ObservableObject {
             let delivery = PhoneAway.delivery(session, event: event)
             guard delivery != .skip else { continue }
             let message = PhoneMessages.ended(ending.kind, of: session, name: service.displayName(session), hideCode: settings.hideCode)
+            // The turn's card gives way to the message about its end.
+            if let card = cards[session.id], card.turn == Self.turn(of: session) { retire(session.id) }
             post(message, about: session.id, silent: delivery == .silent)
         }
         ends.formUnion(current)
         if ends.count > 2048 { ends = current }
         endsReady = true
+        syncCards(sessions, away: away)
+    }
+
+    // MARK: Cards
+
+    /// A turn's mark: when it started, or the session's own while none says.
+    private static func turn(of session: ClaudeSession) -> String {
+        session.turnStarted.map { String($0.timeIntervalSince1970) } ?? "session"
+    }
+
+    /// Starts, edits, pauses and closes the sessions' cards.
+    private func syncCards(_ sessions: [ClaudeSession], away: Bool) {
+        guard settings.feed else {
+            for id in cards.keys { cards[id]?.done = true }
+            return
+        }
+        let now = Date()
+        var listed: Set<String> = []
+        for session in sessions {
+            listed.insert(session.id)
+            let turn = Self.turn(of: session)
+            let inTurn = session.phase.isActive || session.phase.isWaiting
+            if session.quiet != nil {
+                // Muted or hidden: its card stays as it was.
+                cards[session.id]?.done = true
+                continue
+            }
+            if let card = cards[session.id], card.turn == turn {
+                guard !card.done else { continue }
+                if !away {
+                    if !card.paused { updateCard(session, footer: .paused(now)) }
+                } else if inTurn {
+                    updateCard(session, footer: .live(now))
+                } else {
+                    updateCard(session, footer: .ended(session.turnEndedAt ?? now))
+                }
+            } else if away, inTurn {
+                startCard(session, turn: turn)
+            }
+        }
+        for (id, card) in cards where !listed.contains(id) {
+            if !card.done, !card.retired { closeCard(id, at: now) }
+            cards[id] = nil
+        }
+    }
+
+    private func startCard(_ session: ClaudeSession, turn: String) {
+        guard let link else { return }
+        serial += 1
+        let serial = serial
+        let name = ClaudeSessionService.shared.displayName(session)
+        let message = PhoneCard.message(session, name: name, hideCode: settings.hideCode, footer: .live(Date()))
+        var card = Card(serial: serial, turn: turn)
+        card.content = cardContent(session, footer: .live(Date()))
+        card.editedAt = Date()
+        if let old = cards[session.id] { forget(old.numbers) }
+        let issued = numbered(message.buttons, key: Self.sessionKey(session.id))
+        card.numbers = issued.numbers
+        cards[session.id] = card
+        let id = session.id
+        enqueue { [self] in
+            var body = self.message(chat: link.chat, text: message.text, buttons: issued.keyboard)
+            body["disable_notification"] = true
+            guard let result = try? await call("sendMessage", body) as? [String: Any],
+                  let messageID = Self.int(result["message_id"]) else {
+                // Not sent: the next look starts it again.
+                if cards[id]?.serial == serial { cards[id] = nil }
+                return
+            }
+            remember(messageID, session: id)
+            guard var card = cards[id], card.serial == serial else { return }
+            card.message = messageID
+            cards[id] = card
+            if card.retired {
+                await delete(messageID)
+            } else {
+                flushCard(id)
+            }
+        }
+    }
+
+    /// The card's words without the time its footer gives, and its kind of footer.
+    private func cardContent(_ session: ClaudeSession, footer: PhoneCard.Footer) -> String {
+        let name = ClaudeSessionService.shared.displayName(session)
+        let kind: PhoneCard.Footer
+        switch footer {
+        case .live: kind = .live(.distantPast)
+        case .paused: kind = .paused(.distantPast)
+        case .ended: kind = .ended(.distantPast)
+        case .closed: kind = .closed(.distantPast)
+        }
+        let message = PhoneCard.message(session, name: name, hideCode: settings.hideCode, footer: kind)
+        return message.text + "\u{1}" + message.buttons.flatMap { $0.map(\.title) }.joined(separator: "\u{1}")
+    }
+
+    private func updateCard(_ session: ClaudeSession, footer: PhoneCard.Footer) {
+        guard var card = cards[session.id], !card.done, !card.retired else { return }
+        let content = cardContent(session, footer: footer)
+        guard content != card.content else { return }
+        card.content = content
+        switch footer {
+        case .paused: card.paused = true
+        case .ended, .closed: card.done = true
+        case .live: card.paused = false
+        }
+        let name = ClaudeSessionService.shared.displayName(session)
+        card.owed = PhoneCard.message(session, name: name, hideCode: settings.hideCode, footer: footer)
+        cards[session.id] = card
+        flushCard(session.id)
+    }
+
+    /// The session is gone: the card says so and stops.
+    private func closeCard(_ id: String, at now: Date) {
+        guard var card = cards[id], let messageID = card.message, let link else { return }
+        card.done = true
+        forget(card.numbers)
+        cards[id] = card
+        let text = card.content.components(separatedBy: "\u{1}").first ?? ""
+        // The footer is the last line; the session's own lines stay.
+        let body = text.components(separatedBy: "\n\n").dropLast().joined(separator: "\n\n")
+            + "\n\n<i>\(PhoneCard.footer(.closed(now)))</i>"
+        enqueue { [self] in
+            var edit = message(chat: link.chat, text: body, buttons: [])
+            edit["message_id"] = messageID
+            _ = try? await call("editMessageText", edit)
+        }
+    }
+
+    /// Edits the card with what it owes, at most once every few seconds;
+    /// a last edit (paused, ended) goes at once.
+    private func flushCard(_ id: String) {
+        guard var card = cards[id], let owed = card.owed, let messageID = card.message, let link else { return }
+        let wait = card.editedAt.addingTimeInterval(Self.cardInterval).timeIntervalSinceNow
+        if wait > 0, !card.done, !card.paused {
+            scheduleCardFlush(after: wait)
+            return
+        }
+        forget(card.numbers)
+        let issued = numbered(owed.buttons, key: Self.sessionKey(id))
+        card.numbers = issued.numbers
+        card.owed = nil
+        card.editedAt = Date()
+        cards[id] = card
+        enqueue { [self] in
+            var body = message(chat: link.chat, text: owed.text, buttons: issued.keyboard)
+            body["message_id"] = messageID
+            _ = try? await call("editMessageText", body)
+        }
+    }
+
+    private func scheduleCardFlush(after wait: TimeInterval) {
+        guard cardFlush == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.cardFlush = nil
+                for id in self.cards.keys where self.cards[id]?.owed != nil { self.flushCard(id) }
+            }
+        }
+        cardFlush = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0.2, wait), execute: work)
+    }
+
+    /// The turn's end has its own message, so the card goes.
+    private func retire(_ id: String) {
+        guard var card = cards[id], !card.retired else { return }
+        card.retired = true
+        card.done = true
+        card.owed = nil
+        forget(card.numbers)
+        cards[id] = card
+        guard let messageID = card.message else { return }
+        enqueue { [self] in await delete(messageID) }
+    }
+
+    private func delete(_ messageID: Int64) async {
+        guard let link else { return }
+        _ = try? await call("deleteMessage", ["chat_id": link.chat, "message_id": messageID])
+    }
+
+    private func forget(_ numbers: [Int]) {
+        for number in numbers { actions[number] = nil }
     }
 
     private func scheduleResync() {
@@ -654,16 +1113,30 @@ final class TelegramBridge: ObservableObject {
          "reply_markup": ["inline_keyboard": buttons]]
     }
 
-    /// Numbers the buttons of a message for this run.
+    /// Numbers the buttons of a request's message for this run.
     private func issue(_ rows: [[PhoneButton]], key: String, entry: inout Sent) -> [[[String: Any]]] {
-        rows.map { row in
-            row.map { button in
+        let issued = numbered(rows, key: key)
+        entry.numbers += issued.numbers
+        return issued.keyboard
+    }
+
+    /// Numbers buttons for this run, each standing for its action on `key`.
+    private func numbered(_ rows: [[PhoneButton]], key: String) -> (keyboard: [[[String: Any]]], numbers: [Int]) {
+        var numbers: [Int] = []
+        // Old buttons of lists and New session are let go after a while.
+        if actions.count > 4000 {
+            let live = Set(sent.values.flatMap(\.numbers) + cards.values.flatMap(\.numbers))
+            actions = actions.filter { live.contains($0.key) || $0.key > nextNumber - 400 }
+        }
+        let keyboard = rows.map { row in
+            row.map { button -> [String: Any] in
                 nextNumber += 1
                 actions[nextNumber] = (key, button.action)
-                entry.numbers.append(nextNumber)
+                numbers.append(nextNumber)
                 return ["text": button.title, "callback_data": PhoneCallback.data(run: run, number: nextNumber)]
             }
         }
+        return (keyboard, numbers)
     }
 
     private func remember(_ message: Int64, session: String) {
@@ -704,6 +1177,13 @@ final class TelegramBridge: ObservableObject {
     // MARK: Helpers
 
     private static func key(_ session: String, _ request: String) -> String { session + "\u{1}" + request }
+
+    /// A button's key that names a session, not a request.
+    private static func sessionKey(_ session: String) -> String { "session\u{2}" + session }
+
+    private static func session(of key: String) -> String? {
+        key.hasPrefix("session\u{2}") ? String(key.dropFirst("session\u{2}".count)) : nil
+    }
 
     private static func revision(_ ask: ClaudePermission) -> String? { ask.content.map { $0.revision(ask) } }
 

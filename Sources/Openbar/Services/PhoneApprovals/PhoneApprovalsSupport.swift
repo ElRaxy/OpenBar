@@ -200,6 +200,18 @@ enum PhoneAction: Equatable {
     /// Sends the options picked so far.
     case send
     case skip
+    /// The next message goes to the card's session.
+    case write
+    /// Stops the card's session's turn, as the island's Stop does.
+    case stop
+    /// Sends a typed message that waited for its session to be picked.
+    case deliver(Int)
+    /// New session: the folder picked from the list the message offered.
+    case newIn(Int)
+    /// New session: the agent.
+    case newWith(ClaudeSessionProvider)
+    /// The test message's buttons, which answer nothing.
+    case test(allow: Bool)
 }
 
 struct PhoneButton: Equatable {
@@ -467,10 +479,72 @@ enum PhoneMessages {
     }
 
     static func linked(computer: String) -> String {
-        "<b>Linked to Openbar on \(PhoneHTML.escape(computer)).</b>\n\nWhile you’re away from the computer, sessions that need you show up here. Tap a button to answer, or reply to a message to write to its session."
+        "<b>Connected to \(PhoneHTML.escape(computer)).</b>\n\n" + help
     }
 
-    static let test = "<b>Test message from Openbar.</b>\n\nPhone approvals are working, and requests will show up here while you’re away from the computer."
+    /// What the bot does, for /help and right after linking.
+    static let help = """
+        While you’re away from the computer, sessions that need you show up here, and each one keeps a card that says what it’s doing. Tap a button to answer.
+
+        To write to a session, reply to one of its messages or tap <b>Write to this session</b>.
+        /sessions lists what’s running.
+        /new starts a session in a folder you used before.
+        """
+
+    /// The test message from Settings, with buttons that answer nothing.
+    static let test = "<b>Test from Openbar.</b>\n\nThis is how a request looks. The buttons below answer nothing; requests from your sessions come here while you’re away from the computer."
+    static let testButtons = [[PhoneButton(title: "Deny", action: .test(allow: false)),
+                               PhoneButton(title: "Allow", action: .test(allow: true))]]
+    static func testAnswered(allow: Bool) -> String { allow ? "Test: Allow works." : "Test: Deny works." }
+
+    /// The commands Telegram lists under the message field.
+    static let commands: [[String: String]] = [
+        ["command": "sessions", "description": "What each session is doing"],
+        ["command": "new", "description": "Start a session"],
+        ["command": "help", "description": "What this bot can do"],
+    ]
+
+    static func writing(to name: String) -> String {
+        "Writing to <b>\(PhoneHTML.escape(name))</b>. Send your message; the next ones go there too until you pick another session."
+    }
+    static let whichOne = "Which session is this for?"
+    static let cantWrite = "That session can’t take a message right now."
+    static func stopped(_ name: String) -> String { "Stopped \(PhoneHTML.escape(name))’s turn." }
+    static func stopRefused(_ refusal: ClaudeSessionStop.Refusal, name: String) -> String {
+        switch refusal {
+        case .waiting: return "\(PhoneHTML.escape(name)) is waiting on a request. Answer that instead."
+        case .idle: return "\(PhoneHTML.escape(name)) isn’t working on anything."
+        case .working, .unreachable: return "Openbar can’t stop \(PhoneHTML.escape(name)) from here. Look at it on the computer."
+        }
+    }
+
+    /// /sessions: every session with what it does.
+    static func sessionList(_ sessions: [(ClaudeSession, String)], computer: String, hideCode: Bool) -> String {
+        guard !sessions.isEmpty else { return "No sessions are running on \(PhoneHTML.escape(computer))." }
+        var lines = ["<b>Sessions on \(PhoneHTML.escape(computer))</b>"]
+        for (index, item) in sessions.enumerated() {
+            let (session, name) = item
+            var line = "\(index + 1). <b>\(PhoneHTML.escape(session.provider.displayName))</b> · \(PhoneHTML.escape(name))"
+            line += " — " + PhoneCard.phase(session)
+            if !hideCode, let doing = PhoneCard.doing(session, name: name) {
+                line += " · " + PhoneHTML.escape(PhoneCard.clipped(doing, 120))
+            }
+            lines.append(line)
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    static let newWhere = "Start a session in which folder?"
+    static let newNoFolders = "There are no folders to start in yet. Start a session on the computer once, and its folder shows up here."
+    static func newWhich(folder: String) -> String { "Which agent, in <b>\(PhoneHTML.escape(folder))</b>?" }
+    static let newNoAgents = "No agent Openbar can start is installed on this computer."
+    static func newPrompt(agent: String, folder: String) -> String {
+        "Send the prompt for <b>\(PhoneHTML.escape(agent))</b> in <b>\(PhoneHTML.escape(folder))</b>."
+    }
+    static func newStarted(agent: String, folder: String) -> String {
+        "Started <b>\(PhoneHTML.escape(agent))</b> in <b>\(PhoneHTML.escape(folder))</b>. Its card shows up here once it’s running."
+    }
+    static func newFailed(_ problem: String) -> String { "Couldn’t start it: \(PhoneHTML.escape(problem))" }
     static let wrongCode = "That code doesn’t match. Check the code Openbar shows in Settings."
     static let earlierRun = "This button is from before Openbar restarted. Look at the request on the computer."
     static let settled = "Already settled."
@@ -485,6 +559,132 @@ enum PhoneMessages {
         case .unreachable: return "Couldn’t reach \(PhoneHTML.escape(name)). Look at it on the computer."
         case .unsure: return "Couldn’t tell which tab is \(PhoneHTML.escape(name)), so nothing was typed. Look at it on the computer."
         }
+    }
+}
+
+/// The card a session keeps in the chat while the person is away (#214):
+/// one message a turn, edited as the session goes on, saying what the
+/// island's row says.
+enum PhoneCard {
+    /// How the card's last line reads.
+    enum Footer: Equatable {
+        /// Kept up to date; the time of the last change.
+        case live(Date)
+        /// The person came back to the computer, so it stopped changing.
+        case paused(Date)
+        /// The turn ended and no message about the end went out instead.
+        case ended(Date)
+        /// The session is gone.
+        case closed(Date)
+    }
+
+    /// The longest the card quotes of what the session last said.
+    static let quoteLimit = 600
+    /// The longest the line of what it does now runs.
+    static let doingLimit = 300
+
+    /// The phase in words, as the island says it in English.
+    static func phase(_ session: ClaudeSession) -> String {
+        switch session.phase {
+        case .generating: return "Working"
+        case .runningTool: return "Running"
+        case .waitingPermission: return "Needs permission"
+        case .waitingInput: return "Needs you"
+        case .background: return "In background"
+        case .limited: return "Limit reached"
+        case .finished: return "Done"
+        case .idle: return "Idle"
+        }
+    }
+
+    /// What it does now, after its phase, as the island's row has it; the
+    /// title only where the session isn't already called by it.
+    static func doing(_ session: ClaudeSession, name: String) -> String? {
+        let title = session.title.flatMap { $0 == name ? nil : $0 }
+        let parts: [String?]
+        switch session.phase {
+        case .runningTool:
+            parts = [session.currentTool.map { tool in tool.summary.map { "\(tool.name): \($0)" } ?? tool.name }]
+        case .waitingPermission:
+            let ask = session.permission
+            parts = [ask?.tool ?? session.currentTool?.name, ask.map { $0.fitsOnALine ? $0.detail : ($0.summary ?? "") }]
+        case .waitingInput:
+            parts = [session.permission?.asksQuestions == true ? session.permission?.summary : title]
+        case .generating, .limited:
+            parts = [title]
+        case .background:
+            parts = [session.backgroundLabel ?? title]
+        case .finished, .idle:
+            parts = [session.stoppedAt != nil ? "Stopped by you" : nil, title]
+        }
+        let line = parts.compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
+        return line.isEmpty ? nil : line
+    }
+
+    static func time(_ date: Date, calendar: Calendar = .current) -> String {
+        let minute = PhoneAway.minute(of: date, calendar: calendar)
+        return String(format: "%02d:%02d", minute / 60, minute % 60)
+    }
+
+    static func footer(_ footer: Footer, calendar: Calendar = .current) -> String {
+        switch footer {
+        case .live(let at): return "Live · updated \(time(at, calendar: calendar))"
+        case .paused(let at): return "Paused while you’re at the computer · \(time(at, calendar: calendar))"
+        case .ended(let at): return "Turn ended · \(time(at, calendar: calendar))"
+        case .closed(let at): return "Session closed · \(time(at, calendar: calendar))"
+        }
+    }
+
+    /// The card's text and buttons.
+    static func message(_ session: ClaudeSession, name: String, hideCode: Bool, footer: Footer,
+                        calendar: Calendar = .current) -> PhoneMessage {
+        var parts = [PhoneMessages.header(session, name: name)]
+        var state = "<b>\(phase(session))</b>"
+        if session.phase.isActive || session.phase.isWaiting {
+            let since = session.phase.isWorking ? (session.turnStarted ?? session.phaseSince) : session.phaseSince
+            state += " · since \(time(since, calendar: calendar))"
+        }
+        var lines = [state]
+        if !hideCode, let doing = doing(session, name: name) {
+            lines.append(PhoneHTML.escape(clipped(doing, doingLimit)))
+        }
+        if let tasks = session.tasks, tasks.total > 0 {
+            var line = "Tasks \(tasks.done)/\(tasks.total)"
+            if !hideCode, let current = tasks.current?.trimmingCharacters(in: .whitespacesAndNewlines), !current.isEmpty {
+                line += " · " + PhoneHTML.escape(clipped(current, doingLimit))
+            }
+            lines.append(line)
+        }
+        parts.append(lines.joined(separator: "\n"))
+        if !hideCode, let last = session.lastText?.trimmingCharacters(in: .whitespacesAndNewlines), !last.isEmpty {
+            parts.append("<blockquote>\(PhoneHTML.escape(clipped(last, quoteLimit)))</blockquote>")
+        }
+        parts.append("<i>\(PhoneCard.footer(footer, calendar: calendar))</i>")
+        return PhoneMessage(text: parts.joined(separator: "\n\n"), buttons: buttons(session, footer: footer))
+    }
+
+    /// Write while the card is up; Stop while a turn the island can stop runs.
+    static func buttons(_ session: ClaudeSession, footer: Footer) -> [[PhoneButton]] {
+        if case .closed = footer { return [] }
+        var row: [PhoneButton] = []
+        if NotchClaudeSessionsSupport.repliesReach(session) {
+            row.append(PhoneButton(title: "Write to this session", action: .write))
+        }
+        if case .live = footer, session.canStop, session.phase.isWorking {
+            row.append(PhoneButton(title: "Stop", action: .stop))
+        }
+        return row.isEmpty ? [] : [row]
+    }
+
+    /// The text cut to a count of UTF-16 units, with an ellipsis where it was cut.
+    static func clipped(_ text: String, _ limit: Int) -> String {
+        let (shown, left) = PhoneHTML.clip(text, utf16: limit)
+        guard left > 0 else { return shown }
+        var end = shown.endIndex
+        while end > shown.startIndex, shown[shown.index(before: end)].isWhitespace { end = shown.index(before: end) }
+        return String(shown[..<end]) + "…"
     }
 }
 

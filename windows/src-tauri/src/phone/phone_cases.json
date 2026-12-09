@@ -777,5 +777,165 @@
       "hideCode": false,
       "expect": "<b>Claude Code</b> · web\n\nStopped at its usage limit.\n\n<i>Reply to this message to send it your next prompt.</i>"
     }
+  ],
+  "cards": [
+    {
+      "name": "running a tool",
+      "session": {
+        "provider": "claude",
+        "project": "web",
+        "name": "fix login",
+        "phase": "runningTool",
+        "turnStarted": "2027-01-15T14:00:00Z",
+        "tool": "Bash",
+        "toolSummary": "bun test src/auth",
+        "tasks": {
+          "done": 3,
+          "total": 5,
+          "current": "Write the tests"
+        },
+        "lastText": "Fixing the <login> test.",
+        "replies": true,
+        "canStop": true
+      },
+      "hideCode": false,
+      "footer": "live",
+      "at": "2027-01-15T14:05:00Z",
+      "text": "<b>Claude Code</b> · web\n<i>fix login</i>\n\n<b>Running</b> · since 14:00\nBash: bun test src/auth\nTasks 3/5 · Write the tests\n\n<blockquote>Fixing the &lt;login&gt; test.</blockquote>\n\n<i>Live · updated 14:05</i>",
+      "buttons": [["Write to this session", "Stop"]]
+    },
+    {
+      "name": "don't send code",
+      "session": {
+        "provider": "claude",
+        "project": "web",
+        "name": "fix login",
+        "phase": "runningTool",
+        "turnStarted": "2027-01-15T14:00:00Z",
+        "tool": "Bash",
+        "toolSummary": "rm -rf build",
+        "tasks": {
+          "done": 3,
+          "total": 5,
+          "current": "Secret task"
+        },
+        "lastText": "secret",
+        "replies": true,
+        "canStop": true
+      },
+      "hideCode": true,
+      "footer": "live",
+      "at": "2027-01-15T14:05:00Z",
+      "text": "<b>Claude Code</b> · web\n<i>fix login</i>\n\n<b>Running</b> · since 14:00\nTasks 3/5\n\n<i>Live · updated 14:05</i>",
+      "buttons": [["Write to this session", "Stop"]]
+    },
+    {
+      "name": "paused",
+      "session": {
+        "provider": "codex",
+        "project": "api",
+        "name": "api",
+        "phase": "generating",
+        "turnStarted": "2027-01-15T09:30:00Z",
+        "title": "Add the endpoint",
+        "replies": true,
+        "canStop": false
+      },
+      "hideCode": false,
+      "footer": "paused",
+      "at": "2027-01-15T09:41:00Z",
+      "text": "<b>Codex</b> · api\n\n<b>Working</b> · since 09:30\nAdd the endpoint\n\n<i>Paused while you’re at the computer · 09:41</i>",
+      "buttons": [["Write to this session"]]
+    },
+    {
+      "name": "waiting on a request",
+      "session": {
+        "provider": "claude",
+        "project": "web",
+        "name": "web",
+        "phase": "waitingPermission",
+        "phaseSince": "2027-01-15T14:02:00Z",
+        "turnStarted": "2027-01-15T14:00:00Z",
+        "permission": {
+          "tool": "Bash",
+          "detail": "ls -la"
+        },
+        "replies": true,
+        "canStop": false
+      },
+      "hideCode": false,
+      "footer": "live",
+      "at": "2027-01-15T14:02:00Z",
+      "text": "<b>Claude Code</b> · web\n\n<b>Needs permission</b> · since 14:02\nBash · ls -la\n\n<i>Live · updated 14:02</i>",
+      "buttons": [["Write to this session"]]
+    },
+    {
+      "name": "ended, stopped from the island",
+      "session": {
+        "provider": "claude",
+        "project": "web",
+        "name": "web",
+        "phase": "finished",
+        "title": "Refactor",
+        "stoppedAt": "2027-01-15T14:10:00Z",
+        "replies": true
+      },
+      "hideCode": false,
+      "footer": "ended",
+      "at": "2027-01-15T14:10:00Z",
+      "text": "<b>Claude Code</b> · web\n\n<b>Done</b>\nStopped by you · Refactor\n\n<i>Turn ended · 14:10</i>",
+      "buttons": [["Write to this session"]]
+    },
+    {
+      "name": "closed",
+      "session": {
+        "provider": "claude",
+        "project": "web",
+        "name": "web",
+        "phase": "idle",
+        "replies": true
+      },
+      "hideCode": false,
+      "footer": "closed",
+      "at": "2027-01-15T14:10:00Z",
+      "text": "<b>Claude Code</b> · web\n\n<b>Idle</b>\n\n<i>Session closed · 14:10</i>",
+      "buttons": []
+    },
+    {
+      "name": "an app replies can't reach",
+      "session": {
+        "provider": "claude",
+        "project": "web",
+        "name": "web",
+        "phase": "generating",
+        "turnStarted": "2027-01-15T14:00:00Z",
+        "replies": false,
+        "canStop": false
+      },
+      "hideCode": false,
+      "footer": "live",
+      "at": "2027-01-15T14:01:00Z",
+      "text": "<b>Claude Code</b> · web\n\n<b>Working</b> · since 14:00\n\n<i>Live · updated 14:01</i>",
+      "buttons": []
+    },
+    {
+      "name": "a long last reply is cut",
+      "session": {
+        "provider": "claude",
+        "project": "web",
+        "name": "web",
+        "phase": "generating",
+        "turnStarted": "2027-01-15T14:00:00Z",
+        "lastText": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word ",
+        "replies": false
+      },
+      "hideCode": false,
+      "footer": "live",
+      "at": "2027-01-15T14:01:00Z",
+      "contains": [
+        "<blockquote>word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word…</blockquote>"
+      ],
+      "maxLength": 800
+    }
   ]
 }

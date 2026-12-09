@@ -180,6 +180,57 @@ enum PhoneApprovalTests {
             }
         }
 
+        suite.run("phone approvals: session cards") {
+            let iso = ISO8601DateFormatter()
+            let date = { (text: Any?) in (text as? String).flatMap(iso.date(from:)) }
+            for item in cases["cards"] as? [[String: Any]] ?? [] {
+                let name = item["name"] as? String ?? "?"
+                let json = item["session"] as? [String: Any] ?? [:]
+                var subject = session(json)
+                subject.phase = ClaudeSessionPhase(rawValue: json["phase"] as? String ?? "") ?? .idle
+                subject.phaseSince = date(json["phaseSince"]) ?? date(json["turnStarted"]) ?? start
+                subject.turnStarted = date(json["turnStarted"])
+                subject.stoppedAt = date(json["stoppedAt"])
+                subject.title = json["title"] as? String
+                subject.lastText = json["lastText"] as? String
+                subject.canStop = json["canStop"] as? Bool ?? false
+                subject.host = json["replies"] as? Bool == true ? .terminal(tty: "ttys001") : .unknown
+                if let tool = json["tool"] as? String {
+                    subject.currentTool = ClaudeToolUse(id: "t", name: tool, summary: json["toolSummary"] as? String, started: start)
+                }
+                if let ask = json["permission"] as? [String: Any] {
+                    subject.permission = PhoneApprovalTests.ask(ask)
+                }
+                if let tasks = json["tasks"] as? [String: Any] {
+                    subject.tasks = ClaudeTaskProgress(done: tasks["done"] as? Int ?? 0, total: tasks["total"] as? Int ?? 0,
+                                                       current: tasks["current"] as? String)
+                }
+                let at = date(item["at"]) ?? start
+                let footer: PhoneCard.Footer
+                switch item["footer"] as? String {
+                case "paused": footer = .paused(at)
+                case "ended": footer = .ended(at)
+                case "closed": footer = .closed(at)
+                default: footer = .live(at)
+                }
+                let message = PhoneCard.message(subject, name: json["name"] as? String ?? "", hideCode: item["hideCode"] as? Bool ?? false,
+                                                footer: footer, calendar: utc)
+                if let text = item["text"] as? String {
+                    suite.expect(message.text == text, "card \(name): text\n\(message.text)")
+                }
+                for part in item["contains"] as? [String] ?? [] {
+                    suite.expect(message.text.contains(part), "card \(name): holds \(part.prefix(40))")
+                }
+                if let most = item["maxLength"] as? Int {
+                    suite.expect(message.text.utf16.count <= most, "card \(name): \(message.text.utf16.count) ≤ \(most)")
+                }
+                if let buttons = item["buttons"] as? [[String]] {
+                    let titles = message.buttons.map { $0.map(\.title) }
+                    suite.expect(titles == buttons, "card \(name): buttons \(titles)")
+                }
+            }
+        }
+
         suite.run("phone approvals: the phone answers what its message showed") {
             let gate = PermissionInspectionGate()
             // Too long to read whole on the island without its viewer.
