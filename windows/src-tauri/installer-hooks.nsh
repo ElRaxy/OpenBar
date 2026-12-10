@@ -92,6 +92,49 @@
 
 !define OPENBAR_IDENTITY '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\identity\identity.ps1"'
 
+; A silent or passive install over a running island (winget, a script, the
+; in-app update). Tauri's own check, which runs after this hook, closes the
+; app through Windows' Restart Manager, which lets the island close properly
+; (the exit handler gives back the speaker level it lowered, for one) but
+; can't reach a process in another session: an install over SSH or from a
+; remote script stopped there with exit code 2 and kept the old version. So
+; the hook stops $INSTDIR\Openbar.exe in other sessions itself, chosen by its
+; path (the `openbar` command in $INSTDIR\bin, an MCP server an agent runs,
+; keeps running), and leaves this session's to the Restart Manager. The
+; script exits 10 when the island itself was open, in any session: a process
+; started with nothing after the program's path, as the Run entry and the
+; shortcuts start it. The hooks, proxies and commands (`--hook`, `mcp`) the
+; same exe runs don't count, so the island opens again afterwards only if it
+; was open; any other exit code leaves the install as it was. The
+; installer's window keeps Tauri's question instead.
+Var OpenbarWasRunning
+!define OPENBAR_STOP_SCRIPT "$$e = [IO.Path]::GetFullPath($$env:OPENBAR_EXE); $$m = (Get-Process -Id $$PID).SessionId; $$a = @(Get-CimInstance Win32_Process -Filter 'Name = ''Openbar.exe''' | Where-Object { $$_.ExecutablePath -ieq $$e }); $$a | Where-Object { $$_.SessionId -ne $$m } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue; Wait-Process -Id $$_.ProcessId -Timeout 15 -ErrorAction SilentlyContinue }; if (@($$a | Where-Object { ([string]$$_.CommandLine).Trim().Trim([char]34) -ieq $$e }).Count -gt 0) { exit 10 }; exit 0"
+
+; The island opens again on this user's desktop through a one-off task
+; (Interactive: their desktop, whichever session the installer runs in) that
+; hands the program to Explorer, so the task ends at once and can go. It may
+; start on battery, which a task's default forbids. The island isn't started
+; as the installer's own child: a script that waits for the installer with
+; `Start-Process -Wait` waits for its children too, and would hang for as
+; long as the island runs.
+!define OPENBAR_REOPEN_SCRIPT "$$n = 'Openbar reopen ' + [guid]::NewGuid().ToString('N'); try { $$a = New-ScheduledTaskAction -Execute 'explorer.exe' -Argument ([char]34 + $$env:OPENBAR_EXE + [char]34); $$u = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Limited; $$t = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries; Register-ScheduledTask -TaskName $$n -Action $$a -Principal $$u -Settings $$t -Force | Out-Null; Start-ScheduledTask -TaskName $$n; Start-Sleep -Seconds 3 } catch {} finally { Unregister-ScheduledTask -TaskName $$n -Confirm:$$false -ErrorAction SilentlyContinue }"
+
+!macro NSIS_HOOK_PREINSTALL
+  StrCpy $OpenbarWasRunning 0
+  ${If} $PassiveMode = 1
+  ${OrIf} ${Silent}
+    ${If} ${FileExists} "$INSTDIR\Openbar.exe"
+      !insertmacro OPENBAR_POWERSHELL
+      System::Call 'Kernel32::SetEnvironmentVariable(t "OPENBAR_EXE", t "$INSTDIR\Openbar.exe")'
+      nsExec::Exec `"$R9" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "${OPENBAR_STOP_SCRIPT}"`
+      Pop $0
+      ${If} $0 = 10
+        StrCpy $OpenbarWasRunning 1
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+!macroend
+
 !macro NSIS_HOOK_POSTINSTALL
   ; `openbar notify`, `openbar ask` and `openbar mcp` in any terminal (#410).
   !insertmacro OPENBAR_CONSOLE_COPY
@@ -133,6 +176,19 @@
     ; Registered as the user who installs, whom the package is for.
     nsExec::Exec '"$R9" ${OPENBAR_IDENTITY} -Action Register -Directory "$INSTDIR"'
     Pop $0
+  ${EndIf}
+  ; The island the install closed opens again, as the person had it (`winget
+  ; upgrade` used to leave it closed). With /R the installer starts it itself,
+  ; as the in-app update asks.
+  ${If} $OpenbarWasRunning = 1
+    ClearErrors
+    ${GetOptions} $CMDLINE "/R" $R7
+    ${If} ${Errors}
+      !insertmacro OPENBAR_POWERSHELL
+      System::Call 'Kernel32::SetEnvironmentVariable(t "OPENBAR_EXE", t "$INSTDIR\Openbar.exe")'
+      nsExec::Exec `"$R9" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "${OPENBAR_REOPEN_SCRIPT}"`
+      Pop $0
+    ${EndIf}
   ${EndIf}
 !macroend
 
