@@ -106,8 +106,11 @@ session gets its own thread in the chat, named after its project and
 session. The thread starts with the session's figure, in the costume it
 wears on the island. Its requests, its card and the ends of its turns go
 there, and anything you write in it goes to that session; you don't have to
-reply to a message. `/sessions`, `/new` and the test message stay in the main
-chat. Settings says whether threads are on.
+reply to a message. A command answers in the thread you send it in, and the
+test message goes to the main chat. Settings says whether threads are on;
+turning Threaded Mode on while Openbar runs takes effect within a minute.
+The figure's caption says how to write to the session and that `/screen`
+exists.
 
 Without threads everything goes to the one chat, and each session's figure
 comes once, before its first message. If you delete a session's thread, the
@@ -117,16 +120,23 @@ next message about that session starts a new one.
 
 - When a turn ends, its pictures follow the message about the end: image
   files the session's last reply names, and image files a shell command of
-  that turn made. PNG, JPEG, GIF and WebP, up to four a turn and 10 MB each;
-  several come as an album. With **Don't send code** on, no pictures go.
+  that turn made (Bash, Codex's commands, PowerShell). PNG, JPEG, GIF and
+  WebP, up to four a turn and 10 MB each; several come as an album. They need
+  **Show previews** on, as the reply quoted in that message does, and with
+  **Don't send code** on no pictures go.
 - Send the bot a photo in a session's thread, or as a reply to one of its
   messages, and it goes to that session as an attached picture, with the
-  photo's caption as the message.
+  photo's caption as the message. Several photos sent together go as one
+  message. Agents that read only text (Gemini CLI, Copilot CLI, OpenCode and
+  others heard through hooks) get the picture's file path instead. A session
+  on another host can't take pictures. Files that aren't photos stay in
+  Telegram, and the bot says so.
 - `/screen` sends a screenshot of the computer's screen: the main display on
-  the Mac, the one under the pointer on Windows and Linux. The Mac and
-  Windows leave Openbar's own windows out; on Linux the island can show in
-  it. Turn off **Screenshots on request** in Settings to stop it. On the Mac,
-  Openbar needs the Screen Recording permission for it.
+  the Mac, the one under the pointer on Windows and Linux. The Mac leaves
+  Openbar's own windows out and Windows the island; on Linux the island can
+  show in it. Turn off **Screenshots on request** in Settings to stop it; with
+  **Don't send code** on it sends nothing. On the Mac, Openbar needs the
+  Screen Recording permission for it.
 
 An agent's Markdown shows as Telegram formatting: bold, italics, inline
 code, code blocks, lists and links.
@@ -170,6 +180,8 @@ for it.
 | Events, gate, Telegram messages, cards | `Services/PhoneApprovals/PhoneApprovalsSupport.swift` | `windows/src-tauri/src/phone/messages.rs` |
 | Telegram bridge, commands, cards | `Services/PhoneApprovals/TelegramBridge.swift` | `windows/src-tauri/src/phone/bridge.rs` |
 | Discord | `Services/PhoneApprovals/AwayChannels.swift`, `AwayNotifier.swift` | `windows/src-tauri/src/phone/channels.rs`, `notifier.rs` |
+| Bot API calls, uploads, downloads | `Services/PhoneApprovals/TelegramAPI.swift` | `windows/src-tauri/src/phone/telegram.rs`, `http.rs` |
+| A session's figure for its thread | `NotchClawdSprite` (in `TelegramBridge.swift`) | `windows/src/sessions/phoneFigure.ts` |
 
 Both platforms check their messages, cards and channel payloads against the
 same cases, `windows/src-tauri/src/phone/phone_cases.json`.
