@@ -179,6 +179,8 @@ final class TelegramBridge: ObservableObject {
         var text: String?
         /// Its moment passed while it was still downloading: it goes alone once it's here.
         var expired = false
+        /// What came while it was still downloading: handled, in order, once it went.
+        var queued: [[String: Any]] = []
     }
     private var held: Held?
     /// Until when the read loop's current wait may take; past it the loop is
@@ -452,6 +454,7 @@ final class TelegramBridge: ObservableObject {
                         self.problem = PhoneApprovalStrings.revoked
                         break
                     } catch {
+                        guard !Task.isCancelled else { break }
                         self.pollDeadline = Date().addingTimeInterval(backoff + 30)
                         try? await Task.sleep(for: .seconds(backoff))
                         backoff = min(backoff * 2, 60)
@@ -564,12 +567,20 @@ final class TelegramBridge: ObservableObject {
         let picture = Self.picture(in: message)
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if var waiting = held {
-            if picture == nil, waiting.thread == thread, !trimmed.isEmpty, !trimmed.hasPrefix("/"), waiting.text == nil {
+            if picture == nil, message["text"] is String, waiting.thread == thread, !trimmed.isEmpty, !trimmed.hasPrefix("/"),
+               waiting.text == nil {
                 // The words for the photo just before: they go together.
                 waiting.text = text
                 if let id { waiting.ids.append(id) }
                 held = waiting
                 if waiting.pictures != nil { releaseHeld() }
+                return
+            }
+            if waiting.pictures == nil {
+                // The photo is still on its way: this waits behind it, so nothing overtakes it.
+                waiting.queued.append(message)
+                waiting.expired = true
+                held = waiting
                 return
             }
             // Something else came first: the photo goes alone.
@@ -652,7 +663,7 @@ final class TelegramBridge: ObservableObject {
         let target: String?
         let owner = thread.flatMap { thread in topics.first(where: { $0.value.thread == thread })?.key }
         if pictures.isEmpty, replyTo == nil, let owner,
-           let (key, entry) = sent.first(where: { $0.value.session == owner && !$0.value.settled && !$0.value.answering }),
+           let (key, entry) = Self.openFirst(sent, of: owner, in: service.sessions),
            let ask = service.sessions.first(where: { $0.id == owner })?.ask(entry.request) {
             // Written in the thread of a session that waits on the person: an
             // answer to its question, or not yet, while it asks to be allowed.
@@ -681,6 +692,19 @@ final class TelegramBridge: ObservableObject {
             return askWhich(text, among: open, pictures: pictures)
         }
         deliver(text, to: session, pictures: pictures, ids: ids)
+    }
+
+    /// What a session waits on, for words written in its thread: a question
+    /// before a request to be allowed, then the oldest.
+    private static func openFirst(_ sent: [String: Sent], of owner: String,
+                                  in sessions: [ClaudeSession]) -> (key: String, value: Sent)? {
+        let session = sessions.first { $0.id == owner }
+        let open = sent.filter { $0.value.session == owner && !$0.value.settled && !$0.value.answering }
+        return open.min { a, b in
+            let qa = session?.ask(a.value.request)?.asksQuestions == true
+            let qb = session?.ask(b.value.request)?.asksQuestions == true
+            return qa != qb ? qa : a.value.serial < b.value.serial
+        }.map { ($0.key, $0.value) }
     }
 
     /// Typed words as the answer to the first question still open.
@@ -1118,6 +1142,8 @@ final class TelegramBridge: ObservableObject {
             endsWaiting[id] = nil
             current.insert(id)
             guard endsReady, away, !ends.contains(id), let event = AwayEvent.of(ending.kind) else { continue }
+            // Those last words may have gone already, while the session still worked.
+            let finalSent = final?.entry != nil && spoken[session.id]?.sentEntry == final?.entry
             // What it wrote on the way and wasn't sent yet goes first, quietly.
             speakPending(session, except: final?.entry)
             // The words the turn ended on are the end's to carry: mirroring stops short of them.
@@ -1129,7 +1155,7 @@ final class TelegramBridge: ObservableObject {
             }
             guard settings.events.contains(event), PhoneAway.delivery(session, event: event) != .skip else {
                 // Ends not wanted: in the session's thread its last words still come, quietly.
-                if let final, mirrors(session) { speak(final.text, of: session.id, entry: final.entry, silent: true) }
+                if let final, mirrors(session), !finalSent { speak(final.text, of: session.id, entry: final.entry, silent: true) }
                 continue
             }
             let delivery = PhoneAway.delivery(session, event: event)
@@ -1192,8 +1218,9 @@ final class TelegramBridge: ObservableObject {
                     record.last = entry.id
                     continue
                 }
-                // The turn just ended: its end comes with these words.
-                if !later && !going { break }
+                // The turn just ended: its end comes with these words. A turn
+                // stopped with Escape or /stop has no end message, so they go now.
+                if !later && !going && NotchSessionWaitingSound.terminal(session) != nil { break }
                 var settled = later
                 if !settled {
                     if record.watching == entry.id, record.watchedText == entry.text {
@@ -1217,8 +1244,15 @@ final class TelegramBridge: ObservableObject {
             }
             spoken[session.id] = record
         }
-        let listed = Set(sessions.map(\.id))
-        spoken = spoken.filter { listed.contains($0.key) }
+        // A session that goes and comes back (a remote host reconnecting) keeps
+        // its record, so what was sent isn't sent again; the oldest go past 500.
+        if spoken.count > 500 {
+            let listed = Set(sessions.map(\.id))
+            for key in spoken.keys where !listed.contains(key) {
+                spoken[key] = nil
+                if spoken.count <= 500 { break }
+            }
+        }
         if let check {
             spokenCheck?.cancel()
             let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.sync() } }
@@ -1248,6 +1282,8 @@ final class TelegramBridge: ObservableObject {
     private func speak(_ text: String, of session: String, entry: Int?, silent: Bool) {
         guard let link else { return }
         let words = PhoneMessages.words(text)
+        // A lone code fence renders to nothing, and Telegram refuses an empty message.
+        guard !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         enqueue { [self] in
             guard let thread = await place(session) else { return }
             var body = message(chat: link.chat, text: words, buttons: [], thread: thread)
@@ -1267,7 +1303,7 @@ final class TelegramBridge: ObservableObject {
     /// renewed before Telegram lets it lapse.
     private func syncTyping(_ sessions: [ClaudeSession], away: Bool) {
         var working: Set<String> = []
-        for session in sessions where away && mirrors(session) && session.phase.isWorking {
+        for session in sessions where away && threads && settings.feed && session.quiet == nil && session.phase.isWorking {
             if topics[session.id]?.thread != nil {
                 working.insert(session.id)
             } else if !placing.contains(session.id) {
@@ -2008,10 +2044,11 @@ final class TelegramBridge: ObservableObject {
                 guard let url else {
                     self.held = nil
                     self.say(PhoneMessages.pictureFailed, to: link.chat, thread: thread)
-                    // Words that came for it still go, alone.
+                    // Words that came for it still go, alone, then what waited behind it.
                     if let text = waiting.text {
                         self.hand([], caption: text, replyTo: waiting.replyTo, thread: waiting.thread, ids: Array(waiting.ids.dropFirst()))
                     }
+                    waiting.queued.forEach { self.handleMessage($0) }
                     return
                 }
                 waiting.pictures = [url]
@@ -2074,6 +2111,7 @@ final class TelegramBridge: ObservableObject {
         }
         held = nil
         hand(pictures, caption: waiting.text ?? "", replyTo: waiting.replyTo, thread: waiting.thread, ids: waiting.ids)
+        waiting.queued.forEach { handleMessage($0) }
     }
 
     // MARK: Helpers

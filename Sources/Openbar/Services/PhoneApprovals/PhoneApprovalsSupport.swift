@@ -786,11 +786,14 @@ enum PhoneMessages {
         let words = hideCode ? nil : last.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
         switch kind {
         case .error:
-            return PhoneMessage(text: "Stopped on an error." + (words.map { "\n\n" + Self.words($0) } ?? ""))
+            let rendered = words.map(Self.words).flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+            return PhoneMessage(text: "Stopped on an error." + (rendered.map { "\n\n" + $0 } ?? ""))
         case .limit:
             return PhoneMessage(text: "Stopped at its usage limit.")
         default:
-            return PhoneMessage(text: words.map(Self.words) ?? "Done.")
+            // Words that render to nothing (a lone code fence) end as "Done.".
+            let rendered = words.map(Self.words).flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+            return PhoneMessage(text: rendered ?? "Done.")
         }
     }
 
