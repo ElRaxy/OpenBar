@@ -717,6 +717,11 @@ if (( TEST )); then
         Sources/Openbar/Core/SecureInputSupport.swift
         Sources/Openbar/Services/UsageStats/UsageStatsSupport.swift
         Sources/Openbar/Services/UsageStats/UsageStatsStore.swift
+        Sources/Openbar/Services/Assistant/AssistantRoutes.swift
+        Sources/Openbar/Services/Assistant/AssistantClaude.swift
+        Sources/Openbar/Services/Assistant/AssistantMemory.swift
+        Sources/Openbar/Services/Assistant/AssistantVoiceEngine.swift
+        Sources/Openbar/Services/Assistant/AssistantShortcut.swift
         Tests/*.swift
         build/generated-tests/*.swift
     )
