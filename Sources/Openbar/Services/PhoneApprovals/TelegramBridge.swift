@@ -553,8 +553,10 @@ final class TelegramBridge: ObservableObject {
         // Nothing typed while Openbar was not running reaches a session later.
         let date = Date(timeIntervalSince1970: (message["date"] as? Double) ?? 0)
         guard date >= startedAt.addingTimeInterval(-120) else { return }
-        // A reply to the thread's own first message is just the thread, not a reply.
-        let replyTo = (message["reply_to_message"] as? [String: Any]).flatMap { Self.int($0["message_id"]) }
+        // In a thread every message answers the thread's first one, the service
+        // message that made it (its id isn't the thread's): that's the thread, not a reply.
+        let reply = message["reply_to_message"] as? [String: Any]
+        let replyTo = reply?["forum_topic_created"] == nil ? reply.flatMap { Self.int($0["message_id"]) } : nil
         let thread = message["is_topic_message"] as? Bool == true ? Self.int(message["message_thread_id"]) : nil
         let id = Self.int(message["message_id"])
         hereThread = thread
