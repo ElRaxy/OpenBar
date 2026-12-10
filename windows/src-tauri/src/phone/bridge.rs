@@ -1666,10 +1666,13 @@ impl Bridge {
         if message["date"].as_f64().unwrap_or(0.0) < state.started - 120.0 {
             return Vec::new();
         }
-        // In a thread every message answers the thread's first one: that is
-        // the thread itself, not a reply.
-        let reply_to =
-            int(&message["reply_to_message"]["message_id"]).filter(|id| Some(*id) != to.thread);
+        // In a thread every message answers the thread's first one (the
+        // service message that made it, whose number isn't the thread's):
+        // that is the thread itself, not a reply.
+        let reply = &message["reply_to_message"];
+        let reply_to = int(&reply["message_id"])
+            .filter(|_| reply["forum_topic_created"].is_null())
+            .filter(|id| Some(*id) != to.thread);
         let picture = picture_in(message);
         let group = message["media_group_id"].as_str();
         let mut ids: Vec<i64> = int(&message["message_id"]).into_iter().collect();
@@ -7232,6 +7235,53 @@ mod tests {
         }];
         s.permission = Some(p);
         s.phase = crate::sessions::models::SessionPhase::WaitingInput;
+    }
+
+    #[test]
+    fn a_message_in_a_thread_answers_the_thread_not_a_message() {
+        // Telegram makes each message in a thread a reply to the service
+        // message that made it, whose number isn't the thread's.
+        let (bridge, transport, host) = threaded(false);
+        bridge
+            .state
+            .lock()
+            .unwrap()
+            .topics
+            .insert("s1".into(), topic(812, "web"));
+        let mut s = working("s1", "web");
+        asks_a_question(&mut s, "q1");
+        look(&bridge, &host, &s, 2.0);
+        assert_eq!(
+            thread_in(sent_messages(&transport).last().unwrap()),
+            Some(812)
+        );
+        let mut answer = in_thread("Blue", 812);
+        answer["message"]["reply_to_message"] = json!({"message_id": 88,
+            "forum_topic_created": {"name": "web", "icon_color": 7322096}});
+        bridge.handle(&answer);
+        assert_eq!(
+            host.decided.lock().unwrap()[0].2,
+            Decision::Answer(BTreeMap::from([(
+                "Which color?".to_owned(),
+                vec!["Blue".to_owned()]
+            )]))
+        );
+        thread::sleep(Duration::from_millis(50));
+        assert!(host.replied.lock().unwrap().is_empty());
+        // A real reply in the thread is still one.
+        let mut reply = in_thread("about this", 812);
+        reply["message"]["reply_to_message"] = json!({"message_id": 90});
+        bridge
+            .state
+            .lock()
+            .unwrap()
+            .message_sessions
+            .insert(90, "s1".into());
+        s.permission = None;
+        s.phase = crate::sessions::models::SessionPhase::Generating;
+        look(&bridge, &host, &s, 2.0);
+        bridge.handle(&reply);
+        eventually("delivered", || host.replied.lock().unwrap().len() == 1);
     }
 
     #[test]
