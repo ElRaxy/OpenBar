@@ -2767,6 +2767,29 @@ impl Bridge {
             let event = messages::Event::of_end(end);
             if state.ends_ready && away && !state.ends.contains(&id) {
                 let last = final_words(session);
+                // What it wrote on the way and didn't go yet is written now
+                // (it stopped working): it goes before the end.
+                if mirrors(&state, session)
+                    && let Some(spoken) = state.spoken.get(&session.id)
+                {
+                    let pending: Vec<(String, i64)> = session
+                        .chat
+                        .iter()
+                        .filter(|m| {
+                            m.role == ChatRole::Assistant
+                                && m.id > spoken.last
+                                && !m.ends_turn
+                                && spoken.closed_at.is_none_or(|closed| m.at > closed)
+                                && last
+                                    .as_ref()
+                                    .is_none_or(|l| l.0 != m.text && l.1 != Some(m.id))
+                        })
+                        .map(|m| (m.text.clone(), m.id))
+                        .collect();
+                    for (text, entry) in pending {
+                        self.speak(&mut state, &session.id, &text, Some(entry));
+                    }
+                }
                 // The words the turn ended on are the end's to carry: the
                 // replies that go on their own stop short of them.
                 if let Some(spoken) = state.spoken.get_mut(&session.id) {
@@ -7065,6 +7088,37 @@ mod tests {
         let sent = sent_messages(&transport);
         assert_eq!(sent.len(), 4, "the end's words not again: {sent:?}");
         assert_eq!(text(&sent[3]), "Next turn.");
+    }
+
+    #[test]
+    fn words_written_on_the_way_go_before_the_end() {
+        // The transcript has the turn's last words, or hasn't caught up yet.
+        for caught_up in [true, false] {
+            let (bridge, transport, host) = threaded(true);
+            let mut s = working("s1", "web");
+            look(&bridge, &host, &s, 0.0);
+            say(&mut s, &host, 1, "Writing the tests.", false);
+            look(&bridge, &host, &s, 1.0);
+            assert!(sent_messages(&transport).is_empty(), "it may still grow");
+            if caught_up {
+                say(&mut s, &host, 2, "Added two tests.", false);
+            }
+            finish(&mut s);
+            s.last_text = Some("Added two tests.".into());
+            look(&bridge, &host, &s, 1.0);
+            look(&bridge, &host, &s, 5.0);
+            let sent = sent_messages(&transport);
+            let said: Vec<(&str, bool)> = sent
+                .iter()
+                .map(|m| (text(m), m["disable_notification"] == true))
+                .collect();
+            assert_eq!(
+                said,
+                [("Writing the tests.", true), ("Added two tests.", false)],
+                "caught up: {caught_up}"
+            );
+            assert!(calls(&transport, "deleteMessage").is_empty());
+        }
     }
 
     #[test]
