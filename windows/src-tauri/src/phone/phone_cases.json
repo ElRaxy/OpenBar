@@ -921,7 +921,7 @@
     }
   ],
   "chat": {
-    "about": "A session's own thread reads like a chat: requests without a header, the turn's end as the agent's own words, the figure with its header alone. The same request fields as \"messages\"; \"ended\" takes the turn's final reply as lastText (null: none known); \"captions\" says whether the figure goes into a thread.",
+    "about": "A session's own thread reads like a chat: requests without a header, the turn's end as the agent's own words, the figure with its header alone. The same request fields as \"messages\"; \"ended\" takes the turn's final reply as lastText (null: none known); \"captions\" says whether the figure goes into a thread; \"repeat\" repeats lastText and \"suffix\" follows it.",
     "asks": [
       {
         "name": "command",
@@ -1344,6 +1344,38 @@
         "startsWith": "xxxx",
         "endsWith": "x…",
         "maxLength": 3501
+      },
+      {
+        "kind": "finished",
+        "lastText": "```",
+        "hideCode": false,
+        "expect": "Done."
+      },
+      {
+        "kind": "error",
+        "lastText": "```",
+        "hideCode": false,
+        "expect": "Stopped on an error."
+      },
+      {
+        "kind": "finished",
+        "lastText": "x",
+        "repeat": 3497,
+        "suffix": "👨‍👩‍👧",
+        "hideCode": false,
+        "startsWith": "xxxx",
+        "endsWith": "x…",
+        "maxLength": 3501
+      },
+      {
+        "kind": "finished",
+        "lastText": "x",
+        "repeat": 3492,
+        "suffix": "👨‍👩‍👧",
+        "hideCode": false,
+        "startsWith": "xxxx",
+        "endsWith": "x👨‍👩‍👧",
+        "maxLength": 3500
       }
     ],
     "captions": [

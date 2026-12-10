@@ -1222,8 +1222,21 @@ pub fn ended(end: End, session: &Session, name: &str, hide_code: bool) -> Messag
 /// The agent's own words as they go to the phone: its Markdown as
 /// Telegram's, cut to `WORDS_LIMIT` with an ellipsis.
 pub fn agent_words(text: &str) -> String {
-    let (shown, left) = clip(text.trim(), WORDS_LIMIT);
-    markdown(&shown) + if left > 0 { "…" } else { "" }
+    use unicode_segmentation::UnicodeSegmentation;
+    // Cut between whole characters as people see them, so no emoji is left
+    // half (a family without its last member, a flag of one letter).
+    let text = text.trim();
+    let mut used = 0;
+    let mut end = 0;
+    for (index, grapheme) in text.grapheme_indices(true) {
+        let size = utf16_len(grapheme);
+        if used + size > WORDS_LIMIT {
+            break;
+        }
+        used += size;
+        end = index + grapheme.len();
+    }
+    markdown(&text[..end]) + if end < text.len() { "…" } else { "" }
 }
 
 /// The agent's words longest sent at once, in UTF-16 units.
@@ -1232,11 +1245,11 @@ pub const WORDS_LIMIT: usize = 3500;
 /// The end of a turn in its session's own thread: the agent's final reply
 /// (`last`), or a word for how it ended. None of its words with Don't send code on.
 pub fn chat_ended(end: End, last: Option<&str>, hide_code: bool) -> String {
+    // Words that come to nothing (a lone code fence) are none.
     let words = last
         .filter(|_| !hide_code)
-        .map(str::trim)
-        .filter(|t| !t.is_empty())
-        .map(agent_words);
+        .map(agent_words)
+        .filter(|w| !w.trim().is_empty());
     match (end, words) {
         (End::Finished, Some(words)) => words,
         (End::Finished, None) => "Done.".into(),
@@ -2214,9 +2227,10 @@ mod tests {
                 "limit" => End::Limit,
                 _ => End::Finished,
             };
-            let last = item["lastText"]
-                .as_str()
-                .map(|t| t.repeat(item["repeat"].as_u64().unwrap_or(1) as usize));
+            let last = item["lastText"].as_str().map(|t| {
+                t.repeat(item["repeat"].as_u64().unwrap_or(1) as usize)
+                    + item["suffix"].as_str().unwrap_or("")
+            });
             let got = chat_ended(end, last.as_deref(), item["hideCode"].as_bool().unwrap());
             checks(&format!("{item}"), &got, item);
         }
