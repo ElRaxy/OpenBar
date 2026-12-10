@@ -503,6 +503,8 @@ struct State {
     typing: HashMap<String, f64>,
     /// Sessions at work whose thread is being made, for "typing…".
     placing: HashSet<String>,
+    /// A photo sent without words, waiting a moment for them.
+    held: Option<Held>,
 }
 
 /// Where a session's words in its thread have got to.
@@ -520,7 +522,22 @@ struct Spoken {
     closed_at: Option<f64>,
 }
 
-/// How long a reply must stay the same to count as written.
+/// A photo sent without words: the words that follow it within a moment go with it.
+struct Held {
+    picture: String,
+    reply_to: Option<i64>,
+    to: To,
+    ids: Vec<i64>,
+    mark: u64,
+}
+
+/// How long a photo waits for its words, and how long a reply must stay the
+/// same to count as written.
+const HOLD_WAIT: Duration = if cfg!(test) {
+    Duration::from_millis(600)
+} else {
+    Duration::from_secs(4)
+};
 const SETTLED_AFTER: f64 = 4.0;
 /// "typing…" lasts about five seconds: it's said again before it lapses.
 const TYPING_EVERY: f64 = 4.5;
@@ -1009,6 +1026,7 @@ impl Bridge {
                 spoken: HashMap::new(),
                 typing: HashMap::new(),
                 placing: HashSet::new(),
+                held: None,
             }),
             poll_wake: Condvar::new(),
             outbox: Mutex::new(VecDeque::new()),
@@ -1342,6 +1360,7 @@ impl Bridge {
         state.spoken.clear();
         state.typing.clear();
         state.placing.clear();
+        state.held = None;
         state.token_settled = true;
         state.settings.enabled = false;
         self.refresh(&mut state);
@@ -1573,8 +1592,28 @@ impl Bridge {
             int(&message["reply_to_message"]["message_id"]).filter(|id| Some(*id) != to.thread);
         let picture = picture_in(message);
         let group = message["media_group_id"].as_str();
-        let ids: Vec<i64> = int(&message["message_id"]).into_iter().collect();
+        let mut ids: Vec<i64> = int(&message["message_id"]).into_iter().collect();
         let mut effects = Vec::new();
+        // A photo waiting for its words: these are them, or it goes alone first.
+        if let Some(held) = state.held.take() {
+            let words = text.trim();
+            if picture.is_none()
+                && held.to.thread == to.thread
+                && !words.is_empty()
+                && !words.starts_with('/')
+            {
+                ids.splice(0..0, held.ids);
+                return self.typed(state, text, held.reply_to, held.to, vec![held.picture], ids);
+            }
+            effects = self.typed(
+                state,
+                "",
+                held.reply_to,
+                held.to,
+                vec![held.picture],
+                held.ids,
+            );
+        }
         if picture.is_none() && NOT_PICTURES.iter().any(|kind| !message[*kind].is_null()) {
             // Its caption doesn't go on its own either: it was about the file.
             if group.is_none() || state.not_picture_group.as_deref() != group {
@@ -1587,6 +1626,11 @@ impl Bridge {
             (Some(picture), Some(group)) => {
                 self.collect(state, group, picture, text, reply_to, to, ids)
             }
+            // A photo with no words: the words may come next.
+            (Some(picture), None) if text.trim().is_empty() && !ids.is_empty() => {
+                self.hold(state, picture, reply_to, to, ids);
+                Vec::new()
+            }
             (picture, _) => self.typed(
                 state,
                 text,
@@ -1597,6 +1641,58 @@ impl Bridge {
             ),
         });
         effects
+    }
+
+    /// Keeps a photo sent without words a moment, for the words that follow it.
+    fn hold(
+        &self,
+        state: &mut State,
+        picture: String,
+        reply_to: Option<i64>,
+        to: To,
+        ids: Vec<i64>,
+    ) {
+        state.next_photo += 1;
+        let mark = state.next_photo;
+        state.held = Some(Held {
+            picture,
+            reply_to,
+            to,
+            ids,
+            mark,
+        });
+        let me = self.me.clone();
+        thread::spawn(move || {
+            thread::sleep(HOLD_WAIT);
+            if let Some(bridge) = me.upgrade() {
+                bridge.hold_ended(mark);
+            }
+        });
+    }
+
+    /// No words came for the held photo: it goes alone.
+    fn hold_ended(&self, mark: u64) {
+        let effects = {
+            let mut state = self.state.lock().unwrap();
+            if !state.held.as_ref().is_some_and(|h| h.mark == mark) {
+                return;
+            }
+            let held = state.held.take().unwrap();
+            if !state.active() {
+                return;
+            }
+            self.typed(
+                &mut state,
+                "",
+                held.reply_to,
+                held.to,
+                vec![held.picture],
+                held.ids,
+            )
+        };
+        for effect in effects {
+            self.perform(effect);
+        }
     }
 
     /// A photo of an album: kept with the others until a moment passes with
@@ -5764,11 +5860,11 @@ mod tests {
             "chat": {"id": 555, "type": "private"}, "from": {"id": 555},
             "document": {"file_id": "doc", "mime_type": "image/png"}}}),
         );
-        flush(&bridge);
-        assert_eq!(
-            text(sent_messages(&transport).last().unwrap()),
-            messages::WHICH_ONE
-        );
+        // It waits a moment for words that may follow it first.
+        eventually("asked", || {
+            flush(&bridge);
+            text(sent_messages(&transport).last().unwrap()) == messages::WHICH_ONE
+        });
         assert_eq!(host.replied.lock().unwrap().len(), 1, "it waits");
         press(&bridge, &transport, "Claude Code · api");
         eventually("delivered", || host.replied.lock().unwrap().len() == 2);
@@ -7022,6 +7118,84 @@ mod tests {
         assert_eq!(thread_in(&said), Some(50));
         thread::sleep(Duration::from_millis(50));
         assert!(host.replied.lock().unwrap().is_empty());
+    }
+
+    /// The linked person sends message `id`, in `thread` or the chat: words or a photo.
+    fn from_phone(id: i64, thread: Option<i64>, text: &str, photo: Option<&str>) -> Value {
+        let mut message = json!({"message_id": id, "date": 1000,
+            "chat": {"id": 555, "type": "private"}, "from": {"id": 555}});
+        if let Some(thread) = thread {
+            message["message_thread_id"] = json!(thread);
+            message["is_topic_message"] = json!(true);
+            message["reply_to_message"] = json!({"message_id": thread});
+        }
+        match photo {
+            Some(file) => {
+                message["photo"] = json!([{"file_id": file, "width": 10, "height": 10}]);
+                if !text.is_empty() {
+                    message["caption"] = json!(text);
+                }
+            }
+            None => message["text"] = json!(text),
+        }
+        json!({"update_id": id, "message": message})
+    }
+
+    #[test]
+    fn a_photo_takes_the_words_that_follow_it() {
+        let (bridge, transport, host) = threaded(false);
+        bridge.publish(&[working("s1", "web")]);
+        bridge
+            .state
+            .lock()
+            .unwrap()
+            .topics
+            .insert("s1".into(), topic(77, "web"));
+        bridge.handle(&from_phone(10, Some(77), "", Some("p1")));
+        thread::sleep(Duration::from_millis(50));
+        assert!(
+            host.replied.lock().unwrap().is_empty(),
+            "it waits for words"
+        );
+        bridge.handle(&from_phone(11, Some(77), "what's wrong here?", None));
+        eventually("together", || host.replied.lock().unwrap().len() == 1);
+        assert_eq!(
+            host.replied.lock().unwrap()[0],
+            ("s1".to_owned(), "what's wrong here?".to_owned())
+        );
+        assert_eq!(host.pictures.lock().unwrap()[0].len(), 1);
+        eventually("a 👍 on both", || {
+            let mut ids = reacted(&transport);
+            ids.sort();
+            ids == [10, 11]
+        });
+        // No words within the moment: it goes alone.
+        bridge.handle(&from_phone(12, Some(77), "", Some("p2")));
+        eventually("alone", || host.replied.lock().unwrap().len() == 2);
+        assert_eq!(host.replied.lock().unwrap()[1].1, "");
+        // A command first: the photo goes alone, then the command is answered.
+        bridge.handle(&from_phone(13, Some(77), "", Some("p3")));
+        bridge.handle(&from_phone(14, Some(77), "/sessions", None));
+        eventually("alone", || host.replied.lock().unwrap().len() == 3);
+        assert_eq!(host.replied.lock().unwrap()[2].1, "");
+        flush(&bridge);
+        assert!(
+            sent_messages(&transport)
+                .iter()
+                .any(|m| text(m).starts_with("<b>Sessions on PC</b>"))
+        );
+        // Words somewhere else: the photo alone, the words to their own place.
+        bridge.handle(&from_phone(15, Some(77), "", Some("p4")));
+        bridge.handle(&from_phone(16, None, "and this", None));
+        eventually("both", || host.replied.lock().unwrap().len() == 5);
+        let replied = host.replied.lock().unwrap().clone();
+        assert!(replied[3..].contains(&("s1".to_owned(), String::new())));
+        assert!(replied[3..].contains(&("s1".to_owned(), "and this".to_owned())));
+        // Another photo: the first goes alone, the second waits.
+        bridge.handle(&from_phone(17, Some(77), "", Some("p5")));
+        bridge.handle(&from_phone(18, Some(77), "", Some("p6")));
+        eventually("the first", || host.replied.lock().unwrap().len() == 6);
+        eventually("the second", || host.replied.lock().unwrap().len() == 7);
     }
 
     #[test]
