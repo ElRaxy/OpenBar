@@ -116,9 +116,14 @@ final class TelegramBridge: ObservableObject {
         let folder: ClaudeRecentFolder
         var provider: ClaudeSessionProvider?
         var prompt: Int64?
+        /// The thread the prompt was asked for in: a plain message there is the prompt.
+        var thread: Int64?
         let since = Date()
     }
     private var starting: Starting?
+    /// When a session's thread was last found gone: twice in a minute means
+    /// threads are off for the bot, so no more are made this run.
+    private var threadLost: Date?
     private var startFolders: [ClaudeRecentFolder] = []
     private var commandsSet = false
     /// Each session's place in the chat: its thread, and whether its figure was shown.
@@ -498,7 +503,7 @@ final class TelegramBridge: ObservableObject {
         let service = ClaudeSessionService.shared
         // The prompt of a session being started from the phone.
         if picture == nil, var starting, starting.provider != nil, let prompt = starting.prompt,
-           replyTo == prompt || (replyTo == nil && Date().timeIntervalSince(starting.since) < 600) {
+           replyTo == prompt || (replyTo == nil && thread == starting.thread && Date().timeIntervalSince(starting.since) < 600) {
             starting.prompt = nil
             self.starting = nil
             return start(starting, prompt: text)
@@ -518,9 +523,13 @@ final class TelegramBridge: ObservableObject {
             return
         }
         let target: String?
-        if let thread, let owner = topics.first(where: { $0.value.thread == thread })?.key,
-           service.sessions.contains(where: { $0.id == owner }) {
-            // Written in a session's thread: it goes to that session.
+        let owner = thread.flatMap { thread in topics.first(where: { $0.value.thread == thread })?.key }
+        if let replyTo, let session = messageSessions[replyTo] {
+            // A reply to a session's message goes there, whatever thread it's in.
+            target = PhoneReplyTarget.session(replyingTo: session, sessions: service.sessions)
+        } else if let owner {
+            // Written in a session's thread: it goes to that session, or nowhere once it's gone.
+            guard service.sessions.contains(where: { $0.id == owner }) else { return say(PhoneMessages.noSession, to: link.chat) }
             target = PhoneReplyTarget.session(replyingTo: owner, sessions: service.sessions)
         } else if let replyTo {
             guard let session = messageSessions[replyTo] else { return say(PhoneMessages.earlierRun, to: link.chat) }
@@ -544,7 +553,19 @@ final class TelegramBridge: ObservableObject {
         let service = ClaudeSessionService.shared
         let name = service.displayName(session)
         let thread = hereThread
-        if let picture { service.attach([picture], to: session.id) }
+        var text = text
+        if let picture {
+            if session.host.remoteAlias != nil {
+                // The picture is on this computer; a session on another can't open it.
+                return say(PhoneMessages.replyFailed(.unreachable, name: name), to: link.chat)
+            }
+            if session.provider.reportsThroughPlugin || session.provider == .kimi {
+                // These take text only: the picture's path, for the agent to open.
+                text = text.isEmpty ? picture.path : text + "\n\n" + picture.path
+            } else {
+                service.attach([picture], to: session.id)
+            }
+        }
         service.send(text, to: session) { [weak self] failure in
             MainActor.assumeIsolated {
                 let said = failure.map { PhoneMessages.replyFailed($0, name: name) }
@@ -664,6 +685,7 @@ final class TelegramBridge: ObservableObject {
     private func pickedAgent(_ provider: ClaudeSessionProvider) {
         guard let link, var starting else { return }
         starting.provider = provider
+        starting.thread = hereThread
         self.starting = starting
         let text = PhoneMessages.newPrompt(agent: provider.displayName, folder: starting.folder.name)
         let thread = hereThread
@@ -1171,7 +1193,12 @@ final class TelegramBridge: ObservableObject {
                     remember(id, session: session)
                 }
             } catch TelegramAPI.Failure.refused(_, let reason) where Self.threadGone(reason) {
+                // The thread was deleted: once more, in a new one, so the end isn't lost.
                 lostThread(session)
+                body["message_thread_id"] = await place(session)
+                if let result = try? await call("sendMessage", body) as? [String: Any], let id = Self.int(result["message_id"]) {
+                    remember(id, session: session)
+                }
             } catch {}
             if !pictures.isEmpty { await sendPictures(pictures, chat: link.chat, thread: thread, silent: silent) }
         }
@@ -1300,7 +1327,7 @@ final class TelegramBridge: ObservableObject {
     /// Whether the bot has threads on (BotFather's Threaded Mode).
     private func checkThreads() {
         enqueue { [self] in
-            guard let me = try? await call("getMe", [:]) as? [String: Any] else { return }
+            guard let me = try? await call("getMe", [:]) as? [String: Any], token != nil else { return }
             threads = me["has_topics_enabled"] as? Bool ?? false
         }
     }
@@ -1312,7 +1339,8 @@ final class TelegramBridge: ObservableObject {
         guard let link else { return nil }
         let service = ClaudeSessionService.shared
         guard let session = service.sessions.first(where: { $0.id == id }) else { return topics[id]?.thread }
-        let name = PhoneTopic.name(project: session.project, name: service.displayName(session))
+        var name = PhoneTopic.name(project: session.project, name: service.displayName(session))
+        if name.isEmpty { name = session.provider.displayName }
         var record = topics[id] ?? PhoneTopicRecord(thread: nil, name: name)
         record.used = Date()
         if threads, let thread = record.thread {
@@ -1328,6 +1356,9 @@ final class TelegramBridge: ObservableObject {
                     record.thread = thread
                     record.name = name
                     record.intro = false
+                    // Kept at once, so a failed figure can't leave a thread Openbar forgot.
+                    topics[id] = record
+                    PhoneTopicRecord.save(topics)
                 }
             } catch TelegramAPI.Failure.refused(_, let reason) {
                 // Threads turned off in BotFather since: the one chat from now on.
@@ -1353,7 +1384,7 @@ final class TelegramBridge: ObservableObject {
         guard let link, let api else { return false }
         guard let png = Self.figure(session) else { return true }
         var fields: [String: Any] = ["chat_id": link.chat, "parse_mode": "HTML", "disable_notification": true,
-                                     "caption": PhoneMessages.header(session, name: ClaudeSessionService.shared.displayName(session))]
+                                     "caption": PhoneMessages.header(session, name: PhoneHTML.clip(ClaudeSessionService.shared.displayName(session), utf16: 300).text)]
         if let thread { fields["message_thread_id"] = thread }
         do {
             let sent = try await api.upload("sendPhoto", fields, files: [.init(field: "photo", name: "figure.png", mime: "image/png", data: png)])
@@ -1371,6 +1402,11 @@ final class TelegramBridge: ObservableObject {
         topics[id]?.thread = nil
         topics[id]?.intro = false
         PhoneTopicRecord.save(topics)
+        if let last = threadLost, Date().timeIntervalSince(last) < 60 {
+            Self.log.notice("phone approvals: threads keep disappearing, using the chat")
+            threads = false
+        }
+        threadLost = Date()
     }
 
     /// Telegram's word that a thread is gone (the person deleted it).
@@ -1398,6 +1434,8 @@ final class TelegramBridge: ObservableObject {
     /// The turn's pictures: files the last reply names, whatever their age,
     /// and files a Bash command of this turn names and made, at most four.
     static func pictures(of session: ClaudeSession) -> [URL] {
+        // A session on another host made its files there, not here.
+        guard session.host.remoteAlias == nil else { return [] }
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         var found: [URL] = []
         func add(_ paths: [String], since: Date?) {

@@ -122,9 +122,11 @@ next message about that session starts a new one.
 - Send the bot a photo in a session's thread, or as a reply to one of its
   messages, and it goes to that session as an attached picture, with the
   photo's caption as the message.
-- `/screen` sends a screenshot of the computer's screen without Openbar's
-  own windows. Turn off **Screenshots on request** in Settings to stop it. On
-  the Mac, Openbar needs the Screen Recording permission for it.
+- `/screen` sends a screenshot of the computer's screen: the main display on
+  the Mac, the one under the pointer on Windows and Linux. The Mac and
+  Windows leave Openbar's own windows out; on Linux the island can show in
+  it. Turn off **Screenshots on request** in Settings to stop it. On the Mac,
+  Openbar needs the Screen Recording permission for it.
 
 An agent's Markdown shows as Telegram formatting: bold, italics, inline
 code, code blocks, lists and links.
