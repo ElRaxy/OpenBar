@@ -820,60 +820,58 @@
   "outcomes": [
     {
       "outcome": "allowed",
-      "minute": 845,
-      "expect": "<b>Allowed from your phone</b> · 14:05"
+      "expect": "<i>✓ Allowed</i>"
     },
     {
       "outcome": "always",
-      "minute": 845,
-      "expect": "<b>Always allowed from your phone</b> · 14:05"
+      "expect": "<i>✓ Always allowed</i>"
     },
     {
       "outcome": "denied",
-      "minute": 61,
-      "expect": "<b>Denied from your phone</b> · 01:01"
+      "expect": "<i>✕ Denied</i>"
     },
     {
       "outcome": "planApproved",
       "mode": "Auto mode",
-      "minute": 845,
-      "expect": "<b>Plan approved from your phone</b> · Auto mode · 14:05"
+      "expect": "<i>✓ Plan approved · Auto mode</i>"
+    },
+    {
+      "outcome": "planApproved",
+      "expect": "<i>✓ Plan approved</i>"
     },
     {
       "outcome": "keptPlanning",
-      "minute": 845,
-      "expect": "<b>Kept planning, from your phone</b> · 14:05"
+      "expect": "<i>Kept planning</i>"
     },
     {
       "outcome": "answered",
       "answers": ["Red", "<b>"],
-      "minute": 845,
-      "expect": "<b>Answered from your phone</b>: Red, &lt;b&gt; · 14:05"
+      "expect": "<i>✓ Red, &lt;b&gt;</i>"
+    },
+    {
+      "outcome": "answered",
+      "answers": [],
+      "expect": "<i>✓ Answered</i>"
     },
     {
       "outcome": "skipped",
-      "minute": 845,
-      "expect": "<b>Skipped from your phone</b> · 14:05"
+      "expect": "<i>Skipped</i>"
     },
     {
       "outcome": "answeredElsewhere",
-      "minute": 845,
-      "expect": "<i>Answered on the computer.</i> · 14:05"
+      "expect": "<i>Answered on the computer</i>"
     },
     {
       "outcome": "gone",
-      "minute": 845,
-      "expect": "<i>No longer waiting.</i> · 14:05"
+      "expect": "<i>No longer waiting</i>"
     },
     {
       "outcome": "changed",
-      "minute": 845,
-      "expect": "<i>The request changed. Look at it on the computer.</i> · 14:05"
+      "expect": "<i>Changed on the computer. Look at it there.</i>"
     },
     {
       "outcome": "failed",
-      "minute": 845,
-      "expect": "<i>That didn’t reach the session. Look at it on the computer.</i> · 14:05"
+      "expect": "<i>Didn’t reach the session. Look at it on the computer.</i>"
     }
   ],
   "ended": [
@@ -922,6 +920,462 @@
       "expect": "<b>Claude Code</b> · web\n\nStopped at its usage limit.\n\n<i>Reply to this message to send it your next prompt.</i>"
     }
   ],
+  "chat": {
+    "about": "A session's own thread reads like a chat: requests without a header, the turn's end as the agent's own words, the figure with its header alone. The same request fields as \"messages\"; \"ended\" takes the turn's final reply as lastText (null: none known); \"captions\" says whether the figure goes into a thread.",
+    "asks": [
+      {
+        "name": "command",
+        "session": {
+          "provider": "claude",
+          "project": "web",
+          "name": "web"
+        },
+        "ask": {
+          "tool": "Bash",
+          "detail": "rm -rf build",
+          "offersAlways": true
+        },
+        "hideCode": false,
+        "text": "<b>Can I run this?</b>\n\n<pre>rm -rf build</pre>",
+        "buttons": [["Deny", "Always", "Allow"]]
+      },
+      {
+        "name": "Codex command",
+        "session": {
+          "provider": "codex",
+          "project": "api",
+          "name": "api"
+        },
+        "ask": {
+          "tool": "Command",
+          "detail": "cargo test",
+          "offersAlways": false
+        },
+        "hideCode": false,
+        "text": "<b>Can I run this?</b>\n\n<pre>cargo test</pre>",
+        "buttons": [["Deny", "Always", "Allow"]]
+      },
+      {
+        "name": "PowerShell command",
+        "session": {
+          "provider": "claude",
+          "project": "web",
+          "name": "web"
+        },
+        "ask": {
+          "tool": "PowerShell",
+          "detail": "Remove-Item build",
+          "offersAlways": false
+        },
+        "hideCode": false,
+        "text": "<b>Can I run this?</b>\n\n<pre>Remove-Item build</pre>",
+        "buttons": [["Deny", "Allow"]]
+      },
+      {
+        "name": "one file",
+        "session": {
+          "provider": "claude",
+          "project": "web",
+          "name": "web"
+        },
+        "ask": {
+          "tool": "Edit",
+          "detail": "a.txt",
+          "offersAlways": true,
+          "diffs": [
+            {
+              "path": "a.txt",
+              "change": "update",
+              "lines": [
+                ["removed", "old"],
+                ["added", "new"],
+                ["context", "same"]
+              ]
+            }
+          ]
+        },
+        "hideCode": false,
+        "text": "<b>Can I make this change?</b>\n\n<pre>edit a.txt\n- old\n+ new\n  same</pre>",
+        "buttons": [["Deny", "Always", "Allow"]]
+      },
+      {
+        "name": "three files",
+        "session": {
+          "provider": "claude",
+          "project": "web",
+          "name": "web"
+        },
+        "ask": {
+          "tool": "Edit",
+          "detail": "a.txt",
+          "offersAlways": false,
+          "diffs": [
+            {
+              "path": "a.txt",
+              "change": "update",
+              "lines": [
+                ["removed", "old"],
+                ["added", "new"]
+              ]
+            },
+            {
+              "path": "b.txt",
+              "change": "add",
+              "lines": [["added", "hi <there>"]]
+            },
+            {
+              "path": "c.txt",
+              "change": "delete",
+              "lines": [["removed", "bye"]]
+            }
+          ]
+        },
+        "hideCode": false,
+        "text": "<b>Can I change these 3 files?</b>\n\n<pre>edit a.txt\n- old\n+ new\nnew b.txt\n+ hi &lt;there&gt;\ndeleted c.txt\n- bye</pre>",
+        "buttons": [["Deny", "Allow"]]
+      },
+      {
+        "name": "plan",
+        "session": {
+          "provider": "claude",
+          "project": "web",
+          "name": "web"
+        },
+        "ask": {
+          "tool": "ExitPlanMode",
+          "detail": "# Plan\nDo <it>",
+          "offersAlways": false,
+          "planModes": ["auto", "acceptEdits"]
+        },
+        "hideCode": false,
+        "text": "<b>Here’s my plan.</b>\n\n<b>Plan</b>\nDo &lt;it&gt;",
+        "buttons": [["Keep planning"], ["Approve · Auto mode"], ["Accept edits"]]
+      },
+      {
+        "name": "another tool",
+        "session": {
+          "provider": "claude",
+          "project": "web",
+          "name": "web"
+        },
+        "ask": {
+          "tool": "WebFetch",
+          "detail": "https://example.com",
+          "offersAlways": false
+        },
+        "hideCode": false,
+        "text": "<b>Can I use WebFetch?</b>\n\n<pre>https://example.com</pre>",
+        "buttons": [["Deny", "Allow"]]
+      },
+      {
+        "name": "one question, some options described",
+        "session": {
+          "provider": "claude",
+          "project": "web",
+          "name": "web"
+        },
+        "ask": {
+          "tool": "AskUserQuestion",
+          "detail": "",
+          "offersAlways": false,
+          "questions": [
+            {
+              "question": "Which <color>?",
+              "multiSelect": false,
+              "options": [
+                {
+                  "label": "Red"
+                },
+                {
+                  "label": "Blue & co",
+                  "description": "Calm <3"
+                }
+              ]
+            }
+          ]
+        },
+        "hideCode": false,
+        "text": "<b>Which &lt;color&gt;?</b>\nBlue &amp; co: Calm &lt;3",
+        "buttons": [["Red"], ["Blue & co"], ["Skip"]]
+      },
+      {
+        "name": "one question, no option described",
+        "session": {
+          "provider": "claude",
+          "project": "web",
+          "name": "web"
+        },
+        "ask": {
+          "tool": "AskUserQuestion",
+          "detail": "",
+          "offersAlways": false,
+          "questions": [
+            {
+              "question": "Which color?",
+              "multiSelect": false,
+              "options": [
+                {
+                  "label": "Red"
+                },
+                {
+                  "label": "Blue"
+                }
+              ]
+            }
+          ]
+        },
+        "hideCode": false,
+        "text": "<b>Which color?</b>",
+        "buttons": [["Red"], ["Blue"], ["Skip"]]
+      },
+      {
+        "name": "one question, pick any",
+        "session": {
+          "provider": "claude",
+          "project": "web",
+          "name": "web"
+        },
+        "ask": {
+          "tool": "AskUserQuestion",
+          "detail": "",
+          "offersAlways": false,
+          "questions": [
+            {
+              "question": "Sizes?",
+              "multiSelect": true,
+              "options": [
+                {
+                  "label": "S"
+                },
+                {
+                  "label": "L",
+                  "description": "Large"
+                }
+              ]
+            }
+          ]
+        },
+        "hideCode": false,
+        "text": "<b>Sizes?</b>\nL: Large\n<i>Pick any, then Send.</i>",
+        "buttons": [["S"], ["L"], ["Skip"]]
+      },
+      {
+        "name": "two questions, some picked",
+        "session": {
+          "provider": "claude",
+          "project": "web",
+          "name": "web"
+        },
+        "ask": {
+          "tool": "AskUserQuestion",
+          "detail": "",
+          "offersAlways": false,
+          "questions": [
+            {
+              "question": "Color?",
+              "multiSelect": false,
+              "options": [
+                {
+                  "label": "Red"
+                },
+                {
+                  "label": "Blue"
+                }
+              ]
+            },
+            {
+              "question": "Sizes?",
+              "multiSelect": true,
+              "options": [
+                {
+                  "label": "S"
+                },
+                {
+                  "label": "L"
+                }
+              ]
+            }
+          ]
+        },
+        "picked": {
+          "0": [1],
+          "1": [0]
+        },
+        "hideCode": false,
+        "text": "<b>1. Color?</b>\n<b>2. Sizes?</b>\n<i>Pick any, then Send.</i>",
+        "buttons": [["1. Red"], ["✓ 1. Blue"], ["✓ 2. S"], ["2. L"], ["Skip", "Send"]]
+      },
+      {
+        "name": "command, code hidden",
+        "session": {
+          "provider": "claude",
+          "project": "web",
+          "name": "web"
+        },
+        "ask": {
+          "tool": "Bash",
+          "detail": "rm -rf build",
+          "offersAlways": true
+        },
+        "hideCode": true,
+        "text": "<b>Can I run this?</b>\n\n<i>Hidden because Don’t send code is on.</i>",
+        "buttons": [["Deny", "Always", "Allow"]]
+      },
+      {
+        "name": "plan, code hidden",
+        "session": {
+          "provider": "claude",
+          "project": "web",
+          "name": "web"
+        },
+        "ask": {
+          "tool": "ExitPlanMode",
+          "detail": "Do it",
+          "offersAlways": false
+        },
+        "hideCode": true,
+        "text": "<b>Here’s my plan.</b>\n\n<i>Hidden because Don’t send code is on.</i>",
+        "buttons": [["Keep planning", "Approve"]]
+      },
+      {
+        "name": "question, code hidden",
+        "session": {
+          "provider": "claude",
+          "project": "web",
+          "name": "web"
+        },
+        "ask": {
+          "tool": "AskUserQuestion",
+          "detail": "",
+          "offersAlways": false,
+          "questions": [
+            {
+              "question": "Which color?",
+              "multiSelect": false,
+              "options": [
+                {
+                  "label": "Red",
+                  "description": "Warm"
+                }
+              ]
+            }
+          ]
+        },
+        "hideCode": true,
+        "text": "<i>Answer this one on the computer: Don’t send code is on.</i>",
+        "buttons": [["Skip"]]
+      },
+      {
+        "name": "long command",
+        "session": {
+          "provider": "claude",
+          "project": "web",
+          "name": "web"
+        },
+        "ask": {
+          "tool": "Bash",
+          "detail": "x",
+          "repeat": 5000,
+          "offersAlways": true
+        },
+        "hideCode": false,
+        "contains": [
+          "<b>Can I run this?</b>\n\n<pre>xxxx",
+          "more characters. The full request is on the computer.</i>"
+        ],
+        "maxLength": 3700,
+        "buttons": [["Deny", "Always", "Allow"]]
+      }
+    ],
+    "ended": [
+      {
+        "kind": "finished",
+        "lastText": "All **done**: see `a.png` & <b>",
+        "hideCode": false,
+        "expect": "All <b>done</b>: see <code>a.png</code> &amp; &lt;b&gt;"
+      },
+      {
+        "kind": "finished",
+        "lastText": null,
+        "hideCode": false,
+        "expect": "Done."
+      },
+      {
+        "kind": "finished",
+        "lastText": "  ",
+        "hideCode": false,
+        "expect": "Done."
+      },
+      {
+        "kind": "finished",
+        "lastText": "All done",
+        "hideCode": true,
+        "expect": "Done."
+      },
+      {
+        "kind": "error",
+        "lastText": "Couldn’t reach **npm**",
+        "hideCode": false,
+        "expect": "Stopped on an error.\n\nCouldn’t reach <b>npm</b>"
+      },
+      {
+        "kind": "error",
+        "lastText": null,
+        "hideCode": false,
+        "expect": "Stopped on an error."
+      },
+      {
+        "kind": "error",
+        "lastText": "secret",
+        "hideCode": true,
+        "expect": "Stopped on an error."
+      },
+      {
+        "kind": "limit",
+        "lastText": "x",
+        "hideCode": false,
+        "expect": "Stopped at its usage limit."
+      },
+      {
+        "kind": "finished",
+        "lastText": "x",
+        "hideCode": false,
+        "repeat": 4000,
+        "startsWith": "xxxx",
+        "endsWith": "x…",
+        "maxLength": 3501
+      }
+    ],
+    "captions": [
+      {
+        "session": {
+          "provider": "claude",
+          "project": "web",
+          "name": "Fix login"
+        },
+        "threads": true,
+        "expect": "<b>Claude Code</b> · web\n<i>Fix login</i>"
+      },
+      {
+        "session": {
+          "provider": "claude",
+          "project": "web",
+          "name": "web"
+        },
+        "threads": true,
+        "expect": "<b>Claude Code</b> · web"
+      },
+      {
+        "session": {
+          "provider": "codex",
+          "project": "api",
+          "name": "Fix login"
+        },
+        "threads": false,
+        "expect": "<b>Codex</b> · api\n<i>Fix login</i>\n\n<i>Reply to its messages to write to it.</i>"
+      }
+    ]
+  },
   "cards": [
     {
       "name": "running a tool",
