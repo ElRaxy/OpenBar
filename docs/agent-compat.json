@@ -12,8 +12,8 @@
         "type": "npm",
         "package": "@anthropic-ai/claude-code"
       },
-      "verified": "2.1.337",
-      "verifiedFrom": "the nightly agent check passed at level 3 (run 48355943416, 2026-12-09); before that docs/containers.md (agent teams spike: 2.1.318, docs/recent-sessions.md)",
+      "verified": "2.1.341",
+      "verifiedFrom": "the nightly agent check passed at level 3 (run 48617470976, 2026-12-10); before that docs/containers.md (agent teams spike: 2.1.318, docs/recent-sessions.md)",
       "changelog": {
         "url": "https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md",
         "feed": {
@@ -163,8 +163,8 @@
         "type": "npm",
         "package": "@opencode/cli"
       },
-      "verified": "2.5.0",
-      "verifiedFrom": "the nightly agent check passed at level 3 (run 48355943416, 2026-12-09); before that #424: check.py opencode-v2 at level 3 (Allow and Deny) on Linux, and the island on Mac and Linux",
+      "verified": "2.5.1",
+      "verifiedFrom": "the nightly agent check passed at level 3 (run 48617470976, 2026-12-10); before that #424: check.py opencode-v2 at level 3 (Allow and Deny) on Linux, and the island on Mac and Linux",
       "changelog": {
         "url": "https://github.com/anomalyco/opencode/releases",
         "feed": {
@@ -222,8 +222,8 @@
         "url": "https://cursor.com/install",
         "regex": "downloads\\.cursor\\.com/lab/([0-9][0-9.]*-[0-9a-f]+)/"
       },
-      "verified": "2026.12.04-3564be9",
-      "verifiedFrom": "static check of this release's build on 2026-12-09, not run live: hooks file, events and fields unchanged in the cursor-agent package; before that docs/more-session-agents.md: checked against cursor.com/docs/agent/hooks, no version",
+      "verified": "2026.12.10-878bda3",
+      "verifiedFrom": "static check of this release's build on 2026-12-10, not run live: hook events and fields in the cursor-agent package the same as in 2026.12.04-3564be9; before that docs/more-session-agents.md: checked against cursor.com/docs/agent/hooks, no version",
       "changelog": {
         "url": "https://cursor.com/changelog"
       }
@@ -258,8 +258,8 @@
         "type": "npm",
         "package": "@earendil-works/pi-coding-agent"
       },
-      "verified": "1.8.0",
-      "verifiedFrom": "the nightly agent check passed at level 2 (run 48355943416, 2026-12-09); before that docs/more-session-agents.md",
+      "verified": "1.9.0",
+      "verifiedFrom": "the nightly agent check passed at level 2 (run 48617470976, 2026-12-10); before that docs/more-session-agents.md",
       "changelog": {
         "url": "https://github.com/earendil-works/pi-mono/blob/main/packages/coding-agent/CHANGELOG.md",
         "feed": {
@@ -330,8 +330,8 @@
         "url": "https://static.devin.ai/cli/current/manifest.json",
         "jsonPath": "version"
       },
-      "verified": "3000.16.16",
-      "verifiedFrom": "the nightly agent check passed at level 2 (run 48355943416, 2026-12-09); before that docs/more-session-agents.md",
+      "verified": "3000.17.16",
+      "verifiedFrom": "the nightly agent check passed at level 2 (run 48617470976, 2026-12-10); before that docs/more-session-agents.md",
       "changelog": {
         "url": "https://docs.devin.ai/release-notes/overview"
       },
@@ -352,8 +352,8 @@
         "url": "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json",
         "jsonPath": "version"
       },
-      "verified": "1.5.27",
-      "verifiedFrom": "static check of this release's build on 2026-12-09, not run live: hooks unchanged; file tools renamed read_file/write_file/edit_file (read since #482); before that docs/more-session-agents.md (agy 1.5.9; IDE 2.5.5, app 2.4.3)",
+      "verified": "1.5.28",
+      "verifiedFrom": "static check of this release's build on 2026-12-10, not run live (1.5.28): hooks file, events and decision unchanged; file tools renamed read_file/write_file/edit_file (read since #482); before that docs/more-session-agents.md (agy 1.5.9; IDE 2.5.5, app 2.4.3)",
       "changelog": {
         "url": "https://antigravity.google/changelog"
       }
@@ -473,8 +473,8 @@
         "type": "npm",
         "package": "@qwen-code/qwen-code"
       },
-      "verified": "0.29.7",
-      "verifiedFrom": "the nightly agent check passed at level 2 (run 48355943416, 2026-12-09); before that docs/more-session-agents.md",
+      "verified": "0.29.8",
+      "verifiedFrom": "the nightly agent check passed at level 2 (run 48617470976, 2026-12-10); before that docs/more-session-agents.md",
       "changelog": {
         "url": "https://github.com/QwenLM/qwen-code/blob/main/CHANGELOG.md",
         "feed": {
@@ -498,8 +498,8 @@
         "type": "npm",
         "package": "droid"
       },
-      "verified": "1.30.0",
-      "verifiedFrom": "the nightly agent check passed at level 2 (run 48355943416, 2026-12-09); before that docs/more-session-agents.md",
+      "verified": "1.31.0",
+      "verifiedFrom": "the nightly agent check passed at level 2 (run 48617470976, 2026-12-10); before that docs/more-session-agents.md",
       "changelog": {
         "url": "https://docs.factory.ai/changelog/release-notes"
       },
@@ -517,8 +517,8 @@
             0,
             1
           ],
-          "expect": "\u2713 PreToolUse hook",
-          "reject": "\u2717.*(hook|Configuration)"
+          "expect": "✓ PreToolUse hook",
+          "reject": "✗.*(hook|Configuration)"
         }
       ]
     },
@@ -560,8 +560,8 @@
         "type": "npm",
         "package": "@moonshot-ai/kimi-code"
       },
-      "verified": "2.9.1",
-      "verifiedFrom": "the nightly agent check passed at level 2 (run 48355943416, 2026-12-09); before that docs/more-session-agents.md (CLI 2.8.0, app 1.5.0)",
+      "verified": "2.10.0",
+      "verifiedFrom": "the nightly agent check passed at level 2 (run 48617470976, 2026-12-10); before that docs/more-session-agents.md (CLI 2.8.0, app 1.5.0)",
       "changelog": {
         "url": "https://github.com/MoonshotAI/kimi-code/releases",
         "feed": {
@@ -595,8 +595,8 @@
         "url": "https://prod.download.cli.kiro.dev/stable/latest/manifest.json",
         "jsonPath": "version"
       },
-      "verified": "3.10.0",
-      "verifiedFrom": "the nightly agent check passed at level 2 (run 48355943416, 2026-12-09); before that docs/more-session-agents.md",
+      "verified": "3.10.1",
+      "verifiedFrom": "the nightly agent check passed at level 2 (run 48617470976, 2026-12-10); before that docs/more-session-agents.md",
       "changelog": {
         "url": "https://kiro.dev/changelog/cli/"
       },
@@ -616,8 +616,8 @@
         "type": "npm",
         "package": "openclaw"
       },
-      "verified": "2026.12.6",
-      "verifiedFrom": "the nightly agent check passed at level 2 (run 48355943416, 2026-12-09); before that docs/more-session-agents.md",
+      "verified": "2026.12.7",
+      "verifiedFrom": "the nightly agent check passed at level 2 (run 48617470976, 2026-12-10); before that docs/more-session-agents.md",
       "changelog": {
         "url": "https://github.com/openclaw/openclaw/blob/main/CHANGELOG.md",
         "feed": {
@@ -664,8 +664,8 @@
         "type": "github",
         "repo": "aaif-goose/goose"
       },
-      "verified": "1.62.0",
-      "verifiedFrom": "the nightly agent check passed at level 2 (run 48355943416, 2026-12-09); before that docs/more-session-agents.md",
+      "verified": "1.63.0",
+      "verifiedFrom": "the nightly agent check passed at level 2 (run 48617470976, 2026-12-10); before that docs/more-session-agents.md",
       "changelog": {
         "url": "https://github.com/aaif-goose/goose/releases",
         "feed": {
@@ -719,8 +719,8 @@
         "type": "npm",
         "package": "@ampcode/cli"
       },
-      "verified": "0.0.1796817645-g356eb0",
-      "verifiedFrom": "the nightly agent check passed at level 2 (run 48355943416, 2026-12-09); before that docs/more-session-agents.md",
+      "verified": "0.0.1796918443-g16645f",
+      "verifiedFrom": "the nightly agent check passed at level 2 (run 48617470976, 2026-12-10); before that docs/more-session-agents.md",
       "changelog": {
         "url": "https://ampcode.com/news"
       },
@@ -809,8 +809,8 @@
         "type": "npm",
         "package": "@tencent-ai/codebuddy-code"
       },
-      "verified": "2.190.0",
-      "verifiedFrom": "the nightly agent check passed at level 2 (run 48355943416, 2026-12-09); before that docs/more-session-agents.md (CLI 2.188.1, IDE 4.12.2)",
+      "verified": "2.191.0",
+      "verifiedFrom": "the nightly agent check passed at level 2 (run 48617470976, 2026-12-10); before that docs/more-session-agents.md (CLI 2.188.1, IDE 4.12.2)",
       "changelog": {
         "url": "https://www.codebuddy.ai/docs/cli/release-notes"
       },
@@ -901,8 +901,8 @@
         "type": "npm",
         "package": "@minimax-ai/code"
       },
-      "verified": "0.8.7",
-      "verifiedFrom": "the nightly agent check passed at level 2 (run 48355943416, 2026-12-09); before that docs/more-session-agents.md",
+      "verified": "0.8.8",
+      "verifiedFrom": "the nightly agent check passed at level 2 (run 48617470976, 2026-12-10); before that docs/more-session-agents.md",
       "changelog": {
         "url": "https://www.npmjs.com/package/@minimax-ai/code?activeTab=versions"
       },
@@ -967,8 +967,8 @@
         "type": "github",
         "repo": "can1357/oh-my-pi"
       },
-      "verified": "19.4.9",
-      "verifiedFrom": "the nightly agent check passed at level 2 (run 48355943416, 2026-12-09); before that docs/more-session-agents.md",
+      "verified": "19.4.11",
+      "verifiedFrom": "the nightly agent check passed at level 2 (run 48617470976, 2026-12-10); before that docs/more-session-agents.md",
       "changelog": {
         "url": "https://github.com/can1357/oh-my-pi/blob/main/packages/coding-agent/CHANGELOG.md",
         "feed": {
@@ -1011,8 +1011,8 @@
         "type": "npm",
         "package": "@qoder-ai/qodercli"
       },
-      "verified": "1.1.109",
-      "verifiedFrom": "the nightly agent check passed at level 2 (run 48355943416, 2026-12-09); before that docs/more-session-agents.md (CLI 1.1.106, IDE 1.24.2)",
+      "verified": "1.1.110",
+      "verifiedFrom": "the nightly agent check passed at level 2 (run 48617470976, 2026-12-10); before that docs/more-session-agents.md (CLI 1.1.106, IDE 1.24.2)",
       "changelog": {
         "url": "https://docs.qoder.com/cli/changelog"
       },
@@ -1143,8 +1143,8 @@
         "type": "homebrew",
         "cask": "claude"
       },
-      "verified": "18.57950.1",
-      "verifiedFrom": "static check of this release's build on 2026-12-09, not run live: Code tab still loads user hooks; Claude Code 2.1.337 inside; before that docs/more-session-agents.md (with Claude Code 2.1.326 inside)",
+      "verified": "18.57950.2",
+      "verifiedFrom": "static check of this release's build on 2026-12-10, not run live (18.57950.2): Code tab still loads user hooks (settingSources user, project, local); before that docs/more-session-agents.md (with Claude Code 2.1.326 inside)",
       "changelog": {
         "url": "https://support.claude.com/en/articles/12138966-release-notes"
       },
