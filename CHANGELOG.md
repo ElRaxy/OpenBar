@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [3.16.0] - 2026-12-10
+
 ### Added
 
 - Telegram gives each session its own thread when the bot has Threaded Mode on in BotFather, on Mac, Windows and Linux (#214). The thread is named after the session's project, starts with its figure in the costume it wears on the island, and reads like a chat with the agent: its own words as messages, "typing…" while it works, requests as one line in its voice with their buttons, and a 👍 on what you write there once it reaches the session. A photo and the words sent right after it go together, and `/stop` in a thread stops that session's turn. Without threads, each session's figure comes once before its first message in the chat.
