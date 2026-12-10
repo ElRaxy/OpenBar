@@ -8,12 +8,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- Telegram gives each session its own thread when the bot has Threaded Mode on in BotFather, on Mac, Windows and Linux (#214). The thread is named after the session's project and starts with its figure in the costume it wears on the island; its requests, card and turn ends go there, and what you write in it goes to that session. Without threads, each session's figure comes once before its first message in the chat.
+- Telegram gives each session its own thread when the bot has Threaded Mode on in BotFather, on Mac, Windows and Linux (#214). The thread is named after the session's project, starts with its figure in the costume it wears on the island, and reads like a chat with the agent: its own words as messages, "typing…" while it works, requests as one line in its voice with their buttons, and a 👍 on what you write there once it reaches the session. A photo and the words sent right after it go together, and `/stop` in a thread stops that session's turn. Without threads, each session's figure comes once before its first message in the chat.
+- A settled request ends with a short mark ("✓ Allowed", "✕ Denied") instead of a line with the time (#214).
 - Pictures in Telegram, both ways (#214). When a turn ends, image files its last reply names or a shell command of that turn made follow as photos. A photo you send the bot goes to the session, with its caption as the message, and several sent together go as one. `/screen` sends a screenshot of the computer's screen; Settings can turn that off, and it sends nothing while Don't send code is on. Turn pictures need Show previews on.
 - An agent's Markdown shows as Telegram formatting in plans, the end of a turn and the session card: bold, italics, code, lists and links (#214).
 
 ### Fixed
 
+- Telegram: after the computer slept, the bot could stop reading taps and messages until Openbar was restarted. Reading starts again when the computer wakes, and whenever a read gets stuck, on Mac, Windows and Linux (#214).
 - Linux: pictures pasted into a session's reply were kept as readable files in the shared `/tmp/openbar-session-attachments`. They're now in a folder only your account can open, and deleted after a day (#214).
 - Windows and Linux: searching Settings for "sound", "sound pack", "ZIP" or "WAV" finds the Sound packs row and Session sound volume under Content › Sessions. The search index was written before the Sounds section came in (#409), so it found nothing (#486).
 

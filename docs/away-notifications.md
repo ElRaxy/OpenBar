@@ -65,7 +65,7 @@ program read a bot's messages at a time.
   (Claude Code's rules; for Codex, the rest of the turn) and Allow; Keep
   planning and Approve for a plan; the options, Send and Skip for a question.
   Reply to a question's message to give your own answer.
-- A card per session, while you're away. One quiet message a turn, edited
+- Without threads, a card per session while you're away. One quiet message a turn, edited
   at most every four seconds with what the island's row says: the phase
   (Working, Running, Needs permission, Needs you, Done…), since when, what it
   runs, its tasks and the last thing it said. **Write to this session** and,
@@ -77,8 +77,8 @@ program read a bot's messages at a time.
   stopped on an error, or stopped at a plan's limit. Reply to it to send the
   next prompt.
 
-Once a request is answered its message ends with how and when ("Allowed from
-your phone · 21:37") and loses its buttons. Answered on the computer, it says
+Once a request is answered its message ends with a short mark ("✓ Allowed",
+"✕ Denied", "✓ Ada") and loses its buttons. Answered on the computer, it says
 so. If the request changed after its message went out, the old buttons don't
 answer the new one.
 
@@ -93,6 +93,7 @@ answer the new one.
   the agent, then send the prompt. On the Mac it starts the way the island's
   New session would in that folder, with its last account, model, effort and
   background choice; on Windows and Linux with the agent's defaults.
+- `/stop`, written in a session's thread, stops that session's turn.
 - `/help` says all this in the chat.
 
 A typed message goes into the session like one typed in the island. A reply
@@ -101,16 +102,31 @@ in an app the island can't type into.
 
 ### A thread per session
 
-Turn on Threaded Mode for your bot in BotFather (Bot Settings), and each
-session gets its own thread in the chat, named after its project and
-session. The thread starts with the session's figure, in the costume it
-wears on the island. Its requests, its card and the ends of its turns go
-there, and anything you write in it goes to that session; you don't have to
-reply to a message. A command answers in the thread you send it in, and the
-test message goes to the main chat. Settings says whether threads are on;
-turning Threaded Mode on while Openbar runs takes effect within a minute.
-The figure's caption says how to write to the session and that `/screen`
-exists.
+Turn on Threaded Mode for your bot in BotFather (open BotFather's app, pick
+the bot, Bot Settings), and each session gets its own thread in the chat,
+named after its project and session. The thread starts with the session's
+figure, in the costume it wears on the island, and then reads like a chat
+with the agent:
+
+- What the agent writes comes as its own messages, rendered from Markdown:
+  what it says on the way quietly, the reply its turn ends on with a sound.
+  Nothing about the tools it runs.
+- While it works, the thread shows "typing…".
+- A request is one line in the agent's voice ("Can I run this?", "Can I
+  make this change?", "Here's my plan.", or the question itself) with what
+  it's about and the buttons. Answering a question by writing in the thread
+  works too.
+- Anything you write in the thread goes to that session, and a 👍 on your
+  message says it arrived. A photo, and words sent right after it (within
+  four seconds), go together as one message.
+- No headers, no card and no hints: the thread's name and figure say whose
+  it is.
+
+A command answers in the thread you send it in, and the test message goes to
+the main chat. Settings says whether threads are on; turning Threaded Mode on
+while Openbar runs takes effect within a minute. With **Show previews** off
+or **Don't send code** on, the agent's words don't come, and the end of a
+turn just says "Done.".
 
 Without threads everything goes to the one chat, and each session's figure
 comes once, before its first message. If you delete or close a session's
