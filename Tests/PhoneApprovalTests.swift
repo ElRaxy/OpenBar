@@ -243,7 +243,9 @@ enum PhoneApprovalTests {
             suite.expect(!ends.isEmpty, "chat end cases present")
             for item in ends {
                 let kind = SessionSoundKind(rawValue: item["kind"] as? String ?? "") ?? .finished
-                let last = (item["lastText"] as? String).map { String(repeating: $0, count: item["repeat"] as? Int ?? 1) }
+                let last = (item["lastText"] as? String).map {
+                    String(repeating: $0, count: item["repeat"] as? Int ?? 1) + (item["suffix"] as? String ?? "")
+                }
                 let got = PhoneMessages.chatEnded(kind, last: last, hideCode: item["hideCode"] as? Bool ?? false).text
                 if let expect = item["expect"] as? String { suite.expect(got == expect, "chat end \(kind): \(got)") }
                 if let head = item["startsWith"] as? String { suite.expect(got.hasPrefix(head), "chat end starts \(head)") }
