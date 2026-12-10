@@ -139,7 +139,9 @@ enum PhoneApprovalTests {
         }
 
         suite.run("phone approvals: threads and pictures") {
-            let defaults = UserDefaults(suiteName: "phone-topics-\(UUID().uuidString)")!
+            let defaults = UserDefaults(suiteName: "com.openbar.tests.phone-topics")!
+            defaults.removePersistentDomain(forName: "com.openbar.tests.phone-topics")
+            defer { defaults.removePersistentDomain(forName: "com.openbar.tests.phone-topics") }
             suite.expect(PhoneSettings.load(defaults).screenshots, "screenshots on request start on")
             var records: [String: PhoneTopicRecord] = [:]
             for index in 0..<(PhoneTopicRecord.most + 5) {
