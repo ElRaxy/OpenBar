@@ -87,7 +87,7 @@ mod host {
 
     use tauri::{AppHandle, Emitter, Manager, Wry};
 
-    use super::bridge::{Host, Status, Stored};
+    use super::bridge::{Host, ShotFailure, Status, Stored};
     use super::channels::{self, Kind};
     use super::notifier::{self, AwayStatus};
     use super::secret;
@@ -219,6 +219,15 @@ mod host {
         crate::shell::encode_png(&rgba, width, height)
     }
 
+    /// Why the screen's picture wasn't taken: on Wayland, maybe no tool to take it.
+    fn no_screenshot() -> ShotFailure {
+        #[cfg(target_os = "linux")]
+        if crate::linux::screen::wayland_tool_missing() {
+            return ShotFailure::NoTool;
+        }
+        ShotFailure::Failed
+    }
+
     fn qr_svg(text: &str) -> Option<String> {
         let code = qrcode::QrCode::new(text.as_bytes()).ok()?;
         Some(
@@ -304,18 +313,16 @@ mod host {
         }
         /// The island stays out of the picture, as the Mac leaves its own
         /// windows out, where the system can leave a window out (Windows).
-        fn screenshot(&self) -> Option<Vec<u8>> {
-            let hidden = crate::island::hidden_from_captures(&self.app);
-            if !hidden {
-                crate::island::show_in_captures(&self.app, false);
-                // The compositor leaves it out from its next frame.
-                std::thread::sleep(Duration::from_millis(150));
-            }
+        /// Let go after, it is as Settings and Watch want it now, whatever
+        /// they changed meanwhile.
+        fn screenshot(&self) -> Result<Vec<u8>, ShotFailure> {
+            crate::island::hold_out_of_captures(&self.app, true);
+            // The compositor leaves it out from its next frame (also when
+            // another picture or Watch has only just asked).
+            std::thread::sleep(Duration::from_millis(150));
             let png = screenshot();
-            if !hidden {
-                crate::island::show_in_captures(&self.app, true);
-            }
-            png
+            crate::island::hold_out_of_captures(&self.app, false);
+            png.ok_or_else(no_screenshot)
         }
         fn auto_allow(&self, session: &str) {
             let _ = self.app.emit("phone://auto-allow", session);

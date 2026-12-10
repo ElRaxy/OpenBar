@@ -19,7 +19,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -43,6 +43,15 @@ pub enum Failure {
     TooMany(u64),
     Refused(String),
     Network,
+}
+
+/// Why /screen's picture wasn't taken.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ShotFailure {
+    Failed,
+    /// On Wayland, no tool that can take it (grim, Spectacle) is installed.
+    #[cfg_attr(windows, allow(dead_code))]
+    NoTool,
 }
 
 /// A file that goes with a Bot API call, as multipart/form-data.
@@ -96,8 +105,8 @@ pub trait Host: Send + Sync {
     /// island doesn't answer in time.
     fn figure(&self, session: &Session) -> Option<Vec<u8>>;
     /// A PNG of the screen the pointer is on, its long side at most 2560
-    /// pixels; none when it couldn't be taken.
-    fn screenshot(&self) -> Option<Vec<u8>>;
+    /// pixels, or why it couldn't be taken.
+    fn screenshot(&self) -> Result<Vec<u8>, ShotFailure>;
     /// Codex's Always: every request of the turn under way is allowed.
     fn auto_allow(&self, session: &str);
     fn locked(&self) -> bool;
@@ -269,9 +278,44 @@ impl To {
 /// A message the person sent before saying where it goes.
 struct Waiting {
     text: String,
-    /// A picture's file on Telegram, fetched once it has somewhere to go.
-    picture: Option<String>,
+    /// Its pictures' files on Telegram, fetched once they have somewhere to go.
+    pictures: Vec<String>,
 }
+
+/// Photos the phone sends together (an album) come one update each: they
+/// are kept until a moment passes with no more, then go as one message,
+/// where the first one would.
+struct Album {
+    pictures: Vec<String>,
+    /// The caption, of whichever photo has one.
+    caption: String,
+    reply_to: Option<i64>,
+    to: To,
+    /// When its last photo came.
+    last: f64,
+    /// Its last photo's number, so only the wait that photo started sends it.
+    mark: u64,
+}
+
+/// The longest gap between an album's photos, in seconds.
+const ALBUM_GAP: f64 = 1.5;
+/// How long an album waits for more photos before it goes.
+const ALBUM_WAIT: Duration = if cfg!(test) {
+    Duration::from_millis(600)
+} else {
+    Duration::from_millis(1500)
+};
+/// At most this many pictures go with one message, as the island's replies take.
+const PHONE_PICTURES: usize = 5;
+/// What the phone sends that isn't a picture a session can take.
+const NOT_PICTURES: [&str; 6] = [
+    "document",
+    "video",
+    "animation",
+    "audio",
+    "voice",
+    "video_note",
+];
 
 /// A picture a turn pointed at: its file, and how recently it must have
 /// changed to count (a command's must have changed in the turn).
@@ -331,8 +375,8 @@ enum Effect {
         text: String,
         name: String,
         to: To,
-        /// A picture's file on Telegram, to fetch and send along.
-        picture: Option<String>,
+        /// Pictures' files on Telegram, to fetch and send along.
+        pictures: Vec<String>,
     },
     /// A card's or the list's Stop.
     Stop {
@@ -414,8 +458,21 @@ struct State {
     topics: BTreeMap<String, Topic>,
     /// The bot has threads on (`has_topics_enabled`).
     threads: bool,
-    /// Telegram wouldn't make a thread: sessions share the chat this run.
+    /// Telegram wouldn't make a thread: sessions share the chat until
+    /// `getMe` says threads are on again.
     threads_refused: bool,
+    /// When Openbar last learned whether threads work: `getMe` answered,
+    /// or Telegram wouldn't make one.
+    threads_seen: Option<f64>,
+    /// When `getMe` last didn't answer.
+    threads_failed: Option<f64>,
+    /// When the island last didn't draw a session's figure in time, by session.
+    figure_missed: HashMap<String, f64>,
+    /// Albums still coming from the phone, by their `media_group_id`.
+    albums: HashMap<String, Album>,
+    next_photo: u64,
+    /// The last album that was answered "only photos", so its other files aren't.
+    not_picture_group: Option<String>,
 }
 
 impl State {
@@ -431,6 +488,8 @@ impl State {
 }
 
 pub struct Bridge {
+    /// Itself, for the wait that sends an album.
+    me: Weak<Bridge>,
     host: Arc<dyn Host>,
     api: Arc<dyn Api>,
     state: Mutex<State>,
@@ -531,10 +590,20 @@ fn thread_name(session: &Session) -> String {
     }
 }
 
-/// Telegram's word that a message's thread is gone (the person deleted it).
+/// Telegram's word that a message's thread is gone or closed (the person
+/// deleted it): "message thread not found", TOPIC_DELETED, TOPIC_CLOSED.
 fn lost_thread(reason: &str) -> bool {
-    reason.to_ascii_lowercase().contains("thread")
+    let reason = reason.to_ascii_lowercase();
+    reason.contains("thread") || reason.contains("topic")
 }
+
+/// How often `getMe` is asked again while the bot has no threads, so
+/// turning Threaded Mode on in BotFather works without a restart.
+const THREADS_AGAIN: f64 = 60.0;
+/// How often it is asked while it never answered (a start before the network was up).
+const THREADS_UNKNOWN_AGAIN: f64 = 5.0;
+/// How often the island is asked again for a figure it didn't draw in time.
+const FIGURE_AGAIN: f64 = 60.0;
 
 /// A call tried once more after the wait Telegram asks for.
 fn patient<T>(attempt: impl Fn() -> Result<T, Failure>) -> Result<T, Failure> {
@@ -564,6 +633,9 @@ const PICTURE_TYPES: [&str; 5] = [
     "image/bmp",
 ];
 
+/// The tools that run commands: Claude Code's Bash and PowerShell, Codex's Command.
+const SHELLS: [&str; 3] = ["Bash", "Command", "PowerShell"];
+
 /// What a turn pointed at: the files its last reply names, whatever their
 /// date, then those its commands name, if they changed during the turn;
 /// nothing for a session on another host.
@@ -587,7 +659,7 @@ fn turn_pictures(session: &Session, home: &str) -> Vec<Picture> {
         for tool in session
             .timeline
             .iter()
-            .filter(|t| t.name == "Bash" && t.started >= began)
+            .filter(|t| SHELLS.contains(&t.name.as_str()) && t.started >= began)
         {
             if let Some(command) = tool.summary.as_deref() {
                 // A moment's grace for a clock that reads the file's time a little early.
@@ -596,6 +668,30 @@ fn turn_pictures(session: &Session, home: &str) -> Vec<Picture> {
         }
     }
     pictures
+}
+
+/// What came of making a session's thread.
+enum Made {
+    Thread(i64, String),
+    /// Telegram won't make threads for this bot.
+    Refused,
+    /// Not now (offline, too many calls): a later message tries again.
+    Later,
+}
+
+/// The figure's caption: who the session is, then how to write to it. Within
+/// Telegram's limit: a long name stays out, and with a long project the tip alone.
+fn intro_caption(session: &Session, threads: bool) -> String {
+    let tip = format!("\n\n<i>{}</i>", messages::intro_tip(threads));
+    let name = messages::clip(&display_name(session), 300).0;
+    [
+        messages::header(session, &name),
+        messages::header(session, &session.project),
+    ]
+    .into_iter()
+    .map(|header| header + &tip)
+    .find(|caption| caption.encode_utf16().count() <= CAPTION_LIMIT)
+    .unwrap_or_else(|| tip.trim_start().to_owned())
 }
 
 fn mime_of(name: &str) -> &'static str {
@@ -768,7 +864,8 @@ impl Bridge {
     ) -> Arc<Self> {
         let started = host.now();
         let transport = token.as_deref().map(|t| api.connect(t));
-        Arc::new(Bridge {
+        Arc::new_cyclic(|me| Bridge {
+            me: me.clone(),
             host,
             api,
             state: Mutex::new(State {
@@ -812,6 +909,12 @@ impl Bridge {
                 topics: stored.topics,
                 threads: false,
                 threads_refused: false,
+                threads_seen: None,
+                threads_failed: None,
+                figure_missed: HashMap::new(),
+                albums: HashMap::new(),
+                next_photo: 0,
+                not_picture_group: None,
             }),
             poll_wake: Condvar::new(),
             outbox: Mutex::new(VecDeque::new()),
@@ -889,20 +992,60 @@ impl Bridge {
         self.wake_look();
         // Settings says whether the bot has threads, also while nothing is listened to.
         let me = self.clone();
-        thread::spawn(move || {
-            if let Ok(found) = transport.call("getMe", &json!({}), STEP) {
-                me.saw_bot(&found);
-            }
-        });
+        thread::spawn(move || me.ask_threads(transport.as_ref()));
     }
 
-    /// What `getMe` says of the bot: whether it has threads on.
-    fn saw_bot(&self, me: &Value) {
+    /// Asks Telegram whether the bot has threads on (BotFather's Threaded Mode).
+    fn ask_threads(&self, transport: &dyn Transport) {
+        let token = self.state.lock().unwrap().token.clone();
+        match transport.call("getMe", &json!({}), STEP) {
+            Ok(me) => self.saw_bot(&me, token.as_deref()),
+            Err(_) => self.state.lock().unwrap().threads_failed = Some(self.host.now()),
+        }
+    }
+
+    /// Asks again before something about a session goes, when it's time:
+    /// while Telegram never answered (Openbar started before the network
+    /// was up, or the first answer is still on its way), or a minute after
+    /// it last said the bot has no threads, so turning them on in BotFather
+    /// works without a restart. A `getMe` that failed waits a moment.
+    fn check_threads(&self, transport: &dyn Transport) {
+        let due = {
+            let state = self.state.lock().unwrap();
+            let now = self.host.now();
+            let since = |at: Option<f64>, every: f64| at.is_none_or(|at| now - at >= every);
+            state.link.is_some()
+                && match state.threads_seen {
+                    None => since(state.threads_failed, THREADS_UNKNOWN_AGAIN),
+                    Some(seen) => {
+                        !(state.threads && !state.threads_refused)
+                            && now - seen >= THREADS_AGAIN
+                            && since(state.threads_failed, THREADS_AGAIN)
+                    }
+                }
+        };
+        if due {
+            self.ask_threads(transport);
+        }
+    }
+
+    /// What `getMe` says of the bot: whether it has threads on. Threads on
+    /// lets Telegram try making them again after it wouldn't.
+    fn saw_bot(&self, me: &Value, token: Option<&str>) {
         let on = me["has_topics_enabled"].as_bool().unwrap_or(false);
         let mut state = self.state.lock().unwrap();
-        // An answer that comes after Unlink says nothing.
-        if state.token.is_some() && state.threads != on {
+        // An answer that comes after Unlink, or about the bot before another
+        // token was given, says nothing.
+        if token.is_none() || state.token.as_deref() != token {
+            return;
+        }
+        state.threads_seen = Some(self.host.now());
+        state.threads_failed = None;
+        if state.threads != on || (on && state.threads_refused) {
             state.threads = on;
+            if on {
+                state.threads_refused = false;
+            }
             self.refresh(&mut state);
         }
     }
@@ -1016,6 +1159,8 @@ impl Bridge {
                     state.bot = Some(name.to_owned());
                     state.threads = me["has_topics_enabled"].as_bool().unwrap_or(false);
                     state.threads_refused = false;
+                    state.threads_seen = Some(self.host.now());
+                    state.threads_failed = None;
                     state.link = None;
                     state.revoked = false;
                     state.problem = None;
@@ -1095,6 +1240,11 @@ impl Bridge {
         state.topics.clear();
         state.threads = false;
         state.threads_refused = false;
+        state.threads_seen = None;
+        state.threads_failed = None;
+        state.figure_missed.clear();
+        state.albums.clear();
+        state.not_picture_group = None;
         state.token_settled = true;
         state.settings.enabled = false;
         self.refresh(&mut state);
@@ -1126,7 +1276,7 @@ impl Bridge {
         let mut drained = 0u64;
         let mut backoff = 2u64;
         loop {
-            let (transport, epoch, offset) = {
+            let (transport, epoch, offset, unknown) = {
                 let mut state = self.state.lock().unwrap();
                 while !state.listens() {
                     state = self.poll_wake.wait(state).unwrap();
@@ -1134,13 +1284,19 @@ impl Bridge {
                 let Some(transport) = state.transport.clone() else {
                     continue;
                 };
-                (transport, state.listen_epoch, state.offset)
+                (
+                    transport,
+                    state.listen_epoch,
+                    state.offset,
+                    state.threads_seen.is_none(),
+                )
             };
+            // Threads may have been turned on or off in BotFather meanwhile;
+            // asked again until Telegram answers once (it may start offline).
+            if epoch != drained || unknown {
+                self.ask_threads(transport.as_ref());
+            }
             if epoch != drained {
-                // Threads may have been turned on or off in BotFather meanwhile.
-                if let Ok(me) = transport.call("getMe", &json!({}), STEP) {
-                    self.saw_bot(&me);
-                }
                 match transport.call(
                     "getUpdates",
                     &json!({"offset": -1, "timeout": 0}),
@@ -1318,7 +1474,101 @@ impl Bridge {
         // the thread itself, not a reply.
         let reply_to =
             int(&message["reply_to_message"]["message_id"]).filter(|id| Some(*id) != to.thread);
-        self.typed(state, text, reply_to, to, picture_in(message))
+        let picture = picture_in(message);
+        let group = message["media_group_id"].as_str();
+        if picture.is_none() && NOT_PICTURES.iter().any(|kind| !message[*kind].is_null()) {
+            // Its caption doesn't go on its own either: it was about the file.
+            if group.is_none() || state.not_picture_group.as_deref() != group {
+                self.say(to, messages::NOT_PICTURE);
+            }
+            state.not_picture_group = group.map(str::to_owned);
+            return Vec::new();
+        }
+        match (picture, group) {
+            (Some(picture), Some(group)) => self.collect(state, group, picture, text, reply_to, to),
+            (picture, _) => self.typed(state, text, reply_to, to, picture.into_iter().collect()),
+        }
+    }
+
+    /// A photo of an album: kept with the others until a moment passes with
+    /// no more, then they go together, once.
+    fn collect(
+        &self,
+        state: &mut State,
+        group: &str,
+        picture: String,
+        caption: &str,
+        reply_to: Option<i64>,
+        to: To,
+    ) -> Vec<Effect> {
+        let now = self.host.now();
+        // Long after the last one: another album, and the one before goes now.
+        let effects = match state.albums.remove(group) {
+            Some(album) if now - album.last > ALBUM_GAP => self.deliver_album(state, album),
+            Some(album) => {
+                state.albums.insert(group.to_owned(), album);
+                Vec::new()
+            }
+            None => Vec::new(),
+        };
+        state.next_photo += 1;
+        let mark = state.next_photo;
+        let album = state
+            .albums
+            .entry(group.to_owned())
+            .or_insert_with(|| Album {
+                pictures: Vec::new(),
+                caption: String::new(),
+                reply_to,
+                to,
+                last: now,
+                mark,
+            });
+        if album.pictures.len() < PHONE_PICTURES {
+            album.pictures.push(picture);
+        }
+        if album.caption.trim().is_empty() {
+            caption.clone_into(&mut album.caption);
+        }
+        album.last = now;
+        album.mark = mark;
+        let me = self.me.clone();
+        let group = group.to_owned();
+        thread::spawn(move || {
+            thread::sleep(ALBUM_WAIT);
+            if let Some(bridge) = me.upgrade() {
+                bridge.album_ended(&group, mark);
+            }
+        });
+        effects
+    }
+
+    /// No photo came after the one marked: the album goes.
+    fn album_ended(&self, group: &str, mark: u64) {
+        let effects = {
+            let mut state = self.state.lock().unwrap();
+            if !state.albums.get(group).is_some_and(|a| a.mark == mark) {
+                return;
+            }
+            let album = state.albums.remove(group).unwrap();
+            if !state.active() {
+                return;
+            }
+            self.deliver_album(&mut state, album)
+        };
+        for effect in effects {
+            self.perform(effect);
+        }
+    }
+
+    fn deliver_album(&self, state: &mut State, album: Album) -> Vec<Effect> {
+        self.typed(
+            state,
+            &album.caption,
+            album.reply_to,
+            album.to,
+            album.pictures,
+        )
     }
 
     /// What the linked person sent: a command, an answer, or a message (with
@@ -1329,13 +1579,13 @@ impl Bridge {
         raw: &str,
         reply_to: Option<i64>,
         to: To,
-        picture: Option<String>,
+        pictures: Vec<String>,
     ) -> Vec<Effect> {
         let text: String = raw.trim().chars().take(4000).collect();
-        if text.is_empty() && picture.is_none() {
+        if text.is_empty() && pictures.is_empty() {
             return Vec::new();
         }
-        if picture.is_none()
+        if pictures.is_empty()
             && let Some(rest) = text.strip_prefix('/')
         {
             let command = rest
@@ -1353,7 +1603,7 @@ impl Bridge {
             return Vec::new();
         }
         // The prompt of a session being started from the phone.
-        if picture.is_none()
+        if pictures.is_empty()
             && let Some(starting) = &state.starting
             && let (Some(agent), Some(prompt)) = (starting.agent, starting.prompt)
             && (reply_to == Some(prompt)
@@ -1372,7 +1622,7 @@ impl Bridge {
         let sessions = state.sessions.clone();
         // A reply to a question's message is the person's own answer.
         if let Some(reply_to) = reply_to
-            && picture.is_none()
+            && pictures.is_empty()
         {
             let found = state
                 .sent
@@ -1453,7 +1703,7 @@ impl Bridge {
             if pointed || open.is_empty() {
                 self.say(to, messages::NO_SESSION);
             } else {
-                self.ask_which(state, Waiting { text, picture }, &open, to);
+                self.ask_which(state, Waiting { text, pictures }, &open, to);
             }
             return Vec::new();
         };
@@ -1462,7 +1712,7 @@ impl Bridge {
             session: session.id,
             text,
             to,
-            picture,
+            pictures,
         }]
     }
 
@@ -1470,6 +1720,11 @@ impl Bridge {
     fn screen(&self, state: &State, to: To) -> Vec<Effect> {
         if !state.settings.screenshots {
             self.say(to, messages::SCREEN_OFF);
+            return Vec::new();
+        }
+        // A screen can show code: with Don't send code on, nothing like that leaves.
+        if state.settings.hide_code {
+            self.say(to, messages::SCREEN_HIDDEN);
             return Vec::new();
         }
         vec![Effect::Screen { to }]
@@ -1614,7 +1869,7 @@ impl Bridge {
                     session: session.id,
                     text: waiting.text,
                     to,
-                    picture: waiting.picture,
+                    pictures: waiting.pictures,
                 }]);
             }
             Action::NewIn(folder) => {
@@ -1877,23 +2132,22 @@ impl Bridge {
                 text,
                 name,
                 to,
-                picture,
+                pictures,
             } => self.aside(to, move |host, transport| {
-                let images = match picture {
-                    None => Vec::new(),
-                    Some(file) => {
-                        match transport
-                            .and_then(|t| fetch(t, &file))
-                            .and_then(|bytes| host.keep_image(&bytes))
-                        {
-                            Some(path) => vec![path],
-                            None => return messages::PICTURE_FAILED.to_owned(),
-                        }
-                    }
-                };
+                // The pictures that came: one that didn't stays out.
+                let images: Vec<String> = pictures
+                    .iter()
+                    .filter_map(|file| {
+                        let bytes = fetch(transport?, file)?;
+                        host.keep_image(&bytes)
+                    })
+                    .collect();
+                if images.is_empty() && !pictures.is_empty() {
+                    return messages::PICTURE_FAILED.to_owned();
+                }
                 match host.reply(&session, &text, &images) {
                     None if images.is_empty() => messages::sent_to(&name),
-                    None => messages::sent_with_picture(&name),
+                    None => messages::sent_with_pictures(&name, images.len()),
                     Some(why) => messages::reply_failed(why, &name),
                 }
             }),
@@ -1921,16 +2175,16 @@ impl Bridge {
                 };
                 // A capture and an upload take a while: not on the thread that reads updates.
                 thread::spawn(move || match host.screenshot() {
-                    Some(png) => {
+                    Ok(png) => {
                         let caption = messages::screen_caption(&host.computer(), host.minute());
                         send_screen(transport.as_ref(), to, png, &caption);
                     }
-                    None => {
-                        let _ = transport.call(
-                            "sendMessage",
-                            &to.body(messages::SCREEN_FAILED, json!([])),
-                            STEP,
-                        );
+                    Err(failure) => {
+                        let said = match failure {
+                            ShotFailure::NoTool => messages::SCREEN_NO_TOOL,
+                            ShotFailure::Failed => messages::SCREEN_FAILED,
+                        };
+                        let _ = transport.call("sendMessage", &to.body(said, json!([])), STEP);
                     }
                 });
             }
@@ -2212,6 +2466,10 @@ impl Bridge {
         let Some(chat) = state.link.as_ref().map(|l| l.chat) else {
             return;
         };
+        // Without threads its thread isn't posted in: renamed once they're back.
+        if !state.threads || state.threads_refused {
+            return;
+        }
         let mut renamed = false;
         for session in sessions {
             let Some(topic) = state.topics.get_mut(&session.id) else {
@@ -2279,8 +2537,9 @@ impl Bridge {
         let mut again = false;
         loop {
             match self.place(transport, session).and_then(&send) {
-                Err(Failure::Refused(reason)) if lost_thread(&reason) => {
-                    self.lose_thread(session);
+                Err(Failure::Refused(reason))
+                    if lost_thread(&reason) && self.lose_thread(session) =>
+                {
                     if again {
                         // A thread just made is gone at once: Telegram won't
                         // keep threads, so sessions share the chat this run.
@@ -2289,6 +2548,7 @@ impl Bridge {
                         );
                         let mut state = self.state.lock().unwrap();
                         state.threads_refused = true;
+                        state.threads_seen = Some(self.host.now());
                         self.refresh(&mut state);
                         return Err(Failure::Refused(reason));
                     }
@@ -2304,14 +2564,15 @@ impl Bridge {
     /// the first thing there (or once in the chat, without threads). The
     /// thread to send in, or none for the chat.
     fn place(&self, transport: &dyn Transport, session: &str) -> Result<Option<i64>, Failure> {
-        let (chat, threads, mut topic, found) = {
+        self.check_threads(transport);
+        let now = self.host.now();
+        let (chat, threads, mut topic, found, figure_due) = {
             let mut state = self.state.lock().unwrap();
             let Some(chat) = state.link.as_ref().map(|l| l.chat) else {
                 return Ok(None);
             };
             let threads = state.threads && !state.threads_refused;
             let found = state.sessions.iter().find(|s| s.id == session).cloned();
-            let now = self.host.now();
             let topic = match found {
                 Some(_) => state.topics.entry(session.to_owned()).or_default(),
                 // Gone: its thread if it had one, and nothing new.
@@ -2321,29 +2582,43 @@ impl Bridge {
                 },
             };
             topic.used = now;
-            (chat, threads, topic.clone(), found)
+            let topic = topic.clone();
+            // A figure the island didn't draw in time is asked for again, once a minute at most.
+            let figure_due = state
+                .figure_missed
+                .get(session)
+                .is_none_or(|at| now - at >= FIGURE_AGAIN);
+            (chat, threads, topic, found, figure_due)
         };
+        // Without threads an old thread isn't posted in: the chat is.
+        let mut thread = topic.thread.filter(|_| threads);
         let Some(found) = found else {
-            return Ok(topic.thread);
+            return Ok(thread);
         };
-        if topic.thread.is_none()
-            && threads
-            && let Some((thread, name)) = self.make_thread(transport, chat, &found)?
-        {
-            // Kept at once: a figure that fails next mustn't leave a thread
-            // Telegram made but Openbar forgot.
-            topic.thread = Some(thread);
-            topic.intro = false;
-            self.change_place(session, |kept| {
-                kept.thread = Some(thread);
-                kept.intro = false;
-                kept.name = name;
-            });
+        if thread.is_none() && threads {
+            match self.make_thread(transport, chat, &found)? {
+                Made::Thread(made, name) => {
+                    // Kept at once: a figure that fails next mustn't leave a thread
+                    // Telegram made but Openbar forgot.
+                    thread = Some(made);
+                    topic.intro = false;
+                    self.change_place(session, |kept| {
+                        kept.thread = Some(made);
+                        kept.intro = false;
+                        kept.name = name;
+                    });
+                }
+                // No threads for this bot: the chat, its figure first there.
+                Made::Refused => {}
+                // Not made this time (offline, too many calls): this goes to the
+                // chat, and the thread with its figure comes with a later message.
+                Made::Later => return Ok(None),
+            }
         }
-        if !topic.intro && self.introduce(transport, chat, topic.thread, &found)? {
+        if !topic.intro && figure_due && self.introduce(transport, chat, thread, &found)? {
             self.change_place(session, |kept| kept.intro = true);
         }
-        Ok(topic.thread)
+        Ok(thread)
     }
 
     /// Changes a session's kept place and keeps it, unless Unlink took it meanwhile.
@@ -2355,32 +2630,41 @@ impl Bridge {
         }
     }
 
-    /// Makes a session's thread: its number and name, or none when Telegram
-    /// won't make threads (sessions share the chat for this run).
+    /// Makes a session's thread. Telegram won't make threads: sessions share
+    /// the chat until `getMe` says they're on again. A blocked bot is said
+    /// so by the message's own failure.
     fn make_thread(
         &self,
         transport: &dyn Transport,
         chat: i64,
         session: &Session,
-    ) -> Result<Option<(i64, String)>, Failure> {
+    ) -> Result<Made, Failure> {
         let name = thread_name(session);
         let body = json!({"chat_id": chat, "name": name,
                           "icon_color": messages::topic_color(&session.id)});
         match patient(|| transport.call("createForumTopic", &body, STEP)) {
-            Ok(made) => Ok(int(&made["message_thread_id"]).map(|thread| (thread, name))),
+            Ok(made) => Ok(match int(&made["message_thread_id"]) {
+                Some(thread) => Made::Thread(thread, name),
+                None => Made::Later,
+            }),
+            Err(Failure::Refused(reason)) if blocked(&reason) => Err(Failure::Refused(reason)),
             Err(Failure::Refused(reason)) => {
                 eprintln!("openbar: Telegram made no thread ({reason}); sessions share the chat");
                 let mut state = self.state.lock().unwrap();
                 state.threads_refused = true;
+                // Asked again a minute from now.
+                state.threads_seen = Some(self.host.now());
                 self.refresh(&mut state);
-                Ok(None)
+                Ok(Made::Refused)
             }
-            Err(failure) => Err(failure),
+            Err(Failure::Unauthorized) => Err(Failure::Unauthorized),
+            Err(_) => Ok(Made::Later),
         }
     }
 
-    /// The session's figure, the first thing in its place: whether that is
-    /// done (shown, or nothing to show); a failed call tries again next time.
+    /// The session's figure, the first thing in its place, with how to write
+    /// to it: whether that is done (shown, or Telegram won't take it). A
+    /// failed call or a figure the island didn't draw tries again later.
     fn introduce(
         &self,
         transport: &dyn Transport,
@@ -2389,13 +2673,16 @@ impl Bridge {
         session: &Session,
     ) -> Result<bool, Failure> {
         let Some(png) = self.host.figure(session) else {
-            return Ok(true);
+            let mut state = self.state.lock().unwrap();
+            if state.figure_missed.len() > TOPICS_KEPT {
+                state.figure_missed.clear();
+            }
+            state
+                .figure_missed
+                .insert(session.id.clone(), self.host.now());
+            return Ok(false);
         };
-        let mut caption = messages::header(session, &display_name(session));
-        // Telegram takes captions up to 1024 characters: a long name stays out.
-        if caption.encode_utf16().count() > CAPTION_LIMIT {
-            caption = messages::header(session, &session.project);
-        }
+        let caption = intro_caption(session, thread.is_some());
         let fields = fields(
             chat,
             thread,
@@ -2411,28 +2698,39 @@ impl Bridge {
             mime: "image/png".into(),
             data: png,
         }];
-        match patient(|| transport.upload("sendPhoto", &fields, &photo)) {
+        let done = match patient(|| transport.upload("sendPhoto", &fields, &photo)) {
             Ok(sent) => {
                 if let Some(id) = int(&sent["message_id"]) {
                     remember(&mut self.state.lock().unwrap(), id, session.id.clone());
                 }
-                Ok(true)
+                true
             }
-            Err(Failure::Refused(reason)) if lost_thread(&reason) => Err(Failure::Refused(reason)),
+            // Its thread is gone, or the bot blocked (the figure goes once that's over).
+            Err(Failure::Refused(reason)) if lost_thread(&reason) || blocked(&reason) => {
+                return Err(Failure::Refused(reason));
+            }
             // Won't take the picture: the session goes on without it.
-            Err(Failure::Refused(_)) => Ok(true),
-            Err(Failure::Unauthorized) => Err(Failure::Unauthorized),
-            Err(_) => Ok(false),
+            Err(Failure::Refused(_)) => true,
+            Err(Failure::Unauthorized) => return Err(Failure::Unauthorized),
+            Err(_) => false,
+        };
+        if done {
+            self.state.lock().unwrap().figure_missed.remove(&session.id);
         }
+        Ok(done)
     }
 
     /// The person deleted the session's thread: the next message about it
-    /// makes a new one, its figure first.
-    fn lose_thread(&self, session: &str) {
+    /// makes a new one, its figure first. False when it had none to lose.
+    fn lose_thread(&self, session: &str) -> bool {
+        let mut had = false;
         self.change_place(session, |topic| {
-            topic.thread = None;
-            topic.intro = false;
+            had = topic.thread.take().is_some();
+            if had {
+                topic.intro = false;
+            }
         });
+        had
     }
 
     /// A turn's pictures: one as a photo, more as an album; one Telegram
@@ -2488,15 +2786,18 @@ impl Bridge {
                     return;
                 }
                 // Telegram won't take one of them as a photo: each goes on its own.
-                Err(Failure::Refused(_)) => {}
+                Err(Failure::Refused(reason)) if !blocked(&reason) => {}
                 Err(_) => return,
             }
         }
         for file in files {
-            self.send_picture(transport, session, chat, file, &quiet);
+            if !self.send_picture(transport, session, chat, file, &quiet) {
+                return;
+            }
         }
     }
 
+    /// One picture, as a photo or else a file: whether to go on with the next.
     fn send_picture(
         &self,
         transport: &dyn Transport,
@@ -2504,7 +2805,7 @@ impl Bridge {
         chat: i64,
         file: Upload,
         quiet: &str,
-    ) {
+    ) -> bool {
         for (method, field) in [("sendPhoto", "photo"), ("sendDocument", "document")] {
             let upload = [Upload {
                 field: field.into(),
@@ -2519,12 +2820,15 @@ impl Bridge {
                     if let Some(id) = int(&sent["message_id"]) {
                         remember(&mut self.state.lock().unwrap(), id, session.to_owned());
                     }
-                    return;
+                    return true;
                 }
+                // The bot blocked: none of the others goes either.
+                Err(Failure::Refused(reason)) if blocked(&reason) => return false,
                 Err(Failure::Refused(_)) => continue,
-                Err(_) => return,
+                Err(_) => return true,
             }
         }
+        true
     }
 
     // MARK: Cards
@@ -3168,6 +3472,14 @@ mod tests {
         refuse_files: StdMutex<HashMap<String, String>>,
         /// Calls with files answer that the token was revoked.
         revoke_uploads: StdMutex<bool>,
+        /// Making a thread fails this way (the network, too many calls).
+        threads_offline: StdMutex<Option<Failure>>,
+        /// getMe gets no answer.
+        me_offline: StdMutex<bool>,
+        /// Files the phone sent that can't be fetched.
+        missing: StdMutex<HashSet<String>>,
+        /// Telegram's words for a thread that is gone, if not the usual ones.
+        gone_reason: StdMutex<Option<String>>,
     }
 
     impl FakeTransport {
@@ -3178,6 +3490,14 @@ mod tests {
         fn gone(&self, thread: Option<i64>) -> bool {
             let lost = self.lost.lock().unwrap();
             thread.is_some_and(|t| lost.1 || lost.0.contains(&t))
+        }
+
+        fn gone_reason(&self) -> String {
+            self.gone_reason
+                .lock()
+                .unwrap()
+                .clone()
+                .unwrap_or_else(|| THREAD_GONE.into())
         }
     }
 
@@ -3190,16 +3510,20 @@ mod tests {
                 .unwrap()
                 .push((method.to_owned(), body.clone()));
             match method {
+                "getMe" if *self.me_offline.lock().unwrap() => Err(Failure::Network),
                 "getMe" => Ok(
                     json!({"username": "openbar_test_bot", "has_topics_enabled": *self.topics.lock().unwrap()}),
                 ),
                 "sendMessage" if self.gone(int(&body["message_thread_id"])) => {
-                    Err(Failure::Refused(THREAD_GONE.into()))
+                    Err(Failure::Refused(self.gone_reason()))
                 }
                 "sendMessage" => match self.refuse.lock().unwrap().clone() {
                     Some(reason) => Err(Failure::Refused(reason)),
                     None => Ok(json!({"message_id": self.next_id()})),
                 },
+                "createForumTopic" if self.threads_offline.lock().unwrap().is_some() => {
+                    Err(self.threads_offline.lock().unwrap().clone().unwrap())
+                }
                 "createForumTopic" => match self.no_threads.lock().unwrap().clone() {
                     Some(reason) => Err(Failure::Refused(reason)),
                     None => Ok(
@@ -3234,7 +3558,7 @@ mod tests {
                 .find(|(k, _)| k == "message_thread_id")
                 .and_then(|(_, v)| v.parse().ok());
             if self.gone(thread) {
-                return Err(Failure::Refused(THREAD_GONE.into()));
+                return Err(Failure::Refused(self.gone_reason()));
             }
             if *self.revoke_uploads.lock().unwrap() {
                 return Err(Failure::Unauthorized);
@@ -3259,6 +3583,15 @@ mod tests {
                 .lock()
                 .unwrap()
                 .push(("download".into(), json!(file_path)));
+            if self
+                .missing
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|file| file_path == format!("photos/{file}.jpg"))
+            {
+                return Err(Failure::Network);
+            }
             Ok(b"\xff\xd8\xff\xe0".to_vec())
         }
     }
@@ -3291,7 +3624,12 @@ mod tests {
         kept: StdMutex<Vec<usize>>,
         /// The island's drawing of a figure, or none when it doesn't answer.
         figure: StdMutex<Option<Vec<u8>>>,
+        /// How many times the island was asked for one.
+        figures_asked: StdMutex<usize>,
         screen: StdMutex<Option<Vec<u8>>>,
+        /// Why there is no screenshot, when there is none.
+        no_screen: StdMutex<Option<ShotFailure>>,
+        shots: StdMutex<usize>,
         saved: StdMutex<Option<Stored>>,
         stopped: StdMutex<Vec<String>>,
         started: StdMutex<Vec<Started>>,
@@ -3329,10 +3667,17 @@ mod tests {
             Some(format!("/tmp/phone-{}.jpg", kept.len()))
         }
         fn figure(&self, _: &Session) -> Option<Vec<u8>> {
+            *self.figures_asked.lock().unwrap() += 1;
             self.figure.lock().unwrap().clone()
         }
-        fn screenshot(&self) -> Option<Vec<u8>> {
-            self.screen.lock().unwrap().clone()
+        fn screenshot(&self) -> Result<Vec<u8>, ShotFailure> {
+            *self.shots.lock().unwrap() += 1;
+            self.screen.lock().unwrap().clone().ok_or_else(|| {
+                self.no_screen
+                    .lock()
+                    .unwrap()
+                    .unwrap_or(ShotFailure::Failed)
+            })
         }
         fn auto_allow(&self, session: &str) {
             self.auto.lock().unwrap().push(session.into());
@@ -3424,7 +3769,12 @@ mod tests {
             Some(TOKEN.into()),
             settings,
         );
-        bridge.state.lock().unwrap().running = true;
+        {
+            // getMe answered at the start: the bot has no threads.
+            let mut state = bridge.state.lock().unwrap();
+            state.running = true;
+            state.threads_seen = Some(1000.0);
+        }
         bridge.copies.store(true, Ordering::Relaxed);
         (bridge, transport, host)
     }
@@ -4429,7 +4779,10 @@ mod tests {
         let (_, fields, files) = transport.uploads.lock().unwrap()[0].clone();
         for field in [
             ("message_thread_id", thread.to_string()),
-            ("caption", "<b>Claude Code</b> · web".to_owned()),
+            (
+                "caption",
+                "<b>Claude Code</b> · web\n\n<i>Write in this thread to send this session a message. /screen sends a screenshot of the computer.</i>".to_owned(),
+            ),
             ("parse_mode", "HTML".to_owned()),
             ("disable_notification", "true".to_owned()),
         ] {
@@ -4541,12 +4894,17 @@ mod tests {
         let sent = sent_messages(&transport);
         assert_eq!(sent.len(), 1);
         assert_eq!(thread_in(&sent[0]), None);
-        // The figure still goes first, once, in the chat.
+        // The figure still goes first, once, in the chat, saying how to write there.
         assert_eq!(
             methods(&transport),
             ["createForumTopic", "sendPhoto", "sendMessage"]
         );
-        assert_eq!(thread_in(&calls(&transport, "sendPhoto")[0]), None);
+        let figure = &calls(&transport, "sendPhoto")[0];
+        assert_eq!(thread_in(figure), None);
+        assert_eq!(
+            figure["caption"],
+            "<b>Claude Code</b> · web\n\n<i>Reply to its messages to write to it. /screen sends a screenshot of the computer.</i>"
+        );
         // Another session: no second try this run, and its own figure.
         let mut other = waiting(false);
         other.id = "s2".into();
@@ -4817,9 +5175,26 @@ mod tests {
                 .topics
                 .is_empty()
         );
+        // Unlinked while an album still comes: it goes nowhere, and what this
+        // run learned of the chat goes with the link.
+        bridge.publish(&[working("s1", "web")]);
+        bridge.handle(&album_photo(1, "g1", "a", Some("look")));
+        bridge
+            .state
+            .lock()
+            .unwrap()
+            .figure_missed
+            .insert("s1".into(), 1000.0);
         bridge.unlink();
-        assert!(bridge.state.lock().unwrap().topics.is_empty());
+        {
+            let state = bridge.state.lock().unwrap();
+            assert!(state.topics.is_empty());
+            assert!(state.albums.is_empty() && state.figure_missed.is_empty());
+            assert_eq!((state.threads_seen, state.threads_failed), (None, None));
+        }
         assert_eq!(*host.saved.lock().unwrap(), Some(Stored::default()));
+        thread::sleep(ALBUM_WAIT * 2);
+        assert!(host.replied.lock().unwrap().is_empty());
     }
 
     #[test]
@@ -4845,6 +5220,14 @@ mod tests {
             bridge.state.lock().unwrap().topics.is_empty(),
             "another bot's threads aren't in its chat"
         );
+        // An answer about the bot before, that comes after this token was given, says nothing.
+        bridge.saw_bot(
+            &json!({"has_topics_enabled": true}),
+            Some("999:AAoldtokenoldtokenoldtokenoldtoken00"),
+        );
+        assert!(!bridge.status().threads);
+        bridge.saw_bot(&json!({"has_topics_enabled": true}), Some(TOKEN));
+        assert!(bridge.status().threads);
         // A token read from the store: getMe says, also while nothing is listened to.
         let transport = Arc::new(FakeTransport::default());
         *transport.topics.lock().unwrap() = true;
@@ -4859,7 +5242,7 @@ mod tests {
         eventually("threads", || bridge.status().threads);
         // An answer that comes after Unlink says nothing.
         bridge.unlink();
-        bridge.saw_bot(&json!({"has_topics_enabled": true}));
+        bridge.saw_bot(&json!({"has_topics_enabled": true}), Some(TOKEN));
         assert!(!bridge.status().threads);
     }
 
@@ -4912,25 +5295,56 @@ mod tests {
             ("s2".to_owned(), String::new())
         );
         assert_eq!(host.pictures.lock().unwrap()[1], ["/tmp/phone-2.jpg"]);
-        // A file that isn't a picture, with no words, is nothing to send.
+        // A file that isn't a picture: neither it nor its words go, and the
+        // person is told so where they sent it.
         bridge.handle(
             &json!({"update_id": 7, "message": {"message_id": 11, "date": 1000,
             "chat": {"id": 555, "type": "private"}, "from": {"id": 555},
+            "message_thread_id": 77, "is_topic_message": true, "caption": "read this",
             "document": {"file_id": "zip", "mime_type": "application/zip"}}}),
         );
         flush(&bridge);
+        let said = sent_messages(&transport).last().cloned().unwrap();
+        assert_eq!(text(&said), messages::NOT_PICTURE);
+        assert_eq!(
+            text(&said),
+            "Only photos reach a session from here. That file stayed in Telegram."
+        );
+        assert_eq!(thread_in(&said), Some(77));
         thread::sleep(Duration::from_millis(50));
         assert_eq!(host.replied.lock().unwrap().len(), 2);
         assert_eq!(calls(&transport, "getFile").len(), 2);
-        // Nor a picture of a kind a session can't be given (HEIC).
-        bridge.handle(
-            &json!({"update_id": 8, "message": {"message_id": 12, "date": 1000,
-            "chat": {"id": 555, "type": "private"}, "from": {"id": 555},
-            "document": {"file_id": "heic", "mime_type": "image/heic"}}}),
-        );
+        // Nor a picture of a kind a session can't be given (HEIC), a PDF or a video.
+        let before = sent_messages(&transport).len();
+        for (n, kind, file) in [
+            (
+                12,
+                "document",
+                json!({"file_id": "heic", "mime_type": "image/heic"}),
+            ),
+            (
+                13,
+                "document",
+                json!({"file_id": "pdf", "mime_type": "application/pdf"}),
+            ),
+            (14, "video", json!({"file_id": "mov", "duration": 3})),
+        ] {
+            let mut message = json!({"update_id": n, "message": {"message_id": n, "date": 1000,
+                "chat": {"id": 555, "type": "private"}, "from": {"id": 555}, "caption": "look"}});
+            message["message"][kind] = file;
+            bridge.handle(&message);
+        }
         flush(&bridge);
         thread::sleep(Duration::from_millis(50));
         assert_eq!(calls(&transport, "getFile").len(), 2);
+        assert_eq!(host.replied.lock().unwrap().len(), 2);
+        let said = sent_messages(&transport);
+        assert_eq!(said.len(), before + 3);
+        assert!(
+            said[before..]
+                .iter()
+                .all(|m| text(m) == messages::NOT_PICTURE)
+        );
         // A photo in a session's thread goes to that session.
         bridge
             .state
@@ -5011,6 +5425,31 @@ mod tests {
                 .iter()
                 .any(|m| text(m) == messages::SCREEN_FAILED && thread_in(m) == Some(42))
         });
+        // On Wayland with no tool that can take it, it says why.
+        *host.no_screen.lock().unwrap() = Some(ShotFailure::NoTool);
+        bridge.handle(&ask);
+        eventually("said why", || {
+            sent_messages(&transport).iter().any(|m| {
+                text(m) == "Couldn’t take a screenshot. On Wayland Openbar needs grim or Spectacle."
+                    && thread_in(m) == Some(42)
+            })
+        });
+        // With Don't send code on, no screenshot is taken, and it says so.
+        let shots = *host.shots.lock().unwrap();
+        let uploads = transport.uploads.lock().unwrap().len();
+        *host.screen.lock().unwrap() = Some(b"\x89PNG screen".to_vec());
+        bridge.state.lock().unwrap().settings.hide_code = true;
+        bridge.handle(&ask);
+        flush(&bridge);
+        thread::sleep(Duration::from_millis(50));
+        let said = sent_messages(&transport).last().cloned().unwrap();
+        assert_eq!(
+            text(&said),
+            "Screenshots from the phone are off while Don’t send code is on."
+        );
+        assert_eq!(thread_in(&said), Some(42));
+        assert_eq!(*host.shots.lock().unwrap(), shots);
+        assert_eq!(transport.uploads.lock().unwrap().len(), uploads);
     }
 
     /// A folder of pictures for a turn to name, made fresh.
@@ -5194,6 +5633,581 @@ mod tests {
             Some(50)
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A session `id` waiting on request `request`.
+    fn asking(id: &str, request: &str) -> Session {
+        let mut s = waiting(false);
+        s.id = id.into();
+        s.permission.as_mut().unwrap().request_id = request.into();
+        s
+    }
+
+    #[test]
+    fn threads_turned_on_in_botfather_are_found_within_a_minute() {
+        let (bridge, transport, host) = bridge(400.0);
+        *host.figure.lock().unwrap() = Some(FIGURE.to_vec());
+        // Turned on after the start, when getMe said there were none.
+        *transport.topics.lock().unwrap() = true;
+        bridge.publish(&[asking("s1", "r1")]);
+        bridge.sync();
+        flush(&bridge);
+        assert!(
+            calls(&transport, "getMe").is_empty(),
+            "not asked again within the minute"
+        );
+        assert_eq!(thread_in(sent_messages(&transport).last().unwrap()), None);
+        assert!(!bridge.status().threads);
+        // A minute on, the next session's first message asks first, and opens its thread.
+        later(&host, 61.0);
+        bridge.publish(&[asking("s1", "r1"), asking("s2", "r2")]);
+        bridge.sync();
+        flush(&bridge);
+        assert_eq!(calls(&transport, "getMe").len(), 1);
+        assert!(bridge.status().threads);
+        let thread = bridge.state.lock().unwrap().topics["s2"].thread.unwrap();
+        assert_eq!(
+            thread_in(sent_messages(&transport).last().unwrap()),
+            Some(thread)
+        );
+        assert_eq!(
+            thread_in(calls(&transport, "sendPhoto").last().unwrap()),
+            Some(thread),
+            "its figure opens it"
+        );
+        // Threads on: not asked again, a minute on or not.
+        later(&host, 61.0);
+        bridge.publish(&[asking("s2", "r3")]);
+        bridge.sync();
+        flush(&bridge);
+        assert_eq!(calls(&transport, "getMe").len(), 1);
+    }
+
+    #[test]
+    fn a_bot_that_made_no_thread_tries_again_once_getme_says_threads_are_on() {
+        let (bridge, transport, host) = threaded(false);
+        *transport.no_threads.lock().unwrap() = Some("Bad Request: the chat is not a forum".into());
+        bridge.publish(&[asking("s1", "r1")]);
+        bridge.sync();
+        flush(&bridge);
+        assert!(!bridge.status().threads);
+        // Telegram makes threads again (turned off and on in BotFather, say).
+        *transport.no_threads.lock().unwrap() = None;
+        later(&host, 30.0);
+        bridge.publish(&[asking("s1", "r1"), asking("s2", "r2")]);
+        bridge.sync();
+        flush(&bridge);
+        assert_eq!(
+            calls(&transport, "createForumTopic").len(),
+            1,
+            "not within the minute"
+        );
+        later(&host, 31.0);
+        bridge.publish(&[asking("s1", "r1"), asking("s2", "r2"), asking("s3", "r3")]);
+        bridge.sync();
+        flush(&bridge);
+        assert_eq!(calls(&transport, "getMe").len(), 1);
+        assert!(bridge.status().threads, "getMe's yes clears the refusal");
+        let thread = bridge.state.lock().unwrap().topics["s3"].thread.unwrap();
+        assert_eq!(
+            thread_in(sent_messages(&transport).last().unwrap()),
+            Some(thread)
+        );
+    }
+
+    #[test]
+    fn a_start_before_telegram_answered_asks_before_the_first_message() {
+        let (bridge, transport, _) = threaded(false);
+        {
+            let mut state = bridge.state.lock().unwrap();
+            state.threads = false;
+            state.threads_seen = None;
+        }
+        bridge.publish(&[asking("s1", "r1")]);
+        bridge.sync();
+        flush(&bridge);
+        assert_eq!(
+            methods(&transport),
+            ["getMe", "createForumTopic", "sendPhoto", "sendMessage"],
+            "its figure in its thread, not in the chat"
+        );
+        let thread = bridge.state.lock().unwrap().topics["s1"].thread;
+        assert!(thread.is_some());
+        assert_eq!(thread_in(&sent_messages(&transport)[0]), thread);
+        // Offline at the start: asked again a moment later, not before every message.
+        let (bridge, transport, host) = threaded(false);
+        {
+            let mut state = bridge.state.lock().unwrap();
+            state.threads = false;
+            state.threads_seen = None;
+        }
+        *transport.me_offline.lock().unwrap() = true;
+        bridge.publish(&[asking("s1", "r1")]);
+        bridge.sync();
+        flush(&bridge);
+        assert_eq!(calls(&transport, "getMe").len(), 1);
+        assert_eq!(thread_in(&sent_messages(&transport)[0]), None);
+        later(&host, 2.0);
+        bridge.publish(&[asking("s1", "r1"), asking("s2", "r2")]);
+        bridge.sync();
+        flush(&bridge);
+        assert_eq!(calls(&transport, "getMe").len(), 1, "not within moments");
+        *transport.me_offline.lock().unwrap() = false;
+        later(&host, 4.0);
+        bridge.publish(&[asking("s1", "r1"), asking("s2", "r2"), asking("s3", "r3")]);
+        bridge.sync();
+        flush(&bridge);
+        assert_eq!(calls(&transport, "getMe").len(), 2);
+        assert!(bridge.status().threads);
+        let thread = bridge.state.lock().unwrap().topics["s3"].thread;
+        assert!(thread.is_some());
+        assert_eq!(thread_in(sent_messages(&transport).last().unwrap()), thread);
+    }
+
+    #[test]
+    fn a_blocked_bot_keeps_its_threads() {
+        let (bridge, transport, _) = threaded(false);
+        *transport.no_threads.lock().unwrap() =
+            Some("Forbidden: bot was blocked by the user".into());
+        bridge.publish(&[asking("s1", "r1")]);
+        bridge.sync();
+        flush(&bridge);
+        assert!(bridge.status().threads, "threads stay on");
+        assert_eq!(bridge.status().problem.as_deref(), Some("blocked"));
+        assert!(sent_messages(&transport).is_empty());
+        assert!(calls(&transport, "sendPhoto").is_empty());
+        bridge.sync();
+        flush(&bridge);
+        assert_eq!(
+            calls(&transport, "createForumTopic").len(),
+            1,
+            "not tried again at every look"
+        );
+    }
+
+    #[test]
+    fn a_blocked_bot_shows_the_figure_once_unblocked() {
+        let (bridge, transport, host) = bridge(400.0);
+        *host.figure.lock().unwrap() = Some(FIGURE.to_vec());
+        let blocked = "Forbidden: bot was blocked by the user";
+        transport
+            .refuse_files
+            .lock()
+            .unwrap()
+            .insert("sendPhoto".into(), blocked.into());
+        *transport.refuse.lock().unwrap() = Some(blocked.into());
+        bridge.publish(&[asking("s1", "r1")]);
+        bridge.sync();
+        flush(&bridge);
+        assert_eq!(bridge.status().problem.as_deref(), Some("blocked"));
+        assert!(!bridge.state.lock().unwrap().topics["s1"].intro);
+        assert!(sent_messages(&transport).is_empty());
+        // Unblocked: the next message brings the figure first.
+        transport.refuse_files.lock().unwrap().clear();
+        *transport.refuse.lock().unwrap() = None;
+        later(&host, 2.0);
+        bridge.publish(&[asking("s1", "r2")]);
+        bridge.sync();
+        flush(&bridge);
+        let tail: Vec<String> = methods(&transport).into_iter().rev().take(2).collect();
+        assert_eq!(tail, ["sendMessage", "sendPhoto"]);
+        assert!(bridge.state.lock().unwrap().topics["s1"].intro);
+        assert_eq!(bridge.status().problem, None);
+    }
+
+    #[test]
+    fn a_deleted_or_closed_topic_is_made_again() {
+        assert!(lost_thread("Bad Request: message thread not found"));
+        assert!(lost_thread("Bad Request: TOPIC_DELETED"));
+        assert!(lost_thread("Bad Request: topic_closed"));
+        assert!(!lost_thread("Forbidden: bot was blocked by the user"));
+        for (n, reason) in ["Bad Request: TOPIC_DELETED", "Bad Request: TOPIC_CLOSED"]
+            .into_iter()
+            .enumerate()
+        {
+            let (bridge, transport, _) = threaded(false);
+            bridge
+                .state
+                .lock()
+                .unwrap()
+                .topics
+                .insert("s1".into(), topic(50, "web"));
+            transport.lost.lock().unwrap().0.insert(50);
+            *transport.gone_reason.lock().unwrap() = Some(reason.into());
+            bridge.publish(&[asking("s1", &format!("r{n}"))]);
+            bridge.sync();
+            flush(&bridge);
+            let thread = bridge.state.lock().unwrap().topics["s1"].thread.unwrap();
+            assert_ne!(thread, 50, "{reason}");
+            let sent = sent_messages(&transport);
+            assert_eq!(sent.len(), 2, "{reason}");
+            assert_eq!(thread_in(&sent[1]), Some(thread), "{reason}");
+            assert_eq!(bridge.status().problem, None);
+        }
+    }
+
+    #[test]
+    fn a_thread_not_made_for_the_network_leaves_the_end_and_its_pictures_in_the_chat() {
+        let dir = picture_folder("offline-thread", &[("chart.png", 9)]);
+        // Offline, or Telegram says "too many requests" twice.
+        for failure in [Failure::Network, Failure::TooMany(0)] {
+            let (bridge, transport, host) = threaded(false);
+            *transport.threads_offline.lock().unwrap() = Some(failure.clone());
+            let mut s = working("s1", "web");
+            s.cwd = dir.to_string_lossy().into_owned();
+            turn(&bridge, &host, &mut s, 990.0, "Drew `chart.png`.");
+            let end = sent_messages(&transport).last().cloned().unwrap();
+            assert!(text(&end).contains("Finished."), "{end}");
+            assert_eq!(thread_in(&end), None, "in the chat this time: {failure:?}");
+            assert_eq!(
+                uploaded(&transport, 0),
+                [("sendPhoto".to_owned(), vec!["chart.png".to_owned()])]
+            );
+            assert_eq!(thread_in(&calls(&transport, "sendPhoto")[0]), None);
+            assert!(bridge.state.lock().unwrap().topics["s1"].thread.is_none());
+            // A request meanwhile isn't lost either: the chat too.
+            s.permission = waiting(false).permission;
+            bridge.publish(&[s.clone()]);
+            later(&host, 2.0);
+            bridge.sync();
+            flush(&bridge);
+            let asked = sent_messages(&transport).last().cloned().unwrap();
+            assert!(text(&asked).contains("<pre>ls</pre>"), "{asked}");
+            assert_eq!(thread_in(&asked), None);
+            // Back online: the next message makes the thread, its figure first.
+            *transport.threads_offline.lock().unwrap() = None;
+            s.permission.as_mut().unwrap().request_id = "r2".into();
+            bridge.publish(&[s.clone()]);
+            later(&host, 2.0);
+            bridge.sync();
+            flush(&bridge);
+            let thread = bridge.state.lock().unwrap().topics["s1"].thread.unwrap();
+            let tail: Vec<String> = methods(&transport).into_iter().rev().take(3).collect();
+            assert_eq!(tail, ["sendMessage", "sendPhoto", "createForumTopic"]);
+            assert_eq!(
+                thread_in(calls(&transport, "sendPhoto").last().unwrap()),
+                Some(thread)
+            );
+            assert_eq!(
+                thread_in(sent_messages(&transport).last().unwrap()),
+                Some(thread)
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn without_threads_an_old_thread_is_not_posted_in() {
+        let (bridge, transport, _) = bridge(400.0);
+        {
+            let mut state = bridge.state.lock().unwrap();
+            state.topics.insert("s1".into(), topic(50, "web"));
+            state.topics.insert("s9".into(), topic(90, "old"));
+        }
+        // Renamed meanwhile: its thread isn't renamed while it isn't posted in.
+        let mut renamed = asking("s1", "r1");
+        renamed.name = "Fix the tests".into();
+        bridge.publish(&[renamed]);
+        bridge.sync();
+        flush(&bridge);
+        assert_eq!(thread_in(&sent_messages(&transport)[0]), None);
+        assert!(calls(&transport, "createForumTopic").is_empty());
+        assert!(calls(&transport, "editForumTopic").is_empty());
+        let state = bridge.state.lock().unwrap();
+        assert_eq!(
+            state.topics["s1"].thread,
+            Some(50),
+            "kept for when threads are back"
+        );
+        drop(state);
+        // Nor a gone session's.
+        assert_eq!(bridge.place(transport.as_ref(), "s9"), Ok(None));
+        bridge.state.lock().unwrap().threads = true;
+        assert_eq!(bridge.place(transport.as_ref(), "s9"), Ok(Some(90)));
+        // Threads back: the thread takes the new name, once.
+        bridge.sync();
+        bridge.sync();
+        flush(&bridge);
+        assert_eq!(
+            calls(&transport, "editForumTopic"),
+            [json!({"chat_id": 555, "message_thread_id": 50, "name": "web · Fix the tests"})]
+        );
+    }
+
+    #[test]
+    fn a_figure_the_island_didnt_draw_is_asked_for_again_a_minute_later() {
+        let (bridge, transport, host) = threaded(false);
+        *host.figure.lock().unwrap() = None;
+        bridge.publish(&[asking("s1", "r1")]);
+        bridge.sync();
+        flush(&bridge);
+        let thread = bridge.state.lock().unwrap().topics["s1"].thread;
+        assert!(thread.is_some());
+        assert_eq!(
+            thread_in(&sent_messages(&transport)[0]),
+            thread,
+            "the message goes on its own"
+        );
+        assert_eq!(*host.figures_asked.lock().unwrap(), 1);
+        assert!(!bridge.state.lock().unwrap().topics["s1"].intro);
+        // Within the minute: not asked again, so no message waits on the island.
+        later(&host, 30.0);
+        bridge.publish(&[asking("s1", "r2")]);
+        bridge.sync();
+        flush(&bridge);
+        assert_eq!(*host.figures_asked.lock().unwrap(), 1);
+        assert!(calls(&transport, "sendPhoto").is_empty());
+        // A minute on, the island draws it: it goes before the next message.
+        later(&host, 31.0);
+        *host.figure.lock().unwrap() = Some(FIGURE.to_vec());
+        bridge.publish(&[asking("s1", "r3")]);
+        bridge.sync();
+        flush(&bridge);
+        assert_eq!(*host.figures_asked.lock().unwrap(), 2);
+        let tail: Vec<String> = methods(&transport).into_iter().rev().take(2).collect();
+        assert_eq!(tail, ["sendMessage", "sendPhoto"]);
+        assert_eq!(thread_in(&calls(&transport, "sendPhoto")[0]), thread);
+        assert!(bridge.state.lock().unwrap().topics["s1"].intro);
+        // Shown: never again.
+        later(&host, 61.0);
+        bridge.publish(&[asking("s1", "r4")]);
+        bridge.sync();
+        flush(&bridge);
+        assert_eq!(*host.figures_asked.lock().unwrap(), 2);
+    }
+
+    #[test]
+    fn the_figures_caption_says_how_to_write_and_fits_telegram() {
+        let mut s = working("s1", "web");
+        s.name = "Fix the login".into();
+        assert_eq!(
+            intro_caption(&s, true),
+            "<b>Claude Code</b> · web\n<i>Fix the login</i>\n\n<i>Write in this thread to send this session a message. /screen sends a screenshot of the computer.</i>"
+        );
+        assert!(intro_caption(&s, false).ends_with(
+            "\n\n<i>Reply to its messages to write to it. /screen sends a screenshot of the computer.</i>"
+        ));
+        // A long name is clipped; one that still doesn't fit stays out.
+        s.name = "x".repeat(2000);
+        let caption = intro_caption(&s, true);
+        assert!(caption.starts_with(&format!(
+            "<b>Claude Code</b> · web\n<i>{}</i>\n\n",
+            "x".repeat(300)
+        )));
+        s.name = "&".repeat(2000);
+        let caption = intro_caption(&s, true);
+        assert!(
+            caption.encode_utf16().count() <= CAPTION_LIMIT,
+            "{}",
+            caption.len()
+        );
+        assert!(caption.starts_with("<b>Claude Code</b> · web\n\n<i>Write in this thread"));
+        s.project = "&".repeat(300);
+        let caption = intro_caption(&s, true);
+        assert!(caption.encode_utf16().count() <= CAPTION_LIMIT);
+        assert!(caption.starts_with("<i>Write in this thread"), "{caption}");
+    }
+
+    #[test]
+    fn a_codex_or_powershell_command_names_its_pictures_too() {
+        let dir = picture_folder(
+            "shells",
+            &[
+                ("bash.png", 9),
+                ("codex.png", 9),
+                ("ps.png", 9),
+                ("other.png", 9),
+            ],
+        );
+        let (bridge, transport, host) = bridge(400.0);
+        let mut s = working("s1", "web");
+        s.cwd = dir.to_string_lossy().into_owned();
+        s.timeline = vec![
+            crate::sessions::models::ToolUse::new(
+                "t1",
+                "Bash",
+                Some("cp a bash.png".into()),
+                995.0,
+            ),
+            crate::sessions::models::ToolUse::new(
+                "t2",
+                "Command",
+                Some("cp a codex.png".into()),
+                995.0,
+            ),
+            crate::sessions::models::ToolUse::new(
+                "t3",
+                "PowerShell",
+                Some("Copy-Item a ps.png".into()),
+                995.0,
+            ),
+            crate::sessions::models::ToolUse::new("t4", "Read", Some("other.png".into()), 995.0),
+        ];
+        turn(&bridge, &host, &mut s, 990.0, "Done.");
+        assert_eq!(
+            uploaded(&transport, 0),
+            [(
+                "sendMediaGroup".to_owned(),
+                vec![
+                    "bash.png".to_owned(),
+                    "codex.png".to_owned(),
+                    "ps.png".to_owned()
+                ]
+            )]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A photo of album `group` from the linked person.
+    fn album_photo(n: i64, group: &str, file: &str, caption: Option<&str>) -> Value {
+        let mut message = json!({"message_id": n, "date": 1000,
+            "chat": {"id": 555, "type": "private"}, "from": {"id": 555},
+            "media_group_id": group, "photo": [{"file_id": file, "width": 10, "height": 10}]});
+        if let Some(caption) = caption {
+            message["caption"] = json!(caption);
+        }
+        json!({"update_id": n, "message": message})
+    }
+
+    #[test]
+    fn an_album_goes_to_its_session_once_with_all_its_pictures() {
+        let (bridge, transport, host) = bridge(10.0);
+        bridge.publish(&[working("s1", "web")]);
+        bridge.handle(&album_photo(1, "g1", "a", None));
+        bridge.handle(&album_photo(2, "g1", "b", Some("two shots of the form")));
+        eventually("delivered", || host.replied.lock().unwrap().len() == 1);
+        assert_eq!(
+            host.replied.lock().unwrap()[0],
+            ("s1".to_owned(), "two shots of the form".to_owned()),
+            "with the caption of whichever photo has one"
+        );
+        assert_eq!(
+            host.pictures.lock().unwrap()[0],
+            ["/tmp/phone-1.jpg", "/tmp/phone-2.jpg"]
+        );
+        eventually("told so", || {
+            sent_messages(&transport)
+                .iter()
+                .any(|m| text(m) == "Sent to web with 2 pictures.")
+        });
+        thread::sleep(ALBUM_WAIT * 2);
+        assert_eq!(host.replied.lock().unwrap().len(), 1, "once");
+        // Two sessions could take it: one question for the whole album.
+        bridge.publish(&[working("s1", "web"), working("s2", "api")]);
+        for (n, file) in [(3, "c"), (4, "d"), (5, "e")] {
+            bridge.handle(&album_photo(n, "g2", file, None));
+        }
+        eventually("asked", || {
+            flush(&bridge);
+            sent_messages(&transport)
+                .iter()
+                .filter(|m| text(m) == messages::WHICH_ONE)
+                .count()
+                == 1
+        });
+        thread::sleep(ALBUM_WAIT * 2);
+        flush(&bridge);
+        assert_eq!(
+            sent_messages(&transport)
+                .iter()
+                .filter(|m| text(m) == messages::WHICH_ONE)
+                .count(),
+            1
+        );
+        press(&bridge, &transport, "Claude Code · api");
+        eventually("delivered", || host.replied.lock().unwrap().len() == 2);
+        assert_eq!(
+            host.replied.lock().unwrap()[1],
+            ("s2".to_owned(), String::new())
+        );
+        assert_eq!(host.pictures.lock().unwrap()[1].len(), 3);
+        eventually("told so", || {
+            sent_messages(&transport)
+                .iter()
+                .any(|m| text(m) == "Sent to api with 3 pictures.")
+        });
+        // Five at most, as a reply takes.
+        bridge.publish(&[working("s1", "web")]);
+        for n in 0..7 {
+            bridge.handle(&album_photo(10 + n, "g3", &format!("f{n}"), None));
+        }
+        eventually("delivered", || host.replied.lock().unwrap().len() == 3);
+        assert_eq!(host.pictures.lock().unwrap()[2].len(), PHONE_PICTURES);
+        assert_eq!(calls(&transport, "getFile").len(), 2 + 3 + 5);
+        // One that comes long after the last is another message.
+        bridge.handle(&album_photo(20, "g4", "late1", Some("first")));
+        later(&host, 2.0);
+        bridge.handle(&album_photo(21, "g4", "late2", Some("second")));
+        eventually("both", || host.replied.lock().unwrap().len() == 5);
+        let mut late: Vec<String> = host.replied.lock().unwrap()[3..]
+            .iter()
+            .map(|r| r.1.clone())
+            .collect();
+        late.sort();
+        assert_eq!(late, ["first", "second"]);
+        let said = |words: &str| {
+            sent_messages(&transport)
+                .iter()
+                .filter(|m| text(m) == words)
+                .count()
+        };
+        // One can't be fetched: the others go, and the answer counts them.
+        let one = said("Sent to web with a picture.");
+        transport.missing.lock().unwrap().insert("m2".into());
+        bridge.handle(&album_photo(30, "g5", "m1", None));
+        bridge.handle(&album_photo(31, "g5", "m2", None));
+        eventually("delivered", || host.replied.lock().unwrap().len() == 6);
+        assert_eq!(host.pictures.lock().unwrap()[5].len(), 1);
+        eventually("told so", || said("Sent to web with a picture.") == one + 1);
+        // None can: nothing goes, and it says so.
+        transport
+            .missing
+            .lock()
+            .unwrap()
+            .extend(["m3".into(), "m4".into()]);
+        bridge.handle(&album_photo(32, "g6", "m3", Some("look")));
+        bridge.handle(&album_photo(33, "g6", "m4", None));
+        eventually("said", || said(messages::PICTURE_FAILED) == 1);
+        assert_eq!(host.replied.lock().unwrap().len(), 6);
+        // Files that aren't pictures, sent together: answered once.
+        for n in 40..43 {
+            bridge.handle(
+                &json!({"update_id": n, "message": {"message_id": n, "date": 1000,
+                "chat": {"id": 555, "type": "private"}, "from": {"id": 555},
+                "media_group_id": "g7", "caption": "read these",
+                "document": {"file_id": format!("pdf{n}"), "mime_type": "application/pdf"}}}),
+            );
+        }
+        flush(&bridge);
+        assert_eq!(said(messages::NOT_PICTURE), 1);
+        thread::sleep(ALBUM_WAIT * 2);
+        assert_eq!(host.replied.lock().unwrap().len(), 6);
+    }
+
+    #[test]
+    fn an_album_in_a_thread_goes_to_its_session_and_is_answered_there() {
+        let (bridge, transport, host) = threaded(false);
+        bridge.publish(&[working("s1", "web"), working("s2", "api")]);
+        bridge
+            .state
+            .lock()
+            .unwrap()
+            .topics
+            .insert("s2".into(), topic(77, "api"));
+        for (n, file) in [(1, "a"), (2, "b")] {
+            let mut photo = album_photo(n, "g1", file, None);
+            photo["message"]["message_thread_id"] = json!(77);
+            photo["message"]["is_topic_message"] = json!(true);
+            photo["message"]["reply_to_message"] = json!({"message_id": 77});
+            bridge.handle(&photo);
+        }
+        eventually("delivered", || host.replied.lock().unwrap().len() == 1);
+        assert_eq!(host.replied.lock().unwrap()[0].0, "s2");
+        eventually("told so in the thread", || {
+            sent_messages(&transport)
+                .iter()
+                .any(|m| text(m) == "Sent to api with 2 pictures." && thread_in(m) == Some(77))
+        });
     }
 
     #[test]

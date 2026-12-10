@@ -1305,13 +1305,35 @@ pub fn sent_to(name: &str) -> String {
     format!("Sent to {}.", escape(name))
 }
 
-pub fn sent_with_picture(name: &str) -> String {
-    format!("Sent to {} with a picture.", escape(name))
+/// A reply that went with pictures from the phone (`count` of them).
+pub fn sent_with_pictures(name: &str, count: usize) -> String {
+    if count == 1 {
+        format!("Sent to {} with a picture.", escape(name))
+    } else {
+        format!("Sent to {} with {count} pictures.", escape(name))
+    }
 }
 
+/// A file from the phone that isn't a picture a session can take.
+pub const NOT_PICTURE: &str =
+    "Only photos reach a session from here. That file stayed in Telegram.";
 pub const PICTURE_FAILED: &str = "Couldn’t get that picture from Telegram.";
 pub const SCREEN_OFF: &str = "Screenshots from the phone are off. Turn on Screenshots on request in Settings on the computer.";
+/// A screen can show code: with Don't send code on, none leaves.
+pub const SCREEN_HIDDEN: &str = "Screenshots from the phone are off while Don’t send code is on.";
 pub const SCREEN_FAILED: &str = "Couldn’t take a screenshot.";
+/// On Wayland only a tool can take the picture, and none is installed.
+pub const SCREEN_NO_TOOL: &str =
+    "Couldn’t take a screenshot. On Wayland Openbar needs grim or Spectacle.";
+
+/// Under a session's figure: how to write to it, and that /screen exists.
+pub fn intro_tip(threads: bool) -> &'static str {
+    if threads {
+        "Write in this thread to send this session a message. /screen sends a screenshot of the computer."
+    } else {
+        "Reply to its messages to write to it. /screen sends a screenshot of the computer."
+    }
+}
 
 /// The caption of a screenshot /screen asked for; `minute` is the time it
 /// was taken, in minutes since midnight.
@@ -2239,7 +2261,11 @@ mod tests {
             .map(|c| c["command"].as_str().unwrap())
             .collect();
         assert_eq!(names, ["sessions", "new", "screen", "help"]);
-        assert_eq!(sent_with_picture("a&b"), "Sent to a&amp;b with a picture.");
+        assert_eq!(
+            sent_with_pictures("a&b", 1),
+            "Sent to a&amp;b with a picture."
+        );
+        assert_eq!(sent_with_pictures("web", 3), "Sent to web with 3 pictures.");
         assert_eq!(
             screen_caption("PC <1>", 9 * 60 + 5),
             "Screen of <b>PC &lt;1&gt;</b> · 09:05"

@@ -256,7 +256,9 @@ pub struct IslandState {
     mirror_frame: Mutex<Option<MirrorFrame>>,
     /// Whether the page should send frames: some display has a mirror.
     mirroring: AtomicBool,
+    /// Left out of captures now: what `captures` comes to.
     hidden_from_captures: AtomicBool,
+    captures: Mutex<CaptureHold>,
     next_mirror: AtomicU32,
     /// The window that had the keyboard before the island took it.
     #[cfg(any(windows, target_os = "linux"))]
@@ -821,28 +823,83 @@ pub fn previous_foreground<R: Runtime>(app: &AppHandle<R>) -> isize {
         .map_or(0, |state| *state.previous_foreground.lock().unwrap())
 }
 
-/// Whether the island is left out of captures now (the person's choice, or Watch reading the display).
-#[cfg(any(windows, target_os = "linux"))]
-pub fn hidden_from_captures<R: Runtime>(app: &AppHandle<R>) -> bool {
-    app.try_state::<IslandState>()
-        .is_some_and(|state| state.hidden_from_captures.load(Ordering::Relaxed))
+/// Who keeps the island out of captures: Settings › Behavior › Show in
+/// screenshots with Watch reading the display (`hidden`), and the pictures
+/// the phone's /screen takes meanwhile (`holds`). Out while either says so.
+#[derive(Debug, Default)]
+struct CaptureHold {
+    hidden: bool,
+    holds: u32,
 }
 
-/// Settings › Behavior › Show in screenshots.
-pub fn show_in_captures<R: Runtime>(app: &AppHandle<R>, show: bool) {
-    if let Some(window) = app.get_webview_window(LABEL) {
-        platform::show_in_captures(&window, show);
+impl CaptureHold {
+    fn out(&self) -> bool {
+        self.hidden || self.holds > 0
     }
+    #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+    fn hold(&mut self, hold: bool) {
+        self.holds = if hold {
+            self.holds + 1
+        } else {
+            self.holds.saturating_sub(1)
+        };
+    }
+}
+
+/// Settings › Behavior › Show in screenshots, and Watch while it reads the display.
+pub fn show_in_captures<R: Runtime>(app: &AppHandle<R>, show: bool) {
+    change_captures(app, |hold| hold.hidden = !show);
+}
+
+/// Keeps the island out of captures while the phone's /screen takes its
+/// picture; let go, the island is as Settings and Watch want it then, even
+/// when they changed it meanwhile.
+#[cfg(any(windows, target_os = "linux"))]
+pub fn hold_out_of_captures<R: Runtime>(app: &AppHandle<R>, hold: bool) {
+    change_captures(app, |captures| captures.hold(hold));
+}
+
+fn change_captures<R: Runtime>(app: &AppHandle<R>, change: impl FnOnce(&mut CaptureHold)) {
     let Some(state) = app.try_state::<IslandState>() else {
+        // Before the island's state there is only the window to set.
+        let mut hold = CaptureHold::default();
+        change(&mut hold);
+        if let Some(window) = app.get_webview_window(LABEL) {
+            platform::show_in_captures(&window, !hold.out());
+        }
         return;
     };
-    state.hidden_from_captures.store(!show, Ordering::Relaxed);
-    let mirrors = state.mirrors.lock().unwrap().clone();
-    for mirror in mirrors {
-        if let Some(window) = app.get_webview_window(&mirror.label) {
-            platform::show_in_captures(&window, show);
+    change(&mut state.captures.lock().unwrap());
+    // The windows are set with the lock let go: on Windows a window call off
+    // the main thread waits for it, and the main thread may be waiting for
+    // the lock (Watch's commands). A change that came meanwhile is set after,
+    // so the windows end as the last change wants.
+    let mut out = captures_out(&state);
+    loop {
+        if let Some(window) = app.get_webview_window(LABEL) {
+            platform::show_in_captures(&window, !out);
         }
+        let mirrors = state.mirrors.lock().unwrap().clone();
+        for mirror in mirrors {
+            if let Some(window) = app.get_webview_window(&mirror.label) {
+                platform::show_in_captures(&window, !out);
+            }
+        }
+        let now = captures_out(&state);
+        if now == out {
+            break;
+        }
+        out = now;
     }
+}
+
+/// Whether the island is out of captures now, as the lock says; kept for
+/// the mirrors made next.
+fn captures_out(state: &IslandState) -> bool {
+    let captures = state.captures.lock().unwrap();
+    let out = captures.out();
+    state.hidden_from_captures.store(out, Ordering::Relaxed);
+    out
 }
 
 #[cfg(windows)]
@@ -1064,8 +1121,40 @@ mod platform {
 #[cfg(test)]
 mod tests {
     use super::{
-        Display, DisplayChoice, DisplaySettle, HitRect, MirrorFrame, MirrorPosition, mirrored,
+        CaptureHold, Display, DisplayChoice, DisplaySettle, HitRect, MirrorFrame, MirrorPosition,
+        mirrored,
     };
+
+    #[test]
+    fn a_picture_for_the_phone_lets_go_of_the_island_as_others_want_it_then() {
+        // Shown; /screen holds it out, and the person turns Show in screenshots off meanwhile.
+        let mut captures = CaptureHold::default();
+        captures.hold(true);
+        assert!(captures.out());
+        captures.hidden = true;
+        captures.hold(false);
+        assert!(captures.out(), "out, as the person wants now");
+        // Watch reads the display; it stops while the picture is taken.
+        let mut captures = CaptureHold {
+            hidden: true,
+            holds: 0,
+        };
+        captures.hold(true);
+        captures.hidden = false;
+        assert!(captures.out(), "still out for the picture");
+        captures.hold(false);
+        assert!(!captures.out(), "shown again once the picture is taken");
+        // Two pictures at once: out until both are taken.
+        let mut captures = CaptureHold::default();
+        captures.hold(true);
+        captures.hold(true);
+        captures.hold(false);
+        assert!(captures.out());
+        captures.hold(false);
+        assert!(!captures.out());
+        captures.hold(false);
+        assert!(!captures.out(), "letting go twice holds nothing");
+    }
     use std::time::{Duration, Instant};
 
     fn display(x: i32, width: u32, scale: f64) -> Display {

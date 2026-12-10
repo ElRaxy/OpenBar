@@ -150,6 +150,19 @@ fn grab_wayland(rect: Rect) -> Option<Frame> {
     }
 }
 
+/// On Wayland without grim or Spectacle no picture of the screen can be
+/// taken: the phone's /screen says so.
+pub fn wayland_tool_missing() -> bool {
+    tool_missing(
+        crate::linux::wm::native_wayland(),
+        crate::linux::wl_clipboard::installed,
+    )
+}
+
+fn tool_missing(wayland: bool, installed: impl Fn(&str) -> bool) -> bool {
+    wayland && !installed("grim") && !installed("spectacle")
+}
+
 /// The picture of `rect` cut from Spectacle's picture of the whole desktop (KDE).
 fn grab_with_spectacle(rect: Rect) -> Option<Frame> {
     let file = std::env::temp_dir().join(format!("openbar-grab-{}.png", std::process::id()));
@@ -370,6 +383,17 @@ pub fn take_foreground<R: Runtime>(window: &WebviewWindow<R>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_screenshot_on_wayland_needs_grim_or_spectacle() {
+        assert!(tool_missing(true, |_| false));
+        assert!(!tool_missing(true, |tool| tool == "grim"));
+        assert!(!tool_missing(true, |tool| tool == "spectacle"));
+        assert!(
+            !tool_missing(false, |_| false),
+            "X11 reads the screen itself"
+        );
+    }
 
     /// By hand in a nested compositor, nothing over (900, 900) but its background:
     /// OPENBAR_LIVE_GRAB_WAYLAND=1 WAYLAND_DISPLAY=wayland-1 SWAYSOCK=... cargo test live_grab_wayland -- --ignored
