@@ -700,27 +700,108 @@ enum PhoneMessages {
     }
 
     /// The line a request's message ends with once it is settled.
-    static func outcome(_ outcome: PhoneOutcome, at date: Date, calendar: Calendar = .current) -> String {
-        let minute = PhoneAway.minute(of: date, calendar: calendar)
-        let time = String(format: "%02d:%02d", minute / 60, minute % 60)
+    static func outcome(_ outcome: PhoneOutcome) -> String {
         let text: String
         switch outcome {
-        case .allowed: text = "<b>Allowed from your phone</b>"
-        case .always: text = "<b>Always allowed from your phone</b>"
-        case .denied: text = "<b>Denied from your phone</b>"
-        case .planApproved(let mode): text = "<b>Plan approved from your phone</b>" + (mode.map { " · " + PhoneHTML.escape($0) } ?? "")
-        case .keptPlanning: text = "<b>Kept planning, from your phone</b>"
+        case .allowed: text = "✓ Allowed"
+        case .always: text = "✓ Always allowed"
+        case .denied: text = "✕ Denied"
+        case .planApproved(let mode): text = "✓ Plan approved" + (mode.map { " · " + PhoneHTML.escape($0) } ?? "")
+        case .keptPlanning: text = "Kept planning"
         case .answered(let answers):
             let joined = answers.joined(separator: ", ")
-            text = "<b>Answered from your phone</b>" + (joined.isEmpty ? "" : ": " + PhoneHTML.escape(PhoneHTML.clip(joined, utf16: 200).text))
-        case .skipped: text = "<b>Skipped from your phone</b>"
-        case .answeredElsewhere: text = "<i>Answered on the computer.</i>"
-        case .gone: text = "<i>No longer waiting.</i>"
-        case .changed: text = "<i>The request changed. Look at it on the computer.</i>"
-        case .failed: text = "<i>That didn’t reach the session. Look at it on the computer.</i>"
+            text = joined.isEmpty ? "✓ Answered" : "✓ " + PhoneHTML.escape(PhoneHTML.clip(joined, utf16: 200).text)
+        case .skipped: text = "Skipped"
+        case .answeredElsewhere: text = "Answered on the computer"
+        case .gone: text = "No longer waiting"
+        case .changed: text = "Changed on the computer. Look at it there."
+        case .failed: text = "Didn’t reach the session. Look at it on the computer."
         }
-        return text + " · " + time
+        return "<i>\(text)</i>"
     }
+
+    // MARK: A session's own thread, read as a chat
+
+    /// The most of the agent's words one message carries.
+    static let wordsLimit = 3500
+
+    /// What the agent wrote, as a message of its own.
+    static func words(_ text: String) -> String {
+        let (cut, left) = PhoneHTML.clip(text.trimmingCharacters(in: .whitespacesAndNewlines), utf16: wordsLimit)
+        return PhoneHTML.markdown(cut) + (left > 0 ? "…" : "")
+    }
+
+    /// What a request asks, in the agent's voice: no header, no label.
+    static func chatKind(_ ask: ClaudePermission) -> String {
+        if ask.asksQuestions { return "" }
+        if isPlan(ask) { return "<b>Here’s my plan.</b>" }
+        if !ask.diffs.isEmpty {
+            return ask.diffs.count == 1 ? "<b>Can I make this change?</b>" : "<b>Can I change these \(ask.diffs.count) files?</b>"
+        }
+        switch ask.tool {
+        case "Bash", "Command", "PowerShell": return "<b>Can I run this?</b>"
+        default: return "<b>Can I use \(PhoneHTML.escape(ask.tool))?</b>"
+        }
+    }
+
+    /// A request in a session's own thread.
+    static func chatAsk(_ ask: ClaudePermission, of session: ClaudeSession, hideCode: Bool,
+                        picked: [Int: Set<Int>] = [:]) -> PhoneMessage {
+        var parts = [chatKind(ask)]
+        if hideCode {
+            parts.append(ask.asksQuestions ? "<i>Answer this one on the computer: Don’t send code is on.</i>"
+                         : "<i>Hidden because Don’t send code is on.</i>")
+        } else {
+            let used = parts.joined(separator: "\n").utf16.count + 2
+            let room = max(200, limit - used)
+            parts.append(ask.asksQuestions ? chatQuestions(ask.questions, room: room) : body(ask, room: room))
+        }
+        return PhoneMessage(text: parts.filter { !$0.isEmpty }.joined(separator: "\n\n"),
+                            buttons: buttons(ask, of: session, hideCode: hideCode, picked: picked))
+    }
+
+    /// Questions as the agent asks them: the buttons name the options, so
+    /// only an option's description gets a line.
+    static func chatQuestions(_ questions: [ClaudeQuestion], room: Int) -> String {
+        var lines: [String] = []
+        for (index, question) in questions.enumerated() {
+            let number = questions.count > 1 ? "\(index + 1). " : ""
+            lines.append("<b>\(number)\(PhoneHTML.escape(question.question))</b>")
+            for option in question.options {
+                guard let description = option.description, !description.isEmpty else { continue }
+                lines.append("\(PhoneHTML.escape(option.label)): \(PhoneHTML.escape(description))")
+            }
+            if question.multiSelect { lines.append("<i>Pick any, then Send.</i>") }
+        }
+        let text = lines.joined(separator: "\n")
+        guard text.utf16.count > room else { return text }
+        let plain = questions.map(\.question).joined(separator: "\n")
+        let (cut, left) = PhoneHTML.clip(plain, utf16: room - 80)
+        return PhoneHTML.escape(cut) + (left > 0 ? "\n" + more(left, what: "question") : "")
+    }
+
+    /// The end of a turn in a session's own thread: its last words, as the
+    /// agent's next message.
+    static func chatEnded(_ kind: SessionSoundKind, last: String?, hideCode: Bool) -> PhoneMessage {
+        let words = hideCode ? nil : last.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
+        switch kind {
+        case .error:
+            return PhoneMessage(text: "Stopped on an error." + (words.map { "\n\n" + Self.words($0) } ?? ""))
+        case .limit:
+            return PhoneMessage(text: "Stopped at its usage limit.")
+        default:
+            return PhoneMessage(text: words.map(Self.words) ?? "Done.")
+        }
+    }
+
+    /// Under a session's figure: who it is, and without threads how to write to it.
+    static func figureCaption(_ session: ClaudeSession, name: String, thread: Bool) -> String {
+        let header = header(session, name: name)
+        return thread ? header : header + "\n\n<i>Reply to its messages to write to it.</i>"
+    }
+
+    static let answerAbove = "Answer the request above first."
+    static let stopWhere = "Write /stop in a session’s thread."
 
     /// A session finished its turn, stopped on an error or hit a usage limit.
     static func ended(_ kind: SessionSoundKind, of session: ClaudeSession, name: String, hideCode: Bool) -> PhoneMessage {
@@ -745,11 +826,12 @@ enum PhoneMessages {
 
     /// What the bot does, for /help and right after linking.
     static let help = """
-        While you’re away from the computer, sessions that need you show up here, and each one keeps a card that says what it’s doing. Tap a button to answer.
+        While you’re away from the computer, your sessions write to you here, and ask when they need you. Tap a button to answer.
 
-        To write to a session, reply to one of its messages, write in its thread or tap <b>Write to this session</b>. A photo you send goes to the session too, with its caption as the message.
+        To write to a session, write in its thread, or reply to one of its messages. A photo you send goes to the session too.
         /sessions lists what’s running.
         /new starts a session in a folder you used before.
+        /stop stops a session’s turn, in its thread.
         /screen sends a screenshot of the computer’s screen.
         """
 
@@ -763,6 +845,7 @@ enum PhoneMessages {
     static let commands: [[String: String]] = [
         ["command": "sessions", "description": "What each session is doing"],
         ["command": "new", "description": "Start a session"],
+        ["command": "stop", "description": "Stop the session's turn (in its thread)"],
         ["command": "screen", "description": "A screenshot of the computer's screen"],
         ["command": "help", "description": "What this bot can do"],
     ]
@@ -820,11 +903,6 @@ enum PhoneMessages {
     }
     static let notPicture = "Only photos reach a session from here. That file stayed in Telegram."
     static let screenHidden = "Screenshots from the phone are off while Don’t send code is on."
-    /// Under a session's figure: how to write to it, and that /screen exists.
-    static func introTip(threads: Bool) -> String {
-        threads ? "Write in this thread to send this session a message. /screen sends a screenshot of the computer."
-            : "Reply to its messages to write to it. /screen sends a screenshot of the computer."
-    }
     static let pictureFailed = "Couldn’t get that picture from Telegram."
     static let screenOff = "Screenshots from the phone are off. Turn on Screenshots on request in Settings on the computer."
     static let screenNoPermission = "Openbar needs Screen Recording permission on the computer to take a screenshot."

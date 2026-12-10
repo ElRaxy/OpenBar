@@ -61,8 +61,8 @@ final class TelegramBridge: ObservableObject {
     private var poll: Task<Void, Never>?
     private var pollGeneration = 0
     private var serial = 0
-    /// Edits owed to messages still on their way, by the entry's serial.
-    private var owed: [Int: String] = [:]
+    /// How requests ended before their messages were sent, by the entry's serial.
+    private var owed: [Int: PhoneOutcome] = [:]
     private var offset: Int64 = 0
     private let run = PhoneCallback.newRun()
     private var startedAt = Date()
@@ -116,6 +116,7 @@ final class TelegramBridge: ObservableObject {
         var caption = ""
         var replyTo: Int64?
         var thread: Int64?
+        var ids: [Int64] = []
     }
     private var albums: [String: Album] = [:]
     private var albumFlush: [String: DispatchWorkItem] = [:]
@@ -142,6 +143,47 @@ final class TelegramBridge: ObservableObject {
     private var topics = PhoneTopicRecord.load()
     /// The thread the message or tap being handled came from; answers go back there.
     private var hereThread: Int64?
+
+    /// What of a session's chat went to its thread: the newest entry looked
+    /// at, and the last one sent with its message, which the turn's end
+    /// takes the place of when it carries the same words.
+    private struct Spoken {
+        var last: Int
+        var sentEntry: Int?
+        var sentMessage: Int64?
+        /// The newest entry while it may still grow (Codex streams into it).
+        var watching: Int?
+        var watchedText = ""
+        var watchedSince = Date()
+        /// When the last turn's end went: words written before it that the
+        /// transcript gives only now came with the end, or not at all.
+        var closedAt: Date?
+    }
+    private var spoken: [String: Spoken] = [:]
+    private var spokenCheck: DispatchWorkItem?
+    /// Ends seen before the transcript caught up with their last words, and since when.
+    private var endsWaiting: [String: Date] = [:]
+    /// Sessions working in their own thread while the person is away: the
+    /// thread shows "typing…" meanwhile.
+    private var typing: Set<String> = []
+    private var typingTimer: Timer?
+    /// Threads asked for already for sessions that work while the person is away.
+    private var placing: Set<String> = []
+    /// A photo sent without words waits a moment for the words that come after it.
+    private struct Held {
+        let first: Int64
+        let thread: Int64?
+        let replyTo: Int64?
+        var ids: [Int64]
+        var pictures: [URL]?
+        var text: String?
+        /// Its moment passed while it was still downloading: it goes alone once it's here.
+        var expired = false
+    }
+    private var held: Held?
+    /// Until when the read loop's current wait may take; past it the loop is
+    /// stuck (a request lost across sleep) and starts again.
+    private var pollDeadline: Date?
 
     /// The person can be reached: switched on, a token, a linked chat.
     private var active: Bool { running && settings.enabled && token != nil && link != nil }
@@ -181,8 +223,15 @@ final class TelegramBridge: ObservableObject {
             MainActor.assumeIsolated {
                 self?.settingsChanged()
                 self?.sync()
+                self?.checkPoll()
             }
         }
+        // A request open when the Mac went to sleep can stay open for good
+        // after it wakes: reading starts again at once.
+        NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.restartPoll("the Mac woke") } }
+            .store(in: &subscriptions)
         Self.log.notice("phone approvals started: enabled \(self.settings.enabled, privacy: .public), linked \(self.link != nil, privacy: .public)")
         listen()
         sync()
@@ -235,6 +284,9 @@ final class TelegramBridge: ObservableObject {
         timer = nil
         poll?.cancel()
         poll = nil
+        pollDeadline = nil
+        typingTimer?.invalidate()
+        typingTimer = nil
         endsReady = false
     }
 
@@ -350,6 +402,12 @@ final class TelegramBridge: ObservableObject {
         albumFlush = [:]
         madeAt = [:]
         threadsCheckedAt = nil
+        spoken = [:]
+        typing = []
+        typingTimer?.invalidate()
+        typingTimer = nil
+        placing = []
+        held = nil
     }
 
     func sendTest() {
@@ -362,10 +420,11 @@ final class TelegramBridge: ObservableObject {
 
     // MARK: Reading updates
 
-    private func listen() {
+    private func listen(resuming: Bool = false) {
         if !listens {
             poll?.cancel()
             poll = nil
+            pollDeadline = nil
             return
         }
         guard poll == nil, let api else { return }
@@ -377,11 +436,13 @@ final class TelegramBridge: ObservableObject {
             var backoff: TimeInterval = 2
             // Taps and messages sent while nothing listened (Openbar closed,
             // or phone approvals switched off) are dropped, never acted on later.
-            var drained = false
+            // Started again after a stall, what came meanwhile is still for us.
+            var drained = resuming
             while !Task.isCancelled {
                 if !drained {
                     guard let self, self.listens else { break }
                     do {
+                        self.pollDeadline = Date().addingTimeInterval(50)
                         let last = try await api.call("getUpdates", ["offset": -1, "timeout": 0])
                         if let id = (last as? [[String: Any]])?.last.flatMap({ Self.int($0["update_id"]) }) {
                             self.offset = max(self.offset, id + 1)
@@ -391,6 +452,7 @@ final class TelegramBridge: ObservableObject {
                         self.problem = PhoneApprovalStrings.revoked
                         break
                     } catch {
+                        self.pollDeadline = Date().addingTimeInterval(backoff + 30)
                         try? await Task.sleep(for: .seconds(backoff))
                         backoff = min(backoff * 2, 60)
                         continue
@@ -398,6 +460,7 @@ final class TelegramBridge: ObservableObject {
                 }
                 guard let self, self.listens else { break }
                 do {
+                    self.pollDeadline = Date().addingTimeInterval(95)
                     let result = try await api.call("getUpdates", ["offset": self.offset, "timeout": 50,
                                                                    "allowed_updates": ["message", "callback_query"]], timeout: 65)
                     guard !Task.isCancelled else { break }
@@ -413,18 +476,40 @@ final class TelegramBridge: ObservableObject {
                     break
                 } catch TelegramAPI.Failure.conflict {
                     self.problem = PhoneApprovalStrings.conflict
+                    self.pollDeadline = Date().addingTimeInterval(60)
                     try? await Task.sleep(for: .seconds(30))
                 } catch TelegramAPI.Failure.tooMany(let wait) {
+                    self.pollDeadline = Date().addingTimeInterval(wait + 30)
                     try? await Task.sleep(for: .seconds(wait))
                 } catch {
+                    guard !Task.isCancelled else { break }
                     Self.log.error("reading updates failed: \(String(describing: error), privacy: .public)")
                     if (error as? TelegramAPI.Failure) == .network { self.problem = PhoneApprovalStrings.offline }
+                    self.pollDeadline = Date().addingTimeInterval(backoff + 30)
                     try? await Task.sleep(for: .seconds(backoff))
                     backoff = min(backoff * 2, 60)
                 }
             }
-            if let self, self.pollGeneration == generation { self.poll = nil }
+            if let self, self.pollGeneration == generation {
+                self.poll = nil
+                self.pollDeadline = nil
+            }
         }
+    }
+
+    /// The read loop missed its deadline: it's stuck, and starts again.
+    private func checkPoll() {
+        guard poll != nil, let pollDeadline, Date() > pollDeadline else { return }
+        restartPoll("reading updates stalled")
+    }
+
+    private func restartPoll(_ why: String) {
+        guard listens, poll != nil else { return }
+        Self.log.notice("phone approvals: \(why, privacy: .public); reading updates again")
+        poll?.cancel()
+        poll = nil
+        pollDeadline = nil
+        listen(resuming: true)
     }
 
     private func handle(_ update: [String: Any]) {
@@ -471,16 +556,35 @@ final class TelegramBridge: ObservableObject {
         // A reply to the thread's own first message is just the thread, not a reply.
         let replyTo = (message["reply_to_message"] as? [String: Any]).flatMap { Self.int($0["message_id"]) }
         let thread = message["is_topic_message"] as? Bool == true ? Self.int(message["message_thread_id"]) : nil
+        let id = Self.int(message["message_id"])
         hereThread = thread
         defer { hereThread = nil }
-        if let picture = Self.picture(in: message) {
-            return received(picture, caption: message["caption"] as? String ?? "", replyTo: replyTo, thread: thread,
-                            album: message["media_group_id"] as? String)
+        let picture = Self.picture(in: message)
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if var waiting = held {
+            if picture == nil, waiting.thread == thread, !trimmed.isEmpty, !trimmed.hasPrefix("/"), waiting.text == nil {
+                // The words for the photo just before: they go together.
+                waiting.text = text
+                if let id { waiting.ids.append(id) }
+                held = waiting
+                if waiting.pictures != nil { releaseHeld() }
+                return
+            }
+            // Something else came first: the photo goes alone.
+            releaseHeld(alone: true)
+        }
+        if let picture {
+            let caption = message["caption"] as? String ?? ""
+            let album = message["media_group_id"] as? String
+            if album == nil, caption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let id {
+                hold(id, thread: thread, replyTo: replyTo)
+            }
+            return received(picture, caption: caption, replyTo: replyTo, thread: thread, album: album, id: id)
         }
         if ["document", "video", "animation", "audio", "voice", "video_note"].contains(where: { message[$0] != nil }) {
             return say(PhoneMessages.notPicture, to: link.chat)
         }
-        typed(text, replyTo: replyTo == thread ? nil : replyTo, thread: thread)
+        typed(text, replyTo: replyTo == thread ? nil : replyTo, thread: thread, ids: id.map { [$0] } ?? [])
     }
 
     private func linked(_ link: PhoneLink) {
@@ -509,7 +613,7 @@ final class TelegramBridge: ObservableObject {
 
     /// Text the linked person typed: their own answer to a question, or a
     /// reply into a session.
-    private func typed(_ raw: String, replyTo: Int64?, thread: Int64? = nil, pictures: [URL] = []) {
+    private func typed(_ raw: String, replyTo: Int64?, thread: Int64? = nil, pictures: [URL] = [], ids: [Int64] = []) {
         let text = String(raw.trimmingCharacters(in: .whitespacesAndNewlines).prefix(4000))
         guard !text.isEmpty || !pictures.isEmpty, let link else { return }
         if pictures.isEmpty, text.hasPrefix("/") {
@@ -520,6 +624,12 @@ final class TelegramBridge: ObservableObject {
             case "sessions": listSessions()
             case "new": startNew()
             case "screen": screen()
+            case "stop":
+                let owner = thread.flatMap { thread in topics.first(where: { $0.value.thread == thread })?.key }
+                guard let session = ClaudeSessionService.shared.sessions.first(where: { $0.id == owner }) else {
+                    return say(PhoneMessages.stopWhere, to: link.chat)
+                }
+                stopTurn(session)
             default: say(PhoneMessages.help, to: link.chat)
             }
             return
@@ -535,19 +645,18 @@ final class TelegramBridge: ObservableObject {
         if pictures.isEmpty, let replyTo, let key = sent.first(where: { $0.value.message == replyTo })?.key, var entry = sent[key],
            !entry.settled, !entry.answering,
            let ask = service.sessions.first(where: { $0.id == entry.session })?.ask(entry.request), ask.asksQuestions {
-            // The first question still open takes the typed answer.
-            let open = ask.questions.indices.first { entry.picked[$0]?.isEmpty != false && entry.typed[$0] == nil } ?? 0
-            entry.typed[open] = text
-            sent[key] = entry
-            if let answers = PhoneMessages.answers(ask, picked: entry.picked, typed: entry.typed) {
-                answer(key, .answer(answers), outcome: .answered(Self.labels(answers, ask)))
-            } else {
-                say(PhoneApprovalStrings.pickTheRest, to: link.chat)
-            }
-            return
+            return answerTyped(text, key: key, entry: entry, ask: ask)
         }
         let target: String?
         let owner = thread.flatMap { thread in topics.first(where: { $0.value.thread == thread })?.key }
+        if pictures.isEmpty, replyTo == nil, let owner,
+           let (key, entry) = sent.first(where: { $0.value.session == owner && !$0.value.settled && !$0.value.answering }),
+           let ask = service.sessions.first(where: { $0.id == owner })?.ask(entry.request) {
+            // Written in the thread of a session that waits on the person: an
+            // answer to its question, or not yet, while it asks to be allowed.
+            guard ask.asksQuestions else { return say(PhoneMessages.answerAbove, to: link.chat) }
+            return answerTyped(text, key: key, entry: entry, ask: ask)
+        }
         if let replyTo, let session = messageSessions[replyTo] {
             // A reply to a session's message goes there, whatever thread it's in.
             target = PhoneReplyTarget.session(replyingTo: session, sessions: service.sessions)
@@ -569,10 +678,37 @@ final class TelegramBridge: ObservableObject {
             guard replyTo == nil, !open.isEmpty else { return say(PhoneMessages.noSession, to: link.chat) }
             return askWhich(text, among: open, pictures: pictures)
         }
-        deliver(text, to: session, pictures: pictures)
+        deliver(text, to: session, pictures: pictures, ids: ids)
     }
 
-    private func deliver(_ text: String, to session: ClaudeSession, pictures: [URL] = []) {
+    /// Typed words as the answer to the first question still open.
+    private func answerTyped(_ text: String, key: String, entry: Sent, ask: ClaudePermission) {
+        guard let link else { return }
+        var entry = entry
+        let open = ask.questions.indices.first { entry.picked[$0]?.isEmpty != false && entry.typed[$0] == nil } ?? 0
+        entry.typed[open] = text
+        sent[key] = entry
+        if let answers = PhoneMessages.answers(ask, picked: entry.picked, typed: entry.typed) {
+            answer(key, .answer(answers), outcome: .answered(Self.labels(answers, ask)))
+        } else {
+            say(PhoneApprovalStrings.pickTheRest, to: link.chat)
+        }
+    }
+
+    /// Stops a session's turn and says how it went, where it was asked.
+    private func stopTurn(_ session: ClaudeSession) {
+        guard let link else { return }
+        let name = ClaudeSessionService.shared.displayName(session)
+        let thread = hereThread
+        ClaudeSessionService.shared.stop(session.id) { [weak self] refusal in
+            MainActor.assumeIsolated {
+                self?.say(refusal.map { PhoneMessages.stopRefused($0, name: name) } ?? PhoneMessages.stopped(name), to: link.chat,
+                          thread: thread)
+            }
+        }
+    }
+
+    private func deliver(_ text: String, to session: ClaudeSession, pictures: [URL] = [], ids: [Int64] = []) {
         guard let link else { return }
         let service = ClaudeSessionService.shared
         let name = service.displayName(session)
@@ -593,12 +729,36 @@ final class TelegramBridge: ObservableObject {
                 images = []
             }
         }
+        // Written in the session's own thread: a 👍 on the person's message
+        // says it arrived, as in any chat.
+        let own = thread != nil && topics[session.id]?.thread == thread && !ids.isEmpty
         service.send(text, to: session, images: images) { [weak self] failure in
             MainActor.assumeIsolated {
                 let said = failure.map { PhoneMessages.replyFailed($0, name: name) }
                     ?? (pictures.isEmpty ? PhoneMessages.sent(to: name) : PhoneMessages.sentWithPictures(to: name, count: pictures.count))
-                self?.say(said, to: link.chat, thread: thread)
+                if failure == nil, own {
+                    self?.react(ids, otherwise: said, thread: thread)
+                } else {
+                    self?.say(said, to: link.chat, thread: thread)
+                }
             }
+        }
+    }
+
+    /// A 👍 on the person's messages; the words instead when Telegram refuses it.
+    private func react(_ ids: [Int64], otherwise text: String, thread: Int64?) {
+        guard let link else { return }
+        enqueue { [self] in
+            var reacted = true
+            for id in ids {
+                do {
+                    _ = try await call("setMessageReaction", ["chat_id": link.chat, "message_id": id,
+                                                              "reaction": [["type": "emoji", "emoji": "👍"]]])
+                } catch {
+                    reacted = false
+                }
+            }
+            if !reacted { _ = try? await call("sendMessage", message(chat: link.chat, text: text, buttons: [], thread: thread)) }
         }
     }
 
@@ -847,14 +1007,7 @@ final class TelegramBridge: ObservableObject {
                 return true
             }
             reply(to: query)
-            let name = service.displayName(session)
-            let thread = hereThread
-            service.stop(session.id) { [weak self] refusal in
-                MainActor.assumeIsolated {
-                    self?.say(refusal.map { PhoneMessages.stopRefused($0, name: name) } ?? PhoneMessages.stopped(name), to: link.chat,
-                              thread: thread)
-                }
-            }
+            stopTurn(session)
         case .deliver(let number):
             guard let session, let text = waitingTexts.removeValue(forKey: number) else {
                 reply(to: query, PhoneMessages.settled)
@@ -934,6 +1087,8 @@ final class TelegramBridge: ObservableObject {
                 guard delivery != .skip else { continue }
                 // A moment first, for what the island answers by itself.
                 if Date().timeIntervalSince(item.ask.since) < 1.5 { fresh = true; continue }
+                // What it said before asking comes first, as in a chat.
+                speakPending(item.session, except: nil)
                 send(item.ask, of: item.session, key: key, silent: delivery == .silent)
             }
         }
@@ -947,21 +1102,203 @@ final class TelegramBridge: ObservableObject {
             // moment as the hooks and the transcript catch up.
             let turn = session.turnStarted.map { String($0.timeIntervalSince1970) } ?? ending.id
             let id = "\(session.id)\u{1}\(turn)"
+            let final = Self.finalWords(session)
+            if endsReady, away, !ends.contains(id), mirrors(session), final != nil, final?.entry == nil {
+                // The Stop hook told the last words before the transcript did: up
+                // to 2 s for it, so what the agent wrote on the way comes first.
+                let since = endsWaiting[id] ?? Date()
+                endsWaiting[id] = since
+                if Date().timeIntervalSince(since) < 2 {
+                    scheduleResync(after: 0.5)
+                    continue
+                }
+            }
+            endsWaiting[id] = nil
             current.insert(id)
-            guard endsReady, away, !ends.contains(id), let event = AwayEvent.of(ending.kind),
-                  settings.events.contains(event) else { continue }
+            guard endsReady, away, !ends.contains(id), let event = AwayEvent.of(ending.kind) else { continue }
+            // What it wrote on the way and wasn't sent yet goes first, quietly.
+            speakPending(session, except: final?.entry)
+            // The words the turn ended on are the end's to carry: mirroring stops short of them.
+            if var record = spoken[session.id] {
+                record.last = max(record.last, final?.entry ?? 0, session.chat.last?.id ?? 0)
+                record.closedAt = Date()
+                record.watching = nil
+                spoken[session.id] = record
+            }
+            guard settings.events.contains(event), PhoneAway.delivery(session, event: event) != .skip else {
+                // Ends not wanted: in the session's thread its last words still come, quietly.
+                if let final, mirrors(session) { speak(final.text, of: session.id, entry: final.entry, silent: true) }
+                continue
+            }
             let delivery = PhoneAway.delivery(session, event: event)
-            guard delivery != .skip else { continue }
             let message = PhoneMessages.ended(ending.kind, of: session, name: service.displayName(session), hideCode: settings.hideCode)
+            let chat = PhoneMessages.chatEnded(ending.kind, last: final?.text, hideCode: settings.hideCode)
             // The turn's card gives way to the message about its end.
             if let card = cards[session.id], card.turn == Self.turn(of: session) { retire(session.id) }
-            post(message, about: session.id, silent: delivery == .silent,
-                 pictures: settings.hideCode ? nil : PictureSource(session))
+            post(message, chat: chat, about: session.id, silent: delivery == .silent,
+                 pictures: settings.hideCode ? nil : PictureSource(session), final: final?.entry)
         }
         ends.formUnion(current)
         if ends.count > 2048 { ends = current }
         endsReady = true
         syncCards(sessions, away: away)
+        mirror(sessions, away: away)
+        syncTyping(sessions, away: away)
+    }
+
+    // MARK: A session's thread as a chat
+
+    /// The words a session's turn ended on. The Stop hook tells them before
+    /// the transcript is read, so the last text leads; its chat entry is
+    /// named when the chat has caught up.
+    private static func finalWords(_ session: ClaudeSession) -> (text: String, entry: Int?)? {
+        let last = session.chat.last(where: { $0.role == .assistant })
+        guard let text = session.lastText ?? last?.text else { return nil }
+        return (text, last?.text == text ? last?.id : nil)
+    }
+
+    /// Whether what a session writes goes to its thread now.
+    private func mirrors(_ session: ClaudeSession) -> Bool {
+        threads && settings.feed && !settings.hideCode && session.quiet == nil
+    }
+
+    /// Sends what each session wrote while the person is away, each reply as
+    /// a message of its own in the session's thread, once it stopped growing.
+    /// The reply a turn ends on is left to the end's message.
+    private func mirror(_ sessions: [ClaudeSession], away: Bool) {
+        let now = Date()
+        var check: TimeInterval?
+        for session in sessions {
+            let newest = session.chat.last?.id ?? 0
+            if away, mirrors(session), spoken[session.id] == nil {
+                // First seen while away: what it wrote before Openbar started never comes.
+                spoken[session.id] = Spoken(last: session.chat.last(where: { $0.at < startedAt })?.id ?? 0)
+            }
+            guard away, mirrors(session), var record = spoken[session.id] else {
+                // Not now: what's there already never comes later.
+                var record = spoken[session.id] ?? Spoken(last: newest)
+                record.last = max(record.last, newest)
+                record.watching = nil
+                spoken[session.id] = record
+                continue
+            }
+            let going = session.phase.isActive || session.phase.isWaiting
+            for (index, entry) in session.chat.enumerated() where entry.role == .assistant && entry.id > record.last {
+                let later = index < session.chat.count - 1
+                // A turn's last words are its end's to carry, and so is what came before an end already sent.
+                if entry.endsTurn || record.closedAt.map({ entry.at <= $0 }) == true {
+                    record.last = entry.id
+                    continue
+                }
+                // The turn just ended: its end comes with these words.
+                if !later && !going { break }
+                var settled = later
+                if !settled {
+                    if record.watching == entry.id, record.watchedText == entry.text {
+                        let waited = now.timeIntervalSince(record.watchedSince)
+                        settled = waited >= 4
+                        if !settled { check = min(check ?? .infinity, 4 - waited) }
+                    } else {
+                        record.watching = entry.id
+                        record.watchedText = entry.text
+                        record.watchedSince = now
+                        check = min(check ?? .infinity, 4)
+                    }
+                }
+                guard settled else { break }
+                record.last = entry.id
+                record.watching = nil
+                record.sentEntry = entry.id
+                record.sentMessage = nil
+                spoken[session.id] = record
+                speak(entry.text, of: session.id, entry: entry.id, silent: true)
+            }
+            spoken[session.id] = record
+        }
+        let listed = Set(sessions.map(\.id))
+        spoken = spoken.filter { listed.contains($0.key) }
+        if let check {
+            spokenCheck?.cancel()
+            let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.sync() } }
+            spokenCheck = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(0.3, check + 0.1), execute: work)
+        }
+    }
+
+    /// Sends at once what the session wrote and wasn't sent yet, before
+    /// something that comes after it (a request, the turn's end).
+    private func speakPending(_ session: ClaudeSession, except final: Int?) {
+        guard mirrors(session), var record = spoken[session.id] else { return }
+        for entry in session.chat where entry.role == .assistant && entry.id > record.last {
+            record.last = entry.id
+            guard entry.id != final, !entry.endsTurn, record.closedAt.map({ entry.at > $0 }) != false else { continue }
+            record.sentEntry = entry.id
+            record.sentMessage = nil
+            spoken[session.id] = record
+            speak(entry.text, of: session.id, entry: entry.id, silent: true)
+        }
+        record.watching = nil
+        spoken[session.id] = record
+    }
+
+    /// One of the agent's replies, into its session's thread; nowhere when
+    /// the session has no thread (the one chat stays for what needs the person).
+    private func speak(_ text: String, of session: String, entry: Int?, silent: Bool) {
+        guard let link else { return }
+        let words = PhoneMessages.words(text)
+        enqueue { [self] in
+            guard let thread = await place(session) else { return }
+            var body = message(chat: link.chat, text: words, buttons: [], thread: thread)
+            body["disable_notification"] = silent
+            do {
+                if let result = try await call("sendMessage", body) as? [String: Any], let id = Self.int(result["message_id"]) {
+                    remember(id, session: session)
+                    if let entry, spoken[session]?.sentEntry == entry { spoken[session]?.sentMessage = id }
+                }
+            } catch TelegramAPI.Failure.refused(_, let reason) where Self.threadGone(reason) {
+                lostThread(session)
+            } catch {}
+        }
+    }
+
+    /// "typing…" in the threads of sessions at work while the person is away,
+    /// renewed before Telegram lets it lapse.
+    private func syncTyping(_ sessions: [ClaudeSession], away: Bool) {
+        var working: Set<String> = []
+        for session in sessions where away && mirrors(session) && session.phase.isWorking {
+            if topics[session.id]?.thread != nil {
+                working.insert(session.id)
+            } else if !placing.contains(session.id) {
+                // At work with no thread yet: its thread and figure come now.
+                placing.insert(session.id)
+                let id = session.id
+                enqueue { [self] in _ = await place(id) }
+            }
+        }
+        placing = placing.filter { id in topics[id]?.thread == nil && sessions.contains { $0.id == id } }
+        let started = working.subtracting(typing)
+        typing = working
+        guard !typing.isEmpty else {
+            typingTimer?.invalidate()
+            typingTimer = nil
+            return
+        }
+        if !started.isEmpty { sendTyping(started) }
+        guard typingTimer == nil else { return }
+        typingTimer = Timer.scheduledTimer(withTimeInterval: 4.5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.sendTyping(self.typing)
+            }
+        }
+    }
+
+    private func sendTyping(_ ids: Set<String>) {
+        guard active, let api, let link else { return }
+        for id in ids {
+            guard let thread = topics[id]?.thread else { continue }
+            Task { _ = try? await api.call("sendChatAction", ["chat_id": link.chat, "message_thread_id": thread, "action": "typing"]) }
+        }
     }
 
     // MARK: Cards
@@ -973,7 +1310,8 @@ final class TelegramBridge: ObservableObject {
 
     /// Starts, edits, pauses and closes the sessions' cards.
     private func syncCards(_ sessions: [ClaudeSession], away: Bool) {
-        guard settings.feed else {
+        // With threads the session's own words and "typing…" tell what it's doing.
+        guard settings.feed, !threads else {
             for id in cards.keys { cards[id]?.done = true }
             return
         }
@@ -1170,17 +1508,18 @@ final class TelegramBridge: ObservableObject {
         return reason.contains("blocked") || reason.contains("deactivated") || reason.contains("chat not found")
     }
 
-    private func scheduleResync() {
+    private func scheduleResync(after wait: TimeInterval = 1.6) {
         resync?.cancel()
         let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.sync() } }
         resync = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
     }
 
     private func send(_ ask: ClaudePermission, of session: ClaudeSession, key: String, silent: Bool) {
         guard let link else { return }
         let message = PhoneMessages.ask(ask, of: session, name: ClaudeSessionService.shared.displayName(session),
                                         hideCode: settings.hideCode)
+        let chat = PhoneMessages.chatAsk(ask, of: session, hideCode: settings.hideCode)
         serial += 1
         let serial = serial
         var entry = Sent(serial: serial, session: session.id, request: ask.requestID, revision: Self.revision(ask), text: message.text)
@@ -1188,7 +1527,11 @@ final class TelegramBridge: ObservableObject {
         sent[key] = entry
         let owner = session.id
         enqueue { [self] in
-            var body = self.message(chat: link.chat, text: message.text, buttons: keyboard, thread: await place(owner))
+            // In the session's own thread it asks as the agent would; in the one chat it says whose it is.
+            let thread = await place(owner)
+            let text = thread != nil ? chat.text : message.text
+            if sent[key]?.serial == serial { sent[key]?.text = text }
+            var body = self.message(chat: link.chat, text: text, buttons: keyboard, thread: thread)
             body["disable_notification"] = silent
             let answer: Result<Any?, Error>
             do { answer = .success(try await call("sendMessage", body)) } catch { answer = .failure(error) }
@@ -1215,16 +1558,22 @@ final class TelegramBridge: ObservableObject {
                 entry.message = id
                 sent[key] = entry
             }
-            if let text = owed.removeValue(forKey: serial) { await edit(id, text: text) }
+            if let outcome = owed.removeValue(forKey: serial) { await edit(id, text: text + "\n\n" + PhoneMessages.outcome(outcome)) }
         }
     }
 
     /// A message that isn't a request, as a session's end.
-    private func post(_ message: PhoneMessage, about session: String, silent: Bool, pictures source: PictureSource? = nil) {
+    private func post(_ message: PhoneMessage, chat: PhoneMessage? = nil, about session: String, silent: Bool,
+                      pictures source: PictureSource? = nil, final: Int? = nil) {
         guard let link else { return }
         enqueue { [self] in
             var thread = await place(session)
-            var body = self.message(chat: link.chat, text: message.text, buttons: [], thread: thread)
+            if thread != nil, let final, spoken[session]?.sentEntry == final, let old = spoken[session]?.sentMessage {
+                // Those words went already, quietly, before the turn was seen to end: the end takes their place.
+                spoken[session]?.sentEntry = nil
+                await delete(old)
+            }
+            var body = self.message(chat: link.chat, text: (thread != nil ? chat?.text : nil) ?? message.text, buttons: [], thread: thread)
             body["disable_notification"] = silent
             do {
                 if let result = try await call("sendMessage", body) as? [String: Any], let id = Self.int(result["message_id"]) {
@@ -1234,7 +1583,8 @@ final class TelegramBridge: ObservableObject {
                 // The thread was deleted: once more, in a new one, so the end isn't lost.
                 lostThread(session)
                 thread = await place(session)
-                body["message_thread_id"] = thread
+                body = self.message(chat: link.chat, text: (thread != nil ? chat?.text : nil) ?? message.text, buttons: [], thread: thread)
+                body["disable_notification"] = silent
                 if let result = try? await call("sendMessage", body) as? [String: Any], let id = Self.int(result["message_id"]) {
                     remember(id, session: session)
                 }
@@ -1252,12 +1602,12 @@ final class TelegramBridge: ObservableObject {
         entry.settled = true
         for number in entry.numbers { actions[number] = nil }
         entry.numbers = []
-        let text = entry.text + "\n\n" + PhoneMessages.outcome(outcome, at: Date())
         sent[key] = entry
         if let id = entry.message {
+            let text = entry.text + "\n\n" + PhoneMessages.outcome(outcome)
             enqueue { [self] in await edit(id, text: text) }
         } else {
-            owed[entry.serial] = text
+            owed[entry.serial] = outcome
         }
     }
 
@@ -1445,8 +1795,8 @@ final class TelegramBridge: ObservableObject {
         guard let link, let api else { return false }
         guard let png = Self.figure(session) else { return true }
         var fields: [String: Any] = ["chat_id": link.chat, "parse_mode": "HTML", "disable_notification": true,
-                                     "caption": PhoneMessages.header(session, name: PhoneHTML.clip(ClaudeSessionService.shared.displayName(session), utf16: 300).text)
-                                        + "\n\n<i>\(PhoneMessages.introTip(threads: thread != nil))</i>"]
+                                     "caption": PhoneMessages.figureCaption(session, name: PhoneHTML.clip(ClaudeSessionService.shared.displayName(session), utf16: 300).text,
+                                                                            thread: thread != nil)]
         if let thread { fields["message_thread_id"] = thread }
         do {
             let sent = try await api.upload("sendPhoto", fields, files: [.init(field: "photo", name: "figure.png", mime: "image/png", data: png)])
@@ -1642,7 +1992,7 @@ final class TelegramBridge: ObservableObject {
 
     /// A photo the person sent: fetched, kept as a private file and given to
     /// the session the text would go to, with the caption as the message.
-    private func received(_ fileID: String, caption: String, replyTo: Int64?, thread: Int64?, album: String?) {
+    private func received(_ fileID: String, caption: String, replyTo: Int64?, thread: Int64?, album: String?, id: Int64?) {
         guard let link, let api else { return }
         Task { [weak self] in
             var url: URL?
@@ -1651,12 +2001,31 @@ final class TelegramBridge: ObservableObject {
                 url = ClaudeImageAttachments.save(data: data)
             }
             guard let self else { return }
+            // A photo waiting for its words: it's here now.
+            if let id, var waiting = self.held, waiting.first == id {
+                guard let url else {
+                    self.held = nil
+                    self.say(PhoneMessages.pictureFailed, to: link.chat, thread: thread)
+                    // Words that came for it still go, alone.
+                    if let text = waiting.text {
+                        self.hand([], caption: text, replyTo: waiting.replyTo, thread: waiting.thread, ids: Array(waiting.ids.dropFirst()))
+                    }
+                    return
+                }
+                waiting.pictures = [url]
+                self.held = waiting
+                if waiting.text != nil || waiting.expired { self.releaseHeld() }
+                return
+            }
             guard let url else { return self.say(PhoneMessages.pictureFailed, to: link.chat, thread: thread) }
-            guard let album else { return self.hand([url], caption: caption, replyTo: replyTo, thread: thread) }
+            guard let album else {
+                return self.hand([url], caption: caption, replyTo: replyTo, thread: thread, ids: id.map { [$0] } ?? [])
+            }
             // An album's photos come one update each: they go together, a
             // moment after the last one, where the first one would go.
             var gathered = self.albums[album] ?? Album(replyTo: replyTo, thread: thread)
             gathered.pictures.append(url)
+            if let id { gathered.ids.append(id) }
             if gathered.caption.isEmpty { gathered.caption = caption }
             self.albums[album] = gathered
             self.albumFlush[album]?.cancel()
@@ -1664,7 +2033,7 @@ final class TelegramBridge: ObservableObject {
                 MainActor.assumeIsolated {
                     guard let self, let done = self.albums.removeValue(forKey: album) else { return }
                     self.albumFlush[album] = nil
-                    self.hand(done.pictures, caption: done.caption, replyTo: done.replyTo, thread: done.thread)
+                    self.hand(done.pictures, caption: done.caption, replyTo: done.replyTo, thread: done.thread, ids: done.ids)
                 }
             }
             self.albumFlush[album] = flush
@@ -1673,10 +2042,36 @@ final class TelegramBridge: ObservableObject {
     }
 
     /// Photos (with their caption) on their way to the session they're for.
-    private func hand(_ pictures: [URL], caption: String, replyTo: Int64?, thread: Int64?) {
+    private func hand(_ pictures: [URL], caption: String, replyTo: Int64?, thread: Int64?, ids: [Int64] = []) {
         hereThread = thread
         defer { hereThread = nil }
-        typed(caption, replyTo: replyTo == thread ? nil : replyTo, thread: thread, pictures: pictures)
+        typed(caption, replyTo: replyTo == thread ? nil : replyTo, thread: thread, pictures: pictures, ids: ids)
+    }
+
+    /// A photo sent without words waits 4 s for words that follow it.
+    private func hold(_ id: Int64, thread: Int64?, replyTo: Int64?) {
+        held = Held(first: id, thread: thread, replyTo: replyTo, ids: [id])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.held?.first == id else { return }
+                self.releaseHeld(alone: true)
+            }
+        }
+    }
+
+    /// The held photo goes: with its words when they came, else alone. One
+    /// still downloading goes when it's here.
+    private func releaseHeld(alone: Bool = false) {
+        guard var waiting = held else { return }
+        guard let pictures = waiting.pictures else {
+            if alone {
+                waiting.expired = true
+                held = waiting
+            }
+            return
+        }
+        held = nil
+        hand(pictures, caption: waiting.text ?? "", replyTo: waiting.replyTo, thread: waiting.thread, ids: waiting.ids)
     }
 
     // MARK: Helpers

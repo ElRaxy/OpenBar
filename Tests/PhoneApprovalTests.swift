@@ -206,8 +206,7 @@ enum PhoneApprovalTests {
         suite.run("phone approvals: outcomes and ends") {
             for item in cases["outcomes"] as? [[String: Any]] ?? [] {
                 guard let outcome = outcome(item) else { suite.expect(false, "outcome \(item)"); continue }
-                let date = utc.startOfDay(for: start).addingTimeInterval(TimeInterval((item["minute"] as? Int ?? 0) * 60))
-                let got = PhoneMessages.outcome(outcome, at: date, calendar: utc)
+                let got = PhoneMessages.outcome(outcome)
                 suite.expect(got == item["expect"] as? String, "outcome \(item["outcome"] ?? ""): \(got)")
             }
             for item in cases["ended"] as? [[String: Any]] ?? [] {
@@ -217,6 +216,46 @@ enum PhoneApprovalTests {
                 let got = PhoneMessages.ended(kind, of: session, name: json["name"] as? String ?? "",
                                               hideCode: item["hideCode"] as? Bool ?? false)
                 suite.expect(got.text == item["expect"] as? String && got.buttons.isEmpty, "ended \(kind): \(got.text)")
+            }
+        }
+
+        suite.run("phone approvals: a session's thread as a chat") {
+            let chat = cases["chat"] as? [String: Any] ?? [:]
+            let asks = chat["asks"] as? [[String: Any]] ?? []
+            suite.expect(asks.count >= 10, "chat ask cases present")
+            for item in asks {
+                let name = item["name"] as? String ?? "?"
+                let ask = ask(item["ask"] as? [String: Any] ?? [:])
+                let session = session(item["session"] as? [String: Any] ?? [:], asks: [ask])
+                var picked: [Int: Set<Int>] = [:]
+                for (key, value) in item["picked"] as? [String: [Int]] ?? [:] { picked[Int(key) ?? 0] = Set(value) }
+                let message = PhoneMessages.chatAsk(ask, of: session, hideCode: item["hideCode"] as? Bool ?? false, picked: picked)
+                if let text = item["text"] as? String { suite.expect(message.text == text, "chat \(name): text\n\(message.text)") }
+                for part in item["contains"] as? [String] ?? [] { suite.expect(message.text.contains(part), "chat \(name): holds \(part)") }
+                if let most = item["maxLength"] as? Int {
+                    suite.expect(message.text.utf16.count <= most, "chat \(name): \(message.text.utf16.count) ≤ \(most)")
+                }
+                if let buttons = item["buttons"] as? [[String]] {
+                    suite.expect(message.buttons.map { $0.map(\.title) } == buttons, "chat \(name): buttons")
+                }
+            }
+            let ends = chat["ended"] as? [[String: Any]] ?? []
+            suite.expect(!ends.isEmpty, "chat end cases present")
+            for item in ends {
+                let kind = SessionSoundKind(rawValue: item["kind"] as? String ?? "") ?? .finished
+                let last = (item["lastText"] as? String).map { String(repeating: $0, count: item["repeat"] as? Int ?? 1) }
+                let got = PhoneMessages.chatEnded(kind, last: last, hideCode: item["hideCode"] as? Bool ?? false).text
+                if let expect = item["expect"] as? String { suite.expect(got == expect, "chat end \(kind): \(got)") }
+                if let head = item["startsWith"] as? String { suite.expect(got.hasPrefix(head), "chat end starts \(head)") }
+                if let tail = item["endsWith"] as? String { suite.expect(got.hasSuffix(tail), "chat end ends \(tail)") }
+                if let most = item["maxLength"] as? Int { suite.expect(got.utf16.count <= most, "chat end \(got.utf16.count) ≤ \(most)") }
+            }
+            let captions = chat["captions"] as? [[String: Any]] ?? []
+            suite.expect(!captions.isEmpty, "caption cases present")
+            for item in captions {
+                let json = item["session"] as? [String: Any] ?? [:]
+                let got = PhoneMessages.figureCaption(session(json), name: json["name"] as? String ?? "", thread: item["threads"] as? Bool ?? false)
+                suite.expect(got == item["expect"] as? String, "caption \(got)")
             }
         }
 
