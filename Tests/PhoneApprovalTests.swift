@@ -128,6 +128,10 @@ enum PhoneApprovalTests {
             for item in cases["escape"] as? [[String: Any]] ?? [] {
                 suite.expect(PhoneHTML.escape(item["text"] as? String ?? "") == item["expect"] as? String, "escape \(item)")
             }
+            for item in cases["markdown"] as? [[String: Any]] ?? [] {
+                let got = PhoneHTML.markdown(item["text"] as? String ?? "")
+                suite.expect(got == item["expect"] as? String, "markdown \(item) -> \(got)")
+            }
             for item in cases["clip"] as? [[String: Any]] ?? [] {
                 let got = PhoneHTML.clip(item["text"] as? String ?? "", utf16: item["limit"] as? Int ?? 0)
                 suite.expect(got.text == item["shown"] as? String && got.left == item["left"] as? Int, "clip \(item)")

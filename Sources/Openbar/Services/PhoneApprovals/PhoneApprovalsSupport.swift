@@ -270,6 +270,140 @@ enum PhoneHTML {
             .replacingOccurrences(of: ">", with: "&gt;")
     }
 
+    /// An agent's Markdown in Telegram's HTML: **bold**, *italic*, `code`,
+    /// ~~struck~~, [links](https://…), headings in bold, list items as •,
+    /// quoted lines as plain lines and fenced code as monospace lines. A mark
+    /// without its pair stays as typed, so every tag closes (Telegram refuses
+    /// one that doesn't). Kept in step with messages::markdown on Windows and
+    /// Linux (phone_cases.json "markdown"); it counts Unicode scalars as Rust
+    /// counts chars.
+    static func markdown(_ text: String) -> String {
+        var lines: [String] = []
+        var fenced = false
+        for line in text.components(separatedBy: "\n") {
+            if trimmedStart(line).hasPrefix("```") {
+                fenced.toggle()
+                continue
+            }
+            if fenced {
+                lines.append(line.unicodeScalars.allSatisfy(\.properties.isWhitespace) ? "" : "<code>\(escape(line))</code>")
+                continue
+            }
+            lines.append(markdownLine(line))
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private static func string(_ scalars: some Sequence<Unicode.Scalar>) -> String {
+        var view = String.UnicodeScalarView()
+        view.append(contentsOf: scalars)
+        return String(view)
+    }
+
+    private static func trimmedStart(_ text: String) -> String {
+        string(text.unicodeScalars.drop { $0.properties.isWhitespace })
+    }
+
+    private static func markdownLine(_ line: String) -> String {
+        let rest = trimmedStart(line)
+        let indent = string(line.unicodeScalars.prefix(line.unicodeScalars.count - rest.unicodeScalars.count))
+        let scalars = Array(rest.unicodeScalars)
+        let hashes = scalars.prefix { $0 == "#" }.count
+        if (1...6).contains(hashes), hashes < scalars.count, scalars[hashes] == " " {
+            let title = string(scalars[hashes...]).trimmingCharacters(in: .whitespaces)
+            return title.isEmpty ? "" : "<b>\(inline(title))</b>"
+        }
+        for bullet in ["- ", "* ", "+ "] where rest.hasPrefix(bullet) {
+            return indent + "• " + inline(string(rest.unicodeScalars.dropFirst(2)))
+        }
+        if rest.hasPrefix(">") {
+            let quoted = string(rest.unicodeScalars.dropFirst())
+            return inline(quoted.hasPrefix(" ") ? string(quoted.unicodeScalars.dropFirst()) : quoted)
+        }
+        return inline(line)
+    }
+
+    private static func escapeScalar(_ scalar: Unicode.Scalar, into out: inout String) {
+        switch scalar {
+        case "&": out += "&amp;"
+        case "<": out += "&lt;"
+        case ">": out += "&gt;"
+        default: out.unicodeScalars.append(scalar)
+        }
+    }
+
+    /// Letters and numbers, as Rust's char::is_alphanumeric reads them.
+    private static func isWord(_ scalar: Unicode.Scalar?) -> Bool {
+        guard let scalar else { return false }
+        let p = scalar.properties
+        return p.isAlphabetic || [.decimalNumber, .letterNumber, .otherNumber].contains(p.generalCategory)
+    }
+
+    /// Text between two marks: not empty, and not starting or ending in a space.
+    private static func markable(_ inner: ArraySlice<Unicode.Scalar>) -> Bool {
+        guard let first = inner.first, let last = inner.last else { return false }
+        return !first.properties.isWhitespace && !last.properties.isWhitespace
+    }
+
+    private static func inline(_ text: String) -> String {
+        let c = Array(text.unicodeScalars)
+        var out = ""
+        var i = 0
+        func at(_ k: Int) -> Unicode.Scalar? { k >= 0 && k < c.count ? c[k] : nil }
+        while i < c.count {
+            let ch = c[i]
+            let next = at(i + 1)
+            if ch == "`", let end = (i + 1..<c.count).first(where: { c[$0] == "`" }), end > i + 1 {
+                out += "<code>"
+                c[(i + 1)..<end].forEach { escapeScalar($0, into: &out) }
+                out += "</code>"
+                i = end + 1
+                continue
+            }
+            var pair: (tag: String, mark: Unicode.Scalar)?
+            if ch == "*", next == "*" { pair = ("b", "*") }
+            if ch == "_", next == "_" { pair = ("b", "_") }
+            if ch == "~", next == "~" { pair = ("s", "~") }
+            if let (tag, mark) = pair {
+                var closing: Int?
+                var j = i + 2
+                while j + 1 < c.count {
+                    if c[j] == mark, c[j + 1] == mark { closing = j; break }
+                    j += 1
+                }
+                if let end = closing, markable(c[(i + 2)..<end]),
+                   mark != "_" || (!isWord(at(i - 1)) && !isWord(at(end + 2))) {
+                    out += "<\(tag)>\(inline(string(c[(i + 2)..<end])))</\(tag)>"
+                    i = end + 2
+                    continue
+                }
+            }
+            if ch == "*" || ch == "_", next != ch,
+               let end = (i + 1..<c.count).first(where: { c[$0] == ch && at($0 + 1) != ch }),
+               markable(c[(i + 1)..<end]),
+               ch != "_" || (!isWord(at(i - 1)) && !isWord(at(end + 1))) {
+                out += "<i>\(inline(string(c[(i + 1)..<end])))</i>"
+                i = end + 1
+                continue
+            }
+            if ch == "[", let close = (i + 1..<c.count).first(where: { c[$0] == "]" }), at(close + 1) == "(",
+               let end = (close + 2..<c.count).first(where: { c[$0] == ")" }) {
+                let label = string(c[(i + 1)..<close])
+                let url = string(c[(close + 2)..<end])
+                if !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                   url.hasPrefix("https://") || url.hasPrefix("http://"),
+                   !url.unicodeScalars.contains(where: { $0.properties.isWhitespace || $0 == "\"" }) {
+                    out += "<a href=\"\(escape(url))\">\(inline(label))</a>"
+                    i = end + 1
+                    continue
+                }
+            }
+            escapeScalar(ch, into: &out)
+            i += 1
+        }
+        return out
+    }
+
     /// The text cut to whole characters within a count of UTF-16 units, the
     /// length Telegram measures, with how many characters (Unicode scalars, as
     /// the island counts them) were left out.
@@ -345,7 +479,7 @@ enum PhoneMessages {
         if ask.asksQuestions { return questions(ask.questions, room: room) }
         if isPlan(ask) {
             let (text, left) = PhoneHTML.clip(ask.detail.trimmingCharacters(in: .whitespacesAndNewlines), utf16: min(room, proseLimit))
-            return PhoneHTML.escape(text) + (left > 0 ? "\n" + more(left, what: "plan") : "")
+            return PhoneHTML.markdown(text) + (left > 0 ? "\n" + more(left, what: "plan") : "")
         }
         if !ask.diffs.isEmpty { return diff(ask.diffs, room: room) }
         let detail = ask.detail.trimmingCharacters(in: .newlines)
@@ -494,7 +628,7 @@ enum PhoneMessages {
         var parts = [header(session, name: name), what]
         if !hideCode, kind == .finished, let last = session.lastText?.trimmingCharacters(in: .whitespacesAndNewlines), !last.isEmpty {
             let (text, left) = PhoneHTML.clip(last, utf16: proseLimit)
-            parts.append("<blockquote>\(PhoneHTML.escape(text))\(left > 0 ? "…" : "")</blockquote>")
+            parts.append("<blockquote>\(PhoneHTML.markdown(text))\(left > 0 ? "…" : "")</blockquote>")
         }
         parts.append("<i>Reply to this message to send it your next prompt.</i>")
         return PhoneMessage(text: parts.joined(separator: "\n\n"))
@@ -681,7 +815,7 @@ enum PhoneCard {
         }
         parts.append(lines.joined(separator: "\n"))
         if !hideCode, let last = session.lastText?.trimmingCharacters(in: .whitespacesAndNewlines), !last.isEmpty {
-            parts.append("<blockquote>\(PhoneHTML.escape(clipped(last, quoteLimit)))</blockquote>")
+            parts.append("<blockquote>\(PhoneHTML.markdown(clipped(last, quoteLimit)))</blockquote>")
         }
         parts.append("<i>\(PhoneCard.footer(footer, calendar: calendar))</i>")
         return PhoneMessage(text: parts.joined(separator: "\n\n"), buttons: buttons(session, footer: footer))

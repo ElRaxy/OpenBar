@@ -534,6 +534,149 @@ pub const DIFF_LINES: usize = 40;
 pub const PROSE_LIMIT: usize = 1500;
 pub const PLAN_TOOL: &str = "ExitPlanMode";
 
+/// An agent's Markdown in Telegram's HTML: **bold**, *italic*, `code`,
+/// ~~struck~~, [links](https://…), headings in bold, list items as •, quoted
+/// lines as plain lines and fenced code as monospace lines. A mark without its
+/// pair stays as typed, so every tag closes (Telegram refuses one that
+/// doesn't). Kept in step with PhoneHTML.markdown on the Mac
+/// (phone_cases.json "markdown").
+pub fn markdown(text: &str) -> String {
+    let mut lines = Vec::new();
+    let mut fenced = false;
+    for line in text.split('\n') {
+        if line.trim_start().starts_with("```") {
+            fenced = !fenced;
+            continue;
+        }
+        if fenced {
+            lines.push(if line.trim().is_empty() {
+                String::new()
+            } else {
+                format!("<code>{}</code>", escape(line))
+            });
+            continue;
+        }
+        lines.push(markdown_line(line));
+    }
+    lines.join("\n")
+}
+
+fn markdown_line(line: &str) -> String {
+    let rest = line.trim_start();
+    let indent = &line[..line.len() - rest.len()];
+    let hashes = rest.chars().take_while(|&c| c == '#').count();
+    if (1..=6).contains(&hashes) && rest[hashes..].starts_with(' ') {
+        let title = rest[hashes..].trim();
+        return if title.is_empty() {
+            String::new()
+        } else {
+            format!("<b>{}</b>", inline_markdown(title))
+        };
+    }
+    for bullet in ["- ", "* ", "+ "] {
+        if let Some(item) = rest.strip_prefix(bullet) {
+            return format!("{indent}• {}", inline_markdown(item));
+        }
+    }
+    if let Some(quoted) = rest.strip_prefix('>') {
+        return inline_markdown(quoted.strip_prefix(' ').unwrap_or(quoted));
+    }
+    inline_markdown(line)
+}
+
+fn escape_char(c: char, out: &mut String) {
+    match c {
+        '&' => out.push_str("&amp;"),
+        '<' => out.push_str("&lt;"),
+        '>' => out.push_str("&gt;"),
+        _ => out.push(c),
+    }
+}
+
+fn word(c: Option<&char>) -> bool {
+    c.is_some_and(|c| c.is_alphanumeric())
+}
+
+/// Text between two marks: not empty, and not starting or ending in a space.
+fn markable(inner: &[char]) -> bool {
+    !inner.is_empty() && !inner[0].is_whitespace() && !inner[inner.len() - 1].is_whitespace()
+}
+
+fn inline_markdown(text: &str) -> String {
+    let c: Vec<char> = text.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < c.len() {
+        let ch = c[i];
+        let next = c.get(i + 1).copied();
+        if ch == '`'
+            && let Some(end) = (i + 1..c.len()).find(|&j| c[j] == '`')
+            && end > i + 1
+        {
+            out.push_str("<code>");
+            c[i + 1..end].iter().for_each(|&x| escape_char(x, &mut out));
+            out.push_str("</code>");
+            i = end + 1;
+            continue;
+        }
+        let pair = match (ch, next) {
+            ('*', Some('*')) => Some(("b", '*')),
+            ('_', Some('_')) => Some(("b", '_')),
+            ('~', Some('~')) => Some(("s", '~')),
+            _ => None,
+        };
+        if let Some((tag, mark)) = pair {
+            let closing =
+                (i + 2..c.len().saturating_sub(1)).find(|&j| c[j] == mark && c[j + 1] == mark);
+            if let Some(end) = closing
+                && markable(&c[i + 2..end])
+                && (mark != '_'
+                    || (!word(i.checked_sub(1).map(|k| &c[k])) && !word(c.get(end + 2))))
+            {
+                let inner: String = c[i + 2..end].iter().collect();
+                out.push_str(&format!("<{tag}>{}</{tag}>", inline_markdown(&inner)));
+                i = end + 2;
+                continue;
+            }
+        }
+        if (ch == '*' || ch == '_') && next != Some(ch) {
+            let closing = (i + 1..c.len()).find(|&j| c[j] == ch && c.get(j + 1) != Some(&ch));
+            if let Some(end) = closing
+                && markable(&c[i + 1..end])
+                && (ch != '_' || (!word(i.checked_sub(1).map(|k| &c[k])) && !word(c.get(end + 1))))
+            {
+                let inner: String = c[i + 1..end].iter().collect();
+                out.push_str(&format!("<i>{}</i>", inline_markdown(&inner)));
+                i = end + 1;
+                continue;
+            }
+        }
+        if ch == '['
+            && let Some(close) = (i + 1..c.len()).find(|&j| c[j] == ']')
+            && c.get(close + 1) == Some(&'(')
+            && let Some(end) = (close + 2..c.len()).find(|&j| c[j] == ')')
+        {
+            let label: String = c[i + 1..close].iter().collect();
+            let url: String = c[close + 2..end].iter().collect();
+            if !label.trim().is_empty()
+                && (url.starts_with("https://") || url.starts_with("http://"))
+                && !url.chars().any(|x| x.is_whitespace() || x == '"')
+            {
+                out.push_str(&format!(
+                    "<a href=\"{}\">{}</a>",
+                    escape(&url),
+                    inline_markdown(&label)
+                ));
+                i = end + 1;
+                continue;
+            }
+        }
+        escape_char(ch, &mut out);
+        i += 1;
+    }
+    out
+}
+
 /// Only &, < and > mean anything in Telegram's HTML.
 pub fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
@@ -659,7 +802,7 @@ pub fn body(ask: &Permission, room: usize) -> String {
     }
     if is_plan(ask) {
         let (text, left) = clip(ask.detail.trim(), room.min(PROSE_LIMIT));
-        return escape(&text)
+        return markdown(&text)
             + &if left > 0 {
                 format!("\n{}", more(left, "plan"))
             } else {
@@ -1000,7 +1143,7 @@ pub fn ended(end: End, session: &Session, name: &str, hide_code: bool) -> Messag
         let (text, left) = clip(last, PROSE_LIMIT);
         parts.push(format!(
             "<blockquote>{}{}</blockquote>",
-            escape(&text),
+            markdown(&text),
             if left > 0 { "…" } else { "" }
         ));
     }
@@ -1355,7 +1498,7 @@ pub fn card(
     {
         parts.push(format!(
             "<blockquote>{}</blockquote>",
-            escape(&clipped(last, QUOTE_LIMIT))
+            markdown(&clipped(last, QUOTE_LIMIT))
         ));
     }
     parts.push(format!("<i>{}</i>", footer(shown, minute_of)));
@@ -1610,6 +1753,13 @@ mod tests {
             assert_eq!(
                 escape(item["text"].as_str().unwrap()),
                 item["expect"].as_str().unwrap()
+            );
+        }
+        for item in cases["markdown"].as_array().unwrap() {
+            assert_eq!(
+                markdown(item["text"].as_str().unwrap()),
+                item["expect"].as_str().unwrap(),
+                "{item}"
             );
         }
         for item in cases["clip"].as_array().unwrap() {

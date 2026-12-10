@@ -350,6 +350,60 @@
       "expect": "plain \"quotes\" 'too'"
     }
   ],
+  "markdown": [
+    {
+      "text": "1. Otwórz **Ustawienia systemowe → Prywatność**.\n2. Włącz **Terminal**.",
+      "expect": "1. Otwórz <b>Ustawienia systemowe → Prywatność</b>.\n2. Włącz <b>Terminal</b>."
+    },
+    {
+      "text": "Use `npm test` & check <out>",
+      "expect": "Use <code>npm test</code> &amp; check &lt;out&gt;"
+    },
+    {
+      "text": "snake_case_name and *italic* and _under_",
+      "expect": "snake_case_name and <i>italic</i> and <i>under</i>"
+    },
+    {
+      "text": "## Plan\n- step one\n  * nested",
+      "expect": "<b>Plan</b>\n• step one\n  • nested"
+    },
+    {
+      "text": "```sh\nnpm test\n\nnpm run build\n```\ndone",
+      "expect": "<code>npm test</code>\n\n<code>npm run build</code>\ndone"
+    },
+    {
+      "text": "a **b and `c",
+      "expect": "a **b and `c"
+    },
+    {
+      "text": "[docs](https://openbar.run/phone) and [x](javascript:alert)",
+      "expect": "<a href=\"https://openbar.run/phone\">docs</a> and [x](javascript:alert)"
+    },
+    {
+      "text": "~~old~~ new",
+      "expect": "<s>old</s> new"
+    },
+    {
+      "text": "> quoted **line**",
+      "expect": "quoted <b>line</b>"
+    },
+    {
+      "text": "2 * 3 * 4 and **  **",
+      "expect": "2 * 3 * 4 and **  **"
+    },
+    {
+      "text": "**Zażółć** gęślą __jaźń__",
+      "expect": "<b>Zażółć</b> gęślą <b>jaźń</b>"
+    },
+    {
+      "text": "# \nunfenced ```",
+      "expect": "\nunfenced ```"
+    },
+    {
+      "text": "**bold with `code` and *it***",
+      "expect": "<b>bold with <code>code</code> and *it</b>*"
+    }
+  ],
   "clip": [
     {
       "text": "hello",
@@ -635,7 +689,7 @@
         "planModes": ["auto", "acceptEdits"]
       },
       "hideCode": false,
-      "text": "<b>Claude Code</b> · web\n\nHas a plan for you to review.\n\n# Plan\nDo &lt;it&gt;",
+      "text": "<b>Claude Code</b> · web\n\nHas a plan for you to review.\n\n<b>Plan</b>\nDo &lt;it&gt;",
       "buttons": [["Keep planning"], ["Approve · Auto mode"], ["Accept edits"]]
     },
     {
