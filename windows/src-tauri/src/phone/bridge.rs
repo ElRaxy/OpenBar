@@ -1679,7 +1679,8 @@ impl Bridge {
         let mut effects = Vec::new();
         // A photo waiting for its words: these are them, or it goes alone first.
         if let Some(held) = state.held.take() {
-            let words = text.trim();
+            // Only words on their own: a file's caption is about the file.
+            let words = message["text"].as_str().unwrap_or("").trim();
             if picture.is_none()
                 && held.to.thread == to.thread
                 && !words.is_empty()
@@ -1952,7 +1953,11 @@ impl Bridge {
                 .sent
                 .iter()
                 .filter(|(_, e)| &e.session == owner && !e.settled && !e.answering)
-                .min_by_key(|(_, e)| e.serial)
+                // A question it asks takes the words before what it asks to be allowed.
+                .min_by_key(|(k, e)| {
+                    let permission = open_ask(state, k).is_none_or(|a| a.questions.is_empty());
+                    (permission, e.serial)
+                })
                 .map(|(k, _)| k.clone())
             && let Some(ask) = open_ask(state, &k)
         {
@@ -2793,6 +2798,14 @@ impl Bridge {
                         self.speak(&mut state, &session.id, &text, Some(entry));
                     }
                 }
+                // Those words went already on their own (they stayed the same
+                // while it still worked).
+                let went = last.as_ref().and_then(|l| l.1).is_some_and(|entry| {
+                    state
+                        .spoken
+                        .get(&session.id)
+                        .is_some_and(|s| s.sent_entry == Some(entry))
+                });
                 // The words the turn ended on are the end's to carry: the
                 // replies that go on their own stop short of them.
                 if let Some(spoken) = state.spoken.get_mut(&session.id) {
@@ -2807,6 +2820,7 @@ impl Bridge {
                     // Ends not wanted: in the session's thread its last words still come, quietly.
                     if let Some((text, entry)) = last
                         && mirrors(&state, session)
+                        && !went
                     {
                         self.speak(&mut state, &session.id, &text, entry);
                     }
@@ -2893,8 +2907,9 @@ impl Bridge {
                     continue;
                 }
                 let later = index + 1 < session.chat.len();
-                // The turn just ended: its end comes with these words.
-                if !later && !going {
+                // The turn just ended: its end comes with these words. One
+                // stopped by the person (Esc, /stop) has no end to carry them.
+                if !later && !going && messages::terminal(session).is_some() {
                     break;
                 }
                 // Written: another follows it, or the session stopped to
@@ -7125,6 +7140,47 @@ mod tests {
     }
 
     #[test]
+    fn last_words_that_went_on_their_own_dont_come_again_with_an_unwanted_end() {
+        let (bridge, transport, host) = threaded(true);
+        bridge
+            .state
+            .lock()
+            .unwrap()
+            .settings
+            .events
+            .remove(&messages::Event::of_end(messages::End::Finished));
+        let mut s = working("s1", "web");
+        look(&bridge, &host, &s, 0.0);
+        say(&mut s, &host, 1, "All done here.", false);
+        look(&bridge, &host, &s, 1.0);
+        look(&bridge, &host, &s, 4.5);
+        assert_eq!(sent_messages(&transport).len(), 1, "the same for 4 s");
+        finish(&mut s);
+        s.last_text = Some("All done here.".into());
+        look(&bridge, &host, &s, 1.0);
+        look(&bridge, &host, &s, 5.0);
+        assert_eq!(sent_messages(&transport).len(), 1, "not again");
+    }
+
+    #[test]
+    fn words_before_a_stopped_turn_still_go() {
+        let (bridge, transport, host) = threaded(true);
+        let mut s = working("s1", "web");
+        look(&bridge, &host, &s, 0.0);
+        say(&mut s, &host, 1, "Halfway through the tests.", false);
+        look(&bridge, &host, &s, 1.0);
+        assert!(sent_messages(&transport).is_empty(), "it may still grow");
+        // Esc or /stop: the turn stops with no end message to carry them.
+        s.phase = crate::sessions::models::SessionPhase::Finished;
+        s.turn_completed = false;
+        look(&bridge, &host, &s, 1.0);
+        assert!(messages::terminal(&s).is_none());
+        let sent = sent_messages(&transport);
+        assert_eq!(sent.len(), 1);
+        assert_eq!(text(&sent[0]), "Halfway through the tests.");
+    }
+
+    #[test]
     fn a_session_first_seen_while_away_keeps_what_it_wrote_since_the_start() {
         let (bridge, transport, host) = threaded(true);
         later(&host, 5.0);
@@ -7403,6 +7459,82 @@ mod tests {
         bridge.handle(&from_phone(18, Some(77), "", Some("p6")));
         eventually("the first", || host.replied.lock().unwrap().len() == 6);
         eventually("the second", || host.replied.lock().unwrap().len() == 7);
+    }
+
+    #[test]
+    fn a_file_with_words_after_a_photo_is_still_a_file() {
+        let (bridge, transport, host) = threaded(false);
+        bridge.publish(&[working("s1", "web")]);
+        bridge
+            .state
+            .lock()
+            .unwrap()
+            .topics
+            .insert("s1".into(), topic(77, "web"));
+        bridge.handle(&from_phone(10, Some(77), "", Some("p1")));
+        let mut file = from_phone(11, Some(77), "", None);
+        let message = file["message"].as_object_mut().unwrap();
+        message.remove("text");
+        message.insert("caption".into(), json!("read this"));
+        message.insert(
+            "document".into(),
+            json!({"file_id": "pdf", "mime_type": "application/pdf"}),
+        );
+        bridge.handle(&file);
+        eventually("the photo alone", || {
+            host.replied.lock().unwrap().len() == 1
+        });
+        assert_eq!(
+            host.replied.lock().unwrap()[0],
+            ("s1".to_owned(), String::new())
+        );
+        flush(&bridge);
+        let said = sent_messages(&transport)
+            .into_iter()
+            .find(|m| text(m) == messages::NOT_PICTURE)
+            .expect("the file is answered");
+        assert_eq!(thread_in(&said), Some(77));
+        thread::sleep(HOLD_WAIT + Duration::from_millis(100));
+        assert_eq!(
+            host.replied.lock().unwrap().len(),
+            1,
+            "its words go nowhere"
+        );
+    }
+
+    #[test]
+    fn words_in_a_thread_answer_its_question_before_what_it_asks_to_be_allowed() {
+        let (bridge, transport, host) = threaded(false);
+        bridge
+            .state
+            .lock()
+            .unwrap()
+            .topics
+            .insert("s1".into(), topic(50, "web"));
+        let mut s = working("s1", "web");
+        asks_a_question(&mut s, "q1");
+        let question = s.permission.take().unwrap();
+        let mut ask = waiting(false).permission.unwrap();
+        ask.since = 0.0;
+        s.permission = Some(ask);
+        let mut question = question;
+        question.since = 0.5;
+        s.later_asks = vec![question];
+        look(&bridge, &host, &s, 2.0);
+        assert_eq!(sent_messages(&transport).len(), 2, "both asked");
+        bridge.handle(&in_thread("Blue", 50));
+        assert_eq!(
+            host.decided.lock().unwrap().as_slice(),
+            [(
+                "s1".to_owned(),
+                "q1".to_owned(),
+                Decision::Answer(BTreeMap::from([(
+                    "Which color?".to_owned(),
+                    vec!["Blue".to_owned()]
+                )])),
+                None
+            )]
+        );
     }
 
     #[test]
