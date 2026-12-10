@@ -184,8 +184,9 @@ export interface SessionPrefs extends SessionSoundPrefs {
   /** Notifications away from the computer (#214; phone/ in Rust). For every
    * channel: the minutes without input before anything goes out, or always;
    * the island's quiet hours and muted folders apply. Telegram: on once a
-   * bot is linked, messages without code, the events it hears of, a
-   * live card per session, and screenshots asked for with /screen. */
+   * bot is linked, messages without code, the events it hears of, what
+   * each session is doing (its words and "typing…" in its own thread, or a
+   * live card without threads), and screenshots asked for with /screen. */
   phoneEnabled: boolean;
   phoneAwayMinutes: number;
   phoneSendAlways: boolean;

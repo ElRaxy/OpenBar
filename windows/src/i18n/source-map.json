@@ -9090,7 +9090,7 @@
   {
     "file": "src/settings/PhoneApprovals.tsx",
     "key": "windows.settings.sessions.phoneTelegramHint",
-    "english": "Your own bot sends you each request with the island's buttons and keeps a card per session. Reply to write to a session, or use /new to start one.",
+    "english": "Your own bot sends you each request with the island’s buttons. With threads, each session writes to you in its own thread; write there, or reply to its messages, to answer. /new starts a session.",
     "source": null
   },
   {
@@ -9132,7 +9132,7 @@
   {
     "file": "src/settings/PhoneApprovals.tsx",
     "key": "windows.settings.sessions.phoneFeed",
-    "english": "Keep a card per session up to date with what it's doing",
+    "english": "Keep me posted on what each session is doing (its words in its thread, or a card without threads)",
     "source": null
   },
   {
@@ -9234,7 +9234,7 @@
   {
     "file": "src/settings/PhoneApprovals.tsx",
     "key": "windows.settings.sessions.phoneThreadsOff",
-    "english": "Turn on Threaded Mode for the bot in BotFather (Bot Settings) to give each session its own thread.",
+    "english": "Turn on Threaded Mode in BotFather’s app (your bot, then Bot Settings) to give each session its own thread.",
     "source": null
   },
   {

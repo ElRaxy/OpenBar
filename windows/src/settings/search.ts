@@ -100,10 +100,11 @@ function settingsByPage(): Record<SettingsPageId, Setting[]> {
       [t("windows.settings.sessions.voice"), t("windows.settings.sessions.voiceCaption"), moduleTitle("sessions")],
       [sessions.previews, sessions.previewsCaption, moduleTitle("sessions")],
       [sessions.limits, sessions.limitsCaption, moduleTitle("sessions")],
-      // Notifications away from the computer (#214): found by the channels' and the bot maker's names too.
+      // Notifications away from the computer (#214): found by the channels' and the bot maker's
+      // names too, and by its threads (BotFather's Threaded Mode).
       [
         t("windows.settings.sessions.phoneTitle"),
-        `Telegram BotFather bot phone Discord webhook ${t("windows.settings.sessions.phoneCaption")}`,
+        `Telegram BotFather bot phone Discord webhook thread Threaded Mode ${t("windows.settings.sessions.phoneCaption")}`,
         moduleTitle("sessions"),
       ],
       // /screen from the phone (#214): found by "screenshot" and "Telegram" too.
