@@ -1037,6 +1037,9 @@ enum DefaultsKey {
     static let notchSessionsLastAccount = "notchSessionsLastAccount"
     /// Replies spoken into a session's reply field, recognized on this Mac only.
     static let notchSessionsVoiceReplies = "notchSessionsVoiceReplies"
+    /// The voice assistant brought from muster (VanguardIA fork): hold the right Option key, speak, and
+    /// what was said opens a web or an app, or goes to `claude -p`. Off by default.
+    static let notchAssistantVoice = "notchAssistantVoice"
     /// Notifications away from the computer (#214). Telegram: off until the
     /// person links a bot, whose token is in the keychain, never here.
     static let notchSessionsPhoneEnabled = "notchSessionsPhoneEnabled"
@@ -1825,6 +1828,7 @@ enum Defaults {
         DefaultsKey.notchSessionsAlwaysProceedOpenCode: false,
         DefaultsKey.notchSessionsAlwaysProceedVibe: false,
         DefaultsKey.notchSessionsVoiceReplies: true,
+        DefaultsKey.notchAssistantVoice: false,
         DefaultsKey.hooksAutoRepair: true,
         DefaultsKey.notchSessionsVoiceLanguage: "",
         DefaultsKey.notchSessionsVoiceSendOnStop: false,

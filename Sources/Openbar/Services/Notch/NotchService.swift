@@ -1343,6 +1343,8 @@ final class NotchService: ObservableObject {
         let shortcut = GlobalShortcut.saved(for: DefaultsKey.notchSessionsVoiceShortcut, fallback: .sessionVoiceDefault)
         sessionVoiceKey.sync(enabled: holds && !ShortcutCapture.isCapturing,
                              shortcut: shortcut, storageKey: DefaultsKey.notchSessionsVoiceShortcut)
+        // The voice assistant (VanguardIA fork) holds the right Option key only while its preference is on.
+        MainActor.assumeIsolated { AssistantVoiceService.shared.sync() }
     }
 
     /// Escape while a reply is spoken cancels it and gives the field back.
@@ -1367,6 +1369,7 @@ final class NotchService: ObservableObject {
         hotkey.unregister()
         sessionVoiceKey.unregister()
         VoiceReplyRecorder.shared.end(.islandClosed)
+        MainActor.assumeIsolated { AssistantVoiceService.shared.stop() }
         sessionAllowKey.unregister()
         sessionDenyKey.unregister()
         sessionAlwaysKey.unregister()

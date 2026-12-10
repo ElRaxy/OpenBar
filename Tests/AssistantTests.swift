@@ -7,6 +7,7 @@ import Foundation
 enum AssistantTests {
     static func run(_ suite: TestSuite) {
         suite.run("assistant: rutaDeLoDicho") { rutaDeLoDicho(suite) }
+        suite.run("assistant: preferenciaYCableado") { preferenciaYCableado(suite) }
         suite.run("assistant: abrirYConservarNombre") { abrirYConservarNombre(suite) }
         suite.run("assistant: compuestasCompletas") { compuestasCompletas(suite) }
         suite.run("assistant: aprenderCorregirYOlvidar") { aprenderCorregirYOlvidar(suite) }
@@ -678,5 +679,26 @@ enum AssistantTests {
                      == .orquestador("revise el README"), "un encargo al orquestador va al orquestador")
         suite.expect(RutaAsistente.elegir("¿Qué tiempo hace mañana en Madrid?", atajos: .init(), appExiste: hay) == .claude,
                      "una pregunta va a claude")
+    }
+
+    /// Apagado por defecto y en la copia de ajustes; la isla lo enciende y lo apaga con sus atajos. El servicio vive en
+    /// un singleton con monitores de teclado reales, así que su cableado se comprueba en el código, como NotchTests.
+    static func preferenciaYCableado(_ suite: TestSuite) {
+        suite.expect(Defaults.registeredDefaults[DefaultsKey.notchAssistantVoice] as? Bool == false,
+                     "el asistente de voz está apagado por defecto")
+        suite.expect(SettingsBackupSupport.exportKeys().contains(DefaultsKey.notchAssistantVoice),
+                     "la preferencia viaja en la copia de ajustes")
+        let isla = (try? String(contentsOfFile: "Sources/Openbar/Services/Notch/NotchService.swift", encoding: .utf8)) ?? ""
+        suite.expect(isla.contains("storageKey: DefaultsKey.notchSessionsVoiceShortcut)\n        // The voice assistant")
+                     && isla.contains("MainActor.assumeIsolated { AssistantVoiceService.shared.sync() }"),
+                     "cada sincronización de ajustes de la isla pone o quita el atajo del asistente")
+        suite.expect(isla.contains("VoiceReplyRecorder.shared.end(.islandClosed)\n        MainActor.assumeIsolated { AssistantVoiceService.shared.stop() }"),
+                     "parar la isla para el asistente: micrófono, motor y claude")
+        let servicio = (try? String(contentsOfFile: "Sources/Openbar/Services/Assistant/AssistantVoiceService.swift",
+                                    encoding: .utf8)) ?? ""
+        suite.expect(servicio.contains("guard UserDefaults.standard.bool(forKey: DefaultsKey.notchAssistantVoice) else {\n            stop()"),
+                     "con la preferencia apagada el servicio se para")
+        suite.expect(servicio.contains("configuracion.activates = false") && !servicio.contains("NSApp.activate"),
+                     "abrir una app no roba el foco")
     }
 }

@@ -1,0 +1,372 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 ElRaxy
+
+import AppKit
+import AVFoundation
+import Foundation
+#if canImport(IslandProtocol)
+import IslandProtocol
+#endif
+
+@MainActor final class AssistantVoiceService {
+    static let shared = AssistantVoiceService()
+
+    private let microfono = Microfono()
+    private var grabando = false
+    private var ubicacion: (ayudante: URL, modelo: URL)?
+    private var proceso: ProcesoVoz?
+    private var trabajo: Task<Void, Never>?
+    private var reloj: Task<Void, Never>?
+    private var cancelarClaude: (() -> Void)?
+    private var turno = 0
+
+    private let archivo = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Application Support/MusterNotch/atajos.json")
+    private let archivoMemoria = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Application Support/MusterNotch/memoria.json")
+    private var atajos: AtajosAprendidos
+    private var memoria: MemoriaAsistente
+
+    private init() {
+        atajos = .cargar(de: archivo)
+        memoria = .cargar(de: archivoMemoria)
+    }
+
+    func sync() {
+        guard UserDefaults.standard.bool(forKey: DefaultsKey.notchAssistantVoice) else {
+            stop()
+            return
+        }
+        AtajoOpcionDerecha.shared.accion = { [weak self] en in
+            en ? self?.empezar() : self?.terminar()
+        }
+        AtajoOpcionDerecha.shared.instalar()
+    }
+
+    func stop() {
+        // Quitar el atajo puede emitir una suelta; aquí hay que descartar ese audio.
+        AtajoOpcionDerecha.shared.accion = { _ in }
+        AtajoOpcionDerecha.shared.quitar()
+        if grabando {
+            grabando = false
+            _ = microfono.parar()
+        }
+        ubicacion = nil
+        _ = iniciarTurno()
+        proceso?.parar()
+    }
+
+    private func empezar() {
+        guard !grabando,
+              UserDefaults.standard.bool(forKey: DefaultsKey.notchAssistantVoice) else { return }
+        let fm = FileManager.default
+        let casa = fm.homeDirectoryForCurrentUser.path
+        let entorno = ProcessInfo.processInfo.environment
+        guard let ayudante = UbicacionVoz.ayudante(casa: casa, entorno: entorno,
+                                                  existe: { fm.isExecutableFile(atPath: $0) }),
+              let modelo = UbicacionVoz.modelo(casa: casa, entorno: entorno,
+                                              existe: { fm.isReadableFile(atPath: $0) },
+                                              listar: { (try? fm.contentsOfDirectory(atPath: $0)) ?? [] }) else {
+            avisar("No encuentro el motor de voz de muster", nivel: .error)
+            return
+        }
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized:
+            break
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .audio) { _ in }
+            avisar("Vuelve a pulsar ⌥ derecha cuando des permiso al micrófono")
+            return
+        default:
+            avisar("Sin permiso de micrófono: dalo en Ajustes del Sistema › Privacidad › Micrófono", nivel: .error)
+            return
+        }
+        _ = iniciarTurno()
+        do {
+            try microfono.empezar()
+            ubicacion = (URL(fileURLWithPath: ayudante), URL(fileURLWithPath: modelo))
+            grabando = true
+            fase("Escuchando…")
+        } catch {
+            avisar(error.localizedDescription, nivel: .error)
+        }
+    }
+
+    private func terminar() {
+        guard grabando else { return }
+        grabando = false
+        let muestras = microfono.parar()
+        guard let ubicacion else { return }
+        self.ubicacion = nil
+        fase("Transcribiendo…")
+        if proceso?.ayudante != ubicacion.ayudante || proceso?.modelo != ubicacion.modelo {
+            proceso?.parar()
+            proceso = ProcesoVoz(ayudante: ubicacion.ayudante, modelo: ubicacion.modelo)
+        }
+        guard let proceso else { return }
+        let este = turno
+        trabajo = Task { @MainActor [weak self] in
+            guard let self, self.turno == este, !Task.isCancelled else { return }
+            do {
+                let texto = try await TranscripcionLocal.transcribir(muestras, con: proceso)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                guard self.turno == este, !Task.isCancelled else { return }
+                guard !texto.isEmpty else {
+                    self.avisar("No te he oído")
+                    return
+                }
+                await self.atender(texto, turno: este)
+            } catch {
+                guard self.turno == este, !Task.isCancelled else { return }
+                self.avisar(error.localizedDescription, nivel: .error)
+            }
+        }
+    }
+
+    private func atender(_ texto: String, turno este: Int) async {
+        guard turno == este, !Task.isCancelled else { return }
+        switch RutaAsistente.elegir(texto, atajos: atajos, appExiste: { self.buscarApp($0) != nil }) {
+        case let .local(interpretacion):
+            DiagnosticsLog.info("assistant", "asistente: ruta local")
+            await atenderLocal(interpretacion, texto: texto, turno: este)
+        case .mira:
+            DiagnosticsLog.info("assistant", "asistente: ruta mira")
+            fase("Mirando la pantalla…")
+            CapturaPantalla.shared.avisar = { [weak self] mensaje in
+                guard let self, self.turno == este else { return }
+                self.avisar(mensaje, nivel: .error)
+            }
+            guard let imagen = await CapturaPantalla.shared.tomar() else { return }
+            guard turno == este, !Task.isCancelled else {
+                CapturaPantalla.borrar(imagen)
+                return
+            }
+            preguntar(texto, imagen: imagen)
+        case .orquestador:
+            DiagnosticsLog.info("assistant", "asistente: ruta orquestador")
+            avisar("El orquestador por voz aún no está en Openbar")
+        case .claude:
+            DiagnosticsLog.info("assistant", "asistente: ruta claude")
+            preguntar(texto)
+        }
+    }
+
+    private func atenderLocal(_ interpretacion: Interpretacion, texto: String, turno este: Int) async {
+        switch interpretacion {
+        case .nada:
+            break
+        case let .acciones(acciones):
+            let resumen = await ejecutar(acciones)
+            guard turno == este, !Task.isCancelled else { return }
+            avisar(resumen, titulo: texto, nivel: .success)
+        case let .recordar(recuerdo):
+            var nueva = memoria
+            nueva.recordar(recuerdo)
+            guardar(nueva, aviso: "Recordado", titulo: texto)
+        case let .olvidarRecuerdo(recuerdo):
+            var nueva = memoria
+            if nueva.olvidar(recuerdo) {
+                guardar(nueva, aviso: "Olvidado", titulo: texto)
+            } else {
+                avisar("No recuerdo nada de eso", titulo: texto, nivel: .success)
+            }
+        case let .corregirRecuerdo(viejo, nuevo):
+            var nueva = memoria
+            nueva.olvidar(viejo)
+            nueva.recordar(nuevo)
+            guardar(nueva, aviso: "Corregido", titulo: texto)
+        case .listarRecuerdos:
+            let resumen = memoria.recuerdos.reversed().prefix(3).map(\.texto).joined(separator: " · ")
+            avisar(resumen.isEmpty ? "No recuerdo nada" : resumen, titulo: texto, nivel: .success)
+        case let .ensenar(frase, acciones):
+            var nuevos = atajos
+            nuevos.ensenar(frase, acciones: acciones)
+            guardar(nuevos, aviso: "Aprendido: \(frase)", titulo: texto)
+        case let .olvidar(frase):
+            var nuevos = atajos
+            if nuevos.olvidar(frase) {
+                guardar(nuevos, aviso: "Olvidado: \(frase)", titulo: texto)
+            } else {
+                avisar("No conozco \(frase)", titulo: texto, nivel: .success)
+            }
+        }
+    }
+
+    private func guardar(_ nueva: MemoriaAsistente, aviso: String, titulo: String) {
+        do {
+            try nueva.guardar(en: archivoMemoria)
+            memoria = nueva
+            avisar(aviso, titulo: titulo, nivel: .success)
+        } catch {
+            avisar("No he podido guardar la memoria", titulo: titulo, nivel: .error)
+        }
+    }
+
+    private func guardar(_ nuevos: AtajosAprendidos, aviso: String, titulo: String) {
+        do {
+            try nuevos.guardar(en: archivo)
+            atajos = nuevos
+            avisar(aviso, titulo: titulo, nivel: .success)
+        } catch {
+            avisar("No he podido guardar los atajos", titulo: titulo, nivel: .error)
+        }
+    }
+
+    private func ejecutar(_ acciones: [AccionAsistente]) async -> String {
+        var resumen: [String] = []
+        let musica = NotchMusicService.shared
+        for accion in acciones {
+            guard !Task.isCancelled else { break }
+            switch accion {
+            case let .musica(orden):
+                guard let p = musica.playback else {
+                    resumen.append("No suena nada")
+                    continue
+                }
+                let command: NotchMusicService.Command?
+                switch orden {
+                case .siguiente: command = .next
+                case .anterior: command = .previous
+                case .pausar: command = p.isPlaying ? .toggle : nil
+                case .reanudar: command = p.isPlaying ? nil : .toggle
+                }
+                if let command, musica.canPerform(command) {
+                    _ = musica.send(command)
+                }
+                resumen.append(orden.hecho)
+            case let .abrirWeb(direccion):
+                if let url = URL(string: direccion), NSWorkspace.shared.open(url) {
+                    resumen.append("Abierta \(url.host() ?? direccion)")
+                } else {
+                    resumen.append("No he podido abrir \(direccion)")
+                }
+            case let .abrirApp(nombre):
+                guard let url = buscarApp(nombre) else {
+                    resumen.append("No encuentro la app \(nombre)")
+                    continue
+                }
+                let configuracion = NSWorkspace.OpenConfiguration()
+                configuracion.activates = false
+                do {
+                    _ = try await NSWorkspace.shared.openApplication(at: url, configuration: configuracion)
+                    resumen.append("Abierta \(nombre)")
+                } catch {
+                    resumen.append("No he podido abrir \(nombre)")
+                }
+            }
+        }
+        return resumen.joined(separator: " · ")
+    }
+
+    private func buscarApp(_ nombre: String) -> URL? {
+        let fm = FileManager.default
+        let directorios = [URL(fileURLWithPath: "/Applications"), URL(fileURLWithPath: "/System/Applications"),
+                           URL(fileURLWithPath: "/System/Applications/Utilities"),
+                           fm.homeDirectoryForCurrentUser.appendingPathComponent("Applications")]
+        let alias = ["notas": "notes", "calendario": "calendar"]
+        let clave = Asistente.plegar(nombre)
+        for directorio in directorios {
+            let apps = (try? fm.contentsOfDirectory(at: directorio, includingPropertiesForKeys: [.localizedNameKey])) ?? []
+            for app in apps where app.pathExtension.lowercased() == "app" {
+                let base = Asistente.plegar(app.deletingPathExtension().lastPathComponent)
+                let localizado = (try? app.resourceValues(forKeys: [.localizedNameKey]))?.localizedName ?? ""
+                let visible = Asistente.plegar((localizado as NSString).deletingPathExtension)
+                if base == clave || visible == clave || base == alias[clave] { return app }
+            }
+        }
+        return nil
+    }
+
+    private func iniciarTurno() -> Int {
+        turno &+= 1
+        trabajo?.cancel()
+        trabajo = nil
+        reloj?.cancel()
+        reloj = nil
+        cancelarClaude?()
+        cancelarClaude = nil
+        return turno
+    }
+
+    private func preguntar(_ texto: String, imagen: String? = nil) {
+        let este = iniciarTurno()
+        let fm = FileManager.default
+        guard let ruta = [fm.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/claude").path,
+                          "/opt/homebrew/bin/claude", "/usr/local/bin/claude"]
+            .first(where: { fm.isExecutableFile(atPath: $0) }) else {
+            CapturaPantalla.borrar(imagen)
+            avisar("No encuentro claude", nivel: .error)
+            return
+        }
+        let temporal = fm.temporaryDirectory.appendingPathComponent("muster-pregunta-" + UUID().uuidString)
+        do {
+            let cwd = temporal.appendingPathComponent("cwd")
+            try fm.createDirectory(at: cwd, withIntermediateDirectories: true)
+            // Fuera del cwd vacío, el fichero evita bloquear una tubería con una respuesta larga.
+            let salida = temporal.appendingPathComponent("salida")
+            guard fm.createFile(atPath: salida.path, contents: nil) else { throw CocoaError(.fileWriteUnknown) }
+            let fichero = try FileHandle(forWritingTo: salida)
+            defer { try? fichero.close() }
+            var entorno = ProcessInfo.processInfo.environment
+            entorno.removeValue(forKey: "CLAUDE_CODE_SESSION_ID")
+            let contexto = memoria.contexto()
+            let argumentos = imagen.map {
+                MiraEsto.argumentos(texto, imagen: $0, memoria: contexto)
+                    + ["--add-dir", URL(fileURLWithPath: $0).deletingLastPathComponent().path]
+            } ?? PreguntaRapida.argumentos(texto, memoria: contexto, ahora: Date())
+            let claude = Process()
+            claude.executableURL = URL(fileURLWithPath: ruta)
+            claude.arguments = argumentos
+            claude.currentDirectoryURL = cwd
+            claude.environment = entorno
+            claude.standardInput = FileHandle.nullDevice
+            claude.standardOutput = fichero
+            claude.standardError = FileHandle.nullDevice
+            claude.terminationHandler = { [weak self] terminado in
+                let codigo = terminado.terminationStatus
+                Task { @MainActor [weak self] in
+                    defer {
+                        CapturaPantalla.borrar(imagen)
+                        try? FileManager.default.removeItem(at: temporal)
+                    }
+                    guard let self, self.turno == este else { return }
+                    let salidaTexto = (try? String(contentsOf: salida, encoding: .utf8)) ?? ""
+                    self.reloj?.cancel()
+                    self.reloj = nil
+                    self.cancelarClaude = nil
+                    let limpio = imagen == nil ? salidaTexto : Senal.leer(salidaTexto).texto
+                    if let respuesta = PreguntaRapida.respuesta(salida: limpio, codigo: codigo) {
+                        self.avisar(respuesta, titulo: String(texto.prefix(80)), nivel: .success)
+                    } else {
+                        self.avisar("No se pudo obtener respuesta", nivel: .error)
+                    }
+                }
+            }
+            try claude.run()
+            cancelarClaude = {
+                if claude.isRunning { claude.terminate() }
+                CapturaPantalla.borrar(imagen)
+                try? fm.removeItem(at: temporal)
+            }
+            fase(imagen == nil ? "Pensando…" : "Mirando la pantalla…")
+            reloj = Task { @MainActor [weak self] in
+                do { try await Task.sleep(for: .seconds(30)) } catch { return }
+                guard let self, self.turno == este else { return }
+                _ = self.iniciarTurno()
+                self.avisar("Sin respuesta a tiempo", nivel: .error)
+            }
+        } catch {
+            CapturaPantalla.borrar(imagen)
+            try? fm.removeItem(at: temporal)
+            avisar("No se pudo obtener respuesta", nivel: .error)
+        }
+    }
+
+    private func fase(_ fase: String) {
+        _ = NotchService.shared.show(NotchNotice(event: .sessions, title: "Asistente", detail: fase, symbol: "waveform"))
+    }
+
+    private func avisar(_ texto: String, titulo: String = "Asistente", nivel: IslandProtocol.Level = .info) {
+        IslandNoticeService.shared.post(source: "Asistente", title: titulo, text: texto, level: nivel)
+    }
+}
