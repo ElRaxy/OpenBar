@@ -453,55 +453,37 @@
   "images": [
     {
       "text": "Zrzut zapisany w /tmp/screen.png.",
-      "expect": [
-        "/tmp/screen.png"
-      ],
+      "expect": ["/tmp/screen.png"],
       "cwd": "/Users/x/p",
       "home": "/Users/x"
     },
     {
       "text": "See `shots/after fix.png` and ./before.jpg, also ~/Desktop/a.webp",
-      "expect": [
-        "/Users/x/p/shots/after fix.png",
-        "/Users/x/p/before.jpg",
-        "/Users/x/Desktop/a.webp"
-      ],
+      "expect": ["/Users/x/p/shots/after fix.png", "/Users/x/p/before.jpg", "/Users/x/Desktop/a.webp"],
       "cwd": "/Users/x/p",
       "home": "/Users/x"
     },
     {
       "text": "https://example.com/x.png and (diagram.PNG)",
-      "expect": [
-        "/Users/x/p/diagram.PNG"
-      ],
+      "expect": ["/Users/x/p/diagram.PNG"],
       "cwd": "/Users/x/p",
       "home": "/Users/x"
     },
     {
       "text": "a.png b.png c.png d.png e.png",
-      "expect": [
-        "/Users/x/p/a.png",
-        "/Users/x/p/b.png",
-        "/Users/x/p/c.png",
-        "/Users/x/p/d.png"
-      ],
+      "expect": ["/Users/x/p/a.png", "/Users/x/p/b.png", "/Users/x/p/c.png", "/Users/x/p/d.png"],
       "cwd": "/Users/x/p",
       "home": "/Users/x"
     },
     {
       "text": "/tmp/a.png /tmp/a.png! notes.txt",
-      "expect": [
-        "/tmp/a.png"
-      ],
+      "expect": ["/tmp/a.png"],
       "cwd": "/Users/x/p",
       "home": "/Users/x"
     },
     {
       "text": "screencapture -x /var/folders/xy/T/shot.jpeg && open shot.jpeg",
-      "expect": [
-        "/var/folders/xy/T/shot.jpeg",
-        "/Users/x/p/shot.jpeg"
-      ],
+      "expect": ["/var/folders/xy/T/shot.jpeg", "/Users/x/p/shot.jpeg"],
       "cwd": "/Users/x/p",
       "home": "/Users/x"
     },
