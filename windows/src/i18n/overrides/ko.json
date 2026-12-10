@@ -1366,5 +1366,9 @@
   "windows.settings.sessions.awayNoKeyring": "실행 중인 키링이 없습니다. Openbar는 이 키를 GNOME Keyring 또는 KWallet에 보관합니다.",
   "windows.settings.sessions.phoneProblemTokenUnreadable": "Openbar가 시스템 자격 증명 저장소에서 봇 토큰을 읽지 못했습니다. 봇 연결을 해제한 다음 토큰을 다시 붙여 넣으세요.",
   "windows.settings.sessions.phoneProblemBlocked": "Telegram이 대화방에 메시지를 전달하지 못합니다. 봇이 중지되었거나 차단되었습니다. 봇 대화방을 열고 시작 또는 봇 다시 시작을 누르세요.",
-  "windows.settings.sessions.awayPasteAddress": "주소 붙여 넣기"
+  "windows.settings.sessions.awayPasteAddress": "주소 붙여 넣기",
+  "windows.settings.sessions.phoneThreadsOn": "세션마다 봇과의 대화방에 전용 주제가 생깁니다.",
+  "windows.settings.sessions.phoneThreadsOff": "세션마다 전용 주제를 두려면 BotFather(Bot Settings)에서 봇의 Threaded Mode를 켜세요.",
+  "windows.settings.sessions.phoneScreenshots": "요청 시 스크린샷 보내기(/screen)",
+  "windows.settings.sessions.phoneScreenshotsHint": "/screen으로 요청하면 봇이 이 컴퓨터 화면의 스크린샷을 보냅니다."
 }

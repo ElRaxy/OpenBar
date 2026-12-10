@@ -288,6 +288,8 @@ pub struct Settings {
     pub events: BTreeSet<Event>,
     /// A card per session, kept up to date with what it does.
     pub feed: bool,
+    /// /screen sends a screenshot of this computer's screen.
+    pub screenshots: bool,
     /// The island's quiet hours, which every channel keeps.
     pub hours: Hours,
 }
@@ -301,6 +303,7 @@ impl Default for Settings {
             hide_code: false,
             events: Event::ALL.into_iter().collect(),
             feed: true,
+            screenshots: true,
             hours: Hours::default(),
         }
     }
@@ -328,6 +331,7 @@ impl Settings {
             hide_code: flag("phoneHideCode", d.hide_code),
             events: Event::from_list(value.pointer("/sessions/phoneEvents")).unwrap_or(d.events),
             feed: flag("phoneFeed", d.feed),
+            screenshots: flag("phoneScreenshots", d.screenshots),
             hours: Hours::from_prefs(value),
         }
     }
@@ -1159,7 +1163,7 @@ pub fn linked(computer: &str) -> String {
 }
 
 /// What the bot does, for /help and right after linking.
-pub const HELP: &str = "While you’re away from the computer, sessions that need you show up here, and each one keeps a card that says what it’s doing. Tap a button to answer.\n\nTo write to a session, reply to one of its messages or tap <b>Write to this session</b>.\n/sessions lists what’s running.\n/new starts a session in a folder you used before.";
+pub const HELP: &str = "While you’re away from the computer, sessions that need you show up here, and each one keeps a card that says what it’s doing. Tap a button to answer.\n\nTo write to a session, reply to one of its messages, write in its thread or tap <b>Write to this session</b>. A photo you send goes to the session too, with its caption as the message.\n/sessions lists what’s running.\n/new starts a session in a folder you used before.\n/screen sends a screenshot of the computer’s screen.";
 
 /// The test message from Settings, with buttons that answer nothing.
 pub const TEST: &str = "<b>Test from Openbar.</b>\n\nThis is how a request looks. The buttons below answer nothing; requests from your sessions come here while you’re away from the computer.";
@@ -1184,6 +1188,7 @@ pub fn commands() -> Value {
     json!([
         {"command": "sessions", "description": "What each session is doing"},
         {"command": "new", "description": "Start a session"},
+        {"command": "screen", "description": "A screenshot of the computer's screen"},
         {"command": "help", "description": "What this bot can do"},
     ])
 }
@@ -1300,6 +1305,25 @@ pub fn sent_to(name: &str) -> String {
     format!("Sent to {}.", escape(name))
 }
 
+pub fn sent_with_picture(name: &str) -> String {
+    format!("Sent to {} with a picture.", escape(name))
+}
+
+pub const PICTURE_FAILED: &str = "Couldn’t get that picture from Telegram.";
+pub const SCREEN_OFF: &str = "Screenshots from the phone are off. Turn on Screenshots on request in Settings on the computer.";
+pub const SCREEN_FAILED: &str = "Couldn’t take a screenshot.";
+
+/// The caption of a screenshot /screen asked for; `minute` is the time it
+/// was taken, in minutes since midnight.
+pub fn screen_caption(computer: &str, minute: u32) -> String {
+    format!(
+        "Screen of <b>{}</b> · {:02}:{:02}",
+        escape(computer),
+        minute / 60 % 24,
+        minute % 60
+    )
+}
+
 pub fn reply_failed(refusal: &str, name: &str) -> String {
     if refusal == "waiting" {
         format!(
@@ -1334,6 +1358,102 @@ pub fn reply_target(replying_to: Option<&str>, sessions: &[Session]) -> Option<S
         .filter(|s| s.id != crate::sessions::sample::ID && can_reply(s))
         .collect();
     (open.len() == 1).then(|| open[0].id.clone())
+}
+
+// MARK: Threads and pictures
+
+/// Telegram's longest topic name, in UTF-16 units.
+pub const TOPIC_NAME_LIMIT: usize = 128;
+/// The colors Telegram allows for a topic's icon.
+pub const TOPIC_COLORS: [u32; 6] = [7322096, 16766590, 13338331, 9367192, 16749490, 16478047];
+
+/// A session's thread name: its project, and its own name when it has
+/// another one.
+pub fn topic_name(project: &str, name: &str) -> String {
+    let name = name.trim();
+    let full = if name.is_empty() || name == project {
+        project.to_owned()
+    } else {
+        format!("{project} · {name}")
+    };
+    clip(&full, TOPIC_NAME_LIMIT).0
+}
+
+/// A session's thread color, the same on every computer for the same session.
+pub fn topic_color(session: &str) -> u32 {
+    let sum: usize = session.bytes().map(usize::from).sum();
+    TOPIC_COLORS[sum % TOPIC_COLORS.len()]
+}
+
+/// The pictures one message about a turn carries at most.
+pub const IMAGE_LIMIT: usize = 4;
+const IMAGE_EXTENSIONS: [&str; 5] = [".png", ".jpg", ".jpeg", ".gif", ".webp"];
+
+/// The pictures an agent's words point at: file paths ending in an image
+/// extension, resolved against the session's folder, each once, at most
+/// four. What is between backticks is one piece, spaces and all.
+pub fn image_paths(text: &str, cwd: &str, home: &str) -> Vec<String> {
+    let mut pieces = Vec::new();
+    let mut rest = String::new();
+    let mut quoted: Option<String> = None;
+    for c in text.chars() {
+        if c == '`' {
+            match quoted.take() {
+                Some(inside) => pieces.push(inside.trim().to_owned()),
+                None => quoted = Some(String::new()),
+            }
+            rest.push(' ');
+        } else if let Some(inside) = quoted.as_mut() {
+            inside.push(c);
+        } else {
+            rest.push(c);
+        }
+    }
+    // An unpaired backtick: what followed it is ordinary text.
+    if let Some(inside) = quoted {
+        rest.push_str(&inside);
+    }
+    pieces.extend(
+        rest.split(|c: char| c.is_whitespace() || "`\"'()[]<>".contains(c))
+            .map(str::to_owned),
+    );
+    let mut found: Vec<String> = Vec::new();
+    for piece in &pieces {
+        let piece = piece.trim_end_matches(['.', ',', ';', ':', '!', '?']);
+        let lower = piece.to_lowercase();
+        if piece.is_empty()
+            || piece.contains("://")
+            || !IMAGE_EXTENSIONS.iter().any(|e| lower.ends_with(e))
+        {
+            continue;
+        }
+        let path = resolve_path(piece, cwd, home);
+        if !found.contains(&path) {
+            found.push(path);
+        }
+        if found.len() == IMAGE_LIMIT {
+            break;
+        }
+    }
+    found
+}
+
+/// A path as written, from the home folder, or from the session's folder.
+/// A Windows path (`C:\…`, `\\server\…`) is whole already.
+fn resolve_path(piece: &str, cwd: &str, home: &str) -> String {
+    let drive = piece.as_bytes().get(1) == Some(&b':')
+        && matches!(piece.as_bytes().get(2), Some(b'\\' | b'/'));
+    if piece.starts_with('/') || piece.starts_with("\\\\") || drive {
+        return piece.to_owned();
+    }
+    if let Some(rest) = piece.strip_prefix("~/").or(piece.strip_prefix("~\\")) {
+        return format!("{home}/{rest}");
+    }
+    let rest = piece
+        .strip_prefix("./")
+        .or(piece.strip_prefix(".\\"))
+        .unwrap_or(piece);
+    format!("{cwd}/{rest}")
 }
 
 // MARK: Cards
@@ -1773,6 +1893,61 @@ mod tests {
     }
 
     #[test]
+    fn topics_and_pictures_follow_the_shared_cases() {
+        let cases = cases();
+        for item in cases["topics"]["names"].as_array().unwrap() {
+            assert_eq!(
+                topic_name(
+                    item["project"].as_str().unwrap(),
+                    item["name"].as_str().unwrap()
+                ),
+                item["expect"].as_str().unwrap(),
+                "{item}"
+            );
+        }
+        for item in cases["topics"]["colors"].as_array().unwrap() {
+            assert_eq!(
+                u64::from(topic_color(item["session"].as_str().unwrap())),
+                item["expect"].as_u64().unwrap(),
+                "{item}"
+            );
+        }
+        for item in cases["images"].as_array().unwrap() {
+            let expected: Vec<String> = serde_json::from_value(item["expect"].clone()).unwrap();
+            assert_eq!(
+                image_paths(
+                    item["text"].as_str().unwrap(),
+                    item["cwd"].as_str().unwrap(),
+                    item["home"].as_str().unwrap()
+                ),
+                expected,
+                "{item}"
+            );
+        }
+    }
+
+    #[test]
+    fn windows_paths_and_unpaired_backticks() {
+        assert_eq!(
+            image_paths(
+                r"Saved C:\Users\x\shot.png and \\nas\s\b.jpg, see .\c.gif",
+                r"C:\p",
+                r"C:\Users\x"
+            ),
+            [r"C:\Users\x\shot.png", r"\\nas\s\b.jpg", r"C:\p/c.gif"]
+        );
+        assert_eq!(
+            image_paths("an `open a.png", "/p", "/h"),
+            ["/p/a.png"],
+            "what follows a lone backtick is plain text"
+        );
+        // Clipped in UTF-16 units, as Telegram counts, never inside a character.
+        let name = topic_name("p", &"😀".repeat(100));
+        assert_eq!(name.encode_utf16().count(), TOPIC_NAME_LIMIT);
+        assert_eq!(name, format!("p · {}", "😀".repeat(62)));
+    }
+
+    #[test]
     fn messages_and_buttons_follow_the_shared_cases() {
         for item in cases()["messages"].as_array().unwrap() {
             let name = item["name"].as_str().unwrap();
@@ -1892,8 +2067,10 @@ mod tests {
         let s = Settings::from_prefs(&json!({"sessions": {
             "phoneEnabled": true, "phoneAwayMinutes": 0, "phoneHideCode": true,
             "phoneEvents": ["question", "limit", "nope"], "phoneFeed": false,
-            "quietHours": true, "quietFrom": "23:30", "quietTo": "7:5"}}));
-        assert!(s.enabled && s.hide_code && !s.feed);
+            "quietHours": true, "quietFrom": "23:30", "quietTo": "7:5",
+            "phoneScreenshots": false}}));
+        assert!(s.enabled && s.hide_code && !s.feed && !s.screenshots);
+        assert!(Settings::default().screenshots, "/screen works at first");
         assert_eq!(s.away_minutes, 1, "at least a minute");
         assert_eq!(Event::text(&s.events), "question,limit");
         assert!(s.hours.on);
@@ -2048,13 +2225,25 @@ mod tests {
         assert!(
             linked("PC & co").starts_with("<b>Connected to PC &amp; co.</b>\n\nWhile you’re away")
         );
-        assert!(linked("PC").ends_with("/new starts a session in a folder you used before."));
+        assert!(linked("PC").ends_with("/screen sends a screenshot of the computer’s screen."));
         assert_eq!(test_answered(true), "Test: Allow works.");
         assert_eq!(test_answered(false), "Test: Deny works.");
         let buttons = test_buttons();
         let titles: Vec<&str> = buttons[0].iter().map(|b| b.title.as_str()).collect();
         assert_eq!(titles, ["Deny", "Allow"]);
-        assert_eq!(commands().as_array().unwrap().len(), 3);
+        let listed = commands();
+        let names: Vec<&str> = listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["command"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["sessions", "new", "screen", "help"]);
+        assert_eq!(sent_with_picture("a&b"), "Sent to a&amp;b with a picture.");
+        assert_eq!(
+            screen_caption("PC <1>", 9 * 60 + 5),
+            "Screen of <b>PC &lt;1&gt;</b> · 09:05"
+        );
         assert_eq!(
             stop_refused("waiting", "web"),
             "web is waiting on a request. Answer that instead."

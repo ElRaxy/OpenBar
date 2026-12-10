@@ -2554,10 +2554,35 @@ impl Service {
         sent
     }
 
-    /// A reply typed on the phone, into the session as if typed in the island.
-    pub(crate) fn phone_reply(&self, session: &str, text: &str) -> Option<&'static str> {
+    /// A reply typed on the phone, with the pictures sent from it, into the
+    /// session as if typed in the island. A session on another host can't
+    /// open this computer's files (the island takes no pictures for it
+    /// either), and an agent that takes only words gets the pictures' paths.
+    pub(crate) fn phone_reply(
+        &self,
+        session: &str,
+        text: &str,
+        images: &[String],
+    ) -> Option<&'static str> {
         let text: String = text.trim().chars().take(4000).collect();
-        self.reply(session, &text, &[])
+        if images.is_empty() || self.codex_owner(session).is_some() {
+            return self.reply(session, &text, images);
+        }
+        let (remote, words_only) = {
+            let inner = self.inner.lock().unwrap();
+            let remote = inner
+                .sessions
+                .iter()
+                .any(|s| s.id == session && s.remote.is_some());
+            (remote, inner.hook_agents.entry(session).is_some())
+        };
+        if remote {
+            return Some("unreachable");
+        }
+        if words_only {
+            return self.reply(session, &with_picture_paths(&text, images), &[]);
+        }
+        self.reply(session, &text, images)
     }
 
     /// Stops a session's turn from the phone, as the island's Stop does.
@@ -6769,6 +6794,16 @@ pub async fn sessions_image(
     .map_err(|_| "Image unavailable".to_string())?
 }
 
+/// Words for an agent that takes no pictures, with the pictures' paths after them.
+fn with_picture_paths(text: &str, images: &[String]) -> String {
+    let paths = images.join("\n");
+    if text.is_empty() {
+        paths
+    } else {
+        format!("{text}\n\n{paths}")
+    }
+}
+
 pub(super) fn image_format(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some(("image/png", "png"))
@@ -6791,6 +6826,16 @@ mod tests {
     use crate::sessions::codex::state::State as CodexState;
     use crate::sessions::models::SessionPhase;
     use serde_json::json;
+
+    #[test]
+    fn an_agent_that_takes_only_words_gets_the_pictures_paths() {
+        let images = ["/tmp/a.jpg".to_owned(), "/tmp/b.png".to_owned()];
+        assert_eq!(
+            with_picture_paths("look", &images),
+            "look\n\n/tmp/a.jpg\n/tmp/b.png"
+        );
+        assert_eq!(with_picture_paths("", &images[..1]), "/tmp/a.jpg");
+    }
 
     #[test]
     fn a_refused_codex_reply_says_whether_it_waits() {

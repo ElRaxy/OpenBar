@@ -1366,5 +1366,9 @@
   "windows.settings.sessions.awayNoKeyring": "キーリングが動いていません。Openbar はこれらのキーを GNOME Keyring または KWallet に保存します。",
   "windows.settings.sessions.phoneProblemTokenUnreadable": "Openbar はシステムの資格情報ストアからボットのトークンを読み取れませんでした。ボットの連携を解除して、トークンをもう一度貼り付けてください。",
   "windows.settings.sessions.phoneProblemBlocked": "Telegram があなたのチャットに届けられません。ボットが停止またはブロックされています。ボットのチャットを開いて「開始」または「ボットを再起動」を押してください。",
-  "windows.settings.sessions.awayPasteAddress": "アドレスを貼り付け"
+  "windows.settings.sessions.awayPasteAddress": "アドレスを貼り付け",
+  "windows.settings.sessions.phoneThreadsOn": "セッションごとに、ボットとのチャットに専用のトピックができます。",
+  "windows.settings.sessions.phoneThreadsOff": "セッションごとに専用のトピックを作るには、BotFather（Bot Settings）でボットの Threaded Mode をオンにしてください。",
+  "windows.settings.sessions.phoneScreenshots": "リクエストに応じてスクリーンショット（/screen）",
+  "windows.settings.sessions.phoneScreenshotsHint": "/screen で頼むと、ボットがこのコンピュータの画面のスクリーンショットを送ります。"
 }

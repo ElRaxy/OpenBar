@@ -23,6 +23,8 @@ mod secret;
 #[cfg(any(windows, target_os = "linux"))]
 mod telegram;
 
+use std::collections::HashMap;
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use serde_json::Value;
@@ -38,6 +40,20 @@ static BRIDGE: OnceLock<Arc<Bridge>> = OnceLock::new();
 static NOTIFIER: OnceLock<Arc<Notifier>> = OnceLock::new();
 /// The choices as the prefs last said, also before the bridges start.
 static PREFS: Mutex<Option<(Settings, Vec<ChannelSettings>)>> = Mutex::new(None);
+
+/// The sessions' figures asked of the island, by number, waiting for its drawing.
+fn figures() -> &'static Mutex<HashMap<u64, Sender<Vec<u8>>>> {
+    static FIGURES: OnceLock<Mutex<HashMap<u64, Sender<Vec<u8>>>>> = OnceLock::new();
+    FIGURES.get_or_init(Default::default)
+}
+
+/// The island's drawing of a session's figure (`phone://figure`), as a PNG.
+#[tauri::command]
+pub fn phone_figure(id: u64, png: Vec<u8>) {
+    if let Some(waiting) = figures().lock().unwrap().remove(&id) {
+        let _ = waiting.send(png);
+    }
+}
 
 /// The sessions as the island now shows them.
 pub fn publish(sessions: &[Session]) {
@@ -65,6 +81,9 @@ pub fn apply(value: &Value) {
 #[cfg(any(windows, target_os = "linux"))]
 mod host {
     use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::mpsc;
+    use std::time::Duration;
 
     use tauri::{AppHandle, Emitter, Manager, Wry};
 
@@ -74,8 +93,13 @@ mod host {
     use super::secret;
     use crate::sessions::background::RecentFolder;
     use crate::sessions::hook_message::Decision;
-    use crate::sessions::models::Provider;
+    use crate::sessions::models::{Provider, Session};
     use crate::sessions::service::Shared;
+
+    /// How long the island has to draw a figure; without it the message goes on its own.
+    const FIGURE_WAIT: Duration = Duration::from_secs(3);
+    /// A screenshot's long side at most, in pixels.
+    const SCREEN_SIDE: u32 = 2560;
 
     pub struct AppHost {
         pub app: AppHandle<Wry>,
@@ -165,6 +189,36 @@ mod host {
         }
     }
 
+    /// A picture made smaller to fit `side` on its long side; one that fits
+    /// stays as it is. None for pixels that don't make the picture.
+    pub(super) fn fit(
+        rgba: Vec<u8>,
+        width: u32,
+        height: u32,
+        side: u32,
+    ) -> Option<(Vec<u8>, u32, u32)> {
+        let long = width.max(height);
+        if long <= side {
+            return Some((rgba, width, height));
+        }
+        let scaled = |n: u32| {
+            ((u64::from(n) * u64::from(side) + u64::from(long) / 2) / u64::from(long)).max(1) as u32
+        };
+        let (w, h) = (scaled(width), scaled(height));
+        let picture = image::RgbaImage::from_raw(width, height, rgba)?;
+        let small = image::imageops::resize(&picture, w, h, image::imageops::FilterType::Triangle);
+        Some((small.into_raw(), w, h))
+    }
+
+    /// The screen the pointer is on, as a PNG, small enough for Telegram.
+    /// Nothing of it is kept on the computer.
+    fn screenshot() -> Option<Vec<u8>> {
+        let (monitor, rect) = crate::capture::monitor_under_cursor()?;
+        let frame = crate::capture::snapshot::capture(monitor, rect)?;
+        let (rgba, width, height) = fit(frame.rgba, frame.width, frame.height, SCREEN_SIDE)?;
+        crate::shell::encode_png(&rgba, width, height)
+    }
+
     fn qr_svg(text: &str) -> Option<String> {
         let code = qrcode::QrCode::new(text.as_bytes()).ok()?;
         Some(
@@ -221,11 +275,47 @@ mod host {
         ) -> bool {
             self.answer(session, request, decision, revision)
         }
-        fn reply(&self, session: &str, text: &str) -> Option<&'static str> {
+        fn reply(&self, session: &str, text: &str, images: &[String]) -> Option<&'static str> {
             match self.app.try_state::<Shared>() {
-                Some(s) => s.phone_reply(session, text),
+                Some(s) => s.phone_reply(session, text, images),
                 None => Some("unreachable"),
             }
+        }
+        fn keep_image(&self, bytes: &[u8]) -> Option<String> {
+            crate::sessions::attachments::keep(bytes).ok()
+        }
+        /// The island draws it, as the session's row shows it (phoneFigure.ts).
+        fn figure(&self, session: &Session) -> Option<Vec<u8>> {
+            static NEXT: AtomicU64 = AtomicU64::new(0);
+            let id = NEXT.fetch_add(1, Ordering::Relaxed) + 1;
+            let (tx, rx) = mpsc::channel();
+            super::figures().lock().unwrap().insert(id, tx);
+            let asked = self
+                .app
+                .emit_to(
+                    crate::island::LABEL,
+                    "phone://figure",
+                    serde_json::json!({"id": id, "session": session.id, "provider": session.provider}),
+                )
+                .is_ok();
+            let png = asked.then(|| rx.recv_timeout(FIGURE_WAIT).ok()).flatten();
+            super::figures().lock().unwrap().remove(&id);
+            png.filter(|png| png.starts_with(b"\x89PNG"))
+        }
+        /// The island stays out of the picture, as the Mac leaves its own
+        /// windows out, where the system can leave a window out (Windows).
+        fn screenshot(&self) -> Option<Vec<u8>> {
+            let hidden = crate::island::hidden_from_captures(&self.app);
+            if !hidden {
+                crate::island::show_in_captures(&self.app, false);
+                // The compositor leaves it out from its next frame.
+                std::thread::sleep(Duration::from_millis(150));
+            }
+            let png = screenshot();
+            if !hidden {
+                crate::island::show_in_captures(&self.app, true);
+            }
+            png
         }
         fn auto_allow(&self, session: &str) {
             let _ = self.app.emit("phone://auto-allow", session);
@@ -265,8 +355,13 @@ mod host {
             if let Some(dir) = path.parent() {
                 let _ = std::fs::create_dir_all(dir);
             }
+            // Written whole and then put in place: the threads are kept
+            // often now, and a write cut short mustn't lose the link.
             if let Ok(text) = serde_json::to_string_pretty(stored) {
-                let _ = std::fs::write(path, text);
+                let fresh = path.with_extension("json.new");
+                if std::fs::write(&fresh, text).is_ok() {
+                    let _ = std::fs::rename(&fresh, path);
+                }
             }
         }
         fn save_token(&self, token: Option<&str>) -> bool {
@@ -373,6 +468,26 @@ mod host {
         fn changed(&self, status: &AwayStatus) {
             let _ = self.app.emit("away://status", status);
         }
+    }
+}
+
+#[cfg(all(test, any(windows, target_os = "linux")))]
+mod tests {
+    #[test]
+    fn a_screenshot_is_made_small_enough_for_telegram() {
+        // Fits already: as it was.
+        let (rgba, w, h) = super::host::fit(vec![9; 4 * 4 * 3], 4, 3, 2560).unwrap();
+        assert_eq!((rgba.len(), w, h), (48, 4, 3));
+        // A 5K screen: its long side at 2560, its shape kept.
+        let (rgba, w, h) = super::host::fit(vec![200; 5120 * 2880 * 4], 5120, 2880, 2560).unwrap();
+        assert_eq!((w, h), (2560, 1440));
+        assert_eq!(rgba.len(), 2560 * 1440 * 4);
+        assert_eq!(&rgba[..4], &[200, 200, 200, 200]);
+        // A tall one keeps at least a pixel across.
+        let (_, w, h) = super::host::fit(vec![0; 2 * 6000 * 4], 2, 6000, 2560).unwrap();
+        assert_eq!((w, h), (1, 2560));
+        // Pixels that don't make the picture.
+        assert!(super::host::fit(vec![0; 3], 4000, 3000, 2560).is_none());
     }
 }
 

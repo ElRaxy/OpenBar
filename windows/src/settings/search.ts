@@ -106,6 +106,12 @@ function settingsByPage(): Record<SettingsPageId, Setting[]> {
         `Telegram BotFather bot phone Discord webhook ${t("windows.settings.sessions.phoneCaption")}`,
         moduleTitle("sessions"),
       ],
+      // /screen from the phone (#214): found by "screenshot" and "Telegram" too.
+      [
+        t("windows.settings.sessions.phoneScreenshots"),
+        `Telegram screenshot ${t("windows.settings.sessions.phoneScreenshotsHint")}`,
+        moduleTitle("sessions"),
+      ],
       // Session sounds and their packs (#409): found by "sound", "pack", "ZIP" or "WAV".
       [
         t("windows.settings.sessions.sounds.packs"),

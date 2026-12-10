@@ -1366,5 +1366,9 @@
   "windows.settings.sessions.awayNoKeyring": "Es läuft kein Schlüsselbund. Openbar bewahrt diese Schlüssel in GNOME Keyring oder KWallet auf.",
   "windows.settings.sessions.phoneProblemTokenUnreadable": "Openbar konnte das Token des Bots nicht aus dem Anmeldeinformationsspeicher des Systems lesen. Trenne den Bot und füge sein Token erneut ein.",
   "windows.settings.sessions.phoneProblemBlocked": "Telegram stellt nichts in deinen Chat zu: Der Bot wurde dort gestoppt oder blockiert. Öffne den Chat mit dem Bot und tippe auf Starten oder Bot neu starten.",
-  "windows.settings.sessions.awayPasteAddress": "Adresse einfügen"
+  "windows.settings.sessions.awayPasteAddress": "Adresse einfügen",
+  "windows.settings.sessions.phoneThreadsOn": "Jede Sitzung bekommt im Chat mit dem Bot ein eigenes Thema.",
+  "windows.settings.sessions.phoneThreadsOff": "Schalte in BotFather (Bot Settings) den Threaded Mode des Bots ein, damit jede Sitzung ein eigenes Thema bekommt.",
+  "windows.settings.sessions.phoneScreenshots": "Bildschirmfotos auf Anfrage (/screen)",
+  "windows.settings.sessions.phoneScreenshotsHint": "Der Bot sendet ein Bildschirmfoto dieses Computers, wenn du es mit /screen anforderst."
 }

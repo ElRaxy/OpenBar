@@ -1366,5 +1366,9 @@
   "windows.settings.sessions.awayNoKeyring": "Nebeží žiadna kľúčenka. Openbar uchováva tieto kľúče v GNOME Keyring alebo KWallet.",
   "windows.settings.sessions.phoneProblemTokenUnreadable": "Openbar nedokázal prečítať token bota zo systémového úložiska poverení. Odpojte bota a vložte jeho token znova.",
   "windows.settings.sessions.phoneProblemBlocked": "Telegram nedoručuje nič do vášho chatu: bot je tam zastavený alebo zablokovaný. Otvorte chat s botom a stlačte Štart alebo Reštartovať bota.",
-  "windows.settings.sessions.awayPasteAddress": "Vložiť adresu"
+  "windows.settings.sessions.awayPasteAddress": "Vložiť adresu",
+  "windows.settings.sessions.phoneThreadsOn": "Každá relácia dostane v chate s botom vlastné vlákno.",
+  "windows.settings.sessions.phoneThreadsOff": "Zapnite botovi v BotFather (Bot Settings) Threaded Mode, aby mala každá relácia vlastné vlákno.",
+  "windows.settings.sessions.phoneScreenshots": "Snímky obrazovky na požiadanie (/screen)",
+  "windows.settings.sessions.phoneScreenshotsHint": "Bot pošle snímku obrazovky tohto počítača, keď oň požiadate príkazom /screen."
 }

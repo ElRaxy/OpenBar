@@ -623,6 +623,13 @@ fn free_path(dir: &Path, stem: &str) -> PathBuf {
     path
 }
 
+/// The display under the pointer, for a screenshot taken without a
+/// selection: /screen from the phone (#214).
+#[cfg(any(windows, target_os = "linux"))]
+pub(crate) fn monitor_under_cursor() -> Option<(isize, Rect)> {
+    platform::monitor_under_cursor()
+}
+
 /// Copies text for the page (the scratchpad's Copy all), kept out of the
 /// clipboard history as the Mac keeps it out.
 #[tauri::command]

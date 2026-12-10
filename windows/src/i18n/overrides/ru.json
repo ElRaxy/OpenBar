@@ -1366,5 +1366,9 @@
   "windows.settings.sessions.awayNoKeyring": "Связка ключей не запущена. Openbar хранит эти ключи в GNOME Keyring или KWallet.",
   "windows.settings.sessions.phoneProblemTokenUnreadable": "Openbar не смог прочитать токен бота из системного хранилища учётных данных. Отвяжите бота и вставьте его токен заново.",
   "windows.settings.sessions.phoneProblemBlocked": "Telegram не доставляет сообщения в ваш чат: бот там остановлен или заблокирован. Откройте чат с ботом и нажмите «Запустить» или «Перезапустить бота».",
-  "windows.settings.sessions.awayPasteAddress": "Вставить адрес"
+  "windows.settings.sessions.awayPasteAddress": "Вставить адрес",
+  "windows.settings.sessions.phoneThreadsOn": "У каждой сессии своя тема в чате с ботом.",
+  "windows.settings.sessions.phoneThreadsOff": "Включите Threaded Mode для бота в BotFather (Bot Settings), чтобы у каждой сессии была своя тема.",
+  "windows.settings.sessions.phoneScreenshots": "Снимки экрана по запросу (/screen)",
+  "windows.settings.sessions.phoneScreenshotsHint": "Бот присылает снимок экрана этого компьютера, когда вы просите его командой /screen."
 }

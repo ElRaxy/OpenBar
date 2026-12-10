@@ -431,6 +431,7 @@ pub fn run() {
             phone::phone_cancel_link,
             phone::phone_unlink,
             phone::phone_test,
+            phone::phone_figure,
             phone::away_status,
             phone::away_save,
             phone::away_remove,

@@ -821,6 +821,13 @@ pub fn previous_foreground<R: Runtime>(app: &AppHandle<R>) -> isize {
         .map_or(0, |state| *state.previous_foreground.lock().unwrap())
 }
 
+/// Whether the island is left out of captures now (the person's choice, or Watch reading the display).
+#[cfg(any(windows, target_os = "linux"))]
+pub fn hidden_from_captures<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.try_state::<IslandState>()
+        .is_some_and(|state| state.hidden_from_captures.load(Ordering::Relaxed))
+}
+
 /// Settings › Behavior › Show in screenshots.
 pub fn show_in_captures<R: Runtime>(app: &AppHandle<R>, show: bool) {
     if let Some(window) = app.get_webview_window(LABEL) {

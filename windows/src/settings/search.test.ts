@@ -43,6 +43,16 @@ describe("settings search: notifications away from the computer", () => {
       expect(hit?.expander, query).toBe(t("module.sessions"));
     }
   });
+
+  it("finds Screenshots on request by /screen and screenshot", () => {
+    const title = t("windows.settings.sessions.phoneScreenshots");
+    for (const query of ["/screen", "screenshot", "Telegram screenshot"]) {
+      const hit = searchSettings(query, pages).find((r) => r.title === title);
+      expect(hit, query).toBeDefined();
+      expect(hit?.page, query).toBe("content");
+      expect(hit?.expander, query).toBe(t("module.sessions"));
+    }
+  });
 });
 
 describe("settings search: session sounds", () => {

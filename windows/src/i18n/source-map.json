@@ -9224,5 +9224,29 @@
     "key": "windows.settings.sessions.awayPasteAddress",
     "english": "Paste the address",
     "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneThreadsOn",
+    "english": "Each session gets its own thread in the chat with the bot.",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneThreadsOff",
+    "english": "Turn on Threaded Mode for the bot in BotFather (Bot Settings) to give each session its own thread.",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneScreenshots",
+    "english": "Screenshots on request (/screen)",
+    "source": null
+  },
+  {
+    "file": "src/settings/PhoneApprovals.tsx",
+    "key": "windows.settings.sessions.phoneScreenshotsHint",
+    "english": "The bot sends a screenshot of this computer's screen when you ask for one with /screen.",
+    "source": null
   }
 ]

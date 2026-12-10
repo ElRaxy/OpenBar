@@ -36,6 +36,7 @@ import { inView, SessionSoundEvents, SessionSoundQueue, terminalSound } from "..
 import { soundsMuted } from "../sessions/soundPreferences";
 import { subscribeAutoAllow } from "../sessions/autoAllow";
 import { awayState, startAwayWatcher } from "../sessions/awayWatcher";
+import { answerFigures } from "../sessions/phoneFigure";
 import {
   REMINDER_AFTER_UNLOCK_MS,
   REMINDER_CHECK_MS,
@@ -141,6 +142,8 @@ if (inTauri)
   void import("@tauri-apps/api/event").then(({ listen }) =>
     listen<string>("phone://auto-allow", (e) => useSessions.getState().enableAutoAllow(e.payload)),
   );
+// A new Telegram thread opens with a picture of its session's figure, drawn here (#214).
+answerFigures();
 startAwayWatcher();
 // The sessions' own tray icon and panel (#331), and what the panel shares with the island.
 followTraySessions();

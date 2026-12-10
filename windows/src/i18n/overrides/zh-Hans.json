@@ -1366,5 +1366,9 @@
   "windows.settings.sessions.awayNoKeyring": "没有正在运行的密钥环。Openbar 会把这些密钥保存在 GNOME Keyring 或 KWallet 中。",
   "windows.settings.sessions.phoneProblemTokenUnreadable": "Openbar 无法从系统的凭据存储中读取机器人的令牌。请取消关联机器人，然后重新粘贴令牌。",
   "windows.settings.sessions.phoneProblemBlocked": "Telegram 无法投递到你的聊天：机器人在那里已停止或被屏蔽。请打开机器人的聊天，然后点按“开始”或“重新启动机器人”。",
-  "windows.settings.sessions.awayPasteAddress": "粘贴地址"
+  "windows.settings.sessions.awayPasteAddress": "粘贴地址",
+  "windows.settings.sessions.phoneThreadsOn": "每个会话在与机器人的聊天中都有自己的话题。",
+  "windows.settings.sessions.phoneThreadsOff": "在 BotFather（Bot Settings）中为机器人打开 Threaded Mode，即可让每个会话拥有自己的话题。",
+  "windows.settings.sessions.phoneScreenshots": "按需截图（/screen）",
+  "windows.settings.sessions.phoneScreenshotsHint": "用 /screen 请求时，机器人会发送这台电脑屏幕的截图。"
 }

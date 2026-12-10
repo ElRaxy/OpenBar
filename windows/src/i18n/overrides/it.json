@@ -1366,5 +1366,9 @@
   "windows.settings.sessions.awayNoKeyring": "Nessun portachiavi è attivo. Openbar conserva queste chiavi in GNOME Keyring o KWallet.",
   "windows.settings.sessions.phoneProblemTokenUnreadable": "Openbar non è riuscito a leggere il token del bot dall'archivio credenziali del sistema. Scollega il bot e incolla di nuovo il suo token.",
   "windows.settings.sessions.phoneProblemBlocked": "Telegram non consegna nulla nella tua chat: il bot è stato fermato o bloccato. Apri la chat del bot e premi Avvia o Riavvia bot.",
-  "windows.settings.sessions.awayPasteAddress": "Incolla l'indirizzo"
+  "windows.settings.sessions.awayPasteAddress": "Incolla l'indirizzo",
+  "windows.settings.sessions.phoneThreadsOn": "Ogni sessione ha il proprio argomento nella chat con il bot.",
+  "windows.settings.sessions.phoneThreadsOff": "Attiva il Threaded Mode del bot in BotFather (Bot Settings) per dare a ogni sessione il proprio argomento.",
+  "windows.settings.sessions.phoneScreenshots": "Screenshot su richiesta (/screen)",
+  "windows.settings.sessions.phoneScreenshotsHint": "Il bot invia uno screenshot dello schermo di questo computer quando lo chiedi con /screen."
 }

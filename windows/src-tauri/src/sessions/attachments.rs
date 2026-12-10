@@ -12,7 +12,9 @@ pub struct Attachment {
     preview: String,
 }
 
-fn save(bytes: &[u8]) -> Result<Attachment, String> {
+/// Writes an image where the replies' pictures go: its path and its type.
+/// A private one (a photo from the phone) only its owner can read.
+fn write(bytes: &[u8], private: bool) -> Result<(std::path::PathBuf, &'static str), String> {
     if bytes.is_empty() || bytes.len() > LIMIT {
         return Err("Image must be smaller than 20 MB".into());
     }
@@ -23,11 +25,33 @@ fn save(bytes: &[u8]) -> Result<Attachment, String> {
     getrandom::fill(&mut random).map_err(|_| "Cannot save image")?;
     let name: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
     let path = folder.join(format!("{name}.{extension}"));
-    std::fs::write(&path, bytes).map_err(|_| "Cannot save image")?;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    if private {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    #[cfg(not(unix))]
+    let _ = private;
+    let mut file = options.open(&path).map_err(|_| "Cannot save image")?;
+    std::io::Write::write_all(&mut file, bytes).map_err(|_| "Cannot save image")?;
+    Ok((path, mime))
+}
+
+fn save(bytes: &[u8]) -> Result<Attachment, String> {
+    let (path, mime) = write(bytes, false)?;
     Ok(Attachment {
         path: path.to_string_lossy().into_owned(),
         preview: format!("data:{mime};base64,{}", STANDARD.encode(bytes)),
     })
+}
+
+/// A picture sent from the phone (#214), kept as a pasted one is, for its
+/// owner alone: its path, for the reply it goes with.
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+pub(crate) fn keep(bytes: &[u8]) -> Result<String, String> {
+    write(bytes, true).map(|(path, _)| path.to_string_lossy().into_owned())
 }
 
 fn from_data_url(source: &str) -> Result<Attachment, String> {
@@ -134,6 +158,23 @@ mod tests {
         std::fs::remove_file(attachment.path).unwrap();
         assert!(from_data_url("data:text/plain;base64,aGVsbG8=").is_err());
         assert!(from_data_url("data:image/png;base64,aGVsbG8=").is_err());
+    }
+
+    #[test]
+    fn a_photo_from_the_phone_is_kept_for_its_owner_alone() {
+        let jpeg = [b"\xff\xd8\xff\xe0".as_slice(), &[7; 8]].concat();
+        let path = keep(&jpeg).unwrap();
+        assert!(path.ends_with(".jpg"), "{path}");
+        assert_eq!(std::fs::read(&path).unwrap(), jpeg);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        std::fs::remove_file(path).unwrap();
+        assert!(keep(b"not a picture").is_err());
+        assert!(keep(&[]).is_err());
     }
 
     #[cfg(any(windows, target_os = "linux"))]

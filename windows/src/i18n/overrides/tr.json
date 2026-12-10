@@ -1366,5 +1366,9 @@
   "windows.settings.sessions.awayNoKeyring": "Çalışan bir anahtarlık yok. Openbar bu anahtarları GNOME Keyring ya da KWallet'ta saklar.",
   "windows.settings.sessions.phoneProblemTokenUnreadable": "Openbar botun belirtecini sistemin kimlik bilgisi deposundan okuyamadı. Botun bağlantısını kaldırıp belirtecini yeniden yapıştırın.",
   "windows.settings.sessions.phoneProblemBlocked": "Telegram sohbetinize ileti teslim etmiyor: bot orada durdurulmuş ya da engellenmiş. Botun sohbetini açıp Başlat'a ya da Botu yeniden başlat'a dokunun.",
-  "windows.settings.sessions.awayPasteAddress": "Adresi yapıştır"
+  "windows.settings.sessions.awayPasteAddress": "Adresi yapıştır",
+  "windows.settings.sessions.phoneThreadsOn": "Her oturum, botla olan sohbette kendi konusunu alır.",
+  "windows.settings.sessions.phoneThreadsOff": "Her oturuma kendi konusunu vermek için BotFather'da (Bot Settings) botun Threaded Mode özelliğini açın.",
+  "windows.settings.sessions.phoneScreenshots": "İstek üzerine ekran görüntüsü (/screen)",
+  "windows.settings.sessions.phoneScreenshotsHint": "/screen ile istediğinizde bot bu bilgisayarın ekran görüntüsünü gönderir."
 }
