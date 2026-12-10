@@ -113,8 +113,8 @@ The figure's caption says how to write to the session and that `/screen`
 exists.
 
 Without threads everything goes to the one chat, and each session's figure
-comes once, before its first message. If you delete a session's thread, the
-next message about that session starts a new one.
+comes once, before its first message. If you delete or close a session's
+thread, the next message about that session starts a new one.
 
 ### Pictures
 
@@ -126,8 +126,8 @@ next message about that session starts a new one.
   **Don't send code** on no pictures go.
 - Send the bot a photo in a session's thread, or as a reply to one of its
   messages, and it goes to that session as an attached picture, with the
-  photo's caption as the message. Several photos sent together go as one
-  message. Agents that read only text (Gemini CLI, Copilot CLI, OpenCode and
+  photo's caption as the message. Several photos sent together (up to five)
+  go as one message. Agents that read only text (Gemini CLI, Copilot CLI, OpenCode and
   others heard through hooks) get the picture's file path instead. A session
   on another host can't take pictures. Files that aren't photos stay in
   Telegram, and the bot says so.
@@ -135,8 +135,9 @@ next message about that session starts a new one.
   the Mac, the one under the pointer on Windows and Linux. The Mac leaves
   Openbar's own windows out and Windows the island; on Linux the island can
   show in it. Turn off **Screenshots on request** in Settings to stop it; with
-  **Don't send code** on it sends nothing. On the Mac, Openbar needs the
-  Screen Recording permission for it.
+  **Don't send code** on it sends nothing and says why. On the Mac, Openbar
+  needs the Screen Recording permission for it; on Wayland, `grim` or
+  Spectacle.
 
 An agent's Markdown shows as Telegram formatting: bold, italics, inline
 code, code blocks, lists and links.

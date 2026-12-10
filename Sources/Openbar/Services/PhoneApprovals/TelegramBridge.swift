@@ -1388,7 +1388,7 @@ final class TelegramBridge: ObservableObject {
     private func place(_ id: String) async -> Int64? {
         guard let link else { return nil }
         let service = ClaudeSessionService.shared
-        guard let session = service.sessions.first(where: { $0.id == id }) else { return topics[id]?.thread }
+        guard let session = service.sessions.first(where: { $0.id == id }) else { return threads ? topics[id]?.thread : nil }
         var name = PhoneTopic.name(project: session.project, name: service.displayName(session))
         if name.isEmpty { name = session.provider.displayName }
         var record = topics[id] ?? PhoneTopicRecord(thread: nil, name: name)
