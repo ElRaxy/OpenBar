@@ -404,6 +404,114 @@
       "expect": "<b>bold with <code>code</code> and *it</b>*"
     }
   ],
+  "topics": {
+    "names": [
+      {
+        "project": "web",
+        "name": "web",
+        "expect": "web"
+      },
+      {
+        "project": "web",
+        "name": "  ",
+        "expect": "web"
+      },
+      {
+        "project": "vorsaint plugin",
+        "name": "Sprawdzenie działania asystenta",
+        "expect": "vorsaint plugin · Sprawdzenie działania asystenta"
+      },
+      {
+        "project": "openbar-site",
+        "name": "Refactor the settings window so that every page uses the window's whole width and wraps its controls on narrow windows too",
+        "expect": "openbar-site · Refactor the settings window so that every page uses the window's whole width and wraps its controls on narrow wi"
+      }
+    ],
+    "colors": [
+      {
+        "session": "abc",
+        "expect": 7322096
+      },
+      {
+        "session": "s1",
+        "expect": 13338331
+      },
+      {
+        "session": "phone-demo-8b",
+        "expect": 9367192
+      },
+      {
+        "session": "zażółć",
+        "expect": 16749490
+      },
+      {
+        "session": "0f6c2a1e-9d4b-4c3e-8a77-1b2c3d4e5f60",
+        "expect": 13338331
+      }
+    ]
+  },
+  "images": [
+    {
+      "text": "Zrzut zapisany w /tmp/screen.png.",
+      "expect": [
+        "/tmp/screen.png"
+      ],
+      "cwd": "/Users/x/p",
+      "home": "/Users/x"
+    },
+    {
+      "text": "See `shots/after fix.png` and ./before.jpg, also ~/Desktop/a.webp",
+      "expect": [
+        "/Users/x/p/shots/after fix.png",
+        "/Users/x/p/before.jpg",
+        "/Users/x/Desktop/a.webp"
+      ],
+      "cwd": "/Users/x/p",
+      "home": "/Users/x"
+    },
+    {
+      "text": "https://example.com/x.png and (diagram.PNG)",
+      "expect": [
+        "/Users/x/p/diagram.PNG"
+      ],
+      "cwd": "/Users/x/p",
+      "home": "/Users/x"
+    },
+    {
+      "text": "a.png b.png c.png d.png e.png",
+      "expect": [
+        "/Users/x/p/a.png",
+        "/Users/x/p/b.png",
+        "/Users/x/p/c.png",
+        "/Users/x/p/d.png"
+      ],
+      "cwd": "/Users/x/p",
+      "home": "/Users/x"
+    },
+    {
+      "text": "/tmp/a.png /tmp/a.png! notes.txt",
+      "expect": [
+        "/tmp/a.png"
+      ],
+      "cwd": "/Users/x/p",
+      "home": "/Users/x"
+    },
+    {
+      "text": "screencapture -x /var/folders/xy/T/shot.jpeg && open shot.jpeg",
+      "expect": [
+        "/var/folders/xy/T/shot.jpeg",
+        "/Users/x/p/shot.jpeg"
+      ],
+      "cwd": "/Users/x/p",
+      "home": "/Users/x"
+    },
+    {
+      "text": "nothing to show",
+      "expect": [],
+      "cwd": "/Users/x/p",
+      "home": "/Users/x"
+    }
+  ],
   "clip": [
     {
       "text": "hello",
