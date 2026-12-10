@@ -50,14 +50,86 @@ final class TelegramAPI: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
         self.token = token
     }
 
+    /// A file sent along with a method's fields (multipart/form-data).
+    struct Upload {
+        let field: String
+        let name: String
+        let mime: String
+        let data: Data
+    }
+
     /// Calls one method; the result on success, else why it failed.
     func call(_ method: String, _ body: [String: Any] = [:], timeout: TimeInterval = 20) async throws -> Any {
         guard let url = URL(string: "\(Self.base)/bot\(token)/\(method)") else { throw Failure.unauthorized }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Openbar/\(AppInfo.version)", forHTTPHeaderField: "User-Agent")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        return try await perform(request)
+    }
+
+    /// Calls one method with files: a photo, a document or an album's parts.
+    /// Non-string fields (a keyboard, an album's media) go as their JSON.
+    func upload(_ method: String, _ fields: [String: Any], files: [Upload], timeout: TimeInterval = 60) async throws -> Any {
+        guard let url = URL(string: "\(Self.base)/bot\(token)/\(method)") else { throw Failure.unauthorized }
+        let boundary = "openbar-\(UUID().uuidString)"
+        var body = Data()
+        func line(_ text: String) { body.append(Data((text + "\r\n").utf8)) }
+        for (key, value) in fields.sorted(by: { $0.key < $1.key }) {
+            let text: String
+            if let string = value as? String {
+                text = string
+            } else if let number = value as? NSNumber {
+                text = CFGetTypeID(number) == CFBooleanGetTypeID() ? (number.boolValue ? "true" : "false") : number.stringValue
+            } else {
+                let json = try JSONSerialization.data(withJSONObject: value)
+                text = String(decoding: json, as: UTF8.self)
+            }
+            line("--\(boundary)")
+            line("Content-Disposition: form-data; name=\"\(key)\"")
+            line("")
+            line(text)
+        }
+        for file in files {
+            line("--\(boundary)")
+            line("Content-Disposition: form-data; name=\"\(file.field)\"; filename=\"\(file.name)\"")
+            line("Content-Type: \(file.mime)")
+            line("")
+            body.append(file.data)
+            line("")
+        }
+        line("--\(boundary)--")
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
+        request.httpMethod = "POST"
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body
+        return try await perform(request)
+    }
+
+    /// A file the person sent, by the path getFile gave (Telegram keeps the
+    /// link for an hour; bots can fetch up to 20 MB).
+    func download(_ filePath: String, timeout: TimeInterval = 60) async throws -> Data {
+        let path = filePath.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? filePath
+        guard let url = URL(string: "\(Self.base)/file/bot\(token)/\(path)") else { throw Failure.network }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
+        request.setValue("Openbar/\(AppInfo.version)", forHTTPHeaderField: "User-Agent")
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch {
+            throw Failure.network
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else {
+            throw (400..<500).contains(status) ? Failure.refused(status, "file not available") : Failure.network
+        }
+        return data
+    }
+
+    private func perform(_ request: URLRequest) async throws -> Any {
+        var request = request
+        request.setValue("Openbar/\(AppInfo.version)", forHTTPHeaderField: "User-Agent")
         let data: Data
         let response: URLResponse
         do {

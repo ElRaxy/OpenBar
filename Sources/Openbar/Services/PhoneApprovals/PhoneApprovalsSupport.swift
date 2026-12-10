@@ -61,6 +61,8 @@ struct PhoneSettings: Equatable {
     var events = AwayEvent.all
     /// A card per session, kept up to date with what it does.
     var feed = true
+    /// /screen sends a screenshot of this Mac's screen.
+    var screenshots = true
 
     static let awayChoices = [1, 2, 5, 10, 15, 30]
 
@@ -72,7 +74,34 @@ struct PhoneSettings: Equatable {
         settings.hideCode = defaults.object(forKey: DefaultsKey.notchSessionsPhoneHideCode) as? Bool ?? false
         settings.events = AwayEvent.parse(defaults.string(forKey: DefaultsKey.notchSessionsPhoneEvents)) ?? AwayEvent.all
         settings.feed = defaults.object(forKey: DefaultsKey.notchSessionsPhoneFeed) as? Bool ?? true
+        settings.screenshots = defaults.object(forKey: DefaultsKey.notchSessionsPhoneScreenshots) as? Bool ?? true
         return settings
+    }
+}
+
+/// A session's place in the chat with the bot: its own thread (when the bot
+/// has threads on), and whether its figure was shown yet.
+struct PhoneTopicRecord: Codable, Equatable {
+    var thread: Int64?
+    var name: String
+    var intro = false
+    /// When it was last used, so the oldest go first past the limit.
+    var used = Date()
+
+    static let most = 200
+
+    static func load(_ defaults: UserDefaults = .standard) -> [String: PhoneTopicRecord] {
+        guard let text = defaults.string(forKey: DefaultsKey.notchSessionsPhoneTopics) else { return [:] }
+        return (try? JSONDecoder().decode([String: PhoneTopicRecord].self, from: Data(text.utf8))) ?? [:]
+    }
+
+    static func save(_ records: [String: PhoneTopicRecord], _ defaults: UserDefaults = .standard) {
+        var records = records
+        if records.count > most {
+            for (id, _) in records.sorted(by: { $0.value.used < $1.value.used }).prefix(records.count - most) { records[id] = nil }
+        }
+        guard let data = try? JSONEncoder().encode(records) else { return }
+        defaults.set(String(decoding: data, as: UTF8.self), forKey: DefaultsKey.notchSessionsPhoneTopics)
     }
 }
 
@@ -97,6 +126,7 @@ struct PhoneLink: Codable, Equatable {
     static func clear(_ defaults: UserDefaults = .standard) {
         defaults.removeObject(forKey: DefaultsKey.notchSessionsPhoneLink)
         defaults.removeObject(forKey: DefaultsKey.notchSessionsPhoneBot)
+        defaults.removeObject(forKey: DefaultsKey.notchSessionsPhoneTopics)
     }
 }
 
@@ -422,6 +452,77 @@ enum PhoneHTML {
     }
 }
 
+/// A session's own thread (forum topic) in the chat with the bot: its name and
+/// icon color. Kept in step with messages::topic_name / topic_color
+/// (phone_cases.json "topics").
+enum PhoneTopic {
+    /// The colors Telegram allows for a topic's icon.
+    static let palette = [7322096, 16766590, 13338331, 9367192, 16749490, 16478047]
+
+    static func name(project: String, name: String) -> String {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let full = name.isEmpty || name == project ? project : "\(project) · \(name)"
+        return PhoneHTML.clip(full, utf16: 128).text
+    }
+
+    static func color(_ session: String) -> Int {
+        palette[session.utf8.reduce(0) { $0 + Int($1) } % palette.count]
+    }
+}
+
+/// The pictures an agent's words point at: file paths ending in an image
+/// extension, resolved against the session's folder. Kept in step with
+/// messages::image_paths (phone_cases.json "images").
+enum PhoneImages {
+    static let extensions = [".png", ".jpg", ".jpeg", ".gif", ".webp"]
+    static let most = 4
+    /// Telegram's limit for a photo.
+    static let maxBytes = 10_000_000
+
+    static func paths(in text: String, cwd: String, home: String) -> [String] {
+        var pieces: [String] = []
+        var rest = ""
+        var quoted: String?
+        for character in text {
+            if character == "`" {
+                if let inside = quoted {
+                    pieces.append(inside.trimmingCharacters(in: .whitespacesAndNewlines))
+                    quoted = nil
+                } else {
+                    quoted = ""
+                }
+                rest.append(" ")
+            } else if quoted != nil {
+                quoted?.append(character)
+            } else {
+                rest.append(character)
+            }
+        }
+        // An unpaired backtick: what followed it is ordinary text.
+        if let inside = quoted { rest += inside }
+        let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "`\"'()[]<>"))
+        pieces += rest.components(separatedBy: separators)
+        var found: [String] = []
+        for raw in pieces {
+            var piece = raw
+            while let last = piece.last, ".,;:!?".contains(last) { piece.removeLast() }
+            let lower = piece.lowercased()
+            guard !piece.isEmpty, !piece.contains("://"), extensions.contains(where: { lower.hasSuffix($0) }) else { continue }
+            let path: String
+            if piece.hasPrefix("/") {
+                path = piece
+            } else if piece.hasPrefix("~/") {
+                path = home + "/" + piece.dropFirst(2)
+            } else {
+                path = cwd + "/" + (piece.hasPrefix("./") ? String(piece.dropFirst(2)) : piece)
+            }
+            if !found.contains(path) { found.append(path) }
+            if found.count == most { break }
+        }
+        return found
+    }
+}
+
 /// What the messages say.
 enum PhoneMessages {
     /// Telegram takes 4096 characters; the rest is room for the outcome line.
@@ -642,9 +743,10 @@ enum PhoneMessages {
     static let help = """
         While you’re away from the computer, sessions that need you show up here, and each one keeps a card that says what it’s doing. Tap a button to answer.
 
-        To write to a session, reply to one of its messages or tap <b>Write to this session</b>.
+        To write to a session, reply to one of its messages, write in its thread or tap <b>Write to this session</b>. A photo you send goes to the session too, with its caption as the message.
         /sessions lists what’s running.
         /new starts a session in a folder you used before.
+        /screen sends a screenshot of the computer’s screen.
         """
 
     /// The test message from Settings, with buttons that answer nothing.
@@ -657,6 +759,7 @@ enum PhoneMessages {
     static let commands: [[String: String]] = [
         ["command": "sessions", "description": "What each session is doing"],
         ["command": "new", "description": "Start a session"],
+        ["command": "screen", "description": "A screenshot of the computer's screen"],
         ["command": "help", "description": "What this bot can do"],
     ]
 
@@ -708,6 +811,15 @@ enum PhoneMessages {
     static let noSession = "No session can take a reply right now."
 
     static func sent(to name: String) -> String { "Sent to \(PhoneHTML.escape(name))." }
+    static func sentWithPicture(to name: String) -> String { "Sent to \(PhoneHTML.escape(name)) with a picture." }
+    static let pictureFailed = "Couldn’t get that picture from Telegram."
+    static let screenOff = "Screenshots from the phone are off. Turn on Screenshots on request in Settings on the computer."
+    static let screenNoPermission = "Openbar needs Screen Recording permission on the computer to take a screenshot."
+    static let screenFailed = "Couldn’t take a screenshot."
+    static func screenCaption(computer: String, at date: Date, calendar: Calendar = .current) -> String {
+        let parts = calendar.dateComponents([.hour, .minute], from: date)
+        return String(format: "Screen of <b>%@</b> · %02d:%02d", PhoneHTML.escape(computer), parts.hour ?? 0, parts.minute ?? 0)
+    }
 
     static func replyFailed(_ failure: ClaudeReplyFailure, name: String) -> String {
         switch failure {

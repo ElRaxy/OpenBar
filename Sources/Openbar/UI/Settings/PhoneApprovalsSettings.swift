@@ -16,6 +16,7 @@ struct PhoneApprovalsSettings: View {
     @AppStorage(DefaultsKey.notchSessionsPhoneHideCode) private var hideCode = false
     @AppStorage(DefaultsKey.notchSessionsPhoneEvents) private var events = AwayEvent.text(AwayEvent.all)
     @AppStorage(DefaultsKey.notchSessionsPhoneFeed) private var feed = true
+    @AppStorage(DefaultsKey.notchSessionsPhoneScreenshots) private var screenshots = true
     @State private var draft = ""
     @State private var confirmingUnlink = false
 
@@ -196,6 +197,7 @@ struct PhoneApprovalsSettings: View {
                     .font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            threadsNote
             HStack(spacing: 8) {
                 Button(PhoneApprovalStrings.sendTest) { bridge.sendTest() }.controlSize(.small).disabled(!enabled)
                 // Unlinking works with Telegram switched off too: it is how the token leaves the keychain.
@@ -204,6 +206,9 @@ struct PhoneApprovalsSettings: View {
             Group {
                 AwayEventToggles(events: eventSet)
                 Toggle(PhoneApprovalStrings.feed, isOn: $feed)
+                Toggle(PhoneApprovalStrings.screenshots, isOn: $screenshots)
+                Text(PhoneApprovalStrings.screenshotsHint).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 Toggle(PhoneApprovalStrings.hideCode, isOn: $hideCode)
                 Text(PhoneApprovalStrings.hideCodeHint).font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -211,6 +216,20 @@ struct PhoneApprovalsSettings: View {
             .disabled(!enabled)
         }
         .toggleStyle(.checkbox)
+    }
+
+    /// Whether each session gets its own thread, and how to turn that on.
+    @ViewBuilder private var threadsNote: some View {
+        if bridge.threads {
+            Text(PhoneApprovalStrings.threadsOn).font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        } else {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(PhoneApprovalStrings.threadsOff).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Link(PhoneApprovalStrings.openBotFather, destination: URL(string: "https://t.me/BotFather")!).font(.caption)
+            }
+        }
     }
 
     // MARK: Helpers

@@ -65,6 +65,10 @@ enum PhoneApprovalStrings {
         }
     }
     static let feed = "Keep a card per session up to date with what it’s doing"
+    static let threadsOn = "Each session gets its own thread in the chat with the bot."
+    static let threadsOff = "Turn on Threaded Mode for the bot in BotFather (Bot Settings) to give each session its own thread."
+    static let screenshots = "Screenshots on request (/screen)"
+    static let screenshotsHint = "The bot sends a screenshot of this Mac’s screen when you ask for one with /screen."
     static let keychainLabel = "Openbar Telegram bot"
 
     // MARK: Other channels (#214)

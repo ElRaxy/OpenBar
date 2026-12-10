@@ -138,6 +138,25 @@ enum PhoneApprovalTests {
             }
         }
 
+        suite.run("phone approvals: threads and pictures") {
+            let topics = cases["topics"] as? [String: Any] ?? [:]
+            for item in topics["names"] as? [[String: Any]] ?? [] {
+                let got = PhoneTopic.name(project: item["project"] as? String ?? "", name: item["name"] as? String ?? "")
+                suite.expect(got == item["expect"] as? String, "topic name \(item) -> \(got)")
+            }
+            for item in topics["colors"] as? [[String: Any]] ?? [] {
+                suite.expect(PhoneTopic.color(item["session"] as? String ?? "") == item["expect"] as? Int, "topic color \(item)")
+            }
+            suite.expect((topics["names"] as? [Any])?.isEmpty == false, "topic cases present")
+            let images = cases["images"] as? [[String: Any]] ?? []
+            suite.expect(!images.isEmpty, "image cases present")
+            for item in images {
+                let got = PhoneImages.paths(in: item["text"] as? String ?? "", cwd: item["cwd"] as? String ?? "",
+                                            home: item["home"] as? String ?? "")
+                suite.expect(got == item["expect"] as? [String], "image paths \(item) -> \(got)")
+            }
+        }
+
         suite.run("phone approvals: messages and buttons") {
             for item in cases["messages"] as? [[String: Any]] ?? [] {
                 let name = item["name"] as? String ?? "?"
