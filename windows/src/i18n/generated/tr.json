@@ -891,6 +891,9 @@
     "usedByNone": "Şu anda açık olan hiçbir şey bu izni kullanmıyor."
   },
   "keepAwakeAutomation": {
+    "agentWorkCaption": "Bir oturum çalışırken veya sizi beklerken bilgisayarı uyanık tutar. Tüm oturumlar bittikten bir dakika sonra uykuya izin verir. Ekran uyuyabilir. Pil gücüyle de çalışır.",
+    "agentWorkCaptionMac": "Bir oturum çalışırken veya sizi beklerken Mac’i uyanık tutar. Tüm oturumlar bittikten bir dakika sonra uykuya izin verir. Ekran uyuyabilir. Desteklenen kapalı ekran modu dışında kapağı kapatmak MacBook’u uykuya alır. Pil gücüyle de çalışır.",
+    "agentWorkToggle": "Bir aracı çalışırken",
     "automationActive": "Otomatik bir koşul sağlandığı için etkin",
     "automationCaption": "Seçilen koşullardan biri etkinken başlar.",
     "automationCaptionAll": "Yalnızca seçili tüm koşullar etkinken başlar.",

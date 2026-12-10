@@ -119,10 +119,18 @@ impl Held {
 }
 
 /// A session's request, to give back with `release`.
-pub fn acquire() -> Result<isize, String> {
+pub fn acquire(keep_display_on: bool) -> Result<isize, String> {
     let system = Builder::system().and_then(|b| b.build()).ok();
-    let session = Builder::session().and_then(|b| b.build()).ok();
-    let held = acquire_with(system.as_ref(), session.as_ref())?;
+    let session = keep_display_on
+        .then(|| Builder::session().and_then(|b| b.build()).ok())
+        .flatten();
+    let held = acquire_with(system.as_ref(), session.as_ref()).map_err(|error| {
+        if keep_display_on {
+            error
+        } else {
+            "systemd-logind did not take the system sleep inhibitor".into()
+        }
+    })?;
     let id = NEXT.fetch_add(1, Ordering::SeqCst);
     HELD.lock()
         .unwrap()
@@ -331,7 +339,7 @@ mod tests {
             "an Openbar inhibitor is already held:\n{}",
             list()
         );
-        let id = acquire().expect("neither logind nor a power manager took it");
+        let id = acquire(true).expect("neither logind nor a power manager took it");
         let held = list();
         println!("{held}");
         let cookies = HELD.lock().unwrap().as_ref().unwrap()[&id].cookies.clone();

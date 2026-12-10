@@ -8,6 +8,7 @@ struct NotchClaudeSessionsSettingsControls: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var service = ClaudeSessionService.shared
     @AppStorage(DefaultsKey.notchSessionsLiveActivity) private var liveActivity = true
+    @AppStorage(DefaultsKey.keepAwakeWhileAgentsWork) private var agentWork = false
     @AppStorage(DefaultsKey.notchSessionsAutoExpand) private var autoExpand = true
     @AppStorage(DefaultsKey.notchSessionsContentPreview) private var previews = false
     @AppStorage(DefaultsKey.notchSessionsBuddies) private var buddies = true
@@ -49,6 +50,9 @@ struct NotchClaudeSessionsSettingsControls: View {
             }
             SessionSoundsSettings()
             reminders
+            let awake = FeatureStrings.keepAwakeAutomation(l10n.language)
+            switchRow("bolt.fill", awake.agentWorkToggle, caption: awake.agentWorkCaptionMac, isOn: $agentWork)
+                .onChange(of: agentWork) { _, _ in KeepAwakeManager.shared.automationPreferencesDidChange() }
             SessionQuietSettings()
             SessionAutoModeSettings()
             SessionBatchApprovalsSettings()

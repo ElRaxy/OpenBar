@@ -891,6 +891,9 @@
     "usedByNone": "Nothing that is on uses this permission right now."
   },
   "keepAwakeAutomation": {
+    "agentWorkCaption": "Keeps the computer awake while a session is working or waiting for you, and lets it sleep a minute after all sessions finish. The display can still sleep. This also applies on battery power.",
+    "agentWorkCaptionMac": "Keeps the Mac awake while any session is working or waiting for you, and lets it sleep a minute after they finish. The display can still sleep. Closing the lid still puts a MacBook to sleep, except in supported closed-display mode. This also applies on battery power.",
+    "agentWorkToggle": "While an agent works",
     "automationActive": "Active because an automatic condition is met",
     "automationCaption": "Starts when any selected condition is active.",
     "automationCaptionAll": "Starts only when every selected condition is active.",

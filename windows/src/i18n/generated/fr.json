@@ -891,6 +891,9 @@
     "usedByNone": "Rien d’activé n’utilise cette autorisation pour l’instant."
   },
   "keepAwakeAutomation": {
+    "agentWorkCaption": "Garde l’ordinateur éveillé tant qu’une session travaille ou attend votre réponse. La mise en veille redevient possible une minute après la fin de toutes les sessions. L’écran peut s’éteindre. Fonctionne aussi sur batterie.",
+    "agentWorkCaptionMac": "Garde le Mac éveillé tant qu’une session travaille ou attend votre réponse. La mise en veille redevient possible une minute après la fin de toutes les sessions. L’écran peut s’éteindre. Fermer le capot met le MacBook en veille, sauf en mode écran fermé compatible. Fonctionne aussi sur batterie.",
+    "agentWorkToggle": "Pendant qu’un agent travaille",
     "automationActive": "Actif car une condition automatique est remplie",
     "automationCaption": "Démarre lorsqu’une condition sélectionnée est remplie.",
     "automationCaptionAll": "Démarre uniquement lorsque toutes les conditions sélectionnées sont actives.",

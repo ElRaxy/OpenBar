@@ -1031,6 +1031,13 @@ export function SessionsOptions() {
       ) : null}
       <SessionSounds prefs={prefs} set={set} />
       <SessionReminders prefs={prefs} set={set} />
+      <SubRow title={t("keepAwakeAutomation.agentWorkToggle")} caption={t("keepAwakeAutomation.agentWorkCaption")}>
+        <Toggle
+          label={t("keepAwakeAutomation.agentWorkToggle")}
+          checked={prefs.keepAwakeWhileAgentsWork}
+          onChange={(on) => set("keepAwakeWhileAgentsWork", on)}
+        />
+      </SubRow>
       <SessionQuiet prefs={prefs} set={set} />
       <SessionAutoMode prefs={prefs} set={set} />
       <BatchApprovals />
