@@ -2,7 +2,8 @@
 
 Step away and a session that needs you just waits until you come back. This
 feature sends it to your phone instead. Telegram gets everything: each request
-with the island's buttons, a live card per session, and the chance to write
+with the island's buttons, a thread per session that reads like a chat with
+the agent (without threads, a live card per session), and the chance to write
 to a session or start a new one. Discord only tells you, and edits its post
 once a request ends.
 
@@ -32,7 +33,8 @@ Telegram starts with all five. Discord starts with the first two.
 
 **Don't send code** is per channel. With it on, a message holds only the
 agent, the project, the session's name and the kind of request ("wants to run
-a command"). Allow and Deny still work.
+a command", or in a thread "Can I run this?" and that it's hidden). Allow and
+Deny still work.
 
 ## Telegram
 
@@ -57,8 +59,9 @@ program read a bot's messages at a time.
 
 ### What arrives
 
-- A request rings, with the agent, the project, the session's name and
-  what it wants: the command (up to about 3,500 characters, then "N more
+- A request rings. Without threads it starts with the agent, the project and
+  the session's name; in a session's thread it asks in one line ("Can I run
+  this?"). Then comes what it wants: the command (up to about 3,500 characters, then "N more
   characters. The full request is on the computer."), the files a change
   touches with up to 40 diff lines, a question with its options, or the plan.
   The buttons are the island's: Deny, Always where the island offers it
@@ -84,8 +87,9 @@ answer the new one.
 
 ### Writing to sessions
 
-- Reply to any message of a session, or tap **Write to this session**; the
-  next messages go there until you pick another.
+- Write in a session's thread, reply to any message of a session, or tap
+  **Write to this session**; without threads the next messages go there
+  until you pick another.
 - A plain message with only one session that can take it goes there. With
   several, the bot asks which and keeps your text until you tap one.
 - `/sessions` lists what runs, with Write and Stop.
@@ -93,7 +97,9 @@ answer the new one.
   the agent, then send the prompt. On the Mac it starts the way the island's
   New session would in that folder, with its last account, model, effort and
   background choice; on Windows and Linux with the agent's defaults.
-- `/stop`, written in a session's thread, stops that session's turn.
+- `/stop`, written in a session's thread, stops that session's turn, as Escape
+  would: Claude Code in a terminal the island can stop. Other agents answer
+  that Openbar can't stop them from here.
 - `/help` says all this in the chat.
 
 A typed message goes into the session like one typed in the island. A reply
@@ -126,7 +132,9 @@ A command answers in the thread you send it in, and the test message goes to
 the main chat. Settings says whether threads are on; turning Threaded Mode on
 while Openbar runs takes effect within a minute. With **Show previews** off
 or **Don't send code** on, the agent's words don't come, and the end of a
-turn just says "Done.".
+turn just says "Done.". The switch that keeps a card per session up to date
+also governs the words during a turn and "typing…": turned off, only the
+reply a turn ends on comes.
 
 Without threads everything goes to the one chat, and each session's figure
 comes once, before its first message. If you delete or close a session's

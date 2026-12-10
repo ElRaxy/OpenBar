@@ -13,7 +13,7 @@ enum PhoneApprovalStrings {
     static func guide(_ anchor: String) -> URL { URL(string: guide + "#" + anchor)! }
     static let whenTitle = "When to send"
     static let telegramTitle = "Telegram"
-    static let telegramHint = "Your own bot sends you each request with the island’s buttons and keeps a card per session. Reply to write to a session, or use /new to start one."
+    static let telegramHint = "Your own bot sends you each request with the island’s buttons. With threads, each session writes to you in its own thread; write there, or reply to its messages, to answer. /new starts a session."
     static let channelsTitle = "Other channels"
     static let addChannel = "Add a channel"
     static let save = "Save"
@@ -64,9 +64,9 @@ enum PhoneApprovalStrings {
         case .limit: return "Hits a plan limit"
         }
     }
-    static let feed = "Keep a card per session up to date with what it’s doing"
+    static let feed = "Keep me posted on what each session is doing (its words in its thread, or a card without threads)"
     static let threadsOn = "Each session gets its own thread in the chat with the bot."
-    static let threadsOff = "Turn on Threaded Mode for the bot in BotFather (Bot Settings) to give each session its own thread."
+    static let threadsOff = "Turn on Threaded Mode in BotFather’s app (your bot, then Bot Settings) to give each session its own thread."
     static let screenshots = "Screenshots on request (/screen)"
     static let screenshotsHint = "The bot sends a screenshot of this Mac’s screen when you ask for one with /screen."
     static let keychainLabel = "Openbar Telegram bot"

@@ -303,7 +303,7 @@ pub fn test() -> Notice {
     }
 }
 
-/// How a request ended, in the words Telegram's messages end with.
+/// How a request ended, in Discord's own words (Telegram ends with a short mark).
 pub fn outcome(outcome: &Outcome) -> &'static str {
     match outcome {
         Outcome::Allowed => "Allowed from your phone",
