@@ -672,6 +672,72 @@ const THREADS_UNKNOWN_AGAIN: f64 = 5.0;
 /// How often the island is asked again for a figure it didn't draw in time.
 const FIGURE_AGAIN: f64 = 60.0;
 
+/// How long Telegram may hold a read, and how much longer one may take
+/// before it counts as stuck.
+const POLL: Duration = Duration::from_secs(65);
+const POLL_GRACE: Duration = Duration::from_secs(30);
+/// How often a read under way is looked at.
+const WATCH_EVERY: Duration = Duration::from_secs(5);
+/// The clock on the wall ran this much further than the one that stops
+/// while the computer sleeps: it slept.
+const SLEPT: Duration = Duration::from_secs(30);
+
+/// How a watched call ended.
+#[derive(Debug, PartialEq)]
+enum Watched<T> {
+    Done(T),
+    /// The computer slept while it was under way: it's let go.
+    Slept,
+    /// Nothing came long past its time: it's let go.
+    Stuck,
+}
+
+/// Time since a moment, by the clock that stops while the computer sleeps
+/// (on Linux) and by the clock on the wall.
+fn clock() -> impl Fn() -> (Duration, Duration) {
+    let (mono, wall) = (std::time::Instant::now(), std::time::SystemTime::now());
+    move || {
+        (
+            mono.elapsed(),
+            std::time::SystemTime::now()
+                .duration_since(wall)
+                .unwrap_or_default(),
+        )
+    }
+}
+
+/// A call made on a thread of its own and looked at now and then, so one
+/// that never comes back (made before the computer slept, or stuck on the
+/// network) doesn't stop the reading: after a sleep it's let go at once,
+/// and past its time and a grace it's let go too.
+fn watched<T: Send + 'static>(
+    timeout: Duration,
+    grace: Duration,
+    every: Duration,
+    elapsed: &dyn Fn() -> (Duration, Duration),
+    call: impl FnOnce() -> T + Send + 'static,
+) -> Watched<T> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        let _ = tx.send(call());
+    });
+    loop {
+        match rx.recv_timeout(every) {
+            Ok(answer) => return Watched::Done(answer),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Watched::Stuck,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                let (mono, wall) = elapsed();
+                if wall > mono + SLEPT {
+                    return Watched::Slept;
+                }
+                if mono > timeout + grace {
+                    return Watched::Stuck;
+                }
+            }
+        }
+    }
+}
+
 /// A call tried once more after the wait Telegram asks for.
 fn patient<T>(attempt: impl Fn() -> Result<T, Failure>) -> Result<T, Failure> {
     match attempt() {
@@ -1433,11 +1499,25 @@ impl Bridge {
                 }
                 continue;
             }
-            match transport.call(
-                "getUpdates",
-                &json!({"offset": offset, "timeout": 50, "allowed_updates": ["message", "callback_query"]}),
-                Duration::from_secs(65),
-            ) {
+            let body = json!({"offset": offset, "timeout": 50,
+                              "allowed_updates": ["message", "callback_query"]});
+            let polled = watched(POLL, POLL_GRACE, WATCH_EVERY, &clock(), move || {
+                transport.call("getUpdates", &body, POLL)
+            });
+            let answer = match polled {
+                Watched::Done(answer) => answer,
+                // The computer slept meanwhile: a call made before isn't coming back.
+                Watched::Slept => {
+                    eprintln!("openbar: the computer slept; reading Telegram again");
+                    continue;
+                }
+                // No answer long past its time: stuck, so asked again.
+                Watched::Stuck => {
+                    eprintln!("openbar: reading Telegram stalled; reading it again");
+                    Err(Failure::Network)
+                }
+            };
+            match answer {
                 Ok(updates) => {
                     backoff = 2;
                     {
@@ -7229,6 +7309,46 @@ mod tests {
         assert_eq!(said.len(), 2);
         assert_eq!(said[1].1, Some(99));
         assert_eq!(host.stopped.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_read_left_hanging_by_sleep_or_the_network_is_let_go() {
+        let quick = Duration::from_millis(5);
+        let now = || (Duration::ZERO, Duration::ZERO);
+        assert_eq!(
+            watched(POLL, POLL_GRACE, quick, &now, || 7),
+            Watched::Done(7)
+        );
+        let hang = || {
+            thread::sleep(Duration::from_secs(3));
+            7
+        };
+        // The clock on the wall ran on while the other stood: the computer slept.
+        let started = std::time::Instant::now();
+        let slept = || (Duration::from_secs(2), Duration::from_secs(40));
+        assert_eq!(
+            watched(POLL, POLL_GRACE, quick, &slept, hang),
+            Watched::Slept
+        );
+        // Past its time and the grace: stuck.
+        let late = || (Duration::from_secs(96), Duration::from_secs(96));
+        assert_eq!(
+            watched(POLL, POLL_GRACE, quick, &late, hang),
+            Watched::Stuck
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "neither waits for it"
+        );
+        // A clock set back is no sleep; within its time it's waited for.
+        let set_back = || (Duration::from_secs(10), Duration::ZERO);
+        assert_eq!(
+            watched(POLL, POLL_GRACE, quick, &set_back, || {
+                thread::sleep(Duration::from_millis(30));
+                7
+            }),
+            Watched::Done(7)
+        );
     }
 
     #[test]
