@@ -26,10 +26,19 @@ fn agent() -> String {
     format!("Openbar/{}", env!("CARGO_PKG_VERSION"))
 }
 
-/// Sends `body` as JSON with `method` (POST, PATCH): what came back, or
-/// none when nothing did within `timeout`.
-pub fn send(method: &str, url: &str, body: &[u8], timeout: Duration) -> Option<Reply> {
-    imp::send(method, url, body, timeout)
+/// What the Bot API and Discord are sent.
+pub const JSON: &str = "application/json";
+
+/// Sends `body` as `kind` with `method` (POST, PATCH), or nothing with no
+/// kind (a GET): what came back, or none when nothing did within `timeout`.
+pub fn send(
+    method: &str,
+    url: &str,
+    kind: Option<&str>,
+    body: &[u8],
+    timeout: Duration,
+) -> Option<Reply> {
+    imp::send(method, url, kind, body, timeout)
 }
 
 /// The channels' network.
@@ -37,7 +46,7 @@ pub struct Live;
 
 impl Web for Live {
     fn send(&self, method: &str, url: &str, body: &Value) -> Option<(u16, Value)> {
-        let reply = send(method, url, body.to_string().as_bytes(), STEP)?;
+        let reply = send(method, url, Some(JSON), body.to_string().as_bytes(), STEP)?;
         Some((
             reply.status,
             serde_json::from_slice(&reply.body).unwrap_or(Value::Null),
@@ -67,14 +76,21 @@ mod imp {
             .as_ref()
     }
 
-    pub fn send(method: &str, url: &str, body: &[u8], timeout: Duration) -> Option<Reply> {
+    pub fn send(
+        method: &str,
+        url: &str,
+        kind: Option<&str>,
+        body: &[u8],
+        timeout: Duration,
+    ) -> Option<Reply> {
         let method = reqwest::Method::from_bytes(method.as_bytes()).ok()?;
-        let request = client()?
+        let mut request = client()?
             .request(method, url)
             .timeout(timeout)
-            .header("Content-Type", "application/json")
-            .header("Cache-Control", "no-store")
-            .body(body.to_vec());
+            .header("Cache-Control", "no-store");
+        if let Some(kind) = kind {
+            request = request.header("Content-Type", kind).body(body.to_vec());
+        }
         let response = request.send().ok()?;
         let status = response.status().as_u16();
         let body = response.bytes().ok()?.to_vec();
@@ -93,7 +109,13 @@ mod imp {
     use super::*;
     use crate::linux::net::Deadline;
 
-    pub fn send(method: &str, url: &str, body: &[u8], timeout: Duration) -> Option<Reply> {
+    pub fn send(
+        method: &str,
+        url: &str,
+        kind: Option<&str>,
+        body: &[u8],
+        timeout: Duration,
+    ) -> Option<Reply> {
         let seconds = timeout.as_secs().clamp(1, 600) as u32;
         let session = soup::Session::builder()
             .timeout(seconds)
@@ -105,8 +127,11 @@ mod imp {
         if let Some(headers) = message.request_headers() {
             headers.append("Cache-Control", "no-store");
         }
-        let bytes = glib::Bytes::from(body);
-        message.set_request_body_from_bytes(Some("application/json"), Some(&bytes));
+        // A GET goes without a body: libsoup would send one, and a server may refuse it.
+        if let Some(kind) = kind {
+            let bytes = glib::Bytes::from(body);
+            message.set_request_body_from_bytes(Some(kind), Some(&bytes));
+        }
         // The step limit is per read; this one is for the whole call.
         let cancel = gio::Cancellable::new();
         let _whole = Deadline::new(&cancel, Instant::now() + timeout);
@@ -126,7 +151,7 @@ mod imp {
 mod imp {
     use super::*;
 
-    pub fn send(_: &str, _: &str, _: &[u8], _: Duration) -> Option<Reply> {
+    pub fn send(_: &str, _: &str, _: Option<&str>, _: &[u8], _: Duration) -> Option<Reply> {
         let _ = agent();
         None
     }
@@ -202,7 +227,7 @@ mod tests {
             Duration::ZERO,
         );
         let url = format!("http://127.0.0.1:{port}/");
-        let reply = send("POST", &url, b"{}", STEP).unwrap();
+        let reply = send("POST", &url, Some(JSON), b"{}", STEP).unwrap();
         assert_eq!(reply.status, 307);
         seen.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(seen.recv_timeout(Duration::from_millis(300)).is_err());
@@ -211,7 +236,16 @@ mod tests {
             .local_addr()
             .unwrap()
             .port();
-        assert!(send("POST", &format!("http://127.0.0.1:{closed}/"), b"{}", STEP).is_none());
+        assert!(
+            send(
+                "POST",
+                &format!("http://127.0.0.1:{closed}/"),
+                Some(JSON),
+                b"{}",
+                STEP
+            )
+            .is_none()
+        );
     }
 
     #[test]
@@ -221,7 +255,14 @@ mod tests {
             "HTTP/1.1 409 Conflict\r\nContent-Length: 14\r\nConnection: close\r\n\r\n{\"ok\":false}  ",
             Duration::ZERO,
         );
-        let reply = send("POST", &format!("http://127.0.0.1:{port}/"), b"{}", STEP).unwrap();
+        let reply = send(
+            "POST",
+            &format!("http://127.0.0.1:{port}/"),
+            Some(JSON),
+            b"{}",
+            STEP,
+        )
+        .unwrap();
         assert_eq!(reply.status, 409);
         assert_eq!(&reply.body[..12], br#"{"ok":false}"#);
         // The long poll's limit holds for a server that never answers.
@@ -230,11 +271,51 @@ mod tests {
         let reply = send(
             "POST",
             &format!("http://127.0.0.1:{port}/"),
+            Some(JSON),
             b"{}",
             Duration::from_secs(2),
         );
         assert!(reply.is_none());
         assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn a_get_goes_without_a_body_and_a_form_with_its_own_type() {
+        let (port, seen) = serve(
+            "HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nPNG",
+            Duration::ZERO,
+        );
+        let url = format!("http://127.0.0.1:{port}/file/bot1:x/photos/a.jpg");
+        let reply = send("GET", &url, None, b"ignored", STEP).unwrap();
+        assert_eq!(reply.body, b"PNG");
+        let (head, body) = seen.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(
+            head.starts_with("GET /file/bot1:x/photos/a.jpg HTTP/1.1"),
+            "{head}"
+        );
+        let lower = head.to_ascii_lowercase();
+        assert!(!lower.contains("content-type"), "{head}");
+        assert!(body.is_empty());
+        let (port, seen) = serve(
+            "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+            Duration::ZERO,
+        );
+        let kind = "multipart/form-data; boundary=b0";
+        send(
+            "POST",
+            &format!("http://127.0.0.1:{port}/"),
+            Some(kind),
+            b"--b0--\r\n",
+            STEP,
+        )
+        .unwrap();
+        let (head, body) = seen.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(
+            head.to_ascii_lowercase()
+                .contains("content-type: multipart/form-data; boundary=b0"),
+            "{head}"
+        );
+        assert_eq!(body, b"--b0--\r\n");
     }
 
     /// Away for good, at no particular time of day.

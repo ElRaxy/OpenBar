@@ -128,9 +128,49 @@ enum PhoneApprovalTests {
             for item in cases["escape"] as? [[String: Any]] ?? [] {
                 suite.expect(PhoneHTML.escape(item["text"] as? String ?? "") == item["expect"] as? String, "escape \(item)")
             }
+            for item in cases["markdown"] as? [[String: Any]] ?? [] {
+                let got = PhoneHTML.markdown(item["text"] as? String ?? "")
+                suite.expect(got == item["expect"] as? String, "markdown \(item) -> \(got)")
+            }
             for item in cases["clip"] as? [[String: Any]] ?? [] {
                 let got = PhoneHTML.clip(item["text"] as? String ?? "", utf16: item["limit"] as? Int ?? 0)
                 suite.expect(got.text == item["shown"] as? String && got.left == item["left"] as? Int, "clip \(item)")
+            }
+        }
+
+        suite.run("phone approvals: threads and pictures") {
+            let defaults = UserDefaults(suiteName: "com.openbar.tests.phone-topics")!
+            defaults.removePersistentDomain(forName: "com.openbar.tests.phone-topics")
+            defer { defaults.removePersistentDomain(forName: "com.openbar.tests.phone-topics") }
+            suite.expect(PhoneSettings.load(defaults).screenshots, "screenshots on request start on")
+            var records: [String: PhoneTopicRecord] = [:]
+            for index in 0..<(PhoneTopicRecord.most + 5) {
+                records["s\(index)"] = PhoneTopicRecord(thread: Int64(index), name: "s\(index)",
+                                                       used: Date(timeIntervalSince1970: Double(index)))
+            }
+            PhoneTopicRecord.save(records, defaults)
+            let kept = PhoneTopicRecord.load(defaults)
+            suite.expect(kept.count == PhoneTopicRecord.most && kept["s0"] == nil && kept["s\(PhoneTopicRecord.most + 4)"] != nil,
+                         "the oldest threads go past the limit")
+            PhoneLink(chat: 1, user: 1, name: "me").save(defaults)
+            PhoneLink.clear(defaults)
+            suite.expect(PhoneTopicRecord.load(defaults).isEmpty, "Unlink forgets the threads")
+
+            let topics = cases["topics"] as? [String: Any] ?? [:]
+            for item in topics["names"] as? [[String: Any]] ?? [] {
+                let got = PhoneTopic.name(project: item["project"] as? String ?? "", name: item["name"] as? String ?? "")
+                suite.expect(got == item["expect"] as? String, "topic name \(item) -> \(got)")
+            }
+            for item in topics["colors"] as? [[String: Any]] ?? [] {
+                suite.expect(PhoneTopic.color(item["session"] as? String ?? "") == item["expect"] as? Int, "topic color \(item)")
+            }
+            suite.expect((topics["names"] as? [Any])?.isEmpty == false, "topic cases present")
+            let images = cases["images"] as? [[String: Any]] ?? []
+            suite.expect(!images.isEmpty, "image cases present")
+            for item in images {
+                let got = PhoneImages.paths(in: item["text"] as? String ?? "", cwd: item["cwd"] as? String ?? "",
+                                            home: item["home"] as? String ?? "")
+                suite.expect(got == item["expect"] as? [String], "image paths \(item) -> \(got)")
             }
         }
 
@@ -166,8 +206,7 @@ enum PhoneApprovalTests {
         suite.run("phone approvals: outcomes and ends") {
             for item in cases["outcomes"] as? [[String: Any]] ?? [] {
                 guard let outcome = outcome(item) else { suite.expect(false, "outcome \(item)"); continue }
-                let date = utc.startOfDay(for: start).addingTimeInterval(TimeInterval((item["minute"] as? Int ?? 0) * 60))
-                let got = PhoneMessages.outcome(outcome, at: date, calendar: utc)
+                let got = PhoneMessages.outcome(outcome)
                 suite.expect(got == item["expect"] as? String, "outcome \(item["outcome"] ?? ""): \(got)")
             }
             for item in cases["ended"] as? [[String: Any]] ?? [] {
@@ -177,6 +216,48 @@ enum PhoneApprovalTests {
                 let got = PhoneMessages.ended(kind, of: session, name: json["name"] as? String ?? "",
                                               hideCode: item["hideCode"] as? Bool ?? false)
                 suite.expect(got.text == item["expect"] as? String && got.buttons.isEmpty, "ended \(kind): \(got.text)")
+            }
+        }
+
+        suite.run("phone approvals: a session's thread as a chat") {
+            let chat = cases["chat"] as? [String: Any] ?? [:]
+            let asks = chat["asks"] as? [[String: Any]] ?? []
+            suite.expect(asks.count >= 10, "chat ask cases present")
+            for item in asks {
+                let name = item["name"] as? String ?? "?"
+                let ask = ask(item["ask"] as? [String: Any] ?? [:])
+                let session = session(item["session"] as? [String: Any] ?? [:], asks: [ask])
+                var picked: [Int: Set<Int>] = [:]
+                for (key, value) in item["picked"] as? [String: [Int]] ?? [:] { picked[Int(key) ?? 0] = Set(value) }
+                let message = PhoneMessages.chatAsk(ask, of: session, hideCode: item["hideCode"] as? Bool ?? false, picked: picked)
+                if let text = item["text"] as? String { suite.expect(message.text == text, "chat \(name): text\n\(message.text)") }
+                for part in item["contains"] as? [String] ?? [] { suite.expect(message.text.contains(part), "chat \(name): holds \(part)") }
+                if let most = item["maxLength"] as? Int {
+                    suite.expect(message.text.utf16.count <= most, "chat \(name): \(message.text.utf16.count) ≤ \(most)")
+                }
+                if let buttons = item["buttons"] as? [[String]] {
+                    suite.expect(message.buttons.map { $0.map(\.title) } == buttons, "chat \(name): buttons")
+                }
+            }
+            let ends = chat["ended"] as? [[String: Any]] ?? []
+            suite.expect(!ends.isEmpty, "chat end cases present")
+            for item in ends {
+                let kind = SessionSoundKind(rawValue: item["kind"] as? String ?? "") ?? .finished
+                let last = (item["lastText"] as? String).map {
+                    String(repeating: $0, count: item["repeat"] as? Int ?? 1) + (item["suffix"] as? String ?? "")
+                }
+                let got = PhoneMessages.chatEnded(kind, last: last, hideCode: item["hideCode"] as? Bool ?? false).text
+                if let expect = item["expect"] as? String { suite.expect(got == expect, "chat end \(kind): \(got)") }
+                if let head = item["startsWith"] as? String { suite.expect(got.hasPrefix(head), "chat end starts \(head)") }
+                if let tail = item["endsWith"] as? String { suite.expect(got.hasSuffix(tail), "chat end ends \(tail)") }
+                if let most = item["maxLength"] as? Int { suite.expect(got.utf16.count <= most, "chat end \(got.utf16.count) ≤ \(most)") }
+            }
+            let captions = chat["captions"] as? [[String: Any]] ?? []
+            suite.expect(!captions.isEmpty, "caption cases present")
+            for item in captions {
+                let json = item["session"] as? [String: Any] ?? [:]
+                let got = PhoneMessages.figureCaption(session(json), name: json["name"] as? String ?? "", thread: item["threads"] as? Bool ?? false)
+                suite.expect(got == item["expect"] as? String, "caption \(got)")
             }
         }
 

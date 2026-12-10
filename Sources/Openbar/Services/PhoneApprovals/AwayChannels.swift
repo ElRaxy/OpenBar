@@ -170,7 +170,7 @@ enum AwayNotices {
                    detail: nil)
     }
 
-    /// How a request ended, in the words Telegram's messages end with.
+    /// How a request ended, in Discord's own words (Telegram ends with a short mark).
     static func outcome(_ outcome: PhoneOutcome) -> String {
         switch outcome {
         case .allowed: return "Allowed from your phone"

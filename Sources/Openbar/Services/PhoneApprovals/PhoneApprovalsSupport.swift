@@ -61,6 +61,8 @@ struct PhoneSettings: Equatable {
     var events = AwayEvent.all
     /// A card per session, kept up to date with what it does.
     var feed = true
+    /// /screen sends a screenshot of this Mac's screen.
+    var screenshots = true
 
     static let awayChoices = [1, 2, 5, 10, 15, 30]
 
@@ -72,7 +74,34 @@ struct PhoneSettings: Equatable {
         settings.hideCode = defaults.object(forKey: DefaultsKey.notchSessionsPhoneHideCode) as? Bool ?? false
         settings.events = AwayEvent.parse(defaults.string(forKey: DefaultsKey.notchSessionsPhoneEvents)) ?? AwayEvent.all
         settings.feed = defaults.object(forKey: DefaultsKey.notchSessionsPhoneFeed) as? Bool ?? true
+        settings.screenshots = defaults.object(forKey: DefaultsKey.notchSessionsPhoneScreenshots) as? Bool ?? true
         return settings
+    }
+}
+
+/// A session's place in the chat with the bot: its own thread (when the bot
+/// has threads on), and whether its figure was shown yet.
+struct PhoneTopicRecord: Codable, Equatable {
+    var thread: Int64?
+    var name: String
+    var intro = false
+    /// When it was last used, so the oldest go first past the limit.
+    var used = Date()
+
+    static let most = 200
+
+    static func load(_ defaults: UserDefaults = .standard) -> [String: PhoneTopicRecord] {
+        guard let text = defaults.string(forKey: DefaultsKey.notchSessionsPhoneTopics) else { return [:] }
+        return (try? JSONDecoder().decode([String: PhoneTopicRecord].self, from: Data(text.utf8))) ?? [:]
+    }
+
+    static func save(_ records: [String: PhoneTopicRecord], _ defaults: UserDefaults = .standard) {
+        var records = records
+        if records.count > most {
+            for (id, _) in records.sorted(by: { $0.value.used < $1.value.used }).prefix(records.count - most) { records[id] = nil }
+        }
+        guard let data = try? JSONEncoder().encode(records) else { return }
+        defaults.set(String(decoding: data, as: UTF8.self), forKey: DefaultsKey.notchSessionsPhoneTopics)
     }
 }
 
@@ -97,6 +126,7 @@ struct PhoneLink: Codable, Equatable {
     static func clear(_ defaults: UserDefaults = .standard) {
         defaults.removeObject(forKey: DefaultsKey.notchSessionsPhoneLink)
         defaults.removeObject(forKey: DefaultsKey.notchSessionsPhoneBot)
+        defaults.removeObject(forKey: DefaultsKey.notchSessionsPhoneTopics)
     }
 }
 
@@ -270,6 +300,140 @@ enum PhoneHTML {
             .replacingOccurrences(of: ">", with: "&gt;")
     }
 
+    /// An agent's Markdown in Telegram's HTML: **bold**, *italic*, `code`,
+    /// ~~struck~~, [links](https://…), headings in bold, list items as •,
+    /// quoted lines as plain lines and fenced code as monospace lines. A mark
+    /// without its pair stays as typed, so every tag closes (Telegram refuses
+    /// one that doesn't). Kept in step with messages::markdown on Windows and
+    /// Linux (phone_cases.json "markdown"); it counts Unicode scalars as Rust
+    /// counts chars.
+    static func markdown(_ text: String) -> String {
+        var lines: [String] = []
+        var fenced = false
+        for line in text.components(separatedBy: "\n") {
+            if trimmedStart(line).hasPrefix("```") {
+                fenced.toggle()
+                continue
+            }
+            if fenced {
+                lines.append(line.unicodeScalars.allSatisfy(\.properties.isWhitespace) ? "" : "<code>\(escape(line))</code>")
+                continue
+            }
+            lines.append(markdownLine(line))
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private static func string(_ scalars: some Sequence<Unicode.Scalar>) -> String {
+        var view = String.UnicodeScalarView()
+        view.append(contentsOf: scalars)
+        return String(view)
+    }
+
+    private static func trimmedStart(_ text: String) -> String {
+        string(text.unicodeScalars.drop { $0.properties.isWhitespace })
+    }
+
+    private static func markdownLine(_ line: String) -> String {
+        let rest = trimmedStart(line)
+        let indent = string(line.unicodeScalars.prefix(line.unicodeScalars.count - rest.unicodeScalars.count))
+        let scalars = Array(rest.unicodeScalars)
+        let hashes = scalars.prefix { $0 == "#" }.count
+        if (1...6).contains(hashes), hashes < scalars.count, scalars[hashes] == " " {
+            let title = string(scalars[hashes...]).trimmingCharacters(in: .whitespaces)
+            return title.isEmpty ? "" : "<b>\(inline(title))</b>"
+        }
+        for bullet in ["- ", "* ", "+ "] where rest.hasPrefix(bullet) {
+            return indent + "• " + inline(string(rest.unicodeScalars.dropFirst(2)))
+        }
+        if rest.hasPrefix(">") {
+            let quoted = string(rest.unicodeScalars.dropFirst())
+            return inline(quoted.hasPrefix(" ") ? string(quoted.unicodeScalars.dropFirst()) : quoted)
+        }
+        return inline(line)
+    }
+
+    private static func escapeScalar(_ scalar: Unicode.Scalar, into out: inout String) {
+        switch scalar {
+        case "&": out += "&amp;"
+        case "<": out += "&lt;"
+        case ">": out += "&gt;"
+        default: out.unicodeScalars.append(scalar)
+        }
+    }
+
+    /// Letters and numbers, as Rust's char::is_alphanumeric reads them.
+    private static func isWord(_ scalar: Unicode.Scalar?) -> Bool {
+        guard let scalar else { return false }
+        let p = scalar.properties
+        return p.isAlphabetic || [.decimalNumber, .letterNumber, .otherNumber].contains(p.generalCategory)
+    }
+
+    /// Text between two marks: not empty, and not starting or ending in a space.
+    private static func markable(_ inner: ArraySlice<Unicode.Scalar>) -> Bool {
+        guard let first = inner.first, let last = inner.last else { return false }
+        return !first.properties.isWhitespace && !last.properties.isWhitespace
+    }
+
+    private static func inline(_ text: String) -> String {
+        let c = Array(text.unicodeScalars)
+        var out = ""
+        var i = 0
+        func at(_ k: Int) -> Unicode.Scalar? { k >= 0 && k < c.count ? c[k] : nil }
+        while i < c.count {
+            let ch = c[i]
+            let next = at(i + 1)
+            if ch == "`", let end = (i + 1..<c.count).first(where: { c[$0] == "`" }), end > i + 1 {
+                out += "<code>"
+                c[(i + 1)..<end].forEach { escapeScalar($0, into: &out) }
+                out += "</code>"
+                i = end + 1
+                continue
+            }
+            var pair: (tag: String, mark: Unicode.Scalar)?
+            if ch == "*", next == "*" { pair = ("b", "*") }
+            if ch == "_", next == "_" { pair = ("b", "_") }
+            if ch == "~", next == "~" { pair = ("s", "~") }
+            if let (tag, mark) = pair {
+                var closing: Int?
+                var j = i + 2
+                while j + 1 < c.count {
+                    if c[j] == mark, c[j + 1] == mark { closing = j; break }
+                    j += 1
+                }
+                if let end = closing, markable(c[(i + 2)..<end]),
+                   mark != "_" || (!isWord(at(i - 1)) && !isWord(at(end + 2))) {
+                    out += "<\(tag)>\(inline(string(c[(i + 2)..<end])))</\(tag)>"
+                    i = end + 2
+                    continue
+                }
+            }
+            if ch == "*" || ch == "_", next != ch,
+               let end = (i + 1..<c.count).first(where: { c[$0] == ch && at($0 + 1) != ch }),
+               markable(c[(i + 1)..<end]),
+               ch != "_" || (!isWord(at(i - 1)) && !isWord(at(end + 1))) {
+                out += "<i>\(inline(string(c[(i + 1)..<end])))</i>"
+                i = end + 1
+                continue
+            }
+            if ch == "[", let close = (i + 1..<c.count).first(where: { c[$0] == "]" }), at(close + 1) == "(",
+               let end = (close + 2..<c.count).first(where: { c[$0] == ")" }) {
+                let label = string(c[(i + 1)..<close])
+                let url = string(c[(close + 2)..<end])
+                if !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                   url.hasPrefix("https://") || url.hasPrefix("http://"),
+                   !url.unicodeScalars.contains(where: { $0.properties.isWhitespace || $0 == "\"" }) {
+                    out += "<a href=\"\(escape(url))\">\(inline(label))</a>"
+                    i = end + 1
+                    continue
+                }
+            }
+            escapeScalar(ch, into: &out)
+            i += 1
+        }
+        return out
+    }
+
     /// The text cut to whole characters within a count of UTF-16 units, the
     /// length Telegram measures, with how many characters (Unicode scalars, as
     /// the island counts them) were left out.
@@ -286,6 +450,81 @@ enum PhoneHTML {
         let shown = String(text[..<end])
         return (shown, text.unicodeScalars.count - shown.unicodeScalars.count)
     }
+}
+
+/// A session's own thread (forum topic) in the chat with the bot: its name and
+/// icon color. Kept in step with messages::topic_name / topic_color
+/// (phone_cases.json "topics").
+enum PhoneTopic {
+    /// The colors Telegram allows for a topic's icon.
+    static let palette = [7322096, 16766590, 13338331, 9367192, 16749490, 16478047]
+
+    static func name(project: String, name: String) -> String {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let full = name.isEmpty || name == project ? project : "\(project) · \(name)"
+        return PhoneHTML.clip(full, utf16: 128).text
+    }
+
+    static func color(_ session: String) -> Int {
+        palette[session.utf8.reduce(0) { $0 + Int($1) } % palette.count]
+    }
+}
+
+/// The pictures an agent's words point at: file paths ending in an image
+/// extension, resolved against the session's folder. Kept in step with
+/// messages::image_paths (phone_cases.json "images").
+enum PhoneImages {
+    static let extensions = [".png", ".jpg", ".jpeg", ".gif", ".webp"]
+    static let most = 4
+    /// Telegram's limit for a photo.
+    static let maxBytes = 10_000_000
+
+    static func paths(in text: String, cwd: String, home: String) -> [String] {
+        var pieces: [String] = []
+        var rest = ""
+        var quoted: String?
+        for character in text {
+            if character == "`" {
+                if let inside = quoted {
+                    pieces.append(inside.trimmingCharacters(in: .whitespacesAndNewlines))
+                    quoted = nil
+                } else {
+                    quoted = ""
+                }
+                rest.append(" ")
+            } else if quoted != nil {
+                quoted?.append(character)
+            } else {
+                rest.append(character)
+            }
+        }
+        // An unpaired backtick: what followed it is ordinary text.
+        if let inside = quoted { rest += inside }
+        let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "`\"'()[]<>"))
+        pieces += rest.components(separatedBy: separators)
+        var found: [String] = []
+        for raw in pieces {
+            var piece = raw
+            while let last = piece.last, ".,;:!?".contains(last) { piece.removeLast() }
+            let lower = piece.lowercased()
+            guard !piece.isEmpty, !piece.contains("://"), extensions.contains(where: { lower.hasSuffix($0) }) else { continue }
+            let path: String
+            if piece.hasPrefix("/") {
+                path = piece
+            } else if piece.hasPrefix("~/") {
+                path = home + "/" + piece.dropFirst(2)
+            } else {
+                path = cwd + "/" + (piece.hasPrefix("./") ? String(piece.dropFirst(2)) : piece)
+            }
+            if !found.contains(path) { found.append(path) }
+            if found.count == most { break }
+        }
+        return found
+    }
+}
+
+private extension String {
+    func leftPadded(to width: Int) -> String { String(repeating: "0", count: max(0, width - count)) + self }
 }
 
 /// What the messages say.
@@ -345,7 +584,7 @@ enum PhoneMessages {
         if ask.asksQuestions { return questions(ask.questions, room: room) }
         if isPlan(ask) {
             let (text, left) = PhoneHTML.clip(ask.detail.trimmingCharacters(in: .whitespacesAndNewlines), utf16: min(room, proseLimit))
-            return PhoneHTML.escape(text) + (left > 0 ? "\n" + more(left, what: "plan") : "")
+            return PhoneHTML.markdown(text) + (left > 0 ? "\n" + more(left, what: "plan") : "")
         }
         if !ask.diffs.isEmpty { return diff(ask.diffs, room: room) }
         let detail = ask.detail.trimmingCharacters(in: .newlines)
@@ -461,27 +700,111 @@ enum PhoneMessages {
     }
 
     /// The line a request's message ends with once it is settled.
-    static func outcome(_ outcome: PhoneOutcome, at date: Date, calendar: Calendar = .current) -> String {
-        let minute = PhoneAway.minute(of: date, calendar: calendar)
-        let time = String(format: "%02d:%02d", minute / 60, minute % 60)
+    static func outcome(_ outcome: PhoneOutcome) -> String {
         let text: String
         switch outcome {
-        case .allowed: text = "<b>Allowed from your phone</b>"
-        case .always: text = "<b>Always allowed from your phone</b>"
-        case .denied: text = "<b>Denied from your phone</b>"
-        case .planApproved(let mode): text = "<b>Plan approved from your phone</b>" + (mode.map { " · " + PhoneHTML.escape($0) } ?? "")
-        case .keptPlanning: text = "<b>Kept planning, from your phone</b>"
+        case .allowed: text = "✓ Allowed"
+        case .always: text = "✓ Always allowed"
+        case .denied: text = "✕ Denied"
+        case .planApproved(let mode): text = "✓ Plan approved" + (mode.map { " · " + PhoneHTML.escape($0) } ?? "")
+        case .keptPlanning: text = "Kept planning"
         case .answered(let answers):
             let joined = answers.joined(separator: ", ")
-            text = "<b>Answered from your phone</b>" + (joined.isEmpty ? "" : ": " + PhoneHTML.escape(PhoneHTML.clip(joined, utf16: 200).text))
-        case .skipped: text = "<b>Skipped from your phone</b>"
-        case .answeredElsewhere: text = "<i>Answered on the computer.</i>"
-        case .gone: text = "<i>No longer waiting.</i>"
-        case .changed: text = "<i>The request changed. Look at it on the computer.</i>"
-        case .failed: text = "<i>That didn’t reach the session. Look at it on the computer.</i>"
+            text = joined.isEmpty ? "✓ Answered" : "✓ " + PhoneHTML.escape(PhoneHTML.clip(joined, utf16: 200).text)
+        case .skipped: text = "Skipped"
+        case .answeredElsewhere: text = "Answered on the computer"
+        case .gone: text = "No longer waiting"
+        case .changed: text = "Changed on the computer. Look at it there."
+        case .failed: text = "Didn’t reach the session. Look at it on the computer."
         }
-        return text + " · " + time
+        return "<i>\(text)</i>"
     }
+
+    // MARK: A session's own thread, read as a chat
+
+    /// The most of the agent's words one message carries.
+    static let wordsLimit = 3500
+
+    /// What the agent wrote, as a message of its own.
+    static func words(_ text: String) -> String {
+        let (cut, left) = PhoneHTML.clip(text.trimmingCharacters(in: .whitespacesAndNewlines), utf16: wordsLimit)
+        return PhoneHTML.markdown(cut) + (left > 0 ? "…" : "")
+    }
+
+    /// What a request asks, in the agent's voice: no header, no label.
+    static func chatKind(_ ask: ClaudePermission) -> String {
+        if ask.asksQuestions { return "" }
+        if isPlan(ask) { return "<b>Here’s my plan.</b>" }
+        if !ask.diffs.isEmpty {
+            return ask.diffs.count == 1 ? "<b>Can I make this change?</b>" : "<b>Can I change these \(ask.diffs.count) files?</b>"
+        }
+        switch ask.tool {
+        case "Bash", "Command", "PowerShell": return "<b>Can I run this?</b>"
+        default: return "<b>Can I use \(PhoneHTML.escape(ask.tool))?</b>"
+        }
+    }
+
+    /// A request in a session's own thread.
+    static func chatAsk(_ ask: ClaudePermission, of session: ClaudeSession, hideCode: Bool,
+                        picked: [Int: Set<Int>] = [:]) -> PhoneMessage {
+        var parts = [chatKind(ask)]
+        if hideCode {
+            parts.append(ask.asksQuestions ? "<i>Answer this one on the computer: Don’t send code is on.</i>"
+                         : "<i>Hidden because Don’t send code is on.</i>")
+        } else {
+            let used = parts.joined(separator: "\n").utf16.count + 2
+            let room = max(200, limit - used)
+            parts.append(ask.asksQuestions ? chatQuestions(ask.questions, room: room) : body(ask, room: room))
+        }
+        return PhoneMessage(text: parts.filter { !$0.isEmpty }.joined(separator: "\n\n"),
+                            buttons: buttons(ask, of: session, hideCode: hideCode, picked: picked))
+    }
+
+    /// Questions as the agent asks them: the buttons name the options, so
+    /// only an option's description gets a line.
+    static func chatQuestions(_ questions: [ClaudeQuestion], room: Int) -> String {
+        var lines: [String] = []
+        for (index, question) in questions.enumerated() {
+            let number = questions.count > 1 ? "\(index + 1). " : ""
+            lines.append("<b>\(number)\(PhoneHTML.escape(question.question))</b>")
+            for option in question.options {
+                guard let description = option.description, !description.isEmpty else { continue }
+                lines.append("\(PhoneHTML.escape(option.label)): \(PhoneHTML.escape(description))")
+            }
+            if question.multiSelect { lines.append("<i>Pick any, then Send.</i>") }
+        }
+        let text = lines.joined(separator: "\n")
+        guard text.utf16.count > room else { return text }
+        let plain = questions.map(\.question).joined(separator: "\n")
+        let (cut, left) = PhoneHTML.clip(plain, utf16: room - 80)
+        return PhoneHTML.escape(cut) + (left > 0 ? "\n" + more(left, what: "question") : "")
+    }
+
+    /// The end of a turn in a session's own thread: its last words, as the
+    /// agent's next message.
+    static func chatEnded(_ kind: SessionSoundKind, last: String?, hideCode: Bool) -> PhoneMessage {
+        let words = hideCode ? nil : last.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
+        switch kind {
+        case .error:
+            let rendered = words.map(Self.words).flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+            return PhoneMessage(text: "Stopped on an error." + (rendered.map { "\n\n" + $0 } ?? ""))
+        case .limit:
+            return PhoneMessage(text: "Stopped at its usage limit.")
+        default:
+            // Words that render to nothing (a lone code fence) end as "Done.".
+            let rendered = words.map(Self.words).flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+            return PhoneMessage(text: rendered ?? "Done.")
+        }
+    }
+
+    /// Under a session's figure: who it is, and without threads how to write to it.
+    static func figureCaption(_ session: ClaudeSession, name: String, thread: Bool) -> String {
+        let header = header(session, name: name)
+        return thread ? header : header + "\n\n<i>Reply to its messages to write to it.</i>"
+    }
+
+    static let answerAbove = "Answer the request above first."
+    static let stopWhere = "Write /stop in a session’s thread."
 
     /// A session finished its turn, stopped on an error or hit a usage limit.
     static func ended(_ kind: SessionSoundKind, of session: ClaudeSession, name: String, hideCode: Bool) -> PhoneMessage {
@@ -494,7 +817,7 @@ enum PhoneMessages {
         var parts = [header(session, name: name), what]
         if !hideCode, kind == .finished, let last = session.lastText?.trimmingCharacters(in: .whitespacesAndNewlines), !last.isEmpty {
             let (text, left) = PhoneHTML.clip(last, utf16: proseLimit)
-            parts.append("<blockquote>\(PhoneHTML.escape(text))\(left > 0 ? "…" : "")</blockquote>")
+            parts.append("<blockquote>\(PhoneHTML.markdown(text))\(left > 0 ? "…" : "")</blockquote>")
         }
         parts.append("<i>Reply to this message to send it your next prompt.</i>")
         return PhoneMessage(text: parts.joined(separator: "\n\n"))
@@ -506,11 +829,13 @@ enum PhoneMessages {
 
     /// What the bot does, for /help and right after linking.
     static let help = """
-        While you’re away from the computer, sessions that need you show up here, and each one keeps a card that says what it’s doing. Tap a button to answer.
+        While you’re away from the computer, your sessions write to you here, and ask when they need you. Tap a button to answer.
 
-        To write to a session, reply to one of its messages or tap <b>Write to this session</b>.
+        To write to a session, write in its thread, or reply to one of its messages. A photo you send goes to the session too.
         /sessions lists what’s running.
         /new starts a session in a folder you used before.
+        /stop stops a session’s turn, in its thread.
+        /screen sends a screenshot of the computer’s screen.
         """
 
     /// The test message from Settings, with buttons that answer nothing.
@@ -523,6 +848,8 @@ enum PhoneMessages {
     static let commands: [[String: String]] = [
         ["command": "sessions", "description": "What each session is doing"],
         ["command": "new", "description": "Start a session"],
+        ["command": "stop", "description": "Stop the session's turn (in its thread)"],
+        ["command": "screen", "description": "A screenshot of the computer's screen"],
         ["command": "help", "description": "What this bot can do"],
     ]
 
@@ -574,6 +901,20 @@ enum PhoneMessages {
     static let noSession = "No session can take a reply right now."
 
     static func sent(to name: String) -> String { "Sent to \(PhoneHTML.escape(name))." }
+    static func sentWithPictures(to name: String, count: Int) -> String {
+        count == 1 ? "Sent to \(PhoneHTML.escape(name)) with a picture." : "Sent to \(PhoneHTML.escape(name)) with \(count) pictures."
+    }
+    static let notPicture = "Only photos reach a session from here. That file stayed in Telegram."
+    static let screenHidden = "Screenshots from the phone are off while Don’t send code is on."
+    static let pictureFailed = "Couldn’t get that picture from Telegram."
+    static let screenOff = "Screenshots from the phone are off. Turn on Screenshots on request in Settings on the computer."
+    static let screenNoPermission = "Openbar needs Screen Recording permission on the computer to take a screenshot."
+    static let screenFailed = "Couldn’t take a screenshot."
+    static func screenCaption(computer: String, at date: Date, calendar: Calendar = .current) -> String {
+        let parts = calendar.dateComponents([.hour, .minute], from: date)
+        let two = { (value: Int?) in String(String(value ?? 0).suffix(2)).leftPadded(to: 2) }
+        return "Screen of <b>\(PhoneHTML.escape(computer))</b> · \(two(parts.hour)):\(two(parts.minute))"
+    }
 
     static func replyFailed(_ failure: ClaudeReplyFailure, name: String) -> String {
         switch failure {
@@ -681,7 +1022,7 @@ enum PhoneCard {
         }
         parts.append(lines.joined(separator: "\n"))
         if !hideCode, let last = session.lastText?.trimmingCharacters(in: .whitespacesAndNewlines), !last.isEmpty {
-            parts.append("<blockquote>\(PhoneHTML.escape(clipped(last, quoteLimit)))</blockquote>")
+            parts.append("<blockquote>\(PhoneHTML.markdown(clipped(last, quoteLimit)))</blockquote>")
         }
         parts.append("<i>\(PhoneCard.footer(footer, calendar: calendar))</i>")
         return PhoneMessage(text: parts.joined(separator: "\n\n"), buttons: buttons(session, footer: footer))

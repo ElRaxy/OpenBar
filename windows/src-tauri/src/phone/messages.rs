@@ -288,6 +288,8 @@ pub struct Settings {
     pub events: BTreeSet<Event>,
     /// A card per session, kept up to date with what it does.
     pub feed: bool,
+    /// /screen sends a screenshot of this computer's screen.
+    pub screenshots: bool,
     /// The island's quiet hours, which every channel keeps.
     pub hours: Hours,
 }
@@ -301,6 +303,7 @@ impl Default for Settings {
             hide_code: false,
             events: Event::ALL.into_iter().collect(),
             feed: true,
+            screenshots: true,
             hours: Hours::default(),
         }
     }
@@ -328,6 +331,7 @@ impl Settings {
             hide_code: flag("phoneHideCode", d.hide_code),
             events: Event::from_list(value.pointer("/sessions/phoneEvents")).unwrap_or(d.events),
             feed: flag("phoneFeed", d.feed),
+            screenshots: flag("phoneScreenshots", d.screenshots),
             hours: Hours::from_prefs(value),
         }
     }
@@ -534,6 +538,149 @@ pub const DIFF_LINES: usize = 40;
 pub const PROSE_LIMIT: usize = 1500;
 pub const PLAN_TOOL: &str = "ExitPlanMode";
 
+/// An agent's Markdown in Telegram's HTML: **bold**, *italic*, `code`,
+/// ~~struck~~, [links](https://…), headings in bold, list items as •, quoted
+/// lines as plain lines and fenced code as monospace lines. A mark without its
+/// pair stays as typed, so every tag closes (Telegram refuses one that
+/// doesn't). Kept in step with PhoneHTML.markdown on the Mac
+/// (phone_cases.json "markdown").
+pub fn markdown(text: &str) -> String {
+    let mut lines = Vec::new();
+    let mut fenced = false;
+    for line in text.split('\n') {
+        if line.trim_start().starts_with("```") {
+            fenced = !fenced;
+            continue;
+        }
+        if fenced {
+            lines.push(if line.trim().is_empty() {
+                String::new()
+            } else {
+                format!("<code>{}</code>", escape(line))
+            });
+            continue;
+        }
+        lines.push(markdown_line(line));
+    }
+    lines.join("\n")
+}
+
+fn markdown_line(line: &str) -> String {
+    let rest = line.trim_start();
+    let indent = &line[..line.len() - rest.len()];
+    let hashes = rest.chars().take_while(|&c| c == '#').count();
+    if (1..=6).contains(&hashes) && rest[hashes..].starts_with(' ') {
+        let title = rest[hashes..].trim();
+        return if title.is_empty() {
+            String::new()
+        } else {
+            format!("<b>{}</b>", inline_markdown(title))
+        };
+    }
+    for bullet in ["- ", "* ", "+ "] {
+        if let Some(item) = rest.strip_prefix(bullet) {
+            return format!("{indent}• {}", inline_markdown(item));
+        }
+    }
+    if let Some(quoted) = rest.strip_prefix('>') {
+        return inline_markdown(quoted.strip_prefix(' ').unwrap_or(quoted));
+    }
+    inline_markdown(line)
+}
+
+fn escape_char(c: char, out: &mut String) {
+    match c {
+        '&' => out.push_str("&amp;"),
+        '<' => out.push_str("&lt;"),
+        '>' => out.push_str("&gt;"),
+        _ => out.push(c),
+    }
+}
+
+fn word(c: Option<&char>) -> bool {
+    c.is_some_and(|c| c.is_alphanumeric())
+}
+
+/// Text between two marks: not empty, and not starting or ending in a space.
+fn markable(inner: &[char]) -> bool {
+    !inner.is_empty() && !inner[0].is_whitespace() && !inner[inner.len() - 1].is_whitespace()
+}
+
+fn inline_markdown(text: &str) -> String {
+    let c: Vec<char> = text.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < c.len() {
+        let ch = c[i];
+        let next = c.get(i + 1).copied();
+        if ch == '`'
+            && let Some(end) = (i + 1..c.len()).find(|&j| c[j] == '`')
+            && end > i + 1
+        {
+            out.push_str("<code>");
+            c[i + 1..end].iter().for_each(|&x| escape_char(x, &mut out));
+            out.push_str("</code>");
+            i = end + 1;
+            continue;
+        }
+        let pair = match (ch, next) {
+            ('*', Some('*')) => Some(("b", '*')),
+            ('_', Some('_')) => Some(("b", '_')),
+            ('~', Some('~')) => Some(("s", '~')),
+            _ => None,
+        };
+        if let Some((tag, mark)) = pair {
+            let closing =
+                (i + 2..c.len().saturating_sub(1)).find(|&j| c[j] == mark && c[j + 1] == mark);
+            if let Some(end) = closing
+                && markable(&c[i + 2..end])
+                && (mark != '_'
+                    || (!word(i.checked_sub(1).map(|k| &c[k])) && !word(c.get(end + 2))))
+            {
+                let inner: String = c[i + 2..end].iter().collect();
+                out.push_str(&format!("<{tag}>{}</{tag}>", inline_markdown(&inner)));
+                i = end + 2;
+                continue;
+            }
+        }
+        if (ch == '*' || ch == '_') && next != Some(ch) {
+            let closing = (i + 1..c.len()).find(|&j| c[j] == ch && c.get(j + 1) != Some(&ch));
+            if let Some(end) = closing
+                && markable(&c[i + 1..end])
+                && (ch != '_' || (!word(i.checked_sub(1).map(|k| &c[k])) && !word(c.get(end + 1))))
+            {
+                let inner: String = c[i + 1..end].iter().collect();
+                out.push_str(&format!("<i>{}</i>", inline_markdown(&inner)));
+                i = end + 1;
+                continue;
+            }
+        }
+        if ch == '['
+            && let Some(close) = (i + 1..c.len()).find(|&j| c[j] == ']')
+            && c.get(close + 1) == Some(&'(')
+            && let Some(end) = (close + 2..c.len()).find(|&j| c[j] == ')')
+        {
+            let label: String = c[i + 1..close].iter().collect();
+            let url: String = c[close + 2..end].iter().collect();
+            if !label.trim().is_empty()
+                && (url.starts_with("https://") || url.starts_with("http://"))
+                && !url.chars().any(|x| x.is_whitespace() || x == '"')
+            {
+                out.push_str(&format!(
+                    "<a href=\"{}\">{}</a>",
+                    escape(&url),
+                    inline_markdown(&label)
+                ));
+                i = end + 1;
+                continue;
+            }
+        }
+        escape_char(ch, &mut out);
+        i += 1;
+    }
+    out
+}
+
 /// Only &, < and > mean anything in Telegram's HTML.
 pub fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
@@ -652,14 +799,64 @@ pub fn ask(
     }
 }
 
+/// What a request asks, in the agent's own words, for its session's thread;
+/// none for questions, which speak for themselves.
+pub fn chat_line(ask: &Permission) -> Option<String> {
+    if !ask.questions.is_empty() {
+        return None;
+    }
+    Some(if is_plan(ask) {
+        "<b>Here’s my plan.</b>".into()
+    } else if !ask.diffs.is_empty() {
+        if ask.diffs.len() == 1 {
+            "<b>Can I make this change?</b>".into()
+        } else {
+            format!("<b>Can I change these {} files?</b>", ask.diffs.len())
+        }
+    } else {
+        match ask.tool.as_str() {
+            "Bash" | "Command" | "PowerShell" => "<b>Can I run this?</b>".into(),
+            tool => format!("<b>Can I use {}?</b>", escape(tool)),
+        }
+    })
+}
+
+/// A request in its session's own thread: what it asks and the request,
+/// with no header and no label; the buttons as anywhere.
+pub fn chat_ask(ask: &Permission, session: &Session, hide_code: bool, picked: &Picked) -> Message {
+    let line = chat_line(ask);
+    let text = match (&line, hide_code) {
+        (Some(line), true) => format!("{line}\n\n<i>Hidden because Don’t send code is on.</i>"),
+        (None, true) => "<i>Answer this one on the computer: Don’t send code is on.</i>".into(),
+        (_, false) => {
+            let used = line.as_deref().map_or(0, |l| utf16_len(l) + 2);
+            let room = LIMIT.saturating_sub(used).max(200);
+            let body = if ask.questions.is_empty() {
+                body(ask, room)
+            } else {
+                questions(&ask.questions, room, true)
+            };
+            [line.clone().unwrap_or_default(), body]
+                .into_iter()
+                .filter(|p| !p.is_empty())
+                .collect::<Vec<_>>()
+                .join("\n\n")
+        }
+    };
+    Message {
+        text,
+        buttons: buttons(ask, session, hide_code, picked),
+    }
+}
+
 /// The request itself, cut to the room left.
 pub fn body(ask: &Permission, room: usize) -> String {
     if !ask.questions.is_empty() {
-        return questions(&ask.questions, room);
+        return questions(&ask.questions, room, false);
     }
     if is_plan(ask) {
         let (text, left) = clip(ask.detail.trim(), room.min(PROSE_LIMIT));
-        return escape(&text)
+        return markdown(&text)
             + &if left > 0 {
                 format!("\n{}", more(left, "plan"))
             } else {
@@ -700,7 +897,10 @@ pub fn more(left: usize, what: &str) -> String {
     )
 }
 
-pub fn questions(questions: &[Question], room: usize) -> String {
+/// A request's questions with their options. In a session's own thread
+/// (`chat`) the buttons show the options, so only those with a description
+/// get a line, and no line asks for a reply.
+pub fn questions(questions: &[Question], room: usize, chat: bool) -> String {
     let mut lines = Vec::new();
     for (index, question) in questions.iter().enumerate() {
         let number = if questions.len() > 1 {
@@ -710,8 +910,19 @@ pub fn questions(questions: &[Question], room: usize) -> String {
         };
         lines.push(format!("<b>{number}{}</b>", escape(&question.question)));
         for option in &question.options {
+            let description = option.description.as_deref().filter(|d| !d.is_empty());
+            if chat {
+                if let Some(description) = description {
+                    lines.push(format!(
+                        "{}: {}",
+                        escape(&option.label),
+                        escape(description)
+                    ));
+                }
+                continue;
+            }
             let mut line = format!("• {}", escape(&option.label));
-            if let Some(description) = &option.description {
+            if let Some(description) = description {
                 line.push_str(&format!(" — {}", escape(description)));
             }
             lines.push(line);
@@ -720,7 +931,9 @@ pub fn questions(questions: &[Question], room: usize) -> String {
             lines.push("<i>Pick any, then Send.</i>".into());
         }
     }
-    lines.push("<i>Or reply to this message with your own answer.</i>".into());
+    if !chat {
+        lines.push("<i>Or reply to this message with your own answer.</i>".into());
+    }
     let text = lines.join("\n");
     if utf16_len(&text) <= room {
         return text;
@@ -912,39 +1125,34 @@ pub fn labels(answers: &BTreeMap<String, Vec<String>>, ask: &Permission) -> Vec<
 }
 
 /// The line a request's message ends with once it is settled.
-pub fn outcome(outcome: &Outcome, minute: u32) -> String {
-    let time = format!("{:02}:{:02}", minute / 60, minute % 60);
-    let text = match outcome {
-        Outcome::Allowed => "<b>Allowed from your phone</b>".to_owned(),
-        Outcome::Always => "<b>Always allowed from your phone</b>".to_owned(),
-        Outcome::Denied => "<b>Denied from your phone</b>".to_owned(),
+pub fn outcome(outcome: &Outcome) -> String {
+    match outcome {
+        Outcome::Allowed => "<i>✓ Allowed</i>".to_owned(),
+        Outcome::Always => "<i>✓ Always allowed</i>".to_owned(),
+        Outcome::Denied => "<i>✕ Denied</i>".to_owned(),
         Outcome::PlanApproved(mode) => format!(
-            "<b>Plan approved from your phone</b>{}",
+            "<i>✓ Plan approved{}</i>",
             mode.as_ref()
                 .map(|m| format!(" · {}", escape(m)))
                 .unwrap_or_default()
         ),
-        Outcome::KeptPlanning => "<b>Kept planning, from your phone</b>".to_owned(),
+        Outcome::KeptPlanning => "<i>Kept planning</i>".to_owned(),
         Outcome::Answered(answers) => {
             let joined = answers.join(", ");
             if joined.is_empty() {
-                "<b>Answered from your phone</b>".to_owned()
+                "<i>✓ Answered</i>".to_owned()
             } else {
-                format!(
-                    "<b>Answered from your phone</b>: {}",
-                    escape(&clip(&joined, 200).0)
-                )
+                format!("<i>✓ {}</i>", escape(&clip(&joined, 200).0))
             }
         }
-        Outcome::Skipped => "<b>Skipped from your phone</b>".to_owned(),
-        Outcome::AnsweredElsewhere => "<i>Answered on the computer.</i>".to_owned(),
-        Outcome::Gone => "<i>No longer waiting.</i>".to_owned(),
-        Outcome::Changed => "<i>The request changed. Look at it on the computer.</i>".to_owned(),
+        Outcome::Skipped => "<i>Skipped</i>".to_owned(),
+        Outcome::AnsweredElsewhere => "<i>Answered on the computer</i>".to_owned(),
+        Outcome::Gone => "<i>No longer waiting</i>".to_owned(),
+        Outcome::Changed => "<i>Changed on the computer. Look at it there.</i>".to_owned(),
         Outcome::Failed => {
-            "<i>That didn’t reach the session. Look at it on the computer.</i>".to_owned()
+            "<i>Didn’t reach the session. Look at it on the computer.</i>".to_owned()
         }
-    };
-    format!("{text} · {time}")
+    }
 }
 
 /// How a turn ended, for its message.
@@ -1000,7 +1208,7 @@ pub fn ended(end: End, session: &Session, name: &str, hide_code: bool) -> Messag
         let (text, left) = clip(last, PROSE_LIMIT);
         parts.push(format!(
             "<blockquote>{}{}</blockquote>",
-            escape(&text),
+            markdown(&text),
             if left > 0 { "…" } else { "" }
         ));
     }
@@ -1011,12 +1219,72 @@ pub fn ended(end: End, session: &Session, name: &str, hide_code: bool) -> Messag
     }
 }
 
+/// The agent's own words as they go to the phone: its Markdown as
+/// Telegram's, cut to `WORDS_LIMIT` with an ellipsis.
+pub fn agent_words(text: &str) -> String {
+    use unicode_segmentation::UnicodeSegmentation;
+    // Cut between whole characters as people see them, so no emoji is left
+    // half (a family without its last member, a flag of one letter).
+    let text = text.trim();
+    let mut used = 0;
+    let mut end = 0;
+    for (index, grapheme) in text.grapheme_indices(true) {
+        let size = utf16_len(grapheme);
+        if used + size > WORDS_LIMIT {
+            break;
+        }
+        used += size;
+        end = index + grapheme.len();
+    }
+    markdown(&text[..end]) + if end < text.len() { "…" } else { "" }
+}
+
+/// The agent's words longest sent at once, in UTF-16 units.
+pub const WORDS_LIMIT: usize = 3500;
+
+/// The end of a turn in its session's own thread: the agent's final reply
+/// (`last`), or a word for how it ended. None of its words with Don't send code on.
+pub fn chat_ended(end: End, last: Option<&str>, hide_code: bool) -> String {
+    // Words that come to nothing (a lone code fence) are none.
+    let words = last
+        .filter(|_| !hide_code)
+        .map(agent_words)
+        .filter(|w| !w.trim().is_empty());
+    match (end, words) {
+        (End::Finished, Some(words)) => words,
+        (End::Finished, None) => "Done.".into(),
+        (End::Error, Some(words)) => format!("Stopped on an error.\n\n{words}"),
+        (End::Error, None) => "Stopped on an error.".into(),
+        (End::Limit, _) => "Stopped at its usage limit.".into(),
+    }
+}
+
+/// The figure's caption: who the session is; outside its own thread, how to
+/// write to it. Within Telegram's limit: a long name stays out, and with a
+/// long project the rest alone.
+pub fn figure_caption(session: &Session, name: &str, thread: bool) -> String {
+    let tip = if thread {
+        ""
+    } else {
+        "\n\n<i>Reply to its messages to write to it.</i>"
+    };
+    let name = clip(name, 300).0;
+    [header(session, &name), header(session, &session.project)]
+        .into_iter()
+        .map(|header| header + tip)
+        .find(|caption| utf16_len(caption) <= CAPTION_LIMIT)
+        .unwrap_or_else(|| tip.trim_start().to_owned())
+}
+
+/// Telegram's longest caption, in UTF-16 units.
+pub const CAPTION_LIMIT: usize = 1024;
+
 pub fn linked(computer: &str) -> String {
     format!("<b>Connected to {}.</b>\n\n{HELP}", escape(computer))
 }
 
 /// What the bot does, for /help and right after linking.
-pub const HELP: &str = "While you’re away from the computer, sessions that need you show up here, and each one keeps a card that says what it’s doing. Tap a button to answer.\n\nTo write to a session, reply to one of its messages or tap <b>Write to this session</b>.\n/sessions lists what’s running.\n/new starts a session in a folder you used before.";
+pub const HELP: &str = "While you’re away from the computer, your sessions write to you here, and ask when they need you. Tap a button to answer.\n\nTo write to a session, write in its thread, or reply to one of its messages. A photo you send goes to the session too.\n/sessions lists what’s running.\n/new starts a session in a folder you used before.\n/stop stops a session’s turn, in its thread.\n/screen sends a screenshot of the computer’s screen.";
 
 /// The test message from Settings, with buttons that answer nothing.
 pub const TEST: &str = "<b>Test from Openbar.</b>\n\nThis is how a request looks. The buttons below answer nothing; requests from your sessions come here while you’re away from the computer.";
@@ -1041,6 +1309,8 @@ pub fn commands() -> Value {
     json!([
         {"command": "sessions", "description": "What each session is doing"},
         {"command": "new", "description": "Start a session"},
+        {"command": "stop", "description": "Stop the session's turn (in its thread)"},
+        {"command": "screen", "description": "A screenshot of the computer's screen"},
         {"command": "help", "description": "What this bot can do"},
     ])
 }
@@ -1152,9 +1422,45 @@ pub fn start_problem(code: &str) -> String {
     }
 }
 pub const PICK_THE_REST: &str = "Saved. Pick answers for the other questions, then tap Send.";
+/// Written in a session's thread while it waits to be allowed something.
+pub const ANSWER_ABOVE: &str = "Answer the request above first.";
+/// /stop outside a session's thread.
+pub const STOP_WHERE: &str = "Write /stop in a session’s thread.";
 
 pub fn sent_to(name: &str) -> String {
     format!("Sent to {}.", escape(name))
+}
+
+/// A reply that went with pictures from the phone (`count` of them).
+pub fn sent_with_pictures(name: &str, count: usize) -> String {
+    if count == 1 {
+        format!("Sent to {} with a picture.", escape(name))
+    } else {
+        format!("Sent to {} with {count} pictures.", escape(name))
+    }
+}
+
+/// A file from the phone that isn't a picture a session can take.
+pub const NOT_PICTURE: &str =
+    "Only photos reach a session from here. That file stayed in Telegram.";
+pub const PICTURE_FAILED: &str = "Couldn’t get that picture from Telegram.";
+pub const SCREEN_OFF: &str = "Screenshots from the phone are off. Turn on Screenshots on request in Settings on the computer.";
+/// A screen can show code: with Don't send code on, none leaves.
+pub const SCREEN_HIDDEN: &str = "Screenshots from the phone are off while Don’t send code is on.";
+pub const SCREEN_FAILED: &str = "Couldn’t take a screenshot.";
+/// On Wayland only a tool can take the picture, and none is installed.
+pub const SCREEN_NO_TOOL: &str =
+    "Couldn’t take a screenshot. On Wayland Openbar needs grim or Spectacle.";
+
+/// The caption of a screenshot /screen asked for; `minute` is the time it
+/// was taken, in minutes since midnight.
+pub fn screen_caption(computer: &str, minute: u32) -> String {
+    format!(
+        "Screen of <b>{}</b> · {:02}:{:02}",
+        escape(computer),
+        minute / 60 % 24,
+        minute % 60
+    )
 }
 
 pub fn reply_failed(refusal: &str, name: &str) -> String {
@@ -1191,6 +1497,102 @@ pub fn reply_target(replying_to: Option<&str>, sessions: &[Session]) -> Option<S
         .filter(|s| s.id != crate::sessions::sample::ID && can_reply(s))
         .collect();
     (open.len() == 1).then(|| open[0].id.clone())
+}
+
+// MARK: Threads and pictures
+
+/// Telegram's longest topic name, in UTF-16 units.
+pub const TOPIC_NAME_LIMIT: usize = 128;
+/// The colors Telegram allows for a topic's icon.
+pub const TOPIC_COLORS: [u32; 6] = [7322096, 16766590, 13338331, 9367192, 16749490, 16478047];
+
+/// A session's thread name: its project, and its own name when it has
+/// another one.
+pub fn topic_name(project: &str, name: &str) -> String {
+    let name = name.trim();
+    let full = if name.is_empty() || name == project {
+        project.to_owned()
+    } else {
+        format!("{project} · {name}")
+    };
+    clip(&full, TOPIC_NAME_LIMIT).0
+}
+
+/// A session's thread color, the same on every computer for the same session.
+pub fn topic_color(session: &str) -> u32 {
+    let sum: usize = session.bytes().map(usize::from).sum();
+    TOPIC_COLORS[sum % TOPIC_COLORS.len()]
+}
+
+/// The pictures one message about a turn carries at most.
+pub const IMAGE_LIMIT: usize = 4;
+const IMAGE_EXTENSIONS: [&str; 5] = [".png", ".jpg", ".jpeg", ".gif", ".webp"];
+
+/// The pictures an agent's words point at: file paths ending in an image
+/// extension, resolved against the session's folder, each once, at most
+/// four. What is between backticks is one piece, spaces and all.
+pub fn image_paths(text: &str, cwd: &str, home: &str) -> Vec<String> {
+    let mut pieces = Vec::new();
+    let mut rest = String::new();
+    let mut quoted: Option<String> = None;
+    for c in text.chars() {
+        if c == '`' {
+            match quoted.take() {
+                Some(inside) => pieces.push(inside.trim().to_owned()),
+                None => quoted = Some(String::new()),
+            }
+            rest.push(' ');
+        } else if let Some(inside) = quoted.as_mut() {
+            inside.push(c);
+        } else {
+            rest.push(c);
+        }
+    }
+    // An unpaired backtick: what followed it is ordinary text.
+    if let Some(inside) = quoted {
+        rest.push_str(&inside);
+    }
+    pieces.extend(
+        rest.split(|c: char| c.is_whitespace() || "`\"'()[]<>".contains(c))
+            .map(str::to_owned),
+    );
+    let mut found: Vec<String> = Vec::new();
+    for piece in &pieces {
+        let piece = piece.trim_end_matches(['.', ',', ';', ':', '!', '?']);
+        let lower = piece.to_lowercase();
+        if piece.is_empty()
+            || piece.contains("://")
+            || !IMAGE_EXTENSIONS.iter().any(|e| lower.ends_with(e))
+        {
+            continue;
+        }
+        let path = resolve_path(piece, cwd, home);
+        if !found.contains(&path) {
+            found.push(path);
+        }
+        if found.len() == IMAGE_LIMIT {
+            break;
+        }
+    }
+    found
+}
+
+/// A path as written, from the home folder, or from the session's folder.
+/// A Windows path (`C:\…`, `\\server\…`) is whole already.
+fn resolve_path(piece: &str, cwd: &str, home: &str) -> String {
+    let drive = piece.as_bytes().get(1) == Some(&b':')
+        && matches!(piece.as_bytes().get(2), Some(b'\\' | b'/'));
+    if piece.starts_with('/') || piece.starts_with("\\\\") || drive {
+        return piece.to_owned();
+    }
+    if let Some(rest) = piece.strip_prefix("~/").or(piece.strip_prefix("~\\")) {
+        return format!("{home}/{rest}");
+    }
+    let rest = piece
+        .strip_prefix("./")
+        .or(piece.strip_prefix(".\\"))
+        .unwrap_or(piece);
+    format!("{cwd}/{rest}")
 }
 
 // MARK: Cards
@@ -1355,7 +1757,7 @@ pub fn card(
     {
         parts.push(format!(
             "<blockquote>{}</blockquote>",
-            escape(&clipped(last, QUOTE_LIMIT))
+            markdown(&clipped(last, QUOTE_LIMIT))
         ));
     }
     parts.push(format!("<i>{}</i>", footer(shown, minute_of)));
@@ -1612,6 +2014,13 @@ mod tests {
                 item["expect"].as_str().unwrap()
             );
         }
+        for item in cases["markdown"].as_array().unwrap() {
+            assert_eq!(
+                markdown(item["text"].as_str().unwrap()),
+                item["expect"].as_str().unwrap(),
+                "{item}"
+            );
+        }
         for item in cases["clip"].as_array().unwrap() {
             let (shown, left) = clip(
                 item["text"].as_str().unwrap(),
@@ -1620,6 +2029,61 @@ mod tests {
             assert_eq!(shown, item["shown"].as_str().unwrap(), "{item}");
             assert_eq!(left as u64, item["left"].as_u64().unwrap(), "{item}");
         }
+    }
+
+    #[test]
+    fn topics_and_pictures_follow_the_shared_cases() {
+        let cases = cases();
+        for item in cases["topics"]["names"].as_array().unwrap() {
+            assert_eq!(
+                topic_name(
+                    item["project"].as_str().unwrap(),
+                    item["name"].as_str().unwrap()
+                ),
+                item["expect"].as_str().unwrap(),
+                "{item}"
+            );
+        }
+        for item in cases["topics"]["colors"].as_array().unwrap() {
+            assert_eq!(
+                u64::from(topic_color(item["session"].as_str().unwrap())),
+                item["expect"].as_u64().unwrap(),
+                "{item}"
+            );
+        }
+        for item in cases["images"].as_array().unwrap() {
+            let expected: Vec<String> = serde_json::from_value(item["expect"].clone()).unwrap();
+            assert_eq!(
+                image_paths(
+                    item["text"].as_str().unwrap(),
+                    item["cwd"].as_str().unwrap(),
+                    item["home"].as_str().unwrap()
+                ),
+                expected,
+                "{item}"
+            );
+        }
+    }
+
+    #[test]
+    fn windows_paths_and_unpaired_backticks() {
+        assert_eq!(
+            image_paths(
+                r"Saved C:\Users\x\shot.png and \\nas\s\b.jpg, see .\c.gif",
+                r"C:\p",
+                r"C:\Users\x"
+            ),
+            [r"C:\Users\x\shot.png", r"\\nas\s\b.jpg", r"C:\p/c.gif"]
+        );
+        assert_eq!(
+            image_paths("an `open a.png", "/p", "/h"),
+            ["/p/a.png"],
+            "what follows a lone backtick is plain text"
+        );
+        // Clipped in UTF-16 units, as Telegram counts, never inside a character.
+        let name = topic_name("p", &"😀".repeat(100));
+        assert_eq!(name.encode_utf16().count(), TOPIC_NAME_LIMIT);
+        assert_eq!(name, format!("p · {}", "😀".repeat(62)));
     }
 
     #[test]
@@ -1691,6 +2155,93 @@ mod tests {
         }
     }
 
+    fn picked_of(item: &Value) -> Picked {
+        let mut picked = Picked::new();
+        for (key, value) in item["picked"].as_object().into_iter().flatten() {
+            picked.insert(
+                key.parse().unwrap(),
+                value
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|v| v.as_u64().unwrap() as usize)
+                    .collect(),
+            );
+        }
+        picked
+    }
+
+    fn titles_of(buttons: &[Vec<Button>]) -> Vec<Vec<String>> {
+        buttons
+            .iter()
+            .map(|r| r.iter().map(|b| b.title.clone()).collect())
+            .collect()
+    }
+
+    fn checks(name: &str, text: &str, item: &Value) {
+        if let Some(expected) = item["text"].as_str().or(item["expect"].as_str()) {
+            assert_eq!(text, expected, "{name}");
+        }
+        for part in item["contains"].as_array().into_iter().flatten() {
+            assert!(text.contains(part.as_str().unwrap()), "{name}: {text}");
+        }
+        if let Some(start) = item["startsWith"].as_str() {
+            assert!(text.starts_with(start), "{name}: {text}");
+        }
+        if let Some(end) = item["endsWith"].as_str() {
+            assert!(text.ends_with(end), "{name}: {text}");
+        }
+        if let Some(most) = item["maxLength"].as_u64() {
+            assert!(
+                utf16_len(text) as u64 <= most,
+                "{name}: {}",
+                utf16_len(text)
+            );
+        }
+    }
+
+    #[test]
+    fn a_sessions_thread_reads_like_a_chat_as_the_shared_cases_say() {
+        let cases = cases();
+        let chat = &cases["chat"];
+        for item in chat["asks"].as_array().unwrap() {
+            let name = item["name"].as_str().unwrap();
+            let p = permission(&item["ask"]);
+            let s = session(&item["session"], vec![p.clone()], None);
+            let message = chat_ask(
+                &p,
+                &s,
+                item["hideCode"].as_bool().unwrap_or(false),
+                &picked_of(item),
+            );
+            checks(name, &message.text, item);
+            if let Some(expected) = item["buttons"].as_array() {
+                let expected: Vec<Vec<String>> =
+                    serde_json::from_value(Value::Array(expected.clone())).unwrap();
+                assert_eq!(titles_of(&message.buttons), expected, "{name}");
+            }
+        }
+        for item in chat["ended"].as_array().unwrap() {
+            let end = match item["kind"].as_str().unwrap() {
+                "error" => End::Error,
+                "limit" => End::Limit,
+                _ => End::Finished,
+            };
+            let last = item["lastText"].as_str().map(|t| {
+                t.repeat(item["repeat"].as_u64().unwrap_or(1) as usize)
+                    + item["suffix"].as_str().unwrap_or("")
+            });
+            let got = chat_ended(end, last.as_deref(), item["hideCode"].as_bool().unwrap());
+            checks(&format!("{item}"), &got, item);
+        }
+        for item in chat["captions"].as_array().unwrap() {
+            let s = session(&item["session"], vec![], None);
+            let name = item["session"]["name"].as_str().unwrap_or("");
+            let got = figure_caption(&s, name, item["threads"].as_bool().unwrap());
+            assert_eq!(got, item["expect"].as_str().unwrap(), "{item}");
+        }
+    }
+
     #[test]
     fn outcomes_and_ends_follow_the_shared_cases() {
         let cases = cases();
@@ -1710,10 +2261,7 @@ mod tests {
                 "changed" => Outcome::Changed,
                 _ => Outcome::Failed,
             };
-            assert_eq!(
-                outcome(&o, item["minute"].as_u64().unwrap() as u32),
-                item["expect"].as_str().unwrap()
-            );
+            assert_eq!(outcome(&o), item["expect"].as_str().unwrap());
         }
         for item in cases["ended"].as_array().unwrap() {
             let end = match item["kind"].as_str().unwrap() {
@@ -1742,8 +2290,10 @@ mod tests {
         let s = Settings::from_prefs(&json!({"sessions": {
             "phoneEnabled": true, "phoneAwayMinutes": 0, "phoneHideCode": true,
             "phoneEvents": ["question", "limit", "nope"], "phoneFeed": false,
-            "quietHours": true, "quietFrom": "23:30", "quietTo": "7:5"}}));
-        assert!(s.enabled && s.hide_code && !s.feed);
+            "quietHours": true, "quietFrom": "23:30", "quietTo": "7:5",
+            "phoneScreenshots": false}}));
+        assert!(s.enabled && s.hide_code && !s.feed && !s.screenshots);
+        assert!(Settings::default().screenshots, "/screen works at first");
         assert_eq!(s.away_minutes, 1, "at least a minute");
         assert_eq!(Event::text(&s.events), "question,limit");
         assert!(s.hours.on);
@@ -1898,13 +2448,29 @@ mod tests {
         assert!(
             linked("PC & co").starts_with("<b>Connected to PC &amp; co.</b>\n\nWhile you’re away")
         );
-        assert!(linked("PC").ends_with("/new starts a session in a folder you used before."));
+        assert!(linked("PC").ends_with("/screen sends a screenshot of the computer’s screen."));
         assert_eq!(test_answered(true), "Test: Allow works.");
         assert_eq!(test_answered(false), "Test: Deny works.");
         let buttons = test_buttons();
         let titles: Vec<&str> = buttons[0].iter().map(|b| b.title.as_str()).collect();
         assert_eq!(titles, ["Deny", "Allow"]);
-        assert_eq!(commands().as_array().unwrap().len(), 3);
+        let listed = commands();
+        let names: Vec<&str> = listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["command"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["sessions", "new", "stop", "screen", "help"]);
+        assert_eq!(
+            sent_with_pictures("a&b", 1),
+            "Sent to a&amp;b with a picture."
+        );
+        assert_eq!(sent_with_pictures("web", 3), "Sent to web with 3 pictures.");
+        assert_eq!(
+            screen_caption("PC <1>", 9 * 60 + 5),
+            "Screen of <b>PC &lt;1&gt;</b> · 09:05"
+        );
         assert_eq!(
             stop_refused("waiting", "web"),
             "web is waiting on a request. Answer that instead."

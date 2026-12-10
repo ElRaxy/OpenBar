@@ -24,12 +24,22 @@ export interface PhoneStatus {
   linking: { code: string; link: string; expires: number; qr?: string } | null;
   problem: string | null;
   checking: boolean;
+  /** The bot has threads on (BotFather's Threaded Mode): each session gets its own thread. */
+  threads?: boolean;
 }
 
 const AWAY_CHOICES = [1, 2, 5, 10, 15, 30];
 
 /** Outside the app (designing in a browser), a stand-in that walks through the steps. */
-const DEMO: PhoneStatus = { supported: true, bot: null, linked: null, linking: null, problem: null, checking: false };
+const DEMO: PhoneStatus = {
+  supported: true,
+  bot: null,
+  linked: null,
+  linking: null,
+  problem: null,
+  checking: false,
+  threads: false,
+};
 
 export function problemText(problem: string): string {
   switch (problem) {
@@ -166,6 +176,16 @@ export function PhoneApprovals() {
               onChange={(on) => set("phoneEnabled", on)}
             />
           </SubRow>
+          {status.threads ? (
+            <p className="st-card-caption">{t("windows.settings.sessions.phoneThreadsOn")}</p>
+          ) : (
+            <p className="st-card-caption">
+              {t("windows.settings.sessions.phoneThreadsOff")}{" "}
+              <button type="button" className="st-link" onClick={() => void open("https://t.me/BotFather")}>
+                {t("windows.settings.sessions.phoneOpenBotFather")}
+              </button>
+            </p>
+          )}
           {problem}
           <AwayEventPicker
             events={prefs.phoneEvents}
@@ -188,6 +208,18 @@ export function PhoneApprovals() {
               label={t("windows.settings.sessions.phoneHideCode")}
               checked={prefs.phoneHideCode}
               onChange={(on) => set("phoneHideCode", on)}
+            />
+          </SubRow>
+          <SubRow
+            title={t("windows.settings.sessions.phoneScreenshots")}
+            caption={t("windows.settings.sessions.phoneScreenshotsHint")}
+            disabled={!prefs.phoneEnabled}
+          >
+            <Toggle
+              label={t("windows.settings.sessions.phoneScreenshots")}
+              checked={prefs.phoneScreenshots}
+              disabled={!prefs.phoneEnabled}
+              onChange={(on) => set("phoneScreenshots", on)}
             />
           </SubRow>
           {confirming ? (

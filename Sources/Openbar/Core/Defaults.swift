@@ -1049,8 +1049,14 @@ enum DefaultsKey {
     /// What Telegram is told of: `permission`, `question`, `finished`,
     /// `error` and `limit`, comma-separated (AwayEvent).
     static let notchSessionsPhoneEvents = "notchSessionsPhoneEvents"
-    /// Telegram keeps a card per session up to date with what it does.
+    /// Telegram keeps you posted on what each session does: its words in its
+    /// thread, or a card per session without threads.
     static let notchSessionsPhoneFeed = "notchSessionsPhoneFeed"
+    /// /screen in Telegram sends a screenshot of this Mac's screen (#214).
+    static let notchSessionsPhoneScreenshots = "notchSessionsPhoneScreenshots"
+    /// Each session's thread in the chat with the bot, as JSON: session id →
+    /// {thread, name, intro} (#214).
+    static let notchSessionsPhoneTopics = "notchSessionsPhoneTopics"
     /// The other channels (Discord), as JSON `[AwayChannelSettings]`;
     /// their webhook addresses are in the keychain.
     static let notchSessionsAwayChannels = "notchSessionsAwayChannels"
@@ -1798,6 +1804,7 @@ enum Defaults {
         DefaultsKey.notchSessionsPhoneHideCode: false,
         DefaultsKey.notchSessionsPhoneEvents: "permission,question,finished,error,limit",
         DefaultsKey.notchSessionsPhoneFeed: true,
+        DefaultsKey.notchSessionsPhoneScreenshots: true,
         DefaultsKey.notchSessionsAwayChannels: "[]",
         DefaultsKey.notchSessionsRemindPermission: false,
         DefaultsKey.notchSessionsRemindQuestion: false,

@@ -2,7 +2,8 @@
 
 Step away and a session that needs you just waits until you come back. This
 feature sends it to your phone instead. Telegram gets everything: each request
-with the island's buttons, a live card per session, and the chance to write
+with the island's buttons, a thread per session that reads like a chat with
+the agent (without threads, a live card per session), and the chance to write
 to a session or start a new one. Discord only tells you, and edits its post
 once a request ends.
 
@@ -32,7 +33,8 @@ Telegram starts with all five. Discord starts with the first two.
 
 **Don't send code** is per channel. With it on, a message holds only the
 agent, the project, the session's name and the kind of request ("wants to run
-a command"). Allow and Deny still work.
+a command", or in a thread "Can I run this?" and that it's hidden). Allow and
+Deny still work.
 
 ## Telegram
 
@@ -57,15 +59,16 @@ program read a bot's messages at a time.
 
 ### What arrives
 
-- A request rings, with the agent, the project, the session's name and
-  what it wants: the command (up to about 3,500 characters, then "N more
+- A request rings. Without threads it starts with the agent, the project and
+  the session's name; in a session's thread it asks in one line ("Can I run
+  this?"). Then comes what it wants: the command (up to about 3,500 characters, then "N more
   characters. The full request is on the computer."), the files a change
   touches with up to 40 diff lines, a question with its options, or the plan.
   The buttons are the island's: Deny, Always where the island offers it
   (Claude Code's rules; for Codex, the rest of the turn) and Allow; Keep
   planning and Approve for a plan; the options, Send and Skip for a question.
   Reply to a question's message to give your own answer.
-- A card per session, while you're away. One quiet message a turn, edited
+- Without threads, a card per session while you're away. One quiet message a turn, edited
   at most every four seconds with what the island's row says: the phase
   (Working, Running, Needs permission, Needs you, Done…), since when, what it
   runs, its tasks and the last thing it said. **Write to this session** and,
@@ -77,15 +80,16 @@ program read a bot's messages at a time.
   stopped on an error, or stopped at a plan's limit. Reply to it to send the
   next prompt.
 
-Once a request is answered its message ends with how and when ("Allowed from
-your phone · 21:37") and loses its buttons. Answered on the computer, it says
+Once a request is answered its message ends with a short mark ("✓ Allowed",
+"✕ Denied", "✓ Ada") and loses its buttons. Answered on the computer, it says
 so. If the request changed after its message went out, the old buttons don't
 answer the new one.
 
 ### Writing to sessions
 
-- Reply to any message of a session, or tap **Write to this session**; the
-  next messages go there until you pick another.
+- Write in a session's thread, reply to any message of a session, or tap
+  **Write to this session**; without threads the next messages go there
+  until you pick another.
 - A plain message with only one session that can take it goes there. With
   several, the bot asks which and keeps your text until you tap one.
 - `/sessions` lists what runs, with Write and Stop.
@@ -93,11 +97,74 @@ answer the new one.
   the agent, then send the prompt. On the Mac it starts the way the island's
   New session would in that folder, with its last account, model, effort and
   background choice; on Windows and Linux with the agent's defaults.
+- `/stop`, written in a session's thread, stops that session's turn, as Escape
+  would: Claude Code in a terminal the island can stop. Other agents answer
+  that Openbar can't stop them from here.
 - `/help` says all this in the chat.
 
 A typed message goes into the session like one typed in the island. A reply
 can't reach a session that is waiting on a request (answer that first) or one
 in an app the island can't type into.
+
+### A thread per session
+
+Turn on Threaded Mode for your bot in BotFather (open BotFather's app, pick
+the bot, Bot Settings), and each session gets its own thread in the chat,
+named after its project and session. The thread starts with the session's
+figure, in the costume it wears on the island, and then reads like a chat
+with the agent:
+
+- What the agent writes comes as its own messages, rendered from Markdown:
+  what it says on the way quietly, the reply its turn ends on with a sound.
+  Nothing about the tools it runs.
+- While it works, the thread shows "typing…".
+- A request is one line in the agent's voice ("Can I run this?", "Can I
+  make this change?", "Here's my plan.", or the question itself) with what
+  it's about and the buttons. Answering a question by writing in the thread
+  works too.
+- Anything you write in the thread goes to that session, and a 👍 on your
+  message says it arrived. A photo, and words sent right after it (within
+  four seconds), go together as one message.
+- No headers, no card and no hints: the thread's name and figure say whose
+  it is.
+
+A command answers in the thread you send it in, and the test message goes to
+the main chat. Settings says whether threads are on; turning Threaded Mode on
+while Openbar runs takes effect within a minute. With **Show previews** off
+or **Don't send code** on, the agent's words don't come, and the end of a
+turn just says "Done.". The switch that keeps a card per session up to date
+also governs the words during a turn and "typing…": turned off, only the
+reply a turn ends on comes.
+
+Without threads everything goes to the one chat, and each session's figure
+comes once, before its first message. If you delete or close a session's
+thread, the next message about that session starts a new one.
+
+### Pictures
+
+- When a turn ends, its pictures follow the message about the end: image
+  files the session's last reply names, and image files a shell command of
+  that turn made (Bash, Codex's commands, PowerShell). PNG, JPEG, GIF and
+  WebP, up to four a turn and 10 MB each; several come as an album. They need
+  **Show previews** on, as the reply quoted in that message does, and with
+  **Don't send code** on no pictures go.
+- Send the bot a photo in a session's thread, or as a reply to one of its
+  messages, and it goes to that session as an attached picture, with the
+  photo's caption as the message. Several photos sent together (up to five)
+  go as one message. Agents that read only text (Gemini CLI, Copilot CLI, OpenCode and
+  others heard through hooks) get the picture's file path instead. A session
+  on another host can't take pictures. Files that aren't photos stay in
+  Telegram, and the bot says so.
+- `/screen` sends a screenshot of the computer's screen: the main display on
+  the Mac, the one under the pointer on Windows and Linux. The Mac leaves
+  Openbar's own windows out and Windows the island; on Linux the island can
+  show in it. Turn off **Screenshots on request** in Settings to stop it; with
+  **Don't send code** on it sends nothing and says why. On the Mac, Openbar
+  needs the Screen Recording permission for it; on Wayland, `grim` or
+  Spectacle.
+
+An agent's Markdown shows as Telegram formatting: bold, italics, inline
+code, code blocks, lists and links.
 
 ## Discord
 
@@ -138,6 +205,8 @@ for it.
 | Events, gate, Telegram messages, cards | `Services/PhoneApprovals/PhoneApprovalsSupport.swift` | `windows/src-tauri/src/phone/messages.rs` |
 | Telegram bridge, commands, cards | `Services/PhoneApprovals/TelegramBridge.swift` | `windows/src-tauri/src/phone/bridge.rs` |
 | Discord | `Services/PhoneApprovals/AwayChannels.swift`, `AwayNotifier.swift` | `windows/src-tauri/src/phone/channels.rs`, `notifier.rs` |
+| Bot API calls, uploads, downloads | `Services/PhoneApprovals/TelegramAPI.swift` | `windows/src-tauri/src/phone/telegram.rs`, `http.rs` |
+| A session's figure for its thread | `NotchClawdSprite` (in `TelegramBridge.swift`) | `windows/src/sessions/phoneFigure.ts` |
 
 Both platforms check their messages, cards and channel payloads against the
 same cases, `windows/src-tauri/src/phone/phone_cases.json`.
