@@ -17,7 +17,7 @@
 <p align="center">
   <a href="#install"><img src="docs/assets/readme/download/mac.png" width="245" alt="Download for Mac, macOS 14 or later"></a>
   <a href="https://github.com/wrr-studio/OpenBar/releases?q=windows&expanded=true"><img src="docs/assets/readme/download/windows.png" width="277" alt="Download for Windows 11"></a>
-  <a href="https://github.com/wrr-studio/OpenBar/releases?q=%22for+Linux%22&expanded=true"><img src="docs/assets/readme/download/linux.png" width="247" alt="Download for Linux: deb, rpm, AppImage"></a>
+  <a href="https://github.com/wrr-studio/OpenBar/releases?q=%22for+Linux%22&expanded=true"><img src="docs/assets/readme/download/linux.png" width="253" alt="Download for Linux: deb, rpm, AppImage"></a>
 </p>
 
 <p align="center">
