@@ -99,6 +99,36 @@ A typed message goes into the session like one typed in the island. A reply
 can't reach a session that is waiting on a request (answer that first) or one
 in an app the island can't type into.
 
+### A thread per session
+
+Turn on Threaded Mode for your bot in BotFather (Bot Settings), and each
+session gets its own thread in the chat, named after its project and
+session. The thread starts with the session's figure, in the costume it
+wears on the island. Its requests, its card and the ends of its turns go
+there, and anything you write in it goes to that session; you don't have to
+reply to a message. `/sessions`, `/new` and the test message stay in the main
+chat. Settings says whether threads are on.
+
+Without threads everything goes to the one chat, and each session's figure
+comes once, before its first message. If you delete a session's thread, the
+next message about that session starts a new one.
+
+### Pictures
+
+- When a turn ends, its pictures follow the message about the end: image
+  files the session's last reply names, and image files a shell command of
+  that turn made. PNG, JPEG, GIF and WebP, up to four a turn and 10 MB each;
+  several come as an album. With **Don't send code** on, no pictures go.
+- Send the bot a photo in a session's thread, or as a reply to one of its
+  messages, and it goes to that session as an attached picture, with the
+  photo's caption as the message.
+- `/screen` sends a screenshot of the computer's screen without Openbar's
+  own windows. Turn off **Screenshots on request** in Settings to stop it. On
+  the Mac, Openbar needs the Screen Recording permission for it.
+
+An agent's Markdown shows as Telegram formatting: bold, italics, inline
+code, code blocks, lists and links.
+
 ## Discord
 
 Copy a channel's webhook address in Discord (channel settings › Integrations ›

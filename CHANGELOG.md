@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Telegram gives each session its own thread when the bot has Threaded Mode on in BotFather, on Mac, Windows and Linux (#214). The thread is named after the session's project and starts with its figure in the costume it wears on the island; its requests, card and turn ends go there, and what you write in it goes to that session. Without threads, each session's figure comes once before its first message in the chat.
+- Pictures in Telegram, both ways (#214). When a turn ends, image files its last reply names or a shell command of that turn made follow as photos. A photo you send the bot goes to the session, with its caption as the message. `/screen` sends a screenshot of the computer's screen, and Settings can turn that off.
+- An agent's Markdown shows as Telegram formatting in plans, the end of a turn and the session card: bold, italics, code, lists and links (#214).
+
 ### Fixed
 
 - Windows and Linux: searching Settings for "sound", "sound pack", "ZIP" or "WAV" finds the Sound packs row and Session sound volume under Content › Sessions. The search index was written before the Sounds section came in (#409), so it found nothing (#486).
