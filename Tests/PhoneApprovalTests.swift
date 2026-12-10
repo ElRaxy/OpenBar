@@ -139,6 +139,21 @@ enum PhoneApprovalTests {
         }
 
         suite.run("phone approvals: threads and pictures") {
+            let defaults = UserDefaults(suiteName: "phone-topics-\(UUID().uuidString)")!
+            suite.expect(PhoneSettings.load(defaults).screenshots, "screenshots on request start on")
+            var records: [String: PhoneTopicRecord] = [:]
+            for index in 0..<(PhoneTopicRecord.most + 5) {
+                records["s\(index)"] = PhoneTopicRecord(thread: Int64(index), name: "s\(index)",
+                                                       used: Date(timeIntervalSince1970: Double(index)))
+            }
+            PhoneTopicRecord.save(records, defaults)
+            let kept = PhoneTopicRecord.load(defaults)
+            suite.expect(kept.count == PhoneTopicRecord.most && kept["s0"] == nil && kept["s\(PhoneTopicRecord.most + 4)"] != nil,
+                         "the oldest threads go past the limit")
+            PhoneLink(chat: 1, user: 1, name: "me").save(defaults)
+            PhoneLink.clear(defaults)
+            suite.expect(PhoneTopicRecord.load(defaults).isEmpty, "Unlink forgets the threads")
+
             let topics = cases["topics"] as? [String: Any] ?? [:]
             for item in topics["names"] as? [[String: Any]] ?? [] {
                 let got = PhoneTopic.name(project: item["project"] as? String ?? "", name: item["name"] as? String ?? "")

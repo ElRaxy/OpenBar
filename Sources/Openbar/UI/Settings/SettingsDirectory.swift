@@ -381,7 +381,8 @@ enum SettingsDirectory {
                                                  "Clawd", "outfit", "costume",
                                                  // Notifications away from the computer (#214).
                                                  PhoneApprovalStrings.title, "Telegram", "BotFather", "phone",
-                                                 "Discord", "webhook",
+                                                 "Discord", "webhook", PhoneApprovalStrings.screenshots, "screenshot", "/screen",
+                                                 "thread", "Threaded Mode",
                                                  FeatureStrings.notchLockScreen(language).title,
                                                  FeatureStrings.notchLockScreen(language).sounds,
                                                  FeatureStrings.notchIslandStyle(language).sectionTileStyle,

@@ -55,6 +55,45 @@ enum ClaudeImageAttachments {
         return NSImage(contentsOf: url).flatMap(save)
     }
 
+    /// A picture's bytes as a private file, as they are when Claude Code
+    /// reads the kind (PNG, JPEG, GIF, WebP), else a JPEG of it (a phone's
+    /// HEIC, say). A camera's JPEG stays small this way; as PNG it could pass
+    /// the 20 MB limit.
+    static func save(data: Data) -> URL? {
+        let bytes = [UInt8](data.prefix(12))
+        let kind: String?
+        if bytes.starts(with: [0x89, 0x50, 0x4E, 0x47]) {
+            kind = "png"
+        } else if bytes.starts(with: [0xFF, 0xD8, 0xFF]) {
+            kind = "jpg"
+        } else if bytes.starts(with: Array("GIF8".utf8)) {
+            kind = "gif"
+        } else if bytes.count >= 12, bytes.starts(with: Array("RIFF".utf8)), Array(bytes[8..<12]) == Array("WEBP".utf8) {
+            kind = "webp"
+        } else {
+            kind = nil
+        }
+        if let kind, data.count <= largest { return write(data, kind: kind) }
+        guard let image = NSImage(data: data), let tiff = image.tiffRepresentation,
+              let jpeg = NSBitmapImageRep(data: tiff)?.representation(using: .jpeg, properties: [.compressionFactor: 0.9]),
+              jpeg.count <= largest else { return nil }
+        return write(jpeg, kind: "jpg")
+    }
+
+    private static func write(_ data: Data, kind: String) -> URL? {
+        let folder = folder
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        let url = folder.appending(path: UUID().uuidString + "." + kind)
+        do {
+            try data.write(to: url, options: [.atomic])
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+            return url
+        } catch {
+            return nil
+        }
+    }
+
     static func save(_ image: NSImage) -> URL? {
         guard let tiff = image.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff),
               let png = bitmap.representation(using: .png, properties: [:]), png.count <= largest else { return nil }

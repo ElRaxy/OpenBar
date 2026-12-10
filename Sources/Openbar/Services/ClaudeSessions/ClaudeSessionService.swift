@@ -1117,9 +1117,13 @@ final class ClaudeSessionService: ObservableObject {
 
     /// Types a reply into the session's terminal, as if the person typed it
     /// there. Calls back on the main thread.
-    func send(_ text: String, to session: ClaudeSession, completion: @escaping (SendFailure?) -> Void) {
+    /// Pictures given here (from the phone) go instead of the island's own
+    /// attachments, and the island's draft is left as it is.
+    func send(_ text: String, to session: ClaudeSession, images given: [URL]? = nil,
+              completion: @escaping (SendFailure?) -> Void) {
         if session.id == ClaudeSessionSample.id { return completion(nil) }
-        let images = attachments[session.id] ?? []
+        let keep = given != nil
+        let images = given ?? attachments[session.id] ?? []
         let reply = NotchClaudeSessionsSupport.reply(text) ?? ""
         guard !reply.isEmpty || !images.isEmpty, NotchClaudeSessionsSupport.canReply(session) else {
             return completion(session.phase.isWaiting || session.waitingFor != nil ? .waiting : .unreachable)
@@ -1130,10 +1134,10 @@ final class ClaudeSessionService: ObservableObject {
             queue.async { [self] in
                 let asking = engine.permission(of: session.id) != nil || pending.values.contains { $0.session == session.id }
                 guard !reply.isEmpty, !asking, let link = remoteLinks[alias] else {
-                    return finishSend(asking ? .waiting : .unreachable, session: session, completion: completion)
+                    return finishSend(asking ? .waiting : .unreachable, session: session, keep: keep, completion: completion)
                 }
                 link.perform { [self] link in
-                    finishSend(link.type(steps, pid: session.pid, session: session.id), session: session, completion: completion)
+                    finishSend(link.type(steps, pid: session.pid, session: session.id), session: session, keep: keep, completion: completion)
                 }
             }
             return
@@ -1150,7 +1154,7 @@ final class ClaudeSessionService: ObservableObject {
                     sent = true
                     hookAgents.acknowledge(session.id, now: Date())
                 }
-                finishSend(sent ? nil : .unreachable, session: session, completion: completion)
+                finishSend(sent ? nil : .unreachable, session: session, keep: keep, completion: completion)
             }
             return
         }
@@ -1161,7 +1165,7 @@ final class ClaudeSessionService: ObservableObject {
                 let entry = hookAgents.entry(session.id)
                 let folder = AgentKimi.folder(home: home)
                 guard let entry, entry.client != AgentKimi.vscodeClient, !reply.isEmpty else {
-                    return finishSend(.unreachable, session: session, completion: completion)
+                    return finishSend(.unreachable, session: session, keep: keep, completion: completion)
                 }
                 if let server = AgentKimiServer.server(for: entry.pid, client: entry.client, folder: folder) {
                     let id = entry.sessionID
@@ -1170,13 +1174,13 @@ final class ClaudeSessionService: ObservableObject {
                             AgentKimiServer.send(reply, session: id, server: server, token: $0)
                         } ?? false
                         if sent { queue.async { [self] in hookAgents.acknowledge(session.id, now: Date()) } }
-                        finishSend(sent ? nil : .unreachable, session: session, completion: completion)
+                        finishSend(sent ? nil : .unreachable, session: session, keep: keep, completion: completion)
                     }
                 }
-                guard entry.client != AgentKimi.kapClient else { return finishSend(.unreachable, session: session, completion: completion) }
+                guard entry.client != AgentKimi.kapClient else { return finishSend(.unreachable, session: session, keep: keep, completion: completion) }
                 let bridge = ClaudeTerminalBridge.folder(home: home)
                 actions.async { [self] in
-                    finishSend(ClaudeTerminalReply.send(reply, to: session, bridge: bridge), session: session, completion: completion)
+                    finishSend(ClaudeTerminalReply.send(reply, to: session, bridge: bridge), session: session, keep: keep, completion: completion)
                 }
             }
             return
@@ -1191,12 +1195,12 @@ final class ClaudeSessionService: ObservableObject {
                     let bridge = ClaudeTerminalBridge.folder(home: home)
                     return actions.async { [self] in
                         let failure = reply.isEmpty ? .unreachable : ClaudeTerminalReply.send(reply, to: session, bridge: bridge)
-                        finishSend(failure, session: session, completion: completion)
+                        finishSend(failure, session: session, keep: keep, completion: completion)
                     }
                 }
                 actions.async { [self] in
                     let sent = AgentClineHub.send(reply, session: id, hub: hub)
-                    finishSend(sent ? nil : .unreachable, session: session, completion: completion)
+                    finishSend(sent ? nil : .unreachable, session: session, keep: keep, completion: completion)
                 }
             }
             return
@@ -1207,7 +1211,7 @@ final class ClaudeSessionService: ObservableObject {
             let bridge = ClaudeTerminalBridge.folder(home: home)
             actions.async { [self] in
                 let failure = reply.isEmpty ? .unreachable : ClaudeTerminalReply.send(reply, to: session, bridge: bridge)
-                finishSend(failure, session: session, completion: completion)
+                finishSend(failure, session: session, keep: keep, completion: completion)
             }
             return
         }
@@ -1221,7 +1225,7 @@ final class ClaudeSessionService: ObservableObject {
                 // Refused while it waits on a prompt, one Always answers too;
                 // otherwise Codex couldn't be reached.
                 let waiting = latest.first { $0.id == session.id }.map { $0.phase.isWaiting || $0.waitingFor != nil } ?? false
-                finishSend(sent ? nil : (waiting ? .waiting : .unreachable), session: session, completion: completion)
+                finishSend(sent ? nil : (waiting ? .waiting : .unreachable), session: session, keep: keep, completion: completion)
             }
             return
         }
@@ -1245,7 +1249,7 @@ final class ClaudeSessionService: ObservableObject {
                     let named = images.isEmpty ? [] : ClaudeImageAttachments.copies(images, in: folder)
                     failure = ClaudeTerminalReply.send(reply, images: images, named: named, to: session, bridge: bridge)
                 }
-                finishSend(failure, session: session, completion: completion)
+                finishSend(failure, session: session, keep: keep, completion: completion)
             }
         }
     }
@@ -1325,11 +1329,15 @@ final class ClaudeSessionService: ObservableObject {
         }
     }
 
-    private func finishSend(_ failure: SendFailure?, session: ClaudeSession, completion: @escaping (SendFailure?) -> Void) {
+    private func finishSend(_ failure: SendFailure?, session: ClaudeSession, keep: Bool = false,
+                            completion: @escaping (SendFailure?) -> Void) {
         DispatchQueue.main.async {
             if failure == nil {
-                self.drafts[session.id] = nil
-                self.attachments[session.id] = nil
+                // A reply from the phone leaves what waits in the island's reply field.
+                if !keep {
+                    self.drafts[session.id] = nil
+                    self.attachments[session.id] = nil
+                }
                 self.acknowledge(session.id)
             }
             completion(failure)

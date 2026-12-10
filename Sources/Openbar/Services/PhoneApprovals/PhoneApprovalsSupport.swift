@@ -815,7 +815,16 @@ enum PhoneMessages {
     static let noSession = "No session can take a reply right now."
 
     static func sent(to name: String) -> String { "Sent to \(PhoneHTML.escape(name))." }
-    static func sentWithPicture(to name: String) -> String { "Sent to \(PhoneHTML.escape(name)) with a picture." }
+    static func sentWithPictures(to name: String, count: Int) -> String {
+        count == 1 ? "Sent to \(PhoneHTML.escape(name)) with a picture." : "Sent to \(PhoneHTML.escape(name)) with \(count) pictures."
+    }
+    static let notPicture = "Only photos reach a session from here. That file stayed in Telegram."
+    static let screenHidden = "Screenshots from the phone are off while Don’t send code is on."
+    /// Under a session's figure: how to write to it, and that /screen exists.
+    static func introTip(threads: Bool) -> String {
+        threads ? "Write in this thread to send this session a message. /screen sends a screenshot of the computer."
+            : "Reply to its messages to write to it. /screen sends a screenshot of the computer."
+    }
     static let pictureFailed = "Couldn’t get that picture from Telegram."
     static let screenOff = "Screenshots from the phone are off. Turn on Screenshots on request in Settings on the computer."
     static let screenNoPermission = "Openbar needs Screen Recording permission on the computer to take a screenshot."

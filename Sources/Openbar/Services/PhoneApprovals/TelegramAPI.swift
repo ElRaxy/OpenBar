@@ -92,7 +92,9 @@ final class TelegramAPI: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
         }
         for file in files {
             line("--\(boundary)")
-            line("Content-Disposition: form-data; name=\"\(file.field)\"; filename=\"\(file.name)\"")
+            // A name from a path can hold quotes or line breaks; neither may reach the header.
+            let name = file.name.map { "\"\r\n".contains($0) ? "_" : $0 }.reduce(into: "") { $0.append($1) }
+            line("Content-Disposition: form-data; name=\"\(file.field)\"; filename=\"\(name)\"")
             line("Content-Type: \(file.mime)")
             line("")
             body.append(file.data)
