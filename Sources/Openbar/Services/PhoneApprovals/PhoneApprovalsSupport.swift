@@ -523,6 +523,10 @@ enum PhoneImages {
     }
 }
 
+private extension String {
+    func leftPadded(to width: Int) -> String { String(repeating: "0", count: max(0, width - count)) + self }
+}
+
 /// What the messages say.
 enum PhoneMessages {
     /// Telegram takes 4096 characters; the rest is room for the outcome line.
@@ -818,7 +822,8 @@ enum PhoneMessages {
     static let screenFailed = "Couldn’t take a screenshot."
     static func screenCaption(computer: String, at date: Date, calendar: Calendar = .current) -> String {
         let parts = calendar.dateComponents([.hour, .minute], from: date)
-        return String(format: "Screen of <b>%@</b> · %02d:%02d", PhoneHTML.escape(computer), parts.hour ?? 0, parts.minute ?? 0)
+        let two = { (value: Int?) in String(String(value ?? 0).suffix(2)).leftPadded(to: 2) }
+        return "Screen of <b>\(PhoneHTML.escape(computer))</b> · \(two(parts.hour)):\(two(parts.minute))"
     }
 
     static func replyFailed(_ failure: ClaudeReplyFailure, name: String) -> String {
