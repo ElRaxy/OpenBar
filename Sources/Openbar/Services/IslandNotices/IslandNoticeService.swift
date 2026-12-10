@@ -67,6 +67,19 @@ final class IslandNoticeService: ObservableObject {
         }
     }
 
+    /// A notice the voice assistant posts itself (VanguardIA fork), as
+    /// `openbar notify` would: a row in the list, a sound and the island.
+    /// Main thread.
+    func post(source: String, title: String?, text: String?, level: IslandProtocol.Level) {
+        guard NotchClaudeSessionsSupport.isEnabled() else { return }
+        let now = Date()
+        let notice = IslandNotice(id: UUID().uuidString, kind: .notice(level), source: source, title: title,
+                                  text: text, project: nil, date: now)
+        _ = board.add(notice)
+        keepTicking()
+        interrupt(notice, now: now)
+    }
+
     // MARK: Answers
 
     /// The person picked a choice. Main thread.
