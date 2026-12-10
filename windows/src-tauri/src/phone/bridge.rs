@@ -2871,7 +2871,9 @@ impl Bridge {
                 if !later && !going {
                     break;
                 }
-                let mut settled = later;
+                // Written: another follows it, or the session stopped to
+                // wait on the person; else once it stayed the same a while.
+                let mut settled = later || !session.phase.is_working();
                 if !settled {
                     match &spoken.watching {
                         Some((id, text, since)) if *id == entry.id && *text == entry.text => {
@@ -6968,6 +6970,27 @@ mod tests {
             text(sent_messages(&transport).last().unwrap()),
             "New after you left."
         );
+    }
+
+    #[test]
+    fn what_a_session_wrote_comes_before_what_it_asks() {
+        let (bridge, transport, host) = threaded(true);
+        let mut s = working("s1", "web");
+        look(&bridge, &host, &s, 0.0);
+        say(&mut s, &host, 1, "I'll push the branch.", false);
+        look(&bridge, &host, &s, 1.0);
+        assert!(sent_messages(&transport).is_empty(), "it may still grow");
+        // It stops to ask: its words are written, and go before the request.
+        let mut ask = waiting(false).permission.unwrap();
+        ask.since = host.now();
+        s.permission = Some(ask);
+        s.phase = crate::sessions::models::SessionPhase::WaitingPermission;
+        look(&bridge, &host, &s, 0.2);
+        look(&bridge, &host, &s, 1.6);
+        let sent = sent_messages(&transport);
+        assert_eq!(sent.len(), 2);
+        assert_eq!(text(&sent[0]), "I'll push the branch.");
+        assert!(text(&sent[1]).starts_with("<b>Can I run this?</b>"));
     }
 
     #[test]
