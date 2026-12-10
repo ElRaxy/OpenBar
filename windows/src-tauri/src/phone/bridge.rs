@@ -505,6 +505,8 @@ struct State {
     placing: HashSet<String>,
     /// A photo sent without words, waiting a moment for them.
     held: Option<Held>,
+    /// Ends waiting for the transcript to catch up, since when.
+    end_waits: HashMap<String, f64>,
 }
 
 /// Where a session's words in its thread have got to.
@@ -520,7 +522,13 @@ struct Spoken {
     /// When the last turn's end went: words written before it that the
     /// transcript gives only now came with the end, or not at all.
     closed_at: Option<f64>,
+    /// When the session was last listed: one that goes and comes back (its
+    /// host reconnected) keeps its place, the oldest go past the limit.
+    seen: f64,
 }
+
+/// The sessions' places in their threads kept at most.
+const SPOKEN_KEPT: usize = 500;
 
 /// A photo sent without words: the words that follow it within a moment go with it.
 struct Held {
@@ -539,6 +547,8 @@ const HOLD_WAIT: Duration = if cfg!(test) {
     Duration::from_secs(4)
 };
 const SETTLED_AFTER: f64 = 4.0;
+/// How long a turn's end waits for the transcript to have its last words.
+const TRANSCRIPT_WAIT: f64 = 2.0;
 /// "typing…" lasts about five seconds: it's said again before it lapses.
 const TYPING_EVERY: f64 = 4.5;
 
@@ -932,15 +942,21 @@ fn reachable(sessions: &[Session]) -> Vec<&Session> {
         .collect()
 }
 
-/// Whether what a session writes goes to its thread now: the bot has
-/// threads, the feed is on, code may leave, and the person didn't mute it.
-fn mirrors(state: &State, session: &Session) -> bool {
+/// Whether "typing…" shows in a session's thread: the bot has threads, the
+/// feed is on and the person didn't mute it. It tells nothing of what the
+/// session writes, so Don't send code leaves it be.
+fn types(state: &State, session: &Session) -> bool {
     state.threads
         && !state.threads_refused
         && state.settings.feed
-        && !state.settings.hide_code
         && session.quiet.is_none()
         && session.id != crate::sessions::sample::ID
+}
+
+/// Whether what a session writes goes to its thread now: as "typing…" does,
+/// and code may leave.
+fn mirrors(state: &State, session: &Session) -> bool {
+    types(state, session) && !state.settings.hide_code
 }
 
 /// The words a session's turn ended on. The Stop hook tells them before
@@ -1093,6 +1109,7 @@ impl Bridge {
                 typing: HashMap::new(),
                 placing: HashSet::new(),
                 held: None,
+                end_waits: HashMap::new(),
             }),
             poll_wake: Condvar::new(),
             outbox: Mutex::new(VecDeque::new()),
@@ -1427,6 +1444,7 @@ impl Bridge {
         state.typing.clear();
         state.placing.clear();
         state.held = None;
+        state.end_waits.clear();
         state.token_settled = true;
         state.settings.enabled = false;
         self.refresh(&mut state);
@@ -2481,7 +2499,14 @@ impl Bridge {
                     })
                     .collect();
                 if images.is_empty() && !pictures.is_empty() {
-                    return Some(messages::PICTURE_FAILED.to_owned());
+                    if text.trim().is_empty() {
+                        return Some(messages::PICTURE_FAILED.to_owned());
+                    }
+                    // The words that came with it still go, alone.
+                    if let Some(transport) = transport {
+                        let failed = to.body(messages::PICTURE_FAILED, json!([]));
+                        let _ = transport.call("sendMessage", &failed, STEP);
+                    }
                 }
                 let sent = match host.reply(&session, &text, &images) {
                     None if images.is_empty() => messages::sent_to(&name),
@@ -2775,6 +2800,20 @@ impl Bridge {
             let event = messages::Event::of_end(end);
             if state.ends_ready && away && !state.ends.contains(&id) {
                 let last = final_words(session);
+                // The Stop hook told the last words before the transcript has
+                // them: a moment for it to catch up, so the words written on
+                // the way come first. Tried again until it has, 2 s at most.
+                if mirrors(&state, session)
+                    && session.last_text.is_some()
+                    && last.as_ref().is_some_and(|l| l.1.is_none())
+                {
+                    let since = *state.end_waits.entry(id.clone()).or_insert(now);
+                    if now - since < TRANSCRIPT_WAIT {
+                        resync_by(&mut state, now + 0.5);
+                        continue;
+                    }
+                }
+                state.end_waits.remove(&id);
                 // What it wrote on the way and didn't go yet is written now
                 // (it stopped working): it goes before the end.
                 if mirrors(&state, session)
@@ -2850,6 +2889,8 @@ impl Bridge {
         if state.ends.len() > 2048 {
             state.ends = current;
         }
+        let held = &mut *state;
+        held.end_waits.retain(|id, _| !held.ends.contains(id));
         state.ends_ready = true;
         self.sync_cards(&mut state, &sessions, away, now);
         self.mirror(&mut state, &sessions, away, now);
@@ -2943,8 +2984,22 @@ impl Bridge {
                 self.speak(state, &session.id, &text, Some(entry));
             }
         }
-        let listed: HashSet<&str> = sessions.iter().map(|s| s.id.as_str()).collect();
-        state.spoken.retain(|id, _| listed.contains(id.as_str()));
+        for session in sessions {
+            if let Some(spoken) = state.spoken.get_mut(&session.id) {
+                spoken.seen = now;
+            }
+        }
+        while state.spoken.len() > SPOKEN_KEPT {
+            let Some(oldest) = state
+                .spoken
+                .iter()
+                .min_by(|a, b| a.1.seen.total_cmp(&b.1.seen))
+                .map(|(id, _)| id.clone())
+            else {
+                break;
+            };
+            state.spoken.remove(&oldest);
+        }
         if let Some(check) = check {
             resync_by(state, now + check.max(0.3) + 0.1);
         }
@@ -2959,7 +3014,7 @@ impl Bridge {
         };
         let mut working = Vec::new();
         for session in sessions {
-            if !(away && mirrors(state, session) && session.phase.is_working()) {
+            if !(away && types(state, session) && session.phase.is_working()) {
                 continue;
             }
             match state.topics.get(&session.id).and_then(|t| t.thread) {
@@ -3722,6 +3777,11 @@ impl Bridge {
 
     /// One of the agent's replies, quietly into its session's thread.
     fn speak(&self, state: &mut State, session: &str, text: &str, entry: Option<i64>) {
+        // Words that come to nothing (a lone code fence): Telegram takes no empty message.
+        let words = messages::agent_words(text);
+        if words.trim().is_empty() {
+            return;
+        }
         if let Some(entry) = entry
             && let Some(spoken) = state.spoken.get_mut(session)
         {
@@ -3730,7 +3790,7 @@ impl Bridge {
         }
         self.enqueue(Job::Words {
             session: session.to_owned(),
-            text: messages::agent_words(text),
+            text: words,
             entry,
         });
     }
@@ -5490,6 +5550,10 @@ mod tests {
         later(&host, 2.0);
         bridge.sync();
         flush(&bridge);
+        // No transcript yet with those words: the end gives it 2 s.
+        later(&host, 2.0);
+        bridge.sync();
+        flush(&bridge);
         let sent = sent_messages(&transport);
         assert_eq!(sent.len(), 2, "request, end");
         // In its own thread it reads like a chat: no header, no label.
@@ -6852,16 +6916,29 @@ mod tests {
         eventually("delivered", || host.replied.lock().unwrap().len() == 6);
         assert_eq!(host.pictures.lock().unwrap()[5].len(), 1);
         eventually("told so", || said("Sent to web with a picture.") == one + 1);
-        // None can: nothing goes, and it says so.
+        // None can: it says so, and the words that came with them still go.
         transport
             .missing
             .lock()
             .unwrap()
-            .extend(["m3".into(), "m4".into()]);
+            .extend(["m3".into(), "m4".into(), "m5".into()]);
         bridge.handle(&album_photo(32, "g6", "m3", Some("look")));
         bridge.handle(&album_photo(33, "g6", "m4", None));
         eventually("said", || said(messages::PICTURE_FAILED) == 1);
-        assert_eq!(host.replied.lock().unwrap().len(), 6);
+        eventually("the words alone", || {
+            host.replied.lock().unwrap().len() == 7
+        });
+        assert_eq!(
+            host.replied.lock().unwrap()[6],
+            ("s1".to_owned(), "look".to_owned())
+        );
+        assert!(host.pictures.lock().unwrap()[6].is_empty());
+        eventually("told so", || said("Sent to web.") == 1);
+        // No words with them: only that it couldn't.
+        bridge.handle(&album_photo(34, "g8", "m5", None));
+        eventually("said", || said(messages::PICTURE_FAILED) == 2);
+        thread::sleep(Duration::from_millis(100));
+        assert_eq!(host.replied.lock().unwrap().len(), 7);
         // Files that aren't pictures, sent together: answered once.
         for n in 40..43 {
             bridge.handle(
@@ -6874,7 +6951,7 @@ mod tests {
         flush(&bridge);
         assert_eq!(said(messages::NOT_PICTURE), 1);
         thread::sleep(ALBUM_WAIT * 2);
-        assert_eq!(host.replied.lock().unwrap().len(), 6);
+        assert_eq!(host.replied.lock().unwrap().len(), 7);
     }
 
     #[test]
@@ -7083,6 +7160,12 @@ mod tests {
         finish(&mut s);
         s.last_text = Some("All **done**.".into());
         look(&bridge, &host, &s, 1.0);
+        assert_eq!(
+            sent_messages(&transport).len(),
+            2,
+            "a moment for the transcript"
+        );
+        look(&bridge, &host, &s, 2.0);
         let sent = sent_messages(&transport);
         assert_eq!(sent.len(), 3);
         assert_eq!(text(&sent[2]), "All <b>done</b>.", "not the reply before");
@@ -7178,6 +7261,131 @@ mod tests {
         let sent = sent_messages(&transport);
         assert_eq!(sent.len(), 1);
         assert_eq!(text(&sent[0]), "Halfway through the tests.");
+    }
+
+    #[test]
+    fn a_session_that_goes_and_comes_back_says_nothing_twice() {
+        let (bridge, transport, host) = threaded(true);
+        let mut s = working("s1", "web");
+        look(&bridge, &host, &s, 0.0);
+        say(&mut s, &host, 1, "Looking at the logs.", false);
+        say(&mut s, &host, 2, "Found it.", false);
+        look(&bridge, &host, &s, 1.0);
+        assert_eq!(sent_messages(&transport).len(), 1);
+        // Its host went away a moment and came back with the same chat.
+        bridge.publish(&[]);
+        later(&host, 1.0);
+        bridge.sync();
+        flush(&bridge);
+        look(&bridge, &host, &s, 1.0);
+        assert_eq!(sent_messages(&transport).len(), 1, "nothing again");
+        say(&mut s, &host, 3, "Fixed.", false);
+        look(&bridge, &host, &s, 1.0);
+        assert_eq!(text(sent_messages(&transport).last().unwrap()), "Found it.");
+        // Places of sessions long gone go first, past the limit.
+        {
+            let mut state = bridge.state.lock().unwrap();
+            for i in 0..SPOKEN_KEPT + 5 {
+                state.spoken.insert(
+                    format!("gone{i}"),
+                    Spoken {
+                        seen: i as f64,
+                        ..Default::default()
+                    },
+                );
+            }
+        }
+        look(&bridge, &host, &s, 1.0);
+        let state = bridge.state.lock().unwrap();
+        assert_eq!(state.spoken.len(), SPOKEN_KEPT);
+        assert!(state.spoken.contains_key("s1"));
+        assert!(!state.spoken.contains_key("gone5"));
+        assert!(state.spoken.contains_key("gone6"));
+    }
+
+    #[test]
+    fn typing_shows_with_dont_send_code_on() {
+        let (bridge, transport, host) = threaded(true);
+        bridge.state.lock().unwrap().settings.hide_code = true;
+        let mut s = working("s1", "web");
+        look(&bridge, &host, &s, 0.0);
+        look(&bridge, &host, &s, 0.5);
+        assert_eq!(calls(&transport, "sendChatAction").len(), 1);
+        say(&mut s, &host, 1, "Reading `secret.rs`.", false);
+        say(&mut s, &host, 2, "More.", false);
+        look(&bridge, &host, &s, 5.0);
+        assert!(sent_messages(&transport).is_empty(), "its words stay");
+    }
+
+    #[test]
+    fn words_that_come_to_nothing_dont_go() {
+        let (bridge, transport, host) = threaded(true);
+        let mut s = working("s1", "web");
+        look(&bridge, &host, &s, 0.0);
+        say(&mut s, &host, 1, "```", false);
+        say(&mut s, &host, 2, "Next.", false);
+        say(&mut s, &host, 3, "After.", false);
+        look(&bridge, &host, &s, 1.0);
+        let sent = sent_messages(&transport);
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        assert_eq!(text(&sent[0]), "Next.");
+        finish(&mut s);
+        s.last_text = Some("```".into());
+        say(&mut s, &host, 4, "```", false);
+        look(&bridge, &host, &s, 1.0);
+        assert_eq!(text(sent_messages(&transport).last().unwrap()), "Done.");
+    }
+
+    #[test]
+    fn the_end_waits_a_moment_for_the_transcript() {
+        let (bridge, transport, host) = threaded(true);
+        let mut s = working("s1", "web");
+        look(&bridge, &host, &s, 0.0);
+        say(&mut s, &host, 1, "Looking.", false);
+        say(&mut s, &host, 2, "Still looking.", false);
+        look(&bridge, &host, &s, 1.0);
+        assert_eq!(sent_messages(&transport).len(), 1);
+        // The Stop hook says the turn ended before the transcript has its last words.
+        let wrote = host.now();
+        finish(&mut s);
+        s.last_text = Some("Fixed it.".into());
+        look(&bridge, &host, &s, 0.5);
+        assert_eq!(sent_messages(&transport).len(), 1, "it waits");
+        let resync = bridge.state.lock().unwrap().resync_at;
+        assert!(resync.is_some_and(|at| at - host.now() <= 0.5));
+        // It catches up: the words on the way go, then the end.
+        say(&mut s, &host, 3, "Writing the fix.", false);
+        say(&mut s, &host, 4, "Fixed it.", false);
+        s.chat[2].at = wrote;
+        s.chat[3].at = wrote;
+        look(&bridge, &host, &s, 0.5);
+        let said: Vec<String> = sent_messages(&transport)
+            .iter()
+            .map(|m| text(m).to_owned())
+            .collect();
+        assert_eq!(
+            said,
+            [
+                "Looking.",
+                "Still looking.",
+                "Writing the fix.",
+                "Fixed it."
+            ]
+        );
+        // It never catches up: the end goes anyway, 2 s on.
+        let (bridge, transport, host) = threaded(true);
+        let mut s = working("s1", "web");
+        look(&bridge, &host, &s, 0.0);
+        finish(&mut s);
+        s.last_text = Some("Done for now.".into());
+        look(&bridge, &host, &s, 0.5);
+        look(&bridge, &host, &s, 1.0);
+        assert!(sent_messages(&transport).is_empty());
+        look(&bridge, &host, &s, 1.0);
+        assert_eq!(
+            text(sent_messages(&transport).last().unwrap()),
+            "Done for now."
+        );
     }
 
     #[test]
