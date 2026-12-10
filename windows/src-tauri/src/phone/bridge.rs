@@ -29,7 +29,7 @@ use serde_json::{Value, json};
 use super::messages::{self, Action, Button, Footer, Message, Outcome, Picked, Settings};
 use crate::sessions::background::RecentFolder;
 use crate::sessions::hook_message::Decision;
-use crate::sessions::models::{Permission, Provider, Session};
+use crate::sessions::models::{ChatRole, Permission, Provider, Session};
 
 /// Why a Bot API call failed.
 #[derive(Clone, Debug, PartialEq)]
@@ -221,6 +221,9 @@ struct Sent {
     revision: Option<String>,
     message: Option<i64>,
     text: String,
+    /// The same in the session's own thread, and whether it went there.
+    chat_text: String,
+    in_thread: bool,
     picked: Picked,
     typed: BTreeMap<usize, String>,
     numbers: Vec<u64>,
@@ -295,6 +298,8 @@ struct Album {
     last: f64,
     /// Its last photo's number, so only the wait that photo started sends it.
     mark: u64,
+    /// The person's messages it came in.
+    ids: Vec<i64>,
 }
 
 /// The longest gap between an album's photos, in seconds.
@@ -328,11 +333,25 @@ struct Picture {
 enum Job {
     Send {
         body: Value,
+        /// What goes instead in the session's own thread.
+        chat: Option<Value>,
         serial: Option<u64>,
         key: Option<String>,
         session: Option<String>,
         /// About the session: it goes in its thread, after its figure.
         topic: bool,
+        /// The turn's last words it carries: sent before on their own, they give way.
+        replaces: Option<i64>,
+    },
+    /// What a session wrote, into its thread (nowhere without one).
+    Words {
+        session: String,
+        text: String,
+        entry: Option<i64>,
+    },
+    /// A session's thread and figure, made before anything goes there.
+    Place {
+        session: String,
     },
     Call {
         method: &'static str,
@@ -377,6 +396,10 @@ enum Effect {
         to: To,
         /// Pictures' files on Telegram, to fetch and send along.
         pictures: Vec<String>,
+        /// The person's messages it came in, for a 👍 when it went, written
+        /// in the session's own thread.
+        ids: Vec<i64>,
+        own: bool,
     },
     /// A card's or the list's Stop.
     Stop {
@@ -425,6 +448,7 @@ struct State {
     actions: HashMap<u64, (String, Action)>,
     next: u64,
     serial: u64,
+    /// How a request went, for its message once it's sent.
     owed: HashMap<u64, String>,
     message_sessions: HashMap<i64, String>,
     order: VecDeque<i64>,
@@ -473,7 +497,33 @@ struct State {
     next_photo: u64,
     /// The last album that was answered "only photos", so its other files aren't.
     not_picture_group: Option<String>,
+    /// What each session wrote that went to its thread, by session.
+    spoken: HashMap<String, Spoken>,
+    /// Sessions shown "typing…" in their threads, and when it was last said.
+    typing: HashMap<String, f64>,
+    /// Sessions at work whose thread is being made, for "typing…".
+    placing: HashSet<String>,
 }
+
+/// Where a session's words in its thread have got to.
+#[derive(Default)]
+struct Spoken {
+    /// The newest chat entry that went, or isn't to go.
+    last: i64,
+    /// A reply that may still grow: its entry, its text, and since when it is so.
+    watching: Option<(i64, String, f64)>,
+    /// The last reply sent on its own, and its message once sent.
+    sent_entry: Option<i64>,
+    sent_message: Option<i64>,
+    /// When the last turn's end went: words written before it that the
+    /// transcript gives only now came with the end, or not at all.
+    closed_at: Option<f64>,
+}
+
+/// How long a reply must stay the same to count as written.
+const SETTLED_AFTER: f64 = 4.0;
+/// "typing…" lasts about five seconds: it's said again before it lapses.
+const TYPING_EVERY: f64 = 4.5;
 
 impl State {
     fn active(&self) -> bool {
@@ -622,8 +672,6 @@ const STEP: Duration = Duration::from_secs(20);
 const PHOTO_LIMIT: u64 = 10_000_000;
 /// Telegram hands bots files up to this size.
 const DOWNLOAD_LIMIT: u64 = 20 * 1024 * 1024;
-/// Telegram's longest caption, in UTF-16 units.
-const CAPTION_LIMIT: usize = 1024;
 /// The pictures a session can be given: what the island's own pasting takes.
 const PICTURE_TYPES: [&str; 5] = [
     "image/png",
@@ -677,21 +725,6 @@ enum Made {
     Refused,
     /// Not now (offline, too many calls): a later message tries again.
     Later,
-}
-
-/// The figure's caption: who the session is, then how to write to it. Within
-/// Telegram's limit: a long name stays out, and with a long project the tip alone.
-fn intro_caption(session: &Session, threads: bool) -> String {
-    let tip = format!("\n\n<i>{}</i>", messages::intro_tip(threads));
-    let name = messages::clip(&display_name(session), 300).0;
-    [
-        messages::header(session, &name),
-        messages::header(session, &session.project),
-    ]
-    .into_iter()
-    .map(|header| header + &tip)
-    .find(|caption| caption.encode_utf16().count() <= CAPTION_LIMIT)
-    .unwrap_or_else(|| tip.trim_start().to_owned())
 }
 
 fn mime_of(name: &str) -> &'static str {
@@ -816,6 +849,64 @@ fn reachable(sessions: &[Session]) -> Vec<&Session> {
         .collect()
 }
 
+/// Whether what a session writes goes to its thread now: the bot has
+/// threads, the feed is on, code may leave, and the person didn't mute it.
+fn mirrors(state: &State, session: &Session) -> bool {
+    state.threads
+        && !state.threads_refused
+        && state.settings.feed
+        && !state.settings.hide_code
+        && session.quiet.is_none()
+        && session.id != crate::sessions::sample::ID
+}
+
+/// The words a session's turn ended on. The Stop hook tells them before
+/// the transcript is read, so the last text leads; its chat entry is named
+/// when the chat has caught up.
+fn final_words(session: &Session) -> Option<(String, Option<i64>)> {
+    let last = session
+        .chat
+        .iter()
+        .rev()
+        .find(|m| m.role == ChatRole::Assistant);
+    let text = session
+        .last_text
+        .clone()
+        .or_else(|| last.map(|m| m.text.clone()))?;
+    let entry = last.filter(|m| m.text == text).map(|m| m.id);
+    Some((text, entry))
+}
+
+/// The session whose thread this is, if Openbar made it.
+fn owner_of(state: &State, thread: Option<i64>) -> Option<String> {
+    let thread = thread?;
+    state
+        .topics
+        .iter()
+        .find(|(_, t)| t.thread == Some(thread))
+        .map(|(id, _)| id.clone())
+}
+
+/// The request a sent message is about, while it's open and the session still asks it.
+fn open_ask(state: &State, k: &str) -> Option<Permission> {
+    let entry = state.sent.get(k).filter(|e| !e.settled && !e.answering)?;
+    state
+        .sessions
+        .iter()
+        .find(|s| s.id == entry.session)?
+        .permission
+        .iter()
+        .chain(
+            &state
+                .sessions
+                .iter()
+                .find(|s| s.id == entry.session)?
+                .later_asks,
+        )
+        .find(|p| p.request_id == entry.request)
+        .cloned()
+}
+
 /// Sends the next look no later than `at`.
 fn resync_by(state: &mut State, at: f64) {
     state.resync_at = Some(state.resync_at.map_or(at, |r| r.min(at)));
@@ -915,6 +1006,9 @@ impl Bridge {
                 albums: HashMap::new(),
                 next_photo: 0,
                 not_picture_group: None,
+                spoken: HashMap::new(),
+                typing: HashMap::new(),
+                placing: HashSet::new(),
             }),
             poll_wake: Condvar::new(),
             outbox: Mutex::new(VecDeque::new()),
@@ -1245,6 +1339,9 @@ impl Bridge {
         state.figure_missed.clear();
         state.albums.clear();
         state.not_picture_group = None;
+        state.spoken.clear();
+        state.typing.clear();
+        state.placing.clear();
         state.token_settled = true;
         state.settings.enabled = false;
         self.refresh(&mut state);
@@ -1476,22 +1573,35 @@ impl Bridge {
             int(&message["reply_to_message"]["message_id"]).filter(|id| Some(*id) != to.thread);
         let picture = picture_in(message);
         let group = message["media_group_id"].as_str();
+        let ids: Vec<i64> = int(&message["message_id"]).into_iter().collect();
+        let mut effects = Vec::new();
         if picture.is_none() && NOT_PICTURES.iter().any(|kind| !message[*kind].is_null()) {
             // Its caption doesn't go on its own either: it was about the file.
             if group.is_none() || state.not_picture_group.as_deref() != group {
                 self.say(to, messages::NOT_PICTURE);
             }
             state.not_picture_group = group.map(str::to_owned);
-            return Vec::new();
+            return effects;
         }
-        match (picture, group) {
-            (Some(picture), Some(group)) => self.collect(state, group, picture, text, reply_to, to),
-            (picture, _) => self.typed(state, text, reply_to, to, picture.into_iter().collect()),
-        }
+        effects.extend(match (picture, group) {
+            (Some(picture), Some(group)) => {
+                self.collect(state, group, picture, text, reply_to, to, ids)
+            }
+            (picture, _) => self.typed(
+                state,
+                text,
+                reply_to,
+                to,
+                picture.into_iter().collect(),
+                ids,
+            ),
+        });
+        effects
     }
 
     /// A photo of an album: kept with the others until a moment passes with
     /// no more, then they go together, once.
+    #[allow(clippy::too_many_arguments)]
     fn collect(
         &self,
         state: &mut State,
@@ -1500,6 +1610,7 @@ impl Bridge {
         caption: &str,
         reply_to: Option<i64>,
         to: To,
+        ids: Vec<i64>,
     ) -> Vec<Effect> {
         let now = self.host.now();
         // Long after the last one: another album, and the one before goes now.
@@ -1523,7 +1634,9 @@ impl Bridge {
                 to,
                 last: now,
                 mark,
+                ids: Vec::new(),
             });
+        album.ids.extend(ids);
         if album.pictures.len() < PHONE_PICTURES {
             album.pictures.push(picture);
         }
@@ -1568,6 +1681,7 @@ impl Bridge {
             album.reply_to,
             album.to,
             album.pictures,
+            album.ids,
         )
     }
 
@@ -1580,6 +1694,7 @@ impl Bridge {
         reply_to: Option<i64>,
         to: To,
         pictures: Vec<String>,
+        ids: Vec<i64>,
     ) -> Vec<Effect> {
         let text: String = raw.trim().chars().take(4000).collect();
         if text.is_empty() && pictures.is_empty() {
@@ -1598,6 +1713,19 @@ impl Bridge {
                 "sessions" => self.list_sessions(state, to),
                 "new" => return vec![Effect::Folders { to }],
                 "screen" => return self.screen(state, to),
+                // In a session's thread: that session's turn.
+                "stop" => match owner_of(state, to.thread)
+                    .and_then(|id| state.sessions.iter().find(|s| s.id == id))
+                {
+                    Some(session) => {
+                        return vec![Effect::Stop {
+                            name: display_name(session),
+                            session: session.id.clone(),
+                            to,
+                        }];
+                    }
+                    None => self.say(to, messages::STOP_WHERE),
+                },
                 _ => self.say(to, messages::HELP),
             }
             return Vec::new();
@@ -1629,54 +1757,36 @@ impl Bridge {
                 .iter()
                 .find(|(_, s)| s.message == Some(reply_to))
                 .map(|(k, _)| k.clone());
-            if let Some(k) = found {
-                let entry = state.sent.get_mut(&k).unwrap();
-                let ask = sessions
-                    .iter()
-                    .find(|s| s.id == entry.session)
-                    .and_then(|s| {
-                        s.permission
-                            .iter()
-                            .chain(&s.later_asks)
-                            .find(|p| p.request_id == entry.request)
-                    })
-                    .cloned();
-                if let Some(ask) = ask.filter(|a| !a.questions.is_empty())
-                    && !entry.settled
-                    && !entry.answering
-                {
-                    let open = (0..ask.questions.len())
-                        .find(|q| {
-                            entry.picked.get(q).is_none_or(|p| p.is_empty())
-                                && !entry.typed.contains_key(q)
-                        })
-                        .unwrap_or(0);
-                    entry.typed.insert(open, text);
-                    if let Some(answers) = messages::answers(&ask, &entry.picked, &entry.typed) {
-                        let labels = messages::labels(&answers, &ask);
-                        return self.answer(
-                            state,
-                            &k,
-                            Decision::Answer(answers),
-                            Outcome::Answered(labels),
-                        );
-                    }
-                    self.say(to, messages::PICK_THE_REST);
-                    return Vec::new();
-                }
+            if let Some(k) = found
+                && let Some(ask) = open_ask(state, &k).filter(|a| !a.questions.is_empty())
+            {
+                return self.answer_typed(state, &k, &ask, text, to);
             }
+        }
+        let owner = owner_of(state, to.thread);
+        // Written in the thread of a session that waits on the person: the
+        // answer to its question, or not yet, while it asks to be allowed.
+        if pictures.is_empty()
+            && reply_to.is_none()
+            && let Some(owner) = &owner
+            && let Some(k) = state
+                .sent
+                .iter()
+                .filter(|(_, e)| &e.session == owner && !e.settled && !e.answering)
+                .min_by_key(|(_, e)| e.serial)
+                .map(|(k, _)| k.clone())
+            && let Some(ask) = open_ask(state, &k)
+        {
+            if ask.questions.is_empty() {
+                self.say(to, messages::ANSWER_ABOVE);
+                return Vec::new();
+            }
+            return self.answer_typed(state, &k, &ask, text, to);
         }
         // A reply to a message about a session goes to that one (Write tapped
         // for another session in this thread, say); anything else written in
         // a session's thread goes to it, whatever Write picked.
         let replied = reply_to.and_then(|id| state.message_sessions.get(&id).cloned());
-        let owner = to.thread.and_then(|thread| {
-            state
-                .topics
-                .iter()
-                .find(|(_, t)| t.thread == Some(thread))
-                .map(|(id, _)| id.clone())
-        });
         // Pointed at a session that is gone: no other one takes it.
         let pointed = replied.is_some() || owner.is_some() || reply_to.is_some();
         let target = match (replied, owner, reply_to) {
@@ -1707,13 +1817,49 @@ impl Bridge {
             }
             return Vec::new();
         };
+        // Written in the session's own thread: a 👍 on the person's message
+        // says it arrived, as in any chat.
+        let own = to.thread.is_some()
+            && state.topics.get(&session.id).and_then(|t| t.thread) == to.thread
+            && !ids.is_empty();
         vec![Effect::Reply {
             name: display_name(&session),
             session: session.id,
             text,
             to,
             pictures,
+            ids,
+            own,
         }]
+    }
+
+    /// Typed words as the answer to the first question still open.
+    fn answer_typed(
+        &self,
+        state: &mut State,
+        k: &str,
+        ask: &Permission,
+        text: String,
+        to: To,
+    ) -> Vec<Effect> {
+        let entry = state.sent.get_mut(k).unwrap();
+        let open = (0..ask.questions.len())
+            .find(|q| {
+                entry.picked.get(q).is_none_or(|p| p.is_empty()) && !entry.typed.contains_key(q)
+            })
+            .unwrap_or(0);
+        entry.typed.insert(open, text);
+        if let Some(answers) = messages::answers(ask, &entry.picked, &entry.typed) {
+            let labels = messages::labels(&answers, ask);
+            return self.answer(
+                state,
+                k,
+                Decision::Answer(answers),
+                Outcome::Answered(labels),
+            );
+        }
+        self.say(to, messages::PICK_THE_REST);
+        Vec::new()
     }
 
     /// /screen, when Settings allows it.
@@ -1806,10 +1952,12 @@ impl Bridge {
         };
         self.enqueue(Job::Send {
             body: to.body(&text, json!(keyboard)),
+            chat: None,
             serial: None,
             key: None,
             session: only,
             topic: false,
+            replaces: None,
         });
     }
 
@@ -1837,10 +1985,12 @@ impl Bridge {
                 let text = messages::writing(&display_name(&session));
                 self.enqueue(Job::Send {
                     body: asking(to, &text, "Message"),
+                    chat: None,
                     serial: None,
                     key: None,
                     session: Some(session.id),
                     topic: false,
+                    replaces: None,
                 });
             }
             Action::Stop => {
@@ -1870,6 +2020,8 @@ impl Bridge {
                     text: waiting.text,
                     to,
                     pictures: waiting.pictures,
+                    ids: Vec::new(),
+                    own: false,
                 }]);
             }
             Action::NewIn(folder) => {
@@ -2133,6 +2285,8 @@ impl Bridge {
                 name,
                 to,
                 pictures,
+                ids,
+                own,
             } => self.aside(to, move |host, transport| {
                 // The pictures that came: one that didn't stays out.
                 let images: Vec<String> = pictures
@@ -2143,30 +2297,45 @@ impl Bridge {
                     })
                     .collect();
                 if images.is_empty() && !pictures.is_empty() {
-                    return messages::PICTURE_FAILED.to_owned();
+                    return Some(messages::PICTURE_FAILED.to_owned());
                 }
-                match host.reply(&session, &text, &images) {
+                let sent = match host.reply(&session, &text, &images) {
                     None if images.is_empty() => messages::sent_to(&name),
                     None => messages::sent_with_pictures(&name, images.len()),
-                    Some(why) => messages::reply_failed(why, &name),
-                }
+                    Some(why) => return Some(messages::reply_failed(why, &name)),
+                };
+                // In the session's own thread a 👍 says it went; the words if Telegram won't.
+                let reacted = own
+                    && transport.is_some_and(|transport| {
+                        ids.iter().all(|id| {
+                            transport
+                                .call(
+                                    "setMessageReaction",
+                                    &json!({"chat_id": to.chat, "message_id": id,
+                                            "reaction": [{"type": "emoji", "emoji": "👍"}]}),
+                                    STEP,
+                                )
+                                .is_ok()
+                        })
+                    });
+                (!reacted).then_some(sent)
             }),
-            Effect::Stop { session, name, to } => {
-                self.aside(to, move |host, _| match host.stop(&session) {
+            Effect::Stop { session, name, to } => self.aside(to, move |host, _| {
+                Some(match host.stop(&session) {
                     None => messages::stopped(&name),
                     Some(why) => messages::stop_refused(why, &name),
                 })
-            }
+            }),
             Effect::Start {
                 folder,
                 agent,
                 prompt,
                 to,
             } => self.aside(to, move |host, _| {
-                match host.start(&folder, agent, &prompt) {
+                Some(match host.start(&folder, agent, &prompt) {
                     None => messages::new_started(messages::agent_name(agent), &folder.name),
                     Some(problem) => messages::new_failed(&messages::start_problem(&problem)),
-                }
+                })
             }),
             Effect::Screen { to } => {
                 let host = self.host.clone();
@@ -2266,17 +2435,17 @@ impl Bridge {
     }
 
     /// Runs what may take a while off the thread that reads updates, then
-    /// says on the phone how it went.
+    /// says on the phone how it went (unless a reaction said it).
     fn aside(
         &self,
         to: To,
-        work: impl FnOnce(&dyn Host, Option<&dyn Transport>) -> String + Send + 'static,
+        work: impl FnOnce(&dyn Host, Option<&dyn Transport>) -> Option<String> + Send + 'static,
     ) {
         let host = self.host.clone();
         let me = self.state.lock().unwrap().transport.clone();
         thread::spawn(move || {
             let words = work(host.as_ref(), me.as_deref());
-            if let Some(transport) = me {
+            if let (Some(transport), Some(words)) = (me, words) {
                 let _ = transport.call("sendMessage", &to.body(&words, json!([])), STEP);
             }
         });
@@ -2420,19 +2589,29 @@ impl Bridge {
             let turn = session.turn_started.unwrap_or(at);
             let id = format!("{}\u{1}{turn}", session.id);
             let event = messages::Event::of_end(end);
-            if state.ends_ready
-                && away
-                && !state.ends.contains(&id)
-                && state.settings.events.contains(&event)
-            {
+            if state.ends_ready && away && !state.ends.contains(&id) {
+                let last = final_words(session);
+                // The words the turn ended on are the end's to carry: the
+                // replies that go on their own stop short of them.
+                if let Some(spoken) = state.spoken.get_mut(&session.id) {
+                    let newest = session.chat.last().map_or(0, |m| m.id);
+                    let carried = last.as_ref().and_then(|l| l.1).unwrap_or(0);
+                    spoken.last = spoken.last.max(newest).max(carried);
+                    spoken.closed_at = Some(now);
+                    spoken.watching = None;
+                }
                 let delivery = moment.delivery(session, event, &state.settings.hours);
-                if delivery != messages::Delivery::Skip {
-                    let message = messages::ended(
-                        end,
-                        session,
-                        &display_name(session),
-                        state.settings.hide_code,
-                    );
+                if !state.settings.events.contains(&event) || delivery == messages::Delivery::Skip {
+                    // Ends not wanted: in the session's thread its last words still come, quietly.
+                    if let Some((text, entry)) = last
+                        && mirrors(&state, session)
+                    {
+                        self.speak(&mut state, &session.id, &text, entry);
+                    }
+                } else {
+                    let hide = state.settings.hide_code;
+                    let message = messages::ended(end, session, &display_name(session), hide);
+                    let chat = messages::chat_ended(end, last.as_ref().map(|l| l.0.as_str()), hide);
                     // The turn's card gives way to the message about its end.
                     if state
                         .cards
@@ -2442,8 +2621,9 @@ impl Bridge {
                         self.retire(&mut state, &session.id);
                     }
                     let silent = delivery == messages::Delivery::Silent;
-                    self.post(&state, message, &session.id, silent);
-                    if !state.settings.hide_code {
+                    let carries = last.and_then(|l| l.1);
+                    self.post(&state, message, chat, &session.id, silent, carries);
+                    if !hide {
                         self.post_pictures(session, silent);
                     }
                 }
@@ -2456,6 +2636,154 @@ impl Bridge {
         }
         state.ends_ready = true;
         self.sync_cards(&mut state, &sessions, away, now);
+        self.mirror(&mut state, &sessions, away, now);
+        self.sync_typing(&mut state, &sessions, away, now);
+    }
+
+    // MARK: A session's thread as a chat
+
+    /// Sends what each session wrote while the person is away, each reply as
+    /// a message of its own in the session's thread, once it stopped
+    /// growing. The reply a turn ends on is left to the end's message.
+    fn mirror(&self, state: &mut State, sessions: &[Session], away: bool, now: f64) {
+        let mut check: Option<f64> = None;
+        for session in sessions {
+            let newest = session.chat.last().map_or(0, |m| m.id);
+            if away && mirrors(state, session) && !state.spoken.contains_key(&session.id) {
+                // First seen while away: what it wrote before Openbar started never comes.
+                let before = session
+                    .chat
+                    .iter()
+                    .rev()
+                    .find(|m| m.at < state.started)
+                    .map_or(0, |m| m.id);
+                state.spoken.insert(
+                    session.id.clone(),
+                    Spoken {
+                        last: before,
+                        ..Default::default()
+                    },
+                );
+            }
+            let ready = away && mirrors(state, session) && state.spoken.contains_key(&session.id);
+            if !ready {
+                // Not now, or first seen: what's there already never comes later.
+                let spoken = state.spoken.entry(session.id.clone()).or_default();
+                spoken.last = newest;
+                spoken.watching = None;
+                continue;
+            }
+            let going = session.phase.is_active() || session.phase.is_waiting();
+            let mut said = Vec::new();
+            let spoken = state.spoken.get_mut(&session.id).unwrap();
+            // A chat that started over (its numbers did): from its newest.
+            if newest < spoken.last {
+                spoken.last = newest;
+            }
+            for (index, entry) in session.chat.iter().enumerate() {
+                if entry.role != ChatRole::Assistant || entry.id <= spoken.last {
+                    continue;
+                }
+                // A turn's last words are its end's to carry, and so is what
+                // came before an end already sent.
+                if entry.ends_turn || spoken.closed_at.is_some_and(|closed| entry.at <= closed) {
+                    spoken.last = entry.id;
+                    continue;
+                }
+                let later = index + 1 < session.chat.len();
+                // The turn just ended: its end comes with these words.
+                if !later && !going {
+                    break;
+                }
+                let mut settled = later;
+                if !settled {
+                    match &spoken.watching {
+                        Some((id, text, since)) if *id == entry.id && *text == entry.text => {
+                            let waited = now - since;
+                            settled = waited >= SETTLED_AFTER;
+                            if !settled {
+                                check = Some(check.map_or(SETTLED_AFTER - waited, |c| {
+                                    c.min(SETTLED_AFTER - waited)
+                                }));
+                            }
+                        }
+                        _ => {
+                            spoken.watching = Some((entry.id, entry.text.clone(), now));
+                            check = Some(check.map_or(SETTLED_AFTER, |c| c.min(SETTLED_AFTER)));
+                        }
+                    }
+                }
+                if !settled {
+                    break;
+                }
+                spoken.last = entry.id;
+                spoken.watching = None;
+                said.push((entry.text.clone(), entry.id));
+            }
+            for (text, entry) in said {
+                self.speak(state, &session.id, &text, Some(entry));
+            }
+        }
+        let listed: HashSet<&str> = sessions.iter().map(|s| s.id.as_str()).collect();
+        state.spoken.retain(|id, _| listed.contains(id.as_str()));
+        if let Some(check) = check {
+            resync_by(state, now + check.max(0.3) + 0.1);
+        }
+    }
+
+    /// "typing…" in the threads of sessions at work while the person is
+    /// away, said again before Telegram lets it lapse; a session at work
+    /// with no thread yet gets its thread and figure now.
+    fn sync_typing(&self, state: &mut State, sessions: &[Session], away: bool, now: f64) {
+        let Some(chat) = state.link.as_ref().map(|l| l.chat) else {
+            return;
+        };
+        let mut working = Vec::new();
+        for session in sessions {
+            if !(away && mirrors(state, session) && session.phase.is_working()) {
+                continue;
+            }
+            match state.topics.get(&session.id).and_then(|t| t.thread) {
+                Some(thread) => working.push((session.id.clone(), thread)),
+                None if !state.placing.contains(&session.id) => {
+                    state.placing.insert(session.id.clone());
+                    self.enqueue(Job::Place {
+                        session: session.id.clone(),
+                    });
+                }
+                None => {}
+            }
+        }
+        let placing: HashSet<String> = state
+            .placing
+            .iter()
+            .filter(|id| {
+                state.topics.get(*id).and_then(|t| t.thread).is_none()
+                    && sessions.iter().any(|s| &s.id == *id)
+            })
+            .cloned()
+            .collect();
+        state.placing = placing;
+        state
+            .typing
+            .retain(|id, _| working.iter().any(|(w, _)| w == id));
+        for (session, thread) in &working {
+            if state
+                .typing
+                .get(session)
+                .is_some_and(|at| now - at < TYPING_EVERY)
+            {
+                continue;
+            }
+            state.typing.insert(session.clone(), now);
+            self.enqueue(Job::Call {
+                method: "sendChatAction",
+                body: json!({"chat_id": chat, "message_thread_id": thread, "action": "typing"}),
+            });
+        }
+        if !working.is_empty() {
+            resync_by(state, now + TYPING_EVERY);
+        }
     }
 
     // MARK: Threads and pictures
@@ -2682,7 +3010,7 @@ impl Bridge {
                 .insert(session.id.clone(), self.host.now());
             return Ok(false);
         };
-        let caption = intro_caption(session, thread.is_some());
+        let caption = messages::figure_caption(session, &display_name(session), thread.is_some());
         let fields = fields(
             chat,
             thread,
@@ -2835,7 +3163,8 @@ impl Bridge {
 
     /// Starts, edits, pauses and closes the sessions' cards.
     fn sync_cards(&self, state: &mut State, sessions: &[Session], away: bool, now: f64) {
-        if !state.settings.feed {
+        // With threads the session's own words and "typing…" tell what it's doing.
+        if !state.settings.feed || (state.threads && !state.threads_refused) {
             for card in state.cards.values_mut() {
                 card.done = true;
             }
@@ -3079,6 +3408,7 @@ impl Bridge {
             state.settings.hide_code,
             &Picked::new(),
         );
+        let chat = messages::chat_ask(ask, session, state.settings.hide_code, &Picked::new());
         state.serial += 1;
         let serial = state.serial;
         state.sent.insert(
@@ -3090,6 +3420,8 @@ impl Bridge {
                 revision: revision(ask),
                 message: None,
                 text: message.text.clone(),
+                chat_text: chat.text.clone(),
+                in_thread: false,
                 picked: Picked::new(),
                 typed: BTreeMap::new(),
                 numbers: Vec::new(),
@@ -3098,33 +3430,94 @@ impl Bridge {
             },
         );
         let keyboard = self.issue(state, &message.buttons, k);
-        let mut body = message_body(link.chat, &message.text, keyboard);
+        let mut body = message_body(link.chat, &message.text, keyboard.clone());
         body["disable_notification"] = json!(silent);
+        let mut chat_body = message_body(link.chat, &chat.text, keyboard);
+        chat_body["disable_notification"] = json!(silent);
         self.enqueue(Job::Send {
             body,
+            chat: Some(chat_body),
             serial: Some(serial),
             key: Some(k.to_owned()),
             session: Some(session.id.clone()),
             topic: true,
+            replaces: None,
         });
     }
 
-    fn post(&self, state: &State, message: Message, session: &str, silent: bool) {
+    /// A message about a session that isn't a request (its turn's end), and
+    /// what goes instead in its own thread. `replaces` is the reply it carries.
+    fn post(
+        &self,
+        state: &State,
+        message: Message,
+        chat: String,
+        session: &str,
+        silent: bool,
+        replaces: Option<i64>,
+    ) {
         let Some(link) = &state.link else { return };
         let mut body = message_body(link.chat, &message.text, json!([]));
         body["disable_notification"] = json!(silent);
+        let mut chat_body = message_body(link.chat, &chat, json!([]));
+        chat_body["disable_notification"] = json!(silent);
         self.enqueue(Job::Send {
             body,
+            chat: Some(chat_body),
             serial: None,
             key: None,
             session: Some(session.to_owned()),
             topic: true,
+            replaces,
+        });
+    }
+
+    /// The reply `entry` went before on its own, quietly, before the turn was
+    /// seen to end: the end's message takes its place.
+    fn unsay(&self, transport: &dyn Transport, session: &str, entry: i64) {
+        let old = {
+            let mut state = self.state.lock().unwrap();
+            let Some(chat) = state.link.as_ref().map(|l| l.chat) else {
+                return;
+            };
+            let Some(spoken) = state
+                .spoken
+                .get_mut(session)
+                .filter(|s| s.sent_entry == Some(entry))
+            else {
+                return;
+            };
+            spoken.sent_entry = None;
+            spoken.sent_message.take().map(|id| (chat, id))
+        };
+        if let Some((chat, id)) = old {
+            let _ = patient(|| {
+                transport.call(
+                    "deleteMessage",
+                    &json!({"chat_id": chat, "message_id": id}),
+                    STEP,
+                )
+            });
+        }
+    }
+
+    /// One of the agent's replies, quietly into its session's thread.
+    fn speak(&self, state: &mut State, session: &str, text: &str, entry: Option<i64>) {
+        if let Some(entry) = entry
+            && let Some(spoken) = state.spoken.get_mut(session)
+        {
+            spoken.sent_entry = Some(entry);
+            spoken.sent_message = None;
+        }
+        self.enqueue(Job::Words {
+            session: session.to_owned(),
+            text: messages::agent_words(text),
+            entry,
         });
     }
 
     /// Ends a request's message with how it went, and takes its buttons away.
     fn settle(&self, state: &mut State, k: &str, outcome: Outcome) {
-        let minute = self.host.minute();
         let Some(chat) = state.link.as_ref().map(|l| l.chat) else {
             return;
         };
@@ -3136,7 +3529,12 @@ impl Bridge {
         }
         entry.settled = true;
         let numbers = std::mem::take(&mut entry.numbers);
-        let text = format!("{}\n\n{}", entry.text, messages::outcome(&outcome, minute));
+        let said = if entry.in_thread {
+            &entry.chat_text
+        } else {
+            &entry.text
+        };
+        let text = format!("{said}\n\n{}", messages::outcome(&outcome));
         let message = entry.message;
         let serial = entry.serial;
         for n in numbers {
@@ -3152,7 +3550,7 @@ impl Bridge {
                 });
             }
             None => {
-                state.owed.insert(serial, text);
+                state.owed.insert(serial, messages::outcome(&outcome));
             }
         }
     }
@@ -3248,17 +3646,28 @@ impl Bridge {
             }
             Job::Send {
                 body,
+                chat,
                 serial,
                 key,
                 session,
                 topic,
+                replaces,
             } => {
+                // In the session's own thread it reads like a chat.
+                let chat_used = std::cell::Cell::new(false);
                 let result = match session.as_deref().filter(|_| topic) {
                     Some(about) => self.about(transport, about, |thread| {
+                        let own = thread.is_some() && chat.is_some();
+                        chat_used.set(own);
+                        if own && let Some(entry) = replaces {
+                            self.unsay(transport, about, entry);
+                        }
+                        let body = if own { chat.as_ref().unwrap() } else { &body };
                         call("sendMessage", &in_thread(body.clone(), thread))
                     }),
                     None => call("sendMessage", &body),
                 };
+                let in_thread = chat_used.get();
                 let mut state = self.state.lock().unwrap();
                 let sent = match result {
                     Ok(sent) => sent,
@@ -3305,20 +3714,60 @@ impl Bridge {
                     remember(&mut state, id, session);
                 }
                 let Some(serial) = serial else { return };
+                let mut said = None;
                 if let Some(entry) = key
                     .and_then(|k| state.sent.get_mut(&k))
                     .filter(|e| e.serial == serial)
                 {
                     entry.message = Some(id);
+                    entry.in_thread = in_thread;
+                    said = Some(if in_thread {
+                        entry.chat_text.clone()
+                    } else {
+                        entry.text.clone()
+                    });
                 }
-                if let Some(text) = state.owed.remove(&serial)
+                if let Some(outcome) = state.owed.remove(&serial)
+                    && let Some(said) = said
                     && let Some(chat) = state.link.as_ref().map(|l| l.chat)
                 {
-                    let mut body = message_body(chat, &text, json!([]));
+                    let mut body = message_body(chat, &format!("{said}\n\n{outcome}"), json!([]));
                     body["message_id"] = json!(id);
                     drop(state);
                     let _ = call("editMessageText", &body);
                 }
+            }
+            Job::Words {
+                session,
+                text,
+                entry,
+            } => {
+                let Some(chat) = self.state.lock().unwrap().link.as_ref().map(|l| l.chat) else {
+                    return;
+                };
+                let sent = self.about(transport, &session, |thread| match thread {
+                    Some(thread) => {
+                        let mut body = message_body(chat, &text, json!([]));
+                        body["disable_notification"] = json!(true);
+                        call("sendMessage", &in_thread(body, Some(thread)))
+                    }
+                    // Without its thread the one chat stays for what needs the person.
+                    None => Ok(Value::Null),
+                });
+                let Some(id) = sent.ok().and_then(|sent| int(&sent["message_id"])) else {
+                    return;
+                };
+                let mut state = self.state.lock().unwrap();
+                remember(&mut state, id, session.clone());
+                if let Some(spoken) = state.spoken.get_mut(&session)
+                    && entry.is_some()
+                    && spoken.sent_entry == entry
+                {
+                    spoken.sent_message = Some(id);
+                }
+            }
+            Job::Place { session } => {
+                let _ = self.place(transport, &session);
             }
             Job::Card {
                 body,
@@ -3478,6 +3927,8 @@ mod tests {
         me_offline: StdMutex<bool>,
         /// Files the phone sent that can't be fetched.
         missing: StdMutex<HashSet<String>>,
+        /// Telegram won't put a reaction on a message.
+        no_reactions: StdMutex<bool>,
         /// Telegram's words for a thread that is gone, if not the usual ones.
         gone_reason: StdMutex<Option<String>>,
     }
@@ -3530,6 +3981,9 @@ mod tests {
                         json!({"message_thread_id": 7000 + self.next_id(), "name": body["name"]}),
                     ),
                 },
+                "setMessageReaction" if *self.no_reactions.lock().unwrap() => {
+                    Err(Failure::Refused("Bad Request: REACTION_INVALID".into()))
+                }
                 "getFile" => Ok(
                     json!({"file_id": body["file_id"], "file_size": 4, "file_path": format!("photos/{}.jpg", body["file_id"].as_str().unwrap())}),
                 ),
@@ -3961,7 +4415,7 @@ mod tests {
             edits.last().unwrap()["text"]
                 .as_str()
                 .unwrap()
-                .ends_with("<b>Allowed from your phone</b> · 10:00")
+                .ends_with("<i>✓ Allowed</i>")
         );
         // A second tap is too late.
         tap(&bridge, 555, "Deny", &transport);
@@ -4002,7 +4456,7 @@ mod tests {
             edits[0]["text"]
                 .as_str()
                 .unwrap()
-                .contains("Answered on the computer.")
+                .contains("<i>Answered on the computer</i>")
         );
         assert_eq!(edits[0]["reply_markup"]["inline_keyboard"], json!([]));
     }
@@ -4027,7 +4481,7 @@ mod tests {
         flush(&bridge);
         let edits = calls(&transport, "editMessageText");
         assert!(
-            text(&edits[0]).contains("<b>Denied from your phone</b> · 10:00"),
+            text(&edits[0]).contains("<i>✕ Denied</i>"),
             "{}",
             text(&edits[0])
         );
@@ -4731,6 +5185,17 @@ mod tests {
         thread.as_i64().or_else(|| thread.as_str()?.parse().ok())
     }
 
+    /// The messages a 👍 was put on.
+    fn reacted(transport: &FakeTransport) -> Vec<i64> {
+        calls(transport, "setMessageReaction")
+            .iter()
+            .map(|c| {
+                assert_eq!(c["reaction"], json!([{"type": "emoji", "emoji": "👍"}]));
+                c["message_id"].as_i64().unwrap()
+            })
+            .collect()
+    }
+
     fn methods(transport: &FakeTransport) -> Vec<String> {
         transport
             .calls
@@ -4773,16 +5238,13 @@ mod tests {
         let thread = bridge.state.lock().unwrap().topics["s1"].thread.unwrap();
         assert_eq!(
             methods(&transport),
-            ["createForumTopic", "sendPhoto", "sendMessage"],
-            "the figure first, then the card"
+            ["createForumTopic", "sendPhoto"],
+            "at work: its thread and figure at once, and no card"
         );
         let (_, fields, files) = transport.uploads.lock().unwrap()[0].clone();
         for field in [
             ("message_thread_id", thread.to_string()),
-            (
-                "caption",
-                "<b>Claude Code</b> · web\n\n<i>Write in this thread to send this session a message. /screen sends a screenshot of the computer.</i>".to_owned(),
-            ),
+            ("caption", "<b>Claude Code</b> · web".to_owned()),
             ("parse_mode", "HTML".to_owned()),
             ("disable_notification", "true".to_owned()),
         ] {
@@ -4810,20 +5272,27 @@ mod tests {
         bridge.sync();
         flush(&bridge);
         let sent = sent_messages(&transport);
-        assert_eq!(sent.len(), 3, "card, request, end");
-        assert!(text(&sent[1]).contains("<pre>ls</pre>"));
-        assert!(text(&sent[2]).contains("Finished."));
+        assert_eq!(sent.len(), 2, "request, end");
+        // In its own thread it reads like a chat: no header, no label.
+        assert_eq!(text(&sent[0]), "<b>Can I run this?</b>\n\n<pre>ls</pre>");
+        assert_eq!(text(&sent[1]), "All done.");
         for message in &sent {
             assert_eq!(thread_in(message), Some(thread), "{message}");
         }
         assert_eq!(calls(&transport, "createForumTopic").len(), 1);
         assert_eq!(calls(&transport, "sendPhoto").len(), 1);
+        // "typing…" while it worked, in its thread.
+        let typing = calls(&transport, "sendChatAction");
+        assert_eq!(
+            typing,
+            [json!({"chat_id": 555, "message_thread_id": thread, "action": "typing"})]
+        );
         // A reply to the figure reaches the session, and the place is kept.
         let remembered = bridge.state.lock().unwrap().message_sessions.clone();
         assert_eq!(
             remembered.values().filter(|s| *s == "s1").count(),
-            4,
-            "the figure, the card, the request and the end"
+            3,
+            "the figure, the request and the end"
         );
         let saved = host.saved.lock().unwrap().clone().unwrap();
         assert_eq!(saved.topics["s1"].thread, Some(thread));
@@ -4845,15 +5314,28 @@ mod tests {
             host.replied.lock().unwrap().as_slice()
                 == [("s2".to_owned(), "run the tests".to_owned())]
         });
-        eventually("told so in its thread", || {
-            sent_messages(&transport)
-                .iter()
-                .any(|m| text(m) == "Sent to api." && thread_in(m) == Some(77))
-        });
+        eventually("a 👍 says it arrived", || reacted(&transport) == [9]);
+        assert!(
+            sent_messages(&transport).is_empty(),
+            "no words about it in a chat"
+        );
         // A thread Openbar doesn't know is the chat: Write's session takes it.
         bridge.handle(&in_thread("and lint", 99));
         eventually("reaches web", || host.replied.lock().unwrap().len() == 2);
         assert_eq!(host.replied.lock().unwrap()[1].0, "s1");
+        eventually("told so in words, not its thread", || {
+            sent_messages(&transport)
+                .iter()
+                .any(|m| text(m) == "Sent to web." && thread_in(m) == Some(99))
+        });
+        // Telegram won't take the reaction: the words instead.
+        *transport.no_reactions.lock().unwrap() = true;
+        bridge.handle(&in_thread("and the docs", 77));
+        eventually("told so", || {
+            sent_messages(&transport)
+                .iter()
+                .any(|m| text(m) == "Sent to api." && thread_in(m) == Some(77))
+        });
         // A command answers in the thread it came from.
         bridge.handle(&in_thread("/sessions", 77));
         flush(&bridge);
@@ -4903,7 +5385,7 @@ mod tests {
         assert_eq!(thread_in(figure), None);
         assert_eq!(
             figure["caption"],
-            "<b>Claude Code</b> · web\n\n<i>Reply to its messages to write to it. /screen sends a screenshot of the computer.</i>"
+            "<b>Claude Code</b> · web\n\n<i>Reply to its messages to write to it.</i>"
         );
         // Another session: no second try this run, and its own figure.
         let mut other = waiting(false);
@@ -5363,11 +5845,7 @@ mod tests {
             ("s1".to_owned(), "and this one".to_owned())
         );
         assert_eq!(host.pictures.lock().unwrap()[2], ["/tmp/phone-3.jpg"]);
-        eventually("told so in the thread", || {
-            sent_messages(&transport)
-                .iter()
-                .any(|m| text(m) == "Sent to web with a picture." && thread_in(m) == Some(77))
-        });
+        eventually("a 👍 in the thread", || reacted(&transport) == [9]);
     }
 
     #[test]
@@ -5977,35 +6455,31 @@ mod tests {
     }
 
     #[test]
-    fn the_figures_caption_says_how_to_write_and_fits_telegram() {
+    fn the_figures_caption_fits_telegram() {
+        let caption = |s: &Session, thread| messages::figure_caption(s, &display_name(s), thread);
         let mut s = working("s1", "web");
-        s.name = "Fix the login".into();
-        assert_eq!(
-            intro_caption(&s, true),
-            "<b>Claude Code</b> · web\n<i>Fix the login</i>\n\n<i>Write in this thread to send this session a message. /screen sends a screenshot of the computer.</i>"
-        );
-        assert!(intro_caption(&s, false).ends_with(
-            "\n\n<i>Reply to its messages to write to it. /screen sends a screenshot of the computer.</i>"
-        ));
         // A long name is clipped; one that still doesn't fit stays out.
         s.name = "x".repeat(2000);
-        let caption = intro_caption(&s, true);
-        assert!(caption.starts_with(&format!(
-            "<b>Claude Code</b> · web\n<i>{}</i>\n\n",
-            "x".repeat(300)
-        )));
-        s.name = "&".repeat(2000);
-        let caption = intro_caption(&s, true);
-        assert!(
-            caption.encode_utf16().count() <= CAPTION_LIMIT,
-            "{}",
-            caption.len()
+        assert_eq!(
+            caption(&s, true),
+            format!("<b>Claude Code</b> · web\n<i>{}</i>", "x".repeat(300))
         );
-        assert!(caption.starts_with("<b>Claude Code</b> · web\n\n<i>Write in this thread"));
+        s.name = "&".repeat(2000);
+        assert_eq!(caption(&s, true), "<b>Claude Code</b> · web");
+        assert_eq!(
+            caption(&s, false),
+            "<b>Claude Code</b> · web\n\n<i>Reply to its messages to write to it.</i>"
+        );
+        // A project too long for it: the tip alone, or nothing in a thread.
         s.project = "&".repeat(300);
-        let caption = intro_caption(&s, true);
-        assert!(caption.encode_utf16().count() <= CAPTION_LIMIT);
-        assert!(caption.starts_with("<i>Write in this thread"), "{caption}");
+        assert_eq!(caption(&s, true), "");
+        assert_eq!(
+            caption(&s, false),
+            "<i>Reply to its messages to write to it.</i>"
+        );
+        for thread in [true, false] {
+            assert!(caption(&s, thread).encode_utf16().count() <= messages::CAPTION_LIMIT);
+        }
     }
 
     #[test]
@@ -6204,10 +6678,383 @@ mod tests {
         eventually("delivered", || host.replied.lock().unwrap().len() == 1);
         assert_eq!(host.replied.lock().unwrap()[0].0, "s2");
         eventually("told so in the thread", || {
+            sent_messages(&transport).is_empty() && {
+                let mut ids = reacted(&transport);
+                ids.sort();
+                ids == [1, 2]
+            }
+        });
+    }
+
+    /// The agent writes entry `id` in `s`'s chat, now.
+    fn say(s: &mut Session, host: &FakeHost, id: i64, text: &str, ends_turn: bool) {
+        s.chat.push(crate::sessions::models::ChatMessage {
+            id,
+            role: ChatRole::Assistant,
+            text: text.into(),
+            images: Vec::new(),
+            at: host.now(),
+            ends_turn,
+        });
+    }
+
+    /// Looks again a moment later, and sends what it would.
+    fn look(bridge: &Bridge, host: &FakeHost, s: &Session, seconds: f64) {
+        bridge.publish(std::slice::from_ref(s));
+        later(host, seconds);
+        bridge.sync();
+        flush(bridge);
+    }
+
+    /// The session ends its turn; with `turn` its words are its chat's.
+    fn finish(s: &mut Session) {
+        s.phase = crate::sessions::models::SessionPhase::Finished;
+        s.turn_completed = true;
+        s.turn_ended_at = Some(1100.0);
+    }
+
+    #[test]
+    fn what_a_session_writes_goes_to_its_thread_once_written() {
+        let (bridge, transport, host) = threaded(true);
+        let mut s = working("s1", "web");
+        say(&mut s, &host, 1, "Words from before.", false);
+        s.chat[0].at = 990.0;
+        look(&bridge, &host, &s, 0.0);
+        let thread = bridge.state.lock().unwrap().topics["s1"].thread;
+        assert!(thread.is_some());
+        assert!(
+            sent_messages(&transport).is_empty(),
+            "what was there already never comes"
+        );
+        // A reply with one after it is written: it goes, quietly, as written.
+        say(&mut s, &host, 2, "Looking at **login.ts** & co.", false);
+        say(&mut s, &host, 3, "Still", false);
+        look(&bridge, &host, &s, 1.0);
+        let sent = sent_messages(&transport);
+        assert_eq!(sent.len(), 1);
+        assert_eq!(text(&sent[0]), "Looking at <b>login.ts</b> &amp; co.");
+        assert_eq!(thread_in(&sent[0]), thread);
+        assert_eq!(sent[0]["disable_notification"], true);
+        assert!(
+            sent[0]["reply_markup"]["inline_keyboard"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        // The last one may still grow: it goes once it stayed the same 4 s.
+        look(&bridge, &host, &s, 2.0);
+        assert_eq!(sent_messages(&transport).len(), 1);
+        s.chat[2].text = "Still going".into();
+        look(&bridge, &host, &s, 3.0);
+        assert_eq!(
+            sent_messages(&transport).len(),
+            1,
+            "it grew: it waits again"
+        );
+        look(&bridge, &host, &s, 3.0);
+        assert_eq!(sent_messages(&transport).len(), 1);
+        look(&bridge, &host, &s, 1.5);
+        assert_eq!(
+            text(sent_messages(&transport).last().unwrap()),
+            "Still going"
+        );
+        // The words the turn ends on: only the end's message carries them, once.
+        say(&mut s, &host, 4, "All **done**.", true);
+        look(&bridge, &host, &s, 5.0);
+        look(&bridge, &host, &s, 5.0);
+        assert_eq!(sent_messages(&transport).len(), 2, "not on its own");
+        finish(&mut s);
+        look(&bridge, &host, &s, 1.0);
+        let sent = sent_messages(&transport);
+        assert_eq!(sent.len(), 3);
+        assert_eq!(text(&sent[2]), "All <b>done</b>.");
+        assert_eq!(thread_in(&sent[2]), thread);
+        assert_eq!(sent[2]["disable_notification"], false, "a turn's end rings");
+        look(&bridge, &host, &s, 10.0);
+        assert_eq!(sent_messages(&transport).len(), 3);
+        assert!(calls(&transport, "deleteMessage").is_empty());
+        // Back at the computer: nothing; away again: from the newest on.
+        *host.idle.lock().unwrap() = 0.0;
+        s.phase = crate::sessions::models::SessionPhase::Generating;
+        s.turn_completed = false;
+        s.turn_started = Some(1200.0);
+        say(&mut s, &host, 5, "Done while you were here.", false);
+        say(&mut s, &host, 6, "This too.", false);
+        look(&bridge, &host, &s, 1.0);
+        *host.idle.lock().unwrap() = 400.0;
+        look(&bridge, &host, &s, 1.0);
+        look(&bridge, &host, &s, 5.0);
+        assert_eq!(sent_messages(&transport).len(), 3, "no backlog");
+        say(&mut s, &host, 7, "New after you left.", false);
+        say(&mut s, &host, 8, "And this.", false);
+        look(&bridge, &host, &s, 1.0);
+        assert_eq!(
+            text(sent_messages(&transport).last().unwrap()),
+            "New after you left."
+        );
+    }
+
+    #[test]
+    fn a_reply_that_went_gives_way_to_the_end_that_carries_it() {
+        let (bridge, transport, host) = threaded(true);
+        let mut s = working("s1", "web");
+        look(&bridge, &host, &s, 0.0);
+        // Codex wrote its last words, the same for 4 s, before the turn was seen to end.
+        say(&mut s, &host, 1, "Fixed it.", false);
+        look(&bridge, &host, &s, 1.0);
+        look(&bridge, &host, &s, 4.5);
+        let went = sent_messages(&transport);
+        assert_eq!(went.len(), 1);
+        assert_eq!(text(&went[0]), "Fixed it.");
+        finish(&mut s);
+        look(&bridge, &host, &s, 1.0);
+        // The quiet one gives way to the end, which rings.
+        let first = methods(&transport)
+            .iter()
+            .position(|m| m == "sendMessage")
+            .unwrap() as i64;
+        assert_eq!(
+            calls(&transport, "deleteMessage"),
+            [json!({"chat_id": 555, "message_id": 101 + first})]
+        );
+        let sent = sent_messages(&transport);
+        assert_eq!(sent.len(), 2);
+        assert_eq!(text(&sent[1]), "Fixed it.");
+        assert_eq!(sent[1]["disable_notification"], false);
+        let order = methods(&transport);
+        assert!(
+            order.iter().position(|m| m == "deleteMessage")
+                < order.iter().rposition(|m| m == "sendMessage")
+        );
+    }
+
+    #[test]
+    fn the_end_carries_the_words_the_stop_hook_gave_before_the_chat_has_them() {
+        let (bridge, transport, host) = threaded(true);
+        let mut s = working("s1", "web");
+        look(&bridge, &host, &s, 0.0);
+        say(&mut s, &host, 1, "Working on it.", false);
+        say(&mut s, &host, 2, "Running the tests.", false);
+        look(&bridge, &host, &s, 1.0);
+        look(&bridge, &host, &s, 4.5);
+        assert_eq!(sent_messages(&transport).len(), 2);
+        // The Stop hook says how the turn ended; the transcript hasn't caught up.
+        let wrote = host.now();
+        finish(&mut s);
+        s.last_text = Some("All **done**.".into());
+        look(&bridge, &host, &s, 1.0);
+        let sent = sent_messages(&transport);
+        assert_eq!(sent.len(), 3);
+        assert_eq!(text(&sent[2]), "All <b>done</b>.", "not the reply before");
+        assert!(
+            calls(&transport, "deleteMessage").is_empty(),
+            "the reply that went was another"
+        );
+        // Now it has: those words came with the end, not again.
+        say(&mut s, &host, 3, "All **done**.", false);
+        s.chat[2].at = wrote;
+        look(&bridge, &host, &s, 5.0);
+        assert_eq!(sent_messages(&transport).len(), 3);
+        // The next turn's words go on as before, past them.
+        s.phase = crate::sessions::models::SessionPhase::Generating;
+        s.turn_completed = false;
+        s.turn_started = Some(host.now());
+        later(&host, 1.0);
+        say(&mut s, &host, 4, "Next turn.", false);
+        say(&mut s, &host, 5, "More.", false);
+        look(&bridge, &host, &s, 1.0);
+        let sent = sent_messages(&transport);
+        assert_eq!(sent.len(), 4, "the end's words not again: {sent:?}");
+        assert_eq!(text(&sent[3]), "Next turn.");
+    }
+
+    #[test]
+    fn a_session_first_seen_while_away_keeps_what_it_wrote_since_the_start() {
+        let (bridge, transport, host) = threaded(true);
+        later(&host, 5.0);
+        let mut s = working("s2", "api");
+        say(&mut s, &host, 1, "First words.", false);
+        say(&mut s, &host, 2, "Second.", false);
+        look(&bridge, &host, &s, 1.0);
+        let thread = bridge.state.lock().unwrap().topics["s2"].thread;
+        let sent = sent_messages(&transport);
+        assert_eq!(sent.len(), 1);
+        assert_eq!(text(&sent[0]), "First words.");
+        assert_eq!(thread_in(&sent[0]), thread);
+    }
+
+    #[test]
+    fn with_its_end_unwanted_the_last_words_still_come_quietly() {
+        let (bridge, transport, host) = threaded(true);
+        bridge
+            .state
+            .lock()
+            .unwrap()
+            .settings
+            .events
+            .remove(&messages::Event::of_end(messages::End::Finished));
+        let mut s = working("s1", "web");
+        look(&bridge, &host, &s, 0.0);
+        say(&mut s, &host, 1, "All done.", true);
+        finish(&mut s);
+        look(&bridge, &host, &s, 1.0);
+        let sent = sent_messages(&transport);
+        assert_eq!(sent.len(), 1);
+        assert_eq!(text(&sent[0]), "All done.");
+        assert_eq!(sent[0]["disable_notification"], true);
+    }
+
+    #[test]
+    fn without_threads_a_sessions_words_stay_out_of_the_chat() {
+        let (bridge, transport, host) = bridge_with(400.0, true);
+        let mut s = working("s1", "web");
+        look(&bridge, &host, &s, 0.0);
+        say(&mut s, &host, 1, "Looking.", false);
+        say(&mut s, &host, 2, "Still.", false);
+        look(&bridge, &host, &s, 5.0);
+        look(&bridge, &host, &s, 5.0);
+        assert!(
             sent_messages(&transport)
                 .iter()
-                .any(|m| text(m) == "Sent to api with 2 pictures." && thread_in(m) == Some(77))
+                .all(|m| !text(m).starts_with("Looking")),
+            "the card tells it instead"
+        );
+        assert!(calls(&transport, "sendChatAction").is_empty());
+        // The end as before: its header and its words in a quote.
+        finish(&mut s);
+        s.last_text = Some("Still.".into());
+        look(&bridge, &host, &s, 1.0);
+        let end = sent_messages(&transport).last().cloned().unwrap();
+        assert!(text(&end).starts_with("<b>Claude Code</b> · web"), "{end}");
+        assert!(text(&end).contains("Finished."));
+    }
+
+    #[test]
+    fn typing_shows_only_while_a_session_works_in_its_thread() {
+        let (bridge, transport, host) = threaded(true);
+        let mut s = working("s1", "web");
+        look(&bridge, &host, &s, 0.0);
+        let thread = bridge.state.lock().unwrap().topics["s1"].thread.unwrap();
+        let typing = |transport: &FakeTransport| calls(transport, "sendChatAction").len();
+        look(&bridge, &host, &s, 0.5);
+        assert_eq!(typing(&transport), 1);
+        assert_eq!(
+            calls(&transport, "sendChatAction")[0],
+            json!({"chat_id": 555, "message_thread_id": thread, "action": "typing"})
+        );
+        look(&bridge, &host, &s, 2.0);
+        assert_eq!(typing(&transport), 1, "it lasts a few seconds");
+        look(&bridge, &host, &s, 2.6);
+        assert_eq!(typing(&transport), 2, "said again before it lapses");
+        // Waiting on the person, muted, or with the person back: not working for the phone.
+        s.phase = crate::sessions::models::SessionPhase::WaitingInput;
+        look(&bridge, &host, &s, 5.0);
+        s.phase = crate::sessions::models::SessionPhase::Generating;
+        s.quiet = Some(crate::sessions::quiet::Quiet {
+            mode: crate::sessions::quiet::Mode::Mute,
+            by_folder: false,
         });
+        look(&bridge, &host, &s, 5.0);
+        s.quiet = None;
+        *host.idle.lock().unwrap() = 0.0;
+        look(&bridge, &host, &s, 5.0);
+        assert_eq!(typing(&transport), 2);
+        *host.idle.lock().unwrap() = 400.0;
+        look(&bridge, &host, &s, 5.0);
+        assert_eq!(typing(&transport), 3);
+    }
+
+    /// A session waiting on a question of its own.
+    fn asks_a_question(s: &mut Session, request: &str) {
+        let mut p = Permission::new(request, "AskUserQuestion", None, false, 0.0);
+        p.questions = vec![crate::sessions::models::Question {
+            question: "Which color?".into(),
+            header: None,
+            options: vec![crate::sessions::models::QuestionOption {
+                label: "Red".into(),
+                description: None,
+                preview: None,
+            }],
+            multi_select: false,
+        }];
+        s.permission = Some(p);
+        s.phase = crate::sessions::models::SessionPhase::WaitingInput;
+    }
+
+    #[test]
+    fn written_in_a_waiting_sessions_thread_it_answers_its_question() {
+        let (bridge, transport, host) = threaded(false);
+        bridge
+            .state
+            .lock()
+            .unwrap()
+            .topics
+            .insert("s1".into(), topic(50, "web"));
+        let mut s = working("s1", "web");
+        asks_a_question(&mut s, "q1");
+        look(&bridge, &host, &s, 2.0);
+        let asked = sent_messages(&transport).last().cloned().unwrap();
+        assert_eq!(text(&asked), "<b>Which color?</b>");
+        assert_eq!(thread_in(&asked), Some(50));
+        bridge.handle(&in_thread("Green, please", 50));
+        assert_eq!(
+            host.decided.lock().unwrap()[0].2,
+            Decision::Answer(BTreeMap::from([(
+                "Which color?".to_owned(),
+                vec!["Green, please".to_owned()]
+            )]))
+        );
+        assert!(host.replied.lock().unwrap().is_empty());
+        flush(&bridge);
+        assert_eq!(
+            text(calls(&transport, "editMessageText").last().unwrap()),
+            "<b>Which color?</b>\n\n<i>✓ Green, please</i>",
+            "as it went in the thread, with how it went"
+        );
+        // Asked to be allowed something: not yet.
+        s.permission = waiting(false).permission;
+        s.phase = crate::sessions::models::SessionPhase::WaitingPermission;
+        look(&bridge, &host, &s, 2.0);
+        bridge.handle(&in_thread("and then the docs", 50));
+        flush(&bridge);
+        let said = sent_messages(&transport).last().cloned().unwrap();
+        assert_eq!(text(&said), "Answer the request above first.");
+        assert_eq!(thread_in(&said), Some(50));
+        thread::sleep(Duration::from_millis(50));
+        assert!(host.replied.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn stop_stops_the_turn_of_the_thread_it_is_written_in() {
+        let (bridge, transport, host) = threaded(false);
+        bridge.publish(&[working("s1", "web")]);
+        bridge
+            .state
+            .lock()
+            .unwrap()
+            .topics
+            .insert("s1".into(), topic(77, "web"));
+        bridge.handle(&in_thread("/stop", 77));
+        eventually("stopped", || {
+            host.stopped.lock().unwrap().as_slice() == ["s1"]
+        });
+        eventually("told so in the thread", || {
+            sent_messages(&transport)
+                .iter()
+                .any(|m| text(m) == messages::stopped("web") && thread_in(m) == Some(77))
+        });
+        // Outside a session's thread: where to write it.
+        type_text(&bridge, "/stop", None);
+        bridge.handle(&in_thread("/stop@openbar_test_bot", 99));
+        flush(&bridge);
+        let said: Vec<(String, Option<i64>)> = sent_messages(&transport)
+            .iter()
+            .filter(|m| text(m) == "Write /stop in a session’s thread.")
+            .map(|m| (text(m).to_owned(), thread_in(m)))
+            .collect();
+        assert_eq!(said.len(), 2);
+        assert_eq!(said[1].1, Some(99));
+        assert_eq!(host.stopped.lock().unwrap().len(), 1);
     }
 
     #[test]

@@ -799,10 +799,60 @@ pub fn ask(
     }
 }
 
+/// What a request asks, in the agent's own words, for its session's thread;
+/// none for questions, which speak for themselves.
+pub fn chat_line(ask: &Permission) -> Option<String> {
+    if !ask.questions.is_empty() {
+        return None;
+    }
+    Some(if is_plan(ask) {
+        "<b>Here’s my plan.</b>".into()
+    } else if !ask.diffs.is_empty() {
+        if ask.diffs.len() == 1 {
+            "<b>Can I make this change?</b>".into()
+        } else {
+            format!("<b>Can I change these {} files?</b>", ask.diffs.len())
+        }
+    } else {
+        match ask.tool.as_str() {
+            "Bash" | "Command" | "PowerShell" => "<b>Can I run this?</b>".into(),
+            tool => format!("<b>Can I use {}?</b>", escape(tool)),
+        }
+    })
+}
+
+/// A request in its session's own thread: what it asks and the request,
+/// with no header and no label; the buttons as anywhere.
+pub fn chat_ask(ask: &Permission, session: &Session, hide_code: bool, picked: &Picked) -> Message {
+    let line = chat_line(ask);
+    let text = match (&line, hide_code) {
+        (Some(line), true) => format!("{line}\n\n<i>Hidden because Don’t send code is on.</i>"),
+        (None, true) => "<i>Answer this one on the computer: Don’t send code is on.</i>".into(),
+        (_, false) => {
+            let used = line.as_deref().map_or(0, |l| utf16_len(l) + 2);
+            let room = LIMIT.saturating_sub(used).max(200);
+            let body = if ask.questions.is_empty() {
+                body(ask, room)
+            } else {
+                questions(&ask.questions, room, true)
+            };
+            [line.clone().unwrap_or_default(), body]
+                .into_iter()
+                .filter(|p| !p.is_empty())
+                .collect::<Vec<_>>()
+                .join("\n\n")
+        }
+    };
+    Message {
+        text,
+        buttons: buttons(ask, session, hide_code, picked),
+    }
+}
+
 /// The request itself, cut to the room left.
 pub fn body(ask: &Permission, room: usize) -> String {
     if !ask.questions.is_empty() {
-        return questions(&ask.questions, room);
+        return questions(&ask.questions, room, false);
     }
     if is_plan(ask) {
         let (text, left) = clip(ask.detail.trim(), room.min(PROSE_LIMIT));
@@ -847,7 +897,10 @@ pub fn more(left: usize, what: &str) -> String {
     )
 }
 
-pub fn questions(questions: &[Question], room: usize) -> String {
+/// A request's questions with their options. In a session's own thread
+/// (`chat`) the buttons show the options, so only those with a description
+/// get a line, and no line asks for a reply.
+pub fn questions(questions: &[Question], room: usize, chat: bool) -> String {
     let mut lines = Vec::new();
     for (index, question) in questions.iter().enumerate() {
         let number = if questions.len() > 1 {
@@ -857,8 +910,19 @@ pub fn questions(questions: &[Question], room: usize) -> String {
         };
         lines.push(format!("<b>{number}{}</b>", escape(&question.question)));
         for option in &question.options {
+            let description = option.description.as_deref().filter(|d| !d.is_empty());
+            if chat {
+                if let Some(description) = description {
+                    lines.push(format!(
+                        "{}: {}",
+                        escape(&option.label),
+                        escape(description)
+                    ));
+                }
+                continue;
+            }
             let mut line = format!("• {}", escape(&option.label));
-            if let Some(description) = &option.description {
+            if let Some(description) = description {
                 line.push_str(&format!(" — {}", escape(description)));
             }
             lines.push(line);
@@ -867,7 +931,9 @@ pub fn questions(questions: &[Question], room: usize) -> String {
             lines.push("<i>Pick any, then Send.</i>".into());
         }
     }
-    lines.push("<i>Or reply to this message with your own answer.</i>".into());
+    if !chat {
+        lines.push("<i>Or reply to this message with your own answer.</i>".into());
+    }
     let text = lines.join("\n");
     if utf16_len(&text) <= room {
         return text;
@@ -1059,39 +1125,34 @@ pub fn labels(answers: &BTreeMap<String, Vec<String>>, ask: &Permission) -> Vec<
 }
 
 /// The line a request's message ends with once it is settled.
-pub fn outcome(outcome: &Outcome, minute: u32) -> String {
-    let time = format!("{:02}:{:02}", minute / 60, minute % 60);
-    let text = match outcome {
-        Outcome::Allowed => "<b>Allowed from your phone</b>".to_owned(),
-        Outcome::Always => "<b>Always allowed from your phone</b>".to_owned(),
-        Outcome::Denied => "<b>Denied from your phone</b>".to_owned(),
+pub fn outcome(outcome: &Outcome) -> String {
+    match outcome {
+        Outcome::Allowed => "<i>✓ Allowed</i>".to_owned(),
+        Outcome::Always => "<i>✓ Always allowed</i>".to_owned(),
+        Outcome::Denied => "<i>✕ Denied</i>".to_owned(),
         Outcome::PlanApproved(mode) => format!(
-            "<b>Plan approved from your phone</b>{}",
+            "<i>✓ Plan approved{}</i>",
             mode.as_ref()
                 .map(|m| format!(" · {}", escape(m)))
                 .unwrap_or_default()
         ),
-        Outcome::KeptPlanning => "<b>Kept planning, from your phone</b>".to_owned(),
+        Outcome::KeptPlanning => "<i>Kept planning</i>".to_owned(),
         Outcome::Answered(answers) => {
             let joined = answers.join(", ");
             if joined.is_empty() {
-                "<b>Answered from your phone</b>".to_owned()
+                "<i>✓ Answered</i>".to_owned()
             } else {
-                format!(
-                    "<b>Answered from your phone</b>: {}",
-                    escape(&clip(&joined, 200).0)
-                )
+                format!("<i>✓ {}</i>", escape(&clip(&joined, 200).0))
             }
         }
-        Outcome::Skipped => "<b>Skipped from your phone</b>".to_owned(),
-        Outcome::AnsweredElsewhere => "<i>Answered on the computer.</i>".to_owned(),
-        Outcome::Gone => "<i>No longer waiting.</i>".to_owned(),
-        Outcome::Changed => "<i>The request changed. Look at it on the computer.</i>".to_owned(),
+        Outcome::Skipped => "<i>Skipped</i>".to_owned(),
+        Outcome::AnsweredElsewhere => "<i>Answered on the computer</i>".to_owned(),
+        Outcome::Gone => "<i>No longer waiting</i>".to_owned(),
+        Outcome::Changed => "<i>Changed on the computer. Look at it there.</i>".to_owned(),
         Outcome::Failed => {
-            "<i>That didn’t reach the session. Look at it on the computer.</i>".to_owned()
+            "<i>Didn’t reach the session. Look at it on the computer.</i>".to_owned()
         }
-    };
-    format!("{text} · {time}")
+    }
 }
 
 /// How a turn ended, for its message.
@@ -1158,12 +1219,59 @@ pub fn ended(end: End, session: &Session, name: &str, hide_code: bool) -> Messag
     }
 }
 
+/// The agent's own words as they go to the phone: its Markdown as
+/// Telegram's, cut to `WORDS_LIMIT` with an ellipsis.
+pub fn agent_words(text: &str) -> String {
+    let (shown, left) = clip(text.trim(), WORDS_LIMIT);
+    markdown(&shown) + if left > 0 { "…" } else { "" }
+}
+
+/// The agent's words longest sent at once, in UTF-16 units.
+pub const WORDS_LIMIT: usize = 3500;
+
+/// The end of a turn in its session's own thread: the agent's final reply
+/// (`last`), or a word for how it ended. None of its words with Don't send code on.
+pub fn chat_ended(end: End, last: Option<&str>, hide_code: bool) -> String {
+    let words = last
+        .filter(|_| !hide_code)
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(agent_words);
+    match (end, words) {
+        (End::Finished, Some(words)) => words,
+        (End::Finished, None) => "Done.".into(),
+        (End::Error, Some(words)) => format!("Stopped on an error.\n\n{words}"),
+        (End::Error, None) => "Stopped on an error.".into(),
+        (End::Limit, _) => "Stopped at its usage limit.".into(),
+    }
+}
+
+/// The figure's caption: who the session is; outside its own thread, how to
+/// write to it. Within Telegram's limit: a long name stays out, and with a
+/// long project the rest alone.
+pub fn figure_caption(session: &Session, name: &str, thread: bool) -> String {
+    let tip = if thread {
+        ""
+    } else {
+        "\n\n<i>Reply to its messages to write to it.</i>"
+    };
+    let name = clip(name, 300).0;
+    [header(session, &name), header(session, &session.project)]
+        .into_iter()
+        .map(|header| header + tip)
+        .find(|caption| utf16_len(caption) <= CAPTION_LIMIT)
+        .unwrap_or_else(|| tip.trim_start().to_owned())
+}
+
+/// Telegram's longest caption, in UTF-16 units.
+pub const CAPTION_LIMIT: usize = 1024;
+
 pub fn linked(computer: &str) -> String {
     format!("<b>Connected to {}.</b>\n\n{HELP}", escape(computer))
 }
 
 /// What the bot does, for /help and right after linking.
-pub const HELP: &str = "While you’re away from the computer, sessions that need you show up here, and each one keeps a card that says what it’s doing. Tap a button to answer.\n\nTo write to a session, reply to one of its messages, write in its thread or tap <b>Write to this session</b>. A photo you send goes to the session too, with its caption as the message.\n/sessions lists what’s running.\n/new starts a session in a folder you used before.\n/screen sends a screenshot of the computer’s screen.";
+pub const HELP: &str = "While you’re away from the computer, your sessions write to you here, and ask when they need you. Tap a button to answer.\n\nTo write to a session, write in its thread, or reply to one of its messages. A photo you send goes to the session too.\n/sessions lists what’s running.\n/new starts a session in a folder you used before.\n/stop stops a session’s turn, in its thread.\n/screen sends a screenshot of the computer’s screen.";
 
 /// The test message from Settings, with buttons that answer nothing.
 pub const TEST: &str = "<b>Test from Openbar.</b>\n\nThis is how a request looks. The buttons below answer nothing; requests from your sessions come here while you’re away from the computer.";
@@ -1188,6 +1296,7 @@ pub fn commands() -> Value {
     json!([
         {"command": "sessions", "description": "What each session is doing"},
         {"command": "new", "description": "Start a session"},
+        {"command": "stop", "description": "Stop the session's turn (in its thread)"},
         {"command": "screen", "description": "A screenshot of the computer's screen"},
         {"command": "help", "description": "What this bot can do"},
     ])
@@ -1300,6 +1409,10 @@ pub fn start_problem(code: &str) -> String {
     }
 }
 pub const PICK_THE_REST: &str = "Saved. Pick answers for the other questions, then tap Send.";
+/// Written in a session's thread while it waits to be allowed something.
+pub const ANSWER_ABOVE: &str = "Answer the request above first.";
+/// /stop outside a session's thread.
+pub const STOP_WHERE: &str = "Write /stop in a session’s thread.";
 
 pub fn sent_to(name: &str) -> String {
     format!("Sent to {}.", escape(name))
@@ -1325,15 +1438,6 @@ pub const SCREEN_FAILED: &str = "Couldn’t take a screenshot.";
 /// On Wayland only a tool can take the picture, and none is installed.
 pub const SCREEN_NO_TOOL: &str =
     "Couldn’t take a screenshot. On Wayland Openbar needs grim or Spectacle.";
-
-/// Under a session's figure: how to write to it, and that /screen exists.
-pub fn intro_tip(threads: bool) -> &'static str {
-    if threads {
-        "Write in this thread to send this session a message. /screen sends a screenshot of the computer."
-    } else {
-        "Reply to its messages to write to it. /screen sends a screenshot of the computer."
-    }
-}
 
 /// The caption of a screenshot /screen asked for; `minute` is the time it
 /// was taken, in minutes since midnight.
@@ -2038,6 +2142,92 @@ mod tests {
         }
     }
 
+    fn picked_of(item: &Value) -> Picked {
+        let mut picked = Picked::new();
+        for (key, value) in item["picked"].as_object().into_iter().flatten() {
+            picked.insert(
+                key.parse().unwrap(),
+                value
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|v| v.as_u64().unwrap() as usize)
+                    .collect(),
+            );
+        }
+        picked
+    }
+
+    fn titles_of(buttons: &[Vec<Button>]) -> Vec<Vec<String>> {
+        buttons
+            .iter()
+            .map(|r| r.iter().map(|b| b.title.clone()).collect())
+            .collect()
+    }
+
+    fn checks(name: &str, text: &str, item: &Value) {
+        if let Some(expected) = item["text"].as_str().or(item["expect"].as_str()) {
+            assert_eq!(text, expected, "{name}");
+        }
+        for part in item["contains"].as_array().into_iter().flatten() {
+            assert!(text.contains(part.as_str().unwrap()), "{name}: {text}");
+        }
+        if let Some(start) = item["startsWith"].as_str() {
+            assert!(text.starts_with(start), "{name}: {text}");
+        }
+        if let Some(end) = item["endsWith"].as_str() {
+            assert!(text.ends_with(end), "{name}: {text}");
+        }
+        if let Some(most) = item["maxLength"].as_u64() {
+            assert!(
+                utf16_len(text) as u64 <= most,
+                "{name}: {}",
+                utf16_len(text)
+            );
+        }
+    }
+
+    #[test]
+    fn a_sessions_thread_reads_like_a_chat_as_the_shared_cases_say() {
+        let cases = cases();
+        let chat = &cases["chat"];
+        for item in chat["asks"].as_array().unwrap() {
+            let name = item["name"].as_str().unwrap();
+            let p = permission(&item["ask"]);
+            let s = session(&item["session"], vec![p.clone()], None);
+            let message = chat_ask(
+                &p,
+                &s,
+                item["hideCode"].as_bool().unwrap_or(false),
+                &picked_of(item),
+            );
+            checks(name, &message.text, item);
+            if let Some(expected) = item["buttons"].as_array() {
+                let expected: Vec<Vec<String>> =
+                    serde_json::from_value(Value::Array(expected.clone())).unwrap();
+                assert_eq!(titles_of(&message.buttons), expected, "{name}");
+            }
+        }
+        for item in chat["ended"].as_array().unwrap() {
+            let end = match item["kind"].as_str().unwrap() {
+                "error" => End::Error,
+                "limit" => End::Limit,
+                _ => End::Finished,
+            };
+            let last = item["lastText"]
+                .as_str()
+                .map(|t| t.repeat(item["repeat"].as_u64().unwrap_or(1) as usize));
+            let got = chat_ended(end, last.as_deref(), item["hideCode"].as_bool().unwrap());
+            checks(&format!("{item}"), &got, item);
+        }
+        for item in chat["captions"].as_array().unwrap() {
+            let s = session(&item["session"], vec![], None);
+            let name = item["session"]["name"].as_str().unwrap_or("");
+            let got = figure_caption(&s, name, item["threads"].as_bool().unwrap());
+            assert_eq!(got, item["expect"].as_str().unwrap(), "{item}");
+        }
+    }
+
     #[test]
     fn outcomes_and_ends_follow_the_shared_cases() {
         let cases = cases();
@@ -2057,10 +2247,7 @@ mod tests {
                 "changed" => Outcome::Changed,
                 _ => Outcome::Failed,
             };
-            assert_eq!(
-                outcome(&o, item["minute"].as_u64().unwrap() as u32),
-                item["expect"].as_str().unwrap()
-            );
+            assert_eq!(outcome(&o), item["expect"].as_str().unwrap());
         }
         for item in cases["ended"].as_array().unwrap() {
             let end = match item["kind"].as_str().unwrap() {
@@ -2260,7 +2447,7 @@ mod tests {
             .iter()
             .map(|c| c["command"].as_str().unwrap())
             .collect();
-        assert_eq!(names, ["sessions", "new", "screen", "help"]);
+        assert_eq!(names, ["sessions", "new", "stop", "screen", "help"]);
         assert_eq!(
             sent_with_pictures("a&b", 1),
             "Sent to a&amp;b with a picture."
