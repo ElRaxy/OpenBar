@@ -21,7 +21,7 @@ import {
   Wind,
   type LucideIcon,
 } from "lucide-react";
-import type { CSSProperties } from "react";
+import { type CSSProperties, useEffect, useRef } from "react";
 import { dateTimeFormat, formattingLocale, getRegionalSettings, t, tf } from "../i18n";
 import type { IslandSettings } from "../island/settings";
 import { inTauri } from "../shared/bridge";
@@ -302,6 +302,29 @@ export function WeatherDashboard({
   clock: IslandSettings["weatherClock"];
   height: number;
 }) {
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    const content = contentRef.current;
+    if (!viewport || !content) return;
+    const updateFade = () => {
+      viewport.parentElement?.toggleAttribute(
+        "data-more-weather",
+        viewport.scrollTop + viewport.clientHeight < viewport.scrollHeight - 1,
+      );
+    };
+    const resize = new ResizeObserver(updateFade);
+    resize.observe(viewport);
+    resize.observe(content);
+    viewport.addEventListener("scroll", updateFade, { passive: true });
+    updateFade();
+    return () => {
+      resize.disconnect();
+      viewport.removeEventListener("scroll", updateFade);
+    };
+  }, []);
+
   const { current, hourly, daily, timezone } = data;
   const region = getRegionalSettings().region;
   const fahrenheit = unit === "f" || (unit === "system" && ["US", "BS", "BZ", "KY", "PW", "FM", "MH"].includes(region));
@@ -325,69 +348,80 @@ export function WeatherDashboard({
 
   return (
     <div className="wx-scroll-frame">
-      <div className="weather-page" style={{ maxHeight: height }} tabIndex={0} aria-label={t("windows.weather.title")}>
-        <section className="wx-card wx-overview">
-          <div className="wx-hero">
-            <div className="wx-location" title={place}>
-              <MapPin size={13} aria-hidden />
-              <h2>{city}</h2>
-            </div>
-            {regionNames.length > 0 && <div className="wx-region">{regionNames.join(", ")}</div>}
-            <div className="wx-conditions">
-              <AnimatedWeatherIcon key={sky} sky={sky} night={current.is_day === 0} />
-              <div className="wx-current">
-                <strong>{temp(current.temperature_2m)}</strong>
-                {isValue(current.temperature_2m) && <span>{fahrenheit ? "F" : "C"}</span>}
+      <div
+        ref={viewportRef}
+        className="weather-page"
+        style={{ maxHeight: height }}
+        tabIndex={0}
+        aria-label={t("windows.weather.title")}
+      >
+        <div ref={contentRef} className="wx-scroll-content">
+          <section className="wx-card wx-overview">
+            <div className="wx-hero">
+              <div className="wx-location" title={place}>
+                <MapPin size={13} aria-hidden />
+                <h2>{city}</h2>
+              </div>
+              {regionNames.length > 0 && <div className="wx-region">{regionNames.join(", ")}</div>}
+              <div className="wx-conditions">
+                <AnimatedWeatherIcon key={sky} sky={sky} night={current.is_day === 0} />
+                <div className="wx-current">
+                  <strong>{temp(current.temperature_2m)}</strong>
+                  {isValue(current.temperature_2m) && <span>{fahrenheit ? "F" : "C"}</span>}
+                </div>
+              </div>
+              <div className="wx-summary">
+                <b>{t(`windows.weather.condition.${sky}`)}</b>
+                {isValue(current.apparent_temperature) && (
+                  <span>{tf("windows.weather.feelsLike", temp(current.apparent_temperature))}</span>
+                )}
+                <span className="wx-extremes">
+                  <span>{tf("windows.weather.high", temp(daily.temperature_2m_max[0]))}</span>
+                  <span>{tf("windows.weather.low", temp(daily.temperature_2m_min[0]))}</span>
+                </span>
               </div>
             </div>
-            <div className="wx-summary">
-              <b>{t(`windows.weather.condition.${sky}`)}</b>
-              {isValue(current.apparent_temperature) && (
-                <span>{tf("windows.weather.feelsLike", temp(current.apparent_temperature))}</span>
-              )}
-              <span className="wx-extremes">
-                <span>{tf("windows.weather.high", temp(daily.temperature_2m_max[0]))}</span>
-                <span>{tf("windows.weather.low", temp(daily.temperature_2m_min[0]))}</span>
-              </span>
-            </div>
-          </div>
-          {times.length > 0 && (
-            <section className="wx-hourly" aria-label={t("windows.weather.hourly")}>
-              <CardTitle icon={Clock3}>{t("windows.weather.hourly")}</CardTitle>
-              <div className="wx-hours" tabIndex={0} data-hour12={hour.resolvedOptions().hour12 || undefined}>
-                {times.map((time, index) => (
-                  <div key={time}>
-                    <time dateTime={new Date(time * 1000).toISOString()}>{hour.format(time * 1000)}</time>
-                    <WeatherIcon code={hourly.weather_code[next + index]} night={hourly.is_day?.[next + index] === 0} />
-                    <b>{temp(hourly.temperature_2m[next + index])}</b>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-        </section>
+            {times.length > 0 && (
+              <section className="wx-hourly" aria-label={t("windows.weather.hourly")}>
+                <CardTitle icon={Clock3}>{t("windows.weather.hourly")}</CardTitle>
+                <div className="wx-hours" tabIndex={0} data-hour12={hour.resolvedOptions().hour12 || undefined}>
+                  {times.map((time, index) => (
+                    <div key={time}>
+                      <time dateTime={new Date(time * 1000).toISOString()}>{hour.format(time * 1000)}</time>
+                      <WeatherIcon
+                        code={hourly.weather_code[next + index]}
+                        night={hourly.is_day?.[next + index] === 0}
+                      />
+                      <b>{temp(hourly.temperature_2m[next + index])}</b>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+          </section>
 
-        <div className={`wx-pair${wind ? "" : " wx-pair-single"}`}>
-          <DailyCard daily={daily} timeZone={timezone} temp={temp} />
-          {wind && <WindCard current={current} imperial={imperial} number={number} />}
+          <div className={`wx-pair${wind ? "" : " wx-pair-single"}`}>
+            <DailyCard daily={daily} timeZone={timezone} temp={temp} />
+            {wind && <WindCard current={current} imperial={imperial} number={number} />}
+          </div>
+          <ContextCards data={data} next={next} imperial={imperial} number={number} hour={hour} />
+          <small className="wx-updated">
+            <a
+              href="https://open-meteo.com/en/license"
+              target="_blank"
+              rel="noreferrer"
+              title={source}
+              aria-label={`${updated} · ${source}`}
+              onClick={(event) => {
+                if (!inTauri) return;
+                event.preventDefault();
+                void openUrl(event.currentTarget.href);
+              }}
+            >
+              {updated}
+            </a>
+          </small>
         </div>
-        <ContextCards data={data} next={next} imperial={imperial} number={number} hour={hour} />
-        <small className="wx-updated">
-          <a
-            href="https://open-meteo.com/en/license"
-            target="_blank"
-            rel="noreferrer"
-            title={source}
-            aria-label={`${updated} · ${source}`}
-            onClick={(event) => {
-              if (!inTauri) return;
-              event.preventDefault();
-              void openUrl(event.currentTarget.href);
-            }}
-          >
-            {updated}
-          </a>
-        </small>
       </div>
     </div>
   );

@@ -630,7 +630,7 @@ struct NotchView: View {
             case .agents: NotchAgentsView(size: pageSize)
             case .sessions: NotchClaudeSessionsView(size: pageSize)
             case .watch: NotchWatchView(size: pageSize)
-            case .weather: NotchWeatherView()
+            case .weather: NotchWeatherView(size: pageSize)
             case .rss:
                 NotchRSSView(size: pageSize)
                     .notchBand(leading: { NotchRSSFilterMenu() }, trailing: { NotchRSSActions() })
