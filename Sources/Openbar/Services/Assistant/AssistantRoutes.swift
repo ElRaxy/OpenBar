@@ -13,6 +13,9 @@ public enum AccionAsistente: Codable, Equatable, Sendable {
     /// 11-12 (estilo Atticus): ajustes del Mac y ficheros; la lectura vive en AssistantSystemRoutes.swift.
     case ajuste(AjusteSistema)
     case fichero(OrdenFichero)
+    /// 11-12 (Alex, estilo Atticus): colocar ventanas por voz sin activar nada; frases en AssistantWindows.swift.
+    case colocar(VentanaPedida, ColocacionVentana)
+    case ladoALado(VentanaPedida, VentanaPedida)
 
     static let webs = ["google": "https://www.google.com", "youtube": "https://www.youtube.com",
                        "gmail": "https://mail.google.com", "github": "https://github.com", "twitter": "https://x.com",
@@ -133,6 +136,8 @@ public enum Asistente {
 
     private static func acciones(_ texto: String) -> [AccionAsistente]? {
         // Primero validar todas las partes; el intérprete nunca ejecuta efectos secundarios.
+        // «pon Chrome y Ghostty lado a lado» lleva una «y» que no separa órdenes: se lee entera antes de partir.
+        if let pareja = OrdenVentana.ladoALado(texto) { return [pareja] }
         let separado = texto.replacingOccurrences(of: #"\s*,\s*|\s+[yY](?:\s+|$)"#, with: "\n", options: .regularExpression)
         var resultado: [AccionAsistente] = []
         for parte in separado.components(separatedBy: "\n") {
@@ -147,6 +152,8 @@ public enum Asistente {
                 resultado.append(.abrirWeb(url))
             } else if let orden = OrdenRapida.leer(limpio) {
                 resultado.append(.musica(orden))
+            } else if let ventana = OrdenVentana.leer(limpio) {
+                resultado.append(ventana)
             } else if let nombre = capturas(#"(?i)^(?:ahora|abre)\s+me\s+(.+)$"#, en: limpio)?.first,
                       let url = AccionAsistente.conocida(nombre) {
                 // 11-12: así oye el motor «ábreme» con la voz de Alex; solo con webs de la lista, para no abrir nada raro.
