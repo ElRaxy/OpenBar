@@ -710,5 +710,8 @@ enum AssistantTests {
                      "con la preferencia apagada el servicio se para")
         suite.expect(servicio.contains("configuracion.activates = false") && !servicio.contains("NSApp.activate"),
                      "abrir una app no roba el foco")
+        // 11-12 (auditoría B1): con ⌥ derecha se escriben @ # [ ]; el micro no se enciende con un toque.
+        suite.expect(servicio.contains("asyncAfter(deadline: .now() + 0.15, execute: tarea)") && servicio.contains("calentando?.cancel()"),
+                     "el micro se precalienta a los 0,15 s de mantener ⌥ derecha y se anula si llega otra tecla")
     }
 }

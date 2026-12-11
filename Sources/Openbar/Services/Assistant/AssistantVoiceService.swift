@@ -15,6 +15,7 @@ import IslandProtocol
     private var grabando = false
     /// El micro ya graba desde la pulsación, sin caja todavía (11-12: se comía el principio de la frase).
     private var precalentado = false
+    private var calentando: DispatchWorkItem?
     private var ubicacion: (ayudante: URL, modelo: URL)?
     private var proceso: ProcesoVoz?
     private var trabajo: Task<Void, Never>?
@@ -78,13 +79,23 @@ import IslandProtocol
         mostrar(nil)
     }
 
+    /// El micro arranca a los 0,15 s de mantener ⌥ derecha, no al tocarla: con ella se escriben @ # [ ] y el punto
+    /// naranja parpadeaba (auditoría 11-12, B1). Sigue antes de los 0,3 s del atajo, así no se come el principio.
     private func preparar() {
-        guard !grabando, !precalentado, UserDefaults.standard.bool(forKey: DefaultsKey.notchAssistantVoice),
-              AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { return }
-        precalentado = (try? microfono.empezar()) != nil
+        calentando?.cancel()
+        let tarea = DispatchWorkItem { [weak self] in
+            guard let self, !self.grabando, !self.precalentado,
+                  UserDefaults.standard.bool(forKey: DefaultsKey.notchAssistantVoice),
+                  AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { return }
+            self.precalentado = (try? self.microfono.empezar()) != nil
+        }
+        calentando = tarea
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: tarea)
     }
 
     private func anular() {
+        calentando?.cancel()
+        calentando = nil
         guard precalentado, !grabando else { return }
         precalentado = false
         _ = microfono.parar()
