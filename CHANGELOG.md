@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- While an agent works: Openbar can keep the computer awake while a visible, unmuted session works or waits for your answer or permission, and let it sleep about a minute after the last one stops, on Mac, Windows and Linux (#443). The switch is in Settings › Sessions, and on the Mac also in Keep Awake › Automation, as one setting. It's off by default. Only the system stays up and the display can still sleep, and a session with no new activity for four hours stops counting. On the Mac this hold carries on while the screen is locked, even with Pause while the Mac is locked on. On Linux it asks logind, the desktop's power manager (XFCE, KDE) and GNOME's session manager; under XFCE the power manager then also keeps the display on.
+
 ### Fixed
 
 - Windows: an unattended update over a running Openbar (`winget upgrade`, `setup.exe /S` or `/P`) closed the island and left it closed, and one started from another Windows session (over SSH, from a remote script) stopped with exit code 2 and kept the old version. The installer now closes the island itself and opens it again on your desktop afterwards (#491).
