@@ -129,6 +129,7 @@ struct MetricsTests {
                 ClaudeTeamTests.run(suite)
                 OnboardingAgentTests.run(suite)
                 SessionLimitsTests.run(suite)
+                NotchSessionGroupQuotaTests.run(suite)
                 ClaudeSessionReaderTests.run(suite)
                 ClaudeHookTests.run(suite)
                 IslandNoticeTests.run(suite)
@@ -207,7 +208,10 @@ struct MetricsTests {
                 AssistantTests.run(suite)
                 AssistantBoxTests.run(suite)
             }),
-            ("mapa", { MapaTests.run(suite) }),
+            ("mapa", {
+                MapaTests.run(suite)
+                MapaGrupoTests.run(suite)
+            }),
             ("hook-agents", {
                 AgentHookSessionTests.run(suite)
                 MoreAgentHookTests.run(suite)

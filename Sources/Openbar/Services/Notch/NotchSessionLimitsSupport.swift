@@ -70,6 +70,34 @@ enum NotchSessionLimitsSupport {
         AgentFormat.percent(display == .used ? window.usedFraction : window.remainingFraction, locale: locale)
     }
 
+    // MARK: Group headers (VanguardIA fork)
+
+    /// Lo que la cabecera de un grupo de agente enseña de sus cuotas: la ventana de 5 h y la semanal, y los
+    /// reinicios guardados de Codex.
+    struct GroupQuota: Equatable {
+        let provider: AgentProvider
+        let session: AgentLimitWindow?
+        let weekly: AgentLimitWindow?
+        let resets: Int?
+    }
+
+    /// Solo agrupando por agente, con la sección de IA encendida y con alguna ventana leída; una ventana que se
+    /// renovó desde la lectura cuenta desde cero, como en la página de IA.
+    static func groupQuota(_ provider: ClaudeSessionProvider?, grouping: NotchSessionGrouping, agentsOn: Bool,
+                           snapshot: AgentUsageSnapshot, codexResets: Int?, now: Date) -> GroupQuota? {
+        guard grouping == .agent, agentsOn, let agent = provider?.agent, providers.contains(agent),
+              let windows = snapshot.limits[agent]?.windows.map({ AgentLimitSupport.current($0, at: now) }) else {
+            return nil
+        }
+        func window(_ kind: AgentLimitWindow.Kind) -> AgentLimitWindow? {
+            windows.first { $0.kind == kind && $0.scope == nil } ?? windows.first { $0.kind == kind }
+        }
+        let session = window(.session), weekly = window(.weekly)
+        guard session != nil || weekly != nil else { return nil }
+        let resets = agent == .codex ? codexResets.flatMap { $0 > 0 ? $0 : nil } : nil
+        return GroupQuota(provider: agent, session: session, weekly: weekly, resets: resets)
+    }
+
     // MARK: Stopped sessions
 
     /// A window this full has run out, allowing for rounding in the reading.

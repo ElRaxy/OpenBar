@@ -20,9 +20,13 @@ struct NotchClaudeSessionsView: View {
     @ObservedObject private var recent = NotchRecentModel.shared
     /// Notices and questions from `openbar` and scripts (#410).
     @ObservedObject private var notices = IslandNoticeService.shared
-    /// The agents Map's card (VanguardIA fork): only what the Map knows and the list doesn't.
+    /// The agents Map's group (VanguardIA fork): only what the Map knows and the list doesn't.
     @AppStorage(DefaultsKey.notchMapaAgentes) private var mapaAgentes = false
     @ObservedObject private var mapa = MapaService.shared
+    /// The plan quotas in each agent's group header (VanguardIA fork).
+    @ObservedObject private var usage = AgentUsageService.shared
+    @ObservedObject private var codexResets = AgentCodexResetService.shared
+    @AppStorage(DefaultsKey.notchAgentsEnabled) private var agentsEnabled = false
 
     private var text: NotchClaudeSessionStrings { FeatureStrings.notchClaudeSessions(l10n.language) }
     private var grouping: NotchSessionGrouping { NotchSessionGrouping(rawValue: groupingRaw) ?? .none }
@@ -35,11 +39,27 @@ struct NotchClaudeSessionsView: View {
 
     private var queue: NotchPermissionQueue { NotchPermissionQueue(service.listedSessions) }
 
-    /// The rows under the Map's card, which already shows its orchestrator (VanguardIA fork).
+    /// The Map's group, while it has something to show (VanguardIA fork).
+    private var tarjetaMapa: MapaTarjeta? { !preview && mapaAgentes ? mapa.tarjeta : nil }
+
+    /// The rows under the Map's group, which already shows its orchestrator (VanguardIA fork).
     private var filas: [ClaudeSession] {
-        let tarjetaVisible = !preview && mapaAgentes
-        return MapaTarjeta.sesionesDebajo(service.listedSessions,
-                                          orquestador: tarjetaVisible ? mapa.tarjeta?.orquestador?.id : nil)
+        MapaTarjeta.sesionesDebajo(service.listedSessions, orquestador: tarjetaMapa?.orquestador?.id)
+    }
+
+    /// The quotas show in the agents' headers: read them as the AI page would (VanguardIA fork).
+    private var cuotasALaVista: Bool {
+        _ = agentsEnabled
+        return !preview && grouping == .agent && NotchAgentSupport.isEnabled()
+    }
+
+    private func cuota(_ group: NotchSessionGroup, now: Date) -> NotchSessionLimitsSupport.GroupQuota? {
+        guard !preview else { return nil }
+        _ = agentsEnabled
+        return NotchSessionLimitsSupport.groupQuota(group.provider, grouping: grouping,
+                                                    agentsOn: NotchAgentSupport.isEnabled(),
+                                                    snapshot: usage.snapshot,
+                                                    codexResets: codexResets.summary?.available, now: now)
     }
 
     /// The session whose Clawd is being dressed, over its own page.
@@ -166,10 +186,9 @@ struct NotchClaudeSessionsView: View {
                         NotchIslandNoticeStack(notices: placedNotices.top, now: context.date, text: text)
                             .padding(.bottom, 4)
                     }
-                    if !preview, mapaAgentes, let tarjeta = mapa.tarjeta {
-                        NotchMapaCardView(tarjeta: tarjeta, abrirOrquestador: abrirOrquestador,
-                                          abrirMapa: { mapa.abrirMapa(vista: $0) })
-                            .padding(.bottom, 4)
+                    if let tarjeta = tarjetaMapa {
+                        grupoMapa(tarjeta, now: context.date)
+                            .padding(.bottom, 2)
                     }
                     // More than one ask waiting: all of them first, in one queue (#269).
                     if queue.shows, !preview {
@@ -208,14 +227,34 @@ struct NotchClaudeSessionsView: View {
             guard mapaAgentes, !preview else { return }
             await MapaService.shared.vigilar()
         }
+        // The quotas are read as often as with the AI page on screen, and only
+        // while the headers show them.
+        .task(id: cuotasALaVista) {
+            guard cuotasALaVista else { return }
+            usage.pageDidAppear()
+            if NotchAgentSupport.providers().contains(.codex), NotchAgentSupport.cards().contains(.resets) {
+                codexResets.refreshIfStale()
+            }
+            while !Task.isCancelled { try? await Task.sleep(for: .seconds(3600)) }
+            usage.pageDidDisappear()
+        }
     }
 
-    /// Its own page when the island lists that session; otherwise the Map, in its tree view.
-    private func abrirOrquestador(_ id: String) {
-        switch MapaDestino.orquestador(id, sesiones: Set(service.listedSessions.map(\.id))) {
-        case .sesion(let sesion): service.focus(sesion)
-        case .mapa(let vista): mapa.abrirMapa(vista: vista)
-        }
+    /// The Map's orchestrator, its delegates and the OKs, as one more group on top (VanguardIA fork).
+    private func grupoMapa(_ tarjeta: MapaTarjeta, now: Date) -> some View {
+        let sesion = tarjeta.sesionDelOrquestador(service.listedSessions)
+        return NotchMapaGroupView(
+            tarjeta: tarjeta, sesion: sesion, nombre: sesion.map(service.displayName),
+            cuenta: sesion.flatMap { service.accountLabels[$0.id] }, quickDecisions: !queue.shows,
+            collapsed: NotchSessionGroupStore.keys(collapsedRaw).contains(MapaTarjeta.claveGrupo), now: now, text: text,
+            toggle: {
+                withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.34, dampingFraction: 0.86)) {
+                    collapsedRaw = NotchSessionGroupStore.raw(
+                        NotchSessionGroups.toggled(NotchSessionGroupStore.keys(collapsedRaw), key: MapaTarjeta.claveGrupo))
+                }
+            },
+            abrirSesion: { service.focus($0) },
+            abrirMapa: { mapa.abrirMapa(vista: $0) })
     }
 
     private func row(_ session: ClaudeSession, now: Date, inProject: Bool = false) -> some View {
@@ -247,11 +286,16 @@ struct NotchClaudeSessionsView: View {
             ForEach(groups) { group in
                 let folded = collapsed.contains(group.key)
                 VStack(spacing: 4) {
-                    NotchSessionGroupHeader(group: group, collapsed: folded, text: text) {
+                    let quota = cuota(group, now: now)
+                    NotchSessionGroupHeader(group: group, collapsed: folded, text: text,
+                                            detail: quota.map { NotchSessionGroupQuotas.lectura($0, now: now,
+                                                                                                 locale: l10n.language.formattingLocale()) }) {
                         withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.34, dampingFraction: 0.86)) {
                             collapsedRaw = NotchSessionGroupStore.raw(
                                 NotchSessionGroups.toggled(NotchSessionGroupStore.keys(collapsedRaw), key: group.key))
                         }
+                    } accessory: {
+                        if let quota { NotchSessionGroupQuotas(quota: quota, now: now) }
                     }
                     if !folded {
                         VStack(spacing: 6) {

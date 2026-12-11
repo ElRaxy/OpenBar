@@ -15,12 +15,15 @@ struct MapaNodo: Decodable, Equatable, Sendable {
     var herramienta: String?
     var modoPermisos: String?
     var hibernada: Bool
+    /// Segundos en su estado actual (`desde_s`).
+    var desdeS: Double?
     var okCommit: Bool
     var okPermiso: Bool
 
     init(id: String, tipo: String? = "claude", nombre: String? = nil, titulo: String? = nil, estado: String? = nil,
          padre: String? = nil, nivel: String? = nil, resumen: String? = nil, herramienta: String? = nil,
-         modoPermisos: String? = nil, hibernada: Bool = false, okCommit: Bool = false, okPermiso: Bool = false) {
+         modoPermisos: String? = nil, hibernada: Bool = false, desdeS: Double? = nil, okCommit: Bool = false,
+         okPermiso: Bool = false) {
         self.id = id
         self.tipo = tipo
         self.nombre = nombre
@@ -32,6 +35,7 @@ struct MapaNodo: Decodable, Equatable, Sendable {
         self.herramienta = herramienta
         self.modoPermisos = modoPermisos
         self.hibernada = hibernada
+        self.desdeS = desdeS
         // Un nodo ok_* es un OK pendiente aunque no traiga el objeto `pide`, igual que al decodificarlo.
         self.okCommit = okCommit || tipo == "ok_commit"
         self.okPermiso = okPermiso || tipo == "ok_permiso"
@@ -40,6 +44,7 @@ struct MapaNodo: Decodable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case id, tipo, nombre, titulo, estado, padre, nivel, resumen, herramienta, hibernada, pide
         case modoPermisos = "modo_permisos"
+        case desdeS = "desde_s"
     }
 
     private enum ClavesPide: String, CodingKey {
@@ -61,6 +66,7 @@ struct MapaNodo: Decodable, Equatable, Sendable {
         herramienta = try? campos.decodeIfPresent(String.self, forKey: .herramienta)
         modoPermisos = try? campos.decodeIfPresent(String.self, forKey: .modoPermisos)
         hibernada = (try? campos.decodeIfPresent(Bool.self, forKey: .hibernada)) == true
+        desdeS = (try? campos.decodeIfPresent(Double.self, forKey: .desdeS)) ?? nil
 
         let pide = try? campos.nestedContainer(keyedBy: ClavesPide.self, forKey: .pide)
         let commit = pide.flatMap { try? $0.nestedContainer(keyedBy: ClavesPide.self, forKey: .okCommit) }
@@ -73,9 +79,14 @@ struct MapaNodo: Decodable, Equatable, Sendable {
         if let titulo = titulo?.trimmingCharacters(in: .whitespacesAndNewlines), !titulo.isEmpty {
             return titulo
         }
+        return alias ?? "Sesión sin nombre"
+    }
+
+    /// El nombre corto del nodo («Biel»), si no es un id; el título va aparte.
+    var alias: String? {
         let nombre = nombre?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let pareceId = nombre.range(of: "^cc-|^[a-f0-9-]{8,}$", options: [.regularExpression, .caseInsensitive]) != nil
-        return nombre.isEmpty || pareceId ? "Sesión sin nombre" : nombre
+        return nombre.isEmpty || pareceId ? nil : nombre
     }
 
     var enBypass: Bool { modoPermisos == "bypassPermissions" }
@@ -157,38 +168,45 @@ struct MapaTarjeta: Equatable, Sendable {
     struct Orquestador: Equatable, Sendable {
         var id: String
         var nombre: String
-        var estado: String
         var enBypass: Bool
-        var trabaja: Bool
-        var espera: Bool
+        var codex = false
+        /// El estado tal como lo da el Mapa, para la fila de respaldo.
+        var estadoMapa: String? = nil
+        /// Desde cuándo está en ese estado, si el Mapa lo dice.
+        var desde: Date? = nil
     }
 
     struct Delegada: Equatable, Sendable, Identifiable {
         var id: String
         var nombre: String
         var agente: String
+        /// El nombre corto del nodo, si lo tiene; `nombre` es entonces su encargo.
+        var alias: String? = nil
+        var sinAvance = false
     }
 
     var orquestador: Orquestador?
-    /// Vacía cuando no caben una por línea: entonces sale `lineaDelegadas`.
+    /// Las primeras en marcha, hasta `maxDelegadas`; el resto va en `lineaMas`.
     var delegadas: [Delegada]
     var delegadasEnMarcha: Int
-    var delegadasSinAvance: Int
     var oksCommit: Int
     var oksPermiso: Int
 
     static let maxDelegadas = 2
-    /// Cabecera incluida: la tarjeta no empuja la lista de sesiones más abajo.
-    static let maxLineas = 4
     static let titulo = "Mapa de agentes"
+    static let avisoBypassCorto = "orquestador en bypass"
+    /// La clave del grupo en `notchSessionsCollapsedGroups`, junto a las de proyecto y agente.
+    static let claveGrupo = "mapa:agentes"
     static let avisoBypass = "En bypass: no le llegan tus mensajes"
 
-    static func componer(_ estado: MapaEstado?) -> MapaTarjeta? {
+    static func componer(_ estado: MapaEstado?, ahora: Date = Date()) -> MapaTarjeta? {
         guard let estado else { return nil }
         let elegido = Self.orquestador(estado)
         let orquestador = elegido.map { nodo in
-            Orquestador(id: nodo.id, nombre: nodo.etiqueta, estado: textoEstado(nodo.estado),
-                        enBypass: nodo.enBypass, trabaja: nodo.enMarcha, espera: nodo.estado == "te_necesita")
+            Orquestador(id: nodo.id, nombre: nodo.etiqueta, enBypass: nodo.enBypass,
+                        codex: nodo.tipo == "codex", estadoMapa: nodo.estado,
+                        // En segundos enteros, para que dos lecturas seguidas den la misma fecha.
+                        desde: nodo.desdeS.map { Date(timeIntervalSince1970: (ahora.timeIntervalSince1970 - $0).rounded()) })
         }
         let enMarcha = estado.nodos.filter {
             $0.padre != nil && ($0.tipo == "claude" || $0.tipo == "codex") && $0.enMarcha && $0.id != elegido?.id
@@ -196,15 +214,20 @@ struct MapaTarjeta: Equatable, Sendable {
         let oksCommit = estado.nodos.filter { !$0.hibernada && $0.okCommit }.count
         let oksPermiso = estado.nodos.filter { !$0.hibernada && $0.okPermiso }.count
         guard orquestador != nil || !enMarcha.isEmpty || oksCommit > 0 || oksPermiso > 0 else { return nil }
-        // Cabecera, orquestador y OK tienen su línea; las delegadas van una por línea solo si caben todas.
-        let fijas = 1 + (orquestador == nil ? 0 : 1) + (oksCommit + oksPermiso > 0 ? 1 : 0)
-        let caben = enMarcha.count <= min(maxDelegadas, maxLineas - fijas)
-        let delegadas = caben ? enMarcha.map {
-            Delegada(id: $0.id, nombre: $0.etiqueta, agente: $0.tipo == "codex" ? "Codex" : "Claude")
-        } : []
-        return MapaTarjeta(orquestador: orquestador, delegadas: delegadas, delegadasEnMarcha: enMarcha.count,
-                           delegadasSinAvance: enMarcha.filter { $0.estado == "sin_avance" }.count,
+        let delegadas = enMarcha.prefix(maxDelegadas).map { nodo in
+            let alias = nodo.alias.flatMap { $0 == nodo.etiqueta ? nil : $0 }
+            return Delegada(id: nodo.id, nombre: nodo.etiqueta, agente: nodo.tipo == "codex" ? "Codex" : "Claude",
+                            alias: alias, sinAvance: nodo.estado == "sin_avance")
+        }
+        return MapaTarjeta(orquestador: orquestador, delegadas: Array(delegadas), delegadasEnMarcha: enMarcha.count,
                            oksCommit: oksCommit, oksPermiso: oksPermiso)
+    }
+
+    /// La sesión que Openbar lista para el orquestador, cruzada por id: el `id` del nodo es el `sessionId` de
+    /// Claude Code (`lector.py`), el mismo que `ClaudeSession.id`.
+    func sesionDelOrquestador(_ sesiones: [ClaudeSession]) -> ClaudeSession? {
+        guard let id = orquestador?.id else { return nil }
+        return sesiones.first { $0.id == id }
     }
 
     /// La tarjeta ya enseña al orquestador: la lista de abajo no lo repite, salvo que te espere, porque su
@@ -227,19 +250,6 @@ struct MapaTarjeta: Equatable, Sendable {
             .first?.element
     }
 
-    static func textoEstado(_ estado: String?) -> String {
-        switch estado {
-        case "trabajando": "trabajando"
-        case "sin_avance": "sin avance"
-        case "te_necesita": "te espera"
-        case "lista": "lista"
-        case "parada": "parada"
-        case "fallida": "ha fallado"
-        case "desconectada": "desconectada"
-        default: "no consta"
-        }
-    }
-
     var lineaOks: String? {
         if oksCommit > 0 && oksPermiso > 0 {
             return "\(oksCommit + oksPermiso) OK te esperan: \(oksCommit) de commit, \(oksPermiso) de permiso"
@@ -253,25 +263,61 @@ struct MapaTarjeta: Equatable, Sendable {
         return nil
     }
 
-    var lineaDelegadas: String? {
-        guard delegadas.isEmpty, delegadasEnMarcha > 0 else { return nil }
-        let n = delegadasEnMarcha, quietas = delegadasSinAvance
-        if quietas == 0 { return n == 1 ? "1 delegada trabajando" : "\(n) delegadas trabajando" }
-        if quietas == n { return n == 1 ? "1 delegada sin avance" : "\(n) delegadas sin avance" }
-        return "\(n) delegadas, \(quietas) sin avance"
+    var oks: Int { oksCommit + oksPermiso }
+
+    /// El contador de la cabecera del grupo: el orquestador y sus delegadas en marcha.
+    var cuenta: Int { (orquestador == nil ? 0 : 1) + delegadasEnMarcha }
+
+    /// Las delegadas en marcha que no caben en el raíl.
+    var delegadasMas: Int { delegadasEnMarcha - delegadas.count }
+
+    var lineaMas: String? { delegadasMas > 0 ? "\(delegadasMas) más" : nil }
+
+    /// Las delegadas como compañeras de equipo (#311), para colgarlas del raíl del orquestador.
+    var companeras: [ClaudeTeammate] {
+        var usados = Set<String>()
+        return delegadas.map { delegada in
+            // El raíl identifica a cada compañera por su nombre: dos iguales se pisarían.
+            var nombre = delegada.alias ?? delegada.nombre
+            if usados.contains(nombre) { nombre += " · " + delegada.id }
+            usados.insert(nombre)
+            return ClaudeTeammate(name: nombre, agentType: delegada.agente.lowercased(),
+                                  color: delegada.agente == "Codex" ? "blue" : "orange", pane: nil,
+                                  state: delegada.sinAvance ? .idle : .working, since: Self.desde,
+                                  task: delegada.alias == nil ? nil : delegada.nombre, asks: nil, activity: nil,
+                                  requestID: nil)
+        }
     }
 
-    var lineas: Int {
-        1 + (orquestador == nil ? 0 : 1) + max(delegadas.count, lineaDelegadas == nil ? 0 : 1) + (lineaOks == nil ? 0 : 1)
+    /// Fijo: el Mapa no dice desde cuándo trabaja cada delegada, y una fecha nueva en cada lectura reiniciaría
+    /// la animación de su Clawd.
+    static let desde = Date(timeIntervalSince1970: 0)
+
+    /// La sesión del orquestador con sus delegadas detrás de sus compañeras de equipo, si las tiene.
+    static func conDelegadas(_ sesion: ClaudeSession, _ tarjeta: MapaTarjeta) -> ClaudeSession {
+        var copia = sesion
+        let propias = sesion.team?.members ?? []
+        copia.team = ClaudeTeam(name: sesion.team?.name ?? claveGrupo, members: propias + tarjeta.companeras)
+        return copia
     }
-}
 
-enum MapaDestino: Equatable, Sendable {
-    case sesion(String)
-    case mapa(vista: String)
+    /// La fila del orquestador cuando Openbar no lista su sesión: los datos del Mapa con la forma de una sesión.
+    static func filaRespaldo(_ orquestador: Orquestador, ahora: Date) -> ClaudeSession {
+        var sesion = ClaudeSession(id: orquestador.id, pid: 0, cwd: "", project: titulo, name: orquestador.nombre,
+                                   host: .unknown, phase: fase(orquestador.estadoMapa), phaseSince: orquestador.desde ?? ahora,
+                                   timeline: [], subagents: [], tokens: AgentTokens(), cost: 0, hooked: false)
+        sesion.provider = orquestador.codex ? .codex : .claude
+        sesion.autoMode = orquestador.enBypass
+        return sesion
+    }
 
-    static func orquestador(_ id: String, sesiones: Set<String>) -> MapaDestino {
-        sesiones.contains(id) ? .sesion(id) : .mapa(vista: "arbol")
+    static func fase(_ estado: String?) -> ClaudeSessionPhase {
+        switch estado {
+        case "trabajando", "sin_avance": .generating
+        case "te_necesita": .waitingInput
+        case "lista", "fallida": .finished
+        default: .idle
+        }
     }
 }
 

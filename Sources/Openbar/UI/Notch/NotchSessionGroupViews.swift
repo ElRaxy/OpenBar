@@ -88,17 +88,33 @@ private struct NotchGroupingButtonStyle: ButtonStyle {
 }
 
 /// A group's header: what it is, how many, whether someone waits, and the fold.
-struct NotchSessionGroupHeader: View {
+/// VanguardIA fork: `inline` goes after the count, `accessory` before the
+/// waiting mark (both fold the group when pressed), and `actions` at the
+/// far right, with buttons of their own over the fold.
+struct NotchSessionGroupHeader<Inline: View, Accessory: View, Actions: View>: View {
     let group: NotchSessionGroup
     let collapsed: Bool
     let text: NotchClaudeSessionStrings
+    /// A symbol in place of the project's first letter, and its color.
+    var symbol: String? = nil
+    var symbolTint: Color? = nil
+    /// The count, when the group holds more than its rows.
+    var count: Int? = nil
+    /// Read after the rest of the header.
+    var detail: String? = nil
     let toggle: () -> Void
+    @ViewBuilder var inline: Inline
+    @ViewBuilder var accessory: Accessory
+    @ViewBuilder var actions: Actions
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var tint: Color {
+        if let symbolTint { return symbolTint }
         if let provider = group.provider { return provider.tint }
         return NotchClaudeProjectTag.color(group.title)
     }
+
+    private var shownCount: Int { count ?? group.sessions.count }
 
     private var waitingTint: Color { ClaudeSessionPhase.waitingPermission.tint }
 
@@ -117,18 +133,20 @@ struct NotchSessionGroupHeader: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                 if let remote = group.remote { NotchRemoteHostBadge(alias: remote) }
-                Text("\(group.sessions.count)")
+                Text("\(shownCount)")
                     .font(.system(size: 9.5, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(.white.opacity(0.62))
                     .padding(.horizontal, 5)
                     .frame(minWidth: 16, minHeight: 15)
                     .background(.white.opacity(0.1), in: Capsule())
+                inline
                 Spacer(minLength: 4)
                 if collapsed {
                     NotchSessionFaceStack(sessions: group.sessions)
                         .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(x: 6)))
                 }
+                accessory
                 if group.waiting > 0 {
                     HStack(spacing: 2) {
                         Image(systemName: "hand.raised.fill").font(.system(size: 8.5, weight: .semibold))
@@ -140,6 +158,8 @@ struct NotchSessionGroupHeader: View {
                     .background(waitingTint.opacity(0.16), in: Capsule())
                     .transition(reduceMotion ? .opacity : .scale(scale: 0.5).combined(with: .opacity))
                 }
+                // Keeps the room the actions take over the header.
+                actions.hidden().accessibilityHidden(true)
             }
             .padding(.leading, 4)
             .padding(.trailing, 6)
@@ -163,11 +183,19 @@ struct NotchSessionGroupHeader: View {
         .accessibilityLabel(accessibilityText)
         .accessibilityValue(collapsed ? text.groupFolded : text.groupOpen)
         .accessibilityHint(collapsed ? text.groupOpenHint : text.groupFoldHint)
+        .overlay(alignment: .trailing) { actions.padding(.trailing, 6) }
     }
 
     /// A project's first letter on its color, or the agent's own mark.
     @ViewBuilder private var mark: some View {
-        if let provider = group.provider {
+        if let symbol {
+            SymbolImage(symbol)
+                .font(.system(size: 8.5, weight: .bold))
+                .foregroundStyle(tint)
+                .frame(width: 16, height: 16)
+                .background(tint.opacity(0.22), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                .accessibilityHidden(true)
+        } else if let provider = group.provider {
             NotchSessionAgentGlyph(provider: provider, size: 10, working: false)
                 .frame(width: 16, height: 16)
                 .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
@@ -183,10 +211,26 @@ struct NotchSessionGroupHeader: View {
     }
 
     private var accessibilityText: String {
-        var parts = [group.title, text.groupCount(group.sessions.count)]
+        var parts = [group.title, text.groupCount(shownCount)]
         if let remote = group.remote { parts.append("On " + remote + ", over SSH") }
         if group.waiting > 0 { parts.append(text.groupWaiting(group.waiting)) }
+        if let detail { parts.append(detail) }
         return parts.joined(separator: ", ")
+    }
+}
+
+extension NotchSessionGroupHeader where Inline == EmptyView, Actions == EmptyView {
+    /// A header with nothing of its own but, maybe, an accessory.
+    init(group: NotchSessionGroup, collapsed: Bool, text: NotchClaudeSessionStrings, detail: String? = nil,
+         toggle: @escaping () -> Void, @ViewBuilder accessory: () -> Accessory) {
+        self.init(group: group, collapsed: collapsed, text: text, detail: detail, toggle: toggle,
+                  inline: { EmptyView() }, accessory: accessory, actions: { EmptyView() })
+    }
+}
+
+extension NotchSessionGroupHeader where Inline == EmptyView, Accessory == EmptyView, Actions == EmptyView {
+    init(group: NotchSessionGroup, collapsed: Bool, text: NotchClaudeSessionStrings, toggle: @escaping () -> Void) {
+        self.init(group: group, collapsed: collapsed, text: text, toggle: toggle, accessory: { EmptyView() })
     }
 }
 
