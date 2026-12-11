@@ -124,8 +124,9 @@ enum MapaEncargoTests {
         suite.run("mapa: encargo timeout tras mandar") {
             let casos: [(respuesta: RespuestaMapa, id: String?, texto: String)] = [
                 (.sinRespuesta, nil, "No sé si llegó: míralo en el Mapa"),
-                (.http(503, Data(#"{"error":"encargos_no_disponibles"}"#.utf8)), nil,
-                 "No sé si llegó: míralo en el Mapa"),
+                // 12-12: el Mapa distingue el 503 de después de escribir y manda el id.
+                (.http(503, Data(#"{"error":"entrega_no_guardada","id":"E-1a2b3c4d"}"#.utf8)), "E-1a2b3c4d",
+                 "No sé si llegó: míralo en el Mapa · E-1a2b3c4d"),
                 (.http(200, respuesta("no_consta", estado: "no_consta")), "E-1a2b3c4d",
                  "No sé si llegó: míralo en el Mapa · E-1a2b3c4d")
             ]
@@ -150,10 +151,18 @@ enum MapaEncargoTests {
             comprobarPeticiones(t, total: 2, post: 1, suite: suite)
             suite.expect(resultado == .sinEntregar(id: "E-1a2b3c4d", motivo: "bloqueado:retendria"),
                          "el bypass debe conservar el encargo guardado y su motivo sin reintentar")
-            suite.expect(resultado?.texto == "El orquestador está en bypass: no le llegan los mensajes · Guardado en el Mapa como E-1a2b3c4d, sin entregar",
-                         "el bypass debe devolver la frase literal con el identificador guardado")
-            suite.expect(resultado?.nivel == .error, "el bypass debe tener nivel error")
-            suite.expect(resultado?.seguir == nil, "un encargo sin entregar no debe seguirse")
+            // 12-12: el Mapa lo reentrega solo cuando el orquestador sale de bypass; se sigue para avisar del resultado.
+            suite.expect(resultado?.texto == "El orquestador está en bypass: lo guardo como E-1a2b3c4d y se lo entrego cuando salga",
+                         "el bypass debe decir que se entregará al salir, con el identificador guardado")
+            suite.expect(resultado?.nivel == .aviso, "el bypass debe tener nivel aviso")
+            suite.expect(resultado?.seguir == "E-1a2b3c4d", "un encargo retenido por bypass se sigue hasta su resultado")
+        }
+
+        suite.run("mapa: encargo 503 antes de crear") {
+            let r = EncargoAlOrquestador.interpretar(.http(503, Data(#"{"error":"encargos_no_disponibles"}"#.utf8)))
+            suite.expect(r == .noEnviado(.encargosNoDisponibles), "el 503 de antes de crear el encargo es seguro: no salió")
+            suite.expect(r.texto == "El Mapa no puede guardar encargos ahora: no lo he enviado", "lo dice sin ambigüedad")
+            suite.expect(r.seguir == nil, "no hay nada que seguir")
         }
 
         suite.run("mapa: encargo sin orquestador / codex") {
@@ -341,6 +350,20 @@ enum MapaEncargoTests {
                          "un encargo en fallo no debe generar aviso de terminado")
             suite.expect(!fallido.sigue(ahora: despues) && fallido.seguidos.isEmpty,
                          "un encargo en fallo debe dejar de seguirse")
+            // 12-12: el retenido por bypass está en «fallo» hasta que el Mapa lo reentrega al salir de bypass.
+            var retenido = MapaAvisosEncargo()
+            retenido.seguir(pendiente.id, ahora: ahora)
+            let enBypass = MapaEncargo(id: pendiente.id, estado: "fallo", motivo: "bloqueado:retendria")
+            suite.expect(retenido.revisar([enBypass], ahora: despues) == nil && retenido.sigue(ahora: despues),
+                         "un encargo retenido por bypass, sin reentregar, sigue esperando su resultado")
+            let reentregado = MapaEncargo(id: pendiente.id, estado: "terminado", motivo: "bloqueado:retendria", reentregado: true)
+            suite.expect(retenido.revisar([reentregado], ahora: despues) == reentregado,
+                         "al terminar tras la reentrega, se avisa")
+            var reentregaFallida = MapaAvisosEncargo()
+            reentregaFallida.seguir(pendiente.id, ahora: ahora)
+            suite.expect(reentregaFallida.revisar([MapaEncargo(id: pendiente.id, estado: "fallo", motivo: "bloqueado:retendria", reentregado: true)], ahora: despues) == nil
+                         && !reentregaFallida.sigue(ahora: despues),
+                         "si la reentrega también falla, deja de seguirse")
             var ausente = MapaAvisosEncargo()
             ausente.seguir(pendiente.id, ahora: ahora)
             suite.expect(ausente.revisar([], ahora: despues) == nil, "la lista vacía no debe producir avisos")

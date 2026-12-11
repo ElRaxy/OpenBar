@@ -8,16 +8,22 @@ struct MapaEncargo: Decodable, Equatable, Sendable {
     var texto: String
     var estado: String
     var resultado: String?
+    /// 12-12 (muster 54fb65b): por qué falló la entrega y si el Mapa ya lo reentregó.
+    var motivo: String?
+    var reentregado = false
 
-    init(id: String, texto: String = "", estado: String, resultado: String? = nil) {
+    init(id: String, texto: String = "", estado: String, resultado: String? = nil, motivo: String? = nil,
+         reentregado: Bool = false) {
         self.id = id
         self.texto = texto
         self.estado = estado
         self.resultado = resultado
+        self.motivo = motivo
+        self.reentregado = reentregado
     }
 
     private enum Claves: String, CodingKey, Sendable {
-        case id, texto, estado, resultado
+        case id, texto, estado, resultado, motivo, reentrega
     }
 
     init(from decoder: Decoder) throws {
@@ -26,9 +32,13 @@ struct MapaEncargo: Decodable, Equatable, Sendable {
         estado = try campos.decode(String.self, forKey: .estado)
         texto = (try? campos.decode(String.self, forKey: .texto)) ?? ""
         resultado = try? campos.decode(String.self, forKey: .resultado)
+        motivo = try? campos.decode(String.self, forKey: .motivo)
+        reentregado = (try? campos.decodeNil(forKey: .reentrega)) == false
     }
 
     var terminado: Bool { estado == "terminado" }
+    /// Retenido por bypass y aún sin reentregar: el Mapa lo entregará cuando el orquestador salga de bypass.
+    var esperaBypass: Bool { estado == "fallo" && motivo == EncargoVoz.retenido && !reentregado }
 }
 
 struct MapaEncargos: Decodable, Equatable, Sendable {
@@ -108,7 +118,7 @@ enum RespuestaMapa: Equatable, Sendable {
 
 enum EncargoNoEnviado: String, Equatable, Sendable {
     case sinToken, noAutorizado, mapaCaido, mapaSinEstado, sinOrquestador, orquestadorNoClaude, vacio, largo,
-         rechazado, orquestadorFuera
+         rechazado, orquestadorFuera, encargosNoDisponibles
 }
 
 enum NivelEncargo: Equatable, Sendable {
@@ -125,6 +135,8 @@ enum EncargoVoz: Equatable, Sendable {
         switch self {
         case let .enviado(id):
             return "Encargo enviado al orquestador · \(id)"
+        case let .sinEntregar(id, motivo) where motivo == Self.retenido:
+            return "El orquestador está en bypass: lo guardo como \(id) y se lo entrego cuando salga"
         case let .sinEntregar(id, motivo):
             return "\(Self.frase(motivo)) · Guardado en el Mapa como \(id), sin entregar"
         case let .noConsta(id):
@@ -151,6 +163,8 @@ enum EncargoVoz: Equatable, Sendable {
                 return "El Mapa ha rechazado el encargo: no lo he enviado"
             case .orquestadorFuera:
                 return "El orquestador ya no está en el Mapa: no lo he enviado"
+            case .encargosNoDisponibles:
+                return "El Mapa no puede guardar encargos ahora: no lo he enviado"
             }
         }
     }
@@ -160,6 +174,8 @@ enum EncargoVoz: Equatable, Sendable {
         case .enviado:
             return .hecho
         case .noConsta, .noEnviado(.vacio), .noEnviado(.largo):
+            return .aviso
+        case let .sinEntregar(_, motivo) where motivo == Self.retenido:
             return .aviso
         case .sinEntregar, .noEnviado:
             return .error
@@ -171,6 +187,8 @@ enum EncargoVoz: Equatable, Sendable {
         case let .enviado(id):
             return id
         case let .noConsta(id):
+            return id
+        case let .sinEntregar(id, motivo) where motivo == Self.retenido:
             return id
         case .sinEntregar, .noEnviado:
             return nil
@@ -189,6 +207,9 @@ enum EncargoVoz: Equatable, Sendable {
             return "noEnviado:\(motivo.rawValue)"
         }
     }
+
+    /// 12-12: el Mapa (muster 54fb65b) reentrega estos encargos cuando el orquestador sale de bypass.
+    static let retenido = "bloqueado:retendria"
 
     private static func frase(_ motivo: String) -> String {
         switch motivo {
@@ -285,6 +306,12 @@ struct EncargoAlOrquestador: Sendable {
             switch motivo {
             case "estado_no_disponible":
                 return .noEnviado(.mapaSinEstado)
+            case "encargos_no_disponibles":
+                // 12-12: el Mapa falló antes de crear el encargo; el de después de escribir es «entrega_no_guardada».
+                return .noEnviado(.encargosNoDisponibles)
+            case "entrega_no_guardada":
+                let id = cuerpo?["id"] as? String
+                return .noConsta(id: id.flatMap { idValido($0) ? $0 : nil })
             case "no_encontrado":
                 return .noEnviado(.orquestadorFuera)
             case "no_autorizado":
@@ -337,7 +364,7 @@ struct MapaAvisosEncargo: Sendable {
         _ = sigue(ahora: ahora)
         if !encargos.isEmpty {
             let presentes = Set(encargos.map(\.id))
-            let fallidos = Set(encargos.filter { $0.estado == "fallo" }.map(\.id))
+            let fallidos = Set(encargos.filter { $0.estado == "fallo" && !$0.esperaBypass }.map(\.id))
             seguidos = seguidos.filter { presentes.contains($0.key) && !fallidos.contains($0.key) }
         }
         return encargos.first { $0.terminado && !avisados.contains($0.id) }
