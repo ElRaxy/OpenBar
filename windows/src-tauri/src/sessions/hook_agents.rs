@@ -4873,6 +4873,7 @@ fn session(
         remote: None,
         phase,
         phase_since: since,
+        wait_seen: None,
         turn_started: entry.turn_started,
         last_active: Some(entry.turn_ended.map_or(entry.heard, |t| t.max(entry.heard))),
         looked_at: entry.acknowledged,

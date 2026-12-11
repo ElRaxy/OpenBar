@@ -93,7 +93,7 @@ struct NotchSessionReminders {
             let kind: SessionReminderKind = session.phase == .waitingInput || session.permission?.asksQuestions == true
                 ? .question : .permission
             return Wait(session: session.id, kind: kind, request: request,
-                        since: session.permission?.since ?? session.phaseSince)
+                        since: session.permission?.since ?? session.waitSeen ?? session.phaseSince)
         }
         guard let ended = unseenTurnEnd(session), now.timeIntervalSince(ended) < finishedFor else { return nil }
         return Wait(session: session.id, kind: .finished,

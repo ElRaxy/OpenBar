@@ -406,7 +406,7 @@ Core transitions:
 5. `turnEnded` exists, `completed`, `now − turnEnded < 10 min`, and `acknowledged < turnEnded` → `finished`.
 6. Otherwise → `idle`.
 
-`phaseSince` is kept while the phase stays the same between snapshots and reset to `now` when it changes (`:199-201`).
+`phaseSince` is kept while the phase stays the same between snapshots and reset to `now` when it changes (`:199-201`). One exception: a session seen for the first time while its record says `waiting` takes `statusUpdated` as its `phaseSince` when that is earlier than `now`, so the row says how long it has really waited, and gets `waitSeen = now`. Reminders count from `waitSeen` (behind a held permission's own `since`), so a restart or an SSH host coming back doesn't bring old waits up at once. The waiting sound still goes by `phaseSince`, so a wait that began before Openbar started stays quiet. `waitSeen` goes when the phase changes, and a session that leaves the list and comes back is seen anew.
 
 Session output fields (`:259-295`): `currentTool` only in runningTool/waitingPermission; `timeline` = the last 12 tools; `cost`/`tokens` = sum of usage per key; `lastActive = max(turnEnded, lastFact, statusUpdated)`; `waitingFor` only while waiting; `services` = count of running service jobs (only in shell status or background phase); `backgroundLabel` = the label of the newest running non-service job (previews only).
 

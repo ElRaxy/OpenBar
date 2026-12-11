@@ -206,6 +206,15 @@ enum NotchSessionAttentionTests {
                      "a later wait is not the prompt that sounded")
         suite.expect(!NotchSessionWaitingSound.current(heard[0], session("b", .generating)),
                      "an answered prompt no longer sounds")
+        // A wait already under way before launch stays quiet even when the
+        // sessions come up after the first reading, as they do at launch.
+        var launch = NotchSessionWaitingSound(since: Date(timeIntervalSinceReferenceDate: 100))
+        _ = launch.events([])
+        var old = session("c", .waitingInput, since: 50)
+        old.waitSeen = Date(timeIntervalSinceReferenceDate: 101)
+        suite.expect(launch.events([old]).isEmpty, "a wait older than Openbar stays quiet when first seen")
+        suite.expect(launch.events([session("d", .waitingInput, since: 150)]).map(\.kind) == [.question],
+                     "one that began after launch still sounds")
         suite.expect(SessionSoundKind.limit.priority > SessionSoundKind.error.priority,
                      "a burst keeps its most urgent event")
     }

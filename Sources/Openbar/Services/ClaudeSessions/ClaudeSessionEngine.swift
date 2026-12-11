@@ -119,7 +119,9 @@ final class ClaudeSessionEngine {
     private var activity: [String: Activity] = [:]
     /// Each session's phase, since when, and since when it has worked or
     /// waited without a break.
-    private var phases: [String: (phase: ClaudeSessionPhase, since: Date, worked: Date)] = [:]
+    /// `seen` is when a wait already under way was first seen, when that is
+    /// later than `since`; see `ClaudeSession.waitSeen`.
+    private var phases: [String: (phase: ClaudeSessionPhase, since: Date, worked: Date, seen: Date?)] = [:]
 
     init(policy: ClaudeContentPolicy = ClaudeContentPolicy()) {
         self.policy = policy
@@ -390,10 +392,17 @@ final class ClaudeSessionEngine {
                 ? Self.team(&entry, waiting: phase == .waitingPermission, previews: policy.previews, now: now) : nil
             if activity[id] != nil { activity[id] = entry }
             let previous = phases[id]
-            let since = previous?.phase == phase ? previous?.since ?? now : now
+            var since = previous?.phase == phase ? previous?.since ?? now : now
+            var seen = previous?.phase == phase ? previous?.seen : nil
+            // A wait already under way when first seen, as after Openbar
+            // restarts, began when the registry says it did.
+            if previous == nil, phase.isWaiting, record.status == .waiting, let changed = record.statusUpdated, changed < now {
+                since = changed
+                seen = now
+            }
             let busy = { (phase: ClaudeSessionPhase) in phase.isActive || phase.isWaiting }
             let worked = busy(phase) ? previous.flatMap { busy($0.phase) ? $0.worked : nil } ?? since : since
-            phases[id] = (phase, since, worked)
+            phases[id] = (phase, since, worked, seen)
             if let previous, previous.phase != phase {
                 switch phase {
                 case .waitingPermission:
@@ -412,6 +421,7 @@ final class ClaudeSessionEngine {
                 }
             }
             var session = session(id: id, record: record, entry: entry, phase: phase, since: since)
+            session.waitSeen = seen
             session.team = team
             sessions.append(session)
         }

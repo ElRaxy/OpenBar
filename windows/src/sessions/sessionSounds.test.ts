@@ -11,6 +11,15 @@ const request = (id: string, questions: unknown[] = []) =>
   ({ requestId: id, questions, since: 5 }) as Session["permission"];
 
 describe("agent lifecycle sounds", () => {
+  it("keeps a wait from before launch quiet when it is first seen after the first reading", () => {
+    const detector = new SessionSoundEvents(100);
+    detector.arrived([], {});
+    expect(detector.arrived([row("c", "waitingInput", { phaseSince: 50, waitSeen: 101 })], {})).toEqual([]);
+    expect(detector.arrived([row("d", "waitingInput", { phaseSince: 150 })], {}).map((e) => e.kind)).toEqual([
+      "question",
+    ]);
+  });
+
   it("maps permission, question, completion, error, limit and start to six distinct events", () => {
     const detector = new SessionSoundEvents(0);
     detector.arrived([], {});

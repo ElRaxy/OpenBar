@@ -872,6 +872,7 @@ fn session(
         remote: None,
         phase,
         phase_since: since,
+        wait_seen: None,
         turn_started: state.turn_started,
         last_active: Some(heard),
         looked_at: entry.acknowledged,

@@ -46,6 +46,7 @@ pub fn waiting(round: u64, home: &str, t: Time) -> Session {
         remote: None,
         phase: SessionPhase::WaitingPermission,
         phase_since: t,
+        wait_seen: None,
         turn_started: Some(t - 12.0),
         last_active: Some(t),
         looked_at: None,

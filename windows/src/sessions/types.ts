@@ -525,6 +525,12 @@ export interface Session {
   remote?: string;
   phase: Phase;
   phaseSince: number;
+  /**
+   * When the island first saw a wait already under way, as after it restarts
+   * or an SSH host comes back; `phaseSince` says when the wait began.
+   * Reminders count from here.
+   */
+  waitSeen?: number;
   turnStarted?: number;
   /** Agent-reported creation and terminal turn facts, independent of UI acknowledgement. */
   startedAt?: number;
