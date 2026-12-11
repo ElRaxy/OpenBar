@@ -5805,15 +5805,24 @@ pub mod installer {
             let local = std::env::var_os("LOCALAPPDATA")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| home.join("AppData").join("Local"));
-            // Since 1.43 its installer's folder is "Qoder IDE" (product.json
-            // win32DirName); the program keeps its name.
-            vec![
-                local.join("Programs").join("Qoder").join("Qoder.exe"),
-                local.join("Programs").join("Qoder IDE").join("Qoder.exe"),
-            ]
+            qoder_apps_in(&local)
         } else {
             Vec::new()
         }
+    }
+
+    /// The Qoder IDE's programs under a Windows `%LOCALAPPDATA%`. Since 1.43
+    /// both its installer's folder and the program are "Qoder IDE" (product.json
+    /// win32DirName, win32ExecutableName); the only Qoder.exe left in there is
+    /// the language server, deep in resources.
+    pub(super) fn qoder_apps_in(local: &Path) -> Vec<PathBuf> {
+        vec![
+            local.join("Programs").join("Qoder").join("Qoder.exe"),
+            local
+                .join("Programs")
+                .join("Qoder IDE")
+                .join("Qoder IDE.exe"),
+        ]
     }
 
     /// Where the TRAE IDE is put: its per-user install on Windows, TRAE CN's
@@ -8736,6 +8745,42 @@ mod tests {
                 || std::env::var_os("QODER_CONFIG_DIR").is_some()
         );
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_qoder_ide_is_found_by_its_program_and_not_its_language_server() {
+        let local = std::env::temp_dir().join(format!("ob-qoder-apps-{:x}", rand_id()));
+        let found = |local: &Path| installer::qoder_apps_in(local).iter().any(|p| p.is_file());
+        // 1.43 and later: Programs\Qoder IDE\Qoder IDE.exe, with a Qoder.exe
+        // only as the language server in resources.
+        let server = local
+            .join("Programs")
+            .join("Qoder IDE")
+            .join("resources")
+            .join("app")
+            .join("resources")
+            .join("bin")
+            .join("x86_64_windows")
+            .join("Qoder.exe");
+        std::fs::create_dir_all(server.parent().unwrap()).unwrap();
+        std::fs::write(&server, b"").unwrap();
+        assert!(!found(&local), "the language server alone isn't the IDE");
+        std::fs::write(
+            local
+                .join("Programs")
+                .join("Qoder IDE")
+                .join("Qoder IDE.exe"),
+            b"",
+        )
+        .unwrap();
+        assert!(found(&local));
+        let _ = std::fs::remove_dir_all(&local);
+        // Before 1.43: Programs\Qoder\Qoder.exe.
+        let old = std::env::temp_dir().join(format!("ob-qoder-apps-{:x}", rand_id()));
+        std::fs::create_dir_all(old.join("Programs").join("Qoder")).unwrap();
+        std::fs::write(old.join("Programs").join("Qoder").join("Qoder.exe"), b"").unwrap();
+        assert!(found(&old));
+        let _ = std::fs::remove_dir_all(&old);
     }
 
     #[test]
