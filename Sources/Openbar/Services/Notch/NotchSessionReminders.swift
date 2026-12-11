@@ -116,6 +116,10 @@ struct NotchSessionReminders {
     /// Each session's wait and when it was last reminded of (or seen in its
     /// own terminal), so the same wait is not brought up again too soon.
     private var reminded: [String: (wait: Wait, at: Date)] = [:]
+    /// When the island started: a wait older than that counts from then, so
+    /// a restart among long waits does not bring them all up at once.
+    private let started: Date
+    init(since started: Date = .distantPast) { self.started = started }
 
     /// The waits that call for a reminder now, oldest first. A wait already
     /// due brings along every other one that has waited at least half the
@@ -132,7 +136,7 @@ struct NotchSessionReminders {
                 guard let every = settings.every else { return false }
                 return now.timeIntervalSince(last) >= every - slack
             }
-            return now.timeIntervalSince(wait.since) >= settings.after - slack
+            return now.timeIntervalSince(max(wait.since, started)) >= settings.after - slack
         }
         guard wanted.contains(where: { ready($0, slack: 0) }) else { return [] }
         return wanted.filter { ready($0, slack: settings.after / 2) }.sorted { $0.since < $1.since }

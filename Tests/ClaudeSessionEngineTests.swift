@@ -122,6 +122,28 @@ enum ClaudeSessionEngineTests {
         suite.expect(only(waiting, 6)?.phase == .waitingInput, "other prompts wait for input")
         suite.expect(only(waiting, 6)?.waitingFor == "input needed", "the reason is kept while it waits")
 
+        // Openbar started long after the session began to wait: its clock
+        // counts from the registry's change, not from when Openbar saw it.
+        let old = ClaudeSessionEngine()
+        old.ingest(records: [record(status: .waiting, waitingFor: "permission prompt", changed: 10)], now: at(6000))
+        let first = old.snapshot(now: at(6001))
+        suite.expect(first.sessions.first?.phaseSince == at(10) && first.events.isEmpty,
+                     "a wait already under way when first seen counts from the registry's change, with no notice")
+        suite.expect(first.sessions.first.flatMap { NotchSessionReminders.waitedMinutes($0, now: at(6001)) } == 99,
+                     "so the row says how long it has really waited")
+        old.ingest(records: [record(status: .busy, changed: 6010)], now: at(6010))
+        _ = old.snapshot(now: at(6011))
+        old.ingest(records: [record(status: .waiting, waitingFor: "input needed", changed: 6012)], now: at(6020))
+        suite.expect(only(old, 6020)?.phaseSince == at(6020), "a later change still counts from when it was seen")
+        let ahead = ClaudeSessionEngine()
+        ahead.ingest(records: [record(status: .waiting, waitingFor: "input needed", changed: 90)], now: at(60))
+        suite.expect(only(ahead, 60)?.phaseSince == at(60), "a change dated ahead of the clock counts from now")
+        var undated = record(status: .waiting, waitingFor: "permission prompt")
+        undated.statusUpdated = nil
+        let undatedEngine = ClaudeSessionEngine()
+        undatedEngine.ingest(records: [undated], now: at(500))
+        suite.expect(only(undatedEngine, 500)?.phaseSince == at(500), "with no change dated, the clock starts when seen")
+
         let recap = ClaudeSessionEngine()
         recap.ingest(records: [record(status: .busy, changed: 0)], now: at(0))
         recap.ingest(sessionID: "s1", facts: [.turnBegan(at(1)), .text("Done.", at: at(2)), .turnEnded(at(3), completed: true)], now: at(3))
