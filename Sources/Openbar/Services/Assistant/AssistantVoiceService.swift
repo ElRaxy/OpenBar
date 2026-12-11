@@ -205,9 +205,18 @@ import IslandProtocol
                 return
             }
             preguntar(texto, imagen: imagen)
-        case .orquestador:
+        case let .orquestador(encargo):
             DiagnosticsLog.info("assistant", "asistente: ruta orquestador")
-            avisar("El orquestador por voz aún no está en Openbar")
+            mostrar((caja ?? .escuchando).pensar())
+            // Tarea aparte: un turno nuevo no corta un encargo a medio mandar (quedaría «no sé si llegó»).
+            let resultado = await Task { await MapaService.shared.encargar(encargo) }.value
+            DiagnosticsLog.info("assistant", "asistente: encargo → \(resultado.registro)")
+            guard turno == este else { return }
+            switch resultado.nivel {
+            case .hecho: avisar(resultado.texto, nivel: .success)
+            case .aviso: avisar(resultado.texto)
+            case .error: avisar(resultado.texto, nivel: .error)
+            }
         case .claude:
             DiagnosticsLog.info("assistant", "asistente: ruta claude")
             preguntar(texto)

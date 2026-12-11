@@ -13,6 +13,10 @@ final class MapaService: ObservableObject {
 
     private let sesion: URLSession
     private var conexion = MapaConexion()
+    /// Vive con la app, no con la lista: reabrir la isla no repite avisos de encargos.
+    private var avisos = MapaAvisosEncargo()
+    private var vigilando = false
+    private var siguiendo: Task<Void, Never>?
 
     private init() {
         let ajustes = URLSessionConfiguration.ephemeral
@@ -29,7 +33,9 @@ final class MapaService: ObservableObject {
     /// `DefaultsKey.notchMapaAgentes` está apagada; al volver deja `tarjeta = nil` y una `MapaConexion()` nueva.
     /// Bucle: lectura → `tarjeta = MapaTarjeta.componer(conexion.registrar(lectura))` → `Task.sleep(for: intervalo)`.
     func vigilar() async {
+        vigilando = true
         defer {
+            vigilando = false
             tarjeta = nil
             conexion = MapaConexion()
         }
@@ -37,6 +43,7 @@ final class MapaService: ObservableObject {
         while !Task.isCancelled && UserDefaults.standard.bool(forKey: DefaultsKey.notchMapaAgentes) {
             let lectura = await leer()
             guard !Task.isCancelled else { break }
+            if case let .estado(estado) = lectura { revisarEncargos(estado) }
             let nueva = MapaTarjeta.componer(conexion.registrar(lectura))
             if nueva != tarjeta {
                 tarjeta = nueva
@@ -58,6 +65,39 @@ final class MapaService: ObservableObject {
         Task {
             _ = try? await sesion.data(for: peticion)
         }
+    }
+
+    /// El encargo por voz: lo crea en el Mapa y, si salió con su ID, sigue su resultado.
+    func encargar(_ dicho: String) async -> EncargoVoz {
+        let sesion = self.sesion
+        let envio = EncargoAlOrquestador { await RespuestaMapa.pedir($0, con: sesion) }
+        let resultado = await envio.enviar(dicho, token: MapaPeticion.leerToken(MapaPeticion.rutaToken))
+        if let id = resultado.seguir {
+            avisos.seguir(id, ahora: Date())
+            seguirEncargos()
+        }
+        return resultado
+    }
+
+    /// Con la lista cerrada, el Mapa se lee a la cadencia de `vigilar` solo mientras queda un encargo por voz abierto.
+    private func seguirEncargos() {
+        guard siguiendo == nil else { return }
+        siguiendo = Task { [weak self] in
+            while let servicio = self, servicio.avisos.sigue(ahora: Date()), !Task.isCancelled {
+                if !servicio.vigilando, case let .estado(estado) = await servicio.leer() { servicio.revisarEncargos(estado) }
+                do { try await Task.sleep(for: Self.intervalo) } catch { break }
+            }
+            self?.siguiendo = nil
+        }
+    }
+
+    /// Uno por lectura: dos seguidos se taparían. Si la isla no lo enseña ahora, sale en la próxima.
+    private func revisarEncargos(_ estado: MapaEstado) {
+        guard let encargo = avisos.revisar(estado.encargos, ahora: Date()) else { return }
+        let aviso = MapaAvisosEncargo.aviso(encargo)
+        guard NotchService.shared.show(NotchNotice(event: .sessions, title: aviso.titulo, detail: aviso.detalle,
+                                                   symbol: NotchClaudeSessionsSupport.symbol(.finished))) else { return }
+        avisos.avisado(encargo.id)
     }
 
     private func leer() async -> MapaLectura {

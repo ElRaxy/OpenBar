@@ -214,6 +214,7 @@ struct MetricsTests {
             ("mapa", {
                 MapaTests.run(suite)
                 MapaGrupoTests.run(suite)
+                MapaEncargoTests.run(suite)
             }),
             ("hook-agents", {
                 AgentHookSessionTests.run(suite)

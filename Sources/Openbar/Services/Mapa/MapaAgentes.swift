@@ -19,11 +19,13 @@ struct MapaNodo: Decodable, Equatable, Sendable {
     var desdeS: Double?
     var okCommit: Bool
     var okPermiso: Bool
+    /// Con el nombre, la `instantanea` que pide /api/encargo para no escribir a otra sesión.
+    var pid: Int?
 
     init(id: String, tipo: String? = "claude", nombre: String? = nil, titulo: String? = nil, estado: String? = nil,
          padre: String? = nil, nivel: String? = nil, resumen: String? = nil, herramienta: String? = nil,
          modoPermisos: String? = nil, hibernada: Bool = false, desdeS: Double? = nil, okCommit: Bool = false,
-         okPermiso: Bool = false) {
+         okPermiso: Bool = false, pid: Int? = nil) {
         self.id = id
         self.tipo = tipo
         self.nombre = nombre
@@ -39,10 +41,11 @@ struct MapaNodo: Decodable, Equatable, Sendable {
         // Un nodo ok_* es un OK pendiente aunque no traiga el objeto `pide`, igual que al decodificarlo.
         self.okCommit = okCommit || tipo == "ok_commit"
         self.okPermiso = okPermiso || tipo == "ok_permiso"
+        self.pid = pid
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, tipo, nombre, titulo, estado, padre, nivel, resumen, herramienta, hibernada, pide
+        case id, tipo, nombre, titulo, estado, padre, nivel, resumen, herramienta, hibernada, pide, pid
         case modoPermisos = "modo_permisos"
         case desdeS = "desde_s"
     }
@@ -67,6 +70,7 @@ struct MapaNodo: Decodable, Equatable, Sendable {
         modoPermisos = try? campos.decodeIfPresent(String.self, forKey: .modoPermisos)
         hibernada = (try? campos.decodeIfPresent(Bool.self, forKey: .hibernada)) == true
         desdeS = (try? campos.decodeIfPresent(Double.self, forKey: .desdeS)) ?? nil
+        pid = (try? campos.decodeIfPresent(Int.self, forKey: .pid)) ?? nil
 
         let pide = try? campos.nestedContainer(keyedBy: ClavesPide.self, forKey: .pide)
         let commit = pide.flatMap { try? $0.nestedContainer(keyedBy: ClavesPide.self, forKey: .okCommit) }
@@ -96,9 +100,12 @@ struct MapaNodo: Decodable, Equatable, Sendable {
 
 struct MapaEstado: Decodable, Equatable, Sendable {
     var nodos: [MapaNodo]
+    /// Los últimos encargos (`encargos.py`), para avisar de su resultado.
+    var encargos: [MapaEncargo]
 
-    init(nodos: [MapaNodo]) {
+    init(nodos: [MapaNodo], encargos: [MapaEncargo] = []) {
         self.nodos = nodos
+        self.encargos = encargos
     }
 
     private struct ElementoTolerante: Decodable {
@@ -111,16 +118,19 @@ struct MapaEstado: Decodable, Equatable, Sendable {
 
     private struct Envoltorio: Decodable {
         let nodos: [ElementoTolerante]
+        let encargos: MapaEncargos?
     }
 
     /// Un elemento roto no debe descartar los demás nodos del Mapa.
     init(from decoder: Decoder) throws {
-        nodos = try Envoltorio(from: decoder).nodos.compactMap(\.nodo)
+        let cuerpo = try Envoltorio(from: decoder)
+        nodos = cuerpo.nodos.compactMap(\.nodo)
+        encargos = cuerpo.encargos?.lista ?? []
     }
 
     static func decodificar(_ datos: Data) -> MapaEstado? {
         guard let cuerpo = try? JSONDecoder().decode(Envoltorio.self, from: datos) else { return nil }
-        return MapaEstado(nodos: cuerpo.nodos.compactMap(\.nodo))
+        return MapaEstado(nodos: cuerpo.nodos.compactMap(\.nodo), encargos: cuerpo.encargos?.lista ?? [])
     }
 }
 
