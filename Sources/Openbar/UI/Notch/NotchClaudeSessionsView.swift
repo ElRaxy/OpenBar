@@ -20,6 +20,9 @@ struct NotchClaudeSessionsView: View {
     @ObservedObject private var recent = NotchRecentModel.shared
     /// Notices and questions from `openbar` and scripts (#410).
     @ObservedObject private var notices = IslandNoticeService.shared
+    /// The agents Map's card (VanguardIA fork): only what the Map knows and the list doesn't.
+    @AppStorage(DefaultsKey.notchMapaAgentes) private var mapaAgentes = false
+    @ObservedObject private var mapa = MapaService.shared
 
     private var text: NotchClaudeSessionStrings { FeatureStrings.notchClaudeSessions(l10n.language) }
     private var grouping: NotchSessionGrouping { NotchSessionGrouping(rawValue: groupingRaw) ?? .none }
@@ -156,6 +159,11 @@ struct NotchClaudeSessionsView: View {
                         NotchIslandNoticeStack(notices: placedNotices.top, now: context.date, text: text)
                             .padding(.bottom, 4)
                     }
+                    if !preview, mapaAgentes, let tarjeta = mapa.tarjeta {
+                        NotchMapaCardView(tarjeta: tarjeta, abrirOrquestador: abrirOrquestador,
+                                          abrirMapa: { mapa.abrirMapa(vista: $0) })
+                            .padding(.bottom, 4)
+                    }
                     // More than one ask waiting: all of them first, in one queue (#269).
                     if queue.shows, !preview {
                         NotchPermissionQueueView(queue: queue, text: text)
@@ -188,6 +196,19 @@ struct NotchClaudeSessionsView: View {
         // they're laid out rather than counting them again (#233).
         .notchBand(leading: { bandLeading },
                    trailing: { newSessionButton })
+        // The Map is read only with this list on screen; closing it cancels the reading.
+        .task(id: mapaAgentes) {
+            guard mapaAgentes, !preview else { return }
+            await MapaService.shared.vigilar()
+        }
+    }
+
+    /// Its own page when the island lists that session; otherwise the Map, in its tree view.
+    private func abrirOrquestador(_ id: String) {
+        switch MapaDestino.orquestador(id, sesiones: Set(service.listedSessions.map(\.id))) {
+        case .sesion(let sesion): service.focus(sesion)
+        case .mapa(let vista): mapa.abrirMapa(vista: vista)
+        }
     }
 
     private func row(_ session: ClaudeSession, now: Date, inProject: Bool = false) -> some View {

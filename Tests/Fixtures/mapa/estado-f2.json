@@ -1,0 +1,33 @@
+{
+  "generado": "2026-11-03T10:00:00+01:00",
+  "nodos": [
+    {"id": "fx-central-aina", "tipo": "claude", "nombre": "Aina", "pid": 41001, "tmux": "fx-aina", "estado": "trabajando", "desde_s": 2520, "padre": null, "nivel": "central", "etiqueta": "suelta", "encargos_abiertos": 2, "mascota": "orquestador", "grupo": "fx-central-aina", "titulo": "Reparte el trabajo ficticio de la semana", "resumen": "Read projects/ficticio/plan.md", "enfocable": true},
+    {"id": "fx-area-webs", "tipo": "claude", "nombre": "Webs", "pid": 41002, "tmux": "fx-webs", "estado": "trabajando", "desde_s": 1080, "padre": "fx-central-aina", "nivel": "area", "etiqueta": "hija", "encargos_abiertos": 1, "mascota": "orquestador", "grupo": "fx-central-aina", "titulo": "Coordina el portal ficticio Bruma", "resumen": "Agent: revisa la navegación del portal", "enfocable": true},
+    {"id": "fx-area-clientes", "tipo": "claude", "nombre": "Clientes", "pid": 41003, "tmux": "fx-clientes", "estado": "lista", "desde_s": 1860, "padre": "fx-central-aina", "nivel": "area", "etiqueta": "hija", "encargos_abiertos": 0, "mascota": "orquestador", "grupo": "fx-central-aina", "titulo": "Ordena encargos de cuentas ficticias", "resumen": "He dejado el resumen de la cuenta Arcilla en progress/ficticio.md", "enfocable": true},
+    {"id": "fx-hija-abril", "tipo": "claude", "nombre": "Abril", "pid": 41004, "tmux": "fx-abril", "estado": "te_necesita", "desde_s": 180, "padre": "fx-area-webs", "nivel": "hija", "etiqueta": "hija", "encargos_abiertos": 1, "mascota": "claude", "grupo": "fx-area-webs", "titulo": "Instalar el paquete del sistema de diseño", "resumen": "Bash: npm install paquete-ficticio (esperando permiso)", "enfocable": true},
+    {"id": "fx-codex-biel", "tipo": "codex", "nombre": "Biel", "pid": 41005, "tmux": null, "estado": "trabajando", "desde_s": 1020, "padre": "fx-area-webs", "nivel": "hija", "etiqueta": "hija", "encargos_abiertos": 0, "mascota": "codex", "grupo": "fx-area-webs", "titulo": "Rutas del catálogo ficticio", "resumen": "apply_patch web/rutas.js", "enfocable": false},
+    {"id": "fx-hija-cora", "tipo": "claude", "nombre": "Cora", "pid": 41006, "tmux": "fx-cora", "estado": "lista", "desde_s": 540, "padre": "fx-area-webs", "nivel": "hija", "etiqueta": "hija", "encargos_abiertos": 0, "mascota": "opencode", "grupo": "fx-area-webs", "titulo": "Revisión visual de componentes", "resumen": "Revisión terminada: 3 estados sin contraste suficiente", "enfocable": true},
+    {"id": "fx-hija-ines", "tipo": "claude", "nombre": "Inés", "pid": 41007, "tmux": "fx-ines", "estado": "trabajando", "desde_s": 720, "padre": "fx-area-clientes", "nivel": "hija", "etiqueta": "hija", "encargos_abiertos": 1, "mascota": "claude", "grupo": "fx-area-clientes", "titulo": "Requisitos de la cuenta ficticia Arcilla", "resumen": "Grep \"requisito\" notes/ficticio/", "enfocable": true},
+    {"id": "fx-sub-ines-1", "tipo": "agent", "nombre": "Explorador de Inés", "pid": null, "tmux": null, "estado": "trabajando", "desde_s": 95, "padre": "fx-hija-ines", "nivel": "hija", "etiqueta": "hija", "encargos_abiertos": 0, "mascota": "claude", "grupo": "fx-area-clientes", "titulo": null, "resumen": "Glob **/*.md", "enfocable": false},
+    {"id": "fx-hija-leo", "tipo": "claude", "nombre": "Leo", "pid": 41009, "tmux": "fx-leo", "estado": "fallida", "desde_s": 300, "padre": "fx-area-clientes", "nivel": "hija", "etiqueta": "hija", "encargos_abiertos": 1, "mascota": "gemini", "grupo": "fx-area-clientes", "titulo": "Propuesta ficticia para Mirto", "resumen": "Error: el comando de pruebas salió con código 1", "enfocable": true},
+    {"id": "fx-hija-noa", "tipo": "claude", "nombre": "Noa", "pid": 41010, "tmux": "fx-noa", "estado": "parada", "desde_s": 3900, "padre": "fx-area-clientes", "nivel": "hija", "etiqueta": "hija", "encargos_abiertos": 0, "mascota": "qwen", "grupo": "fx-area-clientes", "titulo": "Resumen de la reunión ficticia", "resumen": "Sesión parada por Alex", "enfocable": false},
+    {"id": "fx-hija-dana", "tipo": "claude", "nombre": "Dana", "pid": null, "tmux": "fx-dana", "estado": "desconectada", "desde_s": 5400, "padre": "fx-central-aina", "nivel": "hija", "etiqueta": "hija_muerta", "encargos_abiertos": 1, "mascota": "claude", "grupo": "fx-central-aina", "titulo": "Informe ficticio de cierre", "resumen": null, "enfocable": false},
+    {"id": "fx-suelta-fina", "tipo": "claude", "nombre": "Fina", "pid": null, "tmux": null, "estado": "no_consta", "desde_s": null, "padre": null, "nivel": "suelta", "etiqueta": "suelta", "encargos_abiertos": 0, "mascota": "generic", "grupo": "sueltas", "titulo": null, "resumen": null, "enfocable": false},
+    {"id": "fx-suelta-gus", "tipo": "claude", "nombre": "Gus", "pid": 41013, "tmux": "fx-gus", "estado": "lista", "desde_s": 660, "padre": null, "nivel": "suelta", "etiqueta": "suelta", "encargos_abiertos": 0, "mascota": "claude", "grupo": "sueltas", "titulo": "Datos ficticios de prueba", "resumen": "Listo: 24 filas ficticias en tests/fixtures/", "enfocable": true},
+    {"id": "fx-suelta-hana", "tipo": "claude", "nombre": "Hana", "pid": 41014, "tmux": "fx-hana", "estado": "te_necesita", "desde_s": 120, "padre": null, "nivel": "suelta", "etiqueta": "suelta", "encargos_abiertos": 0, "mascota": "claude", "grupo": "sueltas", "titulo": "¿A qué área mando la comprobación?", "resumen": "AskUserQuestion: ¿enlazo con Webs o con Clientes?", "enfocable": true}
+  ],
+  "aristas": [
+    {"de": "fx-central-aina", "a": "fx-area-webs", "tipo": "enlace"},
+    {"de": "fx-central-aina", "a": "fx-area-clientes", "tipo": "enlace"},
+    {"de": "fx-central-aina", "a": "fx-hija-dana", "tipo": "enlace"},
+    {"de": "fx-area-webs", "a": "fx-hija-abril", "tipo": "enlace"},
+    {"de": "fx-area-webs", "a": "fx-codex-biel", "tipo": "codex"},
+    {"de": "fx-area-webs", "a": "fx-hija-cora", "tipo": "enlace"},
+    {"de": "fx-area-clientes", "a": "fx-hija-ines", "tipo": "enlace"},
+    {"de": "fx-hija-ines", "a": "fx-sub-ines-1", "tipo": "subagente"},
+    {"de": "fx-area-clientes", "a": "fx-hija-leo", "tipo": "enlace"},
+    {"de": "fx-area-clientes", "a": "fx-hija-noa", "tipo": "enlace"}
+  ],
+  "contadores": {"total": 14, "trabajando": 5, "te_necesita": 2, "lista": 3, "parada": 1, "fallida": 1, "desconectada": 1, "no_consta": 1, "sueltas": 3},
+  "avisos": []
+}

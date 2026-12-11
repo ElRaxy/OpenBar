@@ -207,6 +207,7 @@ struct MetricsTests {
                 AssistantTests.run(suite)
                 AssistantBoxTests.run(suite)
             }),
+            ("mapa", { MapaTests.run(suite) }),
             ("hook-agents", {
                 AgentHookSessionTests.run(suite)
                 MoreAgentHookTests.run(suite)
