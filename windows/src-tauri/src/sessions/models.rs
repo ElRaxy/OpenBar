@@ -757,6 +757,12 @@ pub struct Session {
     pub remote: Option<String>,
     pub phase: SessionPhase,
     pub phase_since: Time,
+    /// When the island first saw a wait that was already under way, as after
+    /// it restarts or an SSH host comes back; `phase_since` says when the
+    /// wait began. Reminders count from here, so old waits are not all brought
+    /// up the moment they are seen.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wait_seen: Option<Time>,
     /// When the turn under way, or the last one, began.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub turn_started: Option<Time>,
@@ -1802,6 +1808,7 @@ mod tests {
             remote: None,
             phase,
             phase_since: since,
+            wait_seen: None,
             turn_started: Some(since),
             last_active: None,
             looked_at: None,

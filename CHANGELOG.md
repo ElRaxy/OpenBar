@@ -14,6 +14,7 @@ All notable changes to this project are documented here. The format follows
 
 - Mac: ⌘V pasted nothing into a session's reply box on the island when the clipboard held text, so dictation apps that paste their result, such as Handy, never got their words in. Text now pastes at the cursor, and images are still attached as before (#442).
 - Windows: an unattended update over a running Openbar (`winget upgrade`, `setup.exe /S` or `/P`) closed the island and left it closed, and one started from another Windows session (over SSH, from a remote script) stopped with exit code 2 and kept the old version. The installer now closes the island itself and opens it again on your desktop afterwards (#491).
+- A session already waiting on a permission or a question when Openbar started, or when its SSH host came back, said "waiting N min" from that moment rather than from when it began to wait, so a wait of two days could read "waiting 17 min". It now counts from when Claude Code began the wait, on Mac, Windows and Linux (#501). Reminders still count from when Openbar first saw the wait, so old waits don't all come up at once after a restart, a wait that began before Openbar started no longer plays the waiting sound on the Mac, and a finished turn nobody looked at is reminded of as before.
 
 ## [3.16.0] - 2026-12-10
 

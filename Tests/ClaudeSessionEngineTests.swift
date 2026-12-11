@@ -131,18 +131,30 @@ enum ClaudeSessionEngineTests {
                      "a wait already under way when first seen counts from the registry's change, with no notice")
         suite.expect(first.sessions.first.flatMap { NotchSessionReminders.waitedMinutes($0, now: at(6001)) } == 99,
                      "so the row says how long it has really waited")
+        suite.expect(first.sessions.first?.waitSeen == at(6001), "and notes when it was first seen, for its reminder")
+        let held = only(old, 6005)
+        suite.expect(held?.phaseSince == at(10) && held?.waitSeen == at(6001), "both hold while the wait goes on")
         old.ingest(records: [record(status: .busy, changed: 6010)], now: at(6010))
         _ = old.snapshot(now: at(6011))
         old.ingest(records: [record(status: .waiting, waitingFor: "input needed", changed: 6012)], now: at(6020))
-        suite.expect(only(old, 6020)?.phaseSince == at(6020), "a later change still counts from when it was seen")
+        let later = only(old, 6020)
+        suite.expect(later?.phaseSince == at(6020) && later?.waitSeen == nil, "a later change still counts from when it was seen")
+        // Gone and back, as when an SSH host reconnects: seen anew.
+        old.ingest(records: [], now: at(7000))
+        _ = old.snapshot(now: at(7000))
+        old.ingest(records: [record(status: .waiting, waitingFor: "permission prompt", changed: 6500)], now: at(9000))
+        let returned = only(old, 9000)
+        suite.expect(returned?.phaseSince == at(6500) && returned?.waitSeen == at(9000), "a session that comes back is seen anew")
         let ahead = ClaudeSessionEngine()
         ahead.ingest(records: [record(status: .waiting, waitingFor: "input needed", changed: 90)], now: at(60))
-        suite.expect(only(ahead, 60)?.phaseSince == at(60), "a change dated ahead of the clock counts from now")
+        suite.expect(only(ahead, 60)?.phaseSince == at(60) && only(ahead, 61)?.waitSeen == nil,
+                     "a change dated ahead of the clock counts from now")
         var undated = record(status: .waiting, waitingFor: "permission prompt")
         undated.statusUpdated = nil
         let undatedEngine = ClaudeSessionEngine()
         undatedEngine.ingest(records: [undated], now: at(500))
-        suite.expect(only(undatedEngine, 500)?.phaseSince == at(500), "with no change dated, the clock starts when seen")
+        suite.expect(only(undatedEngine, 500)?.phaseSince == at(500) && only(undatedEngine, 501)?.waitSeen == nil,
+                     "with no change dated, the clock starts when seen")
 
         let recap = ClaudeSessionEngine()
         recap.ingest(records: [record(status: .busy, changed: 0)], now: at(0))
