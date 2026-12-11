@@ -151,7 +151,8 @@ struct NotchView: View {
                     .frame(width: service.surfaceSize.width, height: service.surfaceSize.height, alignment: .top)
             } else if service.noticeExpanded, let caja = notice.assistant {
                 NotchAssistantBoxView(caja: caja, nivel: NivelVozEnVivo.shared,
-                                      cerrar: { AssistantVoiceService.shared.cerrar() })
+                                      cerrar: { AssistantVoiceService.shared.cerrar() },
+                                      responder: { AssistantVoiceService.shared.responderManos($0, si: $1) })
                     .padding(.horizontal, service.geometry.horizontalInset)
                     .padding(.top, service.geometry.safeContentTop)
                     .padding(.bottom, NotchLayout.bottomInset)

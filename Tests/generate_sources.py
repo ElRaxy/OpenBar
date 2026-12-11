@@ -1030,6 +1030,7 @@ def main():
               "    private func syncNoticeWithPreferences(",
               "    private func releaseNotification(", "    private func scheduleNoticeDismissal(",
               "    private func dismissNotice(", "    private func endDeparture(", "    private var noticeCanPresent:",
+              "    static var assistantQuestionLeft:", "    private func assistantQuestionLeaves(",
               "    private func syncHiddenHoverMonitoring(", "    private func removeHiddenHoverMonitors(",
               "    private func scheduleTrackNotice(", "    private func releaseTrackHold(",
               "    private func holdEndingTrack(", "    func musicStripAnswers(", "    func hoverMusicStrip(",

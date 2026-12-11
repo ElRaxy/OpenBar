@@ -15,12 +15,21 @@ struct CajaAsistente: Equatable, Sendable {
     private(set) var dicho = ""
     /// La respuesta, el resultado de una orden, el aviso o el error.
     private(set) var texto: String?
+    /// 11-12 (manos): una pregunta Sí / No pendiente; la vista pinta los dos botones. Cualquier otra fase la quita.
+    private(set) var confirmacion: ConfirmacionCaja?
+
+    struct ConfirmacionCaja: Equatable, Sendable {
+        let id: Int
+        /// Botón delicado (Eliminar, Pagar…): rótulo y símbolo de aviso.
+        let delicado: Bool
+    }
 
     /// Una caja nueva al pulsar ⌥ derecha: escuchando, sin nada dicho.
     static let escuchando = CajaAsistente()
 
     func transcribir() -> Self {
         var c = self
+        c.confirmacion = nil
         c.fase = .transcribiendo
         c.texto = nil
         return c
@@ -34,6 +43,7 @@ struct CajaAsistente: Equatable, Sendable {
 
     func pensar() -> Self {
         var c = self
+        c.confirmacion = nil
         c.fase = .pensando
         c.texto = nil
         return c
@@ -41,6 +51,7 @@ struct CajaAsistente: Equatable, Sendable {
 
     func mirar() -> Self {
         var c = self
+        c.confirmacion = nil
         c.fase = .mirando
         c.texto = nil
         return c
@@ -48,6 +59,7 @@ struct CajaAsistente: Equatable, Sendable {
 
     func responder(_ texto: String) -> Self {
         var c = self
+        c.confirmacion = nil
         c.fase = .respuesta
         c.texto = texto
         return c
@@ -55,6 +67,7 @@ struct CajaAsistente: Equatable, Sendable {
 
     func hecho(_ texto: String) -> Self {
         var c = self
+        c.confirmacion = nil
         c.fase = .hecho
         c.texto = texto
         return c
@@ -62,6 +75,7 @@ struct CajaAsistente: Equatable, Sendable {
 
     func avisar(_ texto: String) -> Self {
         var c = self
+        c.confirmacion = nil
         c.fase = .aviso
         c.texto = texto
         return c
@@ -69,8 +83,16 @@ struct CajaAsistente: Equatable, Sendable {
 
     func fallo(_ texto: String) -> Self {
         var c = self
+        c.confirmacion = nil
         c.fase = .error
         c.texto = texto
+        return c
+    }
+
+    /// «¿Pulso "Enviar" en WhatsApp?» con Sí / No.
+    func preguntar(_ pregunta: String, id: Int, delicado: Bool) -> Self {
+        var c = avisar(pregunta)
+        c.confirmacion = ConfirmacionCaja(id: id, delicado: delicado)
         return c
     }
 
@@ -86,7 +108,8 @@ struct CajaAsistente: Equatable, Sendable {
     /// escuchando "Te escucho", transcribiendo "Transcribiendo…", pensando "Pensando…",
     /// mirando "Mirando la pantalla…", respuesta "Asistente", hecho "Hecho", aviso "Asistente", error "No ha salido"
     var rotulo: String {
-        switch fase {
+        if let confirmacion { return confirmacion.delicado ? "Ojo: puede no tener vuelta atrás" : "¿Lo hago?" }
+        return switch fase {
         case .escuchando: "Te escucho"
         case .transcribiendo: "Transcribiendo…"
         case .pensando: "Pensando…"
@@ -101,7 +124,8 @@ struct CajaAsistente: Equatable, Sendable {
     /// escuchando "waveform", transcribiendo "waveform", pensando "sparkles", mirando "eye",
     /// respuesta "sparkles", hecho "checkmark", aviso "bell.fill", error "exclamationmark.triangle.fill"
     var simbolo: String {
-        switch fase {
+        if let confirmacion { return confirmacion.delicado ? "exclamationmark.triangle.fill" : "hand.tap" }
+        return switch fase {
         case .escuchando, .transcribiendo: "waveform"
         case .pensando, .respuesta: "sparkles"
         case .mirando: "eye"
@@ -120,7 +144,9 @@ struct CajaAsistente: Equatable, Sendable {
     /// Segundos que la isla la deja a la vista. Trabajando 600 (red de seguridad: cada fase la vuelve a pedir);
     /// respuesta 15; hecho, aviso y error 8.
     var plazo: TimeInterval {
-        switch fase {
+        // Un segundo más que la pregunta: así la cierra el asistente («Sin respuesta en 15 s»), no la isla.
+        if confirmacion != nil { return 16 }
+        return switch fase {
         case .escuchando, .transcribiendo, .pensando, .mirando: 600
         case .respuesta: 15
         case .hecho, .aviso, .error: 8
@@ -145,6 +171,8 @@ enum CajaAsistenteLayout {
     /// Lado del botón de cerrar.
     static let cerrar: CGFloat = 24
     static let pista = "Suelta ⌥ derecha y voy"
+    /// Alto de la fila de Sí / No.
+    static let botones: CGFloat = 26
 
     /// En orden: el dicho (titleFont, 2 líneas) si no está vacío; la pista (bodyFont, 1 línea) solo escuchando y sin
     /// dicho; el texto (bodyFont, 6 líneas) si existe y no está vacío.
@@ -170,7 +198,7 @@ enum CajaAsistenteLayout {
         bloques(caja).reduce(cabecera) { alto, bloque in
             alto + espacio + NotchNotificationPreviewLayout.textHeight(
                 bloque.texto, font: bloque.fuente, lines: bloque.lineas, width: ancho)
-        }
+        } + (caja.confirmacion == nil ? 0 : espacio + botones)
     }
 }
 

@@ -25,6 +25,12 @@ import IslandProtocol
     /// Lo que enseña la isla; cada fase la vuelve a publicar.
     private var caja: CajaAsistente?
     private var medidor: Task<Void, Never>?
+    /// 11-12 (manos): la pregunta Sí / No pendiente, su plazo y quien espera la respuesta.
+    private let manos = ManosConConfirmacion(efectos: EfectosManosDelMac(), reloj: Date.init)
+    private var esperaManos: (id: Int, seguir: CheckedContinuation<RespuestaManos, Never>)?
+    private var plazoManos: Task<Void, Never>?
+    /// La última orden de manos no se hizo (No, plazo, fallo): la caja no dice «Hecho».
+    private var manosSinHacer = false
 
     private let archivo = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/MusterNotch/atajos.json")
@@ -48,6 +54,7 @@ import IslandProtocol
         }
         AtajoOpcionDerecha.shared.alPulsar = { [weak self] in self?.preparar() }
         AtajoOpcionDerecha.shared.alAnular = { [weak self] in self?.anular() }
+        NotchService.assistantQuestionLeft = { id in MainActor.assumeIsolated { AssistantVoiceService.shared.preguntaFuera(id) } }
         AtajoOpcionDerecha.shared.instalar()
     }
 
@@ -212,9 +219,10 @@ import IslandProtocol
         case .nada:
             break
         case let .acciones(acciones):
+            manosSinHacer = false
             let resumen = await ejecutar(acciones)
             guard turno == este, !Task.isCancelled else { return }
-            avisar(resumen, nivel: .success)
+            avisar(resumen, nivel: manosSinHacer ? .info : .success)
         case let .recordar(recuerdo):
             var nueva = memoria
             nueva.recordar(recuerdo)
@@ -316,9 +324,77 @@ import IslandProtocol
                 }
             case .colocar, .ladoALado:
                 resumen.append(ColocadorVentanas.ejecutar(accion) ?? "")
+            case let .manos(peticion):
+                // También desde un atajo aprendido: cada vez se pregunta.
+                resumen.append(await confirmarManos(peticion))
             }
         }
         return resumen.joined(separator: " · ")
+    }
+
+    /// Pregunta en la isla y solo actúa con un Sí a tiempo: un No, el plazo o la isla cerrada no hacen nada.
+    private func confirmarManos(_ peticion: PeticionManos) async -> String {
+        let este = turno
+        // Leer el árbol AX bloquea: fuera del hilo principal. Preparar y ejecutar no guardan estado.
+        let plan = await Task.detached {
+            ManosConConfirmacion(efectos: EfectosManosDelMac(), reloj: Date.init).preparar(peticion)
+        }.value
+        guard turno == este, !Task.isCancelled else { return "" }
+        let elegido: PlanManos
+        switch plan {
+        case let .fallo(texto):
+            manosSinHacer = true
+            return texto
+        case let .plan(p): elegido = p
+        }
+        let id = manos.registrar(elegido, peticion: peticion)
+        mostrar((caja ?? .escuchando).preguntar(elegido.pregunta, id: id, delicado: elegido.delicado))
+        plazoManos?.cancel()
+        plazoManos = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(self?.manos.plazo ?? 15))
+            guard !Task.isCancelled, let self, let texto = self.manos.vencer() else { return }
+            self.seguirManos(id, .decir(texto))
+        }
+        let respuesta = await withCheckedContinuation { esperaManos = (id, $0) }
+        switch respuesta {
+        case .ignorar:
+            manosSinHacer = true
+            return ""
+        case let .decir(texto):
+            manosSinHacer = true
+            return texto
+        case let .actuar(pendiente):
+            mostrar((caja ?? .escuchando).pensar())
+            let hecho = await Task.detached {
+                ManosConConfirmacion(efectos: EfectosManosDelMac(), reloj: Date.init).ejecutar(pendiente)
+            }.value
+            // «Escrito … · No veo el botón»: se escribió, pero la orden no se completó.
+            if !(hecho.hasPrefix("Escrito \"") || hecho.hasPrefix("Pulsado \"")) || hecho.contains(" · ") {
+                manosSinHacer = true
+            }
+            return hecho
+        }
+    }
+
+    /// Los botones Sí / No de la caja.
+    func responderManos(_ id: Int, si: Bool) {
+        let respuesta = manos.responder(id, si: si)
+        guard respuesta != .ignorar else { return }
+        seguirManos(id, respuesta)
+    }
+
+    /// La isla quitó la pregunta (otro aviso, la ✕, se acabó su tiempo): no se hace nada.
+    func preguntaFuera(_ id: Int) {
+        guard let texto = manos.cerrar(id) else { return }
+        seguirManos(id, .decir(texto))
+    }
+
+    private func seguirManos(_ id: Int, _ respuesta: RespuestaManos) {
+        guard let espera = esperaManos, espera.id == id else { return }
+        esperaManos = nil
+        plazoManos?.cancel()
+        plazoManos = nil
+        espera.seguir.resume(returning: respuesta)
     }
 
     private func buscarApp(_ nombre: String) -> URL? {
@@ -348,6 +424,8 @@ import IslandProtocol
         reloj = nil
         cancelarClaude?()
         cancelarClaude = nil
+        // Un turno nuevo, la ✕ o parar el asistente dejan sin respuesta la pregunta de manos: no se hace nada.
+        if let id = esperaManos?.id { preguntaFuera(id) }
         return turno
     }
 

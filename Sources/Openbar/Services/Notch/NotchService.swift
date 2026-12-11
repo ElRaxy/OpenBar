@@ -2553,6 +2553,7 @@ final class NotchService: ObservableObject {
         let mascotFrom = mascotNoticeBridgeStart(for: incoming)
         // The same notice with a new reading only fits its width, steadily.
         noticeFitsInPlace = noticeCanPresent && !noticeExpanded && !keepsPreview && notice?.event == incoming.event
+        assistantQuestionLeaves(for: incoming)
         mutatePresentation(transitionContent: transition) {
             notice = incoming
             noticeExpanded = keepsPreview || incoming.assistant != nil
@@ -2741,6 +2742,16 @@ final class NotchService: ObservableObject {
         hoverState.close(pointerInside: windowHost?.containsHover(NSEvent.mouseLocation) == true)
     }
 
+    /// The assistant's Yes / No question leaving the island unanswered (VanguardIA fork): nothing is done.
+    static var assistantQuestionLeft: (Int) -> Void = { _ in
+        // Until the assistant starts there is no question to leave.
+    }
+
+    private func assistantQuestionLeaves(for incoming: NotchNotice?) {
+        guard let id = notice?.assistant?.confirmacion?.id, incoming?.assistant?.confirmacion?.id != id else { return }
+        Self.assistantQuestionLeft(id)
+    }
+
     /// The assistant's close button, or the assistant stopping: only its own box goes.
     func dismissAssistant() {
         guard notice?.assistant != nil else { return }
@@ -2748,6 +2759,7 @@ final class NotchService: ObservableObject {
     }
 
     private func dismissNotice() {
+        assistantQuestionLeaves(for: nil)
         noticeWork?.cancel(); noticeWork = nil
         endDeparture()
         let transition: NotchContentTransition = notice == nil || !noticeCanPresent ? .none

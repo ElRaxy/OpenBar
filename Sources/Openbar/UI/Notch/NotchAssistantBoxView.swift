@@ -9,6 +9,8 @@ struct NotchAssistantBoxView: View {
     let caja: CajaAsistente
     @ObservedObject var nivel: NivelVozEnVivo
     let cerrar: () -> Void
+    /// Sí (true) o No (false) a la pregunta `id` de la caja.
+    var responder: (Int, Bool) -> Void = { _, _ in }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -56,6 +58,14 @@ struct NotchAssistantBoxView: View {
                     .truncationMode(.tail)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if let confirmacion = caja.confirmacion {
+                HStack(spacing: 8) {
+                    Spacer(minLength: 0)
+                    botonRespuesta("No", principal: false) { responder(confirmacion.id, false) }
+                    botonRespuesta("Sí", principal: true) { responder(confirmacion.id, true) }
+                }
+                .frame(height: CajaAsistenteLayout.botones)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
@@ -67,8 +77,22 @@ struct NotchAssistantBoxView: View {
         }
     }
 
+    private func botonRespuesta(_ titulo: String, principal: Bool, _ accion: @escaping () -> Void) -> some View {
+        Button(action: accion) {
+            Text(verbatim: titulo)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(principal ? .black : .white)
+                .frame(minWidth: 56, minHeight: CajaAsistenteLayout.botones)
+                .background(Capsule().fill(principal ? Color.white : Color.white.opacity(0.18)))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(titulo)
+    }
+
     private var tinte: Color {
-        switch caja.fase {
+        if caja.confirmacion?.delicado == true { return .orange }
+        return switch caja.fase {
         case .hecho: Color(nsColor: .systemGreen)
         case .error: .orange
         default: .white

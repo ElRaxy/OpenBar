@@ -16,6 +16,8 @@ public enum AccionAsistente: Codable, Equatable, Sendable {
     /// 11-12 (Alex, estilo Atticus): colocar ventanas por voz sin activar nada; frases en AssistantWindows.swift.
     case colocar(VentanaPedida, ColocacionVentana)
     case ladoALado(VentanaPedida, VentanaPedida)
+    /// 11-12 (Alex): pulsar un botón o escribir en una app, siempre tras un Sí en la isla; frases en AssistantHands.swift.
+    case manos(PeticionManos)
 
     static let webs = ["google": "https://www.google.com", "youtube": "https://www.youtube.com",
                        "gmail": "https://mail.google.com", "github": "https://github.com", "twitter": "https://x.com",
@@ -138,6 +140,14 @@ public enum Asistente {
         // Primero validar todas las partes; el intérprete nunca ejecuta efectos secundarios.
         // «pon Chrome y Ghostty lado a lado» lleva una «y» que no separa órdenes: se lee entera antes de partir.
         if let pareja = OrdenVentana.ladoALado(texto) { return [pareja] }
+        // «escribe pan y leche»: lo que se escribe lleva «y» y comas, así que la orden de manos se queda con el resto.
+        if var leida = OrdenManos.partir(texto) {
+            // «pulsa enviar, por favor» no busca un botón «enviar, por favor»; lo que se escribe se deja entero.
+            let sinCortesia = texto.replacingOccurrences(of: #"(?i)(?:[,\s]+(?:por favor|porfa|porfavor|gracias))+[\s.!]*$"#,
+                                                        with: "", options: .regularExpression)
+            if leida.peticion.pulsar != nil, let corta = OrdenManos.partir(sinCortesia) { leida = corta }
+            return manos(leida.peticion, tras: leida.antes)
+        }
         let separado = texto.replacingOccurrences(of: #"\s*,\s*|\s+[yY](?:\s+|$)"#, with: "\n", options: .regularExpression)
         var resultado: [AccionAsistente] = []
         for parte in separado.components(separatedBy: "\n") {
@@ -170,6 +180,23 @@ public enum Asistente {
             }
         }
         return resultado.isEmpty ? nil : resultado
+    }
+
+    private static func manos(_ peticion: PeticionManos, tras antes: String) -> [AccionAsistente]? {
+        let partes = antes.replacingOccurrences(of: #"\s*,\s*|\s+[yY](?:\s+|$)"#, with: "\n", options: .regularExpression)
+            .components(separatedBy: "\n").map { plegar($0) }.filter { !$0.isEmpty }
+        let previas: [AccionAsistente]
+        if partes.allSatisfy({ AccionAsistente.coletillas.contains($0) }) {
+            previas = []
+        } else if let leidas = acciones(antes) {
+            previas = leidas
+        } else {
+            return nil
+        }
+        var peticion = peticion
+        // «abre Notas y escribe hola»: sin «en …», la orden va a la app que se acaba de abrir, no a la de delante.
+        if peticion.app == .delante, case let .abrirApp(nombre)? = previas.last { peticion.app = .app(nombre) }
+        return previas + [.manos(peticion)]
     }
 
     private static func capturas(_ patron: String, en texto: String) -> [String]? {
