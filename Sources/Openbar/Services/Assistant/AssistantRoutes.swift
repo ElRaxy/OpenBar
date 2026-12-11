@@ -32,11 +32,21 @@ public enum AccionAsistente: Codable, Equatable, Sendable {
 
     /// La dirección de una web pedida por voz, o nil si no lo es («Google», «google.com», «marca.es»).
     public static func web(_ nombre: String) -> String? {
-        let n = nombre.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "es"))
-            .trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
-        if let url = webs[n] { return url }
+        if let url = conocida(nombre) { return url }
+        let n = plegada(nombre)
         guard n.range(of: #"^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$"#, options: .regularExpression) != nil else { return nil }
         return "https://" + n
+    }
+
+    /// Solo las webs de la lista; también partidas por el motor («You Tube», 11-12).
+    static func conocida(_ nombre: String) -> String? {
+        let n = plegada(nombre)
+        return webs[n] ?? webs[n.replacingOccurrences(of: " ", with: "")]
+    }
+
+    private static func plegada(_ nombre: String) -> String {
+        nombre.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "es"))
+            .trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
     }
 }
 
@@ -131,6 +141,10 @@ public enum Asistente {
                 resultado.append(.abrirWeb(url))
             } else if let orden = OrdenRapida.leer(limpio) {
                 resultado.append(.musica(orden))
+            } else if let nombre = capturas(#"(?i)^(?:ahora|abre)\s+me\s+(.+)$"#, en: limpio)?.first,
+                      let url = AccionAsistente.conocida(nombre) {
+                // 11-12: así oye el motor «ábreme» con la voz de Alex; solo con webs de la lista, para no abrir nada raro.
+                resultado.append(.abrirWeb(url))
             } else if let nombre = capturas(#"(?i)^(?:abre|abrir|ábreme|abreme|ábrime)\s+(?:la\s+web\s+de\s+)?(.+)$"#, en: limpio)?.first,
                       let url = AccionAsistente.web(nombre) {
                 resultado.append(.abrirWeb(url))

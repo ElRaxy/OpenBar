@@ -11,6 +11,10 @@ import ApplicationServices
 final class AtajoOpcionDerecha {
     static let shared = AtajoOpcionDerecha()
     var accion: (Bool) -> Void = { _ in }
+    /// Al pulsar ⌥ derecha, antes de los 0,3 s: el micro puede ir arrancando para no comerse la primera palabra.
+    var alPulsar: () -> Void = {}
+    /// La pulsación no llegó a dictado (soltada antes de tiempo o con otra tecla): lo arrancado se tira.
+    var alAnular: () -> Void = {}
 
     private var gesto = GestoOpcionDerecha()
     private var instalado = false
@@ -57,6 +61,7 @@ final class AtajoOpcionDerecha {
         if !opcionDerecha || gesto.anulada {
             generacion &+= 1
             quitarMonitoresDeTeclas()
+            if case .nada = salida { alAnular() }
         }
         aplicar(salida)
     }
@@ -68,6 +73,7 @@ final class AtajoOpcionDerecha {
             DiagnosticsLog.info("assistant", "atajo ⌥ derecha: anulado (otra tecla)")
             generacion &+= 1
             quitarMonitoresDeTeclas()
+            alAnular()
         }
         aplicar(salida)
     }
@@ -77,6 +83,7 @@ final class AtajoOpcionDerecha {
         case .nada:
             break
         case .armarEspera:
+            alPulsar()
             generacion &+= 1
             let actual = generacion
             instalarMonitoresDeTeclas()

@@ -232,6 +232,9 @@ final class Microfono: FuenteAudio {
         let motor = AVAudioEngine()
         let entrada = motor.inputNode
         let formato = entrada.outputFormat(forBus: 0)
+        if UserDefaults.standard.bool(forKey: "notchAssistantVoiceGuardarAudio") {
+            try? "\(formato)\n".write(toFile: "/tmp/ob-voz/formato.txt", atomically: true, encoding: .utf8)
+        }
         guard formato.sampleRate > 0, formato.channelCount > 0,
               let destino = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(WAV.hz), channels: 1,
                                           interleaved: false),
@@ -291,6 +294,12 @@ enum TranscripcionLocal {
         guard FileManager.default.createFile(atPath: wav.path, contents: WAV.pcm16(muestras),
                                              attributes: [.posixPermissions: 0o600]) else { throw ErrorVoz.cerrado }
         defer { try? FileManager.default.removeItem(at: wav) }
+        // Depuración (11-12): con `notchAssistantVoiceGuardarAudio` guarda la última grabación para escucharla.
+        if UserDefaults.standard.bool(forKey: "notchAssistantVoiceGuardarAudio") {
+            let copia = URL(fileURLWithPath: "/tmp/ob-voz/ultimo.wav")
+            try? FileManager.default.removeItem(at: copia)
+            try? FileManager.default.copyItem(at: wav, to: copia)
+        }
         return try await voz.transcribir(wav)
     }
 }

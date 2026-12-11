@@ -67,7 +67,7 @@ enum AssistantTests {
 
     private static let casa = "/Users/x"
     private static var soporte: String { casa + "/Library/Application Support/MusterNotch" }
-    private static var cache: String { casa + "/.cache/huggingface/hub/models--handy-computer--parakeet-ultra-gguf/snapshots" }
+    private static var cache: String { casa + "/.cache/huggingface/hub/models--handy-computer--cohere-transcribe-2.0-nano-gguf/snapshots" }
 
     static func abrirYConservarNombre(_ suite: TestSuite) {
         suite.expect(Asistente.interpretar("¡Abre Nótas!", atajos: .init()) == .acciones([.abrirApp("Nótas")]), "conserva Nótas al abrir")
@@ -133,6 +133,13 @@ enum AssistantTests {
                 == .acciones([.abrirWeb("https://www.google.com")]), "abre Google con la orden al final")
         suite.expect(Asistente.interpretar("abre YouTube", atajos: .init()) == .acciones([.abrirWeb("https://www.youtube.com")]), "abre la web de YouTube")
         suite.expect(Asistente.interpretar("abre marca.es", atajos: .init()) == .acciones([.abrirWeb("https://marca.es")]), "abre el dominio marca.es")
+        // 11-12, tal como lo oyó el motor con la voz de Alex: «ábreme» llega como «ahora me» y YouTube partido.
+        let yt = AccionAsistente.webs["youtube"]
+        suite.expect(Asistente.interpretar("Ahora me youtube.", atajos: .init()) == .acciones([.abrirWeb(yt ?? "")]), "«ahora me YouTube» abre YouTube")
+        suite.expect(Asistente.interpretar("Abre me YouTube", atajos: .init()) == .acciones([.abrirWeb(yt ?? "")]), "«abre me YouTube» abre YouTube")
+        suite.expect(Asistente.interpretar("Ábreme You Tube.", atajos: .init()) == .acciones([.abrirWeb(yt ?? "")]), "YouTube partido en dos se reconoce")
+        suite.expect(Asistente.interpretar("Ahora me voy a dormir", atajos: .init()) == .nada, "«ahora me» sin una web conocida no es una orden")
+        suite.expect(Asistente.interpretar("Ahora me marca.es", atajos: .init()) == .nada, "«ahora me» solo vale con las webs conocidas")
         suite.expect(Asistente.interpretar("abre Notas", atajos: .init()) == .acciones([.abrirApp("Notas")]), "abre la aplicación Notas")
         suite.expect(Asistente.interpretar("qué tal, cómo estás", atajos: .init()) == .nada, "el saludo no es una orden")
     }
@@ -364,22 +371,25 @@ enum AssistantTests {
     }
 
     static func elDeMusterNotchAntesQueElDeHandy(_ suite: TestSuite) {
-        let hay: Set = [soporte + "/modelos/parakeet-ultra-Q8_0.gguf", cache + "/abc/parakeet-ultra-Q8_0.gguf"]
+        let hay: Set = [soporte + "/modelos/cohere-transcribe-2.0-nano-Q8_0.gguf", cache + "/abc/cohere-transcribe-2.0-nano-Q8_0.gguf"]
         let m = UbicacionVoz.modelo(casa: casa, entorno: [:], existe: hay.contains, listar: { $0 == cache ? ["abc"] : [] })
-        suite.expect(m == soporte + "/modelos/parakeet-ultra-Q8_0.gguf", "prefiere el modelo propio al de Handy")
+        suite.expect(m == soporte + "/modelos/cohere-transcribe-2.0-nano-Q8_0.gguf", "prefiere el modelo propio al de Handy")
     }
 
     static func siNoElQueDescargoHandy(_ suite: TestSuite) {
-        let hay: Set = [cache + "/abc/parakeet-ultra-Q8_0.gguf"]
+        let hay: Set = [cache + "/abc/cohere-transcribe-2.0-nano-Q8_0.gguf"]
         let m = UbicacionVoz.modelo(casa: casa, entorno: [:], existe: hay.contains, listar: { $0 == cache ? ["abc"] : [] })
-        suite.expect(m == cache + "/abc/parakeet-ultra-Q8_0.gguf", "usa el modelo de Handy como alternativa")
-        suite.expect(UbicacionVoz.modelo(casa: casa, entorno: ["HF_HOME": "/hf"], existe: { $0 == "/hf/hub/models--handy-computer--parakeet-ultra-gguf/snapshots/z/parakeet-ultra-Q8_0.gguf" },
+        suite.expect(m == cache + "/abc/cohere-transcribe-2.0-nano-Q8_0.gguf", "usa el modelo de Handy como alternativa")
+        suite.expect(UbicacionVoz.modelo(casa: casa, entorno: ["HF_HOME": "/hf"], existe: { $0 == "/hf/hub/models--handy-computer--cohere-transcribe-2.0-nano-gguf/snapshots/z/cohere-transcribe-2.0-nano-Q8_0.gguf" },
                                     listar: { _ in ["z"] }) != nil, "respeta HF_HOME para el modelo")
     }
 
     static func otroModeloNoVale(_ suite: TestSuite) {
-        let hay: Set = [cache + "/abc/parakeet-ultra-Q4_K_M.gguf",
-                        casa + "/.cache/huggingface/hub/models--handy-computer--whisper-large-v3-turbo-gguf/snapshots/abc/whisper-large-v3-turbo-Q8_0.gguf"]
+        let hay: Set = [cache + "/abc/cohere-transcribe-2.0-nano-Q4_K_M.gguf",
+                        casa + "/.cache/huggingface/hub/models--handy-computer--whisper-large-v3-turbo-gguf/snapshots/abc/whisper-large-v3-turbo-Q8_0.gguf",
+                        // 11-12: parakeet no deja fijar el español y las órdenes cortas salían en ruso («Рамедюдуе»).
+                        casa + "/.cache/huggingface/hub/models--handy-computer--parakeet-ultra-gguf/snapshots/abc/parakeet-ultra-Q8_0.gguf",
+                        soporte + "/modelos/parakeet-ultra-Q8_0.gguf"]
         suite.expect(UbicacionVoz.modelo(casa: casa, entorno: [:], existe: hay.contains, listar: { _ in ["abc"] }) == nil, "rechaza otro modelo y otro cuantizado")
         suite.expect(UbicacionVoz.ayudante(casa: casa, entorno: [:], existe: { _ in false }) == nil, "sin ayudante existente devuelve nil")
     }

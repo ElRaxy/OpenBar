@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 ElRaxy
 //
-// Dictado local con muster-voz (parakeet): protocolo, ubicación del motor y WAV, traído tal cual de muster (MusterNotchCore).
+// Dictado local con muster-voz (Cohere Transcribe 2 nano desde el 11-12): protocolo, ubicación del motor y WAV, traído tal cual de muster (MusterNotchCore).
 
 import Foundation
 
@@ -36,7 +36,11 @@ public enum SalidaVoz: Equatable, Sendable {
 /// Dónde viven el ayudante y el modelo. Nada se descarga desde la app: `app/voz/preparar.sh` deja el ayudante en
 /// `motor/` y, si Handy ya tiene el modelo en la caché de Hugging Face, se usa ese (solo lectura).
 public enum UbicacionVoz {
-    public static let nombreModelo = "parakeet-ultra-Q8_0.gguf"
+    /// 11-12: Cohere Transcribe 2 nano (Apache-2.0, 456M) en lugar de parakeet-ultra: parakeet ignora la pista de idioma
+    /// y las órdenes cortas salían en ruso o italiano; Cohere obedece el «es» y pesa menos (528 MB frente a 740).
+    /// Necesita transcribe.cpp 0.6.0 o posterior (`Tools/voz/preparar.sh`).
+    public static let nombreModelo = "cohere-transcribe-2.0-nano-Q8_0.gguf"
+    static let repoModelo = "models--handy-computer--cohere-transcribe-2.0-nano-gguf"
     public static let idioma = "es"
 
     public static func soporte(casa: String) -> String { casa + "/Library/Application Support/MusterNotch" }
@@ -50,7 +54,7 @@ public enum UbicacionVoz {
     public static func modelo(casa: String, entorno: [String: String], existe: (String) -> Bool,
                               listar: (String) -> [String]) -> String? {
         let cache = (entorno["HF_HOME"].map { $0 + "/hub" } ?? casa + "/.cache/huggingface/hub")
-            + "/models--handy-computer--parakeet-ultra-gguf/snapshots"
+            + "/" + repoModelo + "/snapshots"
         let deHandy = listar(cache).sorted().map { "\(cache)/\($0)/\(nombreModelo)" }
         return ([entorno["MUSTER_VOZ_MODELO"], soporte(casa: casa) + "/modelos/" + nombreModelo].compactMap { $0 } + deHandy)
             .first(where: existe)

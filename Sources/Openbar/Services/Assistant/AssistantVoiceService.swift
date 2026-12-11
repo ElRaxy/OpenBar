@@ -13,6 +13,8 @@ import IslandProtocol
 
     private let microfono = Microfono()
     private var grabando = false
+    /// El micro ya graba desde la pulsación, sin caja todavía (11-12: se comía el principio de la frase).
+    private var precalentado = false
     private var ubicacion: (ayudante: URL, modelo: URL)?
     private var proceso: ProcesoVoz?
     private var trabajo: Task<Void, Never>?
@@ -43,13 +45,18 @@ import IslandProtocol
         AtajoOpcionDerecha.shared.accion = { [weak self] en in
             en ? self?.empezar() : self?.terminar()
         }
+        AtajoOpcionDerecha.shared.alPulsar = { [weak self] in self?.preparar() }
+        AtajoOpcionDerecha.shared.alAnular = { [weak self] in self?.anular() }
         AtajoOpcionDerecha.shared.instalar()
     }
 
     func stop() {
         // Quitar el atajo puede emitir una suelta; aquí hay que descartar ese audio.
         AtajoOpcionDerecha.shared.accion = { _ in }
+        AtajoOpcionDerecha.shared.alPulsar = {}
+        AtajoOpcionDerecha.shared.alAnular = {}
         AtajoOpcionDerecha.shared.quitar()
+        anular()
         if grabando {
             grabando = false
             _ = microfono.parar()
@@ -71,7 +78,21 @@ import IslandProtocol
         mostrar(nil)
     }
 
+    private func preparar() {
+        guard !grabando, !precalentado, UserDefaults.standard.bool(forKey: DefaultsKey.notchAssistantVoice),
+              AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { return }
+        precalentado = (try? microfono.empezar()) != nil
+    }
+
+    private func anular() {
+        guard precalentado, !grabando else { return }
+        precalentado = false
+        _ = microfono.parar()
+    }
+
     private func empezar() {
+        // Si no llega a grabar (sin motor, sin permiso, error), el micro precalentado se apaga.
+        defer { if !grabando { anular() } }
         guard !grabando,
               UserDefaults.standard.bool(forKey: DefaultsKey.notchAssistantVoice) else { return }
         let fm = FileManager.default
@@ -98,7 +119,8 @@ import IslandProtocol
         }
         _ = iniciarTurno()
         do {
-            try microfono.empezar()
+            if !precalentado { try microfono.empezar() }
+            precalentado = false
             ubicacion = (URL(fileURLWithPath: ayudante), URL(fileURLWithPath: modelo))
             grabando = true
             mostrar(.escuchando)
@@ -108,7 +130,13 @@ import IslandProtocol
         }
     }
 
+    /// Al soltar, 0,25 s más de micro: la última sílaba suele acabar justo al soltar la tecla.
     private func terminar() {
+        guard grabando else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.terminarYa() }
+    }
+
+    private func terminarYa() {
         guard grabando else { return }
         grabando = false
         let muestras = microfono.parar()
