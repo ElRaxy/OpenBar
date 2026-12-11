@@ -240,8 +240,8 @@
         "url": "https://cursor.com/api/download?platform=darwin-universal&releaseTrack=stable",
         "jsonPath": "version"
       },
-      "verified": "3.33.38",
-      "verifiedFrom": "static check of this release's build on 2026-12-09, not run live: hooks unchanged; the app now installs as Grok Build.app (found since #482); before that docs/more-session-agents.md: checked against cursor.com/docs/agent/hooks, no version",
+      "verified": "3.34.8",
+      "verifiedFrom": "static check of this release's build on 2026-12-11, not run live (3.34.8): hooks file, events, fields and reply unchanged from 3.33.38; on Linux the program is `cursor` again, not `grokbuild` (both are known); still Grok Build.app on the Mac and Programs\\cursor\\Cursor.exe on Windows; before that docs/more-session-agents.md: checked against cursor.com/docs/agent/hooks, no version",
       "changelog": {
         "url": "https://cursor.com/changelog"
       },
@@ -352,8 +352,8 @@
         "url": "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json",
         "jsonPath": "version"
       },
-      "verified": "1.5.28",
-      "verifiedFrom": "static check of this release's build on 2026-12-10, not run live (1.5.28): hooks file, events and decision unchanged; file tools renamed read_file/write_file/edit_file (read since #482); before that docs/more-session-agents.md (agy 1.5.9; IDE 2.5.5, app 2.4.3)",
+      "verified": "1.5.29",
+      "verifiedFrom": "static check of this release's build on 2026-12-11, not run live (1.5.29): hooks file, events, fields, tool names and decision unchanged from 1.5.28; before that docs/more-session-agents.md (agy 1.5.9; IDE 2.5.5, app 2.4.3)",
       "changelog": {
         "url": "https://antigravity.google/changelog"
       }
@@ -1034,8 +1034,8 @@
         "url": "https://changelog.qoder.com/ide",
         "regex": "<a id=\"([0-9]+\\.[0-9]+\\.[0-9]+)\""
       },
-      "verified": "1.43.0",
-      "verifiedFrom": "static check of this release's build on 2026-12-09, not run live: hook strings match 1.24.2; the app is now Qoder IDE.app (found since #482); before that docs/more-session-agents.md (IDE 1.24.2). The Homebrew cask `qoder` it watched before is the Qoder desktop app (com.qoder.app), not the IDE",
+      "verified": "1.44.1",
+      "verifiedFrom": "static check of this release's build on 2026-12-11, not run live (1.44.1): hook strings, Qoder IDE.app, com.qoder.ide and the install names unchanged from 1.43.0; the Windows program is Programs\\Qoder IDE\\Qoder IDE.exe (found since this check); before that docs/more-session-agents.md (IDE 1.24.2). The Homebrew cask `qoder` it watched before is the Qoder desktop app (com.qoder.app), not the IDE",
       "changelog": {
         "url": "https://changelog.qoder.com/ide"
       },
@@ -1143,8 +1143,8 @@
         "type": "homebrew",
         "cask": "claude"
       },
-      "verified": "18.57950.2",
-      "verifiedFrom": "static check of this release's build on 2026-12-10, not run live (18.57950.2): Code tab still loads user hooks (settingSources user, project, local); before that docs/more-session-agents.md (with Claude Code 2.1.326 inside)",
+      "verified": "19.9903.1",
+      "verifiedFrom": "static check of this release's build on 2026-12-11, not run live (19.9903.1, with Claude Code 2.1.345 inside): Code tab still loads user hooks (settingSources user, project, local); session folders, deep link and bundle id unchanged from 18.57950.2; before that docs/more-session-agents.md (with Claude Code 2.1.326 inside)",
       "changelog": {
         "url": "https://support.claude.com/en/articles/12138966-release-notes"
       },
