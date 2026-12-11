@@ -213,7 +213,9 @@ enum AssistantBoxTests {
                 ("caja-4-mirando", base.mirar(), []),
                 ("caja-5-respuesta-corta", base.responder(respuestaCorta), []),
                 ("caja-6-respuesta-larga", base.responder(respuestaLarga), []),
-                ("caja-7-error", base.fallo(textoError), [])
+                ("caja-7-error", base.fallo(textoError), []),
+                ("caja-8-pregunta", base.preguntar("¿Pulso \"Enviar\" en WhatsApp?", id: 1, delicado: false), []),
+                ("caja-9-pregunta-delicada", base.preguntar("¿Pulso \"Vaciar papelera\" en Finder?", id: 2, delicado: true), [])
             ]
             let directorio = ProcessInfo.processInfo.environment["OPENBAR_ASSISTANT_RENDER_DIR"].map {
                 URL(fileURLWithPath: $0, isDirectory: true)
