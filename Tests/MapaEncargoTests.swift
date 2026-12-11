@@ -170,7 +170,9 @@ enum MapaEncargoTests {
                 (estado(sinOrquestador: true), .sinOrquestador,
                  "No hay orquestador en el Mapa: no lo he enviado"),
                 (estado(tipo: "codex"), .orquestadorNoClaude,
-                 "El orquestador no es una sesión de Claude: no lo he enviado")
+                 "El orquestador no es una sesión de Claude: no lo he enviado"),
+                (estado(desconectado: true), .orquestadorDesconectado,
+                 "El orquestador no está abierto: no lo he enviado")
             ]
             for caso in casos {
                 let t = Transporte([.http(200, caso.datos)])
@@ -539,8 +541,11 @@ enum MapaEncargoTests {
     }
 
     private static func estado(tipo: String = "claude", permisos: String = "default",
-                               sinOrquestador: Bool = false, encargos: String? = nil) -> Data {
-        let superiores = sinOrquestador ? "" : """
+                               sinOrquestador: Bool = false, desconectado: Bool = false, encargos: String? = nil) -> Data {
+        // 12-12: tras el apagón, el Mapa daba el orquestador muerto así: sin tipo y «desconectada».
+        let superiores = desconectado ? """
+        {"id":"orq-1","nombre":"Orquestador","nivel":"area","estado":"desconectada"},
+        """ : sinOrquestador ? "" : """
         {"id":"orq-1","tipo":"\(tipo)","pid":4242,"nombre":"Aina","nivel":"central","modo_permisos":"\(permisos)"},
         {"id":"area-1","tipo":"codex","nivel":"area","modo_permisos":"default"},
         """

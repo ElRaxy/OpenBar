@@ -118,7 +118,7 @@ enum RespuestaMapa: Equatable, Sendable {
 
 enum EncargoNoEnviado: String, Equatable, Sendable {
     case sinToken, noAutorizado, mapaCaido, mapaSinEstado, sinOrquestador, orquestadorNoClaude, vacio, largo,
-         rechazado, orquestadorFuera, encargosNoDisponibles
+         rechazado, orquestadorFuera, encargosNoDisponibles, orquestadorDesconectado
 }
 
 enum NivelEncargo: Equatable, Sendable {
@@ -165,6 +165,8 @@ enum EncargoVoz: Equatable, Sendable {
                 return "El orquestador ya no está en el Mapa: no lo he enviado"
             case .encargosNoDisponibles:
                 return "El Mapa no puede guardar encargos ahora: no lo he enviado"
+            case .orquestadorDesconectado:
+                return "El orquestador no está abierto: no lo he enviado"
             }
         }
     }
@@ -274,6 +276,8 @@ struct EncargoAlOrquestador: Sendable {
         }
 
         guard let nodo = MapaTarjeta.orquestador(estado) else { return .noEnviado(.sinOrquestador) }
+        // 12-12: tras el apagón el Mapa seguía marcando la sesión muerta (sin tipo, «desconectada»).
+        guard nodo.estado != "desconectada" else { return .noEnviado(.orquestadorDesconectado) }
         guard nodo.tipo == "claude" else { return .noEnviado(.orquestadorNoClaude) }
         guard let post = MapaPeticion.encargo(id: nodo.id, texto: texto, pid: nodo.pid,
                                              nombre: nodo.nombre, token: token) else {
