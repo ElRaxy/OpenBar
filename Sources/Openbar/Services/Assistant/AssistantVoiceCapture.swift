@@ -211,8 +211,14 @@ protocol FuenteAudio: AnyObject {
 final class Acumulado: @unchecked Sendable {
     private let cerrojo = NSLock()
     private var muestras: [Float] = []
-    func anadir(_ m: [Float]) { cerrojo.withLock { muestras += m } }
-    func tomar() -> [Float] { cerrojo.withLock { let m = muestras; muestras = []; return m } }
+    private var ultimo: Float = 0
+    func anadir(_ m: [Float]) {
+        let nivel = NivelVoz.rms(m)
+        cerrojo.withLock { muestras += m; ultimo = nivel }
+    }
+    func tomar() -> [Float] { cerrojo.withLock { let m = muestras; muestras = []; ultimo = 0; return m } }
+    /// El rms del último trozo, para las ondas de la isla.
+    var nivel: Float { cerrojo.withLock { ultimo } }
 }
 
 /// El micrófono por `AVAudioEngine`, convertido a 16 kHz mono mientras graba.
@@ -243,6 +249,8 @@ final class Microfono: FuenteAudio {
         motor = nil
         return acumulado.tomar()
     }
+
+    func nivel() -> Float { acumulado.nivel }
 
     /// El micrófono llama a su cierre en el hilo de audio: fuera del actor (ver `MotorApple.esperar`).
     nonisolated static func conectar(_ entrada: AVAudioInputNode, formato: AVAudioFormat, conversor: AVAudioConverter,

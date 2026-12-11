@@ -203,7 +203,10 @@ struct MetricsTests {
             ("menu-bar-sessions", { SessionsMenuBarTests.run(suite) }),
             ("file-diffs", { ClaudeFileDiffTests.run(suite) }),
             ("voice-replies", { VoiceReplyTests.run(suite) }),
-            ("assistant", { AssistantTests.run(suite) }),
+            ("assistant", {
+                AssistantTests.run(suite)
+                AssistantBoxTests.run(suite)
+            }),
             ("hook-agents", {
                 AgentHookSessionTests.run(suite)
                 MoreAgentHookTests.run(suite)

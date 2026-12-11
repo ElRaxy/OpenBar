@@ -32,6 +32,9 @@ struct NotchNotice: Equatable {
     var accent: String? = nil
     /// A mark's own color, for a notice from outside the agents (#410).
     var tint: NotchArtworkTint? = nil
+    /// The voice assistant's box (VanguardIA fork): it opens below the camera
+    /// at once, as a held banner does, and draws with its own view.
+    var assistant: CajaAsistente? = nil
 
     /// Each side as wide as what it shows, so neither ends in a band of
     /// empty black: the island reaches further toward its wider side.
@@ -127,6 +130,7 @@ struct NotchNotice: Equatable {
 
     /// With a reply field open for this message, the preview grows by it.
     func previewContentHeight(width: CGFloat) -> CGFloat {
+        if let assistant { return CajaAsistenteLayout.altoContenido(assistant, ancho: width) }
         guard let notification else { return 0 }
         let replying = notificationID != nil && NotchNotificationPreviewLayout.replyingID == notificationID
         return NotchNotificationPreviewLayout.contentHeight(for: notification, width: width, replying: replying)
@@ -2551,7 +2555,7 @@ final class NotchService: ObservableObject {
         noticeFitsInPlace = noticeCanPresent && !noticeExpanded && !keepsPreview && notice?.event == incoming.event
         mutatePresentation(transitionContent: transition) {
             notice = incoming
-            noticeExpanded = keepsPreview
+            noticeExpanded = keepsPreview || incoming.assistant != nil
         }
         if let mascotFrom { bridgeMascotIntoNotice(incoming, from: mascotFrom) }
         // A banner arriving under the pointer is held at once, whether the
@@ -2561,7 +2565,7 @@ final class NotchService: ObservableObject {
             inside = true
             holdNotification(id)
         } else {
-            scheduleNoticeDismissal(after: incoming.event.duration)
+            scheduleNoticeDismissal(after: incoming.assistant?.plazo ?? incoming.event.duration)
         }
         return true
     }
@@ -2735,6 +2739,12 @@ final class NotchService: ObservableObject {
     private func settleNotificationHover() {
         hoverWork?.cancel(); hoverWork = nil
         hoverState.close(pointerInside: windowHost?.containsHover(NSEvent.mouseLocation) == true)
+    }
+
+    /// The assistant's close button, or the assistant stopping: only its own box goes.
+    func dismissAssistant() {
+        guard notice?.assistant != nil else { return }
+        dismissNotice()
     }
 
     private func dismissNotice() {

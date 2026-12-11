@@ -149,6 +149,13 @@ struct NotchView: View {
                     .padding(.top, service.geometry.safeContentTop)
                     .padding(.bottom, NotchLayout.bottomInset)
                     .frame(width: service.surfaceSize.width, height: service.surfaceSize.height, alignment: .top)
+            } else if service.noticeExpanded, let caja = notice.assistant {
+                NotchAssistantBoxView(caja: caja, nivel: NivelVozEnVivo.shared,
+                                      cerrar: { AssistantVoiceService.shared.cerrar() })
+                    .padding(.horizontal, service.geometry.horizontalInset)
+                    .padding(.top, service.geometry.safeContentTop)
+                    .padding(.bottom, NotchLayout.bottomInset)
+                    .frame(width: service.surfaceSize.width, height: service.surfaceSize.height, alignment: .top)
             } else {
                 Button {
                     service.activateNotice(notice)

@@ -19,6 +19,9 @@ import IslandProtocol
     private var reloj: Task<Void, Never>?
     private var cancelarClaude: (() -> Void)?
     private var turno = 0
+    /// Lo que enseña la isla; cada fase la vuelve a publicar.
+    private var caja: CajaAsistente?
+    private var medidor: Task<Void, Never>?
 
     private let archivo = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/MusterNotch/atajos.json")
@@ -54,6 +57,18 @@ import IslandProtocol
         ubicacion = nil
         _ = iniciarTurno()
         proceso?.parar()
+        if caja != nil { mostrar(nil) }
+    }
+
+    /// La ✕ de la caja: descarta lo que se esté grabando o preguntando y la quita.
+    func cerrar() {
+        if grabando {
+            grabando = false
+            _ = microfono.parar()
+        }
+        ubicacion = nil
+        _ = iniciarTurno()
+        mostrar(nil)
     }
 
     private func empezar() {
@@ -86,7 +101,8 @@ import IslandProtocol
             try microfono.empezar()
             ubicacion = (URL(fileURLWithPath: ayudante), URL(fileURLWithPath: modelo))
             grabando = true
-            fase("Escuchando…")
+            mostrar(.escuchando)
+            medir()
         } catch {
             avisar(error.localizedDescription, nivel: .error)
         }
@@ -98,7 +114,7 @@ import IslandProtocol
         let muestras = microfono.parar()
         guard let ubicacion else { return }
         self.ubicacion = nil
-        fase("Transcribiendo…")
+        mostrar((caja ?? .escuchando).transcribir())
         if proceso?.ayudante != ubicacion.ayudante || proceso?.modelo != ubicacion.modelo {
             proceso?.parar()
             proceso = ProcesoVoz(ayudante: ubicacion.ayudante, modelo: ubicacion.modelo)
@@ -115,6 +131,7 @@ import IslandProtocol
                     self.avisar("No te he oído")
                     return
                 }
+                self.mostrar((self.caja ?? .escuchando).oido(texto))
                 await self.atender(texto, turno: este)
             } catch {
                 guard self.turno == este, !Task.isCancelled else { return }
@@ -131,7 +148,7 @@ import IslandProtocol
             await atenderLocal(interpretacion, texto: texto, turno: este)
         case .mira:
             DiagnosticsLog.info("assistant", "asistente: ruta mira")
-            fase("Mirando la pantalla…")
+            mostrar((caja ?? .escuchando).mirar())
             CapturaPantalla.shared.avisar = { [weak self] mensaje in
                 guard let self, self.turno == este else { return }
                 self.avisar(mensaje, nivel: .error)
@@ -158,57 +175,57 @@ import IslandProtocol
         case let .acciones(acciones):
             let resumen = await ejecutar(acciones)
             guard turno == este, !Task.isCancelled else { return }
-            avisar(resumen, titulo: texto, nivel: .success)
+            avisar(resumen, nivel: .success)
         case let .recordar(recuerdo):
             var nueva = memoria
             nueva.recordar(recuerdo)
-            guardar(nueva, aviso: "Recordado", titulo: texto)
+            guardar(nueva, aviso: "Recordado")
         case let .olvidarRecuerdo(recuerdo):
             var nueva = memoria
             if nueva.olvidar(recuerdo) {
-                guardar(nueva, aviso: "Olvidado", titulo: texto)
+                guardar(nueva, aviso: "Olvidado")
             } else {
-                avisar("No recuerdo nada de eso", titulo: texto, nivel: .success)
+                avisar("No recuerdo nada de eso", nivel: .success)
             }
         case let .corregirRecuerdo(viejo, nuevo):
             var nueva = memoria
             nueva.olvidar(viejo)
             nueva.recordar(nuevo)
-            guardar(nueva, aviso: "Corregido", titulo: texto)
+            guardar(nueva, aviso: "Corregido")
         case .listarRecuerdos:
             let resumen = memoria.recuerdos.reversed().prefix(3).map(\.texto).joined(separator: " · ")
-            avisar(resumen.isEmpty ? "No recuerdo nada" : resumen, titulo: texto, nivel: .success)
+            avisar(resumen.isEmpty ? "No recuerdo nada" : resumen, nivel: .success)
         case let .ensenar(frase, acciones):
             var nuevos = atajos
             nuevos.ensenar(frase, acciones: acciones)
-            guardar(nuevos, aviso: "Aprendido: \(frase)", titulo: texto)
+            guardar(nuevos, aviso: "Aprendido: \(frase)")
         case let .olvidar(frase):
             var nuevos = atajos
             if nuevos.olvidar(frase) {
-                guardar(nuevos, aviso: "Olvidado: \(frase)", titulo: texto)
+                guardar(nuevos, aviso: "Olvidado: \(frase)")
             } else {
-                avisar("No conozco \(frase)", titulo: texto, nivel: .success)
+                avisar("No conozco \(frase)", nivel: .success)
             }
         }
     }
 
-    private func guardar(_ nueva: MemoriaAsistente, aviso: String, titulo: String) {
+    private func guardar(_ nueva: MemoriaAsistente, aviso: String) {
         do {
             try nueva.guardar(en: archivoMemoria)
             memoria = nueva
-            avisar(aviso, titulo: titulo, nivel: .success)
+            avisar(aviso, nivel: .success)
         } catch {
-            avisar("No he podido guardar la memoria", titulo: titulo, nivel: .error)
+            avisar("No he podido guardar la memoria", nivel: .error)
         }
     }
 
-    private func guardar(_ nuevos: AtajosAprendidos, aviso: String, titulo: String) {
+    private func guardar(_ nuevos: AtajosAprendidos, aviso: String) {
         do {
             try nuevos.guardar(en: archivo)
             atajos = nuevos
-            avisar(aviso, titulo: titulo, nivel: .success)
+            avisar(aviso, nivel: .success)
         } catch {
-            avisar("No he podido guardar los atajos", titulo: titulo, nivel: .error)
+            avisar("No he podido guardar los atajos", nivel: .error)
         }
     }
 
@@ -336,7 +353,7 @@ import IslandProtocol
                     self.cancelarClaude = nil
                     let limpio = imagen == nil ? salidaTexto : Senal.leer(salidaTexto).texto
                     if let respuesta = PreguntaRapida.respuesta(salida: limpio, codigo: codigo) {
-                        self.avisar(respuesta, titulo: String(texto.prefix(80)), nivel: .success)
+                        self.mostrar((self.caja ?? .escuchando).responder(respuesta))
                     } else {
                         self.avisar("No se pudo obtener respuesta", nivel: .error)
                     }
@@ -348,7 +365,8 @@ import IslandProtocol
                 CapturaPantalla.borrar(imagen)
                 try? fm.removeItem(at: temporal)
             }
-            fase(imagen == nil ? "Pensando…" : "Mirando la pantalla…")
+            let actual = caja ?? .escuchando
+            mostrar(imagen == nil ? actual.pensar() : actual.mirar())
             reloj = Task { @MainActor [weak self] in
                 do { try await Task.sleep(for: .seconds(30)) } catch { return }
                 guard let self, self.turno == este else { return }
@@ -362,11 +380,35 @@ import IslandProtocol
         }
     }
 
-    private func fase(_ fase: String) {
-        _ = NotchService.shared.show(NotchNotice(event: .sessions, title: "Asistente", detail: fase, symbol: "waveform"))
+    /// Las ondas de «escuchando»: el nivel del micrófono unas 15 veces por segundo mientras se graba.
+    private func medir() {
+        medidor?.cancel()
+        NivelVozEnVivo.shared.reiniciar()
+        medidor = Task { @MainActor [weak self] in
+            while let self, self.grabando, !Task.isCancelled {
+                NivelVozEnVivo.shared.empujar(rms: self.microfono.nivel())
+                try? await Task.sleep(for: .milliseconds(66))
+            }
+        }
     }
 
-    private func avisar(_ texto: String, titulo: String = "Asistente", nivel: IslandProtocol.Level = .info) {
-        IslandNoticeService.shared.post(source: "Asistente", title: titulo, text: texto, level: nivel)
+    /// La caja de la isla en lugar del aviso pasajero; nil la quita.
+    private func mostrar(_ nueva: CajaAsistente?) {
+        caja = nueva
+        guard let nueva else {
+            // Fuera de la pila: `stop()` llega también mientras la isla se desmonta.
+            DispatchQueue.main.async { NotchService.shared.dismissAssistant() }
+            return
+        }
+        _ = NotchService.shared.show(NotchNotice(event: .sessions, title: "Asistente", detail: nueva.anuncio, symbol: nueva.simbolo, assistant: nueva))
+    }
+
+    private func avisar(_ texto: String, nivel: IslandProtocol.Level = .info) {
+        let actual = caja ?? .escuchando
+        switch nivel {
+        case .error: mostrar(actual.fallo(texto))
+        case .success: mostrar(actual.hecho(texto))
+        case .info: mostrar(actual.avisar(texto))
+        }
     }
 }

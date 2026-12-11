@@ -1,0 +1,225 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 ElRaxy
+
+import AppKit
+import Combine
+import Foundation
+
+/// Lo que la isla enseña del asistente de voz: la fase, lo que se oyó y la respuesta. Sin UI, para poder probarlo.
+struct CajaAsistente: Equatable, Sendable {
+    enum Fase: String, CaseIterable, Sendable {
+        case escuchando, transcribiendo, pensando, mirando, respuesta, hecho, aviso, error
+    }
+    private(set) var fase: Fase = .escuchando
+    /// Lo que dijo la persona, cuando ya está transcrito.
+    private(set) var dicho = ""
+    /// La respuesta, el resultado de una orden, el aviso o el error.
+    private(set) var texto: String?
+
+    /// Una caja nueva al pulsar ⌥ derecha: escuchando, sin nada dicho.
+    static let escuchando = CajaAsistente()
+
+    func transcribir() -> Self {
+        var c = self
+        c.fase = .transcribiendo
+        c.texto = nil
+        return c
+    }
+
+    func oido(_ dicho: String) -> Self {
+        var c = self
+        c.dicho = dicho.trimmingCharacters(in: .whitespacesAndNewlines)
+        return c
+    }
+
+    func pensar() -> Self {
+        var c = self
+        c.fase = .pensando
+        c.texto = nil
+        return c
+    }
+
+    func mirar() -> Self {
+        var c = self
+        c.fase = .mirando
+        c.texto = nil
+        return c
+    }
+
+    func responder(_ texto: String) -> Self {
+        var c = self
+        c.fase = .respuesta
+        c.texto = texto
+        return c
+    }
+
+    func hecho(_ texto: String) -> Self {
+        var c = self
+        c.fase = .hecho
+        c.texto = texto
+        return c
+    }
+
+    func avisar(_ texto: String) -> Self {
+        var c = self
+        c.fase = .aviso
+        c.texto = texto
+        return c
+    }
+
+    func fallo(_ texto: String) -> Self {
+        var c = self
+        c.fase = .error
+        c.texto = texto
+        return c
+    }
+
+    /// Escuchando, transcribiendo, pensando o mirando: aún no hay resultado.
+    var trabajando: Bool {
+        switch fase {
+        case .escuchando, .transcribiendo, .pensando, .mirando: true
+        case .respuesta, .hecho, .aviso, .error: false
+        }
+    }
+
+    /// La línea pequeña de arriba.
+    /// escuchando "Te escucho", transcribiendo "Transcribiendo…", pensando "Pensando…",
+    /// mirando "Mirando la pantalla…", respuesta "Asistente", hecho "Hecho", aviso "Asistente", error "No ha salido"
+    var rotulo: String {
+        switch fase {
+        case .escuchando: "Te escucho"
+        case .transcribiendo: "Transcribiendo…"
+        case .pensando: "Pensando…"
+        case .mirando: "Mirando la pantalla…"
+        case .respuesta, .aviso: "Asistente"
+        case .hecho: "Hecho"
+        case .error: "No ha salido"
+        }
+    }
+
+    /// Símbolo SF de la cabecera (en escuchando la vista pinta ondas en su lugar):
+    /// escuchando "waveform", transcribiendo "waveform", pensando "sparkles", mirando "eye",
+    /// respuesta "sparkles", hecho "checkmark", aviso "bell.fill", error "exclamationmark.triangle.fill"
+    var simbolo: String {
+        switch fase {
+        case .escuchando, .transcribiendo: "waveform"
+        case .pensando, .respuesta: "sparkles"
+        case .mirando: "eye"
+        case .hecho: "checkmark"
+        case .aviso: "bell.fill"
+        case .error: "exclamationmark.triangle.fill"
+        }
+    }
+
+    /// Lo que dice VoiceOver: mientras trabaja, el rótulo; con resultado, el texto (o el rótulo si el texto falta o está vacío).
+    var anuncio: String {
+        guard !trabajando, let texto, !texto.isEmpty else { return rotulo }
+        return texto
+    }
+
+    /// Segundos que la isla la deja a la vista. Trabajando 600 (red de seguridad: cada fase la vuelve a pedir);
+    /// respuesta 15; hecho, aviso y error 8.
+    var plazo: TimeInterval {
+        switch fase {
+        case .escuchando, .transcribiendo, .pensando, .mirando: 600
+        case .respuesta: 15
+        case .hecho, .aviso, .error: 8
+        }
+    }
+}
+
+/// Medidas de la caja. La vista pinta los mismos bloques que se miden aquí, para que la isla no la corte.
+enum CajaAsistenteLayout {
+    struct Bloque: Identifiable, Equatable {
+        enum Tipo: Equatable, Hashable { case dicho, pista, texto }
+        let tipo: Tipo
+        let texto: String
+        let fuente: NSFont
+        let lineas: Int
+        var id: Tipo { tipo }
+    }
+    static let cabecera: CGFloat = NotchNotificationPreviewLayout.headerHeight
+    static let espacio: CGFloat = NotchNotificationPreviewLayout.spacing
+    static let lineasDicho = 2
+    static let lineasTexto = 6
+    /// Lado del botón de cerrar.
+    static let cerrar: CGFloat = 24
+    static let pista = "Suelta ⌥ derecha y voy"
+
+    /// En orden: el dicho (titleFont, 2 líneas) si no está vacío; la pista (bodyFont, 1 línea) solo escuchando y sin
+    /// dicho; el texto (bodyFont, 6 líneas) si existe y no está vacío.
+    static func bloques(_ caja: CajaAsistente) -> [Bloque] {
+        var bloques: [Bloque] = []
+        if !caja.dicho.isEmpty {
+            bloques.append(Bloque(tipo: .dicho, texto: caja.dicho,
+                                  fuente: NotchNotificationPreviewLayout.titleFont, lineas: lineasDicho))
+        }
+        if caja.fase == .escuchando, caja.dicho.isEmpty {
+            bloques.append(Bloque(tipo: .pista, texto: pista,
+                                  fuente: NotchNotificationPreviewLayout.bodyFont, lineas: 1))
+        }
+        if let texto = caja.texto, !texto.isEmpty {
+            bloques.append(Bloque(tipo: .texto, texto: texto,
+                                  fuente: NotchNotificationPreviewLayout.bodyFont, lineas: lineasTexto))
+        }
+        return bloques
+    }
+
+    /// cabecera + suma de (espacio + textHeight(bloque.texto, font: bloque.fuente, lines: bloque.lineas, width: ancho)).
+    static func altoContenido(_ caja: CajaAsistente, ancho: CGFloat) -> CGFloat {
+        bloques(caja).reduce(cabecera) { alto, bloque in
+            alto + espacio + NotchNotificationPreviewLayout.textHeight(
+                bloque.texto, font: bloque.fuente, lines: bloque.lineas, width: ancho)
+        }
+    }
+}
+
+/// Las ondas de «escuchando»: los últimos niveles del micrófono, de 0 a 1.
+enum NivelVoz {
+    static let barras = 17
+
+    /// Raíz de la media de los cuadrados; 0 si no hay muestras; los NaN cuentan como 0.
+    static func rms(_ muestras: [Float]) -> Float {
+        guard !muestras.isEmpty else { return 0 }
+        // Double evita desbordar al elevar al cuadrado muestras Float finitas.
+        let cuadrados = muestras.reduce(0.0) { suma, muestra in
+            let valor = muestra.isNaN ? 0 : Double(muestra)
+            return suma + valor * valor
+        }
+        return Float(sqrt(cuadrados / Double(muestras.count)))
+    }
+
+    /// De rms a 0...1 por decibelios (la de muster): NaN o <= 0 → 0; si no, min(1, max(0, (20 * log10(rms) + 50) / 40)).
+    static func normalizar(rms: Float) -> Float {
+        guard !rms.isNaN, rms > 0 else { return 0 }
+        return min(1, max(0, (20 * log10(rms) + 50) / 40))
+    }
+
+    /// Añade al final y deja siempre `barras` valores (si llegan menos, rellena con 0 por delante).
+    static func empujar(_ niveles: [Float], _ nuevo: Float) -> [Float] {
+        let ultimos = niveles.suffix(barras - 1)
+        return Array(repeating: 0, count: barras - 1 - ultimos.count)
+            + ultimos.map { $0.isNaN ? 0 : $0 }
+            + [nuevo.isNaN ? 0 : nuevo]
+    }
+}
+
+@MainActor final class NivelVozEnVivo: ObservableObject {
+    static let shared = NivelVozEnVivo()
+    @Published private(set) var niveles: [Float]
+
+    /// `niveles` se ajusta a `barras` valores con la misma regla que `empujar` (recorta por delante o rellena con 0).
+    init(niveles: [Float] = []) {
+        let ultimos = niveles.suffix(NivelVoz.barras)
+        self.niveles = Array(repeating: 0, count: NivelVoz.barras - ultimos.count)
+            + ultimos.map { $0.isNaN ? 0 : $0 }
+    }
+
+    func reiniciar() {
+        niveles = NivelVoz.empujar([], 0)
+    }
+
+    func empujar(rms: Float) {
+        niveles = NivelVoz.empujar(niveles, NivelVoz.normalizar(rms: rms))
+    }
+}

@@ -722,6 +722,8 @@ if (( TEST )); then
         Sources/Openbar/Services/Assistant/AssistantMemory.swift
         Sources/Openbar/Services/Assistant/AssistantVoiceEngine.swift
         Sources/Openbar/Services/Assistant/AssistantShortcut.swift
+        Sources/Openbar/Services/Assistant/AssistantBox.swift
+        Sources/Openbar/UI/Notch/NotchAssistantBoxView.swift
         Tests/*.swift
         build/generated-tests/*.swift
     )
