@@ -35,6 +35,13 @@ struct NotchClaudeSessionsView: View {
 
     private var queue: NotchPermissionQueue { NotchPermissionQueue(service.listedSessions) }
 
+    /// The rows under the Map's card, which already shows its orchestrator (VanguardIA fork).
+    private var filas: [ClaudeSession] {
+        let tarjetaVisible = !preview && mapaAgentes
+        return MapaTarjeta.sesionesDebajo(service.listedSessions,
+                                          orquestador: tarjetaVisible ? mapa.tarjeta?.orquestador?.id : nil)
+    }
+
     /// The session whose Clawd is being dressed, over its own page.
     private var dressing: ClaudeSession? {
         guard buddies, let focused, service.dressingID == focused.id else { return nil }
@@ -133,7 +140,7 @@ struct NotchClaudeSessionsView: View {
     private var placedNotices: (top: [IslandNotice], grouped: [String: [IslandNotice]]) {
         let folded = Set(NotchSessionGroupStore.keys(collapsedRaw))
         let groups: Set<String>? = grouping == .project
-            ? Set(NotchSessionGroups.groups(service.listedSessions, by: grouping).map(\.key)).subtracting(folded) : nil
+            ? Set(NotchSessionGroups.groups(filas, by: grouping).map(\.key)).subtracting(folded) : nil
         return IslandNoticeBoard.placement(notices.items, groups: groups)
     }
 
@@ -172,11 +179,11 @@ struct NotchClaudeSessionsView: View {
                     }
                     if grouping == .none {
                         LazyVStack(spacing: 6) {
-                            ForEach(service.listedSessions) { session in row(session, now: context.date) }
+                            ForEach(filas) { session in row(session, now: context.date) }
                         }
                         .padding(.bottom, 4)
                         .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.85),
-                                   value: service.listedSessions.map(\.id))
+                                   value: filas.map(\.id))
                     } else {
                         grouped(now: context.date)
                     }
@@ -233,7 +240,7 @@ struct NotchClaudeSessionsView: View {
     /// The list in groups (#233): groups with someone waiting on top, each
     /// folding its rows away.
     private func grouped(now: Date) -> some View {
-        let groups = NotchSessionGroups.groups(service.listedSessions, by: grouping)
+        let groups = NotchSessionGroups.groups(filas, by: grouping)
         let collapsed = Set(NotchSessionGroupStore.keys(collapsedRaw))
         let spring: Animation? = reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.85)
         return LazyVStack(alignment: .leading, spacing: 10) {
@@ -262,7 +269,7 @@ struct NotchClaudeSessionsView: View {
         }
         .padding(.bottom, 4)
         .animation(spring, value: groups.map(\.key))
-        .animation(spring, value: service.listedSessions.map(\.id))
+        .animation(spring, value: filas.map(\.id))
     }
 
     /// Starts a session from here, where Claude Code is there to start one.

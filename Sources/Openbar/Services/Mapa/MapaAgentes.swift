@@ -158,7 +158,6 @@ struct MapaTarjeta: Equatable, Sendable {
         var id: String
         var nombre: String
         var estado: String
-        var haciendo: String?
         var enBypass: Bool
         var trabaja: Bool
         var espera: Bool
@@ -168,16 +167,19 @@ struct MapaTarjeta: Equatable, Sendable {
         var id: String
         var nombre: String
         var agente: String
-        var de: String?
     }
 
     var orquestador: Orquestador?
+    /// Vacía cuando no caben una por línea: entonces sale `lineaDelegadas`.
     var delegadas: [Delegada]
-    var delegadasMas: Int
+    var delegadasEnMarcha: Int
+    var delegadasSinAvance: Int
     var oksCommit: Int
     var oksPermiso: Int
 
-    static let maxDelegadas = 3
+    static let maxDelegadas = 2
+    /// Cabecera incluida: la tarjeta no empuja la lista de sesiones más abajo.
+    static let maxLineas = 4
     static let titulo = "Mapa de agentes"
     static let avisoBypass = "En bypass: no le llegan tus mensajes"
 
@@ -186,26 +188,30 @@ struct MapaTarjeta: Equatable, Sendable {
         let elegido = Self.orquestador(estado)
         let orquestador = elegido.map { nodo in
             Orquestador(id: nodo.id, nombre: nodo.etiqueta, estado: textoEstado(nodo.estado),
-                        haciendo: haciendo(nodo), enBypass: nodo.enBypass, trabaja: nodo.enMarcha,
-                        espera: nodo.estado == "te_necesita")
+                        enBypass: nodo.enBypass, trabaja: nodo.enMarcha, espera: nodo.estado == "te_necesita")
         }
         let enMarcha = estado.nodos.filter {
             $0.padre != nil && ($0.tipo == "claude" || $0.tipo == "codex") && $0.enMarcha && $0.id != elegido?.id
         }
-        let delegadas = enMarcha.prefix(maxDelegadas).map { nodo in
-            let de: String?
-            if let padre = nodo.padre, padre != elegido?.id {
-                de = estado.nodos.first { $0.id == padre }?.etiqueta
-            } else {
-                de = nil
-            }
-            return Delegada(id: nodo.id, nombre: nodo.etiqueta, agente: nodo.tipo == "codex" ? "Codex" : "Claude", de: de)
-        }
         let oksCommit = estado.nodos.filter { !$0.hibernada && $0.okCommit }.count
         let oksPermiso = estado.nodos.filter { !$0.hibernada && $0.okPermiso }.count
-        guard orquestador != nil || !delegadas.isEmpty || oksCommit > 0 || oksPermiso > 0 else { return nil }
-        return MapaTarjeta(orquestador: orquestador, delegadas: delegadas,
-                           delegadasMas: enMarcha.count - delegadas.count, oksCommit: oksCommit, oksPermiso: oksPermiso)
+        guard orquestador != nil || !enMarcha.isEmpty || oksCommit > 0 || oksPermiso > 0 else { return nil }
+        // Cabecera, orquestador y OK tienen su línea; las delegadas van una por línea solo si caben todas.
+        let fijas = 1 + (orquestador == nil ? 0 : 1) + (oksCommit + oksPermiso > 0 ? 1 : 0)
+        let caben = enMarcha.count <= min(maxDelegadas, maxLineas - fijas)
+        let delegadas = caben ? enMarcha.map {
+            Delegada(id: $0.id, nombre: $0.etiqueta, agente: $0.tipo == "codex" ? "Codex" : "Claude")
+        } : []
+        return MapaTarjeta(orquestador: orquestador, delegadas: delegadas, delegadasEnMarcha: enMarcha.count,
+                           delegadasSinAvance: enMarcha.filter { $0.estado == "sin_avance" }.count,
+                           oksCommit: oksCommit, oksPermiso: oksPermiso)
+    }
+
+    /// La tarjeta ya enseña al orquestador: la lista de abajo no lo repite, salvo que te espere, porque su
+    /// pregunta o su permiso se contestan en la fila.
+    static func sesionesDebajo(_ sesiones: [ClaudeSession], orquestador id: String?) -> [ClaudeSession] {
+        guard let id else { return sesiones }
+        return sesiones.filter { $0.id != id || $0.phase.isWaiting }
     }
 
     static func orquestador(_ estado: MapaEstado) -> MapaNodo? {
@@ -234,24 +240,6 @@ struct MapaTarjeta: Equatable, Sendable {
         }
     }
 
-    static func haciendo(_ nodo: MapaNodo) -> String? {
-        if let resumen = nodo.resumen {
-            for linea in resumen.components(separatedBy: .newlines) {
-                let recortada = linea.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !recortada.isEmpty { return recortada }
-            }
-        }
-        switch nodo.herramienta {
-        case "leer": return "Leyendo"
-        case "editar": return "Editando"
-        case "ejecutar": return "Ejecutando un comando"
-        case "buscar": return "Buscando"
-        case "tests": return "Pasando tests"
-        case "subagente": return "Con sus agentes"
-        default: return nil
-        }
-    }
-
     var lineaOks: String? {
         if oksCommit > 0 && oksPermiso > 0 {
             return "\(oksCommit + oksPermiso) OK te esperan: \(oksCommit) de commit, \(oksPermiso) de permiso"
@@ -265,8 +253,16 @@ struct MapaTarjeta: Equatable, Sendable {
         return nil
     }
 
-    var lineaMas: String? {
-        delegadasMas > 0 ? "y \(delegadasMas) más" : nil
+    var lineaDelegadas: String? {
+        guard delegadas.isEmpty, delegadasEnMarcha > 0 else { return nil }
+        let n = delegadasEnMarcha, quietas = delegadasSinAvance
+        if quietas == 0 { return n == 1 ? "1 delegada trabajando" : "\(n) delegadas trabajando" }
+        if quietas == n { return n == 1 ? "1 delegada sin avance" : "\(n) delegadas sin avance" }
+        return "\(n) delegadas, \(quietas) sin avance"
+    }
+
+    var lineas: Int {
+        1 + (orquestador == nil ? 0 : 1) + max(delegadas.count, lineaDelegadas == nil ? 0 : 1) + (lineaOks == nil ? 0 : 1)
     }
 }
 
