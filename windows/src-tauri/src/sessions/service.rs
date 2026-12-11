@@ -2084,6 +2084,7 @@ impl Service {
         crate::phone::answers::LOG.decorate(&mut sessions);
         // Muted and hidden by the person, one by one or by folder (#310).
         super::quiet::decorate(&mut sessions, &inner.quiet_marks, &super::quiet::rules());
+        self.update_keep_awake(&sessions, t);
         inner.risks.assess(&mut sessions, t);
         let live = sessions
             .iter()
@@ -2154,6 +2155,19 @@ impl Service {
         crate::usage_stats::note_sessions(&sessions);
         inner.sessions = sessions;
         busy
+    }
+
+    fn update_keep_awake(&self, sessions: &[Session], time: Time) {
+        let enabled = self
+            .app
+            .try_state::<crate::prefs::Prefs>()
+            .is_some_and(|prefs| prefs.keep_awake_while_agents_work());
+        crate::keep_awake::update_agents(&self.app, enabled, sessions, time);
+    }
+
+    pub(crate) fn refresh_keep_awake(&self) {
+        let inner = self.inner.lock().unwrap();
+        self.update_keep_awake(&inner.sessions, now());
     }
 
     /// Where each listed session runs, for a diagnostics file (#230).

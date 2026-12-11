@@ -891,6 +891,9 @@
     "usedByNone": "Nada de lo que está activo usa este permiso ahora."
   },
   "keepAwakeAutomation": {
+    "agentWorkCaption": "Mantiene el ordenador activo mientras haya una sesión trabajando o esperando tu respuesta. Puede entrar en reposo un minuto después de que terminen todas. La pantalla puede apagarse. También funciona con batería.",
+    "agentWorkCaptionMac": "Mantiene el Mac activo mientras haya una sesión trabajando o esperando tu respuesta. Puede entrar en reposo un minuto después de que terminen todas. La pantalla puede apagarse. Cerrar la tapa pone el MacBook en reposo, salvo en el modo de pantalla cerrada compatible. También funciona con batería.",
+    "agentWorkToggle": "Mientras trabaja un agente",
     "automationActive": "Activo porque se cumple una condición automática",
     "automationCaption": "Se inicia cuando se cumple cualquier condición seleccionada.",
     "automationCaptionAll": "Se activa solo cuando todas las condiciones seleccionadas están activas.",

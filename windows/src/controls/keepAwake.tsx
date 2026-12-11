@@ -5,7 +5,7 @@
 // closed island's strip (NotchKeepAwakeSupport.swift, NotchCapsuleViews.swift
 // 674-732; spec 04 §7): a yellow cup and the time left, or ∞.
 
-import { useLocale } from "../i18n";
+import { t, useLocale } from "../i18n";
 
 import { Coffee, Infinity as Endless } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -17,7 +17,9 @@ import { bridge } from "../shared/bridge";
 import type { KeepAwakeState } from "../audio/types";
 import { S } from "./strings";
 
-export const useKeepAwake = create<{ state: KeepAwakeState }>(() => ({ state: { active: false, endsAt: null } }));
+export const useKeepAwake = create<{ state: KeepAwakeState }>(() => ({
+  state: { active: false, automatic: false, endsAt: null },
+}));
 
 /** Whole minutes left, rounded up, at least 1 (NotchKeepAwakeSupport.minutesLeft). */
 export function minutesLeft(endsAt: number, now: number): number {
@@ -94,7 +96,11 @@ export function KeepAwakeStrip({ geometry, size }: ActivityViewProps) {
   const state = useKeepAwake((s) => s.state);
   const text = useTimeLeft(state.endsAt);
   const capsule = geometry.floatingGap !== null;
-  const status = text ? `${S.keepAwakeEndsIn} ${text}` : S.keepAwakeUntilOff;
+  const status = state.automatic
+    ? t("keepAwakeAutomation.agentWorkToggle")
+    : text
+      ? `${S.keepAwakeEndsIn} ${text}`
+      : S.keepAwakeUntilOff;
   const inset = capsule ? 12 : edgeInset(size, 14, 4, 5, geometry.input);
   const wing = capsule ? undefined : (size.width - geometry.cameraWidth) / 2;
   const reading = text ? (

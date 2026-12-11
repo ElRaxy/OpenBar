@@ -11,6 +11,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager};
 
+mod agents;
+
 /// The Mac's choices (`Defaults.allowedDurations`); 0 keeps it on until turned off.
 pub const DURATIONS: [u32; 7] = [0, 15, 30, 60, 120, 240, 480];
 
@@ -18,6 +20,7 @@ pub const DURATIONS: [u32; 7] = [0, 15, 30, 60, 120, 240, 480];
 #[serde(rename_all = "camelCase")]
 pub struct State {
     pub active: bool,
+    pub automatic: bool,
     /// Milliseconds since 1970; None while it runs until turned off.
     pub ends_at: Option<u64>,
 }
@@ -26,6 +29,10 @@ pub struct State {
 struct Inner {
     state: State,
     request: Option<Request>,
+    agents: agents::Hold,
+    retry_agents_at: u64,
+    #[cfg(windows)]
+    suspended: bool,
     /// Bumped by every start and stop, so an old timer ends nothing.
     generation: u64,
 }
@@ -35,6 +42,41 @@ impl Inner {
         self.request = None;
         self.generation += 1;
         self.state = State::default();
+    }
+
+    fn sync_agents(&mut self, now: u64) -> bool {
+        if self.agents.wanted(now) {
+            #[cfg(windows)]
+            if self.suspended {
+                return false;
+            }
+            if !self.state.active && now >= self.retry_agents_at {
+                match Request::create(false) {
+                    Ok(request) => {
+                        self.request = Some(request);
+                        self.state = State {
+                            active: true,
+                            automatic: true,
+                            ends_at: None,
+                        };
+                        return true;
+                    }
+                    Err(error) => {
+                        self.retry_agents_at = now + 30_000;
+                        eprintln!(
+                            "keep awake: could not keep the system awake for agents: {error}"
+                        );
+                    }
+                }
+            }
+        } else {
+            self.retry_agents_at = 0;
+            if self.state.automatic {
+                self.finish();
+                return true;
+            }
+        }
+        false
     }
 }
 
@@ -64,7 +106,7 @@ struct Request(#[cfg_attr(not(windows), allow(dead_code))] isize);
 
 impl Request {
     #[cfg(windows)]
-    fn create() -> Result<Self, String> {
+    fn create(keep_display_on: bool) -> Result<Self, String> {
         use windows::Win32::System::Power::{
             PowerCreateRequest, PowerRequestDisplayRequired, PowerRequestSystemRequired,
             PowerSetRequest,
@@ -88,18 +130,20 @@ impl Request {
             let handle = PowerCreateRequest(&context).map_err(|e| e.message())?;
             let request = Request(handle.0 as isize);
             PowerSetRequest(handle, PowerRequestSystemRequired).map_err(|e| e.message())?;
-            PowerSetRequest(handle, PowerRequestDisplayRequired).map_err(|e| e.message())?;
+            if keep_display_on {
+                PowerSetRequest(handle, PowerRequestDisplayRequired).map_err(|e| e.message())?;
+            }
             Ok(request)
         }
     }
 
     #[cfg(target_os = "linux")]
-    fn create() -> Result<Self, String> {
-        imp::acquire().map(Request)
+    fn create(keep_display_on: bool) -> Result<Self, String> {
+        imp::acquire(keep_display_on).map(Request)
     }
 
     #[cfg(not(any(windows, target_os = "linux")))]
-    fn create() -> Result<Self, String> {
+    fn create(_: bool) -> Result<Self, String> {
         Ok(Request(0))
     }
 }
@@ -135,9 +179,32 @@ fn emit(app: &AppHandle, state: &State) {
     let _ = app.emit_to(crate::island::LABEL, "keepawake://state", state);
 }
 
+pub(crate) fn update_agents(
+    app: &AppHandle,
+    enabled: bool,
+    sessions: &[crate::sessions::models::Session],
+    time: crate::sessions::models::Time,
+) {
+    let shared = app.state::<Shared>();
+    let mut inner = shared.0.lock().unwrap();
+    let now = (time * 1_000.0) as u64;
+    let activity = if enabled {
+        agents::latest_activity(sessions, now)
+    } else {
+        None
+    };
+    inner.agents.observe(now, enabled, activity);
+    if inner.sync_agents(now) {
+        emit(app, &inner.state);
+    }
+}
+
 #[cfg(windows)]
 pub(crate) fn suspend(app: &AppHandle) {
-    app.state::<Shared>().0.lock().unwrap().request = None;
+    let shared = app.state::<Shared>();
+    let mut inner = shared.0.lock().unwrap();
+    inner.suspended = true;
+    inner.request = None;
 }
 
 /// Windows clears power requests on user-initiated sleep. Restore the request,
@@ -145,46 +212,49 @@ pub(crate) fn suspend(app: &AppHandle) {
 #[cfg(windows)]
 pub(crate) fn resume(app: &AppHandle) {
     let shared = app.state::<Shared>();
-    let state = {
-        let mut inner = shared.0.lock().unwrap();
-        if !inner.state.active {
-            return;
-        }
-        if inner.state.ends_at.is_none_or(|end| end > now_ms()) {
-            match Request::create() {
-                Ok(request) => {
-                    inner.request = Some(request);
-                    return;
-                }
-                Err(error) => eprintln!("keep awake: could not renew the power request: {error}"),
-            }
-        }
-        inner.finish();
-        inner.state.clone()
+    let mut inner = shared.0.lock().unwrap();
+    inner.suspended = false;
+    if !inner.state.active || inner.request.is_some() {
+        return;
+    }
+    let now = now_ms();
+    let should_resume = if inner.state.automatic {
+        inner.agents.wanted(now)
+    } else {
+        inner.state.ends_at.is_none_or(|end| end > now)
     };
-    emit(app, &state);
+    if should_resume {
+        match Request::create(!inner.state.automatic) {
+            Ok(request) => {
+                inner.request = Some(request);
+                return;
+            }
+            Err(error) => eprintln!("keep awake: could not renew the power request: {error}"),
+        }
+    }
+    inner.finish();
+    inner.sync_agents(now);
+    emit(app, &inner.state);
 }
 
 /// Starts a session of `minutes` (0 = until turned off), replacing any running one.
 fn start(app: &AppHandle, shared: &Shared, minutes: u32) -> Result<State, String> {
     let minutes = sanitized(minutes);
     // The new request is held before the old one goes, so a failure changes nothing.
-    let request = Request::create()?;
-    let state = {
-        let mut inner = shared.0.lock().unwrap();
-        inner.request = Some(request);
-        inner.generation += 1;
-        inner.state = State {
-            active: true,
-            ends_at: ends_at(now_ms(), minutes),
-        };
-        if let Some(end) = inner.state.ends_at {
-            watch_end(app.clone(), shared.clone(), inner.generation, end);
-        }
-        inner.state.clone()
+    let mut inner = shared.0.lock().unwrap();
+    let request = Request::create(true)?;
+    inner.request = Some(request);
+    inner.generation += 1;
+    inner.state = State {
+        active: true,
+        automatic: false,
+        ends_at: ends_at(now_ms(), minutes),
     };
-    emit(app, &state);
-    Ok(state)
+    if let Some(end) = inner.state.ends_at {
+        watch_end(app.clone(), shared.clone(), inner.generation, end);
+    }
+    emit(app, &inner.state);
+    Ok(inner.state.clone())
 }
 
 fn stop(app: &AppHandle, shared: &Shared) -> State {
@@ -194,16 +264,18 @@ fn stop(app: &AppHandle, shared: &Shared) -> State {
 /// Ends the session, or with `generation` only the session it names, under
 /// one lock so a session started meanwhile isn't ended by an old timer.
 fn stop_if(app: &AppHandle, shared: &Shared, generation: Option<u64>) -> Option<State> {
-    let state = {
-        let mut inner = shared.0.lock().unwrap();
-        if generation.is_some_and(|g| g != inner.generation) {
-            return None;
-        }
-        inner.finish();
-        inner.state.clone()
-    };
-    emit(app, &state);
-    Some(state)
+    let mut inner = shared.0.lock().unwrap();
+    if generation.is_some_and(|g| g != inner.generation) {
+        return None;
+    }
+    let now = now_ms();
+    if generation.is_none() {
+        inner.agents.suppress(now);
+    }
+    inner.finish();
+    inner.sync_agents(now);
+    emit(app, &inner.state);
+    Some(inner.state.clone())
 }
 
 /// Ends the session at `end` by the wall clock, so time asleep with the lid
@@ -279,10 +351,12 @@ mod tests {
     fn the_state_names_its_end_for_the_island() {
         let json = serde_json::to_value(State {
             active: true,
+            automatic: true,
             ends_at: None,
         })
         .unwrap();
         assert_eq!(json["active"], true);
+        assert_eq!(json["automatic"], true);
         assert!(json["endsAt"].is_null());
     }
 }

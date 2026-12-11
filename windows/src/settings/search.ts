@@ -100,6 +100,12 @@ function settingsByPage(): Record<SettingsPageId, Setting[]> {
       [t("windows.settings.sessions.voice"), t("windows.settings.sessions.voiceCaption"), moduleTitle("sessions")],
       [sessions.previews, sessions.previewsCaption, moduleTitle("sessions")],
       [sessions.limits, sessions.limitsCaption, moduleTitle("sessions")],
+      // Keep the computer awake while an agent works (#443): found by "sleep" too.
+      [
+        t("keepAwakeAutomation.agentWorkToggle"),
+        `sleep ${t("keepAwakeAutomation.agentWorkCaption")}`,
+        moduleTitle("sessions"),
+      ],
       // Notifications away from the computer (#214): found by the channels' and the bot maker's
       // names too, and by its threads (BotFather's Threaded Mode).
       [

@@ -67,3 +67,15 @@ describe("settings search: session sounds", () => {
     }
   });
 });
+
+describe("settings search: keep awake while an agent works", () => {
+  it("finds the Sessions switch by awake, sleep and agent (#443)", () => {
+    const title = t("keepAwakeAutomation.agentWorkToggle");
+    for (const query of ["awake", "sleep", "agent works"]) {
+      const hit = searchSettings(query, pages).find((r) => r.title === title);
+      expect(hit, query).toBeDefined();
+      expect(hit?.page, query).toBe("content");
+      expect(hit?.expander, query).toBe(t("module.sessions"));
+    }
+  });
+});

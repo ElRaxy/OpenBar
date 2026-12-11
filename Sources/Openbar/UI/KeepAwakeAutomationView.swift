@@ -9,6 +9,7 @@ struct KeepAwakeAutomationEditor: View {
     @AppStorage(DefaultsKey.keepAwakeExternalDisplay) private var externalDisplay = false
     @AppStorage(DefaultsKey.keepAwakeConnectedToPower) private var connectedToPower = false
     @AppStorage(DefaultsKey.keepAwakeRunningApps) private var runningApps = false
+    @AppStorage(DefaultsKey.keepAwakeWhileAgentsWork) private var agentWork = false
     @AppStorage(DefaultsKey.keepAwakeAutomationRequireAll) private var requireAll = false
 
     var compact = false
@@ -41,6 +42,16 @@ struct KeepAwakeAutomationEditor: View {
                     awake.automationPreferencesDidChange()
                 }
             }
+            VStack(alignment: .leading, spacing: 4) {
+                Toggle(strings.agentWorkToggle, isOn: $agentWork)
+                    .toggleStyle(.switch)
+                    .controlSize(compact ? .small : .regular)
+                    .onChange(of: agentWork) { _, _ in awake.automationPreferencesDidChange() }
+                Text(strings.agentWorkCaptionMac)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             // One condition cannot be combined with anything, so the mode
             // would be a control with no effect (issue #1587).
             if selectedConditionCount > 1 {
@@ -70,7 +81,7 @@ struct KeepAwakeAutomationEditor: View {
     }
 
     private var selectedConditionCount: Int {
-        [externalDisplay, connectedToPower, runningApps].filter { $0 }.count
+        [externalDisplay, connectedToPower, runningApps, agentWork].filter { $0 }.count
     }
 
     private var strings: KeepAwakeAutomationStrings {

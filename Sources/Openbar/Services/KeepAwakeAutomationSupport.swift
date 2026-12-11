@@ -7,12 +7,35 @@ enum KeepAwakeAutomationCondition: String, CaseIterable, Hashable {
     case externalDisplay
     case power
     case runningApps
+    case agentWork
 }
 
 enum KeepAwakeAutomationAction: Equatable {
     case none
     case activate
     case deactivate
+}
+
+struct KeepAwakeAgentHold {
+    static let inactivityLimit: TimeInterval = 4 * 60 * 60
+    static let gracePeriod: TimeInterval = 60
+
+    private(set) var deadline: Date?
+    private var hadWork = false
+
+    mutating func observe(latestActivity: Date?, now: Date) {
+        if let latestActivity, latestActivity.addingTimeInterval(Self.inactivityLimit) > now {
+            deadline = latestActivity.addingTimeInterval(Self.inactivityLimit)
+            hadWork = true
+        } else if hadWork, let deadline {
+            self.deadline = min(deadline, now.addingTimeInterval(Self.gracePeriod))
+            hadWork = false
+        }
+    }
+
+    func holds(at now: Date) -> Bool {
+        deadline.map { now < $0 } ?? false
+    }
 }
 
 enum KeepAwakeAutomationSupport {
@@ -58,7 +81,9 @@ enum KeepAwakeAutomationSupport {
                                    powerEnabled: Bool,
                                    connectedToPower: Bool,
                                    runningAppsEnabled: Bool,
-                                   selectedAppsRunning: Bool) -> Set<KeepAwakeAutomationCondition> {
+                                   selectedAppsRunning: Bool,
+                                   agentWorkEnabled: Bool = false,
+                                   agentWorkHolds: Bool = false) -> Set<KeepAwakeAutomationCondition> {
         var matches = Set<KeepAwakeAutomationCondition>()
         if externalDisplayEnabled, externalDisplayConnected {
             matches.insert(.externalDisplay)
@@ -69,6 +94,9 @@ enum KeepAwakeAutomationSupport {
         if runningAppsEnabled, selectedAppsRunning {
             matches.insert(.runningApps)
         }
+        if agentWorkEnabled, agentWorkHolds {
+            matches.insert(.agentWork)
+        }
         return matches
     }
 
@@ -77,18 +105,20 @@ enum KeepAwakeAutomationSupport {
     /// sets are equal exactly when every enabled condition holds.
     ///
     /// A condition that cannot be evaluated does not count as enabled. The
-    /// app list is the only one of the three that can be switched on and left
+    /// app list is the only one that can be switched on and left
     /// unconfigured, and `matchingConditions` never reports it while the list
     /// is empty, so counting it here would leave All permanently unsatisfiable
     /// with no sign of why.
     static func enabledConditions(externalDisplayEnabled: Bool,
                                   powerEnabled: Bool,
                                   runningAppsEnabled: Bool,
-                                  hasSelectedApps: Bool = true) -> Set<KeepAwakeAutomationCondition> {
+                                  hasSelectedApps: Bool = true,
+                                  agentWorkEnabled: Bool = false) -> Set<KeepAwakeAutomationCondition> {
         var enabled = Set<KeepAwakeAutomationCondition>()
         if externalDisplayEnabled { enabled.insert(.externalDisplay) }
         if powerEnabled { enabled.insert(.power) }
         if runningAppsEnabled, hasSelectedApps { enabled.insert(.runningApps) }
+        if agentWorkEnabled { enabled.insert(.agentWork) }
         return enabled
     }
 

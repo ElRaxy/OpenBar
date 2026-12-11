@@ -68,7 +68,8 @@ export interface AudioState {
 
 export interface KeepAwakeState {
   active: boolean;
-  /** Epoch milliseconds; null runs until turned off. */
+  automatic: boolean;
+  /** Epoch milliseconds; null has no manual timer. */
   endsAt: number | null;
 }
 

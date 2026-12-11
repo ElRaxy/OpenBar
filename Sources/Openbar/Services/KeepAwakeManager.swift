@@ -83,6 +83,9 @@ final class KeepAwakeManager: ObservableObject {
     private var screenLockObservers: [NSObjectProtocol] = []
     private var powerSourceRunLoopSource: CFRunLoopSource?
     private var runningAppsObservation: NSKeyValueObservation?
+    private var agentSessionsObservation: AnyCancellable?
+    private var agentHold = KeepAwakeAgentHold()
+    private var agentDeadlineTimer: Timer?
     private var automationEvaluationWorkItem: DispatchWorkItem?
     private var lastExternalDisplayConnected: Bool?
     private var screenLocked = false
@@ -269,13 +272,12 @@ final class KeepAwakeManager: ObservableObject {
         endTimer?.invalidate()
         endTimer = nil
         syncScreenLockMonitoring()
-        sessionPausedForScreenLock = screenLocked
-            && UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked)
-        if !sessionPausedForScreenLock { applyAssertions() }
         sessionTrigger = trigger
         if trigger == .manual {
             activeAutomationConditions.removeAll()
         }
+        sessionPausedForScreenLock = screenLocked && pausesWhenLocked
+        if !sessionPausedForScreenLock { applyAssertions() }
         isActive = true
         if let end {
             endDate = end
@@ -285,7 +287,9 @@ final class KeepAwakeManager: ObservableObject {
         }
         if !sessionPausedForScreenLock { startBatteryWatch() }
         syncMouseJiggleTimer()
-        if clamshellPreferred, !sessionPausedForScreenLock {
+        if agentOnlySession, clamshellNeedsRestore, !clamshellRestorePending {
+            disableClamshell(synchronous: false)
+        } else if clamshellPreferred, !sessionPausedForScreenLock {
             applyClamshellPreference()
         }
     }
@@ -355,6 +359,59 @@ final class KeepAwakeManager: ObservableObject {
         setScreenMonitoringEnabled(observeScreens)
         setPowerMonitoringEnabled(observePower)
         setRunningAppsMonitoringEnabled(observeRunningApps)
+        setAgentSessionsMonitoringEnabled(available && agentWorkEnabled)
+        evaluateAutomation()
+    }
+
+    private var agentWorkEnabled: Bool {
+        UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakeWhileAgentsWork)
+    }
+
+    private var agentOnlySession: Bool {
+        sessionTrigger == .automation && activeAutomationConditions == [.agentWork]
+    }
+
+    /// "Pause while the Mac is locked" pauses every session but one an agent
+    /// holds by itself: people lock the Mac when they step away from a long
+    /// task, which is when the agent needs it awake (#443).
+    private var pausesWhenLocked: Bool {
+        UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked) && !agentOnlySession
+    }
+
+    private func setAgentSessionsMonitoringEnabled(_ enabled: Bool) {
+        if enabled {
+            guard agentSessionsObservation == nil else { return }
+            agentSessionsObservation = ClaudeSessionService.shared.$sessions.sink { [weak self] sessions in
+                self?.updateAgentHold(sessions)
+            }
+        } else {
+            agentSessionsObservation = nil
+            agentDeadlineTimer?.invalidate()
+            agentDeadlineTimer = nil
+            agentHold = KeepAwakeAgentHold()
+        }
+    }
+
+    private func updateAgentHold(_ sessions: [ClaudeSession]) {
+        let now = Date()
+        let previous = agentHold.deadline
+        let latestActivity = sessions.lazy.filter {
+            $0.id != ClaudeSessionSample.id && $0.quiet == nil && ($0.phase.isActive || $0.phase.isWaiting)
+        }.map {
+            min(now, max($0.lastActive ?? $0.phaseSince, $0.phaseSince))
+        }.max()
+        agentHold.observe(latestActivity: latestActivity, now: now)
+        guard agentHold.deadline != previous else { return }
+        agentDeadlineTimer?.invalidate()
+        agentDeadlineTimer = nil
+        if let deadline = agentHold.deadline, deadline > now {
+            let timer = Timer(fire: deadline, interval: 0, repeats: false) { [weak self] _ in
+                self?.agentDeadlineTimer = nil
+                self?.evaluateAutomation()
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            agentDeadlineTimer = timer
+        }
         evaluateAutomation()
     }
 
@@ -400,8 +457,7 @@ final class KeepAwakeManager: ObservableObject {
             sessionPausedForScreenLock = false
             return
         }
-        let shouldPause = screenLocked
-            && UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked)
+        let shouldPause = screenLocked && pausesWhenLocked
         guard shouldPause != sessionPausedForScreenLock else { return }
 
         if shouldPause {
@@ -500,6 +556,7 @@ final class KeepAwakeManager: ObservableObject {
         setScreenMonitoringEnabled(false)
         setPowerMonitoringEnabled(false)
         setRunningAppsMonitoringEnabled(false)
+        setAgentSessionsMonitoringEnabled(false)
         let center = DistributedNotificationCenter.default()
         for observer in screenLockObservers { center.removeObserver(observer) }
         screenLockObservers.removeAll()
@@ -526,15 +583,29 @@ final class KeepAwakeManager: ObservableObject {
             return
         }
 
+        // Locked with the pause on, automation waits for the unlock, except
+        // for agent work alone, which keeps (or starts) its hold (#443).
+        let agentWorkAlone = matches == [.agentWork] && sessionTrigger != .manual
         if screenLocked,
-           UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked) {
-            if sessionTrigger == .automation { activeAutomationConditions = matches }
+           UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked),
+           !agentWorkAlone {
+            // An agent's hold that is no longer wanted ends now rather than
+            // waiting, paused, for the unlock.
+            if agentOnlySession, !satisfied {
+                deactivate(reason: .manual)
+                return
+            }
+            if sessionTrigger == .automation {
+                activeAutomationConditions = matches
+                // Another condition joining an agent's hold pauses it now.
+                syncSessionWithScreenLock()
+            }
             return
         }
 
-        if sessionTrigger == .automation {
-            activeAutomationConditions = matches
-        }
+        let wasAgentOnly = agentOnlySession
+        if sessionTrigger == .automation { activeAutomationConditions = matches }
+        if wasAgentOnly != agentOnlySession { syncSessionWithScreenLock() }
         let action = KeepAwakeAutomationSupport.action(
             featureAvailable: AppFeature.keepAwake.isAvailable,
             matchingConditions: matches,
@@ -545,7 +616,15 @@ final class KeepAwakeManager: ObservableObject {
         )
         switch action {
         case .none:
-            break
+            if wasAgentOnly != agentOnlySession, !sessionPausedForScreenLock {
+                applyAssertions()
+                syncMouseJiggleTimer()
+                if agentOnlySession, clamshellNeedsRestore, !clamshellRestorePending {
+                    disableClamshell(synchronous: false)
+                } else if !agentOnlySession, clamshellPreferred {
+                    applyClamshellPreference()
+                }
+            }
         case .activate:
             guard automaticSessionAllowedByBatteryProtection() else { return }
             activeAutomationConditions = matches
@@ -564,7 +643,8 @@ final class KeepAwakeManager: ObservableObject {
             externalDisplayEnabled: UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakeExternalDisplay),
             powerEnabled: UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakeConnectedToPower),
             runningAppsEnabled: UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakeRunningApps),
-            hasSelectedApps: !runningAppBundleIDs.isEmpty
+            hasSelectedApps: !runningAppBundleIDs.isEmpty,
+            agentWorkEnabled: agentWorkEnabled
         )
     }
 
@@ -613,7 +693,9 @@ final class KeepAwakeManager: ObservableObject {
             powerEnabled: powerEnabled,
             connectedToPower: connectedToPower,
             runningAppsEnabled: runningAppsEnabled,
-            selectedAppsRunning: selectedAppsRunning
+            selectedAppsRunning: selectedAppsRunning,
+            agentWorkEnabled: agentWorkEnabled,
+            agentWorkHolds: agentHold.holds(at: Date())
         )
     }
 
@@ -682,7 +764,7 @@ final class KeepAwakeManager: ObservableObject {
                 hasSystemAssertion = true
             }
         }
-        let allowDisplaySleep = UserDefaults.standard.bool(
+        let allowDisplaySleep = agentOnlySession || UserDefaults.standard.bool(
             forKey: DefaultsKey.keepAwakeAllowDisplaySleep
         )
         if allowDisplaySleep, hasDisplayAssertion {
@@ -720,7 +802,7 @@ final class KeepAwakeManager: ObservableObject {
     }
 
     private func applyClamshellPreference() {
-        guard !isTerminating, !clamshellRestorePending else { return }
+        guard !isTerminating, !clamshellRestorePending, !agentOnlySession else { return }
         // A fresh user-driven attempt (toggle on, or a new session) gets one
         // automatic setup retry again.
         clamshellSetupRetried = false
@@ -785,7 +867,7 @@ final class KeepAwakeManager: ObservableObject {
     }
 
     private func enableClamshell() {
-        guard !isTerminating, isActive, clamshellPreferred, !sessionPausedForScreenLock,
+        guard !isTerminating, isActive, clamshellPreferred, !sessionPausedForScreenLock, !agentOnlySession,
               !clamshellActive, !clamshellEnablePending, !clamshellRestorePending else { return }
         clamshellOperationGeneration &+= 1
         let generation = clamshellOperationGeneration
@@ -873,7 +955,7 @@ final class KeepAwakeManager: ObservableObject {
         // system-wide override may still be set.
         guard ok else { return }
         UserDefaults.standard.set(false, forKey: DefaultsKey.sleepDisabledFlag)
-        if !isTerminating, isActive, clamshellPreferred, !sessionPausedForScreenLock {
+        if !isTerminating, isActive, clamshellPreferred, !sessionPausedForScreenLock, !agentOnlySession {
             enableClamshell()
         } else {
             sleepIfLidAlreadyClosed(synchronous: synchronous)
@@ -1147,6 +1229,7 @@ final class KeepAwakeManager: ObservableObject {
 
     private func syncMouseJiggleTimer() {
         guard isActive,
+              !agentOnlySession,
               !sessionPausedForScreenLock,
               UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakeMouseJiggleEnabled)
         else {
@@ -1178,6 +1261,7 @@ final class KeepAwakeManager: ObservableObject {
 
     private func jiggleMousePointer() {
         guard isActive,
+              !agentOnlySession,
               UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakeMouseJiggleEnabled),
               let original = Self.currentMouseLocation(),
               let target = Self.mouseJiggleTarget(from: original)

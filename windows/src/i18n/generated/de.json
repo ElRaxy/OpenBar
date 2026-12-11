@@ -891,6 +891,9 @@
     "usedByNone": "Nichts Eingeschaltetes nutzt diese Berechtigung gerade."
   },
   "keepAwakeAutomation": {
+    "agentWorkCaption": "Hält den Computer wach, solange eine Sitzung arbeitet oder auf dich wartet. Eine Minute nach Ende aller Sitzungen ist der Ruhezustand wieder möglich. Der Bildschirm darf sich ausschalten. Gilt auch im Akkubetrieb.",
+    "agentWorkCaptionMac": "Hält den Mac wach, solange eine Sitzung arbeitet oder auf dich wartet. Eine Minute nach Ende aller Sitzungen ist der Ruhezustand wieder möglich. Der Bildschirm darf sich ausschalten. Durch Zuklappen geht das MacBook weiterhin in den Ruhezustand, außer im unterstützten Betrieb mit geschlossenem Display. Gilt auch im Akkubetrieb.",
+    "agentWorkToggle": "Während ein Agent arbeitet",
     "automationActive": "Aktiv, weil eine automatische Bedingung erfüllt ist",
     "automationCaption": "Startet, wenn eine ausgewählte Bedingung erfüllt ist.",
     "automationCaptionAll": "Startet nur, wenn alle ausgewählten Bedingungen erfüllt sind.",

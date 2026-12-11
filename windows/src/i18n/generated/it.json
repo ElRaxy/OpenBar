@@ -891,6 +891,9 @@
     "usedByNone": "Niente di attivo usa questo permesso al momento."
   },
   "keepAwakeAutomation": {
+    "agentWorkCaption": "Mantiene il computer attivo mentre una sessione lavora o aspetta una risposta. La sospensione torna disponibile un minuto dopo la fine di tutte le sessioni. Lo schermo può spegnersi. Funziona anche a batteria.",
+    "agentWorkCaptionMac": "Mantiene il Mac attivo mentre una sessione lavora o aspetta una risposta. La sospensione torna disponibile un minuto dopo la fine di tutte le sessioni. Lo schermo può spegnersi. Chiudendo il coperchio, il MacBook va in stop, salvo nella modalità a schermo chiuso supportata. Funziona anche a batteria.",
+    "agentWorkToggle": "Mentre un agente lavora",
     "automationActive": "Attivo perché una condizione automatica è soddisfatta",
     "automationCaption": "Si avvia quando una condizione selezionata è soddisfatta.",
     "automationCaptionAll": "Si avvia solo quando tutte le condizioni selezionate sono attive.",

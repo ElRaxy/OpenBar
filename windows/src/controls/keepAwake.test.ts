@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Vorssaint
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-const keepAwake = vi.hoisted(() => ({ state: { active: true, endsAt: null as number | null } }));
+const keepAwake = vi.hoisted(() => ({ state: { active: true, automatic: false, endsAt: null as number | null } }));
 vi.mock("../shared/bridge", () => ({
   bridge: {
     keepAwake: {
@@ -18,7 +18,7 @@ import { DEFAULT_SETTINGS } from "../island/settings";
 
 afterEach(() => {
   useIsland.setState({ settings: DEFAULT_SETTINGS, activities: {} });
-  useKeepAwake.setState({ state: { active: false, endsAt: null } });
+  useKeepAwake.setState({ state: { active: false, automatic: false, endsAt: null } });
 });
 
 describe("keep awake reading", () => {
@@ -49,7 +49,7 @@ describe("keep awake strip", () => {
     expect(useIsland.getState().activities.keepAwake).toBeUndefined();
     useIsland.setState({ settings: { ...DEFAULT_SETTINGS, keepAwakeActivity: true } });
     expect(useIsland.getState().activities.keepAwake).toMatchObject({ opens: "controls" });
-    useKeepAwake.setState({ state: { active: false, endsAt: null } });
+    useKeepAwake.setState({ state: { active: false, automatic: false, endsAt: null } });
     expect(useIsland.getState().activities.keepAwake).toBeUndefined();
   });
 });
