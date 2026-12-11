@@ -589,6 +589,12 @@ final class KeepAwakeManager: ObservableObject {
         if screenLocked,
            UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked),
            !agentWorkAlone {
+            // An agent's hold that is no longer wanted ends now rather than
+            // waiting, paused, for the unlock.
+            if agentOnlySession, !satisfied {
+                deactivate(reason: .manual)
+                return
+            }
             if sessionTrigger == .automation {
                 activeAutomationConditions = matches
                 // Another condition joining an agent's hold pauses it now.
