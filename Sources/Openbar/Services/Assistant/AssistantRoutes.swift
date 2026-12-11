@@ -10,6 +10,9 @@ public enum AccionAsistente: Codable, Equatable, Sendable {
     case musica(OrdenRapida)
     /// 05-12 (Alex: «ábreme Google» acabó en claude): una web conocida o un dominio, en el navegador de Alex.
     case abrirWeb(String)
+    /// 11-12 (estilo Atticus): ajustes del Mac y ficheros; la lectura vive en AssistantSystemRoutes.swift.
+    case ajuste(AjusteSistema)
+    case fichero(OrdenFichero)
 
     static let webs = ["google": "https://www.google.com", "youtube": "https://www.youtube.com",
                        "gmail": "https://mail.google.com", "github": "https://github.com", "twitter": "https://x.com",
@@ -135,7 +138,10 @@ public enum Asistente {
         for parte in separado.components(separatedBy: "\n") {
             let limpio = parte.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
             if AccionAsistente.coletillas.contains(plegar(limpio)) { continue }
-            if let url = AccionAsistente.busqueda(limpio) {
+            // 11-12: antes que Google, así «busca el PDF de la nómina» busca en el Mac y «busca recetas» sigue en Google.
+            if let accion = OrdenSistema.leer(limpio) {
+                resultado.append(accion)
+            } else if let url = AccionAsistente.busqueda(limpio) {
                 // «abre Google y busca X»: basta con la búsqueda, sin una pestaña de Google vacía delante.
                 resultado.removeAll { $0 == .abrirWeb(AccionAsistente.webs["google"] ?? "") }
                 resultado.append(.abrirWeb(url))

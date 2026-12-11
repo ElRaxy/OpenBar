@@ -296,6 +296,11 @@ import IslandProtocol
                 } else {
                     resumen.append("No he podido abrir \(direccion)")
                 }
+            case let .ajuste(ajuste):
+                resumen.append(AjustesPorVoz.aplicar(ajuste, con: EfectosDelMac()))
+            case let .fichero(orden):
+                // Spotlight es síncrono: fuera del hilo principal, para no congelar la isla.
+                resumen.append(await Task.detached { FicherosPorVoz.ejecutar(orden, disco: DiscoDelMac()) }.value)
             case let .abrirApp(nombre):
                 guard let url = buscarApp(nombre) else {
                     resumen.append("No encuentro la app \(nombre)")

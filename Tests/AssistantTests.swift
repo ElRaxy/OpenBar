@@ -63,6 +63,8 @@ enum AssistantTests {
         suite.run("assistant: soltarAntesDeLaEsperaNoHaceNada") { soltarAntesDeLaEsperaNoHaceNada(suite) }
         suite.run("assistant: teclasYModificadoresNoCortanUnGestoActivo") { teclasYModificadoresNoCortanUnGestoActivo(suite) }
         suite.run("assistant: laPulsacionSiguienteAUnaAnuladaFunciona") { laPulsacionSiguienteAUnaAnuladaFunciona(suite) }
+        // 11-12: ajustes del Mac y ficheros por voz.
+        AssistantSystemTests.run(suite)
     }
 
     private static let casa = "/Users/x"

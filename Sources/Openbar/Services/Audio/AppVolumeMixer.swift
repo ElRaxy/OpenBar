@@ -2286,6 +2286,13 @@ final class AppVolumeMixer: ObservableObject {
         return applied
     }
 
+    /// The level `setSystemOutputVolume` writes, read the same way: the voice
+    /// assistant steps from it without spinning the mixer up.
+    static func systemOutputVolumeNow() -> Double? {
+        guard let device = defaultOutputDeviceID() else { return nil }
+        return outputVolume(for: device).map(Double.init)
+    }
+
     /// Whether the sound is currently cut, or nil when this output has no
     /// mute switch of its own.
     static func systemOutputIsMuted() -> Bool? {

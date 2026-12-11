@@ -77,6 +77,15 @@ final class QuickTogglesService: ObservableObject {
         finishRun(.darkMode, state: nil)
     }
 
+    /// The voice assistant names the side it wants («modo oscuro»), so it sets
+    /// rather than flips; true once the switch reads back that side.
+    @discardableResult
+    func setDarkMode(_ dark: Bool) -> Bool {
+        guard let theme = Self.appearanceTheme else { return false }
+        if theme.get() != dark { theme.set(dark) }
+        return theme.get() == dark
+    }
+
     // MARK: - Trash
 
     /// Asks first (emptying is permanent), then tells the Finder to empty
@@ -163,6 +172,14 @@ final class QuickTogglesService: ObservableObject {
         } else {
             startScreenSaver()
         }
+    }
+
+    /// The same lock for the voice assistant, which has its own switch and
+    /// says whether it happened; no screen saver fallback, which would open an app.
+    func lockScreenNow() -> Bool {
+        guard let lock = Self.lockScreenFunction else { return false }
+        _ = lock()
+        return true
     }
 
     func turnDisplayOff() {
