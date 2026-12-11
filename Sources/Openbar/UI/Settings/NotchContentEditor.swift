@@ -184,7 +184,7 @@ struct NotchPagePreview: View {
             }
         // The live area belongs to the island; the preview explains it instead.
         case .watch: NotchWatchView(size: size)
-        case .weather: NotchWeatherView()
+        case .weather: NotchWeatherView(size: size)
         case .rss: NotchRSSView(size: size)
         }
     }
