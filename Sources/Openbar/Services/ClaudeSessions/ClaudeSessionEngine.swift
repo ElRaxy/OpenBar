@@ -390,7 +390,12 @@ final class ClaudeSessionEngine {
                 ? Self.team(&entry, waiting: phase == .waitingPermission, previews: policy.previews, now: now) : nil
             if activity[id] != nil { activity[id] = entry }
             let previous = phases[id]
-            let since = previous?.phase == phase ? previous?.since ?? now : now
+            var since = previous?.phase == phase ? previous?.since ?? now : now
+            // A wait already under way when first seen, as after Openbar
+            // restarts, began when the registry says it did.
+            if previous == nil, phase.isWaiting, record.status == .waiting, let changed = record.statusUpdated {
+                since = min(changed, now)
+            }
             let busy = { (phase: ClaudeSessionPhase) in phase.isActive || phase.isWaiting }
             let worked = busy(phase) ? previous.flatMap { busy($0.phase) ? $0.worked : nil } ?? since : since
             phases[id] = (phase, since, worked)

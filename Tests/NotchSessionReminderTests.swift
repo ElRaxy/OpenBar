@@ -130,6 +130,15 @@ enum NotchSessionReminderTests {
         suite.expect(reminders.due(three, settings: all, now: at.addingTimeInterval(550)).map(\.session) == ["late"],
                      "the fresh one gets its own in time")
 
+        // Waits older than Openbar itself are not all brought up the moment it starts.
+        let start = at.addingTimeInterval(10_000)
+        var restarted = NotchSessionReminders(since: start)
+        suite.expect(restarted.due(three, settings: all, now: start.addingTimeInterval(15)).isEmpty,
+                     "nothing at once for waits older than the island")
+        suite.expect(restarted.due(three, settings: all, now: start.addingTimeInterval(299)).isEmpty, "nor before the time")
+        suite.expect(restarted.due(three, settings: all, now: start.addingTimeInterval(300)).map(\.session) == ["a", "b", "c", "late"],
+                     "they come together the usual time after it started")
+
         var repeating = NotchSessionReminders()
         var every = all
         every.every = 600
