@@ -88,6 +88,30 @@ mod tests {
     }
 
     #[test]
+    fn a_manual_stop_holds_through_back_to_back_work_and_clears_after_the_grace() {
+        let mut hold = Hold::default();
+        hold.observe(0, true, Some(0));
+        hold.suppress(1_000);
+        hold.observe(10_000, true, None);
+        hold.observe(40_000, true, Some(40_000));
+        assert!(!hold.wanted(40_000));
+        hold.observe(50_000, true, None);
+        hold.observe(110_000, true, None);
+        hold.observe(120_000, true, Some(120_000));
+        assert!(hold.wanted(120_000));
+    }
+
+    #[test]
+    fn an_older_session_still_working_keeps_the_hold_when_a_newer_one_stops() {
+        let mut hold = Hold::default();
+        hold.observe(1_000, true, Some(1_000));
+        hold.observe(2_000, true, Some(2_000));
+        hold.observe(3_000, true, Some(1_000));
+        assert!(hold.wanted(3_000 + GRACE_MS * 10));
+        assert!(!hold.wanted(1_000 + STALE_MS));
+    }
+
+    #[test]
     fn only_visible_working_and_waiting_sessions_contribute() {
         use crate::sessions::{models::SessionPhase, quiet};
         let mut session = sample::waiting(1, "", 10.0);

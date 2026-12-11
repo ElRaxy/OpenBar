@@ -81,6 +81,9 @@ const SYSTEM_ONLY: [usize; 2] = [2, 3];
 /// gnome-session's flag for "don't suspend" (`GSM_INHIBITOR_FLAG_SUSPEND`).
 const GNOME_SUSPEND: u32 = 4;
 
+/// How long one call to logind or a desktop service may take.
+const METHOD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// What a session holds while it runs.
 struct Held {
     /// The file logind watches: closing it ends the inhibitor.
@@ -169,10 +172,18 @@ impl Held {
     }
 }
 
+/// A bus connection whose calls give up after `METHOD_TIMEOUT`.
+fn with_timeout(builder: Builder<'_>) -> zbus::Result<Connection> {
+    builder.method_timeout(METHOD_TIMEOUT).build()
+}
+
 /// A session's request, to give back with `release`.
 pub fn acquire(keep_display_on: bool) -> Result<isize, String> {
-    let system = Builder::system().and_then(|b| b.build()).ok();
-    let session = Builder::session().and_then(|b| b.build()).ok();
+    // An agent's hold is taken on the sessions thread, so a desktop service
+    // that owns its name but never answers must not stall it (zbus waits
+    // forever by default).
+    let system = Builder::system().and_then(with_timeout).ok();
+    let session = Builder::session().and_then(with_timeout).ok();
     let desktops: &[usize] = if keep_display_on {
         &WITH_DISPLAY
     } else {
@@ -282,6 +293,17 @@ mod tests {
                 .lock()
                 .unwrap()
                 .push(format!("gnome Uninhibit {cookie}"));
+        }
+    }
+
+    /// A desktop service that owns its name but answers too late.
+    struct Stuck;
+
+    #[zbus::interface(name = "org.freedesktop.PowerManagement.Inhibit")]
+    impl Stuck {
+        fn inhibit(&self, _application: String, _reason: String) -> u32 {
+            std::thread::sleep(std::time::Duration::from_secs(8));
+            1
         }
     }
 
@@ -489,5 +511,34 @@ mod tests {
         release(id);
         std::thread::sleep(std::time::Duration::from_millis(300));
         assert!(!list().contains(WHO), "still listed after release");
+    }
+
+    /// An agent's hold is taken on the sessions thread: a service that never
+    /// answers must cost seconds, not stall the session list.
+    #[test]
+    fn a_desktop_service_that_hangs_is_given_up_on() {
+        let Some(session) = PrivateBus::start() else {
+            eprintln!("skipped: dbus-daemon is not installed");
+            return;
+        };
+        let log = Log::default();
+        let _stuck = session.serve("org.freedesktop.PowerManagement", |b| {
+            b.serve_at("/org/freedesktop/PowerManagement/Inhibit", Stuck)
+                .unwrap()
+        });
+        let _gnome = session.serve("org.gnome.SessionManager", |b| {
+            b.serve_at("/org/gnome/SessionManager", Gnome(log.clone()))
+                .unwrap()
+        });
+        let bus = with_timeout(Builder::address(session.address.as_str()).unwrap()).unwrap();
+        let started = std::time::Instant::now();
+        let held = acquire_with(None, Some(&bus), &SYSTEM_ONLY).unwrap();
+        assert!(
+            started.elapsed() < METHOD_TIMEOUT + std::time::Duration::from_secs(2),
+            "waited {:?}",
+            started.elapsed()
+        );
+        assert_eq!(held.cookies, [(3, 42)]);
+        held.release();
     }
 }
