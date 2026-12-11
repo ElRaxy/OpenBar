@@ -309,6 +309,8 @@ import IslandProtocol
                 } catch {
                     resumen.append("No he podido abrir \(nombre)")
                 }
+            case .colocar, .ladoALado:
+                resumen.append(ColocadorVentanas.ejecutar(accion) ?? "")
             }
         }
         return resumen.joined(separator: " · ")

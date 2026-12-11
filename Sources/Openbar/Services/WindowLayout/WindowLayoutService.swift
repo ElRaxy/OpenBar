@@ -2708,6 +2708,44 @@ final class WindowLayoutService: ObservableObject {
     }
 }
 
+// MARK: - Voz del asistente
+
+// VanguardIA 11-12: el asistente de voz coloca una ventana concreta por el mismo camino que los atajos (asentado,
+// recuperación, historial para deshacer), pero sin activarla ni subirla: solo posición y tamaño por AX.
+extension WindowLayoutService {
+    /// Devuelve la pantalla visible usada, o nil si esa ventana no se puede mover desde este escritorio.
+    /// `visibleFrame` fija la pantalla (lado a lado); sin él, la de la ventana.
+    func placeForAssistant(_ action: WindowLayoutAction, windowID: CGWindowID, ownerPID: pid_t,
+                           visibleFrame: CGRect? = nil) -> CGRect? {
+        // Solo colocaciones de marco o posición: la pantalla completa nativa abre su propio escritorio.
+        let capability = action.targetCapability
+        guard [.frame, .position].contains(capability), AXIsProcessTrusted(),
+              let app = NSRunningApplication(processIdentifier: ownerPID), !app.isTerminated,
+              let onScreen = onScreenWindowIDs() else { return nil }
+        let axApp = AXUIElementCreateApplication(ownerPID)
+        AXUIElementSetMessagingTimeout(axApp, 0.35)
+        let candidates = [kAXFocusedWindowAttribute, kAXMainWindowAttribute].compactMap {
+            windowAttribute(axApp, $0 as String)
+        } + (windowsAttribute(axApp) ?? [])
+        guard let window = candidates.first(where: { AXWindowResolver.windowID(for: $0) == windowID }),
+              let target = target(from: window, app: app, onScreenWindowIDs: onScreen, capability: capability)
+        else { return nil }
+        let screens = NSScreen.screens.map {
+            PantallaVoz(marco: $0.frame, visible: $0.visibleFrame, escala: $0.backingScaleFactor)
+        }
+        guard let visible = visibleFrame
+                ?? VentanaPorVoz.pantalla(de: appKitFrame(fromAX: target.frame), en: screens)?.visible
+        else { return nil }
+        pruneWindowState(keeping: target.key)
+        // Sin ciclos: una orden dicha dos veces deja la ventana donde se pidió, no la maximiza ni la encoge.
+        guard case .success = applyPlacement(action, to: target, visibleFrame: visible,
+                                             cyclesRepeatedAction: false) else { return nil }
+        return visible
+    }
+}
+
+// MARK: - Destinos
+
 private struct WindowLayoutTarget {
     let window: AXUIElement
     let key: WindowLayoutWindowKey
