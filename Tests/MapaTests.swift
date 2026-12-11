@@ -101,21 +101,11 @@ enum MapaTests {
         }
 
         suite.run("mapa: delegadas") {
-            let casos: [(fichero: String, ids: [String], nombres: [String], agentes: [String],
-                         de: [String?], mas: Int, lineaMas: String?)] = [
-                ("estado-f2.json", ["fx-area-webs", "fx-codex-biel", "fx-hija-ines"],
-                 ["Coordina el portal ficticio Bruma", "Rutas del catálogo ficticio",
-                  "Requisitos de la cuenta ficticia Arcilla"],
-                 ["Claude", "Codex", "Claude"],
-                 [nil, "Coordina el portal ficticio Bruma", "Ordena encargos de cuentas ficticias"], 0, nil),
-                ("estado-orquestador-6codex.json", ["fx-codex-1", "fx-codex-2", "fx-codex-3"],
-                 ["Pie de pistas ficticio", "Carga ficticia más útil", "Ficha compartida ficticia"],
-                 ["Codex", "Codex", "Codex"],
-                 ["Repartir el encargo entre Codex", "Repartir el encargo entre Codex",
-                  "Repartir el encargo entre Codex"], 3, "y 3 más"),
-                ("estado-oks-bypass.json", ["fx-codex-pau", "fx-hija-ona", "fx-codex-max"],
-                 ["Vista del informe ficticio", "Revisar textos ficticios", "tests-informe.mjs"],
-                 ["Codex", "Claude", "Codex"], [nil, nil, "Revisar textos ficticios"], 0, nil)
+            // Más delegadas de las que caben: una sola línea de resumen, sin listarlas.
+            let casos: [(fichero: String, enMarcha: Int, linea: String)] = [
+                ("estado-f2.json", 3, "3 delegadas trabajando"),
+                ("estado-orquestador-6codex.json", 6, "6 delegadas trabajando"),
+                ("estado-oks-bypass.json", 3, "3 delegadas, 1 sin avance")
             ]
             for caso in casos {
                 guard let datos = cargar(caso.fichero), let estado = MapaEstado.decodificar(datos),
@@ -123,20 +113,14 @@ enum MapaTests {
                     suite.expect(false, "no se pudo componer la tarjeta de \(caso.fichero)")
                     return
                 }
-                suite.expect(tarjeta.delegadas.map(\.id) == caso.ids,
-                             "\(caso.fichero) tiene delegadas incorrectas: \(tarjeta.delegadas.map(\.id))")
-                suite.expect(tarjeta.delegadas.map(\.nombre) == caso.nombres,
-                             "\(caso.fichero) tiene nombres incorrectos: \(tarjeta.delegadas.map(\.nombre))")
-                suite.expect(tarjeta.delegadas.map(\.agente) == caso.agentes,
-                             "\(caso.fichero) tiene insignias de agente incorrectas")
-                suite.expect(tarjeta.delegadas.map(\.de) == caso.de,
-                             "\(caso.fichero) tiene padres visibles incorrectos: \(tarjeta.delegadas.map(\.de))")
-                suite.expect(tarjeta.delegadasMas == caso.mas,
-                             "\(caso.fichero) tiene un excedente incorrecto: \(tarjeta.delegadasMas)")
-                suite.expect(tarjeta.lineaMas == caso.lineaMas,
-                             "\(caso.fichero) tiene una línea de excedente incorrecta: \(String(describing: tarjeta.lineaMas))")
-                suite.expect(tarjeta.delegadas.allSatisfy { !$0.id.hasPrefix("fx-sub-") },
-                             "\(caso.fichero) no debe mostrar subagentes entre las delegadas")
+                suite.expect(tarjeta.delegadas.isEmpty,
+                             "\(caso.fichero) no debe listar delegadas: \(tarjeta.delegadas.map(\.id))")
+                suite.expect(tarjeta.delegadasEnMarcha == caso.enMarcha,
+                             "\(caso.fichero) cuenta mal las delegadas en marcha: \(tarjeta.delegadasEnMarcha)")
+                suite.expect(tarjeta.lineaDelegadas == caso.linea,
+                             "\(caso.fichero) tiene un resumen incorrecto: \(String(describing: tarjeta.lineaDelegadas))")
+                suite.expect(tarjeta.lineas <= MapaTarjeta.maxLineas,
+                             "\(caso.fichero) ocupa \(tarjeta.lineas) líneas")
                 if caso.fichero == "estado-f2.json" {
                     guard let orquestador = tarjeta.orquestador else {
                         suite.expect(false, "f2 debe tener orquestador en la tarjeta")
@@ -145,18 +129,45 @@ enum MapaTests {
                     suite.expect(orquestador.nombre == "Reparte el trabajo ficticio de la semana",
                                  "f2 no conserva el nombre del orquestador: \(orquestador.nombre)")
                     suite.expect(orquestador.estado == "trabajando", "el orquestador de f2 debe estar trabajando")
-                    suite.expect(orquestador.haciendo == "Read projects/ficticio/plan.md",
-                                 "f2 no conserva la actividad del orquestador")
                     suite.expect(!orquestador.enBypass, "el orquestador de f2 no debe estar en bypass")
                     suite.expect(orquestador.trabaja, "el orquestador de f2 debe indicar que trabaja")
                     suite.expect(!orquestador.espera, "el orquestador de f2 no debe indicar que espera")
                 } else if caso.fichero == "estado-orquestador-6codex.json" {
                     suite.expect(tarjeta.orquestador == nil, "6codex debe componer una tarjeta sin orquestador")
-                } else {
-                    suite.expect(!tarjeta.delegadas.contains { $0.id == "fx-codex-lia" },
-                                 "fx-codex-lia está lista y no debe salir como delegada en marcha")
                 }
             }
+            // Hasta 2 que caben: una línea cada una, sin «de» aunque las lance otra sesión.
+            let orq = MapaNodo(id: "o", titulo: "Orquestar", estado: "trabajando", nivel: "central")
+            let hijas = [MapaNodo(id: "h1", tipo: "codex", titulo: "Uno", estado: "trabajando", padre: "o"),
+                         MapaNodo(id: "h2", titulo: "Dos", estado: "sin_avance", padre: "otra")]
+            let dos = MapaTarjeta.componer(MapaEstado(nodos: [orq] + hijas))
+            suite.expect(dos?.delegadas == [.init(id: "h1", nombre: "Uno", agente: "Codex"),
+                                            .init(id: "h2", nombre: "Dos", agente: "Claude")],
+                         "dos delegadas que caben deben listarse: \(String(describing: dos?.delegadas))")
+            suite.expect(dos?.lineaDelegadas == nil && dos?.lineas == 4, "orquestador y dos delegadas son 4 líneas")
+            // Con la línea de OK solo queda una: las dos pasan a resumen.
+            let conOk = MapaTarjeta.componer(MapaEstado(nodos: [orq] + hijas + [MapaNodo(id: "k", tipo: "ok_commit")]))
+            suite.expect(conOk?.delegadas.isEmpty == true && conOk?.lineaDelegadas == "2 delegadas, 1 sin avance",
+                         "con OK pendientes dos delegadas no caben: \(String(describing: conOk?.lineaDelegadas))")
+            let tres = MapaTarjeta.componer(MapaEstado(nodos: hijas + [MapaNodo(id: "h3", estado: "trabajando", padre: "o")]))
+            suite.expect(tres?.delegadas.isEmpty == true && tres?.lineaDelegadas == "3 delegadas, 1 sin avance",
+                         "tres delegadas van en resumen aunque haya sitio: \(String(describing: tres?.delegadas))")
+            suite.expect(conOk?.lineas == 4, "la tarjeta con OK debe ocupar 4 líneas; obtuvo \(String(describing: conOk?.lineas))")
+        }
+
+        suite.run("mapa: sin repetir") {
+            func sesion(_ id: String, _ fase: ClaudeSessionPhase) -> ClaudeSession {
+                ClaudeSession(id: id, pid: 1, cwd: "/p", project: "p", name: id, host: .unknown, phase: fase,
+                              phaseSince: Date(), timeline: [], subagents: [], tokens: AgentTokens(), cost: 0, hooked: false)
+            }
+            let lista = [sesion("a", .generating), sesion("o", .generating), sesion("b", .idle)]
+            suite.expect(MapaTarjeta.sesionesDebajo(lista, orquestador: "o").map(\.id) == ["a", "b"],
+                         "el orquestador de la tarjeta no debe repetirse en la lista")
+            suite.expect(MapaTarjeta.sesionesDebajo(lista, orquestador: nil).map(\.id) == ["a", "o", "b"],
+                         "sin orquestador en la tarjeta la lista sigue entera")
+            let espera = [sesion("o", .waitingPermission), sesion("a", .idle)]
+            suite.expect(MapaTarjeta.sesionesDebajo(espera, orquestador: "o").map(\.id) == ["o", "a"],
+                         "si el orquestador te espera, su fila se queda para contestarle")
         }
 
         suite.run("mapa: oks") {
@@ -199,8 +210,6 @@ enum MapaTests {
             suite.expect(orquestador.nombre == "Coordinar la semana ficticia",
                          "el orquestador en bypass tiene un nombre incorrecto: \(orquestador.nombre)")
             suite.expect(orquestador.estado == "trabajando", "el orquestador en bypass debe estar trabajando")
-            suite.expect(orquestador.haciendo == "Repartiendo el informe ficticio",
-                         "el orquestador en bypass debe mostrar solo la primera línea del resumen")
             suite.expect(orquestador.enBypass, "el orquestador del fixture debe señalar que está en bypass")
             suite.expect(MapaNodo(id: "x", modoPermisos: "bypassPermissions").enBypass,
                          "bypassPermissions debe activar enBypass")
@@ -232,19 +241,6 @@ enum MapaTests {
                 suite.expect(texto == caso.texto,
                              "el estado \(String(describing: caso.entrada)) debe decir \(caso.texto); obtuvo \(texto)")
             }
-            suite.expect(MapaTarjeta.haciendo(MapaNodo(id: "x", resumen: "\n  \nPrimera\nSegunda")) == "Primera",
-                         "haciendo debe elegir la primera línea no vacía y recortada del resumen")
-            let herramientas: [(nombre: String, texto: String)] = [
-                ("leer", "Leyendo"), ("editar", "Editando"), ("ejecutar", "Ejecutando un comando"),
-                ("buscar", "Buscando"), ("tests", "Pasando tests"), ("subagente", "Con sus agentes")
-            ]
-            for herramienta in herramientas {
-                let texto = MapaTarjeta.haciendo(MapaNodo(id: "x", herramienta: herramienta.nombre))
-                suite.expect(texto == herramienta.texto,
-                             "\(herramienta.nombre) debe decir \(herramienta.texto); obtuvo \(String(describing: texto))")
-            }
-            suite.expect(MapaTarjeta.haciendo(MapaNodo(id: "x", herramienta: "otra")) == nil,
-                         "una herramienta desconocida no debe inventar actividad")
         }
 
         suite.run("mapa: conexion") {
@@ -396,6 +392,8 @@ enum MapaTests {
                          "la lista de sesiones debe incluir NotchMapaCardView")
             suite.expect(fuente.contains("await MapaService.shared.vigilar()"),
                          "la lista de sesiones debe esperar a MapaService.shared.vigilar()")
+            suite.expect(fuente.contains("MapaTarjeta.sesionesDebajo(") && fuente.contains("ForEach(filas)"),
+                         "la lista de sesiones no debe repetir al orquestador de la tarjeta")
             suite.expect(fuente.contains("DefaultsKey.notchMapaAgentes"),
                          "la lista de sesiones debe consultar la preferencia notchMapaAgentes")
         }
@@ -425,7 +423,14 @@ enum MapaTests {
                     ("mapa-1-completo", oks), ("mapa-2-orquestador", f2),
                     ("mapa-3-sin-orquestador", codex),
                     ("mapa-4-solo-oks", MapaEstado(nodos: [MapaNodo(id: "k", tipo: "ok_commit")])),
-                    ("mapa-5-nombres-largos", nombresLargos)
+                    ("mapa-5-nombres-largos", nombresLargos),
+                    ("mapa-6-dos-delegadas", MapaEstado(nodos: [
+                        MapaNodo(id: "o", titulo: "Coordinar la semana ficticia", estado: "te_necesita",
+                                 nivel: "central", modoPermisos: "bypassPermissions"),
+                        MapaNodo(id: "h1", tipo: "codex", titulo: "Vista del informe ficticio", estado: "trabajando",
+                                 padre: "o"),
+                        MapaNodo(id: "h2", titulo: "Revisar textos ficticios", estado: "trabajando", padre: "otra")
+                    ]))
                 ]
                 let directorio = ProcessInfo.processInfo.environment["OPENBAR_MAPA_RENDER_DIR"].map {
                     URL(fileURLWithPath: $0, isDirectory: true)
@@ -451,6 +456,9 @@ enum MapaTests {
                         }
                         suite.expect(imagen.width == (344 + 56) * 2,
                                      "\(nombre) debe medir 800 píxeles de ancho; obtuvo \(imagen.width)")
+                        // 4 líneas de tarjeta con sus márgenes miden 248 px; la de 8 líneas medía 406.
+                        suite.expect(imagen.height <= 260,
+                                     "\(nombre) pasa de 4 líneas: mide \(imagen.height) píxeles de alto")
                         guard let pixeles = leerPixeles(imagen) else {
                             suite.expect(false, "\(nombre) no permitió leer los píxeles RGBA8 sRGB")
                             return
