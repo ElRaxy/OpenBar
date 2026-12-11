@@ -31,8 +31,7 @@
       .sp-preview,
       .sy-detail-body,
       .tl-edit,
-      .tl-toggles-scroll,
-      .weather-page
+      .tl-toggles-scroll
     ) {
     animation: n-scroll-fade-end steps(1, jump-end) both;
     animation-timeline: scroll(self y);
