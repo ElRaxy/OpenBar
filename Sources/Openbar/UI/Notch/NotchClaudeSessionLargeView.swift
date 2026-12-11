@@ -956,7 +956,13 @@ struct NotchClaudeImageInput: ViewModifier {
             .background {
                 Button("") {
                     if !ClaudeSessionService.shared.attachImages(from: .general, to: sessionID) {
-                        NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil)
+                        // Sent while this shortcut's action runs, the paste
+                        // reaches the field's text view, which takes it and
+                        // inserts nothing; ⌘V's text never showed (#442).
+                        // Once the action has returned, it lands at the cursor.
+                        DispatchQueue.main.async {
+                            NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil)
+                        }
                     }
                 }
                 .keyboardShortcut("v", modifiers: .command)

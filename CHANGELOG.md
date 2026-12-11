@@ -12,6 +12,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Mac: ⌘V pasted nothing into a session's reply box on the island when the clipboard held text, so dictation apps that paste their result, such as Handy, never got their words in. Text now pastes at the cursor, and images are still attached as before (#442).
 - Windows: an unattended update over a running Openbar (`winget upgrade`, `setup.exe /S` or `/P`) closed the island and left it closed, and one started from another Windows session (over SSH, from a remote script) stopped with exit code 2 and kept the old version. The installer now closes the island itself and opens it again on your desktop afterwards (#491).
 
 ## [3.16.0] - 2026-12-10

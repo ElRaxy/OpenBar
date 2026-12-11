@@ -18,6 +18,10 @@ if NotchCompanionProbe.isRequested(by: CommandLine.arguments) {
 if NotchSessionHandoffProbe.isRequested(by: CommandLine.arguments) {
     NotchSessionHandoffProbe.runAndExit()
 }
+// Editing shortcuts pressed on a reply box in the island's panel (#442).
+if NotchReplyPasteProbe.isRequested(by: CommandLine.arguments) {
+    NotchReplyPasteProbe.runAndExit()
+}
 // The AI page's cards on sample usage, in a window of their own.
 if NotchAgentsUsageProbe.isRequested(by: CommandLine.arguments) {
     NotchAgentsUsageProbe.runAndExit()
