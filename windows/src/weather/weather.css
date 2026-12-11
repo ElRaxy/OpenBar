@@ -347,6 +347,20 @@
   border-radius: 6px;
 }
 
+/* A thin bar under the hours when they overflow, like the page's own. */
+.wx-hours::-webkit-scrollbar {
+  height: 3px;
+}
+
+.wx-hours::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.wx-hours::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background-color: #ffffff3d;
+}
+
 .wx-hours[data-hour12] {
   grid-auto-columns: minmax(53px, 1fr);
 }

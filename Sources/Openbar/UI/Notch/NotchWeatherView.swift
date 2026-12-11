@@ -18,48 +18,47 @@ private struct WeatherPlace: Codable, Hashable {
     var coordinateKey: String { "\(latitude),\(longitude)" }
 }
 
+/// Every field past the first three is optional, so a cache saved before the
+/// detailed forecast still decodes and shows while the new one loads.
 private struct WeatherForecast: Codable {
     struct Current: Codable {
         let time: Double
         let temperature_2m: Double?
         let apparent_temperature: Double?
         let weather_code: Int?
-        let is_day: Int?
-        let wind_speed_10m: Double?
-        let wind_gusts_10m: Double?
-        let wind_direction_10m: Double?
-        let relative_humidity_2m: Double?
+        var is_day: Int?
+        var relative_humidity_2m: Double?
+        var wind_speed_10m: Double?
+        var wind_direction_10m: Double?
+        var wind_gusts_10m: Double?
     }
 
     struct Series: Codable {
         let time: [Double]
-        let weather_code: [Int?]?
-        let is_day: [Int?]?
-        let temperature_2m: [Double?]?
-        let temperature_2m_min: [Double?]?
-        let temperature_2m_max: [Double?]?
-        let precipitation: [Double?]?
-        let precipitation_probability: [Double?]?
-        let uv_index: [Double?]?
-        let visibility: [Double?]?
-        let sunrise: [Double?]?
-        let sunset: [Double?]?
+        let weather_code: [Int?]
+        var temperature_2m: [Double?]?
+        var temperature_2m_min: [Double?]?
+        var temperature_2m_max: [Double?]?
+        var is_day: [Int?]?
+        var precipitation: [Double?]?
+        var precipitation_probability: [Double?]?
+        var uv_index: [Double?]?
+        var visibility: [Double?]?
+        var sunrise: [Double?]?
+        var sunset: [Double?]?
     }
 
     let timezone: String
     let current: Current
     let hourly: Series
     let daily: Series
-
-    var upcoming: [Int] {
-        Array(hourly.time.indices.drop(while: { hourly.time[$0] <= current.time }))
-    }
 }
 
 private struct WeatherCache: Codable {
     let date: Date
     let forecast: WeatherForecast
-    let schema: Int?
+    /// 1 once the forecast carries wind, UV, rain and daylight.
+    var schema: Int?
 }
 
 private func weatherRequest<T: Decodable>(_ host: String, _ path: String, _ parameters: [String: String]) async throws -> T {
@@ -112,11 +111,12 @@ private func weatherRequest<T: Decodable>(_ host: String, _ path: String, _ para
         if let saved = defaults.data(forKey: cacheKey) {
             cache = try? JSONDecoder().decode(WeatherCache.self, from: saved)
         }
+        loading = cache == nil && attempts[next] == nil
         task = Task {
             while !Task.isCancelled {
-                // Render an older cache immediately while requesting its missing readings.
-                let lastSuccess = cache?.schema == 1 ? cache?.date : nil
-                let last = max(attempts[next] ?? .distantPast, lastSuccess ?? .distantPast)
+                // An older cache still shows while the first detailed forecast loads.
+                let fresh = cache?.schema == 1 ? cache?.date : nil
+                let last = max(attempts[next] ?? .distantPast, fresh ?? .distantPast)
                 let delay = last.addingTimeInterval(interval).timeIntervalSinceNow
                 if delay > 0 {
                     do { try await Task.sleep(for: .seconds(delay)) } catch { return }
@@ -127,7 +127,7 @@ private func weatherRequest<T: Decodable>(_ host: String, _ path: String, _ para
                 do {
                     let forecast: WeatherForecast = try await weatherRequest("api.open-meteo.com", "/v1/forecast", [
                         "latitude": String(place.latitude), "longitude": String(place.longitude),
-                        "current": "temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m,wind_gusts_10m,wind_direction_10m,relative_humidity_2m",
+                        "current": "temperature_2m,apparent_temperature,weather_code,is_day,relative_humidity_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m",
                         "hourly": "temperature_2m,weather_code,is_day,precipitation,precipitation_probability,uv_index,visibility",
                         "daily": "weather_code,temperature_2m_min,temperature_2m_max,sunrise,sunset",
                         "wind_speed_unit": "ms",
@@ -147,450 +147,732 @@ private func weatherRequest<T: Decodable>(_ host: String, _ path: String, _ para
     }
 }
 
-private func weatherValue<T>(_ values: [T?]?, at index: Int) -> T? {
-    guard let values, values.indices.contains(index) else { return nil }
-    return values[index]
+private extension Array {
+    subscript(weather index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
 }
 
-private func weatherCondition(_ code: Int?, night: Bool = false) -> (String, String) {
-    guard let code else { return ("cloud", "Conditions unavailable") }
-    return switch code {
-    case 0: (night ? "moon.stars" : "sun.max", "Clear")
-    case 1...2: (night ? "cloud.moon" : "cloud.sun", "Partly cloudy")
-    case 3: ("cloud", "Cloudy")
-    case 45...48: ("cloud.fog", "Fog")
-    case 51...57: ("cloud.drizzle", "Drizzle")
-    case 61...67, 80...82: ("cloud.rain", "Rain")
-    case 71...77, 85...86: ("cloud.snow", "Snow")
-    case 95...99: ("cloud.bolt.rain", "Thunderstorms")
-    default: ("questionmark", "Unknown conditions")
-    }
+private func weatherValue(_ series: [Double?]?, _ index: Int) -> Double? {
+    guard let value = series?[weather: index] ?? nil, value.isFinite else { return nil }
+    return value
+}
+
+private func weatherFraction(_ value: Double) -> Double { min(1, max(0, value)) }
+
+private enum WeatherInk {
+    static let muted = Color(white: 0.67)
+    static let title = Color(white: 0.81)
+    static let glyph = Color(white: 0.89)
+    static let rule = Color.white.opacity(0.07)
 }
 
 @MainActor struct NotchWeatherView: View {
     let size: CGSize
     @ObservedObject private var store = WeatherStore.shared
+    @ObservedObject private var l10n = L10n.shared
     @AppStorage(DefaultsKey.notchWeatherPlace) private var placeData = Data()
     @AppStorage(DefaultsKey.notchWeatherUnit) private var unit = "system"
     @AppStorage(DefaultsKey.notchWeatherClock) private var clock = "system"
-    @Environment(\.locale) private var locale
 
     private var place: WeatherPlace? { try? JSONDecoder().decode(WeatherPlace.self, from: placeData) }
-    private var imperial: Bool { locale.measurementSystem == .us }
-    private var fahrenheit: Bool { unit == "f" || (unit == "system" && imperial) }
 
     var body: some View {
-        Group {
-            if let cache = store.cache, let place {
-                ScrollView {
-                    dashboard(cache, for: place, width: max(1, size.width - 8))
-                        .padding(.trailing, 8)
-                }
-                .scrollIndicators(.automatic)
-                .notchScrollEdgeFade()
-            } else {
-                NotchEmptyView(symbol: "cloud.sun", message: place == nil ? "Choose a place in Weather settings."
-                    : store.loading ? "Loading forecast…" : "No forecast available.")
+        let text = FeatureStrings.notchWeather(l10n.language)
+        if let cache = store.cache, let place {
+            let locale = l10n.language.formattingLocale()
+            ScrollView {
+                WeatherDashboard(forecast: cache.forecast, updated: cache.date, place: place,
+                                 width: size.width, unit: unit, clock: clock, text: text, locale: locale)
+                    .id(place.coordinateKey)
             }
+            .scrollIndicators(.automatic)
+            .notchScrollEdgeFade()
+            .environment(\.locale, locale)
+        } else {
+            NotchEmptyView(symbol: NotchModule.weather.symbol,
+                           message: place == nil ? text.choosePlace : store.loading ? text.loading : text.unavailable)
         }
-        .frame(width: size.width, height: size.height, alignment: .top)
+    }
+}
+
+/// The whole forecast as cards: conditions and the next hours on top, then the
+/// week beside the wind, then the smaller readings. Columns give way as the
+/// island narrows, at the same widths the Windows panel uses.
+private struct WeatherDashboard: View {
+    let forecast: WeatherForecast
+    let updated: Date
+    let place: WeatherPlace
+    let width: CGFloat
+    let unit: String
+    let clock: String
+    let text: NotchWeatherStrings
+    let locale: Locale
+    @State private var hoveringSource = false
+
+    private static let gap: CGFloat = 9
+    private static let source = URL(string: "https://open-meteo.com/en/license")!
+
+    private var fahrenheit: Bool { unit == "f" || (unit == "system" && Locale.current.measurementSystem == .us) }
+    private var imperial: Bool { Locale.current.measurementSystem == .us }
+    private var next: Int? { forecast.hourly.time.firstIndex { $0 > forecast.current.time } }
+    private var hasWind: Bool {
+        let current = forecast.current
+        return [current.wind_speed_10m, current.wind_direction_10m, current.wind_gusts_10m].contains { $0?.isFinite == true }
     }
 
-    private func dashboard(_ cache: WeatherCache, for place: WeatherPlace, width: CGFloat) -> some View {
-        let forecast = cache.forecast
-        let upcoming = forecast.upcoming
-        let current = forecast.current
-        let windAvailable = [current.wind_speed_10m, current.wind_gusts_10m, current.wind_direction_10m]
-            .contains { $0 != nil }
-        return VStack(spacing: 9) {
-            overview(forecast, for: place, hours: Array(upcoming.prefix(12)), width: width)
-            if windAvailable {
-                let stack = width >= 416 ? AnyLayout(HStackLayout(alignment: .top, spacing: 9))
-                    : AnyLayout(VStackLayout(spacing: 9))
-                stack {
-                    daily(forecast)
-                    wind(current)
-                }
-            } else {
-                daily(forecast)
-            }
-            metrics(forecast, upcoming: upcoming, width: width)
-            if let source = URL(string: "https://open-meteo.com/en/license") {
-                Link(destination: source) {
-                    Text("Updated \(cache.date.formatted(date: .abbreviated, time: .shortened))")
-                }
-                .foregroundStyle(.white.opacity(0.65))
-                .help("Open-Meteo · CC BY 4.0")
-                .accessibilityHint("Weather data from Open-Meteo, CC BY 4.0")
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 3)
-                .padding(.bottom, 4)
-            }
+    var body: some View {
+        VStack(alignment: .leading, spacing: Self.gap) {
+            overview
+            pair
+            context
+            footer
         }
-        .font(.system(size: 11))
+        .frame(width: max(0, width), alignment: .topLeading)
         .monospacedDigit()
-        .foregroundStyle(.white)
     }
 
-    private func overview(_ forecast: WeatherForecast, for place: WeatherPlace, hours: [Int], width: CGFloat) -> some View {
-        let current = forecast.current
-        let (symbol, conditions) = weatherCondition(current.weather_code, night: current.is_day == 0)
-        let region = [place.admin1, place.country].compactMap { $0 }.joined(separator: ", ")
-        return NotchAgentCardChrome {
-            VStack(spacing: 8) {
-                VStack(spacing: 3) {
-                    Label(place.name, systemImage: "location")
-                        .font(.system(size: 18, weight: .semibold))
-                        .lineLimit(1)
-                        .help(place.title)
-                    if !region.isEmpty {
-                        Text(region).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
-                    }
-                    HStack(alignment: .center, spacing: 10) {
-                        NotchWeatherGlyph(symbol: symbol)
-                        HStack(alignment: .firstTextBaseline, spacing: 2) {
-                            Text(temperature(current.temperature_2m))
-                                .font(.system(size: 46, weight: .light))
-                            if current.temperature_2m != nil {
-                                Text(fahrenheit ? "F" : "C")
-                                    .font(.system(size: 14, weight: .medium))
-                                    .foregroundStyle(.white.opacity(0.65))
-                            }
-                        }
-                    }
-                    Text(conditions).fontWeight(.semibold)
-                    Text(summary(forecast))
-                        .foregroundStyle(.white.opacity(0.65))
-                        .multilineTextAlignment(.center)
-                }
-                .frame(maxWidth: .infinity)
-                if !hours.isEmpty {
-                    Divider()
-                    weatherTitle("Hourly forecast", symbol: "clock")
-                    hourly(forecast, indices: hours, width: width)
-                }
-            }
-        }
+    // MARK: Formatting
+
+    func temperature(_ value: Double?) -> String {
+        guard let value, value.isFinite else { return "–" }
+        let shown = Int((fahrenheit ? value * 9 / 5 + 32 : value).rounded())
+        return String(shown).replacingOccurrences(of: "-", with: "−") + "°"
     }
 
-    private func summary(_ forecast: WeatherForecast) -> String {
-        var segments: [String] = []
-        if let feelsLike = forecast.current.apparent_temperature {
-            segments.append("Feels like \(temperature(feelsLike))")
-        }
-        if let high = weatherValue(forecast.daily.temperature_2m_max, at: 0) { segments.append("H \(temperature(high))") }
-        if let low = weatherValue(forecast.daily.temperature_2m_min, at: 0) { segments.append("L \(temperature(low))") }
-        return segments.joined(separator: "  ·  ")
-    }
-
-    private func hourly(_ forecast: WeatherForecast, indices: [Int], width: CGFloat) -> some View {
-        let labels = indices.map { time(forecast.hourly.time[$0], zone: forecast.timezone) }
-        let minimum: CGFloat = labels.contains { $0.count > 6 } ? 52 : 33
-        let cell = max(minimum, (width - 24) / CGFloat(indices.count))
-        return ScrollView(.horizontal) {
-            HStack(spacing: 0) {
-                ForEach(Array(indices.enumerated()), id: \.element) { index, hour in
-                    VStack(spacing: 4) {
-                        Text(labels[index]).font(.system(size: 10)).foregroundStyle(.white.opacity(0.65))
-                        weatherIcon(weatherValue(forecast.hourly.weather_code, at: hour),
-                                    night: weatherValue(forecast.hourly.is_day, at: hour) == 0)
-                        Text(temperature(weatherValue(forecast.hourly.temperature_2m, at: hour)))
-                            .fontWeight(.semibold)
-                    }
-                    .frame(width: cell)
-                }
-            }
-        }
-        .scrollIndicators(.automatic)
-        .accessibilityLabel("Hourly forecast")
-    }
-
-    private func daily(_ forecast: WeatherForecast) -> some View {
-        let dates = Array(forecast.daily.time.indices.dropFirst().prefix(5))
-        let allTemperatures = dates.flatMap { index in
-            [weatherValue(forecast.daily.temperature_2m_min, at: index),
-             weatherValue(forecast.daily.temperature_2m_max, at: index)].compactMap { $0 }
-        }
-        let low = allTemperatures.min() ?? 0
-        let span = max(1, (allTemperatures.max() ?? low) - low)
-        return NotchAgentCardChrome {
-            VStack(alignment: .leading, spacing: 5) {
-                weatherTitle("5-day forecast", symbol: "calendar")
-                ForEach(dates, id: \.self) { i in
-                    let minimum = weatherValue(forecast.daily.temperature_2m_min, at: i)
-                    let maximum = weatherValue(forecast.daily.temperature_2m_max, at: i)
-                    if i != dates.first { Divider() }
-                    HStack(spacing: 5) {
-                        Text(time(forecast.daily.time[i], zone: forecast.timezone, day: true))
-                            .lineLimit(1)
-                            .frame(minWidth: 29, alignment: .leading)
-                        weatherIcon(weatherValue(forecast.daily.weather_code, at: i))
-                        Text(temperature(minimum))
-                            .foregroundStyle(.white.opacity(0.65))
-                            .frame(minWidth: 24, alignment: .trailing)
-                        track(start: minimum.map { ($0 - low) / span }, end: maximum.map { ($0 - low) / span })
-                            .frame(minWidth: 12)
-                        Text(temperature(maximum)).fontWeight(.semibold)
-                            .frame(minWidth: 22, alignment: .trailing)
-                    }
-                }
-            }
-        }
-    }
-
-    private func track(start: Double?, end: Double?) -> some View {
-        GeometryReader { proxy in
-            let width = proxy.size.width
-            ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.17))
-                if let start, let end {
-                    let offset = max(0, min(width - 3, width * CGFloat(start)))
-                    Capsule().fill(.white.opacity(0.8))
-                        .frame(width: max(0, min(width - offset, max(3, width * CGFloat(end - start)))))
-                        .offset(x: offset)
-                }
-            }
-        }
-        .frame(height: 3)
-        .accessibilityHidden(true)
-    }
-
-    private func wind(_ current: WeatherForecast.Current) -> some View {
-        let units = imperial ? "mph" : "m/s"
-        let bearing = current.wind_direction_10m.map { ($0.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360) }
-        return NotchAgentCardChrome {
-            VStack(alignment: .leading, spacing: 7) {
-                weatherTitle("Wind", symbol: "wind")
-                HStack(spacing: 8) {
-                    NotchWeatherCompass(bearing: bearing)
-                        .frame(width: 76, height: 76)
-                    VStack(alignment: .leading, spacing: 5) {
-                        HStack(alignment: .firstTextBaseline, spacing: 3) {
-                            Text(windSpeed(current.wind_speed_10m)).font(.system(size: 23, weight: .semibold))
-                            Text(units).font(.system(size: 9)).foregroundStyle(.white.opacity(0.65))
-                        }
-                        Divider()
-                        windRow("Gusts", value: current.wind_gusts_10m.map { "\(windSpeed($0)) \(units)" } ?? "–")
-                        windRow("From", value: bearing.map { angle in
-                            let winds = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
-                            return "\(Int(angle.rounded()) % 360)° \(winds[Int((angle / 45).rounded()) % winds.count])"
-                        } ?? "–")
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-            .frame(minHeight: 129, alignment: .topLeading)
-        }
-    }
-
-    private func windRow(_ title: String, value: String) -> some View {
-        HStack(spacing: 4) {
-            Text(title).foregroundStyle(.white.opacity(0.65))
-            Spacer(minLength: 0)
-            Text(value).fontWeight(.semibold)
-        }
-        .font(.system(size: 10))
-    }
-
-    private func metrics(_ forecast: WeatherForecast, upcoming: [Int], width: CGFloat) -> some View {
-        let hour = (upcoming.first ?? forecast.hourly.time.count) - 1
-        let uv = weatherValue(forecast.hourly.uv_index, at: hour)
-        let visibility = weatherValue(forecast.hourly.visibility, at: hour)
-        let nextDay = Array(upcoming.prefix(24))
-        let rain = nextDay.compactMap { weatherValue(forecast.hourly.precipitation, at: $0) }
-        let chance = nextDay.compactMap { weatherValue(forecast.hourly.precipitation_probability, at: $0) }.max()
-        let count = width >= 454 ? 4 : width >= 240 ? 2 : 1
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 9, alignment: .top), count: count), spacing: 9) {
-            if let uv {
-                metric("UV index", symbol: "sun.max", value: number(uv), meter: min(1, max(0, uv / 11)))
-            }
-            if let humidity = forecast.current.relative_humidity_2m {
-                metric("Humidity", symbol: "drop", value: number(humidity), unit: "%",
-                       detail: visibility.map { "Visibility \(number($0 / (imperial ? 1609.344 : 1000))) \(imperial ? "mi" : "km")" })
-            }
-            if rain.count == 24 {
-                let total = rain.reduce(0, +)
-                metric("Precip.", symbol: "umbrella", value: number(imperial ? total / 25.4 : total, digits: imperial ? 2 : 1),
-                       unit: imperial ? "in" : "mm", detail: chance.map { "Up to \(number($0))% in 24h" })
-                    .accessibilityLabel("Precipitation in the next 24 hours")
-            }
-            if let sunrise = weatherValue(forecast.daily.sunrise, at: 0),
-               let sunset = weatherValue(forecast.daily.sunset, at: 0), sunset > sunrise {
-                daylight(forecast, sunrise: sunrise, sunset: sunset)
-            }
-        }
-    }
-
-    private func metric(_ title: String, symbol: String, value: String, unit: String? = nil,
-                        detail: String? = nil, meter: Double? = nil) -> some View {
-        NotchAgentCardChrome {
-            VStack(alignment: .leading, spacing: 5) {
-                weatherTitle(title, symbol: symbol)
-                HStack(alignment: .firstTextBaseline, spacing: 3) {
-                    Text(value).font(.system(size: 24, weight: .semibold))
-                    if let unit { Text(unit).font(.system(size: 10)).foregroundStyle(.white.opacity(0.65)) }
-                }
-                if let detail { Text(detail).font(.system(size: 10)).foregroundStyle(.white.opacity(0.65)) }
-                if let meter { track(start: 0, end: meter) }
-            }
-            .frame(minHeight: 60, alignment: .topLeading)
-        }
-    }
-
-    private func daylight(_ forecast: WeatherForecast, sunrise: Double, sunset: Double) -> some View {
-        let progress = CGFloat(min(1, max(0, (forecast.current.time - sunrise) / (sunset - sunrise))))
-        return NotchAgentCardChrome {
-            VStack(alignment: .leading, spacing: 3) {
-                weatherTitle("Daylight", symbol: "sunrise")
-                Canvas { context, size in
-                    let baseline = size.height - 4
-                    let span = max(0, size.width - 8)
-                    var horizon = Path()
-                    horizon.move(to: CGPoint(x: 4, y: baseline))
-                    horizon.addLine(to: CGPoint(x: 4 + span, y: baseline))
-                    context.stroke(horizon, with: .color(.white.opacity(0.2)))
-                    var arc = Path()
-                    arc.move(to: CGPoint(x: 4, y: baseline))
-                    arc.addQuadCurve(to: CGPoint(x: 4 + span, y: baseline), control: CGPoint(x: size.width / 2, y: -14))
-                    context.stroke(arc, with: .color(.white.opacity(0.65)))
-                    let y = baseline - 2 * (baseline + 14) * progress * (1 - progress)
-                    let marker = CGRect(x: 1 + span * progress, y: y - 3, width: 6, height: 6)
-                    context.fill(Path(ellipseIn: marker), with: .color(.white))
-                }
-                .frame(height: 29)
-                .accessibilityHidden(true)
-                HStack {
-                    Text(time(sunrise, zone: forecast.timezone)).accessibilityLabel("Sunrise \(time(sunrise, zone: forecast.timezone))")
-                    Spacer(minLength: 3)
-                    Text(time(sunset, zone: forecast.timezone)).accessibilityLabel("Sunset \(time(sunset, zone: forecast.timezone))")
-                }
-                .font(.system(size: 9))
-                .foregroundStyle(.white.opacity(0.72))
-            }
-            .frame(minHeight: 60, alignment: .topLeading)
-        }
-    }
-
-    private func weatherTitle(_ title: String, symbol: String) -> some View {
-        Label(title, systemImage: symbol)
-            .font(.system(size: 10, weight: .semibold))
-            .textCase(.uppercase)
-            .foregroundStyle(.white.opacity(0.75))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityAddTraits(.isHeader)
-    }
-
-    private func weatherIcon(_ code: Int?, night: Bool = false) -> some View {
-        let (symbol, title) = weatherCondition(code, night: night)
-        return Image(systemName: symbol).frame(width: 15, height: 14).accessibilityLabel(title)
-    }
-
-    private func windSpeed(_ speed: Double?) -> String {
-        speed.map { number($0 * (imperial ? 2.236936 : 1)) } ?? "–"
-    }
-
-    private func number(_ value: Double, digits: Int = 1) -> String {
+    func number(_ value: Double, digits: Int = 1) -> String {
         value.formatted(.number.precision(.fractionLength(0...digits)).locale(locale))
     }
 
-    private func temperature(_ value: Double?) -> String {
-        guard let value else { return "–" }
-        let converted = fahrenheit ? value * 9 / 5 + 32 : value
-        return number(converted, digits: 0) + "°"
-    }
-
-    private func time(_ seconds: Double, zone: String, day: Bool = false) -> String {
+    func clockText(_ seconds: Double) -> String {
         let formatter = DateFormatter()
         formatter.locale = locale
-        formatter.timeZone = TimeZone(identifier: zone)
-        if day { formatter.setLocalizedDateFormatFromTemplate("EEE") }
-        else if clock == "system" { formatter.setLocalizedDateFormatFromTemplate("jm") }
-        else { formatter.dateFormat = clock == "12" ? "h:mm a" : "HH:mm" }
+        formatter.timeZone = TimeZone(identifier: forecast.timezone)
+        if clock == "system" { formatter.setLocalizedDateFormatFromTemplate("jm") }
+        else { formatter.dateFormat = clock == "12" ? "h:mm a" : "H:mm" }
         return formatter.string(from: Date(timeIntervalSince1970: seconds))
     }
-}
 
-private struct NotchWeatherGlyph: View {
-    let symbol: String
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var twelveHour: Bool {
+        if clock != "system" { return clock == "12" }
+        return (DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: locale) ?? "").contains("a")
+    }
 
-    var body: some View {
-        let snow = symbol == "cloud.snow"
-        let falling = snow || symbol == "cloud.rain" || symbol == "cloud.drizzle"
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { context in
-            let time = context.date.timeIntervalSinceReferenceDate
-            let phase = time.truncatingRemainder(dividingBy: 3.8) * 2 * .pi / 3.8
-            let turn = symbol == "sun.max" && !reduceMotion ? time.truncatingRemainder(dividingBy: 18) * 20 : 0
-            ZStack {
-                Image(systemName: falling ? "cloud.fill" : symbol)
-                    .symbolRenderingMode(.hierarchical)
-                    .font(.system(size: 37, weight: .medium))
-                    .rotationEffect(.degrees(turn))
-                    .offset(y: (falling ? -5 : 0) + (reduceMotion ? 0 : CGFloat(sin(phase) * 3)))
-                if falling {
-                    HStack(spacing: 5) {
-                        ForEach(0..<3) { index in
-                            let period = snow ? 1.9 : 1.1
-                            let elapsed = (time + Double(index) * period / 3).truncatingRemainder(dividingBy: period)
-                            let progress = reduceMotion ? Double(index % 2) * 0.22 + 0.3 : elapsed / period
-                            Capsule()
-                                .fill(.white)
-                                .frame(width: snow ? 3 : 2, height: snow || symbol == "cloud.drizzle" ? 3 : 7)
-                                .opacity(sin(progress * .pi))
-                                .rotationEffect(.degrees(snow ? 0 : 17))
-                                .offset(x: CGFloat(snow ? sin(progress * 2 * .pi) * 2 : -progress * 3),
-                                        y: 13 + CGFloat(progress * 12))
+    // MARK: Conditions and hours
+
+    private var overview: some View {
+        let current = forecast.current
+        let sky = WeatherSky(code: current.weather_code)
+        let inner = max(0, width - 2 * min(15, max(10, width * 0.03)))
+        let region = [place.admin1, place.country].compactMap { $0 }.filter { !$0.isEmpty }
+        let summary = [
+            current.apparent_temperature?.isFinite == true ? String(format: text.feelsLike, temperature(current.apparent_temperature)) : nil,
+            String(format: text.high, temperature(forecast.daily.temperature_2m_max?.first ?? nil)),
+            String(format: text.low, temperature(forecast.daily.temperature_2m_min?.first ?? nil))
+        ].compactMap { $0 }
+        return WeatherCard(padding: EdgeInsets(top: 14, leading: (width - inner) / 2, bottom: 11, trailing: (width - inner) / 2)) {
+            VStack(spacing: 0) {
+                HStack(spacing: 5) {
+                    Image(systemName: "mappin.and.ellipse")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(WeatherInk.muted)
+                    Text(place.name)
+                        .font(.system(size: 19, weight: .semibold))
+                        .tracking(-0.4)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                .help(place.title)
+                if !region.isEmpty {
+                    Text(region.joined(separator: ", "))
+                        .font(.system(size: 11))
+                        .foregroundStyle(WeatherInk.muted)
+                        .lineLimit(1)
+                        .padding(.top, 2)
+                }
+                HStack(spacing: 4) {
+                    WeatherHeroIcon(sky: sky, night: current.is_day == 0, size: min(53, max(36, width * 0.105)))
+                    HStack(alignment: .firstTextBaseline, spacing: 2) {
+                        Text(temperature(current.temperature_2m))
+                            .font(.system(size: min(55, max(43, width * 0.11)), weight: .regular))
+                            .tracking(-2.4)
+                        if current.temperature_2m?.isFinite == true {
+                            Text(fahrenheit ? "F" : "C")
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundStyle(WeatherInk.muted)
                         }
                     }
                 }
+                .padding(.top, 1)
+                .padding(.bottom, 3)
+                (Text(text.condition(sky)).fontWeight(.semibold).foregroundColor(Color(white: 0.95))
+                    + Text(summary.map { "   " + $0 }.joined()).foregroundColor(WeatherInk.muted))
+                    .font(.system(size: 11))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let next, next < forecast.hourly.time.count {
+                    Rectangle().fill(.white.opacity(0.1)).frame(height: 1).padding(.top, 13)
+                    VStack(alignment: .leading, spacing: 0) {
+                        WeatherCardTitle(symbol: "clock", title: text.hourly)
+                        hours(from: next, width: inner)
+                    }
+                    .padding(.top, 9)
+                }
             }
-            .frame(width: 54, height: 54)
+            .frame(maxWidth: .infinity)
         }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private func hours(from start: Int, width inner: CGFloat) -> some View {
+        let hourly = forecast.hourly
+        let indices = Array(start..<min(start + 12, hourly.time.count))
+        let column: CGFloat = twelveHour ? 53 : 34
+        let row = HStack(spacing: 0) {
+            ForEach(indices, id: \.self) { index in
+                VStack(spacing: 5) {
+                    Text(clockText(hourly.time[index]))
+                        .font(.system(size: 10))
+                        .foregroundStyle(WeatherInk.muted)
+                    WeatherGlyph(code: hourly.weather_code[weather: index] ?? nil,
+                                 night: (hourly.is_day?[weather: index] ?? nil) == 0, text: text)
+                    Text(temperature(weatherValue(hourly.temperature_2m, index)))
+                        .font(.system(size: 12, weight: .semibold))
+                }
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.bottom, 3)
+                .frame(minWidth: column, maxWidth: CGFloat(indices.count) * column <= inner ? .infinity : column)
+            }
+        }
+        if CGFloat(indices.count) * column <= inner {
+            row
+        } else {
+            ScrollView(.horizontal) { row }
+                .scrollIndicators(.never)
+                .notchScrollEdgeFade(.horizontal)
+        }
+    }
+
+    // MARK: Week and wind
+
+    @ViewBuilder private var pair: some View {
+        if width < 416 || !hasWind {
+            daily
+            if hasWind { wind }
+        } else {
+            let room = width - Self.gap
+            HStack(alignment: .top, spacing: Self.gap) {
+                daily.frame(width: room * 1.13 / 2)
+                wind.frame(width: room * 0.87 / 2)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var daily: some View {
+        let series = forecast.daily
+        let days = Array(series.time.indices.dropFirst().prefix(5))
+        let values = days.flatMap { [weatherValue(series.temperature_2m_min, $0), weatherValue(series.temperature_2m_max, $0)] }
+            .compactMap { $0 }
+        let low = values.min() ?? 0
+        let span = max(1, (values.max() ?? 0) - low)
+        let short = DateFormatter()
+        short.locale = locale
+        short.timeZone = TimeZone(identifier: forecast.timezone)
+        short.setLocalizedDateFormatFromTemplate("EEE")
+        let full = DateFormatter()
+        full.locale = locale
+        full.timeZone = short.timeZone
+        full.setLocalizedDateFormatFromTemplate("EEEE")
+        return WeatherCard {
+            VStack(alignment: .leading, spacing: 0) {
+                WeatherCardTitle(symbol: "calendar", title: text.fiveDay)
+                ForEach(Array(days.enumerated()), id: \.element) { offset, index in
+                    let date = Date(timeIntervalSince1970: series.time[index])
+                    let min = weatherValue(series.temperature_2m_min, index)
+                    let max = weatherValue(series.temperature_2m_max, index)
+                    VStack(spacing: 0) {
+                        if offset > 0 { Rectangle().fill(.white.opacity(0.047)).frame(height: 1) }
+                        HStack(spacing: 6) {
+                            Text(short.string(from: date))
+                                .lineLimit(1)
+                                .frame(minWidth: 24, maxWidth: 40, alignment: .leading)
+                                .help(full.string(from: date))
+                            WeatherGlyph(code: series.weather_code[weather: index] ?? nil, night: false, text: text)
+                                .frame(width: 16)
+                            Text(temperature(min))
+                                .foregroundStyle(WeatherInk.muted)
+                                .frame(minWidth: 22, alignment: .trailing)
+                            WeatherRange(start: min.map { ($0 - low) / span }, length: min.flatMap { a in max.map { ($0 - a) / span } })
+                            Text(temperature(max))
+                                .fontWeight(.semibold)
+                                .frame(minWidth: 22, alignment: .trailing)
+                        }
+                        .font(.system(size: 11))
+                        .lineLimit(1)
+                        .frame(minHeight: 24)
+                    }
+                }
+            }
+        }
+    }
+
+    private var wind: some View {
+        let current = forecast.current
+        let angle = current.wind_direction_10m.flatMap { $0.isFinite ? ($0.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360) : nil }
+        let units = imperial ? "mph" : "m/s"
+        let speed: (Double?) -> String = { value in
+            guard let value, value.isFinite else { return "–" }
+            return number(value * (imperial ? 2.236936 : 1))
+        }
+        let narrow = width < 416
+        return WeatherCard {
+            VStack(alignment: .leading, spacing: 0) {
+                WeatherCardTitle(symbol: "wind", title: text.wind)
+                HStack(spacing: 8) {
+                    WeatherCompass(angle: angle, text: text)
+                        .frame(width: narrow ? 104 : nil)
+                        .frame(minWidth: 78, maxWidth: 110)
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            Text(speed(current.wind_speed_10m))
+                                .font(.system(size: 25, weight: .semibold))
+                                .tracking(-1.1)
+                            Text(units)
+                                .font(.system(size: 10))
+                                .foregroundStyle(WeatherInk.muted)
+                        }
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        VStack(spacing: 0) {
+                            windRow(text.gusts, current.wind_gusts_10m?.isFinite == true ? "\(speed(current.wind_gusts_10m)) \(units)" : "–")
+                            windRow(text.windFrom, angle.map { "\(Int($0.rounded()) % 360)° \(text.direction(Int(($0 / 45).rounded())))" } ?? "–")
+                        }
+                        .padding(.top, 5)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(minHeight: 114)
+            }
+        }
+    }
+
+    private func windRow(_ title: String, _ value: String) -> some View {
+        VStack(spacing: 0) {
+            Rectangle().fill(.white.opacity(0.07)).frame(height: 1)
+            // A narrow card puts the value under its name instead of cutting it.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 5) {
+                    Text(title).foregroundStyle(WeatherInk.muted)
+                    Spacer(minLength: 2)
+                    Text(value).fontWeight(.medium)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).foregroundStyle(WeatherInk.muted)
+                    Text(value).fontWeight(.medium).minimumScaleFactor(0.8)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .lineLimit(1)
+            .font(.system(size: 10))
+            .padding(.vertical, 4)
+        }
+    }
+
+    // MARK: Readings
+
+    private var context: some View {
+        let hourly = forecast.hourly
+        let current = forecast.current
+        let index = next.map { $0 - 1 } ?? hourly.time.count - 1
+        let uv = weatherValue(hourly.uv_index, index)
+        let visibility = weatherValue(hourly.visibility, index)
+        let humidity = current.relative_humidity_2m.flatMap { $0.isFinite ? $0 : nil }
+        let window = next.map { Array($0..<($0 + 24)) } ?? []
+        let rain = window.map { weatherValue(hourly.precipitation, $0) }
+        let total = rain.count == 24 && rain.allSatisfy { $0 != nil } ? rain.compactMap { $0 }.reduce(0, +) : nil
+        let chance = window.compactMap { weatherValue(hourly.precipitation_probability, $0) }.max()
+        let sunrise = weatherValue(forecast.daily.sunrise, 0)
+        let sunset = weatherValue(forecast.daily.sunset, 0)
+        let progress: Double? = if let sunrise, let sunset, sunset > sunrise {
+            weatherFraction((current.time - sunrise) / (sunset - sunrise))
+        } else { nil }
+
+        var cards: [AnyView] = []
+        if let uv {
+            cards.append(AnyView(WeatherStatCard(symbol: "sun.max", title: text.uv) {
+                Text(number(uv)).weatherReading()
+                WeatherUVMeter(value: weatherFraction(uv / 11))
+            }))
+        }
+        if let humidity {
+            cards.append(AnyView(WeatherStatCard(symbol: "drop", title: text.humidity) {
+                (Text(number(humidity)) + Text("%").font(.system(size: 10)).foregroundColor(WeatherInk.muted)).weatherReading()
+                if let visibility {
+                    let distance = number(visibility / (imperial ? 1609.344 : 1000)) + (imperial ? " mi" : " km")
+                    Text(String(format: text.visibility, distance)).weatherNote()
+                }
+            }))
+        }
+        if let total {
+            cards.append(AnyView(WeatherStatCard(symbol: "umbrella", title: text.precipitation) {
+                (Text(imperial ? number(total / 25.4, digits: 2) : number(total))
+                    + Text(imperial ? " in" : " mm").font(.system(size: 10)).foregroundColor(WeatherInk.muted)).weatherReading()
+                if let chance {
+                    Text(String(format: text.rainChance, number(chance) + "%")).weatherNote()
+                }
+            }
+            .accessibilityLabel(text.nextDayRain)))
+        }
+        if let progress, let sunrise, let sunset {
+            cards.append(AnyView(WeatherStatCard(symbol: "sunrise", title: text.daylight) {
+                WeatherSunArc(progress: progress)
+                HStack(spacing: 5) {
+                    Text(clockText(sunrise)).help(text.sunrise)
+                    Spacer(minLength: 2)
+                    Text(clockText(sunset)).help(text.sunset)
+                }
+                .font(.system(size: 10))
+                .foregroundStyle(Color(white: 0.79))
+            }))
+        }
+        let columns = width < 240 ? 1 : width < 454 ? 2 : 4
+        let rows = stride(from: 0, to: cards.count, by: columns).map { Array(cards[$0..<min($0 + columns, cards.count)]) }
+        return Grid(horizontalSpacing: Self.gap, verticalSpacing: Self.gap) {
+            ForEach(rows.indices, id: \.self) { row in
+                GridRow {
+                    ForEach(rows[row].indices, id: \.self) { column in
+                        rows[row][column].frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                    ForEach(rows[row].count..<columns, id: \.self) { _ in
+                        Color.clear.frame(maxWidth: .infinity, maxHeight: 0)
+                    }
+                }
+            }
+        }
+    }
+
+    private var footer: some View {
+        let stamp = updated.formatted(Date.FormatStyle(date: .numeric, time: .shortened).locale(locale))
+        return Link(destination: Self.source) {
+            Text(String(format: text.updated, stamp))
+                .underline(hoveringSource)
+        }
+        .buttonStyle(.plain)
+        .font(.system(size: 10))
+        .foregroundStyle(WeatherInk.muted)
+        .help("Open-Meteo · CC BY 4.0")
+        .onHover { hoveringSource = $0 }
+        .padding(.horizontal, 3)
+        .padding(.bottom, 4)
+    }
+}
+
+// MARK: Pieces
+
+private struct WeatherCard<Content: View>: View {
+    var padding = EdgeInsets(top: 11, leading: 12, bottom: 11, trailing: 12)
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        NotchAgentCardChrome(padding: padding) { content }
+    }
+}
+
+private struct WeatherCardTitle: View {
+    let symbol: String
+    let title: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Image(systemName: symbol)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(Color(white: 0.66))
+            Text(title.uppercased())
+                .font(.system(size: 10, weight: .semibold))
+                .tracking(0.45)
+                .foregroundStyle(WeatherInk.title)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(minHeight: 15, alignment: .leading)
+        .padding(.bottom, 8)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+private struct WeatherStatCard<Content: View>: View {
+    let symbol: String
+    let title: String
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        WeatherCard {
+            VStack(alignment: .leading, spacing: 4) {
+                WeatherCardTitle(symbol: symbol, title: title).padding(.bottom, -8)
+                content
+            }
+            .frame(minHeight: 60, alignment: .topLeading)
+        }
+    }
+}
+
+private extension Text {
+    func weatherReading() -> some View {
+        font(.system(size: 25, weight: .semibold)).tracking(-1.1).lineLimit(1).minimumScaleFactor(0.6)
+    }
+
+    func weatherNote() -> some View {
+        font(.system(size: 10)).foregroundStyle(WeatherInk.muted).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct WeatherGlyph: View {
+    let code: Int?
+    let night: Bool
+    let text: NotchWeatherStrings
+
+    var body: some View {
+        let sky = WeatherSky(code: code)
+        Image(systemName: sky.symbol(night: night))
+            .font(.system(size: 13, weight: .regular))
+            .foregroundStyle(WeatherInk.glyph)
+            .frame(height: 16)
+            .accessibilityLabel(text.condition(sky))
+    }
+}
+
+/// Today's conditions, moving gently: the sun turns, clouds drift and rain or
+/// snow falls from under the cloud. Reduce Motion holds it still.
+private struct WeatherHeroIcon: View {
+    let sky: WeatherSky
+    let night: Bool
+    let size: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { context in
+            frame(at: reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate)
+        }
+        .frame(width: size + 14, height: size + 14)
+        .accessibilityHidden(true)
+    }
+
+    /// 0 → 1 → 0 over a period, eased at both ends like CSS ease-in-out.
+    private func swing(_ time: Double, period: Double, shift: Double = 0) -> Double {
+        (1 - cos(2 * .pi * (time + shift) / period)) / 2
+    }
+
+    @ViewBuilder private func frame(at time: Double) -> some View {
+        let drift = swing(time, period: 3.8)
+        let glyph = Font.system(size: size * 0.9, weight: .light)
+        ZStack {
+            if sky.falls {
+                Image(systemName: "cloud.fill")
+                    .font(glyph)
+                    .foregroundStyle(Color(white: 0.87))
+                    .offset(y: -size * 0.16 + 2 - 7 * drift)
+                    .rotationEffect(.degrees(-3 + 6 * drift))
+                precipitation(at: time)
+            } else if sky == .cloudy {
+                let back = swing(time, period: 3.8, shift: 1.9)
+                Image(systemName: "cloud.fill")
+                    .font(.system(size: size * 0.65, weight: .light))
+                    .foregroundStyle(Color(white: 0.55))
+                    .offset(x: size * 0.18 - 4 + 8 * back, y: -size * 0.16 + 1 - 5 * back)
+                Image(systemName: "cloud.fill")
+                    .font(glyph)
+                    .foregroundStyle(Color(white: 0.87))
+                    .offset(x: -size * 0.09 - 4 + 8 * drift, y: size * 0.09 + 1 - 5 * drift)
+            } else if sky == .clear && !night {
+                Image(systemName: "sun.max")
+                    .font(glyph)
+                    .foregroundStyle(Color(white: 0.94))
+                    .rotationEffect(.degrees((time / 18).truncatingRemainder(dividingBy: 1) * 360))
+            } else {
+                Image(systemName: sky.symbol(night: night))
+                    .font(glyph)
+                    .foregroundStyle(Color(white: 0.94))
+                    .offset(y: 2 - 7 * drift)
+                    .rotationEffect(.degrees(-3 + 6 * drift))
+            }
+        }
+    }
+
+    private func precipitation(at time: Double) -> some View {
+        let snow = sky == .snow
+        let period = snow ? 2.0 : sky == .drizzle ? 1.55 : 1.05
+        let delays = snow ? [0, -1.2, -0.65] : [0, -0.65, -0.3]
+        return HStack(spacing: size * 0.1) {
+            ForEach(0..<3, id: \.self) { drop in
+                let phase = ((time + delays[drop]) / period).truncatingRemainder(dividingBy: 1)
+                let p = phase < 0 ? phase + 1 : phase
+                let opacity = p < 0.2 ? p / 0.2 : p > 0.76 ? max(0, (1 - p) / 0.24) : 1
+                Group {
+                    if snow {
+                        Circle().frame(width: 4, height: 4)
+                            .offset(x: 3 * sin(2 * .pi * p), y: -2 + 21 * p)
+                    } else {
+                        Capsule().frame(width: 2, height: sky == .drizzle ? 4 : 8)
+                            .rotationEffect(.degrees(18))
+                            .offset(x: 2 - 6 * p, y: -2 + 19 * p)
+                    }
+                }
+                .padding(.top, drop == 1 ? 4 : 0)
+                .opacity(opacity)
+            }
+        }
+        .foregroundStyle(Color(white: 0.94))
+        .offset(x: size * 0.04, y: size * 0.3)
+    }
+}
+
+private struct WeatherRange: View {
+    let start: Double?
+    let length: Double?
+
+    var body: some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color(white: 0.19))
+                if let start, let length {
+                    let bar = max(3, width * length)
+                    Capsule()
+                        .fill(LinearGradient(colors: [Color(white: 0.51), Color(white: 0.88)], startPoint: .leading, endPoint: .trailing))
+                        .frame(width: bar)
+                        .offset(x: min(width * start, width - 3))
+                }
+            }
+        }
+        .frame(minWidth: 12, maxWidth: .infinity)
+        .frame(height: 3)
         .accessibilityHidden(true)
     }
 }
 
-private struct NotchWeatherCompass: View {
-    let bearing: Double?
+/// Where the wind blows from on a ringed dial; the needle points to it.
+private struct WeatherCompass: View {
+    let angle: Double?
+    let text: NotchWeatherStrings
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var settled = false
+
+    var body: some View {
+        GeometryReader { proxy in
+            let side = min(proxy.size.width, proxy.size.height)
+            let unit = side / 100
+            ZStack {
+                Canvas { context, size in
+                    let scale = min(size.width, size.height) / 100
+                    let center = CGPoint(x: size.width / 2, y: size.height / 2)
+                    let rim = Path(ellipseIn: CGRect(x: center.x - 48 * scale, y: center.y - 48 * scale, width: 96 * scale, height: 96 * scale))
+                    context.fill(rim, with: .color(.white.opacity(0.016)))
+                    context.stroke(rim, with: .color(.white.opacity(0.1)), lineWidth: 1)
+                    var ticks = Path()
+                    for tick in 0..<60 {
+                        let radians = Double(tick) / 60 * 2 * .pi
+                        let direction = CGVector(dx: sin(radians), dy: -cos(radians))
+                        ticks.move(to: CGPoint(x: center.x + direction.dx * 41 * scale, y: center.y + direction.dy * 41 * scale))
+                        ticks.addLine(to: CGPoint(x: center.x + direction.dx * 45 * scale, y: center.y + direction.dy * 45 * scale))
+                    }
+                    context.stroke(ticks, with: .color(.white.opacity(0.35)), lineWidth: max(0.6, 0.7 * scale))
+                    for (index, point) in [(0, CGPoint(x: 0, y: -36)), (2, CGPoint(x: 36, y: 0)), (4, CGPoint(x: 0, y: 36)), (6, CGPoint(x: -36, y: 0))] {
+                        let label = Text(text.direction(index)).font(.system(size: 9 * scale, weight: .semibold)).foregroundColor(Color(white: 0.75))
+                        context.draw(label, at: CGPoint(x: center.x + point.x * scale, y: center.y + point.y * scale))
+                    }
+                }
+                if let angle {
+                    WeatherNeedle(unit: unit)
+                        .rotationEffect(.degrees(settled || reduceMotion ? angle : angle - 25))
+                        .opacity(settled || reduceMotion ? 1 : 0)
+                }
+            }
+            .frame(width: side, height: side)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .aspectRatio(1, contentMode: .fit)
+        .accessibilityHidden(true)
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.73)) { settled = true }
+        }
+    }
+}
+
+private struct WeatherNeedle: View {
+    let unit: CGFloat
 
     var body: some View {
         Canvas { context, size in
-            let center = CGPoint(x: size.width / 2, y: size.height / 2)
-            let radius = min(center.x, center.y)
-            let disk = CGRect(x: center.x - radius + 1, y: center.y - radius + 1,
-                              width: (radius - 1) * 2, height: (radius - 1) * 2)
-            context.stroke(Path(ellipseIn: disk), with: .color(.white.opacity(0.14)))
-            func point(_ angle: Double, _ distance: CGFloat) -> CGPoint {
-                let radians = angle * .pi / 180
-                return CGPoint(x: center.x + CGFloat(sin(radians)) * radius * distance,
-                               y: center.y - CGFloat(cos(radians)) * radius * distance)
+            let scale = min(size.width, size.height) / 100
+            func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+                CGPoint(x: size.width / 2 + (x - 50) * scale, y: size.height / 2 + (y - 50) * scale)
             }
-            var ticks = Path()
-            for angle in stride(from: 0.0, to: 360.0, by: 6.0) {
-                ticks.move(to: point(angle, 0.89))
-                ticks.addLine(to: point(angle, 0.82))
-            }
-            context.stroke(ticks, with: .color(.white.opacity(0.4)), lineWidth: 0.65)
-            for (index, label) in ["N", "E", "S", "W"].enumerated() {
-                context.draw(Text(label).font(.system(size: 7, weight: .semibold)).foregroundColor(.white.opacity(0.75)),
-                             at: point(Double(index * 90), 0.68))
-            }
-            guard let bearing else { return }
-            let stroke = StrokeStyle(lineWidth: 2.3, lineCap: .round, lineJoin: .round)
+            let style = StrokeStyle(lineWidth: 3.25 * scale, lineCap: .round, lineJoin: .round)
             var tail = Path()
-            tail.move(to: center)
-            tail.addLine(to: point(bearing + 180, 0.43))
-            context.stroke(tail, with: .color(.white.opacity(0.35)), style: stroke)
-            let tip = point(bearing, 0.47)
-            var arrow = Path()
-            arrow.move(to: center)
-            arrow.addLine(to: tip)
-            arrow.move(to: point(bearing - 21, 0.37))
-            arrow.addLine(to: tip)
-            arrow.addLine(to: point(bearing + 21, 0.37))
-            context.stroke(arrow, with: .color(.white), style: stroke)
-            context.fill(Path(ellipseIn: CGRect(x: center.x - 2, y: center.y - 2, width: 4, height: 4)), with: .color(.white))
+            tail.move(to: point(50, 50))
+            tail.addLine(to: point(50, 73))
+            context.stroke(tail, with: .color(Color(white: 0.94).opacity(0.35)), style: style)
+            var head = Path()
+            head.move(to: point(50, 50))
+            head.addLine(to: point(50, 26))
+            head.move(to: point(44, 33))
+            head.addLine(to: point(50, 26))
+            head.addLine(to: point(56, 33))
+            context.stroke(head, with: .color(Color(white: 0.94)), style: style)
+            context.fill(Path(ellipseIn: CGRect(origin: point(47, 47), size: CGSize(width: 6 * scale, height: 6 * scale))),
+                         with: .color(Color(white: 0.94)))
         }
+    }
+}
+
+private struct WeatherUVMeter: View {
+    let value: Double
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(LinearGradient(colors: [Color(white: 0.33), Color(white: 0.79)], startPoint: .leading, endPoint: .trailing))
+                    .frame(height: 3)
+                Circle()
+                    .fill(Color(white: 0.97))
+                    .frame(width: 7, height: 7)
+                    .offset(x: proxy.size.width * value - 3.5)
+            }
+            .frame(maxHeight: .infinity)
+        }
+        .frame(height: 7)
+        .padding(.horizontal, 3)
+        .padding(.vertical, 2)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The sun's place between today's sunrise and sunset on a low arc.
+private struct WeatherSunArc: View {
+    let progress: Double
+
+    var body: some View {
+        Canvas { context, size in
+            let scale = size.width / 100
+            func point(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: x * scale, y: y * scale) }
+            var horizon = Path()
+            horizon.move(to: point(4, 24))
+            horizon.addLine(to: point(96, 24))
+            context.stroke(horizon, with: .color(Color(white: 0.27)), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+            var arc = Path()
+            arc.move(to: point(4, 24))
+            arc.addQuadCurve(to: point(96, 24), control: point(50, -12))
+            context.stroke(arc, with: .color(Color(white: 0.61)), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+            let sun = point(4 + 92 * progress, 24 - 72 * progress * (1 - progress))
+            context.fill(Path(ellipseIn: CGRect(x: sun.x - 3 * scale, y: sun.y - 3 * scale, width: 6 * scale, height: 6 * scale)),
+                         with: .color(Color(white: 0.97)))
+        }
+        .aspectRatio(100 / 28, contentMode: .fit)
+        .frame(maxWidth: 100)
+        .frame(maxWidth: .infinity)
+        .padding(.top, 2)
         .accessibilityHidden(true)
     }
 }
