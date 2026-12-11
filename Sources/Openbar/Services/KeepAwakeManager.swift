@@ -272,12 +272,11 @@ final class KeepAwakeManager: ObservableObject {
         endTimer?.invalidate()
         endTimer = nil
         syncScreenLockMonitoring()
-        sessionPausedForScreenLock = screenLocked
-            && UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked)
         sessionTrigger = trigger
         if trigger == .manual {
             activeAutomationConditions.removeAll()
         }
+        sessionPausedForScreenLock = screenLocked && pausesWhenLocked
         if !sessionPausedForScreenLock { applyAssertions() }
         isActive = true
         if let end {
@@ -372,6 +371,13 @@ final class KeepAwakeManager: ObservableObject {
         sessionTrigger == .automation && activeAutomationConditions == [.agentWork]
     }
 
+    /// "Pause while the Mac is locked" pauses every session but one an agent
+    /// holds by itself: people lock the Mac when they step away from a long
+    /// task, which is when the agent needs it awake (#443).
+    private var pausesWhenLocked: Bool {
+        UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked) && !agentOnlySession
+    }
+
     private func setAgentSessionsMonitoringEnabled(_ enabled: Bool) {
         if enabled {
             guard agentSessionsObservation == nil else { return }
@@ -451,8 +457,7 @@ final class KeepAwakeManager: ObservableObject {
             sessionPausedForScreenLock = false
             return
         }
-        let shouldPause = screenLocked
-            && UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked)
+        let shouldPause = screenLocked && pausesWhenLocked
         guard shouldPause != sessionPausedForScreenLock else { return }
 
         if shouldPause {
@@ -578,14 +583,23 @@ final class KeepAwakeManager: ObservableObject {
             return
         }
 
+        // Locked with the pause on, automation waits for the unlock, except
+        // for agent work alone, which keeps (or starts) its hold (#443).
+        let agentWorkAlone = matches == [.agentWork] && sessionTrigger != .manual
         if screenLocked,
-           UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked) {
-            if sessionTrigger == .automation { activeAutomationConditions = matches }
+           UserDefaults.standard.bool(forKey: DefaultsKey.keepAwakePauseWhenLocked),
+           !agentWorkAlone {
+            if sessionTrigger == .automation {
+                activeAutomationConditions = matches
+                // Another condition joining an agent's hold pauses it now.
+                syncSessionWithScreenLock()
+            }
             return
         }
 
         let wasAgentOnly = agentOnlySession
         if sessionTrigger == .automation { activeAutomationConditions = matches }
+        if wasAgentOnly != agentOnlySession { syncSessionWithScreenLock() }
         let action = KeepAwakeAutomationSupport.action(
             featureAvailable: AppFeature.keepAwake.isAvailable,
             matchingConditions: matches,
@@ -596,7 +610,7 @@ final class KeepAwakeManager: ObservableObject {
         )
         switch action {
         case .none:
-            if wasAgentOnly != agentOnlySession {
+            if wasAgentOnly != agentOnlySession, !sessionPausedForScreenLock {
                 applyAssertions()
                 syncMouseJiggleTimer()
                 if agentOnlySession, clamshellNeedsRestore, !clamshellRestorePending {
