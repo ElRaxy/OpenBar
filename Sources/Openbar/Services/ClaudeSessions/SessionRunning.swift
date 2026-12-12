@@ -53,6 +53,24 @@ enum SessionRunning {
     /// shells too, and end within a second.
     static let minAge: Double = 3
 
+    /// The mark on a session's row while it has something running: the port
+    /// when one command serves one, else how many run (as on Windows and Linux).
+    enum Mark: Equatable {
+        case port(Int)
+        case count(Int)
+    }
+
+    static func mark(_ tasks: [ClaudeRunningTask]) -> Mark? {
+        guard !tasks.isEmpty else { return nil }
+        if tasks.count == 1, let port = tasks[0].ports.first { return .port(port) }
+        return .count(tasks.count)
+    }
+
+    /// The mark's tooltip: each command with its ports, one to a line.
+    static func markHelp(_ tasks: [ClaudeRunningTask]) -> String {
+        tasks.map { ([$0.command] + $0.ports.map { ":\($0)" }).joined(separator: " ") }.joined(separator: "\n")
+    }
+
     static func baseName(_ name: String) -> String {
         let file = name.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? name
         let lower = file.lowercased()
