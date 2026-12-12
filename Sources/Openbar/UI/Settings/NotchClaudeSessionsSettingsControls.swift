@@ -59,6 +59,7 @@ struct NotchClaudeSessionsSettingsControls: View {
                     .onChange(of: agentWork) { _, _ in KeepAwakeManager.shared.automationPreferencesDidChange() }
             }
             SessionQuietSettings()
+            SessionRulesSettings()
             SessionAutoModeSettings()
             SessionBatchApprovalsSettings()
             switchRow("text.bubble", text.contentPreview, caption: text.contentPreviewHint, isOn: $previews)

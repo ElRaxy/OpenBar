@@ -376,6 +376,16 @@ pub fn reply_from(
     canonical_json(&output).into_bytes()
 }
 
+/// What the hook prints when one of the person's approval rules denies the
+/// request (#513): Claude Code reads `message` as the reason.
+pub fn rule_deny_reply(message: &str) -> Vec<u8> {
+    let output = json!({"hookSpecificOutput": {
+        "hookEventName": "PermissionRequest",
+        "decision": {"behavior": "deny", "message": message},
+    }});
+    canonical_json(&output).into_bytes()
+}
+
 /// Whether the input is a permission request, told without decoding the rest.
 pub fn is_permission_request(data: &[u8]) -> bool {
     memchr::memmem::find(data, br#""hook_event_name":"PermissionRequest""#).is_some()
@@ -476,6 +486,16 @@ mod tests {
     // installer and hosts replace them and carry their own tests.
     use super::super::models::QuestionOption;
     use super::*;
+
+    #[test]
+    fn a_rule_denies_with_its_own_reason() {
+        let body: Value = serde_json::from_slice(&rule_deny_reply("Denied by rule")).unwrap();
+        assert_eq!(
+            body,
+            json!({"hookSpecificOutput": {"hookEventName": "PermissionRequest",
+                "decision": {"behavior": "deny", "message": "Denied by rule"}}})
+        );
+    }
 
     const NOW: f64 = 1_792_600_000.0;
     const BASE: &str = r#""session_id":"s1","transcript_path":"/x/s1.jsonl","cwd":"/a""#;

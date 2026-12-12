@@ -309,6 +309,57 @@ struct NotchClaudeSessionStrings {
     var letThroughAlways = "Always proceed"
     var moreLetThroughFormat = "%d more"
     func moreLetThrough(_ n: Int) -> String { String(format: moreLetThroughFormat, n) }
+    // #513: approval rules for every agent.
+    var rulesTitle = "Rules"
+    var rulesCaption = "Allow, ask or deny what any agent asks for, before a card shows. Deny wins over Allow, and a chained or redirected command never matches Allow. Rules stay in Openbar and change no agent’s settings."
+    var rulesEmpty = "No rules yet."
+    var ruleNew = "New rule"
+    var ruleAdd = "Add rule"
+    var ruleRemove = "Remove rule"
+    var ruleFolder = "Folder"
+    var ruleAgents = "Agents"
+    var ruleAllProjects = "All projects"
+    var ruleAllAgents = "All agents"
+    var ruleOutside = "Outside the project only"
+    var ruleRefused = "Plain words only: no ; | & > < $, quotes or brackets."
+    var ruleActionLabel = "Action"
+    var ruleWhat = "Matches"
+    var makeRule = "Make a rule…"
+    var byRuleTitle = "By rule"
+    var ruleAllow = "Allow"
+    var ruleAsk = "Ask"
+    var ruleDeny = "Deny"
+    var ruleCommand = "Command"
+    var ruleEdit = "File edit"
+    var ruleTool = "Tool"
+    var rulePatternCommand = "First words, like npm test"
+    var rulePatternEdit = "File or folder, like src or *.env"
+    var rulePatternTool = "Tool name, like WebFetch"
+    var allowedByRuleFormat = "Allowed by rule: %@"
+    var deniedByRuleFormat = "Denied by rule: %@"
+    func ruleAction(_ action: ApprovalRules.Action) -> String {
+        switch action {
+        case .allow: ruleAllow
+        case .ask: ruleAsk
+        case .deny: ruleDeny
+        }
+    }
+    func ruleTarget(_ target: ApprovalRules.Target) -> String {
+        switch target {
+        case .command: ruleCommand
+        case .edit: ruleEdit
+        case .tool: ruleTool
+        }
+    }
+    func rulePattern(_ target: ApprovalRules.Target) -> String {
+        switch target {
+        case .command: rulePatternCommand
+        case .edit: rulePatternEdit
+        case .tool: rulePatternTool
+        }
+    }
+    func allowedByRule(_ rule: String) -> String { String(format: allowedByRuleFormat, rule) }
+    func deniedByRule(_ rule: String) -> String { String(format: deniedByRuleFormat, rule) }
     var autoModeSetting = "Let auto-mode sessions run without the island"
     var autoModeSettingHint = "A session started in its agent’s no-ask mode never waits on the island: Claude Code with bypass permissions, Codex with approvals off (yolo). Its requests go ahead at once and are listed on its page. Questions still come to you."
     var alwaysProceedSetting = "Always proceed"

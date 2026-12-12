@@ -560,6 +560,59 @@ impl Shared {
         self.send(json!({"id": pending.rpc_id, "result": body}));
     }
 
+    /// Answers an approval one of the person's rules allows or denies (#513)
+    /// as it comes, and lists it on the session's page. True when a rule
+    /// held: an Ask rule keeps the card, past auto mode and safe commands.
+    fn apply_rules(&mut self, thread: &str, rpc_id: &Value, now: Time) -> bool {
+        let Some(pending) = self.state.threads.get(thread).and_then(|t| {
+            t.pending
+                .iter()
+                .rev()
+                .find(|p| &p.rpc_id == rpc_id && p.answerable() && !p.asks())
+                .cloned()
+        }) else {
+            return false;
+        };
+        let row = self.state.row_of(thread);
+        let cwd = self
+            .state
+            .threads
+            .get(&row)
+            .map(|t| t.cwd.clone())
+            .unwrap_or_default();
+        let permission = super::state::permission(&pending);
+        let Some(outcome) = crate::sessions::rules::ruling(
+            crate::sessions::models::Provider::Codex,
+            &cwd,
+            &permission,
+            self.remote.is_none(),
+        ) else {
+            return false;
+        };
+        let answer = match outcome.action {
+            crate::sessions::rules::Action::Ask => return true,
+            crate::sessions::rules::Action::Allow => Answer::Allow,
+            crate::sessions::rules::Action::Deny => Answer::Deny,
+        };
+        let Some(body) = super::state::result(&pending, &answer) else {
+            return false;
+        };
+        if self
+            .state
+            .take_pending(&row, &pending.request_id())
+            .is_none()
+        {
+            return false;
+        }
+        self.state.proceeded(thread, now);
+        self.send(json!({"id": pending.rpc_id, "result": body}));
+        crate::sessions::auto_mode::LOG.add(
+            crate::sessions::auto_mode::LetThrough::ruled(&permission, now, &outcome),
+            &row,
+        );
+        true
+    }
+
     /// Answers an approval of a session the island lets run without asking
     /// (#234) as it comes, and lists it on the session's page.
     fn let_through(&mut self, thread: &str, rpc_id: &Value, now: Time) {
@@ -734,7 +787,10 @@ fn handle_at(text: &str, s: &mut Shared, now: Time) -> bool {
             }
             s.state.auto_settings = crate::sessions::auto_mode::settings();
             let kept = s.state.request(id.clone(), &method, &params, now);
-            if kept && let Some(thread) = params.get("threadId").and_then(Value::as_str) {
+            if kept
+                && let Some(thread) = params.get("threadId").and_then(Value::as_str)
+                && !s.apply_rules(thread, &id, now)
+            {
                 s.let_through(thread, &id, now);
                 s.allow_safe(thread, &id, now);
             }

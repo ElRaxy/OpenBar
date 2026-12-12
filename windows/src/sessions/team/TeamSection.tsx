@@ -87,7 +87,7 @@ function Member({ session, mate, now }: { session: Session; mate: Teammate; now:
             {type ? <span className="tm-type">{type}</span> : null}
             {mate.pane ? <span className="tp-pane">{mate.pane}</span> : null}
             <span className="tp-spacer" />
-            <StateMark state={mate.state} />
+            <StateMark state={mate.state} color={mate.color} />
             <span className="s-clock is-small tp-since">{clock(Math.max(0, now - mate.since))}</span>
           </div>
           <div className="tp-member-line2">{teammateDetail(mate)}</div>
