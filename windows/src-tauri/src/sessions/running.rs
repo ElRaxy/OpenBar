@@ -32,6 +32,10 @@ pub struct RunningTask {
     pub ports: Vec<u16>,
     /// When its shell started.
     pub started: Time,
+    /// Found by the session's folder and start, not under its agent: it left
+    /// the agent's tree (`nohup`, `disown`), so it has no Stop.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub guess: bool,
 }
 
 /// A process as the table lists it.
@@ -357,6 +361,7 @@ pub fn find(
                 command,
                 ports: found_ports,
                 started: root.started,
+                guess: false,
             },
         });
     }
@@ -381,6 +386,7 @@ fn owners_of(session: &Session, codex_servers: &[u32]) -> Vec<u32> {
 
 // MARK: The tracker
 
+#[derive(Clone)]
 struct Item {
     session: String,
     shell: u32,
@@ -391,11 +397,15 @@ struct Item {
 struct Tracker {
     last: Time,
     items: Vec<Item>,
+    /// The last snapshot of each session that had something running, so it
+    /// can stay listed, ended, while that still runs after its agent exits.
+    seen: Vec<Session>,
 }
 
 static TRACKER: Mutex<Tracker> = Mutex::new(Tracker {
     last: 0.0,
     items: Vec::new(),
+    seen: Vec::new(),
 });
 static FOCUSED: Mutex<Option<String>> = Mutex::new(None);
 
@@ -414,23 +424,59 @@ fn interval() -> f64 {
     }
 }
 
-/// Sets each session's `running`, reading the processes when it is time.
-pub fn decorate(sessions: &mut [Session], now: Time) {
+/// Sets each session's `running`, reading the processes when it is time,
+/// and keeps a session whose agent exited listed, ended, while something it
+/// left still runs.
+pub fn decorate(sessions: &mut Vec<Session>, now: Time) {
     let mut tracker = TRACKER.lock().unwrap();
+    let live: Vec<String> = sessions.iter().map(|s| s.id.clone()).collect();
+    for gone in tracker.seen.iter().filter(|s| !live.contains(&s.id)) {
+        sessions.push(ended(gone, now));
+    }
     if now - tracker.last >= interval() || now < tracker.last {
         tracker.last = now;
-        tracker.items = scan(sessions, now);
+        let previous = std::mem::take(&mut tracker.items);
+        tracker.items = scan(sessions, &previous, now);
     }
+    let Tracker { items, seen, .. } = &mut *tracker;
+    sessions.retain(|s| s.ended.is_none() || items.iter().any(|item| item.session == s.id));
     for session in sessions.iter_mut() {
         let working = session.phase.is_working();
-        session.running = tracker
-            .items
+        session.running = items
             .iter()
             .filter(|item| item.session == session.id)
             .filter(|item| !working || !item.task.ports.is_empty())
             .map(|item| item.task.clone())
             .collect();
     }
+    *seen = sessions
+        .iter()
+        .filter(|s| {
+            items
+                .iter()
+                .any(|item| item.session == s.id && !item.task.guess)
+        })
+        .cloned()
+        .collect();
+}
+
+/// A session whose agent exited, as it stays listed: at rest, with nothing
+/// to answer, stop or reply to.
+fn ended(last: &Session, now: Time) -> Session {
+    let mut session = last.clone();
+    session.ended = Some(last.ended.unwrap_or(now));
+    session.pid = 0;
+    session.phase = super::models::SessionPhase::Idle;
+    session.phase_since = last.ended.unwrap_or(now);
+    session.accepts_replies = false;
+    session.can_stop = false;
+    session.can_compact = false;
+    session.permission = None;
+    session.later_asks.clear();
+    session.waiting_for = None;
+    session.current_tool = None;
+    session.background_label = None;
+    session
 }
 
 /// Reads the next snapshot at once, as after a Stop.
@@ -438,19 +484,22 @@ pub fn refresh_soon() {
     TRACKER.lock().unwrap().last = 0.0;
 }
 
-fn scan(sessions: &[Session], now: Time) -> Vec<Item> {
+fn scan(sessions: &[Session], previous: &[Item], now: Time) -> Vec<Item> {
     let wanted: Vec<&Session> = sessions
         .iter()
+        .filter(|s| s.ended.is_none())
         .filter(|s| s.remote.is_none() && (s.pid > 0 || s.provider == Provider::Codex))
         .collect();
-    if wanted.is_empty() {
+    let kept: Vec<&Item> = previous.iter().filter(|item| !item.task.guess).collect();
+    if wanted.is_empty() && kept.is_empty() {
         return Vec::new();
     }
-    let roots: Vec<u32> = wanted
+    let mut roots: Vec<u32> = wanted
         .iter()
         .filter(|s| s.pid > 0)
         .map(|s| s.pid as u32)
         .collect();
+    roots.extend(kept.iter().map(|item| item.shell));
     let Some(table) = platform::table(&roots) else {
         return Vec::new();
     };
@@ -504,6 +553,90 @@ fn scan(sessions: &[Session], now: Time) -> Vec<Item> {
             }
         }
     }
+    // A command seen under its agent stays its session's while it runs, also
+    // once it left the tree: the agent exited, or the shell between them did.
+    for item in kept {
+        if items.iter().any(|i| i.shell == item.shell) {
+            continue;
+        }
+        let Some(proc) = table.get(item.shell) else {
+            continue;
+        };
+        if (proc.started - item.started).abs() >= 1.0 {
+            continue;
+        }
+        let members = table.tree(item.shell);
+        let mut task = item.task.clone();
+        task.ports = ports(&members);
+        task.ports.sort_unstable();
+        task.ports.dedup();
+        items.push(Item {
+            task,
+            ..item.clone()
+        });
+    }
+    // A server started with `nohup` or `disown` left the agent's tree before
+    // it was seen: one of the session's folder, started after its agent and
+    // listening on a port is shown as a guess (#440).
+    let taken: Vec<u32> = items
+        .iter()
+        .flat_map(|item| table.tree(item.shell))
+        .collect();
+    // An agent can be an orphan itself (started with `nohup`, its terminal
+    // closed): its own tree is never a guess.
+    let agents: Vec<u32> = wanted
+        .iter()
+        .filter(|s| s.pid > 0)
+        .map(|s| s.pid as u32)
+        .collect();
+    for session in wanted.iter().filter(|s| s.pid > 0 && !s.cwd.is_empty()) {
+        let Some(agent) = table.get(session.pid as u32) else {
+            continue;
+        };
+        for (root, started) in platform::orphans(&table, agent.started) {
+            if taken.contains(&root) || now - started < MIN_AGE || started < agent.started + 1.0 {
+                continue;
+            }
+            if !platform::cwd(root).is_some_and(|f| same_folder(&f, &session.cwd)) {
+                continue;
+            }
+            let members = table.tree(root);
+            if members
+                .iter()
+                .any(|pid| is_ours(*pid) || agents.contains(pid))
+            {
+                continue;
+            }
+            let mut found_ports = ports(&members);
+            if found_ports.is_empty() {
+                continue;
+            }
+            found_ports.sort_unstable();
+            found_ports.dedup();
+            let Some(command) = members
+                .iter()
+                .filter_map(|pid| table.get(*pid))
+                .find(|p| !is_shell(&p.name) && !is_wrapper(&p.name))
+                .and_then(|p| label(&platform::args(p.pid)))
+                .or_else(|| shell_command(&platform::args(root)))
+            else {
+                continue;
+            };
+            items.push(Item {
+                session: session.id.clone(),
+                shell: root,
+                started,
+                task: RunningTask {
+                    id: format!("{root}:{}", started.round() as i64),
+                    command,
+                    ports: found_ports,
+                    started,
+                    guess: true,
+                },
+            });
+        }
+    }
+    items.sort_by(|a, b| a.started.total_cmp(&b.started));
     items
 }
 
@@ -526,6 +659,8 @@ pub fn stop(session: &str, task: &str) -> Option<&'static str> {
             .iter()
             .find(|item| item.session == session && item.task.id == task);
         match item {
+            // A guess is not tied to the session: it may be the person's own.
+            Some(item) if item.task.guess => return Some("unreachable"),
             Some(item) => (item.shell, item.started),
             None => return Some("missing"),
         }
@@ -663,6 +798,23 @@ mod platform {
             .filter(|p| p.name == "codex")
             .filter(|p| args(p.pid).iter().any(|a| a == "app-server"))
             .map(|p| p.pid)
+            .collect()
+    }
+
+    /// Processes that lost their parent and were taken in by init or the
+    /// user's service manager, started since `since`.
+    pub fn orphans(table: &Table, since: f64) -> Vec<(u32, f64)> {
+        table
+            .procs
+            .values()
+            .filter(|p| p.started >= since)
+            .filter(|p| {
+                p.parent == 1
+                    || table
+                        .get(p.parent)
+                        .is_some_and(|parent| parent.name == "systemd")
+            })
+            .map(|p| (p.pid, p.started))
             .collect()
     }
 
@@ -855,6 +1007,18 @@ mod platform {
             .collect()
     }
 
+    /// Processes whose parent is gone, started since `since`: Windows keeps
+    /// a dead parent's pid, which no process in the table has any more.
+    pub fn orphans(table: &Table, since: f64) -> Vec<(u32, f64)> {
+        table
+            .procs
+            .values()
+            .filter(|p| p.parent != 0 && table.get(p.parent).is_none())
+            .filter_map(|p| process::started_at(p.pid).map(|started| (p.pid, started)))
+            .filter(|(_, started)| *started >= since)
+            .collect()
+    }
+
     /// The ports each process listens on, IPv4 and IPv6.
     pub fn listening() -> HashMap<u32, Vec<u16>> {
         use windows::Win32::NetworkManagement::IpHelper::{
@@ -957,6 +1121,9 @@ mod platform {
         false
     }
     pub fn codex_servers(_table: &Table) -> Vec<u32> {
+        Vec::new()
+    }
+    pub fn orphans(_table: &Table, _since: f64) -> Vec<(u32, f64)> {
         Vec::new()
     }
     pub fn listening() -> HashMap<u32, Vec<u16>> {
@@ -1217,5 +1384,149 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
         assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_err());
+    }
+
+    /// A stand-in agent: `sh` running `script`, with a session of its own.
+    #[cfg(target_os = "linux")]
+    fn agent(script: &str, folder: &std::path::Path) -> (std::process::Child, Session) {
+        use std::process::{Command, Stdio};
+        let child = Command::new("sh")
+            .args(["-c", script])
+            .current_dir(folder)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut session = super::super::sample::waiting(1, "/home/me", 0.0);
+        session.id = format!("stand-in-{}", child.id());
+        session.pid = child.id() as i32;
+        session.cwd = folder.to_string_lossy().into_owned();
+        session.provider = Provider::Claude;
+        session.phase = super::super::models::SessionPhase::Idle;
+        session.remote = None;
+        session.origin = None;
+        (child, session)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn until(mut ready: impl FnMut() -> bool) -> bool {
+        for _ in 0..80 {
+            if ready() {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        false
+    }
+
+    #[cfg(target_os = "linux")]
+    fn python() -> bool {
+        std::process::Command::new("python3")
+            .arg("--version")
+            .output()
+            .is_ok()
+    }
+
+    /// The agent exits and its server runs on: the server stays the
+    /// session's, with Stop, until it ends.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_server_stays_its_sessions_after_the_agent_exits() {
+        if !python() {
+            return;
+        }
+        let folder = std::env::temp_dir().join(format!("openbar-running-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let (mut owner, session) = agent(
+            "sh -c 'python3 -m http.server --bind 127.0.0.1 0 >/dev/null 2>&1; true' & wait",
+            &folder,
+        );
+        let later = || super::super::service::now() + 10.0;
+        let mut items = Vec::new();
+        assert!(until(|| {
+            items = scan(std::slice::from_ref(&session), &[], later());
+            items.first().is_some_and(|i| !i.task.ports.is_empty())
+        }));
+        assert!(!items[0].task.guess);
+        let shell = items[0].shell;
+        unsafe { libc::kill(owner.id() as i32, libc::SIGKILL) };
+        let _ = owner.wait();
+        // The registry drops the session; what it left is still its own.
+        let kept = scan(&[], &items, later());
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].shell, shell);
+        assert_eq!(kept[0].session, session.id);
+        assert_eq!(kept[0].task.ports, items[0].task.ports);
+        let table = platform::table(&[shell]).unwrap();
+        let marks: Vec<(u32, f64)> = table
+            .tree(shell)
+            .iter()
+            .filter_map(|pid| table.get(*pid).map(|p| (p.pid, p.started)))
+            .collect();
+        platform::terminate(&marks, false);
+        assert!(until(|| scan(&[], &kept, later()).is_empty()));
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// A server started with `nohup … &` leaves the agent's tree at once: found
+    /// by its folder and port, as a guess with no Stop.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_server_that_left_the_tree_is_a_guess() {
+        if !python() {
+            return;
+        }
+        let folder = std::env::temp_dir().join(format!("openbar-nohup-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let (mut owner, session) = agent(
+            "sleep 1.5; sh -c 'nohup python3 -m http.server --bind 127.0.0.1 0 >/dev/null 2>&1 &'; sleep 30",
+            &folder,
+        );
+        let later = || super::super::service::now() + 10.0;
+        let mut items = Vec::new();
+        let found = until(|| {
+            items = scan(std::slice::from_ref(&session), &[], later());
+            items.iter().any(|i| i.task.guess)
+        });
+        let server = items.iter().find(|i| i.task.guess).map(|i| i.shell);
+        // The server, whatever happened, is ended.
+        if let Some(pid) = server {
+            unsafe { libc::kill(pid as i32, libc::SIGTERM) };
+        }
+        unsafe { libc::kill(owner.id() as i32, libc::SIGKILL) };
+        let _ = owner.wait();
+        let _ = std::fs::remove_dir_all(&folder);
+        assert!(
+            found,
+            "found as a guess: {:?}",
+            items.iter().map(|i| &i.task).collect::<Vec<_>>()
+        );
+        let guess = items.iter().find(|i| i.task.guess).unwrap();
+        assert!(guess.task.command.starts_with("python3 -m http.server"));
+        assert!(!guess.task.ports.is_empty());
+        // The agent, an orphan itself here, is never one.
+        assert!(!items.iter().any(|i| i.shell == session.pid as u32));
+        // Another folder's session does not get it.
+        let mut elsewhere = session.clone();
+        elsewhere.cwd = "/".into();
+        assert!(
+            !scan(&[elsewhere], &[], later())
+                .iter()
+                .any(|i| i.task.guess)
+        );
+    }
+
+    #[test]
+    fn an_ended_session_rests_with_nothing_to_answer() {
+        let mut last = super::super::sample::waiting(1, "/home/me", 50.0);
+        last.can_stop = true;
+        let ended = ended(&last, 100.0);
+        assert_eq!(ended.ended, Some(100.0));
+        assert_eq!(ended.phase, super::super::models::SessionPhase::Idle);
+        assert!(ended.permission.is_none() && !ended.can_stop && !ended.accepts_replies);
+        assert_eq!(ended.pid, 0);
+        // Kept once more, it keeps when it ended.
+        assert_eq!(super::ended(&ended, 200.0).ended, Some(100.0));
     }
 }

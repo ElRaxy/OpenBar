@@ -1443,5 +1443,8 @@
   "windows.sessions.runningStopHold": "Halten, um es mit allem, was es gestartet hat, zu stoppen",
   "windows.sessions.runningStopFailed": "Ließ sich nicht stoppen. Zum erneuten Versuch halten.",
   "windows.sessions.runningOpenPort": "%@ im Browser öffnen",
-  "windows.sessions.runningCount": "%d laufen"
+  "windows.sessions.runningCount": "%d laufen",
+  "windows.sessions.ended": "Beendet",
+  "windows.sessions.endedReply": "Der Agent wurde beendet; was er laufen ließ, steht unten.",
+  "windows.sessions.runningGuess": "Nicht unter dem Agenten: über Ordner und Startzeit der Sitzung zugeordnet. Dort stoppen, wo es läuft."
 }

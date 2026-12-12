@@ -1443,5 +1443,8 @@
   "windows.sessions.runningStopHold": "Удерживайте, чтобы остановить вместе со всем, что он запустил",
   "windows.sessions.runningStopFailed": "Не удалось остановить. Удерживайте, чтобы повторить.",
   "windows.sessions.runningOpenPort": "Открыть %@ в браузере",
-  "windows.sessions.runningCount": "Работает: %d"
+  "windows.sessions.runningCount": "Работает: %d",
+  "windows.sessions.ended": "Завершён",
+  "windows.sessions.endedReply": "Агент завершился; то, что он оставил работать, ниже.",
+  "windows.sessions.runningGuess": "Не под агентом: сопоставлено по папке и времени начала сеанса. Остановите его там, где он запущен."
 }

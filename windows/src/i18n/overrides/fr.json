@@ -1443,5 +1443,8 @@
   "windows.sessions.runningStopHold": "Maintenir pour l’arrêter avec ce qu’il a lancé",
   "windows.sessions.runningStopFailed": "Impossible de l’arrêter. Maintenez pour réessayer.",
   "windows.sessions.runningOpenPort": "Ouvrir %@ dans le navigateur",
-  "windows.sessions.runningCount": "%d en cours"
+  "windows.sessions.runningCount": "%d en cours",
+  "windows.sessions.ended": "Terminée",
+  "windows.sessions.endedReply": "Son agent s’est arrêté ; ce qu’il a laissé tourner est ci-dessous.",
+  "windows.sessions.runningGuess": "Pas sous son agent : associé par le dossier et l’heure de début de la session. Arrêtez-le là où il tourne."
 }

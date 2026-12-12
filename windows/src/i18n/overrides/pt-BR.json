@@ -1443,5 +1443,8 @@
   "windows.sessions.runningStopHold": "Segure para parar isto e o que ele iniciou",
   "windows.sessions.runningStopFailed": "Não foi possível parar. Segure para tentar de novo.",
   "windows.sessions.runningOpenPort": "Abrir %@ no navegador",
-  "windows.sessions.runningCount": "%d em execução"
+  "windows.sessions.runningCount": "%d em execução",
+  "windows.sessions.ended": "Encerrada",
+  "windows.sessions.endedReply": "O agente saiu; o que ele deixou em execução está abaixo.",
+  "windows.sessions.runningGuess": "Não está sob o agente: associado pela pasta e pelo horário de início da sessão. Pare-o onde ele roda."
 }

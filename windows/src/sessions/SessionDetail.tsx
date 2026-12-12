@@ -739,6 +739,7 @@ function Subagents({ session, now, enlarged = false }: { session: Session; now: 
 }
 
 function unavailable(session: Session): string | null {
+  if (session.ended !== undefined) return t("windows.sessions.endedReply");
   if (isWaiting(session.phase)) return S.replyWhileWaiting;
   if (session.waitingFor) return S.replyWhileDialog;
   if (session.background?.ended) return S.replyEnded;

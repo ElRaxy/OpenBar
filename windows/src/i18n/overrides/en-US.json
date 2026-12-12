@@ -1477,5 +1477,8 @@
   "windows.sessions.runningStopHold": "Hold to stop it and what it started",
   "windows.sessions.runningStopFailed": "Couldn't stop it. Hold to try again.",
   "windows.sessions.runningOpenPort": "Open %@ in the browser",
-  "windows.sessions.runningCount": "%d running"
+  "windows.sessions.runningCount": "%d running",
+  "windows.sessions.ended": "Ended",
+  "windows.sessions.endedReply": "Its agent has exited; what it left running is below.",
+  "windows.sessions.runningGuess": "Not under its agent: matched by the session's folder and start time. Stop it where it runs."
 }

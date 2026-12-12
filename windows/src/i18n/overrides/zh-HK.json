@@ -1443,5 +1443,8 @@
   "windows.sessions.runningStopHold": "按住以停止它及其啟動的程序",
   "windows.sessions.runningStopFailed": "無法停止。按住以重試。",
   "windows.sessions.runningOpenPort": "在瀏覽器中開啟 %@",
-  "windows.sessions.runningCount": "%d 個執行中"
+  "windows.sessions.runningCount": "%d 個執行中",
+  "windows.sessions.ended": "已結束",
+  "windows.sessions.endedReply": "其代理已結束；它留下仍在執行的內容見下方。",
+  "windows.sessions.runningGuess": "不在其代理之下：依工作階段的資料夾與開始時間比對。請在其執行處停止它。"
 }

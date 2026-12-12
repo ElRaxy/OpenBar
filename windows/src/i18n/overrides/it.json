@@ -1443,5 +1443,8 @@
   "windows.sessions.runningStopHold": "Tieni premuto per interromperlo insieme a ciò che ha avviato",
   "windows.sessions.runningStopFailed": "Impossibile interromperlo. Tieni premuto per riprovare.",
   "windows.sessions.runningOpenPort": "Apri %@ nel browser",
-  "windows.sessions.runningCount": "%d in esecuzione"
+  "windows.sessions.runningCount": "%d in esecuzione",
+  "windows.sessions.ended": "Terminata",
+  "windows.sessions.endedReply": "Il suo agente è uscito; ciò che ha lasciato in esecuzione è qui sotto.",
+  "windows.sessions.runningGuess": "Non sotto il suo agente: associato tramite cartella e ora di avvio della sessione. Interrompilo dove è in esecuzione."
 }

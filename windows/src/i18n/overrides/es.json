@@ -1443,5 +1443,8 @@
   "windows.sessions.runningStopHold": "Mantén pulsado para detenerlo junto con lo que inició",
   "windows.sessions.runningStopFailed": "No se pudo detener. Mantén pulsado para reintentar.",
   "windows.sessions.runningOpenPort": "Abrir %@ en el navegador",
-  "windows.sessions.runningCount": "%d en ejecución"
+  "windows.sessions.runningCount": "%d en ejecución",
+  "windows.sessions.ended": "Terminada",
+  "windows.sessions.endedReply": "Su agente ha salido; lo que dejó en ejecución está abajo.",
+  "windows.sessions.runningGuess": "No está bajo su agente: se asoció por la carpeta y la hora de inicio de la sesión. Detenlo donde se ejecuta."
 }

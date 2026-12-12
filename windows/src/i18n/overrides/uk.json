@@ -1443,5 +1443,8 @@
   "windows.sessions.runningStopHold": "Утримуйте, щоб зупинити разом з усім, що він запустив",
   "windows.sessions.runningStopFailed": "Не вдалося зупинити. Утримуйте, щоб спробувати ще раз.",
   "windows.sessions.runningOpenPort": "Відкрити %@ у браузері",
-  "windows.sessions.runningCount": "Працює: %d"
+  "windows.sessions.runningCount": "Працює: %d",
+  "windows.sessions.ended": "Завершено",
+  "windows.sessions.endedReply": "Агент завершився; те, що він залишив працювати, нижче.",
+  "windows.sessions.runningGuess": "Не під агентом: зіставлено за текою та часом початку сеансу. Зупиніть його там, де він працює."
 }

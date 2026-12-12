@@ -128,17 +128,23 @@ function RunningRow({ session, task, now }: { session: Session; task: RunningTas
         </a>
       ))}
       <time className="s-running-time">{clock(now - task.started)}</time>
-      <button
-        type="button"
-        className={`s-running-stop${holding ? " is-holding" : ""}${failed ? " is-failed" : ""}`}
-        style={{ "--hold-ms": `${HOLD_MS}ms` } as React.CSSProperties}
-        aria-label={t("windows.sessions.runningStop")}
-        title={failed ? t("windows.sessions.runningStopFailed") : t("windows.sessions.runningStopHold")}
-        disabled={stopping}
-        {...bind}
-      >
-        <Square size={8} fill="currentColor" strokeWidth={0} aria-hidden />
-      </button>
+      {task.guess ? (
+        <span className="s-running-guess" title={t("windows.sessions.runningGuess")}>
+          ?
+        </span>
+      ) : (
+        <button
+          type="button"
+          className={`s-running-stop${holding ? " is-holding" : ""}${failed ? " is-failed" : ""}`}
+          style={{ "--hold-ms": `${HOLD_MS}ms` } as React.CSSProperties}
+          aria-label={t("windows.sessions.runningStop")}
+          title={failed ? t("windows.sessions.runningStopFailed") : t("windows.sessions.runningStopHold")}
+          disabled={stopping}
+          {...bind}
+        >
+          <Square size={8} fill="currentColor" strokeWidth={0} aria-hidden />
+        </button>
+      )}
     </div>
   );
 }

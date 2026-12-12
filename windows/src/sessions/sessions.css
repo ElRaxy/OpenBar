@@ -4657,3 +4657,17 @@
   border-radius: 50%;
   background: #30d158;
 }
+/* A server matched by its folder, not its agent (#440): no Stop. */
+.s-running-guess {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 10px;
+  border: 1px dashed rgba(255, 255, 255, 0.25);
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 10px;
+  font-weight: 600;
+  cursor: help;
+}
