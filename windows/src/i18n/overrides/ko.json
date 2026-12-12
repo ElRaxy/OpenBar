@@ -1437,5 +1437,10 @@
   "windows.sessions.makeRule": "규칙 만들기…",
   "windows.sessions.rulesTitle": "규칙으로",
   "windows.sessions.allowedByRule": "규칙으로 허용됨: %@",
-  "windows.sessions.deniedByRule": "규칙으로 거부됨: %@"
+  "windows.sessions.deniedByRule": "규칙으로 거부됨: %@",
+  "windows.sessions.running": "실행 중",
+  "windows.sessions.runningStop": "중지",
+  "windows.sessions.runningStopHold": "길게 눌러 시작한 것까지 함께 중지",
+  "windows.sessions.runningStopFailed": "중지하지 못했습니다. 다시 하려면 길게 누르세요.",
+  "windows.sessions.runningOpenPort": "브라우저에서 %@ 열기"
 }

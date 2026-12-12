@@ -1437,5 +1437,10 @@
   "windows.sessions.makeRule": "Crea una regola…",
   "windows.sessions.rulesTitle": "Per regola",
   "windows.sessions.allowedByRule": "Consentito da una regola: %@",
-  "windows.sessions.deniedByRule": "Negato da una regola: %@"
+  "windows.sessions.deniedByRule": "Negato da una regola: %@",
+  "windows.sessions.running": "In esecuzione",
+  "windows.sessions.runningStop": "Interrompi",
+  "windows.sessions.runningStopHold": "Tieni premuto per interromperlo insieme a ciò che ha avviato",
+  "windows.sessions.runningStopFailed": "Impossibile interromperlo. Tieni premuto per riprovare.",
+  "windows.sessions.runningOpenPort": "Apri %@ nel browser"
 }

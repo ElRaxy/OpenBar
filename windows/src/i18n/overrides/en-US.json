@@ -1471,5 +1471,10 @@
   "windows.sessions.makeRule": "Make a rule…",
   "windows.sessions.rulesTitle": "By rule",
   "windows.sessions.allowedByRule": "Allowed by rule: %@",
-  "windows.sessions.deniedByRule": "Denied by rule: %@"
+  "windows.sessions.deniedByRule": "Denied by rule: %@",
+  "windows.sessions.running": "Running",
+  "windows.sessions.runningStop": "Stop",
+  "windows.sessions.runningStopHold": "Hold to stop it and what it started",
+  "windows.sessions.runningStopFailed": "Couldn't stop it. Hold to try again.",
+  "windows.sessions.runningOpenPort": "Open %@ in the browser"
 }

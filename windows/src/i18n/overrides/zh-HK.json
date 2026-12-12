@@ -1437,5 +1437,10 @@
   "windows.sessions.makeRule": "建立規則…",
   "windows.sessions.rulesTitle": "按規則",
   "windows.sessions.allowedByRule": "按規則允許：%@",
-  "windows.sessions.deniedByRule": "按規則拒絕：%@"
+  "windows.sessions.deniedByRule": "按規則拒絕：%@",
+  "windows.sessions.running": "執行中",
+  "windows.sessions.runningStop": "停止",
+  "windows.sessions.runningStopHold": "按住以停止它及其啟動的程序",
+  "windows.sessions.runningStopFailed": "無法停止。按住以重試。",
+  "windows.sessions.runningOpenPort": "在瀏覽器中開啟 %@"
 }

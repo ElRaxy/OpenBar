@@ -1437,5 +1437,10 @@
   "windows.sessions.makeRule": "Kural oluştur…",
   "windows.sessions.rulesTitle": "Kurala göre",
   "windows.sessions.allowedByRule": "Kuralla izin verildi: %@",
-  "windows.sessions.deniedByRule": "Kuralla reddedildi: %@"
+  "windows.sessions.deniedByRule": "Kuralla reddedildi: %@",
+  "windows.sessions.running": "Çalışıyor",
+  "windows.sessions.runningStop": "Durdur",
+  "windows.sessions.runningStopHold": "Başlattıklarıyla birlikte durdurmak için basılı tutun",
+  "windows.sessions.runningStopFailed": "Durdurulamadı. Yeniden denemek için basılı tutun.",
+  "windows.sessions.runningOpenPort": "%@ adresini tarayıcıda aç"
 }

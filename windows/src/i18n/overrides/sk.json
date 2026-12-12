@@ -1437,5 +1437,10 @@
   "windows.sessions.makeRule": "Vytvoriť pravidlo…",
   "windows.sessions.rulesTitle": "Podľa pravidla",
   "windows.sessions.allowedByRule": "Povolené pravidlom: %@",
-  "windows.sessions.deniedByRule": "Zamietnuté pravidlom: %@"
+  "windows.sessions.deniedByRule": "Zamietnuté pravidlom: %@",
+  "windows.sessions.running": "Beží",
+  "windows.sessions.runningStop": "Zastaviť",
+  "windows.sessions.runningStopHold": "Podržaním ho zastavíte aj s tým, čo spustil",
+  "windows.sessions.runningStopFailed": "Nepodarilo sa zastaviť. Podržaním to skúsite znova.",
+  "windows.sessions.runningOpenPort": "Otvoriť %@ v prehliadači"
 }

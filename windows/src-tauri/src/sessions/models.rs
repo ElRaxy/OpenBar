@@ -836,6 +836,9 @@ pub struct Session {
     pub background_label: Option<String>,
     /// Services it left running, like a dev server, which never end alone.
     pub services: i64,
+    /// Commands it left running, with their ports, read from its processes (#440).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub running: Vec<super::running::RunningTask>,
     /// Set for a whole session running in the background, with no terminal.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub background: Option<super::background::BackgroundDetails>,
@@ -1831,6 +1834,7 @@ mod tests {
             chat: vec![],
             background_label: None,
             services: 0,
+            running: Vec::new(),
             background: None,
             limit_stop: None,
             account: None,

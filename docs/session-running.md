@@ -1,0 +1,21 @@
+# What a session left running
+
+A session's page lists under **Running** the commands its agent started that are still alive (#440): a dev server, a test watcher, `python -m http.server`. Each one shows the program, the ports it listens on as links that open `http://localhost:<port>`, how long it has run, and **Stop**, held like stopping a turn. Stop ends the command and everything it started. This is on Windows and Linux.
+
+## How they are found
+
+Every few seconds (two while a session's page is open, six otherwise) Openbar reads the agent's process tree:
+
+- An agent runs each command in a shell of its own (`bash -c`, `sh -c`, `powershell -Command`, `cmd /c`), a child of the agent or of its sandbox (`bwrap`, `codex-linux-sandbox`). Each such shell still alive is one item.
+- A shell that hands itself over to its program (`bash -lc "npm run dev"` becomes `npm`) leaves the program as the agent's child. It counts once it started ten seconds or more after the agent; the agent's helpers start with it.
+- The agent's other children are its helpers and are left out: MCP servers, language servers, Codex's app-server. So is anything younger than three seconds (hooks, status lines) and the island's own hook.
+- A Codex thread runs in Codex's app-server, which runs every thread. Its commands go to the thread of their folder, and to none when two threads share it.
+- Ports come from the system: `/proc/net/tcp` and the processes' sockets on Linux, the TCP table on Windows, for the item's shell and everything under it.
+
+While the agent works, only items that listen on a port show, so the commands of the turn under way don't flicker in and out. Once the turn ends, everything still running shows.
+
+Stop checks that the shell is still the one that was listed (same pid, same start), then ends its tree: on Linux with `SIGTERM`, and `SIGKILL` three seconds later for what is left; on Windows by ending each process.
+
+## Not covered
+
+Sessions over SSH, in containers or in the Claude app show no list: their processes aren't on this machine's process table.

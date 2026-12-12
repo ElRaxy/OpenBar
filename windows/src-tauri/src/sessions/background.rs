@@ -226,6 +226,7 @@ pub fn ended_session(job: &Job, ended: Time, branch: Option<String>) -> Session 
         chat: vec![],
         background_label: None,
         services: 0,
+        running: Vec::new(),
         background: Some(BackgroundDetails {
             job: job.id.clone(),
             state: job.state,

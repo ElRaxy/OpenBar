@@ -1,0 +1,1221 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 MF DEV, Adrian and the Openbar contributors
+
+//! What a session left running (#440): the dev servers, watchers and other
+//! commands an agent started that are still alive, with the ports they
+//! listen on, read from the agent's own process tree.
+//!
+//! An agent runs each command through a shell of its own (`bash -c`,
+//! `powershell -Command`, `cmd /c`), a direct child of the agent or of its
+//! sandbox. Every such shell still alive is one item; the agent's other
+//! children (MCP servers, language servers) are its helpers and are left out.
+//! An item shows when it listens on a port, or once the turn that started it
+//! is over: a command that is still running then was left running.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use serde::Serialize;
+
+use super::models::{Provider, Session, Time};
+
+/// One command a session left running.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunningTask {
+    /// The shell's pid and start, which Stop names it by.
+    pub id: String,
+    /// The program that runs, shortened: `npm run dev`, `vite --port 5173`.
+    pub command: String,
+    /// The TCP ports it or its children listen on, lowest first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ports: Vec<u16>,
+    /// When its shell started.
+    pub started: Time,
+}
+
+/// A process as the table lists it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Proc {
+    pub pid: u32,
+    pub parent: u32,
+    /// The program's file name, lowercase, with no `.exe`.
+    pub name: String,
+    /// Seconds since the Unix epoch.
+    pub started: f64,
+}
+
+/// Shells an agent runs its commands in.
+const SHELLS: [&str; 11] = [
+    "bash",
+    "sh",
+    "zsh",
+    "dash",
+    "fish",
+    "ksh",
+    "mksh",
+    "nu",
+    "pwsh",
+    "powershell",
+    "cmd",
+];
+
+/// Sandboxes an agent puts its shells in: the shell is their child.
+const WRAPPERS: [&str; 6] = [
+    "bwrap",
+    "firejail",
+    "sandbox-exec",
+    "codex-linux-sandbox",
+    "codex-windows-sandbox",
+    "codex-command-runner",
+];
+
+/// Interpreters whose script names the program better than they do.
+const INTERPRETERS: [&str; 8] = [
+    "node", "bun", "deno", "python", "python3", "ruby", "php", "java",
+];
+
+/// A program the agent started directly counts as a command only this
+/// long after the agent itself: its helpers start with it.
+const LATE: f64 = 10.0;
+
+/// The agent's own helpers, by what they run: MCP servers, language servers.
+fn is_helper(args: &[String]) -> bool {
+    const MARKS: [&str; 9] = [
+        "mcp",
+        "language-server",
+        "languageserver",
+        "lsp",
+        "tsserver",
+        "rust-analyzer",
+        "gopls",
+        "pyright",
+        "app-server",
+    ];
+    args.iter().any(|arg| {
+        let lower = arg.to_ascii_lowercase();
+        MARKS.iter().any(|mark| lower.contains(mark))
+    })
+}
+
+/// A command younger than this is not listed: hooks and status lines are
+/// shells too, and end within a second.
+const MIN_AGE: f64 = 3.0;
+
+fn base_name(name: &str) -> String {
+    let file = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    let lower = file.to_ascii_lowercase();
+    lower.strip_suffix(".exe").unwrap_or(&lower).to_owned()
+}
+
+fn is_shell(name: &str) -> bool {
+    SHELLS.contains(&name)
+}
+
+fn is_wrapper(name: &str) -> bool {
+    WRAPPERS.contains(&name)
+}
+
+/// Whether the shell runs a command it was given (`-c`, `-lc`, `/c`,
+/// `-Command`), not a script or a prompt of its own.
+fn runs_command(args: &[String]) -> bool {
+    args.iter().skip(1).any(|arg| {
+        let lower = arg.to_ascii_lowercase();
+        if let Some(flags) = lower.strip_prefix('/') {
+            return flags == "c" || flags == "k";
+        }
+        let Some(flags) = lower.strip_prefix('-') else {
+            return false;
+        };
+        if matches!(flags, "command" | "encodedcommand" | "ec" | "e") {
+            return true;
+        }
+        !flags.starts_with('-')
+            && !flags.is_empty()
+            && flags.chars().all(|c| c.is_ascii_alphabetic())
+            && flags.contains('c')
+    })
+}
+
+/// Splits a Windows command line into its words, keeping quoted ones whole.
+pub fn split_command_line(line: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut quoted = false;
+    let mut any = false;
+    for c in line.chars() {
+        match c {
+            '"' => {
+                quoted = !quoted;
+                any = true;
+            }
+            c if c.is_whitespace() && !quoted => {
+                if any {
+                    words.push(std::mem::take(&mut word));
+                    any = false;
+                }
+            }
+            c => {
+                word.push(c);
+                any = true;
+            }
+        }
+    }
+    if any {
+        words.push(word);
+    }
+    words
+}
+
+/// What a program's words show: its name and arguments, with an
+/// interpreter's script in its place (`node …/.bin/vite` is `vite`).
+pub fn label(args: &[String]) -> Option<String> {
+    let first = args.first()?;
+    let mut name = base_name(first);
+    let mut rest = &args[1..];
+    if INTERPRETERS.iter().any(|i| {
+        name == *i
+            || name
+                .strip_prefix(i)
+                .is_some_and(|v| v.starts_with(['.', '-']))
+    }) && let Some(script) = rest.first()
+        && !script.starts_with('-')
+        && (script.contains('/') || script.contains('\\'))
+    {
+        let file = base_name(script);
+        let file = file
+            .strip_suffix(".js")
+            .or_else(|| file.strip_suffix(".mjs"))
+            .or_else(|| file.strip_suffix(".cjs"))
+            .or_else(|| file.strip_suffix(".py"))
+            .unwrap_or(&file);
+        name = file.strip_suffix("-cli").unwrap_or(file).to_owned();
+        rest = &rest[1..];
+    }
+    let mut text = name;
+    for arg in rest {
+        text.push(' ');
+        text.push_str(arg);
+    }
+    const LIMIT: usize = 120;
+    if text.chars().count() > LIMIT {
+        text = text.chars().take(LIMIT - 1).collect::<String>() + "…";
+    }
+    Some(text)
+}
+
+/// The command a shell was given, for a shell that runs only builtins.
+fn shell_command(args: &[String]) -> Option<String> {
+    let at = args
+        .iter()
+        .position(|arg| runs_command(&[String::new(), arg.clone()]))?;
+    let text = args.get(at + 1..)?.join(" ");
+    // Claude Code wraps its command in a snapshot of the shell: the part
+    // after `eval` is what it ran.
+    let text = match text.rfind("&& eval '") {
+        Some(at) => {
+            let inner = &text[at + "&& eval '".len()..];
+            inner
+                .split("' < /dev/null")
+                .next()
+                .unwrap_or(inner)
+                .to_owned()
+        }
+        None => text,
+    };
+    label(&[text.trim().to_owned()])
+}
+
+/// The process table, by pid, with each process's children.
+pub struct Table {
+    procs: HashMap<u32, Proc>,
+    children: HashMap<u32, Vec<u32>>,
+}
+
+impl Table {
+    pub fn new(list: Vec<Proc>) -> Self {
+        let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
+        for proc in &list {
+            children.entry(proc.parent).or_default().push(proc.pid);
+        }
+        let procs = list.into_iter().map(|p| (p.pid, p)).collect();
+        Table { procs, children }
+    }
+
+    pub fn get(&self, pid: u32) -> Option<&Proc> {
+        self.procs.get(&pid)
+    }
+
+    /// The children of `pid`, oldest first; one that started before its
+    /// parent is a stranger that reused a pid, and is left out.
+    fn children_of(&self, pid: u32) -> Vec<&Proc> {
+        let Some(parent) = self.procs.get(&pid) else {
+            return Vec::new();
+        };
+        let mut found: Vec<&Proc> = self
+            .children
+            .get(&pid)
+            .into_iter()
+            .flatten()
+            .filter(|child| **child != pid)
+            .filter_map(|child| self.procs.get(child))
+            .filter(|child| child.started + 0.5 >= parent.started)
+            .collect();
+        found.sort_by(|a, b| a.started.total_cmp(&b.started));
+        found
+    }
+
+    /// `pid` and everything under it, parents before their children.
+    pub fn tree(&self, pid: u32) -> Vec<u32> {
+        let mut out = vec![pid];
+        let mut at = 0;
+        while at < out.len() && out.len() < 512 {
+            let next: Vec<u32> = self.children_of(out[at]).iter().map(|c| c.pid).collect();
+            out.extend(next);
+            at += 1;
+        }
+        out
+    }
+
+    /// The commands `owner` runs, through its sandboxes: each shell it ran a
+    /// command in, and a program a shell handed itself over to (`bash -lc
+    /// "npm run dev"` becomes `npm`) once it started well after the agent,
+    /// unlike its helpers, which start with it.
+    pub fn command_roots(&self, owner: u32, args: &impl Fn(u32) -> Vec<String>) -> Vec<u32> {
+        let Some(agent) = self.procs.get(&owner) else {
+            return Vec::new();
+        };
+        let mut roots = Vec::new();
+        let mut look = vec![(owner, 0)];
+        while let Some((pid, depth)) = look.pop() {
+            for child in self.children_of(pid) {
+                if is_shell(&child.name) {
+                    if runs_command(&args(child.pid)) {
+                        roots.push(child.pid);
+                    }
+                } else if is_wrapper(&child.name) {
+                    if depth < 3 {
+                        look.push((child.pid, depth + 1));
+                    }
+                } else if child.started - agent.started >= LATE && !is_helper(&args(child.pid)) {
+                    roots.push(child.pid);
+                }
+            }
+        }
+        roots
+    }
+}
+
+/// A command shell found for a session, with what it holds.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Found {
+    pub shell: u32,
+    pub started: f64,
+    pub members: Vec<u32>,
+    pub task: RunningTask,
+}
+
+/// What each owner process left running, as `Found` items.
+pub fn find(
+    table: &Table,
+    owner: u32,
+    now: Time,
+    args: &impl Fn(u32) -> Vec<String>,
+    ours: &impl Fn(u32) -> bool,
+    ports: &impl Fn(&[u32]) -> Vec<u16>,
+) -> Vec<Found> {
+    let mut out = Vec::new();
+    for shell in table.command_roots(owner, args) {
+        let Some(root) = table.get(shell) else {
+            continue;
+        };
+        if now - root.started < MIN_AGE {
+            continue;
+        }
+        let members = table.tree(shell);
+        // The island's own hook waits in a shell while it asks: not a task.
+        if members.iter().any(|pid| ours(*pid)) {
+            continue;
+        }
+        let program = members
+            .iter()
+            .filter_map(|pid| table.get(*pid))
+            .find(|p| !is_shell(&p.name) && !is_wrapper(&p.name))
+            .and_then(|p| label(&args(p.pid)));
+        let Some(command) = program.or_else(|| shell_command(&args(shell))) else {
+            continue;
+        };
+        let mut found_ports = ports(&members);
+        found_ports.sort_unstable();
+        found_ports.dedup();
+        out.push(Found {
+            shell,
+            started: root.started,
+            members,
+            task: RunningTask {
+                id: format!("{shell}:{}", root.started.round() as i64),
+                command,
+                ports: found_ports,
+                started: root.started,
+            },
+        });
+    }
+    out.sort_by(|a, b| a.started.total_cmp(&b.started));
+    out
+}
+
+/// Which processes run a session's commands: its own agent, or for a Codex
+/// thread its app-server, which runs every thread's (`codex_servers`).
+fn owners_of(session: &Session, codex_servers: &[u32]) -> Vec<u32> {
+    if session.remote.is_some() || session.origin.is_some() {
+        return Vec::new();
+    }
+    if session.pid > 0 {
+        return vec![session.pid as u32];
+    }
+    if session.provider == Provider::Codex {
+        return codex_servers.to_vec();
+    }
+    Vec::new()
+}
+
+// MARK: The tracker
+
+struct Item {
+    session: String,
+    shell: u32,
+    started: f64,
+    task: RunningTask,
+}
+
+struct Tracker {
+    last: Time,
+    items: Vec<Item>,
+}
+
+static TRACKER: Mutex<Tracker> = Mutex::new(Tracker {
+    last: 0.0,
+    items: Vec::new(),
+});
+static FOCUSED: Mutex<Option<String>> = Mutex::new(None);
+
+/// The session whose page is open, which is read more often.
+pub fn focus(session: Option<&str>) {
+    *FOCUSED.lock().unwrap() = session.map(str::to_owned);
+}
+
+/// How often the processes are read: every two seconds while a session's
+/// page is open, else every six.
+fn interval() -> f64 {
+    if FOCUSED.lock().unwrap().is_some() {
+        2.0
+    } else {
+        6.0
+    }
+}
+
+/// Sets each session's `running`, reading the processes when it is time.
+pub fn decorate(sessions: &mut [Session], now: Time) {
+    let mut tracker = TRACKER.lock().unwrap();
+    if now - tracker.last >= interval() || now < tracker.last {
+        tracker.last = now;
+        tracker.items = scan(sessions, now);
+    }
+    for session in sessions.iter_mut() {
+        let working = session.phase.is_working();
+        session.running = tracker
+            .items
+            .iter()
+            .filter(|item| item.session == session.id)
+            .filter(|item| !working || !item.task.ports.is_empty())
+            .map(|item| item.task.clone())
+            .collect();
+    }
+}
+
+/// Reads the next snapshot at once, as after a Stop.
+pub fn refresh_soon() {
+    TRACKER.lock().unwrap().last = 0.0;
+}
+
+fn scan(sessions: &[Session], now: Time) -> Vec<Item> {
+    let wanted: Vec<&Session> = sessions
+        .iter()
+        .filter(|s| s.remote.is_none() && (s.pid > 0 || s.provider == Provider::Codex))
+        .collect();
+    if wanted.is_empty() {
+        return Vec::new();
+    }
+    let roots: Vec<u32> = wanted
+        .iter()
+        .filter(|s| s.pid > 0)
+        .map(|s| s.pid as u32)
+        .collect();
+    let Some(table) = platform::table(&roots) else {
+        return Vec::new();
+    };
+    let codex_servers: Vec<u32> = if wanted.iter().any(|s| s.pid <= 0) {
+        platform::codex_servers(&table)
+    } else {
+        Vec::new()
+    };
+    let ours = platform::ours();
+    let is_ours = |pid: u32| ours.contains(&pid) || platform::is_island(pid);
+    let listening = platform::listening();
+    let ports = |members: &[u32]| -> Vec<u16> {
+        members
+            .iter()
+            .flat_map(|pid| listening.get(pid).cloned().unwrap_or_default())
+            .collect()
+    };
+    // A Codex app-server runs every thread: its shells go to the thread of
+    // their folder, and to none when two threads share it.
+    let mut by_owner: HashMap<u32, Vec<Found>> = HashMap::new();
+    let mut items = Vec::new();
+    for session in &wanted {
+        let owners = owners_of(session, &codex_servers);
+        for owner in owners {
+            let found = by_owner
+                .entry(owner)
+                .or_insert_with(|| find(&table, owner, now, &platform::args, &is_ours, &ports));
+            let shared = session.pid <= 0;
+            for item in found.iter() {
+                if shared {
+                    let folder = platform::cwd(item.shell);
+                    let mine = folder
+                        .as_deref()
+                        .is_some_and(|f| same_folder(f, &session.cwd));
+                    let others = wanted.iter().filter(|s| s.pid <= 0 && s.id != session.id);
+                    if !mine
+                        || others
+                            .filter(|s| folder.as_deref().is_some_and(|f| same_folder(f, &s.cwd)))
+                            .count()
+                            > 0
+                    {
+                        continue;
+                    }
+                }
+                items.push(Item {
+                    session: session.id.clone(),
+                    shell: item.shell,
+                    started: item.started,
+                    task: item.task.clone(),
+                });
+            }
+        }
+    }
+    items
+}
+
+fn same_folder(a: &str, b: &str) -> bool {
+    let trim = |s: &str| s.trim_end_matches(['/', '\\']).to_owned();
+    if cfg!(windows) {
+        trim(a).eq_ignore_ascii_case(&trim(b))
+    } else {
+        trim(a) == trim(b)
+    }
+}
+
+/// Ends a command a session left running, with everything under its shell.
+/// None when done, else why not.
+pub fn stop(session: &str, task: &str) -> Option<&'static str> {
+    let (shell, started) = {
+        let tracker = TRACKER.lock().unwrap();
+        let item = tracker
+            .items
+            .iter()
+            .find(|item| item.session == session && item.task.id == task);
+        match item {
+            Some(item) => (item.shell, item.started),
+            None => return Some("missing"),
+        }
+    };
+    let Some(table) = platform::table(&[shell]) else {
+        return Some("unreachable");
+    };
+    // The pid must still be the shell the session started, not a stranger.
+    match table.get(shell) {
+        Some(proc) if (proc.started - started).abs() < 1.0 => {}
+        _ => {
+            refresh_soon();
+            return Some("missing");
+        }
+    }
+    let members = table.tree(shell);
+    let marks: Vec<(u32, f64)> = members
+        .iter()
+        .filter_map(|pid| table.get(*pid).map(|p| (p.pid, p.started)))
+        .collect();
+    platform::terminate(&marks, false);
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        let roots: Vec<u32> = marks.iter().map(|(pid, _)| *pid).collect();
+        let Some(table) = platform::table(&roots) else {
+            return;
+        };
+        let left: Vec<(u32, f64)> = marks
+            .into_iter()
+            .filter(|(pid, started)| {
+                table
+                    .get(*pid)
+                    .is_some_and(|p| (p.started - started).abs() < 1.0)
+            })
+            .collect();
+        if !left.is_empty() {
+            platform::terminate(&left, true);
+        }
+        refresh_soon();
+    });
+    refresh_soon();
+    None
+}
+
+// MARK: Linux
+
+#[cfg(target_os = "linux")]
+mod platform {
+    use std::collections::{HashMap, HashSet};
+    use std::path::Path;
+
+    use super::{Proc, Table, base_name};
+
+    fn boot_and_ticks() -> Option<(f64, f64)> {
+        let per_second = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+        if per_second <= 0 {
+            return None;
+        }
+        let boot: f64 = std::fs::read_to_string("/proc/stat")
+            .ok()?
+            .lines()
+            .find_map(|line| line.strip_prefix("btime ")?.trim().parse().ok())?;
+        Some((boot, per_second as f64))
+    }
+
+    /// Name, parent and start ticks from a `stat` line.
+    pub(super) fn parse_stat(text: &str) -> Option<(String, u32, u64)> {
+        let open = text.find('(')?;
+        let close = text.rfind(')')?;
+        let name = text.get(open + 1..close)?.to_owned();
+        let mut fields = text[close + 1..].split_whitespace();
+        let _state = fields.next()?;
+        let parent = fields.next()?.parse().ok()?;
+        let started = fields.nth(17)?.parse().ok()?;
+        Some((name, parent, started))
+    }
+
+    pub fn table(_roots: &[u32]) -> Option<Table> {
+        let (boot, per_second) = boot_and_ticks()?;
+        let mut list = Vec::new();
+        for entry in std::fs::read_dir("/proc").ok()?.flatten() {
+            let Some(pid) = entry
+                .file_name()
+                .to_str()
+                .and_then(|n| n.parse::<u32>().ok())
+            else {
+                continue;
+            };
+            let Ok(text) = std::fs::read_to_string(entry.path().join("stat")) else {
+                continue;
+            };
+            if let Some((name, parent, ticks)) = parse_stat(&text) {
+                list.push(Proc {
+                    pid,
+                    parent,
+                    name: base_name(&name),
+                    started: boot + ticks as f64 / per_second,
+                });
+            }
+        }
+        Some(Table::new(list))
+    }
+
+    pub fn args(pid: u32) -> Vec<String> {
+        let Ok(raw) = std::fs::read(format!("/proc/{pid}/cmdline")) else {
+            return Vec::new();
+        };
+        raw.split(|&b| b == 0)
+            .filter(|a| !a.is_empty())
+            .map(|a| String::from_utf8_lossy(a).into_owned())
+            .collect()
+    }
+
+    pub fn cwd(pid: u32) -> Option<String> {
+        std::fs::read_link(format!("/proc/{pid}/cwd"))
+            .ok()
+            .map(|p| p.to_string_lossy().into_owned())
+    }
+
+    pub fn ours() -> HashSet<u32> {
+        HashSet::from([std::process::id()])
+    }
+
+    /// A copy of the island, such as the hook it runs as.
+    pub fn is_island(pid: u32) -> bool {
+        let mine = std::env::current_exe().ok();
+        let theirs = std::fs::read_link(format!("/proc/{pid}/exe")).ok();
+        mine.is_some() && mine == theirs
+    }
+
+    pub fn codex_servers(table: &Table) -> Vec<u32> {
+        table
+            .procs
+            .values()
+            .filter(|p| p.name == "codex")
+            .filter(|p| args(p.pid).iter().any(|a| a == "app-server"))
+            .map(|p| p.pid)
+            .collect()
+    }
+
+    /// The listening TCP sockets' ports, by inode, from `/proc/net/tcp` and `tcp6`.
+    pub(super) fn listen_inodes(text: &str, out: &mut HashMap<u64, u16>) {
+        for line in text.lines().skip(1) {
+            let fields: Vec<&str> = line.split_whitespace().collect();
+            if fields.len() < 10 || fields[3] != "0A" {
+                continue;
+            }
+            let Some(port) = fields[1]
+                .rsplit(':')
+                .next()
+                .and_then(|p| u16::from_str_radix(p, 16).ok())
+            else {
+                continue;
+            };
+            if let Ok(inode) = fields[9].parse::<u64>()
+                && inode != 0
+            {
+                out.insert(inode, port);
+            }
+        }
+    }
+
+    /// The ports each process listens on, for the processes we may read.
+    pub fn listening() -> HashMap<u32, Vec<u16>> {
+        let mut inodes = HashMap::new();
+        for file in ["/proc/net/tcp", "/proc/net/tcp6"] {
+            if let Ok(text) = std::fs::read_to_string(file) {
+                listen_inodes(&text, &mut inodes);
+            }
+        }
+        let mut out: HashMap<u32, Vec<u16>> = HashMap::new();
+        if inodes.is_empty() {
+            return out;
+        }
+        let Ok(entries) = std::fs::read_dir("/proc") else {
+            return out;
+        };
+        for entry in entries.flatten() {
+            let Some(pid) = entry
+                .file_name()
+                .to_str()
+                .and_then(|n| n.parse::<u32>().ok())
+            else {
+                continue;
+            };
+            let Ok(fds) = std::fs::read_dir(Path::new("/proc").join(pid.to_string()).join("fd"))
+            else {
+                continue;
+            };
+            for fd in fds.flatten() {
+                let Ok(target) = std::fs::read_link(fd.path()) else {
+                    continue;
+                };
+                let target = target.to_string_lossy();
+                let Some(inode) = target
+                    .strip_prefix("socket:[")
+                    .and_then(|r| r.strip_suffix(']'))
+                    .and_then(|n| n.parse::<u64>().ok())
+                else {
+                    continue;
+                };
+                if let Some(port) = inodes.get(&inode) {
+                    out.entry(pid).or_default().push(*port);
+                }
+            }
+        }
+        out
+    }
+
+    /// Asks each process to end (SIGTERM), or ends it (SIGKILL), children first.
+    pub fn terminate(marks: &[(u32, f64)], force: bool) {
+        let signal = if force { libc::SIGKILL } else { libc::SIGTERM };
+        for (pid, _) in marks.iter().rev() {
+            unsafe {
+                libc::kill(*pid as libc::pid_t, signal);
+            }
+        }
+    }
+}
+
+// MARK: Windows
+
+#[cfg(windows)]
+mod platform {
+    use std::collections::{HashMap, HashSet};
+
+    use super::{Proc, Table, base_name, split_command_line};
+    use crate::hosts::process;
+
+    pub fn table(roots: &[u32]) -> Option<Table> {
+        use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::System::Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+            TH32CS_SNAPPROCESS,
+        };
+        let mut rows: Vec<(u32, u32, String)> = Vec::new();
+        unsafe {
+            let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
+            let mut entry = PROCESSENTRY32W {
+                dwSize: size_of::<PROCESSENTRY32W>() as u32,
+                ..Default::default()
+            };
+            if Process32FirstW(snapshot, &mut entry).is_ok() {
+                loop {
+                    let len = entry
+                        .szExeFile
+                        .iter()
+                        .position(|&c| c == 0)
+                        .unwrap_or(entry.szExeFile.len());
+                    rows.push((
+                        entry.th32ProcessID,
+                        entry.th32ParentProcessID,
+                        String::from_utf16_lossy(&entry.szExeFile[..len]),
+                    ));
+                    if Process32NextW(snapshot, &mut entry).is_err() {
+                        break;
+                    }
+                }
+            }
+            let _ = CloseHandle(snapshot);
+        }
+        // A start time costs a handle: only for the processes under `roots`
+        // (the agents, and a Codex app-server found by name), which are
+        // all a session can reach; the rest start at 0.
+        let list = rows
+            .into_iter()
+            .map(|(pid, parent, name)| Proc {
+                pid,
+                parent,
+                name: base_name(&name),
+                started: 0.0,
+            })
+            .collect::<Vec<_>>();
+        let mut table = Table::new(list);
+        let mut reach: Vec<u32> = roots.to_vec();
+        reach.extend(
+            table
+                .procs
+                .values()
+                .filter(|p| p.name == "codex")
+                .map(|p| p.pid),
+        );
+        let mut at = 0;
+        while at < reach.len() && reach.len() < 4096 {
+            let pid = reach[at];
+            if let Some(kids) = table.children.get(&pid) {
+                reach.extend(kids.iter().copied().filter(|k| *k != pid));
+            }
+            at += 1;
+        }
+        for pid in reach {
+            if let Some(started) = process::started_at(pid)
+                && let Some(proc) = table.procs.get_mut(&pid)
+            {
+                proc.started = started;
+            }
+        }
+        Some(table)
+    }
+
+    pub fn args(pid: u32) -> Vec<String> {
+        process::metadata(pid)
+            .map(|m| split_command_line(&m.command_line))
+            .unwrap_or_default()
+    }
+
+    pub fn cwd(pid: u32) -> Option<String> {
+        process::metadata(pid).map(|m| m.cwd)
+    }
+
+    pub fn ours() -> HashSet<u32> {
+        HashSet::from([std::process::id()])
+    }
+
+    pub fn is_island(pid: u32) -> bool {
+        let mine = std::env::current_exe().ok();
+        mine.is_some() && process::image_path(pid) == mine
+    }
+
+    pub fn codex_servers(table: &Table) -> Vec<u32> {
+        table
+            .procs
+            .values()
+            .filter(|p| p.name == "codex")
+            .filter(|p| args(p.pid).iter().any(|a| a == "app-server"))
+            .map(|p| p.pid)
+            .collect()
+    }
+
+    /// The ports each process listens on, IPv4 and IPv6.
+    pub fn listening() -> HashMap<u32, Vec<u16>> {
+        use windows::Win32::NetworkManagement::IpHelper::{
+            GetExtendedTcpTable, MIB_TCP6TABLE_OWNER_PID, MIB_TCPTABLE_OWNER_PID,
+            TCP_TABLE_OWNER_PID_LISTENER,
+        };
+        const AF_INET: u32 = 2;
+        const AF_INET6: u32 = 23;
+        let read = |family: u32| -> Option<Vec<u8>> {
+            unsafe {
+                let mut size = 0u32;
+                let _ = GetExtendedTcpTable(
+                    None,
+                    &mut size,
+                    false,
+                    family,
+                    TCP_TABLE_OWNER_PID_LISTENER,
+                    0,
+                );
+                let mut buf = vec![0u8; size as usize + 4096];
+                size = buf.len() as u32;
+                (GetExtendedTcpTable(
+                    Some(buf.as_mut_ptr().cast()),
+                    &mut size,
+                    false,
+                    family,
+                    TCP_TABLE_OWNER_PID_LISTENER,
+                    0,
+                ) == 0)
+                    .then_some(buf)
+            }
+        };
+        let mut out: HashMap<u32, Vec<u16>> = HashMap::new();
+        if let Some(buf) = read(AF_INET) {
+            unsafe {
+                let table = &*(buf.as_ptr() as *const MIB_TCPTABLE_OWNER_PID);
+                let rows =
+                    std::slice::from_raw_parts(table.table.as_ptr(), table.dwNumEntries as usize);
+                for row in rows {
+                    let port = u16::from_be((row.dwLocalPort & 0xFFFF) as u16);
+                    out.entry(row.dwOwningPid).or_default().push(port);
+                }
+            }
+        }
+        if let Some(buf) = read(AF_INET6) {
+            unsafe {
+                let table = &*(buf.as_ptr() as *const MIB_TCP6TABLE_OWNER_PID);
+                let rows =
+                    std::slice::from_raw_parts(table.table.as_ptr(), table.dwNumEntries as usize);
+                for row in rows {
+                    let port = u16::from_be((row.dwLocalPort & 0xFFFF) as u16);
+                    out.entry(row.dwOwningPid).or_default().push(port);
+                }
+            }
+        }
+        out
+    }
+
+    /// Ends each process, children first; Windows has no polite signal for
+    /// a console program, so the first pass ends them as the second does.
+    pub fn terminate(marks: &[(u32, f64)], _force: bool) {
+        use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
+        for (pid, started) in marks.iter().rev() {
+            // The pid must still be the process that was listed.
+            if process::started_at(*pid).is_none_or(|now| (now - started).abs() >= 1.0) {
+                continue;
+            }
+            unsafe {
+                if let Ok(handle) = OpenProcess(PROCESS_TERMINATE, false, *pid) {
+                    let _ = TerminateProcess(handle, 1);
+                    let _ = CloseHandle(handle);
+                }
+            }
+        }
+    }
+}
+
+// MARK: Elsewhere (the Mac build is only for designing)
+
+#[cfg(not(any(windows, target_os = "linux")))]
+mod platform {
+    use std::collections::{HashMap, HashSet};
+
+    use super::Table;
+
+    pub fn table(_roots: &[u32]) -> Option<Table> {
+        None
+    }
+    pub fn args(_pid: u32) -> Vec<String> {
+        Vec::new()
+    }
+    pub fn cwd(_pid: u32) -> Option<String> {
+        None
+    }
+    pub fn ours() -> HashSet<u32> {
+        HashSet::new()
+    }
+    pub fn is_island(_pid: u32) -> bool {
+        false
+    }
+    pub fn codex_servers(_table: &Table) -> Vec<u32> {
+        Vec::new()
+    }
+    pub fn listening() -> HashMap<u32, Vec<u16>> {
+        HashMap::new()
+    }
+    pub fn terminate(_marks: &[(u32, f64)], _force: bool) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn words(line: &str) -> Vec<String> {
+        line.split(' ').map(str::to_owned).collect()
+    }
+
+    fn proc(pid: u32, parent: u32, name: &str, started: f64) -> Proc {
+        Proc {
+            pid,
+            parent,
+            name: name.into(),
+            started,
+        }
+    }
+
+    /// An agent (10) with an MCP server, a sandboxed shell running `npm run
+    /// dev` under vite, a shell of a second ago and one running the island.
+    fn agent_table() -> (Table, HashMap<u32, Vec<String>>) {
+        let table = Table::new(vec![
+            proc(10, 1, "claude", 100.0),
+            proc(11, 10, "node", 101.0),
+            proc(12, 10, "bash", 150.0),
+            proc(13, 12, "node", 150.5),
+            proc(14, 13, "sh", 151.0),
+            proc(15, 14, "node", 151.2),
+            proc(16, 10, "bwrap", 160.0),
+            proc(17, 16, "bash", 160.1),
+            proc(18, 17, "python3", 160.2),
+            proc(19, 10, "bash", 199.0),
+            proc(20, 19, "sleep", 199.1),
+            proc(21, 10, "sh", 170.0),
+            proc(22, 21, "openbar-windows", 170.1),
+            // A stranger that reused a pid under the agent.
+            proc(23, 10, "bash", 90.0),
+            // A shell that handed itself to its program, and a late MCP server.
+            proc(24, 10, "npm", 180.0),
+            proc(25, 24, "node", 180.3),
+            proc(26, 10, "node", 185.0),
+        ]);
+        let args = HashMap::from([
+            (11, words("node /home/me/.npm/_npx/1/mcp-server-trello")),
+            (12, words("/usr/bin/bash -c npm run dev")),
+            (13, words("npm run dev")),
+            (14, words("sh -c vite")),
+            (15, words("node /work/app/node_modules/.bin/vite")),
+            (
+                16,
+                words("bwrap --ro-bind / / bash -lc python3 -m http.server 8000"),
+            ),
+            (17, words("bash -lc python3 -m http.server 8000")),
+            (18, words("python3 -m http.server 8000")),
+            (19, words("bash -c sleep 30")),
+            (20, words("sleep 30")),
+            (21, words("sh -c /opt/openbar/openbar-windows --hook")),
+            (22, words("/opt/openbar/openbar-windows --hook")),
+            (23, words("bash -c whoami")),
+            (24, words("npm run storybook")),
+            (
+                25,
+                words("node /work/app/node_modules/.bin/storybook dev -p 6006"),
+            ),
+            (
+                26,
+                words("node /home/me/servers/github-mcp-server/index.js"),
+            ),
+        ]);
+        (table, args)
+    }
+
+    #[test]
+    fn a_shell_counts_only_when_it_runs_a_command() {
+        assert!(runs_command(&words("bash -c ls")));
+        assert!(runs_command(&words("bash -lc ls")));
+        assert!(runs_command(&words("cmd.exe /d /s /c npm run dev")));
+        assert!(runs_command(&words("pwsh -NoProfile -Command npm run dev")));
+        assert!(!runs_command(&words("bash --login")));
+        assert!(!runs_command(&words("bash script.sh")));
+        assert!(!runs_command(&words("zsh -i")));
+    }
+
+    #[test]
+    fn a_program_is_named_by_its_script() {
+        assert_eq!(
+            label(&words("node /work/app/node_modules/.bin/vite --port 5173")).unwrap(),
+            "vite --port 5173"
+        );
+        assert_eq!(
+            label(&words(
+                "/usr/bin/node /usr/lib/node_modules/npm/bin/npm-cli.js run dev"
+            ))
+            .unwrap(),
+            "npm run dev"
+        );
+        assert_eq!(
+            label(&words("/usr/bin/python3 -m http.server 8000")).unwrap(),
+            "python3 -m http.server 8000"
+        );
+        assert_eq!(
+            label(&split_command_line(
+                r#""C:\Program Files\nodejs\node.exe" "C:\work\app\node_modules\next\dist\bin\next" dev"#
+            ))
+            .unwrap(),
+            "next dev"
+        );
+        let long = format!("server {}", "x".repeat(300));
+        assert_eq!(label(&words(&long)).unwrap().chars().count(), 120);
+    }
+
+    #[test]
+    fn claude_codes_wrapped_command_reads_as_typed() {
+        let args = vec![
+            "/usr/bin/bash".into(),
+            "-c".into(),
+            "source /home/me/.claude/shell-snapshots/snapshot-bash-1.sh 2>/dev/null || true && eval 'while true; do date; sleep 5; done' < /dev/null && pwd -P >| /tmp/claude-ab-cwd".into(),
+        ];
+        assert_eq!(
+            shell_command(&args).unwrap(),
+            "while true; do date; sleep 5; done"
+        );
+        assert_eq!(shell_command(&words("sh -c sleep 30")).unwrap(), "sleep 30");
+    }
+
+    #[test]
+    fn the_agents_commands_are_found_and_its_helpers_left_out() {
+        let (table, args) = agent_table();
+        let args = |pid: u32| args.get(&pid).cloned().unwrap_or_default();
+        let ours = |pid: u32| pid == 22;
+        let ports = |members: &[u32]| -> Vec<u16> {
+            members
+                .iter()
+                .flat_map(|pid| match pid {
+                    15 => vec![5173, 5173, 24678],
+                    18 => vec![8000],
+                    25 => vec![6006],
+                    11 => vec![9999],
+                    _ => vec![],
+                })
+                .collect()
+        };
+        let found = find(&table, 10, 200.0, &args, &ours, &ports);
+        let tasks: Vec<(&str, &[u16])> = found
+            .iter()
+            .map(|f| (f.task.command.as_str(), f.task.ports.as_slice()))
+            .collect();
+        assert_eq!(
+            tasks,
+            vec![
+                ("npm run dev", &[5173, 24678][..]),
+                ("python3 -m http.server 8000", &[8000][..]),
+                ("npm run storybook", &[6006][..]),
+            ]
+        );
+        assert_eq!(found[0].members, vec![12, 13, 14, 15]);
+        assert_eq!(found[0].task.id, "12:150");
+        // Once a second shell is old enough, it is listed too.
+        let later = find(&table, 10, 210.0, &args, &ours, &ports);
+        assert_eq!(later.len(), 4);
+        assert_eq!(later[3].task.command, "sleep 30");
+    }
+
+    #[test]
+    fn windows_command_lines_keep_quoted_words_whole() {
+        assert_eq!(
+            split_command_line(r#""C:\Program Files\Git\bin\bash.exe" -c "npm run dev""#),
+            vec![
+                r"C:\Program Files\Git\bin\bash.exe".to_owned(),
+                "-c".into(),
+                "npm run dev".into()
+            ]
+        );
+        assert_eq!(base_name(r"C:\Windows\System32\cmd.exe"), "cmd");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_listening_sockets_and_stat_lines_are_read() {
+        let tcp = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n   0: 0100007F:1F40 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 4242 1 0 100 0 0 10 0\n   1: 0100007F:9C40 0100007F:1F40 01 00000000:00000000 00:00000000 00000000  1000        0 4343 1 0 100 0 0 10 0\n";
+        let mut inodes = HashMap::new();
+        platform::listen_inodes(tcp, &mut inodes);
+        assert_eq!(inodes, HashMap::from([(4242, 8000)]));
+        let stat = "4321 (my (odd) name) S 4000 4321 4321 0 -1 4194304 0 0 0 0 0 0 0 0 20 0 1 0 987654 0 0";
+        assert_eq!(
+            platform::parse_stat(stat),
+            Some(("my (odd) name".into(), 4000, 987654))
+        );
+    }
+
+    /// A real server under a real shell, as an agent would leave it: found
+    /// with its port, then stopped with everything under the shell.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_real_server_is_found_with_its_port_and_stopped() {
+        use std::process::{Command, Stdio};
+        if Command::new("python3").arg("--version").output().is_err() {
+            return;
+        }
+        let mut shell = Command::new("sh")
+            .args([
+                "-c",
+                "python3 -m http.server --bind 127.0.0.1 0 >/dev/null 2>&1; true",
+            ])
+            .stdin(Stdio::null())
+            .spawn()
+            .unwrap();
+        let me = std::process::id();
+        let mut found = Vec::new();
+        for _ in 0..50 {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            let table = platform::table(&[me]).unwrap();
+            let listening = platform::listening();
+            let ports = |members: &[u32]| -> Vec<u16> {
+                members
+                    .iter()
+                    .flat_map(|pid| listening.get(pid).cloned().unwrap_or_default())
+                    .collect()
+            };
+            found = find(
+                &table,
+                me,
+                super::super::service::now() + 10.0,
+                &platform::args,
+                &|_| false,
+                &ports,
+            )
+            .into_iter()
+            .filter(|f| f.shell == shell.id())
+            .collect();
+            if found.first().is_some_and(|f| !f.task.ports.is_empty()) {
+                break;
+            }
+        }
+        let item = found.first().expect("the shell is found");
+        assert!(item.task.command.starts_with("python3 -m http.server"));
+        let port = item.task.ports[0];
+        assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_ok());
+        let table = platform::table(&[me]).unwrap();
+        let marks: Vec<(u32, f64)> = item
+            .members
+            .iter()
+            .filter_map(|pid| table.get(*pid).map(|p| (p.pid, p.started)))
+            .collect();
+        platform::terminate(&marks, false);
+        let _ = shell.wait();
+        for _ in 0..50 {
+            if std::net::TcpStream::connect(("127.0.0.1", port)).is_err() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_err());
+    }
+}

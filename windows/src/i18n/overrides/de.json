@@ -1437,5 +1437,10 @@
   "windows.sessions.makeRule": "Regel erstellen…",
   "windows.sessions.rulesTitle": "Per Regel",
   "windows.sessions.allowedByRule": "Per Regel erlaubt: %@",
-  "windows.sessions.deniedByRule": "Per Regel verweigert: %@"
+  "windows.sessions.deniedByRule": "Per Regel verweigert: %@",
+  "windows.sessions.running": "Läuft",
+  "windows.sessions.runningStop": "Stoppen",
+  "windows.sessions.runningStopHold": "Halten, um es mit allem, was es gestartet hat, zu stoppen",
+  "windows.sessions.runningStopFailed": "Ließ sich nicht stoppen. Zum erneuten Versuch halten.",
+  "windows.sessions.runningOpenPort": "%@ im Browser öffnen"
 }

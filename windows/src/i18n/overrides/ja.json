@@ -1437,5 +1437,10 @@
   "windows.sessions.makeRule": "ルールを作成…",
   "windows.sessions.rulesTitle": "ルールによる",
   "windows.sessions.allowedByRule": "ルールで許可: %@",
-  "windows.sessions.deniedByRule": "ルールで拒否: %@"
+  "windows.sessions.deniedByRule": "ルールで拒否: %@",
+  "windows.sessions.running": "実行中",
+  "windows.sessions.runningStop": "停止",
+  "windows.sessions.runningStopHold": "長押しで停止（起動したものも含む）",
+  "windows.sessions.runningStopFailed": "停止できませんでした。長押しで再試行します。",
+  "windows.sessions.runningOpenPort": "%@ をブラウザで開く"
 }

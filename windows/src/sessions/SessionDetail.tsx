@@ -54,6 +54,7 @@ import { RichText } from "./RichText";
 import { HandoffBlock, OpenMark, TurnDiffPage } from "./Handoff";
 import { MessageImages } from "./MessageImages";
 import { useNow } from "./useNow";
+import { RunningSection } from "./Running";
 import {
   AccountMark,
   OriginMark,
@@ -409,6 +410,7 @@ export function SessionDetail({ session, enlarged = false }: { session: Session;
                 </div>
               ) : null}
 
+              <RunningSection session={session} now={now} />
               {enlarged ? (
                 <HandoffBlock key={`${session.id}:${session.turnEndedAt ?? ""}`} session={session} whole />
               ) : null}
