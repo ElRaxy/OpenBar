@@ -25,6 +25,11 @@ extension NotchClaudeTeam {
         }
     }
 
+    /// The color of a teammate's state mark: its own while working, the state's otherwise.
+    static func tint(_ state: ClaudeTeammate.State, of mate: ClaudeTeammate) -> Color {
+        markWearsOwnColor(state) ? tint(mate) : tint(state)
+    }
+
     static func motion(_ state: ClaudeTeammate.State) -> NotchClawdMotion {
         switch state {
         case .working: .work
@@ -62,6 +67,7 @@ struct NotchTeammateAvatar: View {
 /// waiting sends out a slow ring, a failure shakes once.
 struct NotchTeamStateMark: View {
     let state: ClaudeTeammate.State
+    let tint: Color
     let text: NotchClaudeSessionStrings
     var compact = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -75,7 +81,7 @@ struct NotchTeamStateMark: View {
                     .lineLimit(1)
             }
         }
-        .foregroundStyle(NotchClaudeTeam.tint(state))
+        .foregroundStyle(tint)
         .id(state)
         .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
         .keyframeAnimator(initialValue: CGFloat(0), trigger: state) { content, x in
@@ -191,7 +197,7 @@ private struct NotchTeammateRow: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            NotchTeamStateMark(state: mate.state, text: text)
+            NotchTeamStateMark(state: mate.state, tint: NotchClaudeTeam.tint(mate.state, of: mate), text: text)
         }
         .padding(.leading, 12).padding(.trailing, 10)
         .frame(height: 28)
@@ -319,7 +325,7 @@ private struct NotchTeamMember: View {
                                 .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.white.opacity(0.14), lineWidth: 1))
                         }
                         Spacer(minLength: 4)
-                        NotchTeamStateMark(state: mate.state, text: text)
+                        NotchTeamStateMark(state: mate.state, tint: NotchClaudeTeam.tint(mate.state, of: mate), text: text)
                         Text(AgentFormat.clock(max(0, now.timeIntervalSince(mate.since))))
                             .font(.system(size: 10)).monospacedDigit().foregroundStyle(.secondary)
                     }
