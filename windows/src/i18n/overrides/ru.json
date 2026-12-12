@@ -1437,5 +1437,22 @@
   "windows.sessions.makeRule": "Создать правило…",
   "windows.sessions.rulesTitle": "По правилу",
   "windows.sessions.allowedByRule": "Разрешено правилом: %@",
-  "windows.sessions.deniedByRule": "Запрещено правилом: %@"
+  "windows.sessions.deniedByRule": "Запрещено правилом: %@",
+  "windows.sessions.continueAt": "Продолжить в %@",
+  "windows.sessions.continueTitle": "Продолжить после лимита",
+  "windows.sessions.continueSwitch": "Продолжить самостоятельно",
+  "windows.sessions.continueIn": "Продолжит через %@",
+  "windows.sessions.continueSending": "Продолжаем…",
+  "windows.sessions.continued": "Продолжено в %@.",
+  "windows.sessions.continuedLate": "Продолжено с опозданием, в %@: компьютер спал во время сброса.",
+  "windows.sessions.continueGaveUp": "Лимит сразу сработал снова, Openbar больше не пытается.",
+  "windows.sessions.continueFailed": "Openbar не смог ввести текст в сессию.",
+  "windows.settings.sessions.continueAfterLimit": "Продолжать после сброса лимита",
+  "windows.settings.sessions.continueAfterLimitCaption": "Когда сессия останавливается на лимите плана, Openbar вводит ответ через минуту после сброса лимита.",
+  "windows.settings.sessions.continueAfterLimitOff": "Выкл.",
+  "windows.settings.sessions.continueAfterLimitAsk": "Спрашивать для каждой сессии",
+  "windows.settings.sessions.continueAfterLimitAlways": "Всегда",
+  "windows.settings.sessions.continueAfterLimitText": "Ответ",
+  "windows.settings.sessions.continueAfterLimitTextCaption": "Что Openbar вводит в сессию.",
+  "windows.settings.sessions.phoneEventContinued": "Продолжено после лимита"
 }

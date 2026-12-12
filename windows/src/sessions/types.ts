@@ -16,6 +16,21 @@ export interface LimitStop {
   kind?: "session" | "weekly" | "other";
 }
 
+/** A continue after the limit resets (limit_resume.rs, seconds). */
+export interface AutoContinue {
+  state: "scheduled" | "sending" | "continued" | "gaveUp" | "failed";
+  resetsAt: number;
+  /** A minute after the reset. */
+  dueAt: number;
+  /** The page's switch. */
+  on: boolean;
+  sentAt?: number;
+  /** Sent well after its time: the computer slept through the reset. */
+  late?: boolean;
+  /** Why it failed, as the reply path said. */
+  reason?: string;
+}
+
 export type HostKind =
   | "windowsTerminal"
   | "vscode"
@@ -578,6 +593,8 @@ export interface Session {
   background?: BackgroundDetails;
   /** Why the session stopped, while `phase` is "limited". */
   limitStop?: LimitStop;
+  /** Continue after the limit resets (#511), while one is planned or just went. */
+  autoContinue?: AutoContinue;
   /** The config folder of the Claude Code account it runs under, on this PC (#216). */
   account?: string;
   /** That account's identity, as the limits name it. */

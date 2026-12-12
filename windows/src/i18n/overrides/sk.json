@@ -1437,5 +1437,22 @@
   "windows.sessions.makeRule": "Vytvoriť pravidlo…",
   "windows.sessions.rulesTitle": "Podľa pravidla",
   "windows.sessions.allowedByRule": "Povolené pravidlom: %@",
-  "windows.sessions.deniedByRule": "Zamietnuté pravidlom: %@"
+  "windows.sessions.deniedByRule": "Zamietnuté pravidlom: %@",
+  "windows.sessions.continueAt": "Pokračovať o %@",
+  "windows.sessions.continueTitle": "Pokračovať po limite",
+  "windows.sessions.continueSwitch": "Pokračovať sama",
+  "windows.sessions.continueIn": "Pokračuje o %@",
+  "windows.sessions.continueSending": "Pokračuje sa…",
+  "windows.sessions.continued": "Pokračovala o %@.",
+  "windows.sessions.continuedLate": "Pokračovala neskoro, o %@: počítač pri obnovení spal.",
+  "windows.sessions.continueGaveUp": "Hneď znova narazila na limit, Openbar to už neskúša.",
+  "windows.sessions.continueFailed": "Openbar nemohol písať do relácie.",
+  "windows.settings.sessions.continueAfterLimit": "Pokračovať po obnovení limitu",
+  "windows.settings.sessions.continueAfterLimitCaption": "Keď sa relácia zastaví na limite plánu, Openbar do nej minútu po obnovení napíše odpoveď.",
+  "windows.settings.sessions.continueAfterLimitOff": "Vypnuté",
+  "windows.settings.sessions.continueAfterLimitAsk": "Pýtať sa pri každej relácii",
+  "windows.settings.sessions.continueAfterLimitAlways": "Vždy",
+  "windows.settings.sessions.continueAfterLimitText": "Odpoveď",
+  "windows.settings.sessions.continueAfterLimitTextCaption": "Čo Openbar napíše do relácie.",
+  "windows.settings.sessions.phoneEventContinued": "Pokračovala po limite"
 }
