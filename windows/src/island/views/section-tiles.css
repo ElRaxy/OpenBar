@@ -74,10 +74,39 @@
   border-radius: 36cqmin;
 }
 
-/* The mark of the open section sits inside the glass's curve. */
-.n-tile.is-glass .n-tile-check {
-  top: 10px;
-  right: 13px;
+/* The open section's mark rides the icon's upper corner, which glass never
+   rounds over: it stays put with names and shortcuts and in large tiles. */
+.n-tile-icon-wrap {
+  position: relative;
+  display: flex;
+  flex: none;
+}
+
+.n-tile-badge {
+  position: absolute;
+  top: -3px;
+  right: -6px;
+  display: grid;
+  place-items: center;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #f8f5f5;
+  color: #141414;
+  /* Cuts the badge out of the icon's stroke beneath it. */
+  box-shadow: 0 0 0 1.5px #1a1a1a;
+}
+
+.n-tile.is-glass .n-tile-face:not(.has-labels) .n-tile-badge {
+  top: -2px;
+  right: -5px;
+}
+
+@media (forced-colors: active) {
+  .n-tile-badge {
+    background: Highlight;
+    color: HighlightText;
+  }
 }
 
 /* A name and its shortcut take the room of a rounder corner, so the glass

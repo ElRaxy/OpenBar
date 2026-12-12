@@ -143,6 +143,7 @@ function Tile(props: {
       type="button"
       className={`n-tile is-${props.style}${props.highlighted ? " is-highlighted" : ""}`}
       aria-label={name}
+      aria-current={props.current ? "true" : undefined}
       aria-keyshortcuts={`Control+Alt+${shortcut}`}
       title={props.showLabels ? undefined : `${name}  ${t("windows.island.ctrlAlt")}${shortcut}`}
       onClick={() => props.onSelect(props.id)}
