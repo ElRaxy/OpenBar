@@ -29,9 +29,9 @@ asks through quiet hours.
 
 Each channel picks what it hears of: **needs permission**, **asks a
 question**, **finishes a turn**, **stops on an error**, **hits a plan limit**,
-**continued after the limit** (Openbar sent `continue` once the limit reset,
-Windows and Linux for now; see Settings › Sessions › Continue after the limit
-resets). Telegram starts with all six. Discord starts with the first two.
+**continued after the limit** (Openbar sent `continue` once the limit reset;
+see Settings › Sessions › Continue after the limit resets). Telegram starts
+with all six. Discord starts with the first two.
 
 **Don't send code** is per channel. With it on, a message holds only the
 agent, the project, the session's name and the kind of request ("wants to run

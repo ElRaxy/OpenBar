@@ -164,6 +164,12 @@ enum AwayNotices {
                           project: session.project, session: name, summary: summary, detail: detail, silent: silent)
     }
 
+    /// Openbar continued the session after its limit reset (#511).
+    static func continued(_ session: ClaudeSession, name: String, late: Bool, silent: Bool) -> AwayNotice {
+        AwayNotice(kind: .ended, event: .continued, agent: session.provider.displayName, project: session.project,
+                   session: name, summary: PhoneMessages.continuedSummary(late: late), detail: nil, silent: silent)
+    }
+
     static func test() -> AwayNotice {
         AwayNotice(kind: .test, event: nil, agent: "Openbar", project: "Test", session: "",
                    summary: "Test from Openbar. Requests from your sessions come here while you’re away from the computer.",

@@ -982,6 +982,9 @@ enum DefaultsKey {
     /// The plan limits show beside the sessions, read by the AI section's
     /// reader, which then runs for them even with that section off.
     static let notchSessionsLimits = "notchSessionsLimits"
+    /// Continue after the limit resets (#511): "off", "ask" or "always", and the reply typed then.
+    static let notchSessionsContinueAfterLimit = "notchSessionsContinueAfterLimit"
+    static let notchSessionsContinueAfterLimitText = "notchSessionsContinueAfterLimitText"
     /// How a session's task list shows on its row: ring, dots or bar (#215).
     static let notchSessionsProgressStyle = "notchSessionsProgressStyle"
     /// A small ring on each session for how full its context is (#308).
@@ -1796,6 +1799,8 @@ enum Defaults {
         DefaultsKey.notchSessionsSidebarHidden: false,
         DefaultsKey.notchSessionsBuddies: true,
         DefaultsKey.notchSessionsLimits: true,
+        DefaultsKey.notchSessionsContinueAfterLimit: "off",
+        DefaultsKey.notchSessionsContinueAfterLimitText: "continue",
         DefaultsKey.notchSessionsProgressStyle: "ring",
         DefaultsKey.notchSessionsContextUse: true,
         DefaultsKey.notchSessionsGrouping: "none",

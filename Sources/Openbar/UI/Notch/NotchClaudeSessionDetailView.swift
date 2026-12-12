@@ -98,6 +98,11 @@ struct NotchClaudeSessionDetailView: View {
                                                          reveal: { withAnimation(.easeOut(duration: 0.2)) { page.scrollTo(Self.permissionCard, anchor: .bottom) } })
                             .id(Self.permissionCard)
                     }
+                    // Continue after the limit resets (#511).
+                    if let resume = session.autoContinue {
+                        NotchSessionContinueCard(session: session, resume: resume, now: context.date, text: text)
+                            .notchContinueCardTransition()
+                    }
                     if let title = session.title {
                         Text(title)
                             .font(.system(size: 13, weight: .semibold))
@@ -120,6 +125,7 @@ struct NotchClaudeSessionDetailView: View {
                     }
                     lastReply
                 }
+                .animation(PanelMotion.disclosure, value: session.autoContinue != nil)
                 .padding(.bottom, 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
