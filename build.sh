@@ -323,6 +323,7 @@ if (( TEST )); then
         Sources/Openbar/Services/Notch/NotchAwaySupport.swift
         Sources/Openbar/Services/Notch/NotchSessionGroups.swift
         Sources/Openbar/Services/Notch/SesionesOlvidadas.swift
+        Sources/Openbar/Services/Notch/FilaSesion.swift
         Sources/Openbar/Services/Notch/SessionSoundPreferences.swift
         Sources/Openbar/Services/Notch/SessionSoundPacks.swift
         Sources/Openbar/Services/Notch/NotchSessionWaitingSound.swift

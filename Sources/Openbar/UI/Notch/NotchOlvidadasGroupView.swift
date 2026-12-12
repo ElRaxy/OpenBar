@@ -14,13 +14,13 @@ struct NotchOlvidadasGroupView<Fila: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: FilaSesion.bajoCabecera) {
             NotchSessionGroupHeader(
                 group: SesionesOlvidadas.grupo(sesiones, titulo: text.forgottenGroup), collapsed: collapsed,
                 text: text, symbol: "moon.zzz.fill", symbolTint: .white.opacity(0.6), detail: text.forgottenDetail,
                 toggle: toggle, inline: { EmptyView() }, accessory: { EmptyView() }, actions: { EmptyView() })
             if !collapsed {
-                VStack(spacing: 6) {
+                VStack(spacing: FilaSesion.entreFilas) {
                     ForEach(sesiones) { fila($0) }
                 }
                 .transition(reduceMotion ? .opacity

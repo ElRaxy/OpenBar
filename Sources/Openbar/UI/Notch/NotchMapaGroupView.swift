@@ -30,7 +30,7 @@ struct NotchMapaGroupView: View {
             }
         }
 
-        VStack(spacing: 4) {
+        VStack(spacing: FilaSesion.bajoCabecera) {
             NotchSessionGroupHeader(
                 group: grupo, collapsed: collapsed, text: text,
                 symbol: "point.3.connected.trianglepath.dotted",

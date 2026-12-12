@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 ElRaxy
+
+import Foundation
+
+/// Lo que la fila de una sesión enseña a la vez y lo que deja para el puntero (VanguardIA fork, 12-12): la isla se
+/// veía amontonada, con diez piezas por fila. Cada regla quita una pieza que no cambia lo que Alex decide.
+enum FilaSesion {
+    /// Las herramientas cuyo resumen ya es el comando: delante, su nombre repite lo que el comando dice.
+    static let consolas: Set<String> = ["Bash", "PowerShell"]
+
+    /// El nombre que va delante del resumen de una herramienta, o nil si el resumen ya lo dice
+    /// («python3 subir.py», no «Bash · python3 subir.py»).
+    static func herramienta(_ nombre: String, resumen: String?) -> String? {
+        guard let resumen, !resumen.isEmpty else { return nombre }
+        return consolas.contains(nombre) ? nil : nombre
+    }
+
+    /// Las ramas que no distinguen una sesión de otra.
+    static let ramasPorDefecto: Set<String> = ["main", "master"]
+
+    /// La rama se enseña si es de trabajo o si la sesión va en un worktree; «main» a secas no dice nada.
+    static func ramaVisible(rama: String?, worktree: String?) -> Bool {
+        if worktree != nil { return true }
+        guard let rama, !rama.isEmpty else { return false }
+        return !ramasPorDefecto.contains(rama)
+    }
+
+    /// El aro de contexto solo cuando avisa (75 % o más); por debajo va en el tooltip de la fila.
+    static func contextoVisible(_ share: Double?) -> Bool {
+        guard let share else { return false }
+        return ClaudeContextUse.level(share) != .ok
+    }
+
+    /// El tooltip de la fila: lo que salió de ella («Opus · high · Contexto 59 %»).
+    static func lectura(modelo: String?, esfuerzo: String?, contexto: String?) -> String {
+        [modelo, esfuerzo, contexto].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    // MARK: Aire
+
+    /// Entre grupos, entre filas de un grupo y entre la cabecera y su primera fila (pt). Antes 10, 6 y 4, más el
+    /// espaciado por defecto del VStack entre el Mapa, los grupos y «Olvidadas», que no era el mismo.
+    static let entreGrupos: CGFloat = 16
+    static let entreFilas: CGFloat = 8
+    static let bajoCabecera: CGFloat = 6
+}

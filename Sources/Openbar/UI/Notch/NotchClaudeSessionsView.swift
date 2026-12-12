@@ -183,7 +183,8 @@ struct NotchClaudeSessionsView: View {
             let reparto = SesionesOlvidadas.separar(filas, ahora: context.date)
             let placed = placedNotices(reparto.resto)
             ScrollView {
-                VStack {
+                // One gap between the Map, the groups and «Olvidadas» (VanguardIA fork).
+                VStack(spacing: FilaSesion.entreGrupos) {
                     // Notices and questions from scripts, above everything
                     // else unless they sit in their project's group (#410).
                     if !preview, !placed.top.isEmpty {
@@ -192,7 +193,6 @@ struct NotchClaudeSessionsView: View {
                     }
                     if let tarjeta = tarjetaMapa {
                         grupoMapa(tarjeta, now: context.date)
-                            .padding(.bottom, 2)
                     }
                     // More than one ask waiting: all of them first, in one queue (#269).
                     if queue.shows, !preview {
@@ -201,10 +201,9 @@ struct NotchClaudeSessionsView: View {
                             .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
                     }
                     if grouping == .none {
-                        LazyVStack(spacing: 6) {
+                        LazyVStack(spacing: FilaSesion.entreFilas) {
                             ForEach(reparto.resto) { session in row(session, now: context.date) }
                         }
-                        .padding(.bottom, 4)
                         .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.85),
                                    value: reparto.resto.map(\.id))
                     } else {
@@ -212,11 +211,11 @@ struct NotchClaudeSessionsView: View {
                     }
                     if !reparto.olvidadas.isEmpty {
                         grupoOlvidadas(reparto.olvidadas, now: context.date)
-                            .padding(.bottom, 4)
                     }
                     // "3 hidden" and Show (#310).
-                    if !preview { NotchHiddenSessionsFooter(text: text).padding(.bottom, 4) }
+                    if !preview { NotchHiddenSessionsFooter(text: text) }
                 }
+                .padding(.bottom, 4)
                 // The menu bar's panel fits itself to the list (#331).
                 .background(GeometryReader { proxy in
                     Color.clear.preference(key: NotchSessionsListHeightKey.self, value: proxy.size.height)
@@ -320,10 +319,10 @@ struct NotchClaudeSessionsView: View {
         let groups = NotchSessionGroups.groups(filas, by: grouping)
         let collapsed = Set(NotchSessionGroupStore.keys(collapsedRaw))
         let spring: Animation? = reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.85)
-        return LazyVStack(alignment: .leading, spacing: 10) {
+        return LazyVStack(alignment: .leading, spacing: FilaSesion.entreGrupos) {
             ForEach(groups) { group in
                 let folded = collapsed.contains(group.key)
-                VStack(spacing: 4) {
+                VStack(spacing: FilaSesion.bajoCabecera) {
                     let quota = cuota(group, now: now)
                     NotchSessionGroupHeader(group: group, collapsed: folded, text: text,
                                             detail: quota.map { NotchSessionGroupQuotas.lectura($0, now: now,
@@ -336,7 +335,7 @@ struct NotchClaudeSessionsView: View {
                         if let quota { NotchSessionGroupQuotas(quota: quota, now: now) }
                     }
                     if !folded {
-                        VStack(spacing: 6) {
+                        VStack(spacing: FilaSesion.entreFilas) {
                             if !preview, let filed = notices[group.key], !filed.isEmpty {
                                 NotchIslandNoticeStack(notices: filed, now: now, text: text, inProject: true)
                             }
@@ -349,7 +348,6 @@ struct NotchClaudeSessionsView: View {
                 .clipped()
             }
         }
-        .padding(.bottom, 4)
         .animation(spring, value: groups.map(\.key))
         .animation(spring, value: filas.map(\.id))
     }
@@ -438,6 +436,7 @@ struct NotchClaudeSessionRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(NotchButtonStyle(cornerRadius: 14, lifts: false, highlights: false))
+            .help(lectura)
             .focused($focused)
             .accessibilityLabel([name, session.quiet.map { $0.mode == .hide ? text.quietHidden : text.quietMuted },
                                  text.agent(session.provider), session.project,
@@ -476,6 +475,12 @@ struct NotchClaudeSessionRow: View {
 
     private var quickDecision: Bool { quickDecisions && session.permission?.fitsOnALine == true }
 
+    /// What left the row for the pointer: the model, its effort and the context (VanguardIA fork).
+    private var lectura: String {
+        FilaSesion.lectura(modelo: NotchSessionProgress.shortModel(session), esfuerzo: session.effort,
+                           contexto: session.context?.share.map { text.contextFull(Int(($0 * 100).rounded())) })
+    }
+
     /// The second line, with what the last turn left open in amber (#404).
     private var activityLine: Text {
         let line = NotchClaudeSessionFormat.activity(session, text: text, title: session.title != name, now: now)
@@ -490,7 +495,8 @@ struct NotchClaudeSessionRow: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 5) {
                 Text(name)
-                    .font(.system(size: 12, weight: .semibold))
+                    // 13 pt: the name leads the row (VanguardIA fork, 12-12).
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.white.opacity(session.quiet == nil ? 0.95 : 0.78))
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -504,8 +510,10 @@ struct NotchClaudeSessionRow: View {
                 if let account { NotchClaudeAccountBadge(name: account) }
                 if session.autoMode { NotchSessionAutoBadge(provider: session.provider, text: text) }
                 Spacer(minLength: 4)
-                NotchModelChip(session: session)
-                if let context = session.context { NotchContextRing(context: context, text: text) }
+                // The model, and the context until it nears the limit, go to the row's tooltip (VanguardIA fork).
+                if let context = session.context, FilaSesion.contextoVisible(context.share) {
+                    NotchContextRing(context: context, text: text)
+                }
                 if let tasks { NotchTaskCount(tasks: tasks, tint: session.provider.tint, style: progressStyle, text: text) }
                 if let clock = NotchClaudeSessionFormat.clock(session, now: now) {
                     Text(clock)
@@ -522,9 +530,13 @@ struct NotchClaudeSessionRow: View {
                     NotchClaudeProjectTag(project: session.project)
                         .layoutPriority(3)
                 }
-                // Then where it works: the branch, and a worktree's name (#233).
-                NotchSessionBranchChip(session: session)
-                    .layoutPriority(2)
+                // Then where it works: the branch, and a worktree's name (#233). A bare «main» says nothing
+                // (VanguardIA fork).
+                if let label = NotchSessionGroups.branchLabel(session),
+                   FilaSesion.ramaVisible(rama: label.branch, worktree: label.worktree) {
+                    NotchSessionBranchChip(session: session)
+                        .layoutPriority(2)
+                }
                 activityLine
                     .foregroundStyle(session.phase.isWaiting || session.phase == .limited ? session.tint : .secondary)
                     .lineLimit(1)
@@ -789,13 +801,15 @@ enum NotchClaudeSessionFormat {
             }
             if showsTitle, let title = session.title { parts.append(title) }
         case .waitingPermission:
-            if let tool = session.permission?.tool ?? session.currentTool?.name { parts.append(tool) }
-            if let permission = session.permission {
-                parts.append(permission.fitsOnALine ? permission.detail : permission.summary ?? "")
-            }
+            let what = session.permission.map { $0.fitsOnALine ? $0.detail : $0.summary ?? "" }
+            // A shell's command says it all: no «Bash ·» before it (VanguardIA fork).
+            if let tool = session.permission?.tool ?? session.currentTool?.name,
+               let shown = FilaSesion.herramienta(tool, resumen: what) { parts.append(shown) }
+            if let what { parts.append(what) }
         case .runningTool:
             if let tool = session.currentTool {
-                parts.append(tool.summary.map { "\(tool.name): \($0)" } ?? tool.name)
+                let shown = FilaSesion.herramienta(tool.name, resumen: tool.summary)
+                parts.append([shown, tool.summary].compactMap { $0 }.joined(separator: ": "))
             }
         case .waitingInput:
             if let permission = session.permission, permission.asksQuestions {
