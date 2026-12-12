@@ -46,14 +46,9 @@ struct NotchAssistantBoxView: View {
             }
             .frame(height: CajaAsistenteLayout.cabecera)
             ForEach(CajaAsistenteLayout.bloques(caja)) { bloque in
-                let opacidad: Double = switch bloque.tipo {
-                case .dicho: 1
-                case .pista: 0.55
-                case .texto: 0.85
-                }
                 Text(verbatim: bloque.texto)
                     .font(Font(bloque.fuente as CTFont))
-                    .foregroundStyle(.white.opacity(opacidad))
+                    .foregroundStyle(.white.opacity(bloque.opacidad))
                     .lineLimit(bloque.lineas)
                     .truncationMode(.tail)
                     .fixedSize(horizontal: false, vertical: true)
@@ -83,7 +78,9 @@ struct NotchAssistantBoxView: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(principal ? .black : .white)
                 .frame(minWidth: 56, minHeight: CajaAsistenteLayout.botones)
-                .background(Capsule().fill(principal ? Color.white : Color.white.opacity(0.18)))
+                // Un Sí delicado (borrar, vaciar…) va en el naranja del aviso, no en el blanco de siempre.
+                .background(Capsule().fill(principal ? (caja.confirmacion?.delicado == true ? Color.orange : Color.white)
+                                           : Color.white.opacity(0.18)))
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)

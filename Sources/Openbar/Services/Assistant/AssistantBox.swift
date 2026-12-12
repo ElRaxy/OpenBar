@@ -162,6 +162,8 @@ enum CajaAsistenteLayout {
         let texto: String
         let fuente: NSFont
         let lineas: Int
+        /// Opacidad del blanco del texto.
+        let opacidad: Double
         var id: Tipo { tipo }
     }
     static let cabecera: CGFloat = NotchNotificationPreviewLayout.headerHeight
@@ -175,20 +177,23 @@ enum CajaAsistenteLayout {
     static let botones: CGFloat = 26
 
     /// En orden: el dicho (titleFont, 2 líneas) si no está vacío; la pista (bodyFont, 1 línea) solo escuchando y sin
-    /// dicho; el texto (bodyFont, 6 líneas) si existe y no está vacío.
+    /// dicho; el texto (bodyFont, 6 líneas) si existe y no está vacío. Con una pregunta Sí / No, lo que decide es la
+    /// pregunta: va con titleFont y entera, y lo dicho pasa a bodyFont atenuado.
     static func bloques(_ caja: CajaAsistente) -> [Bloque] {
+        let titulo = NotchNotificationPreviewLayout.titleFont
+        let cuerpo = NotchNotificationPreviewLayout.bodyFont
+        let pregunta = caja.confirmacion != nil
         var bloques: [Bloque] = []
         if !caja.dicho.isEmpty {
-            bloques.append(Bloque(tipo: .dicho, texto: caja.dicho,
-                                  fuente: NotchNotificationPreviewLayout.titleFont, lineas: lineasDicho))
+            bloques.append(Bloque(tipo: .dicho, texto: caja.dicho, fuente: pregunta ? cuerpo : titulo,
+                                  lineas: lineasDicho, opacidad: pregunta ? 0.55 : 1))
         }
         if caja.fase == .escuchando, caja.dicho.isEmpty {
-            bloques.append(Bloque(tipo: .pista, texto: pista,
-                                  fuente: NotchNotificationPreviewLayout.bodyFont, lineas: 1))
+            bloques.append(Bloque(tipo: .pista, texto: pista, fuente: cuerpo, lineas: 1, opacidad: 0.55))
         }
         if let texto = caja.texto, !texto.isEmpty {
-            bloques.append(Bloque(tipo: .texto, texto: texto,
-                                  fuente: NotchNotificationPreviewLayout.bodyFont, lineas: lineasTexto))
+            bloques.append(Bloque(tipo: .texto, texto: texto, fuente: pregunta ? titulo : cuerpo,
+                                  lineas: lineasTexto, opacidad: pregunta ? 1 : 0.85))
         }
         return bloques
     }

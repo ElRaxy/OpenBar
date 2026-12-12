@@ -121,6 +121,18 @@ enum AssistantBoxTests {
                      "un resultado vacío no añade un bloque de texto")
         suite.expect(CajaAsistenteLayout.bloques(CajaAsistente.escuchando.oido(dicho)).map(\.tipo) == [.dicho],
                      "escuchando con dicho sustituye la pista por la pregunta")
+        suite.expect(respuesta.map(\.opacidad) == [1, 0.85],
+                     "sin pregunta Sí / No, lo dicho va entero y la respuesta un punto por debajo")
+        suite.expect(escuchando.first?.opacidad == 0.55, "la pista va atenuada")
+
+        // Con una pregunta Sí / No, lo que decide es la pregunta: título y entera; lo dicho pasa a contexto.
+        let pregunta = CajaAsistenteLayout.bloques(pensando.preguntar("¿Pulso \"Enviar\" en WhatsApp?", id: 1, delicado: false))
+        suite.expect(pregunta.map(\.tipo) == [.dicho, .texto], "preguntar muestra lo dicho antes de la pregunta")
+        suite.expect(pregunta.map(\.fuente) == [NotchNotificationPreviewLayout.bodyFont, NotchNotificationPreviewLayout.titleFont],
+                     "con pregunta, la pregunta usa la fuente del título y lo dicho la del cuerpo")
+        suite.expect(pregunta.map(\.opacidad) == [0.55, 1], "con pregunta, lo dicho se atenúa y la pregunta va entera")
+        suite.expect(pregunta.map(\.lineas) == [CajaAsistenteLayout.lineasDicho, CajaAsistenteLayout.lineasTexto],
+                     "con pregunta, cada bloque conserva su límite de líneas")
     }
 
     private static func cajaAlto(_ suite: TestSuite) {
