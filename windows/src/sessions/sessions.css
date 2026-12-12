@@ -4518,6 +4518,113 @@
   }
 }
 
+/* What a session left running, with its ports and Stop (#440). */
+.s-running-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 22px;
+  font-size: 11px;
+  transition: opacity 0.15s;
+}
+.s-running-row.is-stopping {
+  opacity: 0.5;
+}
+.s-running-icon {
+  flex: none;
+  color: rgba(255, 255, 255, 0.45);
+}
+.s-running-command {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font:
+    11px "Cascadia Mono",
+    Consolas,
+    ui-monospace,
+    monospace;
+  color: rgba(255, 255, 255, 0.8);
+}
+.s-running-port {
+  flex: none;
+  height: 18px;
+  padding: 0 7px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #64d2ff;
+  font:
+    10.5px "Cascadia Mono",
+    Consolas,
+    ui-monospace,
+    monospace;
+  line-height: 18px;
+  text-decoration: none;
+  transition: background 0.12s;
+}
+.s-running-port:hover,
+.s-running-port:focus-visible {
+  background: rgba(100, 210, 255, 0.18);
+}
+.s-running-time {
+  flex: none;
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.45);
+  font-variant-numeric: tabular-nums;
+}
+/* Stop, held like the turn's own: the fill rises while it is pressed. */
+.s-running-stop {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.8);
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: none;
+}
+.s-running-stop:hover,
+.s-running-stop:focus-visible {
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+.s-running-stop.is-failed {
+  color: #ff8a80;
+}
+.s-running-stop::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: #ff6b5e;
+  opacity: 0.9;
+  transform: scaleY(0);
+  transform-origin: bottom;
+  transition: transform 0.12s linear;
+}
+.s-running-stop.is-holding::before {
+  transform: scaleY(1);
+  transition: transform var(--hold-ms) linear;
+}
+.s-running-stop > * {
+  position: relative;
+}
+@media (prefers-reduced-motion: reduce) {
+  .s-running-stop::before,
+  .s-running-stop.is-holding::before {
+    transition-duration: 0.01ms;
+  }
+}
+
 /* Continue after the limit resets (#511): the permission card's padding,
    radius and type, with the New session switch. */
 .s-continue-wrap {

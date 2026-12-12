@@ -84,6 +84,12 @@ struct NotchClaudeSessionStrings {
     var compactInstructions = "What to keep in the summary (optional)"
     var stopFailed = "Couldn’t reach it. Do it in its terminal."
     var stopInTerminal = "Stop it in its terminal"
+    // #440: what a session left running, with its ports.
+    var running = "Running"
+    var runningStop = "Stop"
+    var runningStopHold = "Hold to stop it and what it started"
+    var runningStopFailed = "Couldn’t stop it. Hold to try again."
+    var runningOpenPortFormat = "Open %@ in the browser"
     // #310: mute or hide a session or its folder, and quiet hours.
     var quietMenu = "Mute or hide"
     var quietMute = "Mute"
@@ -1267,6 +1273,7 @@ extension NotchClaudeSessionStrings {
 extension NotchClaudeSessionStrings {
     // MARK: Recent (#332)
 
+    func runningOpenPort(_ address: String) -> String { String(format: runningOpenPortFormat, address) }
     func recentClearConfirm(_ count: Int) -> String { String(format: recentClearConfirmFormat, count) }
     func recentLimitResets(_ when: String) -> String { String(format: recentLimitResetsFormat, when) }
     func recentDaysValue(_ days: Int) -> String { counted(days, recentDaysOne, recentDaysFew, recentDaysMany) }

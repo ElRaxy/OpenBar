@@ -678,5 +678,10 @@ extension NotchClaudeSessionStrings {
         $0.recentDaysOne = "%d 天"
         $0.recentDaysFew = "%d 天"
         $0.recentDaysMany = "%d 天"
+        $0.running = "运行中"
+        $0.runningStop = "停止"
+        $0.runningStopHold = "按住以停止它及其启动的进程"
+        $0.runningStopFailed = "无法停止。按住以重试。"
+        $0.runningOpenPortFormat = "在浏览器中打开 %@"
     }
 }

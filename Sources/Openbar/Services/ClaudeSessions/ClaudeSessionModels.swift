@@ -834,6 +834,8 @@ struct ClaudeSession: Equatable, Identifiable {
     var backgroundLabel: String? = nil
     /// Services it left running, like a dev server, which never end alone.
     var services = 0
+    /// Commands it left running, with their ports, read from its processes (#440).
+    var running: [ClaudeRunningTask] = []
     var provider: ClaudeSessionProvider = .claude
     /// Set for a whole session running in the background, with no terminal.
     /// (`phase == .background` is something else: work a turn left running.)

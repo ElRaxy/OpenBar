@@ -2157,6 +2157,8 @@ impl Service {
         crate::phone::answers::LOG.decorate(&mut sessions);
         // Muted and hidden by the person, one by one or by folder (#310).
         super::quiet::decorate(&mut sessions, &inner.quiet_marks, &super::quiet::rules());
+        // What each session left running, with its ports (#440).
+        super::running::decorate(&mut sessions, t);
         self.continue_after_limits(inner, &mut sessions, t);
         self.update_keep_awake(&sessions, t);
         inner.risks.assess(&mut sessions, t);
@@ -5611,6 +5613,7 @@ fn codex_refusal(sessions: &[Session], session: &str) -> &'static str {
 /// The session page the island shows (None for the list), so Codex keeps that thread joined.
 #[tauri::command]
 pub fn sessions_focus(service: tauri::State<'_, Shared>, session_id: Option<String>) {
+    super::running::focus(session_id.as_deref());
     for codex in service.codex_clients() {
         codex.focus(session_id.as_deref());
     }
@@ -6954,6 +6957,28 @@ pub async fn sessions_stop(
     tauri::async_runtime::spawn_blocking(move || service.stop(&session_id))
         .await
         .map_err(|_| ())
+}
+
+/// Ends a command the session left running, and what it started (#440).
+/// None when done, else why not.
+#[tauri::command]
+pub async fn sessions_stop_running(
+    service: tauri::State<'_, Shared>,
+    session_id: String,
+    task_id: String,
+) -> Result<Option<&'static str>, ()> {
+    let service = service.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let why = super::running::stop(&session_id, &task_id);
+        if why.is_none()
+            && let Some(wake) = service.wake.lock().unwrap().clone()
+        {
+            let _ = wake.send(());
+        }
+        why
+    })
+    .await
+    .map_err(|_| ())
 }
 
 /// Compacts the session's conversation, with optional instructions (#309).

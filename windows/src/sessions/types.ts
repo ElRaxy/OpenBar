@@ -589,6 +589,8 @@ export interface Session {
   chat: ChatMessage[];
   backgroundLabel?: string;
   services: number;
+  /** Commands it left running, with their ports, read from its processes (#440). */
+  running?: RunningTask[];
   /** Set for a whole session running in the background, with no terminal. */
   background?: BackgroundDetails;
   /** Why the session stopped, while `phase` is "limited". */
@@ -842,3 +844,15 @@ export type SessionOrigin = "desktop" | "cowork";
 
 /** The Claude app's name, the same in every language. */
 export const CLAUDE_DESKTOP = "Claude Desktop";
+
+/** A command a session left running, such as a dev server (#440). */
+export interface RunningTask {
+  /** Its shell's pid and start, which Stop names it by. */
+  id: string;
+  /** The program that runs, shortened: `npm run dev`. */
+  command: string;
+  /** The TCP ports it or its children listen on, lowest first. */
+  ports?: number[];
+  /** When its shell started, epoch seconds. */
+  started: number;
+}

@@ -1016,6 +1016,7 @@ fn session(
         } else {
             0
         },
+        running: Vec::new(),
         background: record
             .job
             .clone()

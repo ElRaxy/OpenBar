@@ -1506,6 +1506,7 @@ fn session(
         },
         background_label: None,
         services: 0,
+        running: Vec::new(),
         background: None,
         limit_stop: if phase == SessionPhase::Limited {
             thread.limit
