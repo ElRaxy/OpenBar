@@ -232,6 +232,30 @@ enum MapaGrupoTests {
             suite.expect(desplegados.isEmpty,
                          "desplegar Mapa: esperaba lista vacía, hay \(desplegados)")
         }
+        suite.run("mapa: grupo te espera") {
+            // La cabecera del Mapa lleva la mano (y plegada, el ámbar) si el orquestador te espera, como los demás grupos.
+            guard let estado = cargar("estado-oks-bypass.json"),
+                  let tarjeta = MapaTarjeta.componer(estado, ahora: ahora) else {
+                suite.expect(false, "te espera: fixture o tarjeta nil")
+                return
+            }
+            var lider = sesion(ahora: ahora)
+            for (fase, esperado) in [(ClaudeSessionPhase.waitingPermission, 1), (.waitingInput, 1), (.generating, 0),
+                                     (.finished, 0), (.idle, 0)] {
+                lider.phase = fase
+                let grupo = tarjeta.grupo(lider)
+                suite.expect(grupo.waiting == esperado,
+                             "\(fase): esperaba \(esperado) esperando en la cabecera, hay \(grupo.waiting)")
+                suite.expect(grupo.key == MapaTarjeta.claveGrupo && grupo.title == MapaTarjeta.titulo
+                             && grupo.sessions.map(\.id) == [lider.id],
+                             "\(fase): el grupo del Mapa conserva clave, título y la fila del orquestador")
+            }
+            // Texto: la vista no entra en el binario de tests.
+            let vista = (try? String(contentsOfFile: "Sources/Openbar/UI/Notch/NotchMapaGroupView.swift",
+                                     encoding: .utf8)) ?? ""
+            suite.expect(vista.contains("let grupo = tarjeta.grupo(lider)") && !vista.contains("waiting: 0"),
+                         "la cabecera del Mapa debe salir de MapaTarjeta.grupo, no de un grupo sin esperas")
+        }
     }
 
     // MapaTests.cargar es privado; mantenemos su ruta relativa al binario de tests.

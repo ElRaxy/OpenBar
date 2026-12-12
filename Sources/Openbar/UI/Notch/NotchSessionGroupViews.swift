@@ -88,7 +88,7 @@ private struct NotchGroupingButtonStyle: ButtonStyle {
 }
 
 /// A group's header: what it is, how many, whether someone waits, and the fold.
-/// VanguardIA fork: `inline` goes after the count, `accessory` before the
+/// VanguardIA fork: `inline` goes after the count, `accessory` after the
 /// waiting mark (both fold the group when pressed), and `actions` at the
 /// far right, with buttons of their own over the fold.
 struct NotchSessionGroupHeader<Inline: View, Accessory: View, Actions: View>: View {
@@ -146,7 +146,6 @@ struct NotchSessionGroupHeader<Inline: View, Accessory: View, Actions: View>: Vi
                     NotchSessionFaceStack(sessions: group.sessions)
                         .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(x: 6)))
                 }
-                accessory
                 if group.waiting > 0 {
                     HStack(spacing: 2) {
                         Image(systemName: "hand.raised.fill").font(.system(size: 8.5, weight: .semibold))
@@ -158,6 +157,8 @@ struct NotchSessionGroupHeader<Inline: View, Accessory: View, Actions: View>: Vi
                     .background(waitingTint.opacity(0.16), in: Capsule())
                     .transition(reduceMotion ? .opacity : .scale(scale: 0.5).combined(with: .opacity))
                 }
+                // Last before the actions, so the agents' quotas line up at the right edge (VanguardIA fork).
+                accessory
                 // Keeps the room the actions take over the header.
                 actions.hidden().accessibilityHidden(true)
             }

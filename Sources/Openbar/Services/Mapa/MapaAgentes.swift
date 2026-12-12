@@ -240,6 +240,13 @@ struct MapaTarjeta: Equatable, Sendable {
         return sesiones.first { $0.id == id }
     }
 
+    /// El grupo del Mapa en Sesiones, con la fila del orquestador; si te espera, la cabecera lleva la mano (y plegada,
+    /// el ámbar) como cualquier otro grupo.
+    func grupo(_ lider: ClaudeSession) -> NotchSessionGroup {
+        NotchSessionGroup(key: Self.claveGrupo, kind: .project, title: Self.titulo, sessions: [lider],
+                          waiting: lider.phase.isWaiting ? 1 : 0)
+    }
+
     /// La tarjeta ya enseña al orquestador: la lista de abajo no lo repite, salvo que te espere, porque su
     /// pregunta o su permiso se contestan en la fila.
     static func sesionesDebajo(_ sesiones: [ClaudeSession], orquestador id: String?) -> [ClaudeSession] {

@@ -11,18 +11,20 @@ struct NotchSessionGroupQuotas: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
+        // Los reinicios delante y cada dato en su hueco fijo: los aros de Claude y Codex caen en la misma columna.
         HStack(spacing: 10) {
-            if let ventana = quota.session {
-                aro(ventana, etiqueta: "5 h")
-            }
-            if let ventana = quota.weekly {
-                aro(ventana, etiqueta: "sem.")
-            }
             if let reinicios = quota.resets {
                 capsulaReinicios(reinicios)
             }
+            if let ventana = quota.session {
+                aro(ventana, etiqueta: "5 h", hueco: "00:00")
+            }
+            if let ventana = quota.weekly {
+                aro(ventana, etiqueta: "sem.", hueco: "mié, 10:00")
+            }
         }
         .fixedSize()
+        .help(Self.lectura(quota, now: now, locale: locale))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Self.lectura(quota, now: now, locale: locale))
     }
@@ -43,7 +45,8 @@ struct NotchSessionGroupQuotas: View {
         return partes.joined(separator: "; ")
     }
 
-    private func aro(_ ventana: AgentLimitWindow, etiqueta: String) -> some View {
+    /// `hueco`: el texto más ancho que suele tener la hora de reinicio; reserva su ancho.
+    private func aro(_ ventana: AgentLimitWindow, etiqueta: String, hueco: String) -> some View {
         HStack(spacing: 5) {
             Text(verbatim: etiqueta)
                 .font(.system(size: 10, weight: .medium))
@@ -51,20 +54,27 @@ struct NotchSessionGroupQuotas: View {
             NotchAgentRing(value: ventana.remainingFraction,
                            tint: agentLimitTint(quota.provider, usedFraction: ventana.usedFraction), lineWidth: 2.2)
                 .frame(width: 13, height: 13)
-            Text(verbatim: AgentFormat.percent(ventana.remainingFraction, locale: locale))
-                .font(.system(size: 10.5, weight: .semibold))
-                .monospacedDigit()
-                .foregroundStyle(.white.opacity(0.9))
-            if let fecha = AgentLimitSupport.displayedReset(ventana, now: now) {
-                HStack(spacing: 2) {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 8, weight: .semibold))
-                    Text(verbatim: NotchSessionLimitsSupport.resetText(fecha, now: now, locale: locale))
-                        .monospacedDigit()
-                }
-                .font(.system(size: 10))
-                .foregroundStyle(.white.opacity(0.55))
+            ZStack(alignment: .leading) {
+                Text(verbatim: AgentFormat.percent(1, locale: locale)).hidden()
+                Text(verbatim: AgentFormat.percent(ventana.remainingFraction, locale: locale))
             }
+            .font(.system(size: 10.5, weight: .semibold))
+            .monospacedDigit()
+            .foregroundStyle(.white.opacity(0.9))
+            HStack(spacing: 2) {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 8, weight: .semibold))
+                ZStack(alignment: .leading) {
+                    Text(verbatim: hueco).hidden()
+                    if let fecha = AgentLimitSupport.displayedReset(ventana, now: now) {
+                        Text(verbatim: NotchSessionLimitsSupport.resetText(fecha, now: now, locale: locale))
+                    }
+                }
+                .monospacedDigit()
+            }
+            .font(.system(size: 10))
+            .foregroundStyle(.white.opacity(0.55))
+            .opacity(AgentLimitSupport.displayedReset(ventana, now: now) == nil ? 0 : 1)
         }
         .fixedSize()
     }
@@ -75,7 +85,7 @@ struct NotchSessionGroupQuotas: View {
                 .font(.system(size: 8, weight: .bold))
             Text(verbatim: Self.textoReinicios(reinicios))
         }
-        .font(.system(size: 9.5, weight: .semibold))
+        .font(.system(size: 10, weight: .semibold))
         .foregroundStyle(AgentProvider.codex.tint.opacity(0.95))
         .lineLimit(1)
         .padding(.horizontal, 6)

@@ -21,8 +21,7 @@ struct NotchMapaGroupView: View {
 
     var body: some View {
         let lider = resolverLider()
-        let grupo = NotchSessionGroup(key: MapaTarjeta.claveGrupo, kind: .project,
-                                      title: MapaTarjeta.titulo, sessions: [lider], waiting: 0)
+        let grupo = tarjeta.grupo(lider)
         let abrir = {
             if sesion != nil {
                 abrirSesion(lider.id)
@@ -120,6 +119,9 @@ struct NotchMapaGroupView: View {
                     .frame(height: 16)
                     .background(ClaudeSessionPhase.waitingPermission.tint.opacity(0.16), in: Capsule())
                     .fixedSize()
+                    // La cápsula se ve de 16 pt; se pulsa en 24.
+                    .frame(height: 24)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help(tarjeta.lineaOks ?? "")
@@ -136,6 +138,7 @@ struct NotchMapaGroupView: View {
                         .accessibilityHidden(true)
                 }
                 .foregroundStyle(.white.opacity(0.7))
+                .frame(height: 24)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
