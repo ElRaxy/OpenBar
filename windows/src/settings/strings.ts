@@ -974,6 +974,9 @@ export const T = {
     get bridgeInstall() {
       return t("s.homebrewInstall");
     },
+    get bridgeRemove() {
+      return t("windows.settings.sessions.bridgeRemove");
+    },
     get bridgeUpdate() {
       return t("s.homebrewUpgrade");
     },

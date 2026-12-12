@@ -4,9 +4,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const open = vi.fn();
+const openBridgeSettings = vi.fn();
 vi.mock("../shared/bridge", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../shared/bridge")>();
-  return { ...actual, bridge: { ...actual.bridge, voice: { ...actual.bridge.voice, openWindowsSettings: open } } };
+  return {
+    ...actual,
+    bridge: {
+      ...actual.bridge,
+      voice: { ...actual.bridge.voice, openWindowsSettings: open },
+      sessions: { ...actual.bridge.sessions, openBridgeSettings },
+    },
+  };
 });
 
 const { fix } = await import("./VoiceReply");
@@ -16,6 +24,7 @@ const LINUX = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like
 afterEach(() => {
   vi.unstubAllGlobals();
   open.mockClear();
+  openBridgeSettings.mockClear();
 });
 
 describe("the microphone problem's Open Settings (#190)", () => {
@@ -33,4 +42,10 @@ describe("the microphone problem's Open Settings (#190)", () => {
     expect(fix("modelMissing")).not.toBeNull();
     expect(fix("busy")).toBeNull();
   });
+});
+
+it("leads a voice reply that found no terminal bridge to Settings › Sessions (#510)", () => {
+  fix({ sendFailed: "noBridge" })?.();
+  expect(openBridgeSettings).toHaveBeenCalledTimes(1);
+  expect(fix({ sendFailed: "unreachable" })).toBeNull();
 });

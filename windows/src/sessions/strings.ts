@@ -456,8 +456,8 @@ export const S = {
   get sendWhileWaiting() {
     return t("notchClaudeSessions.sendWhileWaiting");
   },
-  /** Why a reply didn't go, in words. */
-  replyFailure(failure: ReplyFailure): string {
+  /** Why a reply didn't go, in words; `editor` names the app the session runs in. */
+  replyFailure(failure: ReplyFailure, editor?: string): string {
     switch (failure) {
       case "waiting":
         return t("notchClaudeSessions.sendWhileWaiting");
@@ -469,6 +469,9 @@ export const S = {
         return t("windows.sessions.warpTaken");
       case "unreachable":
         return t("notchClaudeSessions.sendFailed");
+      // The session's editor has no terminal bridge (#510).
+      case "noBridge":
+        return editor ? tf("windows.sessions.replyNoBridge", editor) : t("notchClaudeSessions.sendFailed");
     }
   },
   /** On Linux a Warp that names no tab (from before May 2026, or on Wayland) is reached through tmux or zellij (#325). */

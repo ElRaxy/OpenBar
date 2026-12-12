@@ -728,7 +728,7 @@ export type Decision = "allow" | "always" | "deny";
 
 /** Why a reply didn't go. The warp ones typed nothing into a tab that
  * couldn't be told apart for sure (#325), and say why. */
-export type ReplyFailure = "waiting" | "unreachable" | "warpNotShown" | "warpSeveral" | "warpTaken";
+export type ReplyFailure = "waiting" | "unreachable" | "noBridge" | "warpNotShown" | "warpSeveral" | "warpTaken";
 
 export interface ReplyAttachment {
   path: string;
