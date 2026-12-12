@@ -608,14 +608,26 @@ fn remove(id: &str, places: &Places) -> Result<(), Failure> {
 /// terminals, so a reply has nowhere to go. An editor Openbar doesn't know
 /// (or can't find) isn't said to lack it.
 pub fn lacks_bridge(editor_id: &str) -> bool {
-    let Some(places) = Places::of_this_pc() else {
-        return false;
+    Places::of_this_pc().is_some_and(|places| lacks_bridge_in(editor_id, &places))
+}
+
+/// A session names VS Code Insiders "vscode" too, so either of them having
+/// the extension counts.
+fn lacks_bridge_in(editor_id: &str, places: &Places) -> bool {
+    let ids: &[&str] = if editor_id == "vscode" {
+        &["vscode", "vscode-insiders"]
+    } else {
+        std::slice::from_ref(&editor_id)
     };
-    EDITORS
+    let found: Vec<Found> = EDITORS
         .iter()
-        .find(|editor| editor.id == editor_id)
-        .and_then(|editor| find(editor, &places))
-        .is_some_and(|found| installed_versions(&found.extensions).is_empty())
+        .filter(|editor| ids.contains(&editor.id))
+        .filter_map(|editor| find(editor, places))
+        .collect();
+    !found.is_empty()
+        && found
+            .iter()
+            .all(|found| installed_versions(&found.extensions).is_empty())
 }
 
 /// The extension as it was named before Openbar had its own name.
@@ -1135,6 +1147,28 @@ mod tests {
             &record,
             "antigravity"
         ));
+    }
+
+    #[test]
+    fn a_session_lacks_the_bridge_only_when_its_editor_has_none() {
+        let pc = Pc::new("lacks");
+        pc.editor("Microsoft VS Code", "Code.exe", "bin/code.cmd");
+        pc.editor(
+            "Microsoft VS Code Insiders",
+            "Code - Insiders.exe",
+            "bin/code-insiders.cmd",
+        );
+        let places = pc.places();
+        // An editor that isn't here isn't said to lack it.
+        assert!(!lacks_bridge_in("cursor", &places));
+        assert!(!lacks_bridge_in("zed", &places));
+        assert!(lacks_bridge_in("vscode", &places));
+        // The old name alone doesn't count.
+        pc.extension(".vscode", "vorssaint.vorssaint-terminal-bridge-1.1.1");
+        assert!(lacks_bridge_in("vscode", &places));
+        // A session in Insiders is named "vscode" as well.
+        pc.extension(".vscode-insiders", "openbar.openbar-terminal-bridge-1.1.1");
+        assert!(!lacks_bridge_in("vscode", &places));
     }
 
     #[test]
