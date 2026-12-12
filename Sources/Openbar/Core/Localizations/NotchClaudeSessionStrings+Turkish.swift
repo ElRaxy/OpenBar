@@ -477,7 +477,7 @@ extension NotchClaudeSessionStrings {
         $0.letThroughAlways = "Her zaman devam et"
         $0.moreLetThroughFormat = "%d tane daha"
         $0.rulesTitle = "Kurallar"
-        $0.rulesCaption = "Herhangi bir ajanın isteğine, kart görünmeden izin ver, sor ya da reddet. Reddet, İzin ver'den önce gelir; zincirlenmiş veya yönlendirilmiş bir komut İzin ver'e asla uymaz. Kurallar Openbar'da kalır ve hiçbir ajanın ayarlarını değiştirmez."
+        $0.rulesCaption = "Herhangi bir ajanın isteğine, kart görünmeden izin ver, sor ya da reddet. Reddet, İzin ver’den önce gelir; zincirlenmiş veya yönlendirilmiş bir komut İzin ver’e asla uymaz. Kurallar Openbar’da kalır ve hiçbir ajanın ayarlarını değiştirmez."
         $0.rulesEmpty = "Henüz kural yok."
         $0.ruleNew = "Yeni kural"
         $0.ruleAdd = "Kural ekle"
