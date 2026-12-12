@@ -523,16 +523,18 @@ impl Record {
 }
 
 /// What the app does for one editor at start: install the extension (true)
-/// or leave it as it is. An outdated one is updated; a missing one comes back
-/// when only the extension's old name is left, or when the editor had it and
-/// the person didn't remove it in Settings.
+/// or leave it as it is. Never where the person removed it in Settings (even
+/// if that Remove failed half way). Otherwise an outdated one is updated, and
+/// a missing one comes back when only the extension's old name is left, or
+/// when the editor had it.
 fn wants_install(state: &State, legacy: bool, record: &Record, id: &str) -> bool {
+    if Record::has(&record.removed, id) {
+        return false;
+    }
     match state {
         State::Current => false,
         State::Outdated => true,
-        State::Missing => {
-            !Record::has(&record.removed, id) && (legacy || Record::has(&record.had, id))
-        }
+        State::Missing => legacy || Record::has(&record.had, id),
     }
 }
 
@@ -557,8 +559,8 @@ pub fn keep() {
         if now != State::Missing {
             record.seen(id);
         }
-        // Only the old name was there: the current one takes its place.
-        if legacy && state == State::Missing && now == State::Current {
+        // The current one takes the old name's place, wherever both are.
+        if legacy && now == State::Current {
             uninstall(&found, LEGACY_EXTENSION_ID, &places.home);
         }
     }
@@ -1134,13 +1136,17 @@ mod tests {
             &record,
             "antigravity"
         ));
-        // Outdated is always updated, current left as it is.
+        // Outdated is updated, current left as it is.
         assert!(wants_install(
             &State::Outdated,
             false,
             &Record::default(),
             "vscode"
         ));
+        // Not even outdated after a Remove whose uninstall failed.
+        let mut removed = Record::default();
+        removed.removed_by_person("vscode");
+        assert!(!wants_install(&State::Outdated, false, &removed, "vscode"));
         assert!(!wants_install(
             &State::Current,
             true,
