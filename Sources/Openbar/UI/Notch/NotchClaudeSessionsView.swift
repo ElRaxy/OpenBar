@@ -464,7 +464,9 @@ struct NotchClaudeSessionRow: View {
         }
         .overlay {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(session.tint.opacity(session.phase.isWaiting ? 0.55 : session.phase == .limited ? 0.4 : 0),
+                .strokeBorder(session.tint.opacity((session.phase.isWaiting ? 0.55 : session.phase == .limited ? 0.4 : 0)
+                                                   // In «Olvidadas» the border fades with the row (VanguardIA fork).
+                                                   * (atenuada && dimmed ? NotchClaudeSessionsSupport.dozingOpacity : 1)),
                               lineWidth: 1)
                 .allowsHitTesting(false)
         }
