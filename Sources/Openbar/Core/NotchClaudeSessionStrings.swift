@@ -36,9 +36,12 @@ struct NotchClaudeSessionStrings {
     var contextUse = "Show context use"
     var contextUseHint = "A small ring on each session shows how full its conversation is, and turns amber and then red before the agent compacts it."
     var contextLabel = "Context"
-    func contextFull(_ percent: Int) -> String { "Context \(percent)% full" }
-    func contextSoon(_ agent: String) -> String { "\(agent) will compact this conversation soon" }
-    func compactedAt(_ time: String) -> String { "Compacted \(time)" }
+    var contextFullFormat = "Context %d%% full"
+    var contextSoonFormat = "%@ will compact this conversation soon"
+    var compactedAtFormat = "Compacted %@"
+    func contextFull(_ percent: Int) -> String { String(format: contextFullFormat, percent) }
+    func contextSoon(_ agent: String) -> String { String(format: contextSoonFormat, agent) }
+    func compactedAt(_ time: String) -> String { String(format: compactedAtFormat, time) }
     // #311: Claude Code agent teams under their lead.
     var teamTitle = "Team"
     var teamTasksTitle = "Tasks"
@@ -47,20 +50,28 @@ struct NotchClaudeSessionStrings {
     var teamWaiting = "Needs you"
     var teamFailed = "Failed"
     var teamShutDown = "Shut down"
-    func teamTasks(_ done: Int, _ total: Int) -> String { "Team · \(done) of \(total) tasks" }
-    func teamMembers(_ count: Int) -> String { count == 1 ? "Team · 1 teammate" : "Team · \(count) teammates" }
-    func teamAsks(_ tool: String) -> String { "Asks to use \(tool)" }
+    var teamTasksFormat = "Team · %1$d of %2$d tasks"
+    var teamMembersOne = "Team · %d teammate"
+    var teamMembersFew = "Team · %d teammates"
+    var teamMembersMany = "Team · %d teammates"
+    var teamAsksFormat = "Asks to use %@"
+    func teamTasks(_ done: Int, _ total: Int) -> String { String(format: teamTasksFormat, done, total) }
+    func teamMembers(_ count: Int) -> String { counted(count, teamMembersOne, teamMembersFew, teamMembersMany) }
+    func teamAsks(_ tool: String) -> String { String(format: teamAsksFormat, tool) }
     var teamFailedDetail = "Stopped on an error"
     var teamShutDownDetail = "Left the team"
     var teamFree = "Waiting for a task"
     var teamBusy = "Busy"
     /// "researcher asks": the words around the teammate's name.
     var teamAskerAfter = " asks"
-    func teamWantsToRun(_ name: String, _ what: String) -> String { "\(name) wants to run \(what)" }
+    var teamWantsToRunFormat = "%1$@ wants to run %2$@"
+    func teamWantsToRun(_ name: String, _ what: String) -> String { String(format: teamWantsToRunFormat, name, what) }
     var teamAnswerInLead = "Answer it in the lead’s terminal."
     var teamReplyLeadOnly = "To reach a teammate inside the lead, reply to the lead."
-    func teamReplyTo(_ name: String) -> String { "Reply to \(name)…" }
-    func teamOpenPane(_ name: String) -> String { "Open \(name)’s pane" }
+    var teamReplyToFormat = "Reply to %@…"
+    var teamOpenPaneFormat = "Open %@’s pane"
+    func teamReplyTo(_ name: String) -> String { String(format: teamReplyToFormat, name) }
+    func teamOpenPane(_ name: String) -> String { String(format: teamOpenPaneFormat, name) }
     var teamReplyFailed = "Couldn’t reach its pane"
     var teamUnowned = "Nobody yet"
     var teamSend = "Send"
@@ -88,24 +99,31 @@ struct NotchClaudeSessionStrings {
     var quietHidden = "Hidden"
     var quietShowHidden = "Show"
     var quietHideAgain = "Hide again"
-    func quietHiddenCount(_ count: Int) -> String { "\(count) hidden" }
+    var quietHiddenCountFormat = "%d hidden"
+    func quietHiddenCount(_ count: Int) -> String { String(format: quietHiddenCountFormat, count) }
     // #410: notices and questions from `openbar` and scripts.
-    func noticeFrom(_ source: String) -> String { "Notice from \(source)" }
-    func questionFrom(_ source: String) -> String { "Question from \(source)" }
+    var noticeFromFormat = "Notice from %@"
+    var questionFromFormat = "Question from %@"
+    func noticeFrom(_ source: String) -> String { String(format: noticeFromFormat, source) }
+    func questionFrom(_ source: String) -> String { String(format: questionFromFormat, source) }
     var noticeNow = "now"
     var noticeDismiss = "Dismiss"
     var noticeYes = "Yes"
     var noticeNo = "No"
-    func noticeLeft(_ time: String) -> String { "\(time) left" }
+    var noticeLeftFormat = "%@ left"
+    func noticeLeft(_ time: String) -> String { String(format: noticeLeftFormat, time) }
     var cliTitle = "Command line tool"
     var cliCaption = "Scripts and agents can post notices and ask questions here with openbar notify, openbar ask and openbar mcp."
     var cliInstall = "Install"
     var cliUninstall = "Uninstall"
     var cliNotInstalled = "Not installed"
-    func cliInstalled(_ path: String) -> String { "Installed at \(path)" }
-    func cliOccupied(_ path: String) -> String { "Something else is already at \(path)" }
+    var cliInstalledFormat = "Installed at %@"
+    var cliOccupiedFormat = "Something else is already at %@"
+    func cliInstalled(_ path: String) -> String { String(format: cliInstalledFormat, path) }
+    func cliOccupied(_ path: String) -> String { String(format: cliOccupiedFormat, path) }
     var cliCancelled = "Cancelled"
-    func cliFailed(_ reason: String) -> String { "Couldn’t do it: \(reason)" }
+    var cliFailedFormat = "Couldn’t do it: %@"
+    func cliFailed(_ reason: String) -> String { String(format: cliFailedFormat, reason) }
     var cliMissing = "This copy of Openbar has no command line tool."
     var cliDocs = "How it works"
     var quietFolders = "Muted and hidden folders"
@@ -128,18 +146,22 @@ struct NotchClaudeSessionStrings {
     var detachedHelpFormat = "No terminal shows this %@ session. Attach opens it in a new window."
     var attachFailed = "Couldn’t open a terminal"
     func detachedHelp(_ multiplexer: String) -> String { String(format: detachedHelpFormat, multiplexer) }
-    func inMultiplexer(_ multiplexer: String) -> String { "In a \(multiplexer) pane" }
+    var inMultiplexerFormat = "In a %@ pane"
+    func inMultiplexer(_ multiplexer: String) -> String { String(format: inMultiplexerFormat, multiplexer) }
     var awayWaiting = "waiting for you"
     var awayError = "stopped on an error"
     var awayLimited = "hit a limit"
     var awayFinished = "finished"
     var awayWorking = "still working"
     var awayClose = "Close"
+    var minutesFormat = "%d min"
+    var hoursMinutesFormat = "%1$dh %2$dm"
+    var awayFilesFormat = "%d files changed"
     func awayFor(minutes: Int) -> String {
-        minutes >= 60 ? "\(minutes / 60)h \(minutes % 60)m" : "\(minutes) min"
+        minutes >= 60 ? String(format: hoursMinutesFormat, minutes / 60, minutes % 60) : self.minutes(minutes)
     }
-    func minutes(_ n: Int) -> String { "\(n) min" }
-    func awayFiles(_ n: Int) -> String { "\(n) files changed" }
+    func minutes(_ n: Int) -> String { String(format: minutesFormat, n) }
+    func awayFiles(_ n: Int) -> String { String(format: awayFilesFormat, n) }
     // #404: what a turn left behind.
     var handoff = "Handoff"
     var handoffWholeSession = "Whole session"
@@ -151,18 +173,30 @@ struct NotchClaudeSessionStrings {
     var handoffFailed = "failed"
     var handoffUnknown = "ran, result unknown"
     var handoffRunning = "running"
-    func handoffFiles(_ n: Int) -> String { n == 1 ? "1 file" : "\(n) files" }
-    func handoffOpen(_ n: Int) -> String { "\(n) open" }
+    var handoffFilesOne = "%d file"
+    var handoffFilesFew = "%d files"
+    var handoffFilesMany = "%d files"
+    var handoffOpenFormat = "%d open"
+    var checkTests = "Tests"
+    var checkBuild = "Build"
+    var checkLint = "Lint"
+    var checkTypecheck = "Typecheck"
+    var checkFormat = "Format"
+    var handoffCheckFailedFormat = "%@ failed"
+    func handoffFiles(_ n: Int) -> String { counted(n, handoffFilesOne, handoffFilesFew, handoffFilesMany) }
+    func handoffOpen(_ n: Int) -> String { String(format: handoffOpenFormat, n) }
     func handoffKind(_ kind: SessionHandoff.CheckKind) -> String {
         switch kind {
-        case .test: return "Tests"
-        case .build: return "Build"
-        case .lint: return "Lint"
-        case .typecheck: return "Typecheck"
-        case .format: return "Format"
+        case .test: return checkTests
+        case .build: return checkBuild
+        case .lint: return checkLint
+        case .typecheck: return checkTypecheck
+        case .format: return checkFormat
         }
     }
-    func handoffCheckFailed(_ kind: SessionHandoff.CheckKind) -> String { "\(handoffKind(kind)) failed" }
+    func handoffCheckFailed(_ kind: SessionHandoff.CheckKind) -> String {
+        String(format: handoffCheckFailedFormat, handoffKind(kind))
+    }
     func handoffOutcome(_ outcome: SessionHandoff.Outcome) -> String {
         switch outcome {
         case .passed: return handoffPassed
@@ -182,8 +216,10 @@ struct NotchClaudeSessionStrings {
     var groupOpen = "Open"
     var groupOpenHint = "Shows its sessions."
     var groupFoldHint = "Hides its sessions."
-    func groupCount(_ n: Int) -> String { "Sessions: \(n)" }
-    func groupWaiting(_ n: Int) -> String { "Waiting for you: \(n)" }
+    var groupCountFormat = "Sessions: %d"
+    var groupWaitingFormat = "Waiting for you: %d"
+    func groupCount(_ n: Int) -> String { String(format: groupCountFormat, n) }
+    func groupWaiting(_ n: Int) -> String { String(format: groupWaitingFormat, n) }
     // #231: reminders of a session nobody reacted to.
     var remindersSetting = "Remind me"
     var remindersSettingHint = "When a session waits and nobody reacts, the island opens on it again and plays its sound. Not while its own terminal tab is in front or the screen is locked."
@@ -193,11 +229,13 @@ struct NotchClaudeSessionStrings {
     var remindAfter = "Remind after"
     var remindEvery = "Remind again"
     var remindOnce = "Once"
-    func remindEveryMinutes(_ n: Int) -> String { "Every \(n) min" }
+    var remindEveryFormat = "Every %d min"
+    func remindEveryMinutes(_ n: Int) -> String { String(format: remindEveryFormat, n) }
     var remindDuringFocus = "Also during Focus"
     var remindDuringFocusHint = "Reminds while Focus or Do Not Disturb is on. Otherwise the reminder waits until it ends."
     var reminderStill = "Still waiting"
-    func reminderTitle(_ n: Int) -> String { "\(n) sessions waiting" }
+    var reminderTitleFormat = "%d sessions waiting"
+    func reminderTitle(_ n: Int) -> String { String(format: reminderTitleFormat, n) }
     // #331: sessions in the menu bar.
     var placementSetting = "Show sessions in"
     var placementSettingHint = "Sessions show in the island, in a panel under their own menu bar icon, or in both. The menu bar works even with the island turned off."
@@ -207,20 +245,22 @@ struct NotchClaudeSessionStrings {
     var menuBarOpens = "Open the panel when a session needs you"
     var menuBarOpensHint = "Only when you’re on the desktop or in Openbar, as the island does. Otherwise the icon pulses and the ask waits."
     var menuBarItemName = "Openbar Sessions"
+    var menuBarWaitingNone = "Nothing is waiting for you"
+    var menuBarWaitingOne = "%d session is waiting for you"
+    var menuBarWaitingFew = "%d sessions are waiting for you"
+    var menuBarWaitingMany = "%d sessions are waiting for you"
     func menuBarWaiting(_ n: Int) -> String {
-        switch n {
-        case 0: return "Nothing is waiting for you"
-        case 1: return "1 session is waiting for you"
-        default: return "\(n) sessions are waiting for you"
-        }
+        n == 0 ? menuBarWaitingNone : counted(n, menuBarWaitingOne, menuBarWaitingFew, menuBarWaitingMany)
     }
     var menuBarOpenSessions = "Open Sessions"
     var menuBarOpenAsk = "Open"
     var menuBarSettings = "Sessions Settings…"
     var menuBarAsksAction = "Show waiting asks"
-    func menuBarAnnouncement(_ name: String) -> String { "\(name) needs you" }
+    var menuBarAnnouncementFormat = "%@ needs you"
+    func menuBarAnnouncement(_ name: String) -> String { String(format: menuBarAnnouncementFormat, name) }
     // #269: every waiting ask in one queue.
-    func queueTitle(_ n: Int) -> String { "\(n) waiting" }
+    var queueTitleFormat = "%d waiting"
+    func queueTitle(_ n: Int) -> String { String(format: queueTitleFormat, n) }
     var allowAll = "Allow all"
     var allowAllHelp = "Allows the asks that look safe. The others stay here for you."
     // #281: what Allow all let through, in Settings › Sessions.
@@ -228,47 +268,63 @@ struct NotchClaudeSessionStrings {
     var batchApprovalsHint = "Every ask Allow all let through in the queue, newest first, with its whole command or file paths. Asks you allowed one by one aren’t listed. The last 500 stay on this Mac."
     var batchApprovalsEmpty = "Nothing has gone through Allow all yet."
     var batchApprovalsClear = "Clear"
-    func batchApprovalsCount(_ n: Int) -> String { "\(n) allowed" }
-    func queueHeldBack(_ n: Int) -> String { "Left for you: \(n)" }
+    var batchApprovalsCountFormat = "%d allowed"
+    var queueHeldBackFormat = "Left for you: %d"
+    func batchApprovalsCount(_ n: Int) -> String { String(format: batchApprovalsCountFormat, n) }
+    func queueHeldBack(_ n: Int) -> String { String(format: queueHeldBackFormat, n) }
     var queueReview = "Review"
     var queueOpenHelp = "Open this ask on its session’s page"
+    var riskUnassessed = "Not checked yet"
+    var riskRule = "Your settings ask first"
+    var riskDeletes = "Deletes files"
+    var riskOutside = "Outside the project"
+    var riskNetwork = "Uses the network"
+    var riskSystem = "Changes the system"
+    var riskRunsCode = "Runs code it builds"
+    var riskUnfamiliar = "Unfamiliar tool"
     func risk(_ risk: PermissionRisk) -> String? {
         switch risk {
         case .safe: return nil
-        case .unassessed: return "Not checked yet"
-        case .rule: return "Your settings ask first"
-        case .deletes: return "Deletes files"
-        case .outside: return "Outside the project"
-        case .network: return "Uses the network"
-        case .system: return "Changes the system"
-        case .runsCode: return "Runs code it builds"
-        case .unfamiliar: return "Unfamiliar tool"
+        case .unassessed: return riskUnassessed
+        case .rule: return riskRule
+        case .deletes: return riskDeletes
+        case .outside: return riskOutside
+        case .network: return riskNetwork
+        case .system: return riskSystem
+        case .runsCode: return riskRunsCode
+        case .unfamiliar: return riskUnfamiliar
         }
     }
     // #234: sessions in their agent's no-ask mode, and Always proceed.
     var autoMark = "auto"
+    var autoMarkHelpCodex = "Codex runs with approvals off here. The island lets its permission requests through and still brings you its questions."
+    var autoMarkHelpClaude = "Claude Code runs with bypass permissions here. The island lets its permission requests through and still brings you its questions."
     func autoMarkHelp(_ provider: ClaudeSessionProvider) -> String {
         switch provider {
-        case .codex: return "Codex runs with approvals off here. The island lets its permission requests through and still brings you its questions."
-        default: return "Claude Code runs with bypass permissions here. The island lets its permission requests through and still brings you its questions."
+        case .codex: return autoMarkHelpCodex
+        default: return autoMarkHelpClaude
         }
     }
     var letThroughTitle = "Let through"
     var letThroughAlways = "Always proceed"
-    func moreLetThrough(_ n: Int) -> String { "\(n) more" }
+    var moreLetThroughFormat = "%d more"
+    func moreLetThrough(_ n: Int) -> String { String(format: moreLetThroughFormat, n) }
     var autoModeSetting = "Let auto-mode sessions run without the island"
     var autoModeSettingHint = "A session started in its agent’s no-ask mode never waits on the island: Claude Code with bypass permissions, Codex with approvals off (yolo). Its requests go ahead at once and are listed on its page. Questions still come to you."
     var alwaysProceedSetting = "Always proceed"
     var alwaysProceedSettingHint = "The island allows every permission request of the agents you pick, in any mode, without asking. Questions still come to you."
-    func alwaysProceedConfirmTitle(_ agent: String) -> String { "Always proceed for \(agent)?" }
-    func alwaysProceedConfirmMessage(_ agent: String) -> String {
-        "The island will allow every command and file change \(agent) asks for, in every session and mode, without showing it to you first. That includes deleting files and reaching the network. Questions still come to you, and each request it allows is listed on the session’s page."
-    }
+    var alwaysProceedConfirmTitleFormat = "Always proceed for %@?"
+    var alwaysProceedConfirmMessageFormat = "The island will allow every command and file change %@ asks for, in every session and mode, without showing it to you first. That includes deleting files and reaching the network. Questions still come to you, and each request it allows is listed on the session’s page."
+    func alwaysProceedConfirmTitle(_ agent: String) -> String { String(format: alwaysProceedConfirmTitleFormat, agent) }
+    func alwaysProceedConfirmMessage(_ agent: String) -> String { String(format: alwaysProceedConfirmMessageFormat, agent) }
     var alwaysProceedConfirm = "Always proceed"
     var cancel = "Cancel"
     var alwaysProceedOnWarning = "On: requests of this agent are allowed without asking."
+    var waitingMinutesFormat = "waiting %d min"
+    var waitingHoursMinutesFormat = "waiting %1$dh %2$dm"
     func waitingFor(minutes: Int) -> String {
-        minutes >= 60 ? "waiting \(minutes / 60)h \(minutes % 60)m" : "waiting \(minutes) min"
+        minutes >= 60 ? String(format: waitingHoursMinutesFormat, minutes / 60, minutes % 60)
+            : String(format: waitingMinutesFormat, minutes)
     }
     let allow: String
     let alwaysAllow: String
@@ -468,6 +524,205 @@ struct NotchClaudeSessionStrings {
     let eyewears: [ClawdEyewear: String]
     let extras: [ClawdExtra: String]
 
+    // The words below have English defaults. A language table sets its own
+    // in the `with` block after its constructor.
+    /// The table's language, which picks the counted forms.
+    var language: AppLanguage = .enUS
+
+    // A file change's diff on the permission card.
+    var diffNewFile = "New file"
+    var diffDeletedFile = "Deletes the file"
+    var diffReplacesFile = "Replaces the whole file"
+    var diffNewCell = "New cell"
+    var diffDeletedCell = "Deletes the cell"
+    var diffEveryMatch = "Every match"
+    var diffCellFormat = "Cell %@"
+    var diffPlacesFormat = "%d places"
+    var diffMovesToFormat = "Moves to %@"
+    var diffMoreLinesOne = "… %d more line"
+    var diffMoreLinesFew = "… %d more lines"
+    var diffMoreLinesMany = "… %d more lines"
+    var diffHiddenLinesOne = "%d unchanged line"
+    var diffHiddenLinesFew = "%d unchanged lines"
+    var diffHiddenLinesMany = "%d unchanged lines"
+    var diffShowLine = "Show the line"
+    var diffShowAllOne = "Show all %d lines"
+    var diffShowAllFew = "Show all %d lines"
+    var diffShowAllMany = "Show all %d lines"
+    var diffShowBelowFormat = "Show %d more lines below"
+    var diffShowAboveFormat = "Show %d more lines above"
+    var diffCountsFormat = "%1$d added, %2$d removed"
+    var diffAdded = "Added"
+    var diffRemoved = "Removed"
+    var diffUnchanged = "Unchanged"
+    var diffLineFormat = "%1$@, line %2$d"
+    var answerInAgentFormat = "Answer this one in %@."
+    var onlyAgentAnswersFormat = "Only %@ can answer this."
+    var originHelpCowork = "A Cowork session in Claude Desktop"
+    var originHelpDesktop = "A session in Claude Desktop’s Code tab"
+    var claudeDesktopCodeTab = "Code tab sessions"
+    var claudeDesktopCodeTabHint = "Sessions from Claude Desktop’s Code tab, with a Desktop label. They come in through Claude Code’s hooks, so permissions can be answered in the island."
+    var claudeDesktopCowork = "Read Cowork sessions"
+    var claudeDesktopCoworkHint = "Reads the session files Claude Desktop keeps for Cowork, without changing them, to list sessions active in the last few minutes. Cowork asks and takes replies in Claude Desktop only."
+    var replyInAgentFormat = "Reply in %@"
+    var agentHooksOutdated = "Needs an update"
+    var tryAgain = "Try Again"
+    /// An agent's state now that its hooks follow its switch by themselves.
+    var agentOff = "Off"
+    var agentTurningOff = "Turning off…"
+    var agentConnected = "Connected"
+    var agentConnectedNotFound = "Connected, not found on this Mac"
+    var agentUpdating = "Updating…"
+    var agentConnecting = "Connecting…"
+    var opensInTerminalFormat = "%@ opens in a terminal, with your first prompt."
+    var agentHooksUnreadable = "Its settings couldn’t be read"
+    var agentsTitle = "More agents"
+    var agentsHint = "Each agent installed on this Mac is connected by itself: the island adds its hooks or plugin next to your own, after a backup. Turning an agent off takes out only what the island added."
+    var agentHintGemini = "Hooks in ~/.gemini/settings.json, next to your own. Sessions show what runs and when Gemini CLI waits on you. Allow, Always and Deny press its prompt’s keys where its terminal takes them (Gemini CLI 0.66 or later); elsewhere you answer in Gemini CLI. Replies are typed into its terminal."
+    var agentHintCopilot = "A hooks file of the island’s own in ~/.copilot/hooks. Sessions show what runs and when Copilot CLI waits on you. Allow, Always and Deny press its prompt’s keys where its terminal takes them (Copilot CLI 1.0.105 or later); elsewhere you answer in Copilot CLI. Replies are typed into its terminal."
+    var agentHintOpenCode = "A plugin of the island’s own in ~/.config/opencode/plugins. It shows what each session does, and lets you allow or deny OpenCode’s permission requests and send replies from the island."
+    var agentHintCursor = "Hooks in ~/.cursor/hooks.json, next to your own, for Cursor’s agent and cursor-agent. Approvals stay in Cursor; Open takes you there."
+    var agentHintPi = "An extension of the island’s own in ~/.pi/agent/extensions. It shows what each session does and sends replies from the island; Pi asks no permissions, and a dialog another extension opens is answered in Pi."
+    var agentHintVibe = "Hooks in ~/.vibe/hooks.toml, after your own. Sessions show what runs and when Mistral Vibe waits on you. Ones started with New session answer its approvals and questions here, through the Vibe app server; ones you start yourself are answered in the terminal, and replies are typed there."
+    var agentHintDevin = "Hooks in ~/.config/devin/config.json, next to your own. Sessions show what runs and when Devin CLI waits on you; you answer its permission prompts in the terminal, and replies are typed there."
+    var agentHintGrok = "Hooks in a file of the island’s own in ~/.grok/hooks. Sessions show what runs and when Grok CLI waits on you. Allow and Deny press Return or Ctrl-C at its prompt in Terminal, iTerm2, tmux, zellij, WezTerm or kitty; elsewhere you answer in Grok CLI. Its questions are answered there, and replies are typed into its terminal."
+    var agentHintZCode = "Hooks in ~/.zcode/cli/config.json, next to your own, for zcode and the ZCode app. Sessions show what runs and when ZCode waits on you. Allow, Deny and its questions are answered here or in ZCode, whichever comes first; replies are typed into the terminal of a zcode session."
+    var agentHintQwen = "Hooks in ~/.qwen/settings.json, next to your own, for qwen. Sessions show what runs and when Qwen Code waits on you. Allow and Deny are answered on the island, which holds Qwen Code’s request until you answer: press Open to answer in Qwen Code instead. Its questions and plans are answered on the island too, by keys typed into its terminal; replies are typed there as well."
+    var agentInEditorFormat = "%@ in %@"
+    var agentHintCline = "Nothing is added to Cline: the island reads the sessions Cline keeps in ~/.cline, from VS Code (and the editors built on it) and from cline. In the CLI, Approve, Deny and its questions are answered on the island by keys typed into its terminal, or through Cline’s hub; replies go the same way. The extension asks in its own panel, where Open takes you."
+    var agentHintKimi = "Hooks in ~/.kimi-code/config.toml, next to your own, for kimi, kimi web and the Kimi Code app. Sessions show what runs and when Kimi Code waits on you. Allow, Always, Deny, its questions and its plans are answered on the island: by keys typed into its terminal in Terminal, iTerm2, tmux, zellij, WezTerm or kitty, and through Kimi’s own server in kimi web and the app. Replies go the same way. Kimi Code for VS Code asks in its own panel, where Open takes you."
+    var agentHintGoose = "Nothing is added to Goose: the island reads the sessions Goose keeps in ~/.local/share/goose, from goose session, goose run, its desktop app and goose acp in your editor. In the CLI, Allow, Always and Deny are answered on the island by keys typed into its terminal, and replies go the same way. The desktop app and editors ask in their own windows, where Open takes you."
+    var agentHintOpenClaw = "A plugin of the island’s own in ~/.openclaw/extensions, turned on in openclaw.json next to your own settings. Sessions from openclaw tui, the Control UI and your chat apps show what runs and when OpenClaw waits on you. Allow, Always and Deny are answered on the island for the commands OpenClaw asks about once you turn its exec approvals on, and replies go straight into the session."
+    var agentHintAider = "Nothing is added to Aider: the island finds aider by its process and reads its chat history and its terminal. Its yes/no questions are answered on the island by keys typed into its terminal in Terminal, iTerm2, tmux, WezTerm or kitty, where the island can read the question off the screen; elsewhere you answer in Aider. Replies are typed there too."
+    var agentHintAmp = "A plugin of the island’s own in ~/.config/amp/plugins, for amp and the runners that serve your Amp threads. Threads show what runs and when Amp waits on you. Amp asks nothing by default; what your own rules or plugins ask is answered in Amp, where Open takes you. Replies go straight into the thread."
+    var agentHintDeepSeek = "A plugin of the island’s own in ~/.dsh, loaded by one row in ~/.dsh/cordis.patch.yml next to your own, for dsh web, the DeepSeek Harness app, dsh headless and dsh acp. Sessions show what runs and when DeepSeek Harness waits on you. Allow, Deny and its questions are answered on the island or in its own window, whichever comes first, and replies go straight into the session. A change to the plugin reaches a dsh already running once it restarts."
+    var agentHintCodeBuddy = "Hooks in ~/.codebuddy/settings.json, next to your own, for codebuddy and the CodeBuddy IDE. Sessions show what runs and when CodeBuddy waits on you. Allow and Deny are answered on the island, which holds CodeBuddy Code’s request until you answer: press Open to answer in CodeBuddy instead. Its questions and plans are answered on the island too, by keys in iTerm2, tmux, zellij, WezTerm, kitty or Alacritty; replies are typed into its terminal. The IDE asks in its own window."
+    var agentHintCommandCode = "A mod of the island’s own in ~/.commandcode/mods, for cmd, cmd -p and cmd acp. Sessions show what runs and when Command Code waits on you. Allow, Deny and its questions are answered on the island, which holds Command Code’s request until you answer: press Open to answer in Command Code instead. A plan and Command Code’s safety checks are answered in Command Code. Replies go straight into the session. A session already running picks up the mod once it restarts."
+    var agentHintMiniMax = "Hooks in ~/.minimax/hooks.json, next to your own, for mcode. Sessions show what runs and when MiniMax waits on you. Allow and Deny are answered on the island for a few seconds, which is as long as MiniMax waits on a hook; after that MiniMax asks in its terminal, where the island still answers by keys in iTerm2, tmux, zellij, WezTerm, kitty or Alacritty. Its questions and plans are answered the same way. Replies are typed into its terminal."
+    var agentHintMiMo = "A plugin of the island’s own in ~/.config/mimocode/plugins, for mimo and the Xiaomi MiMo app, whose engine is MiMo Code. Sessions show what runs and when MiMo waits on you. Allow, Deny and its questions are answered on the island or in MiMo, whichever comes first, and replies go straight into the session. MiMo loads plugins when it starts: restart a mimo or Xiaomi MiMo already running once after Install."
+    var agentHintOhMyPi = "An extension of the island’s own in ~/.omp/agent/extensions, for omp. Sessions show what runs and when Oh My Pi waits on you. Allow, Deny, plans and its questions are answered on the island or in Oh My Pi, whichever comes first; a form the island can’t show, a safety check or a restricted folder is answered in Oh My Pi. Replies go straight into the session. A session already running picks up the extension once it restarts."
+    var agentHintQoder = "Hooks in ~/.qoder/settings.json, next to your own, for qodercli and the Qoder IDE. Sessions show what runs and when Qoder waits on you. Allow, Deny, Always, its questions and its plans are answered on the island or in Qoder, whichever comes first, and replies are typed into its terminal. The IDE asks in its own window. Add ~/.qoder-cn or ~/.qoderwork on the Hooks page for Qoder CN or QoderWork."
+    var agentHintKilo = "A plugin of the island’s own in ~/.config/kilo/plugins, for kilo and Kilo Code in VS Code and JetBrains, which run kilo inside. Sessions show what runs and when Kilo waits on you. Allow, Deny, its questions and its plans are answered on the island or in Kilo, whichever comes first, and replies go straight into the session. Kilo loads plugins when it starts: restart a kilo or an editor already running once after Install."
+    var agentHintTrae = "Hooks in ~/.trae/hooks.json, next to your own, for the TRAE IDE, its SOLO mode and its Agent window. Trae runs them once you turn on Settings › Hooks › Global in Trae. Sessions show what runs and when Trae waits on you; its approvals and questions are answered in Trae. Add ~/.trae-cn on the Hooks page for TRAE CN."
+    var agentHintTraeCli = "Hooks in ~/.trae/cli/hooks.json, next to your own, for traecli. TRAE CLI asks you to trust new hooks once: pick Trust all and continue. Sessions show what runs and when TRAE CLI waits on you. Allow and Deny are answered on the island, which holds TRAE CLI’s request until you answer; open the session and it asks in its terminal. Its questions and plans are answered there, and replies are typed into it."
+    var agentHintKiro = "A hooks file of the island’s own in ~/.kiro/hooks, for kiro-cli. Sessions show what runs and when Kiro CLI waits on you. Allow and Deny are answered on the island, which holds Kiro’s request until you answer; open the session and Kiro asks in its terminal, where the island can still answer it by keys in Terminal, iTerm2, tmux, zellij, WezTerm or kitty. Replies are typed there too."
+    var agentHintDroid = "Hooks in ~/.factory, next to your own, for droid. Sessions show what runs and when Factory Droid waits on you. Allow and Deny, its questions and its specs are answered on the island by keys typed into its terminal in Terminal, iTerm2, tmux, zellij, WezTerm or kitty; elsewhere you answer in Factory Droid. Replies are typed there too."
+    var agentHintHermes = "Hooks in ~/.hermes/config.yaml, next to your own, for hermes, its terminal UI and its app. Hermes asks you once to allow each new hook: answer y in its terminal, or run hermes --accept-hooks once. Until then its app and gateway skip them. Allow, Deny and its questions are answered on the island, in its terminal UI, its Ink UI and its app. A sudo password is still typed in Hermes. Chats it answers on Telegram, Discord and the like aren’t listed."
+    /// Under Hermes's switch (#244): Hermes asks once for each new hook.
+    var hermesOff = "Turning this on adds the island’s hooks to ~/.hermes/config.yaml, next to yours. Hermes then asks once, in its terminal, before it runs each of them."
+    var hermesWaitingFormat = "Hermes hasn’t allowed %d of the island’s hooks yet, so it skips them. Answer y when hermes asks in a terminal, or run hermes --accept-hooks once."
+    var hermesApproved = "Hermes runs the island’s hooks. You can answer its permission prompts and questions on the island."
+    var agentHintAntigravity = "Hooks in ~/.gemini/config/hooks.json, next to your own, for Antigravity’s app, its IDE and agy. Sessions show what its agent runs; approvals stay in Antigravity, and Open takes you there."
+
+    // New session in steps, with safe commands (#270).
+    var stepProject = "Project"
+    var stepAgent = "Agent"
+    var stepOptions = "Options"
+    var stepPrompt = "Prompt"
+    var stepsLabel = "Steps"
+    var stepLabelFormat = "Step %1$d of %2$d: %3$@"
+    var previousStep = "Back"
+    var nextStep = "Next"
+    var rememberedProject = "Starts as last time. Click to go to the prompt."
+    var safeCommands = "Safe commands"
+    var safeCommandsHelp = "Run without asking, in this session only. Anything else still asks here."
+    var safeCountOne = "%d safe command"
+    var safeCountFew = "%d safe commands"
+    var safeCountMany = "%d safe commands"
+    var addCommand = "Add a command"
+    var removeCommand = "Remove"
+    var commandRefused = "Plain commands only: no quotes, ; | & > $ or *."
+
+    // Warp (#325)
+    /// The reply field of a session in a Warp too old to name its tabs.
+    var replyWarpMultiplexer = "Replies reach Warp when the session runs inside tmux or zellij"
+    /// Why a reply typed nothing into a tab the island had to find for itself.
+    var unsureNotShownFormat = "Couldn’t tell that this session’s %@ tab is in front, so nothing was typed"
+    var unsureSeveralFormat = "More than one %@ tab looked like this session’s, so nothing was typed"
+    var unsureTakenFormat = "Something else runs in front of this session in its %@ tab, so nothing was typed"
+
+    // JetBrains IDEs (#329)
+    var replyJetBrainsBridge = "Install the JetBrains bridge to reply"
+    var replyJetBrainsRestartFormat = "Restart %@ to reply"
+    var bridgeSettings = "Settings"
+    var jetbrainsTitle = "JetBrains bridge"
+    var jetbrainsNone = "No JetBrains IDEs found"
+    var jetbrainsHint = "Open finds a session’s project window in any JetBrains IDE. With the bridge plugin it also selects the terminal tab, and replies type into it. The IDE loads the plugin when it restarts."
+    var installPlugin = "Install Plugin"
+    var updatePlugin = "Update Plugin"
+    var removeBridge = "Remove"
+    var jetbrainsRestartFormat = "Restart %@ to load it"
+    var jetbrainsRestartRemovedFormat = "Restart %@ to unload it"
+    var jetbrainsMissing = "This build of Openbar has no JetBrains bridge."
+
+    // Recent (#332)
+    var recentShow = "Recent sessions"
+    var recentBack = "Running sessions"
+    var recentSearch = "Search"
+    var recentResume = "Resume"
+    var recentBackground = "Resume in background"
+    var recentFork = "Fork"
+    var recentFolder = "Open folder"
+    var recentCopy = "Copy resume command"
+    var recentCopied = "Copied"
+    var recentHide = "Hide"
+    var recentHidden = "Hidden"
+    var recentUndo = "Undo"
+    var recentClear = "Clear Recent"
+    var recentClearConfirmFormat = "Clear %d"
+    var recentEmptyTitle = "Nothing recent"
+    var recentEmptyDetail = "Sessions show up here when they end."
+    var recentNoMatches = "No matches"
+    var recentFinished = "Finished"
+    var recentStopped = "Stopped"
+    var recentLimit = "Hit the limit"
+    var recentLimitResetsFormat = "Limit resets %@"
+    var recentWorktreeGone = "Worktree removed"
+    var recentRecreate = "Recreate"
+    var recentMainFolder = "Main folder"
+    var recentFolderGone = "Folder is gone"
+    var recentFailed = "Didn’t work"
+    var recentMore = "More"
+    var recentAskPlaceholder = "What should it do next?"
+    var recentSetting = "Recent sessions"
+    var recentSettingHelp = "Sessions that ended, ready to resume. Hiding or clearing one never touches the agent’s own files."
+    var recentDays = "Keep for"
+    var recentDaysOne = "%d day"
+    var recentDaysFew = "%d days"
+    var recentDaysMany = "%d days"
+
+    /// "3 files", in the form the language wants for that number, by the
+    /// rules ShelfFolderStrings.itemCount follows.
+    private func counted(_ count: Int, _ one: String, _ few: String, _ many: String) -> String {
+        let magnitude = abs(count)
+        let format: String
+        switch language.countAgreement {
+        case .oneAndMany:
+            format = magnitude == 1 ? one : many
+        case .byWholeNumber:
+            format = magnitude == 1 ? one : (2...4).contains(magnitude) ? few : many
+        case .byLastDigits:
+            if (11...14).contains(magnitude % 100) {
+                format = many
+            } else {
+                switch magnitude % 10 {
+                case 1: format = one
+                case 2, 3, 4: format = few
+                default: format = many
+                }
+            }
+        }
+        return String(format: format, count)
+    }
+
+    /// A copy with some fields changed: how a language table sets the
+    /// fields its constructor doesn't take.
+    func with(_ change: (inout NotchClaudeSessionStrings) -> Void) -> NotchClaudeSessionStrings {
+        var copy = self
+        change(&copy)
+        return copy
+    }
+
     func phase(_ phase: ClaudeSessionPhase) -> String {
         switch phase {
         case .generating: return generating
@@ -607,11 +862,25 @@ struct NotchClaudeSessionStrings {
 }
 
 extension FeatureStrings {
-    /// Claude Code is a product name and the section follows only it, so the
-    /// section speaks English in every language for now.
+    /// Each language's table lives in Localizations/NotchClaudeSessionStrings+<Language>.swift.
+    /// Product names such as Claude Code and Codex stay as they are in every one.
     static func notchClaudeSessions(_ language: AppLanguage) -> NotchClaudeSessionStrings {
         switch language {
-        case .enUS, .ptBR, .es, .sk, .de, .fr, .it, .ru, .tr, .ja, .ko, .uk, .zhHans, .zhTW, .zhHK: return .enUS
+        case .enUS: return .enUS
+        case .ptBR: return .ptBR
+        case .tr: return .tr
+        case .ru: return .ru
+        case .es: return .es
+        case .sk: return .sk
+        case .de: return .de
+        case .fr: return .fr
+        case .it: return .it
+        case .ja: return .ja
+        case .ko: return .ko
+        case .uk: return .uk
+        case .zhHans: return .zhHans
+        case .zhTW: return .zhTW
+        case .zhHK: return .zhHK
         }
     }
 }
@@ -840,181 +1109,36 @@ extension NotchClaudeSessionStrings {
 }
 
 extension NotchClaudeSessionStrings {
-    // A file change's diff on the permission card.
-    var diffNewFile: String { "New file" }
-    var diffDeletedFile: String { "Deletes the file" }
-    var diffReplacesFile: String { "Replaces the whole file" }
-    var diffNewCell: String { "New cell" }
-    var diffDeletedCell: String { "Deletes the cell" }
-    var diffEveryMatch: String { "Every match" }
-    func diffCell(_ id: String) -> String { "Cell \(id)" }
-    func diffPlaces(_ count: Int) -> String { "\(count) places" }
-    func diffMovesTo(_ path: String) -> String { "Moves to \(path)" }
-    func diffMoreLines(_ count: Int) -> String { count == 1 ? "… 1 more line" : "… \(count) more lines" }
-    func diffHiddenLines(_ count: Int) -> String { count == 1 ? "1 unchanged line" : "\(count) unchanged lines" }
-    func diffShowAll(_ count: Int) -> String { count == 1 ? "Show the line" : "Show all \(count) lines" }
-    var diffShowBelow: String { "Show \(ClaudeFileDiffs.expandStep) more lines below" }
-    var diffShowAbove: String { "Show \(ClaudeFileDiffs.expandStep) more lines above" }
-    func diffCounts(added: Int, removed: Int) -> String { "\(added) added, \(removed) removed" }
+    func diffCell(_ id: String) -> String { String(format: diffCellFormat, id) }
+    func diffPlaces(_ count: Int) -> String { String(format: diffPlacesFormat, count) }
+    func diffMovesTo(_ path: String) -> String { String(format: diffMovesToFormat, path) }
+    func diffMoreLines(_ count: Int) -> String { counted(count, diffMoreLinesOne, diffMoreLinesFew, diffMoreLinesMany) }
+    func diffHiddenLines(_ count: Int) -> String {
+        counted(count, diffHiddenLinesOne, diffHiddenLinesFew, diffHiddenLinesMany)
+    }
+    func diffShowAll(_ count: Int) -> String {
+        count == 1 ? diffShowLine : counted(count, diffShowAllOne, diffShowAllFew, diffShowAllMany)
+    }
+    var diffShowBelow: String { String(format: diffShowBelowFormat, ClaudeFileDiffs.expandStep) }
+    var diffShowAbove: String { String(format: diffShowAboveFormat, ClaudeFileDiffs.expandStep) }
+    func diffCounts(added: Int, removed: Int) -> String { String(format: diffCountsFormat, added, removed) }
     func diffLineLabel(added: Bool, removed: Bool, number: Int?, text: String) -> String {
-        let kind = added ? "Added" : removed ? "Removed" : "Unchanged"
-        return [number.map { "\(kind), line \($0)" } ?? kind, text].joined(separator: ": ")
+        let kind = added ? diffAdded : removed ? diffRemoved : diffUnchanged
+        return [number.map { String(format: diffLineFormat, kind, $0) } ?? kind, text].joined(separator: ": ")
     }
 
-    var answerInAgentFormat: String { "Answer this one in %@." }
-    var onlyAgentAnswersFormat: String { "Only %@ can answer this." }
     /// The Claude app's two kinds of session, named on their rows (#246).
     func originBadge(_ origin: ClaudeSessionOrigin) -> String { origin == .cowork ? "Cowork" : "Desktop" }
-    func originHelp(_ origin: ClaudeSessionOrigin) -> String {
-        origin == .cowork ? "A Cowork session in Claude Desktop" : "A session in Claude Desktop’s Code tab"
-    }
+    func originHelp(_ origin: ClaudeSessionOrigin) -> String { origin == .cowork ? originHelpCowork : originHelpDesktop }
     var claudeDesktopTitle: String { "Claude Desktop" }
-    var claudeDesktopCodeTab: String { "Code tab sessions" }
-    var claudeDesktopCodeTabHint: String {
-        "Sessions from Claude Desktop’s Code tab, with a Desktop label. They come in through Claude Code’s hooks, so permissions can be answered in the island."
-    }
-    var claudeDesktopCowork: String { "Read Cowork sessions" }
-    var claudeDesktopCoworkHint: String {
-        "Reads the session files Claude Desktop keeps for Cowork, without changing them, to list sessions active in the last few minutes. Cowork asks and takes replies in Claude Desktop only."
-    }
-    var replyInAgentFormat: String { "Reply in %@" }
-    var agentHooksOutdated: String { "Needs an update" }
-    var tryAgain: String { "Try Again" }
-    /// An agent's state now that its hooks follow its switch by themselves.
     func agentAutoState(_ state: AgentHookInstaller.State, present: Bool, shown: Bool) -> String {
         if state == .unreadable { return agentHooksUnreadable }
-        if !shown { return state == .missing ? "Off" : "Turning off…" }
-        if state == .installed { return present ? "Connected" : "Connected, not found on this Mac" }
+        if !shown { return state == .missing ? agentOff : agentTurningOff }
+        if state == .installed { return present ? agentConnected : agentConnectedNotFound }
         if !present { return codexNotFound }
-        return state == .outdated ? "Updating…" : "Connecting…"
+        return state == .outdated ? agentUpdating : agentConnecting
     }
-    func opensInTerminal(_ name: String) -> String { "\(name) opens in a terminal, with your first prompt." }
-    var agentHooksUnreadable: String { "Its settings couldn’t be read" }
-    var agentsTitle: String { "More agents" }
-    var agentsHint: String {
-        "Each agent installed on this Mac is connected by itself: the island adds its hooks or plugin next to your own, after a backup. Turning an agent off takes out only what the island added."
-    }
-    var agentHintGemini: String {
-        "Hooks in ~/.gemini/settings.json, next to your own. Sessions show what runs and when Gemini CLI waits on you. Allow, Always and Deny press its prompt’s keys where its terminal takes them (Gemini CLI 0.66 or later); elsewhere you answer in Gemini CLI. Replies are typed into its terminal."
-    }
-    var agentHintCopilot: String {
-        "A hooks file of the island’s own in ~/.copilot/hooks. Sessions show what runs and when Copilot CLI waits on you. Allow, Always and Deny press its prompt’s keys where its terminal takes them (Copilot CLI 1.0.105 or later); elsewhere you answer in Copilot CLI. Replies are typed into its terminal."
-    }
-    var agentHintOpenCode: String {
-        "A plugin of the island’s own in ~/.config/opencode/plugins. It shows what each session does, and lets you allow or deny OpenCode’s permission requests and send replies from the island."
-    }
-    var agentHintCursor: String {
-        "Hooks in ~/.cursor/hooks.json, next to your own, for Cursor’s agent and cursor-agent. Approvals stay in Cursor; Open takes you there."
-    }
-    var agentHintPi: String {
-        "An extension of the island’s own in ~/.pi/agent/extensions. It shows what each session does and sends replies from the island; Pi asks no permissions, and a dialog another extension opens is answered in Pi."
-    }
-    var agentHintVibe: String {
-        "Hooks in ~/.vibe/hooks.toml, after your own. Sessions show what runs and when Mistral Vibe waits on you. Ones started with New session answer its approvals and questions here, through the Vibe app server; ones you start yourself are answered in the terminal, and replies are typed there."
-    }
-    var agentHintDevin: String {
-        "Hooks in ~/.config/devin/config.json, next to your own. Sessions show what runs and when Devin CLI waits on you; you answer its permission prompts in the terminal, and replies are typed there."
-    }
-    var agentHintGrok: String {
-        "Hooks in a file of the island’s own in ~/.grok/hooks. Sessions show what runs and when Grok CLI waits on you. Allow and Deny press Return or Ctrl-C at its prompt in Terminal, iTerm2, tmux, zellij, WezTerm or kitty; elsewhere you answer in Grok CLI. Its questions are answered there, and replies are typed into its terminal."
-    }
-    var agentHintZCode: String {
-        "Hooks in ~/.zcode/cli/config.json, next to your own, for zcode and the ZCode app. Sessions show what runs and when ZCode waits on you. Allow, Deny and its questions are answered here or in ZCode, whichever comes first; replies are typed into the terminal of a zcode session."
-    }
-    var agentHintQwen: String {
-        "Hooks in ~/.qwen/settings.json, next to your own, for qwen. Sessions show what runs and when Qwen Code waits on you. Allow and Deny are answered on the island, which holds Qwen Code’s request until you answer: press Open to answer in Qwen Code instead. Its questions and plans are answered on the island too, by keys typed into its terminal; replies are typed there as well."
-    }
-
-    var agentInEditorFormat: String { "%@ in %@" }
-
-    var agentHintCline: String {
-        "Nothing is added to Cline: the island reads the sessions Cline keeps in ~/.cline, from VS Code (and the editors built on it) and from cline. In the CLI, Approve, Deny and its questions are answered on the island by keys typed into its terminal, or through Cline’s hub; replies go the same way. The extension asks in its own panel, where Open takes you."
-    }
-
-    var agentHintKimi: String {
-        "Hooks in ~/.kimi-code/config.toml, next to your own, for kimi, kimi web and the Kimi Code app. Sessions show what runs and when Kimi Code waits on you. Allow, Always, Deny, its questions and its plans are answered on the island: by keys typed into its terminal in Terminal, iTerm2, tmux, zellij, WezTerm or kitty, and through Kimi’s own server in kimi web and the app. Replies go the same way. Kimi Code for VS Code asks in its own panel, where Open takes you."
-    }
-
-    var agentHintGoose: String {
-        "Nothing is added to Goose: the island reads the sessions Goose keeps in ~/.local/share/goose, from goose session, goose run, its desktop app and goose acp in your editor. In the CLI, Allow, Always and Deny are answered on the island by keys typed into its terminal, and replies go the same way. The desktop app and editors ask in their own windows, where Open takes you."
-    }
-
-    var agentHintOpenClaw: String {
-        "A plugin of the island’s own in ~/.openclaw/extensions, turned on in openclaw.json next to your own settings. Sessions from openclaw tui, the Control UI and your chat apps show what runs and when OpenClaw waits on you. Allow, Always and Deny are answered on the island for the commands OpenClaw asks about once you turn its exec approvals on, and replies go straight into the session."
-    }
-
-    var agentHintAider: String {
-        "Nothing is added to Aider: the island finds aider by its process and reads its chat history and its terminal. Its yes/no questions are answered on the island by keys typed into its terminal in Terminal, iTerm2, tmux, WezTerm or kitty, where the island can read the question off the screen; elsewhere you answer in Aider. Replies are typed there too."
-    }
-
-    var agentHintAmp: String {
-        "A plugin of the island’s own in ~/.config/amp/plugins, for amp and the runners that serve your Amp threads. Threads show what runs and when Amp waits on you. Amp asks nothing by default; what your own rules or plugins ask is answered in Amp, where Open takes you. Replies go straight into the thread."
-    }
-
-    var agentHintDeepSeek: String {
-        "A plugin of the island’s own in ~/.dsh, loaded by one row in ~/.dsh/cordis.patch.yml next to your own, for dsh web, the DeepSeek Harness app, dsh headless and dsh acp. Sessions show what runs and when DeepSeek Harness waits on you. Allow, Deny and its questions are answered on the island or in its own window, whichever comes first, and replies go straight into the session. A change to the plugin reaches a dsh already running once it restarts."
-    }
-
-    var agentHintCodeBuddy: String {
-        "Hooks in ~/.codebuddy/settings.json, next to your own, for codebuddy and the CodeBuddy IDE. Sessions show what runs and when CodeBuddy waits on you. Allow and Deny are answered on the island, which holds CodeBuddy Code’s request until you answer: press Open to answer in CodeBuddy instead. Its questions and plans are answered on the island too, by keys in iTerm2, tmux, zellij, WezTerm, kitty or Alacritty; replies are typed into its terminal. The IDE asks in its own window."
-    }
-
-    var agentHintCommandCode: String {
-        "A mod of the island’s own in ~/.commandcode/mods, for cmd, cmd -p and cmd acp. Sessions show what runs and when Command Code waits on you. Allow, Deny and its questions are answered on the island, which holds Command Code’s request until you answer: press Open to answer in Command Code instead. A plan and Command Code’s safety checks are answered in Command Code. Replies go straight into the session. A session already running picks up the mod once it restarts."
-    }
-
-    var agentHintMiniMax: String {
-        "Hooks in ~/.minimax/hooks.json, next to your own, for mcode. Sessions show what runs and when MiniMax waits on you. Allow and Deny are answered on the island for a few seconds, which is as long as MiniMax waits on a hook; after that MiniMax asks in its terminal, where the island still answers by keys in iTerm2, tmux, zellij, WezTerm, kitty or Alacritty. Its questions and plans are answered the same way. Replies are typed into its terminal."
-    }
-
-    var agentHintMiMo: String {
-        "A plugin of the island’s own in ~/.config/mimocode/plugins, for mimo and the Xiaomi MiMo app, whose engine is MiMo Code. Sessions show what runs and when MiMo waits on you. Allow, Deny and its questions are answered on the island or in MiMo, whichever comes first, and replies go straight into the session. MiMo loads plugins when it starts: restart a mimo or Xiaomi MiMo already running once after Install."
-    }
-
-    var agentHintOhMyPi: String {
-        "An extension of the island’s own in ~/.omp/agent/extensions, for omp. Sessions show what runs and when Oh My Pi waits on you. Allow, Deny, plans and its questions are answered on the island or in Oh My Pi, whichever comes first; a form the island can’t show, a safety check or a restricted folder is answered in Oh My Pi. Replies go straight into the session. A session already running picks up the extension once it restarts."
-    }
-
-    var agentHintQoder: String {
-        "Hooks in ~/.qoder/settings.json, next to your own, for qodercli and the Qoder IDE. Sessions show what runs and when Qoder waits on you. Allow, Deny, Always, its questions and its plans are answered on the island or in Qoder, whichever comes first, and replies are typed into its terminal. The IDE asks in its own window. Add ~/.qoder-cn or ~/.qoderwork on the Hooks page for Qoder CN or QoderWork."
-    }
-
-    var agentHintKilo: String {
-        "A plugin of the island’s own in ~/.config/kilo/plugins, for kilo and Kilo Code in VS Code and JetBrains, which run kilo inside. Sessions show what runs and when Kilo waits on you. Allow, Deny, its questions and its plans are answered on the island or in Kilo, whichever comes first, and replies go straight into the session. Kilo loads plugins when it starts: restart a kilo or an editor already running once after Install."
-    }
-
-    var agentHintTrae: String {
-        "Hooks in ~/.trae/hooks.json, next to your own, for the TRAE IDE, its SOLO mode and its Agent window. Trae runs them once you turn on Settings › Hooks › Global in Trae. Sessions show what runs and when Trae waits on you; its approvals and questions are answered in Trae. Add ~/.trae-cn on the Hooks page for TRAE CN."
-    }
-
-    var agentHintTraeCli: String {
-        "Hooks in ~/.trae/cli/hooks.json, next to your own, for traecli. TRAE CLI asks you to trust new hooks once: pick Trust all and continue. Sessions show what runs and when TRAE CLI waits on you. Allow and Deny are answered on the island, which holds TRAE CLI’s request until you answer; open the session and it asks in its terminal. Its questions and plans are answered there, and replies are typed into it."
-    }
-
-    var agentHintKiro: String {
-        "A hooks file of the island’s own in ~/.kiro/hooks, for kiro-cli. Sessions show what runs and when Kiro CLI waits on you. Allow and Deny are answered on the island, which holds Kiro’s request until you answer; open the session and Kiro asks in its terminal, where the island can still answer it by keys in Terminal, iTerm2, tmux, zellij, WezTerm or kitty. Replies are typed there too."
-    }
-
-    var agentHintDroid: String {
-        "Hooks in ~/.factory, next to your own, for droid. Sessions show what runs and when Factory Droid waits on you. Allow and Deny, its questions and its specs are answered on the island by keys typed into its terminal in Terminal, iTerm2, tmux, zellij, WezTerm or kitty; elsewhere you answer in Factory Droid. Replies are typed there too."
-    }
-
-    var agentHintHermes: String {
-        "Hooks in ~/.hermes/config.yaml, next to your own, for hermes, its terminal UI and its app. Hermes asks you once to allow each new hook: answer y in its terminal, or run hermes --accept-hooks once. Until then its app and gateway skip them. Allow, Deny and its questions are answered on the island, in its terminal UI, its Ink UI and its app. A sudo password is still typed in Hermes. Chats it answers on Telegram, Discord and the like aren’t listed."
-    }
-    /// Under Hermes's switch (#244): Hermes asks once for each new hook.
-    var hermesOff: String {
-        "Turning this on adds the island’s hooks to ~/.hermes/config.yaml, next to yours. Hermes then asks once, in its terminal, before it runs each of them."
-    }
-    var hermesWaitingFormat: String {
-        "Hermes hasn’t allowed %d of the island’s hooks yet, so it skips them. Answer y when hermes asks in a terminal, or run hermes --accept-hooks once."
-    }
-    var hermesApproved: String {
-        "Hermes runs the island’s hooks. You can answer its permission prompts and questions on the island."
-    }
-    var agentHintAntigravity: String {
-        "Hooks in ~/.gemini/config/hooks.json, next to your own, for Antigravity’s app, its IDE and agy. Sessions show what its agent runs; approvals stay in Antigravity, and Open takes you there."
-    }
+    func opensInTerminal(_ name: String) -> String { String(format: opensInTerminalFormat, name) }
 }
 
 extension NotchClaudeSessionStrings {
@@ -1038,91 +1162,33 @@ extension NotchClaudeSessionStrings {
 }
 
 extension NotchClaudeSessionStrings {
-    // New session in steps, with safe commands (#270).
-    var stepProject: String { "Project" }
-    var stepAgent: String { "Agent" }
-    var stepOptions: String { "Options" }
-    var stepPrompt: String { "Prompt" }
-    var stepsLabel: String { "Steps" }
-    func stepLabel(_ number: Int, of total: Int, _ title: String) -> String { "Step \(number) of \(total): \(title)" }
-    var previousStep: String { "Back" }
-    var nextStep: String { "Next" }
-    var rememberedProject: String { "Starts as last time. Click to go to the prompt." }
-    var safeCommands: String { "Safe commands" }
-    var safeCommandsHelp: String { "Run without asking, in this session only. Anything else still asks here." }
-    func safeCount(_ count: Int) -> String { count == 1 ? "1 safe command" : "\(count) safe commands" }
-    var addCommand: String { "Add a command" }
+    func stepLabel(_ number: Int, of total: Int, _ title: String) -> String {
+        String(format: stepLabelFormat, number, total, title)
+    }
+    func safeCount(_ count: Int) -> String { counted(count, safeCountOne, safeCountFew, safeCountMany) }
     var addCommandPlaceholder: String { "make check" }
-    var removeCommand: String { "Remove" }
-    var commandRefused: String { "Plain commands only: no quotes, ; | & > $ or *." }
 
     // MARK: Warp (#325)
 
-    /// The reply field of a session in a Warp too old to name its tabs.
-    var replyWarpMultiplexer: String { "Replies reach Warp when the session runs inside tmux or zellij" }
-
-    /// Why a reply typed nothing into a tab the island had to find for itself.
     func unsure(_ doubt: ClaudeTabDoubt) -> String {
         switch doubt.reason {
-        case .notShown: return "Couldn’t tell that this session’s \(doubt.terminal) tab is in front, so nothing was typed"
-        case .several: return "More than one \(doubt.terminal) tab looked like this session’s, so nothing was typed"
-        case .taken: return "Something else runs in front of this session in its \(doubt.terminal) tab, so nothing was typed"
+        case .notShown: return String(format: unsureNotShownFormat, doubt.terminal)
+        case .several: return String(format: unsureSeveralFormat, doubt.terminal)
+        case .taken: return String(format: unsureTakenFormat, doubt.terminal)
         }
     }
 
     // MARK: JetBrains IDEs (#329)
 
-    var replyJetBrainsBridge: String { "Install the JetBrains bridge to reply" }
-    func replyJetBrainsRestart(_ ide: String) -> String { "Restart \(ide) to reply" }
-    var bridgeSettings: String { "Settings" }
-    var jetbrainsTitle: String { "JetBrains bridge" }
-    var jetbrainsNone: String { "No JetBrains IDEs found" }
-    var jetbrainsHint: String {
-        "Open finds a session’s project window in any JetBrains IDE. With the bridge plugin it also selects the terminal tab, and replies type into it. The IDE loads the plugin when it restarts."
-    }
-    var installPlugin: String { "Install Plugin" }
-    var updatePlugin: String { "Update Plugin" }
-    var removeBridge: String { "Remove" }
-    func jetbrainsRestart(_ ide: String) -> String { "Restart \(ide) to load it" }
-    func jetbrainsRestartRemoved(_ ide: String) -> String { "Restart \(ide) to unload it" }
-    var jetbrainsMissing: String { "This build of Openbar has no JetBrains bridge." }
+    func replyJetBrainsRestart(_ ide: String) -> String { String(format: replyJetBrainsRestartFormat, ide) }
+    func jetbrainsRestart(_ ide: String) -> String { String(format: jetbrainsRestartFormat, ide) }
+    func jetbrainsRestartRemoved(_ ide: String) -> String { String(format: jetbrainsRestartRemovedFormat, ide) }
 }
 
 extension NotchClaudeSessionStrings {
     // MARK: Recent (#332)
 
-    var recentShow: String { "Recent sessions" }
-    var recentBack: String { "Running sessions" }
-    var recentSearch: String { "Search" }
-    var recentResume: String { "Resume" }
-    var recentBackground: String { "Resume in background" }
-    var recentFork: String { "Fork" }
-    var recentFolder: String { "Open folder" }
-    var recentCopy: String { "Copy resume command" }
-    var recentCopied: String { "Copied" }
-    var recentHide: String { "Hide" }
-    var recentHidden: String { "Hidden" }
-    var recentUndo: String { "Undo" }
-    var recentClear: String { "Clear Recent" }
-    func recentClearConfirm(_ count: Int) -> String { "Clear \(count)" }
-    var recentEmptyTitle: String { "Nothing recent" }
-    var recentEmptyDetail: String { "Sessions show up here when they end." }
-    var recentNoMatches: String { "No matches" }
-    var recentFinished: String { "Finished" }
-    var recentStopped: String { "Stopped" }
-    var recentLimit: String { "Hit the limit" }
-    func recentLimitResets(_ when: String) -> String { "Limit resets \(when)" }
-    var recentWorktreeGone: String { "Worktree removed" }
-    var recentRecreate: String { "Recreate" }
-    var recentMainFolder: String { "Main folder" }
-    var recentFolderGone: String { "Folder is gone" }
-    var recentFailed: String { "Didn’t work" }
-    var recentMore: String { "More" }
-    var recentAskPlaceholder: String { "What should it do next?" }
-    var recentSetting: String { "Recent sessions" }
-    var recentSettingHelp: String {
-        "Sessions that ended, ready to resume. Hiding or clearing one never touches the agent’s own files."
-    }
-    var recentDays: String { "Keep for" }
-    func recentDaysValue(_ days: Int) -> String { days == 1 ? "1 day" : "\(days) days" }
+    func recentClearConfirm(_ count: Int) -> String { String(format: recentClearConfirmFormat, count) }
+    func recentLimitResets(_ when: String) -> String { String(format: recentLimitResetsFormat, when) }
+    func recentDaysValue(_ days: Int) -> String { counted(days, recentDaysOne, recentDaysFew, recentDaysMany) }
 }

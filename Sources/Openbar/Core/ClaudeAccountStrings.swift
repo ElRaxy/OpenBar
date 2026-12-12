@@ -3,8 +3,8 @@
 
 import Foundation
 
-/// The words of Claude Code accounts (issue #216). The Sessions section
-/// speaks English in every language for now, so these do too.
+/// The words of Claude Code accounts (issue #216). They are still English in
+/// every language; the rest of the Sessions section follows the app's (#502).
 enum ClaudeAccountStrings {
     static let title = "Claude accounts"
     static let hint = "Every folder Claude Code keeps its sign-in in is an account: ~/.claude, and any other one you start it with through CLAUDE_CONFIG_DIR. Name them so sessions and limits say which is which."

@@ -96,7 +96,7 @@ struct NotchEditorStrings {
         case .downloads: return downloadsSummary
         case .scratchpad: return scratchpadSummary
         case .agents: return agentsSummary
-        case .sessions: return NotchClaudeSessionStrings.enUS.summary
+        case .sessions: return FeatureStrings.notchClaudeSessions(language).summary
         case .watch: return watchSummary
         case .weather: return "Current conditions and forecast from Open-Meteo"
         case .rss: return FeatureStrings.notchRSS(language).summary
