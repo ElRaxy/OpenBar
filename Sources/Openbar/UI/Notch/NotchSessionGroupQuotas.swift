@@ -3,8 +3,8 @@
 
 import SwiftUI
 
-/// Las cuotas de un agente en la cabecera de su grupo (VanguardIA fork): aros de 5 h y semana con el % que queda y
-/// cuándo se renuevan, y los reinicios guardados de Codex.
+/// Las cuotas de un agente en la cabecera de su grupo (VanguardIA fork): aros de 5 h y semana con el % que queda, y
+/// los reinicios guardados de Codex. Cuándo se renuevan va en el tooltip (12-12: la cabecera se veía amontonada).
 struct NotchSessionGroupQuotas: View {
     let quota: NotchSessionLimitsSupport.GroupQuota
     let now: Date
@@ -17,10 +17,10 @@ struct NotchSessionGroupQuotas: View {
                 capsulaReinicios(reinicios)
             }
             if let ventana = quota.session {
-                aro(ventana, etiqueta: "5 h", hueco: "00:00")
+                aro(ventana, etiqueta: "5 h")
             }
             if let ventana = quota.weekly {
-                aro(ventana, etiqueta: "sem.", hueco: "mié, 10:00")
+                aro(ventana, etiqueta: "sem.")
             }
         }
         .fixedSize()
@@ -45,8 +45,7 @@ struct NotchSessionGroupQuotas: View {
         return partes.joined(separator: "; ")
     }
 
-    /// `hueco`: el texto más ancho que suele tener la hora de reinicio; reserva su ancho.
-    private func aro(_ ventana: AgentLimitWindow, etiqueta: String, hueco: String) -> some View {
+    private func aro(_ ventana: AgentLimitWindow, etiqueta: String) -> some View {
         HStack(spacing: 5) {
             Text(verbatim: etiqueta)
                 .font(.system(size: 10, weight: .medium))
@@ -61,20 +60,6 @@ struct NotchSessionGroupQuotas: View {
             .font(.system(size: 10.5, weight: .semibold))
             .monospacedDigit()
             .foregroundStyle(.white.opacity(0.9))
-            HStack(spacing: 2) {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 8, weight: .semibold))
-                ZStack(alignment: .leading) {
-                    Text(verbatim: hueco).hidden()
-                    if let fecha = AgentLimitSupport.displayedReset(ventana, now: now) {
-                        Text(verbatim: NotchSessionLimitsSupport.resetText(fecha, now: now, locale: locale))
-                    }
-                }
-                .monospacedDigit()
-            }
-            .font(.system(size: 10))
-            .foregroundStyle(.white.opacity(0.55))
-            .opacity(AgentLimitSupport.displayedReset(ventana, now: now) == nil ? 0 : 1)
         }
         .fixedSize()
     }

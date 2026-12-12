@@ -35,6 +35,12 @@ enum SesionesOlvidadas {
         return ahora.timeIntervalSince(desde) >= umbral
     }
 
+    /// Lo que cuentan la isla cerrada y la barra de menús: todo menos las olvidadas (12-12). Un permiso nunca es
+    /// olvidada, así que nunca sale de la cuenta.
+    static func contables(_ sesiones: [ClaudeSession], ahora: Date) -> [ClaudeSession] {
+        sesiones.filter { !olvidada($0, ahora: ahora) }
+    }
+
     /// La lista sin las olvidadas, en su orden, y las olvidadas de la que menos lleva a la que más.
     static func separar(_ ordenadas: [ClaudeSession], ahora: Date) -> (resto: [ClaudeSession], olvidadas: [ClaudeSession]) {
         var resto: [ClaudeSession] = []

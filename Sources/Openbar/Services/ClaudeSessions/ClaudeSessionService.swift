@@ -28,7 +28,7 @@ final class ClaudeSessionService: ObservableObject {
     var externalWaiting = 0 {
         didSet {
             guard externalWaiting != oldValue, running else { return }
-            counts = ClaudeSessionCounts(sessions, external: externalWaiting)
+            counts = ClaudeSessionCounts(SesionesOlvidadas.contables(sessions, ahora: Date()), external: externalWaiting)
         }
     }
     /// The session whose page is open.
@@ -3767,7 +3767,8 @@ final class ClaudeSessionService: ObservableObject {
                 let known = Set(accounts.map(\.id))
                 if ClaudeAccounts.inUse(shown).contains(where: { !known.contains($0) }) { checkHooks() }
                 updateAccountLabels()
-                counts = ClaudeSessionCounts(shown, external: externalWaiting)
+                // «Olvidadas» don't count as waiting on the closed island or the menu bar (VanguardIA fork).
+                counts = ClaudeSessionCounts(SesionesOlvidadas.contables(shown, ahora: now), external: externalWaiting)
                 if autoAllowed != allowed { autoAllowed = allowed }
                 // An answered ask, or a session that left, forgets its
                 // request: one coming back (Codex numbers requests afresh
