@@ -56,6 +56,7 @@ enum AssistantTests {
         suite.run("assistant: invalida") { invalida(suite) }
         suite.run("assistant: comaDecimal") { comaDecimal(suite) }
         suite.run("assistant: mantenerSolaEmpiezaYTerminaUnaVez") { mantenerSolaEmpiezaYTerminaUnaVez(suite) }
+        suite.run("assistant: pulsarEnLaColaNoSePierde") { pulsarEnLaColaNoSePierde(suite) }
         suite.run("assistant: unaEsperaTempranaNoEmpiezaNiReiniciaElPlazo") { unaEsperaTempranaNoEmpiezaNiReiniciaElPlazo(suite) }
         suite.run("assistant: otraTeclaAnulaHastaSoltar") { otraTeclaAnulaHastaSoltar(suite) }
         suite.run("assistant: otroModificadorAnulaAunqueSeSuelteAntesDeVencer") { otroModificadorAnulaAunqueSeSuelteAntesDeVencer(suite) }
@@ -557,6 +558,40 @@ enum AssistantTests {
         let resultado = Senal.leer("Aquí\n[zona 0,1 0,2 0,3 0,4]")
         suite.expect(resultado.texto == "Aquí", "separa el texto de la zona con comas")
         suite.expect(resultado.zona == CGRect(x: 0.1, y: 0.2, width: 0.3, height: 0.4), "lee las coordenadas con coma decimal")
+    }
+
+    /// B8: una pulsación en los 0,25 s de cola cierra la grabación anterior y el plazo viejo ya no corta la nueva.
+    static func pulsarEnLaColaNoSePierde(_ suite: TestSuite) {
+        var cola = ColaAlSoltar()
+        suite.expect(ColaAlSoltar.duracion == 0.25, "la cola tras soltar dura 0,25 s")
+        suite.expect(!cola.cerrarYa(), "sin cola abierta, pulsar no cierra nada")
+        let primera = cola.abrir()
+        suite.expect(primera != nil && cola.abrir() == nil, "soltar dos veces no abre dos colas")
+        suite.expect(cola.cerrarYa() && cola.abierta == nil, "pulsar dentro de la cola la cierra en el acto")
+        suite.expect(!cola.vencer(primera ?? 0), "el plazo de la cola ya cerrada no corta la grabación siguiente")
+        let segunda = cola.abrir()
+        suite.expect(segunda != nil && segunda != primera, "la grabación siguiente abre su propia cola")
+        suite.expect(!cola.vencer(primera ?? 0) && cola.abierta == segunda, "un plazo viejo no cierra la cola nueva")
+        suite.expect(cola.vencer(segunda ?? 0) && cola.abierta == nil, "su propio plazo sí la cierra")
+        suite.expect(!cola.cerrarYa(), "después de vencer, pulsar ya no cierra nada")
+
+        guard let fuente = try? String(contentsOfFile: "Sources/Openbar/Services/Assistant/AssistantVoiceService.swift",
+                                       encoding: .utf8),
+              let empezar = fuente.range(of: "    private func empezar() {"),
+              let guardia = fuente.range(of: "        guard !grabando,", range: empezar.upperBound..<fuente.endIndex),
+              let preparar = fuente.range(of: "    private func preparar() {"),
+              let calentar = fuente.range(of: "self.precalentado = (try? self.microfono.empezar())",
+                                          range: preparar.upperBound..<fuente.endIndex) else {
+            suite.expect(false, "no se pudo leer empezar() y preparar() de AssistantVoiceService")
+            return
+        }
+        suite.expect(fuente[empezar.upperBound..<guardia.lowerBound].contains("cerrarCola()"),
+                     "empezar() cierra la cola antes de mirar si ya se graba: si no, la pulsación se pierde")
+        suite.expect(fuente[preparar.upperBound..<calentar.lowerBound].contains("cerrarCola()"),
+                     "preparar() cierra la cola antes de precalentar el micro")
+        suite.expect(fuente.contains("guard let self, self.cola.vencer(marca) else { return }")
+                     && !fuente.contains("asyncAfter(deadline: .now() + 0.25)"),
+                     "el plazo de la cola va con su marca, no con un asyncAfter suelto")
     }
 
     static func mantenerSolaEmpiezaYTerminaUnaVez(_ suite: TestSuite) {

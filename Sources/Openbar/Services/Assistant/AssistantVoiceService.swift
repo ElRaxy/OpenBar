@@ -16,6 +16,8 @@ import IslandProtocol
     /// El micro ya graba desde la pulsación, sin caja todavía (11-12: se comía el principio de la frase).
     private var precalentado = false
     private var calentando: DispatchWorkItem?
+    /// B8: los 0,25 s de micro tras soltar; una pulsación nueva dentro de ellos la cierra antes de seguir.
+    private var cola = ColaAlSoltar()
     private var ubicacion: (ayudante: URL, modelo: URL)?
     private var proceso: ProcesoVoz?
     private var trabajo: Task<Void, Never>?
@@ -92,6 +94,7 @@ import IslandProtocol
     private func preparar() {
         calentando?.cancel()
         let tarea = DispatchWorkItem { [weak self] in
+            self?.cerrarCola()
             guard let self, !self.grabando, !self.precalentado,
                   UserDefaults.standard.bool(forKey: DefaultsKey.notchAssistantVoice),
                   AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { return }
@@ -112,6 +115,7 @@ import IslandProtocol
     private func empezar() {
         // Si no llega a grabar (sin motor, sin permiso, error), el micro precalentado se apaga.
         defer { if !grabando { anular() } }
+        cerrarCola()
         guard !grabando,
               UserDefaults.standard.bool(forKey: DefaultsKey.notchAssistantVoice) else { return }
         let fm = FileManager.default
@@ -151,8 +155,16 @@ import IslandProtocol
 
     /// Al soltar, 0,25 s más de micro: la última sílaba suele acabar justo al soltar la tecla.
     private func terminar() {
-        guard grabando else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.terminarYa() }
+        guard grabando, let marca = cola.abrir() else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + ColaAlSoltar.duracion) { [weak self] in
+            guard let self, self.cola.vencer(marca) else { return }
+            self.terminarYa()
+        }
+    }
+
+    /// Una pulsación dentro de la cola cierra ya la grabación anterior: ni se pierde la nueva ni graban dos a la vez.
+    private func cerrarCola() {
+        if cola.cerrarYa() { terminarYa() }
     }
 
     private func terminarYa() {

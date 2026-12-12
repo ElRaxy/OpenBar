@@ -65,3 +65,35 @@ struct GestoOpcionDerecha {
         return .empezar
     }
 }
+
+/// B8: los 0,25 s de micro que siguen a soltar ⌥ derecha (la última sílaba suele acabar justo al soltar). Una
+/// pulsación nueva dentro de esa cola la cierra en el acto, y el plazo que vence después ya no corta la grabación
+/// siguiente.
+struct ColaAlSoltar {
+    static let duracion: TimeInterval = 0.25
+    /// La marca de la cola abierta, o nil.
+    private(set) var abierta: UInt?
+    private var generacion: UInt = 0
+
+    /// Al soltar: la marca que debe traer el plazo, o nil si ya había una cola abierta.
+    mutating func abrir() -> UInt? {
+        guard abierta == nil else { return nil }
+        generacion &+= 1
+        abierta = generacion
+        return generacion
+    }
+
+    /// Venció el plazo de `marca`: true si esa cola sigue abierta y hay que cerrar la grabación.
+    mutating func vencer(_ marca: UInt) -> Bool {
+        guard abierta == marca else { return false }
+        abierta = nil
+        return true
+    }
+
+    /// Una pulsación nueva: true si había una cola abierta y hay que cerrar la grabación ya.
+    mutating func cerrarYa() -> Bool {
+        guard abierta != nil else { return false }
+        abierta = nil
+        return true
+    }
+}
