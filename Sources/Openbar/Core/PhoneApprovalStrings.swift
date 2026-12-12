@@ -62,6 +62,7 @@ enum PhoneApprovalStrings {
         case .finished: return "Finishes a turn"
         case .error: return "Stops on an error"
         case .limit: return "Hits a plan limit"
+        case .continued: return "Continued after the limit"
         }
     }
     static let feed = "Keep me posted on what each session is doing (its words in its thread, or a card without threads)"

@@ -36,6 +36,7 @@ pub mod inspection;
 pub mod kilo;
 pub mod kimi;
 pub mod kiro;
+pub mod limit_resume;
 pub mod mimo;
 pub mod minimax;
 pub mod models;

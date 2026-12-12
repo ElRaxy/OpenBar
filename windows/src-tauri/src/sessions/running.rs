@@ -81,6 +81,10 @@ const LATE: f64 = 10.0;
 
 /// The agent's own helpers, by what they run: MCP servers, language servers.
 fn is_helper(args: &[String]) -> bool {
+    // Claude Code keeps a Mac awake through `caffeinate` while it works.
+    if args.first().is_some_and(|a| base_name(a) == "caffeinate") {
+        return true;
+    }
     const MARKS: [&str; 9] = [
         "mcp",
         "language-server",
@@ -114,6 +118,13 @@ fn is_shell(name: &str) -> bool {
 
 fn is_wrapper(name: &str) -> bool {
     WRAPPERS.contains(&name)
+}
+
+/// Windows gives a console program's shell a console host of its own
+/// (`conhost.exe 0x4`), started before the program itself: never the
+/// command, nor one of the agent's.
+fn is_console_host(name: &str) -> bool {
+    matches!(name, "conhost" | "openconsole")
 }
 
 /// Whether the shell runs a command it was given (`-c`, `-lc`, `/c`,
@@ -297,6 +308,8 @@ impl Table {
                     if depth < 3 {
                         look.push((child.pid, depth + 1));
                     }
+                } else if is_console_host(&child.name) {
+                    continue;
                 } else if child.started - agent.started >= LATE && !is_helper(&args(child.pid)) {
                     roots.push(child.pid);
                 }
@@ -340,7 +353,7 @@ pub fn find(
         let program = members
             .iter()
             .filter_map(|pid| table.get(*pid))
-            .find(|p| !is_shell(&p.name) && !is_wrapper(&p.name))
+            .find(|p| !is_shell(&p.name) && !is_wrapper(&p.name) && !is_console_host(&p.name))
             .and_then(|p| label(&args(p.pid)));
         let Some(command) = program.or_else(|| shell_command(&args(shell))) else {
             continue;
@@ -461,7 +474,14 @@ fn scan(sessions: &[Session], now: Time) -> Vec<Item> {
     };
     let ours = platform::ours();
     let is_ours = |pid: u32| ours.contains(&pid) || platform::is_island(pid);
-    let listening = platform::listening();
+    // Only the processes under the agents can hold a session's ports, so
+    // only theirs are looked at (on Linux, each one's open files).
+    let reach: Vec<u32> = roots
+        .iter()
+        .chain(codex_servers.iter())
+        .flat_map(|pid| table.tree(*pid))
+        .collect();
+    let listening = platform::listening(&reach);
     let ports = |members: &[u32]| -> Vec<u16> {
         members
             .iter()
@@ -481,16 +501,14 @@ fn scan(sessions: &[Session], now: Time) -> Vec<Item> {
             let shared = session.pid <= 0;
             for item in found.iter() {
                 if shared {
+                    let threads: Vec<(&str, &str)> = wanted
+                        .iter()
+                        .filter(|s| s.pid <= 0)
+                        .map(|s| (s.id.as_str(), s.cwd.as_str()))
+                        .collect();
                     let folder = platform::cwd(item.shell);
-                    let mine = folder
-                        .as_deref()
-                        .is_some_and(|f| same_folder(f, &session.cwd));
-                    let others = wanted.iter().filter(|s| s.pid <= 0 && s.id != session.id);
-                    if !mine
-                        || others
-                            .filter(|s| folder.as_deref().is_some_and(|f| same_folder(f, &s.cwd)))
-                            .count()
-                            > 0
+                    if folder.as_deref().and_then(|f| thread_of(f, &threads))
+                        != Some(session.id.as_str())
                     {
                         continue;
                     }
@@ -507,13 +525,55 @@ fn scan(sessions: &[Session], now: Time) -> Vec<Item> {
     items
 }
 
-fn same_folder(a: &str, b: &str) -> bool {
-    let trim = |s: &str| s.trim_end_matches(['/', '\\']).to_owned();
-    if cfg!(windows) {
-        trim(a).eq_ignore_ascii_case(&trim(b))
+fn trim_folder(path: &str) -> String {
+    let trimmed = path.trim_end_matches(['/', '\\']);
+    let trimmed = if trimmed.is_empty() {
+        &path[..path.len().min(1)]
     } else {
-        trim(a) == trim(b)
+        trimmed
+    };
+    if cfg!(windows) {
+        trimmed.to_lowercase()
+    } else {
+        trimmed.to_owned()
     }
+}
+
+/// Whether a command's folder is a thread's folder or one inside it
+/// (`cd web && npm run dev`).
+fn within(folder: &str, cwd: &str) -> bool {
+    let (folder, cwd) = (trim_folder(folder), trim_folder(cwd));
+    if cwd.is_empty() {
+        return false;
+    }
+    folder == cwd
+        || ["/", "\\"].iter().any(|sep| {
+            let prefix = if cwd.ends_with(*sep) {
+                cwd.clone()
+            } else {
+                format!("{cwd}{sep}")
+            };
+            folder.starts_with(&prefix)
+        })
+}
+
+/// Of the threads that share Codex's app-server, the one a command in
+/// `folder` belongs to: the one with the deepest folder holding it, and
+/// none when two share that folder.
+fn thread_of<'a>(folder: &str, threads: &[(&'a str, &str)]) -> Option<&'a str> {
+    let holding: Vec<&(&str, &str)> = threads
+        .iter()
+        .filter(|(_, cwd)| within(folder, cwd))
+        .collect();
+    let deepest = holding
+        .iter()
+        .map(|(_, cwd)| trim_folder(cwd).len())
+        .max()?;
+    let mut best = holding
+        .iter()
+        .filter(|(_, cwd)| trim_folder(cwd).len() == deepest);
+    let first = best.next()?;
+    best.next().is_none().then_some(first.0)
 }
 
 /// Ends a command a session left running, with everything under its shell.
@@ -688,8 +748,8 @@ mod platform {
         }
     }
 
-    /// The ports each process listens on, for the processes we may read.
-    pub fn listening() -> HashMap<u32, Vec<u16>> {
+    /// The ports each of `pids` listens on, for the processes we may read.
+    pub fn listening(pids: &[u32]) -> HashMap<u32, Vec<u16>> {
         let mut inodes = HashMap::new();
         for file in ["/proc/net/tcp", "/proc/net/tcp6"] {
             if let Ok(text) = std::fs::read_to_string(file) {
@@ -700,17 +760,7 @@ mod platform {
         if inodes.is_empty() {
             return out;
         }
-        let Ok(entries) = std::fs::read_dir("/proc") else {
-            return out;
-        };
-        for entry in entries.flatten() {
-            let Some(pid) = entry
-                .file_name()
-                .to_str()
-                .and_then(|n| n.parse::<u32>().ok())
-            else {
-                continue;
-            };
+        for &pid in pids {
             let Ok(fds) = std::fs::read_dir(Path::new("/proc").join(pid.to_string()).join("fd"))
             else {
                 continue;
@@ -855,8 +905,9 @@ mod platform {
             .collect()
     }
 
-    /// The ports each process listens on, IPv4 and IPv6.
-    pub fn listening() -> HashMap<u32, Vec<u16>> {
+    /// The ports each process listens on, IPv4 and IPv6: the TCP table
+    /// is one call, so it is read whole.
+    pub fn listening(_pids: &[u32]) -> HashMap<u32, Vec<u16>> {
         use windows::Win32::NetworkManagement::IpHelper::{
             GetExtendedTcpTable, MIB_TCP6TABLE_OWNER_PID, MIB_TCPTABLE_OWNER_PID,
             TCP_TABLE_OWNER_PID_LISTENER,
@@ -959,7 +1010,7 @@ mod platform {
     pub fn codex_servers(_table: &Table) -> Vec<u32> {
         Vec::new()
     }
-    pub fn listening() -> HashMap<u32, Vec<u16>> {
+    pub fn listening(_pids: &[u32]) -> HashMap<u32, Vec<u16>> {
         HashMap::new()
     }
     pub fn terminate(_marks: &[(u32, f64)], _force: bool) {}
@@ -1005,6 +1056,7 @@ mod tests {
             proc(24, 10, "npm", 180.0),
             proc(25, 24, "node", 180.3),
             proc(26, 10, "node", 185.0),
+            proc(27, 10, "caffeinate", 186.0),
         ]);
         let args = HashMap::from([
             (11, words("node /home/me/.npm/_npx/1/mcp-server-trello")),
@@ -1032,6 +1084,7 @@ mod tests {
                 26,
                 words("node /home/me/servers/github-mcp-server/index.js"),
             ),
+            (27, words("caffeinate -i -t 300")),
         ]);
         (table, args)
     }
@@ -1127,6 +1180,56 @@ mod tests {
         assert_eq!(later[3].task.command, "sleep 30");
     }
 
+    /// Claude Code on Windows: Git Bash's launcher, its MSYS bash with a
+    /// console host started first, the command's bash, then the program.
+    #[test]
+    fn a_windows_console_host_is_never_the_command() {
+        let table = Table::new(vec![
+            proc(8200, 1, "claude", 100.0),
+            proc(8201, 8200, "conhost", 160.0),
+            proc(5792, 8200, "bash", 150.0),
+            proc(4944, 5792, "bash", 150.0),
+            proc(4680, 4944, "conhost", 150.0),
+            proc(2476, 4944, "bash", 151.0),
+            proc(5408, 2476, "node", 151.0),
+        ]);
+        let args = HashMap::from([
+            (5792, words("bash.exe -c npm run dev")),
+            (4944, words("bash.exe -c npm run dev")),
+            (4680, words(r"\??\C:\WINDOWS\system32\conhost.exe 0x4")),
+            (2476, words("bash.exe -c npm run dev")),
+            (5408, words("node.exe server.js 8522")),
+        ]);
+        let args = |pid: u32| args.get(&pid).cloned().unwrap_or_default();
+        let ports = |members: &[u32]| -> Vec<u16> {
+            members
+                .iter()
+                .flat_map(|pid| if *pid == 5408 { vec![8522] } else { vec![] })
+                .collect()
+        };
+        let found = find(&table, 8200, 200.0, &args, &|_| false, &ports);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].task.command, "node server.js 8522");
+        assert_eq!(found[0].task.ports, vec![8522]);
+    }
+
+    #[test]
+    fn a_codex_command_goes_to_the_thread_of_its_folder() {
+        let threads = [
+            ("a", "/w/app"),
+            ("b", "/w/app/web"),
+            ("c", "/w/api"),
+            ("d", "/w/api/"),
+        ];
+        assert_eq!(thread_of("/w/app", &threads), Some("a"));
+        assert_eq!(thread_of("/w/app/docs", &threads), Some("a"));
+        assert_eq!(thread_of("/w/app/web/src", &threads), Some("b"));
+        assert_eq!(thread_of("/w/api", &threads), None);
+        assert_eq!(thread_of("/w/app-two", &threads), None);
+        assert_eq!(thread_of("/elsewhere", &threads), None);
+        assert!(!within("/w/app", ""));
+    }
+
     #[test]
     fn windows_command_lines_keep_quoted_words_whole() {
         assert_eq!(
@@ -1176,7 +1279,7 @@ mod tests {
         for _ in 0..50 {
             std::thread::sleep(std::time::Duration::from_millis(100));
             let table = platform::table(&[me]).unwrap();
-            let listening = platform::listening();
+            let listening = platform::listening(&table.tree(me));
             let ports = |members: &[u32]| -> Vec<u16> {
                 members
                     .iter()

@@ -380,6 +380,9 @@ enum SettingsDirectory {
                                                  FeatureStrings.notchClaudeSessions(language).buddies,
                                                  // Keep the Mac awake while an agent works (#443).
                                                  FeatureStrings.keepAwakeAutomation(language).agentWorkToggle,
+                                                 // Continue after the limit resets (#511).
+                                                 FeatureStrings.notchClaudeSessions(language).continueAfterLimitSetting,
+                                                 "limit", "continue", "resume",
                                                  "Claude Code", "hooks", "permission", "Antigravity", "Terminal",
                                                  "VS Code", "Cursor", "Windsurf", "iTerm2", "Ghostty", "tmux", "zellij", "Herdr", "cmux", "Warp", "WezTerm", "kitty",
                                                  "Clawd", "outfit", "costume",

@@ -834,12 +834,16 @@ struct ClaudeSession: Equatable, Identifiable {
     var backgroundLabel: String? = nil
     /// Services it left running, like a dev server, which never end alone.
     var services = 0
+    /// Commands it left running, with their ports, read from its processes (#440).
+    var running: [ClaudeRunningTask] = []
     var provider: ClaudeSessionProvider = .claude
     /// Set for a whole session running in the background, with no terminal.
     /// (`phase == .background` is something else: work a turn left running.)
     var background: ClaudeBackgroundDetails? = nil
     /// Why the session stopped, while `phase == .limited`.
     var limitStop: ClaudeLimitStop? = nil
+    /// Continue after the limit resets (#511), while one is planned or just went.
+    var autoContinue: SessionAutoContinue? = nil
     /// The config folder of the Claude Code account it runs under, for a
     /// session on this Mac (issue #216).
     var account: String? = nil

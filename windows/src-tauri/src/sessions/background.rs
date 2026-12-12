@@ -220,6 +220,7 @@ pub fn ended_session(job: &Job, ended: Time, branch: Option<String>) -> Session 
         can_stop: false,
         can_compact: false,
         stopped_at: None,
+        auto_continue: None,
         title: None,
         last_text: None,
         hooked: false,

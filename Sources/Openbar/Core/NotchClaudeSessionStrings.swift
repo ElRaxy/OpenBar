@@ -84,6 +84,12 @@ struct NotchClaudeSessionStrings {
     var compactInstructions = "What to keep in the summary (optional)"
     var stopFailed = "Couldn’t reach it. Do it in its terminal."
     var stopInTerminal = "Stop it in its terminal"
+    // #440: what a session left running, with its ports.
+    var running = "Running"
+    var runningStop = "Stop"
+    var runningStopHold = "Hold to stop it and what it started"
+    var runningStopFailed = "Couldn’t stop it. Hold to try again."
+    var runningOpenPortFormat = "Open %@ in the browser"
     // #310: mute or hide a session or its folder, and quiet hours.
     var quietMenu = "Mute or hide"
     var quietMute = "Mute"
@@ -337,6 +343,34 @@ struct NotchClaudeSessionStrings {
     var rulePatternTool = "Tool name, like WebFetch"
     var allowedByRuleFormat = "Allowed by rule: %@"
     var deniedByRuleFormat = "Denied by rule: %@"
+    // #511: continue after the limit resets.
+    var continueAtFormat = "Continue at %@"
+    var continueTitle = "Continue after the limit"
+    var continueSwitch = "Continue by itself"
+    var continueInFormat = "Continues in %@"
+    var continueSending = "Continuing…"
+    var continuedFormat = "Continued at %@."
+    var continuedLateFormat = "Continued late, at %@: the computer was asleep at the reset."
+    var continueGaveUp = "It hit the limit again right away, so Openbar stopped trying."
+    var continueFailed = "Openbar couldn’t type into the session."
+    var continueAfterLimitSetting = "Continue after the limit resets"
+    var continueAfterLimitCaption = "When a session stops at its plan limit, Openbar types a reply into it a minute after the limit resets."
+    var continueAfterLimitOff = "Off"
+    var continueAfterLimitAsk = "Ask on each session"
+    var continueAfterLimitAlways = "Always"
+    var continueAfterLimitText = "Reply"
+    var continueAfterLimitTextCaption = "What Openbar types into the session."
+    func continueAt(_ time: String) -> String { String(format: continueAtFormat, time) }
+    func continueIn(_ left: String) -> String { String(format: continueInFormat, left) }
+    func continued(_ time: String) -> String { String(format: continuedFormat, time) }
+    func continuedLate(_ time: String) -> String { String(format: continuedLateFormat, time) }
+    func continueAfterLimitMode(_ mode: SessionLimitResume.Mode) -> String {
+        switch mode {
+        case .off: continueAfterLimitOff
+        case .ask: continueAfterLimitAsk
+        case .always: continueAfterLimitAlways
+        }
+    }
     func ruleAction(_ action: ApprovalRules.Action) -> String {
         switch action {
         case .allow: ruleAllow
@@ -1239,6 +1273,7 @@ extension NotchClaudeSessionStrings {
 extension NotchClaudeSessionStrings {
     // MARK: Recent (#332)
 
+    func runningOpenPort(_ address: String) -> String { String(format: runningOpenPortFormat, address) }
     func recentClearConfirm(_ count: Int) -> String { String(format: recentClearConfirmFormat, count) }
     func recentLimitResets(_ when: String) -> String { String(format: recentLimitResetsFormat, when) }
     func recentDaysValue(_ days: Int) -> String { counted(days, recentDaysOne, recentDaysFew, recentDaysMany) }
