@@ -31,6 +31,7 @@ enum AssistantTests {
         suite.run("assistant: miraEstoReconoce") { miraEstoReconoce(suite) }
         suite.run("assistant: limites") { limites(suite) }
         suite.run("assistant: argumentosExactos") { argumentosExactos(suite) }
+        suite.run("assistant: cortarAClaudeNoDejaHijos") { cortarAClaudeNoDejaHijos(suite) }
         suite.run("assistant: monitoresYBordes") { monitoresYBordes(suite) }
         suite.run("assistant: frasesDeMusica") { frasesDeMusica(suite) }
         suite.run("assistant: loDemasNoEsOrden") { loDemasNoEsOrden(suite) }
@@ -592,6 +593,40 @@ enum AssistantTests {
         suite.expect(fuente.contains("guard let self, self.cola.vencer(marca) else { return }")
                      && !fuente.contains("asyncAfter(deadline: .now() + 0.25)"),
                      "el plazo de la cola va con su marca, no con un asyncAfter suelto")
+    }
+
+    /// B6 (auditoría 09-12): en macOS, `Process` deja al hijo en su propio grupo y `terminate()` manda la señal a
+    /// ese grupo, no solo al hijo (medido el 12-12: un `kill(pid, SIGTERM)` deja vivo al nieto, `terminate()` no).
+    /// Si una versión de Foundation dejara de hacerlo, esta prueba avisa de que `claude` puede dejar huérfanos.
+    static func cortarAClaudeNoDejaHijos(_ suite: TestSuite) {
+        let proceso = Process()
+        let tuberia = Pipe()
+        proceso.executableURL = URL(fileURLWithPath: "/bin/sh")
+        proceso.arguments = ["-c", "sleep 30 & echo $!; wait"]
+        proceso.standardOutput = tuberia
+        proceso.standardError = FileHandle.nullDevice
+        do { try proceso.run() } catch {
+            suite.expect(false, "no se pudo lanzar /bin/sh: \(error)")
+            return
+        }
+        let linea = String(decoding: tuberia.fileHandleForReading.availableData, as: UTF8.self)
+        guard let nieto = Int32(linea.trimmingCharacters(in: .whitespacesAndNewlines)), nieto > 0 else {
+            proceso.terminate()
+            suite.expect(false, "el shell no dijo el pid de su hijo: \(linea)")
+            return
+        }
+        defer { kill(nieto, SIGKILL) }
+        suite.expect(getpgid(proceso.processIdentifier) == proceso.processIdentifier,
+                     "Process deja al hijo en su propio grupo de procesos")
+        proceso.terminate()
+        proceso.waitUntilExit()
+        let limite = Date(timeIntervalSinceNow: 2)
+        while kill(nieto, 0) == 0 && Date() < limite { usleep(20_000) }
+        suite.expect(kill(nieto, 0) != 0, "terminate() no deja vivo al hijo del proceso (pid \(nieto))")
+        let fuente = (try? String(contentsOfFile: "Sources/Openbar/Services/Assistant/AssistantVoiceService.swift",
+                                  encoding: .utf8)) ?? ""
+        suite.expect(fuente.contains("if claude.isRunning { claude.terminate() }"),
+                     "el asistente corta a claude con terminate(), que llega a su grupo, y no con kill(pid)")
     }
 
     static func mantenerSolaEmpiezaYTerminaUnaVez(_ suite: TestSuite) {
