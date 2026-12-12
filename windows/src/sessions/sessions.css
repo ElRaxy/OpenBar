@@ -4622,6 +4622,9 @@
   .s-running-stop::before,
   .s-running-stop.is-holding::before {
     transition-duration: 0.01ms;
+  }
+}
+
 /* Continue after the limit resets (#511): the permission card's padding,
    radius and type, with the New session switch. */
 .s-continue-wrap {
