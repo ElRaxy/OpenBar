@@ -726,6 +726,7 @@ if (( TEST )); then
         Sources/Openbar/Services/Assistant/AssistantClaude.swift
         Sources/Openbar/Services/Assistant/AssistantMemory.swift
         Sources/Openbar/Services/Assistant/AssistantVoiceEngine.swift
+        Sources/Openbar/Services/Assistant/AssistantVoiceProcess.swift
         Sources/Openbar/Services/Assistant/AssistantShortcut.swift
         Sources/Openbar/Services/Assistant/AssistantBox.swift
         Sources/Openbar/Services/Assistant/AssistantWindows.swift

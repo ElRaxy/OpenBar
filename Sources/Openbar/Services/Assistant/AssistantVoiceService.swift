@@ -33,6 +33,18 @@ import IslandProtocol
     private var plazoManos: Task<Void, Never>?
     /// La última orden de manos no se hizo (No, plazo, fallo): la caja no dice «Hecho».
     private var manosSinHacer = false
+    /// 12-12 (registro): cuándo soltó Alex ⌥ y desde cuándo, y por qué ruta, se espera la respuesta.
+    private var soltado: Date?
+    private var rutaDesde: (inicio: Date, ruta: String)?
+    /// 12-12: fuera de App Nap desde que se pulsa hasta que se pinta la respuesta.
+    private let actividad = ActividadVoz(
+        empezar: { ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Asistente de voz: dictado y respuesta") },
+        terminar: { ($0 as? NSObjectProtocol).map(ProcessInfo.processInfo.endActivity) },
+        programar: { espera, hacer in
+            // Se programa y se ejecuta en el hilo principal, donde vive el servicio.
+            nonisolated(unsafe) let hacer = hacer
+            DispatchQueue.main.asyncAfter(deadline: .now() + espera) { hacer() }
+        })
 
     private let archivo = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/MusterNotch/atajos.json")
@@ -76,6 +88,7 @@ import IslandProtocol
         _ = iniciarTurno()
         proceso?.parar()
         if caja != nil { mostrar(nil) }
+        actividad.cerrar()
     }
 
     /// La ✕ de la caja: descarta lo que se esté grabando o preguntando y la quita.
@@ -87,18 +100,22 @@ import IslandProtocol
         ubicacion = nil
         _ = iniciarTurno()
         mostrar(nil)
+        actividad.cerrar()
     }
 
     /// El micro arranca a los 0,15 s de mantener ⌥ derecha, no al tocarla: con ella se escriben @ # [ ] y el punto
     /// naranja parpadeaba (auditoría 11-12, B1). Sigue antes de los 0,3 s del atajo, así no se come el principio.
     private func preparar() {
         calentando?.cancel()
+        actividad.abrir()
         let tarea = DispatchWorkItem { [weak self] in
             self?.cerrarCola()
             guard let self, !self.grabando, !self.precalentado,
                   UserDefaults.standard.bool(forKey: DefaultsKey.notchAssistantVoice),
                   AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { return }
             self.precalentado = (try? self.microfono.empezar()) != nil
+            // 12-12 (diagnóstico, propuesta 1): el ayudante arranca mientras Alex habla, no al soltar.
+            if self.precalentado, let ubicada = self.ubicar() { self.motor(para: ubicada).precalentar() }
         }
         calentando = tarea
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: tarea)
@@ -107,6 +124,8 @@ import IslandProtocol
     private func anular() {
         calentando?.cancel()
         calentando = nil
+        // Una pulsación anulada no deja la actividad abierta, salvo que siga en marcha el turno anterior.
+        if !grabando, caja?.trabajando != true { actividad.cerrar() }
         guard precalentado, !grabando else { return }
         precalentado = false
         _ = microfono.parar()
@@ -118,15 +137,9 @@ import IslandProtocol
         cerrarCola()
         guard !grabando,
               UserDefaults.standard.bool(forKey: DefaultsKey.notchAssistantVoice) else { return }
-        let fm = FileManager.default
-        let casa = fm.homeDirectoryForCurrentUser.path
-        let entorno = ProcessInfo.processInfo.environment
-        guard let ayudante = UbicacionVoz.ayudante(casa: casa, entorno: entorno,
-                                                  existe: { fm.isExecutableFile(atPath: $0) }),
-              let modelo = UbicacionVoz.modelo(casa: casa, entorno: entorno,
-                                              existe: { fm.isReadableFile(atPath: $0) },
-                                              listar: { (try? fm.contentsOfDirectory(atPath: $0)) ?? [] }) else {
-            avisar("No encuentro el motor de voz de muster", nivel: .error)
+        actividad.abrir()
+        guard let ubicada = ubicar() else {
+            avisar("No encuentro el motor de voz de muster", nivel: .error, motivo: "sin_motor")
             return
         }
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
@@ -137,25 +150,50 @@ import IslandProtocol
             avisar("Vuelve a pulsar ⌥ derecha cuando des permiso al micrófono")
             return
         default:
-            avisar("Sin permiso de micrófono: dalo en Ajustes del Sistema › Privacidad › Micrófono", nivel: .error)
+            avisar("Sin permiso de micrófono: dalo en Ajustes del Sistema › Privacidad › Micrófono", nivel: .error,
+                   motivo: "sin_permiso_micro")
             return
         }
         _ = iniciarTurno()
         do {
             if !precalentado { try microfono.empezar() }
             precalentado = false
-            ubicacion = (URL(fileURLWithPath: ayudante), URL(fileURLWithPath: modelo))
+            ubicacion = ubicada
+            soltado = nil
             grabando = true
             mostrar(.escuchando)
             medir()
         } catch {
-            avisar(error.localizedDescription, nivel: .error)
+            avisar(error.localizedDescription, nivel: .error, motivo: "microfono_no_arranca")
         }
+    }
+
+    /// El ayudante y el modelo instalados, o nil si falta alguno.
+    private func ubicar() -> (ayudante: URL, modelo: URL)? {
+        let fm = FileManager.default
+        let casa = fm.homeDirectoryForCurrentUser.path
+        let entorno = ProcessInfo.processInfo.environment
+        guard let ayudante = UbicacionVoz.ayudante(casa: casa, entorno: entorno,
+                                                  existe: { fm.isExecutableFile(atPath: $0) }),
+              let modelo = UbicacionVoz.modelo(casa: casa, entorno: entorno,
+                                              existe: { fm.isReadableFile(atPath: $0) },
+                                              listar: { (try? fm.contentsOfDirectory(atPath: $0)) ?? [] }) else { return nil }
+        return (URL(fileURLWithPath: ayudante), URL(fileURLWithPath: modelo))
+    }
+
+    /// El proceso del motor para esa ubicación: el que hay o uno nuevo (precalentar y dictar usan el mismo).
+    private func motor(para ubicacion: (ayudante: URL, modelo: URL)) -> ProcesoVoz {
+        if let proceso, proceso.ayudante == ubicacion.ayudante, proceso.modelo == ubicacion.modelo { return proceso }
+        proceso?.parar()
+        let nuevo = ProcesoVoz(ayudante: ubicacion.ayudante, modelo: ubicacion.modelo)
+        proceso = nuevo
+        return nuevo
     }
 
     /// Al soltar, 0,25 s más de micro: la última sílaba suele acabar justo al soltar la tecla.
     private func terminar() {
         guard grabando, let marca = cola.abrir() else { return }
+        soltado = Date()
         DispatchQueue.main.asyncAfter(deadline: .now() + ColaAlSoltar.duracion) { [weak self] in
             guard let self, self.cola.vencer(marca) else { return }
             self.terminarYa()
@@ -174,27 +212,31 @@ import IslandProtocol
         guard let ubicacion else { return }
         self.ubicacion = nil
         mostrar((caja ?? .escuchando).transcribir())
-        if proceso?.ayudante != ubicacion.ayudante || proceso?.modelo != ubicacion.modelo {
-            proceso?.parar()
-            proceso = ProcesoVoz(ayudante: ubicacion.ayudante, modelo: ubicacion.modelo)
-        }
-        guard let proceso else { return }
+        let proceso = motor(para: ubicacion)
         let este = turno
+        let soltadoEn = soltado ?? Date()
+        soltado = nil
+        let audioMs = muestras.count * 1000 / WAV.hz
         trabajo = Task { @MainActor [weak self] in
             guard let self, self.turno == este, !Task.isCancelled else { return }
             do {
                 let texto = try await TranscripcionLocal.transcribir(muestras, con: proceso)
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 guard self.turno == este, !Task.isCancelled else { return }
+                let soltarATexto = Int(Date().timeIntervalSince(soltadoEn) * 1000)
                 guard !texto.isEmpty else {
+                    DiagnosticsLog.info("assistant", "asistente: sin texto audio_ms=\(audioMs) soltar_a_texto_ms=\(soltarATexto)")
                     self.avisar("No te he oído")
                     return
+                }
+                if let medida = proceso.ultimaMedida {
+                    DiagnosticsLog.info("assistant", medida.registro(soltarATextoMs: soltarATexto, audioMs: audioMs))
                 }
                 self.mostrar((self.caja ?? .escuchando).oido(texto))
                 await self.atender(texto, turno: este)
             } catch {
                 guard self.turno == este, !Task.isCancelled else { return }
-                self.avisar(error.localizedDescription, nivel: .error)
+                self.avisar(error.localizedDescription, nivel: .error, motivo: MotivoVoz.de(error))
             }
         }
     }
@@ -204,13 +246,15 @@ import IslandProtocol
         switch RutaAsistente.elegir(texto, atajos: atajos, appExiste: { self.buscarApp($0) != nil }) {
         case let .local(interpretacion):
             DiagnosticsLog.info("assistant", "asistente: ruta local")
+            rutaDesde = (Date(), "local")
             await atenderLocal(interpretacion, texto: texto, turno: este)
         case .mira:
             DiagnosticsLog.info("assistant", "asistente: ruta mira")
+            rutaDesde = (Date(), "mira")
             mostrar((caja ?? .escuchando).mirar())
             CapturaPantalla.shared.avisar = { [weak self] mensaje in
                 guard let self, self.turno == este else { return }
-                self.avisar(mensaje, nivel: .error)
+                self.avisar(mensaje, nivel: .error, motivo: "captura")
             }
             guard let tomada = await CapturaPantalla.shared.tomar() else { return }
             guard turno == este, !Task.isCancelled else {
@@ -220,6 +264,7 @@ import IslandProtocol
             preguntar(texto, imagen: tomada.ruta, captura: tomada.captura)
         case let .orquestador(encargo):
             DiagnosticsLog.info("assistant", "asistente: ruta orquestador")
+            rutaDesde = (Date(), "orquestador")
             mostrar((caja ?? .escuchando).pensar())
             // Tarea aparte: un turno nuevo no corta un encargo a medio mandar (quedaría «no sé si llegó»).
             let resultado = await Task { await MapaService.shared.encargar(encargo) }.value
@@ -228,10 +273,11 @@ import IslandProtocol
             switch resultado.nivel {
             case .hecho: avisar(resultado.texto, nivel: .success)
             case .aviso: avisar(resultado.texto)
-            case .error: avisar(resultado.texto, nivel: .error)
+            case .error: avisar(resultado.texto, nivel: .error, motivo: "orquestador")
             }
         case .claude:
             DiagnosticsLog.info("assistant", "asistente: ruta claude")
+            rutaDesde = (Date(), "claude")
             preguntar(texto)
         }
     }
@@ -284,7 +330,7 @@ import IslandProtocol
             memoria = nueva
             avisar(aviso, nivel: .success)
         } catch {
-            avisar("No he podido guardar la memoria", nivel: .error)
+            avisar("No he podido guardar la memoria", nivel: .error, motivo: "memoria_no_guarda")
         }
     }
 
@@ -294,7 +340,7 @@ import IslandProtocol
             atajos = nuevos
             avisar(aviso, nivel: .success)
         } catch {
-            avisar("No he podido guardar los atajos", nivel: .error)
+            avisar("No he podido guardar los atajos", nivel: .error, motivo: "atajos_no_guarda")
         }
     }
 
@@ -460,7 +506,7 @@ import IslandProtocol
                           "/opt/homebrew/bin/claude", "/usr/local/bin/claude"]
             .first(where: { fm.isExecutableFile(atPath: $0) }) else {
             CapturaPantalla.borrar(imagen)
-            avisar("No encuentro claude", nivel: .error)
+            avisar("No encuentro claude", nivel: .error, motivo: "claude_no_encontrado")
             return
         }
         let temporal = fm.temporaryDirectory.appendingPathComponent(CarpetaDelAsistente.prefijo + UUID().uuidString)
@@ -504,7 +550,8 @@ import IslandProtocol
                         self.mostrar((self.caja ?? .escuchando).responder(respuesta))
                         RecuadroZona.shared.responder(salidaTexto, captura: captura)
                     } else {
-                        self.avisar("No se pudo obtener respuesta", nivel: .error)
+                        self.avisar("No se pudo obtener respuesta", nivel: .error,
+                                    motivo: codigo == 0 ? "claude_sin_texto" : "claude_rc=\(codigo)")
                     }
                 }
             }
@@ -520,12 +567,12 @@ import IslandProtocol
                 do { try await Task.sleep(for: .seconds(30)) } catch { return }
                 guard let self, self.turno == este else { return }
                 _ = self.iniciarTurno()
-                self.avisar("Sin respuesta a tiempo", nivel: .error)
+                self.avisar("Sin respuesta a tiempo", nivel: .error, motivo: "claude_plazo_30s")
             }
         } catch {
             CapturaPantalla.borrar(imagen)
             try? fm.removeItem(at: temporal)
-            avisar("No se pudo obtener respuesta", nivel: .error)
+            avisar("No se pudo obtener respuesta", nivel: .error, motivo: "claude_no_lanza")
         }
     }
 
@@ -544,7 +591,15 @@ import IslandProtocol
     /// La caja de la isla en lugar del aviso pasajero; nil la quita.
     private func mostrar(_ nueva: CajaAsistente?) {
         caja = nueva
+        if let nueva, !nueva.trabajando {
+            if let desde = rutaDesde {
+                rutaDesde = nil
+                DiagnosticsLog.info("assistant", "asistente: ruta \(desde.ruta) → respuesta \(Int(Date().timeIntervalSince(desde.inicio) * 1000)) ms")
+            }
+            actividad.cerrar()
+        }
         guard let nueva else {
+            actividad.cerrar()
             // Fuera de la pila: `stop()` llega también mientras la isla se desmonta.
             DispatchQueue.main.async { NotchService.shared.dismissAssistant() }
             return
@@ -552,7 +607,9 @@ import IslandProtocol
         _ = NotchService.shared.show(NotchNotice(event: .sessions, title: "Asistente", detail: nueva.anuncio, symbol: nueva.simbolo, assistant: nueva))
     }
 
-    private func avisar(_ texto: String, nivel: IslandProtocol.Level = .info) {
+    /// `motivo`: lo que queda en el registro de un error (12-12), nunca lo que dijo Alex.
+    private func avisar(_ texto: String, nivel: IslandProtocol.Level = .info, motivo: String? = nil) {
+        if nivel == .error { DiagnosticsLog.info("assistant", "asistente: error \(motivo ?? "sin_motivo")") }
         let actual = caja ?? .escuchando
         switch nivel {
         case .error: mostrar(actual.fallo(texto))
