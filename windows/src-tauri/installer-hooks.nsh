@@ -6,7 +6,8 @@
 ; its hooks in Claude Code's settings (with a backup, as Settings does),
 ; so Claude never calls a program that's gone, the IDE bridge extension in
 ; its editors, and the network helper an administrator may have allowed
-; (docs/process-metrics.md). An update keeps them all.
+; (docs/process-metrics.md). An update keeps them all, and so does installing
+; the same version over itself.
 ;
 ; An installer built with tauri.identity.conf.json also carries the signed
 ; sparse package that gives Openbar.exe its identity (notifications,
@@ -133,6 +134,15 @@ Var OpenbarWasRunning
       ${EndIf}
     ${EndIf}
   ${EndIf}
+  ; The uninstaller of a reinstall closed the island already (#510).
+  ReadRegDWORD $0 HKCU "${MANUPRODUCTKEY}" "${OPENBAR_REOPEN_VALUE}"
+  DeleteRegValue HKCU "${MANUPRODUCTKEY}" "${OPENBAR_REOPEN_VALUE}"
+  ${If} $0 = 1
+    ${If} $PassiveMode = 1
+    ${OrIf} ${Silent}
+      StrCpy $OpenbarWasRunning 1
+    ${EndIf}
+  ${EndIf}
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
@@ -192,7 +202,31 @@ Var OpenbarWasRunning
   ${EndIf}
 !macroend
 
+; Tauri's installer runs the installed uninstaller before it installs over an
+; existing copy whenever its reinstall page says so. In passive mode (`/P`,
+; and `winget install --force`) that page has no buttons to read, and for the
+; same version the template takes that as "uninstall" (#510). It runs this
+; uninstaller in place (`_?=$INSTDIR`) and installs right after, so the
+; uninstall is part of a reinstall. A real uninstall (Settings, `winget
+; uninstall`, uninstall.exe itself) copies the uninstaller to a temporary
+; folder first, where no Openbar.exe sits beside it. A reinstall keeps
+; everything an update keeps: $UpdateMode tells the template's own part too
+; (the Run entry, the shortcuts). The island it closes opens again after the
+; install through a value PREINSTALL reads.
+!define OPENBAR_REOPEN_VALUE "ReopenAfterReinstall"
+
 !macro NSIS_HOOK_PREUNINSTALL
+  ${If} $UpdateMode <> 1
+  ${AndIf} ${FileExists} "$EXEDIR\Openbar.exe"
+    StrCpy $UpdateMode 1
+    !insertmacro OPENBAR_POWERSHELL
+    System::Call 'Kernel32::SetEnvironmentVariable(t "OPENBAR_EXE", t "$INSTDIR\Openbar.exe")'
+    nsExec::Exec `"$R9" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "${OPENBAR_STOP_SCRIPT}"`
+    Pop $0
+    ${If} $0 = 10
+      WriteRegDWORD HKCU "${MANUPRODUCTKEY}" "${OPENBAR_REOPEN_VALUE}" 1
+    ${EndIf}
+  ${EndIf}
   nsExec::Exec 'taskkill /IM "Openbar.exe" /F'
   ${If} $UpdateMode <> 1
     nsExec::Exec '"$INSTDIR\Openbar.exe" --remove-hooks'

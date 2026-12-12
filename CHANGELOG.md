@@ -17,6 +17,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Windows: installing the same version over itself in passive mode (`setup.exe /P`, `winget install --force`) ran a full uninstall first, which took out the Claude Code hooks of every agent, Start with Windows, the IDE bridge and the `openbar` command's Path entry, and left the island closed. Settings › Hooks then showed "Skipped: you removed them", so sessions stopped showing up with nothing to say why. Such a reinstall now keeps all of it, as an update does, and opens the island again if it was open; a real uninstall still removes everything (#510).
 - Windows: a Qoder IDE 1.43 or newer that was installed but never started, with no Qoder CLI either, didn't count as Qoder, because Openbar looked for `Qoder.exe` in its folder while the program is `Qoder IDE.exe`. It's found by its real name now (#506).
 - Mac: ⌘V pasted nothing into a session's reply box on the island when the clipboard held text, so dictation apps that paste their result, such as Handy, never got their words in. Text now pastes at the cursor, and images are still attached as before (#442).
 - Windows: an unattended update over a running Openbar (`winget upgrade`, `setup.exe /S` or `/P`) closed the island and left it closed, and one started from another Windows session (over SSH, from a remote script) stopped with exit code 2 and kept the old version. The installer now closes the island itself and opens it again on your desktop afterwards (#491).
