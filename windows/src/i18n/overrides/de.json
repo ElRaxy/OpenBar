@@ -1442,5 +1442,6 @@
   "windows.sessions.runningStop": "Stoppen",
   "windows.sessions.runningStopHold": "Halten, um es mit allem, was es gestartet hat, zu stoppen",
   "windows.sessions.runningStopFailed": "Ließ sich nicht stoppen. Zum erneuten Versuch halten.",
-  "windows.sessions.runningOpenPort": "%@ im Browser öffnen"
+  "windows.sessions.runningOpenPort": "%@ im Browser öffnen",
+  "windows.sessions.runningCount": "%d laufen"
 }

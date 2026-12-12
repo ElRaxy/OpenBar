@@ -2,6 +2,8 @@
 
 A session's page lists under **Running** the commands its agent started that are still alive (#440): a dev server, a test watcher, `python -m http.server`. Each one shows the program, the ports it listens on as links that open `http://localhost:<port>`, how long it has run, and **Stop**, held like stopping a turn. Stop ends the command and everything it started. This is on Windows and Linux.
 
+The session's row in the list carries a small mark while anything runs: the port when one command serves one (`:3000`, which opens the page from the row), else how many run (`2 running`). It takes the place of the older "2 left running" words, which counted only Claude Code's background commands.
+
 ## How they are found
 
 Every few seconds (two while a session's page is open, six otherwise) Openbar reads the agent's process tree:

@@ -1442,5 +1442,6 @@
   "windows.sessions.runningStop": "Parar",
   "windows.sessions.runningStopHold": "Segure para parar isto e o que ele iniciou",
   "windows.sessions.runningStopFailed": "Não foi possível parar. Segure para tentar de novo.",
-  "windows.sessions.runningOpenPort": "Abrir %@ no navegador"
+  "windows.sessions.runningOpenPort": "Abrir %@ no navegador",
+  "windows.sessions.runningCount": "%d em execução"
 }

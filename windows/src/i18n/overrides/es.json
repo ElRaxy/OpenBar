@@ -1442,5 +1442,6 @@
   "windows.sessions.runningStop": "Detener",
   "windows.sessions.runningStopHold": "Mantén pulsado para detenerlo junto con lo que inició",
   "windows.sessions.runningStopFailed": "No se pudo detener. Mantén pulsado para reintentar.",
-  "windows.sessions.runningOpenPort": "Abrir %@ en el navegador"
+  "windows.sessions.runningOpenPort": "Abrir %@ en el navegador",
+  "windows.sessions.runningCount": "%d en ejecución"
 }

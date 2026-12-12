@@ -1476,5 +1476,6 @@
   "windows.sessions.runningStop": "Stop",
   "windows.sessions.runningStopHold": "Hold to stop it and what it started",
   "windows.sessions.runningStopFailed": "Couldn't stop it. Hold to try again.",
-  "windows.sessions.runningOpenPort": "Open %@ in the browser"
+  "windows.sessions.runningOpenPort": "Open %@ in the browser",
+  "windows.sessions.runningCount": "%d running"
 }

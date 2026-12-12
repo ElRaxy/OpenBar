@@ -1442,5 +1442,6 @@
   "windows.sessions.runningStop": "Остановить",
   "windows.sessions.runningStopHold": "Удерживайте, чтобы остановить вместе со всем, что он запустил",
   "windows.sessions.runningStopFailed": "Не удалось остановить. Удерживайте, чтобы повторить.",
-  "windows.sessions.runningOpenPort": "Открыть %@ в браузере"
+  "windows.sessions.runningOpenPort": "Открыть %@ в браузере",
+  "windows.sessions.runningCount": "Работает: %d"
 }

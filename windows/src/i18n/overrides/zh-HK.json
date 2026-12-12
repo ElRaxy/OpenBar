@@ -1442,5 +1442,6 @@
   "windows.sessions.runningStop": "停止",
   "windows.sessions.runningStopHold": "按住以停止它及其啟動的程序",
   "windows.sessions.runningStopFailed": "無法停止。按住以重試。",
-  "windows.sessions.runningOpenPort": "在瀏覽器中開啟 %@"
+  "windows.sessions.runningOpenPort": "在瀏覽器中開啟 %@",
+  "windows.sessions.runningCount": "%d 個執行中"
 }

@@ -1442,5 +1442,6 @@
   "windows.sessions.runningStop": "Arrêter",
   "windows.sessions.runningStopHold": "Maintenir pour l’arrêter avec ce qu’il a lancé",
   "windows.sessions.runningStopFailed": "Impossible de l’arrêter. Maintenez pour réessayer.",
-  "windows.sessions.runningOpenPort": "Ouvrir %@ dans le navigateur"
+  "windows.sessions.runningOpenPort": "Ouvrir %@ dans le navigateur",
+  "windows.sessions.runningCount": "%d en cours"
 }

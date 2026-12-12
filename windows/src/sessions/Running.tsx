@@ -21,6 +21,54 @@ export function openPort(port: number) {
   void (inTauri ? openUrl(address) : window.open(address));
 }
 
+/** The row's mark: the port when one command serves one, else how many run. */
+export function runningMark(session: Session): { text: string; port?: number } | null {
+  const tasks = session.running ?? [];
+  if (tasks.length === 0) return null;
+  const port = tasks.length === 1 ? tasks[0]!.ports?.[0] : undefined;
+  return port !== undefined ? { text: `:${port}`, port } : { text: tf("windows.sessions.runningCount", tasks.length) };
+}
+
+/** On a session's row, a small mark while it has something running (#440);
+ *  a lone port opens in the browser from there. */
+export function RunningMark({ session }: { session: Session }) {
+  useLocale();
+  const mark = runningMark(session);
+  if (!mark) return null;
+  const title = (session.running ?? [])
+    .map((task) => [task.command, ...(task.ports ?? []).map((p) => `:${p}`)].join(" "))
+    .join("\n");
+  const port = mark.port;
+  return (
+    <span
+      className={`s-running-mark${port !== undefined ? " is-port" : ""}`}
+      title={title}
+      role={port !== undefined ? "link" : undefined}
+      tabIndex={port !== undefined ? 0 : undefined}
+      onClick={
+        port !== undefined
+          ? (e) => {
+              e.stopPropagation();
+              openPort(port);
+            }
+          : undefined
+      }
+      onKeyDown={
+        port !== undefined
+          ? (e) => {
+              if (e.key !== "Enter") return;
+              e.stopPropagation();
+              openPort(port);
+            }
+          : undefined
+      }
+    >
+      <span className="s-running-dot" aria-hidden />
+      {mark.text}
+    </span>
+  );
+}
+
 export function RunningSection({ session, now }: { session: Session; now: number }) {
   useLocale();
   const reduceMotion = useReducedMotion();

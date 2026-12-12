@@ -1442,5 +1442,6 @@
   "windows.sessions.runningStop": "Interrompi",
   "windows.sessions.runningStopHold": "Tieni premuto per interromperlo insieme a ciò che ha avviato",
   "windows.sessions.runningStopFailed": "Impossibile interromperlo. Tieni premuto per riprovare.",
-  "windows.sessions.runningOpenPort": "Apri %@ nel browser"
+  "windows.sessions.runningOpenPort": "Apri %@ nel browser",
+  "windows.sessions.runningCount": "%d in esecuzione"
 }
