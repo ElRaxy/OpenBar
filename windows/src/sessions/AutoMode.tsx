@@ -6,11 +6,12 @@
 // Mac's NotchSessionAutoModeViews.
 
 import { useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { Check, ChevronDown, X } from "lucide-react";
 import { useLocale } from "../i18n";
 import { providerTint } from "./format";
 import { S } from "./strings";
 import type { LetThrough, Provider, Session } from "./types";
+import { byRule } from "./approvalRules";
 
 function Forward({ size = 9 }: { size?: number }) {
   return (
@@ -48,23 +49,61 @@ function time(at: number, locale: string): string {
   }
 }
 
-/** What the island allowed without asking, newest first. */
+/** What the island allowed without asking, newest first; then what the
+ * person's approval rules allowed or denied (#513). */
 export function LetThroughList({ session, enlarged = false }: { session: Session; enlarged?: boolean }) {
+  useLocale();
+  const all: LetThrough[] = [...(session.letThrough ?? [])].reverse();
+  const ruled = all.filter(byRule);
+  const passed = all.filter((e) => !byRule(e));
+  return (
+    <>
+      {passed.length ? (
+        <EntryList session={session} entries={passed} title={S.letThroughTitle} enlarged={enlarged} />
+      ) : null}
+      {ruled.length ? <EntryList session={session} entries={ruled} title={S.rulesTitle} enlarged={enlarged} /> : null}
+    </>
+  );
+}
+
+function EntryList({
+  session,
+  entries: all,
+  title,
+  enlarged,
+}: {
+  session: Session;
+  entries: LetThrough[];
+  title: string;
+  enlarged: boolean;
+}) {
   const locale = useLocale();
   const [expanded, setExpanded] = useState(false);
-  const all: LetThrough[] = [...(session.letThrough ?? [])].reverse();
-  if (all.length === 0) return null;
   const shown = all.slice(0, enlarged && expanded ? all.length : FOLDED);
   const tint = providerTint(session.provider);
   return (
     <div className="s-section s-let-through">
-      <div className="s-section-title">{S.letThroughTitle}</div>
+      <div className="s-section-title">{title}</div>
       {shown.map((entry) => (
-        <div key={entry.id} className="s-let-through-row">
-          <span className="s-let-through-mark" style={{ color: tint }}>
-            <Forward size={8} />
+        <div key={entry.id} className={`s-let-through-row${entry.denied ? " is-denied" : ""}`}>
+          <span className="s-let-through-mark" style={entry.denied ? undefined : { color: tint }}>
+            {byRule(entry) ? (
+              entry.denied ? (
+                <X size={9} strokeWidth={3.25} aria-hidden />
+              ) : (
+                <Check size={9} strokeWidth={3.25} aria-hidden />
+              )
+            ) : (
+              <Forward size={8} />
+            )}
           </span>
-          <span className="s-let-through-tool">{entry.tool}</span>
+          <span className="s-let-through-tool">
+            {byRule(entry)
+              ? entry.denied
+                ? S.deniedByRule(entry.rule ?? entry.tool)
+                : S.allowedByRule(entry.rule ?? entry.tool)
+              : entry.tool}
+          </span>
           {entry.summary ? <span className="s-let-through-summary">{entry.summary}</span> : null}
           {entry.reason === "alwaysProceed" ? <span className="s-tertiary">{S.letThroughAlways}</span> : null}
           <span className="s-clock is-small">{time(entry.at, locale)}</span>

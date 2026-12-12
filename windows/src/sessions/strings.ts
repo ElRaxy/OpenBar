@@ -971,6 +971,15 @@ export const S = {
     return t("windows.sessions.letThroughAlways");
   },
   moreLetThrough: (n: number) => tf("windows.sessions.moreLetThrough", n),
+  // #513: approval rules.
+  get makeRule() {
+    return t("windows.sessions.makeRule");
+  },
+  get rulesTitle() {
+    return t("windows.sessions.rulesTitle");
+  },
+  allowedByRule: (rule: string) => tf("windows.sessions.allowedByRule", rule),
+  deniedByRule: (rule: string) => tf("windows.sessions.deniedByRule", rule),
   get awayWaiting() {
     return t("windows.sessions.awayWaiting");
   },

@@ -581,6 +581,15 @@ struct NotchClaudeSessionPermissionCard: View {
                 }
                 .disabled(settling)
                 Spacer(minLength: 0)
+                if !plan {
+                    // An approval rule from this request, filled in (#513).
+                    NotchClaudeDecisionButton(title: text.makeRule, symbol: "list.bullet.rectangle", role: .secondary,
+                                              compact: true, help: text.makeRule) {
+                        ApprovalRules.draft.rule = ApprovalRules.rule(from: permission, agent: session.provider, cwd: session.cwd)
+                        NotchService.shared.openSettings(showing: .sessions)
+                    }
+                    .accessibilityLabel(text.makeRule)
+                }
                 if session.codexServer {
                     if restricted {
                         NotchClaudeDecisionButton(title: text.alwaysAllow, symbol: "checkmark.seal", role: .secondary) {

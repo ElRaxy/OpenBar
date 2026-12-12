@@ -256,6 +256,46 @@ struct NotchClaudeSessionStrings {
     var letThroughTitle = "Let through"
     var letThroughAlways = "Always proceed"
     func moreLetThrough(_ n: Int) -> String { "\(n) more" }
+    // #513: approval rules for every agent.
+    var rulesTitle = "Rules"
+    var rulesCaption = "Allow, ask or deny what any agent asks for, before a card shows. Deny wins over Allow, and a chained or redirected command never matches Allow. Rules stay in Openbar and change no agent’s settings."
+    var rulesEmpty = "No rules yet."
+    var ruleNew = "New rule"
+    var ruleAdd = "Add rule"
+    var ruleRemove = "Remove rule"
+    var ruleFolder = "Folder"
+    var ruleAgents = "Agents"
+    var ruleAllProjects = "All projects"
+    var ruleAllAgents = "All agents"
+    var ruleOutside = "Outside the project only"
+    var ruleRefused = "Plain words only: no ; | & > < $, quotes or brackets."
+    var ruleActionLabel = "Action"
+    var ruleWhat = "Matches"
+    var makeRule = "Make a rule…"
+    var byRuleTitle = "By rule"
+    func ruleAction(_ action: ApprovalRules.Action) -> String {
+        switch action {
+        case .allow: "Allow"
+        case .ask: "Ask"
+        case .deny: "Deny"
+        }
+    }
+    func ruleTarget(_ target: ApprovalRules.Target) -> String {
+        switch target {
+        case .command: "Command"
+        case .edit: "File edit"
+        case .tool: "Tool"
+        }
+    }
+    func rulePattern(_ target: ApprovalRules.Target) -> String {
+        switch target {
+        case .command: "First words, like npm test"
+        case .edit: "File or folder, like src or *.env"
+        case .tool: "Tool name, like WebFetch"
+        }
+    }
+    func allowedByRule(_ rule: String) -> String { "Allowed by rule: \(rule)" }
+    func deniedByRule(_ rule: String) -> String { "Denied by rule: \(rule)" }
     var autoModeSetting = "Let auto-mode sessions run without the island"
     var autoModeSettingHint = "A session started in its agent’s no-ask mode never waits on the island: Claude Code with bypass permissions, Codex with approvals off (yolo). Its requests go ahead at once and are listed on its page. Questions still come to you."
     var alwaysProceedSetting = "Always proceed"

@@ -19,6 +19,7 @@ import {
 } from "../island/settings";
 import { inTauri } from "./bridge";
 import type { ContainerTarget } from "../sessions/containers";
+import { approvalRules, SUGGESTED_RULES, type ApprovalRule } from "../sessions/approvalRules";
 import { constrainIslandPosition } from "../island/placement";
 import { MONITOR_METRICS, type MonitorMetric } from "../system/types";
 import { CONTROL_ITEMS, type ControlItem } from "../controls/types";
@@ -152,6 +153,9 @@ export interface SessionPrefs extends SessionSoundPrefs {
   alwaysProceedCodex: boolean;
   alwaysProceedOpencode: boolean;
   alwaysProceedVibe: boolean;
+  /** Allow, Ask or Deny for any agent's requests (#513; sessions/rules.rs);
+   * starts with the suggested rules, all off. */
+  approvalRules: ApprovalRule[];
   /** Folders muted or hidden, with their worktrees and subfolders (#310). */
   quietFolders: QuietFolder[];
   /** Quiet hours (#310): no sounds and no island opening by itself between
@@ -312,6 +316,7 @@ export const DEFAULT_SESSION_PREFS: SessionPrefs = {
   alwaysProceedCodex: false,
   alwaysProceedOpencode: false,
   alwaysProceedVibe: false,
+  approvalRules: SUGGESTED_RULES,
   grouping: "none",
   collapsedGroups: [],
   placement: "island",
@@ -637,6 +642,7 @@ function sessionPrefs(stored: unknown): SessionPrefs {
     : DEFAULT_SESSION_PREFS.recentDays;
   if (!Number.isFinite(sessions.recentClearedAt) || sessions.recentClearedAt < 0) sessions.recentClearedAt = 0;
   sessions.quietFolders = quietFolders(sessions.quietFolders);
+  sessions.approvalRules = approvalRules(sessions.approvalRules);
   sessions.quietDays = [...new Set(sessions.quietDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort();
   sessions.phoneEvents = awayEvents(sessions.phoneEvents) ?? [...AWAY_EVENTS];
   sessions.awayChannels = awayChannels(sessions.awayChannels);
