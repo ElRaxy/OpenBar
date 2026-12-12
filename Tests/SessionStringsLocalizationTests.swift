@@ -7,8 +7,7 @@ import Foundation
 /// words, counted phrases take the form the language wants, and English reads
 /// exactly as it did before the words moved into fields.
 enum SessionStringsLocalizationTests {
-    /// Spanish comes in its own pull request (#502) and reads English until then.
-    static let translated = AppLanguage.allCases.filter { $0 != .enUS && $0 != .es }
+    static let translated = AppLanguage.allCases.filter { $0 != .enUS }
 
     /// Fields some language writes the same as English: the French
     /// "Sessions", the German "Build", Claude Code's "Bypass" and the like.
@@ -49,8 +48,6 @@ enum SessionStringsLocalizationTests {
     /// The fields replaced phrases written in code; English must not change.
     static func english(_ suite: TestSuite) {
         let text = FeatureStrings.notchClaudeSessions(.enUS)
-        suite.expect(FeatureStrings.notchClaudeSessions(.es).title == text.title,
-                     "Spanish reads English until its own table comes")
         suite.expect(text.waitingFor(minutes: 17) == "waiting 17 min" && text.waitingFor(minutes: 75) == "waiting 1h 15m",
                      "English waiting time reads as before")
         suite.expect(text.awayFor(minutes: 45) == "45 min" && text.awayFor(minutes: 130) == "2h 10m"

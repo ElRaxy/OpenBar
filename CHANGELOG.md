@@ -12,7 +12,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-- The Sessions section speaks the app's language on the Mac: Brazilian Portuguese, Turkish, Russian, Slovak, German, French, Italian, Japanese, Korean, Ukrainian and the three kinds of Chinese (#502). Before, it read English in every language. On Windows and Linux, the session words that were still English follow the app's language too. Product names such as Claude Code and Codex stay as they are, and Spanish comes in its own change. A plan's card puts its other modes on a second row when their names don't fit on one.
+- The Sessions section speaks the app's language on the Mac: Brazilian Portuguese, Turkish, Russian, Slovak, German, French, Italian, Japanese, Korean, Ukrainian, Spanish and the three kinds of Chinese (#502). Before, it read English in every language. On Windows and Linux, the session words that were still English follow the app's language too. Product names such as Claude Code and Codex stay as they are. A plan's card puts its other modes on a second row when their names don't fit on one.
 - The Weather page is redrawn as cards on Mac, Windows and Linux (#503): today's conditions with a moving icon and the next 12 hours, five days with their temperature ranges, wind on a compass, and UV, humidity with visibility, the next 24 hours of rain, and daylight. The cards rearrange as the island gets narrower, Reduce Motion holds the icons still, and the page speaks all 15 languages. A forecast saved by an older version still shows while the new one loads.
 
 ### Fixed
