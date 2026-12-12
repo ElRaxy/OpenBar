@@ -662,5 +662,10 @@ extension NotchClaudeSessionStrings {
         $0.recentDaysOne = "%d gün"
         $0.recentDaysFew = "%d gün"
         $0.recentDaysMany = "%d gün"
+        $0.running = "Çalışıyor"
+        $0.runningStop = "Durdur"
+        $0.runningStopHold = "Başlattıklarıyla birlikte durdurmak için basılı tutun"
+        $0.runningStopFailed = "Durdurulamadı. Yeniden denemek için basılı tutun."
+        $0.runningOpenPortFormat = "%@ adresini tarayıcıda aç"
     }
 }

@@ -150,6 +150,7 @@ struct MetricsTests {
                 ClaudeBackgroundSessionTests.run(suite)
                 ClaudeSessionStopTests.run(suite)
                 SessionQuietTests.run(suite)
+                SessionRunningTests.run(suite)
                 SessionWorktreeTests.run(suite)
                 SafeCommandsTests.run(suite)
                 ApprovalRulesTests.run(suite)

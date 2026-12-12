@@ -550,6 +550,7 @@ final class ClaudeSessionService: ObservableObject {
         focusedRequest = id == nil ? nil : request
         dressingID = nil
         if let id { acknowledge(id) }
+        SessionRunning.focus(id)
         // An open Codex page keeps its thread joined, so its replies and
         // approvals reach the island while it is shown.
         queue.async { [self] in codexClients.forEach { $0.focus(id.map { [$0] } ?? []) } }
@@ -1287,6 +1288,18 @@ final class ClaudeSessionService: ObservableObject {
                     done(nil)
                 }
             }
+        }
+    }
+
+    /// Ends a command the session left running, and what it started (#440).
+    /// Nil when done, else why not.
+    func stopRunning(_ id: String, task: String, completion: @escaping (SessionRunning.Refusal?) -> Void) {
+        actions.async { [self] in
+            let refusal = SessionRunning.stop(session: id, task: task)
+            DispatchQueue.main.async { completion(refusal) }
+            // The list loses it at once, and again once what lingered is gone.
+            queue.async { [self] in publish(now: Date()) }
+            queue.asyncAfter(deadline: .now() + 3.3) { [self] in publish(now: Date()) }
         }
     }
 
@@ -3791,8 +3804,10 @@ final class ClaudeSessionService: ObservableObject {
         sendRuled(byRule.answers)
         let sorted = PhoneAnswerLog.shared.decorate(SessionAutoMode.log.decorate(byRule.sessions))
         // Muted and hidden by the person, one by one or by folder (#310).
-        let assessed = SessionQuiet.decorate(withStopAndCompact(risks.assess(sorted, now: now)),
-                                             marks: quietMarks, rules: quietRules)
+        let quieted = SessionQuiet.decorate(withStopAndCompact(risks.assess(sorted, now: now)),
+                                            marks: quietMarks, rules: quietRules)
+        // What each session left running, with its ports (#440).
+        let assessed = SessionRunning.decorate(quieted, now: now)
         inspection.retain(assessed)
         SessionAutoMode.log.prune(listed: Set(assessed.map(\.id)), now: now)
         PhoneAnswerLog.shared.prune(listed: Set(assessed.map(\.id)), now: now)

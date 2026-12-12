@@ -108,6 +108,8 @@ struct NotchClaudeSessionDetailView: View {
                     if NotchClaudeTeam.team(session) != nil {
                         NotchTeamSection(session: session, text: text, now: context.date)
                     } else if let tasks = session.tasks { tasksRow(tasks) }
+                    // What it left running, with its ports and Stop (#440).
+                    NotchSessionRunningSection(session: session, now: context.date, text: text)
                     if !session.timeline.isEmpty { timeline }
                     if !session.subagents.isEmpty { subagents(now: context.date) }
                     if !session.letThrough.isEmpty { NotchSessionLetThroughList(session: session, text: text) }
