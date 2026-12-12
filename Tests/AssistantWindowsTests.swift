@@ -242,9 +242,9 @@ enum AssistantWindowsTests {
             "kAXFrontmostAttribute", "SetFrontProcess", "CGSManagedDisplaySetCurrentSpace", "gotoSpace",
             "NSWorkspace.shared.open"
         ]
-        // Sin Accesibilidad, colocar y lado a lado lo dicen antes de leer ni mover ninguna ventana.
+        // Sin Accesibilidad, colocar, lado a lado y minimizar lo dicen antes de leer ni mover ninguna ventana.
         suite.expect(colocador.components(separatedBy: "guard AXIsProcessTrusted() else { return MensajeVentana.sinPermiso }")
-                        .count - 1 == 2, "las dos órdenes de ventana paran sin el permiso de Accesibilidad")
+                        .count - 1 == 3, "las tres órdenes de ventana (colocar, lado a lado y minimizar, 12-12) paran sin el permiso de Accesibilidad")
         for (ruta, texto) in [(rutaModelo, modelo), (rutaColocador, colocador), (rutaServicio, bloqueVoz)] {
             suite.expect(!texto.isEmpty, "el texto de voz de \(ruta) existe y no está vacío")
             for token in prohibidos {

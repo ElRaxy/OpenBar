@@ -290,6 +290,11 @@ import IslandProtocol
             manosSinHacer = false
             let resumen = await ejecutar(acciones)
             guard turno == este, !Task.isCancelled else { return }
+            // «qué hora es» es una respuesta, no un «Hecho».
+            if acciones.allSatisfy({ if case .hora = $0 { true } else { $0 == .fecha } }) {
+                mostrar((caja ?? .escuchando).responder(resumen))
+                return
+            }
             avisar(resumen, nivel: manosSinHacer ? .info : .success)
         case let .recordar(recuerdo):
             var nueva = memoria
@@ -390,14 +395,43 @@ import IslandProtocol
                 } catch {
                     resumen.append("No he podido abrir \(nombre)")
                 }
-            case .colocar, .ladoALado:
+            case .colocar, .ladoALado, .minimizar:
                 resumen.append(ColocadorVentanas.ejecutar(accion) ?? "")
+            case .hora, .fecha:
+                resumen.append(HoraPorVoz.responder(accion, ahora: Date()) ?? "No sé qué hora es allí")
+            case let .temporizador(minutos):
+                resumen.append(temporizador(minutos))
+            case .captura:
+                resumen.append(capturaDePantalla())
             case let .manos(peticion):
                 // También desde un atajo aprendido: cada vez se pregunta.
                 resumen.append(await confirmarManos(peticion))
             }
         }
         return resumen.joined(separator: " · ")
+    }
+
+    /// 12-12: el temporizador de la isla de Openbar (`NotchTimerService`), el mismo que se pone a mano.
+    private func temporizador(_ minutos: Int) -> String {
+        let servicio = NotchTimerService.shared
+        guard NotchTimerSupport.isEnabled() else { return "El temporizador de la isla está apagado en Openbar" }
+        guard !servicio.session.hasSession else { return "Ya hay un temporizador en la isla: no pongo otro" }
+        let limitado = NotchTimerSupport.timerMinutes(minutos)
+        servicio.start(mode: .timer, minutes: limitado)
+        guard servicio.session.hasSession else { return "No he podido poner el temporizador" }
+        return "Temporizador de \(limitado) min" + (limitado < minutos ? ", el máximo de la isla" : "")
+    }
+
+    /// 12-12: la captura de pantalla completa de Openbar (`ScreenshotService`), con sus ajustes de siempre.
+    private func capturaDePantalla() -> String {
+        guard AppFeature.screenshot.isAvailable else { return "La captura de pantalla de Openbar está apagada" }
+        guard Permissions.shared.screenRecording else {
+            // Openbar pide el permiso en su sitio; la captura no se hace hasta tenerlo.
+            ScreenshotService.shared.captureFullScreen()
+            return "Para la captura necesito el permiso de Grabación de pantalla"
+        }
+        ScreenshotService.shared.captureFullScreen()
+        return "Captura de pantalla hecha"
     }
 
     /// Pregunta en la isla y solo actúa con un Sí a tiempo: un No, el plazo o la isla cerrada no hacen nada.
@@ -470,7 +504,7 @@ import IslandProtocol
         let directorios = [URL(fileURLWithPath: "/Applications"), URL(fileURLWithPath: "/System/Applications"),
                            URL(fileURLWithPath: "/System/Applications/Utilities"),
                            fm.homeDirectoryForCurrentUser.appendingPathComponent("Applications")]
-        let alias = ["notas": "notes", "calendario": "calendar"]
+        let alias = NombreApp.alias
         let clave = Asistente.plegar(nombre)
         for directorio in directorios {
             let apps = (try? fm.contentsOfDirectory(at: directorio, includingPropertiesForKeys: [.localizedNameKey])) ?? []

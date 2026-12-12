@@ -18,6 +18,12 @@ public enum AccionAsistente: Codable, Equatable, Sendable {
     case ladoALado(VentanaPedida, VentanaPedida)
     /// 11-12 (Alex): pulsar un botón o escribir en una app, siempre tras un Sí en la isla; frases en AssistantHands.swift.
     case manos(PeticionManos)
+    /// 12-12 (diagnóstico de la voz): órdenes que caían en claude; frases en AssistantMoreRoutes.swift.
+    case minimizar(VentanaPedida)
+    case hora(ciudad: String?)
+    case fecha
+    case temporizador(minutos: Int)
+    case captura
 
     static let webs = ["google": "https://www.google.com", "youtube": "https://www.youtube.com",
                        "gmail": "https://mail.google.com", "github": "https://github.com", "twitter": "https://x.com",
@@ -27,15 +33,28 @@ public enum AccionAsistente: Codable, Equatable, Sendable {
     /// Lo que se dice por cortesía o para llamar la atención y no es orden (QA de voz 05-12: «…, por favor»).
     static let coletillas: Set<String> = ["por favor", "porfa", "oye", "gracias", "venga", "anda", "vale", "porfavor"]
 
-    /// «busca recetas», «busca en Google recetas»: la búsqueda en Google.
+    /// «busca recetas», «busca en Google recetas»: la búsqueda en Google. «busca en YouTube lofi», «busca lofi en
+    /// YouTube»: la de YouTube (12-12; antes abría Google con «en YouTube lofi»).
     public static func busqueda(_ texto: String) -> String? {
         let n = texto.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        for patron in [#"(?i)^(?:b[uú]scame|busca|buscar|pon|ponme)\s+en\s+you\s?tube\s+(.+)$"#,
+                       #"(?i)^(?:b[uú]scame|busca|buscar)\s+(.+?)\s+en\s+you\s?tube$"#] {
+            if let consulta = Asistente.capturas(patron, en: n)?.first { return youtube(consulta) }
+        }
         guard let r = n.range(of: #"(?i)^(?:b[uú]scame|busca|buscar)\s+(?:en\s+google\s+)?(.+)$"#, options: .regularExpression)
         else { return nil }
         let consulta = n[r].replacingOccurrences(of: #"(?i)^(?:b[uú]scame|busca|buscar)\s+(?:en\s+google\s+)?"#, with: "",
                                                   options: .regularExpression)
         guard !consulta.isEmpty, let q = consulta.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) else { return nil }
         return "https://www.google.com/search?q=" + q
+    }
+
+    static let resultadosYoutube = "https://www.youtube.com/results?search_query="
+
+    /// La búsqueda de YouTube de una consulta.
+    static func youtube(_ consulta: String) -> String? {
+        guard !consulta.isEmpty, let q = consulta.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) else { return nil }
+        return resultadosYoutube + q
     }
 
     /// La dirección de una web pedida por voz, o nil si no lo es («Google», «google.com», «marca.es»).
@@ -148,22 +167,34 @@ public enum Asistente {
             if leida.peticion.pulsar != nil, let corta = OrdenManos.partir(sinCortesia) { leida = corta }
             return manos(leida.peticion, tras: leida.antes)
         }
-        let separado = texto.replacingOccurrences(of: #"\s*,\s*|\s+[yY](?:\s+|$)"#, with: "\n", options: .regularExpression)
+        // 12-12: «al treinta y cinco», «a las 9 y media» no son dos órdenes.
+        let separado = NumeroHablado.compactar(texto)
+            .replacingOccurrences(of: #"\s*,\s*|\s+[yY](?:\s+|$)"#, with: "\n", options: .regularExpression)
         var resultado: [AccionAsistente] = []
         for parte in separado.components(separatedBy: "\n") {
             let limpio = parte.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
             if AccionAsistente.coletillas.contains(plegar(limpio)) { continue }
             // 11-12: antes que Google, así «busca el PDF de la nómina» busca en el Mac y «busca recetas» sigue en Google.
-            if let accion = OrdenSistema.leer(limpio) {
+            if let accion = OrdenSistema.leer(limpio) ?? OrdenMas.leer(limpio) {
                 resultado.append(accion)
             } else if let url = AccionAsistente.busqueda(limpio) {
                 // «abre Google y busca X»: basta con la búsqueda, sin una pestaña de Google vacía delante.
                 resultado.removeAll { $0 == .abrirWeb(AccionAsistente.webs["google"] ?? "") }
-                resultado.append(.abrirWeb(url))
+                // «abre YouTube y busca X» (12-12): la búsqueda va en YouTube, no en Google.
+                if resultado.last == .abrirWeb(AccionAsistente.webs["youtube"] ?? ""),
+                   url.hasPrefix("https://www.google.com/search?q="),
+                   let enYoutube = URLComponents(string: url)?.queryItems?.first?.value.flatMap(AccionAsistente.youtube) {
+                    resultado[resultado.count - 1] = .abrirWeb(enYoutube)
+                } else {
+                    resultado.append(.abrirWeb(url))
+                }
             } else if let orden = OrdenRapida.leer(limpio) {
                 resultado.append(.musica(orden))
             } else if let ventana = OrdenVentana.leer(limpio) {
                 resultado.append(ventana)
+            } else if let url = OrdenMas.web(limpio) {
+                // 12-12: «pon YouTube», «ve a YouTube».
+                resultado.append(.abrirWeb(url))
             } else if let nombre = capturas(#"(?i)^(?:ahora|abre)\s+me\s+(.+)$"#, en: limpio)?.first,
                       let url = AccionAsistente.conocida(nombre) {
                 // 11-12: así oye el motor «ábreme» con la voz de Alex; solo con webs de la lista, para no abrir nada raro.
@@ -174,7 +205,8 @@ public enum Asistente {
             } else if let nombre = capturas(#"(?i)^(?:abre|abrir|ábreme|abreme)\s+(.+)$"#, en: limpio)?.first,
                       !plegar(nombre).isEmpty,
                       !nombre.contains("/"), !nombre.contains("\\") {
-                resultado.append(.abrirApp(nombre))
+                // 12-12: «abre la calculadora», «abre los ajustes».
+                resultado.append(.abrirApp(NombreApp.limpio(nombre)))
             } else {
                 return nil
             }
@@ -199,7 +231,7 @@ public enum Asistente {
         return previas + [.manos(peticion)]
     }
 
-    private static func capturas(_ patron: String, en texto: String) -> [String]? {
+    static func capturas(_ patron: String, en texto: String) -> [String]? {
         guard let regex = try? NSRegularExpression(pattern: patron),
               let match = regex.firstMatch(in: texto, range: NSRange(texto.startIndex..., in: texto)) else { return nil }
         return (1..<match.numberOfRanges).compactMap { Range(match.range(at: $0), in: texto).map { String(texto[$0]) } }

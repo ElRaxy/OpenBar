@@ -213,6 +213,7 @@ struct MetricsTests {
                 AssistantHandsWiringTests.run(suite)
                 AssistantZoneTests.run(suite)
                 AssistantSpeedTests.run(suite)
+                AssistantMoreRoutesTests.run(suite)
             }),
             ("mapa", {
                 MapaTests.run(suite)

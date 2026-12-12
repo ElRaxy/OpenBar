@@ -57,6 +57,11 @@ enum OrdenVentana {
                   let pedida = trozo.isEmpty ? VentanaPedida.delante : ventana(trozo) else { return nil }
             return .colocar(pedida, colocacion)
         }
+        // 12-12: «minimiza la ventana»; se recupera desde el Dock, así que no pregunta.
+        if verbosMinimizar.contains(verbo) {
+            guard let pedida = resto.isEmpty ? VentanaPedida.delante : ventana(resto) else { return nil }
+            return .minimizar(pedida)
+        }
         if verbosMaximizar.contains(verbo) || verbosCentrar.contains(verbo) {
             guard let pedida = resto.isEmpty ? VentanaPedida.delante : ventana(resto) else { return nil }
             return .colocar(pedida, verbosMaximizar.contains(verbo) ? .maximizar : .centrar)
@@ -114,6 +119,7 @@ enum OrdenVentana {
         "agranda", "agrandame", "agrandala", "agrandalo", "amplia", "ampliame", "ampliala", "amplialo",
     ]
     private static let verbosCentrar: Set<String> = ["centra", "centrame", "centrala", "centralo", "centrar"]
+    private static let verbosMinimizar: Set<String> = ["minimiza", "minimizame", "minimizala", "minimizalo", "minimizar"]
     private static let delante: Set<String> = [
         "esto", "esta", "este", "eso", "esa", "ese", "lo", "la", "esta ventana", "esa ventana",
         "la ventana", "esta app", "la app", "la de delante", "lo de delante", "la ventana de delante",
