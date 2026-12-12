@@ -74,6 +74,20 @@ public enum MiraEsto {
     }
 }
 
+/// La carpeta donde el asistente lanza `claude -p`: `<tmp>/muster-pregunta-<uuid>/cwd`. Aun con
+/// `--no-session-persistence` y `--safe-mode`, `claude -p` escribe `~/.claude/sessions/<pid>.json` mientras corre
+/// (medido el 12-12 con 2.1.322: `entrypoint` «sdk-cli», `status` «busy»), y la isla lo listaría como una sesión más.
+/// Esta marca es lo que la deja fuera.
+public enum CarpetaDelAsistente {
+    public static let prefijo = "muster-pregunta-"
+
+    public static func es(_ cwd: String) -> Bool {
+        let partes = URL(fileURLWithPath: cwd).standardizedFileURL.pathComponents
+        guard partes.count >= 2, partes[partes.count - 1] == "cwd" else { return false }
+        return partes[partes.count - 2].hasPrefix(prefijo)
+    }
+}
+
 public enum Senal {
     public static func leer(_ salida: String) -> (texto: String, zona: CGRect?) {
         let limpio = salida.trimmingCharacters(in: .whitespacesAndNewlines)

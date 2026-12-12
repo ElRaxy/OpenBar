@@ -47,6 +47,8 @@ enum ClaudeSessionRegistryReader {
                     continue
                 }
                 guard records[record.pid] == nil, isCurrent(record, started: processStart(record.pid)) else { continue }
+                // VanguardIA: el `claude -p` del asistente de voz no es una sesión de Alex.
+                guard !CarpetaDelAsistente.es(record.cwd) else { continue }
                 var found = record
                 found.configHome = folder.deletingLastPathComponent().standardizedFileURL.path
                 records[record.pid] = found

@@ -463,7 +463,7 @@ import IslandProtocol
             avisar("No encuentro claude", nivel: .error)
             return
         }
-        let temporal = fm.temporaryDirectory.appendingPathComponent("muster-pregunta-" + UUID().uuidString)
+        let temporal = fm.temporaryDirectory.appendingPathComponent(CarpetaDelAsistente.prefijo + UUID().uuidString)
         do {
             let cwd = temporal.appendingPathComponent("cwd")
             try fm.createDirectory(at: cwd, withIntermediateDirectories: true)

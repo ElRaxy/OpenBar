@@ -32,6 +32,7 @@ enum AssistantTests {
         suite.run("assistant: limites") { limites(suite) }
         suite.run("assistant: argumentosExactos") { argumentosExactos(suite) }
         suite.run("assistant: cortarAClaudeNoDejaHijos") { cortarAClaudeNoDejaHijos(suite) }
+        suite.run("assistant: suClaudeNoSaleEnSesiones") { suClaudeNoSaleEnSesiones(suite) }
         suite.run("assistant: monitoresYBordes") { monitoresYBordes(suite) }
         suite.run("assistant: frasesDeMusica") { frasesDeMusica(suite) }
         suite.run("assistant: loDemasNoEsOrden") { loDemasNoEsOrden(suite) }
@@ -627,6 +628,36 @@ enum AssistantTests {
                                   encoding: .utf8)) ?? ""
         suite.expect(fuente.contains("if claude.isRunning { claude.terminate() }"),
                      "el asistente corta a claude con terminate(), que llega a su grupo, y no con kill(pid)")
+    }
+
+    /// Por confirmar de la auditoría 09-12: el `claude -p` del asistente deja `~/.claude/sessions/<pid>.json`
+    /// mientras corre; la lista de sesiones lo deja fuera por su carpeta y sigue leyendo las demás.
+    static func suClaudeNoSaleEnSesiones(_ suite: TestSuite) {
+        let tmp = FileManager.default.temporaryDirectory.path
+        suite.expect(CarpetaDelAsistente.es("\(tmp)/muster-pregunta-1F2E/cwd"), "la carpeta del asistente se reconoce")
+        suite.expect(CarpetaDelAsistente.es("/private/var/folders/ab/T/muster-pregunta-1F2E/cwd/"),
+                     "también por la ruta real que escribe claude, con barra final")
+        for otra in ["/Users/me/src/cwd", "/tmp/muster-pregunta-1F2E", "/tmp/muster-pregunta-1F2E/cwd/sub",
+                     "/tmp/otra-muster-pregunta-1F2E/cwd", "/"] {
+            suite.expect(!CarpetaDelAsistente.es(otra), "\(otra) no es la carpeta del asistente")
+        }
+        let carpeta = FileManager.default.temporaryDirectory.appending(path: "registro-asistente-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: carpeta, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: carpeta) }
+        let suya = #"{"pid":4101,"sessionId":"s-asistente","cwd":"/private/var/folders/ab/T/muster-pregunta-9A/cwd","entrypoint":"sdk-cli","kind":"interactive","status":"busy"}"#
+        let de_alex = #"{"pid":4102,"sessionId":"s-alex","cwd":"/Users/me/src/openbar","entrypoint":"cli","kind":"interactive","status":"busy"}"#
+        try? Data(suya.utf8).write(to: carpeta.appending(path: "4101.json"))
+        try? Data(de_alex.utf8).write(to: carpeta.appending(path: "4102.json"))
+        let ahora = Date()
+        let leido = ClaudeSessionRegistryReader.scan([carpeta]) { pid in pid == 4101 || pid == 4102 ? ahora : nil }
+        suite.expect(leido.records.map(\.sessionID) == ["s-alex"],
+                     "la lista de sesiones no enseña el claude del asistente; obtuvo \(leido.records.map(\.sessionID))")
+        suite.expect(leido.unreadable.isEmpty, "el registro del asistente no cuenta como ilegible")
+        let fuente = (try? String(contentsOfFile: "Sources/Openbar/Services/Assistant/AssistantVoiceService.swift",
+                                  encoding: .utf8)) ?? ""
+        suite.expect(fuente.contains("appendingPathComponent(CarpetaDelAsistente.prefijo + UUID().uuidString)")
+                     && fuente.contains("appendingPathComponent(\"cwd\")"),
+                     "el asistente lanza claude en la carpeta que la lista de sesiones reconoce")
     }
 
     static func mantenerSolaEmpiezaYTerminaUnaVez(_ suite: TestSuite) {
