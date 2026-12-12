@@ -55,6 +55,7 @@ import IslandProtocol
         AtajoOpcionDerecha.shared.alPulsar = { [weak self] in self?.preparar() }
         AtajoOpcionDerecha.shared.alAnular = { [weak self] in self?.anular() }
         NotchService.assistantQuestionLeft = { id in MainActor.assumeIsolated { AssistantVoiceService.shared.preguntaFuera(id) } }
+        NotchService.assistantBoxLeft = { MainActor.assumeIsolated { RecuadroZona.shared.quitar() } }
         AtajoOpcionDerecha.shared.instalar()
     }
 
@@ -199,12 +200,12 @@ import IslandProtocol
                 guard let self, self.turno == este else { return }
                 self.avisar(mensaje, nivel: .error)
             }
-            guard let imagen = await CapturaPantalla.shared.tomar() else { return }
+            guard let tomada = await CapturaPantalla.shared.tomar() else { return }
             guard turno == este, !Task.isCancelled else {
-                CapturaPantalla.borrar(imagen)
+                CapturaPantalla.borrar(tomada.ruta)
                 return
             }
-            preguntar(texto, imagen: imagen)
+            preguntar(texto, imagen: tomada.ruta, captura: tomada.captura)
         case let .orquestador(encargo):
             DiagnosticsLog.info("assistant", "asistente: ruta orquestador")
             mostrar((caja ?? .escuchando).pensar())
@@ -433,12 +434,14 @@ import IslandProtocol
         reloj = nil
         cancelarClaude?()
         cancelarClaude = nil
+        // B9: el recuadro de «mira esto» es de su turno; otro turno, la ✕ o parar lo quitan.
+        RecuadroZona.shared.quitar()
         // Un turno nuevo, la ✕ o parar el asistente dejan sin respuesta la pregunta de manos: no se hace nada.
         if let id = esperaManos?.id { preguntaFuera(id) }
         return turno
     }
 
-    private func preguntar(_ texto: String, imagen: String? = nil) {
+    private func preguntar(_ texto: String, imagen: String? = nil, captura: ZonaEnPantalla.Captura? = nil) {
         let este = iniciarTurno()
         let fm = FileManager.default
         guard let ruta = [fm.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/claude").path,
@@ -487,6 +490,7 @@ import IslandProtocol
                     let limpio = imagen == nil ? salidaTexto : Senal.leer(salidaTexto).texto
                     if let respuesta = PreguntaRapida.respuesta(salida: limpio, codigo: codigo) {
                         self.mostrar((self.caja ?? .escuchando).responder(respuesta))
+                        RecuadroZona.shared.responder(salidaTexto, captura: captura)
                     } else {
                         self.avisar("No se pudo obtener respuesta", nivel: .error)
                     }
