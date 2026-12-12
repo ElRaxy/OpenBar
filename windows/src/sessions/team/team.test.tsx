@@ -138,4 +138,10 @@ it("paints a working teammate's mark in its own color, the other states in their
     `working:${teammateTint("green")}`,
     `idle:${stateTint("idle")}`,
   ]);
+  // The lead's page marks its teammates the same way.
+  const page = renderToStaticMarkup(<TeamSection session={demoTeamSession("work")} now={Date.now() / 1000} />);
+  const pageMarks = [...page.matchAll(/class="tm-state is-(\w+)" style="--tm-state:([^"]+)"/g)].map(
+    (m) => `${m[1]}:${m[2]}`,
+  );
+  expect(pageMarks).toEqual(marks);
 });

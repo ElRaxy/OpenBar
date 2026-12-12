@@ -112,7 +112,7 @@
   color: rgba(255, 255, 255, 0.45);
 }
 
-/* The state: a mark and a word, tinted by the state. */
+/* The state: a mark and a word, tinted by the state, or by the teammate while it works. */
 .tm-state {
   flex: none;
   display: inline-flex;
