@@ -14,10 +14,10 @@ import { CLAWD_SIZES, type ClawdMotion } from "../clawd/sprite";
 import { useSessions } from "../store";
 import type { Session, Team, Teammate, TeammateState } from "../types";
 import {
+  markTint,
   orderedMembers,
   shownType,
   stateLabel,
-  stateTint,
   teammateDetail,
   teammateLabel,
   teammateTint,
@@ -55,11 +55,20 @@ export function TeammateAvatar(props: { session: Session; mate: Teammate; large?
   );
 }
 
-/** The state as a mark and a word, never color alone. */
-export function StateMark({ state, compact = false }: { state: TeammateState; compact?: boolean }) {
+/** The state as a mark and a word, never color alone. `color` is the
+ * teammate's own, which the mark wears while it works. */
+export function StateMark({
+  state,
+  color,
+  compact = false,
+}: {
+  state: TeammateState;
+  color?: string;
+  compact?: boolean;
+}) {
   const reduce = useReducedMotion();
   return (
-    <span className={`tm-state is-${state}`} style={{ "--tm-state": stateTint(state) } as CSSProperties}>
+    <span className={`tm-state is-${state}`} style={{ "--tm-state": markTint(state, color) } as CSSProperties}>
       <AnimatePresence initial={false} mode="popLayout">
         <motion.span
           key={state}
@@ -129,7 +138,7 @@ function TeammateRow(props: { session: Session; mate: Teammate; index: number; l
       <span className="tm-name">{mate.name}</span>
       {type ? <span className="tm-type">{type}</span> : null}
       <span className="tm-detail">{teammateDetail(mate)}</span>
-      <StateMark state={mate.state} />
+      <StateMark state={mate.state} color={mate.color} />
     </motion.div>
   );
 }

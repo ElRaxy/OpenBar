@@ -46,6 +46,18 @@ export function stateTint(state: TeammateState): string {
   }
 }
 
+/** Whether a state's mark wears the teammate's own color. Working does, like
+ * the name beside it, so a blue teammate never reads "Working" in Claude's
+ * orange; waiting and failed keep theirs, resting and gone stay gray. */
+export function markWearsOwnColor(state: TeammateState): boolean {
+  return state === "working";
+}
+
+/** The color of a teammate's state mark: its own while working, the state's otherwise. */
+export function markTint(state: TeammateState, color?: string): string {
+  return markWearsOwnColor(state) ? teammateTint(color) : stateTint(state);
+}
+
 export function stateLabel(state: TeammateState): string {
   switch (state) {
     case "working":

@@ -9,7 +9,18 @@ import { SessionsList } from "../SessionsList";
 import { useSessions } from "../store";
 import { PermissionCard } from "../PermissionCard";
 import { demoTeamSession, demoTeamSnapshot } from "./demo";
-import { askerOf, orderedMembers, teamActivity, teamLine, teamOf, withTeams } from "./team";
+import {
+  askerOf,
+  markTint,
+  markWearsOwnColor,
+  orderedMembers,
+  stateTint,
+  teamActivity,
+  teamLine,
+  teamOf,
+  teammateTint,
+  withTeams,
+} from "./team";
 import { TeamSection } from "./TeamSection";
 
 vi.mock("../store", async (importOriginal) => {
@@ -101,4 +112,30 @@ it("names the teammate on its permission card", () => {
   const pane = renderToStaticMarkup(<PermissionCard session={demoTeamSession("pane")} onOpen={() => {}} />);
   expect(pane).toContain("Answer it in the lead’s terminal.");
   expect(pane).toContain("Bash");
+});
+
+it("paints a working teammate's mark in its own color, the other states in theirs", () => {
+  expect(markWearsOwnColor("working")).toBe(true);
+  for (const state of ["idle", "waiting", "failed", "shutDown"] as const) {
+    expect(markWearsOwnColor(state)).toBe(false);
+    expect(markTint(state, "blue")).toBe(stateTint(state));
+  }
+  expect(markTint("working", "blue")).toBe(teammateTint("blue"));
+  expect(markTint("working", "blue")).not.toBe(stateTint("working"));
+  // No color of its own: Claude's, as its name has.
+  expect(markTint("working", undefined)).toBe(teammateTint(undefined));
+
+  useSessions.setState((s) => ({
+    snapshot: withTeams(demoTeamSnapshot("work")),
+    prefs: { ...s.prefs, grouping: "none" },
+  }));
+  const html = renderToStaticMarkup(<SessionsList />);
+  const marks = [...html.matchAll(/class="tm-state is-(\w+)" style="--tm-state:([^"]+)"/g)].map(
+    (m) => `${m[1]}:${m[2]}`,
+  );
+  expect(marks).toEqual([
+    `working:${teammateTint("blue")}`,
+    `working:${teammateTint("green")}`,
+    `idle:${stateTint("idle")}`,
+  ]);
 });
