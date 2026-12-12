@@ -4502,3 +4502,76 @@
     transform: none;
   }
 }
+
+/* Continue after the limit resets (#511): the permission card's padding,
+   radius and type, with the New session switch. */
+.s-continue-wrap {
+  overflow: hidden;
+}
+
+.s-continue-card {
+  --agent: 255, 117, 107;
+  --ease-spring: cubic-bezier(0.32, 1.25, 0.5, 1);
+  gap: 6px;
+}
+
+.s-continue-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.s-continue-title {
+  min-width: 0;
+}
+
+.s-continue-title > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.s-continue-note {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.8);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.s-continue-card.is-warning .s-continue-note {
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.s-continue-card .s-switch:hover:not(:disabled) {
+  filter: brightness(1.15);
+}
+
+.s-continue-card .s-switch:active:not(:disabled) .s-switch-knob {
+  width: 17px;
+}
+
+.s-continue-card .s-switch.is-on:active:not(:disabled) .s-switch-knob {
+  transform: translateX(11px);
+}
+
+.s-continue-card .s-switch:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.7);
+  outline-offset: 2px;
+}
+
+.s-continue-mark {
+  gap: 2px;
+}
+
+.s-continue-mark-time {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .s-continue-card .s-switch,
+  .s-continue-card .s-switch-knob {
+    transition: none;
+  }
+}

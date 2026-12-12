@@ -1408,5 +1408,22 @@
   "windows.settings.sessions.phoneThreadsOn": "每个会话在与机器人的聊天中都有自己的话题。",
   "windows.settings.sessions.phoneThreadsOff": "在 BotFather 的应用（你的机器人，然后 Bot Settings）中打开 Threaded Mode，即可让每个会话拥有自己的话题。",
   "windows.settings.sessions.phoneScreenshots": "按需截图（/screen）",
-  "windows.settings.sessions.phoneScreenshotsHint": "用 /screen 请求时，机器人会发送这台电脑屏幕的截图。"
+  "windows.settings.sessions.phoneScreenshotsHint": "用 /screen 请求时，机器人会发送这台电脑屏幕的截图。",
+  "windows.sessions.continueAt": "%@ 继续",
+  "windows.sessions.continueTitle": "额度重置后继续",
+  "windows.sessions.continueSwitch": "自动继续",
+  "windows.sessions.continueIn": "%@ 后继续",
+  "windows.sessions.continueSending": "正在继续…",
+  "windows.sessions.continued": "已于 %@ 继续。",
+  "windows.sessions.continuedLate": "已于 %@ 延迟继续：重置时电脑处于睡眠状态。",
+  "windows.sessions.continueGaveUp": "刚继续就再次达到额度，Openbar 已停止尝试。",
+  "windows.sessions.continueFailed": "Openbar 无法在会话中输入。",
+  "windows.settings.sessions.continueAfterLimit": "额度重置后继续",
+  "windows.settings.sessions.continueAfterLimitCaption": "会话因套餐额度停止时，Openbar 会在额度重置一分钟后向其输入回复。",
+  "windows.settings.sessions.continueAfterLimitOff": "关闭",
+  "windows.settings.sessions.continueAfterLimitAsk": "每个会话询问",
+  "windows.settings.sessions.continueAfterLimitAlways": "始终",
+  "windows.settings.sessions.continueAfterLimitText": "回复",
+  "windows.settings.sessions.continueAfterLimitTextCaption": "Openbar 在会话中输入的内容。",
+  "windows.settings.sessions.phoneEventContinued": "额度重置后已继续"
 }

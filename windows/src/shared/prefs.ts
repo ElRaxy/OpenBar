@@ -38,6 +38,10 @@ export interface SessionPrefs extends SessionSoundPrefs {
   /** Show what sessions say and run; off keeps only names and phases. */
   previews: boolean;
   keepAwakeWhileAgentsWork: boolean;
+  /** Continue a session the plan's limit stopped once the limit resets (#511). */
+  continueAfterLimit: ContinueAfterLimit;
+  /** What it types into the session then; empty sends "continue". */
+  continueAfterLimitText: string;
   /** A session that needs the person opens the island on its page. */
   autoExpand: boolean;
   /** A sound once when a session starts waiting for the person (sessions/waitingSound.ts). */
@@ -200,7 +204,11 @@ export interface SessionPrefs extends SessionSoundPrefs {
   awayChannels: AwayChannel[];
 }
 
-export const AWAY_EVENTS = ["permission", "question", "finished", "error", "limit"] as const;
+export const AWAY_EVENTS = ["permission", "question", "finished", "error", "limit", "continued"] as const;
+
+/** Settings › Sessions › Continue after the limit resets (#511). */
+export const CONTINUE_AFTER_LIMIT = ["off", "ask", "always"] as const;
+export type ContinueAfterLimit = (typeof CONTINUE_AFTER_LIMIT)[number];
 export type AwayEvent = (typeof AWAY_EVENTS)[number];
 export const AWAY_KINDS = ["discord"] as const;
 export type AwayKind = (typeof AWAY_KINDS)[number];
@@ -241,6 +249,8 @@ export const DEFAULT_SESSION_PREFS: SessionPrefs = {
   ...DEFAULT_SOUND_PREFS,
   previews: false,
   keepAwakeWhileAgentsWork: false,
+  continueAfterLimit: "off",
+  continueAfterLimitText: "continue",
   autoExpand: true,
   waitingSound: true,
   waitingSoundChoice: "",
@@ -639,6 +649,8 @@ function sessionPrefs(stored: unknown): SessionPrefs {
   sessions.quietFolders = quietFolders(sessions.quietFolders);
   sessions.quietDays = [...new Set(sessions.quietDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort();
   sessions.phoneEvents = awayEvents(sessions.phoneEvents) ?? [...AWAY_EVENTS];
+  if (!CONTINUE_AFTER_LIMIT.includes(sessions.continueAfterLimit)) sessions.continueAfterLimit = "off";
+  sessions.continueAfterLimitText = sessions.continueAfterLimitText.slice(0, 4000);
   sessions.awayChannels = awayChannels(sessions.awayChannels);
   return sessions;
 }

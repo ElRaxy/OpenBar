@@ -1408,5 +1408,22 @@
   "windows.settings.sessions.phoneThreadsOn": "Cada sessão ganha o próprio tópico na conversa com o bot.",
   "windows.settings.sessions.phoneThreadsOff": "Ative o Threaded Mode no app do BotFather (seu bot, depois Bot Settings) para dar a cada sessão o próprio tópico.",
   "windows.settings.sessions.phoneScreenshots": "Capturas de tela sob pedido (/screen)",
-  "windows.settings.sessions.phoneScreenshotsHint": "O bot envia uma captura da tela deste computador quando você pede uma com /screen."
+  "windows.settings.sessions.phoneScreenshotsHint": "O bot envia uma captura da tela deste computador quando você pede uma com /screen.",
+  "windows.sessions.continueAt": "Continuar às %@",
+  "windows.sessions.continueTitle": "Continuar após o limite",
+  "windows.sessions.continueSwitch": "Continuar sozinha",
+  "windows.sessions.continueIn": "Continua em %@",
+  "windows.sessions.continueSending": "Continuando…",
+  "windows.sessions.continued": "Continuou às %@.",
+  "windows.sessions.continuedLate": "Continuou atrasada, às %@: o computador estava em repouso na redefinição.",
+  "windows.sessions.continueGaveUp": "Atingiu o limite de novo logo em seguida, então o Openbar parou de tentar.",
+  "windows.sessions.continueFailed": "O Openbar não conseguiu digitar na sessão.",
+  "windows.settings.sessions.continueAfterLimit": "Continuar quando o limite for redefinido",
+  "windows.settings.sessions.continueAfterLimitCaption": "Quando uma sessão para no limite do plano, o Openbar digita uma resposta um minuto após a redefinição.",
+  "windows.settings.sessions.continueAfterLimitOff": "Desativado",
+  "windows.settings.sessions.continueAfterLimitAsk": "Perguntar em cada sessão",
+  "windows.settings.sessions.continueAfterLimitAlways": "Sempre",
+  "windows.settings.sessions.continueAfterLimitText": "Resposta",
+  "windows.settings.sessions.continueAfterLimitTextCaption": "O que o Openbar digita na sessão.",
+  "windows.settings.sessions.phoneEventContinued": "Continuou após o limite"
 }

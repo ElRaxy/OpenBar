@@ -294,6 +294,8 @@ struct Inner {
     agent_pending: HashMap<String, AgentPending>,
     /// Sessions whose turn the person stopped from the island, and when (#309).
     stopped: HashMap<String, Time>,
+    /// Continue after the limit resets (#511).
+    resumer: super::limit_resume::Resumer,
     inspection: super::inspection::Gate,
     /// What each ask looks like it does, for the queue's Allow all (#269).
     risks: super::risk::Cache,
@@ -415,6 +417,7 @@ impl Service {
                 minimax_waits: HashMap::new(),
                 agent_pending: HashMap::new(),
                 stopped: HashMap::new(),
+                resumer: Default::default(),
                 inspection: Default::default(),
                 risks: {
                     let home = hooks::installer::home_dir()
@@ -2084,6 +2087,7 @@ impl Service {
         crate::phone::answers::LOG.decorate(&mut sessions);
         // Muted and hidden by the person, one by one or by folder (#310).
         super::quiet::decorate(&mut sessions, &inner.quiet_marks, &super::quiet::rules());
+        self.continue_after_limits(inner, &mut sessions, t);
         self.update_keep_awake(&sessions, t);
         inner.risks.assess(&mut sessions, t);
         let live = sessions
@@ -2155,6 +2159,40 @@ impl Service {
         crate::usage_stats::note_sessions(&sessions);
         inner.sessions = sessions;
         busy
+    }
+
+    /// Plans each continue after a limit and sends the ones due (#511). The
+    /// reply goes on its own thread: the reply path takes the lock again.
+    fn continue_after_limits(&self, inner: &mut Inner, sessions: &mut [Session], t: Time) {
+        let (mode, text) = self
+            .app
+            .try_state::<crate::prefs::Prefs>()
+            .map(|prefs| prefs.continue_after_limit())
+            .unwrap_or_default();
+        let due = inner.resumer.step(sessions, mode, t);
+        if due.is_empty() {
+            return;
+        }
+        let Some(service) = self.app.try_state::<Shared>().map(|s| s.inner().clone()) else {
+            return;
+        };
+        thread::spawn(move || {
+            for due in due {
+                let refusal = service.reply(&due.session, &text, &[]);
+                crate::diagnostics::log::info(
+                    "sessions",
+                    &format!(
+                        "continued after the limit{}: {}",
+                        if due.late { ", late" } else { "" },
+                        refusal.unwrap_or("sent")
+                    ),
+                );
+                let mut inner = service.inner.lock().unwrap();
+                inner.resumer.finished(&due.session, refusal);
+                let t = now();
+                service.publish(&mut inner, t);
+            }
+        });
     }
 
     fn update_keep_awake(&self, sessions: &[Session], time: Time) {
@@ -6646,6 +6684,22 @@ pub async fn sessions_reply(
     tauri::async_runtime::spawn_blocking(move || service.reply(&session_id, &text, &images))
         .await
         .map_err(|_| ())
+}
+
+/// The switch on a session the limit stopped: continue it when the limit
+/// resets, or not (#511). False when it has no continue planned.
+#[tauri::command]
+pub fn sessions_set_auto_continue(
+    service: tauri::State<'_, Shared>,
+    session_id: String,
+    on: bool,
+) -> bool {
+    let mut inner = service.inner.lock().unwrap();
+    let planned = inner.resumer.set_on(&session_id, on);
+    if planned {
+        service.publish(&mut inner, now());
+    }
+    planned
 }
 
 /// Stops the session's turn (#309). None when sent, else why not.

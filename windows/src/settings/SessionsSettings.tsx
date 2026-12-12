@@ -38,6 +38,7 @@ import { T } from "./strings";
 import { SessionSounds } from "./SessionSounds";
 import { SessionReminders } from "./SessionReminders";
 import { SessionQuiet } from "./SessionQuiet";
+import { ContinueAfterLimitRows } from "./ContinueAfterLimit";
 import { SessionAutoMode } from "./SessionAutoMode";
 import { BatchApprovals } from "./BatchApprovals";
 import { PhoneApprovals } from "./PhoneApprovals";
@@ -1038,6 +1039,7 @@ export function SessionsOptions() {
           onChange={(on) => set("keepAwakeWhileAgentsWork", on)}
         />
       </SubRow>
+      <ContinueAfterLimitRows prefs={prefs} set={set} />
       <SessionQuiet prefs={prefs} set={set} />
       <SessionAutoMode prefs={prefs} set={set} />
       <BatchApprovals />

@@ -1442,5 +1442,22 @@
   "windows.settings.sessions.phoneThreadsOn": "Each session gets its own thread in the chat with the bot.",
   "windows.settings.sessions.phoneThreadsOff": "Turn on Threaded Mode in BotFather’s app (your bot, then Bot Settings) to give each session its own thread.",
   "windows.settings.sessions.phoneScreenshots": "Screenshots on request (/screen)",
-  "windows.settings.sessions.phoneScreenshotsHint": "The bot sends a screenshot of this computer's screen when you ask for one with /screen."
+  "windows.settings.sessions.phoneScreenshotsHint": "The bot sends a screenshot of this computer's screen when you ask for one with /screen.",
+  "windows.sessions.continueAt": "Continue at %@",
+  "windows.sessions.continueTitle": "Continue after the limit",
+  "windows.sessions.continueSwitch": "Continue by itself",
+  "windows.sessions.continueIn": "Continues in %@",
+  "windows.sessions.continueSending": "Continuing…",
+  "windows.sessions.continued": "Continued at %@.",
+  "windows.sessions.continuedLate": "Continued late, at %@: the computer was asleep at the reset.",
+  "windows.sessions.continueGaveUp": "It hit the limit again right away, so Openbar stopped trying.",
+  "windows.sessions.continueFailed": "Openbar couldn’t type into the session.",
+  "windows.settings.sessions.continueAfterLimit": "Continue after the limit resets",
+  "windows.settings.sessions.continueAfterLimitCaption": "When a session stops at its plan limit, Openbar types a reply into it a minute after the limit resets.",
+  "windows.settings.sessions.continueAfterLimitOff": "Off",
+  "windows.settings.sessions.continueAfterLimitAsk": "Ask on each session",
+  "windows.settings.sessions.continueAfterLimitAlways": "Always",
+  "windows.settings.sessions.continueAfterLimitText": "Reply",
+  "windows.settings.sessions.continueAfterLimitTextCaption": "What Openbar types into the session.",
+  "windows.settings.sessions.phoneEventContinued": "Continued after the limit"
 }

@@ -1408,5 +1408,22 @@
   "windows.settings.sessions.phoneThreadsOn": "Her oturum, botla olan sohbette kendi konusunu alır.",
   "windows.settings.sessions.phoneThreadsOff": "Her oturuma kendi konusunu vermek için BotFather uygulamasında (botunuz, ardından Bot Settings) Threaded Mode'u açın.",
   "windows.settings.sessions.phoneScreenshots": "İstek üzerine ekran görüntüsü (/screen)",
-  "windows.settings.sessions.phoneScreenshotsHint": "/screen ile istediğinizde bot bu bilgisayarın ekran görüntüsünü gönderir."
+  "windows.settings.sessions.phoneScreenshotsHint": "/screen ile istediğinizde bot bu bilgisayarın ekran görüntüsünü gönderir.",
+  "windows.sessions.continueAt": "%@ itibarıyla devam et",
+  "windows.sessions.continueTitle": "Limitten sonra devam et",
+  "windows.sessions.continueSwitch": "Kendiliğinden devam et",
+  "windows.sessions.continueIn": "%@ içinde devam eder",
+  "windows.sessions.continueSending": "Devam ediliyor…",
+  "windows.sessions.continued": "%@ itibarıyla devam etti.",
+  "windows.sessions.continuedLate": "Geç devam etti, %@: sıfırlamada bilgisayar uykudaydı.",
+  "windows.sessions.continueGaveUp": "Hemen yine limite takıldı, Openbar denemeyi bıraktı.",
+  "windows.sessions.continueFailed": "Openbar oturuma yazamadı.",
+  "windows.settings.sessions.continueAfterLimit": "Limit sıfırlanınca devam et",
+  "windows.settings.sessions.continueAfterLimitCaption": "Bir oturum plan limitinde durduğunda Openbar, limit sıfırlandıktan bir dakika sonra ona bir yanıt yazar.",
+  "windows.settings.sessions.continueAfterLimitOff": "Kapalı",
+  "windows.settings.sessions.continueAfterLimitAsk": "Her oturumda sor",
+  "windows.settings.sessions.continueAfterLimitAlways": "Her zaman",
+  "windows.settings.sessions.continueAfterLimitText": "Yanıt",
+  "windows.settings.sessions.continueAfterLimitTextCaption": "Openbar’ın oturuma yazdığı metin.",
+  "windows.settings.sessions.phoneEventContinued": "Limitten sonra devam etti"
 }

@@ -31,6 +31,7 @@ import {
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
 import { PermissionCard } from "./PermissionCard";
+import { ContinueCard } from "./LimitResume";
 import { AutoAllowButton } from "./AutoAllowButton";
 import { SessionAvatar, SubagentAvatar } from "./SessionAvatar";
 import { Wardrobe } from "./clawd/Wardrobe";
@@ -334,6 +335,7 @@ export function SessionDetail({ session, enlarged = false }: { session: Session;
           <AutoAllowButton session={session} activeOnly />
         ) : null}
         {isWaiting(session.phase) ? <PermissionCard session={session} onOpen={() => void open()} /> : null}
+        <ContinueCard session={session} />
 
         <div
           className={

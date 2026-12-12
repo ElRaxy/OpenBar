@@ -1408,5 +1408,22 @@
   "windows.settings.sessions.phoneThreadsOn": "每個工作階段在與機器人的聊天中都有自己的主題。",
   "windows.settings.sessions.phoneThreadsOff": "在 BotFather 的 App（你的機器人，然後 Bot Settings）中開啟 Threaded Mode，就可以讓每個工作階段擁有自己的主題。",
   "windows.settings.sessions.phoneScreenshots": "按要求截圖（/screen）",
-  "windows.settings.sessions.phoneScreenshotsHint": "用 /screen 要求時，機器人會傳送這部電腦螢幕的截圖。"
+  "windows.settings.sessions.phoneScreenshotsHint": "用 /screen 要求時，機器人會傳送這部電腦螢幕的截圖。",
+  "windows.sessions.continueAt": "%@ 繼續",
+  "windows.sessions.continueTitle": "額度重設後繼續",
+  "windows.sessions.continueSwitch": "自動繼續",
+  "windows.sessions.continueIn": "%@ 後繼續",
+  "windows.sessions.continueSending": "正在繼續…",
+  "windows.sessions.continued": "已於 %@ 繼續。",
+  "windows.sessions.continuedLate": "已於 %@ 延遲繼續：重設時電腦處於睡眠狀態。",
+  "windows.sessions.continueGaveUp": "剛繼續就再次達到額度，Openbar 已停止嘗試。",
+  "windows.sessions.continueFailed": "Openbar 無法在工作階段中輸入。",
+  "windows.settings.sessions.continueAfterLimit": "額度重設後繼續",
+  "windows.settings.sessions.continueAfterLimitCaption": "工作階段因計劃額度停止時，Openbar 會在額度重設一分鐘後輸入回覆。",
+  "windows.settings.sessions.continueAfterLimitOff": "關閉",
+  "windows.settings.sessions.continueAfterLimitAsk": "每個工作階段詢問",
+  "windows.settings.sessions.continueAfterLimitAlways": "一律",
+  "windows.settings.sessions.continueAfterLimitText": "回覆",
+  "windows.settings.sessions.continueAfterLimitTextCaption": "Openbar 在工作階段中輸入的內容。",
+  "windows.settings.sessions.phoneEventContinued": "額度重設後已繼續"
 }

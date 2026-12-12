@@ -1408,5 +1408,22 @@
   "windows.settings.sessions.phoneThreadsOn": "Cada sesión tiene su propio tema en el chat con el bot.",
   "windows.settings.sessions.phoneThreadsOff": "Activa el Threaded Mode en la app de BotFather (tu bot, luego Bot Settings) para que cada sesión tenga su propio tema.",
   "windows.settings.sessions.phoneScreenshots": "Capturas de pantalla a petición (/screen)",
-  "windows.settings.sessions.phoneScreenshotsHint": "El bot envía una captura de la pantalla de este ordenador cuando la pides con /screen."
+  "windows.settings.sessions.phoneScreenshotsHint": "El bot envía una captura de la pantalla de este ordenador cuando la pides con /screen.",
+  "windows.sessions.continueAt": "Continuar a las %@",
+  "windows.sessions.continueTitle": "Continuar tras el límite",
+  "windows.sessions.continueSwitch": "Continuar sola",
+  "windows.sessions.continueIn": "Continúa en %@",
+  "windows.sessions.continueSending": "Continuando…",
+  "windows.sessions.continued": "Continuó a las %@.",
+  "windows.sessions.continuedLate": "Continuó tarde, a las %@: el equipo estaba en reposo al restablecerse.",
+  "windows.sessions.continueGaveUp": "Volvió a llegar al límite enseguida, así que Openbar dejó de intentarlo.",
+  "windows.sessions.continueFailed": "Openbar no pudo escribir en la sesión.",
+  "windows.settings.sessions.continueAfterLimit": "Continuar cuando se restablezca el límite",
+  "windows.settings.sessions.continueAfterLimitCaption": "Cuando una sesión se detiene en el límite del plan, Openbar escribe una respuesta un minuto después de que se restablezca.",
+  "windows.settings.sessions.continueAfterLimitOff": "Desactivado",
+  "windows.settings.sessions.continueAfterLimitAsk": "Preguntar en cada sesión",
+  "windows.settings.sessions.continueAfterLimitAlways": "Siempre",
+  "windows.settings.sessions.continueAfterLimitText": "Respuesta",
+  "windows.settings.sessions.continueAfterLimitTextCaption": "Lo que Openbar escribe en la sesión.",
+  "windows.settings.sessions.phoneEventContinued": "Continuó tras el límite"
 }

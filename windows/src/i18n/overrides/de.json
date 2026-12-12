@@ -1408,5 +1408,22 @@
   "windows.settings.sessions.phoneThreadsOn": "Jede Sitzung bekommt im Chat mit dem Bot ein eigenes Thema.",
   "windows.settings.sessions.phoneThreadsOff": "Schalte in der App von BotFather (dein Bot, dann Bot Settings) den Threaded Mode ein, damit jede Sitzung ein eigenes Thema bekommt.",
   "windows.settings.sessions.phoneScreenshots": "Bildschirmfotos auf Anfrage (/screen)",
-  "windows.settings.sessions.phoneScreenshotsHint": "Der Bot sendet ein Bildschirmfoto dieses Computers, wenn du es mit /screen anforderst."
+  "windows.settings.sessions.phoneScreenshotsHint": "Der Bot sendet ein Bildschirmfoto dieses Computers, wenn du es mit /screen anforderst.",
+  "windows.sessions.continueAt": "Fortsetzen um %@",
+  "windows.sessions.continueTitle": "Nach dem Limit fortsetzen",
+  "windows.sessions.continueSwitch": "Selbst fortsetzen",
+  "windows.sessions.continueIn": "Weiter in %@",
+  "windows.sessions.continueSending": "Wird fortgesetzt…",
+  "windows.sessions.continued": "Um %@ fortgesetzt.",
+  "windows.sessions.continuedLate": "Verspätet um %@ fortgesetzt: Der Computer schlief beim Zurücksetzen.",
+  "windows.sessions.continueGaveUp": "Das Limit wurde sofort wieder erreicht, Openbar versucht es nicht erneut.",
+  "windows.sessions.continueFailed": "Openbar konnte nicht in die Sitzung tippen.",
+  "windows.settings.sessions.continueAfterLimit": "Nach Zurücksetzen des Limits fortsetzen",
+  "windows.settings.sessions.continueAfterLimitCaption": "Stoppt eine Sitzung an ihrem Planlimit, tippt Openbar eine Minute nach dem Zurücksetzen eine Antwort hinein.",
+  "windows.settings.sessions.continueAfterLimitOff": "Aus",
+  "windows.settings.sessions.continueAfterLimitAsk": "Bei jeder Sitzung fragen",
+  "windows.settings.sessions.continueAfterLimitAlways": "Immer",
+  "windows.settings.sessions.continueAfterLimitText": "Antwort",
+  "windows.settings.sessions.continueAfterLimitTextCaption": "Was Openbar in die Sitzung tippt.",
+  "windows.settings.sessions.phoneEventContinued": "Nach dem Limit fortgesetzt"
 }

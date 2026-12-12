@@ -1408,5 +1408,22 @@
   "windows.settings.sessions.phoneThreadsOn": "セッションごとに、ボットとのチャットに専用のトピックができます。",
   "windows.settings.sessions.phoneThreadsOff": "セッションごとに専用のトピックを作るには、BotFather のアプリ（自分のボット、次に Bot Settings）で Threaded Mode をオンにしてください。",
   "windows.settings.sessions.phoneScreenshots": "リクエストに応じてスクリーンショット（/screen）",
-  "windows.settings.sessions.phoneScreenshotsHint": "/screen で頼むと、ボットがこのコンピュータの画面のスクリーンショットを送ります。"
+  "windows.settings.sessions.phoneScreenshotsHint": "/screen で頼むと、ボットがこのコンピュータの画面のスクリーンショットを送ります。",
+  "windows.sessions.continueAt": "%@ に続行",
+  "windows.sessions.continueTitle": "制限の後に続行",
+  "windows.sessions.continueSwitch": "自動で続行",
+  "windows.sessions.continueIn": "あと %@ で続行",
+  "windows.sessions.continueSending": "続行しています…",
+  "windows.sessions.continued": "%@ に続行しました。",
+  "windows.sessions.continuedLate": "%@ に遅れて続行しました。リセット時にコンピュータがスリープしていました。",
+  "windows.sessions.continueGaveUp": "すぐにまた制限に達したため、Openbar は再試行を止めました。",
+  "windows.sessions.continueFailed": "Openbar はセッションに入力できませんでした。",
+  "windows.settings.sessions.continueAfterLimit": "制限のリセット後に続行",
+  "windows.settings.sessions.continueAfterLimitCaption": "プランの制限でセッションが止まると、リセットの 1 分後に Openbar が返信を入力します。",
+  "windows.settings.sessions.continueAfterLimitOff": "オフ",
+  "windows.settings.sessions.continueAfterLimitAsk": "セッションごとに確認",
+  "windows.settings.sessions.continueAfterLimitAlways": "常に",
+  "windows.settings.sessions.continueAfterLimitText": "返信",
+  "windows.settings.sessions.continueAfterLimitTextCaption": "Openbar がセッションに入力する内容。",
+  "windows.settings.sessions.phoneEventContinued": "制限の後に続行しました"
 }

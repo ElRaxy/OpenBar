@@ -73,6 +73,26 @@ impl Prefs {
             .unwrap_or(false)
     }
 
+    /// Continue after the limit resets (#511): the mode, and the reply sent.
+    pub(crate) fn continue_after_limit(&self) -> (crate::sessions::limit_resume::Mode, String) {
+        let value = self.value.lock().unwrap();
+        let mode = crate::sessions::limit_resume::Mode::parse(
+            value
+                .pointer("/sessions/continueAfterLimit")
+                .and_then(Value::as_str),
+        );
+        let text = value
+            .pointer("/sessions/continueAfterLimitText")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .unwrap_or(crate::sessions::limit_resume::DEFAULT_TEXT)
+            .chars()
+            .take(4000)
+            .collect();
+        (mode, text)
+    }
+
     /// Merges `patch` and saves; returns the whole new value.
     pub fn set(&self, patch: &Value) -> Result<Value, String> {
         if self.blocked {

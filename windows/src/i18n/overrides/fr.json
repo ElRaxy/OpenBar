@@ -1408,5 +1408,22 @@
   "windows.settings.sessions.phoneThreadsOn": "Chaque session a son propre sujet dans la conversation avec le bot.",
   "windows.settings.sessions.phoneThreadsOff": "Activez le Threaded Mode dans l'app de BotFather (votre bot, puis Bot Settings) pour donner à chaque session son propre sujet.",
   "windows.settings.sessions.phoneScreenshots": "Captures d'écran sur demande (/screen)",
-  "windows.settings.sessions.phoneScreenshotsHint": "Le bot envoie une capture de l'écran de cet ordinateur quand vous la demandez avec /screen."
+  "windows.settings.sessions.phoneScreenshotsHint": "Le bot envoie une capture de l'écran de cet ordinateur quand vous la demandez avec /screen.",
+  "windows.sessions.continueAt": "Reprendre à %@",
+  "windows.sessions.continueTitle": "Reprendre après la limite",
+  "windows.sessions.continueSwitch": "Reprendre seule",
+  "windows.sessions.continueIn": "Reprise dans %@",
+  "windows.sessions.continueSending": "Reprise…",
+  "windows.sessions.continued": "Reprise à %@.",
+  "windows.sessions.continuedLate": "Reprise en retard, à %@ : l’ordinateur était en veille à la réinitialisation.",
+  "windows.sessions.continueGaveUp": "La limite a été atteinte de nouveau aussitôt, Openbar n’essaie plus.",
+  "windows.sessions.continueFailed": "Openbar n’a pas pu écrire dans la session.",
+  "windows.settings.sessions.continueAfterLimit": "Reprendre quand la limite se réinitialise",
+  "windows.settings.sessions.continueAfterLimitCaption": "Quand une session s’arrête à la limite du forfait, Openbar y tape une réponse une minute après la réinitialisation.",
+  "windows.settings.sessions.continueAfterLimitOff": "Désactivé",
+  "windows.settings.sessions.continueAfterLimitAsk": "Demander pour chaque session",
+  "windows.settings.sessions.continueAfterLimitAlways": "Toujours",
+  "windows.settings.sessions.continueAfterLimitText": "Réponse",
+  "windows.settings.sessions.continueAfterLimitTextCaption": "Ce qu’Openbar tape dans la session.",
+  "windows.settings.sessions.phoneEventContinued": "Reprise après la limite"
 }

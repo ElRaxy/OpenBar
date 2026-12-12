@@ -350,6 +350,9 @@ export const bridge = {
     answer: (sessionId: string, requestId: string, answers: Record<string, string | string[]>) =>
       call<boolean>("sessions_answer", { sessionId, requestId, answers }),
     /** null when delivered. */
+    /** The page's switch on a session the limit stopped (#511). */
+    setAutoContinue: (sessionId: string, on: boolean) =>
+      call<boolean>("sessions_set_auto_continue", { sessionId, on }),
     reply: (sessionId: string, text: string, images: string[]) =>
       call<ReplyFailure | null>("sessions_reply", { sessionId, text, images }),
     /** null when Escape was sent: why not otherwise (#309). */

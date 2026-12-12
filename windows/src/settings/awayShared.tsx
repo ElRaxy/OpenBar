@@ -23,6 +23,8 @@ export function eventText(event: AwayEvent): string {
       return t("windows.settings.sessions.phoneEventError");
     case "limit":
       return t("windows.settings.sessions.phoneEventLimit");
+    case "continued":
+      return t("windows.settings.sessions.phoneEventContinued");
   }
 }
 

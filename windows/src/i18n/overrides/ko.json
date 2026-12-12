@@ -1408,5 +1408,22 @@
   "windows.settings.sessions.phoneThreadsOn": "세션마다 봇과의 대화방에 전용 주제가 생깁니다.",
   "windows.settings.sessions.phoneThreadsOff": "세션마다 전용 주제를 두려면 BotFather 앱(내 봇, 그다음 Bot Settings)에서 Threaded Mode를 켜세요.",
   "windows.settings.sessions.phoneScreenshots": "요청 시 스크린샷 보내기(/screen)",
-  "windows.settings.sessions.phoneScreenshotsHint": "/screen으로 요청하면 봇이 이 컴퓨터 화면의 스크린샷을 보냅니다."
+  "windows.settings.sessions.phoneScreenshotsHint": "/screen으로 요청하면 봇이 이 컴퓨터 화면의 스크린샷을 보냅니다.",
+  "windows.sessions.continueAt": "%@에 계속",
+  "windows.sessions.continueTitle": "한도 후 계속",
+  "windows.sessions.continueSwitch": "자동으로 계속",
+  "windows.sessions.continueIn": "%@ 후 계속",
+  "windows.sessions.continueSending": "계속하는 중…",
+  "windows.sessions.continued": "%@에 계속했습니다.",
+  "windows.sessions.continuedLate": "%@에 늦게 계속했습니다. 재설정 시 컴퓨터가 잠자기 상태였습니다.",
+  "windows.sessions.continueGaveUp": "곧바로 다시 한도에 도달해 Openbar가 재시도를 멈췄습니다.",
+  "windows.sessions.continueFailed": "Openbar가 세션에 입력하지 못했습니다.",
+  "windows.settings.sessions.continueAfterLimit": "한도 재설정 후 계속",
+  "windows.settings.sessions.continueAfterLimitCaption": "세션이 요금제 한도에서 멈추면 재설정 1분 후 Openbar가 답장을 입력합니다.",
+  "windows.settings.sessions.continueAfterLimitOff": "끔",
+  "windows.settings.sessions.continueAfterLimitAsk": "세션마다 묻기",
+  "windows.settings.sessions.continueAfterLimitAlways": "항상",
+  "windows.settings.sessions.continueAfterLimitText": "답장",
+  "windows.settings.sessions.continueAfterLimitTextCaption": "Openbar가 세션에 입력하는 내용.",
+  "windows.settings.sessions.phoneEventContinued": "한도 후 계속함"
 }

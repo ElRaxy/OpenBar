@@ -1408,5 +1408,22 @@
   "windows.settings.sessions.phoneThreadsOn": "У каждой сессии своя тема в чате с ботом.",
   "windows.settings.sessions.phoneThreadsOff": "Включите Threaded Mode в приложении BotFather (ваш бот, затем Bot Settings), чтобы у каждой сессии была своя тема.",
   "windows.settings.sessions.phoneScreenshots": "Снимки экрана по запросу (/screen)",
-  "windows.settings.sessions.phoneScreenshotsHint": "Бот присылает снимок экрана этого компьютера, когда вы просите его командой /screen."
+  "windows.settings.sessions.phoneScreenshotsHint": "Бот присылает снимок экрана этого компьютера, когда вы просите его командой /screen.",
+  "windows.sessions.continueAt": "Продолжить в %@",
+  "windows.sessions.continueTitle": "Продолжить после лимита",
+  "windows.sessions.continueSwitch": "Продолжить самостоятельно",
+  "windows.sessions.continueIn": "Продолжит через %@",
+  "windows.sessions.continueSending": "Продолжаем…",
+  "windows.sessions.continued": "Продолжено в %@.",
+  "windows.sessions.continuedLate": "Продолжено с опозданием, в %@: компьютер спал во время сброса.",
+  "windows.sessions.continueGaveUp": "Лимит сразу сработал снова, Openbar больше не пытается.",
+  "windows.sessions.continueFailed": "Openbar не смог ввести текст в сессию.",
+  "windows.settings.sessions.continueAfterLimit": "Продолжать после сброса лимита",
+  "windows.settings.sessions.continueAfterLimitCaption": "Когда сессия останавливается на лимите плана, Openbar вводит ответ через минуту после сброса лимита.",
+  "windows.settings.sessions.continueAfterLimitOff": "Выкл.",
+  "windows.settings.sessions.continueAfterLimitAsk": "Спрашивать для каждой сессии",
+  "windows.settings.sessions.continueAfterLimitAlways": "Всегда",
+  "windows.settings.sessions.continueAfterLimitText": "Ответ",
+  "windows.settings.sessions.continueAfterLimitTextCaption": "Что Openbar вводит в сессию.",
+  "windows.settings.sessions.phoneEventContinued": "Продолжено после лимита"
 }

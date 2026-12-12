@@ -1408,5 +1408,22 @@
   "windows.settings.sessions.phoneThreadsOn": "Ogni sessione ha il proprio argomento nella chat con il bot.",
   "windows.settings.sessions.phoneThreadsOff": "Attiva il Threaded Mode nell'app di BotFather (il tuo bot, poi Bot Settings) per dare a ogni sessione il proprio argomento.",
   "windows.settings.sessions.phoneScreenshots": "Screenshot su richiesta (/screen)",
-  "windows.settings.sessions.phoneScreenshotsHint": "Il bot invia uno screenshot dello schermo di questo computer quando lo chiedi con /screen."
+  "windows.settings.sessions.phoneScreenshotsHint": "Il bot invia uno screenshot dello schermo di questo computer quando lo chiedi con /screen.",
+  "windows.sessions.continueAt": "Continua alle %@",
+  "windows.sessions.continueTitle": "Continua dopo il limite",
+  "windows.sessions.continueSwitch": "Continua da sola",
+  "windows.sessions.continueIn": "Continua tra %@",
+  "windows.sessions.continueSending": "Continuazione…",
+  "windows.sessions.continued": "Continuata alle %@.",
+  "windows.sessions.continuedLate": "Continuata in ritardo, alle %@: il computer era in stop al ripristino.",
+  "windows.sessions.continueGaveUp": "Ha raggiunto di nuovo il limite subito, quindi Openbar ha smesso di provare.",
+  "windows.sessions.continueFailed": "Openbar non è riuscito a scrivere nella sessione.",
+  "windows.settings.sessions.continueAfterLimit": "Continua quando il limite si ripristina",
+  "windows.settings.sessions.continueAfterLimitCaption": "Quando una sessione si ferma al limite del piano, Openbar vi scrive una risposta un minuto dopo il ripristino.",
+  "windows.settings.sessions.continueAfterLimitOff": "Disattivato",
+  "windows.settings.sessions.continueAfterLimitAsk": "Chiedi per ogni sessione",
+  "windows.settings.sessions.continueAfterLimitAlways": "Sempre",
+  "windows.settings.sessions.continueAfterLimitText": "Risposta",
+  "windows.settings.sessions.continueAfterLimitTextCaption": "Ciò che Openbar scrive nella sessione.",
+  "windows.settings.sessions.phoneEventContinued": "Continuata dopo il limite"
 }
