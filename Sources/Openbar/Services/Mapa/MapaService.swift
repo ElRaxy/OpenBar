@@ -9,6 +9,9 @@ import Foundation
 final class MapaService: ObservableObject {
     static let shared = MapaService()
     @Published private(set) var tarjeta: MapaTarjeta?
+    /// El pliegue del grupo en Sesiones: vive con la app, para que cerrar y abrir la isla a mitad de una espera no
+    /// deshaga lo que Alex eligió en ella.
+    @Published var pliegue = MapaPliegue()
     static let intervalo: Duration = .seconds(3)
 
     private let sesion: URLSession

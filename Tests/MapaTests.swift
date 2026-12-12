@@ -371,8 +371,9 @@ enum MapaTests {
             }
             suite.expect(fuente.contains("NotchMapaGroupView(") && !fuente.contains("NotchMapaCardView"),
                          "la lista de sesiones debe pintar el Mapa como grupo, sin la tarjeta aparte")
-            suite.expect(fuente.contains("MapaTarjeta.claveGrupo") && fuente.contains("NotchSessionGroups.toggled("),
-                         "el grupo del Mapa debe plegarse y recordarse como los demás")
+            suite.expect(fuente.contains("MapaPliegue.claveAbierto") && fuente.contains("NotchSessionGroups.toggled(")
+                         && fuente.contains("mapa.pliegue.plegado(abiertoFuera:") && fuente.contains("mapa.pliegue.espera("),
+                         "el grupo del Mapa debe plegarse con MapaPliegue y recordar lo que Alex abre fuera de las esperas")
             suite.expect(fuente.contains("tarjeta.sesionDelOrquestador(service.listedSessions)"),
                          "la fila del orquestador debe cruzarse por id con las sesiones listadas")
             suite.expect(fuente.contains("await MapaService.shared.vigilar()"),

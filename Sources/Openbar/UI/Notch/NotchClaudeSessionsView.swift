@@ -232,6 +232,14 @@ struct NotchClaudeSessionsView: View {
         // they're laid out rather than counting them again (#233).
         .notchBand(leading: { bandLeading },
                    trailing: { newSessionButton })
+        // The Map's group opens as the orchestrator starts waiting on you and folds back as it stops. With no
+        // reading (the list just opened) nothing changes, so reopening the island mid-wait keeps your choice.
+        .onChange(of: esperaMapa, initial: true) { _, espera in
+            guard let espera else { return }
+            withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.34, dampingFraction: 0.86)) {
+                mapa.pliegue.espera(espera)
+            }
+        }
         // The Map is read only with this list on screen; closing it cancels the reading.
         .task(id: mapaAgentes) {
             guard mapaAgentes, !preview else { return }
@@ -250,17 +258,23 @@ struct NotchClaudeSessionsView: View {
         }
     }
 
-    /// The Map's orchestrator, its delegates and the OKs, as one more group on top (VanguardIA fork).
+    /// Whether the Map's orchestrator waits on you, while the Map is read (VanguardIA fork).
+    private var esperaMapa: Bool? { tarjetaMapa?.orquestadorEspera(service.listedSessions, ahora: Date()) }
+
+    /// The Map's orchestrator, its delegates and the OKs, as one more group on top (VanguardIA fork): folded
+    /// unless the orchestrator waits on you or you opened it (`MapaPliegue`).
     private func grupoMapa(_ tarjeta: MapaTarjeta, now: Date) -> some View {
         let sesion = tarjeta.sesionDelOrquestador(service.listedSessions)
+        let abiertoFuera = NotchSessionGroupStore.keys(collapsedRaw).contains(MapaPliegue.claveAbierto)
         return NotchMapaGroupView(
             tarjeta: tarjeta, sesion: sesion, nombre: sesion.map(service.displayName),
             cuenta: sesion.flatMap { service.accountLabels[$0.id] }, quickDecisions: !queue.shows,
-            collapsed: NotchSessionGroupStore.keys(collapsedRaw).contains(MapaTarjeta.claveGrupo), now: now, text: text,
+            collapsed: mapa.pliegue.plegado(abiertoFuera: abiertoFuera), now: now, text: text,
             toggle: {
                 withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.34, dampingFraction: 0.86)) {
+                    guard mapa.pliegue.pulsar(abiertoFuera: abiertoFuera) != abiertoFuera else { return }
                     collapsedRaw = NotchSessionGroupStore.raw(
-                        NotchSessionGroups.toggled(NotchSessionGroupStore.keys(collapsedRaw), key: MapaTarjeta.claveGrupo))
+                        NotchSessionGroups.toggled(NotchSessionGroupStore.keys(collapsedRaw), key: MapaPliegue.claveAbierto))
                 }
             },
             abrirSesion: { service.focus($0) },

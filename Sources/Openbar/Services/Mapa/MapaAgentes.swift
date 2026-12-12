@@ -247,6 +247,14 @@ struct MapaTarjeta: Equatable, Sendable {
                           waiting: lider.phase.isWaiting ? 1 : 0)
     }
 
+    /// Si el orquestador te espera: lo mismo que pone la mano en la cabecera (`grupo(_:).waiting`), con su sesión
+    /// listada o, si Openbar no la lista, con la fila de respaldo del Mapa.
+    func orquestadorEspera(_ sesiones: [ClaudeSession], ahora: Date) -> Bool {
+        guard let lider = sesionDelOrquestador(sesiones) ?? orquestador.map({ Self.filaRespaldo($0, ahora: ahora) })
+        else { return false }
+        return grupo(lider).waiting > 0
+    }
+
     /// La tarjeta ya enseña al orquestador: la lista de abajo no lo repite, salvo que te espere, porque su
     /// pregunta o su permiso se contestan en la fila.
     static func sesionesDebajo(_ sesiones: [ClaudeSession], orquestador id: String?) -> [ClaudeSession] {
@@ -335,6 +343,36 @@ struct MapaTarjeta: Equatable, Sendable {
         case "lista", "fallida": .finished
         default: .idle
         }
+    }
+}
+
+/// El pliegue del grupo del Mapa en Sesiones: plegado por defecto y abierto solo mientras el orquestador te espera.
+/// Lo que Alex pliega o despliega a mano se respeta hasta el siguiente flanco de la espera: al empezar a esperar se
+/// abre, y al terminar vuelve a lo que Alex tenía fuera de las esperas (plegado si nunca lo abrió).
+struct MapaPliegue: Equatable {
+    /// En `notchSessionsCollapsedGroups`: Alex lo dejó abierto fuera de las esperas.
+    static let claveAbierto = "mapa:abierto"
+    /// Si el orquestador te esperaba en la última lectura.
+    private(set) var esperando = false
+    /// Lo que Alex eligió a mano durante esta espera (true, plegado); nil, abierto por la espera.
+    private(set) var plegadoEnEspera: Bool? = nil
+
+    func plegado(abiertoFuera: Bool) -> Bool { esperando ? plegadoEnEspera ?? false : !abiertoFuera }
+
+    /// Una lectura nueva: en un flanco de la espera se olvida lo elegido durante la anterior.
+    mutating func espera(_ ahora: Bool) {
+        guard ahora != esperando else { return }
+        esperando = ahora
+        plegadoEnEspera = nil
+    }
+
+    /// Alex pulsa la cabecera. Devuelve el `abiertoFuera` que queda: solo cambia fuera de una espera.
+    mutating func pulsar(abiertoFuera: Bool) -> Bool {
+        guard !esperando else {
+            plegadoEnEspera = !plegado(abiertoFuera: abiertoFuera)
+            return abiertoFuera
+        }
+        return !abiertoFuera
     }
 }
 

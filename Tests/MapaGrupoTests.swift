@@ -232,6 +232,7 @@ enum MapaGrupoTests {
             suite.expect(desplegados.isEmpty,
                          "desplegar Mapa: esperaba lista vacía, hay \(desplegados)")
         }
+        suite.run("mapa: pliegue") { pliegue(suite, ahora: ahora) }
         suite.run("mapa: grupo te espera") {
             // La cabecera del Mapa lleva la mano (y plegada, el ámbar) si el orquestador te espera, como los demás grupos.
             guard let estado = cargar("estado-oks-bypass.json"),
@@ -256,6 +257,70 @@ enum MapaGrupoTests {
             suite.expect(vista.contains("let grupo = tarjeta.grupo(lider)") && !vista.contains("waiting: 0"),
                          "la cabecera del Mapa debe salir de MapaTarjeta.grupo, no de un grupo sin esperas")
         }
+    }
+
+    /// Plegado por defecto, abierto solo mientras el orquestador te espera; lo elegido a mano dura hasta el flanco.
+    static func pliegue(_ suite: TestSuite, ahora: Date) {
+        var p = MapaPliegue()
+        suite.expect(p.plegado(abiertoFuera: false), "por defecto, plegado")
+        p.espera(true)
+        suite.expect(!p.plegado(abiertoFuera: false), "el orquestador empieza a esperar: se abre")
+        p.espera(true)
+        suite.expect(!p.plegado(abiertoFuera: false), "sigue esperando: sigue abierto")
+        p.espera(false)
+        suite.expect(p.plegado(abiertoFuera: false), "deja de esperar: vuelve a plegarse")
+
+        // A mano fuera de una espera: se recuerda (lo guarda la lista) y la espera no lo pisa al terminar.
+        var abierto = p.pulsar(abiertoFuera: false)
+        suite.expect(abierto && !p.plegado(abiertoFuera: abierto), "Alex lo abre sin espera: queda abierto")
+        p.espera(false)
+        suite.expect(!p.plegado(abiertoFuera: abierto), "una lectura sin flanco no lo cierra")
+        p.espera(true)
+        p.espera(false)
+        suite.expect(!p.plegado(abiertoFuera: abierto), "tras una espera vuelve a lo que Alex tenía: abierto")
+        abierto = p.pulsar(abiertoFuera: abierto)
+        suite.expect(!abierto && p.plegado(abiertoFuera: abierto), "Alex lo pliega: plegado")
+
+        // A mano durante una espera: se respeta hasta que termina, y la siguiente lo vuelve a abrir.
+        p.espera(true)
+        let fuera = p.pulsar(abiertoFuera: abierto)
+        suite.expect(fuera == abierto && p.plegado(abiertoFuera: fuera),
+                     "Alex lo pliega mientras espera: plegado, sin tocar lo de fuera")
+        p.espera(true)
+        suite.expect(p.plegado(abiertoFuera: fuera), "lecturas de la misma espera respetan su elección")
+        p.espera(false)
+        suite.expect(p.plegado(abiertoFuera: fuera), "termina la espera: lo que tenía fuera (plegado)")
+        p.espera(true)
+        suite.expect(!p.plegado(abiertoFuera: fuera), "la siguiente espera lo abre otra vez")
+        _ = p.pulsar(abiertoFuera: fuera)
+        _ = p.pulsar(abiertoFuera: fuera)
+        suite.expect(!p.plegado(abiertoFuera: fuera), "plegar y abrir en la espera: abierto")
+        p.espera(false)
+        suite.expect(p.plegado(abiertoFuera: fuera), "y al terminar, plegado")
+        suite.expect(MapaPliegue.claveAbierto != MapaTarjeta.claveGrupo,
+                     "clave nueva: un «plegado» guardado antes no lo deja abierto")
+
+        // La condición de espera es la de la mano de la cabecera.
+        guard let estado = cargar("estado-oks-bypass.json"), let tarjeta = MapaTarjeta.componer(estado, ahora: ahora),
+              let id = tarjeta.orquestador?.id else {
+            suite.expect(false, "pliegue: fixture, tarjeta u orquestador nil")
+            return
+        }
+        var lider = ClaudeSession(id: id, pid: 1, cwd: "/p", project: "p", name: "Coordinar", host: .unknown,
+                              phase: .generating, phaseSince: ahora, timeline: [], subagents: [], tokens: AgentTokens(),
+                              cost: 0, hooked: false)
+        for (fase, espera) in [(ClaudeSessionPhase.waitingPermission, true), (.waitingInput, true), (.generating, false),
+                               (.finished, false), (.idle, false)] {
+            lider.phase = fase
+            suite.expect(tarjeta.orquestadorEspera([lider], ahora: ahora) == espera
+                         && espera == (tarjeta.grupo(lider).waiting > 0),
+                         "\(fase): la espera del pliegue es la de la cabecera")
+        }
+        let respaldo = MapaTarjeta.filaRespaldo(tarjeta.orquestador!, ahora: ahora)
+        suite.expect(tarjeta.orquestadorEspera([], ahora: ahora) == respaldo.phase.isWaiting,
+                     "sin sesión listada, la fila de respaldo del Mapa decide")
+        suite.expect(MapaTarjeta.componer(MapaEstado(nodos: [MapaNodo(id: "k", tipo: "ok_commit")]), ahora: ahora)?
+                        .orquestadorEspera([], ahora: ahora) == false, "sin orquestador no hay espera")
     }
 
     // MapaTests.cargar es privado; mantenemos su ruta relativa al binario de tests.
