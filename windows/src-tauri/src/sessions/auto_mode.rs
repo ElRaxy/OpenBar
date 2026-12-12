@@ -50,9 +50,12 @@ pub enum Reason {
     AutoMode,
     /// The person chose Always proceed for the agent.
     AlwaysProceed,
+    /// One of the person's approval rules answered it (#513).
+    Rule,
 }
 
-/// One permission the island allowed without asking, as the session's page lists it.
+/// One permission the island answered without asking, as the session's page
+/// lists it: let through, or denied by a rule.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LetThrough {
@@ -62,6 +65,12 @@ pub struct LetThrough {
     pub summary: Option<String>,
     pub at: Time,
     pub reason: Reason,
+    /// The rule's pattern, for one a rule answered.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rule: Option<String>,
+    /// A rule denied it rather than let it through.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub denied: bool,
 }
 
 impl LetThrough {
@@ -72,6 +81,17 @@ impl LetThrough {
             summary: permission.summary.clone(),
             at,
             reason,
+            rule: None,
+            denied: false,
+        }
+    }
+
+    /// A request an approval rule allowed or denied (#513).
+    pub fn ruled(permission: &Permission, at: Time, outcome: &super::rules::Outcome) -> Self {
+        Self {
+            rule: Some(outcome.label()),
+            denied: outcome.action == super::rules::Action::Deny,
+            ..Self::of(permission, at, Reason::Rule)
         }
     }
 }
@@ -295,6 +315,8 @@ mod tests {
                     summary: None,
                     at: i as f64,
                     reason: Reason::AutoMode,
+                    rule: None,
+                    denied: false,
                 },
                 "s1",
             );
@@ -310,6 +332,8 @@ mod tests {
                 summary: None,
                 at: 1000.0,
                 reason: Reason::AutoMode,
+                rule: None,
+                denied: false,
             },
             "gone",
         );
@@ -335,6 +359,8 @@ mod tests {
             summary: Some("ls".into()),
             at: 5.0,
             reason: Reason::AlwaysProceed,
+            rule: None,
+            denied: false,
         };
         assert_eq!(
             serde_json::to_value(entry).unwrap(),

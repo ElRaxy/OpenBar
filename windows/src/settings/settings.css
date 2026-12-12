@@ -2395,6 +2395,20 @@ select {
   color: var(--st-on-accent);
   font-weight: 600;
 }
+/* Approval rules (#513, SessionRules.tsx): a long command, path or list of
+ * agents stays on its line. */
+.st-rules .st-card-text {
+  min-width: 0;
+}
+.st-rules .st-card-title {
+  overflow-wrap: anywhere;
+}
+.st-rules .st-rule-scope {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 /* Notifications away from the computer (#214, PhoneApprovals.tsx and
  * AwayChannels.tsx): what leaves the PC, when, Telegram's steps and its code
  * with a QR while linking, and the other channels. */

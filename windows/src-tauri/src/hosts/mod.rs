@@ -435,6 +435,8 @@ pub use crate::linux::hosts::locate;
 #[derive(Debug, PartialEq, Eq)]
 pub enum DeliveryError {
     Unreachable,
+    /// The session's editor has no terminal bridge to reach it through.
+    NoBridge,
     /// The session's tab couldn't be told apart for sure, so nothing was
     /// typed (Warp on Linux, #325).
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -458,6 +460,7 @@ impl DeliveryError {
     pub fn code(&self) -> &'static str {
         match self {
             DeliveryError::Unreachable => "unreachable",
+            DeliveryError::NoBridge => "noBridge",
             DeliveryError::Unsure(doubt) => doubt.code(),
         }
     }
@@ -482,7 +485,15 @@ pub fn deliver(
     images: &[String],
 ) -> Result<(), DeliveryError> {
     match &located.host {
-        Host::Vscode { .. } | Host::JetBrains { .. } => {
+        Host::Vscode { ide, .. } => bridge::send(&located.ancestors, text, images).map_err(|_| {
+            // Said apart, so the island can tell the person what's missing (#510).
+            if bridge_installer::lacks_bridge(ide) {
+                DeliveryError::NoBridge
+            } else {
+                DeliveryError::Unreachable
+            }
+        }),
+        Host::JetBrains { .. } => {
             bridge::send(&located.ancestors, text, images).map_err(|_| DeliveryError::Unreachable)
         }
         Host::WindowsTerminal { .. } | Host::Conhost => console_type(pid, text, images),
@@ -1886,6 +1897,7 @@ mod tests {
     #[test]
     fn a_reply_that_typed_nothing_says_why() {
         assert_eq!(DeliveryError::Unreachable.code(), "unreachable");
+        assert_eq!(DeliveryError::NoBridge.code(), "noBridge");
         assert_eq!(
             DeliveryError::Unsure(Doubt::NotShown).code(),
             "warpNotShown"

@@ -14,7 +14,7 @@ enum SessionStringsLocalizationTests {
     static let sameInSomeLanguages: Set<String> = [
         "agentInEditorFormat", "agentPicker", "autoMark", "background", "checkBuild", "checkLint", "checkTests",
         "conversation", "effortPicker", "extrasTitle", "handoffFilesOne", "imageFormat", "logs", "minutesFormat",
-        "modelPicker", "noticeNo", "planBypass", "planManual", "progressRing", "recentFork", "runInTerminal",
+        "modelPicker", "noticeNo", "planBypass", "planManual", "progressRing", "recentFork", "ruleActionLabel", "ruleAgents", "runInTerminal",
         "stepAgent", "stepOptions", "stepPrompt", "teamTitle", "title", "worktreeMark",
     ]
 

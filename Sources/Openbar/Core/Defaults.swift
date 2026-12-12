@@ -1031,6 +1031,10 @@ enum DefaultsKey {
     static let notchSessionsAlwaysProceedCodex = "notchSessionsAlwaysProceedCodex"
     static let notchSessionsAlwaysProceedOpenCode = "notchSessionsAlwaysProceedOpenCode"
     static let notchSessionsAlwaysProceedVibe = "notchSessionsAlwaysProceedVibe"
+    /// Approval rules for every agent (#513), as JSON: the same list the
+    /// Windows and Linux app keeps under `sessions.approvalRules`. Absent
+    /// means the suggested rules, all off.
+    static let notchSessionsApprovalRules = "notchSessionsApprovalRules"
     /// Claude Code accounts (config folders) the person named, hid or added
     /// by hand (issue #216), as JSON: `[{"path", "name"?, "hidden"?, "manual"?}]`.
     static let notchSessionsClaudeAccounts = "notchSessionsClaudeAccounts"

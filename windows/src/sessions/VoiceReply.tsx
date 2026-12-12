@@ -62,8 +62,8 @@ export function VoiceButton({ session, disabled, large }: { session: Session; di
   );
 }
 
-function message(issue: VoiceIssue): string {
-  if (typeof issue === "object") return S.replyFailure(issue.sendFailed);
+function message(issue: VoiceIssue, session: Session): string {
+  if (typeof issue === "object") return S.replyFailure(issue.sendFailed, session.hostName);
   switch (issue) {
     case "noMicrophone":
       return t("windows.sessions.voiceNoMicrophone");
@@ -85,6 +85,8 @@ export function fix(issue: VoiceIssue): (() => void) | null {
   if (issue === "microphoneDenied") return () => void bridge.voice.openWindowsSettings("microphone");
   if (issue === "noMicrophone") return () => void bridge.voice.openWindowsSettings("sound");
   if (issue === "modelMissing") return () => void bridge.openSettings();
+  if (typeof issue === "object" && issue.sendFailed === "noBridge")
+    return () => void bridge.sessions.openBridgeSettings();
   return null;
 }
 
@@ -96,7 +98,7 @@ export function VoiceProblem({ session }: { session: Session }) {
   return (
     <div className="s-error s-voice-problem" role="status">
       <MicOff size={10} />
-      <span>{message(problem)}</span>
+      <span>{message(problem, session)}</span>
       {action ? (
         <button
           type="button"

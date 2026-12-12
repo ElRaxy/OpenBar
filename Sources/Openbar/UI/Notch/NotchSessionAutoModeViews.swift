@@ -26,24 +26,34 @@ struct NotchSessionAutoBadge: View {
 }
 
 /// What the island allowed for a session without asking (#234), newest
-/// first, so the person can see afterwards what ran.
+/// first, so the person can see afterwards what ran; what approval rules
+/// allowed or denied (#513) is listed apart, under its own title.
 struct NotchSessionLetThroughList: View {
     let session: ClaudeSession
     let text: NotchClaudeSessionStrings
     static let shown = 5
 
     var body: some View {
-        let entries = Array(session.letThrough.reversed())
+        let all = Array(session.letThrough.reversed())
+        let plain = all.filter { $0.reason != .rule }
+        let ruled = all.filter { $0.reason == .rule }
+        VStack(alignment: .leading, spacing: 8) {
+            if !plain.isEmpty { list(text.letThroughTitle, plain) }
+            if !ruled.isEmpty { list(text.byRuleTitle, ruled) }
+        }
+    }
+
+    private func list(_ title: String, _ entries: [ClaudeLetThrough]) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(text.letThroughTitle.uppercased())
+            Text(title.uppercased())
                 .font(.system(size: 9, weight: .semibold))
                 .tracking(0.6)
                 .foregroundStyle(.white.opacity(0.45))
             ForEach(entries.prefix(Self.shown)) { entry in
                 HStack(spacing: 6) {
-                    Image(systemName: "forward.fill")
+                    Image(systemName: NotchSessionRuleMark.symbol(entry))
                         .font(.system(size: 8, weight: .semibold))
-                        .foregroundStyle(session.provider.tint.opacity(0.8))
+                        .foregroundStyle(NotchSessionRuleMark.tint(entry, session: session))
                         .frame(width: 12)
                     Text(entry.tool)
                         .font(.system(size: 11, weight: .medium))
@@ -56,10 +66,12 @@ struct NotchSessionLetThroughList: View {
                             .truncationMode(.middle)
                     }
                     Spacer(minLength: 4)
-                    if entry.reason == .alwaysProceed {
-                        Text(text.letThroughAlways)
+                    if let note = NotchSessionRuleMark.note(entry, text: text) {
+                        Text(note)
                             .font(.system(size: 9.5, weight: .medium))
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                     }
                     Text(entry.at, style: .time)
                         .font(.system(size: 10))
@@ -73,6 +85,29 @@ struct NotchSessionLetThroughList: View {
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
             }
+        }
+    }
+}
+
+/// How a let-through row marks what answered it: a rule's allow or deny
+/// (#513), Always proceed, or the session's no-ask mode.
+enum NotchSessionRuleMark {
+    static func symbol(_ entry: ClaudeLetThrough) -> String {
+        guard entry.reason == .rule else { return "forward.fill" }
+        return entry.denied ? "xmark" : "checkmark"
+    }
+
+    static func tint(_ entry: ClaudeLetThrough, session: ClaudeSession) -> Color {
+        entry.reason == .rule && entry.denied ? Color(red: 1, green: 0.27, blue: 0.23) : session.provider.tint.opacity(0.8)
+    }
+
+    static func note(_ entry: ClaudeLetThrough, text: NotchClaudeSessionStrings) -> String? {
+        switch entry.reason {
+        case .rule:
+            let rule = entry.rule ?? entry.tool
+            return entry.denied ? text.deniedByRule(rule) : text.allowedByRule(rule)
+        case .alwaysProceed: return text.letThroughAlways
+        case .autoMode: return nil
         }
     }
 }

@@ -1461,6 +1461,13 @@
   background: rgba(255, 255, 255, 0.12);
 }
 
+/* An icon alone, as Make a rule… (#513): as tall as the buttons beside it. */
+.s-button.is-icon {
+  justify-content: center;
+  width: 28px;
+  padding: 0;
+}
+
 .s-hint {
   font-size: 9.5px;
   color: rgba(255, 255, 255, 0.32);
@@ -3250,9 +3257,17 @@
   justify-content: center;
 }
 .s-let-through-tool {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: 500;
   color: rgba(255, 255, 255, 0.85);
+}
+/* Denied by a rule (#513), in the Deny button's red. */
+.s-let-through-row.is-denied .s-let-through-mark {
+  color: #ff453a;
 }
 .s-let-through-summary {
   flex: 1;

@@ -50,6 +50,7 @@ pub mod recent;
 pub mod registry;
 pub mod remote;
 pub mod risk;
+pub mod rules;
 pub mod safe_commands;
 pub mod sample;
 pub mod service;

@@ -242,6 +242,26 @@ final class CodexSessionClient {
 
     func closeInspection(_ token: String) { lock.withLock { inspection.close(token) } }
 
+    /// Answers an approval one of the person's rules allows or denies (#513)
+    /// as it comes, and lists it on the session's page. True when a rule
+    /// held: an Ask rule keeps the card, past auto mode and safe commands.
+    /// Under the lock.
+    private func applyRules(thread: String, request: CodexRPCID, now: Date) -> Bool {
+        guard let pending = state.threads[thread]?.pending.last(where: { $0.rpcID == request }),
+              pending.answerable, !pending.asks else { return false }
+        let row = state.row(of: thread)
+        let permission = CodexSessionState.permission(pending)
+        guard let outcome = ApprovalRules.ruling(agent: .codex, cwd: state.threads[row]?.cwd ?? "",
+                                                 permission: permission, local: remoteAlias == nil) else { return false }
+        if outcome.action == .ask { return true }
+        guard let body = CodexSessionState.result(pending, outcome.action == .deny ? .deny : .allow),
+              state.takePending(thread: row, requestID: pending.requestID) != nil else { return false }
+        state.proceeded(thread, at: now)
+        send(["id": pending.rpcID.json, "result": body])
+        letThroughLog.add(ClaudeLetThrough(permission, at: now, outcome: outcome), to: row)
+        return true
+    }
+
     /// Answers an approval of a session the island lets run without asking
     /// (#234) as it comes, and lists it on the session's page. Under the lock.
     private func letThrough(thread: String, request: CodexRPCID, now: Date) {
@@ -418,7 +438,7 @@ final class CodexSessionClient {
                 }
                 state.autoSettings = auto.settings
                 let kept = state.request(id, method: method, params: params, now: now)
-                if kept, let thread = params["threadId"] as? String {
+                if kept, let thread = params["threadId"] as? String, !applyRules(thread: thread, request: id, now: now) {
                     letThrough(thread: thread, request: id, now: now)
                     allowSafe(thread: thread, request: id, now: now)
                 }

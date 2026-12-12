@@ -211,6 +211,9 @@ it("points a Warp that names no tab to tmux or zellij, and says why a Warp reply
   );
   expect(S.replyFailure("waiting")).toBe(S.sendWhileWaiting);
   expect(S.replyFailure("unreachable")).toBe(S.sendFailed);
+  // An editor without the terminal bridge is named (#510).
+  expect(S.replyFailure("noBridge", "Antigravity")).toBe("Install the terminal bridge in Antigravity");
+  expect(S.replyFailure("noBridge")).toBe(S.sendFailed);
 });
 
 it("leads a JetBrains session without the bridge plugin to Settings (#329)", () => {

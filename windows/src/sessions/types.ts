@@ -638,7 +638,11 @@ export interface LetThrough {
   tool: string;
   summary?: string;
   at: number;
-  reason: "autoMode" | "alwaysProceed";
+  reason: "autoMode" | "alwaysProceed" | "rule";
+  /** The pattern of the approval rule that answered it (#513; sessions/rules.rs). */
+  rule?: string;
+  /** The rule denied it rather than let it through. */
+  denied?: boolean;
 }
 
 /** A Claude Code account: a config folder with its own sign-in (#216; hooks/mod.rs AccountStatus). */
@@ -741,7 +745,7 @@ export type Decision = "allow" | "always" | "deny";
 
 /** Why a reply didn't go. The warp ones typed nothing into a tab that
  * couldn't be told apart for sure (#325), and say why. */
-export type ReplyFailure = "waiting" | "unreachable" | "warpNotShown" | "warpSeveral" | "warpTaken";
+export type ReplyFailure = "waiting" | "unreachable" | "noBridge" | "warpNotShown" | "warpSeveral" | "warpTaken";
 
 export interface ReplyAttachment {
   path: string;

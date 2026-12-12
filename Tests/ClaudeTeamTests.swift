@@ -197,5 +197,8 @@ enum ClaudeTeamTests {
         suite.expect(NotchClaudeTeam.activity(session, phaseName: "In background", text: text) == "Team · 1 of 3 tasks",
                      "the lead's line while its team works")
         suite.expect(team.members.first?.task == "Map the API", "the teammate's task")
+        suite.expect(NotchClaudeTeam.markWearsOwnColor(.working), "working wears the teammate's color, not Claude's")
+        suite.expect([.idle, .waiting, .failed, .shutDown].allSatisfy { !NotchClaudeTeam.markWearsOwnColor($0) },
+                     "the other states keep their own color")
     }
 }

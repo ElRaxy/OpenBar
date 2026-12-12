@@ -31,6 +31,11 @@ enum NotchClaudeTeam {
 
 
 
+    /// Whether a state's mark wears the teammate's own color. Working does, like
+    /// the name beside it, so a blue teammate never reads "Working" in Claude's
+    /// orange; waiting and failed keep theirs, resting and gone stay gray.
+    static func markWearsOwnColor(_ state: ClaudeTeammate.State) -> Bool { state == .working }
+
     static func label(_ state: ClaudeTeammate.State, text: NotchClaudeSessionStrings) -> String {
         switch state {
         case .working: text.teamWorking

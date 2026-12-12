@@ -955,8 +955,14 @@ function ReplyField({ session, enlarged = false }: { session: Session; enlarged?
       {failure ? (
         <div className="s-error">
           <TriangleAlert size={10} />
-          {S.replyFailure(failure)}
+          {S.replyFailure(failure, session.hostName)}
         </div>
+      ) : null}
+      {failure === "noBridge" ? (
+        <button type="button" className="s-bridge-link" onClick={() => void bridge.sessions.openBridgeSettings()}>
+          <Settings size={10} />
+          {S.openBridgeSettings}
+        </button>
       ) : null}
       <VoiceProblem session={session} />
       {session.host === "jetbrains" && reason === S.replyJetBrainsBridge ? (

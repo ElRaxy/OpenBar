@@ -47,6 +47,7 @@ import {
 import { hidesAutoApproval, presentedSnapshot } from "../sessions/presentation";
 import { isQuiet, mayInterrupt, quietNow, type Attention } from "../sessions/quiet";
 import { permissionQueue } from "../sessions/queue";
+import { newDenials } from "../sessions/approvalRules";
 import { microphoneSideSize, MicrophoneStrip, subscribeMicrophone } from "../microphone/Microphone";
 import "../timer/register";
 import "../system/register";
@@ -439,6 +440,31 @@ const stopExternal = useExternal.subscribe((s, prev) => {
   for (const item of arrivals(prev.items, s.items)) if (isFresh(item, now)) void presentExternal(item);
 });
 if (import.meta.hot) import.meta.hot.dispose(stopExternal);
+
+// MARK: Approval rules (#513)
+
+/** A request a rule denied: a short notice, "Denied by rule: rm -rf", so
+ * nothing is stopped unseen. Allowed ones stay on the session's page. */
+const stopRuleNotices = useSessions.subscribe((s, prev) => {
+  if (s.snapshot === prev.snapshot) return;
+  if (!shown("sessions") || panelVisible()) return;
+  const denials = newDenials(prev.snapshot.sessions, s.snapshot.sessions, Date.now() / 1000);
+  for (const { session, entry } of denials) {
+    if (isQuiet(session)) continue;
+    useIsland.getState().showNotice({
+      id: `rule:${session.id}:${entry.id}`,
+      kind: "sessions",
+      title: displayName(session, s.names[session.id]),
+      detail: S.deniedByRule(entry.rule ?? entry.tool),
+      priority: 2,
+      duration: 4,
+      opens: "sessions",
+      session: { id: session.id, provider: session.provider, event: "needsPermission" },
+      onOpen: () => useSessions.getState().focus(session.id),
+    });
+  }
+});
+if (import.meta.hot) import.meta.hot.dispose(stopRuleNotices);
 
 // MARK: Reminders (#231)
 
