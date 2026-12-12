@@ -297,6 +297,7 @@ struct MetricsTests {
             ("localization", {
                 LocalizationTests.run(suite)
                 LocalizationFeatureContractTests.run(suite)
+                SessionStringsLocalizationTests.run(suite)
             }),
             ("cleaner", {
                 CleanerEligibilityTests.run(suite)

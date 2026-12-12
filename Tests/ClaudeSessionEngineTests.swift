@@ -1123,7 +1123,9 @@ enum ClaudeSessionEngineTests {
                      "and stays on the screen at a readable width")
 
         let strings = FeatureStrings.notchClaudeSessions(.de)
-        suite.expect(strings.title == NotchClaudeSessionStrings.enUS.title, "every language reads the English text for now")
-        suite.expect(strings.tasks(done: 2, total: 5) == "2 of 5 tasks", "task progress formats both numbers")
+        suite.expect(strings.title != NotchClaudeSessionStrings.enUS.title, "German reads its own Sessions words")
+        suite.expect(NotchClaudeSessionStrings.enUS.tasks(done: 2, total: 5) == "2 of 5 tasks"
+                     && strings.tasks(done: 2, total: 5) == String(format: strings.tasksFormat, 2, 5),
+                     "task progress formats both numbers")
     }
 }

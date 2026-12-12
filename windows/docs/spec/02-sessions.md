@@ -447,7 +447,7 @@ Sessions notices have priority 2 and last **6 s** (`NotchSupport.swift:1627, 163
 
 ## 4. UI
 
-General: island content is white text on black. Font is the system font (SF); use Segoe UI Variable on Windows. Sizes are in points (= DIPs on Windows). The section's strings are English-only for every language (`NotchClaudeSessionStrings.swift:136-141`). Every string is in `NotchClaudeSessionStrings.swift:143-247`; port that table as is.
+General: island content is white text on black. Font is the system font (SF); use Segoe UI Variable on Windows. Sizes are in points (= DIPs on Windows). The section's strings follow the app's language: English is the `enUS` table in `NotchClaudeSessionStrings.swift`, and each other language has its own `Core/Localizations/NotchClaudeSessionStrings+<Language>.swift` (#502).
 
 ### 4.1 Colors
 

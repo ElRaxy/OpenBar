@@ -3,8 +3,8 @@
 
 import Foundation
 
-/// The words of remote hosts (issue #189). The Sessions section speaks
-/// English in every language for now, so these do too.
+/// The words of remote hosts (issue #189). They are still English in every
+/// language; the rest of the Sessions section follows the app's (#502).
 enum RemoteHostStrings {
     static let title = "Remote hosts"
     static let hint = "Sessions on machines you reach over SSH show up here too, with the host’s name on them. Openbar uses your own ssh config, keys and agent, and never asks for a password. Off until you turn it on."

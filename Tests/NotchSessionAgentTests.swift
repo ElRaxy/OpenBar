@@ -155,9 +155,30 @@ enum NotchSessionAgentTests {
                      && text.question(for: .codex) == "Codex asks" && text.question(for: .claude) == "Claude asks"
                      && text.previewsOff(for: .codex).contains("Codex") && text.previewsOff(for: .claude) == text.previewsOff,
                      "a Codex session is spoken of as Codex, a Claude Code one as before")
+        // The other agents borrow the Codex wording with their own name in it,
+        // so every language must spell Codex there.
         suite.expect(AppLanguage.allCases.allSatisfy {
-            FeatureStrings.notchClaudeSessions($0).replyPlaceholder(for: .codex) == text.replyPlaceholderCodex
-        }, "every language has the Codex wording")
+            let words = FeatureStrings.notchClaudeSessions($0)
+            return [words.questionCodex, words.questionHintCodex, words.replyPlaceholderCodex, words.previewsOffCodex]
+                .allSatisfy { $0.contains("Codex") }
+                && words.replyPlaceholder(for: .gemini).contains(ClaudeSessionProvider.gemini.displayName)
+                && !words.replyPlaceholder(for: .gemini).contains("Codex")
+        }, "every language has the Codex wording, and another agent reads its own name in it")
+        // Another agent's name takes Codex's place, so no Latin ending may
+        // hang on Codex there ("do Codexu" would read "do Gemini CLIu").
+        func latinLetter(_ scalar: Unicode.Scalar) -> Bool {
+            scalar.properties.isAlphabetic && (scalar.isASCII || (0x00C0...0x024F).contains(scalar.value))
+        }
+        let glued = AppLanguage.allCases.flatMap { language -> [String] in
+            let words = FeatureStrings.notchClaudeSessions(language)
+            return [words.questionCodex, words.questionHintCodex, words.replyPlaceholderCodex, words.previewsOffCodex]
+                .filter { phrase in
+                    phrase.components(separatedBy: "Codex").dropFirst()
+                        .contains { $0.unicodeScalars.first.map(latinLetter) ?? false }
+                }
+                .map { "\(language.rawValue): \($0)" }
+        }
+        suite.expect(glued.isEmpty, "the Codex wording leaves Codex without an ending: \(glued)")
     }
 
     static func pathData(_ suite: TestSuite) {

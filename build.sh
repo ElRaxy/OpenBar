@@ -310,6 +310,7 @@ if (( TEST )); then
         Sources/Openbar/Core/NotchAgentUsageStrings.swift
         Sources/Openbar/Services/Notch/NotchAgentSupport.swift
         Sources/Openbar/Core/NotchClaudeSessionStrings.swift
+        Sources/Openbar/Core/Localizations/NotchClaudeSessionStrings+*.swift
         Sources/Openbar/Services/Notch/NotchClaudeSessionsSupport.swift
         Sources/Openbar/Services/Notch/NotchClaudeMarkdown.swift
         Sources/Openbar/Services/Notch/NotchPermissionQueue.swift

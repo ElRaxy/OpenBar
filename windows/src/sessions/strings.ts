@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
-// The Sessions section's strings. On the Mac they are English in every
-// language (NotchClaudeSessionStrings.swift); Mac-only wording is swapped
-// for Windows here.
+// The Sessions section's strings, from the Mac's NotchClaudeSessionStrings
+// tables (one per language under Core/Localizations); Mac-only wording is
+// swapped for Windows here.
 
 import {
   CLAUDE_DESKTOP,

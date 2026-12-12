@@ -9,8 +9,9 @@ import SwiftUI
 /// finished session into PNGs, offscreen, and quits: the session's page with
 /// the open list folded and shown, with previews off, after a clean turn,
 /// enlarged, the turn's changes, a row of the list, the finished notice and
-/// the closed strip's counts. It reads no session and writes no preference:
-/// the pages get scratch suites that are only registered, never saved.
+/// the closed strip's counts, in the app's language (`-appLanguage de` picks
+/// one for a run). It reads no session and writes no preference: the pages
+/// get scratch suites that are only registered, never saved.
 enum NotchSessionHandoffProbe {
     static func isRequested(by arguments: [String]) -> Bool { arguments.contains("--handoff-probe") }
 
@@ -133,7 +134,7 @@ enum NotchSessionHandoffProbe {
     }
 
     @MainActor private static func draw(to folder: URL, failures: inout [String]) {
-        let text = FeatureStrings.notchClaudeSessions(.enUS)
+        let text = FeatureStrings.notchClaudeSessions(L10n.shared.language)
         func save<V: View>(_ name: String, _ view: V, size: CGSize, previews: Bool = true) {
             let root = view
                 .frame(width: size.width, height: size.height, alignment: .topLeading)

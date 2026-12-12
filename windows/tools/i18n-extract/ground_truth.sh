@@ -45,7 +45,7 @@ var all: [String: [String: [String: String]]] = [:]
 for l in AppLanguage.allCases { all[l.rawValue] = ["s": dump(Strings.localized(l))] }
 write(all)
 EOF
-swiftc -Onone -o "$WORK/b/dump" "$WORK/b/main.swift" "$CORE/Localization.swift" "$CORE"/Localizations/*.swift
+swiftc -Onone -o "$WORK/b/dump" "$WORK/b/main.swift" "$CORE/Localization.swift" "$CORE"/Localizations/Strings+*.swift
 "$WORK/b/dump" "$WORK/b/truth.json"
 
 python3 -I - "$WORK" <<'EOF'

@@ -3,9 +3,9 @@
 
 import Foundation
 
-/// Voice replies in the Sessions section. Unlike the rest of the section,
-/// which speaks English for now, these follow the app's language: the
-/// recognizer listens in it, and its problems are the person's to fix.
+/// Voice replies in the Sessions section. Like the rest of the section, these
+/// follow the app's language: the recognizer listens in it, and its problems
+/// are the person's to fix.
 struct NotchVoiceReplyStrings {
     let settingTitle: String
     let settingHint: String
