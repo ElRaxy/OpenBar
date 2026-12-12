@@ -74,37 +74,24 @@
   border-radius: 36cqmin;
 }
 
-/* The open section's mark sits just off the icon's upper right, clear of
-   every icon's strokes (Agents' and Tools' sparkles, Weather's sun, the
-   corners of Controls and Captures) and still inside the glass's curve, with
-   or without names and shortcuts and in large tiles. */
-.n-tile-icon-wrap {
-  position: relative;
-  display: flex;
-  flex: none;
-}
-
-.n-tile-badge {
+/* The open section's mark: a short bar on the glass's bottom edge. Corners
+   curve away under glass, and the icon's corner runs into strokes (Agents'
+   sparkles, Weather's sun); below the content there is always room, with or
+   without names and shortcuts and in large tiles. */
+.n-tile-mark {
   position: absolute;
-  top: -6px;
-  right: -14px;
-  display: grid;
-  place-items: center;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: #f8f5f5;
-  color: #141414;
-}
-
-.n-tile.is-glass .n-tile-face:not(.has-labels) .n-tile-badge {
-  top: -5px;
+  left: calc(50% - 7px);
+  bottom: 5px;
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(248, 245, 245, 0.85);
+  pointer-events: none;
 }
 
 @media (forced-colors: active) {
-  .n-tile-badge {
+  .n-tile-mark {
     background: Highlight;
-    color: HighlightText;
   }
 }
 
@@ -112,6 +99,9 @@
    rounds less and the lines sit closer; the icon then never meets the top. */
 .n-tile.is-glass .n-tile-face.has-labels {
   gap: 4px;
+  /* Room under the shortcut for the open section's bar, even when a name
+     takes two lines. */
+  padding-bottom: 11px;
   border-radius: 22px;
 }
 

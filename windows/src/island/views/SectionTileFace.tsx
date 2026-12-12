@@ -16,34 +16,24 @@ export function SectionTileFace(props: {
 }) {
   const Icon = props.info.icon;
   const size = (props.large ? 28 : 22) + (props.showLabels ? 0 : 6);
-  const icon = (
-    <Icon
-      className="n-tile-icon"
-      size={size}
-      strokeWidth={props.classic ? 1.75 : 1.85}
-      style={props.classic ? { color: props.info.tint ?? "rgba(255,255,255,0.85)" } : undefined}
-      aria-hidden
-    />
-  );
   return (
     <span className={`n-tile-face${props.showLabels ? " has-labels" : ""}`}>
-      {props.classic ? (
-        <>
-          {props.current ? <Check className="n-tile-check" size={10} strokeWidth={3} /> : null}
-          {icon}
-        </>
-      ) : (
-        // Glass rounds its corners too far for a corner mark: the mark is the
-        // icon's badge, so it stays inside the glass with or without labels.
-        <span className="n-tile-icon-wrap">
-          {icon}
-          {props.current ? (
-            <span className="n-tile-badge" aria-hidden>
-              <Check size={7} strokeWidth={3.5} />
-            </span>
-          ) : null}
-        </span>
-      )}
+      {props.current ? (
+        props.classic ? (
+          <Check className="n-tile-check" size={10} strokeWidth={3} />
+        ) : (
+          // Glass curves its corners away, so it marks the open section with a
+          // short bar on the glass's bottom edge, below names and shortcuts.
+          <span className="n-tile-mark" aria-hidden />
+        )
+      ) : null}
+      <Icon
+        className="n-tile-icon"
+        size={size}
+        strokeWidth={props.classic ? 1.75 : 1.85}
+        style={props.classic ? { color: props.info.tint ?? "rgba(255,255,255,0.85)" } : undefined}
+        aria-hidden
+      />
       {props.showLabels && (
         <>
           <span className="n-tile-title">{props.name}</span>
