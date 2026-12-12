@@ -734,6 +734,7 @@ if (( TEST )); then
         Sources/Openbar/UI/Notch/NotchAssistantBoxView.swift
         Sources/Openbar/Services/Mapa/MapaAgentes.swift
         Sources/Openbar/Services/Mapa/MapaEncargo.swift
+        Sources/Openbar/Services/Mapa/MapaVistas.swift
         Tests/*.swift
         build/generated-tests/*.swift
     )

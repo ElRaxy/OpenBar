@@ -383,6 +383,69 @@ enum MapaTests {
             suite.expect(fuente.contains("DefaultsKey.notchMapaAgentes"),
                          "la lista de sesiones debe consultar la preferencia notchMapaAgentes")
         }
+
+        suite.run("mapa: un solo bucle para varias vistas") { unSoloBucle(suite) }
+    }
+
+    /// B4: la isla y el panel vigilan con un solo bucle, y cerrar una no borra la tarjeta de la otra.
+    private static func unSoloBucle(_ suite: TestSuite) {
+        var vistas = VistasDelMapa()
+        let primera = vistas.entrar()
+        suite.expect(primera != nil && vistas.entrar() == nil, "la segunda vista se suma al bucle de la primera")
+        suite.expect(!vistas.salir() && vistas.bucle == primera, "si se va una de dos vistas, el bucle sigue")
+        suite.expect(vistas.salir() && vistas.bucle == nil, "la última vista que se va para el bucle")
+        suite.expect(!vistas.salir() && vistas.vistas == 0, "una salida de más no deja la cuenta en negativo")
+        let segunda = vistas.entrar()
+        suite.expect(segunda != nil && segunda != primera, "una vista que vuelve arranca un bucle con marca nueva")
+        suite.expect(!vistas.acabo(primera ?? 0) && vistas.bucle == segunda,
+                     "un bucle viejo que acaba tarde no pisa al nuevo")
+        suite.expect(vistas.acabo(segunda ?? 0) && vistas.bucle == nil, "el bucle vigente que acaba solo se limpia")
+        let servicio = (try? String(contentsOfFile: "Sources/Openbar/Services/Mapa/MapaService.swift", encoding: .utf8)) ?? ""
+        suite.expect(servicio.contains("BucleCompartido(espera: Self.intervalo") && servicio.contains("await vigilancia.vigilar()"),
+                     "MapaService debe vigilar con un BucleCompartido, no con un bucle por vista")
+
+        MainActor.assumeIsolated {
+            let vueltas = Contador()
+            let paradas = Contador()
+            let bucle = BucleCompartido(espera: .milliseconds(20), cuerpo: {
+                vueltas.valor += 1
+                while !Task.isCancelled { try? await Task.sleep(for: .seconds(5)) }
+            }, alParar: { paradas.valor += 1 })
+            let isla = Task { await bucle.vigilar() }
+            let panel = Task { await bucle.vigilar() }
+            girar(hasta: { vueltas.valor > 0 })
+            suite.expect(bucle.enMarcha, "con dos vistas el bucle está en marcha")
+            isla.cancel()
+            girar(hasta: { false }, maximo: 0.3)
+            suite.expect(paradas.valor == 0 && bucle.enMarcha,
+                         "cerrar una de dos vistas no para el bucle ni borra la tarjeta de la otra")
+            suite.expect(vueltas.valor == 1, "dos vistas comparten un solo bucle; arrancó \(vueltas.valor) veces")
+            panel.cancel()
+            girar(hasta: { paradas.valor > 0 })
+            suite.expect(paradas.valor == 1 && !bucle.enMarcha, "la última vista que se va para el bucle una vez")
+
+            let soloParadas = Contador()
+            let volvio = Contador()
+            let solo = BucleCompartido(espera: .milliseconds(20), cuerpo: {}, alParar: { soloParadas.valor += 1 })
+            let vista = Task {
+                await solo.vigilar()
+                volvio.valor += 1
+            }
+            girar(hasta: { volvio.valor > 0 })
+            suite.expect(soloParadas.valor == 1 && volvio.valor == 1,
+                         "si el bucle acaba solo (preferencia apagada) se limpia una vez y la vista vuelve")
+            vista.cancel()
+        }
+    }
+
+    @MainActor private final class Contador { var valor = 0 }
+
+    /// Hace girar el bucle principal (ahí corren las tareas del actor) hasta que `listo` o el plazo.
+    @MainActor private static func girar(hasta listo: () -> Bool, maximo: TimeInterval = 2) {
+        let limite = Date(timeIntervalSinceNow: maximo)
+        while !listo() && Date() < limite {
+            _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.02))
+        }
     }
 
     private static func cargar(_ fichero: String) -> Data? {

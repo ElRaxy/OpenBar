@@ -18,7 +18,14 @@ final class MapaService: ObservableObject {
     private var conexion = MapaConexion()
     /// Vive con la app, no con la lista: reabrir la isla no repite avisos de encargos.
     private var avisos = MapaAvisosEncargo()
-    private var vigilando = false
+    /// B4: la isla y el panel pueden vigilar a la vez; un solo bucle para todas las vistas.
+    private lazy var vigilancia = BucleCompartido(espera: Self.intervalo,
+                                                  cuerpo: { [weak self] in await self?.leerEnBucle() },
+                                                  alParar: { [weak self] in
+                                                      self?.tarjeta = nil
+                                                      self?.conexion = MapaConexion()
+                                                  })
+    private var vigilando: Bool { vigilancia.enMarcha }
     private var siguiendo: Task<Void, Never>?
 
     private init() {
@@ -33,16 +40,14 @@ final class MapaService: ObservableObject {
     }
 
     /// La llama un `.task` de SwiftUI: vuelve cuando la tarea se cancela (la lista se cierra) o la preferencia
-    /// `DefaultsKey.notchMapaAgentes` está apagada; al volver deja `tarjeta = nil` y una `MapaConexion()` nueva.
-    /// Bucle: lectura → `tarjeta = MapaTarjeta.componer(conexion.registrar(lectura))` → `Task.sleep(for: intervalo)`.
+    /// `DefaultsKey.notchMapaAgentes` está apagada. Varias vistas comparten un solo bucle (`BucleCompartido`, B4):
+    /// solo la última que se va lo para y deja `tarjeta = nil` y una `MapaConexion()` nueva.
     func vigilar() async {
-        vigilando = true
-        defer {
-            vigilando = false
-            tarjeta = nil
-            conexion = MapaConexion()
-        }
+        await vigilancia.vigilar()
+    }
 
+    /// Bucle: lectura → `tarjeta = MapaTarjeta.componer(conexion.registrar(lectura))` → `Task.sleep(for: intervalo)`.
+    private func leerEnBucle() async {
         while !Task.isCancelled && UserDefaults.standard.bool(forKey: DefaultsKey.notchMapaAgentes) {
             let lectura = await leer()
             guard !Task.isCancelled else { break }
