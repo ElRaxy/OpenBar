@@ -2747,7 +2747,13 @@ final class NotchService: ObservableObject {
         // Until the assistant starts there is no question to leave.
     }
 
+    /// The assistant's box leaving the island (VanguardIA fork): the «mira esto» frame on screen goes with it.
+    static var assistantBoxLeft: () -> Void = {
+        // Until the assistant starts there is no frame to remove.
+    }
+
     private func assistantQuestionLeaves(for incoming: NotchNotice?) {
+        if notice?.assistant != nil, incoming?.assistant == nil { Self.assistantBoxLeft() }
         guard let id = notice?.assistant?.confirmacion?.id, incoming?.assistant?.confirmacion?.id != id else { return }
         Self.assistantQuestionLeft(id)
     }

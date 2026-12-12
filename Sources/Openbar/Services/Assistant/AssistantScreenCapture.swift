@@ -10,22 +10,23 @@ import ScreenCaptureKit
     static let shared = CapturaPantalla()
     var avisar: (String) -> Void = { _ in }
     private let permiso: () -> Bool
-    private let capturar: () async throws -> CGImage
+    /// La imagen y el marco de su pantalla en puntos globales de AppKit (para recuadrar la zona de la respuesta).
+    private let capturar: () async throws -> (imagen: CGImage, marco: CGRect)
 
     init(permiso: @escaping () -> Bool = { CGPreflightScreenCaptureAccess() },
-         capturar: @escaping () async throws -> CGImage = { try await CapturaPantalla.capturarPantalla() }) {
+         capturar: @escaping () async throws -> (imagen: CGImage, marco: CGRect) = { try await CapturaPantalla.capturarPantalla() }) {
         self.permiso = permiso
         self.capturar = capturar
     }
 
-    func tomar() async -> String? {
+    func tomar() async -> (ruta: String, captura: ZonaEnPantalla.Captura)? {
         guard permiso() else {
             avisar("Falta el permiso de Grabación de pantalla")
             return nil
         }
         let carpeta = FileManager.default.temporaryDirectory.appendingPathComponent("muster-captura-" + UUID().uuidString)
         do {
-            let original = try await capturar()
+            let (original, marco) = try await capturar()
             let escala = min(1, 1600 / Double(max(original.width, original.height)))
             let ancho = max(1, Int(Double(original.width) * escala))
             let alto = max(1, Int(Double(original.height) * escala))
@@ -40,7 +41,7 @@ import ScreenCaptureKit
             try FileManager.default.createDirectory(at: carpeta, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
             let archivo = carpeta.appendingPathComponent("pantalla.jpg")
             try jpeg.write(to: archivo)
-            return archivo.path
+            return (archivo.path, ZonaEnPantalla.Captura(pixeles: CGSize(width: ancho, height: alto), marco: marco))
         } catch {
             try? FileManager.default.removeItem(at: carpeta)
             avisar("No se pudo capturar la pantalla")
@@ -59,13 +60,14 @@ import ScreenCaptureKit
         }
     }
 
-    private static func capturarPantalla() async throws -> CGImage {
+    private static func capturarPantalla() async throws -> (imagen: CGImage, marco: CGRect) {
         // NSEvent y NSScreen usan coordenadas AppKit; SCDisplay.frame usa otro origen vertical.
         let pantallas = NSScreen.screens.compactMap { pantalla -> (id: UInt32, marco: CGRect)? in
             guard let id = pantalla.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? UInt32 else { return nil }
             return (id, pantalla.frame)
         }
-        guard let id = MiraEsto.pantalla(raton: NSEvent.mouseLocation, pantallas: pantallas) else { throw CocoaError(.fileReadUnknown) }
+        guard let id = MiraEsto.pantalla(raton: NSEvent.mouseLocation, pantallas: pantallas),
+              let marco = pantallas.first(where: { $0.id == id })?.marco else { throw CocoaError(.fileReadUnknown) }
         let contenido = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard let pantalla = contenido.displays.first(where: { $0.displayID == id }) else { throw CocoaError(.fileReadUnknown) }
         let propias = contenido.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
@@ -75,6 +77,6 @@ import ScreenCaptureKit
         configuracion.width = max(1, Int(Double(pantalla.width) * escala))
         configuracion.height = max(1, Int(Double(pantalla.height) * escala))
         configuracion.showsCursor = false
-        return try await SCScreenshotManager.captureImage(contentFilter: filtro, configuration: configuracion)
+        return (try await SCScreenshotManager.captureImage(contentFilter: filtro, configuration: configuracion), marco)
     }
 }
