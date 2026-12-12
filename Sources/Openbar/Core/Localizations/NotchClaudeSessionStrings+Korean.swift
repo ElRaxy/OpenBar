@@ -421,6 +421,8 @@ extension NotchClaudeSessionStrings {
         $0.groupFoldHint = "세션을 숨깁니다."
         $0.groupCountFormat = "세션: %d"
         $0.groupWaitingFormat = "응답 대기: %d"
+        $0.forgottenGroup = "잊힌 세션"
+        $0.forgottenDetail = "2시간 넘게 답장을 기다리는 중"
         $0.remindersSetting = "리마인더 받기"
         $0.remindersSettingHint = "세션이 기다리는데 아무도 반응하지 않으면 아일랜드가 해당 세션을 다시 열고 소리를 재생합니다. 해당 터미널 탭이 앞에 있거나 화면이 잠겨 있을 때는 제외됩니다."
         $0.remindPermission = "응답하지 않은 권한 요청"

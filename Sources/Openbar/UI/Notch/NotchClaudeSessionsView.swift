@@ -157,7 +157,8 @@ struct NotchClaudeSessionsView: View {
     /// The notices and questions on top, and those filed in a project's
     /// group while the list is grouped by project (#410). A folded group
     /// files none: its rows go on top, where a question can't go unseen.
-    private var placedNotices: (top: [IslandNotice], grouped: [String: [IslandNotice]]) {
+    /// `filas` leaves «Olvidadas» out, so a notice never files in a group that isn't shown (VanguardIA fork).
+    private func placedNotices(_ filas: [ClaudeSession]) -> (top: [IslandNotice], grouped: [String: [IslandNotice]]) {
         let folded = Set(NotchSessionGroupStore.keys(collapsedRaw))
         let groups: Set<String>? = grouping == .project
             ? Set(NotchSessionGroups.groups(filas, by: grouping).map(\.key)).subtracting(folded) : nil
@@ -178,12 +179,15 @@ struct NotchClaudeSessionsView: View {
     private var list: some View {
         let queue = queue
         return TimelineView(.periodic(from: .now, by: 1)) { context in
+            // The ones waiting hours on your reply go last, in «Olvidadas» (VanguardIA fork).
+            let reparto = SesionesOlvidadas.separar(filas, ahora: context.date)
+            let placed = placedNotices(reparto.resto)
             ScrollView {
                 VStack {
                     // Notices and questions from scripts, above everything
                     // else unless they sit in their project's group (#410).
-                    if !preview, !placedNotices.top.isEmpty {
-                        NotchIslandNoticeStack(notices: placedNotices.top, now: context.date, text: text)
+                    if !preview, !placed.top.isEmpty {
+                        NotchIslandNoticeStack(notices: placed.top, now: context.date, text: text)
                             .padding(.bottom, 4)
                     }
                     if let tarjeta = tarjetaMapa {
@@ -198,13 +202,17 @@ struct NotchClaudeSessionsView: View {
                     }
                     if grouping == .none {
                         LazyVStack(spacing: 6) {
-                            ForEach(filas) { session in row(session, now: context.date) }
+                            ForEach(reparto.resto) { session in row(session, now: context.date) }
                         }
                         .padding(.bottom, 4)
                         .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.85),
-                                   value: filas.map(\.id))
+                                   value: reparto.resto.map(\.id))
                     } else {
-                        grouped(now: context.date)
+                        grouped(reparto.resto, notices: placed.grouped, now: context.date)
+                    }
+                    if !reparto.olvidadas.isEmpty {
+                        grupoOlvidadas(reparto.olvidadas, now: context.date)
+                            .padding(.bottom, 4)
                     }
                     // "3 hidden" and Show (#310).
                     if !preview { NotchHiddenSessionsFooter(text: text).padding(.bottom, 4) }
@@ -217,6 +225,8 @@ struct NotchClaudeSessionsView: View {
             .scrollIndicators(.automatic)
             .notchScrollEdgeFade()
             .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86), value: queue.shows)
+            .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.85),
+                       value: reparto.olvidadas.map(\.id))
         }
         // The open island shows every session, so the band leads with how
         // they're laid out rather than counting them again (#233).
@@ -257,12 +267,26 @@ struct NotchClaudeSessionsView: View {
             abrirMapa: { mapa.abrirMapa(vista: $0) })
     }
 
-    private func row(_ session: ClaudeSession, now: Date, inProject: Bool = false) -> some View {
+    /// «Olvidadas (N)», always last whatever the grouping, folded until opened (VanguardIA fork).
+    private func grupoOlvidadas(_ olvidadas: [ClaudeSession], now: Date) -> some View {
+        NotchOlvidadasGroupView(
+            sesiones: olvidadas, collapsed: SesionesOlvidadas.plegado(NotchSessionGroupStore.keys(collapsedRaw)),
+            text: text,
+            toggle: {
+                withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.34, dampingFraction: 0.86)) {
+                    collapsedRaw = NotchSessionGroupStore.raw(
+                        NotchSessionGroups.toggled(NotchSessionGroupStore.keys(collapsedRaw), key: SesionesOlvidadas.claveAbierta))
+                }
+            },
+            fila: { row($0, now: now, atenuada: true) })
+    }
+
+    private func row(_ session: ClaudeSession, now: Date, inProject: Bool = false, atenuada: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             NotchClaudeSessionRow(session: session, name: service.displayName(session), now: now, text: text,
                                   account: service.accountLabels[session.id], inProject: inProject,
                                   // The queue above answers it; the row only says it waits.
-                                  quickDecisions: preview || !queue.shows) {
+                                  quickDecisions: preview || !queue.shows, atenuada: atenuada) {
                 guard !preview else { return }
                 service.focus(session.id)
             }
@@ -278,7 +302,7 @@ struct NotchClaudeSessionsView: View {
 
     /// The list in groups (#233): groups with someone waiting on top, each
     /// folding its rows away.
-    private func grouped(now: Date) -> some View {
+    private func grouped(_ filas: [ClaudeSession], notices: [String: [IslandNotice]], now: Date) -> some View {
         let groups = NotchSessionGroups.groups(filas, by: grouping)
         let collapsed = Set(NotchSessionGroupStore.keys(collapsedRaw))
         let spring: Animation? = reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.85)
@@ -299,7 +323,7 @@ struct NotchClaudeSessionsView: View {
                     }
                     if !folded {
                         VStack(spacing: 6) {
-                            if !preview, let filed = placedNotices.grouped[group.key], !filed.isEmpty {
+                            if !preview, let filed = notices[group.key], !filed.isEmpty {
                                 NotchIslandNoticeStack(notices: filed, now: now, text: text, inProject: true)
                             }
                             ForEach(group.sessions) { session in row(session, now: now, inProject: group.kind == .project) }
@@ -350,6 +374,8 @@ struct NotchClaudeSessionRow: View {
     var inProject = false
     /// Allow and Deny beside a short ask; off while the queue shows it (#269).
     var quickDecisions = true
+    /// In «Olvidadas», faded like a sleeping one whatever its Clawd does (VanguardIA fork).
+    var atenuada = false
     let open: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
@@ -366,7 +392,8 @@ struct NotchClaudeSessionRow: View {
     /// under the pointer or the keyboard to be read. With more contrast asked
     /// for, nothing fades.
     private var dimmed: Bool {
-        buddies && contrast != .increased && !hovered && !focused && NotchClaudeSessionsSupport.dozes(session, now: now)
+        contrast != .increased && !hovered && !focused
+            && (atenuada || buddies && NotchClaudeSessionsSupport.dozes(session, now: now))
     }
 
     var body: some View {

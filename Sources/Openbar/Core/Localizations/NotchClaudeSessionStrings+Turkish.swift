@@ -421,6 +421,8 @@ extension NotchClaudeSessionStrings {
         $0.groupFoldHint = "Oturumlarını gizler."
         $0.groupCountFormat = "Oturumlar: %d"
         $0.groupWaitingFormat = "Sizi bekleyen: %d"
+        $0.forgottenGroup = "Unutulanlar"
+        $0.forgottenDetail = "2 saatten uzun süredir yanıtınızı bekliyor"
         $0.remindersSetting = "Hatırlat"
         $0.remindersSettingHint = "Bir oturum beklerken kimse ilgilenmezse ada yeniden onu açar ve sesini çalar. Kendi terminal sekmesi öndeyken veya ekran kilitliyken hatırlatmaz."
         $0.remindPermission = "Yanıtlanmamış izin"

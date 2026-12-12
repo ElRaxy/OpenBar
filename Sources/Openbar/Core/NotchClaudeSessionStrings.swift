@@ -218,6 +218,9 @@ struct NotchClaudeSessionStrings {
     var groupFoldHint = "Hides its sessions."
     var groupCountFormat = "Sessions: %d"
     var groupWaitingFormat = "Waiting for you: %d"
+    // VanguardIA fork: the sessions waiting hours on your reply, set apart at the end of the list.
+    var forgottenGroup = "Forgotten"
+    var forgottenDetail = "Waiting for your reply for over 2 hours"
     func groupCount(_ n: Int) -> String { String(format: groupCountFormat, n) }
     func groupWaiting(_ n: Int) -> String { String(format: groupWaitingFormat, n) }
     // #231: reminders of a session nobody reacted to.

@@ -421,6 +421,8 @@ extension NotchClaudeSessionStrings {
         $0.groupFoldHint = "Skryje relácie skupiny."
         $0.groupCountFormat = "Relácie: %d"
         $0.groupWaitingFormat = "Čaká na vás: %d"
+        $0.forgottenGroup = "Zabudnuté"
+        $0.forgottenDetail = "Čakajú na vašu odpoveď viac ako 2 hodiny"
         $0.remindersSetting = "Pripomínať"
         $0.remindersSettingHint = "Keď relácia čaká a nikto nereaguje, ostrov sa na nej znova otvorí a prehrá jej zvuk. Nie však vtedy, keď je vpredu jej vlastná karta terminálu alebo je obrazovka zamknutá."
         $0.remindPermission = "Nezodpovedané povolenie"

@@ -377,7 +377,7 @@ enum MapaTests {
                          "la fila del orquestador debe cruzarse por id con las sesiones listadas")
             suite.expect(fuente.contains("await MapaService.shared.vigilar()"),
                          "la lista de sesiones debe esperar a MapaService.shared.vigilar()")
-            suite.expect(fuente.contains("MapaTarjeta.sesionesDebajo(") && fuente.contains("ForEach(filas)"),
+            suite.expect(fuente.contains("MapaTarjeta.sesionesDebajo(") && fuente.contains("SesionesOlvidadas.separar(filas"),
                          "la lista de sesiones no debe repetir al orquestador de la tarjeta")
             suite.expect(fuente.contains("DefaultsKey.notchMapaAgentes"),
                          "la lista de sesiones debe consultar la preferencia notchMapaAgentes")

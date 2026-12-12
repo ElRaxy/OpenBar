@@ -421,6 +421,8 @@ extension NotchClaudeSessionStrings {
         $0.groupFoldHint = "Ховає його сеанси."
         $0.groupCountFormat = "Сеансів: %d"
         $0.groupWaitingFormat = "Чекають на вас: %d"
+        $0.forgottenGroup = "Забуті"
+        $0.forgottenDetail = "Чекають на вашу відповідь понад 2 години"
         $0.remindersSetting = "Нагадувати"
         $0.remindersSettingHint = "Коли сеанс чекає, а ніхто не реагує, острівець знову відкривається на ньому й відтворює його звук. Не нагадує, поки вкладка термінала цього сеансу на передньому плані або екран заблоковано."
         $0.remindPermission = "Дозвіл без відповіді"

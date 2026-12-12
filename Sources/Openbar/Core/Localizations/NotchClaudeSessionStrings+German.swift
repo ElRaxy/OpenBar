@@ -421,6 +421,8 @@ extension NotchClaudeSessionStrings {
         $0.groupFoldHint = "Blendet ihre Sitzungen aus."
         $0.groupCountFormat = "Sitzungen: %d"
         $0.groupWaitingFormat = "Warten auf dich: %d"
+        $0.forgottenGroup = "Vergessen"
+        $0.forgottenDetail = "Warten seit über 2 Stunden auf deine Antwort"
         $0.remindersSetting = "Erinnern"
         $0.remindersSettingHint = "Wenn eine Sitzung wartet und niemand reagiert, öffnet sich die Insel erneut bei ihr und spielt ihren Ton. Nicht, solange ihr eigener Terminal-Tab vorne ist oder der Bildschirm gesperrt ist."
         $0.remindPermission = "Unbeantwortete Berechtigungsanfrage"

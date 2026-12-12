@@ -421,6 +421,8 @@ extension NotchClaudeSessionStrings {
         $0.groupFoldHint = "隐藏其中的会话。"
         $0.groupCountFormat = "会话：%d"
         $0.groupWaitingFormat = "等你处理：%d"
+        $0.forgottenGroup = "已搁置"
+        $0.forgottenDetail = "等你回复已超过 2 小时"
         $0.remindersSetting = "提醒我"
         $0.remindersSettingHint = "会话在等待而无人回应时，Dynamic Island 会再次打开该会话并播放其提示音。该会话自己的终端标签页位于前台或屏幕已锁定时不会提醒。"
         $0.remindPermission = "未回应的权限请求"

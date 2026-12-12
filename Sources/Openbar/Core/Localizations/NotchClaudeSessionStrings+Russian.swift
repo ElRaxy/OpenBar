@@ -421,6 +421,8 @@ extension NotchClaudeSessionStrings {
         $0.groupFoldHint = "Скрывает сессии группы."
         $0.groupCountFormat = "Сессий: %d"
         $0.groupWaitingFormat = "Ждут вас: %d"
+        $0.forgottenGroup = "Забытые"
+        $0.forgottenDetail = "Ждут вашего ответа больше 2 часов"
         $0.remindersSetting = "Напоминать"
         $0.remindersSettingHint = "Если сессия ждёт, а никто не реагирует, остров снова открывается на ней и воспроизводит её звук. Но не тогда, когда впереди её вкладка терминала или экран заблокирован."
         $0.remindPermission = "Разрешение без ответа"

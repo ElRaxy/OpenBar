@@ -421,6 +421,8 @@ extension NotchClaudeSessionStrings {
         $0.groupFoldHint = "セッションを隠します。"
         $0.groupCountFormat = "セッション：%d"
         $0.groupWaitingFormat = "あなたの対応待ち：%d"
+        $0.forgottenGroup = "放置中"
+        $0.forgottenDetail = "2時間以上あなたの返信を待っています"
         $0.remindersSetting = "リマインド"
         $0.remindersSettingHint = "セッションが待機中で誰も反応しないとき、アイランドがそのセッションを再び開いてサウンドを鳴らします。そのセッションのターミナルタブが前面にあるときや、画面がロックされているときは除きます。"
         $0.remindPermission = "未回答の許可"

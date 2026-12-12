@@ -421,6 +421,8 @@ extension NotchClaudeSessionStrings {
         $0.groupFoldHint = "Masque ses sessions."
         $0.groupCountFormat = "Sessions\u{00A0}: %d"
         $0.groupWaitingFormat = "Vous attendent\u{00A0}: %d"
+        $0.forgottenGroup = "Oubliées"
+        $0.forgottenDetail = "Attendent votre réponse depuis plus de 2\u{00A0}heures"
         $0.remindersSetting = "Me rappeler"
         $0.remindersSettingHint = "Quand une session attend sans que personne ne réagisse, l’île s’ouvre de nouveau sur elle et rejoue son son. Jamais quand son propre onglet de terminal est au premier plan ou que l’écran est verrouillé."
         $0.remindPermission = "Autorisation sans réponse"
