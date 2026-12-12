@@ -12,6 +12,9 @@ struct KeepAwakeAutomationStrings {
     let powerToggle: String
     let powerActive: String
     let runningAppsToggle: String
+    let agentWorkToggle: String
+    let agentWorkCaption: String
+    let agentWorkCaptionMac: String
     let runningAppsActive: String
     let runningAppsListTitle: String
     let runningAppsAddButton: String
@@ -35,6 +38,7 @@ struct KeepAwakeAutomationStrings {
         if conditions == [.externalDisplay] { return externalDisplayActive }
         if conditions == [.power] { return powerActive }
         if conditions == [.runningApps] { return runningAppsActive }
+        if conditions == [.agentWork] { return agentWorkToggle }
         return automationActive
     }
 }
@@ -172,6 +176,9 @@ extension KeepAwakeAutomationStrings {
         powerToggle: "Power",
         powerActive: "Active while connected to power",
         runningAppsToggle: "Applications",
+        agentWorkToggle: "While an agent works",
+        agentWorkCaption: "Keeps the computer awake while a session is working or waiting for you, and lets it sleep a minute after all sessions finish. The display can still sleep. This also applies on battery power.",
+        agentWorkCaptionMac: "Keeps the Mac awake while any session is working or waiting for you, and lets it sleep a minute after they finish. The display can still sleep. Closing the lid still puts a MacBook to sleep, except in supported closed-display mode. This also applies on battery power.",
         runningAppsActive: "Active while a selected app is running",
         runningAppsListTitle: "Selected apps",
         runningAppsAddButton: "Add an app…",
@@ -194,6 +201,9 @@ extension KeepAwakeAutomationStrings {
         powerToggle: "Energia",
         powerActive: "Ativo enquanto está conectado à energia",
         runningAppsToggle: "Aplicativos",
+        agentWorkToggle: "Enquanto um agente trabalha",
+        agentWorkCaption: "Mantém o computador ativo enquanto uma sessão trabalha ou espera por você. Ele pode entrar em repouso um minuto depois que todas terminarem. A tela ainda pode apagar. Também funciona na bateria.",
+        agentWorkCaptionMac: "Mantém o Mac ativo enquanto uma sessão trabalha ou espera por você. Ele pode entrar em repouso um minuto depois que todas terminarem. A tela ainda pode apagar. Fechar a tampa coloca o MacBook em repouso, exceto no modo de tela fechada compatível. Também funciona na bateria.",
         runningAppsActive: "Ativo enquanto um app selecionado estiver aberto",
         runningAppsListTitle: "Apps selecionados",
         runningAppsAddButton: "Adicionar app…",
@@ -216,6 +226,9 @@ extension KeepAwakeAutomationStrings {
         powerToggle: "Güç",
         powerActive: "Güce bağlı olduğu sürece etkin",
         runningAppsToggle: "Uygulamalar",
+        agentWorkToggle: "Bir aracı çalışırken",
+        agentWorkCaption: "Bir oturum çalışırken veya sizi beklerken bilgisayarı uyanık tutar. Tüm oturumlar bittikten bir dakika sonra uykuya izin verir. Ekran uyuyabilir. Pil gücüyle de çalışır.",
+        agentWorkCaptionMac: "Bir oturum çalışırken veya sizi beklerken Mac’i uyanık tutar. Tüm oturumlar bittikten bir dakika sonra uykuya izin verir. Ekran uyuyabilir. Desteklenen kapalı ekran modu dışında kapağı kapatmak MacBook’u uykuya alır. Pil gücüyle de çalışır.",
         runningAppsActive: "Seçili bir uygulama çalışırken etkin",
         runningAppsListTitle: "Seçili uygulamalar",
         runningAppsAddButton: "Uygulama ekle…",
@@ -238,6 +251,9 @@ extension KeepAwakeAutomationStrings {
         powerToggle: "Питание",
         powerActive: "Активно, пока подключено питание",
         runningAppsToggle: "Приложения",
+        agentWorkToggle: "Пока агент работает",
+        agentWorkCaption: "Компьютер не переходит в спящий режим, пока сеанс выполняет задачу или ждёт вашего ответа. Сон снова доступен через минуту после завершения всех сеансов. Экран может погаснуть. Работает и от батареи.",
+        agentWorkCaptionMac: "Mac не переходит в спящий режим, пока сеанс выполняет задачу или ждёт вашего ответа. Сон снова доступен через минуту после завершения всех сеансов. Экран может погаснуть. Закрытие крышки усыпляет MacBook, кроме поддерживаемого режима с закрытым дисплеем. Работает и от батареи.",
         runningAppsActive: "Активно, пока запущено выбранное приложение",
         runningAppsListTitle: "Выбранные приложения",
         runningAppsAddButton: "Добавить приложение…",
@@ -260,6 +276,9 @@ extension KeepAwakeAutomationStrings {
         powerToggle: "Corriente",
         powerActive: "Activo mientras está conectado a la corriente",
         runningAppsToggle: "Aplicaciones",
+        agentWorkToggle: "Mientras trabaja un agente",
+        agentWorkCaption: "Mantiene el ordenador activo mientras haya una sesión trabajando o esperando tu respuesta. Puede entrar en reposo un minuto después de que terminen todas. La pantalla puede apagarse. También funciona con batería.",
+        agentWorkCaptionMac: "Mantiene el Mac activo mientras haya una sesión trabajando o esperando tu respuesta. Puede entrar en reposo un minuto después de que terminen todas. La pantalla puede apagarse. Cerrar la tapa pone el MacBook en reposo, salvo en el modo de pantalla cerrada compatible. También funciona con batería.",
         runningAppsActive: "Activo mientras se ejecuta una app seleccionada",
         runningAppsListTitle: "Apps seleccionadas",
         runningAppsAddButton: "Añadir app…",
@@ -282,6 +301,9 @@ extension KeepAwakeAutomationStrings {
         powerToggle: "Napájanie",
         powerActive: "Aktívne, kým je pripojené napájanie",
         runningAppsToggle: "Aplikácie",
+        agentWorkToggle: "Kým agent pracuje",
+        agentWorkCaption: "Udržiava počítač v chode, kým relácia pracuje alebo čaká na vás. Po minúte od skončenia všetkých relácií môže počítač zaspať. Obrazovka môže zhasnúť. Platí aj pri napájaní z batérie.",
+        agentWorkCaptionMac: "Udržiava Mac v chode, kým relácia pracuje alebo čaká na vás. Po minúte od skončenia všetkých relácií môže Mac zaspať. Obrazovka môže zhasnúť. Zatvorením veka MacBook zaspí, okrem podporovaného režimu so zatvoreným displejom. Platí aj pri napájaní z batérie.",
         runningAppsActive: "Aktívne, kým beží vybraná aplikácia",
         runningAppsListTitle: "Vybrané aplikácie",
         runningAppsAddButton: "Pridať aplikáciu…",
@@ -304,6 +326,9 @@ extension KeepAwakeAutomationStrings {
         powerToggle: "Strom",
         powerActive: "Aktiv, solange Strom verbunden ist",
         runningAppsToggle: "Apps",
+        agentWorkToggle: "Während ein Agent arbeitet",
+        agentWorkCaption: "Hält den Computer wach, solange eine Sitzung arbeitet oder auf dich wartet. Eine Minute nach Ende aller Sitzungen ist der Ruhezustand wieder möglich. Der Bildschirm darf sich ausschalten. Gilt auch im Akkubetrieb.",
+        agentWorkCaptionMac: "Hält den Mac wach, solange eine Sitzung arbeitet oder auf dich wartet. Eine Minute nach Ende aller Sitzungen ist der Ruhezustand wieder möglich. Der Bildschirm darf sich ausschalten. Durch Zuklappen geht das MacBook weiterhin in den Ruhezustand, außer im unterstützten Betrieb mit geschlossenem Display. Gilt auch im Akkubetrieb.",
         runningAppsActive: "Aktiv, solange eine ausgewählte App läuft",
         runningAppsListTitle: "Ausgewählte Apps",
         runningAppsAddButton: "App hinzufügen…",
@@ -326,6 +351,9 @@ extension KeepAwakeAutomationStrings {
         powerToggle: "Secteur",
         powerActive: "Actif tant que le Mac est branché sur secteur",
         runningAppsToggle: "Applications",
+        agentWorkToggle: "Pendant qu’un agent travaille",
+        agentWorkCaption: "Garde l’ordinateur éveillé tant qu’une session travaille ou attend votre réponse. La mise en veille redevient possible une minute après la fin de toutes les sessions. L’écran peut s’éteindre. Fonctionne aussi sur batterie.",
+        agentWorkCaptionMac: "Garde le Mac éveillé tant qu’une session travaille ou attend votre réponse. La mise en veille redevient possible une minute après la fin de toutes les sessions. L’écran peut s’éteindre. Fermer le capot met le MacBook en veille, sauf en mode écran fermé compatible. Fonctionne aussi sur batterie.",
         runningAppsActive: "Actif tant qu’une app sélectionnée est ouverte",
         runningAppsListTitle: "Apps sélectionnées",
         runningAppsAddButton: "Ajouter une app…",
@@ -348,6 +376,9 @@ extension KeepAwakeAutomationStrings {
         powerToggle: "Alimentazione",
         powerActive: "Attivo mentre è collegato all’alimentazione",
         runningAppsToggle: "App",
+        agentWorkToggle: "Mentre un agente lavora",
+        agentWorkCaption: "Mantiene il computer attivo mentre una sessione lavora o aspetta una risposta. La sospensione torna disponibile un minuto dopo la fine di tutte le sessioni. Lo schermo può spegnersi. Funziona anche a batteria.",
+        agentWorkCaptionMac: "Mantiene il Mac attivo mentre una sessione lavora o aspetta una risposta. La sospensione torna disponibile un minuto dopo la fine di tutte le sessioni. Lo schermo può spegnersi. Chiudendo il coperchio, il MacBook va in stop, salvo nella modalità a schermo chiuso supportata. Funziona anche a batteria.",
         runningAppsActive: "Attivo mentre un’app selezionata è in esecuzione",
         runningAppsListTitle: "App selezionate",
         runningAppsAddButton: "Aggiungi app…",
@@ -370,6 +401,9 @@ extension KeepAwakeAutomationStrings {
         powerToggle: "電源",
         powerActive: "電源に接続されている間は有効",
         runningAppsToggle: "アプリケーション",
+        agentWorkToggle: "エージェントの作業中",
+        agentWorkCaption: "セッションが作業中または応答待ちの間は、コンピューターのスリープを防ぎます。すべてのセッションが終わると、1分後にスリープできるようになります。画面は消灯できます。バッテリー駆動時にも適用されます。",
+        agentWorkCaptionMac: "セッションが作業中または応答待ちの間は、Macのスリープを防ぎます。すべてのセッションが終わると、1分後にスリープできるようになります。画面は消灯できます。対応するクローズドディスプレイモード以外では、蓋を閉じるとMacBookはスリープします。バッテリー駆動時にも適用されます。",
         runningAppsActive: "選択したアプリの実行中は有効",
         runningAppsListTitle: "選択したアプリ",
         runningAppsAddButton: "アプリを追加…",
@@ -392,6 +426,9 @@ extension KeepAwakeAutomationStrings {
         powerToggle: "전원",
         powerActive: "전원에 연결된 동안 활성화",
         runningAppsToggle: "앱",
+        agentWorkToggle: "에이전트가 작업하는 동안",
+        agentWorkCaption: "세션이 작업 중이거나 응답을 기다리는 동안 컴퓨터가 잠들지 않습니다. 모든 세션이 끝나면 1분 후에 절전 모드로 들어갈 수 있습니다. 디스플레이는 꺼질 수 있습니다. 배터리 사용 중에도 적용됩니다.",
+        agentWorkCaptionMac: "세션이 작업 중이거나 응답을 기다리는 동안 Mac이 잠들지 않습니다. 모든 세션이 끝나면 1분 후에 절전 모드로 들어갈 수 있습니다. 디스플레이는 꺼질 수 있습니다. 지원되는 닫힌 디스플레이 모드를 제외하면 덮개를 닫을 때 MacBook이 잠자기 상태가 됩니다. 배터리 사용 중에도 적용됩니다.",
         runningAppsActive: "선택한 앱이 실행 중일 때 활성화",
         runningAppsListTitle: "선택한 앱",
         runningAppsAddButton: "앱 추가…",
@@ -414,6 +451,9 @@ extension KeepAwakeAutomationStrings {
         powerToggle: "电源",
         powerActive: "连接电源期间保持唤醒",
         runningAppsToggle: "App",
+        agentWorkToggle: "代理运行时",
+        agentWorkCaption: "有会话正在运行或等待你回复时，阻止电脑进入睡眠。所有会话结束一分钟后，电脑可恢复睡眠。屏幕仍可关闭。使用电池时也适用。",
+        agentWorkCaptionMac: "有会话正在运行或等待你回复时，阻止 Mac 进入睡眠。所有会话结束一分钟后，Mac 可恢复睡眠。屏幕仍可关闭。除支持的闭盖显示模式外，合上盖子仍会让 MacBook 进入睡眠。使用电池时也适用。",
         runningAppsActive: "所选 App 运行期间保持唤醒",
         runningAppsListTitle: "所选 App",
         runningAppsAddButton: "添加 App…",
@@ -436,6 +476,9 @@ extension KeepAwakeAutomationStrings {
         powerToggle: "電源",
         powerActive: "連接電源期間保持喚醒",
         runningAppsToggle: "應用程式",
+        agentWorkToggle: "代理程式執行時",
+        agentWorkCaption: "有工作階段正在執行或等待你回覆時，讓電腦保持喚醒。所有工作階段結束一分鐘後，電腦可恢復睡眠。螢幕仍可關閉。使用電池時也適用。",
+        agentWorkCaptionMac: "有工作階段正在執行或等待你回覆時，讓 Mac 保持喚醒。所有工作階段結束一分鐘後，Mac 可恢復睡眠。螢幕仍可關閉。除支援的闔蓋顯示模式外，闔上上蓋仍會讓 MacBook 進入睡眠。使用電池時也適用。",
         runningAppsActive: "所選 App 執行期間保持喚醒",
         runningAppsListTitle: "所選 App",
         runningAppsAddButton: "新增 App…",
@@ -458,6 +501,9 @@ extension KeepAwakeAutomationStrings {
         powerToggle: "電源",
         powerActive: "連接電源期間保持喚醒",
         runningAppsToggle: "應用程式",
+        agentWorkToggle: "代理程式運作時",
+        agentWorkCaption: "有工作階段正在執行或等候你回覆時，讓電腦保持喚醒。所有工作階段結束一分鐘後，電腦可恢復睡眠。螢幕仍可關閉。使用電池時亦適用。",
+        agentWorkCaptionMac: "有工作階段正在執行或等候你回覆時，讓 Mac 保持喚醒。所有工作階段結束一分鐘後，Mac 可恢復睡眠。螢幕仍可關閉。除支援的合蓋顯示模式外，合上機蓋仍會讓 MacBook 進入睡眠。使用電池時亦適用。",
         runningAppsActive: "所選 App 執行期間保持喚醒",
         runningAppsListTitle: "所選 App",
         runningAppsAddButton: "新增 App…",
@@ -479,6 +525,9 @@ extension KeepAwakeAutomationStrings {
         powerToggle: "Живлення",
         powerActive: "Активно при підключеному живленні",
         runningAppsToggle: "Програми",
+        agentWorkToggle: "Поки агент працює",
+        agentWorkCaption: "Комп’ютер не переходить у режим сну, доки сеанс працює або чекає на вашу відповідь. Сон знову доступний через хвилину після завершення всіх сеансів. Екран може вимикатися. Працює і від батареї.",
+        agentWorkCaptionMac: "Mac не переходить у режим сну, доки сеанс працює або чекає на вашу відповідь. Сон знову доступний через хвилину після завершення всіх сеансів. Екран може вимикатися. Закриття кришки переводить MacBook у сон, за винятком підтримуваного режиму із закритим дисплеєм. Працює і від батареї.",
         runningAppsActive: "Активно, поки запущена обрана програма",
         runningAppsListTitle: "Обрані програми",
         runningAppsAddButton: "Додати програму…",

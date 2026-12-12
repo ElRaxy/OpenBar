@@ -203,6 +203,7 @@ pub fn ended_session(job: &Job, ended: Time, branch: Option<String>) -> Session 
         remote: None,
         phase: SessionPhase::Idle,
         phase_since: ended,
+        wait_seen: None,
         turn_started: None,
         last_active: Some(ended),
         looked_at: None,

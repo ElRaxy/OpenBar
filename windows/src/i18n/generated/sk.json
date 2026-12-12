@@ -891,6 +891,9 @@
     "usedByNone": "Toto povolenie momentálne nepoužíva žiadna zapnutá funkcia."
   },
   "keepAwakeAutomation": {
+    "agentWorkCaption": "Udržiava počítač v chode, kým relácia pracuje alebo čaká na vás. Po minúte od skončenia všetkých relácií môže počítač zaspať. Obrazovka môže zhasnúť. Platí aj pri napájaní z batérie.",
+    "agentWorkCaptionMac": "Udržiava Mac v chode, kým relácia pracuje alebo čaká na vás. Po minúte od skončenia všetkých relácií môže Mac zaspať. Obrazovka môže zhasnúť. Zatvorením veka MacBook zaspí, okrem podporovaného režimu so zatvoreným displejom. Platí aj pri napájaní z batérie.",
+    "agentWorkToggle": "Kým agent pracuje",
     "automationActive": "Aktívne, pretože je splnená automatická podmienka",
     "automationCaption": "Spustí sa, keď je aktívna ktorákoľvek vybraná podmienka.",
     "automationCaptionAll": "Spustí sa iba vtedy, keď sú aktívne všetky vybrané podmienky.",

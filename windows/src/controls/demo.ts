@@ -60,5 +60,5 @@ export function fillDemo() {
     loaded: true,
     displays: [{ id: "wmi:panel", name: "Built-in display", brightness: 0.7, builtIn: true }],
   });
-  useKeepAwake.setState({ state: { active: true, endsAt: Date.now() + 95 * 60_000 } });
+  useKeepAwake.setState({ state: { active: true, automatic: false, endsAt: Date.now() + 95 * 60_000 } });
 }

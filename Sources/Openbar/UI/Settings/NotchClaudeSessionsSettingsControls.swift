@@ -8,6 +8,8 @@ struct NotchClaudeSessionsSettingsControls: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var service = ClaudeSessionService.shared
     @AppStorage(DefaultsKey.notchSessionsLiveActivity) private var liveActivity = true
+    @AppStorage(DefaultsKey.keepAwakeWhileAgentsWork) private var agentWork = false
+    @AppStorage(AppFeature.keepAwake.availabilityKey) private var keepAwakeAvailable = false
     @AppStorage(DefaultsKey.notchSessionsAutoExpand) private var autoExpand = true
     @AppStorage(DefaultsKey.notchSessionsContentPreview) private var previews = false
     @AppStorage(DefaultsKey.notchSessionsBuddies) private var buddies = true
@@ -49,6 +51,13 @@ struct NotchClaudeSessionsSettingsControls: View {
             }
             SessionSoundsSettings()
             reminders
+            // Keep Awake holds the Mac; with that feature switched off this
+            // switch would do nothing, so it isn't offered (#443).
+            if keepAwakeAvailable {
+                let awake = FeatureStrings.keepAwakeAutomation(l10n.language)
+                switchRow("bolt.fill", awake.agentWorkToggle, caption: awake.agentWorkCaptionMac, isOn: $agentWork)
+                    .onChange(of: agentWork) { _, _ in KeepAwakeManager.shared.automationPreferencesDidChange() }
+            }
             SessionQuietSettings()
             SessionAutoModeSettings()
             SessionBatchApprovalsSettings()

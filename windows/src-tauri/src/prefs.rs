@@ -64,6 +64,15 @@ impl Prefs {
         self.value.lock().unwrap().clone()
     }
 
+    pub(crate) fn keep_awake_while_agents_work(&self) -> bool {
+        self.value
+            .lock()
+            .unwrap()
+            .pointer("/sessions/keepAwakeWhileAgentsWork")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    }
+
     /// Merges `patch` and saves; returns the whole new value.
     pub fn set(&self, patch: &Value) -> Result<Value, String> {
         if self.blocked {
@@ -245,6 +254,11 @@ pub fn apply<R: Runtime>(app: &AppHandle<R>, before: Option<&Value>, value: &Val
         service
             .inner()
             .set_containers(crate::sessions::containers::targets_from_prefs(value));
+        if before.and_then(|v| v.pointer("/sessions/keepAwakeWhileAgentsWork"))
+            != value.pointer("/sessions/keepAwakeWhileAgentsWork")
+        {
+            service.refresh_keep_awake();
+        }
     }
     // Notifications away from the computer: Telegram and the other channels (#214).
     crate::phone::apply(value);

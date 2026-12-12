@@ -23,6 +23,8 @@ export interface PageProps {
 
 export interface PageDefinition {
   Page: ComponentType<PageProps>;
+  /** Lay out the page in the available space at the display's CSS pixel size. */
+  responsive?: boolean;
   /** Items on the left of the top row, in place of the sections button. */
   Leading?: ComponentType;
   /** Items on the right of the top row. */
@@ -51,40 +53,46 @@ export function Expanded(props: { geometry: Geometry; size: Size; hasRow: boolea
   const header = headerMetrics(geometry, hasRow);
   const baseInsets = contentInsets(geometry, size);
   const insets = taskbarMode ? { horizontal: 16, bottom: 12 } : baseInsets;
+  const page = pages[selected];
+  const responsivePage = !showingSections && page?.responsive;
+  const availableWidth = Math.max(0, size.width - 2 * insets.horizontal);
   // Pages and header share one coordinate system. Fit that whole layout into
   // the usable contour, so fixed-size glyphs, gaps and controls scale together.
   const reference = { ...geometry, input: { ...geometry.input, layout: "spacious" as const } };
   const referenceWidth = expandedWidth(reference, {
     natural: showingSections ? undefined : moduleInfo(selected).naturalWidth,
   });
-  const contentWidth = taskbarMode
-    ? Math.max(1, size.width - 2 * insets.horizontal)
-    : enlarged
-      ? Math.max(344, size.width - 2 * insets.horizontal)
-      : referenceWidth - 56;
+  const contentWidth =
+    taskbarMode || responsivePage
+      ? Math.max(1, availableWidth)
+      : enlarged
+        ? Math.max(344, size.width - 2 * insets.horizontal)
+        : referenceWidth - 56;
   // Move the whole page's scrollable edge inward. A wider scrollbar with a
   // transparent border gets clipped by n-page and also eats into its content.
   const pageWidth = taskbarMode && !showingSections ? Math.max(1, contentWidth - 8) : contentWidth;
-  const contentHeight =
-    props.contentHeightOverride ??
-    (enlarged
-      ? Math.max(264, size.height - header.pageTopInset - insets.bottom)
-      : showingSections
-        ? galleryHeight(moduleCount, contentWidth + 56)
-        : (pageHeight ?? 264));
+  const contentHeight = responsivePage
+    ? Math.max(0, size.height - header.pageTopInset - insets.bottom)
+    : (props.contentHeightOverride ??
+      (enlarged
+        ? Math.max(264, size.height - header.pageTopInset - insets.bottom)
+        : showingSections
+          ? galleryHeight(moduleCount, contentWidth + 56)
+          : (pageHeight ?? 264)));
   const layoutHeight = header.pageTopInset - header.headerTopInset + contentHeight;
-  const fit = fitContent(
-    {
-      width: Math.max(0, size.width - 2 * insets.horizontal),
-      height: Math.max(0, size.height - header.headerTopInset - insets.bottom),
-    },
-    { width: contentWidth, height: layoutHeight },
-  );
+  const fit = responsivePage
+    ? { scale: 1, x: 0, y: 0 }
+    : fitContent(
+        {
+          width: availableWidth,
+          height: Math.max(0, size.height - header.headerTopInset - insets.bottom),
+        },
+        { width: contentWidth, height: layoutHeight },
+      );
   // Lay out the gallery at its display size so WebView paints the SVG icons
   // at that size, including at fractional Windows display scales.
   const galleryZoom = showingSections && fit.scale > 0 ? fit.scale : undefined;
   const layoutZoom = galleryZoom ?? 1;
-  const page = pages[selected];
 
   let leading: ReactNode = null;
   if (showingSections) {
@@ -117,7 +125,7 @@ export function Expanded(props: { geometry: Geometry; size: Size; hasRow: boolea
           left: (insets.horizontal + fit.x) / layoutZoom,
           top: (header.headerTopInset + fit.y) / layoutZoom,
           zoom: galleryZoom,
-          transform: galleryZoom === undefined ? `scale(${fit.scale})` : undefined,
+          transform: !responsivePage && galleryZoom === undefined ? `scale(${fit.scale})` : undefined,
         }}
       >
         {header.headerRowHeight > 0 ? (

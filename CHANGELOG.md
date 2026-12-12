@@ -6,9 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- While an agent works: Openbar can keep the computer awake while a visible, unmuted session works or waits for your answer or permission, and let it sleep about a minute after the last one stops, on Mac, Windows and Linux (#443). The switch is in Settings › Sessions, and on the Mac also in Keep Awake › Automation, as one setting. It's off by default. Only the system stays up and the display can still sleep, and a session with no new activity for four hours stops counting. On the Mac this hold carries on while the screen is locked, even with Pause while the Mac is locked on. On Linux it asks logind, the desktop's power manager (XFCE, KDE) and GNOME's session manager; under XFCE the power manager then also keeps the display on.
+
+### Changed
+
+- The Weather page is redrawn as cards on Mac, Windows and Linux (#503): today's conditions with a moving icon and the next 12 hours, five days with their temperature ranges, wind on a compass, and UV, humidity with visibility, the next 24 hours of rain, and daylight. The cards rearrange as the island gets narrower, Reduce Motion holds the icons still, and the page speaks all 15 languages. A forecast saved by an older version still shows while the new one loads.
+
 ### Fixed
 
+- Windows: a Qoder IDE 1.43 or newer that was installed but never started, with no Qoder CLI either, didn't count as Qoder, because Openbar looked for `Qoder.exe` in its folder while the program is `Qoder IDE.exe`. It's found by its real name now (#506).
+- Mac: ⌘V pasted nothing into a session's reply box on the island when the clipboard held text, so dictation apps that paste their result, such as Handy, never got their words in. Text now pastes at the cursor, and images are still attached as before (#442).
 - Windows: an unattended update over a running Openbar (`winget upgrade`, `setup.exe /S` or `/P`) closed the island and left it closed, and one started from another Windows session (over SSH, from a remote script) stopped with exit code 2 and kept the old version. The installer now closes the island itself and opens it again on your desktop afterwards (#491).
+- A session already waiting on a permission or a question when Openbar started, or when its SSH host came back, said "waiting N min" from that moment rather than from when it began to wait, so a wait of two days could read "waiting 17 min". It now counts from when Claude Code began the wait, on Mac, Windows and Linux (#501). Reminders still count from when Openbar first saw the wait, so old waits don't all come up at once after a restart, a wait that began before Openbar started no longer plays the waiting sound on the Mac, and a finished turn nobody looked at is reminded of as before.
 
 ## [3.16.0] - 2026-12-10
 

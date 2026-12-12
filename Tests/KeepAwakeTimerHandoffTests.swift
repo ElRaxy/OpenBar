@@ -32,6 +32,20 @@ enum KeepAwakeTimerHandoffTests {
 
     static func run(expect: (Bool, String) -> Void) {
         Context.AppFeature.keepAwake.isAvailable = true
+        let started = Date(timeIntervalSince1970: 1_000)
+        let finished = started.addingTimeInterval(30)
+        var agent = KeepAwakeAgentHold()
+        agent.observe(latestActivity: started, now: started)
+        expect(agent.holds(at: started), "agent work starts the hold immediately")
+        agent.observe(latestActivity: nil, now: finished)
+        agent.observe(latestActivity: nil, now: finished.addingTimeInterval(30))
+        expect(agent.holds(at: finished.addingTimeInterval(59))
+                && !agent.holds(at: finished.addingTimeInterval(60)),
+               "the grace period starts once after the last agent stops")
+        agent.observe(latestActivity: started, now: started)
+        let stale = started.addingTimeInterval(KeepAwakeAgentHold.inactivityLimit)
+        agent.observe(latestActivity: started, now: stale)
+        expect(!agent.holds(at: stale), "a stale working session cannot extend the hold")
 
         let all = dockedOnBattery(requireAll: true)
         expect(!all.continueAutomaticallyAfterTimerIfNeeded()

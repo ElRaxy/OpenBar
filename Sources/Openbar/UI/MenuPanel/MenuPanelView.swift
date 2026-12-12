@@ -2733,6 +2733,7 @@ struct KeepAwakeCard: View {
     @AppStorage(DefaultsKey.keepAwakeExternalDisplay) private var keepAwakeExternalDisplay = false
     @AppStorage(DefaultsKey.keepAwakeConnectedToPower) private var keepAwakeConnectedToPower = false
     @AppStorage(DefaultsKey.keepAwakeRunningApps) private var keepAwakeRunningApps = false
+    @AppStorage(DefaultsKey.keepAwakeWhileAgentsWork) private var keepAwakeWhileAgentsWork = false
     @AppStorage(DefaultsKey.keepAwakePauseWhenLocked) private var keepAwakePauseWhenLocked = false
     @AppStorage(DefaultsKey.keepAwakeIconTint) private var keepAwakeIconTint = KeepAwakeIconTint.orange.rawValue
     @AppStorage(DefaultsKey.keepAwakeActiveIcon) private var keepAwakeActiveIcon = KeepAwakeActiveIcon.openbar.rawValue
@@ -2957,6 +2958,7 @@ struct KeepAwakeCard: View {
         if !keepAwakeExternalDisplay,
            !keepAwakeConnectedToPower,
            !keepAwakeRunningApps,
+           !keepAwakeWhileAgentsWork,
            !keepAwakePauseWhenLocked {
             Text(automationStrings.automationOff)
                 .font(.system(size: 9.5, weight: .medium))
@@ -2971,6 +2973,9 @@ struct KeepAwakeCard: View {
                 }
                 if keepAwakeRunningApps {
                     automationSystemBadge("app.fill")
+                }
+                if keepAwakeWhileAgentsWork {
+                    automationSystemBadge("bolt.fill")
                 }
                 if keepAwakePauseWhenLocked {
                     automationSystemBadge("lock.fill")

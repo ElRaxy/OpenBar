@@ -178,7 +178,7 @@ enum ClaudeCmux {
     }
 
     /// The error codes of a socket that doesn't take requests from the island.
-    static let refusals: Set<String> = ["unauthorized", "unauthenticated", "authentication_required", "forbidden", "access_denied"]
+    static let refusals: Set<String> = ["unauthorized", "unauthenticated", "authentication_required", "auth_required", "forbidden", "access_denied"]
 
     /// An answer line: `{"ok":true,"result":{…}}`, `{"ok":false,"error":{…}}`,
     /// or a line of plain text (`ERROR: Access denied …`) when the socket

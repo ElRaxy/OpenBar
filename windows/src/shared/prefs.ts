@@ -37,6 +37,7 @@ import {
 export interface SessionPrefs extends SessionSoundPrefs {
   /** Show what sessions say and run; off keeps only names and phases. */
   previews: boolean;
+  keepAwakeWhileAgentsWork: boolean;
   /** A session that needs the person opens the island on its page. */
   autoExpand: boolean;
   /** A sound once when a session starts waiting for the person (sessions/waitingSound.ts). */
@@ -239,6 +240,7 @@ export interface ClaudeAccountSetting {
 export const DEFAULT_SESSION_PREFS: SessionPrefs = {
   ...DEFAULT_SOUND_PREFS,
   previews: false,
+  keepAwakeWhileAgentsWork: false,
   autoExpand: true,
   waitingSound: true,
   waitingSoundChoice: "",

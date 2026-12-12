@@ -100,7 +100,7 @@ export function reminderWait(session: Session, now: number): ReminderWait | null
         wait: `${session.phase}:${session.phaseSince}`,
         id: session.permission?.requestId ?? null,
       },
-      since: session.permission?.since ?? session.phaseSince,
+      since: session.permission?.since ?? session.waitSeen ?? session.phaseSince,
     };
   }
   const ended = unseenTurnEnd(session);

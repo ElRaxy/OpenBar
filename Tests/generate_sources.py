@@ -1872,6 +1872,8 @@ def main():
         "    func recoverIfNeeded(",
         "    private func finishRecovery(",
         "    private var clamshellNeedsRestore:",
+        "    private var agentOnlySession:",
+        "    private var pausesWhenLocked:",
         "    private func finishClamshellRestore(",
         "    private func recoverDimmedDisplayIfNeeded(",
         "    private func syncLidDimmingObserver(",

@@ -233,9 +233,10 @@ pub struct Engine {
     policy: ContentPolicy,
     records: BTreeMap<String, SessionRecord>,
     activity: HashMap<String, Activity>,
-    /// Each session's phase, since when, and since when it has worked or
-    /// waited without a break.
-    phases: HashMap<String, (SessionPhase, Time, Time)>,
+    /// Each session's phase, since when, since when it has worked or waited
+    /// without a break, and when a wait already under way was first seen
+    /// (see `Session::wait_seen`).
+    phases: HashMap<String, (SessionPhase, Time, Time, Option<Time>)>,
 }
 
 impl Default for Engine {
@@ -584,17 +585,28 @@ impl Engine {
             let entry = self.activity.get(id).unwrap_or(&fresh);
             let phase = phase(record, entry, now);
             let previous = self.phases.get(id).copied();
-            let since = match previous {
-                Some((was, since, _)) if was == phase => since,
-                _ => now,
+            let (mut since, mut seen) = match previous {
+                Some((was, since, _, seen)) if was == phase => (since, seen),
+                _ => (now, None),
             };
+            // A wait already under way when first seen, as after Openbar
+            // restarts, began when the registry says it did.
+            if previous.is_none()
+                && phase.is_waiting()
+                && record.status == Some(RegistryStatus::Waiting)
+                && let Some(changed) = record.status_updated
+                && changed < now
+            {
+                since = changed;
+                seen = Some(now);
+            }
             let busy = |phase: SessionPhase| phase.is_active() || phase.is_waiting();
             let worked = match previous {
-                Some((was, _, worked)) if busy(phase) && busy(was) => worked,
+                Some((was, _, worked, _)) if busy(phase) && busy(was) => worked,
                 _ => since,
             };
-            self.phases.insert(id.clone(), (phase, since, worked));
-            if let Some((was, was_since, was_worked)) = previous
+            self.phases.insert(id.clone(), (phase, since, worked, seen));
+            if let Some((was, was_since, was_worked, _)) = previous
                 && was != phase
             {
                 match phase {
@@ -637,14 +649,9 @@ impl Engine {
                     _ => {}
                 }
             }
-            snapshot.sessions.push(session(
-                id,
-                record,
-                entry,
-                phase,
-                since,
-                self.policy.previews,
-            ));
+            let mut session = session(id, record, entry, phase, since, self.policy.previews);
+            session.wait_seen = seen;
+            snapshot.sessions.push(session);
         }
         snapshot
     }
@@ -943,6 +950,7 @@ fn session(
         remote: record.remote.clone(),
         phase,
         phase_since: since,
+        wait_seen: None,
         turn_started: entry.turn_started,
         last_active: [entry.turn_ended, entry.last_fact, record.status_updated]
             .into_iter()
@@ -1738,6 +1746,72 @@ mod tests {
 
     fn ask(request: &str, summary: &str, offers_always: bool, since: f64) -> Permission {
         Permission::new(request, "Bash", Some(summary), offers_always, at(since))
+    }
+
+    // ClaudeSessionEngineTests.swift: Openbar started long after the session
+    // began to wait.
+    #[test]
+    fn a_wait_seen_at_launch_counts_from_the_registry() {
+        let mut old = Engine::default();
+        old.ingest_records(vec![waiting("permission prompt", 10.0)], at(6000.0));
+        let first = old.snapshot(at(6001.0));
+        let row = first.sessions.first().unwrap();
+        assert!(
+            row.phase_since == at(10.0) && first.events.is_empty(),
+            "a wait already under way when first seen counts from the registry's change, with no notice"
+        );
+        assert_eq!(
+            row.wait_seen,
+            Some(at(6001.0)),
+            "and notes when it was first seen, for its reminder"
+        );
+        let held = only(&mut old, 6005.0).unwrap();
+        assert!(
+            held.phase_since == at(10.0) && held.wait_seen == Some(at(6001.0)),
+            "both hold while the wait goes on"
+        );
+        old.ingest_records(vec![record(BUSY, 6010.0)], at(6010.0));
+        only(&mut old, 6011.0);
+        old.ingest_records(vec![waiting("input needed", 6012.0)], at(6020.0));
+        let later = only(&mut old, 6020.0).unwrap();
+        assert!(
+            later.phase_since == at(6020.0) && later.wait_seen.is_none(),
+            "a later change still counts from when it was seen"
+        );
+
+        let mut ahead = Engine::default();
+        ahead.ingest_records(vec![waiting("input needed", 90.0)], at(60.0));
+        let row = only(&mut ahead, 60.0).unwrap();
+        assert!(
+            row.phase_since == at(60.0) && row.wait_seen.is_none(),
+            "a change dated ahead of the clock counts from now"
+        );
+
+        let mut undated = waiting("permission prompt", 0.0);
+        undated.status_updated = None;
+        let mut engine = Engine::default();
+        engine.ingest_records(vec![undated], at(500.0));
+        let row = only(&mut engine, 500.0).unwrap();
+        assert!(
+            row.phase_since == at(500.0) && row.wait_seen.is_none(),
+            "with no change dated, the clock starts when seen"
+        );
+
+        // Gone and back, as when an SSH host reconnects: seen anew.
+        old.ingest_records(vec![], at(7000.0));
+        only(&mut old, 7000.0);
+        old.ingest_records(vec![waiting("permission prompt", 6500.0)], at(9000.0));
+        let back = only(&mut old, 9000.0).unwrap();
+        assert!(
+            back.phase_since == at(6500.0) && back.wait_seen == Some(at(9000.0)),
+            "a session that comes back is seen anew"
+        );
+        let json = serde_json::to_value(&back).unwrap();
+        assert_eq!(
+            json["waitSeen"],
+            json!(at(9000.0)),
+            "the island reads it as waitSeen"
+        );
     }
 
     // ClaudeSessionEngineTests.swift phases.

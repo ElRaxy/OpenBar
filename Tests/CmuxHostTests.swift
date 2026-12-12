@@ -192,6 +192,8 @@ enum CmuxHostTests {
         guard case .failed = answer(#"{"ok":false,"error":{"code":"not_found","message":"Surface not found"},"id":"openbar"}"#),
               case .closed = answer("ERROR: Access denied - only processes started inside cmux can connect"),
               case .closed = answer("ERROR: Authentication required. Send auth <password> first."),
+              // cmux in password mode answers JSON with `auth_required`: the island falls back to AppleScript.
+              case .closed = answer(#"{"ok":false,"error":{"code":"auth_required","message":"Authentication required. Send auth <password> first."}}"#),
               case .closed = answer("") else {
             suite.expect(false, "a refusal is a failure; a socket that turns the island away is closed")
             return

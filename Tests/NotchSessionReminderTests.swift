@@ -108,6 +108,11 @@ enum NotchSessionReminderTests {
         stopped.turnCompleted = false
         suite.expect(NotchSessionReminders.wait(of: stopped, now: at.addingTimeInterval(300)) == nil, "an interrupted turn is not")
         suite.expect(NotchSessionReminders.wait(of: done, now: at.addingTimeInterval(3600)) == nil, "an hour-old turn is let go")
+        // A turn that ended before the island started keeps its own time, so
+        // one near the hour is still told before it is let go.
+        var fresh = NotchSessionReminders()
+        suite.expect(fresh.due([done], settings: all, now: at.addingTimeInterval(59 * 60)).first?.kind == .finished,
+                     "a turn unseen for 59 minutes is reminded of at the first check")
         var again = done
         again.phase = .generating
         again.turnStarted = at.addingTimeInterval(50)
@@ -130,14 +135,22 @@ enum NotchSessionReminderTests {
         suite.expect(reminders.due(three, settings: all, now: at.addingTimeInterval(550)).map(\.session) == ["late"],
                      "the fresh one gets its own in time")
 
-        // Waits older than Openbar itself are not all brought up the moment it starts.
+        // A wait already under way when the island first saw it, as after a
+        // restart or an SSH host coming back, counts from that sighting,
+        // while its row says how long it has really waited.
         let start = at.addingTimeInterval(10_000)
-        var restarted = NotchSessionReminders(since: start)
-        suite.expect(restarted.due(three, settings: all, now: start.addingTimeInterval(15)).isEmpty,
-                     "nothing at once for waits older than the island")
-        suite.expect(restarted.due(three, settings: all, now: start.addingTimeInterval(299)).isEmpty, "nor before the time")
-        suite.expect(restarted.due(three, settings: all, now: start.addingTimeInterval(300)).map(\.session) == ["a", "b", "c", "late"],
-                     "they come together the usual time after it started")
+        let old = [
+            session("x", .waitingPermission) { $0.waitSeen = start },
+            session("y", .waitingInput, since: 60) { $0.waitSeen = start },
+        ]
+        var restarted = NotchSessionReminders()
+        suite.expect(restarted.due(old, settings: all, now: start.addingTimeInterval(15)).isEmpty,
+                     "nothing at once for waits older than their first sighting")
+        suite.expect(restarted.due(old, settings: all, now: start.addingTimeInterval(299)).isEmpty, "nor before the time")
+        suite.expect(restarted.due(old, settings: all, now: start.addingTimeInterval(300)).map(\.session) == ["x", "y"],
+                     "they come together the usual time after they were seen")
+        suite.expect(NotchSessionReminders.waitedMinutes(old[0], now: start) == 166,
+                     "while the row counts from when the wait began")
 
         var repeating = NotchSessionReminders()
         var every = all

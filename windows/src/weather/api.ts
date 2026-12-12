@@ -1,11 +1,35 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 export type Place = { name: string; latitude: number; longitude: number };
-type Series = { time: number[]; weather_code: number[] };
+export type WeatherValue = number | null | undefined;
+export type Sky = "unknown" | "clear" | "partly-cloudy" | "cloudy" | "fog" | "drizzle" | "rain" | "snow" | "storm";
+type Series = { time: number[]; weather_code: WeatherValue[] };
 export type Forecast = {
   timezone: string;
-  current: { time: number; temperature_2m: number; apparent_temperature: number; weather_code: number };
-  hourly: Series & { temperature_2m: number[] };
-  daily: Series & { temperature_2m_min: number[]; temperature_2m_max: number[] };
+  current: {
+    time: number;
+    temperature_2m: WeatherValue;
+    apparent_temperature: WeatherValue;
+    weather_code: WeatherValue;
+    is_day?: WeatherValue;
+    relative_humidity_2m?: WeatherValue;
+    wind_speed_10m?: WeatherValue;
+    wind_direction_10m?: WeatherValue;
+    wind_gusts_10m?: WeatherValue;
+  };
+  hourly: Series & {
+    temperature_2m: WeatherValue[];
+    is_day?: WeatherValue[];
+    precipitation?: WeatherValue[];
+    precipitation_probability?: WeatherValue[];
+    uv_index?: WeatherValue[];
+    visibility?: WeatherValue[];
+  };
+  daily: Series & {
+    temperature_2m_min: WeatherValue[];
+    temperature_2m_max: WeatherValue[];
+    sunrise?: WeatherValue[];
+    sunset?: WeatherValue[];
+  };
 };
 export function placeFrom(value: string): Place | undefined {
   try {
@@ -41,9 +65,11 @@ export function forecast(place: Place, signal: AbortSignal) {
     {
       latitude: String(place.latitude),
       longitude: String(place.longitude),
-      current: "temperature_2m,apparent_temperature,weather_code",
-      hourly: "temperature_2m,weather_code",
-      daily: "weather_code,temperature_2m_min,temperature_2m_max",
+      current:
+        "temperature_2m,apparent_temperature,weather_code,is_day,relative_humidity_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m",
+      hourly: "temperature_2m,weather_code,is_day,precipitation,precipitation_probability,uv_index,visibility",
+      daily: "weather_code,temperature_2m_min,temperature_2m_max,sunrise,sunset",
+      wind_speed_unit: "ms",
       timezone: "auto",
       timeformat: "unixtime",
       forecast_days: "6",
@@ -51,13 +77,14 @@ export function forecast(place: Place, signal: AbortSignal) {
     signal,
   );
 }
-export function condition(code: number): [string, string] {
-  if (code === 0) return ["☀", "Clear"];
-  if (code <= 2) return ["⛅", "Partly cloudy"];
-  if (code === 3) return ["☁", "Cloudy"];
-  if (code <= 48) return ["🌫", "Fog"];
-  if (code <= 57) return ["🌦", "Drizzle"];
-  if (code <= 67 || (code >= 80 && code <= 82)) return ["🌧", "Rain"];
-  if (code <= 86) return ["❄", "Snow"];
-  return ["⛈", "Thunderstorms"];
+export function condition(code: WeatherValue): Sky {
+  if (code == null) return "unknown";
+  if (code === 0) return "clear";
+  if (code <= 2) return "partly-cloudy";
+  if (code === 3) return "cloudy";
+  if (code <= 48) return "fog";
+  if (code <= 57) return "drizzle";
+  if (code <= 67 || (code >= 80 && code <= 82)) return "rain";
+  if (code <= 86) return "snow";
+  return "storm";
 }

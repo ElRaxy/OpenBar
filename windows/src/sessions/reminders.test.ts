@@ -138,6 +138,10 @@ describe("session reminders (#231): finished turns", () => {
     expect(reminderWait(done, at + 3600)).toBeNull();
     expect(reminderWait({ ...done, phase: "generating", turnStarted: at + 50 }, at + 300)).toBeNull();
   });
+
+  it("keeps a turn's own time, so one unseen for 59 minutes is still told at the first check", () => {
+    expect(new SessionReminders().due([done], all, at + 59 * 60)[0]?.kind).toBe("finished");
+  });
 });
 
 describe("session reminders (#231): one for many, repeats, sound", () => {
@@ -158,6 +162,20 @@ describe("session reminders (#231): one for many, repeats, sound", () => {
     expect(reminderSound(due)).toBe("permission");
     expect(reminderSound(due.filter((w) => w.kind === "question"))).toBe("question");
     expect(reminderSound([])).toBeNull();
+  });
+
+  it("counts a wait first seen already under way from that sighting, and its row from when it began", () => {
+    // As after a restart, or an SSH host coming back.
+    const start = at + 10_000;
+    const old = [
+      session({ id: "x", phase: "waitingPermission", waitSeen: start }),
+      session({ id: "y", phase: "waitingInput", phaseSince: at + 60, waitSeen: start }),
+    ];
+    const reminders = new SessionReminders();
+    expect(reminders.due(old, all, start + 15)).toEqual([]);
+    expect(reminders.due(old, all, start + 299)).toEqual([]);
+    expect(reminders.due(old, all, start + 300).map((w) => w.session)).toEqual(["x", "y"]);
+    expect(waitedMinutes(old[0], start)).toBe(166);
   });
 
   it("comes again every N minutes when asked to", () => {

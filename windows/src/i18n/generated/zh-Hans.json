@@ -891,6 +891,9 @@
     "usedByNone": "目前没有已开启的功能在使用此权限。"
   },
   "keepAwakeAutomation": {
+    "agentWorkCaption": "有会话正在运行或等待你回复时，阻止电脑进入睡眠。所有会话结束一分钟后，电脑可恢复睡眠。屏幕仍可关闭。使用电池时也适用。",
+    "agentWorkCaptionMac": "有会话正在运行或等待你回复时，阻止 Mac 进入睡眠。所有会话结束一分钟后，Mac 可恢复睡眠。屏幕仍可关闭。除支持的闭盖显示模式外，合上盖子仍会让 MacBook 进入睡眠。使用电池时也适用。",
+    "agentWorkToggle": "代理运行时",
     "automationActive": "因满足自动条件而保持唤醒",
     "automationCaption": "任一所选条件满足时自动启动。",
     "automationCaptionAll": "仅当所有选定条件都满足时才启动。",

@@ -782,6 +782,11 @@ struct ClaudeSession: Equatable, Identifiable {
     var host: ClaudeSessionHost
     var phase: ClaudeSessionPhase
     var phaseSince: Date
+    /// When the island first saw a wait that was already under way, as after
+    /// it restarts or an SSH host comes back; `phaseSince` says when the wait
+    /// began. Reminders count from here, so old waits are not all brought up
+    /// the moment they are seen. Nil otherwise.
+    var waitSeen: Date? = nil
     /// When the turn under way, or the last one, began.
     var turnStarted: Date?
     /// When the session last did anything, for a steady order among quiet ones.

@@ -201,6 +201,8 @@ enum SettingsDirectory {
                                                         .powerToggle,
                                                       FeatureStrings.keepAwakeAutomation(language)
                                                         .pauseWhenLockedToggle,
+                                                      FeatureStrings.keepAwakeAutomation(language)
+                                                        .agentWorkToggle,
                                                       FeatureStrings.keepAwakeDisplaySleep(language)
                                                         .allowDisplaySleep]),
                                         (.brightness, [FeatureStrings.brightness(language).pageTitle,
@@ -376,6 +378,8 @@ enum SettingsDirectory {
                                                  FeatureStrings.notchClaudeSessions(language).bridgeTitle,
                                                  FeatureStrings.diagnostics(language).windowTitle,
                                                  FeatureStrings.notchClaudeSessions(language).buddies,
+                                                 // Keep the Mac awake while an agent works (#443).
+                                                 FeatureStrings.keepAwakeAutomation(language).agentWorkToggle,
                                                  "Claude Code", "hooks", "permission", "Antigravity", "Terminal",
                                                  "VS Code", "Cursor", "Windsurf", "iTerm2", "Ghostty", "tmux", "zellij", "Herdr", "cmux", "Warp", "WezTerm", "kitty",
                                                  "Clawd", "outfit", "costume",

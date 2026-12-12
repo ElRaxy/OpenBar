@@ -21,8 +21,7 @@ final class SessionAlerts {
     private var soundPending: [NotchSessionWaitingSound.Event] = []
     private var soundWork: DispatchWorkItem?
     private var soundChecking = false
-    /// Waits older than the island are reminded of the usual time after it started.
-    private var reminders = NotchSessionReminders(since: Date())
+    private var reminders = NotchSessionReminders()
     private var reminderChecking = false
     private var reminderWork: DispatchWorkItem?
     /// The terminals and Control Center are asked off the main thread.
