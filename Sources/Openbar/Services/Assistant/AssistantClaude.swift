@@ -33,8 +33,20 @@ public enum PreguntaRapida {
         }
         // `--safe-mode` (QA 07-12): sin hooks, plugins ni CLAUDE.md, que aquí no pintan nada; con la sesión de siempre
         // (`--bare` pediría clave de API). Medido, 5 alternadas: mediana 3,8 s → 2,6 s.
+        // `stream-json` con mensajes parciales (12-12): el texto se pinta según llega y la respuesta acaba con la línea
+        // `result`, 0,5-0,7 s antes de que salga el proceso (FlujoClaude).
         return ["-p", pregunta, "--model", "haiku", "--tools", "", "--strict-mcp-config", "--no-session-persistence",
-                "--safe-mode", "--output-format", "text", "--append-system-prompt", instrucciones]
+                "--safe-mode", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+                "--append-system-prompt", instrucciones]
+    }
+
+    /// El texto a medio llegar, para la caja: sin markdown, cortado antes de un «<» (una llamada a herramienta escrita
+    /// como texto, que la respuesta final cambia por un aviso) y con el mismo tope que la respuesta.
+    public static func parcial(_ texto: String) -> String? {
+        let antes = texto.range(of: "<").map { String(texto[..<$0.lowerBound]) } ?? texto
+        let plano = LineaCorta.sinMarkdown(antes)
+        guard !plano.isEmpty else { return nil }
+        return plano.count > 200 ? String(plano.prefix(199)) + "…" : plano
     }
 
     public static func respuesta(salida: String, codigo: Int32) -> String? {
@@ -50,6 +62,76 @@ public enum PreguntaRapida {
         let corte = String(texto.prefix(199)).trimmingCharacters(in: .whitespaces.union(.punctuationCharacters))
         return corte + "…"
     }
+}
+
+/// 12-12 (diagnóstico de la voz, propuesta 6): la salida `stream-json --include-partial-messages` de `claude -p`, a
+/// trozos como llega por la tubería. Cada `text_delta` suma al texto; la línea `result` cierra la respuesta.
+public struct FlujoClaude: Sendable {
+    public enum Evento: Equatable, Sendable {
+        /// Todo el texto llegado hasta ahora.
+        case parcial(String)
+        case fin(texto: String, error: Bool)
+    }
+
+    private var pendiente = Data()
+    public private(set) var texto = ""
+    public private(set) var terminado = false
+
+    public init() {}
+
+    public mutating func leer(_ datos: Data) -> [Evento] {
+        pendiente.append(datos)
+        var eventos: [Evento] = []
+        while let salto = pendiente.firstIndex(of: 0x0A) {
+            let linea = pendiente[pendiente.startIndex..<salto]
+            pendiente.removeSubrange(pendiente.startIndex...salto)
+            if let evento = leerLinea(Data(linea)) { eventos.append(evento) }
+        }
+        return eventos
+    }
+
+    /// Al cerrarse la salida: una última línea sin salto.
+    public mutating func cerrar() -> [Evento] {
+        defer { pendiente = Data() }
+        return pendiente.isEmpty ? [] : leerLinea(pendiente).map { [$0] } ?? []
+    }
+
+    private mutating func leerLinea(_ datos: Data) -> Evento? {
+        guard !terminado, let objeto = (try? JSONSerialization.jsonObject(with: datos)) as? [String: Any] else { return nil }
+        switch objeto["type"] as? String {
+        case "stream_event":
+            guard let evento = objeto["event"] as? [String: Any], evento["type"] as? String == "content_block_delta",
+                  let delta = evento["delta"] as? [String: Any], delta["type"] as? String == "text_delta",
+                  let trozo = delta["text"] as? String, !trozo.isEmpty else { return nil }
+            texto += trozo
+            return .parcial(texto)
+        case "assistant":
+            // Sin mensajes parciales llega el mensaje entero; con ellos repite lo ya sumado.
+            guard texto.isEmpty, let mensaje = objeto["message"] as? [String: Any],
+                  let partes = mensaje["content"] as? [[String: Any]] else { return nil }
+            let entero = partes.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }.joined()
+            guard !entero.isEmpty else { return nil }
+            texto = entero
+            return .parcial(texto)
+        case "result":
+            terminado = true
+            let error = objeto["is_error"] as? Bool ?? true || objeto["subtype"] as? String != "success"
+            return .fin(texto: objeto["result"] as? String ?? texto, error: error)
+        default:
+            return nil
+        }
+    }
+}
+
+/// El `FlujoClaude` de una llamada, compartido entre el lector de la tubería (en su hilo) y quien lo cierra.
+public final class LectorClaude: @unchecked Sendable {
+    private let cerrojo = NSLock()
+    private var flujo = FlujoClaude()
+
+    public init() {}
+
+    public func leer(_ datos: Data) -> [FlujoClaude.Evento] { cerrojo.withLock { flujo.leer(datos) } }
+    public func cerrar() -> [FlujoClaude.Evento] { cerrojo.withLock { flujo.cerrar() } }
 }
 
 public enum MiraEsto {

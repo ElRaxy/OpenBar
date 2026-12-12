@@ -39,7 +39,9 @@ import IslandProtocol
     private var plazoDelicada: Task<Void, Never>?
     /// 12-12 (registro): cuándo soltó Alex ⌥ y desde cuándo, y por qué ruta, se espera la respuesta.
     private var soltado: Date?
-    private var rutaDesde: (inicio: Date, ruta: String)?
+    private var rutaDesde: (inicio: Date, ruta: String, primerTexto: Bool)?
+    /// 12-12 (streaming): claude está pintando su respuesta a trozos; la actividad sigue hasta la línea `result`.
+    private var respondiendo = false
     /// 12-12: fuera de App Nap desde que se pulsa hasta que se pinta la respuesta.
     private let actividad = ActividadVoz(
         empezar: { ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Asistente de voz: dictado y respuesta") },
@@ -129,7 +131,7 @@ import IslandProtocol
         calentando?.cancel()
         calentando = nil
         // Una pulsación anulada no deja la actividad abierta, salvo que siga en marcha el turno anterior.
-        if !grabando, caja?.trabajando != true { actividad.cerrar() }
+        if !grabando, caja?.trabajando != true, !respondiendo { actividad.cerrar() }
         guard precalentado, !grabando else { return }
         precalentado = false
         _ = microfono.parar()
@@ -250,11 +252,11 @@ import IslandProtocol
         switch RutaAsistente.elegir(texto, atajos: atajos, appExiste: { self.buscarApp($0) != nil }) {
         case let .local(interpretacion):
             DiagnosticsLog.info("assistant", "asistente: ruta local")
-            rutaDesde = (Date(), "local")
+            rutaDesde = (Date(), "local", false)
             await atenderLocal(interpretacion, texto: texto, turno: este)
         case .mira:
             DiagnosticsLog.info("assistant", "asistente: ruta mira")
-            rutaDesde = (Date(), "mira")
+            rutaDesde = (Date(), "mira", false)
             mostrar((caja ?? .escuchando).mirar())
             CapturaPantalla.shared.avisar = { [weak self] mensaje in
                 guard let self, self.turno == este else { return }
@@ -268,7 +270,7 @@ import IslandProtocol
             preguntar(texto, imagen: tomada.ruta, captura: tomada.captura)
         case let .orquestador(encargo):
             DiagnosticsLog.info("assistant", "asistente: ruta orquestador")
-            rutaDesde = (Date(), "orquestador")
+            rutaDesde = (Date(), "orquestador", false)
             mostrar((caja ?? .escuchando).pensar())
             // Tarea aparte: un turno nuevo no corta un encargo a medio mandar (quedaría «no sé si llegó»).
             let resultado = await Task { await MapaService.shared.encargar(encargo) }.value
@@ -281,7 +283,7 @@ import IslandProtocol
             }
         case .claude:
             DiagnosticsLog.info("assistant", "asistente: ruta claude")
-            rutaDesde = (Date(), "claude")
+            rutaDesde = (Date(), "claude", false)
             preguntar(texto)
         }
     }
@@ -589,6 +591,7 @@ import IslandProtocol
         trabajo = nil
         reloj?.cancel()
         reloj = nil
+        respondiendo = false
         cancelarClaude?()
         cancelarClaude = nil
         // B9: el recuadro de «mira esto» es de su turno; otro turno, la ✕ o parar lo quitan.
@@ -613,11 +616,6 @@ import IslandProtocol
         do {
             let cwd = temporal.appendingPathComponent("cwd")
             try fm.createDirectory(at: cwd, withIntermediateDirectories: true)
-            // Fuera del cwd vacío, el fichero evita bloquear una tubería con una respuesta larga.
-            let salida = temporal.appendingPathComponent("salida")
-            guard fm.createFile(atPath: salida.path, contents: nil) else { throw CocoaError(.fileWriteUnknown) }
-            let fichero = try FileHandle(forWritingTo: salida)
-            defer { try? fichero.close() }
             var entorno = ProcessInfo.processInfo.environment
             entorno.removeValue(forKey: "CLAUDE_CODE_SESSION_ID")
             let contexto = memoria.contexto()
@@ -631,27 +629,29 @@ import IslandProtocol
             claude.currentDirectoryURL = cwd
             claude.environment = entorno
             claude.standardInput = FileHandle.nullDevice
-            claude.standardOutput = fichero
+            // 12-12 (streaming): stream-json por una tubería que se vacía según llega, así una respuesta larga no la
+            // bloquea; el texto se pinta a trozos y la respuesta, con la línea `result`, sin esperar a que salga.
+            let tuberia = Pipe()
+            claude.standardOutput = tuberia
             claude.standardError = FileHandle.nullDevice
+            let lector = LectorClaude()
+            let llamada = LlamadaClaude(turno: este, conImagen: imagen != nil, captura: captura)
+            tuberia.fileHandleForReading.readabilityHandler = { [weak self] salida in
+                let datos = salida.availableData
+                let cerrada = datos.isEmpty
+                if cerrada { salida.readabilityHandler = nil }
+                let eventos = cerrada ? lector.cerrar() : lector.leer(datos)
+                guard cerrada || !eventos.isEmpty else { return }
+                // En orden: cada trozo se encola en el hilo principal antes de leer el siguiente.
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.seguirClaude(llamada, eventos, salidaCerrada: cerrada) } }
+            }
             claude.terminationHandler = { [weak self] terminado in
                 let codigo = terminado.terminationStatus
-                Task { @MainActor [weak self] in
-                    defer {
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
                         CapturaPantalla.borrar(imagen)
                         try? FileManager.default.removeItem(at: temporal)
-                    }
-                    guard let self, self.turno == este else { return }
-                    let salidaTexto = (try? String(contentsOf: salida, encoding: .utf8)) ?? ""
-                    self.reloj?.cancel()
-                    self.reloj = nil
-                    self.cancelarClaude = nil
-                    let limpio = imagen == nil ? salidaTexto : Senal.leer(salidaTexto).texto
-                    if let respuesta = PreguntaRapida.respuesta(salida: limpio, codigo: codigo) {
-                        self.mostrar((self.caja ?? .escuchando).responder(respuesta))
-                        RecuadroZona.shared.responder(salidaTexto, captura: captura)
-                    } else {
-                        self.avisar("No se pudo obtener respuesta", nivel: .error,
-                                    motivo: codigo == 0 ? "claude_sin_texto" : "claude_rc=\(codigo)")
+                        self?.seguirClaude(llamada, [], codigo: codigo)
                     }
                 }
             }
@@ -676,6 +676,49 @@ import IslandProtocol
         }
     }
 
+    /// Lo que llega de claude (12-12): los trozos se pintan según llegan y la línea `result` da la respuesta. Sin
+    /// ella, cuando la salida se cierra y el proceso sale, con lo que haya llegado y su código.
+    private func seguirClaude(_ llamada: LlamadaClaude, _ eventos: [FlujoClaude.Evento], salidaCerrada: Bool = false,
+                              codigo: Int32? = nil) {
+        if salidaCerrada { llamada.salidaCerrada = true }
+        if let codigo {
+            llamada.codigo = codigo
+            if turno == llamada.turno { cancelarClaude = nil }
+        }
+        guard turno == llamada.turno, !llamada.respondida else { return }
+        for evento in eventos {
+            switch evento {
+            case let .parcial(texto):
+                llamada.texto = texto
+                // «mira esto» no se pinta a trozos: su última línea es la zona.
+                guard !llamada.conImagen, let visible = PreguntaRapida.parcial(texto) else { continue }
+                respondiendo = true
+                mostrar((caja ?? .escuchando).responder(visible))
+            case let .fin(texto, error):
+                responderClaude(llamada, salida: texto, codigo: error ? 1 : 0)
+                return
+            }
+        }
+        if llamada.salidaCerrada, let codigo = llamada.codigo {
+            responderClaude(llamada, salida: llamada.texto, codigo: codigo)
+        }
+    }
+
+    private func responderClaude(_ llamada: LlamadaClaude, salida: String, codigo: Int32) {
+        llamada.respondida = true
+        reloj?.cancel()
+        reloj = nil
+        respondiendo = false
+        let limpio = llamada.conImagen ? Senal.leer(salida).texto : salida
+        if let respuesta = PreguntaRapida.respuesta(salida: limpio, codigo: codigo) {
+            mostrar((caja ?? .escuchando).responder(respuesta))
+            RecuadroZona.shared.responder(salida, captura: llamada.captura)
+        } else {
+            avisar("No se pudo obtener respuesta", nivel: .error,
+                   motivo: codigo == 0 ? "claude_sin_texto" : "claude_rc=\(codigo)")
+        }
+    }
+
     /// Las ondas de «escuchando»: el nivel del micrófono unas 15 veces por segundo mientras se graba.
     private func medir() {
         medidor?.cancel()
@@ -693,10 +736,16 @@ import IslandProtocol
         caja = nueva
         if let nueva, !nueva.trabajando {
             if let desde = rutaDesde {
-                rutaDesde = nil
-                DiagnosticsLog.info("assistant", "asistente: ruta \(desde.ruta) → respuesta \(Int(Date().timeIntervalSince(desde.inicio) * 1000)) ms")
+                let ms = Int(Date().timeIntervalSince(desde.inicio) * 1000)
+                if !respondiendo {
+                    rutaDesde = nil
+                    DiagnosticsLog.info("assistant", "asistente: ruta \(desde.ruta) → respuesta \(ms) ms")
+                } else if !desde.primerTexto {
+                    rutaDesde?.primerTexto = true
+                    DiagnosticsLog.info("assistant", "asistente: ruta \(desde.ruta) → primer texto \(ms) ms")
+                }
             }
-            actividad.cerrar()
+            if !respondiendo { actividad.cerrar() }
         }
         guard let nueva else {
             actividad.cerrar()
@@ -716,5 +765,22 @@ import IslandProtocol
         case .success: mostrar(actual.hecho(texto))
         case .info: mostrar(actual.avisar(texto))
         }
+    }
+}
+
+/// Lo que se sabe de una llamada a claude mientras llega (12-12).
+@MainActor private final class LlamadaClaude {
+    let turno: Int
+    let conImagen: Bool
+    let captura: ZonaEnPantalla.Captura?
+    var texto = ""
+    var respondida = false
+    var salidaCerrada = false
+    var codigo: Int32?
+
+    init(turno: Int, conImagen: Bool, captura: ZonaEnPantalla.Captura?) {
+        self.turno = turno
+        self.conImagen = conImagen
+        self.captura = captura
     }
 }
