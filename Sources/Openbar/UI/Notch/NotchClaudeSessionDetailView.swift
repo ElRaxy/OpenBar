@@ -573,56 +573,28 @@ struct NotchClaudeSessionPermissionCard: View {
         decisionControls
     }
     @ViewBuilder private var decisionControls: some View {
-        HStack(spacing: 6) {
-            if let permission = session.permission {
-                let plan = permission.tool == ClaudeToolSummary.planTool
-                NotchClaudeDecisionButton(title: plan ? text.keepPlanning : text.deny, symbol: "xmark", role: .deny) {
-                    service.decide(session.id, request: permission.requestID, .deny)
+        if let permission = session.permission, permission.tool == ClaudeToolSummary.planTool,
+           permission.planModes.count > 1 {
+            // A plan's modes outgrow one row in longer languages (#502): they
+            // then take a row of their own under the two answers.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) { permissionButtons(permission, modes: true) }
+                VStack(alignment: .trailing, spacing: 6) {
+                    HStack(spacing: 6) { permissionButtons(permission, modes: false) }
+                    HStack(spacing: 6) { planModeButtons(permission) }
                 }
-                .disabled(settling)
-                Spacer(minLength: 0)
-                if session.codexServer {
-                    if restricted {
-                        NotchClaudeDecisionButton(title: text.alwaysAllow, symbol: "checkmark.seal", role: .secondary) {
-                            approve(permission, .allow, autoAllowTurn: true)
-                        }.disabled(blocked)
-                    } else {
-                        NotchClaudeAutoAllowButton(session: session, text: text).disabled(blocked)
-                    }
-                } else if permission.offersAlways {
-                    NotchClaudeDecisionButton(title: text.alwaysAllow, symbol: "checkmark.seal", role: .secondary,
-                                              help: text.alwaysAllow + " (⌘T)") {
-                        approve(permission, .allowAlways)
-                    }
-                    .disabled(blocked)
-                }
-                if plan, let first = permission.planModes.first {
-                    // As Claude Code's plan dialog: the mode that lets Claude
-                    // work on its own first, then approving each edit.
-                    ForEach(Array(permission.planModes.dropFirst().reversed()), id: \.self) { mode in
-                        NotchClaudeDecisionButton(title: text.planMode(mode), symbol: "hand.raised", role: .secondary,
-                                                  help: text.planModeHelp(mode)) {
-                            approve(permission, .approvePlan(mode))
-                        }
-                        .disabled(blocked)
-                    }
-                    NotchClaudeDecisionButton(title: text.planMode(first), symbol: "checkmark", role: .allow,
-                                              help: text.planModeHelp(first) + " (⌘Y)") {
-                        approve(permission, .approvePlan(first))
-                    }
-                    .disabled(blocked)
+            }
+        } else {
+            HStack(spacing: 6) {
+                if let permission = session.permission {
+                    permissionButtons(permission, modes: true)
                 } else {
-                    NotchClaudeDecisionButton(title: plan ? text.approvePlan : text.allow, symbol: "checkmark", role: .allow) {
-                        approve(permission, .allow)
-                    }
-                    .disabled(blocked)
+                    // A teammate's ask in a pane of its own waits in the lead's terminal (#311).
+                    Text(NotchClaudeTeam.asker(session) != nil ? text.teamAnswerInLead : text.answerIn(session))
+                        .font(.system(size: 10.5)).foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    NotchClaudeDecisionButton(title: text.open, symbol: "arrow.up.forward.app", role: .secondary, action: open)
                 }
-            } else {
-                // A teammate's ask in a pane of its own waits in the lead's terminal (#311).
-                Text(NotchClaudeTeam.asker(session) != nil ? text.teamAnswerInLead : text.answerIn(session))
-                    .font(.system(size: 10.5)).foregroundStyle(.secondary)
-                Spacer(minLength: 0)
-                NotchClaudeDecisionButton(title: text.open, symbol: "arrow.up.forward.app", role: .secondary, action: open)
             }
         }
         if let permission = session.permission {
@@ -633,6 +605,56 @@ struct NotchClaudeSessionPermissionCard: View {
         }
     }
 
+    /// Deny, or Keep planning for a plan, then the ways to allow it with the
+    /// main one last; `modes` leaves a plan's other modes out for a row below.
+    @ViewBuilder private func permissionButtons(_ permission: ClaudePermission, modes: Bool) -> some View {
+        let plan = permission.tool == ClaudeToolSummary.planTool
+        NotchClaudeDecisionButton(title: plan ? text.keepPlanning : text.deny, symbol: "xmark", role: .deny) {
+            service.decide(session.id, request: permission.requestID, .deny)
+        }
+        .disabled(settling)
+        Spacer(minLength: 0)
+        if session.codexServer {
+            if restricted {
+                NotchClaudeDecisionButton(title: text.alwaysAllow, symbol: "checkmark.seal", role: .secondary) {
+                    approve(permission, .allow, autoAllowTurn: true)
+                }.disabled(blocked)
+            } else {
+                NotchClaudeAutoAllowButton(session: session, text: text).disabled(blocked)
+            }
+        } else if permission.offersAlways {
+            NotchClaudeDecisionButton(title: text.alwaysAllow, symbol: "checkmark.seal", role: .secondary,
+                                      help: text.alwaysAllow + " (⌘T)") {
+                approve(permission, .allowAlways)
+            }
+            .disabled(blocked)
+        }
+        if plan, let first = permission.planModes.first {
+            if modes { planModeButtons(permission) }
+            NotchClaudeDecisionButton(title: text.planMode(first), symbol: "checkmark", role: .allow,
+                                      help: text.planModeHelp(first) + " (⌘Y)") {
+                approve(permission, .approvePlan(first))
+            }
+            .disabled(blocked)
+        } else {
+            NotchClaudeDecisionButton(title: plan ? text.approvePlan : text.allow, symbol: "checkmark", role: .allow) {
+                approve(permission, .allow)
+            }
+            .disabled(blocked)
+        }
+    }
+
+    /// As Claude Code's plan dialog: the mode that lets Claude work on its
+    /// own first, then approving each edit.
+    @ViewBuilder private func planModeButtons(_ permission: ClaudePermission) -> some View {
+        ForEach(Array(permission.planModes.dropFirst().reversed()), id: \.self) { mode in
+            NotchClaudeDecisionButton(title: text.planMode(mode), symbol: "hand.raised", role: .secondary,
+                                      help: text.planModeHelp(mode)) {
+                approve(permission, .approvePlan(mode))
+            }
+            .disabled(blocked)
+        }
+    }
 }
 
 /// The whole command in the card: read-only, selectable, wrapped, scrolled.

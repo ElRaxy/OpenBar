@@ -3,8 +3,8 @@
 
 import Foundation
 
-/// The words of containers (issue #330). The Sessions section speaks English
-/// in every language for now, so these do too.
+/// The words of containers (issue #330). They are still English in every
+/// language; the rest of the Sessions section follows the app's (#502).
 enum ContainerStrings {
     static let title = "Containers"
     static let enable = "Show sessions in containers"

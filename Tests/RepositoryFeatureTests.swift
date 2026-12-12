@@ -1507,7 +1507,7 @@ enum RepositoryFeatureTests {
             let name = (path as NSString).lastPathComponent
             return (folder == "Sources/Openbar/Core"
                     || folder == "Sources/Openbar/Core/Localizations")
-                && (name.hasSuffix("Strings.swift") || name.hasPrefix("Strings+")
+                && (name.hasSuffix("Strings.swift") || name.contains("Strings+")
                     || name == "Localization.swift")
         }
         var typewriterMarks: [String] = []
@@ -1527,7 +1527,7 @@ enum RepositoryFeatureTests {
         // French double punctuation and guillemets use non-breaking spaces.
         func frenchLines(_ path: String) -> ArraySlice<String> {
             let lines = repository.lines(at: path)
-            guard !path.hasSuffix("Strings+French.swift") else { return lines[...] }
+            guard !path.hasSuffix("+French.swift") else { return lines[...] }
             guard let start = lines.firstIndex(where: {
                 $0.trimmingCharacters(in: .whitespaces).hasPrefix("static let fr = ")
             }) else { return [][...] }
@@ -1537,7 +1537,7 @@ enum RepositoryFeatureTests {
             return lines[start..<end]
         }
         let frenchSources = repository.swiftPaths.filter { path in
-            path == "Sources/Openbar/Core/Localizations/Strings+French.swift"
+            path.hasPrefix("Sources/Openbar/Core/Localizations/") && path.hasSuffix("+French.swift")
                 || ((path as NSString).deletingLastPathComponent == "Sources/Openbar/Core"
                     && path.hasSuffix("Strings.swift"))
         }
