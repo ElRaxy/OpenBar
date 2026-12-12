@@ -15,6 +15,26 @@ enum SesionesOlvidadasTests {
         suite.run("olvidadas: orden y agrupaciones") { agrupaciones(suite) }
         suite.run("olvidadas: plegado") { plegado(suite) }
         suite.run("olvidadas: idiomas") { idiomas(suite) }
+        suite.run("olvidadas: no cuentan cerrada") { cuentas(suite) }
+    }
+
+    /// La isla cerrada y la barra de menús no cuentan las olvidadas como pendientes; un permiso, siempre (12-12).
+    static func cuentas(_ suite: TestSuite) {
+        var vieja = sesion("q", .waitingInput, hace: 3 * hora)
+        vieja.permission = pregunta(hace: 3 * hora)
+        var reciente = sesion("r", .waitingInput, hace: 10 * 60)
+        reciente.permission = pregunta(hace: 10 * 60)
+        var permisoLargo = sesion("p", .waitingPermission, hace: 10 * hora)
+        permisoLargo.permission = permiso(hace: 10 * hora)
+        let todas = [vieja, reciente, permisoLargo]
+        suite.expect(ClaudeSessionCounts(todas).waiting == 3, "sin filtrar contaba las tres")
+        let contables = SesionesOlvidadas.contables(todas, ahora: ahora)
+        suite.expect(contables.map(\.id) == ["r", "p"], "fuera solo la pregunta de 3 h: \(contables.map(\.id))")
+        suite.expect(ClaudeSessionCounts(contables).waiting == 2, "la cerrada cuenta la reciente y el permiso de 10 h")
+        let fuente = (try? String(contentsOfFile: "Sources/Openbar/Services/ClaudeSessions/ClaudeSessionService.swift",
+                                  encoding: .utf8)) ?? ""
+        suite.expect(fuente.components(separatedBy: "ClaudeSessionCounts(SesionesOlvidadas.contables(").count == 3,
+                     "las dos cuentas del servicio salen de contables")
     }
 
     static func sesion(_ id: String, _ fase: ClaudeSessionPhase, hace: TimeInterval, proyecto: String = "web",
