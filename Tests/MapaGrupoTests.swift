@@ -233,6 +233,7 @@ enum MapaGrupoTests {
                          "desplegar Mapa: esperaba lista vacía, hay \(desplegados)")
         }
         suite.run("mapa: pliegue") { pliegue(suite, ahora: ahora) }
+        suite.run("mapa: caras y bypass") { carasYBypass(suite, ahora: ahora) }
         suite.run("mapa: grupo te espera") {
             // La cabecera del Mapa lleva la mano (y plegada, el ámbar) si el orquestador te espera, como los demás grupos.
             guard let estado = cargar("estado-oks-bypass.json"),
@@ -248,8 +249,8 @@ enum MapaGrupoTests {
                 suite.expect(grupo.waiting == esperado,
                              "\(fase): esperaba \(esperado) esperando en la cabecera, hay \(grupo.waiting)")
                 suite.expect(grupo.key == MapaTarjeta.claveGrupo && grupo.title == MapaTarjeta.titulo
-                             && grupo.sessions.map(\.id) == [lider.id],
-                             "\(fase): el grupo del Mapa conserva clave, título y la fila del orquestador")
+                             && grupo.sessions.first?.id == lider.id,
+                             "\(fase): el grupo del Mapa conserva clave, título y, primero, la fila del orquestador")
             }
             // Texto: la vista no entra en el binario de tests.
             let vista = (try? String(contentsOfFile: "Sources/Openbar/UI/Notch/NotchMapaGroupView.swift",
@@ -257,6 +258,41 @@ enum MapaGrupoTests {
             suite.expect(vista.contains("let grupo = tarjeta.grupo(lider)") && !vista.contains("waiting: 0"),
                          "la cabecera del Mapa debe salir de MapaTarjeta.grupo, no de un grupo sin esperas")
         }
+    }
+
+    /// Plegado, la cabecera enseña al orquestador y a sus delegadas (máx. 2 del raíl + «+N»); el bypass sale una vez.
+    static func carasYBypass(_ suite: TestSuite, ahora: Date) {
+        guard let estado = cargar("estado-orquestador-6codex.json"),
+              let tarjeta = MapaTarjeta.componer(estado, ahora: ahora) else {
+            return suite.expect(false, "caras: fixture o tarjeta nil")
+        }
+        let lider = sesion(ahora: ahora)
+        let grupo = tarjeta.grupo(lider)
+        suite.expect(grupo.sessions.count == 1 + tarjeta.delegadas.count,
+                     "caras: el orquestador y sus \(tarjeta.delegadas.count) delegadas del raíl, hay \(grupo.sessions.count)")
+        suite.expect(grupo.sessions.dropFirst().map(\.provider) == tarjeta.delegadas.map { $0.agente == "Codex" ? .codex : .claude },
+                     "caras: cada delegada con la marca de su agente")
+        suite.expect(grupo.sessions.count + tarjeta.delegadasMas == 1 + tarjeta.delegadasEnMarcha,
+                     "caras: las que no caben suman a «+N» (\(tarjeta.delegadasMas))")
+        suite.expect(grupo.waiting == 0, "caras: una delegada no pone la mano")
+        let parada = MapaTarjeta.cara(MapaTarjeta.Delegada(id: "x", nombre: "X", agente: "Claude", sinAvance: true))
+        suite.expect(parada.phase == .idle && !parada.phase.isWaiting, "caras: una delegada sin avance va en gris")
+        let vista = (try? String(contentsOfFile: "Sources/Openbar/UI/Notch/NotchMapaGroupView.swift", encoding: .utf8)) ?? ""
+        suite.expect(vista.contains("extraFaces: tarjeta.delegadasMas"), "caras: la cabecera suma las que no caben")
+
+        guard let conOrquestador = cargar("estado-oks-bypass.json").flatMap({ MapaTarjeta.componer($0, ahora: ahora) }),
+              conOrquestador.orquestador != nil else {
+            return suite.expect(false, "bypass: fixture sin orquestador")
+        }
+        var conAuto = lider
+        conAuto.autoMode = true
+        var enBypass = conOrquestador
+        enBypass.orquestador?.enBypass = true
+        suite.expect(!enBypass.filaDelOrquestador(conAuto).autoMode, "bypass: con el aviso en la cabecera, la fila no dice «auto»")
+        var sinBypass = conOrquestador
+        sinBypass.orquestador?.enBypass = false
+        suite.expect(sinBypass.filaDelOrquestador(conAuto).autoMode, "bypass: sin aviso, la fila conserva su «auto»")
+        suite.expect(vista.contains("session: tarjeta.filaDelOrquestador(lider)"), "bypass: la fila sale de filaDelOrquestador")
     }
 
     /// Plegado por defecto, abierto solo mientras el orquestador te espera; lo elegido a mano dura hasta el flanco.

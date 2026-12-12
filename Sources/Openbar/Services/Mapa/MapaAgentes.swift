@@ -242,9 +242,30 @@ struct MapaTarjeta: Equatable, Sendable {
 
     /// El grupo del Mapa en Sesiones, con la fila del orquestador; si te espera, la cabecera lleva la mano (y plegada,
     /// el ámbar) como cualquier otro grupo.
+    /// Plegado, la cabecera enseña la cara del orquestador y las de sus delegadas del raíl (12-12, N5); las que no
+    /// caben van en «+N» (`delegadasMas`).
     func grupo(_ lider: ClaudeSession) -> NotchSessionGroup {
-        NotchSessionGroup(key: Self.claveGrupo, kind: .project, title: Self.titulo, sessions: [lider],
+        NotchSessionGroup(key: Self.claveGrupo, kind: .project, title: Self.titulo,
+                          sessions: [lider] + delegadas.map(Self.cara),
                           waiting: lider.phase.isWaiting ? 1 : 0)
+    }
+
+    /// Una delegada con la forma de una sesión, solo para su cara: su agente y, si trabaja, su color.
+    static func cara(_ delegada: Delegada) -> ClaudeSession {
+        var sesion = ClaudeSession(id: "mapa:delegada:" + delegada.id, pid: 0, cwd: "", project: titulo,
+                                   name: delegada.alias ?? delegada.nombre, host: .unknown,
+                                   phase: delegada.sinAvance ? .idle : .generating, phaseSince: desde,
+                                   timeline: [], subagents: [], tokens: AgentTokens(), cost: 0, hooked: false)
+        sesion.provider = delegada.agente == "Codex" ? .codex : .claude
+        return sesion
+    }
+
+    /// La fila del orquestador sin «auto» cuando la cabecera ya avisa del bypass: una sola señal (12-12, N4).
+    func filaDelOrquestador(_ lider: ClaudeSession) -> ClaudeSession {
+        guard orquestador?.enBypass == true else { return lider }
+        var fila = lider
+        fila.autoMode = false
+        return fila
     }
 
     /// Si el orquestador te espera: lo mismo que pone la mano en la cabecera (`grupo(_:).waiting`), con su sesión

@@ -102,6 +102,8 @@ struct NotchSessionGroupHeader<Inline: View, Accessory: View, Actions: View>: Vi
     var count: Int? = nil
     /// Read after the rest of the header.
     var detail: String? = nil
+    /// Members folded away that have no session to show a face for: they add to «+N» (VanguardIA fork).
+    var extraFaces = 0
     let toggle: () -> Void
     @ViewBuilder var inline: Inline
     @ViewBuilder var accessory: Accessory
@@ -143,7 +145,7 @@ struct NotchSessionGroupHeader<Inline: View, Accessory: View, Actions: View>: Vi
                 inline
                 Spacer(minLength: 4)
                 if collapsed {
-                    NotchSessionFaceStack(sessions: group.sessions)
+                    NotchSessionFaceStack(sessions: group.sessions, extra: extraFaces)
                         .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(x: 6)))
                 }
                 if group.waiting > 0 {
@@ -238,6 +240,8 @@ extension NotchSessionGroupHeader where Inline == EmptyView, Accessory == EmptyV
 /// A folded group's sessions as small faces ringed in their phase's color.
 struct NotchSessionFaceStack: View {
     let sessions: [ClaudeSession]
+    /// More members than sessions, for «+N» (VanguardIA fork).
+    var extra = 0
 
     var body: some View {
         let shown = Array(sessions.prefix(4))
@@ -249,8 +253,8 @@ struct NotchSessionFaceStack: View {
                     .overlay { Circle().strokeBorder(session.tint, lineWidth: 1.5) }
                     .background(Circle().fill(.black).padding(-1.5))
             }
-            if sessions.count > shown.count {
-                Text("+\(sessions.count - shown.count)")
+            if sessions.count + extra > shown.count {
+                Text("+\(sessions.count + extra - shown.count)")
                     .font(.system(size: 9.5, weight: .medium))
                     .monospacedDigit()
                     .foregroundStyle(.white.opacity(0.5))

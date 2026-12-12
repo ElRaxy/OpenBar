@@ -35,7 +35,7 @@ struct NotchMapaGroupView: View {
                 group: grupo, collapsed: collapsed, text: text,
                 symbol: "point.3.connected.trianglepath.dotted",
                 symbolTint: NotchClaudeProjectTag.palette[3], count: tarjeta.cuenta,
-                detail: detalle, toggle: toggle,
+                detail: detalle, extraFaces: tarjeta.delegadasMas, toggle: toggle,
                 inline: {
                     if tarjeta.orquestador?.enBypass == true {
                         HStack(spacing: 3) {
@@ -59,7 +59,7 @@ struct NotchMapaGroupView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     if tarjeta.orquestador != nil {
                         let fila = NotchClaudeSessionRow(
-                            session: lider, name: nombre ?? lider.name, now: now, text: text,
+                            session: tarjeta.filaDelOrquestador(lider), name: nombre ?? lider.name, now: now, text: text,
                             account: cuenta, inProject: sesion == nil,
                             quickDecisions: quickDecisions, open: abrir)
                         if sesion != nil {
