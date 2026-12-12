@@ -7,13 +7,13 @@ import AppKit
 /// AssistantWindows.swift y coloca con WindowLayoutService, sin activar ni subir nada: si la ventana no está en este
 /// escritorio, lo dice y no la trae.
 @MainActor enum ColocadorVentanas {
-    private struct Elegida {
+    struct Elegida {
         let nombre: String
         let windowID: CGWindowID
         let propietario: pid_t
     }
 
-    private enum Eleccion {
+    enum Eleccion {
         case ventana(Elegida)
         case fallo(String)
     }
@@ -41,9 +41,38 @@ import AppKit
                 return MensajeVentana.hecho(izquierda.nombre, .izquierda) + " · " + MensajeVentana.noSeMueve(derecha.nombre)
             }
             return MensajeVentana.ladoALado(izquierda.nombre, derecha.nombre)
+        case let .minimizar(pedida):
+            // 12-12: como mover, sin activar nada; vuelve desde el Dock.
+            guard AXIsProcessTrusted() else { return MensajeVentana.sinPermiso }
+            let eleccion = elegir(pedida)
+            guard case let .ventana(v) = eleccion else { return texto(eleccion) }
+            guard let ventana = ventanaAX(v),
+                  AXUIElementSetAttributeValue(ventana, kAXMinimizedAttribute as CFString, kCFBooleanTrue) == .success
+            else { return "No puedo minimizar la ventana de \(v.nombre)" }
+            return "\(v.nombre) minimizada"
         default:
             return nil
         }
+    }
+
+    /// El elemento AX de la ventana elegida: la enfocada, la principal o cualquiera de la app con ese id.
+    static func ventanaAX(_ v: Elegida) -> AXUIElement? {
+        let app = AXUIElementCreateApplication(v.propietario)
+        AXUIElementSetMessagingTimeout(app, 0.35)
+        var candidatas: [AXUIElement] = []
+        for atributo in [kAXFocusedWindowAttribute, kAXMainWindowAttribute] {
+            var valor: CFTypeRef?
+            if AXUIElementCopyAttributeValue(app, atributo as CFString, &valor) == .success, let valor,
+               CFGetTypeID(valor) == AXUIElementGetTypeID() {
+                candidatas.append(valor as! AXUIElement)
+            }
+        }
+        var lista: CFTypeRef?
+        if AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &lista) == .success,
+           let ventanas = lista as? [AXUIElement] {
+            candidatas += ventanas
+        }
+        return candidatas.first { AXWindowResolver.windowID(for: $0) == v.windowID }
     }
 
     private static func texto(_ eleccion: Eleccion) -> String {
@@ -56,7 +85,7 @@ import AppKit
                                                      visibleFrame: pantalla)
     }
 
-    private static func elegir(_ pedida: VentanaPedida) -> Eleccion {
+    static func elegir(_ pedida: VentanaPedida) -> Eleccion {
         let propio = ProcessInfo.processInfo.processIdentifier
         let regulares = NSWorkspace.shared.runningApplications.filter {
             $0.activationPolicy == .regular && !$0.isTerminated && $0.processIdentifier != propio

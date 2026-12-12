@@ -724,9 +724,12 @@ if (( TEST )); then
         Sources/Openbar/Services/UsageStats/UsageStatsStore.swift
         Sources/Openbar/Services/Assistant/AssistantRoutes.swift
         Sources/Openbar/Services/Assistant/AssistantSystemRoutes.swift
+        Sources/Openbar/Services/Assistant/AssistantMoreRoutes.swift
+        Sources/Openbar/Services/Assistant/AssistantDelicate.swift
         Sources/Openbar/Services/Assistant/AssistantClaude.swift
         Sources/Openbar/Services/Assistant/AssistantMemory.swift
         Sources/Openbar/Services/Assistant/AssistantVoiceEngine.swift
+        Sources/Openbar/Services/Assistant/AssistantVoiceProcess.swift
         Sources/Openbar/Services/Assistant/AssistantShortcut.swift
         Sources/Openbar/Services/Assistant/AssistantBox.swift
         Sources/Openbar/Services/Assistant/AssistantWindows.swift

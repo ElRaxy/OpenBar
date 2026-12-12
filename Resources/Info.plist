@@ -90,6 +90,10 @@
 	<string>Openbar organizes confirmed WhatsApp downloads in a destination folder you explicitly choose. The Cleaner also looks for forgotten screenshots when you save screenshots here. Downloads in the Dynamic Island also shows files arriving in your Downloads folder and the folders your browsers save to.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>The voice assistant adds the reminders and alarms you ask it for, only after you confirm them in the notch. Reminders stay on this Mac.</string>
+	<key>NSRemindersUsageDescription</key>
+	<string>The voice assistant adds the reminders and alarms you ask it for, only after you confirm them in the notch. Reminders stay on this Mac.</string>
 	<key>NSRemovableVolumesUsageDescription</key>
 	<string>Openbar organizes confirmed WhatsApp downloads in a destination folder you explicitly choose. The Cleaner also looks for forgotten screenshots when you save screenshots here. Downloads in the Dynamic Island also shows files arriving in your Downloads folder and the folders your browsers save to.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

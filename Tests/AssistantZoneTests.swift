@@ -205,7 +205,7 @@ enum AssistantZoneTests {
             suite.expect(!zona.contains(prohibido), "el recuadro no llama a \(prohibido)")
         }
         let servicio = leer("Sources/Openbar/Services/Assistant/AssistantVoiceService.swift")
-        suite.expect(servicio.contains("RecuadroZona.shared.responder(salidaTexto, captura: captura)"),
+        suite.expect(servicio.contains("RecuadroZona.shared.responder(salida, captura: llamada.captura)"),
                      "la respuesta de «mira esto» pide el recuadro con su captura")
         suite.expect(servicio.contains("preguntar(texto, imagen: tomada.ruta, captura: tomada.captura)"),
                      "la captura viaja con su pantalla hasta la respuesta")

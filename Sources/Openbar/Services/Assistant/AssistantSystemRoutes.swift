@@ -15,6 +15,8 @@ public enum AjusteSistema: Codable, Equatable, Sendable {
     case bloquearPantalla
     case despierto(minutos: Int?)
     case noMolestar
+    /// 12-12: no se hace (borra para siempre); la caja lo explica en lugar de mandarlo a claude.
+    case vaciarPapelera
 }
 
 public enum OrdenFichero: Codable, Equatable, Sendable {
@@ -115,8 +117,9 @@ enum OrdenSistema {
         // El valor explícito tiene prioridad sobre el verbo «sube» o «baja».
         if let valor = capturas("^\(inicio)(?:(?:al|a|en) )?(\(patronNumero))(?: (?:por ciento|porciento))?$", en: texto)?.first,
            let nivel = numero(valor) { return .fijar(min(100, nivel)) }
-        if let extremo = capturas("^\(inicio)(al maximo|a tope|al minimo)$", en: texto)?.first {
-            return .fijar(extremo == "al minimo" ? 0 : 100)
+        if let extremo = capturas("^\(inicio)(al maximo|a tope|al minimo|a la mitad|al medio|a medias)$", en: texto)?.first {
+            // 12-12: «a la mitad» es el 50 %.
+            return .fijar(["al minimo": 0, "al maximo": 100, "a tope": 100][extremo] ?? 50)
         }
         let relativos: [(String, CambioNivel)] = [
             ("(?:sube|subeme|aumenta|mas)", .subir),
@@ -194,6 +197,8 @@ enum AjustesPorVoz {
             return minutos % 60 == 0 ? "Mac despierto \(minutos / 60) h" : "Mac despierto \(minutos) min"
         case .noMolestar:
             return "No molestar no tiene una vía fiable sin tocar la pantalla: actívalo en el Centro de control"
+        case .vaciarPapelera:
+            return "Vaciar la papelera no lo hago por voz: borra para siempre. Vacíala desde el Finder"
         }
     }
 
@@ -276,13 +281,7 @@ enum FicherosPorVoz {
             return disco.abrir(ruta) ? "Abro \(encontrada.nombre)" : "No he podido abrir \(encontrada.nombre)"
         case .ultimaDescarga:
             let descargas = disco.casa + "/Downloads"
-            let incompletas: Set<String> = ["crdownload", "download", "part"]
-            let rutas = disco.nombres(en: descargas).compactMap { nombre -> String? in
-                guard !nombre.hasPrefix("."), !nombre.contains("/"),
-                      !incompletas.contains(extensionDe(nombre)) else { return nil }
-                return rutaSegura(descargas + "/" + nombre, casa: disco.casa)
-            }
-            guard let ruta = recientes(rutas, disco: disco).first else { return "Descargas está vacía" }
+            guard let ruta = ultimaDescarga(disco: disco) else { return "Descargas está vacía" }
             let nombre = (ruta as NSString).lastPathComponent
             let abrible = esAbrible(ruta, disco: disco)
             guard disco.abrir(abrible ? ruta : descargas) else { return "No he podido abrir \(nombre)" }
@@ -290,6 +289,18 @@ enum FicherosPorVoz {
         case let .buscar(palabras, tipo):
             return buscar(palabras, tipo: tipo, disco: disco)
         }
+    }
+
+    /// Lo último que llegó a Descargas (sin ocultos ni descargas a medias); también lo que manda AirDrop (12-12).
+    static func ultimaDescarga(disco: DiscoFicheros) -> String? {
+        let descargas = disco.casa + "/Downloads"
+        let incompletas: Set<String> = ["crdownload", "download", "part"]
+        let rutas = disco.nombres(en: descargas).compactMap { nombre -> String? in
+            guard !nombre.hasPrefix("."), !nombre.contains("/"),
+                  !incompletas.contains(extensionDe(nombre)) else { return nil }
+            return rutaSegura(descargas + "/" + nombre, casa: disco.casa)
+        }
+        return recientes(rutas, disco: disco).first
     }
 
     private static func buscar(_ palabras: [String], tipo: String?, disco: DiscoFicheros) -> String {

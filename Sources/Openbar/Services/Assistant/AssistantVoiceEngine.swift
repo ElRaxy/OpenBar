@@ -123,3 +123,83 @@ public enum WAV {
         return nil
     }
 }
+
+/// 12-12 (diagnóstico, propuesta 3): los tiempos de un dictado, para el registro de la app. Nunca lleva el texto.
+public struct MedidaDictado: Equatable, Sendable {
+    /// Quién arrancó el ayudante que sirvió este dictado.
+    public enum Ayudante: String, Sendable {
+        case yaVivo = "ya_vivo", precalentado, alSoltar = "al_soltar"
+    }
+    public var ayudante: Ayudante
+    /// `carga_ms` que dice el motor y lo que tardó el arranque entero, si este dictado estrenó el ayudante.
+    public var cargaMs: Int?
+    public var arranqueMs: Int?
+    /// `ms` que dice el motor para esta transcripción.
+    public var motorMs: Int
+    /// Desde que se pidió la transcripción hasta el texto, cola incluida.
+    public var totalMs: Int
+
+    /// «asistente: dictado motor_ms=31 total_ms=40 ayudante=precalentado carga_ms=83 arranque_ms=120 …».
+    public func registro(soltarATextoMs: Int?, audioMs: Int) -> String {
+        var partes = ["asistente: dictado", "motor_ms=\(motorMs)", "total_ms=\(totalMs)", "ayudante=\(ayudante.rawValue)"]
+        if let cargaMs { partes.append("carga_ms=\(cargaMs)") }
+        if let arranqueMs { partes.append("arranque_ms=\(arranqueMs)") }
+        if let soltarATextoMs { partes.append("soltar_a_texto_ms=\(soltarATextoMs)") }
+        partes.append("audio_ms=\(audioMs)")
+        return partes.joined(separator: " ")
+    }
+}
+
+/// 12-12: el motivo de un error de voz para el registro, sin nada de lo dicho.
+public enum MotivoVoz {
+    public static func de(_ error: Error) -> String {
+        guard let voz = error as? ErrorVoz else { return "otro(\(type(of: error)))" }
+        switch voz {
+        case let .noArranca(m): return "motor_no_arranca(\(m.prefix(80)))"
+        case let .motor(m): return "motor_fallo(\(m.prefix(80)))"
+        case .cerrado: return "motor_cerrado"
+        case .microfono: return "microfono_sin_audio"
+        }
+    }
+}
+
+/// 12-12 (diagnóstico, propuesta 2): la app es LSUIElement y macOS la deja en App Nap; mientras Alex dicta y espera la
+/// respuesta, una actividad `.userInitiated` la saca de ahí. Se abre al pulsar y se cierra al pintar la respuesta, al
+/// anular o al parar; como red, sola a los `tope` segundos. Sin AppKit: el arranque y el cierre se inyectan.
+final class ActividadVoz {
+    let tope: TimeInterval
+    private let empezar: () -> AnyObject
+    private let terminar: (AnyObject) -> Void
+    private let programar: (TimeInterval, @escaping () -> Void) -> Void
+    private var token: AnyObject?
+    private var generacion = 0
+
+    init(tope: TimeInterval = 90, empezar: @escaping () -> AnyObject, terminar: @escaping (AnyObject) -> Void,
+         programar: @escaping (TimeInterval, @escaping () -> Void) -> Void) {
+        self.tope = tope
+        self.empezar = empezar
+        self.terminar = terminar
+        self.programar = programar
+    }
+
+    var abierta: Bool { token != nil }
+
+    /// Si ya está abierta no abre otra: la del pulsar sigue hasta la respuesta.
+    func abrir() {
+        guard token == nil else { return }
+        token = empezar()
+        generacion &+= 1
+        let esta = generacion
+        programar(tope) { [weak self] in
+            guard let self, self.generacion == esta else { return }
+            self.cerrar()
+        }
+    }
+
+    func cerrar() {
+        guard let abierto = token else { return }
+        token = nil
+        generacion &+= 1
+        terminar(abierto)
+    }
+}
