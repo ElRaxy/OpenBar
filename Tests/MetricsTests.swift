@@ -152,6 +152,7 @@ struct MetricsTests {
                 SessionQuietTests.run(suite)
                 SessionWorktreeTests.run(suite)
                 SafeCommandsTests.run(suite)
+                ApprovalRulesTests.run(suite)
                 NotchClawdViewTests.run(suite)
                 ClaudeAgentColorTests.run(suite)
                 NotchSessionAttentionTests.run(suite)

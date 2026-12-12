@@ -621,7 +621,11 @@ export interface LetThrough {
   tool: string;
   summary?: string;
   at: number;
-  reason: "autoMode" | "alwaysProceed";
+  reason: "autoMode" | "alwaysProceed" | "rule";
+  /** The pattern of the approval rule that answered it (#513; sessions/rules.rs). */
+  rule?: string;
+  /** The rule denied it rather than let it through. */
+  denied?: boolean;
 }
 
 /** A Claude Code account: a config folder with its own sign-in (#216; hooks/mod.rs AccountStatus). */

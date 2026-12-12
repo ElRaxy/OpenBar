@@ -134,13 +134,16 @@ enum SessionAutoMode {
     static let log = Log()
 }
 
-/// One permission the island allowed without asking, as the session's page lists it.
+/// One permission the island answered without asking, as the session's page
+/// lists it: let through, or denied by an approval rule (#513).
 struct ClaudeLetThrough: Equatable, Identifiable {
     enum Reason: Equatable {
         /// The session runs in its agent's no-ask mode.
         case autoMode
         /// The person chose Always proceed for the agent.
         case alwaysProceed
+        /// One of the person's approval rules answered it (#513).
+        case rule
     }
 
     let id: String
@@ -148,16 +151,29 @@ struct ClaudeLetThrough: Equatable, Identifiable {
     let summary: String?
     let at: Date
     let reason: Reason
+    /// The rule's pattern, for one a rule answered.
+    let rule: String?
+    /// A rule denied it rather than let it through.
+    let denied: Bool
 
-    init(id: String, tool: String, summary: String?, at: Date, reason: Reason) {
+    init(id: String, tool: String, summary: String?, at: Date, reason: Reason, rule: String? = nil,
+         denied: Bool = false) {
         self.id = id
         self.tool = tool
         self.summary = summary
         self.at = at
         self.reason = reason
+        self.rule = rule
+        self.denied = denied
     }
 
     init(_ permission: ClaudePermission, at: Date, reason: Reason) {
         self.init(id: permission.requestID, tool: permission.tool, summary: permission.summary, at: at, reason: reason)
+    }
+
+    /// A request an approval rule allowed or denied (#513).
+    init(_ permission: ClaudePermission, at: Date, outcome: ApprovalRules.Outcome) {
+        self.init(id: permission.requestID, tool: permission.tool, summary: permission.summary, at: at, reason: .rule,
+                  rule: outcome.label, denied: outcome.action == .deny)
     }
 }

@@ -39,6 +39,7 @@ import { SessionSounds } from "./SessionSounds";
 import { SessionReminders } from "./SessionReminders";
 import { SessionQuiet } from "./SessionQuiet";
 import { SessionAutoMode } from "./SessionAutoMode";
+import { SessionRules } from "./SessionRules";
 import { BatchApprovals } from "./BatchApprovals";
 import { PhoneApprovals } from "./PhoneApprovals";
 import { DiagnosticsSubRow } from "./DiagnosticsDialog";
@@ -1039,6 +1040,7 @@ export function SessionsOptions() {
         />
       </SubRow>
       <SessionQuiet prefs={prefs} set={set} />
+      <SessionRules prefs={prefs} set={set} />
       <SessionAutoMode prefs={prefs} set={set} />
       <BatchApprovals />
       <SubRow title={T.sessions.previews} caption={T.sessions.previewsCaption}>

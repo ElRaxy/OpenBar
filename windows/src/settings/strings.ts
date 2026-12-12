@@ -1210,6 +1210,73 @@ export const T = {
     get cancel() {
       return t("windows.settings.sessions.alwaysProceedCancel");
     },
+    // #513: approval rules for every agent.
+    get rules() {
+      return t("windows.settings.sessions.rules");
+    },
+    get rulesCaption() {
+      return t("windows.settings.sessions.rulesCaption");
+    },
+    get rulesEmpty() {
+      return t("windows.settings.sessions.rulesEmpty");
+    },
+    ruleAction: (action: "allow" | "ask" | "deny") =>
+      t(
+        action === "allow"
+          ? "windows.settings.sessions.ruleAllow"
+          : action === "ask"
+            ? "windows.settings.sessions.ruleAsk"
+            : "windows.settings.sessions.ruleDeny",
+      ),
+    ruleTarget: (target: "command" | "edit" | "tool") =>
+      t(
+        target === "command"
+          ? "windows.settings.sessions.ruleCommand"
+          : target === "edit"
+            ? "windows.settings.sessions.ruleEdit"
+            : "windows.settings.sessions.ruleTool",
+      ),
+    rulePattern: (target: "command" | "edit" | "tool") =>
+      t(
+        target === "command"
+          ? "windows.settings.sessions.rulePatternCommand"
+          : target === "edit"
+            ? "windows.settings.sessions.rulePatternEdit"
+            : "windows.settings.sessions.rulePatternTool",
+      ),
+    get ruleAllProjects() {
+      return t("windows.settings.sessions.ruleAllProjects");
+    },
+    get ruleAllAgents() {
+      return t("windows.settings.sessions.ruleAllAgents");
+    },
+    get ruleOutside() {
+      return t("windows.settings.sessions.ruleOutside");
+    },
+    get ruleRemove() {
+      return t("windows.settings.sessions.ruleRemove");
+    },
+    get ruleAdd() {
+      return t("windows.settings.sessions.ruleAdd");
+    },
+    get ruleNew() {
+      return t("windows.settings.sessions.ruleNew");
+    },
+    get ruleFolder() {
+      return t("windows.settings.sessions.ruleFolder");
+    },
+    get ruleAgents() {
+      return t("windows.settings.sessions.ruleAgents");
+    },
+    get ruleRefused() {
+      return t("windows.settings.sessions.ruleRefused");
+    },
+    get ruleActionLabel() {
+      return t("windows.settings.sessions.ruleAction");
+    },
+    get ruleWhat() {
+      return t("windows.settings.sessions.ruleWhat");
+    },
     // #281: what the queue's Allow all let through.
     get batchApprovals() {
       return t("windows.settings.sessions.batchApprovals");

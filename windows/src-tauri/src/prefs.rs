@@ -237,6 +237,8 @@ pub fn apply<R: Runtime>(app: &AppHandle<R>, before: Option<&Value>, value: &Val
         crate::sessions::auto_mode::set_settings(crate::sessions::auto_mode::settings_from_prefs(
             value,
         ));
+        // Approval rules for every agent (#513).
+        crate::sessions::rules::set_rules(crate::sessions::rules::rules_from_prefs(value));
         // Folders muted or hidden in Settings (#310).
         service
             .inner()
