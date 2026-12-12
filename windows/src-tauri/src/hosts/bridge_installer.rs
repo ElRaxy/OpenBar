@@ -453,21 +453,169 @@ fn install(id: &str, places: &Places, bundled: &str) -> Result<(), Failure> {
         .find(|editor| editor.id == id)
         .and_then(|editor| find(editor, places))
         .ok_or(Failure::NotFound)?;
-    install_found(&found, bundled, INSTALL_TIMEOUT)
+    install_found(&found, bundled, INSTALL_TIMEOUT)?;
+    change_record(|record| record.installed(id));
+    Ok(())
 }
 
-/// An extension the person once added is kept current by the app, so a newer
-/// one never waits on a click in Settings.
-pub fn update_outdated() {
+/// The editors the extension has been seen in, and those the person took it
+/// out of in Settings, kept in `ide-bridge.json` in the app's config folder.
+/// An editor in `had` gets the extension back when something else removed it
+/// (an uninstaller, a reinstall of an older Openbar); one in `removed` never.
+#[derive(Debug, Default, PartialEq, Eq, serde::Deserialize, Serialize)]
+#[serde(default)]
+struct Record {
+    had: Vec<String>,
+    removed: Vec<String>,
+}
+
+impl Record {
+    fn path() -> Option<PathBuf> {
+        // Tests never touch the real config folder.
+        if cfg!(test) {
+            return None;
+        }
+        Some(crate::hooks::page_service::config_dir()?.join("ide-bridge.json"))
+    }
+
+    fn load(path: Option<&Path>) -> Self {
+        path.and_then(|path| std::fs::read(path).ok())
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
+    fn save(&self, path: Option<&Path>) {
+        let Some(path) = path else {
+            return;
+        };
+        if let Some(folder) = path.parent() {
+            let _ = std::fs::create_dir_all(folder);
+        }
+        if let Ok(bytes) = serde_json::to_vec_pretty(self) {
+            let _ = std::fs::write(path, bytes);
+        }
+    }
+
+    fn has(list: &[String], id: &str) -> bool {
+        list.iter().any(|entry| entry == id)
+    }
+
+    /// The extension is in this editor, put there by anyone.
+    fn seen(&mut self, id: &str) {
+        if !Self::has(&self.had, id) {
+            self.had.push(id.to_owned());
+        }
+    }
+
+    /// The person installed it from Settings, which undoes an earlier Remove.
+    fn installed(&mut self, id: &str) {
+        self.seen(id);
+        self.removed.retain(|entry| entry != id);
+    }
+
+    /// The person removed it in Settings.
+    fn removed_by_person(&mut self, id: &str) {
+        self.had.retain(|entry| entry != id);
+        if !Self::has(&self.removed, id) {
+            self.removed.push(id.to_owned());
+        }
+    }
+}
+
+/// What the app does for one editor at start: install the extension (true)
+/// or leave it as it is. An outdated one is updated; a missing one comes back
+/// when only the extension's old name is left, or when the editor had it and
+/// the person didn't remove it in Settings.
+fn wants_install(state: &State, legacy: bool, record: &Record, id: &str) -> bool {
+    match state {
+        State::Current => false,
+        State::Outdated => true,
+        State::Missing => {
+            !Record::has(&record.removed, id) && (legacy || Record::has(&record.had, id))
+        }
+    }
+}
+
+/// At every start: keeps the extension in each editor that should have it,
+/// current, and in place of its old name (#510).
+pub fn keep() {
     let (Some(places), Some(bundled)) = (Places::of_this_pc(), bundled_version()) else {
         return;
     };
+    let path = Record::path();
     let _one_at_a_time = WORK.lock().unwrap_or_else(|poison| poison.into_inner());
+    let mut record = Record::load(path.as_deref());
+    let before = Record::load(path.as_deref());
     for found in EDITORS.iter().filter_map(|editor| find(editor, &places)) {
-        if state_of(&found.extensions, &bundled) == State::Outdated {
+        let id = found.editor.id;
+        let state = state_of(&found.extensions, &bundled);
+        let legacy = !installed_versions_of(&found.extensions, LEGACY_EXTENSION_ID).is_empty();
+        if wants_install(&state, legacy, &record, id) {
             let _ = install_found(&found, &bundled, INSTALL_TIMEOUT);
         }
+        let now = state_of(&found.extensions, &bundled);
+        if now != State::Missing {
+            record.seen(id);
+        }
+        // Only the old name was there: the current one takes its place.
+        if legacy && state == State::Missing && now == State::Current {
+            uninstall(&found, LEGACY_EXTENSION_ID, &places.home);
+        }
     }
+    if record != before {
+        record.save(path.as_deref());
+    }
+}
+
+fn uninstall(found: &Found, id: &str, home: &Path) {
+    let _ = run_cli(
+        &found.cli,
+        &["--uninstall-extension".as_ref(), id.as_ref()],
+        home,
+        UNINSTALL_TIMEOUT,
+    );
+}
+
+/// Takes the extension, under either name, out of one editor for the person
+/// (Settings' Remove), who then keeps it out.
+fn remove(id: &str, places: &Places) -> Result<(), Failure> {
+    let _one_at_a_time = WORK.lock().unwrap_or_else(|poison| poison.into_inner());
+    let found = EDITORS
+        .iter()
+        .find(|editor| editor.id == id)
+        .and_then(|editor| find(editor, places))
+        .ok_or(Failure::NotFound)?;
+    // Kept out from now on, even if the editor's CLI fails half way.
+    change_record(|record| record.removed_by_person(id));
+    for extension in [EXTENSION_ID, LEGACY_EXTENSION_ID] {
+        if !installed_versions_of(&found.extensions, extension).is_empty() {
+            run_cli(
+                &found.cli,
+                &["--uninstall-extension".as_ref(), extension.as_ref()],
+                &places.home,
+                UNINSTALL_TIMEOUT,
+            )?;
+        }
+    }
+    if installed_versions(&found.extensions).is_empty() {
+        Ok(())
+    } else {
+        Err(Failure::Refused)
+    }
+}
+
+/// Whether the session's editor lacks the extension that registers its
+/// terminals, so a reply has nowhere to go. An editor Openbar doesn't know
+/// (or can't find) isn't said to lack it.
+pub fn lacks_bridge(editor_id: &str) -> bool {
+    let Some(places) = Places::of_this_pc() else {
+        return false;
+    };
+    EDITORS
+        .iter()
+        .find(|editor| editor.id == editor_id)
+        .and_then(|editor| find(editor, &places))
+        .is_some_and(|found| installed_versions(&found.extensions).is_empty())
 }
 
 /// The extension as it was named before Openbar had its own name.
@@ -499,20 +647,17 @@ pub fn replace_legacy() {
     }
 }
 
-/// What the uninstaller takes away: the extension in every editor that has
-/// it, and the folder its windows register in.
+/// What the uninstaller takes away: the extension, under either name, in
+/// every editor that has it, and the folder its windows register in.
 pub fn remove_everywhere() {
     let Some(places) = Places::of_this_pc() else {
         return;
     };
     for found in EDITORS.iter().filter_map(|editor| find(editor, &places)) {
-        if !installed_versions(&found.extensions).is_empty() {
-            let _ = run_cli(
-                &found.cli,
-                &["--uninstall-extension".as_ref(), EXTENSION_ID.as_ref()],
-                &places.home,
-                UNINSTALL_TIMEOUT,
-            );
+        for extension in [EXTENSION_ID, LEGACY_EXTENSION_ID] {
+            if !installed_versions_of(&found.extensions, extension).is_empty() {
+                uninstall(&found, extension, &places.home);
+            }
         }
     }
     if let Some(folder) = super::bridge::folder() {
@@ -542,6 +687,24 @@ pub async fn ide_bridge_install(id: String) -> Result<(), String> {
     .await
     .map_err(|error| error.to_string())?
     .map_err(Failure::into_reason)
+}
+
+#[tauri::command]
+pub async fn ide_bridge_remove(id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let places = Places::of_this_pc().ok_or(Failure::NotFound)?;
+        remove(&id, &places)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(Failure::into_reason)
+}
+
+fn change_record(change: impl FnOnce(&mut Record)) {
+    let path = Record::path();
+    let mut record = Record::load(path.as_deref());
+    change(&mut record);
+    record.save(path.as_deref());
 }
 
 /// Each editor found and Openbar's extension in it, for a diagnostics file (#230).
@@ -915,6 +1078,81 @@ mod tests {
             Failure::Other("disk full".into()).into_reason(),
             "disk full"
         );
+    }
+
+    #[test]
+    fn a_missing_extension_comes_back_only_where_it_belongs() {
+        let mut record = Record::default();
+        // Never seen, no old name: left alone.
+        assert!(!wants_install(
+            &State::Missing,
+            false,
+            &record,
+            "antigravity"
+        ));
+        // Only the old name is there: the current one replaces it.
+        assert!(wants_install(&State::Missing, true, &record, "antigravity"));
+        // Seen before, then taken out by something else (an uninstaller).
+        record.seen("antigravity");
+        assert!(wants_install(
+            &State::Missing,
+            false,
+            &record,
+            "antigravity"
+        ));
+        // Removed by the person in Settings: stays out, old name or not.
+        record.removed_by_person("antigravity");
+        assert!(!wants_install(
+            &State::Missing,
+            false,
+            &record,
+            "antigravity"
+        ));
+        assert!(!wants_install(
+            &State::Missing,
+            true,
+            &record,
+            "antigravity"
+        ));
+        // Installed from Settings again: kept from then on.
+        record.installed("antigravity");
+        assert!(wants_install(
+            &State::Missing,
+            false,
+            &record,
+            "antigravity"
+        ));
+        // Outdated is always updated, current left as it is.
+        assert!(wants_install(
+            &State::Outdated,
+            false,
+            &Record::default(),
+            "vscode"
+        ));
+        assert!(!wants_install(
+            &State::Current,
+            true,
+            &record,
+            "antigravity"
+        ));
+    }
+
+    #[test]
+    fn the_record_survives_a_round_trip_and_a_bad_file() {
+        let folder =
+            std::env::temp_dir().join(format!("openbar-bridge-record-{}", std::process::id()));
+        let path = folder.join("ide-bridge.json");
+        let mut record = Record::default();
+        record.seen("cursor");
+        record.seen("cursor");
+        record.removed_by_person("vscode");
+        record.save(Some(&path));
+        assert_eq!(Record::load(Some(&path)), record);
+        assert_eq!(record.had, ["cursor"]);
+        fs::write(&path, b"not json").unwrap();
+        assert_eq!(Record::load(Some(&path)), Record::default());
+        assert_eq!(Record::load(None), Record::default());
+        let _ = fs::remove_dir_all(&folder);
     }
 
     #[cfg(target_os = "linux")]
