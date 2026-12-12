@@ -137,11 +137,11 @@ fn stop_of(session: &Session) -> Option<(Time, Time)> {
 }
 
 /// A turn began since the stop, or the session works or waits again: the
-/// person typed into it, or it went on by itself.
+/// person typed into it, or it went on by itself. A command the stopped turn
+/// left running (`Background`, a dev server) is not a new turn.
 fn went_on(session: &Session, stop_at: Time) -> bool {
     session.phase.is_working()
         || session.phase.is_waiting()
-        || session.phase == SessionPhase::Background
         || session.turn_started.is_some_and(|t| t > stop_at + 0.5)
 }
 
@@ -271,7 +271,8 @@ impl Resumer {
             if self
                 .last_sent
                 .get(&plan.account)
-                .is_some_and(|last| now - last < STAGGER)
+                // A clock set back leaves `last` ahead of now: the gap has passed.
+                .is_some_and(|last| now >= *last && now - last < STAGGER)
             {
                 continue;
             }
@@ -507,6 +508,38 @@ mod tests {
                 session: "b".into(),
                 late: false
             }]
+        );
+    }
+
+    #[test]
+    fn a_command_left_running_is_no_new_turn_and_a_clock_set_back_no_wait() {
+        let mut r = Resumer::default();
+        let mut list = vec![limited("a")];
+        r.step(&mut list, Mode::Always, STOP + 1.0);
+        // A dev server the stopped turn left running: Background once the limit lifts.
+        let mut serving = lifted(limited("a"));
+        serving.phase = SessionPhase::Background;
+        let mut list = vec![serving];
+        assert!(r.step(&mut list, Mode::Always, RESET + 1.0).is_empty());
+        assert_eq!(
+            list[0].auto_continue.as_ref().unwrap().state,
+            ResumeState::Scheduled
+        );
+        assert_eq!(r.step(&mut list, Mode::Always, RESET + DELAY).len(), 1);
+
+        let mut back = Resumer::default();
+        let mut two = vec![limited("b"), limited("c")];
+        back.step(&mut two, Mode::Always, STOP + 1.0);
+        let mut two: Vec<Session> = two.into_iter().map(lifted).collect();
+        assert_eq!(back.step(&mut two, Mode::Always, RESET + 1_000.0).len(), 1);
+        let after = back.step(&mut two, Mode::Always, RESET + DELAY + 10.0);
+        assert_eq!(
+            after,
+            vec![Due {
+                session: "c".into(),
+                late: false
+            }],
+            "the clock went back: the other goes"
         );
     }
 

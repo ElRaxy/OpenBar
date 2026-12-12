@@ -209,11 +209,11 @@ export interface SessionPrefs extends SessionSoundPrefs {
 }
 
 export const AWAY_EVENTS = ["permission", "question", "finished", "error", "limit", "continued"] as const;
+export type AwayEvent = (typeof AWAY_EVENTS)[number];
 
 /** Settings › Sessions › Continue after the limit resets (#511). */
 export const CONTINUE_AFTER_LIMIT = ["off", "ask", "always"] as const;
 export type ContinueAfterLimit = (typeof CONTINUE_AFTER_LIMIT)[number];
-export type AwayEvent = (typeof AWAY_EVENTS)[number];
 export const AWAY_KINDS = ["discord"] as const;
 export type AwayKind = (typeof AWAY_KINDS)[number];
 export interface AwayChannel {

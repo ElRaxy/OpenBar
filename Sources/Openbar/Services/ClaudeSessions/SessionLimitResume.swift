@@ -91,9 +91,10 @@ struct SessionLimitResume {
     }
 
     /// A turn began since the stop, or the session works or waits again: the
-    /// person typed into it, or it went on by itself.
+    /// person typed into it, or it went on by itself. A command the stopped
+    /// turn left running (`.background`, a dev server) is not a new turn.
     private static func wentOn(_ session: ClaudeSession, since stopAt: Date) -> Bool {
-        session.phase.isActive || session.phase.isWaiting
+        session.phase.isWorking || session.phase.isWaiting
             || (session.turnStarted.map { $0.timeIntervalSince(stopAt) > 0.5 } ?? false)
     }
 
@@ -181,7 +182,8 @@ struct SessionLimitResume {
         .sorted { $0.value.resetsAt != $1.value.resetsAt ? $0.value.resetsAt < $1.value.resetsAt : $0.key < $1.key }
         var due: [Due] = []
         for (id, plan) in ready {
-            if let last = lastSent[plan.account], now.timeIntervalSince(last) < Self.stagger { continue }
+            // A clock set back leaves `last` ahead of now: the gap has passed.
+            if let last = lastSent[plan.account], now >= last, now.timeIntervalSince(last) < Self.stagger { continue }
             let late = now.timeIntervalSince(plan.resetsAt.addingTimeInterval(Self.delay)) > Self.lateAfter
             lastSent[plan.account] = now
             plans[id] = nil

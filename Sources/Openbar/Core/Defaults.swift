@@ -1055,7 +1055,7 @@ enum DefaultsKey {
     /// Telegram's messages carry only the agent, the project and the kind of request.
     static let notchSessionsPhoneHideCode = "notchSessionsPhoneHideCode"
     /// What Telegram is told of: `permission`, `question`, `finished`,
-    /// `error` and `limit`, comma-separated (AwayEvent).
+    /// `error`, `limit` and `continued`, comma-separated (AwayEvent).
     static let notchSessionsPhoneEvents = "notchSessionsPhoneEvents"
     /// Telegram keeps you posted on what each session does: its words in its
     /// thread, or a card per session without threads.
@@ -1813,7 +1813,7 @@ enum Defaults {
         DefaultsKey.notchSessionsPhoneAwayMinutes: 5,
         DefaultsKey.notchSessionsPhoneSendAlways: false,
         DefaultsKey.notchSessionsPhoneHideCode: false,
-        DefaultsKey.notchSessionsPhoneEvents: "permission,question,finished,error,limit",
+        DefaultsKey.notchSessionsPhoneEvents: "permission,question,finished,error,limit,continued",
         DefaultsKey.notchSessionsPhoneFeed: true,
         DefaultsKey.notchSessionsPhoneScreenshots: true,
         DefaultsKey.notchSessionsAwayChannels: "[]",

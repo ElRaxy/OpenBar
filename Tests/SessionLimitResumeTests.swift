@@ -127,6 +127,27 @@ enum SessionLimitResumeTests {
             suite.expect(next == [R.Due(session: "b", late: false)], "then the next one")
         }
 
+        suite.run("continue after the limit: a command left running is no new turn, a clock set back no wait") {
+            var r = R()
+            var list = [limited("a")]
+            _ = r.step(&list, mode: .always, now: stop + 1, takesReplies: replies)
+            // A dev server the stopped turn left running: the session shows `.background` once the limit lifts.
+            var serving = lifted(limited("a"))
+            serving.phase = .background
+            list = [serving]
+            suite.expect(r.step(&list, mode: .always, now: reset + 1, takesReplies: replies).isEmpty, "not yet")
+            suite.expect(list[0].autoContinue?.state == .scheduled, "still planned")
+            suite.expect(r.step(&list, mode: .always, now: reset + delay, takesReplies: replies).count == 1, "and sent")
+
+            var back = R()
+            var two = [limited("b"), limited("c")]
+            _ = back.step(&two, mode: .always, now: stop + 1, takesReplies: replies)
+            two = two.map(lifted)
+            suite.expect(back.step(&two, mode: .always, now: reset + 1_000, takesReplies: replies).count == 1, "one first")
+            let after = back.step(&two, mode: .always, now: reset + delay + 10, takesReplies: replies)
+            suite.expect(after.map(\.session) == ["c"], "the clock went back: the other goes, got \(after.map(\.session))")
+        }
+
         suite.run("continue after the limit: no reset or no replies hides it") {
             var r = R()
             var unknown = limited("a")
