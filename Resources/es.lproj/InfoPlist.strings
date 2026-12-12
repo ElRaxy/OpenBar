@@ -22,3 +22,7 @@
 "NSNetworkVolumesUsageDescription" = "Openbar organiza las descargas confirmadas de WhatsApp en una carpeta de destino que tú eliges expresamente. Limpieza también busca capturas olvidadas si guardas tus capturas aquí. Descargas en Dynamic Island también muestra los archivos que llegan a tu carpeta Descargas y a las carpetas donde guardan tus navegadores.";
 "NSRemovableVolumesUsageDescription" = "Openbar organiza las descargas confirmadas de WhatsApp en una carpeta de destino que tú eliges expresamente. Limpieza también busca capturas olvidadas si guardas tus capturas aquí. Descargas en Dynamic Island también muestra los archivos que llegan a tu carpeta Descargas y a las carpetas donde guardan tus navegadores.";
 "NSCalendarsFullAccessUsageDescription" = "Muestra tus próximas citas en la parte superior de la pantalla. Los eventos del calendario se quedan en este Mac.";
+
+/* macOS Reminders permission prompt (asistente de voz). */
+"NSRemindersFullAccessUsageDescription" = "El asistente de voz añade los recordatorios y las alarmas que le pides, solo después de que los confirmes en la isla. Los recordatorios se quedan en este Mac.";
+"NSRemindersUsageDescription" = "El asistente de voz añade los recordatorios y las alarmas que le pides, solo después de que los confirmes en la isla. Los recordatorios se quedan en este Mac.";

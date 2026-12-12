@@ -24,6 +24,8 @@ public enum AccionAsistente: Codable, Equatable, Sendable {
     case fecha
     case temporizador(minutos: Int)
     case captura
+    /// 12-12: cerrar, wifi, bluetooth, música, recordatorios, AirDrop; siempre tras un Sí en la isla (AssistantDelicate.swift).
+    case delicada(AccionDelicada)
 
     static let webs = ["google": "https://www.google.com", "youtube": "https://www.youtube.com",
                        "gmail": "https://mail.google.com", "github": "https://github.com", "twitter": "https://x.com",
@@ -159,6 +161,8 @@ public enum Asistente {
         // Primero validar todas las partes; el intérprete nunca ejecuta efectos secundarios.
         // «pon Chrome y Ghostty lado a lado» lleva una «y» que no separa órdenes: se lee entera antes de partir.
         if let pareja = OrdenVentana.ladoALado(texto) { return [pareja] }
+        // 12-12: «recuérdame comprar pan y leche» se apunta entera, antes de partir por « y ».
+        if let entera = OrdenDelicada.leerEntera(texto) { return [entera] }
         // «escribe pan y leche»: lo que se escribe lleva «y» y comas, así que la orden de manos se queda con el resto.
         if var leida = OrdenManos.partir(texto) {
             // «pulsa enviar, por favor» no busca un botón «enviar, por favor»; lo que se escribe se deja entero.
@@ -175,7 +179,7 @@ public enum Asistente {
             let limpio = parte.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
             if AccionAsistente.coletillas.contains(plegar(limpio)) { continue }
             // 11-12: antes que Google, así «busca el PDF de la nómina» busca en el Mac y «busca recetas» sigue en Google.
-            if let accion = OrdenSistema.leer(limpio) ?? OrdenMas.leer(limpio) {
+            if let accion = OrdenSistema.leer(limpio) ?? OrdenMas.leer(limpio) ?? OrdenDelicada.leer(limpio) {
                 resultado.append(accion)
             } else if let url = AccionAsistente.busqueda(limpio) {
                 // «abre Google y busca X»: basta con la búsqueda, sin una pestaña de Google vacía delante.

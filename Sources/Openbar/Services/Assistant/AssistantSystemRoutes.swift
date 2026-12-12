@@ -281,13 +281,7 @@ enum FicherosPorVoz {
             return disco.abrir(ruta) ? "Abro \(encontrada.nombre)" : "No he podido abrir \(encontrada.nombre)"
         case .ultimaDescarga:
             let descargas = disco.casa + "/Downloads"
-            let incompletas: Set<String> = ["crdownload", "download", "part"]
-            let rutas = disco.nombres(en: descargas).compactMap { nombre -> String? in
-                guard !nombre.hasPrefix("."), !nombre.contains("/"),
-                      !incompletas.contains(extensionDe(nombre)) else { return nil }
-                return rutaSegura(descargas + "/" + nombre, casa: disco.casa)
-            }
-            guard let ruta = recientes(rutas, disco: disco).first else { return "Descargas está vacía" }
+            guard let ruta = ultimaDescarga(disco: disco) else { return "Descargas está vacía" }
             let nombre = (ruta as NSString).lastPathComponent
             let abrible = esAbrible(ruta, disco: disco)
             guard disco.abrir(abrible ? ruta : descargas) else { return "No he podido abrir \(nombre)" }
@@ -295,6 +289,18 @@ enum FicherosPorVoz {
         case let .buscar(palabras, tipo):
             return buscar(palabras, tipo: tipo, disco: disco)
         }
+    }
+
+    /// Lo último que llegó a Descargas (sin ocultos ni descargas a medias); también lo que manda AirDrop (12-12).
+    static func ultimaDescarga(disco: DiscoFicheros) -> String? {
+        let descargas = disco.casa + "/Downloads"
+        let incompletas: Set<String> = ["crdownload", "download", "part"]
+        let rutas = disco.nombres(en: descargas).compactMap { nombre -> String? in
+            guard !nombre.hasPrefix("."), !nombre.contains("/"),
+                  !incompletas.contains(extensionDe(nombre)) else { return nil }
+            return rutaSegura(descargas + "/" + nombre, casa: disco.casa)
+        }
+        return recientes(rutas, disco: disco).first
     }
 
     private static func buscar(_ palabras: [String], tipo: String?, disco: DiscoFicheros) -> String {

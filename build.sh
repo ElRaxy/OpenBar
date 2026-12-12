@@ -724,6 +724,7 @@ if (( TEST )); then
         Sources/Openbar/Services/Assistant/AssistantRoutes.swift
         Sources/Openbar/Services/Assistant/AssistantSystemRoutes.swift
         Sources/Openbar/Services/Assistant/AssistantMoreRoutes.swift
+        Sources/Openbar/Services/Assistant/AssistantDelicate.swift
         Sources/Openbar/Services/Assistant/AssistantClaude.swift
         Sources/Openbar/Services/Assistant/AssistantMemory.swift
         Sources/Openbar/Services/Assistant/AssistantVoiceEngine.swift

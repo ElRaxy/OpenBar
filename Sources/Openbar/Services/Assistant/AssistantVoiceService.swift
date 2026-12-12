@@ -33,6 +33,10 @@ import IslandProtocol
     private var plazoManos: Task<Void, Never>?
     /// La última orden de manos no se hizo (No, plazo, fallo): la caja no dice «Hecho».
     private var manosSinHacer = false
+    /// 12-12: las órdenes delicadas (cerrar, wifi, bluetooth, música, recordatorios, AirDrop), con la misma pregunta.
+    private let delicadas = DelicadasConConfirmacion(efectos: EfectosDelicadosDelMac(), reloj: Date.init)
+    private var esperaDelicada: (id: Int, seguir: CheckedContinuation<RespuestaDelicada, Never>)?
+    private var plazoDelicada: Task<Void, Never>?
     /// 12-12 (registro): cuándo soltó Alex ⌥ y desde cuándo, y por qué ruta, se espera la respuesta.
     private var soltado: Date?
     private var rutaDesde: (inicio: Date, ruta: String)?
@@ -406,6 +410,9 @@ import IslandProtocol
             case let .manos(peticion):
                 // También desde un atajo aprendido: cada vez se pregunta.
                 resumen.append(await confirmarManos(peticion))
+            case let .delicada(delicada):
+                // Igual que las manos: nunca sin el Sí de Alex en la isla, tampoco desde un atajo.
+                resumen.append(await confirmarDelicada(delicada))
             }
         }
         return resumen.joined(separator: " · ")
@@ -478,8 +485,61 @@ import IslandProtocol
         }
     }
 
+    /// Resuelve, pregunta en la isla y solo con un Sí a tiempo lo hace; un No, el plazo o la isla cerrada no hacen nada.
+    private func confirmarDelicada(_ accion: AccionDelicada) async -> String {
+        let este = turno
+        let plan = delicadas.preparar(accion)
+        let id: Int
+        switch plan {
+        case let .decir(texto):
+            manosSinHacer = true
+            return texto
+        case let .preguntar(nuevo, pregunta, grave):
+            id = nuevo
+            guard turno == este, !Task.isCancelled else {
+                _ = delicadas.cerrar(id)
+                return ""
+            }
+            mostrar((caja ?? .escuchando).preguntar(pregunta, id: id, delicado: grave))
+        }
+        plazoDelicada?.cancel()
+        plazoDelicada = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(self?.delicadas.plazo ?? 15))
+            guard !Task.isCancelled, let self, let texto = self.delicadas.vencer() else { return }
+            self.seguirDelicada(id, .decir(texto))
+        }
+        let respuesta = await withCheckedContinuation { esperaDelicada = (id, $0) }
+        switch respuesta {
+        case .ignorar:
+            manosSinHacer = true
+            return ""
+        case let .decir(texto):
+            manosSinHacer = true
+            return texto
+        case let .actuar(resuelta):
+            mostrar((caja ?? .escuchando).pensar())
+            let resultado = await delicadas.ejecutar(resuelta)
+            if !resultado.hecho { manosSinHacer = true }
+            return resultado.texto
+        }
+    }
+
+    private func seguirDelicada(_ id: Int, _ respuesta: RespuestaDelicada) {
+        guard let espera = esperaDelicada, espera.id == id else { return }
+        esperaDelicada = nil
+        plazoDelicada?.cancel()
+        plazoDelicada = nil
+        espera.seguir.resume(returning: respuesta)
+    }
+
     /// Los botones Sí / No de la caja.
     func responderManos(_ id: Int, si: Bool) {
+        if esperaDelicada?.id == id {
+            let respuesta = delicadas.responder(id, si: si)
+            guard respuesta != .ignorar else { return }
+            seguirDelicada(id, respuesta)
+            return
+        }
         let respuesta = manos.responder(id, si: si)
         guard respuesta != .ignorar else { return }
         seguirManos(id, respuesta)
@@ -487,6 +547,11 @@ import IslandProtocol
 
     /// La isla quitó la pregunta (otro aviso, la ✕, se acabó su tiempo): no se hace nada.
     func preguntaFuera(_ id: Int) {
+        if esperaDelicada?.id == id {
+            guard let texto = delicadas.cerrar(id) else { return }
+            seguirDelicada(id, .decir(texto))
+            return
+        }
         guard let texto = manos.cerrar(id) else { return }
         seguirManos(id, .decir(texto))
     }
@@ -530,6 +595,7 @@ import IslandProtocol
         RecuadroZona.shared.quitar()
         // Un turno nuevo, la ✕ o parar el asistente dejan sin respuesta la pregunta de manos: no se hace nada.
         if let id = esperaManos?.id { preguntaFuera(id) }
+        if let id = esperaDelicada?.id { preguntaFuera(id) }
         return turno
     }
 
