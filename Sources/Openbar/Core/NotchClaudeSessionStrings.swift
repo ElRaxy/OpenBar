@@ -864,13 +864,13 @@ struct NotchClaudeSessionStrings {
 extension FeatureStrings {
     /// Each language's table lives in Localizations/NotchClaudeSessionStrings+<Language>.swift.
     /// Product names such as Claude Code and Codex stay as they are in every one.
-    /// Spanish reads English until its own table comes (#502).
     static func notchClaudeSessions(_ language: AppLanguage) -> NotchClaudeSessionStrings {
         switch language {
-        case .enUS, .es: return .enUS
+        case .enUS: return .enUS
         case .ptBR: return .ptBR
         case .tr: return .tr
         case .ru: return .ru
+        case .es: return .es
         case .sk: return .sk
         case .de: return .de
         case .fr: return .fr
