@@ -314,6 +314,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         CommandBarService.shared.restoreBorrowedInputSource()
         SessionsMenuBar.shared.terminate()
         if AppFeature.notch.isAvailable { NotchService.shared.stop(restoreCapture: false) }
+        ProcesoVoz.pararTodos()
         // Quitting properly means the start worked, whenever it happened.
         endStartupWatch()
         if AppFeature.brightness.isAvailable {
