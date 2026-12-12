@@ -842,6 +842,8 @@ struct ClaudeSession: Equatable, Identifiable {
     var background: ClaudeBackgroundDetails? = nil
     /// Why the session stopped, while `phase == .limited`.
     var limitStop: ClaudeLimitStop? = nil
+    /// Continue after the limit resets (#511), while one is planned or just went.
+    var autoContinue: SessionAutoContinue? = nil
     /// The config folder of the Claude Code account it runs under, for a
     /// session on this Mac (issue #216).
     var account: String? = nil

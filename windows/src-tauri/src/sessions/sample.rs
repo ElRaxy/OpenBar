@@ -63,6 +63,7 @@ pub fn waiting(round: u64, home: &str, t: Time) -> Session {
         can_stop: false,
         can_compact: false,
         stopped_at: None,
+        auto_continue: None,
         title: None,
         last_text: None,
         hooked: true,

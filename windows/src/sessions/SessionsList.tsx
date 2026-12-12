@@ -49,6 +49,7 @@ import { isWaiting, PROVIDER_NAMES, type Session } from "./types";
 import { presentedSnapshot } from "./presentation";
 import { useAgents } from "../agents/store";
 import { limitReset, resetText } from "./limits";
+import { ContinueMark } from "./LimitResume";
 import { PermissionQueue } from "./PermissionQueue";
 import { permissionQueue } from "./queue";
 import { TeamRows } from "./team/TeamRows";
@@ -288,6 +289,7 @@ function Row({
             {session.editor ? <EditorMark agent={PROVIDER_NAMES[session.provider]} editor={session.editor} /> : null}
             {session.accountLabel ? <AccountMark name={session.accountLabel} /> : null}
             {session.autoMode ? <AutoMark provider={session.provider} /> : null}
+            <ContinueMark session={session} now={now} />
             <ModelLabel session={session} />
             <ContextRing session={session} />
             <TaskCount session={session} />

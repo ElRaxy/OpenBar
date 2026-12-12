@@ -458,6 +458,7 @@ pub fn run() {
             sessions::service::sessions_reply,
             sessions::service::sessions_stop,
             sessions::service::sessions_stop_running,
+            sessions::service::sessions_set_auto_continue,
             sessions::service::sessions_compact,
             sessions::service::sessions_open,
             sessions::service::sessions_teammate_open,

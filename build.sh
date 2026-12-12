@@ -328,6 +328,7 @@ if (( TEST )); then
         Sources/Openbar/Services/Notch/NotchSessionReminders.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeSessionModels.swift
         Sources/Openbar/Services/ClaudeSessions/SessionRunning.swift
+        Sources/Openbar/Services/ClaudeSessions/SessionLimitResume.swift
         Sources/Openbar/Services/PhoneApprovals/PhoneApprovalsSupport.swift
         Sources/Openbar/Services/PhoneApprovals/AwayChannels.swift
         Sources/Openbar/Services/ClaudeSessions/SessionAutoMode.swift

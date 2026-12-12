@@ -63,6 +63,11 @@ struct NotchClaudeSessionLargeView: View {
                         .modifier(NotchClaudeFittedScroll(maxHeight: cardLimit,
                                                           start: [session.id, session.permission?.requestID ?? ""]))
                 }
+                // Continue after the limit resets (#511).
+                if let resume = session.autoContinue {
+                    NotchSessionContinueCard(session: session, resume: resume, now: context.date, text: text, size: 13)
+                        .notchContinueCardTransition()
+                }
                 // Text that changes width on every frame breaks its lines on
                 // every frame. So the conversation takes its new width at
                 // once, breaking its lines a single time under a short fade,

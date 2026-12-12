@@ -622,6 +622,37 @@ impl Notifier {
             }
             current.insert(id);
         }
+        // Continued after the limit (#511): once per reply, like an end.
+        for session in sessions
+            .iter()
+            .filter(|s| s.id != crate::sessions::sample::ID)
+        {
+            let Some((id, late)) = messages::continued_of(session) else {
+                continue;
+            };
+            if state.ends_ready && away && !state.ends.contains(&id) {
+                let delivery = moment.delivery(session, Event::Continued, &state.settings.hours);
+                if delivery != Delivery::Skip {
+                    let name = display_name(session);
+                    let silent = delivery == Delivery::Silent;
+                    for channel in targets
+                        .iter()
+                        .filter(|c| c.events.contains(&Event::Continued))
+                    {
+                        self.enqueue(
+                            &state,
+                            channel.kind,
+                            Job::Post {
+                                notice: channels::continued(session, &name, late, silent),
+                                key: None,
+                                test: false,
+                            },
+                        );
+                    }
+                }
+            }
+            current.insert(id);
+        }
         state.ends.extend(current.iter().cloned());
         if state.ends.len() > 2048 {
             state.ends = current;

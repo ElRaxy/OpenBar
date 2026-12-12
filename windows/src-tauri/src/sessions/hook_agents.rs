@@ -4907,6 +4907,7 @@ fn session(
         can_stop: false,
         can_compact: false,
         stopped_at: None,
+        auto_continue: None,
         title: entry.title.clone().filter(|_| previews),
         last_text: entry.last_text.clone().filter(|_| previews),
         hooked: true,
