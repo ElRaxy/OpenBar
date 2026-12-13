@@ -31,6 +31,11 @@ const DISPLAY_SETTLE: Duration = Duration::from_millis(100);
 /// hovering the closed island feels immediate.
 const POINTER_POLL: Duration = Duration::from_millis(16);
 
+/// Room kept around what the page draws, in CSS pixels, where the window is
+/// cut down to a rectangle (Windows): the shadows drawn outside a shape.
+#[cfg_attr(not(windows), allow(dead_code))]
+const FIT_MARGIN: f64 = 40.0;
+
 /// A rectangle in the island page's CSS pixels, from the window's top-left,
 /// with its top and bottom corners rounded by their own radii.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq)]
@@ -212,6 +217,57 @@ fn mirrored(
         .collect()
 }
 
+/// The part of a canvas `width` × `height` physical pixels, at `scale`, that
+/// a window cut to a rectangle keeps: around every shape with `margin` CSS
+/// pixels of room, all of it while `whole`, and one pixel when nothing is
+/// drawn. Physical pixels from the canvas's top-left, as (x, y, width, height).
+///
+/// A transparent window still counts where nothing is drawn: Snipping Tool's
+/// window mode, for one, takes a display-sized canvas for the window under
+/// the pointer anywhere on the display (#529).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn fitted(
+    width: u32,
+    height: u32,
+    scale: f64,
+    shapes: &[HitRect],
+    margin: f64,
+    whole: bool,
+) -> (i32, i32, i32, i32) {
+    let (width, height) = (width as i32, height as i32);
+    if whole {
+        return (0, 0, width, height);
+    }
+    let mut bounds: Option<(f64, f64, f64, f64)> = None;
+    for s in shapes {
+        if !(s.width > 0.0 && s.height > 0.0 && s.x.is_finite() && s.y.is_finite()) {
+            continue;
+        }
+        let (l, t, r, b) = (s.x, s.y, s.x + s.width, s.y + s.height);
+        bounds = Some(match bounds {
+            None => (l, t, r, b),
+            Some((bl, bt, br, bb)) => (bl.min(l), bt.min(t), br.max(r), bb.max(b)),
+        });
+    }
+    let Some((l, t, r, b)) = bounds else {
+        return (0, 0, 1.min(width), 1.min(height));
+    };
+    let scale = if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    };
+    let px = |v: f64| v * scale;
+    let left = (px(l - margin).floor() as i32).clamp(0, width);
+    let top = (px(t - margin).floor() as i32).clamp(0, height);
+    let right = (px(r + margin).ceil() as i32).clamp(0, width);
+    let bottom = (px(b + margin).ceil() as i32).clamp(0, height);
+    if right <= left || bottom <= top {
+        return (0, 0, 1.min(width), 1.min(height));
+    }
+    (left, top, right - left, bottom - top)
+}
+
 /// Waits for a burst of display messages to end before acting once on it.
 #[derive(Default)]
 struct DisplaySettle {
@@ -245,6 +301,13 @@ pub struct IslandState {
     /// What is on screen now (Linux), see `linux/island.rs`.
     #[cfg(target_os = "linux")]
     drawn: Mutex<Option<Vec<platform::Drawn>>>,
+    /// What is on screen now (Windows): the window is cut down to it and `rects`.
+    #[cfg(windows)]
+    drawn: Mutex<Vec<HitRect>>,
+    /// The display the page lays itself out on, as large as that display.
+    /// On Windows the window is only the part of it with something drawn
+    /// (`fitted`), and the page stays put inside it.
+    canvas: Mutex<Option<Display>>,
     /// While the page holds the pointer (a drag, a slider, an open menu) the
     /// window keeps mouse input even outside the shape.
     capture: Mutex<bool>,
@@ -290,6 +353,18 @@ impl IslandState {
             .iter()
             .any(|r| r.contains(x, y))
     }
+
+    /// Whether a point on screen, in physical pixels, is on the island's shape.
+    #[cfg(windows)]
+    pub fn contains_on_screen(&self, x: i32, y: i32) -> bool {
+        let Some(canvas) = *self.canvas.lock().unwrap() else {
+            return false;
+        };
+        self.contains(
+            f64::from(x - canvas.x) / canvas.scale,
+            f64::from(y - canvas.y) / canvas.scale,
+        )
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Default)]
@@ -329,6 +404,8 @@ pub fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindow<R>>
         // text and links (files::drop_target; spec 05 §6.4).
         .disable_drag_drop_handler()
         .build()?;
+    #[cfg(windows)]
+    platform::keep_canvas(&window);
     place(&window, DisplayChoice::Primary)?;
     set_click_through(&window, true)?;
     platform::style(&window);
@@ -341,8 +418,10 @@ pub fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindow<R>>
 /// Spans the chosen display, from its top
 /// edge: room for the largest page, the floating buttons beside and below
 /// it, and the island's swing. Transparent and click-through outside the
-/// island, so its size costs nothing the person can notice, and it never
-/// resizes during a motion (spec 01-shell §6.2).
+/// island, so its size costs nothing the person can notice, and the page never
+/// lays out again during a motion (spec 01-shell §6.2). On Windows the native
+/// window is then cut down to what is drawn (`fitted`), following it frame by
+/// frame; the page keeps the canvas.
 pub fn place<R: Runtime>(window: &WebviewWindow<R>, choice: DisplayChoice) -> tauri::Result<()> {
     #[cfg(target_os = "linux")]
     let choice = platform::usable(choice);
@@ -373,7 +452,10 @@ fn move_to<R: Runtime>(window: &WebviewWindow<R>, monitor: &tauri::Monitor) -> t
     // Physical sizes, position first: a logical size would be converted at
     // the scale of the display the window is leaving. Keep one stable
     // transparent canvas: opening a popup must not resize the native window
-    // or trigger fullscreen transitions in the shell.
+    // or trigger fullscreen transitions in the shell. On Windows the window
+    // is then cut down to what is drawn, the page staying where it is.
+    #[cfg(windows)]
+    platform::unfit(window);
     window.set_position(PhysicalPosition::new(
         monitor.position().x,
         monitor.position().y,
@@ -384,10 +466,26 @@ fn move_to<R: Runtime>(window: &WebviewWindow<R>, monitor: &tauri::Monitor) -> t
     ))?;
     if let Some(state) = window.try_state::<IslandState>() {
         *state.placed_on.lock().unwrap() = Some((monitor.position().x, monitor.position().y));
+        *state.canvas.lock().unwrap() = Some(Display::from(monitor));
+        #[cfg(windows)]
+        refit(window, &state);
     }
     #[cfg(target_os = "linux")]
     platform::moved_to(window, monitor);
     Ok(())
+}
+
+/// Cuts the island's window down to what the page draws (Windows).
+#[cfg(windows)]
+fn refit<R: Runtime>(window: &WebviewWindow<R>, state: &IslandState) {
+    let Some(canvas) = *state.canvas.lock().unwrap() else {
+        return;
+    };
+    let mut shapes = state.rects.lock().unwrap().clone();
+    shapes.extend(state.drawn.lock().unwrap().iter().copied());
+    // Held, the page may draw anywhere (a drag, a slider, an open menu).
+    let whole = *state.capture.lock().unwrap();
+    platform::fit(window, &canvas, &shapes, whole);
 }
 
 /// Follow pointer: the island moves to the display the pointer is on, but
@@ -499,6 +597,8 @@ fn sync_mirrors<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>, state
     let any = !after.is_empty();
     #[cfg(target_os = "linux")]
     platform::shape_mirrors(app, state, &after);
+    #[cfg(windows)]
+    fit_mirrors(app, state, &after);
     *state.mirrors.lock().unwrap() = after;
     set_mirroring(app, state, any);
 }
@@ -510,8 +610,41 @@ fn set_mirroring<R: Runtime>(app: &AppHandle<R>, state: &IslandState, on: bool) 
 }
 
 fn position_mirror<R: Runtime>(window: &WebviewWindow<R>, display: &Display) -> tauri::Result<()> {
+    #[cfg(windows)]
+    platform::unfit(window);
     window.set_position(PhysicalPosition::new(display.x, display.y))?;
     window.set_size(PhysicalSize::new(display.width, display.height))
+}
+
+/// What a mirror draws, on its display's canvas: the closed island where
+/// the frame puts it, or the taskbar widget the mirror page reports.
+#[cfg(windows)]
+fn mirror_shape(frame: &MirrorFrame, mirror: &Mirror) -> Option<HitRect> {
+    if frame.taskbar {
+        return mirror.taskbar_hit;
+    }
+    let (left, top) = mirror.display.frame_origin(frame);
+    Some(HitRect {
+        x: frame.hit.x + left,
+        y: frame.hit.y + top,
+        ..frame.hit
+    })
+}
+
+/// Cuts each mirror's window down to what it draws, as the island's (Windows).
+#[cfg(windows)]
+fn fit_mirrors<R: Runtime>(app: &AppHandle<R>, state: &IslandState, mirrors: &[Mirror]) {
+    let frame = state.mirror_frame.lock().unwrap().clone();
+    for mirror in mirrors {
+        let Some(window) = app.get_webview_window(&mirror.label) else {
+            continue;
+        };
+        let shapes: Vec<HitRect> = frame
+            .iter()
+            .filter_map(|frame| mirror_shape(frame, mirror))
+            .collect();
+        platform::fit(&window, &mirror.display, &shapes, false);
+    }
 }
 
 fn open_mirror<R: Runtime>(
@@ -544,6 +677,8 @@ fn open_mirror<R: Runtime>(
         .build()?;
     set_click_through(&window, true)?;
     platform::style(&window);
+    #[cfg(windows)]
+    platform::keep_canvas(&window);
     platform::show_in_captures(&window, !state.hidden_from_captures.load(Ordering::Relaxed));
     Ok(Mirror {
         label,
@@ -604,6 +739,12 @@ pub fn island_mirror_taskbar_hit<R: Runtime>(
     }
     #[cfg(target_os = "linux")]
     platform::shape_mirrors(
+        window.app_handle(),
+        &state,
+        &state.mirrors.lock().unwrap().clone(),
+    );
+    #[cfg(windows)]
+    fit_mirrors(
         window.app_handle(),
         &state,
         &state.mirrors.lock().unwrap().clone(),
@@ -691,6 +832,17 @@ fn pointer_in_window<R: Runtime>(window: &WebviewWindow<R>) -> Option<(f64, f64)
         return own;
     }
     let pointer = window.cursor_position().ok()?;
+    // The page is laid out on the canvas, which the window may only be part of.
+    #[cfg(windows)]
+    if let Some(canvas) = window
+        .try_state::<IslandState>()
+        .and_then(|state| *state.canvas.lock().unwrap())
+    {
+        return Some((
+            (pointer.x - canvas.x as f64) / canvas.scale,
+            (pointer.y - canvas.y as f64) / canvas.scale,
+        ));
+    }
     let origin = window.inner_position().ok()?;
     let scale = window.scale_factor().ok()?;
     Some((
@@ -699,10 +851,26 @@ fn pointer_in_window<R: Runtime>(window: &WebviewWindow<R>) -> Option<(f64, f64)
     ))
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(windows, target_os = "linux")))]
 #[tauri::command]
 pub fn island_set_hit_rects(state: tauri::State<'_, IslandState>, rects: Vec<HitRect>) {
     *state.rects.lock().unwrap() = rects;
+}
+
+/// Where the pointer is answered, and what is drawn: the window keeps both.
+#[cfg(windows)]
+#[tauri::command]
+pub fn island_set_hit_rects<R: Runtime>(
+    window: WebviewWindow<R>,
+    state: tauri::State<'_, IslandState>,
+    rects: Vec<HitRect>,
+    drawn: Option<Vec<HitRect>>,
+) {
+    *state.rects.lock().unwrap() = rects;
+    *state.drawn.lock().unwrap() = drawn.unwrap_or_default();
+    if window.label() == LABEL {
+        refit(&window, &state);
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -716,10 +884,23 @@ pub fn island_set_hit_rects<R: Runtime>(
     platform::set_hit_rects(&app, &state, rects, drawn)
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(windows, target_os = "linux")))]
 #[tauri::command]
 pub fn island_set_capture(state: tauri::State<'_, IslandState>, capture: bool) {
     *state.capture.lock().unwrap() = capture;
+}
+
+#[cfg(windows)]
+#[tauri::command]
+pub fn island_set_capture<R: Runtime>(
+    app: AppHandle<R>,
+    state: tauri::State<'_, IslandState>,
+    capture: bool,
+) {
+    *state.capture.lock().unwrap() = capture;
+    if let Some(window) = app.get_webview_window(LABEL) {
+        refit(&window, &state);
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -771,6 +952,8 @@ pub fn island_mirror_update<R: Runtime>(
     }
     #[cfg(target_os = "linux")]
     platform::shape_mirrors(&app, &state, &state.mirrors.lock().unwrap().clone());
+    #[cfg(windows)]
+    fit_mirrors(&app, &state, &state.mirrors.lock().unwrap().clone());
 }
 
 /// A mirror page that just loaded asks for the current frame.
@@ -904,20 +1087,25 @@ fn captures_out(state: &IslandState) -> bool {
 
 #[cfg(windows)]
 mod platform {
-    use super::IslandState;
+    use super::{Display, FIT_MARGIN, HitRect, IslandState, fitted};
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    use std::sync::Mutex;
     use std::sync::atomic::{AtomicU32, Ordering};
     use tauri::{Runtime, WebviewWindow};
-    use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, WPARAM};
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller;
+    use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, RECT, WPARAM};
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON,
     };
     use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
     use windows::Win32::UI::WindowsAndMessaging::{
-        GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, IsWindow, RemovePropW,
-        SPI_SETWORKAREA, STYLESTRUCT, SetForegroundWindow, SetPropW, SetWindowDisplayAffinity,
-        SetWindowLongPtrW, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_DISPLAYCHANGE, WM_DPICHANGED,
-        WM_NCDESTROY, WM_SETTINGCHANGE, WM_STYLECHANGING, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
-        WS_EX_TOOLWINDOW,
+        GWL_EXSTYLE, GetClientRect, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
+        IsWindow, RemovePropW, SPI_SETWORKAREA, STYLESTRUCT, SWP_NOACTIVATE, SWP_NOOWNERZORDER,
+        SWP_NOZORDER, SetForegroundWindow, SetPropW, SetWindowDisplayAffinity, SetWindowLongPtrW,
+        SetWindowPos, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_DISPLAYCHANGE, WM_DPICHANGED,
+        WM_NCDESTROY, WM_SETTINGCHANGE, WM_SIZE, WM_STYLECHANGING, WS_EX_APPWINDOW,
+        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     };
     use windows::core::{PCWSTR, w};
 
@@ -1078,6 +1266,205 @@ mod platform {
                 .any(|k| (GetAsyncKeyState(k.0 as i32) as u16 & 0x8000) != 0)
         }
     }
+
+    /// Where the canvas sits in a window cut down to part of it: its top-left
+    /// from the window's (zero or less) and its size, in physical pixels.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    struct Layout {
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+    }
+
+    /// The cut-down windows, by handle.
+    static LAYOUTS: Mutex<Vec<(isize, Layout)>> = Mutex::new(Vec::new());
+
+    thread_local! {
+        /// The webview of each window that keeps its canvas. Main thread only,
+        /// where the window's messages and `run_on_main_thread` run.
+        static CONTROLLERS: RefCell<HashMap<isize, ICoreWebView2Controller>> =
+            RefCell::new(HashMap::new());
+    }
+
+    fn layout(hwnd: HWND) -> Option<Layout> {
+        let key = hwnd.0 as isize;
+        LAYOUTS
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(k, _)| *k == key)
+            .map(|(_, l)| *l)
+    }
+
+    /// Whether it changed.
+    fn set_layout(hwnd: HWND, layout: Option<Layout>) -> bool {
+        let key = hwnd.0 as isize;
+        let mut layouts = LAYOUTS.lock().unwrap();
+        let before = layouts.iter().position(|(k, _)| *k == key);
+        let was = before.map(|i| layouts[i].1);
+        match (before, layout) {
+            (Some(i), Some(l)) => layouts[i].1 = l,
+            (Some(i), None) => {
+                layouts.swap_remove(i);
+            }
+            (None, Some(l)) => layouts.push((key, l)),
+            (None, None) => {}
+        }
+        was != layout
+    }
+
+    /// Lays the webview over the whole canvas, wherever the window is on it,
+    /// so the page never sees the window change: nothing is laid out again.
+    /// Without a canvas the webview fills the window, as wry has it.
+    fn place_canvas(hwnd: HWND) {
+        let layout = layout(hwnd).or_else(|| {
+            let mut client = RECT::default();
+            unsafe { GetClientRect(hwnd, &mut client) }.ok()?;
+            Some(Layout {
+                x: 0,
+                y: 0,
+                width: client.right - client.left,
+                height: client.bottom - client.top,
+            })
+        });
+        let Some(layout) = layout else { return };
+        CONTROLLERS.with(|controllers| {
+            let controllers = controllers.borrow();
+            let Some(controller) = controllers.get(&(hwnd.0 as isize)) else {
+                return;
+            };
+            unsafe {
+                let mut container = HWND::default();
+                if controller.ParentWindow(&mut container).is_ok() && !container.is_invalid() {
+                    let _ = SetWindowPos(
+                        container,
+                        None,
+                        layout.x,
+                        layout.y,
+                        layout.width,
+                        layout.height,
+                        SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER,
+                    );
+                }
+                let _ = controller.SetBounds(RECT {
+                    left: 0,
+                    top: 0,
+                    right: layout.width,
+                    bottom: layout.height,
+                });
+                let _ = controller.NotifyParentWindowPositionChanged();
+            }
+        });
+    }
+
+    /// wry fits the webview to the window on every resize. A cut-down window
+    /// keeps that from it: even for a moment the page would see a narrower
+    /// display, centre the island on it, and the window would follow the
+    /// island there and back, over and over.
+    unsafe extern "system" fn keep_canvas_proc(
+        hwnd: HWND,
+        message: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        _id: usize,
+        _data: usize,
+    ) -> LRESULT {
+        if message == WM_SIZE && layout(hwnd).is_some() {
+            place_canvas(hwnd);
+            return LRESULT(0);
+        }
+        let result = unsafe { DefSubclassProc(hwnd, message, wparam, lparam) };
+        if message == WM_SIZE {
+            place_canvas(hwnd);
+        }
+        if message == WM_NCDESTROY {
+            set_layout(hwnd, None);
+            CONTROLLERS.with(|c| c.borrow_mut().remove(&(hwnd.0 as isize)));
+        }
+        result
+    }
+
+    /// Lets `fit` cut the window down while its page keeps the whole canvas.
+    pub fn keep_canvas<R: Runtime>(window: &WebviewWindow<R>) {
+        let Ok(hwnd) = window.hwnd() else { return };
+        let key = hwnd.0 as isize;
+        let _ = window.with_webview(move |webview| {
+            let hwnd = HWND(key as _);
+            CONTROLLERS.with(|c| c.borrow_mut().insert(key, webview.controller()));
+            unsafe {
+                let _ = SetWindowSubclass(hwnd, Some(keep_canvas_proc), 5, 0);
+            }
+            place_canvas(hwnd);
+        });
+    }
+
+    /// The window back to the whole canvas, before it is placed on a display.
+    /// The webview is left as it is: fitted to the still cut-down window, the
+    /// page would see a display a few hundred pixels wide for a moment. The
+    /// display-sized `set_size` that follows fits it on its WM_SIZE.
+    pub fn unfit<R: Runtime>(window: &WebviewWindow<R>) {
+        let Ok(hwnd) = window.hwnd() else { return };
+        let key = hwnd.0 as isize;
+        let _ = window.run_on_main_thread(move || {
+            set_layout(HWND(key as _), None);
+        });
+    }
+
+    /// Cuts the window down to the part of `canvas` with `shapes` on it (all
+    /// of it while `whole`); the page stays where it is on the canvas.
+    pub fn fit<R: Runtime>(
+        window: &WebviewWindow<R>,
+        canvas: &Display,
+        shapes: &[HitRect],
+        whole: bool,
+    ) {
+        let Ok(hwnd) = window.hwnd() else { return };
+        let (x, y, width, height) = fitted(
+            canvas.width,
+            canvas.height,
+            canvas.scale,
+            shapes,
+            FIT_MARGIN,
+            whole,
+        );
+        let layout = Layout {
+            x: -x,
+            y: -y,
+            width: canvas.width as i32,
+            height: canvas.height as i32,
+        };
+        let target = RECT {
+            left: canvas.x + x,
+            top: canvas.y + y,
+            right: canvas.x + x + width,
+            bottom: canvas.y + y + height,
+        };
+        let key = hwnd.0 as isize;
+        let _ = window.run_on_main_thread(move || {
+            let hwnd = HWND(key as _);
+            let changed = set_layout(hwnd, Some(layout));
+            let mut now = RECT::default();
+            let _ = unsafe { GetWindowRect(hwnd, &mut now) };
+            if now != target {
+                unsafe {
+                    let _ = SetWindowPos(
+                        hwnd,
+                        None,
+                        target.left,
+                        target.top,
+                        target.right - target.left,
+                        target.bottom - target.top,
+                        SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER,
+                    );
+                }
+            }
+            // A move alone sends no WM_SIZE.
+            if changed || now != target {
+                place_canvas(hwnd);
+            }
+        });
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -1122,8 +1509,59 @@ mod platform {
 mod tests {
     use super::{
         CaptureHold, Display, DisplayChoice, DisplaySettle, HitRect, MirrorFrame, MirrorPosition,
-        mirrored,
+        fitted, mirrored,
     };
+
+    fn shape(x: f64, y: f64, width: f64, height: f64) -> HitRect {
+        HitRect {
+            x,
+            y,
+            width,
+            height,
+            ..HitRect::default()
+        }
+    }
+
+    #[test]
+    fn the_window_keeps_only_what_is_drawn_with_room_for_shadows() {
+        // A 2560×1440 display at 125%: a closed island at the top centre.
+        let island = shape(924.0, 0.0, 200.0, 36.0);
+        assert_eq!(
+            fitted(2560, 1440, 1.25, &[island], 40.0, false),
+            (1105, 0, 350, 95),
+            "no display-sized window for Snipping Tool to take (#529)"
+        );
+    }
+
+    #[test]
+    fn the_window_spans_every_shape_and_stays_on_its_display() {
+        let island = shape(400.0, 0.0, 200.0, 36.0);
+        let button = shape(1880.0, 1050.0, 40.0, 40.0);
+        assert_eq!(
+            fitted(1920, 1080, 1.0, &[island, button], 40.0, false),
+            (360, 0, 1560, 1080)
+        );
+    }
+
+    #[test]
+    fn a_held_page_keeps_the_whole_canvas() {
+        let island = shape(924.0, 0.0, 200.0, 36.0);
+        assert_eq!(
+            fitted(2560, 1440, 1.25, &[island], 40.0, true),
+            (0, 0, 2560, 1440)
+        );
+    }
+
+    #[test]
+    fn nothing_drawn_leaves_a_pixel() {
+        let empty = shape(10.0, 10.0, 0.0, 0.0);
+        let broken = shape(f64::NAN, 0.0, 10.0, 10.0);
+        assert_eq!(fitted(1920, 1080, 1.0, &[], 40.0, false), (0, 0, 1, 1));
+        assert_eq!(
+            fitted(1920, 1080, 1.0, &[empty, broken], 40.0, false),
+            (0, 0, 1, 1)
+        );
+    }
 
     #[test]
     fn a_picture_for_the_phone_lets_go_of_the_island_as_others_want_it_then() {
