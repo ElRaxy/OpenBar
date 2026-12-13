@@ -263,6 +263,20 @@ final class AwayNotifier: ObservableObject {
                 send(notice, to: channel.kind, key: nil)
             }
         }
+        // Continued after the limit (#511): once per reply, like an end.
+        for session in sessions where session.id != ClaudeSessionSample.id {
+            guard let resume = session.autoContinue, let key = resume.continuedKey else { continue }
+            let id = "\(session.id)\u{2}\(key)"
+            current.insert(id)
+            guard endsReady, away, !ends.contains(id) else { continue }
+            let delivery = PhoneAway.delivery(session, event: .continued)
+            guard delivery != .skip else { continue }
+            let name = service.displayName(session)
+            for channel in targets where channel.eventSet.contains(.continued) {
+                send(AwayNotices.continued(session, name: name, late: resume.late, silent: delivery == .silent),
+                     to: channel.kind, key: nil)
+            }
+        }
         ends.formUnion(current)
         if ends.count > 2048 { ends = current }
         endsReady = true

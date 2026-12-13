@@ -836,12 +836,18 @@ pub struct Session {
     pub background_label: Option<String>,
     /// Services it left running, like a dev server, which never end alone.
     pub services: i64,
+    /// Commands it left running, with their ports, read from its processes (#440).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub running: Vec<super::running::RunningTask>,
     /// Set for a whole session running in the background, with no terminal.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub background: Option<super::background::BackgroundDetails>,
     /// Why the session stopped, while `phase` is `Limited`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limit_stop: Option<LimitStop>,
+    /// Continue after the limit resets (#511), while one is planned or just went.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_continue: Option<super::limit_resume::AutoContinue>,
     /// The config folder of the Claude Code account it runs under, for a
     /// session on this PC (issue #216).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1769,7 +1775,7 @@ pub(crate) fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     // Skipped from ClaudeSessionEngineTests.swift `support`: names, project
     // colors, renames, auto-expand, the strip, thinking words, markdown,
     // text sizes, geometry and strings. They are the UI's, not this module's.
@@ -1782,7 +1788,7 @@ mod tests {
         value.as_object().cloned().unwrap()
     }
 
-    fn session(id: &str, phase: SessionPhase, since: f64, project: &str) -> Session {
+    pub(crate) fn session(id: &str, phase: SessionPhase, since: f64, project: &str) -> Session {
         Session {
             provider: Provider::Claude,
             id: id.into(),
@@ -1825,12 +1831,14 @@ mod tests {
             can_stop: false,
             can_compact: false,
             stopped_at: None,
+            auto_continue: None,
             title: None,
             last_text: None,
             hooked: false,
             chat: vec![],
             background_label: None,
             services: 0,
+            running: Vec::new(),
             background: None,
             limit_stop: None,
             account: None,

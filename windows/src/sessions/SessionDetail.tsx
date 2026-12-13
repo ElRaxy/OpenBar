@@ -31,6 +31,7 @@ import {
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
 import { PermissionCard } from "./PermissionCard";
+import { ContinueCard } from "./LimitResume";
 import { AutoAllowButton } from "./AutoAllowButton";
 import { SessionAvatar, SubagentAvatar } from "./SessionAvatar";
 import { Wardrobe } from "./clawd/Wardrobe";
@@ -54,6 +55,7 @@ import { RichText } from "./RichText";
 import { HandoffBlock, OpenMark, TurnDiffPage } from "./Handoff";
 import { MessageImages } from "./MessageImages";
 import { useNow } from "./useNow";
+import { RunningSection } from "./Running";
 import {
   AccountMark,
   OriginMark,
@@ -334,6 +336,7 @@ export function SessionDetail({ session, enlarged = false }: { session: Session;
           <AutoAllowButton session={session} activeOnly />
         ) : null}
         {isWaiting(session.phase) ? <PermissionCard session={session} onOpen={() => void open()} /> : null}
+        <ContinueCard session={session} />
 
         <div
           className={
@@ -409,6 +412,7 @@ export function SessionDetail({ session, enlarged = false }: { session: Session;
                 </div>
               ) : null}
 
+              <RunningSection session={session} now={now} />
               {enlarged ? (
                 <HandoffBlock key={`${session.id}:${session.turnEndedAt ?? ""}`} session={session} whole />
               ) : null}

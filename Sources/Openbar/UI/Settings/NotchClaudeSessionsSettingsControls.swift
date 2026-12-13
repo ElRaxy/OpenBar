@@ -58,6 +58,7 @@ struct NotchClaudeSessionsSettingsControls: View {
                 switchRow("bolt.fill", awake.agentWorkToggle, caption: awake.agentWorkCaptionMac, isOn: $agentWork)
                     .onChange(of: agentWork) { _, _ in KeepAwakeManager.shared.automationPreferencesDidChange() }
             }
+            SessionLimitResumeSettings()
             SessionQuietSettings()
             SessionRulesSettings()
             SessionAutoModeSettings()

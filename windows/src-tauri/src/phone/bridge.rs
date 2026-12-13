@@ -2885,6 +2885,30 @@ impl Bridge {
             }
             current.insert(id);
         }
+        // Continued after the limit (#511): once per reply, like an end.
+        for session in sessions
+            .iter()
+            .filter(|s| s.id != crate::sessions::sample::ID)
+        {
+            let Some((id, late)) = messages::continued_of(session) else {
+                continue;
+            };
+            let event = messages::Event::Continued;
+            if state.ends_ready
+                && away
+                && !state.ends.contains(&id)
+                && state.settings.events.contains(&event)
+            {
+                let delivery = moment.delivery(session, event, &state.settings.hours);
+                if delivery != messages::Delivery::Skip {
+                    let message = messages::continued(session, &display_name(session), late);
+                    let chat = messages::continued_summary(late).to_owned();
+                    let silent = delivery == messages::Delivery::Silent;
+                    self.post(&state, message, chat, &session.id, silent, None);
+                }
+            }
+            current.insert(id);
+        }
         state.ends.extend(current.iter().cloned());
         if state.ends.len() > 2048 {
             state.ends = current;

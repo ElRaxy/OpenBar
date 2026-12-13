@@ -289,6 +289,20 @@ pub fn ended(end: End, session: &Session, name: &str, hide_code: bool, silent: b
     }
 }
 
+/// Openbar continued the session after its limit reset (#511).
+pub fn continued(session: &Session, name: &str, late: bool, silent: bool) -> Notice {
+    Notice {
+        event: Some(Event::Continued),
+        agent: messages::agent_name(session.provider).to_owned(),
+        project: session.project.clone(),
+        session: name.to_owned(),
+        summary: messages::continued_summary(late).to_owned(),
+        detail: None,
+        outcome: None,
+        silent,
+    }
+}
+
 /// Send a test message, from Settings.
 pub fn test() -> Notice {
     Notice {

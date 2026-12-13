@@ -388,6 +388,8 @@ struct NotchClaudeSessionRow: View {
                 if let editor = session.editor { NotchEditorBadge(agent: session.provider.displayName, editor: editor, text: text) }
                 if let account { NotchClaudeAccountBadge(name: account) }
                 if session.autoMode { NotchSessionAutoBadge(provider: session.provider, text: text) }
+                // Will continue by itself when the limit resets, and how soon (#511).
+                if let resume = NotchSessionContinueMark.shows(session) { NotchSessionContinueMark(resume: resume, now: now, text: text) }
                 Spacer(minLength: 4)
                 NotchModelChip(session: session)
                 if let context = session.context { NotchContextRing(context: context, text: text) }

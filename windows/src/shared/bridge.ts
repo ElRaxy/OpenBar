@@ -349,11 +349,16 @@ export const bridge = {
     closeInspection: (token: string) => call("sessions_close_inspection", { token }),
     answer: (sessionId: string, requestId: string, answers: Record<string, string | string[]>) =>
       call<boolean>("sessions_answer", { sessionId, requestId, answers }),
+    /** The page's switch on a session the limit stopped (#511). */
+    setAutoContinue: (sessionId: string, on: boolean) => call<boolean>("sessions_set_auto_continue", { sessionId, on }),
     /** null when delivered. */
     reply: (sessionId: string, text: string, images: string[]) =>
       call<ReplyFailure | null>("sessions_reply", { sessionId, text, images }),
     /** null when Escape was sent: why not otherwise (#309). */
     stop: (sessionId: string) => call<"waiting" | "unreachable" | "idle" | null>("sessions_stop", { sessionId }),
+    /** Ends a command the session left running (#440); null when done, else why not. */
+    stopRunning: (sessionId: string, taskId: string) =>
+      call<"missing" | "unreachable" | null>("sessions_stop_running", { sessionId, taskId }),
     compact: (sessionId: string, instructions: string) =>
       call<ReplyFailure | "working" | null>("sessions_compact", { sessionId, instructions }),
     attachImage: (dataUrl: string) => call<ReplyAttachment>("sessions_attach_image", { dataUrl }),
