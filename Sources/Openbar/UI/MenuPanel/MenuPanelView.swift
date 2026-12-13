@@ -2162,7 +2162,7 @@ struct UtilityActionButton: View {
                 Label(accessoryTitle, systemImage: accessorySystemImage ?? "clock")
                     .font(.system(size: 9.5, weight: .semibold))
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.brandBordered)
             .controlSize(.mini)
         }
     }
@@ -2228,7 +2228,7 @@ struct UtilityActionButton: View {
             Label(permissionButtonTitle ?? "", systemImage: "hand.raised.fill")
                 .font(.system(size: 10, weight: .semibold))
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(.brandBordered)
         .controlSize(.mini)
     }
 
@@ -2320,7 +2320,7 @@ struct PanelToggleRow: View {
                         Label(permissionButtonTitle ?? "", systemImage: "hand.raised.fill")
                             .font(.system(size: 9.5, weight: .semibold))
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.brandBordered)
                     .controlSize(.mini)
                 }
                 if !isEditing, let accessoryTitle, let accessoryAction {
@@ -2330,7 +2330,7 @@ struct PanelToggleRow: View {
                         Label(accessoryTitle, systemImage: "arrow.up.forward.square")
                             .font(.system(size: 9.5, weight: .semibold))
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.brandBordered)
                     .controlSize(.mini)
                 }
             }
@@ -2900,7 +2900,7 @@ struct KeepAwakeCard: View {
                             Button(l10n.s.permissionRequest) {
                                 grantAccessibility()
                             }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(.brandBordered)
                             .controlSize(.small)
                             .panelReveal()
                         }

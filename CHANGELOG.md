@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Mac: on macOS 26 in dark mode, regular buttons in Settings, such as Add Folder…, Open Hooks, Install and Install Extension, had grey text on a grey plate and looked disabled while they worked (#488). Since macOS 26 a button draws its label in the window's tint, and Openbar's Graphite tint is grey in the dark. Regular buttons now keep the normal label color in Settings, the menu bar panel and the other windows, while switches, checkboxes, sliders and filled buttons stay Graphite, and only buttons that are really disabled look dimmed.
+- Mac: picking a search result inside a page of Settings, such as **Dynamic Island › Telegram**, cleared the search and left you at the top of the page, or changed nothing when that page was already open, so the setting was never reached (#488). Every Dynamic Island result now opens the tab and island section that holds it, scrolls to it and outlines it: Telegram, BotFather and Discord webhook lead to the away notifications, Discord, mute and deafen to the island's feedback, hooks, editors and terminals to their parts of Sessions, and the island style, camera fit, lock screen and the rest to their own cards. A result for one of the island's own features, such as AI Agents or Timer, opens its section of the island too, from Settings search, the Features page or the Command Bar. WhatsApp downloads opens its tool on the Cleaner page. Windows and Linux already landed on the setting.
+
 ## [3.17.0] - 2026-12-13
 
 ### Added

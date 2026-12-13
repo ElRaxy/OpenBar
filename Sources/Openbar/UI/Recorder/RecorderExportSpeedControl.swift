@@ -49,7 +49,7 @@ struct RecorderExportSpeedControl: View {
                                 .fontWeight(abs(draftSpeed - speed) < 0.001 ? .bold : .regular)
                                 .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.brandBordered)
                     }
                 }
 

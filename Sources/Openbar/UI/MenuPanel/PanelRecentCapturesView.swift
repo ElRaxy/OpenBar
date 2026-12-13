@@ -158,7 +158,7 @@ struct RecentCapturesView: View {
                         Image(systemName: "trash")
                             .font(.system(size: 10, weight: .semibold))
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.brandBordered)
                     .controlSize(.mini)
                     .help(text.remove)
                     .accessibilityLabel(text.remove)

@@ -177,7 +177,7 @@ struct CommandBarSettings: View {
                             .truncationMode(.middle)
                         Spacer()
                         Button(text.removeButton) { removeFileScope(scope) }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(.brandBordered)
                             .controlSize(.mini)
                     }
                 }
@@ -206,7 +206,7 @@ struct CommandBarSettings: View {
                                     .lineLimit(1)
                                 Spacer()
                                 Button(text.removeButton) { removeFileIgnore(pattern) }
-                                    .buttonStyle(.bordered)
+                                    .buttonStyle(.brandBordered)
                                     .controlSize(.mini)
                             }
                         }
@@ -215,7 +215,7 @@ struct CommandBarSettings: View {
                                 .textFieldStyle(.roundedBorder)
                                 .onSubmit { addFileIgnore() }
                             Button(text.filesIgnoreAdd) { addFileIgnore() }
-                                .buttonStyle(.bordered)
+                                .buttonStyle(.brandBordered)
                                 .controlSize(.small)
                                 .disabled(ignoreDraft.trimmingCharacters(in: .whitespaces).isEmpty)
                         }
@@ -247,10 +247,10 @@ struct CommandBarSettings: View {
                             .truncationMode(.middle)
                         Spacer()
                         Button(editLabel) { editing = link }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(.brandBordered)
                             .controlSize(.mini)
                         Button(text.removeButton) { removeLink(link) }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(.brandBordered)
                             .controlSize(.mini)
                     }
                 }
@@ -287,7 +287,7 @@ struct CommandBarSettings: View {
                                 .foregroundStyle(.orange)
                         }
                         Button(text.removeButton) { removeRowShortcut(entry.key) }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(.brandBordered)
                             .controlSize(.mini)
                     }
                 }
@@ -312,7 +312,7 @@ struct CommandBarSettings: View {
                             .lineLimit(1)
                         Spacer()
                         Button(text.removeButton) { removeAlias(entry.key) }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(.brandBordered)
                             .controlSize(.mini)
                     }
                 }
@@ -333,7 +333,7 @@ struct CommandBarSettings: View {
                             .lineLimit(1)
                         Spacer()
                         Button(text.removeButton) { removePin(entry.key) }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(.brandBordered)
                             .controlSize(.mini)
                     }
                 }
@@ -354,7 +354,7 @@ struct CommandBarSettings: View {
                             .lineLimit(1)
                         Spacer()
                         Button(text.removeButton) { unhide(entry.key) }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(.brandBordered)
                             .controlSize(.mini)
                     }
                 }

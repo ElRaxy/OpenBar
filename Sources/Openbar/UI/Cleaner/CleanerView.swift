@@ -25,6 +25,14 @@ struct CleanerSettings: View {
         tool = wanted
     }
 
+    /// A search result for WhatsApp downloads opens its tool; while the tool
+    /// is off, the section focus finds its switch in the cleaner (#488).
+    private func openRequestedSection() {
+        guard router.destination == FeatureSettingsDestination(.cleaner, sectionAnchor: .whatsAppDownloads),
+              whatsAppEnabled else { return }
+        tool = .whatsApp
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             if whatsAppEnabled {
@@ -54,8 +62,10 @@ struct CleanerSettings: View {
         .onAppear {
             if !whatsAppEnabled { tool = .system }
             consumeToolHint()
+            openRequestedSection()
         }
         .onChange(of: router.cleanerTool) { _, _ in consumeToolHint() }
+        .onChange(of: router.requestID) { _, _ in openRequestedSection() }
         .onChange(of: whatsAppEnabled) { _, enabled in
             tool = enabled ? .whatsApp : .system
             WhatsAppDownloadScheduler.shared.syncWithPreferences()
@@ -341,6 +351,7 @@ struct CleanerView: View {
         .padding(11)
         .frame(maxWidth: 380, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.primary.opacity(0.05)))
+        .settingsSectionAnchor(.whatsAppDownloads, cornerRadius: 9)
     }
 
     /// Collapsed summary: Off until the automation is armed, then the next

@@ -170,7 +170,7 @@ private struct QRResultView: View {
                 Spacer(minLength: 0)
                 if url != nil {
                     Button(strings.qrResultCopy, action: copy)
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.brandBordered)
                     Button(strings.qrResultOpen, action: open)
                         .buttonStyle(.borderedProminent)
                         .keyboardShortcut(.defaultAction)

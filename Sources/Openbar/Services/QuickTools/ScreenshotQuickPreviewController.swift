@@ -788,7 +788,7 @@ private struct ScreenshotQuickPreviewView: View {
             Image(systemName: "qrcode")
                 .frame(width: embedded ? 28 : 22, height: embedded ? 28 : 18)
         }
-        .modifier(ScreenshotPreviewActionStyle(embedded: embedded))
+        .modifier(ScreenshotPreviewActionStyle(embedded: embedded, accent: .brandAccent))
         .controlSize(.small)
         .tint(.brandAccent)
         .screenshotSafeHelp(L10n.shared.s.qrResultTitle)
@@ -876,6 +876,9 @@ private struct ScreenshotQuickPreviewView: View {
 private struct ScreenshotPreviewActionStyle: ViewModifier {
     let embedded: Bool
     var prominent = false
+    /// A label color of its own, as the found QR code's button has; others
+    /// keep the system's label color (#488).
+    var accent: Color? = nil
 
     @ViewBuilder func body(content: Content) -> some View {
         if embedded {
@@ -884,8 +887,10 @@ private struct ScreenshotPreviewActionStyle: ViewModifier {
                             in: RoundedRectangle(cornerRadius: 8))
         } else if prominent {
             content.buttonStyle(.borderedProminent)
+        } else if let accent {
+            content.buttonStyle(.bordered).tint(accent)
         } else {
-            content.buttonStyle(.bordered)
+            content.buttonStyle(.brandBordered)
         }
     }
 }

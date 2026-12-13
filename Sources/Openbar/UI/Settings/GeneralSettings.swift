@@ -166,6 +166,7 @@ struct GeneralSettings: View {
             SettingsRow(symbol: "chart.bar.xaxis", title: diagnostics.statsTitle, caption: diagnostics.statsCaption) {
                 HStack(spacing: 10) {
                     Link(diagnostics.statsDetails, destination: UsageStatsSupport.detailsURL)
+                        .buttonStyle(.link)
                         .font(.caption)
                     Toggle(diagnostics.statsTitle, isOn: $shareUsageStats)
                         .labelsHidden()

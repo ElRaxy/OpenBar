@@ -91,6 +91,7 @@ struct AwayChannelsSettings: View {
                 }
                 Button(PhoneApprovalStrings.remove) { removing = channel.kind }
                 Link(PhoneApprovalStrings.howTo, destination: PhoneApprovalStrings.guide(channel.kind.rawValue)).font(.caption)
+                    .buttonStyle(.link)
             }
             .controlSize(.small)
         }
@@ -132,6 +133,7 @@ struct AwayChannelsSettings: View {
                 }
                 Button(PhoneApprovalStrings.cancel) { adding = nil }
                 Link(PhoneApprovalStrings.howTo, destination: PhoneApprovalStrings.guide(kind.rawValue)).font(.caption)
+                    .buttonStyle(.link)
             }
             .controlSize(.small)
         }

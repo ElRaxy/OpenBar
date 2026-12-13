@@ -824,7 +824,7 @@ struct CommandBarView: View {
                     // Someone who opened the bar with the mouse has to be able
                     // to finish with the mouse.
                     Button(l10n.s.uninstallerCancel) { service.stepBack() }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.brandBordered)
                         .controlSize(.small)
                     Button(text.confirmButton) {
                         service.runSelected()
@@ -1061,7 +1061,7 @@ struct CommandBarView: View {
             }
             Spacer()
             Button(l10n.s.uninstallerCancel) { service.stepBack() }
-                .buttonStyle(.bordered)
+                .buttonStyle(.brandBordered)
                 .controlSize(.small)
             Button {
                 service.runSelected()
@@ -1146,7 +1146,7 @@ struct CommandBarView: View {
                     }
                     Spacer()
                     Button(l10n.s.uninstallerCancel) { service.stepBack() }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.brandBordered)
                         .controlSize(.small)
                     Button(l10n.s.homebrewUninstall) { service.runSelected() }
                         .buttonStyle(.borderedProminent)
