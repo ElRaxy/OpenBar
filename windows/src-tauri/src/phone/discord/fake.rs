@@ -84,6 +84,8 @@ pub struct FakeDiscord {
     pub archived: Mutex<HashSet<i64>>,
     /// Private threads can't be made (no permission).
     pub no_private: Mutex<bool>,
+    /// How long Discord takes to take a tap's or a command's answer.
+    pub slow_callbacks: Mutex<Duration>,
     pub commands: Mutex<Value>,
     /// What a channel's history gives.
     pub history: Mutex<Vec<Value>>,
@@ -108,6 +110,7 @@ impl Default for FakeDiscord {
             gone: Mutex::new(HashSet::new()),
             archived: Mutex::new(HashSet::new()),
             no_private: Mutex::new(false),
+            slow_callbacks: Mutex::new(Duration::ZERO),
             commands: Mutex::new(json!([])),
             history: Mutex::new(Vec::new()),
             refuse_identify: Mutex::new(None),
@@ -354,7 +357,10 @@ impl FakeDiscord {
                 answer(200, json!({"id": id, "name": json["name"]}))
             }
             ("PUT", ["channels", id, "thread-members", _]) if !gone(id) => answer(204, Value::Null),
-            ("POST", ["interactions", _, _, "callback"]) => answer(204, Value::Null),
+            ("POST", ["interactions", _, _, "callback"]) => {
+                std::thread::sleep(*self.slow_callbacks.lock().unwrap());
+                answer(204, Value::Null)
+            }
             ("POST", ["webhooks", _, _]) => answer(200, json!({"id": self.id().to_string()})),
             ("PATCH", ["webhooks", _, _, "messages", _]) => {
                 answer(200, json!({"id": self.id().to_string()}))

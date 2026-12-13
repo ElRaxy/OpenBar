@@ -50,6 +50,11 @@ const DEFERRED_FOR: Duration = if cfg!(test) {
 };
 /// An interaction's token works for 15 minutes.
 const TOKEN_FOR: Duration = Duration::from_secs(14 * 60);
+/// How long a command's answer waits for Discord to have heard of its
+/// "thinking…" (answered on a thread of its own), before it can replace it.
+const HEARD_WAIT: Duration = Duration::from_secs(3);
+/// Old taps, prompts and answers are let go this often.
+const TIDY_EVERY: Duration = Duration::from_secs(60);
 /// Discord renames a thread twice in ten minutes at most.
 const RENAMES: usize = 2;
 const RENAME_WINDOW: Duration = Duration::from_secs(600);
@@ -152,9 +157,25 @@ fn is_thread(kind: u64) -> bool {
     (10..=12).contains(&kind)
 }
 
-/// A server's text or announcement channel: threads can be made in it.
+/// A server's text channel: private threads can be made in it (an
+/// announcement channel takes only its own kind).
 fn has_threads(kind: u64) -> bool {
-    kind == 0 || kind == 5
+    kind == 0
+}
+
+/// Whether a message is to the bot: it mentions it.
+fn mentions(d: &Value, bot: Option<i64>) -> bool {
+    let Some(bot) = bot else {
+        return false;
+    };
+    d["mentions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|user| snow(&user["id"]) == Some(bot))
+        || d["content"]
+            .as_str()
+            .is_some_and(|c| c.contains(&format!("<@{bot}>")) || c.contains(&format!("<@!{bot}>")))
 }
 
 /// A thread's renames lately, and the name it waits to be given.
@@ -175,6 +196,14 @@ impl Rename {
         }
         self.done.len() < RENAMES
     }
+}
+
+/// A slash command's "thinking…", waiting for the bridge's answer.
+struct Deferred {
+    token: String,
+    until: Instant,
+    /// Whether Discord took the "thinking…": none while that's under way.
+    heard: Arc<Mutex<Option<bool>>>,
 }
 
 struct Shared {
@@ -214,7 +243,7 @@ struct Shared {
     /// Taps Discord heard back on, by id: their token, for an answer only the person sees.
     taps: HashMap<String, (String, Instant)>,
     /// Slash commands' answers waiting for the bridge's, by channel.
-    deferred: HashMap<i64, (String, Instant)>,
+    deferred: HashMap<i64, Deferred>,
     /// Messages that are a command's answer, edited through its token, by id.
     responses: HashMap<i64, (String, Instant)>,
     /// The prompt the person's next message in a channel answers, until when.
@@ -222,6 +251,7 @@ struct Shared {
     typing: HashMap<i64, Instant>,
     renames: HashMap<i64, Rename>,
     commands: Option<Value>,
+    tidied: Instant,
 }
 
 impl Shared {
@@ -258,6 +288,7 @@ impl Shared {
             typing: HashMap::new(),
             renames: HashMap::new(),
             commands: None,
+            tidied: Instant::now(),
         }
     }
 
@@ -407,8 +438,7 @@ fn read_gateway(weak: Weak<Inner>) {
         let Some(inner) = weak.upgrade() else {
             return;
         };
-        if inner.idle() {
-            inner.stopped(None);
+        if inner.stop_if_idle() {
             return;
         }
         let address = match session.resume_url.clone().filter(|_| session.resumable()) {
@@ -483,10 +513,7 @@ fn read_gateway(weak: Weak<Inner>) {
                 inner.stopped(Some(fatal));
                 return;
             }
-            Ended::Stopped if inner.idle() => {
-                inner.stopped(None);
-                return;
-            }
+            Ended::Stopped if inner.stop_if_idle() => return,
             // Asked to identify again (to check the intents).
             Ended::Stopped => {
                 session.forget();
@@ -529,6 +556,19 @@ impl Inner {
     fn idle(&self) -> bool {
         let state = self.state.lock().unwrap();
         state.reading == 0 && state.last_read.is_none_or(|at| at.elapsed() > self.idle)
+    }
+
+    /// Stops when nothing reads any more, in one step, so a read that starts
+    /// meanwhile finds it stopped and starts it again.
+    fn stop_if_idle(&self) -> bool {
+        let mut state = self.state.lock().unwrap();
+        let idle = state.reading == 0 && state.last_read.is_none_or(|at| at.elapsed() > self.idle);
+        if idle {
+            state.running = false;
+            state.ready = false;
+            state.failure = None;
+        }
+        idle
     }
 
     /// Whether the connection goes on: something still reads, and no check
@@ -684,8 +724,14 @@ impl Inner {
         let (Some(id), Some(channel)) = (snow(&d["id"]), snow(&d["channel_id"])) else {
             return;
         };
-        state.messages.insert(id, channel);
         let reach = state.in_reach(channel);
+        // Seen already (fetched after a fresh session): not handed on twice.
+        let seen = state.messages.contains(&id);
+        // Where messages are, kept for edits and reactions: the linked
+        // chat's, a DM's, and any while linking, not the whole server's.
+        if reach || d["guild_id"].is_null() || state.chat.is_none() {
+            state.messages.insert(id, channel);
+        }
         if reach {
             state.newest = Some(state.newest.map_or(id, |n| n.max(id)));
         }
@@ -710,7 +756,12 @@ impl Inner {
             }
             return;
         }
-        if kind != 0 && kind != 19 {
+        if (kind != 0 && kind != 19) || seen {
+            return;
+        }
+        // While linking, a server's channels are many people's: only a
+        // message to the bot (its mention) tries a code. A DM always does.
+        if state.chat.is_none() && !d["guild_id"].is_null() && !mentions(d, state.bot) {
             return;
         }
         // The person's message came empty: maybe the Message Content Intent
@@ -724,6 +775,7 @@ impl Inner {
             && empty("sticker_items")
             && empty("embeds")
             && empty("components")
+            && empty("message_snapshots")
             && d["poll"].is_null()
             && state
                 .intent_checked
@@ -746,29 +798,67 @@ impl Inner {
             state.keep_channel(channel, known);
         }
         let channel = snow(&d["channel_id"]).or_else(|| snow(&d["channel"]["id"]));
+        // The message tapped is where its edits go.
+        if let (Some(message), Some(channel)) = (snow(&d["message"]["id"]), channel) {
+            state.messages.insert(message, channel);
+        }
+        let heard = Arc::new(Mutex::new(None));
+        let user = snow(&d["member"]["user"]["id"]).or_else(|| snow(&d["user"]["id"]));
+        let stranger = state.user.is_some() && user != state.user;
+        // Taken back right after, on the same thread: an earlier command's
+        // "thinking…" replaced here, or a stranger's own.
+        let mut take_back: Option<String> = None;
         let answer = match d["type"].as_u64() {
             // A tap: heard, with nothing changed (the bridge edits what it wants).
             Some(3) => {
                 state
                     .taps
                     .insert(id.to_owned(), (token.to_owned(), Instant::now()));
-                6
+                json!({"type": 6})
+            }
+            // A stranger's command: "thinking…" only they see, then gone.
+            Some(2) if stranger => {
+                take_back = Some(token.to_owned());
+                json!({"type": 5, "data": {"flags": dialect::EPHEMERAL}})
             }
             // A command: "thinking…" until the bridge answers.
             Some(2) => {
-                if let Some(channel) = channel {
-                    state
-                        .deferred
-                        .insert(channel, (token.to_owned(), Instant::now() + DEFERRED_FOR));
+                if let Some(channel) = channel
+                    && let Some(old) = state.deferred.insert(
+                        channel,
+                        Deferred {
+                            token: token.to_owned(),
+                            until: Instant::now() + DEFERRED_FOR,
+                            heard: heard.clone(),
+                        },
+                    )
+                    && let Some(app) = state.app.clone()
+                {
+                    let rest = self.rest.clone();
+                    thread::spawn(move || {
+                        let path = format!("/webhooks/{app}/{}/messages/@original", old.token);
+                        let _ = rest.call("DELETE", &path, None, Scope::Other);
+                    });
                 }
-                5
+                json!({"type": 5})
             }
             _ => return,
         };
         let rest = self.rest.clone();
         let path = format!("/interactions/{id}/{token}/callback");
+        let app = state.app.clone();
         thread::spawn(move || {
-            let _ = rest.call("POST", &path, Some(&json!({"type": answer})), Scope::Other);
+            // Once more after a moment, if Discord didn't take it (it waits three seconds).
+            let mut sent = rest.call("POST", &path, Some(&answer), Scope::Other);
+            if matches!(sent, Err(Failure::Network | Failure::TooMany(_))) {
+                thread::sleep(Duration::from_millis(300));
+                sent = rest.call("POST", &path, Some(&answer), Scope::Other);
+            }
+            *heard.lock().unwrap() = Some(sent.is_ok());
+            if let (Some(token), Some(app), true) = (take_back, app, sent.is_ok()) {
+                let path = format!("/webhooks/{app}/{token}/messages/@original");
+                let _ = rest.call("DELETE", &path, None, Scope::Other);
+            }
         });
         state
             .raw
@@ -781,8 +871,9 @@ impl Inner {
         let due = {
             let state = self.state.lock().unwrap();
             let now = Instant::now();
-            state.deferred.values().any(|(_, at)| *at <= now)
+            state.deferred.values().any(|d| d.until <= now)
                 || state.renames.values().any(|r| r.wanted.is_some())
+                || now.duration_since(state.tidied) >= TIDY_EVERY
         };
         if due && !self.chores.swap(true, Ordering::AcqRel) {
             let me = self.me.clone();
@@ -801,13 +892,14 @@ impl Inner {
         let now = Instant::now();
         let (expired, renames, app) = {
             let mut state = self.state.lock().unwrap();
+            state.tidied = now;
             let expired: Vec<String> = state
                 .deferred
                 .values()
-                .filter(|(_, at)| *at <= now)
-                .map(|(token, _)| token.clone())
+                .filter(|d| d.until <= now)
+                .map(|d| d.token.clone())
                 .collect();
-            state.deferred.retain(|_, (_, at)| *at > now);
+            state.deferred.retain(|_, d| d.until > now);
             state
                 .taps
                 .retain(|_, (_, at)| now.duration_since(*at) < TOKEN_FOR);
@@ -855,6 +947,8 @@ impl Inner {
     fn updates(&self, body: &Value) -> Result<Value, Failure> {
         let offset = body["offset"].as_i64().unwrap_or(0);
         let timeout = Duration::from_secs(body["timeout"].as_u64().unwrap_or(0).min(60));
+        // Numbers never fall behind what the bridge read (a clock set back).
+        self.next_update.fetch_max(offset, Ordering::Relaxed);
         let _reading = Reading::new(self);
         self.ensure_gateway();
         if offset < 0 {
@@ -917,7 +1011,10 @@ impl Inner {
                 "MESSAGE_CREATE" => {
                     let author = snow(&d["author"]["id"]);
                     // The person's next message after a prompt answers it.
+                    let said = d["content"].as_str().is_some_and(|c| !c.trim().is_empty())
+                        || d["attachments"].as_array().is_some_and(|a| !a.is_empty());
                     if d["message_reference"].is_null()
+                        && said
                         && author.is_some()
                         && (state.user.is_none() || author == state.user)
                         && let Some(channel) = channel
@@ -992,15 +1089,17 @@ impl Inner {
             };
             let floor = snowflake_at(now_ms() - BACKFILL_MS);
             let after = state.newest.unwrap_or(floor).max(floor);
+            // The newest threads (a snowflake grows with time).
+            let mut threads: Vec<i64> = state
+                .channels
+                .iter()
+                .filter(|(_, k)| k.parent == Some(chat) && is_thread(k.kind))
+                .map(|(id, _)| *id)
+                .collect();
+            threads.sort_unstable_by(|a, b| b.cmp(a));
+            threads.truncate(20);
             let mut channels = vec![chat];
-            channels.extend(
-                state
-                    .channels
-                    .iter()
-                    .filter(|(_, k)| k.parent == Some(chat) && is_thread(k.kind))
-                    .map(|(id, _)| *id)
-                    .take(20),
-            );
+            channels.extend(threads);
             (user, after, channels)
         };
         for channel in channels {
@@ -1083,12 +1182,46 @@ impl Inner {
         }
     }
 
-    /// A slash command's answer waiting in a channel, still in time.
+    /// A slash command's "thinking…" in a channel the bridge's message can
+    /// take the place of: still in time (a late one the chores take back),
+    /// and heard by Discord first.
     fn take_deferred(&self, channel: i64) -> Option<(String, String)> {
-        let mut state = self.state.lock().unwrap();
-        let (token, at) = state.deferred.remove(&channel)?;
-        let app = state.app.clone()?;
-        (at > Instant::now()).then_some((app, token))
+        let (deferred, app) = {
+            let mut state = self.state.lock().unwrap();
+            if state
+                .deferred
+                .get(&channel)
+                .is_none_or(|d| d.until <= Instant::now())
+            {
+                return None;
+            }
+            (state.deferred.remove(&channel)?, state.app.clone())
+        };
+        let deadline = Instant::now() + HEARD_WAIT;
+        let heard = loop {
+            if let Some(heard) = *deferred.heard.lock().unwrap() {
+                break Some(heard);
+            }
+            if Instant::now() >= deadline {
+                break None;
+            }
+            thread::sleep(Duration::from_millis(20));
+        };
+        match (heard, app) {
+            (Some(true), Some(app)) => Some((app, deferred.token)),
+            // Discord didn't take it: there's nothing to replace.
+            (Some(false), _) => None,
+            // Not heard yet, or no application known: the chores take it
+            // back once its time is up.
+            _ => {
+                self.state
+                    .lock()
+                    .unwrap()
+                    .deferred
+                    .insert(channel, deferred);
+                None
+            }
+        }
     }
 
     fn send_message(&self, body: &Value) -> Result<Value, Failure> {
@@ -1348,12 +1481,14 @@ impl Inner {
     }
 
     fn rename_now(&self, thread: i64, name: String) {
-        let result = self.rest.call(
-            "PATCH",
-            &format!("/channels/{thread}"),
-            Some(&json!({"name": name})),
-            Scope::Thread,
-        );
+        let result = self.unarchived(thread, || {
+            self.rest.call(
+                "PATCH",
+                &format!("/channels/{thread}"),
+                Some(&json!({"name": name})),
+                Scope::Thread,
+            )
+        });
         let mut state = self.state.lock().unwrap();
         if state.renames.len() > 500 {
             state.renames.retain(|_, r| r.wanted.is_some());
@@ -1471,13 +1606,15 @@ impl Inner {
             "first_name": shown, "has_topics_enabled": false, "application_id": app});
         if let Some(known) = chat.and_then(|chat| self.known(chat)) {
             answer["has_topics_enabled"] = json!(has_threads(known.kind));
+            // The people who see the channel: the server's members but the bot.
             if let Some(count) = known.guild.and_then(|guild| self.members_of(guild)) {
-                answer["member_count"] = json!(count);
+                answer["member_count"] = json!(count.saturating_sub(1));
             }
         }
         Ok(answer)
     }
 
+    /// A server's members, the bot among them.
     fn members_of(&self, guild: i64) -> Option<u64> {
         if let Some(count) = self.state.lock().unwrap().members.get(&guild) {
             return Some(*count);
@@ -1612,6 +1749,8 @@ mod tests {
             )
             .unwrap();
         assert_eq!(me["has_topics_enabled"], true);
+        // The server has the person and the bot: one person sees the channel.
+        assert_eq!(me["member_count"], 1);
         transport
             .call(
                 "getUpdates",
@@ -1988,5 +2127,190 @@ mod tests {
         wait("identified", || discord.identifies.load(Relaxed) == 1);
         drop(transport);
         wait("closed with it", || discord.closed.load(Relaxed) == 1);
+    }
+
+    #[test]
+    fn a_thread_messages_channel_is_kept_whatever_the_rest_of_the_server_says() {
+        let discord = FakeDiscord::new();
+        let inner = Inner::new(&fake::api(&discord), fake::TOKEN);
+        let transport = Client(inner.clone());
+        transport
+            .call(
+                "getMe",
+                &json!({"chat_id": CHAT, "user_id": PERSON}),
+                rest::STEP,
+            )
+            .unwrap();
+        let thread = 1311111111111111300i64;
+        inner.dispatch(
+            "THREAD_CREATE",
+            &json!({"id": thread.to_string(), "type": 12, "parent_id": CHAT.to_string()}),
+        );
+        let card = discord.message(thread, "card");
+        let id: i64 = card["id"].as_str().unwrap().parse().unwrap();
+        inner.dispatch("MESSAGE_CREATE", &card);
+        // Another channel of the server talks a lot.
+        for _ in 0..5001 {
+            inner.dispatch("MESSAGE_CREATE", &discord.message(42, "chatter"));
+        }
+        transport
+            .call(
+                "editMessageText",
+                &json!({"chat_id": CHAT, "message_id": id, "text": "x", "parse_mode": "HTML"}),
+                rest::STEP,
+            )
+            .unwrap();
+        assert_eq!(
+            discord.requests("PATCH", "/channels/").last().unwrap().path,
+            format!("/channels/{thread}/messages/{id}")
+        );
+        // A tapped message from before is where the tap says it is.
+        let old = discord.id();
+        inner.dispatch("INTERACTION_CREATE", &discord.tap(thread, old, "k3x9ab:1"));
+        transport
+            .call(
+                "editMessageReplyMarkup",
+                &json!({"chat_id": CHAT, "message_id": old, "reply_markup": {"inline_keyboard": []}}),
+                rest::STEP,
+            )
+            .unwrap();
+        assert_eq!(
+            discord.requests("PATCH", "/channels/").last().unwrap().path,
+            format!("/channels/{thread}/messages/{old}")
+        );
+    }
+
+    #[test]
+    fn a_message_seen_twice_is_handed_on_once() {
+        let discord = FakeDiscord::new();
+        let inner = Inner::new(&fake::api(&discord), fake::TOKEN);
+        inner.state.lock().unwrap().chat = Some(CHAT);
+        let message = discord.message(CHAT, "once");
+        inner.dispatch("MESSAGE_CREATE", &message);
+        // Fetched after a fresh session, and then its event comes too.
+        inner.dispatch("MESSAGE_CREATE", &message);
+        assert_eq!(inner.state.lock().unwrap().raw.len(), 1);
+    }
+
+    #[test]
+    fn a_commands_answer_waits_for_discord_to_hear_of_its_thinking() {
+        let discord = FakeDiscord::new();
+        *discord.slow_callbacks.lock().unwrap() = Duration::from_millis(300);
+        let inner = Inner::new(&fake::api(&discord), fake::TOKEN);
+        let transport = Client(inner.clone());
+        transport.call("getMe", &json!({}), rest::STEP).unwrap();
+        inner.dispatch("INTERACTION_CREATE", &discord.command(CHAT, "sessions"));
+        transport
+            .call(
+                "sendMessage",
+                &json!({"chat_id": CHAT, "text": "No sessions.", "parse_mode": "HTML"}),
+                rest::STEP,
+            )
+            .unwrap();
+        let order: Vec<String> = discord
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|r| format!("{} {}", r.verb, r.path))
+            .filter(|r| r.contains("/interactions/") || r.contains("/webhooks/"))
+            .collect();
+        assert_eq!(order.len(), 2, "{order:?}");
+        assert!(order[0].starts_with("POST /interactions/"), "{order:?}");
+        assert!(order[1].ends_with("/messages/@original"), "{order:?}");
+        assert!(
+            discord.posted(CHAT).is_empty(),
+            "in its place, not beside it"
+        );
+    }
+
+    #[test]
+    fn a_late_command_answer_leaves_its_thinking_to_be_taken_back() {
+        let discord = FakeDiscord::new();
+        let inner = Inner::new(&fake::api(&discord), fake::TOKEN);
+        inner.state.lock().unwrap().app = Some(fake::APP.into());
+        inner.state.lock().unwrap().deferred.insert(
+            CHAT,
+            Deferred {
+                token: "late".into(),
+                until: Instant::now() - Duration::from_secs(1),
+                heard: Arc::new(Mutex::new(Some(true))),
+            },
+        );
+        assert_eq!(inner.take_deferred(CHAT), None);
+        inner.chores();
+        assert_eq!(
+            discord
+                .requests(
+                    "DELETE",
+                    &format!("/webhooks/{}/late/messages/@original", fake::APP)
+                )
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn while_linking_only_a_message_to_the_bot_tries_a_code() {
+        let discord = FakeDiscord::new();
+        let inner = Inner::new(&fake::api(&discord), fake::TOKEN);
+        inner.state.lock().unwrap().bot = Some(fake::BOT);
+        let raw = || inner.state.lock().unwrap().raw.len();
+        // Someone in another channel of the server: not a try.
+        inner.dispatch("MESSAGE_CREATE", &discord.message(42, "HAHAHAHA"));
+        assert_eq!(raw(), 0);
+        // To the bot, in a channel, or in its DM: a try.
+        inner.dispatch(
+            "MESSAGE_CREATE",
+            &discord.message(CHAT, &format!("<@{}> ABCD2345", fake::BOT)),
+        );
+        let mut dm = discord.message(77, "ABCD2345");
+        dm.as_object_mut().unwrap().remove("guild_id");
+        inner.dispatch("MESSAGE_CREATE", &dm);
+        assert_eq!(raw(), 2);
+        // Linked: the chat's messages need no mention.
+        inner.state.lock().unwrap().chat = Some(CHAT);
+        inner.dispatch("MESSAGE_CREATE", &discord.message(CHAT, "run the tests"));
+        assert_eq!(raw(), 3);
+    }
+
+    #[test]
+    fn a_strangers_command_thinks_only_for_them_and_an_earlier_one_gives_way() {
+        let discord = FakeDiscord::new();
+        let inner = Inner::new(&fake::api(&discord), fake::TOKEN);
+        {
+            let mut state = inner.state.lock().unwrap();
+            state.app = Some(fake::APP.into());
+            state.user = Some(PERSON);
+        }
+        let mut stranger = discord.command(CHAT, "new");
+        stranger["member"]["user"]["id"] = json!("1311111111111111999");
+        let token = stranger["token"].as_str().unwrap().to_owned();
+        inner.dispatch("INTERACTION_CREATE", &stranger);
+        wait("only they saw it, and it went", || {
+            !discord
+                .requests(
+                    "DELETE",
+                    &format!("/webhooks/{}/{token}/messages/@original", fake::APP),
+                )
+                .is_empty()
+        });
+        let callback = discord.requests("POST", "/interactions/");
+        assert_eq!(callback[0].json, json!({"type": 5, "data": {"flags": 64}}));
+        assert!(inner.state.lock().unwrap().deferred.is_empty());
+        // The person's two commands in one channel: the first gives way.
+        let first = discord.command(CHAT, "sessions");
+        let first_token = first["token"].as_str().unwrap().to_owned();
+        inner.dispatch("INTERACTION_CREATE", &first);
+        inner.dispatch("INTERACTION_CREATE", &discord.command(CHAT, "help"));
+        wait("the first's thinking taken back", || {
+            !discord
+                .requests(
+                    "DELETE",
+                    &format!("/webhooks/{}/{first_token}/messages/@original", fake::APP),
+                )
+                .is_empty()
+        });
+        assert_eq!(inner.state.lock().unwrap().deferred.len(), 1);
     }
 }

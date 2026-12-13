@@ -787,7 +787,7 @@ pub fn request(method: &str, body: &Value, target: &Target) -> Option<Request> {
             Some(
                 json!({"name": thread_name(body["name"].as_str().unwrap_or("")),
                         "type": PRIVATE_THREAD, "auto_archive_duration": ARCHIVE_AFTER,
-                        "invitable": false}),
+                        "invitable": true}),
             ),
         ),
         "editForumTopic" => (

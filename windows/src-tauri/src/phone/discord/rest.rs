@@ -265,9 +265,12 @@ impl Rest {
                     .insert(format!("{bucket}\u{1}{key}"), (0, now + wait));
             }
         }
-        // Old buckets go now and then.
+        // Old buckets go now and then (each interaction's token is a route).
         if limits.left.len() > 2000 {
             limits.left.retain(|_, (_, reset)| *reset > now);
+        }
+        if limits.buckets.len() > 2000 {
+            limits.buckets.clear();
         }
     }
 
@@ -286,11 +289,20 @@ impl Rest {
             return Ok(serde_json::from_slice(&answer.body).unwrap_or(Value::Null));
         }
         let json: Value = serde_json::from_slice(&answer.body).unwrap_or(Value::Null);
-        let failure = dialect::failure(answer.status, &json, scope, answer.header("retry-after"));
+        let failure =
+            match dialect::failure(answer.status, &json, scope, answer.header("retry-after")) {
+                // An interaction's token is its own: a refused one says nothing
+                // of the bot's (which would read as revoked).
+                Failure::Unauthorized
+                    if path.starts_with("/webhooks/") || path.starts_with("/interactions/") =>
+                {
+                    Failure::Refused(dialect::QUERY_OLD.into())
+                }
+                failure => failure,
+            };
         let mut limits = self.limits.lock().unwrap();
         match &failure {
-            // An interaction's token is its own: a refused one says nothing of the bot's.
-            Failure::Unauthorized if !path.starts_with("/webhooks/") => limits.revoked = true,
+            Failure::Unauthorized => limits.revoked = true,
             Failure::Problem(_) => {
                 limits.denied.insert(
                     denied.clone(),
@@ -355,7 +367,9 @@ impl Rest {
         scope: Scope,
     ) -> Result<Value, Failure> {
         let key = route("POST", path);
-        self.wait_turn(&key, &key)?;
+        // Files refused (Attach Files) say nothing of words in the same place.
+        let denied = format!("{key}#files");
+        self.wait_turn(&key, &denied)?;
         // Random, so no picture's bytes can end a part early.
         let boundary: String = super::super::messages::random_bytes(16)
             .iter()
@@ -378,7 +392,7 @@ impl Rest {
                 FILE_TIME,
             )
             .ok_or(Failure::Network)?;
-        self.read("POST", path, key, answer, scope)
+        self.read("POST", path, denied, answer, scope)
     }
 
     /// A file someone sent, from Discord's CDN, without the bot's token.
@@ -640,6 +654,30 @@ pub mod tests {
         rest.call("POST", "/channels/5/typing", None, Scope::Chat)
             .unwrap();
         assert_eq!(net.sent.lock().unwrap().len(), 2);
+        // Files refused (Attach Files) leave words in the same place be.
+        let (rest, net) = client(vec![answer(
+            403,
+            &[],
+            json!({"code": 50013, "message": "Missing Permissions"}),
+        )]);
+        let file = Upload {
+            field: "files[0]".into(),
+            name: "a.png".into(),
+            mime: "image/png".into(),
+            data: vec![1],
+        };
+        assert_eq!(
+            rest.upload("/channels/5/messages", &json!({}), &[file], Scope::Chat),
+            problem
+        );
+        rest.call(
+            "POST",
+            "/channels/5/messages",
+            Some(&json!({"content": "hi"})),
+            Scope::Chat,
+        )
+        .unwrap();
+        assert_eq!(net.sent.lock().unwrap().len(), 2);
         // A message gone is no revoked token.
         let (rest, _) = client(vec![answer(404, &[], json!({"code": 10008}))]);
         assert_eq!(
@@ -656,6 +694,26 @@ pub mod tests {
             Err(Failure::Unauthorized)
         );
         assert_eq!(net.sent.lock().unwrap().len(), 1);
+        // An interaction's token refused is no revoked token.
+        let (rest, net) = client(vec![
+            answer(
+                401,
+                &[],
+                json!({"code": 50027, "message": "Invalid Webhook Token"}),
+            ),
+            answer(200, &[], json!({})),
+        ]);
+        assert_eq!(
+            rest.call(
+                "PATCH",
+                "/webhooks/1/tok/messages/@original",
+                None,
+                Scope::Other
+            ),
+            Err(Failure::Refused(dialect::QUERY_OLD.into()))
+        );
+        rest.call("GET", "/users/@me", None, Scope::Other).unwrap();
+        assert_eq!(net.sent.lock().unwrap().len(), 2);
         // Nothing came back: the network.
         let (rest, _) = client(vec![None]);
         assert_eq!(
