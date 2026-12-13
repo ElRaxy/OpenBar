@@ -1282,15 +1282,22 @@ impl Inner {
             self.rest
                 .call(public.verb, &public.path, public.json.as_ref(), Scope::Chat)
         };
-        let made = match self.rest.call(
-            private.verb,
-            &private.path,
-            private.json.as_ref(),
-            Scope::Chat,
-        ) {
-            Err(Failure::Problem(_)) => public(),
-            Err(Failure::Refused(words)) if !super::bridge::blocked(&words) => public(),
-            other => other,
+        // A private thread only its members see: without the person known
+        // (getMe tells), they couldn't be added, so it would stay hidden.
+        let person_known = self.state.lock().unwrap().user.is_some();
+        let made = if !person_known {
+            public()
+        } else {
+            match self.rest.call(
+                private.verb,
+                &private.path,
+                private.json.as_ref(),
+                Scope::Chat,
+            ) {
+                Err(Failure::Problem(_)) => public(),
+                Err(Failure::Refused(words)) if !super::bridge::blocked(&words) => public(),
+                other => other,
+            }
         }?;
         let thread = snow(&made["id"]).ok_or(Failure::Network)?;
         let user = {
@@ -1792,6 +1799,17 @@ mod tests {
                 .len(),
             1
         );
+        // Not told who the person is: a public thread, so they can see it.
+        let unknown = connect(&discord);
+        unknown
+            .call(
+                "createForumTopic",
+                &json!({"chat_id": CHAT, "name": "api"}),
+                rest::STEP,
+            )
+            .unwrap();
+        let last = discord.requests("POST", &format!("/channels/{CHAT}/threads"));
+        assert_eq!(last.last().unwrap().json["type"], 11);
         // A message there is the chat's thread, as Telegram's topics are.
         discord.dispatch("MESSAGE_CREATE", discord.message(thread, "hi"));
         wait("it", || !poll(&transport).is_empty());
