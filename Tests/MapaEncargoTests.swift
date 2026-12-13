@@ -372,9 +372,14 @@ enum MapaEncargoTests {
             suite.expect(ausente.sigue(ahora: despues) && ausente.seguidos[pendiente.id] == ahora,
                          "una lista vacía no debe quitar seguidos por ausencia")
             suite.expect(ausente.revisar([primero], ahora: despues) == primero,
-                         "tras la línea base vacía debe ofrecerse el terminado nuevo al retirar el seguido ausente")
+                         "tras la línea base vacía debe ofrecerse el terminado nuevo")
+            // 13-12: el ausente ya no se suelta por no salir en la lista: se pide por id (ConsultaEncargos).
+            suite.expect(ausente.sigue(ahora: despues) && ausente.fuera(de: [primero]) == [pendiente.id],
+                         "una lista no vacía sin el seguido lo deja para consultarlo por id")
+            suite.expect(ausente.fuera(de: [primero, pendiente]).isEmpty, "un seguido presente no se consulta por id")
+            ausente.olvidar(pendiente.id)
             suite.expect(!ausente.sigue(ahora: despues) && ausente.seguidos.isEmpty,
-                         "una lista no vacía debe quitar el seguido que ya no aparece")
+                         "olvidar quita el seguido")
             suite.expect(MapaAvisosEncargo.seguimientoMaximo == 6 * 3600,
                          "el seguimiento máximo debe ser de seis horas")
             var caducado = MapaAvisosEncargo()
@@ -394,6 +399,82 @@ enum MapaEncargoTests {
             suite.expect(ordenados.revisar([tercero, segundo, tercero], ahora: despues) == segundo,
                          "confirmar un id debe permitir el siguiente sin repetir el id duplicado")
             comprobarPeticiones(t, total: 0, post: 0, suite: suite)
+        }
+
+        suite.run("mapa: encargo fuera de los 20, por id") {
+            let ahora = Date(timeIntervalSince1970: 1_797_069_600)
+            let despues = ahora.addingTimeInterval(3)
+            let id = "E-0a1b2c3d"
+            // /api/estado da los 20 últimos; el seguido no está entre ellos.
+            let ultimos = (0..<20).map { MapaEncargo(id: String(format: "E-%08x", 0x1000 + $0), estado: "terminado") }
+            var avisos = MapaAvisosEncargo()
+            _ = avisos.revisar(ultimos, ahora: ahora)
+            avisos.seguir(id, ahora: ahora)
+            suite.expect(avisos.fuera(de: ultimos) == [id], "el seguido que no está en los 20 se consulta por id")
+
+            // Ciclo 1: el Mapa aún no lo tiene terminado → sigue, sin aviso.
+            let pendiente = Data(#"{"encargo":{"id":"E-0a1b2c3d","texto":"…","estado":"entregado","resultado":null,"motivo":"escrito","reentrega":null}}"#.utf8)
+            let t1 = Transporte([.http(200, pendiente)])
+            let fuera1 = avisos.fuera(de: ultimos)
+            let ciclo1 = esperarConsulta { await ConsultaEncargos(transporte: { t1.pedir($0) })
+                .completar(ultimos, fuera: fuera1, token: "tok-123") }
+            comprobarPeticiones(t1, total: 1, post: 0, suite: suite)
+            let peticion = t1.peticiones.first
+            suite.expect(peticion?.httpMethod == "GET"
+                         && peticion?.url?.absoluteString == "http://127.0.0.1:8765/api/encargo?id=E-0a1b2c3d",
+                         "la consulta es un GET a /api/encargo con el id")
+            suite.expect(peticion?.value(forHTTPHeaderField: "X-Mapa-Token") == "tok-123"
+                         && peticion?.value(forHTTPHeaderField: "X-Mapa-Cliente") == "openbar"
+                         && peticion?.timeoutInterval == 1.5 && peticion?.httpBody == nil,
+                         "la consulta lleva token, cliente, 1,5 s y ningún cuerpo")
+            suite.expect(ciclo1?.encargos.count == 21 && ciclo1?.olvidar == [], "el encargo pendiente se añade a la lista")
+            suite.expect(avisos.revisar(ciclo1?.encargos ?? [], ahora: despues) == nil && avisos.sigue(ahora: despues),
+                         "pendiente: ni aviso ni se deja de seguir")
+
+            // Ciclo 2: la respuesta grabada del Mapa, ya terminado → aviso.
+            let t2 = Transporte([.http(200, fixture("encargo-por-id-200.json"))])
+            let fuera2 = avisos.fuera(de: ultimos)
+            let ciclo2 = esperarConsulta { await ConsultaEncargos(transporte: { t2.pedir($0) })
+                .completar(ultimos, fuera: fuera2, token: "tok-123") }
+            comprobarPeticiones(t2, total: 1, post: 0, suite: suite)
+            let terminado = ciclo2?.encargos.last
+            suite.expect(terminado?.id == id && terminado?.terminado == true
+                         && terminado?.resultado == "Revisados: 3 abiertos, ninguno parado" && terminado?.reentregado == true,
+                         "la respuesta grabada se decodifica entera")
+            suite.expect(avisos.revisar(ciclo2?.encargos ?? [], ahora: despues)?.id == id,
+                         "el encargo fuera de los 20 se avisa al terminar")
+            avisos.avisado(id)
+            suite.expect(avisos.fuera(de: ultimos).isEmpty, "avisado, ya no se consulta")
+
+            // Una sola petición por id y llamada, aunque llegue repetido o ya esté en la lista.
+            let t3 = Transporte([.http(200, pendiente)])
+            _ = esperarConsulta { await ConsultaEncargos(transporte: { t3.pedir($0) })
+                .completar(ultimos, fuera: [id, id, ultimos[0].id], token: "tok-123") }
+            comprobarPeticiones(t3, total: 1, post: 0, suite: suite)
+
+            // 404 y 400 grabados: se deja de seguir. Caído, 401 o 503: se sigue y se vuelve a preguntar el ciclo siguiente.
+            for (respuesta, olvida, nombre) in [
+                (RespuestaMapa.http(404, fixture("encargo-por-id-404.json")), true, "404"),
+                (.http(400, fixture("encargo-por-id-400.json")), true, "400"),
+                (.http(503, Data(#"{"error":"encargos_no_disponibles"}"#.utf8)), false, "503"),
+                (.http(401, Data(#"{"error":"no_autorizado"}"#.utf8)), false, "401"),
+                (.noConecta, false, "caído"),
+                (.sinRespuesta, false, "sin respuesta"),
+                (.http(200, Data("{}".utf8)), false, "200 sin encargo"),
+            ] {
+                var seguido = MapaAvisosEncargo()
+                seguido.seguir(id, ahora: ahora)
+                let t = Transporte([respuesta])
+                let fuera = seguido.fuera(de: [])
+                let r = esperarConsulta { await ConsultaEncargos(transporte: { t.pedir($0) })
+                    .completar([], fuera: fuera, token: "tok-123") }
+                comprobarPeticiones(t, total: 1, post: 0, suite: suite)
+                r?.olvidar.forEach { seguido.olvidar($0) }
+                suite.expect(r?.encargos == [] && seguido.sigue(ahora: despues) == !olvida,
+                             "\(nombre): \(olvida ? "deja de seguirse" : "se sigue para el ciclo siguiente")")
+            }
+            suite.expect(MapaPeticion.encargoPorId("E-xyz", token: "tok-123") == nil,
+                         "un id que no tiene la forma E-<8 hex> no se pide")
         }
 
         suite.run("mapa: encargo texto del aviso") {
@@ -438,6 +519,10 @@ enum MapaEncargoTests {
                          "la ruta de voz debe haber retirado el aviso provisional")
             suite.expect(mapa.contains("func encargar(_ dicho: String) async -> EncargoVoz"),
                          "MapaService debe exponer el envío asíncrono que devuelve EncargoVoz")
+            suite.expect(mapa.contains("let fuera = avisos.fuera(de: encargos)")
+                         && mapa.contains(".completar(encargos, fuera: fuera, token: token)")
+                         && mapa.contains("guard !revisando else { return }"),
+                         "MapaService pide por id los seguidos fuera de los 20, una revisión a la vez")
             suite.expect(mapa.contains("avisos.seguir(id, ahora: Date())"),
                          "MapaService debe registrar el id enviado para seguir su resultado")
             suite.expect(mapa.contains("NotchService.shared.show(NotchNotice(event: .sessions, title: aviso.titulo"),
@@ -519,6 +604,30 @@ enum MapaEncargoTests {
             return nil
         }
         return caja.leer()
+    }
+
+    private final class CajaConsulta: @unchecked Sendable {
+        var valor: (encargos: [MapaEncargo], olvidar: [String])?
+    }
+
+    private static func esperarConsulta(
+        _ trabajo: @escaping @Sendable () async -> (encargos: [MapaEncargo], olvidar: [String])
+    ) -> (encargos: [MapaEncargo], olvidar: [String])? {
+        let caja = CajaConsulta()
+        let semaforo = DispatchSemaphore(value: 0)
+        let tarea = Task.detached {
+            caja.valor = await trabajo()
+            semaforo.signal()
+        }
+        guard semaforo.wait(timeout: .now() + 5) == .success else {
+            tarea.cancel()
+            return nil
+        }
+        return caja.valor
+    }
+
+    private static func fixture(_ fichero: String) -> Data {
+        (try? Data(contentsOf: URL(fileURLWithPath: "Tests/Fixtures/mapa/\(fichero)"))) ?? Data()
     }
 
     private static func comprobarPeticiones(_ t: Transporte, total: Int, post: Int, suite: TestSuite) {

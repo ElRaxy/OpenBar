@@ -27,6 +27,7 @@ final class MapaService: ObservableObject {
                                                   })
     private var vigilando: Bool { vigilancia.enMarcha }
     private var siguiendo: Task<Void, Never>?
+    private var revisando = false
 
     private init() {
         let ajustes = URLSessionConfiguration.ephemeral
@@ -51,7 +52,7 @@ final class MapaService: ObservableObject {
         while !Task.isCancelled && UserDefaults.standard.bool(forKey: DefaultsKey.notchMapaAgentes) {
             let lectura = await leer()
             guard !Task.isCancelled else { break }
-            if case let .estado(estado) = lectura { revisarEncargos(estado) }
+            if case let .estado(estado) = lectura { await revisarEncargos(estado) }
             let nueva = MapaTarjeta.componer(conexion.registrar(lectura))
             if nueva != tarjeta {
                 tarjeta = nueva
@@ -92,16 +93,30 @@ final class MapaService: ObservableObject {
         guard siguiendo == nil else { return }
         siguiendo = Task { [weak self] in
             while let servicio = self, servicio.avisos.sigue(ahora: Date()), !Task.isCancelled {
-                if !servicio.vigilando, case let .estado(estado) = await servicio.leer() { servicio.revisarEncargos(estado) }
+                if !servicio.vigilando, case let .estado(estado) = await servicio.leer() { await servicio.revisarEncargos(estado) }
                 do { try await Task.sleep(for: Self.intervalo) } catch { break }
             }
             self?.siguiendo = nil
         }
     }
 
-    /// Uno por lectura: dos seguidos se taparían. Si la isla no lo enseña ahora, sale en la próxima.
-    private func revisarEncargos(_ estado: MapaEstado) {
-        guard let encargo = avisos.revisar(estado.encargos, ahora: Date()) else { return }
+    /// Uno por lectura: dos seguidos se taparían. Si la isla no lo enseña ahora, sale en la próxima. Un seguido que
+    /// ya no está entre los 20 últimos se pide por id, una vez por ciclo; `revisando` evita que los dos bucles lo
+    /// pidan a la vez mientras se espera la respuesta.
+    private func revisarEncargos(_ estado: MapaEstado) async {
+        guard !revisando else { return }
+        revisando = true
+        defer { revisando = false }
+        var encargos = estado.encargos
+        let fuera = avisos.fuera(de: encargos)
+        if !fuera.isEmpty, let token = MapaPeticion.leerToken(MapaPeticion.rutaToken) {
+            let sesion = self.sesion
+            let completo = await ConsultaEncargos { await RespuestaMapa.pedir($0, con: sesion) }
+                .completar(encargos, fuera: fuera, token: token)
+            encargos = completo.encargos
+            completo.olvidar.forEach { avisos.olvidar($0) }
+        }
+        guard let encargo = avisos.revisar(encargos, ahora: Date()) else { return }
         let aviso = MapaAvisosEncargo.aviso(encargo)
         guard NotchService.shared.show(NotchNotice(event: .sessions, title: aviso.titulo, detail: aviso.detalle,
                                                    symbol: NotchClaudeSessionsSupport.symbol(.finished))) else { return }

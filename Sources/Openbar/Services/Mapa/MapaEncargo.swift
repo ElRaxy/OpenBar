@@ -89,6 +89,20 @@ extension MapaPeticion {
     }
 }
 
+extension MapaPeticion {
+    /// 13-12: GET /api/encargo?id=<id>, para un encargo seguido que ya no sale entre los 20 últimos de /api/estado.
+    static func encargoPorId(_ id: String, token: String) -> URLRequest? {
+        guard EncargoAlOrquestador.idValido(id),
+              let url = URL(string: "http://127.0.0.1:\(puerto)/api/encargo?id=\(id)") else { return nil }
+        var peticion = URLRequest(url: url)
+        peticion.httpMethod = "GET"
+        peticion.setValue(token, forHTTPHeaderField: "X-Mapa-Token")
+        peticion.setValue("openbar", forHTTPHeaderField: "X-Mapa-Cliente")
+        peticion.timeoutInterval = 1.5
+        return peticion
+    }
+}
+
 enum RespuestaMapa: Equatable, Sendable {
     case http(Int, Data)
     case noConecta
@@ -330,7 +344,7 @@ struct EncargoAlOrquestador: Sendable {
         }
     }
 
-    private static func idValido(_ id: String) -> Bool {
+    static func idValido(_ id: String) -> Bool {
         let escalares = Array(id.unicodeScalars)
         return escalares.count == 10 && escalares[0].value == 0x45 && escalares[1].value == 0x2d
             && escalares.dropFirst(2).allSatisfy {
@@ -366,12 +380,21 @@ struct MapaAvisosEncargo: Sendable {
         }
 
         _ = sigue(ahora: ahora)
-        if !encargos.isEmpty {
-            let presentes = Set(encargos.map(\.id))
-            let fallidos = Set(encargos.filter { $0.estado == "fallo" && !$0.esperaBypass }.map(\.id))
-            seguidos = seguidos.filter { presentes.contains($0.key) && !fallidos.contains($0.key) }
-        }
+        // 13-12: un seguido que no sale en la lista no se suelta aquí: se consulta por id (`ConsultaEncargos`) y solo
+        // se olvida si el Mapa dice que no existe, o a las seis horas.
+        let fallidos = Set(encargos.filter { $0.estado == "fallo" && !$0.esperaBypass }.map(\.id))
+        seguidos = seguidos.filter { !fallidos.contains($0.key) }
         return encargos.first { $0.terminado && !avisados.contains($0.id) }
+    }
+
+    /// Los seguidos que no están en `encargos`, en orden fijo.
+    func fuera(de encargos: [MapaEncargo]) -> [String] {
+        let presentes = Set(encargos.map(\.id))
+        return seguidos.keys.filter { !presentes.contains($0) }.sorted()
+    }
+
+    mutating func olvidar(_ id: String) {
+        seguidos.removeValue(forKey: id)
     }
 
     mutating func avisado(_ id: String) {
@@ -387,6 +410,59 @@ struct MapaAvisosEncargo: Sendable {
             detalle = String(detalle.prefix(largoResultado - 1)) + "…"
         }
         return (titulo: "Encargo \(encargo.id) hecho", detalle: detalle)
+    }
+}
+
+/// Lo que dice el Mapa de un encargo pedido por id.
+enum EncargoPorId: Equatable, Sendable {
+    case encontrado(MapaEncargo)
+    /// 404 o id que el Mapa no acepta (400): no va a aparecer, se deja de seguir.
+    case noExiste
+    /// Mapa caído, sin token válido, 503…: se vuelve a preguntar en el ciclo siguiente.
+    case noConsta
+
+    private struct Cuerpo: Decodable { let encargo: MapaEncargo }
+
+    static func interpretar(_ respuesta: RespuestaMapa, id: String) -> EncargoPorId {
+        switch respuesta {
+        case let .http(200, datos):
+            guard let encargo = (try? JSONDecoder().decode(Cuerpo.self, from: datos))?.encargo,
+                  encargo.id == id else { return .noConsta }
+            return .encontrado(encargo)
+        case .http(404, _), .http(400, _):
+            return .noExiste
+        default:
+            return .noConsta
+        }
+    }
+}
+
+/// 13-12: completa los últimos 20 de /api/estado con los encargos seguidos que ya no salen en ellos, pidiéndolos por
+/// id. Una petición por id y llamada; el servicio la llama una vez por ciclo.
+struct ConsultaEncargos: Sendable {
+    let transporte: EncargoAlOrquestador.Transporte
+
+    init(transporte: @escaping EncargoAlOrquestador.Transporte) {
+        self.transporte = transporte
+    }
+
+    func completar(_ encargos: [MapaEncargo], fuera: [String],
+                   token: String) async -> (encargos: [MapaEncargo], olvidar: [String]) {
+        var lista = encargos
+        var olvidar: [String] = []
+        var pedidos = Set(encargos.map(\.id))
+        for id in fuera where pedidos.insert(id).inserted {
+            guard let peticion = MapaPeticion.encargoPorId(id, token: token) else {
+                olvidar.append(id)
+                continue
+            }
+            switch EncargoPorId.interpretar(await transporte(peticion), id: id) {
+            case let .encontrado(encargo): lista.append(encargo)
+            case .noExiste: olvidar.append(id)
+            case .noConsta: break
+            }
+        }
+        return (lista, olvidar)
     }
 }
 
