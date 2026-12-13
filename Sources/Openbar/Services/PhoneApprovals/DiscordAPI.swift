@@ -415,7 +415,8 @@ actor DiscordAPI: PhoneTransport {
             if let guild = linkedGuild,
                let info = (try? await send(.init(verb: "GET", path: "/guilds/\(guild)?with_counts=true", json: nil))) as? [String: Any],
                let count = info["approximate_member_count"] as? NSNumber {
-                result["member_count"] = count
+                // The people there besides the bot itself: one means the person alone.
+                result["member_count"] = NSNumber(value: max(0, count.intValue - 1))
             }
         } catch PhoneFailure.network {
             throw PhoneFailure.network

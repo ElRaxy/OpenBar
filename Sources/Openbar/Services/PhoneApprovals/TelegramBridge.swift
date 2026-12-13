@@ -40,7 +40,7 @@ final class TelegramBridge: ObservableObject {
     @Published private(set) var threads = false
     /// Discord: the bot's application, for the link that adds it to a server.
     @Published private(set) var app: String?
-    /// Discord: how many people are on the linked channel's server.
+    /// Discord: how many people are on the linked channel's server, the bot left out.
     @Published private(set) var members: Int?
 
     /// A request's message on the phone.
