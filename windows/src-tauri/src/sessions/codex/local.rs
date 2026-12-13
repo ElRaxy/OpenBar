@@ -406,6 +406,8 @@ fn transcript(path: &Path, previews: bool) -> Transcript {
                 )
             })
             .filter_map(|c| c.get("text").and_then(Value::as_str))
+            // The hint a prompt from the phone carried is for Codex alone (#497).
+            .filter(|text| !crate::sessions::phone_hint::is_hint(text))
             .collect::<Vec<_>>()
             .join("\n");
         if body.trim().is_empty() {
@@ -528,6 +530,33 @@ mod tests {
 
     fn ids(found: &[LocalSession]) -> Vec<(u32, &str)> {
         found.iter().map(|s| (s.pid, s.id.as_str())).collect()
+    }
+
+    #[test]
+    fn the_hint_from_the_phone_stays_out_of_a_resumed_threads_chat() {
+        let dir = temp("hint");
+        let path = dir.join("rollout.jsonl");
+        let hint = crate::sessions::phone_hint::HINT;
+        let prompt = json!({"timestamp":"2026-11-09T19:30:00Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Show me"},{"type":"input_text","text":hint}]}});
+        let alone = json!({"timestamp":"2026-11-09T19:30:01Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":hint}]}});
+        fs::write(&path, format!("{prompt}\n{alone}\n")).unwrap();
+        let local = LocalSession {
+            pid: 42,
+            id: "t1".into(),
+            cwd: "C:\\code".into(),
+            started: 1.0,
+            path: path.clone(),
+        };
+        let shown = as_session(&local, ContentPolicy { previews: true });
+        assert_eq!(
+            shown
+                .chat
+                .iter()
+                .map(|m| m.text.as_str())
+                .collect::<Vec<_>>(),
+            ["Show me"]
+        );
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
