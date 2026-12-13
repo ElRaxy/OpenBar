@@ -442,11 +442,25 @@ fn interval() -> f64 {
 /// left still runs.
 pub fn decorate(sessions: &mut Vec<Session>, now: Time) {
     let mut tracker = TRACKER.lock().unwrap();
-    let live: Vec<String> = sessions.iter().map(|s| s.id.clone()).collect();
-    for gone in tracker.seen.iter().filter(|s| !live.contains(&s.id)) {
+    let live: Vec<(String, i32)> = sessions.iter().map(|s| (s.id.clone(), s.pid)).collect();
+    let mut left = false;
+    for gone in tracker
+        .seen
+        .iter()
+        .filter(|s| !live.iter().any(|(id, _)| *id == s.id))
+    {
+        // Its agent still runs under another id (`/clear`): the new
+        // session's scan takes its commands.
+        if gone.pid > 0 && live.iter().any(|(_, pid)| *pid == gone.pid) {
+            left = true;
+            continue;
+        }
+        left |= gone.ended.is_none();
         sessions.push(ended(gone, now));
     }
-    if now - tracker.last >= interval() || now < tracker.last {
+    // A session that just left is read at once, so what it left is
+    // checked (and its new id's taken) without waiting for the next round.
+    if left || now - tracker.last >= interval() || now < tracker.last {
         tracker.last = now;
         let previous = std::mem::take(&mut tracker.items);
         tracker.items = scan(sessions, &previous, now);
@@ -503,16 +517,21 @@ fn scan(sessions: &[Session], previous: &[Item], now: Time) -> Vec<Item> {
         .filter(|s| s.ended.is_none())
         .filter(|s| s.remote.is_none() && (s.pid > 0 || s.provider == Provider::Codex))
         .collect();
-    let kept: Vec<&Item> = previous.iter().filter(|item| !item.task.guess).collect();
-    if wanted.is_empty() && kept.is_empty() {
+    // What was kept for a session no longer listed at all is let go.
+    let previous: Vec<&Item> = previous
+        .iter()
+        .filter(|item| sessions.iter().any(|s| s.id == item.session))
+        .collect();
+    if wanted.is_empty() && previous.is_empty() {
         return Vec::new();
     }
-    let mut roots: Vec<u32> = wanted
+    let agents: Vec<u32> = wanted
         .iter()
         .filter(|s| s.pid > 0)
         .map(|s| s.pid as u32)
         .collect();
-    roots.extend(kept.iter().map(|item| item.shell));
+    let mut roots = agents.clone();
+    roots.extend(previous.iter().map(|item| item.shell));
     let Some(table) = platform::table(&roots) else {
         return Vec::new();
     };
@@ -523,19 +542,29 @@ fn scan(sessions: &[Session], previous: &[Item], now: Time) -> Vec<Item> {
     };
     let ours = platform::ours();
     let is_ours = |pid: u32| ours.contains(&pid) || platform::is_island(pid);
+    let strays = strays(&table, &wanted, &agents, now, &is_ours);
     // Only the processes under the agents can hold a session's ports, so
-    // only theirs are looked at (on Linux, each one's open files).
+    // only theirs are looked at (on Linux, each one's open files), with the
+    // commands kept from before and the servers that left an agent's tree.
     let reach: Vec<u32> = roots
         .iter()
         .chain(codex_servers.iter())
         .flat_map(|pid| table.tree(*pid))
+        .chain(
+            strays
+                .iter()
+                .flat_map(|stray| stray.members.iter().copied()),
+        )
         .collect();
     let listening = platform::listening(&reach);
     let ports = |members: &[u32]| -> Vec<u16> {
-        members
+        let mut found: Vec<u16> = members
             .iter()
             .flat_map(|pid| listening.get(pid).cloned().unwrap_or_default())
-            .collect()
+            .collect();
+        found.sort_unstable();
+        found.dedup();
+        found
     };
     // A Codex app-server runs every thread: its shells go to the thread of
     // their folder, and to none when two threads share it.
@@ -573,8 +602,23 @@ fn scan(sessions: &[Session], previous: &[Item], now: Time) -> Vec<Item> {
     }
     // A command seen under its agent stays its session's while it runs, also
     // once it left the tree: the agent exited, or the shell between them did.
-    for item in kept {
-        if items.iter().any(|i| i.shell == item.shell) {
+    // A guess stays only beside one of those, with a session whose agent
+    // exited: it alone never keeps a session listed, as it may be the
+    // person's own (a live session's guesses are looked for afresh below).
+    let live = |id: &str| wanted.iter().any(|s| s.id == id);
+    let tracked = previous.iter().filter(|item| !item.task.guess);
+    let guessed = previous
+        .iter()
+        .filter(|item| item.task.guess && !live(&item.session));
+    for item in tracked.chain(guessed) {
+        if items.iter().any(|i: &Item| i.shell == item.shell) {
+            continue;
+        }
+        if item.task.guess
+            && !items
+                .iter()
+                .any(|i: &Item| i.session == item.session && !i.task.guess)
+        {
             continue;
         }
         let Some(proc) = table.get(item.shell) else {
@@ -583,14 +627,11 @@ fn scan(sessions: &[Session], previous: &[Item], now: Time) -> Vec<Item> {
         if (proc.started - item.started).abs() >= 1.0 {
             continue;
         }
-        let members = table.tree(item.shell);
         let mut task = item.task.clone();
-        task.ports = ports(&members);
-        task.ports.sort_unstable();
-        task.ports.dedup();
+        task.ports = ports(&table.tree(item.shell));
         items.push(Item {
             task,
-            ..item.clone()
+            ..Item::clone(item)
         });
     }
     // A server started with `nohup` or `disown` left the agent's tree before
@@ -600,62 +641,100 @@ fn scan(sessions: &[Session], previous: &[Item], now: Time) -> Vec<Item> {
         .iter()
         .flat_map(|item| table.tree(item.shell))
         .collect();
-    // An agent can be an orphan itself (started with `nohup`, its terminal
-    // closed): its own tree is never a guess.
-    let agents: Vec<u32> = wanted
-        .iter()
-        .filter(|s| s.pid > 0)
-        .map(|s| s.pid as u32)
-        .collect();
-    for session in wanted.iter().filter(|s| s.pid > 0 && !s.cwd.is_empty()) {
-        let Some(agent) = table.get(session.pid as u32) else {
+    for stray in strays {
+        if taken.contains(&stray.root) {
+            continue;
+        }
+        let found_ports = ports(&stray.members);
+        if found_ports.is_empty() {
+            continue;
+        }
+        let Some(command) = stray
+            .members
+            .iter()
+            .filter_map(|pid| table.get(*pid))
+            .find(|p| !is_shell(&p.name) && !is_wrapper(&p.name) && !is_console_host(&p.name))
+            .and_then(|p| label(&platform::args(p.pid)))
+            .or_else(|| shell_command(&platform::args(stray.root)))
+        else {
             continue;
         };
-        for (root, started) in platform::orphans(&table, agent.started) {
-            if taken.contains(&root) || now - started < MIN_AGE || started < agent.started + 1.0 {
-                continue;
-            }
-            if !platform::cwd(root).is_some_and(|f| same_folder(&f, &session.cwd)) {
-                continue;
-            }
-            let members = table.tree(root);
-            if members
-                .iter()
-                .any(|pid| is_ours(*pid) || agents.contains(pid))
-            {
-                continue;
-            }
-            let mut found_ports = ports(&members);
-            if found_ports.is_empty() {
-                continue;
-            }
-            found_ports.sort_unstable();
-            found_ports.dedup();
-            let Some(command) = members
-                .iter()
-                .filter_map(|pid| table.get(*pid))
-                .find(|p| !is_shell(&p.name) && !is_wrapper(&p.name))
-                .and_then(|p| label(&platform::args(p.pid)))
-                .or_else(|| shell_command(&platform::args(root)))
-            else {
-                continue;
-            };
-            items.push(Item {
-                session: session.id.clone(),
-                shell: root,
-                started,
-                task: RunningTask {
-                    id: format!("{root}:{}", started.round() as i64),
-                    command,
-                    ports: found_ports,
-                    started,
-                    guess: true,
-                },
-            });
-        }
+        items.push(Item {
+            session: stray.session,
+            shell: stray.root,
+            started: stray.started,
+            task: RunningTask {
+                id: format!("{}:{}", stray.root, stray.started.round() as i64),
+                command,
+                ports: found_ports,
+                started: stray.started,
+                guess: true,
+            },
+        });
     }
     items.sort_by(|a, b| a.started.total_cmp(&b.started));
     items
+}
+
+/// A process tree that left its agent's (`nohup`, `disown`) and may be one
+/// of its session's commands.
+struct Stray {
+    session: String,
+    root: u32,
+    started: f64,
+    members: Vec<u32>,
+}
+
+/// The processes that lost their parent since an agent started, each in its
+/// session's folder, started after its agent: the servers it may have sent
+/// off with `nohup` or `disown`. An agent can be an orphan itself (started
+/// with `nohup`, its terminal closed): its own tree is never one.
+fn strays(
+    table: &Table,
+    wanted: &[&Session],
+    agents: &[u32],
+    now: Time,
+    is_ours: &impl Fn(u32) -> bool,
+) -> Vec<Stray> {
+    let starts: Vec<(&Session, f64)> = wanted
+        .iter()
+        .filter(|s| s.pid > 0 && !s.cwd.is_empty())
+        .filter_map(|s| table.get(s.pid as u32).map(|agent| (*s, agent.started)))
+        .collect();
+    let Some(since) = starts.iter().map(|(_, at)| *at).reduce(f64::min) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (root, started) in platform::orphans(table, since) {
+        if now - started < MIN_AGE || agents.contains(&root) {
+            continue;
+        }
+        let Some(folder) = platform::cwd(root) else {
+            continue;
+        };
+        let Some((session, _)) = starts
+            .iter()
+            .filter(|(s, at)| started >= at + 1.0 && same_folder(&folder, &s.cwd))
+            // Of two sessions in the folder, the one that started last.
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+        else {
+            continue;
+        };
+        let members = table.tree(root);
+        if members
+            .iter()
+            .any(|pid| is_ours(*pid) || agents.contains(pid))
+        {
+            continue;
+        }
+        out.push(Stray {
+            session: session.id.clone(),
+            root,
+            started,
+            members,
+        });
+    }
+    out
 }
 
 fn trim_folder(path: &str) -> String {
@@ -670,6 +749,11 @@ fn trim_folder(path: &str) -> String {
     } else {
         trimmed.to_owned()
     }
+}
+
+/// Whether two paths name the same folder.
+fn same_folder(a: &str, b: &str) -> bool {
+    trim_folder(a) == trim_folder(b)
 }
 
 /// Whether a command's folder is a thread's folder or one inside it
@@ -1555,12 +1639,24 @@ mod tests {
         let shell = items[0].shell;
         unsafe { libc::kill(owner.id() as i32, libc::SIGKILL) };
         let _ = owner.wait();
-        // The registry drops the session; what it left is still its own.
-        let kept = scan(&[], &items, later());
+        // The registry drops the session and it stays as ended; what it
+        // left is still its own.
+        let gone = [ended(&session, later())];
+        let kept = scan(&gone, &items, later());
         assert_eq!(kept.len(), 1);
         assert_eq!(kept[0].shell, shell);
         assert_eq!(kept[0].session, session.id);
         assert_eq!(kept[0].task.ports, items[0].task.ports);
+        // A session no longer listed at all lets it go.
+        assert!(scan(&[], &items, later()).is_empty());
+        stop_tree(shell);
+        assert!(until(|| scan(&gone, &kept, later()).is_empty()));
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// Ends `shell` and everything under it.
+    #[cfg(target_os = "linux")]
+    fn stop_tree(shell: u32) {
         let table = platform::table(&[shell]).unwrap();
         let marks: Vec<(u32, f64)> = table
             .tree(shell)
@@ -1568,8 +1664,54 @@ mod tests {
             .filter_map(|pid| table.get(*pid).map(|p| (p.pid, p.started)))
             .collect();
         platform::terminate(&marks, false);
-        assert!(until(|| scan(&[], &kept, later()).is_empty()));
+    }
+
+    /// After the agent exits, a guess stays beside a command it tracked, but
+    /// never keeps the session listed by itself: it may be the person's own.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_guess_stays_only_beside_what_the_agent_left() {
+        if !python() {
+            return;
+        }
+        let folder = std::env::temp_dir().join(format!("openbar-both-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let (mut owner, session) = agent(
+            "sh -c 'python3 -m http.server --bind 127.0.0.1 0 >/dev/null 2>&1; true' & \
+             sleep 1.5; sh -c 'nohup python3 -m http.server --bind 127.0.0.1 0 >/dev/null 2>&1 &'; wait",
+            &folder,
+        );
+        let later = || super::super::service::now() + 10.0;
+        let mut items = Vec::new();
+        let found = until(|| {
+            items = scan(std::slice::from_ref(&session), &[], later());
+            items.iter().any(|i| i.task.guess)
+                && items
+                    .iter()
+                    .any(|i| !i.task.guess && !i.task.ports.is_empty())
+        });
+        let tracked = items.iter().find(|i| !i.task.guess).map(|i| i.shell);
+        let guess = items.iter().find(|i| i.task.guess).map(|i| i.shell);
+        unsafe { libc::kill(owner.id() as i32, libc::SIGKILL) };
+        let _ = owner.wait();
+        let gone = [ended(&session, later())];
+        let both = scan(&gone, &items, later());
+        if let Some(shell) = tracked {
+            stop_tree(shell);
+        }
+        let alone = until(|| scan(&gone, &both, later()).is_empty());
+        if let Some(pid) = guess {
+            unsafe { libc::kill(pid as i32, libc::SIGTERM) };
+        }
         let _ = std::fs::remove_dir_all(&folder);
+        assert!(
+            found,
+            "both found: {:?}",
+            items.iter().map(|i| &i.task).collect::<Vec<_>>()
+        );
+        assert_eq!(both.len(), 2, "both kept once the agent exited");
+        assert!(both.iter().any(|i| i.task.guess && Some(i.shell) == guess));
+        assert!(alone, "the guess alone keeps nothing");
     }
 
     /// A server started with `nohup … &` leaves the agent's tree at once: found
