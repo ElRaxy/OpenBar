@@ -619,7 +619,7 @@ enum DiscordDialect {
             guard let chat = snow(body["chat_id"]) else { return nil }
             return Request(verb: "POST", path: "/channels/\(chat)/threads",
                            json: ["name": threadName(body["name"] as? String ?? ""), "type": privateThread,
-                                  "auto_archive_duration": archiveAfter, "invitable": false])
+                                  "auto_archive_duration": archiveAfter, "invitable": true])
         case "editForumTopic":
             guard let thread = snow(body["message_thread_id"]) else { return nil }
             return Request(verb: "PATCH", path: "/channels/\(thread)", json: ["name": threadName(body["name"] as? String ?? "")])
