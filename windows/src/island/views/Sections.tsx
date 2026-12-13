@@ -7,7 +7,7 @@
 
 import { useLocale, t } from "../../i18n";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { moduleInfo, type ModuleId } from "../modules";
 import type { IslandSettings } from "../settings";
 import { galleryColumns, modulesOf, useIsland } from "../store";
@@ -15,6 +15,13 @@ import { SectionTileFace } from "./SectionTileFace";
 
 const ROW = 86;
 const GAP = 8;
+/**
+ * Room past the rows before the viewport clips. At 125% with the island scaled
+ * to fit, the row edge falls inside a device pixel, and a clip right on it
+ * shaves a Classic tile's 1 px border off (Glass draws 3 px inside its tile).
+ * It stays well under the gap, so no neighbouring row shows.
+ */
+const SLACK = 2;
 
 export function SectionsGallery(props: { width: number; height: number; large?: boolean }) {
   const rowHeight = props.large ? 100 : ROW;
@@ -35,7 +42,6 @@ export function SectionsGallery(props: { width: number; height: number; large?: 
   const [row, setRow] = useState(0);
   const [highlight, setHighlight] = useState(0);
   const pages = Math.max(1, rows - visibleRows + 1);
-  const viewport = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setHighlight(0);
@@ -43,10 +49,6 @@ export function SectionsGallery(props: { width: number; height: number; large?: 
   }, [query]);
 
   useEffect(() => setRow((current) => Math.min(current, pages - 1)), [pages]);
-
-  useLayoutEffect(() => {
-    viewport.current?.scrollTo({ top: row * (rowHeight + gap) });
-  }, [row, rowHeight, gap]);
 
   // Arrows move the highlight in grid order, Return opens it (spec §2.6).
   useEffect(() => {
@@ -82,9 +84,18 @@ export function SectionsGallery(props: { width: number; height: number; large?: 
   return (
     <div className="n-gallery" onWheel={onWheel}>
       <div
-        ref={viewport}
         className="n-gallery-viewport"
-        style={{ height: Math.min(props.height, Math.max(0, Math.min(rows, visibleRows) * (rowHeight + gap) - gap)) }}
+        style={{
+          height:
+            Math.min(props.height, Math.max(0, Math.min(rows, visibleRows) * (rowHeight + gap) - gap)) + 2 * SLACK,
+          boxSizing: "border-box",
+          paddingBlock: SLACK,
+          marginBlock: -SLACK,
+        }}
+        // Rows move by transform alone: a tile taking focus must not scroll the viewport under them.
+        onScroll={(e) => {
+          e.currentTarget.scrollTop = 0;
+        }}
       >
         <div
           className="n-gallery-grid"
@@ -92,6 +103,11 @@ export function SectionsGallery(props: { width: number; height: number; large?: 
             gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
             gridAutoRows: rowHeight,
             gap,
+            // A page moves by transform, not scrollTop: a scroll offset lands on a device
+            // pixel, and at 125% with the island scaled to fit the last row then ends up to a
+            // pixel past the page, which cuts a Classic tile's bottom edge off (Glass draws
+            // 3 px inside its tile, so it never showed).
+            transform: `translateY(${-row * (rowHeight + gap)}px)`,
           }}
         >
           {shown.map((id, index) => (
