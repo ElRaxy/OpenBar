@@ -60,6 +60,22 @@ enum PhoneProblem {
     static let sharedChannel = "sharedChannel"
 }
 
+/// The words a refused call came back with, as the bridge reads them. Discord's
+/// transport answers with words that read the same (DiscordDialect).
+enum PhoneRefusal {
+    /// The thread is gone (the person deleted it).
+    static func threadGone(_ reason: String) -> Bool {
+        let reason = reason.lowercased()
+        return reason.contains("thread") || reason.contains("topic")
+    }
+
+    /// The person stopped or blocked the bot, or its chat is gone.
+    static func blocked(_ reason: String) -> Bool {
+        let reason = reason.lowercased()
+        return reason.contains("blocked") || reason.contains("deactivated") || reason.contains("chat not found")
+    }
+}
+
 /// One channel a phone bridge runs on.
 struct PhoneChannel: Equatable {
     let kind: PhoneChannelKind

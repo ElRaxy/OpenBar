@@ -31,6 +31,9 @@ actor DiscordAPI: PhoneTransport {
     static let backfillFor: TimeInterval = 600
     /// Files a bot may fetch.
     static let downloadLimit = 25 * 1024 * 1024
+    /// Mention the linked person on messages that ring, so a phone surely
+    /// sounds. Off: being a member of the session's thread is enough.
+    static let mentionOnRing = false
 
     /// The REST API's address: Discord's, or a stand-in in development builds.
     static var base: String {
@@ -112,7 +115,7 @@ actor DiscordAPI: PhoneTransport {
     private var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
     private var lastPoll = Date.distantPast
     private var pendingProblem: String?
-    private var seen: Set<String> = []
+    private var seenIDs: Set<String> = []
     private var seenOrder: [String] = []
     /// Where the person wrote last, and when: fetched back after a fresh start.
     private var lastMessage: [String: String] = [:]
@@ -187,40 +190,49 @@ actor DiscordAPI: PhoneTransport {
             guard let file = body["file_id"] as? String, !file.isEmpty else { throw PhoneFailure.refused(400, "bad request") }
             return ["file_id": file, "file_path": file]
         case "setMyCommands": return try await setCommands(body)
-        case "answerCallbackQuery": return try await answer(body)
         case "createForumTopic": return try await makeThread(body)
         case "editForumTopic": return rename(body)
         case "sendChatAction":
-            guard let channel = DiscordDialect.int(body["message_thread_id"]) ?? DiscordDialect.int(body["chat_id"]) else { return true }
+            guard let channel = DiscordDialect.channel(of: body) else { return true }
             if let at = typedAt[channel], Date().timeIntervalSince(at) < Self.typingEvery { return true }
             typedAt[channel] = Date()
         case "setMessageReaction":
-            // An album's pictures are one message here: one 👍 for all of them.
-            if let message = DiscordDialect.int(body["message_id"]), reacted.contains(message) { return true }
+            if let message = DiscordDialect.snow(body["message_id"]), reacted.contains(message) { return true }
         default: break
         }
-        guard var request = DiscordDialect.request(method, body, place: place()) else {
-            throw PhoneFailure.refused(400, "bad request")
+        var target = DiscordDialect.Target(app: appID)
+        if let message = DiscordDialect.snow(body["message_id"]) { target.channel = channelOf[message] }
+        if method == "sendMessage" { target.nonce = newNonce() }
+        if method == "answerCallbackQuery", let tap = (body["callback_query_id"] as? String).flatMap({ interactions[$0] }) {
+            target.app = tap.app
+            target.token = tap.token
         }
-        if method == "sendMessage", var json = request.json as? [String: Any] {
-            json["nonce"] = newNonce()
-            json["enforce_nonce"] = true
+        guard var request = DiscordDialect.request(method, body, target: target) else {
+            // A tap answered without words: Discord heard back when it came.
+            if method == "answerCallbackQuery" { return true }
+            throw PhoneFailure.refused(400, DiscordDialect.refused)
+        }
+        if Self.mentionOnRing, method == "sendMessage", var json = request.json as? [String: Any],
+           (json["flags"] as? Int ?? 0) & DiscordDialect.silent == 0, let user = linkedUser,
+           let content = json["content"] as? String, !content.isEmpty {
+            json["content"] = PhoneHTML.clip("<@\(user)> " + content, utf16: DiscordDialect.contentLimit).text
+            json["allowed_mentions"] = ["parse": [String](), "users": [String(user)]]
             request.json = json
         }
         let result = try await send(request, timeout: timeout)
         switch method {
         case "sendMessage":
             let message = result as? [String: Any] ?? [:]
-            if let id = DiscordDialect.int(message["id"]), let channel = DiscordDialect.int(message["channel_id"]) {
+            if let id = DiscordDialect.snow(message["id"]), let channel = DiscordDialect.snow(message["channel_id"]) {
                 remember(id, in: channel)
                 if (body["reply_markup"] as? [String: Any])?["force_reply"] != nil { prompts[String(channel)] = (id, Date()) }
                 await answered(String(channel))
             }
-            return DiscordDialect.sent(message)
+            return Self.sent(message)
         case "editMessageText", "editMessageReplyMarkup":
-            return DiscordDialect.sent(result as? [String: Any] ?? [:])
+            return Self.sent(result as? [String: Any] ?? [:])
         case "setMessageReaction":
-            if let message = DiscordDialect.int(body["message_id"]) {
+            if let message = DiscordDialect.snow(body["message_id"]) {
                 reacted.insert(message)
                 if reacted.count > 1000 { reacted.removeAll() }
             }
@@ -230,30 +242,28 @@ actor DiscordAPI: PhoneTransport {
         }
     }
 
+    /// A message Discord made, as the bridge reads Telegram's: its id and chat.
+    private static func sent(_ message: [String: Any]) -> [String: Any] {
+        var out: [String: Any] = [:]
+        if let id = DiscordDialect.snow(message["id"]) { out["message_id"] = NSNumber(value: id) }
+        if let channel = DiscordDialect.snow(message["channel_id"]) { out["chat"] = ["id": NSNumber(value: channel)] }
+        return out
+    }
+
     func upload(_ method: String, _ fields: [String: Any], files: [PhoneUpload], timeout: TimeInterval) async throws -> Any {
         guard !closed else { throw PhoneFailure.network }
         if revoked { throw PhoneFailure.unauthorized }
-        // An album's files in the order its media names them.
-        var parts = files
-        if method == "sendMediaGroup", let media = fields["media"] as? [[String: Any]] {
-            let order = media.compactMap { ($0["media"] as? String)?.replacingOccurrences(of: "attach://", with: "") }
-            let ordered = order.compactMap { name in files.first { $0.field == name } }
-            if !ordered.isEmpty { parts = ordered }
+        guard let form = DiscordDialect.form(DiscordDialect.formFields(fields), files: files, nonce: newNonce()) else {
+            throw PhoneFailure.refused(400, DiscordDialect.refused)
         }
-        guard var request = DiscordDialect.upload(method, fields, names: parts.map(\.name)) else {
-            throw PhoneFailure.refused(400, "bad request")
-        }
-        if var json = request.json as? [String: Any] {
-            json["nonce"] = newNonce()
-            json["enforce_nonce"] = true
-            request.json = json
-        }
-        let message = try await send(request, files: parts, timeout: timeout) as? [String: Any] ?? [:]
-        if let id = DiscordDialect.int(message["id"]), let channel = DiscordDialect.int(message["channel_id"]) {
+        let request = DiscordDialect.Request(verb: "POST", path: "/channels/\(form.channel)/messages", json: form.payload)
+        let message = try await send(request, files: form.files, timeout: timeout) as? [String: Any] ?? [:]
+        if let id = DiscordDialect.snow(message["id"]), let channel = DiscordDialect.snow(message["channel_id"]) {
             remember(id, in: channel)
             await answered(String(channel))
         }
-        let sent = DiscordDialect.sent(message)
+        let sent = Self.sent(message)
+        // An album is one message here; Telegram answers with one a picture.
         return method == "sendMediaGroup" ? [sent] : sent
     }
 
@@ -293,13 +303,13 @@ actor DiscordAPI: PhoneTransport {
             pendingProblem = nil
             throw PhoneFailure.problem(problem)
         }
-        let offset = DiscordDialect.int(body["offset"]) ?? 0
+        let offset = (body["offset"] as? NSNumber)?.int64Value ?? 0
         if offset == -1 {
             // Taps and messages from while nothing listened are dropped.
             queue.removeAll()
             return [[String: Any]]()
         }
-        queue.removeAll { (DiscordDialect.int($0["update_id"]) ?? 0) < offset }
+        queue.removeAll { (($0["update_id"] as? NSNumber)?.int64Value ?? 0) < offset }
         let wait = (body["timeout"] as? NSNumber)?.doubleValue ?? 0
         if queue.isEmpty, wait > 0 { await waitForUpdate(wait) }
         lastPoll = Date()
@@ -380,12 +390,12 @@ actor DiscordAPI: PhoneTransport {
     // MARK: getMe
 
     private func me(_ body: [String: Any]) async throws -> Any {
-        let user = try await send(.init(verb: "GET", path: "users/@me", json: nil)) as? [String: Any] ?? [:]
+        let user = try await send(.init(verb: "GET", path: "/users/@me", json: nil)) as? [String: Any] ?? [:]
         // A person's own token works too, and is never taken: only a bot's says so.
         guard user["bot"] as? Bool == true, let id = user["id"] as? String else { throw PhoneFailure.unauthorized }
         botID = id
         if appID == nil {
-            let app = (try? await send(.init(verb: "GET", path: "oauth2/applications/@me", json: nil))) as? [String: Any]
+            let app = (try? await send(.init(verb: "GET", path: "/oauth2/applications/@me", json: nil))) as? [String: Any]
             appID = app?["id"] as? String
         }
         let name = user["username"] as? String ?? "bot"
@@ -393,17 +403,17 @@ actor DiscordAPI: PhoneTransport {
                                      "first_name": (user["global_name"] as? String) ?? name,
                                      "has_topics_enabled": NSNumber(value: false)]
         if let appID { result["application_id"] = appID }
-        guard let chat = DiscordDialect.int(body["chat_id"]) else { return result }
+        guard let chat = DiscordDialect.snow(body["chat_id"]) else { return result }
         linkedChat = chat
-        linkedUser = DiscordDialect.int(body["user_id"])
+        linkedUser = DiscordDialect.snow(body["user_id"])
         do {
-            let channel = try await send(.init(verb: "GET", path: "channels/\(chat)", json: nil), target: .chat) as? [String: Any] ?? [:]
+            let channel = try await send(.init(verb: "GET", path: "/channels/\(chat)", json: nil), scope: .chat) as? [String: Any] ?? [:]
             let type = (channel["type"] as? NSNumber)?.intValue ?? -1
             // A server's text or announcement channel keeps a thread per session; a DM can't.
             result["has_topics_enabled"] = NSNumber(value: type == 0 || type == 5)
             linkedGuild = channel["guild_id"] as? String
             if let guild = linkedGuild,
-               let info = (try? await send(.init(verb: "GET", path: "guilds/\(guild)?with_counts=true", json: nil))) as? [String: Any],
+               let info = (try? await send(.init(verb: "GET", path: "/guilds/\(guild)?with_counts=true", json: nil))) as? [String: Any],
                let count = info["approximate_member_count"] as? NSNumber {
                 result["member_count"] = count
             }
@@ -418,20 +428,18 @@ actor DiscordAPI: PhoneTransport {
     // MARK: Threads
 
     private func makeThread(_ body: [String: Any]) async throws -> Any {
-        guard let chat = DiscordDialect.int(body["chat_id"]),
-              let request = DiscordDialect.request("createForumTopic", body) else { throw PhoneFailure.refused(400, "bad request") }
+        guard let chat = DiscordDialect.snow(body["chat_id"]),
+              let request = DiscordDialect.request("createForumTopic", body) else { throw PhoneFailure.refused(400, DiscordDialect.refused) }
         var made: [String: Any]
         do {
             made = try await send(request, remembersRefusal: false) as? [String: Any] ?? [:]
         } catch let failure as PhoneFailure {
             switch failure {
             case .problem(_), .refused(_, _):
-                if case .refused(_, let reason) = failure, reason == "chat not found" { throw failure }
+                if case .refused(_, let reason) = failure, PhoneRefusal.blocked(reason) { throw failure }
                 // Private threads can't be made here: a public one instead.
-                var json = request.json as? [String: Any] ?? [:]
-                json["type"] = DiscordDialect.publicThread
-                json["invitable"] = nil
-                made = try await send(.init(verb: "POST", path: request.path, json: json)) as? [String: Any] ?? [:]
+                let name = body["name"] as? String ?? ""
+                made = try await send(DiscordDialect.publicThread(chat: chat, name: name)) as? [String: Any] ?? [:]
             default:
                 throw failure
             }
@@ -441,7 +449,7 @@ actor DiscordAPI: PhoneTransport {
         activeAt[id] = Date()
         // A member of the thread hears of it and sees it in the list.
         if let user = linkedUser {
-            _ = try? await send(.init(verb: "PUT", path: "channels/\(id)/thread-members/\(user)", json: nil))
+            _ = try? await send(.init(verb: "PUT", path: "/channels/\(id)/thread-members/\(user)", json: nil))
         }
         return ["message_thread_id": NSNumber(value: thread), "name": made["name"] as? String ?? ""]
     }
@@ -471,7 +479,7 @@ actor DiscordAPI: PhoneTransport {
         let wanted = renameWanted[thread] ?? name
         renamedAt[thread, default: []].append(Date())
         do {
-            _ = try await send(.init(verb: "PATCH", path: "channels/\(thread)", json: ["name": wanted]), target: .thread)
+            _ = try await send(.init(verb: "PATCH", path: "/channels/\(thread)", json: ["name": wanted]), scope: .thread)
             if renameWanted[thread] == wanted { renameWanted[thread] = nil }
         } catch PhoneFailure.network {
             // Tried again once the window lets it.
@@ -488,7 +496,7 @@ actor DiscordAPI: PhoneTransport {
 
     private func application() async throws -> String {
         if let appID { return appID }
-        let app = try await send(.init(verb: "GET", path: "oauth2/applications/@me", json: nil)) as? [String: Any]
+        let app = try await send(.init(verb: "GET", path: "/oauth2/applications/@me", json: nil)) as? [String: Any]
         guard let id = app?["id"] as? String else { throw PhoneFailure.network }
         appID = id
         return id
@@ -497,23 +505,14 @@ actor DiscordAPI: PhoneTransport {
     /// The slash commands, registered only when they changed: Discord allows
     /// few new ones a day.
     private func setCommands(_ body: [String: Any]) async throws -> Any {
-        let wanted = DiscordDialect.commands(body["commands"])
         let app = try await application()
-        let registered = try await send(.init(verb: "GET", path: "applications/\(app)/commands", json: nil)) as? [[String: Any]] ?? []
-        if !DiscordDialect.sameCommands(registered, wanted) {
-            _ = try await send(.init(verb: "PUT", path: "applications/\(app)/commands", json: wanted))
+        guard let request = DiscordDialect.request("setMyCommands", body, target: .init(app: app)) else { return true }
+        let wanted = request.json as? [[String: Any]] ?? []
+        let registered = try await send(.init(verb: "GET", path: "/applications/\(app)/commands", json: nil)) as? [[String: Any]] ?? []
+        func names(_ list: [[String: Any]]) -> [String] {
+            list.map { "\($0["name"] as? String ?? "")\u{1}\($0["description"] as? String ?? "")" }.sorted()
         }
-        return true
-    }
-
-    /// A tap was acknowledged when it came; words for it go only to the
-    /// person who tapped.
-    private func answer(_ body: [String: Any]) async throws -> Any {
-        guard let id = body["callback_query_id"] as? String, let text = body["text"] as? String, !text.isEmpty,
-              let tap = interactions[id] else { return true }
-        _ = try await send(.init(verb: "POST", path: "webhooks/\(tap.app)/\(tap.token)",
-                                 json: ["content": DiscordDialect.escape(text), "flags": DiscordDialect.ephemeralFlag,
-                                        "allowed_mentions": DiscordDialect.mentions()]), target: .other)
+        if names(registered) != names(wanted) { _ = try await send(request) }
         return true
     }
 
@@ -525,7 +524,7 @@ actor DiscordAPI: PhoneTransport {
     }
 
     private func dropThinking(_ app: String, _ token: String) async {
-        _ = try? await send(.init(verb: "DELETE", path: "webhooks/\(app)/\(token)/messages/@original", json: nil))
+        _ = try? await send(.init(verb: "DELETE", path: "/webhooks/\(app)/\(token)/messages/@original", json: nil))
     }
 
     private func commandTimedOut(_ channel: String, _ token: String) async {
@@ -537,11 +536,6 @@ actor DiscordAPI: PhoneTransport {
     // MARK: REST
 
     static var agent: String { "DiscordBot (https://openbar.run, \(AppInfo.version))" }
-
-    private func place() -> DiscordDialect.Place {
-        let known = channelOf
-        return DiscordDialect.Place(channelOf: { known[$0] }, mention: linkedUser)
-    }
 
     private func remember(_ message: Int64, in channel: Int64) {
         if channelOf[message] == nil { channelOrder.append(message) }
@@ -557,9 +551,11 @@ actor DiscordAPI: PhoneTransport {
         return nonce
     }
 
-    /// What a failed request was aimed at, by the channel its path names.
-    private func target(_ request: DiscordDialect.Request) -> DiscordDialect.Target {
+    /// What a request is about, which decides what its error means: a
+    /// message, the linked chat, a session's thread or anything else.
+    private func scope(_ request: DiscordDialect.Request) -> DiscordDialect.Scope {
         guard let channel = request.channel else { return .other }
+        if request.path.contains("/messages/") { return .message }
         if let linkedChat, channel == String(linkedChat) { return .chat }
         if parents[channel] != nil { return .thread }
         return .other
@@ -579,11 +575,11 @@ actor DiscordAPI: PhoneTransport {
         return (request.verb + " " + template, major)
     }
 
-    private func send(_ request: DiscordDialect.Request, target: DiscordDialect.Target? = nil, files: [PhoneUpload]? = nil,
+    private func send(_ request: DiscordDialect.Request, scope: DiscordDialect.Scope? = nil, files: [PhoneUpload]? = nil,
                       timeout: TimeInterval = 20, remembersRefusal: Bool = true, retried: Bool = false) async throws -> Any {
         guard !closed else { throw PhoneFailure.network }
         if revoked { throw PhoneFailure.unauthorized }
-        let target = target ?? self.target(request)
+        let scope = scope ?? self.scope(request)
         let (route, major) = Self.route(request)
         let refusedKey = route + "|" + major
         if let until = refusedUntil[refusedKey], until > Date() { throw PhoneFailure.problem(PhoneProblem.missingAccess) }
@@ -595,7 +591,7 @@ actor DiscordAPI: PhoneTransport {
         // A long wait can't hold the bridge's queue: the next look tries again.
         if wait > 5 { throw PhoneFailure.network }
         if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
-        guard let url = URL(string: restBase + "/" + request.path) else { throw PhoneFailure.refused(400, "bad request") }
+        guard let url = URL(string: restBase + request.path) else { throw PhoneFailure.refused(400, DiscordDialect.refused) }
         var urlRequest = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         urlRequest.httpMethod = request.verb
         urlRequest.setValue("Bot \(token)", forHTTPHeaderField: "Authorization")
@@ -627,24 +623,23 @@ actor DiscordAPI: PhoneTransport {
             if data.isEmpty { return NSNull() }
             return (try? JSONSerialization.jsonObject(with: data)) ?? NSNull()
         }
-        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-        let code = (json?["code"] as? NSNumber)?.intValue
-        let retryAfter = (json?["retry_after"] as? NSNumber)?.doubleValue
-            ?? http.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init)
+        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        let code = (json["code"] as? NSNumber)?.intValue
+        let header = http.value(forHTTPHeaderField: "Retry-After")
         if http.statusCode == 429 {
-            let until = Date().addingTimeInterval(retryAfter ?? 5)
-            if json?["global"] as? Bool == true {
+            let until = Date().addingTimeInterval(DiscordDialect.retryAfter(json, header: header))
+            if json["global"] as? Bool == true {
                 globalUntil = until
             } else {
                 buckets[(bucketOf[route] ?? route) + "|" + major] = (0, until)
             }
         }
         // A thread put away for want of messages: back out of the archive, and once more.
-        if code == 50083, target == .thread, !retried, let thread = request.channel {
-            _ = try? await send(.init(verb: "PATCH", path: "channels/\(thread)", json: ["archived": false]), target: .thread, retried: true)
-            return try await send(request, target: target, files: files, timeout: timeout, remembersRefusal: remembersRefusal, retried: true)
+        if code == 50083, !retried, let thread = request.channel, scope == .thread || scope == .message {
+            _ = try? await send(.init(verb: "PATCH", path: "/channels/\(thread)", json: ["archived": false]), scope: .thread, retried: true)
+            return try await send(request, scope: scope, files: files, timeout: timeout, remembersRefusal: remembersRefusal, retried: true)
         }
-        let failure = DiscordDialect.failure(status: http.statusCode, code: code, retryAfter: retryAfter, target: target)
+        let failure = DiscordDialect.failure(status: http.statusCode, body: json, scope: scope, retryHeader: header)
         switch failure {
         case .unauthorized:
             revoked = true
@@ -703,7 +698,7 @@ actor DiscordAPI: PhoneTransport {
                 url = custom
             } else {
                 do {
-                    let info = try await send(.init(verb: "GET", path: "gateway/bot", json: nil)) as? [String: Any] ?? [:]
+                    let info = try await send(.init(verb: "GET", path: "/gateway/bot", json: nil)) as? [String: Any] ?? [:]
                     if let limit = info["session_start_limit"] as? [String: Any],
                        (limit["remaining"] as? NSNumber)?.intValue == 0 {
                         // Discord's daily starts are used up: none until they come back.
@@ -944,15 +939,16 @@ actor DiscordAPI: PhoneTransport {
     /// A server's channel the bot hasn't seen: asked once whether it's a thread.
     private func locate(_ channel: String, guild: Bool) async {
         guard guild, parents[channel] == nil, !notThreads.contains(channel), channel != linkedChat.map(String.init) else { return }
-        if let found = (try? await send(.init(verb: "GET", path: "channels/\(channel)", json: nil))) as? [String: Any] {
+        if let found = (try? await send(.init(verb: "GET", path: "/channels/\(channel)", json: nil))) as? [String: Any] {
             learn(found)
         } else {
             notThreads.insert(channel)
         }
     }
 
-    private var seenNow: DiscordDialect.Seen {
-        DiscordDialect.Seen(bot: botID, linked: linkedChat, parent: parents)
+    /// What an event in this channel needs said: the bot, and the chat a thread is in.
+    private func seen(_ channel: String, sticky: Int64? = nil) -> DiscordDialect.Seen {
+        DiscordDialect.Seen(bot: botID.flatMap { Int64($0) }, parent: parents[channel].flatMap { Int64($0) }, sticky: sticky)
     }
 
     /// The linked chat or one of its threads; anywhere until a chat is linked.
@@ -963,9 +959,9 @@ actor DiscordAPI: PhoneTransport {
 
     private func message(_ event: [String: Any]) async {
         guard let id = event["id"] as? String, let channel = event["channel_id"] as? String,
-              let number = Int64(id), let channelNumber = Int64(channel), seen.insert(id).inserted else { return }
+              let number = Int64(id), let channelNumber = Int64(channel), seenIDs.insert(id).inserted else { return }
         seenOrder.append(id)
-        if seenOrder.count > 2000 { seen.remove(seenOrder.removeFirst()) }
+        if seenOrder.count > 2000 { seenIDs.remove(seenOrder.removeFirst()) }
         remember(number, in: channelNumber)
         await locate(channel, guild: event["guild_id"] != nil)
         let author = event["author"] as? [String: Any]
@@ -982,18 +978,15 @@ actor DiscordAPI: PhoneTransport {
             return
         }
         guard author?["bot"] as? Bool != true, event["webhook_id"] == nil, mine else { return }
-        if DiscordDialect.emptied(event) {
+        if Self.emptied(event) {
             // The words didn't come: Message Content Intent is off for this bot.
             pendingProblem = PhoneProblem.intentOff
             wakeAll()
             return
         }
-        var messages = DiscordDialect.messages(event, seen: seenNow)
         // A prompt that asked for an answer stands for the next message there.
-        if let prompt = prompts.removeValue(forKey: channel), Date().timeIntervalSince(prompt.at) < Self.promptFor,
-           messages.first?["reply_to_message"] == nil {
-            for index in messages.indices { messages[index]["reply_to_message"] = ["message_id": NSNumber(value: prompt.message)] }
-        }
+        let prompt = prompts.removeValue(forKey: channel).flatMap { Date().timeIntervalSince($0.at) < Self.promptFor ? $0.message : nil }
+        let messages = DiscordDialect.messages(event, seen: seen(channel, sticky: prompt))
         lastMessage[channel] = id
         activeAt[channel] = Date()
         for message in messages { push(["message": message]) }
@@ -1011,8 +1004,8 @@ actor DiscordAPI: PhoneTransport {
         // Discord wants an answer within three seconds, before the bridge has looked:
         // "thinking…" for a command, nothing to show for a tap.
         do {
-            _ = try await send(.init(verb: "POST", path: "interactions/\(id)/\(token)/callback",
-                                     json: ["type": kind == 2 ? 5 : 6]), target: .other)
+            _ = try await send(.init(verb: "POST", path: "/interactions/\(id)/\(token)/callback",
+                                     json: ["type": kind == 2 ? 5 : 6]), scope: .other)
         } catch {
             return
         }
@@ -1020,16 +1013,28 @@ actor DiscordAPI: PhoneTransport {
         if interactions.count > 200 {
             interactions = interactions.filter { Date().timeIntervalSince($0.value.at) < 900 }
         }
-        if kind == 3, let tap = DiscordDialect.callback(event, seen: seenNow) {
-            push(["callback_query": tap])
-        } else if kind == 2, let typed = DiscordDialect.command(event, seen: seenNow) {
+        guard let update = DiscordDialect.interaction(event, seen: seen(channel)) else { return }
+        if kind == 2 {
             commandsWaiting[channel] = (token, app)
             Task { [weak self] in
                 try? await Task.sleep(for: .seconds(Self.commandWait))
                 await self?.commandTimedOut(channel, token)
             }
-            push(["message": typed])
         }
+        push(update)
+    }
+
+    /// Whether a person's message came without anything in it: Discord
+    /// hides the words from a bot without Message Content Intent.
+    private static func emptied(_ event: [String: Any]) -> Bool {
+        let author = event["author"] as? [String: Any]
+        guard (event["type"] as? NSNumber)?.intValue ?? 0 == 0, author?["bot"] as? Bool != true, event["webhook_id"] == nil else {
+            return false
+        }
+        for key in ["attachments", "embeds", "sticker_items", "components"] where !((event[key] as? [Any]) ?? []).isEmpty {
+            return false
+        }
+        return (event["content"] as? String ?? "").isEmpty && event["poll"] == nil && event["message_snapshots"] == nil
     }
 
     /// After a fresh start, what was written meanwhile in the chat and the
@@ -1040,12 +1045,12 @@ actor DiscordAPI: PhoneTransport {
         let channels = activeAt.filter { $0.value > since }.sorted { $0.value > $1.value }.prefix(10).map(\.key)
         for channel in channels {
             guard let after = lastMessage[channel],
-                  let found = (try? await send(.init(verb: "GET", path: "channels/\(channel)/messages?after=\(after)&limit=50",
+                  let found = (try? await send(.init(verb: "GET", path: "/channels/\(channel)/messages?after=\(after)&limit=50",
                                                      json: nil))) as? [[String: Any]] else { continue }
             let ordered = found.sorted { (UInt64($0["id"] as? String ?? "") ?? 0) < (UInt64($1["id"] as? String ?? "") ?? 0) }
             for var event in ordered {
-                guard let id = event["id"] as? String, let at = DiscordDialect.time(of: id),
-                      at >= since.timeIntervalSince1970 else { continue }
+                guard let id = DiscordDialect.snow(event["id"]),
+                      Double(DiscordDialect.madeAt(id)) >= since.timeIntervalSince1970 else { continue }
                 if let linkedGuild { event["guild_id"] = linkedGuild }
                 if event["channel_id"] == nil { event["channel_id"] = channel }
                 await message(event)
@@ -1066,4 +1071,14 @@ private final class DiscordSessionDelegate: NSObject, URLSessionTaskDelegate {
 private final class DiscordWake: @unchecked Sendable {
     weak var api: DiscordAPI?
     var observer: NSObjectProtocol?
+}
+
+extension PhoneChannel {
+    /// The transport for a bot's token on this channel.
+    func transport(token: String) -> PhoneTransport {
+        switch kind {
+        case .telegram: return TelegramAPI(token: token)
+        case .discord: return DiscordAPI(token: token)
+        }
+    }
 }

@@ -52,13 +52,3 @@ extension PhoneTransport {
         try await download(filePath, timeout: 60)
     }
 }
-
-extension PhoneChannel {
-    /// The transport for a bot's token on this channel.
-    func transport(token: String) -> PhoneTransport {
-        switch kind {
-        case .telegram: return TelegramAPI(token: token)
-        case .discord: return DiscordAPI(token: token)
-        }
-    }
-}

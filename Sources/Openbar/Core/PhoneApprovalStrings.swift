@@ -139,10 +139,6 @@ struct PhoneChannelText {
     let blocked: String
     let conflict: String
     let keychainLabel: String
-    /// Sent to the phone: a file that isn't a picture stayed where it was.
-    let notPicture: String
-    /// Sent to the phone: a picture couldn't be fetched.
-    let pictureFailed: String
 
     /// A problem the channel reports, in a line Settings shows.
     func problem(_ code: String) -> String {
@@ -161,8 +157,7 @@ struct PhoneChannelText {
     static let telegram = PhoneChannelText(
         invalidToken: PhoneApprovalStrings.invalidToken, offline: PhoneApprovalStrings.offline,
         revoked: PhoneApprovalStrings.revoked, blocked: PhoneApprovalStrings.blocked,
-        conflict: PhoneApprovalStrings.conflict, keychainLabel: PhoneApprovalStrings.keychainLabel,
-        notPicture: PhoneMessages.notPicture, pictureFailed: PhoneMessages.pictureFailed)
+        conflict: PhoneApprovalStrings.conflict, keychainLabel: PhoneApprovalStrings.keychainLabel)
 
     static let discord = PhoneChannelText(
         invalidToken: "That isn’t a working bot token. Copy the token from your application’s Bot page in the Developer Portal.",
@@ -170,9 +165,7 @@ struct PhoneChannelText {
         revoked: "Discord no longer accepts this bot’s token. Unlink and set the bot up again.",
         blocked: "Discord won’t deliver to the linked channel: the bot can’t see it any more. Add the bot to the server again, or unlink and link another channel.",
         conflict: PhoneApprovalStrings.conflict,
-        keychainLabel: "Openbar Discord bot",
-        notPicture: "Only pictures reach a session from here. That file stayed in Discord.",
-        pictureFailed: "Couldn’t get that picture from Discord.")
+        keychainLabel: "Openbar Discord bot")
 }
 
 extension PhoneChannel {

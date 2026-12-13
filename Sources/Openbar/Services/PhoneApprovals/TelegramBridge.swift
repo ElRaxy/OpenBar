@@ -629,7 +629,7 @@ final class TelegramBridge: ObservableObject {
             return received(picture, caption: caption, replyTo: replyTo, thread: thread, album: album, id: id)
         }
         if ["document", "video", "animation", "audio", "voice", "video_note"].contains(where: { message[$0] != nil }) {
-            return say(texts.notPicture, to: link.chat)
+            return say(PhoneMessages.notPicture, to: link.chat)
         }
         typed(text, replyTo: replyTo == thread ? nil : replyTo, thread: thread, ids: id.map { [$0] } ?? [])
     }
@@ -1592,10 +1592,7 @@ final class TelegramBridge: ObservableObject {
     }
 
     /// Telegram's word that the person stopped or blocked the bot.
-    static func blocked(_ reason: String) -> Bool {
-        let reason = reason.lowercased()
-        return reason.contains("blocked") || reason.contains("deactivated") || reason.contains("chat not found")
-    }
+    static func blocked(_ reason: String) -> Bool { PhoneRefusal.blocked(reason) }
 
     private func scheduleResync(after wait: TimeInterval = 1.6) {
         resync?.cancel()
@@ -1935,10 +1932,7 @@ final class TelegramBridge: ObservableObject {
     }
 
     /// Telegram's word that a thread is gone (the person deleted it).
-    static func threadGone(_ reason: String) -> Bool {
-        let reason = reason.lowercased()
-        return reason.contains("thread") || reason.contains("topic")
-    }
+    static func threadGone(_ reason: String) -> Bool { PhoneRefusal.threadGone(reason) }
 
     /// The figure the island shows for the session, in the costume it wears
     /// there, standing still on a dark plate: Telegram makes photos JPEG, so
@@ -2116,7 +2110,7 @@ final class TelegramBridge: ObservableObject {
             if let id, var waiting = self.held, waiting.first == id {
                 guard let url else {
                     self.held = nil
-                    self.say(self.texts.pictureFailed, to: link.chat, thread: thread)
+                    self.say(PhoneMessages.pictureFailed, to: link.chat, thread: thread)
                     // Words that came for it still go, alone, then what waited behind it.
                     if let text = waiting.text {
                         self.hand([], caption: text, replyTo: waiting.replyTo, thread: waiting.thread, ids: Array(waiting.ids.dropFirst()))
@@ -2129,7 +2123,7 @@ final class TelegramBridge: ObservableObject {
                 if waiting.text != nil || waiting.expired { self.releaseHeld() }
                 return
             }
-            guard let url else { return self.say(self.texts.pictureFailed, to: link.chat, thread: thread) }
+            guard let url else { return self.say(PhoneMessages.pictureFailed, to: link.chat, thread: thread) }
             guard let album else {
                 return self.hand([url], caption: caption, replyTo: replyTo, thread: thread, ids: id.map { [$0] } ?? [])
             }
