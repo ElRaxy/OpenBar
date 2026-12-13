@@ -17,19 +17,11 @@ struct NotchCameraView: View {
                 // button sit in the island's top row, clear of the image.
                 CameraPreviewView(size: NotchLayout.cameraPreviewSize(in: size), showsCameraMenu: false)
             } else {
-                HStack(spacing: 16) {
-                    Image(systemName: "web.camera").font(.system(size: 30, weight: .light))
-                        .foregroundStyle(.secondary).accessibilityHidden(true)
-                        .frame(width: 56, height: 56)
-                        .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(text.cameraHint).font(.callout).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Button(text.startCamera, action: service.showEmbedded)
-                            .buttonStyle(.borderedProminent)
-                    }
+                // The island's empty-page voice: its glyph, the hint and the
+                // one step on a pill, instead of a system button in the accent color.
+                NotchEmptyView(symbol: "web.camera", message: text.cameraHint) {
+                    NotchPillButton(title: text.startCamera, prominent: true, action: service.showEmbedded)
                 }
-                .padding(.horizontal, 12)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
