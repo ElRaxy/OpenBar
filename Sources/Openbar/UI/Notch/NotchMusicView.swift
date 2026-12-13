@@ -24,6 +24,11 @@ struct NotchMusicView: View {
     private var accent: Color { service.artworkTint?.color ?? .white }
     private var showsLyrics: Bool { lyricsEnabled && AppFeature.notchLyrics.isAvailable }
     private var showsQueue: Bool { queueEnabled && AppFeature.notchQueue.isAvailable }
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    /// Música + agenda: the player shares the island with the next event and
+    /// the timer while no lyrics or queue are open below it.
+    private var showsAgenda: Bool { !preview && NotchMusicAgenda.showsColumn(width: size.width) }
+    private var agendaShown: Bool { showsAgenda && openExtra == nil }
     private var openExtra: MusicExtra? {
         guard service.playback != nil else { return nil }
         switch extra {
@@ -53,7 +58,9 @@ struct NotchMusicView: View {
             : band.besideCamera ? bandHeight + NotchLayout.spacing : 28 + NotchLayout.rowSpacing
         VStack(spacing: NotchLayout.rowSpacing) {
             if split.showsPlayer {
-                if let playback = service.playback {
+                if agendaShown, service.playback != nil || !service.awaitingPlayback {
+                    agendaPage(service.playback)
+                } else if let playback = service.playback {
                     player(playback)
                 } else if !service.awaitingPlayback {
                     idle
@@ -120,7 +127,8 @@ struct NotchMusicView: View {
         // Escape closes lyrics or the queue before the island.
         NotchService.shared.setPageLayer(.music, close: openExtra == nil ? nil : { extra = nil })
         NotchLyricsService.shared.update(playback: service.playback, visible: extra == .lyrics)
-        service.setQueueVisible(extra == .queue)
+        // The page's line with the next song reads the same queue.
+        service.setQueueVisible(extra == .queue || (agendaShown && showsQueue))
     }
 
     /// The cover and what goes beside it. Beside a camera the cover reaches
@@ -262,7 +270,7 @@ struct NotchMusicView: View {
     private func player(_ playback: NotchPlayback) -> some View {
         VStack(spacing: 0) {
             head(corner: !band.besideCamera && (showsLyrics || showsQueue || band.pageSectionsButton)) {
-                NotchArtwork(image: service.artwork, size: NotchLayout.musicArtworkSize, source: playback.track)
+                cover(playback)
                     .scaleEffect(playback.isPlaying || reduceMotion ? 1 : 0.94)
                     .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: playback.isPlaying)
                     .accessibilityLabel(text.mediaNowPlaying)
@@ -300,6 +308,134 @@ struct NotchMusicView: View {
             Color.clear.frame(height: NotchLayout.musicBottomRoom)
         }
         .modifier(NotchMusicSwipeFeedback())
+    }
+
+    /// Whether the player offers a choice of source, whose menu then names it.
+    private var choosesSource: Bool { service.sources.count > 1 || !service.sourceIsAutomatic }
+
+    /// The cover with the playing app's icon at its corner, as a phone's
+    /// player marks it. Where the source menu shows that icon, it is left off.
+    private func cover(_ playback: NotchPlayback) -> some View {
+        NotchArtwork(image: service.artwork, size: NotchLayout.musicArtworkSize, source: playback.track)
+            .overlay(alignment: .bottomTrailing) {
+                if !choosesSource, service.artwork != nil,
+                   let icon = RadialNowPlayingApplication.icon(for: playback.track) {
+                    NotchMusicAppBadge(icon: icon).offset(x: 5, y: 5)
+                }
+            }
+    }
+
+    /// Música + agenda: the player at the left, its cover tucked beside the
+    /// camera as on the full player, and the agenda column at the right,
+    /// below the camera's row. The cover's colour glows faintly behind the song.
+    private func agendaPage(_ playback: NotchPlayback?) -> some View {
+        let playerWidth = max(0, size.width - NotchMusicAgenda.columnWidth - NotchMusicAgenda.columnGap)
+        return HStack(alignment: .top, spacing: NotchMusicAgenda.columnGap) {
+            agendaPlayer(playback, width: playerWidth)
+                .frame(width: playerWidth, alignment: .topLeading)
+            NotchMusicAgendaColumn()
+                .frame(width: NotchMusicAgenda.columnWidth)
+                .padding(.top, band.besideCamera ? bandHeight + NotchLayout.spacing : 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(alignment: .topLeading) {
+            if let tint = service.artworkTint, playback != nil, !reduceTransparency {
+                NotchArtworkGlow(tint: tint.color, playing: playback?.isPlaying == true)
+            }
+        }
+    }
+
+    private func agendaPlayer(_ playback: NotchPlayback?, width: CGFloat) -> some View {
+        let slot = width / 5
+        let player = playback == nil && !preview ? NotchPreferredPlayer.current() : nil
+        let openTitle = player.map { NotchPreferredPlayer.openTitle(for: $0) } ?? ""
+        return VStack(alignment: .leading, spacing: 0) {
+            if let playback {
+                head(corner: !band.besideCamera && (showsLyrics || showsQueue || band.pageSectionsButton)) {
+                    cover(playback)
+                        .scaleEffect(playback.isPlaying || reduceMotion ? 1 : 0.94)
+                        .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: playback.isPlaying)
+                        .accessibilityLabel(text.mediaNowPlaying)
+                } titles: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        NotchScrollingText(text: playback.track.title ?? text.mediaNowPlaying)
+                            .font(.system(size: 16, weight: .semibold))
+                        // The artist in the cover's colour, as the timeline is.
+                        NotchScrollingText(text: service.commandFailed ? FeatureStrings.notchMusicExtras(l10n.language).playbackFailed
+                                           : playback.track.artist ?? playback.track.album ?? text.mediaNowPlaying)
+                            .font(.system(size: 14))
+                            .foregroundStyle(service.commandFailed ? Color.orange
+                                             : service.artworkTint.map { NotchMusicAgenda.readableTint($0).color } ?? Color.secondary)
+                    }
+                } accessory: {
+                    if choosesSource { sourceMenu(playback) }
+                    NotchLiveEqualizerBars(isPlaying: playback.isPlaying, bars: 4, barWidth: 2.5, height: 15,
+                                           tint: .white.opacity(0.5))
+                    if band.besideCamera { sectionsButton }
+                } corner: {
+                    extraButtons
+                    sectionsButton
+                }
+                NotchMusicTimeline(playback: playback, service: service, tint: accent, timesBeside: true)
+                    .frame(height: NotchLayout.musicTimelineHeight)
+                    .padding(.top, NotchMusicAgenda.headToTimeline)
+                HStack(spacing: 0) {
+                    Color.clear.frame(width: slot).overlay { if shuffle.isOffered { shuffleButton } }
+                    NotchMusicTransport(playback: playback, slot: slot).frame(width: slot * 3)
+                    // The output, one click away: AirPods, a speaker or this Mac.
+                    Color.clear.frame(width: slot).overlay { NotchMusicOutputButton() }
+                }
+                .frame(height: NotchLayout.musicTransportHeight)
+                .padding(.top, NotchMusicAgenda.rowGap)
+            } else {
+                head(corner: !band.besideCamera && band.pageSectionsButton) {
+                    Button { NotchPreferredPlayer.open() } label: {
+                        NotchArtwork(image: nil, size: NotchLayout.musicArtworkSize)
+                    }
+                    .buttonStyle(NotchButtonStyle(cornerRadius: NotchLayout.musicArtworkSize * 0.19))
+                    .disabled(player == nil)
+                    .help(openTitle)
+                    .accessibilityLabel(player == nil ? text.mediaNothingPlaying : openTitle)
+                } titles: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        // The column is narrower than the full player: the line shrinks to 12.8 points before it cuts.
+                        Text(text.mediaNothingPlaying).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                        Text(player == nil ? FeatureStrings.notch(l10n.language).musicHint : openTitle)
+                            .font(.system(size: 14)).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                } accessory: {
+                    if band.besideCamera { sectionsButton }
+                } corner: {
+                    sectionsButton
+                }
+                Color.clear.frame(height: NotchLayout.musicTimelineHeight).padding(.top, NotchMusicAgenda.headToTimeline)
+                HStack(spacing: 0) {
+                    Color.clear.frame(width: slot)
+                    Group {
+                        if player != nil {
+                            NotchMusicIdleTransport(openTitle: openTitle, slot: slot)
+                        } else {
+                            Color.clear
+                        }
+                    }
+                    .frame(width: slot * 3)
+                    Color.clear.frame(width: slot).overlay { NotchMusicOutputButton() }
+                }
+                .frame(height: NotchLayout.musicTransportHeight)
+                .padding(.top, NotchMusicAgenda.rowGap)
+            }
+            NotchMusicSystemVolumeRow()
+                .padding(.top, NotchMusicAgenda.rowGap)
+            // Only a song the player names: no line, never an empty one.
+            if playback != nil, let item = NotchMusicAgenda.upNext(service.upcoming) {
+                NotchMusicUpNextRow(item: item, artwork: service.upcomingArtwork[item.id],
+                                    open: { if showsQueue { extra = .queue } })
+                    .padding(.top, NotchMusicAgenda.upNextGap)
+                    .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: NotchMusicAgenda.upNext(service.upcoming)?.id)
     }
 
     /// The player the buttons drive, as its icon, opening the same choice.
@@ -869,5 +1005,39 @@ struct NotchMusicControlsView: View {
         } else if idleOpens {
             NotchMusicIdleTransport(compact: true, openTitle: openTitle)
         }
+    }
+}
+
+/// The playing app's icon at the cover's corner, ringed in the island's
+/// black so it reads as set on the cover.
+struct NotchMusicAppBadge: View {
+    let icon: NSImage
+    var side: CGFloat = 20
+
+    var body: some View {
+        Image(nsImage: icon).resizable().interpolation(.high).scaledToFit()
+            .frame(width: side, height: side)
+            .padding(1.5)
+            .background(.black, in: RoundedRectangle(cornerRadius: side * 0.28 + 1.5, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}
+
+/// The cover's colour as a faint light behind the player, from its top
+/// corner, brighter while the song plays. A gradient, not a blur of the
+/// cover: it stays soft at its edges and costs nothing to redraw.
+struct NotchArtworkGlow: View {
+    let tint: Color
+    let playing: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        RadialGradient(colors: [tint.opacity(playing ? 0.30 : 0.12), tint.opacity(0)],
+                       center: UnitPoint(x: 0.08, y: 0.1), startRadius: 0, endRadius: 300)
+            .frame(width: 420, height: 300)
+            .offset(x: -NotchLayout.horizontalInset, y: 0)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.4), value: playing)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }

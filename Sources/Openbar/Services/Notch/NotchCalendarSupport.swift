@@ -26,6 +26,9 @@ struct NotchCalendarEvent: Equatable, Identifiable, Sendable {
     /// How a countdown chosen from the event's menu remembers it; see
     /// `NotchCalendarSupport.countdownKey`.
     var countdownKey = ""
+    /// The video call the event's link, location or notes lead to. Only the
+    /// link is kept; the notes are read and let go.
+    var meeting: NotchMeetingLink?
 }
 
 /// What the closed island counts down to: an event's start or, while the

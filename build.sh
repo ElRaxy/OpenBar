@@ -282,6 +282,7 @@ if (( TEST )); then
         Sources/Openbar/Services/Notch/NotchAccessorySupport.swift
         Sources/Openbar/Services/QuickTools/CameraPreviewSupport.swift
         Sources/Openbar/Core/NotchMusicExtrasStrings.swift
+        Sources/Openbar/Core/NotchMusicAgendaStrings.swift
         Sources/Openbar/Core/NotchClipboardSizeStrings.swift
         Sources/Openbar/Services/Notch/NotchLyricsSupport.swift
         Sources/Openbar/Services/Notch/NotchQueueSupport.swift
@@ -463,6 +464,7 @@ if (( TEST )); then
         Sources/Openbar/Services/Notch/NotchAudioLevelSupport.swift
         Sources/Openbar/Services/Notch/NotchVolumeKeyGate.swift
         Sources/Openbar/Services/Notch/NotchMusicSupport.swift
+        Sources/Openbar/Services/Notch/NotchMusicAgenda.swift
         Sources/Openbar/UI/Notch/NotchDecorativeClock.swift
         Sources/Openbar/Services/Notch/NotchBrowserArtworkSupport.swift
         Sources/Openbar/UI/Notch/NotchEqualizerBars.swift
