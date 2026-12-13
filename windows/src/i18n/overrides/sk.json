@@ -1460,5 +1460,8 @@
   "windows.settings.sessions.continueAfterLimitText": "Odpoveď",
   "windows.settings.sessions.continueAfterLimitTextCaption": "Čo Openbar napíše do relácie.",
   "windows.settings.sessions.phoneEventContinued": "Pokračovala po limite",
-  "windows.sessions.runningCount": "Beží: %d"
+  "windows.sessions.runningCount": "Beží: %d",
+  "windows.sessions.ended": "Ukončená",
+  "windows.sessions.endedReply": "Jej agent skončil; čo nechal bežať, je nižšie.",
+  "windows.sessions.runningGuess": "Nie je pod agentom: priradené podľa priečinka a času spustenia relácie. Zastavte ho tam, kde beží."
 }

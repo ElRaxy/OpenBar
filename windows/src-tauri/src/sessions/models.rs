@@ -839,6 +839,10 @@ pub struct Session {
     /// Commands it left running, with their ports, read from its processes (#440).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub running: Vec<super::running::RunningTask>,
+    /// When its agent exited, for a session kept listed while something it
+    /// left still runs (#440).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ended: Option<Time>,
     /// Set for a whole session running in the background, with no terminal.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub background: Option<super::background::BackgroundDetails>,
@@ -1839,6 +1843,7 @@ pub(crate) mod tests {
             background_label: None,
             services: 0,
             running: Vec::new(),
+            ended: None,
             background: None,
             limit_stop: None,
             account: None,

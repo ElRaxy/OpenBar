@@ -131,11 +131,24 @@ private struct NotchSessionRunningRow: View {
                 .font(.system(size: size - 1))
                 .monospacedDigit()
                 .foregroundStyle(.white.opacity(0.45))
-            stopButton
+            if task.guess { guessMark } else { stopButton }
         }
         .frame(minHeight: side + 2)
         .opacity(stopping ? 0.5 : 1)
         .animation(.easeOut(duration: 0.15), value: stopping)
+    }
+
+    /// A server matched by the session's folder, not its agent: no Stop,
+    /// as it may be the person's own.
+    private var guessMark: some View {
+        Text(verbatim: "?")
+            .font(.system(size: side * 0.45, weight: .semibold))
+            .foregroundStyle(.white.opacity(0.55))
+            .frame(width: side, height: side)
+            .overlay(Circle().strokeBorder(.white.opacity(0.25), style: StrokeStyle(lineWidth: 1, dash: [2, 2])))
+            .help(text.runningGuess)
+            .accessibilityElement()
+            .accessibilityLabel(text.runningGuess)
     }
 
     private var stopButton: some View {

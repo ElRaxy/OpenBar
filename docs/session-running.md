@@ -14,9 +14,16 @@ Every few seconds (two while a session's page is open, six otherwise) Openbar re
 - A Codex thread runs in Codex's app-server, which runs every thread. Its commands go to the thread whose folder holds theirs (the deepest one, so `cd web && npm run dev` stays with its thread), and to none when two threads share that folder.
 - Ports come from the system: each process's open sockets on the Mac (`proc_pidfdinfo`, only for the items' processes), `/proc/net/tcp` and the processes' sockets on Linux, the TCP table on Windows, for the item's shell and everything under it.
 
+- A command seen under its agent stays its session's while it runs, also once it leaves the tree: when the agent exits, or when the shell between them ends.
+- A server started with `nohup … &` or `disown` leaves the tree before it is seen. One whose folder is the session's, that started after the agent and listens on a port, is shown as a guess, marked **?**, with no Stop: it could be one the person started there. On the Mac that means a process launchd took in; on Linux, one init or the user's service manager (`systemd --user`) took in; on Windows, one whose parent is gone. When two sessions share the folder, it goes to the one that started last. A session in the home folder gets no guesses, since that is where the desktop starts its apps, and neither does a terminal multiplexer's server (`tmux`, `screen`, `zellij`), which detaches by itself.
+
 While the agent works, only items that listen on a port show, so the commands of the turn under way don't flicker in and out. Once the turn ends, everything still running shows.
 
 Stop checks that the shell is still the one that was listed (same pid, same start), then ends its tree: on the Mac and Linux with `SIGTERM`, and `SIGKILL` three seconds later for what is left; on Windows by ending each process.
+
+## When the agent exits
+
+A session whose agent exited while something it started still runs stays listed as **Ended**, with its Running list and Stop, so nothing is left running unnoticed. It leaves the list once the last of them ends, by Stop or by itself. A guess stays beside them but never keeps the session listed by itself, since it may be the person's own server. A session that comes back under a new id with the same agent (`/clear`) hands its commands to the new one. An ended session takes no replies, from the island or the phone, and on the phone it closes as before.
 
 ## Not covered
 

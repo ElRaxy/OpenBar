@@ -1494,5 +1494,8 @@
   "windows.settings.sessions.continueAfterLimitText": "Reply",
   "windows.settings.sessions.continueAfterLimitTextCaption": "What Openbar types into the session.",
   "windows.settings.sessions.phoneEventContinued": "Continued after the limit",
-  "windows.sessions.runningCount": "%d running"
+  "windows.sessions.runningCount": "%d running",
+  "windows.sessions.ended": "Ended",
+  "windows.sessions.endedReply": "Its agent has exited; what it left running is below.",
+  "windows.sessions.runningGuess": "Not under its agent: matched by the session's folder and start time. Stop it where it runs."
 }

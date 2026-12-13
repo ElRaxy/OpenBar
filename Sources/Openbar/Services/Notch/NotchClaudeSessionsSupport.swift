@@ -386,6 +386,8 @@ enum NotchClaudeSessionsSupport {
     /// Antigravity's apps keep their chat in their own window, so only
     /// `cursor-agent` and `agy` in a terminal take one.
     static func repliesReach(_ session: ClaudeSession) -> Bool {
+        // Its agent exited (#440): keys typed there would go to the shell left behind.
+        if session.ended != nil { return false }
         // Codex heard through a second home's hooks takes replies in its terminal (#236).
         if session.provider.takesRepliesDirectly, session.via == nil { return true }
         // Kimi Code's server takes them for `kimi web` and its app (#240).

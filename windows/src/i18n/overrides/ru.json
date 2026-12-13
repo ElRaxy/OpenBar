@@ -1460,5 +1460,8 @@
   "windows.settings.sessions.continueAfterLimitText": "Ответ",
   "windows.settings.sessions.continueAfterLimitTextCaption": "Что Openbar вводит в сессию.",
   "windows.settings.sessions.phoneEventContinued": "Продолжено после лимита",
-  "windows.sessions.runningCount": "Работает: %d"
+  "windows.sessions.runningCount": "Работает: %d",
+  "windows.sessions.ended": "Завершён",
+  "windows.sessions.endedReply": "Агент завершился; то, что он оставил работать, ниже.",
+  "windows.sessions.runningGuess": "Не под агентом: сопоставлено по папке и времени начала сеанса. Остановите его там, где он запущен."
 }

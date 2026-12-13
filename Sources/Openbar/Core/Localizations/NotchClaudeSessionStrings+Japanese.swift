@@ -684,5 +684,8 @@ extension NotchClaudeSessionStrings {
         $0.runningStopFailed = "停止できませんでした。長押しで再試行します。"
         $0.runningOpenPortFormat = "%@ をブラウザで開く"
         $0.runningCountFormat = "%d 件実行中"
+        $0.endedMark = "終了"
+        $0.endedReply = "エージェントは終了しました。実行したままのものは下にあります。"
+        $0.runningGuess = "エージェントの配下ではありません。セッションのフォルダと開始時刻で照合しました。実行している場所で停止してください。"
     }
 }

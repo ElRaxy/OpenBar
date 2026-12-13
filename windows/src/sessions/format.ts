@@ -4,7 +4,7 @@
 // How sessions read in the island (NotchClaudeSessionsSupport.swift,
 // NotchAgentSupport.swift; spec 02-sessions §4).
 
-import { tf } from "../i18n";
+import { t, tf } from "../i18n";
 
 import { S } from "./strings";
 import { waitedMinutes } from "./reminders";
@@ -160,7 +160,9 @@ export function backgroundPhase(session: Session): string | null {
   return null;
 }
 
-export const sessionPhaseLabel = (session: Session): string => backgroundPhase(session) ?? phaseLabel(session.phase);
+export const sessionPhaseLabel = (session: Session): string =>
+  // Its agent exited; it stays while something it left runs (#440).
+  session.ended !== undefined ? t("windows.sessions.ended") : (backgroundPhase(session) ?? phaseLabel(session.phase));
 
 export const canStopBackground = (session: Session): boolean => !!session.background && !session.background.ended;
 

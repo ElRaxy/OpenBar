@@ -684,5 +684,8 @@ extension NotchClaudeSessionStrings {
         $0.runningStopFailed = "无法停止。按住以重试。"
         $0.runningOpenPortFormat = "在浏览器中打开 %@"
         $0.runningCountFormat = "%d 个运行中"
+        $0.endedMark = "已结束"
+        $0.endedReply = "其代理已退出；它留下仍在运行的内容见下方。"
+        $0.runningGuess = "不在其代理之下：按会话的文件夹和开始时间匹配。请在其运行处停止它。"
     }
 }

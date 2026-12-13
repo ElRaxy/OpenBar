@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { demoSnapshot } from "./demo";
 import { RunningMark, RunningSection, runningMark } from "./Running";
-import { activityText } from "./format";
+import { activityText, sessionPhaseLabel } from "./format";
 import type { Session } from "./types";
 
 const session = (over: Partial<Session> = {}): Session => ({
@@ -64,5 +64,22 @@ describe("what a session left running (#440)", () => {
     expect(activityText(left, left.name, null)).toContain("2");
     const marked = session({ services: 2, running: [{ id: "1:1", command: "npm run dev", started: 1 }] });
     expect(activityText(marked, marked.name, null)).not.toMatch(/left running/i);
+  });
+
+  it("gives a guess no Stop, and calls a session whose agent exited Ended", () => {
+    const html = renderToStaticMarkup(
+      <RunningSection
+        session={session({
+          ended: 1500,
+          running: [{ id: "9:9", command: "node server.js", ports: [8080], started: 1, guess: true }],
+        })}
+        now={2000}
+      />,
+    );
+    expect(html).toContain("s-running-guess");
+    expect(html).toContain('aria-label="Not under its agent');
+    expect(html).not.toContain("s-running-stop");
+    expect(sessionPhaseLabel(session({ ended: 1500 }))).toBe("Ended");
+    expect(sessionPhaseLabel(session())).not.toBe("Ended");
   });
 });

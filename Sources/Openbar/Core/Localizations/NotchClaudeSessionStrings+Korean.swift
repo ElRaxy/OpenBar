@@ -684,5 +684,8 @@ extension NotchClaudeSessionStrings {
         $0.runningStopFailed = "중지하지 못했습니다. 다시 하려면 길게 누르세요."
         $0.runningOpenPortFormat = "브라우저에서 %@ 열기"
         $0.runningCountFormat = "%d개 실행 중"
+        $0.endedMark = "종료됨"
+        $0.endedReply = "에이전트가 종료되었습니다. 실행 중으로 남긴 것은 아래에 있습니다."
+        $0.runningGuess = "에이전트 아래에 있지 않음: 세션의 폴더와 시작 시간으로 일치시켰습니다. 실행 중인 곳에서 중지하세요."
     }
 }

@@ -175,7 +175,8 @@ function Trailing() {
         className="n-pill-button is-prominent s-open"
         // A session Kimi Code's server holds opens in its app or page, whatever its host (#240);
         // so does one `dsh web` shows, on its own page (#321).
-        disabled={session.host === "unknown" && !session.served && !session.page}
+        // One whose agent exited has nothing to open (#440).
+        disabled={session.ended !== undefined || (session.host === "unknown" && !session.served && !session.page)}
         title={
           offersAttach
             ? S.detachedHelp(multiplexer ?? "tmux")

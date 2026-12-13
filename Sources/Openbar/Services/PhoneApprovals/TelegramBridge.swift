@@ -828,7 +828,7 @@ final class TelegramBridge: ObservableObject {
     private func listSessions() {
         guard let link else { return }
         let service = ClaudeSessionService.shared
-        let shown = service.sessions.filter { $0.id != ClaudeSessionSample.id && !$0.isHidden }.prefix(12)
+        let shown = service.sessions.filter { $0.id != ClaudeSessionSample.id && !$0.isHidden && $0.ended == nil }.prefix(12)
         let named = shown.map { ($0, service.displayName($0)) }
         let text = PhoneMessages.sessionList(Array(named), computer: Self.computerName, hideCode: settings.hideCode)
         var keyboard: [[[String: Any]]] = []
@@ -1085,7 +1085,8 @@ final class TelegramBridge: ObservableObject {
     func sync() {
         guard active else { return }
         let service = ClaudeSessionService.shared
-        let sessions = service.sessions.filter { $0.id != ClaudeSessionSample.id }
+        // A session kept as ended (#440) is gone here: its thread closes as before.
+        let sessions = service.sessions.filter { $0.id != ClaudeSessionSample.id && $0.ended == nil }
         var live: [String: (session: ClaudeSession, ask: ClaudePermission)] = [:]
         for session in sessions where !service.autoAllowed.contains(session.id) {
             for ask in session.asks { live[Self.key(session.id, ask.requestID)] = (session, ask) }

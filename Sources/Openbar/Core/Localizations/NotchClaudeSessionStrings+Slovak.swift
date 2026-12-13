@@ -684,5 +684,8 @@ extension NotchClaudeSessionStrings {
         $0.runningStopFailed = "Nepodarilo sa zastaviť. Podržaním to skúsite znova."
         $0.runningOpenPortFormat = "Otvoriť %@ v prehliadači"
         $0.runningCountFormat = "Beží: %d"
+        $0.endedMark = "Ukončená"
+        $0.endedReply = "Jej agent skončil; čo nechal bežať, je nižšie."
+        $0.runningGuess = "Nie je pod agentom: priradené podľa priečinka a času spustenia relácie. Zastavte ho tam, kde beží."
     }
 }

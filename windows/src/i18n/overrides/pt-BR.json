@@ -1460,5 +1460,8 @@
   "windows.settings.sessions.continueAfterLimitText": "Resposta",
   "windows.settings.sessions.continueAfterLimitTextCaption": "O que o Openbar digita na sessão.",
   "windows.settings.sessions.phoneEventContinued": "Continuou após o limite",
-  "windows.sessions.runningCount": "%d em execução"
+  "windows.sessions.runningCount": "%d em execução",
+  "windows.sessions.ended": "Encerrada",
+  "windows.sessions.endedReply": "O agente saiu; o que ele deixou em execução está abaixo.",
+  "windows.sessions.runningGuess": "Não está sob o agente: associado pela pasta e pelo horário de início da sessão. Pare-o onde ele roda."
 }
