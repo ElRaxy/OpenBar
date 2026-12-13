@@ -6,10 +6,12 @@ import Combine
 import CoreGraphics
 import os
 
-/// Notifications away from the computer through Discord (#214), next to
-/// Telegram's own bridge. While the person is away, each request and end of
-/// turn a channel is set to hear of goes out there. It only tells: answers
-/// come from the computer or from Telegram.
+/// Notifications away from the computer through Discord's webhook (#214),
+/// next to the Telegram and Discord bots' own bridges. While the person is
+/// away, each request and end of turn a channel is set to hear of goes out
+/// there. It only tells: answers come from the computer or from a bot. While
+/// Discord's bot is linked and on (#497), it takes the webhook's place, so
+/// nothing comes twice.
 @MainActor
 final class AwayNotifier: ObservableObject {
     static let shared = AwayNotifier()
@@ -40,6 +42,8 @@ final class AwayNotifier: ObservableObject {
     private var timer: Timer?
     private var resync: DispatchWorkItem?
     private var settings = PhoneSettings.load()
+    /// Discord's bot reaches the person: the webhook stays quiet.
+    private var discordBot = false
     private var open: [String: Open] = [:]
     /// Requests whose post failed: the tries so far and when the next may go.
     private var retries: [String: (tries: Int, at: Date)] = [:]
@@ -58,6 +62,7 @@ final class AwayNotifier: ObservableObject {
         running = true
         channels = AwayChannelSettings.load()
         settings = PhoneSettings.load()
+        discordBot = Self.discordBotOn()
         loadSecrets()
         ClaudeSessionService.shared.$sessions
             .receive(on: DispatchQueue.main)
@@ -94,10 +99,12 @@ final class AwayNotifier: ObservableObject {
     private func settingsChanged() {
         let next = AwayChannelSettings.load()
         let nextSettings = PhoneSettings.load()
-        guard next != channels || nextSettings != settings else { return }
+        let bot = Self.discordBotOn()
+        guard next != channels || nextSettings != settings || bot != discordBot else { return }
         let wasOn = Set(channels.filter(\.enabled).map(\.kind))
         channels = next
         settings = nextSettings
+        discordBot = bot
         // A channel switched on starts from now: nothing seen before goes out later.
         if !Set(next.filter(\.enabled).map(\.kind)).subtracting(wasOn).isEmpty { endsReady = false }
         sync()
@@ -134,35 +141,6 @@ final class AwayNotifier: ObservableObject {
 
     // MARK: Settings actions
 
-    /// Adds a channel, or turns it back on, with what reaches it.
-    func save(_ kind: AwayChannelKind, secret: AwayChannelSecret) async -> Bool {
-        guard secret.complete(kind) else {
-            problems[kind] = PhoneApprovalStrings.channelIncomplete(kind)
-            return false
-        }
-        busy.insert(kind)
-        defer { busy.remove(kind) }
-        let text = secret.text
-        let saved = await Task.detached(priority: .userInitiated) {
-            KeychainSecret.write(text, kind.secretName, label: "Openbar \(kind.title)")
-        }.value
-        guard saved else {
-            problems[kind] = PhoneApprovalStrings.keychainFailed
-            return false
-        }
-        secrets[kind] = secret
-        problems[kind] = nil
-        var list = AwayChannelSettings.load()
-        if let at = list.firstIndex(where: { $0.kind == kind }) {
-            list[at].enabled = true
-        } else {
-            list.append(AwayChannelSettings(kind: kind))
-        }
-        AwayChannelSettings.save(list)
-        settingsChanged()
-        return true
-    }
-
     /// Takes a channel out: it stops at once and its secret is deleted.
     func remove(_ kind: AwayChannelKind) {
         secrets[kind] = nil
@@ -197,7 +175,9 @@ final class AwayNotifier: ObservableObject {
     /// Looks at what waits and what ended, and tells the channels.
     func sync() {
         guard running else { return }
-        let targets = channels.filter { $0.enabled && secrets[$0.kind]?.complete($0.kind) == true }
+        let targets = channels.filter {
+            $0.enabled && secrets[$0.kind]?.complete($0.kind) == true && !($0.kind == .discord && discordBot)
+        }
         guard !targets.isEmpty else {
             open = [:]
             endsReady = false
@@ -351,6 +331,11 @@ final class AwayNotifier: ObservableObject {
 
 
     // MARK: Helpers
+
+    /// Discord's bot is linked and switched on (#497).
+    static func discordBotOn(_ defaults: UserDefaults = .standard) -> Bool {
+        PhoneSettings.load(defaults, keys: .discord).enabled && PhoneLink.load(defaults, keys: .discord) != nil
+    }
 
     private static func key(_ session: String, _ request: String) -> String { session + "\u{1}" + request }
 
