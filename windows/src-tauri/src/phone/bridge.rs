@@ -550,12 +550,20 @@ struct TurnPictures {
 }
 
 impl TurnPictures {
-    /// What went in turn `turn`; nothing for another turn.
+    /// What went in turn `turn`; nothing for another turn, or for a turn
+    /// whose start isn't known, which can't be told from the next.
     fn sent(&self, turn: Option<f64>) -> &[String] {
-        if self.turn == turn { &self.sent } else { &[] }
+        if turn.is_some() && self.turn == turn {
+            &self.sent
+        } else {
+            &[]
+        }
     }
 
     fn add(&mut self, paths: impl IntoIterator<Item = String>, turn: Option<f64>) {
+        if turn.is_none() {
+            return;
+        }
         if self.turn != turn {
             self.turn = turn;
             self.sent.clear();
@@ -7819,6 +7827,10 @@ mod tests {
         pictured.add(["c".to_owned()], Some(2.0));
         assert_eq!(pictured.sent(Some(2.0)), ["c"]);
         assert!(pictured.sent(Some(1.0)).is_empty());
+        // A turn whose start isn't known keeps nothing, so no later one loses a picture.
+        pictured.add(["d".to_owned()], None);
+        assert!(pictured.sent(None).is_empty());
+        assert_eq!(pictured.sent(Some(2.0)), ["c"]);
     }
 
     #[test]

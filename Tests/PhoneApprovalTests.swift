@@ -197,6 +197,10 @@ enum PhoneApprovalTests {
             pictured.add(["/e.png"], in: began.addingTimeInterval(60))
             suite.expect(pictured.sent(in: began.addingTimeInterval(60)) == ["/e.png"] && pictured.sent(in: began).isEmpty,
                          "the next turn starts afresh")
+            pictured.add(["/f.png"], in: nil)
+            suite.expect(pictured.sent(in: nil).isEmpty && pictured.left(in: nil) == PhoneImages.most
+                             && pictured.sent(in: began.addingTimeInterval(60)) == ["/e.png"],
+                         "a turn whose start isn't known keeps nothing, so no later one loses a picture")
         }
 
         suite.run("phone approvals: messages and buttons") {

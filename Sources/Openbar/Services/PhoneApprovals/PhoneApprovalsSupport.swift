@@ -654,13 +654,15 @@ struct PhoneTurnPictures: Equatable {
     private(set) var turn: Date?
     private(set) var paths: [String] = []
 
-    /// What went in turn `turn`; nothing for another turn.
-    func sent(in turn: Date?) -> [String] { self.turn == turn ? paths : [] }
+    /// What went in turn `turn`; nothing for another turn, or for a turn
+    /// whose start isn't known, which can't be told from the next.
+    func sent(in turn: Date?) -> [String] { turn != nil && self.turn == turn ? paths : [] }
 
     /// How many more may go in turn `turn`.
     func left(in turn: Date?) -> Int { max(0, PhoneImages.most - sent(in: turn).count) }
 
     mutating func add(_ sent: [String], in turn: Date?) {
+        guard turn != nil else { return }
         if self.turn != turn {
             self.turn = turn
             paths = []
