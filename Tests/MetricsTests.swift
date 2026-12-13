@@ -106,7 +106,10 @@ struct MetricsTests {
                 CommandBarSelectionTests.run(suite)
             }),
             ("transient-paste", { TransientPasteTests.run(suite) }),
-            ("notch-music", { NotchMusicExtrasTests.run(suite) }),
+            ("notch-music", {
+                NotchMusicExtrasTests.run(suite)
+                NotchMusicAgendaTests.run(suite)
+            }),
             ("discord-voice", { DiscordVoiceTests.run(suite) }),
             ("notch", {
                 NotchTests.run(suite)

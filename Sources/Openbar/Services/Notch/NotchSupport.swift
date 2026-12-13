@@ -1041,6 +1041,15 @@ struct NotchActivitySelection {
         if let preferred, available.contains(preferred) { return preferred }
         return available.first
     }
+
+    /// Left to the automatic order, an event's or a running timer's
+    /// countdown keeps the song beside it: the cover on one side of the
+    /// camera, the time left on the other. A choice made in the picker,
+    /// even of the countdown alone, stands.
+    static func automaticCompanion(of primary: NotchCompactActivity,
+                                   companions: [NotchCompactActivity]) -> NotchCompactActivity? {
+        (primary == .calendar || primary == .timer) && companions.contains(.music) ? .music : nil
+    }
 }
 
 /// A floating capsule has no camera inside it, so its closed content runs in
@@ -2964,7 +2973,7 @@ struct NotchGeometry: Equatable {
     func expandedSize(module: NotchModule, detail: Bool = false, panel: Bool = false,
                       detailHeight: CGFloat? = nil, shortcutCount: Int = 4,
                       sliderCount: Int = 2, controlsHaveMusic: Bool = true, musicHasContent: Bool = true,
-                      musicExtraHeight: CGFloat = 0,
+                      musicExtraHeight: CGFloat = 0, musicAgenda: Bool = false,
                       fileMediaHeight: CGFloat? = nil, systemCards: Int = 6, toolCount: Int? = 8,
                       capturePreviewHeight: CGFloat? = nil,
                       timerHasSession: Bool = false, timerMode: NotchTimerMode = .timer,
@@ -3003,6 +3012,12 @@ struct NotchGeometry: Equatable {
                 let empty = !controlsHaveMusic && sliderCount <= 0 && shortcutCount <= 0
                 contentHeight = min(room, empty ? NotchLayout.emptyHeight : home.height)
             case .music:
+                // Música + agenda splits the page in two columns while no
+                // lyrics or queue are open below the player.
+                if musicAgenda, musicExtraHeight <= 0, NotchMusicAgenda.showsColumn(width: contentWidth, calendar: true, timer: true) {
+                    contentHeight = min(budget, NotchMusicAgenda.pageHeight(band: musicBandHeight))
+                    break
+                }
                 let player = NotchLayout.musicPlayerHeight(band: musicBandHeight, playing: musicHasContent)
                 contentHeight = min(budget, player) + max(0, musicExtraHeight)
             case .system:

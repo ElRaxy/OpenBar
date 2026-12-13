@@ -670,10 +670,15 @@ final class NotchService: ObservableObject {
         }
     }
 
-    /// A single activity never borrows another activity's wing implicitly.
+    /// An activity borrows another's wing only as chosen in the picker, or,
+    /// left to the automatic order, a countdown the song playing beside it.
     var compactCompanion: NotchCompactActivity? {
-        guard let activity = compactActivity, activity == activitySelection.preferred else { return nil }
-        return activitySelection.companion(available: compactCompanions(of: activity))
+        guard let activity = compactActivity else { return nil }
+        if activity == activitySelection.preferred {
+            return activitySelection.companion(available: compactCompanions(of: activity))
+        }
+        guard activitySelection.preferred == nil else { return nil }
+        return NotchActivitySelection.automaticCompanion(of: activity, companions: compactCompanions(of: activity))
     }
 
     private var compactActivityIsVisible: Bool {
@@ -931,7 +936,9 @@ final class NotchService: ObservableObject {
         return geometry.expandedSize(module: module, detail: detail, panel: panel, detailHeight: detailHeight,
                                      shortcutCount: shortcuts,
                                      sliderCount: sliders, controlsHaveMusic: controls.contains(.music), musicHasContent: NotchMusicService.shared.playback != nil,
-                                     musicExtraHeight: musicExtraHeight, fileMediaHeight: fileMediaHeight,
+                                     musicExtraHeight: musicExtraHeight,
+                                     musicAgenda: NotchMusicAgenda.showsColumn(width: geometry.contentWidth),
+                                     fileMediaHeight: fileMediaHeight,
                                      systemCards: NotchSupport.systemCardCount(hasBattery: PowerSampler.hasInternalBattery,
                                                                                fans: SystemMonitor.shared.snapshot.fanSpeeds.count),
                                      toolCount: toolCount, capturePreviewHeight: capturePreviewHeight,
