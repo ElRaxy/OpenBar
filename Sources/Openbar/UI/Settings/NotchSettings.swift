@@ -29,6 +29,7 @@ struct NotchSettings: View {
     @AppStorage(DefaultsKey.notchSessionsPlacement) private var sessionsPlacement = NotchSessionsPlacement.island.rawValue
     @AppStorage(DefaultsKey.notchWatchEnabled) private var watchEnabled = true
     @AppStorage(DefaultsKey.notchWeatherEnabled) private var weatherEnabled = false
+    @AppStorage(DefaultsKey.notchGitHubEnabled) private var gitHubEnabled = false
     @AppStorage(DefaultsKey.notchRSSEnabled) private var rssEnabled = false
     @AppStorage(DefaultsKey.notchLyricsEnabled) private var lyricsEnabled = true
     @AppStorage(DefaultsKey.notchLyricsOnline) private var lyricsOnline = false
@@ -548,6 +549,8 @@ struct NotchSettings: View {
                 .toggleStyle(TrailingSwitchToggleStyle())
         case .weather:
             NotchWeatherSettings()
+        case .github:
+            NotchGitHubSettings()
         case .rss:
             NotchRSSSettingsControls()
         case .mixer, .system, .tools:
@@ -871,7 +874,7 @@ struct NotchSettings: View {
     /// The one feature a page needs; Captures and System accept any of several.
     private func moduleFeature(_ module: NotchModule) -> AppFeature? {
         switch module {
-        case .controls, .music, .captures, .system, .rss, .weather: return nil
+        case .controls, .music, .captures, .system, .rss, .weather, .github: return nil
         case .mixer: return .mixer
         case .clipboard: return .clipboardHistory
         case .files: return .shelf
@@ -1058,6 +1061,7 @@ struct NotchSettings: View {
                 && (module != .calendar || calendarEnabled) && (module != .notifications || notificationsEnabled)
                 && (module != .agents || agentsEnabled) && (module != .watch || watchEnabled)
                 && (module != .sessions || sessionsEnabled) && (module != .rss || rssEnabled) && (module != .weather || weatherEnabled)
+                && (module != .github || gitHubEnabled)
                 && !hidden.split(separator: ",").contains(Substring(module.rawValue))
         } set: { shown in
             if module == .timer { timerEnabled = shown }
@@ -1068,6 +1072,7 @@ struct NotchSettings: View {
             if module == .sessions { sessionsEnabled = shown }
             if module == .watch { watchEnabled = shown }
             if module == .rss { rssEnabled = shown }
+            if module == .github { gitHubEnabled = shown }
             if module == .weather {
                 weatherEnabled = shown
                 if shown { selectedModule = .weather }

@@ -876,6 +876,8 @@ enum DefaultsKey {
     static let notchWatchEnabled = "notchWatchEnabled"
     /// RSS (#339): off until the person turns it on; the feeds and posts live in Application Support.
     static let notchWeatherEnabled = "notchWeatherEnabled"
+    /// GitHub (fork VanguardIA): apagada hasta que la persona la encienda; lee con su sesión de `gh`.
+    static let notchGitHubEnabled = "notchGitHubEnabled"
     static let notchWeatherPlace = "notchWeatherPlace"
     static let notchWeatherUnit = "notchWeatherUnit"
     static let notchWeatherClock = "notchWeatherClock"
@@ -1861,6 +1863,7 @@ enum Defaults {
         DefaultsKey.notchDownloadsEnabled: true,
         DefaultsKey.notchWatchEnabled: true,
         DefaultsKey.notchWeatherEnabled: false,
+        DefaultsKey.notchGitHubEnabled: false,
         DefaultsKey.notchWeatherUnit: "system",
         DefaultsKey.notchWeatherClock: "system",
         DefaultsKey.notchRSSEnabled: false,

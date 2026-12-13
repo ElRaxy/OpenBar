@@ -7,7 +7,7 @@ import Foundation
 import CoreGraphics
 
 enum NotchModule: String, CaseIterable, Identifiable {
-    case controls, mixer, music, clipboard, captures, files, system, tools, calendar, notifications, timer, camera, downloads, scratchpad, agents, sessions, watch, rss, weather
+    case controls, mixer, music, clipboard, captures, files, system, tools, calendar, notifications, timer, camera, downloads, scratchpad, agents, sessions, watch, rss, weather, github
     var id: String { rawValue }
 
     var symbol: String {
@@ -33,6 +33,7 @@ enum NotchModule: String, CaseIterable, Identifiable {
         case .sessions: return OpenbarSymbol.agentFace
         case .watch: return "eye"
         case .weather: return "cloud.sun"
+        case .github: return "chevron.left.forwardslash.chevron.right"
         case .rss: return "dot.radiowaves.up.forward"
         }
     }
@@ -58,13 +59,14 @@ enum NotchModule: String, CaseIterable, Identifiable {
         case .sessions: return "l"
         case .watch: return "o"
         case .weather: return "h"
+        case .github: return "u"
         case .rss: return "e"
         }
     }
 
     func isAvailable(in defaults: UserDefaults = .standard) -> Bool {
         switch self {
-        case .controls, .music, .rss, .weather: return true
+        case .controls, .music, .rss, .weather, .github: return true
         case .timer: return AppFeature.notchTimer.isAvailable(in: defaults)
         case .camera: return AppFeature.cameraPreview.isAvailable(in: defaults)
         case .downloads: return AppFeature.notchDownloads.isAvailable(in: defaults)
@@ -1761,7 +1763,7 @@ enum NotchQuickAccessLayout {
 }
 
 enum NotchEvent: String, CaseIterable {
-    case volume, brightness, battery, clipboard, capture, systemNotification, keyboardLight, timer, accessory, download, agents, sessions, track, microphone, voiceChat, watch, inputSource
+    case volume, brightness, battery, clipboard, capture, systemNotification, keyboardLight, timer, accessory, download, agents, sessions, track, microphone, voiceChat, watch, inputSource, github
 
     var preferenceKey: String {
         switch self {
@@ -1777,6 +1779,7 @@ enum NotchEvent: String, CaseIterable {
         case .systemNotification: return DefaultsKey.notchNotificationsEnabled
         case .keyboardLight: return DefaultsKey.notchKeyboardLight
         case .inputSource: return DefaultsKey.notchInputSource
+        case .github: return DefaultsKey.notchGitHubEnabled
         case .volume: return DefaultsKey.notchVolume
         case .brightness: return DefaultsKey.notchBrightness
         case .battery: return DefaultsKey.notchBattery
@@ -1789,7 +1792,7 @@ enum NotchEvent: String, CaseIterable {
         switch self {
         case .volume, .brightness, .keyboardLight, .microphone, .voiceChat, .inputSource: return 3
         case .capture, .timer, .watch, .sessions: return 2
-        case .battery, .systemNotification, .accessory, .agents: return 1
+        case .battery, .systemNotification, .accessory, .agents, .github: return 1
         case .clipboard, .download, .track: return 0
         }
     }
@@ -1800,7 +1803,7 @@ enum NotchEvent: String, CaseIterable {
         // Long enough to read who is muted, as the Windows island shows it.
         case .systemNotification, .track, .voiceChat: return 3
         case .timer, .download, .watch, .sessions: return 6
-        case .agents: return 5
+        case .agents, .github: return 5
         case .battery, .accessory: return 4
         case .clipboard: return 2.5
         case .capture: return 12
@@ -2032,6 +2035,7 @@ enum NotchSupport {
                 && ($0 != .watch || defaults.bool(forKey: DefaultsKey.notchWatchEnabled))
                 && ($0 != .rss || defaults.bool(forKey: DefaultsKey.notchRSSEnabled))
                 && ($0 != .weather || defaults.bool(forKey: DefaultsKey.notchWeatherEnabled))
+                && ($0 != .github || defaults.bool(forKey: DefaultsKey.notchGitHubEnabled))
         }
     }
 
@@ -2222,6 +2226,8 @@ enum NotchSupport {
         // A layout notice needs no feature of its own, only its own toggle;
         // nor does Discord's mute, which needs Accessibility to be read.
         case .inputSource, .voiceChat: return true
+        // GitHub (fork VanguardIA): sus avisos, solo con la página puesta en la isla.
+        case .github: return modules(in: defaults).contains(.github)
         }
     }
 
@@ -3020,7 +3026,7 @@ struct NotchGeometry: Equatable {
                 // Only the cards a person chose; a short set leaves a short island.
                 contentHeight = min(budget, agentsHeight.map { $0 > 0 ? $0 : NotchLayout.emptyHeight } ?? budget)
             // Lists and previews fill the chosen content budget.
-            case .mixer, .calendar, .clipboard, .captures, .files, .notifications, .downloads, .camera, .scratchpad, .sessions, .watch, .rss, .weather:
+            case .mixer, .calendar, .clipboard, .captures, .files, .notifications, .downloads, .camera, .scratchpad, .sessions, .watch, .rss, .weather, .github:
                 contentHeight = budget
             }
         }
