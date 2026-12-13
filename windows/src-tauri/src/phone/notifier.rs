@@ -61,7 +61,7 @@ pub struct AwayChannelStatus {
     pub problem: Option<String>,
     /// A save or a test under way.
     pub busy: bool,
-    /// Its bot took over (Discord's, linked): the webhook stays quiet.
+    /// Its bot took over (Discord's, on and linked): the webhook stays quiet.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub held: bool,
 }
@@ -314,8 +314,9 @@ impl Notifier {
         status_of(&state)
     }
 
-    /// The kind's own bot is linked (Discord's, #497): its webhook keeps
-    /// quiet meanwhile, so nothing comes twice; what waited to go there doesn't.
+    /// The kind's own bot reaches the person (Discord's, on, linked and
+    /// able to send, #497): its webhook keeps quiet meanwhile, so nothing
+    /// comes twice; what waited to go there doesn't.
     pub fn hold(&self, kind: Kind, held: bool) {
         let mut state = self.state.lock().unwrap();
         let changed = if held {

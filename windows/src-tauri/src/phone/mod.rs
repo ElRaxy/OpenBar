@@ -377,11 +377,14 @@ mod host {
         }
         fn changed(&self, status: &Status) {
             let _ = self.app.emit(self.channel.status_event(), status);
-            // Discord's bot linked: its webhook keeps quiet, so nothing comes twice.
+        }
+        /// Discord's bot on, linked and able to send: its webhook keeps
+        /// quiet, so nothing comes twice.
+        fn sends(&self, on: bool) {
             if self.channel == Channel::Discord
                 && let Some(notifier) = super::NOTIFIER.get()
             {
-                notifier.hold(Kind::Discord, status.linked.is_some());
+                notifier.hold(Kind::Discord, on);
             }
         }
         fn save(&self, stored: &Stored) {

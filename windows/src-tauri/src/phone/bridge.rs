@@ -127,6 +127,9 @@ pub trait Host: Send + Sync {
     fn computer(&self) -> String;
     /// Settings shows what changed.
     fn changed(&self, status: &Status);
+    /// Whether the bot reaches the person now: switched on, linked, its
+    /// token good. Discord's webhook keeps quiet meanwhile (#497).
+    fn sends(&self, _on: bool) {}
     fn save(&self, stored: &Stored);
     fn save_token(&self, token: Option<&str>) -> bool;
     fn qr(&self, text: &str) -> Option<String>;
@@ -216,8 +219,8 @@ pub struct Status {
     /// Discord: the link that adds the bot to a server, once its token is known.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub invite: Option<String>,
-    /// Discord: how many people the linked channel's server has, so
-    /// Settings can say that others may see the channel.
+    /// Discord: how many people the linked channel's server has, the bot
+    /// left out, so Settings can say (above one) that others may see it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub members: Option<u64>,
 }
@@ -1459,6 +1462,7 @@ impl Bridge {
         }
         self.poll_wake.notify_all();
         self.host.changed(&self.status_of(state));
+        self.host.sends(state.active());
     }
 
     /// Checks a token BotFather gave and keeps it in the secret store.
@@ -4672,6 +4676,8 @@ mod tests {
         started: StdMutex<Vec<Started>>,
         folders: StdMutex<Vec<RecentFolder>>,
         agents: StdMutex<Vec<Provider>>,
+        /// Whether the bot reaches the person, as last said.
+        sending: StdMutex<Option<bool>>,
     }
 
     impl Host for FakeHost {
@@ -4745,6 +4751,9 @@ mod tests {
             "PC".into()
         }
         fn changed(&self, _: &Status) {}
+        fn sends(&self, on: bool) {
+            *self.sending.lock().unwrap() = Some(on);
+        }
         fn save(&self, stored: &Stored) {
             *self.saved.lock().unwrap() = Some(stored.clone());
         }
@@ -8421,6 +8430,15 @@ mod tests {
         assert!(status.threads);
         assert_eq!(status.members, Some(3));
         assert_eq!(*host.enabled.lock().unwrap(), Some(true));
+        assert_eq!(*host.sending.lock().unwrap(), Some(true));
+        // Switched off in Settings: it no longer reaches the person.
+        bridge.set_settings(Settings::default());
+        assert_eq!(*host.sending.lock().unwrap(), Some(false));
+        bridge.set_settings(Settings {
+            enabled: true,
+            ..Default::default()
+        });
+        assert_eq!(*host.sending.lock().unwrap(), Some(true));
         // Telegram's getMe asks nothing more, linked or not.
         let (telegram, transport, _) = bridge_with(400.0, false);
         telegram.ask_threads(transport.as_ref());
@@ -8529,7 +8547,7 @@ mod tests {
             let status = bridge.status();
             assert_eq!(status.linked.as_deref(), Some("@dawid"));
             assert_eq!(status.bot.as_deref(), Some("openbar"));
-            assert_eq!(status.members, Some(2));
+            assert_eq!(status.members, Some(1), "the person, the bot left out");
             assert!(
                 status
                     .invite
