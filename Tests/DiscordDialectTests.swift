@@ -222,6 +222,11 @@ enum DiscordDialectTests {
             suite.expect(telegram.link(bot: "openbar_bot", code: "ABCD2345") == "https://t.me/openbar_bot?start=ABCD2345"
                          && discord.link(bot: "Openbar", code: "ABCD2345") == nil,
                          "only Telegram has a link that fills the code in")
+            suite.expect(PhoneLinkCode.counts("ABCD2345", expected: "ABCD2345", addressed: false)
+                         && PhoneLinkCode.counts("ABCD2346", expected: "ABCD2345", addressed: nil)
+                         && PhoneLinkCode.counts("ABCD2346", expected: "ABCD2345", addressed: true)
+                         && !PhoneLinkCode.counts("ABCD2346", expected: "ABCD2345", addressed: false),
+                         "the right code links anywhere; a wrong one is a try only when it was to the bot")
             suite.expect(PhoneRefusal.threadGone("Bad Request: message thread not found") && !PhoneRefusal.threadGone("chat not found")
                          && PhoneRefusal.blocked("Forbidden: bot was blocked by the user") && PhoneRefusal.blocked("Bad Request: chat not found"),
                          "the bridge reads refusals by their words")

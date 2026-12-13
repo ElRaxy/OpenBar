@@ -584,6 +584,10 @@ final class TelegramBridge: ObservableObject {
         let text = message["text"] as? String ?? ""
         if var linking, link == nil {
             guard let code = PhoneLinkCode.code(in: text) else { return }
+            // A server channel's message not to the bot (Discord marks it): the
+            // right code still links, any other word that looks like a code is
+            // someone else's and no try at all.
+            guard PhoneLinkCode.counts(code, expected: linking.code, addressed: message["addressed"] as? Bool) else { return }
             if Date() > linking.expires {
                 self.linking = nil
                 problem = PhoneApprovalStrings.codeExpired
@@ -1858,7 +1862,8 @@ final class TelegramBridge: ObservableObject {
             problem = texts.revoked
             throw TelegramAPI.Failure.unauthorized
         } catch TelegramAPI.Failure.problem(let code) {
-            problem = texts.problem(code)
+            // Shown while linked: reading says a problem while linking too.
+            if link != nil { problem = texts.problem(code) }
             throw TelegramAPI.Failure.problem(code)
         }
     }
