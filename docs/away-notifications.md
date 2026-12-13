@@ -1,11 +1,11 @@
-# Notifications away from the computer (#214)
+# Notifications away from the computer (#214, #497)
 
 Step away and a session that needs you just waits until you come back. This
-feature sends it to your phone instead. Telegram gets everything: each request
-with the island's buttons, a thread per session that reads like a chat with
-the agent (without threads, a live card per session), and the chance to write
-to a session or start a new one. Discord only tells you, and edits its post
-once a request ends.
+feature sends it to your phone instead, through a Telegram or a Discord bot you
+make yourself. Both get everything: each request with the island's buttons, a
+thread per session that reads like a chat with the agent (without threads, a
+live card per session), and the chance to write to a session or start a new
+one. Telegram and Discord can be on at the same time.
 
 Everything here is off until you set it up, and Settings says what is sent and
 to whom before you start. It works the same on Mac, Windows and Linux. The
@@ -19,8 +19,9 @@ has three parts:
 - **When to send**, shared by every channel: after a few minutes without
   keyboard or mouse input (five by default), or as soon as the screen locks.
   **Send even while I'm at the computer** skips the wait.
-- **Telegram**, set up with a bot you make yourself.
-- **Other channels**: Discord.
+- **Telegram** and **Discord**, each set up with a bot you make yourself.
+- **Discord webhook**, shown only where a webhook was set up before the
+  Discord bot existed (see [Discord's old webhook](#discords-old-webhook)).
 
 The island's quiet hours and muted folders apply to both channels. A muted
 or hidden folder sends nothing. In quiet hours Telegram and Discord messages
@@ -30,8 +31,8 @@ asks through quiet hours.
 Each channel picks what it hears of: **needs permission**, **asks a
 question**, **finishes a turn**, **stops on an error**, **hits a plan limit**,
 **continued after the limit** (Openbar sent `continue` once the limit reset;
-see Settings › Sessions › Continue after the limit resets). Telegram starts
-with all six. Discord starts with the first two.
+see Settings › Sessions › Continue after the limit resets). Both bots start
+with all six.
 
 **Don't send code** is per channel. With it on, a message holds only the
 agent, the project, the session's name and the kind of request ("wants to run
@@ -39,6 +40,9 @@ a command", or in a thread "Can I run this?" and that it's hidden). Allow and
 Deny still work.
 
 ## Telegram
+
+Everything below the setup is about Telegram, and the Discord bot works the
+same way; [Discord](#discord) lists where it differs.
 
 ### Setting it up
 
@@ -181,21 +185,58 @@ code, code blocks, lists and links.
 
 ## Discord
 
-Copy a channel's webhook address in Discord (channel settings › Integrations ›
-Webhooks › **Copy Webhook URL**). In Settings, under **Other channels**, press
-**Discord** beside **Add a channel**, paste it into **Webhook address** and
-press **Save**. Requests and the ends of turns are posted there. Once a
-request is answered, its post is edited to say how. It never pings anyone.
+### Setting it up
 
-Discord only tells you; answer on the computer or in Telegram. **Send a test
-message** posts a test message. **Remove** stops it at once and deletes what was kept
-for it.
+1. **Open the Developer Portal** in Settings opens
+   `discord.com/developers/applications`. Press **New Application**, give it a
+   name, open **Bot** and press **Reset Token**.
+2. On the same Bot page, turn on **Message Content Intent**. Without it the
+   bot can't read what you write, and Settings says so.
+3. Paste the token into Settings and press **Connect**. Openbar checks it with
+   Discord and keeps it in the macOS keychain, Windows Credential Manager or
+   the Linux keyring.
+4. **Add to server** opens Discord's page for adding the bot to a server. A
+   server only you are on keeps everything to yourself; making one takes a
+   moment in Discord (the **+** in the server list).
+5. Settings shows a code. Send it in the channel where your sessions should go,
+   or in a direct message to the bot. The bot answers "Connected to
+   <computer>". **Copy code** copies it; it works for ten minutes and stops
+   after five wrong tries.
+
+Link one channel per computer. Two computers can share a bot, each with its
+own channel; Settings warns when another computer posts to the same one.
+
+### Where it differs from Telegram
+
+- Each session gets a private thread in the linked channel, and you're added
+  to it, so its messages reach you the way thread messages do in Discord.
+  Linked in a direct message there are no threads: sessions share the chat
+  and each gets a live card, as Telegram without threads does.
+- The commands are Discord's slash commands: type `/` and pick `/sessions`,
+  `/new`, `/stop`, `/screen` or `/help`. Typing them as a plain message works
+  too.
+- Taps on buttons answer at once; a short answer only you see (Discord's
+  "Only you can see this") comes where Telegram would show a pop-up.
+- Long messages come as an embed, since Discord's messages stop at 2,000
+  characters.
+- Other people on the server can see the linked channel and the bot's
+  messages in it, though not the private threads. Settings warns when the
+  server has anyone besides you and the bot.
+
+### Discord's old webhook
+
+Before the bot, Discord could only be told about requests through a channel's
+webhook. A webhook set up then keeps working and shows in Settings under
+**Discord webhook**, with **Remove**. While the Discord bot is linked the
+webhook stays quiet, so nothing comes twice. A new webhook can't be added.
 
 ## Safety
 
 - Only the Telegram account that sent the code, in its private chat with the
-  bot, is listened to. Anyone else gets no answer, except "That code doesn't
-  match" when they send something shaped like a code while a code waits.
+  bot, is listened to. On Discord, only the account that sent the code, in
+  the channel (or direct message) it was sent in and that channel's threads.
+  Anyone else gets no answer, except "That code doesn't match" when they send
+  something shaped like a code while a code waits.
 - Every button carries a number for this run of Openbar. A tap on a message
   from before a restart does nothing, and taps sent while nothing listened
   (Openbar closed, Telegram switched off) are dropped when listening starts
@@ -208,7 +249,7 @@ for it.
   it can be allowed from the preview the message showed. A command Openbar
   couldn't read in full is never allowed from either.
 - Bot tokens and Discord's webhook address live in the system's credential
-  store. Settings exports leave the channels out.
+  store. Settings exports leave the links and tokens out.
 
 ## Code
 
@@ -217,12 +258,17 @@ for it.
 | Settings | `UI/Settings/PhoneApprovalsSettings.swift`, `AwayChannelsSettings.swift` | `windows/src/settings/PhoneApprovals.tsx`, `AwayChannels.tsx` |
 | Events, gate, Telegram messages, cards | `Services/PhoneApprovals/PhoneApprovalsSupport.swift` | `windows/src-tauri/src/phone/messages.rs` |
 | Telegram bridge, commands, cards | `Services/PhoneApprovals/TelegramBridge.swift` | `windows/src-tauri/src/phone/bridge.rs` |
-| Discord | `Services/PhoneApprovals/AwayChannels.swift`, `AwayNotifier.swift` | `windows/src-tauri/src/phone/channels.rs`, `notifier.rs` |
+| The channel a bridge runs on (keys, token, link) | `Services/PhoneApprovals/PhoneChannel.swift`, `PhoneTransport.swift` | `windows/src-tauri/src/phone/channel.rs` |
 | Bot API calls, uploads, downloads | `Services/PhoneApprovals/TelegramAPI.swift` | `windows/src-tauri/src/phone/telegram.rs`, `http.rs` |
+| Discord's bot: Telegram's calls as Discord REST and Gateway | `Services/PhoneApprovals/DiscordAPI.swift`, `DiscordDialect.swift` | `windows/src-tauri/src/phone/discord/` |
+| Discord's old webhook | `Services/PhoneApprovals/AwayChannels.swift`, `AwayNotifier.swift` | `windows/src-tauri/src/phone/channels.rs`, `notifier.rs` |
 | A session's figure for its thread | `NotchClawdSprite` (in `TelegramBridge.swift`) | `windows/src/sessions/phoneFigure.ts` |
 
-Both platforms check their messages, cards and channel payloads against the
-same cases, `windows/src-tauri/src/phone/phone_cases.json`.
+The bridge is one piece of code per platform for both bots: Discord's
+transport takes the same Bot API calls Telegram's does and turns them into
+Discord's. Both platforms check their messages, cards and channel payloads
+against the same cases, `windows/src-tauri/src/phone/phone_cases.json`, and
+Discord's translation against `discord_cases.json` beside it.
 
 ## Testing without the real services
 
@@ -231,5 +277,8 @@ same cases, `windows/src-tauri/src/phone/phone_cases.json`.
 from `OPENBAR_TELEGRAM_TEST_TOKEN`, and Discord's webhook address from
 `OPENBAR_PHONE_TEST_SECRETS` (JSON keyed by channel, such as
 `{"discord":{"url":"http://127.0.0.1:8793/discord"}}`), so a test copy never
-touches the keychain. The end-to-end runs used real Claude Code and Codex
+touches the keychain. For the Discord bot, development builds read
+`OPENBAR_DISCORD_API` (a stand-in REST API, for example
+`http://127.0.0.1:8794/api/v10`), `OPENBAR_DISCORD_GATEWAY` (its Gateway, which
+may be a plain `ws://` address) and `OPENBAR_DISCORD_TEST_TOKEN`. The end-to-end runs used real Claude Code and Codex
 against local model stand-ins, never a real account.

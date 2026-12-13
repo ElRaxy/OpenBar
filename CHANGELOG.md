@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Notifications away from the computer: a Discord bot that works like the Telegram one, on Mac, Windows and Linux (#497). Make an application in Discord's Developer Portal, turn on Message Content Intent, paste the bot's token in Settings › Sessions › Notifications away from the computer, add the bot to a server with **Add to server**, then send the code Settings shows in the channel your sessions should go to. Each session gets a private thread there that reads like a chat with the agent, with the island's buttons for its requests; what you write in the thread goes into the session, photos included, and `/sessions`, `/new`, `/stop`, `/screen` and `/help` are Discord slash commands. Linked in a direct message, sessions share the chat, each with a live card. Telegram and Discord can be on together. A Discord webhook set up before keeps working, stays quiet while the bot is linked, and can no longer be added.
+- Pictures from the agent reach the phone more often, in Telegram and Discord (#497). Claude Code and Codex are told, without changing the prompt you see, that a message came from your phone and that a picture is best saved as a file and named by its path, so an agent no longer answers that it can't send images. Openbar now also picks up `file://` links, Markdown images and paths in angle brackets, looks through every reply of the turn rather than only the last, sends a picture right after the reply that names it, and still sends a turn's pictures when the end of a turn isn't one of the events sent.
+
 ### Fixed
 
 - Mac: on macOS 26 in dark mode, regular buttons in Settings, such as Add Folder…, Open Hooks, Install and Install Extension, had grey text on a grey plate and looked disabled while they worked (#488). Since macOS 26 a button draws its label in the window's tint, and Openbar's Graphite tint is grey in the dark. Regular buttons now keep the normal label color in Settings, the menu bar panel and the other windows, while switches, checkboxes, sliders and filled buttons stay Graphite, and only buttons that are really disabled look dimmed.
