@@ -148,7 +148,7 @@ struct PanelWindowLayoutView: View {
                 Button(text.edgeSnapOpenSystemSettings) {
                     NSWorkspace.shared.open(WindowEdgeSnapSupport.desktopAndDockSettingsURL)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.brandBordered)
                 .controlSize(.mini)
             }
             Divider()
@@ -201,7 +201,7 @@ struct PanelWindowLayoutView: View {
                     Label(text.missingPermission, systemImage: "hand.raised.fill")
                         .font(.system(size: 10, weight: .semibold))
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.brandBordered)
                 .controlSize(.mini)
             }
         }
@@ -249,7 +249,7 @@ struct PanelWindowLayoutView: View {
                                 .frame(maxWidth: .infinity, minHeight: 28)
                                 .opacity(editingActions && hidden.contains(action) ? 0.45 : 1)
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.brandBordered)
                         .controlSize(.small)
                         .disabled(!permissions.accessibility && !editingActions)
                     }

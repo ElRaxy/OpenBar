@@ -104,7 +104,7 @@ struct PanelClipboardView: View {
                         .font(.system(size: 11, weight: .semibold))
                         .frame(width: 24, height: 22)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.brandBordered)
                 .controlSize(.mini)
                 .help(text.clearRecent)
                 .disabled(history.recentEntries.isEmpty)
@@ -116,7 +116,7 @@ struct PanelClipboardView: View {
                         .font(.system(size: 11, weight: .semibold))
                         .frame(width: 24, height: 22)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.brandBordered)
                 .controlSize(.mini)
                 .help(text.shortcut)
             }
@@ -248,7 +248,7 @@ struct PanelClipboardView: View {
                     Image(systemName: "arrow.up")
                         .font(.system(size: 10, weight: .bold))
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.brandBordered)
                 .controlSize(.mini)
                 .help(text.moveUp)
                 .disabled(!canReorderEntries || !history.canMove(entry, .up))
@@ -258,7 +258,7 @@ struct PanelClipboardView: View {
                     Image(systemName: "arrow.down")
                         .font(.system(size: 10, weight: .bold))
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.brandBordered)
                 .controlSize(.mini)
                 .help(text.moveDown)
                 .disabled(!canReorderEntries || !history.canMove(entry, .down))
@@ -268,7 +268,7 @@ struct PanelClipboardView: View {
                     Image(systemName: entry.isPinned ? "pin.slash" : "pin")
                         .font(.system(size: 10, weight: .bold))
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.brandBordered)
                 .controlSize(.mini)
                 .help(entry.isPinned ? text.unpin : text.pin)
                 if entry.kind == .image, AppFeature.screenshot.isAvailable {
@@ -276,7 +276,7 @@ struct PanelClipboardView: View {
                         Image(systemName: "pencil")
                             .font(.system(size: 10, weight: .bold))
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.brandBordered)
                     .controlSize(.mini)
                     .help(text.edit)
                     .accessibilityLabel(text.edit)
@@ -311,7 +311,7 @@ struct PanelClipboardView: View {
                     Image(systemName: "trash")
                         .font(.system(size: 10, weight: .bold))
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.brandBordered)
                 .controlSize(.mini)
                 .help(text.delete)
                 Spacer()

@@ -55,7 +55,7 @@ struct UpdateHighlightsView: View {
                     SettingsRouter.shared.request(AppFeature.notch.settingsDestination)
                     appDelegate()?.openSettingsFromHighlights()
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.brandBordered)
                 Spacer()
                 Button(l10n.s.supportIntroDoneButton, action: onFinish)
                     .buttonStyle(.borderedProminent)

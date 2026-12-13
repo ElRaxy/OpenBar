@@ -402,7 +402,7 @@ struct RecorderEditorView: View {
                     .font(.system(size: 13, weight: .semibold))
                     .frame(width: 26, height: 20)
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.brandBordered)
             .controlSize(.regular)
             .screenshotSafeHelp("Space")
 
@@ -576,7 +576,7 @@ struct RecorderEditorView: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(.brandBordered)
         .controlSize(.large)
         .screenshotSafeHelp(l10n.s.cleanerRevealInFinder)
         .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }

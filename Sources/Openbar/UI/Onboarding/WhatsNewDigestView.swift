@@ -303,7 +303,7 @@ private struct WhatsNewFeaturePage: View {
                 SettingsRouter.shared.request(destination, sidebarFeature: row.feature)
                 onOpenSettings()
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.brandBordered)
         }
     }
 
@@ -313,7 +313,7 @@ private struct WhatsNewFeaturePage: View {
             // .help() never fires on a disabled control, so it sits on a wrapper.
             HStack(spacing: 0) {
                 Button(hub.installButton) {}
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.brandBordered)
                     .disabled(true)
                     .accessibilityLabel("\(hub.installButton) \(title). \(reason)")
             }
@@ -324,7 +324,7 @@ private struct WhatsNewFeaturePage: View {
                 .accessibilityLabel("\(hub.installButton) \(title)")
         } else {
             Button(hub.installButton) { install(feature) }
-                .buttonStyle(.bordered)
+                .buttonStyle(.brandBordered)
                 .accessibilityLabel("\(hub.installButton) \(title)")
         }
     }

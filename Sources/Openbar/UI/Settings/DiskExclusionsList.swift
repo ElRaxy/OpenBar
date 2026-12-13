@@ -52,7 +52,7 @@ struct DiskExclusionsList: View {
                     Button(strings.addButton) {
                         addCustom()
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.brandBordered)
                     .controlSize(.small)
                     .disabled(customDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     Button(l10n.s.uninstallerCancel) {

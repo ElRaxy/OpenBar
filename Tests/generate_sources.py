@@ -2156,6 +2156,11 @@ def main():
           + declaration(service, "final class QuitProtectionService:")
           + "}\n" + f'#sourceLocation(file: {json.dumps(checks)}, line: 1)\n'
           + (ROOT / checks).read_text() + "\n#sourceLocation()\n")
+    # A directory entry pairs each keyword with its section and its feature
+    # in parallel lists; the rest of the directory needs the running app (#488).
+    write("SettingsDirectoryItem.swift", "import Foundation\nextension SettingsSearchLandingTests {\n"
+          + declaration("Sources/Openbar/UI/Settings/SettingsDirectory.swift", "struct SettingsDirectoryItem:")
+          + "}\n")
     hud = "Sources/Openbar/UI/QuitProtection/QuitProtectionHUD.swift"
     checks = "Tests/Fixtures/QuitProtectionHUDChecks.swift"
     write("QuitProtectionHUDBodies.swift",

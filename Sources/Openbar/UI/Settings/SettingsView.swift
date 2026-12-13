@@ -775,6 +775,7 @@ struct AboutSettings: View {
                     appDelegate()?.showUpdateHighlights(isReview: true)
                 }
                 Link(l10n.s.viewOnGitHub, destination: AppInfo.repositoryURL)
+                    .buttonStyle(.link)
             }
             Button(FeatureStrings.diagnostics(l10n.language).exportButton) {
                 DiagnosticsExportWindow.shared.show()
@@ -989,7 +990,7 @@ struct SupportSettings: View {
                             } label: {
                                 Label(l10n.s.supportIntroStarButton, systemImage: "star.fill")
                             }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(.brandBordered)
                             .controlSize(.large)
                             // Without a Discord card, following on X sits here.
                             if AppInfo.discordURL == nil { socialButton }
@@ -1093,7 +1094,7 @@ struct SupportSettings: View {
                 Text(l10n.s.communityIntroFollowButton)
             }
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(.brandBordered)
         .controlSize(.large)
     }
 }

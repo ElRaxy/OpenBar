@@ -72,7 +72,7 @@ struct ScreenshotCaptureSettings: View {
                             .frame(maxWidth: .infinity)
                     }
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.brandBordered)
                 .controlSize(.large)
                 Text(strings.panelCaption)
                     .font(.caption)

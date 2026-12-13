@@ -312,7 +312,7 @@ struct NetworkSection: View {
                                   systemImage: "gauge.with.dots.needle.67percent")
                                 .font(.system(size: 11))
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.brandBordered)
                         .controlSize(.small)
                     }
                     Spacer()

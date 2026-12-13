@@ -24,6 +24,7 @@ struct PhoneApprovalsSettings: View {
         VStack(alignment: .leading, spacing: 8) {
             SettingsRow(symbol: "iphone.gen3", title: PhoneApprovalStrings.title, caption: PhoneApprovalStrings.hint) {
                 Link(PhoneApprovalStrings.howTo, destination: URL(string: PhoneApprovalStrings.guide)!).font(.callout)
+                    .buttonStyle(.link)
             }
             Group {
                 Label(PhoneApprovalStrings.privacy, systemImage: "paperplane")
@@ -101,7 +102,9 @@ struct PhoneApprovalsSettings: View {
             // The links get a line of their own, so the step keeps its width.
             HStack(spacing: 12) {
                 Link(PhoneApprovalStrings.openBotFather, destination: URL(string: "https://t.me/BotFather")!)
+                    .buttonStyle(.link)
                 Link(PhoneApprovalStrings.howTo, destination: PhoneApprovalStrings.guide("telegram"))
+                    .buttonStyle(.link)
             }
             .font(.callout)
             .padding(.leading, 18)
@@ -175,6 +178,7 @@ struct PhoneApprovalsSettings: View {
             HStack(spacing: 8) {
                 if let url = bridge.linkURL.flatMap(URL.init(string:)) {
                     Link(PhoneApprovalStrings.openInTelegram, destination: url).font(.callout).fixedSize()
+                        .buttonStyle(.link)
                 }
                 Button(PhoneApprovalStrings.copyCode) {
                     NSPasteboard.general.clearContents()
@@ -228,6 +232,7 @@ struct PhoneApprovalsSettings: View {
                 Text(PhoneApprovalStrings.threadsOff).font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Link(PhoneApprovalStrings.openBotFather, destination: URL(string: "https://t.me/BotFather")!).font(.caption)
+                    .buttonStyle(.link)
             }
         }
     }

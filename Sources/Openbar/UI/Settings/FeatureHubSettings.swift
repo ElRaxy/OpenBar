@@ -697,7 +697,7 @@ private struct FeatureHubRow: View {
             Button(hub.uninstallButton) {
                 if installedExtensions.isEmpty { flip(to: false) } else { confirmingExtensions = true }
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.brandBordered)
             .controlSize(.small)
             .accessibilityLabel("\(hub.uninstallButton) \(accessibilityTitle)")
         } else if let reason = unsupportedReason {
@@ -706,7 +706,7 @@ private struct FeatureHubRow: View {
             // place the reason is shown.
             HStack(spacing: 0) {
                 Button(hub.installButton) { flip(to: true) }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.brandBordered)
                     .controlSize(.small)
                     .disabled(true)
                     .accessibilityLabel("\(hub.installButton) \(accessibilityTitle). \(reason)")
