@@ -1306,6 +1306,7 @@ final class TelegramBridge: ObservableObject {
     /// thread (the one chat stays for what needs the person).
     private func speak(_ text: String, of session: String, entry: Int?, silent: Bool, pictures: PictureSource? = nil) {
         guard let link else { return }
+        let pictures = pictures?.namesAny == true ? pictures : nil
         let words = PhoneMessages.words(text)
         // A lone code fence renders to nothing, and Telegram refuses an empty
         // message: only its pictures go.
@@ -1946,6 +1947,11 @@ final class TelegramBridge: ObservableObject {
             texts = [words]
             commands = []
             since = session.turnStarted
+        }
+
+        /// Whether it names a picture at all, before any file is looked at.
+        var namesAny: Bool {
+            (texts + commands).contains { !PhoneImages.paths(in: $0, cwd: cwd, home: "~").isEmpty }
         }
     }
 
