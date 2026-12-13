@@ -684,5 +684,8 @@ extension NotchClaudeSessionStrings {
         $0.runningStopFailed = "Impossibile interromperlo. Tieni premuto per riprovare."
         $0.runningOpenPortFormat = "Apri %@ nel browser"
         $0.runningCountFormat = "%d in esecuzione"
+        $0.endedMark = "Terminata"
+        $0.endedReply = "Il suo agente è uscito; ciò che ha lasciato in esecuzione è qui sotto."
+        $0.runningGuess = "Non sotto il suo agente: associato tramite cartella e ora di avvio della sessione. Interrompilo dove è in esecuzione."
     }
 }

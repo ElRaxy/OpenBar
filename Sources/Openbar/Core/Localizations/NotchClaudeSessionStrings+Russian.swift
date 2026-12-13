@@ -684,5 +684,8 @@ extension NotchClaudeSessionStrings {
         $0.runningStopFailed = "Не удалось остановить. Удерживайте, чтобы повторить."
         $0.runningOpenPortFormat = "Открыть %@ в браузере"
         $0.runningCountFormat = "Работает: %d"
+        $0.endedMark = "Завершён"
+        $0.endedReply = "Агент завершился; то, что он оставил работать, ниже."
+        $0.runningGuess = "Не под агентом: сопоставлено по папке и времени начала сеанса. Остановите его там, где он запущен."
     }
 }

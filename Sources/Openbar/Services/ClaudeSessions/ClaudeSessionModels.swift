@@ -836,6 +836,9 @@ struct ClaudeSession: Equatable, Identifiable {
     var services = 0
     /// Commands it left running, with their ports, read from its processes (#440).
     var running: [ClaudeRunningTask] = []
+    /// When its agent exited, for a session kept listed while something it
+    /// left still runs (#440).
+    var ended: Date? = nil
     var provider: ClaudeSessionProvider = .claude
     /// Set for a whole session running in the background, with no terminal.
     /// (`phase == .background` is something else: work a turn left running.)

@@ -684,5 +684,8 @@ extension NotchClaudeSessionStrings {
         $0.runningStopFailed = "Durdurulamadı. Yeniden denemek için basılı tutun."
         $0.runningOpenPortFormat = "%@ adresini tarayıcıda aç"
         $0.runningCountFormat = "%d çalışıyor"
+        $0.endedMark = "Sona erdi"
+        $0.endedReply = "Ajanı çıktı; çalışır bıraktıkları aşağıda."
+        $0.runningGuess = "Ajanın altında değil: oturumun klasörü ve başlama zamanıyla eşleştirildi. Çalıştığı yerde durdurun."
     }
 }

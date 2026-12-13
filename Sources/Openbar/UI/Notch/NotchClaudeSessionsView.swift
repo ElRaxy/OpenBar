@@ -328,7 +328,8 @@ struct NotchClaudeSessionRow: View {
             .focused($focused)
             .accessibilityLabel([name, session.quiet.map { $0.mode == .hide ? text.quietHidden : text.quietMuted },
                                  text.agent(session.provider), session.project,
-                                 NotchSessionGroups.branchLabel(session)?.full, text.phase(session.phase)]
+                                 NotchSessionGroups.branchLabel(session)?.full,
+                                 session.ended != nil ? text.endedMark : text.phase(session.phase)]
                 .compactMap { $0 }.joined(separator: ", "))
             .accessibilityValue([NotchClaudeSessionFormat.activity(session, text: text, title: session.title != name, now: now),
                                  NotchSessionRunningMark.spoken(session, text: text)]
@@ -644,7 +645,9 @@ enum NotchClaudeSessionFormat {
 
     /// The phase in words, or what Agent View says of a background session.
     static func phaseName(_ session: ClaudeSession, text: NotchClaudeSessionStrings) -> String {
-        NotchClaudeSessionsSupport.backgroundPhase(session, text: text) ?? text.phase(session.phase)
+        // Its agent exited; it stays while something it left runs (#440).
+        if session.ended != nil { return text.endedMark }
+        return NotchClaudeSessionsSupport.backgroundPhase(session, text: text) ?? text.phase(session.phase)
     }
 
     /// The handoff a session's page shows: its last turn's, once it ended

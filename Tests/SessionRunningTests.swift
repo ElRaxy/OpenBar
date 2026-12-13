@@ -14,6 +14,123 @@ enum SessionRunningTests {
         suite.run("a Codex command goes to the thread of its folder") { folders(suite) }
         suite.run("a real server is found with its port and stopped") { realServer(suite) }
         suite.run("the row's mark: a lone server's port, else how many run") { marks(suite) }
+        suite.run("a server sent off with nohup is a guess by its folder and start") { strays(suite) }
+        suite.run("a session whose agent exited rests, ended, with nothing to answer") { ended(suite) }
+        suite.run("what an agent left stays after it exits; a guess alone keeps nothing") { afterExit(suite) }
+    }
+
+    /// An agent (10, in /w/app, started at 100) and what launchd took in.
+    static func strays(_ suite: TestSuite) {
+        let table = SessionRunning.Table([
+            proc(10, 1, "claude", 100),
+            proc(30, 1, "python3", 150),
+            proc(31, 1, "node", 90),
+            proc(32, 1, "node", 160),
+            proc(33, 1, "node", 198.5),
+            proc(34, 1, "node", 100.5),
+            proc(35, 1, "sh", 170), proc(36, 35, "nc", 170.1),
+            proc(37, 40, "node", 175), proc(40, 1, "zsh", 50),
+            proc(50, 1, "claude", 120),
+            proc(60, 1, "node", 180),
+        ])
+        let folders: [Int32: String] = [30: "/w/app", 31: "/w/app", 32: "/elsewhere", 33: "/w/app", 34: "/w/app/",
+                                        35: "/w/app", 37: "/w/app", 50: "/w/app", 60: "/w/app"]
+        let ours = { (pid: Int32) in pid == 36 }
+        let agents = [(id: "a", pid: Int32(10), cwd: "/w/app")]
+        let found = SessionRunning.strays(table, agents: agents, now: 200, ours: ours, cwd: { folders[$0] })
+        suite.expect(found.map(\.root) == [50, 30, 60], "only orphans of its folder, started after it and old enough, oldest first: \(found.map(\.root))")
+        suite.expect(found.first { $0.root == 30 }.map { $0.members == [30] && $0.session == "a" } == true, "its tree, for the session")
+        // A second session in the folder, started later, takes what started after it.
+        let two = agents + [(id: "b", pid: Int32(50), cwd: "/w/app/")]
+        let shared = SessionRunning.strays(table, agents: two, now: 200, ours: ours, cwd: { folders[$0] })
+        suite.expect(shared.map { "\($0.root):\($0.session)" } == ["30:b", "60:b"],
+                     "the one that started last: \(shared.map { "\($0.root):\($0.session)" })")
+        suite.expect(!shared.contains { $0.root == 50 }, "an agent that is an orphan itself is never one")
+        suite.expect(SessionRunning.strays(table, agents: [(id: "c", pid: 99, cwd: "/w/app")], now: 200, ours: ours,
+                                           cwd: { folders[$0] }).isEmpty, "an agent that is gone")
+    }
+
+    static func session(_ id: String, pid: Int32, cwd: String) -> ClaudeSession {
+        ClaudeSession(id: id, pid: pid, cwd: cwd, project: "app", name: "app", host: .unknown, phase: .idle,
+                      phaseSince: Date(timeIntervalSince1970: 1), timeline: [], subagents: [], tokens: AgentTokens(),
+                      cost: 0, hooked: true)
+    }
+
+    static func ended(_ suite: TestSuite) {
+        var last = session("s", pid: 4242, cwd: "/w/app")
+        last.phase = .waitingPermission
+        last.canStop = true
+        last.waitingFor = "Allow?"
+        let at = Date(timeIntervalSince1970: 100)
+        let ended = SessionRunning.ended(last, now: at)
+        suite.expect(ended.ended == at && ended.phase == .idle && ended.phaseSince == at, "at rest since it ended")
+        suite.expect(ended.pid == 0 && !ended.canStop && ended.waitingFor == nil && ended.permission == nil,
+                     "nothing to stop or answer")
+        suite.expect(SessionRunning.ended(ended, now: Date(timeIntervalSince1970: 200)).ended == at, "kept once more, it keeps when it ended")
+        let text = NotchClaudeSessionStrings.enUS
+        suite.expect(text.endedMark == "Ended", "called Ended")
+        for language in AppLanguage.allCases where language != .enUS {
+            let words = FeatureStrings.notchClaudeSessions(language)
+            suite.expect(words.endedMark != text.endedMark && words.endedReply != text.endedReply
+                         && words.runningGuess != text.runningGuess, "\(language) says it in its own words")
+        }
+    }
+
+    /// A stand-in agent leaves a server under it and one sent off with
+    /// `nohup`, then is killed: the session stays, ended, with both, until
+    /// the one it tracked is stopped.
+    static func afterExit(_ suite: TestSuite) {
+        guard FileManager.default.isExecutableFile(atPath: "/usr/bin/python3") else { return }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("openbar-after-exit-\(getpid())")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let agent = Process()
+        agent.executableURL = URL(fileURLWithPath: "/bin/sh")
+        agent.currentDirectoryURL = folder
+        agent.arguments = ["-c", "sh -c '/usr/bin/python3 -m http.server --bind 127.0.0.1 0 >/dev/null 2>&1; true' & "
+            + "sleep 1.5; sh -c 'nohup /usr/bin/python3 -m http.server --bind 127.0.0.1 0 >/dev/null 2>&1 &'; wait"]
+        agent.standardInput = FileHandle.nullDevice
+        do { try agent.run() } catch { return suite.expect(false, "the agent starts: \(error)") }
+        defer { if agent.isRunning { agent.terminate() } }
+        // The folder as the process table has it (`/private/var/…`).
+        let real = realpath(folder.path, nil).map { path in defer { free(path) }; return String(cString: path) } ?? folder.path
+        let live = session("after-exit-\(agent.processIdentifier)", pid: agent.processIdentifier, cwd: real)
+        let later = { Date().addingTimeInterval(10) }
+        var listed: [ClaudeSession] = []
+        for _ in 0..<80 {
+            SessionRunning.refreshSoon()
+            listed = SessionRunning.decorate([live], now: later())
+            let running = listed.first?.running ?? []
+            if running.contains(where: \.guess), running.contains(where: { !$0.guess && !$0.ports.isEmpty }) { break }
+            usleep(100_000)
+        }
+        let running = listed.first?.running ?? []
+        let guess = running.first(where: \.guess)
+        defer {
+            // What it sent off, whatever happened, is ended.
+            for orphan in SessionRunning.Platform.table().procs.values
+                where orphan.parent == 1 && ClaudeSessionHosts.cwd(of: orphan.pid) == real {
+                kill(orphan.pid, SIGTERM)
+            }
+        }
+        suite.expect(guess != nil && running.contains { !$0.guess }, "found under the agent and as a guess: \(running)")
+        suite.expect(guess?.command.contains("-m http.server") == true, "the guess is named by its program")
+        kill(agent.processIdentifier, SIGKILL)
+        agent.waitUntilExit()
+        // The agent's session leaves the list; it stays, ended, with both.
+        let gone = SessionRunning.decorate([], now: later())
+        suite.expect(gone.count == 1 && gone.first?.ended != nil && gone.first?.id == live.id, "listed as ended")
+        suite.expect(gone.first?.running.count == 2, "with both: \(gone.first?.running ?? [])")
+        guard let tracked = gone.first?.running.first(where: { !$0.guess }) else { return }
+        suite.expect(SessionRunning.stop(session: live.id, task: guess?.id ?? "") == .guessed, "a guess has no Stop")
+        suite.expect(SessionRunning.stop(session: live.id, task: tracked.id) == nil, "Stop ends the one it tracked")
+        var left: [ClaudeSession] = gone
+        for _ in 0..<60 where !left.isEmpty {
+            usleep(100_000)
+            SessionRunning.refreshSoon()
+            left = SessionRunning.decorate([], now: later())
+        }
+        suite.expect(left.isEmpty, "the guess alone keeps nothing: \(left.map(\.running))")
     }
 
     static func marks(_ suite: TestSuite) {

@@ -92,6 +92,11 @@ struct NotchClaudeSessionStrings {
     var runningOpenPortFormat = "Open %@ in the browser"
     /// The row's mark while more than one command runs, or one with no port.
     var runningCountFormat = "%d running"
+    /// A session whose agent exited, kept while what it left still runs.
+    var endedMark = "Ended"
+    var endedReply = "Its agent has exited; what it left running is below."
+    /// A server matched by the session's folder and start, not its agent (`nohup`): no Stop.
+    var runningGuess = "Not under its agent: matched by the session’s folder and start time. Stop it where it runs."
     // #310: mute or hide a session or its folder, and quiet hours.
     var quietMenu = "Mute or hide"
     var quietMute = "Mute"
