@@ -173,10 +173,13 @@ enum CajaAsistenteLayout {
     /// Lado del botón de cerrar.
     static let cerrar: CGFloat = 24
     static let pista = "Suelta ⌥ derecha y voy"
+    /// 13-12 (N6): el rótulo de la cabecera («Te escucho») manda sobre la pista que va debajo, no al revés.
+    static let fuenteRotulo = NSFont.systemFont(ofSize: 13, weight: .semibold)
+    static let fuentePista = NSFont.systemFont(ofSize: 12)
     /// Alto de la fila de Sí / No.
     static let botones: CGFloat = 26
 
-    /// En orden: el dicho (titleFont, 2 líneas) si no está vacío; la pista (bodyFont, 1 línea) solo escuchando y sin
+    /// En orden: el dicho (titleFont, 2 líneas) si no está vacío; la pista (fuentePista, 1 línea) solo escuchando y sin
     /// dicho; el texto (bodyFont, 6 líneas) si existe y no está vacío. Con una pregunta Sí / No, lo que decide es la
     /// pregunta: va con titleFont y entera, y lo dicho pasa a bodyFont atenuado.
     static func bloques(_ caja: CajaAsistente) -> [Bloque] {
@@ -189,7 +192,7 @@ enum CajaAsistenteLayout {
                                   lineas: lineasDicho, opacidad: pregunta ? 0.55 : 1))
         }
         if caja.fase == .escuchando, caja.dicho.isEmpty {
-            bloques.append(Bloque(tipo: .pista, texto: pista, fuente: cuerpo, lineas: 1, opacidad: 0.55))
+            bloques.append(Bloque(tipo: .pista, texto: pista, fuente: fuentePista, lineas: 1, opacidad: 0.55))
         }
         if let texto = caja.texto, !texto.isEmpty {
             bloques.append(Bloque(tipo: .texto, texto: texto, fuente: pregunta ? titulo : cuerpo,

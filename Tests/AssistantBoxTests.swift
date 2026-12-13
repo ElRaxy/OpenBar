@@ -92,8 +92,13 @@ enum AssistantBoxTests {
         suite.expect(escuchando.map(\.tipo) == [.pista], "escuchando sin dicho muestra solo la pista")
         suite.expect(CajaAsistenteLayout.pista == "Suelta ⌥ derecha y voy", "la pista conserva su texto exacto")
         suite.expect(escuchando.first?.texto == CajaAsistenteLayout.pista, "el bloque de pista contiene la pista compartida")
-        suite.expect(escuchando.first?.fuente == NotchNotificationPreviewLayout.bodyFont,
-                     "la pista usa la fuente del cuerpo")
+        suite.expect(escuchando.first?.fuente == CajaAsistenteLayout.fuentePista,
+                     "la pista usa su propia fuente")
+        // N6: «Te escucho» va por encima de la pista en tamaño y en peso.
+        suite.expect(CajaAsistenteLayout.fuenteRotulo.pointSize == 13 && CajaAsistenteLayout.fuentePista.pointSize == 12,
+                     "el rótulo mide 13 pt y la pista 12 pt")
+        suite.expect(CajaAsistenteLayout.fuenteRotulo.pointSize > CajaAsistenteLayout.fuentePista.pointSize,
+                     "el rótulo es más grande que la pista que va debajo")
         suite.expect(escuchando.first?.lineas == 1, "la pista ocupa como máximo una línea")
         suite.expect(CajaAsistenteLayout.bloques(CajaAsistente.escuchando.transcribir()).isEmpty,
                      "transcribir sin dicho no produce bloques")
@@ -146,7 +151,7 @@ enum AssistantBoxTests {
         suite.expect(abs(sinDicho - CajaAsistenteLayout.cabecera) < 0.001,
                      "transcribir sin dicho ocupa únicamente la cabecera")
         let altoPista = NotchNotificationPreviewLayout.textHeight(
-            CajaAsistenteLayout.pista, font: NotchNotificationPreviewLayout.bodyFont, lines: 1, width: ancho)
+            CajaAsistenteLayout.pista, font: CajaAsistenteLayout.fuentePista, lines: 1, width: ancho)
         suite.expect(abs(CajaAsistenteLayout.altoContenido(.escuchando, ancho: ancho)
                          - (CajaAsistenteLayout.cabecera + CajaAsistenteLayout.espacio + altoPista)) < 0.001,
                      "escuchando mide la cabecera, el espacio y la pista")
@@ -301,5 +306,8 @@ enum AssistantBoxTests {
         let vista = (try? String(contentsOfFile: "Sources/Openbar/UI/Notch/NotchView.swift", encoding: .utf8)) ?? ""
         suite.expect(vista.contains("NotchAssistantBoxView(caja: caja, nivel: NivelVozEnVivo.shared"),
                      "la isla pinta la caja del asistente con su vista")
+        let caja = (try? String(contentsOfFile: "Sources/Openbar/UI/Notch/NotchAssistantBoxView.swift", encoding: .utf8)) ?? ""
+        suite.expect(caja.contains("Text(verbatim: caja.rotulo)\n                    .font(Font(CajaAsistenteLayout.fuenteRotulo as CTFont))"),
+                     "la vista pinta el rótulo con la fuente que lo pone por encima de la pista")
     }
 }

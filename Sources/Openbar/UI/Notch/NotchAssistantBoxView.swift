@@ -27,7 +27,7 @@ struct NotchAssistantBoxView: View {
                         .accessibilityHidden(true)
                 }
                 Text(verbatim: caja.rotulo)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(Font(CajaAsistenteLayout.fuenteRotulo as CTFont))
                     .foregroundStyle(.white.opacity(0.7))
                     .lineLimit(1)
                 Spacer(minLength: 8)
