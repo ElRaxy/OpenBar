@@ -300,9 +300,10 @@ impl Table {
     /// outside the agent's tree. Each such `orphan` (a shell whose parent
     /// is gone, its start known), oldest first, is given back to the shell
     /// it forked from: of the MSYS shells (`msys`) with a known start, in
-    /// the same folder, started at most `FORK_GAP` before it and still
-    /// waiting on their fork (no program under them yet, nothing adopted
-    /// this round), the last one to start. Returns the orphans adopted.
+    /// the same folder, started at most `FORK_GAP` before it and waiting on
+    /// their forks (only console hosts and shells under them in the table
+    /// as read), the last one to start, preferring one not given a fork
+    /// this round (`a & b` gives one shell two). Returns the orphans adopted.
     pub fn adopt_forks(
         &mut self,
         orphans: &[u32],
@@ -315,6 +316,18 @@ impl Table {
             .filter(|(_, started)| *started > 0.0)
             .collect();
         order.sort_by(|a, b| a.1.total_cmp(&b.1));
+        // Waiting is judged on the parents as read, before any adoption.
+        let waiting: Vec<u32> = self
+            .procs
+            .values()
+            .filter(|p| is_shell(&p.name) && p.started > 0.0)
+            .filter(|p| {
+                self.children_of(p.pid)
+                    .iter()
+                    .all(|child| is_console_host(&child.name) || is_shell(&child.name))
+            })
+            .map(|p| p.pid)
+            .collect();
         let mut adopted = Vec::new();
         let mut fathers: Vec<u32> = Vec::new();
         for (orphan, started) in order {
@@ -324,24 +337,23 @@ impl Table {
             let Some(folder) = cwd(orphan) else {
                 continue;
             };
-            let parent = self
-                .procs
-                .values()
-                .filter(|p| {
-                    p.pid != orphan && !orphans.contains(&p.pid) && !fathers.contains(&p.pid)
-                })
-                .filter(|p| is_shell(&p.name) && p.started > 0.0)
+            let candidates: Vec<(u32, f64)> = waiting
+                .iter()
+                .filter(|pid| **pid != orphan && !orphans.contains(pid))
+                .filter_map(|pid| self.procs.get(pid))
                 .filter(|p| p.started <= started && started - p.started <= FORK_GAP)
-                .filter(|p| {
-                    self.children_of(p.pid)
-                        .iter()
-                        .all(|child| is_console_host(&child.name))
-                })
                 .filter(|p| msys(p.pid))
                 .filter(|p| cwd(p.pid).is_some_and(|f| same_folder(&f, &folder)))
-                .max_by(|a, b| a.started.total_cmp(&b.started))
-                .map(|p| p.pid);
-            let Some(parent) = parent else {
+                .map(|p| (p.pid, p.started))
+                .collect();
+            let last = |fresh: bool| {
+                candidates
+                    .iter()
+                    .filter(|(pid, _)| !fresh || !fathers.contains(pid))
+                    .max_by(|a, b| a.1.total_cmp(&b.1))
+                    .map(|(pid, _)| *pid)
+            };
+            let Some(parent) = last(true).or_else(|| last(false)) else {
                 continue;
             };
             if let Some(proc) = self.procs.get_mut(&orphan) {
@@ -1265,8 +1277,11 @@ mod platform {
                 forks.push(pid);
             }
         }
-        for orphan in table.adopt_forks(&forks, &cwd, &msys) {
-            // What the adopted shell runs gets its start, as the rest of the tree.
+        table.adopt_forks(&forks, &cwd, &msys);
+        // What each fork runs gets its start, as the rest of the tree: an
+        // adopted one's server is its command's, and one left out (`nohup`,
+        // a shell that already ended) can still be shown as a guess.
+        for orphan in forks {
             let mut under = vec![orphan];
             let mut at = 0;
             while at < under.len() && under.len() < 512 {
@@ -1730,6 +1745,15 @@ mod tests {
         assert_eq!(adopted, vec![40, 42]);
         assert_eq!(table.get(40).unwrap().parent, 12);
         assert_eq!(table.get(42).unwrap().parent, 14);
+        // `npm run api & npm run web`: one shell, two forks.
+        let mut both = Table::new(vec![
+            proc(12, 10, "bash", 150.0),
+            proc(13, 12, "conhost", 150.01),
+            proc(40, 99, "bash", 150.2),
+            proc(42, 98, "bash", 150.3),
+        ]);
+        assert_eq!(both.adopt_forks(&[40, 42], &cwd, &|_| true), vec![40, 42]);
+        assert_eq!(both.get(42).unwrap().parent, 12);
         // A shell that already runs a program is not waiting on a fork.
         let mut busy = Table::new(vec![
             proc(12, 10, "bash", 150.0),
