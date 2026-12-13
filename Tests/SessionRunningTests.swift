@@ -17,6 +17,7 @@ enum SessionRunningTests {
         suite.run("a server sent off with nohup is a guess by its folder and start") { strays(suite) }
         suite.run("a session whose agent exited rests, ended, with nothing to answer") { ended(suite) }
         suite.run("what an agent left stays after it exits; a guess alone keeps nothing") { afterExit(suite) }
+        suite.run("Port Manager names the session behind a port") { origins(suite) }
     }
 
     /// An agent (10, in /w/app, started at 100) and what launchd took in.
@@ -201,6 +202,39 @@ enum SessionRunningTests {
         suite.expect(SessionRunning.shellCommand(words("sh -c")) == nil, "-c with nothing after it")
     }
 
+    /// A session's shell (12) runs npm, whose vite listens; a stranger (40)
+    /// listens too, and a pid reused after the shell (50 under 51) is not it.
+    static func origins(_ suite: TestSuite) {
+        let table = SessionRunning.Table([
+            proc(10, 1, "claude", 100), proc(12, 10, "zsh", 150), proc(13, 12, "npm", 150.5), proc(15, 13, "node", 151.2),
+            proc(40, 1, "postgres", 20),
+            proc(51, 1, "zsh", 300), proc(52, 51, "node", 301),
+            proc(60, 1, "node", 160),
+        ])
+        let app = SessionRunning.Origin(agent: "Claude Code", project: "my-app")
+        let roots = [(shell: Int32(12), started: 150.0, origin: app), (shell: Int32(51), started: 200.0, origin: app)]
+        let found = SessionRunning.origins(of: [15, 13, 12, 40, 52, 60, 99], table: table, roots: roots)
+        suite.expect(found[15] == app && found[13] == app && found[12] == app, "the shell and everything under it")
+        suite.expect(found[40] == nil && found[60] == nil, "a process outside the session's commands is not named")
+        suite.expect(found[52] == nil, "a shell pid reused by a stranger is not the session's")
+        suite.expect(found[99] == nil, "a pid gone from the table is not named")
+
+        let entry = PortManagerEntry(port: 5173, protocolName: "TCP", address: "127.0.0.1:5173", pid: 15,
+                                     processName: "node", startedAt: nil, origin: app)
+        let en = FeatureStrings.portManager(.enUS)
+        suite.expect(PortManagerSupport.originText(entry, strings: en) == "from Claude Code · my-app", "the row's words")
+        var bare = entry
+        bare.origin = SessionRunning.Origin(agent: "Codex", project: "")
+        suite.expect(PortManagerSupport.originText(bare, strings: en) == "Codex", "no project: the agent alone")
+        bare.origin = nil
+        suite.expect(PortManagerSupport.originText(bare, strings: en) == nil, "no session, no words")
+        for language in AppLanguage.allCases {
+            let text = PortManagerSupport.originText(entry, strings: FeatureStrings.portManager(language)) ?? ""
+            suite.expect(text.contains("Claude Code") && text.contains("my-app") && !text.contains("%"),
+                         "the words name the agent and the project in \(language)")
+        }
+    }
+
     static func proc(_ pid: Int32, _ parent: Int32, _ name: String, _ started: Double) -> SessionRunning.Proc {
         SessionRunning.Proc(pid: pid, parent: parent, name: name, started: started)
     }
@@ -267,6 +301,16 @@ enum SessionRunningTests {
         suite.expect(SessionRunning.owner(of: "/w/api", among: threads) == nil, "two threads in one folder: none")
         suite.expect(SessionRunning.owner(of: "/w/app-two", among: threads) == nil, "a sibling folder is not inside")
         suite.expect(SessionRunning.owner(of: "/elsewhere", among: threads) == nil, "nobody's folder")
+        // Two threads in one folder (an older one still loaded): the one whose call ran the shell.
+        let timed = [(id: "c", cwd: "/w/api", calls: [100.0]), (id: "d", cwd: "/w/api/", calls: [500.0])]
+        suite.expect(SessionRunning.owner(of: "/w/api", started: 501, among: timed) == "d", "the newer call ran it")
+        suite.expect(SessionRunning.owner(of: "/w/api", started: 99, among: timed) == "c", "a clock a little behind")
+        suite.expect(SessionRunning.owner(of: "/w/api", started: 300, among: timed) == nil, "no call near it: none")
+        suite.expect(SessionRunning.owner(of: "/w/api", started: 506, among: timed) == nil, "too long after the call")
+        let both = [(id: "c", cwd: "/w/api", calls: [500.0]), (id: "d", cwd: "/w/api", calls: [501.0])]
+        suite.expect(SessionRunning.owner(of: "/w/api", started: 502, among: both) == nil, "two calls near it: none")
+        suite.expect(SessionRunning.owner(of: "/w/app/web/src", started: 0, among: timed + [(id: "b", cwd: "/w/app/web", calls: [])]) == "b",
+                     "one thread in the deepest folder needs no call")
     }
 
     /// A real server under a real shell, as an agent would leave it: found
