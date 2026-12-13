@@ -213,9 +213,10 @@ final class CodexSessionState {
             case "userMessage":
                 role = .user
                 content = item["content"] as? [[String: Any]] ?? []
+                // The hint a prompt from the phone carries is for Codex alone (#497).
                 text = content.compactMap {
                     CodexSessionState.string($0, "type") == "text" ? CodexSessionState.string($0, "text") : nil
-                }.joined(separator: "\n")
+                }.filter { !PhoneHint.isHint($0) }.joined(separator: "\n")
             default: return false
             }
             // A prompt of images alone still shows.

@@ -1562,27 +1562,57 @@ const IMAGE_EXTENSIONS: [&str; 5] = [".png", ".jpg", ".jpeg", ".gif", ".webp"];
 
 /// The pictures an agent's words point at: file paths ending in an image
 /// extension, resolved against the session's folder, each once, at most
-/// four. What is between backticks is one piece, spaces and all.
+/// four. What is between backticks is one piece, spaces and all, and so is
+/// a Markdown image's address (`![alt](path)`, `![alt](<path>)`) and a
+/// picture's path in angle brackets. A `file://` address counts as the file
+/// it names; any other address (http, https…) is no file here.
+/// Kept in step with PhoneImages.paths (phone_cases.json "images").
 pub fn image_paths(text: &str, cwd: &str, home: &str) -> Vec<String> {
+    let chars: Vec<char> = text.chars().collect();
     let mut pieces = Vec::new();
     let mut rest = String::new();
-    let mut quoted: Option<String> = None;
-    for c in text.chars() {
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
         if c == '`' {
-            match quoted.take() {
-                Some(inside) => pieces.push(inside.trim().to_owned()),
-                None => quoted = Some(String::new()),
+            match chars[i + 1..].iter().position(|&c| c == '`') {
+                Some(at) => {
+                    let inside: String = chars[i + 1..i + 1 + at].iter().collect();
+                    pieces.push(inside.trim().to_owned());
+                    rest.push(' ');
+                    i += at + 2;
+                }
+                // An unpaired backtick: what follows it is ordinary text.
+                None => {
+                    rest.push(' ');
+                    i += 1;
+                }
             }
-            rest.push(' ');
-        } else if let Some(inside) = quoted.as_mut() {
-            inside.push(c);
-        } else {
-            rest.push(c);
+            continue;
         }
-    }
-    // An unpaired backtick: what followed it is ordinary text.
-    if let Some(inside) = quoted {
-        rest.push_str(&inside);
+        if c == '!'
+            && let Some((address, next)) = markdown_image(&chars, i)
+        {
+            // The address alone: the alt text describes the picture.
+            pieces.push(address);
+            rest.push(' ');
+            i = next;
+            continue;
+        }
+        if c == '<'
+            && let Some(at) = bracketed(&chars, i)
+        {
+            let inside: String = chars[i + 1..at].iter().collect();
+            let inside = inside.trim();
+            if is_image(inside) && !inside.contains('"') {
+                pieces.push(inside.to_owned());
+                rest.push(' ');
+                i = at + 1;
+                continue;
+            }
+        }
+        rest.push(c);
+        i += 1;
     }
     pieces.extend(
         rest.split(|c: char| c.is_whitespace() || "`\"'()[]<>".contains(c))
@@ -1591,11 +1621,22 @@ pub fn image_paths(text: &str, cwd: &str, home: &str) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     for piece in &pieces {
         let piece = piece.trim_end_matches(['.', ',', ';', ':', '!', '?']);
-        let lower = piece.to_lowercase();
-        if piece.is_empty()
-            || piece.contains("://")
-            || !IMAGE_EXTENSIONS.iter().any(|e| lower.ends_with(e))
+        let file;
+        let piece = if piece
+            .get(..5)
+            .is_some_and(|scheme| scheme.eq_ignore_ascii_case("file:"))
         {
+            match file_url_path(piece) {
+                Some(path) => {
+                    file = path;
+                    file.as_str()
+                }
+                None => continue,
+            }
+        } else {
+            piece
+        };
+        if piece.is_empty() || piece.contains("://") || !is_image(piece) {
             continue;
         }
         let path = resolve_path(piece, cwd, home);
@@ -1607,6 +1648,104 @@ pub fn image_paths(text: &str, cwd: &str, home: &str) -> Vec<String> {
         }
     }
     found
+}
+
+/// Whether a path ends in a picture's extension.
+fn is_image(path: &str) -> bool {
+    let lower = path.to_lowercase();
+    IMAGE_EXTENSIONS.iter().any(|e| lower.ends_with(e))
+}
+
+/// The closing `>` of the angle bracket at `open`, on the same line, with
+/// no other `<` before it.
+fn bracketed(chars: &[char], open: usize) -> Option<usize> {
+    let at = chars[open + 1..]
+        .iter()
+        .position(|&c| matches!(c, '>' | '<' | '\n' | '\r'))?;
+    (chars[open + 1 + at] == '>').then_some(open + 1 + at)
+}
+
+/// A Markdown image starting at `bang` (`![alt](address)`, the address
+/// maybe in angle brackets, maybe followed by a title), on one line: its
+/// address, and where the text after it starts.
+fn markdown_image(chars: &[char], bang: usize) -> Option<(String, usize)> {
+    if chars.get(bang + 1) != Some(&'[') {
+        return None;
+    }
+    let close = bang
+        + 2
+        + chars[bang + 2..]
+            .iter()
+            .position(|&c| matches!(c, ']' | '\n' | '\r'))?;
+    if chars[close] != ']' || chars.get(close + 1) != Some(&'(') {
+        return None;
+    }
+    let start = close + 2;
+    let (address, after) = if chars.get(start) == Some(&'<') {
+        let end = bracketed(chars, start)?;
+        (chars[start + 1..end].iter().collect::<String>(), end + 1)
+    } else {
+        let end = start
+            + chars[start..]
+                .iter()
+                .position(|&c| c == ')' || c.is_whitespace())
+                .unwrap_or(chars.len() - start);
+        (chars[start..end].iter().collect::<String>(), end)
+    };
+    // A title may follow the address; the image ends at its `)`.
+    let end = after
+        + chars[after..]
+            .iter()
+            .position(|&c| matches!(c, ')' | '\n' | '\r'))?;
+    (chars[end] == ')').then(|| (address.trim().to_owned(), end + 1))
+}
+
+/// The file a `file://` address names on this computer: `file:///…` or
+/// `file://localhost/…`, its `%xx` escapes decoded, a Windows drive's
+/// (`file:///C:/x`) as `C:\x`. None for a file on another computer or an
+/// address that doesn't decode.
+fn file_url_path(url: &str) -> Option<String> {
+    let rest = url.get(5..)?.strip_prefix("//")?;
+    let slash = rest.find('/')?;
+    let host = &rest[..slash];
+    if !host.is_empty() && !host.eq_ignore_ascii_case("localhost") {
+        return None;
+    }
+    let path = percent_decoded(&rest[slash..])?;
+    let bytes = path.as_bytes();
+    let drive = bytes.len() >= 3
+        && bytes[1].is_ascii_alphabetic()
+        && bytes[2] == b':'
+        && bytes.get(3).is_none_or(|&b| b == b'/');
+    Some(if drive {
+        path[1..].replace('/', "\\")
+    } else {
+        path
+    })
+}
+
+/// `%xx` escapes as the bytes they stand for; a `%` without two hex digits
+/// after it stays as it is. None when the bytes aren't UTF-8.
+fn percent_decoded(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = |b: u8| (b as char).to_digit(16);
+        if bytes[i] == b'%'
+            && let (Some(high), Some(low)) = (
+                bytes.get(i + 1).and_then(|&b| hex(b)),
+                bytes.get(i + 2).and_then(|&b| hex(b)),
+            )
+        {
+            out.push((high * 16 + low) as u8);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
 }
 
 /// A path as written, from the home folder, or from the session's folder.

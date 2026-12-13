@@ -280,6 +280,8 @@ impl Thread {
                     .flatten()
                     .filter(|c| str_at(c, "type") == Some("text"))
                     .filter_map(|c| str_at(c, "text"))
+                    // The hint a prompt from the phone carries is for Codex alone (#497).
+                    .filter(|text| !crate::sessions::phone_hint::is_hint(text))
                     .collect::<Vec<_>>()
                     .join("\n"),
             ),
@@ -1719,6 +1721,34 @@ mod tests {
         assert_eq!(sessions[0].chat[0].images[0], "C:\\photo.png");
         let (hidden, _) = state.snapshot(212.0, ContentPolicy { previews: false });
         assert!(hidden[0].chat.is_empty());
+    }
+
+    #[test]
+    fn the_hint_a_prompt_from_the_phone_carries_never_shows() {
+        let mut state = state_with_thread();
+        state.previews = true;
+        let hint = crate::sessions::phone_hint::HINT;
+        for (id, content) in [
+            (
+                "u1",
+                json!([{"type": "text", "text": "Show me the result"}, {"type": "text", "text": hint}]),
+            ),
+            (
+                "u2",
+                json!([{"type": "localImage", "path": "C:\\shot.png"}, {"type": "text", "text": format!("\n{hint}\n")}]),
+            ),
+            ("u3", json!([{"type": "text", "text": hint}])),
+        ] {
+            let event = json!({"threadId": "t1", "item": {"type": "userMessage", "id": id, "content": content}});
+            state.notify("item/completed", &event, 210.0);
+        }
+        let (sessions, _) = state.snapshot(212.0, ContentPolicy { previews: true });
+        let chat = &sessions[0].chat;
+        assert_eq!(
+            chat.iter().map(|m| m.text.as_str()).collect::<Vec<_>>(),
+            ["Show me the result", ""]
+        );
+        assert_eq!(chat[1].images, ["C:\\shot.png"]);
     }
 
     #[test]

@@ -411,7 +411,22 @@ impl CodexClient {
 
     /// A prompt for an idle thread, or one queued after the current turn of a working one.
     pub fn reply(&self, session: &str, text: &str, images: &[String]) -> bool {
-        self.shared.lock().unwrap().reply(session, text, images)
+        self.reply_with(session, text, images, None)
+    }
+
+    /// `reply`, with `hint` as a text of its own after the prompt, which the
+    /// island never shows (#497).
+    pub fn reply_with(
+        &self,
+        session: &str,
+        text: &str,
+        images: &[String],
+        hint: Option<&str>,
+    ) -> bool {
+        self.shared
+            .lock()
+            .unwrap()
+            .reply(session, text, images, hint)
     }
 
     /// Starts a thread in a folder with no terminal, and its first turn. The
@@ -651,7 +666,7 @@ impl Shared {
         );
     }
 
-    fn reply(&mut self, session: &str, text: &str, images: &[String]) -> bool {
+    fn reply(&mut self, session: &str, text: &str, images: &[String], hint: Option<&str>) -> bool {
         if !self.connected || !self.state.pending(session).is_empty() {
             return false;
         }
@@ -677,6 +692,10 @@ impl Shared {
         );
         if input.is_empty() {
             return false;
+        }
+        // A host's Codex makes its files there: the hint about pictures isn't for it.
+        if let Some(hint) = hint.filter(|_| self.remote.is_none()) {
+            input.push(json!({"type": "text", "text": hint, "text_elements": []}));
         }
         if active {
             let id = uuid_v7();
@@ -1428,7 +1447,7 @@ mod tests {
             json!({"id": "t1", "cwd": "C:\\code", "status": {"type": "idle"}}),
         );
         let paths = vec!["C:\\Temp\\photo.png".to_string()];
-        assert!(s.reply("t1", "", &paths));
+        assert!(s.reply("t1", "", &paths, None));
         let messages = sent(&rx);
         assert_eq!(messages[0]["method"], "turn/start");
         assert_eq!(
@@ -1437,7 +1456,7 @@ mod tests {
         );
         s.state
             .upsert_thread(&json!({"id": "t1", "status": {"type": "active", "activeFlags": []}}));
-        assert!(s.reply("t1", "Look at this", &paths));
+        assert!(s.reply("t1", "Look at this", &paths, None));
         let messages = sent(&rx);
         assert_eq!(messages[0]["method"], "thread/queue/add");
         assert_eq!(
@@ -1447,7 +1466,29 @@ mod tests {
                 {"type": "localImage", "path": paths[0]}
             ])
         );
-        assert!(!s.reply("t1", "", &[]));
+        assert!(!s.reply("t1", "", &[], None));
+        // A reply from the phone carries the hint as a text of its own (#497).
+        let hint = crate::sessions::phone_hint::HINT;
+        assert!(s.reply("t1", "Show me", &paths, Some(hint)));
+        assert_eq!(
+            sent(&rx)[0]["params"]["input"],
+            json!([
+                {"type": "text", "text": "Show me", "text_elements": []},
+                {"type": "localImage", "path": paths[0]},
+                {"type": "text", "text": hint, "text_elements": []}
+            ])
+        );
+        assert!(
+            !s.reply("t1", " ", &[], Some(hint)),
+            "the hint alone is no reply"
+        );
+        // A host's Codex makes its files there: no hint about pictures for it.
+        s.remote = Some("box".into());
+        assert!(s.reply("t1", "Show me", &[], Some(hint)));
+        assert_eq!(
+            sent(&rx)[0]["params"]["input"],
+            json!([{"type": "text", "text": "Show me", "text_elements": []}])
+        );
     }
 
     #[test]
@@ -1469,7 +1510,10 @@ mod tests {
             json!({"id": 21, "method": "item/fileChange/requestApproval", "params": {"threadId": "c1"}})
         ));
         sent(&rx);
-        assert!(!s.reply("t1", "go on", &[]), "no reply while the row waits");
+        assert!(
+            !s.reply("t1", "go on", &[], None),
+            "no reply while the row waits"
+        );
         assert!(sent(&rx).is_empty());
         assert!(
             !s.answer(
@@ -1520,10 +1564,13 @@ mod tests {
             ),
             "answered once"
         );
-        assert!(s.reply("t1", "go on", &[]), "the row takes replies again");
+        assert!(
+            s.reply("t1", "go on", &[], None),
+            "the row takes replies again"
+        );
         assert_eq!(methods(&sent(&rx)), ["thread/queue/add"]);
         s.connected = false;
-        assert!(!s.reply("t1", "go on", &[]), "not while disconnected");
+        assert!(!s.reply("t1", "go on", &[], None), "not while disconnected");
     }
 
     #[test]

@@ -367,6 +367,7 @@ if (( TEST )); then
         Sources/Openbar/Services/ClaudeSessions/ClaudeImageAttachments.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeChatImages.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeHookMessage.swift
+        Sources/Openbar/Services/ClaudeSessions/PhoneHint.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudePlanModes.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeHookServer.swift
         Sources/IslandProtocol/IslandProtocol.swift

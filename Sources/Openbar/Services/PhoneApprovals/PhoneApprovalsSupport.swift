@@ -475,7 +475,11 @@ enum PhoneTopic {
 }
 
 /// The pictures an agent's words point at: file paths ending in an image
-/// extension, resolved against the session's folder. Kept in step with
+/// extension, resolved against the session's folder. What is between
+/// backticks is one piece, spaces and all, and so is a Markdown image's
+/// address (`![alt](path)`, `![alt](<path>)`) and a picture's path in angle
+/// brackets. A `file://` address counts as the file it names; any other
+/// address (http, https…) is no file here. Kept in step with
 /// messages::image_paths (phone_cases.json "images").
 enum PhoneImages {
     static let extensions = [".png", ".jpg", ".jpeg", ".gif", ".webp"]
@@ -484,46 +488,188 @@ enum PhoneImages {
     static let maxBytes = 10_000_000
 
     static func paths(in text: String, cwd: String, home: String) -> [String] {
+        let chars = Array(text)
         var pieces: [String] = []
         var rest = ""
-        var quoted: String?
-        for character in text {
+        var index = 0
+        while index < chars.count {
+            let character = chars[index]
             if character == "`" {
-                if let inside = quoted {
-                    pieces.append(inside.trimmingCharacters(in: .whitespacesAndNewlines))
-                    quoted = nil
+                if let close = chars[(index + 1)...].firstIndex(of: "`") {
+                    pieces.append(String(chars[(index + 1)..<close]).trimmingCharacters(in: .whitespacesAndNewlines))
+                    index = close + 1
                 } else {
-                    quoted = ""
+                    // An unpaired backtick: what follows it is ordinary text.
+                    index += 1
                 }
                 rest.append(" ")
-            } else if quoted != nil {
-                quoted?.append(character)
-            } else {
-                rest.append(character)
+                continue
             }
+            if character == "!", let (address, next) = markdownImage(chars, at: index) {
+                // The address alone: the alt text describes the picture.
+                pieces.append(address)
+                rest.append(" ")
+                index = next
+                continue
+            }
+            if character == "<", let close = bracketed(chars, at: index) {
+                let inside = String(chars[(index + 1)..<close]).trimmingCharacters(in: .whitespacesAndNewlines)
+                if isImage(inside), !inside.contains("\"") {
+                    pieces.append(inside)
+                    rest.append(" ")
+                    index = close + 1
+                    continue
+                }
+            }
+            rest.append(character)
+            index += 1
         }
-        // An unpaired backtick: what followed it is ordinary text.
-        if let inside = quoted { rest += inside }
         let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "`\"'()[]<>"))
         pieces += rest.components(separatedBy: separators)
         var found: [String] = []
         for raw in pieces {
             var piece = raw
             while let last = piece.last, ".,;:!?".contains(last) { piece.removeLast() }
-            let lower = piece.lowercased()
-            guard !piece.isEmpty, !piece.contains("://"), extensions.contains(where: { lower.hasSuffix($0) }) else { continue }
-            let path: String
-            if piece.hasPrefix("/") {
-                path = piece
-            } else if piece.hasPrefix("~/") {
-                path = home + "/" + piece.dropFirst(2)
-            } else {
-                path = cwd + "/" + (piece.hasPrefix("./") ? String(piece.dropFirst(2)) : piece)
+            if piece.prefix(5).lowercased() == "file:" {
+                guard let path = filePath(piece) else { continue }
+                piece = path
             }
+            guard !piece.isEmpty, !piece.contains("://"), isImage(piece) else { continue }
+            let path = resolve(piece, cwd: cwd, home: home)
             if !found.contains(path) { found.append(path) }
             if found.count == most { break }
         }
         return found
+    }
+
+    /// What a turn's pictures are looked for in, besides its commands: its
+    /// last reply first, then every reply of the turn (from `since`, when it
+    /// began) in order, since a picture named on the way counts too.
+    static func turnTexts(lastText: String?, chat: [ClaudeChatMessage], since: Date?) -> [String] {
+        var texts = lastText.map { [$0] } ?? []
+        if let since {
+            texts += chat.filter { $0.role == .assistant && $0.at >= since }.map(\.text)
+        }
+        return texts
+    }
+
+    static func isImage(_ path: String) -> Bool {
+        let lower = path.lowercased()
+        return extensions.contains { lower.hasSuffix($0) }
+    }
+
+    /// A path as written, from the home folder, or from the session's
+    /// folder. A Windows path (`C:\…`, `\\server\…`) is whole already.
+    private static func resolve(_ piece: String, cwd: String, home: String) -> String {
+        let bytes = Array(piece.utf8)
+        let drive = bytes.count > 2 && bytes[1] == UInt8(ascii: ":") && (bytes[2] == UInt8(ascii: "\\") || bytes[2] == UInt8(ascii: "/"))
+        if piece.hasPrefix("/") || piece.hasPrefix("\\\\") || drive { return piece }
+        if piece.hasPrefix("~/") || piece.hasPrefix("~\\") { return home + "/" + piece.dropFirst(2) }
+        let relative = piece.hasPrefix("./") || piece.hasPrefix(".\\") ? String(piece.dropFirst(2)) : piece
+        return cwd + "/" + relative
+    }
+
+    /// The closing `>` of the angle bracket at `open`, on the same line,
+    /// with no other `<` before it.
+    private static func bracketed(_ chars: [Character], at open: Int) -> Int? {
+        guard let at = chars[(open + 1)...].firstIndex(where: { $0 == ">" || $0 == "<" || $0.isNewline }),
+              chars[at] == ">" else { return nil }
+        return at
+    }
+
+    /// A Markdown image starting at `bang` (`![alt](address)`, the address
+    /// maybe in angle brackets, maybe followed by a title), on one line: its
+    /// address, and where the text after it starts.
+    private static func markdownImage(_ chars: [Character], at bang: Int) -> (String, Int)? {
+        guard bang + 1 < chars.count, chars[bang + 1] == "[",
+              let close = chars[(bang + 2)...].firstIndex(where: { $0 == "]" || $0.isNewline }),
+              chars[close] == "]", close + 1 < chars.count, chars[close + 1] == "(" else { return nil }
+        let start = close + 2
+        let address: String
+        let after: Int
+        if start < chars.count, chars[start] == "<" {
+            guard let end = bracketed(chars, at: start) else { return nil }
+            address = String(chars[(start + 1)..<end])
+            after = end + 1
+        } else {
+            let end = chars[start...].firstIndex { $0 == ")" || $0.isWhitespace } ?? chars.count
+            address = String(chars[start..<end])
+            after = end
+        }
+        // A title may follow the address; the image ends at its `)`.
+        guard let end = chars[after...].firstIndex(where: { $0 == ")" || $0.isNewline }), chars[end] == ")" else { return nil }
+        return (address.trimmingCharacters(in: .whitespacesAndNewlines), end + 1)
+    }
+
+    /// The file a `file://` address names on this computer: `file:///…` or
+    /// `file://localhost/…`, its `%xx` escapes decoded, a Windows drive's
+    /// (`file:///C:/x`) as `C:\x`. Nil for a file on another computer or an
+    /// address that doesn't decode.
+    static func filePath(_ url: String) -> String? {
+        let rest = url.dropFirst(5)
+        guard rest.hasPrefix("//") else { return nil }
+        let afterSlashes = rest.dropFirst(2)
+        guard let slash = afterSlashes.firstIndex(of: "/") else { return nil }
+        let host = afterSlashes[..<slash]
+        guard host.isEmpty || host.lowercased() == "localhost",
+              let path = percentDecoded(String(afterSlashes[slash...])) else { return nil }
+        let bytes = Array(path.utf8)
+        let letter = bytes.count > 1 && ((bytes[1] >= 65 && bytes[1] <= 90) || (bytes[1] >= 97 && bytes[1] <= 122))
+        let drive = bytes.count >= 3 && letter && bytes[2] == UInt8(ascii: ":") && (bytes.count == 3 || bytes[3] == UInt8(ascii: "/"))
+        return drive ? String(path.dropFirst()).replacingOccurrences(of: "/", with: "\\") : path
+    }
+
+    /// `%xx` escapes as the bytes they stand for; a `%` without two hex
+    /// digits after it stays as it is. Nil when the bytes aren't UTF-8.
+    private static func percentDecoded(_ text: String) -> String? {
+        let bytes = Array(text.utf8)
+        var out: [UInt8] = []
+        out.reserveCapacity(bytes.count)
+        func hex(_ byte: UInt8) -> UInt8? {
+            switch byte {
+            case 48...57: return byte - 48
+            case 65...70: return byte - 55
+            case 97...102: return byte - 87
+            default: return nil
+            }
+        }
+        var index = 0
+        while index < bytes.count {
+            if bytes[index] == UInt8(ascii: "%"), index + 2 < bytes.count,
+               let high = hex(bytes[index + 1]), let low = hex(bytes[index + 2]) {
+                out.append(high * 16 + low)
+                index += 3
+            } else {
+                out.append(bytes[index])
+                index += 1
+            }
+        }
+        return String(bytes: out, encoding: .utf8)
+    }
+}
+
+/// The pictures a session's turn sent already: those its words named on
+/// the way went right after them, and its end sends only the rest, four a
+/// turn in all. Kept in step with the bridge's TurnPictures.
+struct PhoneTurnPictures: Equatable {
+    /// When the turn began, which tells one turn from the next.
+    private(set) var turn: Date?
+    private(set) var paths: [String] = []
+
+    /// What went in turn `turn`; nothing for another turn, or for a turn
+    /// whose start isn't known, which can't be told from the next.
+    func sent(in turn: Date?) -> [String] { turn != nil && self.turn == turn ? paths : [] }
+
+    /// How many more may go in turn `turn`.
+    func left(in turn: Date?) -> Int { max(0, PhoneImages.most - sent(in: turn).count) }
+
+    mutating func add(_ sent: [String], in turn: Date?) {
+        guard turn != nil else { return }
+        if self.turn != turn {
+            self.turn = turn
+            paths = []
+        }
+        for path in sent where !paths.contains(path) { paths.append(path) }
     }
 }
 

@@ -144,12 +144,23 @@ thread, the next message about that session starts a new one.
 
 ### Pictures
 
-- When a turn ends, its pictures follow the message about the end: image
-  files the session's last reply names, and image files a shell command of
-  that turn made (Bash, Codex's commands, PowerShell). PNG, JPEG, GIF and
-  WebP, up to four a turn and 10 MB each; several come as an album. They need
-  **Show previews** on, as the reply quoted in that message does, and with
-  **Don't send code** on no pictures go.
+- The pictures the agent names go to the phone: image files any of its
+  replies in a turn names, as a path, a `file://` link, a Markdown image
+  (`![…](…)`) or a path in angle brackets, and image files a shell command of
+  that turn made (Bash, Codex's commands, PowerShell). In a session's thread,
+  the pictures a reply names come right after it while the session works.
+  The others follow the message about the turn's end, or, when the end of a
+  turn isn't one of the events sent, the turn's last words in its thread.
+  PNG, JPEG, GIF and WebP, up to four a turn and 10 MB each, none of them
+  twice; several come as an album. They need **Show previews** on, as the
+  agent's words do. With **Don't send code** on, or from a session on
+  another host, no pictures go.
+- Claude Code and Codex are told, out of sight, that a message came from the
+  phone: the person reads the replies there and can't open links or files on
+  the computer, so a picture is best saved as a PNG or JPEG file and named by
+  its full path. Claude Code hears it from its prompt hook, Codex (through
+  its server) as an extra part of the prompt. The prompt itself shows as you
+  wrote it, in the terminal and in the island. Other agents aren't told.
 - Send the bot a photo in a session's thread, or as a reply to one of its
   messages, and it goes to that session as an attached picture, with the
   photo's caption as the message. Several photos sent together (up to five)
