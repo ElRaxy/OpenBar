@@ -26,6 +26,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::channel::Channel;
 use super::messages::{self, Action, Button, Footer, Message, Outcome, Picked, Settings};
 use crate::sessions::background::RecentFolder;
 use crate::sessions::hook_message::Decision;
@@ -182,6 +183,9 @@ pub struct Stored {
     /// Each session's place in the chat, by session.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub topics: BTreeMap<String, Topic>,
+    /// Discord's application, for the link that adds the bot to a server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -203,11 +207,19 @@ pub struct Status {
     pub linked: Option<String>,
     pub linking: Option<LinkingStatus>,
     /// invalidToken, credentialFailed, tokenUnreadable, offline, conflict,
-    /// revoked, blocked, codeExpired or tooManyTries.
+    /// revoked, blocked, codeExpired or tooManyTries; Discord's intentOff,
+    /// missingAccess or sharedChannel too.
     pub problem: Option<String>,
     pub checking: bool,
     /// The bot has threads on: each session gets its own thread in the chat.
     pub threads: bool,
+    /// Discord: the link that adds the bot to a server, once its token is known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub invite: Option<String>,
+    /// Discord: how many people the linked channel's server has, so
+    /// Settings can say that others may see the channel.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub members: Option<u64>,
 }
 
 struct Linking {
@@ -510,6 +522,9 @@ struct State {
     held: Option<Held>,
     /// Ends waiting for the transcript to catch up, since when.
     end_waits: HashMap<String, f64>,
+    /// Discord's application, and its server's people (`getMe` says both).
+    app: Option<String>,
+    members: Option<u64>,
 }
 
 /// Where a session's words in its thread have got to.
@@ -570,6 +585,8 @@ impl State {
 pub struct Bridge {
     /// Itself, for the wait that sends an album.
     me: Weak<Bridge>,
+    /// The bot it speaks through.
+    channel: Channel,
     host: Arc<dyn Host>,
     api: Arc<dyn Api>,
     state: Mutex<State>,
@@ -1037,6 +1054,7 @@ fn stored(state: &State) -> Stored {
         bot: state.bot.clone(),
         link: state.link.clone(),
         topics: state.topics.clone(),
+        app: state.app.clone(),
     }
 }
 
@@ -1048,7 +1066,19 @@ fn asking(to: To, text: &str, placeholder: &str) -> Value {
 }
 
 impl Bridge {
+    /// Telegram's bridge.
     pub fn new(
+        host: Arc<dyn Host>,
+        api: Arc<dyn Api>,
+        stored: Stored,
+        token: Option<String>,
+        settings: Settings,
+    ) -> Arc<Self> {
+        Self::for_channel(Channel::Telegram, host, api, stored, token, settings)
+    }
+
+    pub fn for_channel(
+        channel: Channel,
         host: Arc<dyn Host>,
         api: Arc<dyn Api>,
         stored: Stored,
@@ -1059,6 +1089,7 @@ impl Bridge {
         let transport = token.as_deref().map(|t| api.connect(t));
         Arc::new_cyclic(|me| Bridge {
             me: me.clone(),
+            channel,
             host,
             api,
             state: Mutex::new(State {
@@ -1113,6 +1144,8 @@ impl Bridge {
                 placing: HashSet::new(),
                 held: None,
                 end_waits: HashMap::new(),
+                app: stored.app,
+                members: None,
             }),
             poll_wake: Condvar::new(),
             outbox: Mutex::new(VecDeque::new()),
@@ -1193,10 +1226,21 @@ impl Bridge {
         thread::spawn(move || me.ask_threads(transport.as_ref()));
     }
 
-    /// Asks Telegram whether the bot has threads on (BotFather's Threaded Mode).
+    /// Asks Telegram whether the bot has threads on (BotFather's Threaded
+    /// Mode). Discord answers by the linked chat (a server's channel has
+    /// threads, a DM doesn't), so it is told the chat and its person.
     fn ask_threads(&self, transport: &dyn Transport) {
-        let token = self.state.lock().unwrap().token.clone();
-        match transport.call("getMe", &json!({}), STEP) {
+        let (token, body) = {
+            let state = self.state.lock().unwrap();
+            let body = match &state.link {
+                Some(link) if self.channel.threads_by_chat() => {
+                    json!({"chat_id": link.chat, "user_id": link.user})
+                }
+                _ => json!({}),
+            };
+            (state.token.clone(), body)
+        };
+        match transport.call("getMe", &body, STEP) {
             Ok(me) => self.saw_bot(&me, token.as_deref()),
             Err(_) => self.state.lock().unwrap().threads_failed = Some(self.host.now()),
         }
@@ -1239,11 +1283,23 @@ impl Bridge {
         }
         state.threads_seen = Some(self.host.now());
         state.threads_failed = None;
+        let members = me["member_count"].as_u64();
+        let app = me["application_id"].as_str().map(str::to_owned);
+        let mut changed = state.members != members;
+        state.members = members;
+        if app.is_some() && state.app != app {
+            state.app = app;
+            self.host.save(&stored(&state));
+            changed = true;
+        }
         if state.threads != on || (on && state.threads_refused) {
             state.threads = on;
             if on {
                 state.threads_refused = false;
             }
+            changed = true;
+        }
+        if changed {
             self.refresh(&mut state);
         }
     }
@@ -1290,10 +1346,13 @@ impl Bridge {
             linked: state.link.as_ref().map(|l| l.name.clone()),
             linking: state.linking.as_ref().and_then(|l| {
                 let bot = state.bot.as_deref()?;
-                let link = messages::link(bot, &l.code);
+                let link = self.channel.link(bot, state.app.as_deref(), &l.code)?;
                 Some(LinkingStatus {
                     code: l.code.clone(),
-                    qr: self.host.qr(&link),
+                    // Telegram's opens the bot on the phone; Discord's is for this computer.
+                    qr: (self.channel == Channel::Telegram)
+                        .then(|| self.host.qr(&link))
+                        .flatten(),
                     link,
                     expires: l.expires,
                 })
@@ -1301,6 +1360,11 @@ impl Bridge {
             problem: state.problem.clone(),
             checking: state.checking,
             threads: state.threads && !state.threads_refused,
+            invite: state
+                .bot
+                .as_ref()
+                .and_then(|_| self.channel.invite(state.app.as_deref())),
+            members: state.members.filter(|_| state.link.is_some()),
         }
     }
 
@@ -1323,7 +1387,7 @@ impl Bridge {
     /// Checks a token BotFather gave and keeps it in the secret store.
     pub fn use_token(&self, raw: &str) -> Status {
         let token = raw.trim().to_owned();
-        if !valid_token(&token) {
+        if !self.channel.valid_token(&token) {
             let mut state = self.state.lock().unwrap();
             state.problem = Some("invalidToken".into());
             self.refresh(&mut state);
@@ -1355,6 +1419,8 @@ impl Bridge {
                         state.topics.clear();
                     }
                     state.bot = Some(name.to_owned());
+                    state.app = me["application_id"].as_str().map(str::to_owned);
+                    state.members = None;
                     state.threads = me["has_topics_enabled"].as_bool().unwrap_or(false);
                     state.threads_refused = false;
                     state.threads_seen = Some(self.host.now());
@@ -1448,6 +1514,8 @@ impl Bridge {
         state.placing.clear();
         state.held = None;
         state.end_waits.clear();
+        state.app = None;
+        state.members = None;
         state.token_settled = true;
         state.settings.enabled = false;
         self.refresh(&mut state);
@@ -1543,7 +1611,10 @@ impl Bridge {
                     backoff = 2;
                     {
                         let mut state = self.state.lock().unwrap();
-                        if matches!(state.problem.as_deref(), Some("offline" | "conflict")) {
+                        if matches!(
+                            state.problem.as_deref(),
+                            Some("offline" | "conflict" | "intentOff")
+                        ) {
                             state.problem = None;
                             self.refresh(&mut state);
                         }
@@ -1558,6 +1629,15 @@ impl Bridge {
                 }
                 Err(failure) => self.failed(failure, &mut backoff),
             }
+        }
+    }
+
+    /// A problem in the bot's setup (Discord's), shown while linked.
+    fn set_problem(&self, code: &str) {
+        let mut state = self.state.lock().unwrap();
+        if state.link.is_some() && state.problem.as_deref() != Some(code) {
+            state.problem = Some(code.to_owned());
+            self.refresh(&mut state);
         }
     }
 
@@ -1582,6 +1662,14 @@ impl Bridge {
                     let mut state = self.state.lock().unwrap();
                     if state.problem.is_none() {
                         state.problem = Some("offline".into());
+                        self.refresh(&mut state);
+                    }
+                }
+                // Reading is how a code links too: shown linked or not.
+                if let Failure::Problem(code) = &failure {
+                    let mut state = self.state.lock().unwrap();
+                    if state.problem.as_deref() != Some(code) {
+                        state.problem = Some(code.clone());
                         self.refresh(&mut state);
                     }
                 }
@@ -1652,6 +1740,11 @@ impl Bridge {
                 state.problem = None;
                 state.settings.enabled = true;
                 state.ends_ready = false;
+                // Discord's threads depend on where it was linked: asked again.
+                if self.channel.threads_by_chat() {
+                    state.threads_seen = None;
+                    state.threads_failed = None;
+                }
                 self.host.save(&stored(state));
                 self.say(to, &messages::linked(&self.host.computer()));
                 self.set_commands(state);
@@ -3277,6 +3370,8 @@ impl Bridge {
                 None => Made::Later,
             }),
             Err(Failure::Refused(reason)) if blocked(&reason) => Err(Failure::Refused(reason)),
+            // Something to fix in the bot's setup: the message fails with it.
+            Err(Failure::Problem(code)) => Err(Failure::Problem(code)),
             Err(Failure::Refused(reason)) => {
                 eprintln!("openbar: Telegram made no thread ({reason}); sessions share the chat");
                 let mut state = self.state.lock().unwrap();
@@ -3338,6 +3433,7 @@ impl Bridge {
             Err(Failure::Refused(reason)) if lost_thread(&reason) || blocked(&reason) => {
                 return Err(Failure::Refused(reason));
             }
+            Err(Failure::Problem(code)) => return Err(Failure::Problem(code)),
             // Won't take the picture: the session goes on without it.
             Err(Failure::Refused(_)) => true,
             Err(Failure::Unauthorized) => return Err(Failure::Unauthorized),
@@ -3942,14 +4038,16 @@ impl Bridge {
         let transport = transport.as_ref();
         let call = |method: &str, body: &Value| patient(|| transport.call(method, body, STEP));
         match job {
-            Job::Call { method, body } => {
-                if call(method, &body) == Err(Failure::Unauthorized) {
+            Job::Call { method, body } => match call(method, &body) {
+                Err(Failure::Unauthorized) => {
                     let mut state = self.state.lock().unwrap();
                     state.revoked = true;
                     state.problem = Some("revoked".into());
                     self.refresh(&mut state);
                 }
-            }
+                Err(Failure::Problem(code)) => self.set_problem(&code),
+                _ => {}
+            },
             Job::Send {
                 body,
                 chat,
@@ -3981,8 +4079,8 @@ impl Bridge {
                         // Refused for good (the bot blocked, say) stays sent, so it
                         // isn't sent again at every look; anything else is tried
                         // again, a lost thread too (in a new one).
-                        let refused =
-                            matches!(&failure, Failure::Refused(reason) if !lost_thread(reason));
+                        let refused = matches!(&failure, Failure::Refused(reason) if !lost_thread(reason))
+                            || matches!(failure, Failure::Problem(_));
                         if let (Some(serial), Some(k)) = (serial, key) {
                             state.owed.remove(&serial);
                             let open = state
@@ -3999,17 +4097,16 @@ impl Bridge {
                             }
                         }
                         // Only while linked: an answer that comes after Unlink says nothing.
-                        if let Failure::Refused(reason) = &failure
-                            && blocked(reason)
+                        if let Some(problem) = send_problem(&failure)
                             && state.link.is_some()
                         {
-                            state.problem = Some("blocked".into());
+                            state.problem = Some(problem);
                             self.refresh(&mut state);
                         }
                         return;
                     }
                 };
-                if state.problem.as_deref() == Some("blocked") {
+                if matches!(state.problem.as_deref(), Some("blocked" | "missingAccess")) {
                     state.problem = None;
                     self.refresh(&mut state);
                 }
@@ -4087,8 +4184,8 @@ impl Bridge {
                 let sent = match result {
                     Ok(sent) => sent,
                     Err(failure) => {
-                        let refused =
-                            matches!(&failure, Failure::Refused(reason) if !lost_thread(reason));
+                        let refused = matches!(&failure, Failure::Refused(reason) if !lost_thread(reason))
+                            || matches!(failure, Failure::Problem(_));
                         let numbers = match state.cards.get_mut(&session) {
                             Some(card) if card.serial == serial && refused => {
                                 // Refused for good (the bot blocked, say): no card this
@@ -4107,11 +4204,10 @@ impl Bridge {
                         };
                         forget(&mut state, numbers);
                         // Only while linked: an answer that comes after Unlink says nothing.
-                        if let Failure::Refused(reason) = &failure
-                            && blocked(reason)
+                        if let Some(problem) = send_problem(&failure)
                             && state.link.is_some()
                         {
-                            state.problem = Some("blocked".into());
+                            state.problem = Some(problem);
                             self.refresh(&mut state);
                         }
                         return;
@@ -4129,7 +4225,7 @@ impl Bridge {
                     }
                     return;
                 };
-                if state.problem.as_deref() == Some("blocked") {
+                if matches!(state.problem.as_deref(), Some("blocked" | "missingAccess")) {
                     state.problem = None;
                     self.refresh(&mut state);
                 }
@@ -4173,6 +4269,16 @@ impl Bridge {
                 silent,
             } => self.send_pictures(transport, &session, &pictures, silent),
         }
+    }
+}
+
+/// What a message refused for good says in Settings: the bot blocked, or
+/// a problem in its setup.
+fn send_problem(failure: &Failure) -> Option<String> {
+    match failure {
+        Failure::Refused(reason) if blocked(reason) => Some("blocked".into()),
+        Failure::Problem(code) => Some(code.clone()),
+        _ => None,
     }
 }
 
@@ -4237,6 +4343,10 @@ mod tests {
         no_reactions: StdMutex<bool>,
         /// Telegram's words for a thread that is gone, if not the usual ones.
         gone_reason: StdMutex<Option<String>>,
+        /// sendMessage fails this way (before `refuse`).
+        fail: StdMutex<Option<Failure>>,
+        /// More that getMe says (Discord's application, its server's people).
+        me_extra: StdMutex<Value>,
     }
 
     impl FakeTransport {
@@ -4268,9 +4378,18 @@ mod tests {
                 .push((method.to_owned(), body.clone()));
             match method {
                 "getMe" if *self.me_offline.lock().unwrap() => Err(Failure::Network),
-                "getMe" => Ok(
-                    json!({"username": "openbar_test_bot", "has_topics_enabled": *self.topics.lock().unwrap()}),
-                ),
+                "getMe" => {
+                    let mut me = json!({"username": "openbar_test_bot", "has_topics_enabled": *self.topics.lock().unwrap()});
+                    if let Some(extra) = self.me_extra.lock().unwrap().as_object() {
+                        for (k, v) in extra {
+                            me[k] = v.clone();
+                        }
+                    }
+                    Ok(me)
+                }
+                "sendMessage" if self.fail.lock().unwrap().is_some() => {
+                    Err(self.fail.lock().unwrap().clone().unwrap())
+                }
                 "sendMessage" if self.gone(int(&body["message_thread_id"])) => {
                     Err(Failure::Refused(self.gone_reason()))
                 }
@@ -7853,5 +7972,108 @@ mod tests {
         assert!(!valid_token(
             "123456789:AAtest token with spaces and more text"
         ));
+    }
+
+    // MARK: Discord's seams
+
+    const DISCORD_TOKEN: &str =
+        "MTMxMTExMTExMTExMTExMDk5OQ.GaBcD.abcdefghijklmnopqrstuvwxyz0123456789AB";
+
+    fn discord_bridge(stored: Stored) -> (Arc<Bridge>, Arc<FakeTransport>, Arc<FakeHost>) {
+        let transport = Arc::new(FakeTransport::default());
+        *transport.me_extra.lock().unwrap() =
+            json!({"application_id": "1311111111111110999", "member_count": 3});
+        let host = Arc::new(FakeHost::default());
+        let bridge = Bridge::for_channel(
+            Channel::Discord,
+            host.clone(),
+            Arc::new(FakeApi(transport.clone())),
+            stored,
+            None,
+            Settings::default(),
+        );
+        bridge.state.lock().unwrap().running = true;
+        (bridge, transport, host)
+    }
+
+    #[test]
+    fn a_discord_bridge_takes_a_bots_token_and_offers_its_invite() {
+        let (bridge, transport, host) = discord_bridge(Stored::default());
+        // Telegram's token isn't Discord's.
+        assert_eq!(
+            bridge.use_token(TOKEN).problem.as_deref(),
+            Some("invalidToken")
+        );
+        let status = bridge.use_token(DISCORD_TOKEN);
+        assert_eq!(status.problem, None);
+        let invite = "https://discord.com/oauth2/authorize?client_id=1311111111111110999&scope=bot%20applications.commands&permissions=377957239872";
+        assert_eq!(status.invite.as_deref(), Some(invite));
+        let linking = status.linking.unwrap();
+        assert_eq!(linking.link, invite, "the code is written in the channel");
+        assert_eq!(linking.qr, None);
+        assert_eq!(status.members, None, "not linked yet");
+        assert_eq!(
+            host.saved.lock().unwrap().as_ref().unwrap().app.as_deref(),
+            Some("1311111111111110999")
+        );
+        // Linked in a channel: getMe is asked again with it, and says threads and people.
+        let code = linking.code;
+        bridge.handle(
+            &json!({"update_id": 2, "message": {"message_id": 1, "date": 1000,
+            "chat": {"id": 777, "type": "private"}, "from": {"id": 778, "username": "dawid"},
+            "text": code}}),
+        );
+        assert_eq!(bridge.status().linked.as_deref(), Some("@dawid"));
+        assert!(bridge.state.lock().unwrap().threads_seen.is_none());
+        *transport.topics.lock().unwrap() = true;
+        bridge.ask_threads(transport.as_ref());
+        assert_eq!(
+            calls(&transport, "getMe").last().unwrap(),
+            &json!({"chat_id": 777, "user_id": 778})
+        );
+        let status = bridge.status();
+        assert!(status.threads);
+        assert_eq!(status.members, Some(3));
+        assert_eq!(*host.enabled.lock().unwrap(), Some(true));
+        // Telegram's getMe asks nothing more, linked or not.
+        let (telegram, transport, _) = bridge_with(400.0, false);
+        telegram.ask_threads(transport.as_ref());
+        assert_eq!(calls(&transport, "getMe"), [json!({})]);
+        assert_eq!(telegram.status().invite, None);
+        // Unlinked: the application goes too.
+        bridge.unlink();
+        assert_eq!(bridge.status().invite, None);
+        assert_eq!(*host.saved.lock().unwrap(), Some(Stored::default()));
+    }
+
+    #[test]
+    fn a_problem_in_the_bots_setup_shows_and_clears_once_a_message_goes() {
+        let (bridge, transport, _) = bridge(400.0);
+        *transport.fail.lock().unwrap() = Some(Failure::Problem("missingAccess".into()));
+        for _ in 0..3 {
+            bridge.publish(&[waiting(false)]);
+            bridge.sync();
+            flush(&bridge);
+        }
+        assert_eq!(
+            sent_messages(&transport).len(),
+            1,
+            "refused for good, not sent again"
+        );
+        assert_eq!(bridge.status().problem.as_deref(), Some("missingAccess"));
+        *transport.fail.lock().unwrap() = None;
+        let mut next = waiting(false);
+        next.permission.as_mut().unwrap().request_id = "r2".into();
+        bridge.publish(&[next]);
+        bridge.sync();
+        flush(&bridge);
+        assert_eq!(bridge.status().problem, None);
+        // A call's problem shows too; reading's shows even while linking.
+        let (bridge, _, _) = bridge_with(400.0, false);
+        bridge.set_problem("intentOff");
+        assert_eq!(bridge.status().problem.as_deref(), Some("intentOff"));
+        let (bridge, _, _) = discord_bridge(Stored::default());
+        bridge.failed(Failure::Problem("intentOff".into()), &mut 0);
+        assert_eq!(bridge.status().problem.as_deref(), Some("intentOff"));
     }
 }

@@ -11,6 +11,8 @@ pub mod answers;
 #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 pub mod bridge;
 #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+pub mod channel;
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 pub mod channels;
 #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 pub mod discord;
