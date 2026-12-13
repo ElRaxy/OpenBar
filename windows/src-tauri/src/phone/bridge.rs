@@ -461,6 +461,13 @@ struct State {
     order: VecDeque<i64>,
     ends: HashSet<String>,
     ends_ready: bool,
+    /// When listening began, at the start or when switched on, linked or
+    /// given a token later: nothing that ended or was written before then
+    /// goes, however many looks later its session is listed or its
+    /// transcript read (right after a restart, say).
+    ready_at: f64,
+    /// Listening began once already: when it begins again, `ready_at` moves.
+    listened: bool,
     sessions: Arc<Vec<Session>>,
     resync_at: Option<f64>,
     running: bool,
@@ -1157,6 +1164,8 @@ impl Bridge {
                 order: VecDeque::new(),
                 ends: HashSet::new(),
                 ends_ready: false,
+                ready_at: started,
+                listened: false,
                 sessions: Arc::new(Vec::new()),
                 resync_at: None,
                 running: false,
@@ -1388,6 +1397,13 @@ impl Bridge {
         let copies = state.running && state.active();
         if self.copies.swap(copies, Ordering::Relaxed) != copies {
             state.snapshot = false;
+            if copies {
+                // Listening begins again: what came while no one listened stays unsaid.
+                if state.listened {
+                    state.ready_at = self.host.now();
+                }
+                state.listened = true;
+            }
         }
         self.poll_wake.notify_all();
         self.host.changed(&self.status_of(state));
@@ -2875,7 +2891,8 @@ impl Bridge {
             let turn = session.turn_started.unwrap_or(at);
             let id = format!("{}\u{1}{turn}", session.id);
             let event = messages::Event::of_end(end);
-            if state.ends_ready && away && !state.ends.contains(&id) {
+            // Nor any that ended before listening began, listed only now.
+            if state.ends_ready && away && !state.ends.contains(&id) && at >= state.ready_at {
                 let last = final_words(session);
                 // The Stop hook told the last words before the transcript has
                 // them: a moment for it to catch up, so the words written on
@@ -2903,6 +2920,7 @@ impl Bridge {
                             m.role == ChatRole::Assistant
                                 && m.id > spoken.last
                                 && !m.ends_turn
+                                && m.at >= state.ready_at
                                 && spoken.closed_at.is_none_or(|closed| m.at > closed)
                                 && last
                                     .as_ref()
@@ -3020,12 +3038,12 @@ impl Bridge {
         for session in sessions {
             let newest = session.chat.last().map_or(0, |m| m.id);
             if away && mirrors(state, session) && !state.spoken.contains_key(&session.id) {
-                // First seen while away: what it wrote before Openbar started never comes.
+                // First seen while away: what it wrote before listening began never comes.
                 let before = session
                     .chat
                     .iter()
                     .rev()
-                    .find(|m| m.at < state.started)
+                    .find(|m| m.at < state.ready_at)
                     .map_or(0, |m| m.id);
                 state.spoken.insert(
                     session.id.clone(),
@@ -3045,6 +3063,7 @@ impl Bridge {
             }
             let going = session.phase.is_active() || session.phase.is_waiting();
             let mut said = Vec::new();
+            let ready_at = state.ready_at;
             let spoken = state.spoken.get_mut(&session.id).unwrap();
             // A chat that started over (its numbers did): from its newest.
             if newest < spoken.last {
@@ -3055,8 +3074,12 @@ impl Bridge {
                     continue;
                 }
                 // A turn's last words are its end's to carry, and so is what
-                // came before an end already sent.
-                if entry.ends_turn || spoken.closed_at.is_some_and(|closed| entry.at <= closed) {
+                // came before an end already sent; what came before listening
+                // began (a transcript read late) never goes.
+                if entry.ends_turn
+                    || entry.at < ready_at
+                    || spoken.closed_at.is_some_and(|closed| entry.at <= closed)
+                {
                     spoken.last = entry.id;
                     continue;
                 }
@@ -4688,6 +4711,8 @@ mod tests {
             let mut state = bridge.state.lock().unwrap();
             state.running = true;
             state.threads_seen = Some(1000.0);
+            // Listening since the start.
+            state.listened = true;
         }
         bridge.copies.store(true, Ordering::Relaxed);
         (bridge, transport, host)
@@ -6426,7 +6451,8 @@ mod tests {
         flush(bridge);
         s.phase = crate::sessions::models::SessionPhase::Finished;
         s.turn_completed = true;
-        s.turn_ended_at = Some(began + 8.0);
+        // Ended now, after the bridge started, however early it began.
+        s.turn_ended_at = Some((began + 8.0).max(host.now()));
         s.last_text = Some(said.into());
         bridge.publish(std::slice::from_ref(s));
         later(host, 1.0);
@@ -7815,6 +7841,141 @@ mod tests {
             );
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The agent's entry `id` in `s`'s chat, written at `at`.
+    fn said_at(s: &mut Session, id: i64, at: f64, text: &str, ends_turn: bool) {
+        s.chat.push(crate::sessions::models::ChatMessage {
+            id,
+            role: ChatRole::Assistant,
+            text: text.into(),
+            images: Vec::new(),
+            at,
+            ends_turn,
+        });
+    }
+
+    #[test]
+    fn an_end_from_before_the_start_never_goes_however_late_its_session_shows() {
+        // Right after a restart the island may list a session only some looks
+        // after the first, which saw nothing to mark as old.
+        for threads in [false, true] {
+            let (bridge, transport, host) = if threads {
+                threaded(true)
+            } else {
+                bridge(400.0)
+            };
+            bridge.publish(&[]);
+            bridge.sync();
+            flush(&bridge);
+            later(&host, 15.0);
+            let mut old = working("s1", "web");
+            old.phase = crate::sessions::models::SessionPhase::Finished;
+            old.turn_completed = true;
+            old.turn_started = Some(900.0);
+            old.turn_ended_at = Some(950.0);
+            old.last_text = Some("Done, approved-3.txt is there.".into());
+            said_at(&mut old, 1, 950.0, "Done, approved-3.txt is there.", true);
+            look(&bridge, &host, &old, 1.0);
+            look(&bridge, &host, &old, 5.0);
+            assert!(
+                sent_messages(&transport)
+                    .iter()
+                    .all(|m| !text(m).contains("approved-3")),
+                "threads {threads}: {:?}",
+                sent_messages(&transport)
+            );
+            // A turn that begins and ends between two looks after the start still goes.
+            let mut new = working("s2", "api");
+            new.turn_started = Some(host.now());
+            later(&host, 2.0);
+            new.phase = crate::sessions::models::SessionPhase::Finished;
+            new.turn_completed = true;
+            new.turn_ended_at = Some(host.now());
+            new.last_text = Some("Fixed the build.".into());
+            said_at(&mut new, 1, host.now(), "Fixed the build.", true);
+            bridge.publish(&[old.clone(), new]);
+            later(&host, 1.0);
+            bridge.sync();
+            flush(&bridge);
+            let ends: Vec<Value> = sent_messages(&transport)
+                .into_iter()
+                .filter(|m| text(m).contains("Fixed the build") || text(m).contains("approved-3"))
+                .collect();
+            assert_eq!(ends.len(), 1, "threads {threads}: {ends:?}");
+            assert!(text(&ends[0]).contains("Fixed the build"));
+        }
+        // Switched off and on again: what ended meanwhile stays unsaid, listed late or not.
+        let (bridge, transport, host) = bridge(400.0);
+        bridge.publish(&[]);
+        bridge.sync();
+        flush(&bridge);
+        let on = bridge.state.lock().unwrap().settings.clone();
+        bridge.set_settings(Settings {
+            enabled: false,
+            ..on.clone()
+        });
+        later(&host, 30.0);
+        let ended_at = host.now();
+        later(&host, 30.0);
+        bridge.set_settings(on);
+        bridge.publish(&[]);
+        bridge.sync();
+        flush(&bridge);
+        later(&host, 5.0);
+        let mut off = working("s3", "docs");
+        off.phase = crate::sessions::models::SessionPhase::Finished;
+        off.turn_completed = true;
+        off.turn_started = Some(ended_at - 10.0);
+        off.turn_ended_at = Some(ended_at);
+        off.last_text = Some("Wrote the docs.".into());
+        look(&bridge, &host, &off, 1.0);
+        assert!(
+            sent_messages(&transport)
+                .iter()
+                .all(|m| !text(m).contains("Wrote the docs")),
+            "{:?}",
+            sent_messages(&transport)
+        );
+    }
+
+    #[test]
+    fn words_from_before_the_start_never_go_however_late_the_transcript_is_read() {
+        let (bridge, transport, host) = threaded(true);
+        // Listed at the first look before its transcript was read: no words yet.
+        let mut s = working("s1", "web");
+        s.phase = crate::sessions::models::SessionPhase::Idle;
+        s.turn_started = Some(900.0);
+        look(&bridge, &host, &s, 0.0);
+        later(&host, 15.0);
+        said_at(
+            &mut s,
+            1,
+            900.0,
+            "Taking a screenshot of the result.",
+            false,
+        );
+        said_at(&mut s, 2, 905.0, "Here it is.", true);
+        said_at(&mut s, 3, 930.0, "I'll create the file.", false);
+        said_at(&mut s, 4, 935.0, "Done, approved-3.txt is there.", true);
+        look(&bridge, &host, &s, 1.0);
+        look(&bridge, &host, &s, 5.0);
+        assert!(
+            sent_messages(&transport).is_empty(),
+            "{:?}",
+            sent_messages(&transport)
+        );
+        // The next turn's words go, and only they.
+        s.phase = crate::sessions::models::SessionPhase::Generating;
+        s.turn_started = Some(host.now());
+        say(&mut s, &host, 5, "Looking at it now.", false);
+        say(&mut s, &host, 6, "Still looking.", false);
+        look(&bridge, &host, &s, 1.0);
+        let sent: Vec<String> = sent_messages(&transport)
+            .iter()
+            .map(|m| text(m).to_owned())
+            .collect();
+        assert_eq!(sent, ["Looking at it now."]);
     }
 
     #[test]

@@ -341,6 +341,48 @@ enum PhoneApprovalTests {
             }
         }
 
+        suite.run("phone approvals: nothing from before the start") {
+            // Right after a restart the island may list a session, or read its
+            // transcript, only some looks later: its old end and old words are
+            // still no news.
+            let began = start
+            var ends = PhoneEnds(since: began)
+            ends.look(at: began.addingTimeInterval(2))
+            suite.expect(!ends.isNew("s1\u{1}t1", endedAt: began.addingTimeInterval(-600)), "nothing is news on the first look")
+            ends.looked([])
+            ends.look(at: began.addingTimeInterval(15))
+            suite.expect(!ends.isNew("s1\u{1}t1", endedAt: began.addingTimeInterval(-600)),
+                         "an end from before the start, listed late, isn't news")
+            suite.expect(ends.isNew("s2\u{1}t9", endedAt: began.addingTimeInterval(5)),
+                         "a turn that began and ended between two looks after the start is")
+            suite.expect(ends.isNew("s3\u{2}continued", endedAt: nil), "an end without a time is news once")
+            ends.looked(["s2\u{1}t9", "s3\u{2}continued"])
+            suite.expect(!ends.isNew("s2\u{1}t9", endedAt: began.addingTimeInterval(5)), "once")
+            suite.expect(ends.since == began, "listening began at the start, not at the first look")
+            // Listening again (relinked, switched back on): from then on.
+            ends.reset()
+            ends.look(at: began.addingTimeInterval(100))
+            ends.looked([])
+            suite.expect(!ends.isNew("s4\u{1}t1", endedAt: began.addingTimeInterval(50))
+                             && ends.isNew("s4\u{1}t2", endedAt: began.addingTimeInterval(101)),
+                         "what ended while no one listened stays unsaid")
+            suite.expect(ends.since == began.addingTimeInterval(100), "listening began again at the first look after")
+            func reply(_ id: Int, at offset: TimeInterval, endsTurn: Bool = false,
+                       role: ClaudeChatMessage.Role = .assistant) -> ClaudeChatMessage {
+                ClaudeChatMessage(id: id, role: role, text: "words \(id)", at: began.addingTimeInterval(offset), endsTurn: endsTurn)
+            }
+            suite.expect(!PhoneFeed.goes(reply(1, at: -600), since: began, closedAt: nil),
+                         "words written before the start never go, however late the transcript is read")
+            suite.expect(PhoneFeed.goes(reply(2, at: 1), since: began, closedAt: nil),
+                         "words written since do, before the first look too")
+            suite.expect(!PhoneFeed.goes(reply(3, at: 5, endsTurn: true), since: began, closedAt: nil),
+                         "the words a turn ends on are its end's")
+            suite.expect(!PhoneFeed.goes(reply(4, at: 5), since: began, closedAt: began.addingTimeInterval(6))
+                             && PhoneFeed.goes(reply(5, at: 7), since: began, closedAt: began.addingTimeInterval(6)),
+                         "what came before an end that went is the end's")
+            suite.expect(!PhoneFeed.goes(reply(6, at: 5, role: .user), since: began, closedAt: nil), "the person's own words never")
+        }
+
         suite.run("phone approvals: the hint about pictures") {
             let origins = PhoneOrigins()
             func hook(_ session: String, _ prompt: String, event: String = "UserPromptSubmit") -> Data {
