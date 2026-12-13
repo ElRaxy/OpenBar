@@ -199,6 +199,13 @@ enum PhoneLinkCode {
 
     /// The link that opens the bot in Telegram with the code filled in.
     static func link(bot: String, code: String) -> String { "https://t.me/\(bot)?start=\(code)" }
+
+    /// Whether a code someone sent is a try: always, but for a Discord
+    /// server channel's message not to the bot (#497), whose right code still
+    /// links while a wrong one is someone else's word.
+    static func counts(_ code: String, expected: String, addressed: Bool?) -> Bool {
+        code == expected || addressed != false
+    }
 }
 
 /// A button's data in Telegram (at most 64 bytes): which run of Openbar made
