@@ -44,6 +44,7 @@ export function RunningMark({ session }: { session: Session }) {
       className={`s-running-mark${port !== undefined ? " is-port" : ""}`}
       title={title}
       role={port !== undefined ? "link" : undefined}
+      aria-label={port !== undefined ? tf("windows.sessions.runningOpenPort", `localhost:${port}`) : undefined}
       tabIndex={port !== undefined ? 0 : undefined}
       onClick={
         port !== undefined
