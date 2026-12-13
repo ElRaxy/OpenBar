@@ -42,6 +42,9 @@ pub enum Failure {
     /// Too many calls; Telegram says how many seconds to wait.
     TooMany(u64),
     Refused(String),
+    /// Something in the bot's setup to fix, a code Settings shows
+    /// (Discord's `intentOff`, `missingAccess`, `sharedChannel`).
+    Problem(String),
     Network,
 }
 
@@ -669,7 +672,7 @@ fn thread_name(session: &Session) -> String {
 
 /// Telegram's word that a message's thread is gone or closed (the person
 /// deleted it): "message thread not found", TOPIC_DELETED, TOPIC_CLOSED.
-fn lost_thread(reason: &str) -> bool {
+pub(super) fn lost_thread(reason: &str) -> bool {
     let reason = reason.to_ascii_lowercase();
     reason.contains("thread") || reason.contains("topic")
 }
@@ -1574,7 +1577,7 @@ impl Bridge {
                 30
             }
             Failure::TooMany(wait) => *wait,
-            Failure::Network | Failure::Refused(_) => {
+            Failure::Network | Failure::Refused(_) | Failure::Problem(_) => {
                 if failure == Failure::Network {
                     let mut state = self.state.lock().unwrap();
                     if state.problem.is_none() {
@@ -4179,7 +4182,7 @@ fn revision_of(ask: &Permission) -> Option<String> {
 
 /// A token as BotFather hands it out: the bot's number, a colon, a secret.
 /// Telegram's word that the person stopped or blocked the bot.
-fn blocked(reason: &str) -> bool {
+pub(super) fn blocked(reason: &str) -> bool {
     let reason = reason.to_ascii_lowercase();
     reason.contains("blocked")
         || reason.contains("deactivated")
