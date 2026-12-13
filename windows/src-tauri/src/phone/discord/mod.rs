@@ -813,14 +813,6 @@ impl Inner {
         if (kind != 0 && kind != 19) || seen {
             return;
         }
-        // While linking, a server's channels are many people's: only a
-        // message to the bot (its mention) tries a code. A DM always does.
-        if state.chat.is_none()
-            && !d["guild_id"].is_null()
-            && !mentions(d, state.bot, &state.bot_roles)
-        {
-            return;
-        }
         // The person's message came empty: maybe the Message Content Intent
         // went off. A fresh session says (Discord refuses it if so).
         let empty = |field: &str| d[field].as_array().is_none_or(|a| a.is_empty());
@@ -1068,6 +1060,29 @@ impl Inner {
             seen.bot = state.bot;
             match name {
                 "MESSAGE_CREATE" => {
+                    // While linking, a server channel's message that isn't
+                    // to the bot says so: its right code links, but a wrong
+                    // one is someone else's word, not a try (a DM always is one).
+                    let addressed = state.chat.is_some()
+                        || d["guild_id"].is_null()
+                        || mentions(d, state.bot, &state.bot_roles);
+                    // Mentioning the bot's role is mentioning the bot: left out of the words.
+                    let roles: Vec<i64> = state.bot_roles.iter().copied().collect();
+                    let stripped;
+                    let d = if roles.is_empty() {
+                        d
+                    } else {
+                        let mut copy = d.clone();
+                        if let Some(content) = d["content"].as_str() {
+                            let mut content = content.to_owned();
+                            for role in &roles {
+                                content = content.replace(&format!("<@&{role}>"), "");
+                            }
+                            copy["content"] = json!(content);
+                        }
+                        stripped = copy;
+                        &stripped
+                    };
                     // The chat's message (in a thread only learnt now): kept for its 👍.
                     if let (Some(id), Some(channel)) = (snow(&d["id"]), channel)
                         && state.chat.is_some()
@@ -1098,7 +1113,12 @@ impl Inner {
                     }
                     dialect::messages_of(d, &seen)
                         .into_iter()
-                        .map(|m| json!({"message": m}))
+                        .map(|mut m| {
+                            if !addressed {
+                                m["addressed"] = json!(false);
+                            }
+                            json!({"message": m})
+                        })
                         .collect()
                 }
                 "INTERACTION_CREATE" => dialect::interaction_of(d, &seen).into_iter().collect(),
@@ -2325,30 +2345,6 @@ mod tests {
     }
 
     #[test]
-    fn while_linking_only_a_message_to_the_bot_tries_a_code() {
-        let discord = FakeDiscord::new();
-        let inner = Inner::new(&fake::api(&discord), fake::TOKEN);
-        inner.state.lock().unwrap().bot = Some(fake::BOT);
-        let raw = || inner.state.lock().unwrap().raw.len();
-        // Someone in another channel of the server: not a try.
-        inner.dispatch("MESSAGE_CREATE", &discord.message(42, "HAHAHAHA"));
-        assert_eq!(raw(), 0);
-        // To the bot, in a channel, or in its DM: a try.
-        inner.dispatch(
-            "MESSAGE_CREATE",
-            &discord.message(CHAT, &format!("<@{}> ABCD2345", fake::BOT)),
-        );
-        let mut dm = discord.message(77, "ABCD2345");
-        dm.as_object_mut().unwrap().remove("guild_id");
-        inner.dispatch("MESSAGE_CREATE", &dm);
-        assert_eq!(raw(), 2);
-        // Linked: the chat's messages need no mention.
-        inner.state.lock().unwrap().chat = Some(CHAT);
-        inner.dispatch("MESSAGE_CREATE", &discord.message(CHAT, "run the tests"));
-        assert_eq!(raw(), 3);
-    }
-
-    #[test]
     fn a_strangers_command_thinks_only_for_them_and_an_earlier_one_gives_way() {
         let discord = FakeDiscord::new();
         let inner = Inner::new(&fake::api(&discord), fake::TOKEN);
@@ -2498,6 +2494,62 @@ mod tests {
         );
     }
 
+    /// What the bridge reads of one dispatched message.
+    fn read(inner: &Inner, d: &Value) -> Value {
+        inner.convert("MESSAGE_CREATE", d)[0]["message"].clone()
+    }
+
+    #[test]
+    fn while_linking_a_server_message_not_to_the_bot_says_so() {
+        let discord = FakeDiscord::new();
+        let inner = Inner::new(&fake::api(&discord), fake::TOKEN);
+        {
+            let mut state = inner.state.lock().unwrap();
+            state.bot = Some(fake::BOT);
+            // Channels Discord told of, so nothing is asked of it here.
+            for channel in [CHAT, 42] {
+                state.keep_channel(
+                    channel,
+                    Known {
+                        kind: 0,
+                        parent: None,
+                        guild: Some(fake::GUILD),
+                    },
+                );
+            }
+        }
+        // Anyone's words in a server channel reach the bridge (a bare code
+        // links), marked as not to the bot.
+        let bare = read(&inner, &discord.message(42, "ABCD2345"));
+        assert_eq!(bare["text"], "ABCD2345");
+        assert_eq!(bare["addressed"], false);
+        // To the bot, in a channel, or in its DM: a try at the code.
+        let to_bot = read(
+            &inner,
+            &discord.message(CHAT, &format!("<@{}> ABCD2345", fake::BOT)),
+        );
+        assert_eq!(to_bot["text"], "ABCD2345");
+        assert!(to_bot.get("addressed").is_none());
+        let mut dm = discord.message(77, "ABCD2345");
+        dm.as_object_mut().unwrap().remove("guild_id");
+        inner.state.lock().unwrap().keep_channel(
+            77,
+            Known {
+                kind: 1,
+                parent: None,
+                guild: None,
+            },
+        );
+        assert!(read(&inner, &dm).get("addressed").is_none());
+        // Linked: nothing is marked.
+        inner.state.lock().unwrap().chat = Some(CHAT);
+        assert!(
+            read(&inner, &discord.message(42, "HAHAHAHA"))
+                .get("addressed")
+                .is_none()
+        );
+    }
+
     #[test]
     fn mentioning_the_bots_role_while_linking_is_mentioning_the_bot() {
         let discord = FakeDiscord::new();
@@ -2505,17 +2557,21 @@ mod tests {
         inner.state.lock().unwrap().bot = Some(fake::BOT);
         inner.dispatch(
             "GUILD_CREATE",
-            &json!({"id": fake::GUILD.to_string(), "member_count": 2, "channels": [],
+            &json!({"id": fake::GUILD.to_string(), "member_count": 2,
+                    "channels": [{"id": CHAT.to_string(), "type": 0}],
                     "roles": [{"id": "77", "tags": {"bot_id": fake::BOT.to_string()}},
                               {"id": "78", "tags": {}}]}),
         );
         let mut other_role = discord.message(CHAT, "<@&78> ABCD2345");
         other_role["mention_roles"] = json!(["78"]);
-        inner.dispatch("MESSAGE_CREATE", &other_role);
-        assert_eq!(inner.state.lock().unwrap().raw.len(), 0);
+        assert_eq!(read(&inner, &other_role)["addressed"], false);
         let mut bot_role = discord.message(CHAT, "<@&77> ABCD2345");
         bot_role["mention_roles"] = json!(["77"]);
-        inner.dispatch("MESSAGE_CREATE", &bot_role);
-        assert_eq!(inner.state.lock().unwrap().raw.len(), 1);
+        let read_bot_role = read(&inner, &bot_role);
+        assert!(read_bot_role.get("addressed").is_none());
+        assert_eq!(
+            read_bot_role["text"], "ABCD2345",
+            "the role's mention left out"
+        );
     }
 }

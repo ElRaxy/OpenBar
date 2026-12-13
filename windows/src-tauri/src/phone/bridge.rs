@@ -1824,6 +1824,12 @@ impl Bridge {
                 .as_ref()
                 .map(|l| (l.code.clone(), l.expires))
                 .unwrap();
+            // A server channel's message not to the bot (Discord marks it):
+            // the right code still links, any other word that looks like a
+            // code is someone else's and no try at all.
+            if code != expected && message["addressed"].as_bool() == Some(false) {
+                return Vec::new();
+            }
             if now > expires {
                 state.linking = None;
                 state.problem = Some("codeExpired".into());
@@ -8612,6 +8618,45 @@ mod tests {
     }
 
     #[test]
+    fn on_discord_a_word_not_to_the_bot_is_no_try_but_the_right_code_links() {
+        let (bridge, transport, _) = discord_bridge(Stored::default());
+        let code = bridge.use_token(DISCORD_TOKEN).linking.unwrap().code;
+        let word = |text: &str, addressed: Option<bool>| {
+            let mut message = json!({"message_id": 1, "date": 1000,
+                "chat": {"id": 777, "type": "private"}, "from": {"id": 900, "username": "someone"},
+                "text": text});
+            if let Some(addressed) = addressed {
+                message["addressed"] = json!(addressed);
+            }
+            json!({"update_id": 2, "message": message})
+        };
+        // Someone else's words that look like codes, in a server channel: nothing.
+        for _ in 0..(messages::CODE_TRIES + 1) {
+            bridge.handle(&word("HAHAHAHA", Some(false)));
+        }
+        flush(&bridge);
+        assert!(
+            sent_messages(&transport).is_empty(),
+            "no answer in their channel"
+        );
+        assert_eq!(
+            bridge.state.lock().unwrap().linking.as_ref().unwrap().tries,
+            0
+        );
+        // A wrong code to the bot is a try, answered.
+        bridge.handle(&word("ZZZZ2345", None));
+        flush(&bridge);
+        assert_eq!(
+            bridge.state.lock().unwrap().linking.as_ref().unwrap().tries,
+            1
+        );
+        assert_eq!(text(&sent_messages(&transport)[0]), messages::WRONG_CODE);
+        // The right code links, mentioned or not.
+        bridge.handle(&word(&code, Some(false)));
+        assert_eq!(bridge.status().linked.as_deref(), Some("@someone"));
+    }
+
+    #[test]
     fn a_problem_in_the_bots_setup_shows_and_clears_once_a_message_goes() {
         let (bridge, transport, _) = bridge(400.0);
         *transport.fail.lock().unwrap() = Some(Failure::Problem("missingAccess".into()));
@@ -8699,6 +8744,45 @@ mod tests {
                 .posted(channel)
                 .into_iter()
                 .find(|r| !r.buttons().is_empty())
+        }
+
+        #[test]
+        fn a_bare_code_links_and_others_words_burn_no_tries() {
+            let discord = FakeDiscord::new();
+            let (bridge, _) = running(&discord);
+            let code = bridge.use_token(fake::TOKEN).linking.unwrap().code;
+            wait("the Gateway identifies", || {
+                discord.identifies.load(Relaxed) >= 1
+            });
+            // Someone in another channel of the server writes words like codes.
+            let other = 1311111111111111999i64;
+            for _ in 0..(messages::CODE_TRIES + 1) {
+                let mut word = discord.message(other, "HAHAHAHA");
+                word["author"]["id"] = json!("1311111111111111998");
+                discord.dispatch("MESSAGE_CREATE", word);
+            }
+            // A wrong code to the bot is a try, answered where it was written.
+            discord.dispatch(
+                "MESSAGE_CREATE",
+                discord.message(CHAT, &format!("<@{BOT}> ZZZZ2345")),
+            );
+            wait("told it doesn't match", || {
+                discord
+                    .posted(CHAT)
+                    .iter()
+                    .any(|r| r.content().starts_with("That code doesn’t match."))
+            });
+            // The code, as typed in the channel, no mention: linked.
+            discord.dispatch("MESSAGE_CREATE", discord.message(CHAT, &code));
+            wait("linked", || bridge.status().linked.is_some());
+            assert_eq!(bridge.status().problem, None, "the words burnt no tries");
+            assert!(
+                discord.posted(other).is_empty(),
+                "nothing said in their channel"
+            );
+            wait("threads, in the channel it was linked in", || {
+                bridge.status().threads
+            });
         }
 
         #[test]
