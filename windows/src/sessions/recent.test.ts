@@ -141,10 +141,12 @@ describe("hiding and clearing", () => {
   });
 
   it("clears everything that ended before now, and what ends later shows", () => {
-    clearRecent(NOW + 10 * 86_400);
+    // demoRecent() dates its rows from the real clock, so clear from there too.
+    const now = Date.now() / 1000;
+    clearRecent(now);
     expect(shown()).toEqual([]);
     expect(useSessions.getState().prefs.recentHidden).toEqual([]);
-    const later = at({ id: "later", endedAt: NOW + 11 * 86_400 });
+    const later = at({ id: "later", endedAt: now + 60 });
     useRecent.setState({ list: [...useRecent.getState().list, later] });
     expect(shown()).toEqual([later.key]);
   });
