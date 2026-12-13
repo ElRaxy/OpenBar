@@ -1095,7 +1095,7 @@
             "name": "openbar · xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
             "type": 12,
             "auto_archive_duration": 10080,
-            "invitable": false
+            "invitable": true
           }
         }
       },

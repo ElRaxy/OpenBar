@@ -61,6 +61,9 @@ pub struct AwayChannelStatus {
     pub problem: Option<String>,
     /// A save or a test under way.
     pub busy: bool,
+    /// Its bot took over (Discord's, on and linked): the webhook stays quiet.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub held: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -80,6 +83,7 @@ impl AwayStatus {
                     has_secret: false,
                     problem: None,
                     busy: false,
+                    held: false,
                 })
                 .collect(),
         }
@@ -138,6 +142,8 @@ struct State {
     resync_at: Option<f64>,
     /// Requests whose post failed, by request: the tries so far and when the next may go.
     retries: HashMap<String, (u32, f64)>,
+    /// Kinds whose bot took over (#497): nothing goes to their webhook.
+    held: HashSet<Kind>,
     shown: Option<AwayStatus>,
 }
 
@@ -148,6 +154,7 @@ impl State {
             .iter()
             .filter(|c| {
                 c.enabled
+                    && !self.held.contains(&c.kind)
                     && self
                         .secrets
                         .get(&c.kind)
@@ -208,6 +215,7 @@ impl Notifier {
                 snapshot: false,
                 resync_at: None,
                 retries: HashMap::new(),
+                held: HashSet::new(),
                 shown: None,
             }),
             outbox: Mutex::new(VecDeque::new()),
@@ -304,6 +312,29 @@ impl Notifier {
     pub fn status(&self) -> AwayStatus {
         let state = self.state.lock().unwrap();
         status_of(&state)
+    }
+
+    /// The kind's own bot reaches the person (Discord's, on, linked and
+    /// able to send, #497): its webhook keeps quiet meanwhile, so nothing
+    /// comes twice; what waited to go there doesn't.
+    pub fn hold(&self, kind: Kind, held: bool) {
+        let mut state = self.state.lock().unwrap();
+        let changed = if held {
+            state.held.insert(kind)
+        } else {
+            state.held.remove(&kind)
+        };
+        if !changed {
+            return;
+        }
+        *state.generations.entry(kind).or_default() += 1;
+        // Back from being held, it starts from now, as when switched on.
+        if !held {
+            state.ends_ready = false;
+        }
+        self.refresh(&mut state);
+        drop(state);
+        self.wake_look();
     }
 
     /// The messages Discord made that wait for their edit, for http.rs's
@@ -822,6 +853,7 @@ fn status_of(state: &State) -> AwayStatus {
                 has_secret: state.secrets.contains_key(&kind),
                 problem: state.problems.get(&kind).cloned(),
                 busy: state.busy.contains(&kind),
+                held: state.held.contains(&kind),
             })
             .collect(),
     }
@@ -1391,5 +1423,26 @@ mod tests {
         assert!(!notifier.state.lock().unwrap().ends_ready);
         look(&notifier, &[finished(900.0)]);
         assert!(sent(&web).is_empty(), "an old end is not news");
+    }
+
+    #[test]
+    fn a_linked_discord_bot_keeps_the_webhook_quiet() {
+        let (notifier, web, _) = self::notifier(400.0, Settings::default());
+        notifier.hold(Kind::Discord, true);
+        assert!(notifier.status().channels[0].held);
+        look(&notifier, &[waiting()]);
+        assert!(
+            sent(&web).is_empty(),
+            "the bot says it, not the webhook too"
+        );
+        // Unlinked: the webhook speaks again, from now.
+        notifier.hold(Kind::Discord, false);
+        assert!(!notifier.status().channels[0].held);
+        let mut next = waiting();
+        next.permission.as_mut().unwrap().request_id = "r2".into();
+        look(&notifier, &[next]);
+        assert_eq!(sent(&web).len(), 1);
+        let json = serde_json::to_value(notifier.status()).unwrap();
+        assert!(json["channels"][0].get("held").is_none(), "{json}");
     }
 }

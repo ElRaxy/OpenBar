@@ -59,6 +59,10 @@ wayland-client = "0.31"
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 x11rb = { version = "0.13", features = ["composite", "dpms", "randr", "screensaver", "shape", "xtest"] }
 zbus = "5"
+# Discord's Gateway (#497) over TLS without OpenSSL: rustls with ring and
+# the system's own certificates.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8"
 
 [target.'cfg(any(windows, target_os = "linux"))'.dependencies]
 # Voice replies: speech recognized on this PC (src/voice). Cross-builds from a
@@ -76,6 +80,8 @@ uds_windows = "1"
 # Notifications away from the computer (#214): the Bot API and Discord's
 # webhook over Windows' own TLS, as the updater does.
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "native-tls", "system-proxy"] }
+# Discord's Gateway (#497) over the same TLS (schannel).
+native-tls = "0.2"
 widestring = "1"
 webview2-com = "0.39"
 # The `interface` and `implement` macros expand to `::windows_core` paths.

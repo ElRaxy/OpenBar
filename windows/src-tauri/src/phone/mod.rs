@@ -2,16 +2,20 @@
 // Copyright (C) 2026 MF DEV, Adrian and the Openbar contributors
 
 //! Notifications away from the computer (#214): Settings › Sessions.
-//! Telegram's bot, and Discord, on Windows
-//! and Linux; elsewhere the section says it is not available and nothing
-//! here runs.
+//! Telegram's bot and Discord's (#497), each a bridge of its own, and
+//! Discord's webhook, on Windows and Linux; elsewhere the section says it
+//! is not available and nothing here runs.
 
 pub mod answers;
 // Runs on Windows and Linux; elsewhere it is built for its tests.
 #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 pub mod bridge;
 #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+pub mod channel;
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 pub mod channels;
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+pub mod discord;
 #[cfg(any(windows, target_os = "linux"))]
 mod http;
 #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
@@ -32,14 +36,24 @@ use tauri::{AppHandle, Wry};
 
 use crate::sessions::models::Session;
 use bridge::{Bridge, Status};
+use channel::Channel;
 use channels::{ChannelSettings, Kind, Secret};
-use messages::Settings;
 use notifier::{AwayStatus, Notifier};
 
+/// Telegram's bridge.
 static BRIDGE: OnceLock<Arc<Bridge>> = OnceLock::new();
+/// Discord's bot's bridge (#497).
+static DISCORD: OnceLock<Arc<Bridge>> = OnceLock::new();
 static NOTIFIER: OnceLock<Arc<Notifier>> = OnceLock::new();
-/// The choices as the prefs last said, also before the bridges start.
-static PREFS: Mutex<Option<(Settings, Vec<ChannelSettings>)>> = Mutex::new(None);
+/// The prefs as they last were, also before the bridges start.
+static PREFS: Mutex<Option<Value>> = Mutex::new(None);
+
+fn bridge_of(channel: Channel) -> Option<&'static Arc<Bridge>> {
+    match channel {
+        Channel::Telegram => BRIDGE.get(),
+        Channel::Discord => DISCORD.get(),
+    }
+}
 
 /// The sessions' figures asked of the island, by number, waiting for its drawing.
 fn figures() -> &'static Mutex<HashMap<u64, Sender<Vec<u8>>>> {
@@ -57,7 +71,7 @@ pub fn phone_figure(id: u64, png: Vec<u8>) {
 
 /// The sessions as the island now shows them.
 pub fn publish(sessions: &[Session]) {
-    if let Some(bridge) = BRIDGE.get() {
+    for bridge in [BRIDGE.get(), DISCORD.get()].into_iter().flatten() {
         bridge.publish(sessions);
     }
     if let Some(notifier) = NOTIFIER.get() {
@@ -65,16 +79,20 @@ pub fn publish(sessions: &[Session]) {
     }
 }
 
-/// Prefs changed (`/sessions/phone*`, `/sessions/awayChannels`, quiet hours).
+/// Prefs changed (`/sessions/phone*`, `/sessions/discord*`,
+/// `/sessions/awayChannels`, quiet hours).
 pub fn apply(value: &Value) {
-    let settings = Settings::from_prefs(value);
-    let channels = ChannelSettings::from_prefs(value);
-    *PREFS.lock().unwrap() = Some((settings.clone(), channels.clone()));
-    if let Some(bridge) = BRIDGE.get() {
-        bridge.set_settings(settings.clone());
+    *PREFS.lock().unwrap() = Some(value.clone());
+    for channel in Channel::ALL {
+        if let Some(bridge) = bridge_of(channel) {
+            bridge.set_settings(channel.settings(value));
+        }
     }
     if let Some(notifier) = NOTIFIER.get() {
-        notifier.set_prefs(channels, settings);
+        notifier.set_prefs(
+            ChannelSettings::from_prefs(value),
+            Channel::Telegram.settings(value),
+        );
     }
 }
 
@@ -88,6 +106,7 @@ mod host {
     use tauri::{AppHandle, Emitter, Manager, Wry};
 
     use super::bridge::{Host, ShotFailure, Status, Stored};
+    use super::channel::Channel;
     use super::channels::{self, Kind};
     use super::notifier::{self, AwayStatus};
     use super::secret;
@@ -104,6 +123,8 @@ mod host {
     pub struct AppHost {
         pub app: AppHandle<Wry>,
         pub identifier: String,
+        /// The bot this host's bridge speaks through.
+        pub channel: Channel,
         pub store: Option<PathBuf>,
         #[cfg(target_os = "linux")]
         pub seen: system::Seen,
@@ -355,7 +376,16 @@ mod host {
             computer_name()
         }
         fn changed(&self, status: &Status) {
-            let _ = self.app.emit("phone://status", status);
+            let _ = self.app.emit(self.channel.status_event(), status);
+        }
+        /// Discord's bot on, linked and able to send: its webhook keeps
+        /// quiet, so nothing comes twice.
+        fn sends(&self, on: bool) {
+            if self.channel == Channel::Discord
+                && let Some(notifier) = super::NOTIFIER.get()
+            {
+                notifier.hold(Kind::Discord, on);
+            }
         }
         fn save(&self, stored: &Stored) {
             let Some(path) = &self.store else { return };
@@ -372,18 +402,17 @@ mod host {
             }
         }
         fn save_token(&self, token: Option<&str>) -> bool {
+            let item = super::token_item(self.channel);
             match token {
-                Some(token) => secret::write(&self.identifier, &secret::TELEGRAM, token).is_ok(),
-                None => secret::delete(&self.identifier, &secret::TELEGRAM),
+                Some(token) => secret::write(&self.identifier, &item, token).is_ok(),
+                None => secret::delete(&self.identifier, &item),
             }
         }
         fn set_enabled(&self, on: bool) {
             let app = self.app.clone();
+            let patch = self.channel.enabled_patch(on);
             std::thread::spawn(move || {
-                let _ = crate::prefs::save_patch(
-                    &app,
-                    serde_json::json!({"sessions": {"phoneEnabled": on}}),
-                );
+                let _ = crate::prefs::save_patch(&app, patch);
             });
         }
         fn qr(&self, text: &str) -> Option<String> {
@@ -498,16 +527,34 @@ mod tests {
     }
 }
 
-/// Development builds only: a stand-in bot's token for tests against a
-/// stand-in Bot API, which never reaches the secret store.
+/// A bot's token in the secret store.
 #[cfg(any(windows, target_os = "linux"))]
-fn stand_in_token() -> Option<String> {
+fn token_item(channel: Channel) -> secret::Item<'static> {
+    match channel {
+        Channel::Telegram => secret::TELEGRAM,
+        Channel::Discord => secret::Item {
+            name: channel.secret_name(),
+            label: channel.secret_label(),
+        },
+    }
+}
+
+/// Development builds only: a stand-in bot's token for tests against a
+/// stand-in Bot API (`OPENBAR_TELEGRAM_TEST_TOKEN`) or Discord
+/// (`OPENBAR_DISCORD_TEST_TOKEN`), which never reaches the secret store.
+#[cfg(any(windows, target_os = "linux"))]
+fn stand_in_token(channel: Channel) -> Option<String> {
     if !cfg!(debug_assertions) {
         return None;
     }
-    std::env::var("OPENBAR_TELEGRAM_TEST_TOKEN")
+    let name = match channel {
+        Channel::Telegram => "OPENBAR_TELEGRAM_TEST_TOKEN",
+        Channel::Discord => "OPENBAR_DISCORD_TEST_TOKEN",
+    };
+    std::env::var(name)
         .ok()
-        .filter(|t| bridge::valid_token(t))
+        .map(|t| t.trim().to_owned())
+        .filter(|t| channel.valid_token(t))
 }
 
 /// Development builds only: stand-in channels for tests, keyed by kind,
@@ -539,46 +586,77 @@ pub fn start(app: AppHandle<Wry>) {
     {
         use tauri::Manager;
         let identifier = app.config().identifier.clone();
-        let store = app.path().app_data_dir().ok().map(|d| d.join("phone.json"));
-        let stored: bridge::Stored = store
-            .as_ref()
-            .and_then(|p| std::fs::read_to_string(p).ok())
-            .and_then(|t| serde_json::from_str(&t).ok())
-            .unwrap_or_default();
-        let (settings, channels) = PREFS.lock().unwrap().clone().unwrap_or_default();
-        let host = Arc::new(host::AppHost {
-            app,
-            identifier: identifier.clone(),
-            store,
-            #[cfg(target_os = "linux")]
-            seen: Default::default(),
-        });
-        let bridge = Bridge::new(
-            host.clone(),
-            Arc::new(telegram::Telegram),
-            stored,
-            None,
-            settings.clone(),
+        let data = app.path().app_data_dir().ok();
+        let prefs = PREFS.lock().unwrap().clone().unwrap_or(Value::Null);
+        let channels = ChannelSettings::from_prefs(&prefs);
+        // A bridge for each bot, each with its own file, token, prefs and status.
+        let made: Vec<(Channel, Arc<host::AppHost>, Arc<Bridge>)> = Channel::ALL
+            .into_iter()
+            .map(|channel| {
+                let store = data.as_ref().map(|d| d.join(channel.store()));
+                let stored: bridge::Stored = store
+                    .as_ref()
+                    .and_then(|p| std::fs::read_to_string(p).ok())
+                    .and_then(|t| serde_json::from_str(&t).ok())
+                    .unwrap_or_default();
+                let host = Arc::new(host::AppHost {
+                    app: app.clone(),
+                    identifier: identifier.clone(),
+                    channel,
+                    store,
+                    #[cfg(target_os = "linux")]
+                    seen: Default::default(),
+                });
+                let api: Arc<dyn bridge::Api> = match channel {
+                    Channel::Telegram => Arc::new(telegram::Telegram),
+                    Channel::Discord => Arc::new(discord::Discord::live()),
+                };
+                let bridge = Bridge::for_channel(
+                    channel,
+                    host.clone(),
+                    api,
+                    stored,
+                    None,
+                    channel.settings(&prefs),
+                );
+                (channel, host, bridge)
+            })
+            .collect();
+        let telegram_host = made[0].1.clone();
+        let notifier = Notifier::new(
+            telegram_host,
+            Arc::new(http::Live),
+            Channel::Telegram.settings(&prefs),
+            channels,
         );
-        let notifier = Notifier::new(host, Arc::new(http::Live), settings, channels);
-        if BRIDGE.set(bridge.clone()).is_err() || NOTIFIER.set(notifier.clone()).is_err() {
+        if NOTIFIER.set(notifier.clone()).is_err()
+            || BRIDGE.set(made[0].2.clone()).is_err()
+            || DISCORD.set(made[1].2.clone()).is_err()
+        {
             return;
         }
-        bridge.start();
         notifier.start();
+        for (_, _, bridge) in &made {
+            bridge.start();
+        }
+        let bridges: Vec<(Channel, Arc<Bridge>)> =
+            made.into_iter().map(|(c, _, b)| (c, b)).collect();
         std::thread::Builder::new()
             .name("phone-secrets".into())
             .spawn(move || {
-                let token = stand_in_token();
+                let tokens: Vec<Option<String>> =
+                    bridges.iter().map(|(c, _)| stand_in_token(*c)).collect();
                 let secrets = stand_in_secrets();
-                // What the store is asked for, in one go: the token, then the channels.
+                // What the store is asked for, in one go: the bots' tokens, then the channels.
                 let names: Vec<(Kind, String, String)> = Kind::ALL
                     .into_iter()
                     .map(|kind| (kind, kind.secret_name(), kind.secret_label()))
                     .collect();
                 let mut items = Vec::new();
-                if token.is_none() {
-                    items.push(secret::TELEGRAM);
+                for ((channel, _), token) in bridges.iter().zip(&tokens) {
+                    if token.is_none() {
+                        items.push(token_item(*channel));
+                    }
                 }
                 if secrets.is_none() {
                     items.extend(
@@ -588,11 +666,13 @@ pub fn start(app: AppHandle<Wry>) {
                     );
                 }
                 let mut read = secret::read_all(&identifier, &items).into_iter();
-                let token = match token {
-                    Some(token) => Some(token),
-                    None => read.next().flatten(),
-                };
-                bridge.token_loaded(token);
+                for ((_, bridge), token) in bridges.iter().zip(tokens) {
+                    let token = match token {
+                        Some(token) => Some(token),
+                        None => read.next().flatten(),
+                    };
+                    bridge.token_loaded(token);
+                }
                 let secrets = secrets.unwrap_or_else(|| {
                     names
                         .iter()
@@ -608,10 +688,19 @@ pub fn start(app: AppHandle<Wry>) {
     let _ = app;
 }
 
+/// The bridge a command names (`channel`: "telegram", the default an
+/// older Settings sends, or "discord").
+fn named(channel: Option<String>) -> Option<Arc<Bridge>> {
+    bridge_of(Channel::from_name(channel.as_deref())?).cloned()
+}
+
 /// Runs a step that calls the network or the secret store off the async
 /// runtime, where blocking calls must not run.
-async fn blocking(step: impl FnOnce(&Bridge) -> Status + Send + 'static) -> Status {
-    let Some(bridge) = BRIDGE.get().cloned() else {
+async fn blocking(
+    channel: Option<String>,
+    step: impl FnOnce(&Bridge) -> Status + Send + 'static,
+) -> Status {
+    let Some(bridge) = named(channel) else {
         return Status::default();
     };
     tauri::async_runtime::spawn_blocking(move || step(&bridge))
@@ -620,33 +709,33 @@ async fn blocking(step: impl FnOnce(&Bridge) -> Status + Send + 'static) -> Stat
 }
 
 #[tauri::command]
-pub fn phone_status() -> Status {
-    BRIDGE.get().map(|b| b.status()).unwrap_or_default()
+pub fn phone_status(channel: Option<String>) -> Status {
+    named(channel).map(|b| b.status()).unwrap_or_default()
 }
 
 #[tauri::command]
-pub async fn phone_use_token(token: String) -> Status {
-    blocking(move |b| b.use_token(&token)).await
+pub async fn phone_use_token(token: String, channel: Option<String>) -> Status {
+    blocking(channel, move |b| b.use_token(&token)).await
 }
 
 #[tauri::command]
-pub async fn phone_start_link() -> Status {
-    blocking(|b| b.start_linking()).await
+pub async fn phone_start_link(channel: Option<String>) -> Status {
+    blocking(channel, |b| b.start_linking()).await
 }
 
 #[tauri::command]
-pub async fn phone_cancel_link() -> Status {
-    blocking(|b| b.cancel_linking()).await
+pub async fn phone_cancel_link(channel: Option<String>) -> Status {
+    blocking(channel, |b| b.cancel_linking()).await
 }
 
 #[tauri::command]
-pub async fn phone_unlink() -> Status {
-    blocking(|b| b.unlink()).await
+pub async fn phone_unlink(channel: Option<String>) -> Status {
+    blocking(channel, |b| b.unlink()).await
 }
 
 #[tauri::command]
-pub fn phone_test() {
-    if let Some(bridge) = BRIDGE.get() {
+pub fn phone_test(channel: Option<String>) {
+    if let Some(bridge) = named(channel) {
         bridge.send_test();
     }
 }
