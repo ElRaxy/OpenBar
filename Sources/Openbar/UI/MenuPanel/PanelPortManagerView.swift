@@ -177,6 +177,13 @@ struct PanelPortManagerView: View {
                 Text(entry.processName)
                     .font(.system(size: 10.5))
                     .lineLimit(1)
+                if let origin = PortManagerSupport.originText(entry, strings: strings) {
+                    Text(origin)
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
                 Text("PID \(String(entry.pid))  •  \(entry.address)")
                     .font(.system(size: 8.5, design: .monospaced))
                     .foregroundStyle(.tertiary)

@@ -260,10 +260,28 @@ enum SessionRunning {
     /// thread), the one a command in `folder` belongs to: the one with the
     /// deepest folder holding it, and none when two share that folder.
     static func owner(of folder: String, among sessions: [(id: String, cwd: String)]) -> String? {
+        owner(of: folder, started: 0, among: sessions.map { (id: $0.id, cwd: $0.cwd, calls: []) })
+    }
+
+    /// How far a command's shell may start from the tool call that ran it:
+    /// just after it, give or take the clocks.
+    static let callBefore: Double = 2
+    static let callAfter: Double = 5
+
+    /// The same, for a command whose shell started at `started`: when
+    /// several threads share the deepest folder (an older thread still
+    /// loaded there), the one alone with a tool call that started just
+    /// before the shell; else none.
+    static func owner(of folder: String, started: Double,
+                      among sessions: [(id: String, cwd: String, calls: [Double])]) -> String? {
         let holding = sessions.filter { within(folder, $0.cwd) }
         guard let deepest = holding.map({ trimmed($0.cwd).count }).max() else { return nil }
         let best = holding.filter { trimmed($0.cwd).count == deepest }
-        return best.count == 1 ? best[0].id : nil
+        if best.count == 1 { return best[0].id }
+        let called = best.filter { thread in
+            thread.calls.contains { started >= $0 - callBefore && started <= $0 + callAfter }
+        }
+        return called.count == 1 ? called[0].id : nil
     }
 
     // MARK: The tracker
@@ -273,6 +291,47 @@ enum SessionRunning {
         let shell: Int32
         let started: Double
         let task: ClaudeRunningTask
+        /// The agent and project Port Manager names it by.
+        let origin: Origin
+    }
+
+    /// The session behind a process, as Port Manager names it: "from Claude
+    /// Code · my-app".
+    struct Origin: Equatable {
+        let agent: String
+        let project: String
+    }
+
+    /// The session each of `pids` runs for, where it is known: a process
+    /// whose own pid, or a parent's, is the shell of a command a session
+    /// left running (same pid, same start). A guess is not known.
+    static func origins(of pids: [Int32], table: Table, roots: [(shell: Int32, started: Double, origin: Origin)]) -> [Int32: Origin] {
+        var out: [Int32: Origin] = [:]
+        for pid in pids {
+            var at = pid
+            var steps = 0
+            while let proc = table.procs[at], steps < 64 {
+                if let root = roots.first(where: { $0.shell == at && abs($0.started - proc.started) < 1 }) {
+                    out[pid] = root.origin
+                    break
+                }
+                // A parent that started after its child is a stranger that reused a pid.
+                guard proc.parent > 1, proc.parent != at,
+                      let parent = table.procs[proc.parent], parent.started <= proc.started + 0.5 else { break }
+                at = proc.parent
+                steps += 1
+            }
+        }
+        return out
+    }
+
+    /// The sessions behind processes that listen on ports, for Port Manager.
+    static func origins(of pids: [Int32]) -> [Int32: Origin] {
+        lock.lock()
+        let roots = items.filter { !$0.task.guess }.map { (shell: $0.shell, started: $0.started, origin: $0.origin) }
+        lock.unlock()
+        guard !roots.isEmpty, !pids.isEmpty else { return [:] }
+        return origins(of: pids, table: Platform.table(), roots: roots)
     }
 
     private static let lock = NSLock()
@@ -381,7 +440,8 @@ enum SessionRunning {
         guard !wanted.isEmpty || !previous.isEmpty else { return [] }
         let table = Platform.table()
         let codexServers = wanted.contains { $0.provider == .codex } ? Platform.codexServers(table) : []
-        let codex = wanted.filter { $0.provider == .codex }.map { (id: $0.id, cwd: $0.cwd) }
+        let codex = wanted.filter { $0.provider == .codex }
+            .map { (id: $0.id, cwd: $0.cwd, calls: $0.timeline.map(\.started.timeIntervalSince1970)) }
         var listening: [Int32: [Int]] = [:]
         let ports = { (members: [Int32]) -> [Int] in
             members.flatMap { pid in
@@ -404,10 +464,11 @@ enum SessionRunning {
                     // to the thread of its folder, and to none when two share it.
                     if session.provider == .codex {
                         guard let folder = ClaudeSessionHosts.cwd(of: item.shell),
-                              owner(of: folder, among: codex) == session.id else { continue }
+                              owner(of: folder, started: item.started, among: codex) == session.id else { continue }
                     }
                     guard listed.insert("\(session.id)|\(item.task.id)").inserted else { continue }
-                    items.append(Item(session: session.id, shell: item.shell, started: item.started, task: item.task))
+                    items.append(Item(session: session.id, shell: item.shell, started: item.started, task: item.task,
+                                      origin: Origin(agent: session.provider.displayName, project: session.project)))
                 }
             }
         }
@@ -424,9 +485,13 @@ enum SessionRunning {
             if item.task.guess, !items.contains(where: { $0.session == item.session && !$0.task.guess }) { continue }
             guard let proc = table.procs[item.shell], abs(proc.started - item.started) < 1 else { continue }
             let task = item.task.with(ports: Array(Set(ports(table.tree(item.shell)))).sorted())
-            items.append(Item(session: item.session, shell: item.shell, started: item.started, task: task))
+            items.append(Item(session: item.session, shell: item.shell, started: item.started, task: task, origin: item.origin))
         }
         let taken = Set(items.flatMap { table.tree($0.shell) })
+        let origin = { (id: String) -> Origin in
+            let session = sessions.first { $0.id == id }
+            return Origin(agent: session?.provider.displayName ?? "", project: session?.project ?? "")
+        }
         let agents = wanted.filter { $0.pid > 0 }.map { (id: $0.id, pid: $0.pid, cwd: $0.cwd) }
         for stray in strays(table, agents: agents, now: now, ours: Platform.isOurs, cwd: ClaudeSessionHosts.cwd(of:))
             where !taken.contains(stray.root) {
@@ -439,7 +504,8 @@ enum SessionRunning {
             items.append(Item(session: stray.session, shell: stray.root, started: stray.started,
                               task: ClaudeRunningTask(id: "\(stray.root):\(Int(stray.started.rounded()))", command: command,
                                                       ports: found, started: Date(timeIntervalSince1970: stray.started),
-                                                      guess: true)))
+                                                      guess: true),
+                              origin: origin(stray.session)))
         }
         return items.sorted { $0.started < $1.started }
     }

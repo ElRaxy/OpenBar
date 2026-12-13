@@ -15,7 +15,10 @@ final class PortManagerService: ObservableObject {
     var filteredEntries: [PortManagerEntry] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !q.isEmpty else { return entries }
-        return entries.filter { "\($0.port) \($0.processName) \($0.pid) \($0.address)".lowercased().contains(q) }
+        return entries.filter { entry in
+            let origin = entry.origin.map { "\($0.agent) \($0.project)" } ?? ""
+            return "\(entry.port) \(entry.processName) \(entry.pid) \(entry.address) \(origin)".lowercased().contains(q)
+        }
     }
 
     func refresh() {
@@ -64,7 +67,10 @@ final class PortManagerService: ObservableObject {
         let result = Shell.run("/usr/sbin/lsof", ["-nP", "+c0", "-iTCP", "-sTCP:LISTEN", "-F", "pcnPT"])
         // Negative status means Shell.run hit its own timeout — always bail.
         guard result.status >= 0 else { return nil }
-        let parsed = PortManagerSupport.parseLsof(result.output).map { entry in
+        let rows = PortManagerSupport.parseLsof(result.output)
+        // The session that left each one running, where known (#440).
+        let origins = SessionRunning.origins(of: Array(Set(rows.map(\.pid))))
+        let parsed = rows.map { entry in
             // Only the same process observed across the entire listing may
             // be terminated. New or reused PIDs remain visible without actions
             // until a subsequent refresh can establish their identity.
@@ -75,7 +81,8 @@ final class PortManagerService: ObservableObject {
                              address: entry.address,
                              pid: entry.pid,
                              processName: entry.processName,
-                             startedAt: stable ? startedAt : nil)
+                             startedAt: stable ? startedAt : nil,
+                             origin: origins[entry.pid])
         }
         // lsof exits 1 when no listening sockets are found or when it prints a
         // warning. Both cases yield a clean result: an empty list or the parsed rows.
