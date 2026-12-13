@@ -99,6 +99,7 @@ struct NotchEditorStrings {
         case .sessions: return FeatureStrings.notchClaudeSessions(language).summary
         case .watch: return watchSummary
         case .weather: return "Current conditions and forecast from Open-Meteo"
+        case .github: return GitHubStrings.of(language.rawValue).summary
         case .rss: return FeatureStrings.notchRSS(language).summary
         }
     }

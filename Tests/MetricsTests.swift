@@ -229,6 +229,7 @@ struct MetricsTests {
                 MapaGrupoTests.run(suite)
                 MapaEncargoTests.run(suite)
             }),
+            ("github", { GitHubTests.run(suite) }),
             ("hook-agents", {
                 AgentHookSessionTests.run(suite)
                 MoreAgentHookTests.run(suite)

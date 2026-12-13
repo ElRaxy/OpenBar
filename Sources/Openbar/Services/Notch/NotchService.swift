@@ -1239,6 +1239,7 @@ final class NotchService: ObservableObject {
         MainActor.assumeIsolated {
             NotchRSSService.shared.syncWithPreferences()
             WeatherStore.shared.sync()
+            NotchGitHubService.shared.syncWithPreferences()
         }
         // Requested file work can continue while locked, but disabling its
         // feature must still cancel it before presentation resumes.
@@ -2596,7 +2597,8 @@ final class NotchService: ObservableObject {
              : selectedNotice.event == .accessory ? .system : selectedNotice.event == .systemNotification ? .notifications
              : selectedNotice.event == .clipboard ? .clipboard : selectedNotice.event == .agents ? .agents
              : selectedNotice.event == .track ? .music : selectedNotice.event == .microphone ? .mixer
-             : selectedNotice.event == .watch ? .watch : selectedNotice.event == .sessions ? .sessions : .controls)
+             : selectedNotice.event == .watch ? .watch : selectedNotice.event == .sessions ? .sessions
+             : selectedNotice.event == .github ? .github : .controls)
         if selectedNotice.event == .sessions { ClaudeSessionService.shared.focus(selectedNotice.sessionID) }
     }
 

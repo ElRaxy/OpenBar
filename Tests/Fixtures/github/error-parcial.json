@@ -1,0 +1,39 @@
+{
+ "data": {
+  "viewer": {
+   "login": "alex-ejemplo",
+   "repositories": {
+    "nodes": [
+     {
+      "nameWithOwner": "ejemplo/app",
+      "url": "https://github.com/ejemplo/app",
+      "isPrivate": false,
+      "pushedAt": "2026-12-13T09:00:00Z",
+      "defaultBranchRef": {
+       "name": "main",
+       "target": {
+        "oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "url": "https://github.com/ejemplo/app/commit/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "statusCheckRollup": {
+         "state": "SUCCESS",
+         "contexts": {
+          "nodes": []
+         }
+        }
+       }
+      }
+     }
+    ]
+   }
+  },
+  "mine": null,
+  "review": null,
+  "rateLimit": null
+ },
+ "errors": [
+  {
+   "type": "SERVICE_UNAVAILABLE",
+   "message": "Something went wrong while executing your query."
+  }
+ ]
+}

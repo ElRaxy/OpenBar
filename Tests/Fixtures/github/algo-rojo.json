@@ -1,0 +1,322 @@
+{
+ "data": {
+  "viewer": {
+   "login": "alex-ejemplo",
+   "repositories": {
+    "nodes": [
+     {
+      "nameWithOwner": "ejemplo/app",
+      "url": "https://github.com/ejemplo/app",
+      "isPrivate": false,
+      "pushedAt": "2026-12-13T09:00:00Z",
+      "defaultBranchRef": {
+       "name": "main",
+       "target": {
+        "oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "url": "https://github.com/ejemplo/app/commit/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "statusCheckRollup": {
+         "state": "FAILURE",
+         "contexts": {
+          "nodes": [
+           {
+            "__typename": "CheckRun",
+            "name": "lint",
+            "status": "COMPLETED",
+            "conclusion": "SUCCESS",
+            "detailsUrl": "https://github.com/ejemplo/app/actions/runs/101/job/901",
+            "url": "https://github.com/ejemplo/app/runs/901"
+           },
+           {
+            "__typename": "CheckRun",
+            "name": "test",
+            "status": "COMPLETED",
+            "conclusion": "FAILURE",
+            "detailsUrl": "https://github.com/ejemplo/app/actions/runs/102/job/902",
+            "url": "https://github.com/ejemplo/app/runs/902"
+           }
+          ]
+         }
+        }
+       }
+      }
+     },
+     {
+      "nameWithOwner": "ejemplo/web",
+      "url": "https://github.com/ejemplo/web",
+      "isPrivate": false,
+      "pushedAt": "2026-12-12T18:00:00Z",
+      "defaultBranchRef": {
+       "name": "main",
+       "target": {
+        "oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "url": "https://github.com/ejemplo/web/commit/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "statusCheckRollup": {
+         "state": "SUCCESS",
+         "contexts": {
+          "nodes": []
+         }
+        }
+       }
+      }
+     }
+    ]
+   }
+  },
+  "mine": {
+   "issueCount": 3,
+   "nodes": [
+    {
+     "number": 12,
+     "title": "Botón de exportar",
+     "url": "https://github.com/ejemplo/app/pull/12",
+     "isDraft": false,
+     "updatedAt": "2026-12-13T09:30:00Z",
+     "author": {
+      "login": "alex-ejemplo"
+     },
+     "repository": {
+      "nameWithOwner": "ejemplo/app",
+      "url": "https://github.com/ejemplo/app",
+      "isPrivate": false,
+      "pushedAt": "2026-12-13T09:00:00Z",
+      "defaultBranchRef": {
+       "name": "main",
+       "target": {
+        "oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "url": "https://github.com/ejemplo/app/commit/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "statusCheckRollup": {
+         "state": "SUCCESS",
+         "contexts": {
+          "nodes": []
+         }
+        }
+       }
+      }
+     },
+     "reviews": {
+      "totalCount": 0,
+      "nodes": []
+     },
+     "commits": {
+      "nodes": [
+       {
+        "commit": {
+         "oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         "url": "https://github.com/ejemplo/app/commit/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         "statusCheckRollup": {
+          "state": "SUCCESS",
+          "contexts": {
+           "nodes": [
+            {
+             "__typename": "CheckRun",
+             "name": "test",
+             "status": "COMPLETED",
+             "conclusion": "SUCCESS",
+             "detailsUrl": "https://github.com/ejemplo/app/actions/runs/101/job/901",
+             "url": "https://github.com/ejemplo/app/runs/901"
+            }
+           ]
+          }
+         }
+        }
+       }
+      ]
+     }
+    },
+    {
+     "number": 13,
+     "title": "Migración de la base",
+     "url": "https://github.com/ejemplo/app/pull/13",
+     "isDraft": false,
+     "updatedAt": "2026-12-13T07:00:00Z",
+     "author": {
+      "login": "alex-ejemplo"
+     },
+     "repository": {
+      "nameWithOwner": "ejemplo/app",
+      "url": "https://github.com/ejemplo/app",
+      "isPrivate": false,
+      "pushedAt": "2026-12-13T09:00:00Z",
+      "defaultBranchRef": {
+       "name": "main",
+       "target": {
+        "oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "url": "https://github.com/ejemplo/app/commit/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "statusCheckRollup": {
+         "state": "SUCCESS",
+         "contexts": {
+          "nodes": []
+         }
+        }
+       }
+      }
+     },
+     "reviews": {
+      "totalCount": 0,
+      "nodes": []
+     },
+     "commits": {
+      "nodes": [
+       {
+        "commit": {
+         "oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         "url": "https://github.com/ejemplo/app/commit/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         "statusCheckRollup": {
+          "state": "FAILURE",
+          "contexts": {
+           "nodes": [
+            {
+             "__typename": "CheckRun",
+             "name": "lint",
+             "status": "COMPLETED",
+             "conclusion": "SUCCESS",
+             "detailsUrl": "https://github.com/ejemplo/app/actions/runs/103/job/903",
+             "url": "https://github.com/ejemplo/app/runs/903"
+            },
+            {
+             "__typename": "CheckRun",
+             "name": "test",
+             "status": "COMPLETED",
+             "conclusion": "FAILURE",
+             "detailsUrl": "https://github.com/ejemplo/app/actions/runs/104/job/904",
+             "url": "https://github.com/ejemplo/app/runs/904"
+            }
+           ]
+          }
+         }
+        }
+       }
+      ]
+     }
+    },
+    {
+     "number": 14,
+     "title": "Cola de correos",
+     "url": "https://github.com/ejemplo/otro/pull/14",
+     "isDraft": false,
+     "updatedAt": "2026-12-13T09:00:00Z",
+     "author": {
+      "login": "alex-ejemplo"
+     },
+     "repository": {
+      "nameWithOwner": "ejemplo/otro",
+      "url": "https://github.com/ejemplo/otro",
+      "isPrivate": false,
+      "pushedAt": "2026-12-10T10:00:00Z",
+      "defaultBranchRef": {
+       "name": "main",
+       "target": {
+        "oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "url": "https://github.com/ejemplo/otro/commit/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "statusCheckRollup": {
+         "state": "SUCCESS",
+         "contexts": {
+          "nodes": []
+         }
+        }
+       }
+      }
+     },
+     "reviews": {
+      "totalCount": 0,
+      "nodes": []
+     },
+     "commits": {
+      "nodes": [
+       {
+        "commit": {
+         "oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         "url": "https://github.com/ejemplo/otro/commit/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         "statusCheckRollup": {
+          "state": "PENDING",
+          "contexts": {
+           "nodes": [
+            {
+             "__typename": "CheckRun",
+             "name": "test",
+             "status": "IN_PROGRESS",
+             "conclusion": null,
+             "detailsUrl": "https://github.com/ejemplo/app/actions/runs/105/job/905",
+             "url": "https://github.com/ejemplo/app/runs/905"
+            }
+           ]
+          }
+         }
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "review": {
+   "issueCount": 1,
+   "nodes": [
+    {
+     "number": 40,
+     "title": "Nueva portada",
+     "url": "https://github.com/ejemplo/web/pull/40",
+     "isDraft": false,
+     "updatedAt": "2026-12-13T06:00:00Z",
+     "author": {
+      "login": "compi"
+     },
+     "repository": {
+      "nameWithOwner": "ejemplo/web",
+      "url": "https://github.com/ejemplo/web",
+      "isPrivate": false,
+      "pushedAt": "2026-12-12T18:00:00Z",
+      "defaultBranchRef": {
+       "name": "main",
+       "target": {
+        "oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "url": "https://github.com/ejemplo/web/commit/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "statusCheckRollup": {
+         "state": "SUCCESS",
+         "contexts": {
+          "nodes": []
+         }
+        }
+       }
+      }
+     },
+     "reviews": {
+      "totalCount": 0,
+      "nodes": []
+     },
+     "commits": {
+      "nodes": [
+       {
+        "commit": {
+         "oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         "url": "https://github.com/ejemplo/web/commit/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         "statusCheckRollup": {
+          "state": "PENDING",
+          "contexts": {
+           "nodes": [
+            {
+             "__typename": "CheckRun",
+             "name": "build",
+             "status": "QUEUED",
+             "conclusion": null,
+             "detailsUrl": "https://github.com/ejemplo/app/actions/runs/106/job/906",
+             "url": "https://github.com/ejemplo/app/runs/906"
+            }
+           ]
+          }
+         }
+        }
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "rateLimit": {
+   "limit": 5000,
+   "remaining": 60,
+   "resetAt": "2026-12-13T10:10:00Z",
+   "cost": 2
+  }
+ }
+}

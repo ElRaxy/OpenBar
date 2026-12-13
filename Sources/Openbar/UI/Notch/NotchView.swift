@@ -641,6 +641,9 @@ struct NotchView: View {
             case .sessions: NotchClaudeSessionsView(size: pageSize)
             case .watch: NotchWatchView(size: pageSize)
             case .weather: NotchWeatherView(size: pageSize)
+            case .github:
+                NotchGitHubView(size: pageSize)
+                    .notchBand(trailing: { NotchGitHubActions() })
             case .rss:
                 NotchRSSView(size: pageSize)
                     .notchBand(leading: { NotchRSSFilterMenu() }, trailing: { NotchRSSActions() })
@@ -884,6 +887,7 @@ extension NotchModule: PanelOrderItem {
         case .sessions: return FeatureStrings.notchClaudeSessions(language).title
         case .watch: return FeatureStrings.notchWatch(language).title
         case .weather: return FeatureStrings.notchWeather(language).title
+        case .github: return GitHubStrings.of(language.rawValue).title
         case .rss: return FeatureStrings.notchRSS(language).title
         }
     }

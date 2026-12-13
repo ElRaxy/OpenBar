@@ -745,6 +745,7 @@ if (( TEST )); then
         Sources/Openbar/Services/Mapa/MapaAgentes.swift
         Sources/Openbar/Services/Mapa/MapaEncargo.swift
         Sources/Openbar/Services/Mapa/MapaVistas.swift
+        Sources/Openbar/Services/GitHub/GitHubSupport.swift
         Tests/*.swift
         build/generated-tests/*.swift
     )
