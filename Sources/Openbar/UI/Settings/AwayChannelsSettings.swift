@@ -55,7 +55,7 @@ struct AwayChannelsSettings: View {
                 Label(PhoneApprovalStrings.webhookReplaced, systemImage: "info.circle")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            if notifier.secrets[channel.kind] == nil {
+            if notifier.secretsRead, notifier.secrets[channel.kind] == nil {
                 // Settings brought over from another Mac, without the keychain item.
                 Label(PhoneApprovalStrings.channelIncomplete(channel.kind), systemImage: "key")
                     .font(.caption).foregroundStyle(.orange)

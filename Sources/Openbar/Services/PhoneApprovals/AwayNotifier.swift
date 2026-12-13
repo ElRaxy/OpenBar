@@ -21,6 +21,8 @@ final class AwayNotifier: ObservableObject {
     @Published private(set) var channels: [AwayChannelSettings] = []
     /// Each channel's secret, once read from the keychain.
     @Published private(set) var secrets: [AwayChannelKind: AwayChannelSecret] = [:]
+    /// The keychain was read: a secret missing now is missing for good.
+    @Published private(set) var secretsRead = false
     /// What went wrong last, by channel, for Settings.
     @Published private(set) var problems: [AwayChannelKind: String] = [:]
     /// A test or a save under way.
@@ -62,7 +64,7 @@ final class AwayNotifier: ObservableObject {
         running = true
         channels = AwayChannelSettings.load()
         settings = PhoneSettings.load()
-        discordBot = Self.discordBotOn()
+        discordBot = discordBotSends()
         loadSecrets()
         ClaudeSessionService.shared.$sessions
             .receive(on: DispatchQueue.main)
@@ -99,7 +101,7 @@ final class AwayNotifier: ObservableObject {
     private func settingsChanged() {
         let next = AwayChannelSettings.load()
         let nextSettings = PhoneSettings.load()
-        let bot = Self.discordBotOn()
+        let bot = discordBotSends()
         guard next != channels || nextSettings != settings || bot != discordBot else { return }
         let wasOn = Set(channels.filter(\.enabled).map(\.kind))
         channels = next
@@ -123,6 +125,7 @@ final class AwayNotifier: ObservableObject {
                 found[kind] = secret
             }
             secrets = found
+            secretsRead = true
             return
         }
         #endif
@@ -134,6 +137,7 @@ final class AwayNotifier: ObservableObject {
             await MainActor.run {
                 let notifier = AwayNotifier.shared
                 notifier.secrets = found
+                notifier.secretsRead = true
                 notifier.sync()
             }
         }
@@ -335,6 +339,11 @@ final class AwayNotifier: ObservableObject {
     /// Discord's bot is linked and switched on (#497).
     static func discordBotOn(_ defaults: UserDefaults = .standard) -> Bool {
         PhoneSettings.load(defaults, keys: .discord).enabled && PhoneLink.load(defaults, keys: .discord) != nil
+    }
+
+    /// Discord's bot speaks in the webhook's place: on, and able to send.
+    private func discordBotSends() -> Bool {
+        Self.discordBotOn() && !TelegramBridge.discord.cannotSend
     }
 
     private static func key(_ session: String, _ request: String) -> String { session + "\u{1}" + request }

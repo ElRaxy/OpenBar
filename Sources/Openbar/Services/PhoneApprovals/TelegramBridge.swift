@@ -206,6 +206,13 @@ final class TelegramBridge: ObservableObject {
     /// What Settings and the phone are told on this channel.
     private var texts: PhoneChannelText { channel.text }
 
+    /// The keychain had no token for a bot kept from before.
+    private var tokenMissing = false
+
+    /// The bot can't send at all: its token is gone from the keychain or
+    /// refused. Discord's webhook speaks again meanwhile.
+    var cannotSend: Bool { tokenMissing || problem == texts.revoked }
+
     /// The person can be reached: switched on, a token, a linked chat.
     private var active: Bool { running && settings.enabled && token != nil && link != nil }
     /// Updates are read while linked, and while a code waits to be sent.
@@ -278,11 +285,13 @@ final class TelegramBridge: ObservableObject {
 
     private func tokenLoaded(_ token: String?) {
         guard let token else {
+            tokenMissing = self.token == nil
             // Asked for by "Link a phone" and not in the keychain: say so instead of doing nothing.
             if linkWhenReady { linkWhenReady = false; problem = PhoneApprovalStrings.tokenUnreadable }
             return
         }
         guard self.token == nil else { return }
+        tokenMissing = false
         self.token = token
         api = channel.transport(token: token)
         log.notice("phone approvals: the bot's token is ready")
@@ -349,6 +358,7 @@ final class TelegramBridge: ObservableObject {
             self.api?.close()
             self.api = api
             self.token = token
+            tokenMissing = false
             if bot != name {
                 // Another bot: the old one's threads aren't in this chat.
                 topics = [:]
@@ -482,6 +492,13 @@ final class TelegramBridge: ObservableObject {
                     } catch TelegramAPI.Failure.unauthorized {
                         self.problem = self.texts.revoked
                         break
+                    } catch TelegramAPI.Failure.problem(let code) {
+                        // Set up wrong on the channel's side: said now, tried again in a while.
+                        self.problem = self.texts.problem(code)
+                        guard !Task.isCancelled else { break }
+                        self.pollDeadline = Date().addingTimeInterval(60)
+                        try? await Task.sleep(for: .seconds(30))
+                        continue
                     } catch {
                         guard !Task.isCancelled else { break }
                         self.pollDeadline = Date().addingTimeInterval(backoff + 30)

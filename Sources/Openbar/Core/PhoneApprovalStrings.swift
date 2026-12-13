@@ -69,7 +69,7 @@ enum PhoneApprovalStrings {
     static let screenshotsHint = "The bot sends a screenshot of this Mac’s screen when you ask for one with /screen."
     static let keychainLabel = "Openbar Telegram bot"
 
-    // MARK: Other channels (#214)
+    // MARK: Discord's webhook (#214)
 
     static func channelIncomplete(_ kind: AwayChannelKind) -> String {
         switch kind {
