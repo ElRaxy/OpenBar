@@ -198,11 +198,14 @@ enum DiscordDialectTests {
             let discordKeys = [discord.keys.enabled, discord.keys.events, discord.keys.feed, discord.keys.screenshots,
                                discord.keys.hideCode, discord.keys.link, discord.keys.bot, discord.keys.topics]
             suite.expect(Set(telegramKeys).isDisjoint(with: discordKeys), "no key is shared between the two")
-            let botToken = "MTE5OTk5OTk5OTk5OTk5OTk5OQ.GaBcD.abcdefghijklmnopqrstuvwxyz0123456789AB"
+            // The token Windows and Linux check too: its first part is 1311111111111110999 in base64.
+            let botToken = "MTMxMTExMTExMTExMTExMDk5OQ.GaBcD.abcdefghijklmnopqrstuvwxyz0123456789AB"
             suite.expect(discord.validToken(botToken) && !discord.validToken("123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw")
                          && !discord.validToken("a.b.c") && !discord.validToken(botToken + ".x")
-                         && !discord.validToken(botToken.replacingOccurrences(of: ".G", with: ".G+")),
-                         "Discord's token is three parts between dots")
+                         && !discord.validToken(botToken.replacingOccurrences(of: ".G", with: ".G+"))
+                         && !discord.validToken("aGVsbG8gd29ybGQgdGhlcmU.GaBcDe.abcdefghijklmnopqrstuvwxyz0123456789AB")
+                         && !discord.validToken("MTMxMTExMTExMTExMTExMDk5OQ.Ga.abcdefghijklmnopqrstuvwxyz0123456789AB"),
+                         "Discord's token is three parts between dots, the first a bot's number")
             suite.expect(telegram.validToken("123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw") && !telegram.validToken(botToken),
                          "Telegram's token is the bot's number and a secret")
             suite.expect(discord.cleanToken("  Bot \(botToken)\n") == botToken && telegram.cleanToken(" Bot x ") == "Bot x",

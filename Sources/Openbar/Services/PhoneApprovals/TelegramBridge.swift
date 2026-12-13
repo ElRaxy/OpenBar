@@ -1478,9 +1478,10 @@ final class TelegramBridge: ObservableObject {
                 if case .failure(TelegramAPI.Failure.refused(_, let reason)) = answer, Self.threadGone(reason) {
                     lostThread(id)
                     if cards[id]?.serial == serial { cards[id] = nil }
-                } else if case .failure(TelegramAPI.Failure.refused(_, let reason)) = answer {
-                    // Refused for good (the bot blocked, say): no card this turn,
-                    // rather than one started again at every look.
+                } else if Self.refusedForGood(answer) {
+                    // Refused for good (the bot blocked, or a permission missing
+                    // on Discord): no card this turn, rather than one started
+                    // again at every look.
                     if var card = cards[id], card.serial == serial {
                         forget(card.numbers)
                         card.numbers = []
@@ -1488,7 +1489,9 @@ final class TelegramBridge: ObservableObject {
                         card.done = true
                         cards[id] = card
                     }
-                    if Self.blocked(reason), self.link != nil { problem = texts.blocked }
+                    if case .failure(TelegramAPI.Failure.refused(_, let reason)) = answer, Self.blocked(reason), self.link != nil {
+                        problem = texts.blocked
+                    }
                 } else if cards[id]?.serial == serial {
                     // Not sent: the next look starts it again.
                     cards[id] = nil
@@ -1614,6 +1617,15 @@ final class TelegramBridge: ObservableObject {
     /// Telegram's word that the person stopped or blocked the bot.
     static func blocked(_ reason: String) -> Bool { PhoneRefusal.blocked(reason) }
 
+    /// A message the channel won't take however often it's sent: refused, or
+    /// stopped by a problem in the bot's setup (which `call` shows).
+    private static func refusedForGood(_ answer: Result<Any?, Error>) -> Bool {
+        switch answer {
+        case .failure(TelegramAPI.Failure.refused), .failure(TelegramAPI.Failure.problem): return true
+        default: return false
+        }
+    }
+
     private func scheduleResync(after wait: TimeInterval = 1.6) {
         resync?.cancel()
         let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.sync() } }
@@ -1648,10 +1660,13 @@ final class TelegramBridge: ObservableObject {
                     // The person deleted the session's thread: a new one, next look.
                     lostThread(owner)
                     sent[key] = nil
-                } else if case .failure(TelegramAPI.Failure.refused(_, let reason)) = answer {
-                    // Refused for good (the bot blocked, say): kept as sent, so it isn't sent again at every look.
+                } else if Self.refusedForGood(answer) {
+                    // Refused for good (the bot blocked, or a permission missing
+                    // on Discord): kept as sent, so it isn't sent again at every look.
                     sent[key]?.settled = true
-                    if Self.blocked(reason), self.link != nil { problem = texts.blocked }
+                    if case .failure(TelegramAPI.Failure.refused(_, let reason)) = answer, Self.blocked(reason), self.link != nil {
+                        problem = texts.blocked
+                    }
                 } else {
                     // Not sent: the next look tries again.
                     sent[key] = nil

@@ -112,13 +112,19 @@ struct PhoneChannel: Equatable {
     }
 
     /// A token as the Developer Portal hands it out: three parts between
-    /// dots. A person's own token looks the same; the channel tells them
-    /// apart when asked (only a bot's says `bot: true`).
+    /// dots, the first the bot's number in base64. A person's own token looks
+    /// the same; the channel tells them apart when asked (only a bot's says
+    /// `bot: true`).
     static func discordToken(_ token: String) -> Bool {
-        let parts = token.split(separator: ".", omittingEmptySubsequences: false)
-        let allowed = Set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")
-        return parts.count == 3 && (50...200).contains(token.count)
-            && parts.allSatisfy { !$0.isEmpty && $0.allSatisfy(allowed.contains) }
+        let parts = token.split(separator: ".", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 3 else { return false }
+        let plain = { (part: String) in part.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") } }
+        var id = parts[0].replacingOccurrences(of: "=", with: "").replacingOccurrences(of: "-", with: "+")
+            .replacingOccurrences(of: "_", with: "/")
+        id += String(repeating: "=", count: (4 - id.count % 4) % 4)
+        let number = Data(base64Encoded: id).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        return (15...21).contains(number.count) && number.allSatisfy { $0.isASCII && $0.isNumber }
+            && (4...12).contains(parts[1].count) && (20...120).contains(parts[2].count) && plain(parts[1]) && plain(parts[2])
     }
 
     /// A token as pasted: around spaces, and without the `Bot ` a Discord
