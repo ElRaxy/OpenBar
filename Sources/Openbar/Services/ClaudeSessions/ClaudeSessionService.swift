@@ -1245,8 +1245,14 @@ final class ClaudeSessionService: ObservableObject {
         }
         let folders = ClaudeSessionRegistryReader.folders(home)
         let bridge = ClaudeTerminalBridge.folder(home: home)
-        // Its prompt hook tells Claude Code it came from the phone.
-        if fromPhone, session.provider == .claude { PhoneOrigins.shared.note(session: session.id, text: reply) }
+        // Its prompt hook tells Claude Code it came from the phone; not
+        // typed, no hook comes for it.
+        let noted = fromPhone && session.provider == .claude
+        if noted { PhoneOrigins.shared.note(session: session.id, text: reply) }
+        let typed: (SendFailure?) -> Void = { failure in
+            if noted, failure != nil { PhoneOrigins.shared.forget(session: session.id, text: reply) }
+            completion(failure)
+        }
         // A permission the hooks already hold opens a dialog the registry may
         // not show yet; the keys would land in it.
         queue.async { [self] in
@@ -1265,7 +1271,7 @@ final class ClaudeSessionService: ObservableObject {
                     let named = images.isEmpty ? [] : ClaudeImageAttachments.copies(images, in: folder)
                     failure = ClaudeTerminalReply.send(reply, images: images, named: named, to: session, bridge: bridge)
                 }
-                finishSend(failure, session: session, keep: keep, completion: completion)
+                finishSend(failure, session: session, keep: keep, completion: typed)
             }
         }
     }

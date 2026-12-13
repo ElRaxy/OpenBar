@@ -372,6 +372,12 @@ enum PhoneApprovalTests {
             suite.expect(!origins.take(session: "s1", prompt: "Looks fine", at: at)
                              && !origins.take(session: "s1", prompt: "Look here /tmp/a.png", at: at),
                          "only paths may follow")
+            origins.note(session: "s1", text: "Again  please", at: at)
+            origins.note(session: "s2", text: "Again please", at: at)
+            origins.forget(session: "s1", text: "Again please")
+            suite.expect(!origins.take(session: "s1", prompt: "Again please", at: at)
+                             && origins.take(session: "s2", prompt: "Again please", at: at),
+                         "not typed after all: forgotten, the other session's kept")
             origins.note(session: "s1", text: "", at: at)
             suite.expect(origins.take(session: "s1", prompt: "[Image #1]", at: at), "pictures alone")
             suite.expect(PhoneOrigins.normalized(" a \t b\n") == "a b" && PhoneOrigins.withoutImageLabels("[Image #x] [Imag #1]")

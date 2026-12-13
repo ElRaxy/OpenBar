@@ -68,6 +68,14 @@ final class PhoneOrigins: @unchecked Sendable {
         }
     }
 
+    /// A prompt that didn't reach its session after all: no hook comes for it.
+    func forget(session: String, text: String) {
+        let text = Self.normalized(text)
+        lock.withLock {
+            if let index = notes.lastIndex(where: { $0.session == session && $0.text == text }) { notes.remove(at: index) }
+        }
+    }
+
     /// Whether `prompt` is one the phone sent `session` in the last minute;
     /// told once, it's forgotten.
     func take(session: String, prompt: String, at now: Date = Date()) -> Bool {

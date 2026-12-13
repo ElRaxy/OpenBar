@@ -2797,10 +2797,28 @@ impl Service {
         images: &[String],
     ) -> Option<&'static str> {
         let text: String = text.trim().chars().take(4000).collect();
-        // Claude Code's prompt hook tells it the prompt came from the phone (#497).
-        self.note_from_phone(session, &text);
+        // Claude Code's prompt hook tells it the prompt came from the phone
+        // (#497); not typed, no hook comes for it.
+        let noted = self.note_from_phone(session, &text);
+        let refusal = self.deliver_from_phone(session, &text, images);
+        if noted && refusal.is_some() {
+            self.inner
+                .lock()
+                .unwrap()
+                .phone_origins
+                .forget(session, &text);
+        }
+        refusal
+    }
+
+    fn deliver_from_phone(
+        &self,
+        session: &str,
+        text: &str,
+        images: &[String],
+    ) -> Option<&'static str> {
         if images.is_empty() || self.codex_owner(session).is_some() {
-            return self.reply_from(session, &text, images, true);
+            return self.reply_from(session, text, images, true);
         }
         let (remote, words_only) = {
             let inner = self.inner.lock().unwrap();
@@ -2814,15 +2832,16 @@ impl Service {
             return Some("unreachable");
         }
         if words_only {
-            return self.reply(session, &with_picture_paths(&text, images), &[]);
+            return self.reply(session, &with_picture_paths(text, images), &[]);
         }
-        self.reply_from(session, &text, images, true)
+        self.reply_from(session, text, images, true)
     }
 
     /// Notes a prompt the phone sends a Claude Code session on this
-    /// computer, for its prompt hook to tell it so (#497). Other agents, and
-    /// a session on another host, which makes its files there, get nothing.
-    fn note_from_phone(&self, session: &str, text: &str) {
+    /// computer, for its prompt hook to tell it so (#497); whether it did.
+    /// Other agents, and a session on another host, which makes its files
+    /// there, get nothing.
+    fn note_from_phone(&self, session: &str, text: &str) -> bool {
         let mut inner = self.inner.lock().unwrap();
         let claude = inner.sessions.iter().any(|s| {
             s.id == session && s.provider == models::Provider::Claude && s.remote.is_none()
@@ -2830,6 +2849,7 @@ impl Service {
         if claude {
             inner.phone_origins.note(session, text, now());
         }
+        claude
     }
 
     /// Stops a session's turn from the phone, as the island's Stop does.

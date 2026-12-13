@@ -49,6 +49,18 @@ impl PhoneOrigins {
         }
     }
 
+    /// A prompt that didn't reach its session after all: no hook comes for it.
+    pub fn forget(&mut self, session: &str, text: &str) {
+        let text = normalized(text);
+        if let Some(index) = self
+            .notes
+            .iter()
+            .rposition(|n| n.session == session && n.text == text)
+        {
+            self.notes.remove(index);
+        }
+    }
+
     /// Whether `prompt` is one the phone sent `session` in the last minute;
     /// told once, it's forgotten.
     pub fn take(&mut self, session: &str, prompt: &str, at: f64) -> bool {
@@ -270,6 +282,12 @@ mod tests {
             "only paths may follow"
         );
         assert!(origins.take("s1", "Look", at));
+        // Not typed after all: forgotten, the other session's kept.
+        origins.note("s1", "Again  please", at);
+        origins.note("s2", "Again please", at);
+        origins.forget("s1", "Again please");
+        assert!(!origins.take("s1", "Again please", at));
+        assert!(origins.take("s2", "Again please", at));
         origins.note("s1", "", at);
         assert!(origins.take("s1", "[Image #1]", at), "pictures alone");
         assert_eq!(normalized(" a \t b\n"), "a b");
