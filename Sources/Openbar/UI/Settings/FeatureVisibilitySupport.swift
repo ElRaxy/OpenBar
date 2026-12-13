@@ -56,6 +56,41 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
     case keyboardBrightnessShortcuts
     case fanControl
     case windowMaximizer
+    // Sections of the Dynamic Island page a Settings search result lands on,
+    // behind its tabs and the island's sections (#488).
+    case notchIslandStyle
+    case notchShape
+    case notchCameraFit
+    case notchFeedback
+    case notchLockScreen
+    case notchDestinations
+    case notchKeepAwakeActivity
+    case notchMusic
+    case notchCamera
+    case notchClipboard
+    case notchCalendar
+    case notchTimer
+    case notchAgents
+    case notchSessions
+    case notchSessionHooks
+    case notchSessionBridge
+    case notchSessionBuddies
+    case notchSessionAgentWork
+    case notchSessionLimitResume
+    case notchSessionDiagnostics
+    case notchAwayNotifications
+    // The Cleaner page's WhatsApp downloads, a tool of its own there (#488).
+    case whatsAppDownloads
+
+    /// Sections only a Settings search result asks for: no feature and no
+    /// sidebar row leads to them.
+    static let searchSections: Set<SettingsSectionAnchor> = [
+        .notchIslandStyle, .notchShape, .notchCameraFit, .notchFeedback, .notchLockScreen,
+        .notchDestinations, .notchKeepAwakeActivity, .notchMusic, .notchCamera, .notchClipboard,
+        .notchCalendar, .notchTimer, .notchAgents, .notchSessions, .notchSessionHooks,
+        .notchSessionBridge, .notchSessionBuddies, .notchSessionAgentWork, .notchSessionLimitResume,
+        .notchSessionDiagnostics, .notchAwayNotifications, .whatsAppDownloads,
+    ]
 
     var page: SettingsPage {
         switch self {
@@ -77,6 +112,13 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
         case .keyboardBrightnessShortcuts: return .shortcuts
         case .fanControl: return .monitor
         case .windowMaximizer: return .windowLayout
+        case .notchIslandStyle, .notchShape, .notchCameraFit, .notchFeedback, .notchLockScreen,
+             .notchDestinations, .notchKeepAwakeActivity, .notchMusic, .notchCamera, .notchClipboard,
+             .notchCalendar, .notchTimer, .notchAgents, .notchSessions, .notchSessionHooks,
+             .notchSessionBridge, .notchSessionBuddies, .notchSessionAgentWork, .notchSessionLimitResume,
+             .notchSessionDiagnostics, .notchAwayNotifications:
+            return .notch
+        case .whatsAppDownloads: return .cleaner
         }
     }
 }

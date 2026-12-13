@@ -1459,5 +1459,9 @@
   "windows.settings.sessions.continueAfterLimitAlways": "一律",
   "windows.settings.sessions.continueAfterLimitText": "回覆",
   "windows.settings.sessions.continueAfterLimitTextCaption": "Openbar 在工作階段中輸入的內容。",
-  "windows.settings.sessions.phoneEventContinued": "額度重設後已繼續"
+  "windows.settings.sessions.phoneEventContinued": "額度重設後已繼續",
+  "windows.sessions.runningCount": "%d 個執行中",
+  "windows.sessions.ended": "已結束",
+  "windows.sessions.endedReply": "其代理已結束；它留下仍在執行的內容見下方。",
+  "windows.sessions.runningGuess": "不在其代理之下：依工作階段的資料夾與開始時間比對。請在其執行處停止它。"
 }

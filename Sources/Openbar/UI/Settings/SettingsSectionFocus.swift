@@ -96,12 +96,20 @@ private struct SettingsSectionFocusModifier: ViewModifier {
         // A page-changing request publishes before the replacement Form has
         // completed layout. Retry once after the first run-loop turn because
         // grouped Forms can register their section IDs on the following pass.
+        // A section behind one of the Dynamic Island page's tabs is built one
+        // pass later still, once its tab and island section are open (#488).
         DispatchQueue.main.async {
             guard self.highlightID == request.id else { return }
             focus(anchor, using: proxy)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
                 guard self.highlightID == request.id else { return }
                 focus(anchor, using: proxy)
+                if NotchSettingsLanding(anchor) != nil {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                        guard self.highlightID == request.id else { return }
+                        focus(anchor, using: proxy)
+                    }
+                }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
                     guard self.highlightID == request.id else { return }
                     if reduceMotion {
@@ -125,12 +133,16 @@ private struct SettingsSectionFocusModifier: ViewModifier {
             focusedAnchor = anchor
             return
         }
+        // A section of the Dynamic Island page can be taller than the pane,
+        // as the away notifications are in a short window; centered, its
+        // start would sit above the top (#488).
+        let point: UnitPoint = NotchSettingsLanding(anchor) != nil ? .top : .center
         if reduceMotion {
-            proxy.scrollTo(anchor, anchor: .center)
+            proxy.scrollTo(anchor, anchor: point)
             focusedAnchor = anchor
         } else {
             withAnimation(.easeInOut(duration: 0.3)) {
-                proxy.scrollTo(anchor, anchor: .center)
+                proxy.scrollTo(anchor, anchor: point)
                 focusedAnchor = anchor
             }
         }
@@ -142,6 +154,17 @@ extension View {
     /// is the destination's own, so the landing outline hugs it.
     func settingsSectionAnchor(_ anchor: SettingsSectionAnchor, cornerRadius: CGFloat = 7) -> some View {
         modifier(SettingsSectionAnchorModifier(anchor: anchor, cornerRadius: cornerRadius, padding: 0))
+    }
+
+    /// For a view that marks a destination only in some of its states, such
+    /// as the selected island section's header.
+    @ViewBuilder
+    func settingsSectionAnchor(ifAny anchor: SettingsSectionAnchor?, cornerRadius: CGFloat = 7) -> some View {
+        if let anchor {
+            settingsSectionAnchor(anchor, cornerRadius: cornerRadius)
+        } else {
+            self
+        }
     }
 
     /// Grouped Forms inset their headers and rows from the section background.

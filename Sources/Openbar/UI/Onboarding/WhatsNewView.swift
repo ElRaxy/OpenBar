@@ -579,7 +579,7 @@ private struct UpdateShowcaseMediaSurface: View {
                         Label(l10n.s.updateShowcaseRestart, systemImage: "gobackward")
                     }
                     .controlSize(.small)
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.brandBordered)
                     Spacer()
                 }
                 .frame(height: 28)

@@ -232,7 +232,7 @@ struct KillProcessView: View {
             .menuIndicator(.hidden)
             .frame(minWidth: 44)
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(.brandBordered)
         .controlSize(.small)
         .padding(.vertical, 2)
     }

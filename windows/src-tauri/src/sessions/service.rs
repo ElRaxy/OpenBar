@@ -2155,10 +2155,12 @@ impl Service {
         // What was answered from the phone (#214).
         crate::phone::answers::LOG.prune(&listed, t);
         crate::phone::answers::LOG.decorate(&mut sessions);
+        // What each session left running, with its ports (#440), and the
+        // sessions kept as ended while what they left runs: before quiet,
+        // so those take the person's mute and hide too.
+        super::running::decorate(&mut sessions, t);
         // Muted and hidden by the person, one by one or by folder (#310).
         super::quiet::decorate(&mut sessions, &inner.quiet_marks, &super::quiet::rules());
-        // What each session left running, with its ports (#440).
-        super::running::decorate(&mut sessions, t);
         self.continue_after_limits(inner, &mut sessions, t);
         self.update_keep_awake(&sessions, t);
         inner.risks.assess(&mut sessions, t);
@@ -2204,8 +2206,18 @@ impl Service {
             hooks_installed: inner.hooks_installed,
         };
         let _ = self.app.emit("sessions://snapshot", &published);
-        // Requests reach the phone while the person is away (#214).
-        crate::phone::publish(&sessions);
+        // Requests reach the phone while the person is away (#214). A
+        // session kept as ended is gone there: its thread closes as before.
+        if sessions.iter().any(|s| s.ended.is_some()) {
+            let live: Vec<Session> = sessions
+                .iter()
+                .filter(|s| s.ended.is_none())
+                .cloned()
+                .collect();
+            crate::phone::publish(&live);
+        } else {
+            crate::phone::publish(&sessions);
+        }
         for event in &snapshot.events {
             let _ = self.app.emit::<&SessionEvent>("sessions://event", event);
         }

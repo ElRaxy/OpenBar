@@ -116,6 +116,13 @@ struct PortManagerView: View {
                 Text(entry.processName)
                     .font(.system(size: 11))
                     .lineLimit(1)
+                if let origin = PortManagerSupport.originText(entry, strings: strings) {
+                    Text(origin)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
                 Text("PID \(String(entry.pid))  •  \(entry.address)")
                     .font(.system(size: 9, design: .monospaced))
                     .foregroundStyle(.tertiary)
@@ -126,11 +133,11 @@ struct PortManagerView: View {
             if AppFeature.killProcess.isAvailable {
                 HStack(spacing: 4) {
                     Button(strings.kill) { force = false; pending = entry }
-                        .buttonStyle(.bordered).controlSize(.mini)
+                        .buttonStyle(.brandBordered).controlSize(.mini)
                         .disabled(entry.startedAt == nil
                                   || KillProcessService.isProtected(pid: entry.pid, name: entry.processName))
                     Button { force = true; pending = entry } label: { Image(systemName: "bolt.fill") }
-                        .buttonStyle(.bordered).controlSize(.mini)
+                        .buttonStyle(.brandBordered).controlSize(.mini)
                         .accessibilityLabel(strings.forceKill)
                         .disabled(entry.startedAt == nil
                                   || KillProcessService.isProtected(pid: entry.pid, name: entry.processName))

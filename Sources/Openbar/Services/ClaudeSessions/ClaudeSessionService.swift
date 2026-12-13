@@ -3805,11 +3805,14 @@ final class ClaudeSessionService: ObservableObject {
         }
         sendRuled(byRule.answers)
         let sorted = PhoneAnswerLog.shared.decorate(SessionAutoMode.log.decorate(byRule.sessions))
+        // What each session left running, with its ports (#440), and the
+        // sessions kept as ended while what they left runs: before quiet,
+        // so those take the person's mute and hide too.
+        // Not named `running`: that is whether the service runs, which the
+        // main-queue hop below checks.
+        let withRunning = SessionRunning.decorate(withStopAndCompact(risks.assess(sorted, now: now)), now: now)
         // Muted and hidden by the person, one by one or by folder (#310).
-        let quieted = SessionQuiet.decorate(withStopAndCompact(risks.assess(sorted, now: now)),
-                                            marks: quietMarks, rules: quietRules)
-        // What each session left running, with its ports (#440).
-        var assessed = SessionRunning.decorate(quieted, now: now)
+        var assessed = SessionQuiet.decorate(withRunning, marks: quietMarks, rules: quietRules)
         continueAfterLimits(&assessed, now: now)
         inspection.retain(assessed)
         SessionAutoMode.log.prune(listed: Set(assessed.map(\.id)), now: now)

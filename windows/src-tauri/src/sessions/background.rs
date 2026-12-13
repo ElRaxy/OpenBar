@@ -228,6 +228,7 @@ pub fn ended_session(job: &Job, ended: Time, branch: Option<String>) -> Session 
         background_label: None,
         services: 0,
         running: Vec::new(),
+        ended: None,
         background: Some(BackgroundDetails {
             job: job.id.clone(),
             state: job.state,

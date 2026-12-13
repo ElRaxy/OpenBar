@@ -111,18 +111,18 @@ struct WallpaperSection: View {
 
             HStack(spacing: 8) {
                 Button(text.addImage) { service.addImages(inNotch: inNotch) }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.brandBordered)
                     .controlSize(.small)
                     .disabled(isRemovingSources)
                 Button(text.addFolder) { service.addFolder(inNotch: inNotch) }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.brandBordered)
                     .controlSize(.small)
                     .disabled(isRemovingSources)
                 if canManageSources || isRemovingSources {
                     Button(isRemovingSources ? text.doneRemoving : text.removeAdded) {
                         isRemovingSources.toggle()
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.brandBordered)
                     .controlSize(.small)
                 }
                 Spacer(minLength: 0)

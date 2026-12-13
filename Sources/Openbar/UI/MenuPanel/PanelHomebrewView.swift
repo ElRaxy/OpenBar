@@ -132,7 +132,7 @@ struct PanelHomebrewView: View {
                 Label(l10n.s.homebrewRefresh, systemImage: "arrow.clockwise")
                     .font(.system(size: 11, weight: .medium))
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.brandBordered)
             .controlSize(.small)
         }
         .frame(maxWidth: .infinity)
@@ -173,7 +173,7 @@ struct PanelHomebrewView: View {
                         Label(l10n.s.homebrewRefresh, systemImage: "arrow.clockwise")
                             .font(.system(size: 10.5, weight: .medium))
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.brandBordered)
                     .controlSize(.small)
                 }
             }
@@ -231,7 +231,7 @@ struct PanelHomebrewView: View {
                         .font(.system(size: 10.5, weight: .medium))
                         .lineLimit(1)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.brandBordered)
                 .controlSize(.small)
                 .help(l10n.s.homebrewCheckPackages)
                 .disabled(homebrew.isBusy)
@@ -242,7 +242,7 @@ struct PanelHomebrewView: View {
                         .font(.system(size: 10.5, weight: .medium))
                         .lineLimit(1)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.brandBordered)
                 .controlSize(.small)
                 .help(l10n.s.homebrewUpdateHomebrew)
                 .disabled(homebrew.isBusy)
@@ -277,7 +277,7 @@ struct PanelHomebrewView: View {
                         .font(.system(size: 10.5, weight: .medium))
                         .lineLimit(1)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.brandBordered)
                 .controlSize(.small)
                 .help(l10n.s.homebrewUpgradeAll)
                 .disabled(homebrew.isBusy)
@@ -527,6 +527,7 @@ struct PanelHomebrewView: View {
                 }
                 if let homepage = package.homepage, let url = URL(string: homepage) {
                     Link(l10n.s.homebrewHomepage, destination: url)
+                        .buttonStyle(.link)
                         .font(.system(size: 10.5))
                         .lineLimit(1)
                 }
@@ -584,6 +585,8 @@ struct PanelHomebrewView: View {
                         Label(l10n.s.homebrewUninstall, systemImage: "trash")
                             .font(.system(size: 11, weight: .semibold))
                     }
+                    // Its own style keeps the red label (#488).
+                    .buttonStyle(.bordered)
                     .tint(.red)
                 }
             } else {
@@ -593,6 +596,7 @@ struct PanelHomebrewView: View {
                     Label(l10n.s.homebrewUninstall, systemImage: "trash")
                         .font(.system(size: 11, weight: .semibold))
                 }
+                .buttonStyle(.bordered)
                 .tint(.red)
             }
         } else {

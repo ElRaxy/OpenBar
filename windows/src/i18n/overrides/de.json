@@ -1459,5 +1459,9 @@
   "windows.settings.sessions.continueAfterLimitAlways": "Immer",
   "windows.settings.sessions.continueAfterLimitText": "Antwort",
   "windows.settings.sessions.continueAfterLimitTextCaption": "Was Openbar in die Sitzung tippt.",
-  "windows.settings.sessions.phoneEventContinued": "Nach dem Limit fortgesetzt"
+  "windows.settings.sessions.phoneEventContinued": "Nach dem Limit fortgesetzt",
+  "windows.sessions.runningCount": "%d aktiv",
+  "windows.sessions.ended": "Beendet",
+  "windows.sessions.endedReply": "Der Agent wurde beendet; was er laufen ließ, steht unten.",
+  "windows.sessions.runningGuess": "Nicht unter dem Agenten: über Ordner und Startzeit der Sitzung zugeordnet. Dort stoppen, wo es läuft."
 }

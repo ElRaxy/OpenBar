@@ -685,5 +685,9 @@ extension NotchClaudeSessionStrings {
         $0.runningStopHold = "Segure para parar isto e o que ele iniciou"
         $0.runningStopFailed = "Não foi possível parar. Segure para tentar de novo."
         $0.runningOpenPortFormat = "Abrir %@ no navegador"
+        $0.runningCountFormat = "%d em execução"
+        $0.endedMark = "Encerrada"
+        $0.endedReply = "O agente saiu; o que ele deixou em execução está abaixo."
+        $0.runningGuess = "Não está sob o agente: associado pela pasta e pelo horário de início da sessão. Pare-o onde ele roda."
     }
 }

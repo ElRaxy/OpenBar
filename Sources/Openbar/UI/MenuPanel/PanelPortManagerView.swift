@@ -96,7 +96,7 @@ struct PanelPortManagerView: View {
                         .font(.system(size: 11, weight: .semibold))
                         .frame(width: 24, height: 22)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.brandBordered)
                 .controlSize(.mini)
                 .help(strings.refresh)
             }
@@ -177,6 +177,13 @@ struct PanelPortManagerView: View {
                 Text(entry.processName)
                     .font(.system(size: 10.5))
                     .lineLimit(1)
+                if let origin = PortManagerSupport.originText(entry, strings: strings) {
+                    Text(origin)
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
                 Text("PID \(String(entry.pid))  •  \(entry.address)")
                     .font(.system(size: 8.5, design: .monospaced))
                     .foregroundStyle(.tertiary)
@@ -187,11 +194,11 @@ struct PanelPortManagerView: View {
             if AppFeature.killProcess.isAvailable {
                 HStack(spacing: 4) {
                     Button(strings.kill) { confirmTermination(entry, force: false) }
-                        .buttonStyle(.bordered).controlSize(.mini)
+                        .buttonStyle(.brandBordered).controlSize(.mini)
                         .disabled(entry.startedAt == nil
                                   || KillProcessService.isProtected(pid: entry.pid, name: entry.processName))
                     Button { confirmTermination(entry, force: true) } label: { Image(systemName: "bolt.fill") }
-                        .buttonStyle(.bordered).controlSize(.mini)
+                        .buttonStyle(.brandBordered).controlSize(.mini)
                         .accessibilityLabel(strings.forceKill)
                         .disabled(entry.startedAt == nil
                                   || KillProcessService.isProtected(pid: entry.pid, name: entry.processName))

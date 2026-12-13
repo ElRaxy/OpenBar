@@ -1013,6 +1013,7 @@ struct NotchClaudeSessionReplyField: View {
     }
 
     private var unavailable: String? {
+        if session.ended != nil { return text.endedReply }
         if session.phase.isWaiting { return text.replyWhileWaiting }
         if session.waitingFor != nil { return text.replyWhileDialog }
         if session.background?.ended == true { return text.replyEnded }

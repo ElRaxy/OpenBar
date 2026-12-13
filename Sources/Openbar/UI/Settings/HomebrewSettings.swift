@@ -572,6 +572,7 @@ struct HomebrewSettings: View {
                 if let homepage = package.homepage,
                    let url = URL(string: homepage) {
                     Link(l10n.s.homebrewHomepage, destination: url)
+                        .buttonStyle(.link)
                 }
             }
             .font(.caption)

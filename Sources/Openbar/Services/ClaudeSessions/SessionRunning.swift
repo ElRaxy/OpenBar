@@ -13,6 +13,13 @@ struct ClaudeRunningTask: Equatable, Identifiable {
     /// The TCP ports it or its children listen on, lowest first.
     let ports: [Int]
     let started: Date
+    /// Found by the session's folder and start, not under its agent: it left
+    /// the agent's tree (`nohup`, `disown`), so it has no Stop.
+    var guess = false
+
+    func with(ports: [Int]) -> ClaudeRunningTask {
+        ClaudeRunningTask(id: id, command: command, ports: ports, started: started, guess: guess)
+    }
 }
 
 /// What a session left running (#440): the dev servers, watchers and other
@@ -26,6 +33,12 @@ struct ClaudeRunningTask: Equatable, Identifiable {
 /// language servers) are its helpers and are left out. An item shows when it
 /// listens on a port, or once the turn that started it is over: a command
 /// that is still running then was left running.
+///
+/// A command stays its session's while it runs, also once it leaves the
+/// agent's tree, and a session whose agent exited stays listed, ended, until
+/// the last of them ends. A server sent off with `nohup … &` leaves the tree
+/// before it is seen: one in the session's folder, started after its agent
+/// and listening on a port, is shown as a guess with no Stop.
 enum SessionRunning {
     struct Proc: Equatable {
         let pid: Int32
@@ -52,6 +65,24 @@ enum SessionRunning {
     /// A command younger than this is not listed: hooks and status lines are
     /// shells too, and end within a second.
     static let minAge: Double = 3
+
+    /// The mark on a session's row while it has something running: the port
+    /// when one command serves one, else how many run (as on Windows and Linux).
+    enum Mark: Equatable {
+        case port(Int)
+        case count(Int)
+    }
+
+    static func mark(_ tasks: [ClaudeRunningTask]) -> Mark? {
+        guard !tasks.isEmpty else { return nil }
+        if tasks.count == 1, let port = tasks[0].ports.first { return .port(port) }
+        return .count(tasks.count)
+    }
+
+    /// The mark's tooltip: each command with its ports, one to a line.
+    static func markHelp(_ tasks: [ClaudeRunningTask]) -> String {
+        tasks.map { ([$0.command] + $0.ports.map { ":\($0)" }).joined(separator: " ") }.joined(separator: "\n")
+    }
 
     static func baseName(_ name: String) -> String {
         let file = name.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? name
@@ -229,10 +260,28 @@ enum SessionRunning {
     /// thread), the one a command in `folder` belongs to: the one with the
     /// deepest folder holding it, and none when two share that folder.
     static func owner(of folder: String, among sessions: [(id: String, cwd: String)]) -> String? {
+        owner(of: folder, started: 0, among: sessions.map { (id: $0.id, cwd: $0.cwd, calls: []) })
+    }
+
+    /// How far a command's shell may start from the tool call that ran it:
+    /// just after it, give or take the clocks.
+    static let callBefore: Double = 2
+    static let callAfter: Double = 5
+
+    /// The same, for a command whose shell started at `started`: when
+    /// several threads share the deepest folder (an older thread still
+    /// loaded there), the one alone with a tool call that started just
+    /// before the shell; else none.
+    static func owner(of folder: String, started: Double,
+                      among sessions: [(id: String, cwd: String, calls: [Double])]) -> String? {
         let holding = sessions.filter { within(folder, $0.cwd) }
         guard let deepest = holding.map({ trimmed($0.cwd).count }).max() else { return nil }
         let best = holding.filter { trimmed($0.cwd).count == deepest }
-        return best.count == 1 ? best[0].id : nil
+        if best.count == 1 { return best[0].id }
+        let called = best.filter { thread in
+            thread.calls.contains { started >= $0 - callBefore && started <= $0 + callAfter }
+        }
+        return called.count == 1 ? called[0].id : nil
     }
 
     // MARK: The tracker
@@ -242,12 +291,56 @@ enum SessionRunning {
         let shell: Int32
         let started: Double
         let task: ClaudeRunningTask
+        /// The agent and project Port Manager names it by.
+        let origin: Origin
+    }
+
+    /// The session behind a process, as Port Manager names it: "from Claude
+    /// Code · my-app".
+    struct Origin: Equatable {
+        let agent: String
+        let project: String
+    }
+
+    /// The session each of `pids` runs for, where it is known: a process
+    /// whose own pid, or a parent's, is the shell of a command a session
+    /// left running (same pid, same start). A guess is not known.
+    static func origins(of pids: [Int32], table: Table, roots: [(shell: Int32, started: Double, origin: Origin)]) -> [Int32: Origin] {
+        var out: [Int32: Origin] = [:]
+        for pid in pids {
+            var at = pid
+            var steps = 0
+            while let proc = table.procs[at], steps < 64 {
+                if let root = roots.first(where: { $0.shell == at && abs($0.started - proc.started) < 1 }) {
+                    out[pid] = root.origin
+                    break
+                }
+                // A parent that started after its child is a stranger that reused a pid.
+                guard proc.parent > 1, proc.parent != at,
+                      let parent = table.procs[proc.parent], parent.started <= proc.started + 0.5 else { break }
+                at = proc.parent
+                steps += 1
+            }
+        }
+        return out
+    }
+
+    /// The sessions behind processes that listen on ports, for Port Manager.
+    static func origins(of pids: [Int32]) -> [Int32: Origin] {
+        lock.lock()
+        let roots = items.filter { !$0.task.guess }.map { (shell: $0.shell, started: $0.started, origin: $0.origin) }
+        lock.unlock()
+        guard !roots.isEmpty, !pids.isEmpty else { return [:] }
+        return origins(of: pids, table: Platform.table(), roots: roots)
     }
 
     private static let lock = NSLock()
     private static var last: Double = 0
     private static var items: [Item] = []
     private static var focused: String?
+    /// The last snapshot of each session that had something running, so it
+    /// can stay listed, ended, while that still runs after its agent exits.
+    private static var seen: [ClaudeSession] = []
 
     /// The session whose page is open, which is read more often.
     static func focus(_ session: String?) {
@@ -259,26 +352,69 @@ enum SessionRunning {
     /// session's page is open, else every six.
     private static var interval: Double { focused != nil ? 2 : 6 }
 
-    /// Sets each session's `running`, reading the processes when it is time.
+    /// Sets each session's `running`, reading the processes when it is time,
+    /// and keeps a session whose agent exited listed, ended, while something
+    /// it left still runs.
     static func decorate(_ sessions: [ClaudeSession], now: Date) -> [ClaudeSession] {
         let t = now.timeIntervalSince1970
+        var sessions = sessions
         lock.lock()
-        let due = t - last >= interval || t < last
+        var left = false
+        for gone in seen where !sessions.contains(where: { $0.id == gone.id }) {
+            // Its agent still runs under another id (`/clear`): the new
+            // session's scan takes its commands.
+            if gone.pid > 0, sessions.contains(where: { $0.pid == gone.pid }) {
+                left = true
+                continue
+            }
+            if gone.ended == nil { left = true }
+            sessions.append(ended(gone, now: now))
+        }
+        // A session that just left is read at once, so what it left is
+        // checked without waiting for the next round.
+        let due = left || t - last >= interval || t < last
         if due { last = t }
+        let previous = items
         lock.unlock()
         if due {
-            let scanned = scan(sessions, now: t)
+            let scanned = scan(sessions, previous: previous, now: t)
             lock.lock()
             items = scanned
             lock.unlock()
         }
         lock.lock(); defer { lock.unlock() }
-        return sessions.map { session in
-            var session = session
-            let working = session.phase.isWorking
-            session.running = items.filter { $0.session == session.id && (!working || !$0.task.ports.isEmpty) }.map(\.task)
-            return session
-        }
+        let out = sessions.filter { session in session.ended == nil || items.contains { $0.session == session.id } }
+            .map { session in
+                var session = session
+                let working = session.phase.isWorking
+                session.running = items.filter { $0.session == session.id && (!working || !$0.task.ports.isEmpty) }.map(\.task)
+                return session
+            }
+        seen = out.filter { session in items.contains { $0.session == session.id && !$0.task.guess } }
+        return out
+    }
+
+    /// A session whose agent exited, as it stays listed: at rest, with
+    /// nothing to answer, stop or reply to.
+    static func ended(_ last: ClaudeSession, now: Date) -> ClaudeSession {
+        var session = last
+        let at = last.ended ?? now
+        session.ended = at
+        session.pid = 0
+        session.phase = .idle
+        session.phaseSince = at
+        session.waitSeen = nil
+        session.canStop = false
+        session.canCompact = false
+        session.permission = nil
+        session.laterAsks = []
+        session.waitingDiffs = []
+        session.waitingFor = nil
+        session.currentTool = nil
+        session.backgroundLabel = nil
+        session.limitStop = nil
+        session.autoContinue = nil
+        return session
     }
 
     /// Reads the next snapshot at once, as after a Stop.
@@ -295,14 +431,17 @@ enum SessionRunning {
         return session.pid > 0 ? [session.pid] : []
     }
 
-    private static func scan(_ sessions: [ClaudeSession], now: Double) -> [Item] {
+    private static func scan(_ sessions: [ClaudeSession], previous: [Item], now: Double) -> [Item] {
         // A Codex thread has no pid of its own until its terminal is found:
         // its app-server runs its commands.
-        let wanted = sessions.filter { !owners(of: $0, codexServers: $0.provider == .codex ? [0] : []).isEmpty }
-        guard !wanted.isEmpty else { return [] }
+        let wanted = sessions.filter { $0.ended == nil && !owners(of: $0, codexServers: $0.provider == .codex ? [0] : []).isEmpty }
+        // What was kept for a session no longer listed at all is let go.
+        let previous = previous.filter { item in sessions.contains { $0.id == item.session } }
+        guard !wanted.isEmpty || !previous.isEmpty else { return [] }
         let table = Platform.table()
         let codexServers = wanted.contains { $0.provider == .codex } ? Platform.codexServers(table) : []
-        let codex = wanted.filter { $0.provider == .codex }.map { (id: $0.id, cwd: $0.cwd) }
+        let codex = wanted.filter { $0.provider == .codex }
+            .map { (id: $0.id, cwd: $0.cwd, calls: $0.timeline.map(\.started.timeIntervalSince1970)) }
         var listening: [Int32: [Int]] = [:]
         let ports = { (members: [Int32]) -> [Int] in
             members.flatMap { pid in
@@ -314,7 +453,7 @@ enum SessionRunning {
         }
         var byOwner: [Int32: [Found]] = [:]
         var items: [Item] = []
-        var seen = Set<String>()
+        var listed = Set<String>()
         for session in wanted {
             for runner in owners(of: session, codexServers: codexServers) {
                 let found = byOwner[runner] ?? find(table, owner: runner, now: now, args: Platform.arguments,
@@ -325,14 +464,92 @@ enum SessionRunning {
                     // to the thread of its folder, and to none when two share it.
                     if session.provider == .codex {
                         guard let folder = ClaudeSessionHosts.cwd(of: item.shell),
-                              owner(of: folder, among: codex) == session.id else { continue }
+                              owner(of: folder, started: item.started, among: codex) == session.id else { continue }
                     }
-                    guard seen.insert("\(session.id)|\(item.task.id)").inserted else { continue }
-                    items.append(Item(session: session.id, shell: item.shell, started: item.started, task: item.task))
+                    guard listed.insert("\(session.id)|\(item.task.id)").inserted else { continue }
+                    items.append(Item(session: session.id, shell: item.shell, started: item.started, task: item.task,
+                                      origin: Origin(agent: session.provider.displayName, project: session.project)))
                 }
             }
         }
-        return items
+        // A command seen under its agent stays its session's while it runs,
+        // also once it left the tree: the agent exited, or the shell between
+        // them did. A guess stays only beside one of those, with a session
+        // whose agent exited: it alone never keeps a session listed, as it
+        // may be the person's own. A session whose agent is still here has
+        // its guesses looked for afresh; one still listed after its agent is
+        // gone keeps them.
+        let searched = Set(wanted.filter { $0.pid > 0 && table.procs[$0.pid] != nil }.map(\.id))
+        for item in previous.filter({ !$0.task.guess }) + previous.filter({ $0.task.guess && !searched.contains($0.session) }) {
+            if items.contains(where: { $0.shell == item.shell }) { continue }
+            if item.task.guess, !items.contains(where: { $0.session == item.session && !$0.task.guess }) { continue }
+            guard let proc = table.procs[item.shell], abs(proc.started - item.started) < 1 else { continue }
+            let task = item.task.with(ports: Array(Set(ports(table.tree(item.shell)))).sorted())
+            items.append(Item(session: item.session, shell: item.shell, started: item.started, task: task, origin: item.origin))
+        }
+        let taken = Set(items.flatMap { table.tree($0.shell) })
+        let origin = { (id: String) -> Origin in
+            let session = sessions.first { $0.id == id }
+            return Origin(agent: session?.provider.displayName ?? "", project: session?.project ?? "")
+        }
+        let agents = wanted.filter { $0.pid > 0 }.map { (id: $0.id, pid: $0.pid, cwd: $0.cwd) }
+        for stray in strays(table, agents: agents, now: now, ours: Platform.isOurs, cwd: ClaudeSessionHosts.cwd(of:))
+            where !taken.contains(stray.root) {
+            let found = Array(Set(ports(stray.members))).sorted()
+            guard !found.isEmpty else { continue }
+            let program = stray.members.compactMap { table.procs[$0] }
+                .first { !shells.contains($0.name) && !wrappers.contains($0.name) && !consoleHosts.contains($0.name) }
+                .flatMap { label(Platform.arguments($0.pid)) }
+            guard let command = program ?? shellCommand(Platform.arguments(stray.root)) else { continue }
+            items.append(Item(session: stray.session, shell: stray.root, started: stray.started,
+                              task: ClaudeRunningTask(id: "\(stray.root):\(Int(stray.started.rounded()))", command: command,
+                                                      ports: found, started: Date(timeIntervalSince1970: stray.started),
+                                                      guess: true),
+                              origin: origin(stray.session)))
+        }
+        return items.sorted { $0.started < $1.started }
+    }
+
+    /// Servers of terminal multiplexers, which detach from whoever started them.
+    static let multiplexers: Set<String> = ["tmux", "screen", "zellij", "abduco", "dtach"]
+
+    /// A process tree that left its agent's (`nohup`, `disown`) and may be
+    /// one of its session's commands.
+    struct Stray: Equatable {
+        let session: String
+        let root: Int32
+        let started: Double
+        let members: [Int32]
+    }
+
+    /// The processes launchd took in since an agent started, each in its
+    /// session's folder and started after its agent: the servers it may have
+    /// sent off with `nohup` or `disown`. An agent can be an orphan itself
+    /// (started with `nohup`, its terminal closed): its own tree is never one.
+    static func strays(_ table: Table, agents: [(id: String, pid: Int32, cwd: String)], now: Double,
+                       ours: (Int32) -> Bool, cwd: (Int32) -> String?) -> [Stray] {
+        // The home folder is where apps launched from the Dock or Finder keep
+        // theirs, each one taken in by launchd: too broad to guess by.
+        let home = trimmed(NSHomeDirectory())
+        let starts = agents.filter { !$0.cwd.isEmpty && trimmed($0.cwd) != home }.compactMap { agent in
+            table.procs[agent.pid].map { (id: agent.id, cwd: agent.cwd, started: $0.started) }
+        }
+        guard let since = starts.map(\.started).min() else { return [] }
+        let pids = Set(agents.map(\.pid))
+        var out: [Stray] = []
+        for orphan in table.procs.values where orphan.parent == 1 && orphan.started >= since
+            && now - orphan.started >= minAge && !pids.contains(orphan.pid)
+            // A terminal multiplexer's server detaches by itself, and holds the person's own shells.
+            && !multiplexers.contains(orphan.name) {
+            guard let folder = cwd(orphan.pid) else { continue }
+            // Of two sessions in the folder, the one that started last.
+            guard let session = starts.filter({ orphan.started >= $0.started + 1 && trimmed($0.cwd) == trimmed(folder) })
+                .max(by: { $0.started < $1.started }) else { continue }
+            let members = table.tree(orphan.pid)
+            if members.contains(where: { ours($0) || pids.contains($0) }) { continue }
+            out.append(Stray(session: session.id, root: orphan.pid, started: orphan.started, members: members))
+        }
+        return out.sorted { $0.started < $1.started }
     }
 
     /// Ends a command a session left running, with everything under its
@@ -343,6 +560,8 @@ enum SessionRunning {
         let item = items.first { $0.session == session && $0.task.id == task }
         lock.unlock()
         guard let item else { return .missing }
+        // A guess is not tied to the session: it may be the person's own.
+        if item.task.guess { return .guessed }
         let table = Platform.table()
         // The pid must still be the shell the session started, not a stranger.
         guard let shell = table.procs[item.shell], abs(shell.started - item.started) < 1 else {
@@ -364,6 +583,8 @@ enum SessionRunning {
     enum Refusal: Equatable {
         /// It ended meanwhile, or was never listed.
         case missing
+        /// Found by its folder, not under the agent: stopped where it runs.
+        case guessed
     }
 
     // MARK: The Mac's processes

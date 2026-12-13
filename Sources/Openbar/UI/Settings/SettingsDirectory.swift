@@ -15,19 +15,29 @@ struct SettingsDirectoryItem: Identifiable {
     /// setting belongs to the page itself and remains searchable whenever the
     /// page is visible.
     var keywordFeatures: [AppFeature?] = []
+    /// The section of the page each keyword lands on, parallel to `keywords`.
+    /// `nil` lands on the page itself, or on the keyword's feature.
+    var keywordAnchors: [SettingsSectionAnchor?] = []
     var id: SettingsPage { page }
 
     init(page: SettingsPage, title: String, icon: String,
          keywords: [String] = [],
+         anchoredKeywords: [(anchor: SettingsSectionAnchor, titles: [String])] = [],
          featureKeywords: [(feature: AppFeature, titles: [String])] = []) {
         self.page = page
         self.title = title
         self.icon = icon
-        self.keywords = keywords + featureKeywords.flatMap(\.titles)
-        keywordFeatures = Array(repeating: nil, count: keywords.count)
+        self.keywords = keywords + anchoredKeywords.flatMap(\.titles) + featureKeywords.flatMap(\.titles)
+        let pageLevel = keywords.count + anchoredKeywords.reduce(0) { $0 + $1.titles.count }
+        keywordFeatures = Array(repeating: nil, count: pageLevel)
             + featureKeywords.flatMap { entry in
                 Array(repeating: Optional(entry.feature), count: entry.titles.count)
             }
+        keywordAnchors = Array(repeating: nil, count: keywords.count)
+            + anchoredKeywords.flatMap { entry in
+                Array(repeating: Optional(entry.anchor), count: entry.titles.count)
+            }
+            + Array(repeating: nil, count: featureKeywords.reduce(0) { $0 + $1.titles.count })
     }
 }
 
@@ -146,7 +156,8 @@ enum SettingsDirectory {
                                    title: item.title,
                                    icon: item.icon,
                                    keywords: item.keywords,
-                                   keywordFeatures: item.keywordFeatures)
+                                   keywordFeatures: item.keywordFeatures,
+                                   keywordAnchors: item.keywordAnchors)
             }
         let hub = FeatureStrings.hub(language)
         let featureItems = SettingsSearchSupport.featureItems(language: language) { feature in
@@ -345,10 +356,12 @@ enum SettingsDirectory {
                                                  FeatureStrings.appUpdates(language).appStoreBadge,
                                                  s.homebrewName]),
                 SettingsDirectoryItem(page: .cleaner, title: s.cleanerName, icon: "sparkles",
-                                      keywords: [s.cleanerScheduleTitle,
-                                                 FeatureStrings.whatsAppDownloads(language).title,
-                                                 FeatureStrings.whatsAppDownloads(language).automatic,
-                                                 FeatureStrings.whatsAppDownloads(language).fileTypes]),
+                                      keywords: [s.cleanerScheduleTitle],
+                                      anchoredKeywords: [
+                                        (.whatsAppDownloads, [FeatureStrings.whatsAppDownloads(language).title,
+                                                              FeatureStrings.whatsAppDownloads(language).automatic,
+                                                              FeatureStrings.whatsAppDownloads(language).fileTypes]),
+                                      ]),
                 SettingsDirectoryItem(page: .homebrew, title: s.homebrewName, icon: "shippingbox"),
                 SettingsDirectoryItem(page: .uninstaller, title: s.uninstallerName, icon: "trash"),
                 SettingsDirectoryItem(page: .killProcess,
@@ -361,46 +374,60 @@ enum SettingsDirectory {
                                       keywords: ["port", "ports", "listening", "socket", "PID", "kill port"]),
             ]),
             (categories.utilities, [
+                // Every setting found here lands on its own tab and section of
+                // the page, not wherever the page last was (#488).
                 SettingsDirectoryItem(page: .notch,
                                       title: FeatureStrings.notch(language).title,
                                       icon: "macbook",
-                                      keywords: [FeatureStrings.notch(language).description,
-                                                 FeatureStrings.notchEditor(language).hideMenuBarIcon,
-                                                 FeatureStrings.notchActivities(language).keepAwakeActivity,
-                                                 FeatureStrings.notchVoice(language).title, "Discord", "mute", "deafen",
-                                                 FeatureStrings.notchActivities(language).hideTimerCountdown,
-                                                 FeatureStrings.notchCalendar(language).weekNumbers,
-                                                 "notch", "camera", "music", "clipboard",
-                                                 FeatureStrings.notchAgents(language).title, "Claude", "Codex", "OpenCode", "GitHub Copilot", "AI", "tokens",
-                                                 FeatureStrings.notchAgents(language).resetsCard,
-                                                 FeatureStrings.notchClaudeSessions(language).title,
-                                                 FeatureStrings.notchClaudeSessions(language).hooksTitle,
-                                                 FeatureStrings.notchClaudeSessions(language).bridgeTitle,
-                                                 FeatureStrings.diagnostics(language).windowTitle,
-                                                 FeatureStrings.notchClaudeSessions(language).buddies,
-                                                 // Keep the Mac awake while an agent works (#443).
-                                                 FeatureStrings.keepAwakeAutomation(language).agentWorkToggle,
-                                                 // Continue after the limit resets (#511).
-                                                 FeatureStrings.notchClaudeSessions(language).continueAfterLimitSetting,
-                                                 "limit", "continue", "resume",
-                                                 "Claude Code", "hooks", "permission", "Antigravity", "Terminal",
-                                                 "VS Code", "Cursor", "Windsurf", "iTerm2", "Ghostty", "tmux", "zellij", "Herdr", "cmux", "Warp", "WezTerm", "kitty",
-                                                 "Clawd", "outfit", "costume",
-                                                 // Notifications away from the computer (#214).
-                                                 PhoneApprovalStrings.title, "Telegram", "BotFather", "phone",
-                                                 "Discord", "webhook", PhoneApprovalStrings.screenshots, "screenshot", "/screen",
-                                                 "thread", "Threaded Mode",
-                                                 FeatureStrings.notchLockScreen(language).title,
-                                                 FeatureStrings.notchLockScreen(language).sounds,
-                                                 FeatureStrings.notchIslandStyle(language).sectionTileStyle,
-                                                 FeatureStrings.notchIslandStyle(language).classic,
-                                                 FeatureStrings.notchIslandStyle(language).glassIcons,
-                                                 FeatureStrings.notchIslandStyle(language).showSectionLabels]
-                                          // The fit card only appears with a camera housing to fit.
-                                          + (NotchSupport.hasNotchedDisplay ? [FeatureStrings.notch(language).cameraFit] : [])
-                                          + (NotchSupport.hasDisplayWithoutNotch
-                                             ? [FeatureStrings.notch(language).withoutNotch,
-                                                FeatureStrings.notch(language).capsuleFit] : [])),
+                                      keywords: [FeatureStrings.notch(language).description, "notch"],
+                                      anchoredKeywords: [
+                                        (.notchDestinations, [FeatureStrings.notchEditor(language).hideMenuBarIcon]),
+                                        (.notchKeepAwakeActivity,
+                                         [FeatureStrings.notchActivities(language).keepAwakeActivity]),
+                                        // Discord's own mute and deafen, shown on the island.
+                                        (.notchFeedback, [FeatureStrings.notchVoice(language).title, "Discord", "mute", "deafen"]),
+                                        (.notchTimer, [FeatureStrings.notchActivities(language).hideTimerCountdown]),
+                                        (.notchCalendar, [FeatureStrings.notchCalendar(language).weekNumbers]),
+                                        (.notchCamera, ["camera"]),
+                                        (.notchMusic, ["music"]),
+                                        (.notchClipboard, ["clipboard"]),
+                                        (.notchAgents, [FeatureStrings.notchAgents(language).title, "Claude", "Codex", "OpenCode",
+                                                        "GitHub Copilot", "AI", "tokens",
+                                                        FeatureStrings.notchAgents(language).resetsCard]),
+                                        (.notchSessions, [FeatureStrings.notchClaudeSessions(language).title, "Claude Code",
+                                                          "permission", "Terminal", "iTerm2", "Ghostty", "tmux", "zellij",
+                                                          "Herdr", "cmux", "Warp", "WezTerm", "kitty"]),
+                                        (.notchSessionHooks, [FeatureStrings.notchClaudeSessions(language).hooksTitle, "hooks"]),
+                                        // Replies typed into an editor's terminal go through its extension.
+                                        (.notchSessionBridge, [FeatureStrings.notchClaudeSessions(language).bridgeTitle,
+                                                               "Antigravity", "VS Code", "Cursor", "Windsurf"]),
+                                        (.notchSessionDiagnostics, [FeatureStrings.diagnostics(language).windowTitle]),
+                                        (.notchSessionBuddies, [FeatureStrings.notchClaudeSessions(language).buddies,
+                                                                "Clawd", "outfit", "costume"]),
+                                        // Keep the Mac awake while an agent works (#443).
+                                        (.notchSessionAgentWork, [FeatureStrings.keepAwakeAutomation(language).agentWorkToggle]),
+                                        // Continue after the limit resets (#511).
+                                        (.notchSessionLimitResume,
+                                         [FeatureStrings.notchClaudeSessions(language).continueAfterLimitSetting,
+                                          "limit", "continue", "resume"]),
+                                        // Notifications away from the computer (#214). The Discord here
+                                        // is the webhook channel, apart from the mute above.
+                                        (.notchAwayNotifications, [PhoneApprovalStrings.title, "Telegram", "BotFather", "phone",
+                                                                   "Discord webhook", PhoneApprovalStrings.screenshots,
+                                                                   "screenshot", "/screen", "thread", "Threaded Mode"]),
+                                        (.notchLockScreen, [FeatureStrings.notchLockScreen(language).title,
+                                                            FeatureStrings.notchLockScreen(language).sounds]),
+                                        (.notchIslandStyle, [FeatureStrings.notchIslandStyle(language).sectionTileStyle,
+                                                             FeatureStrings.notchIslandStyle(language).classic,
+                                                             FeatureStrings.notchIslandStyle(language).glassIcons,
+                                                             FeatureStrings.notchIslandStyle(language).showSectionLabels]),
+                                      ]
+                                      // The fit card only appears with a camera housing to fit.
+                                      + (NotchSupport.hasNotchedDisplay
+                                         ? [(.notchCameraFit, [FeatureStrings.notch(language).cameraFit])] : [])
+                                      + (NotchSupport.hasDisplayWithoutNotch
+                                         ? [(.notchShape, [FeatureStrings.notch(language).withoutNotch,
+                                                           FeatureStrings.notch(language).capsuleFit])] : [])),
                 SettingsDirectoryItem(page: .notchMascot,
                                       title: FeatureStrings.notchMascot(language).title,
                                       icon: AppFeature.notchMascot.symbolName,

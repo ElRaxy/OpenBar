@@ -41,6 +41,7 @@ struct CommandLineToolSettings: View {
                     .foregroundStyle(failure == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.orange))
                     .textSelection(.enabled)
                 Link(text.cliDocs, destination: Self.docs)
+                    .buttonStyle(.link)
             }
             .font(.caption)
             .fixedSize(horizontal: false, vertical: true)

@@ -277,6 +277,8 @@ struct MetricsTests {
             ("settings", {
                 SettingsFeatureTests.run(suite)
                 SettingsWindowTests.run { suite.expect($0, $1) }
+                SettingsSearchLandingTests.run(suite)
+                BrandButtonLabelContract.run(suite)
                 NotchSettingsChoiceTests.run(suite)
                 MonitorTokenTests.run(suite)
             }),

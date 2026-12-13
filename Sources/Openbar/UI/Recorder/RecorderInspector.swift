@@ -195,7 +195,7 @@ struct RecorderInspector: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.brandBordered)
             .controlSize(.large)
             .popover(isPresented: $showsBackdropPopover, arrowEdge: .trailing) {
                 ScreenshotBackdropPopover(model: model, showsAdjustments: false)
@@ -322,7 +322,7 @@ struct RecorderInspector: View {
                 }
             }
             Button(strings.removeZoom) { model.removeSelectedZoom() }
-                .buttonStyle(.bordered)
+                .buttonStyle(.brandBordered)
                 .controlSize(.small)
                 .frame(maxWidth: .infinity)
         }
@@ -409,7 +409,7 @@ struct RecorderInspector: View {
             }
 
             Button(strings.removeText) { model.removeSelectedText() }
-                .buttonStyle(.bordered)
+                .buttonStyle(.brandBordered)
                 .controlSize(.small)
                 .frame(maxWidth: .infinity)
         }
@@ -478,7 +478,7 @@ struct RecorderInspector: View {
             }
 
             Button(strings.removeText) { model.removeSelectedImage() }
-                .buttonStyle(.bordered)
+                .buttonStyle(.brandBordered)
                 .controlSize(.small)
                 .frame(maxWidth: .infinity)
         }
@@ -537,7 +537,7 @@ struct RecorderInspector: View {
             }
 
             Button(strings.removeZoom) { model.removeSelectedBlur() }
-                .buttonStyle(.bordered)
+                .buttonStyle(.brandBordered)
                 .controlSize(.small)
                 .frame(maxWidth: .infinity)
         }

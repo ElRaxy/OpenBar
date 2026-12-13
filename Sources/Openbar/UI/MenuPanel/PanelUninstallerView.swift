@@ -106,7 +106,7 @@ struct PanelUninstallerView: View {
                 Label(l10n.s.uninstallerChoose, systemImage: "plus.app")
                     .font(.system(size: 11.5, weight: .medium))
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.brandBordered)
             .controlSize(.small)
 
             Text(l10n.s.uninstallerEmptyNote)

@@ -440,9 +440,12 @@ struct NotchClaudeSessionRow: View {
             .focused($focused)
             .accessibilityLabel([name, session.quiet.map { $0.mode == .hide ? text.quietHidden : text.quietMuted },
                                  text.agent(session.provider), session.project,
-                                 NotchSessionGroups.branchLabel(session)?.full, text.phase(session.phase)]
+                                 NotchSessionGroups.branchLabel(session)?.full,
+                                 session.ended != nil ? text.endedMark : text.phase(session.phase)]
                 .compactMap { $0 }.joined(separator: ", "))
-            .accessibilityValue(NotchClaudeSessionFormat.activity(session, text: text, title: session.title != name, now: now))
+            .accessibilityValue([NotchClaudeSessionFormat.activity(session, text: text, title: session.title != name, now: now),
+                                 NotchSessionRunningMark.spoken(session, text: text)]
+                .compactMap { $0 }.joined(separator: ", "))
             if quickDecision, let permission = session.permission {
                 // A request short enough to read whole on the line beside is
                 // answered from the list too; a longer one opens its page.
@@ -517,6 +520,8 @@ struct NotchClaudeSessionRow: View {
                     NotchContextRing(context: context, text: text)
                 }
                 if let tasks { NotchTaskCount(tasks: tasks, tint: session.provider.tint, style: progressStyle, text: text) }
+                // A server or watcher it left running, and its port (#440).
+                NotchSessionRunningMark(session: session, text: text)
                 if let clock = NotchClaudeSessionFormat.clock(session, now: now) {
                     Text(clock)
                         .font(.system(size: 11, weight: .medium))
@@ -767,7 +772,9 @@ enum NotchClaudeSessionFormat {
 
     /// The phase in words, or what Agent View says of a background session.
     static func phaseName(_ session: ClaudeSession, text: NotchClaudeSessionStrings) -> String {
-        NotchClaudeSessionsSupport.backgroundPhase(session, text: text) ?? text.phase(session.phase)
+        // Its agent exited; it stays while something it left runs (#440).
+        if session.ended != nil { return text.endedMark }
+        return NotchClaudeSessionsSupport.backgroundPhase(session, text: text) ?? text.phase(session.phase)
     }
 
     /// The handoff a session's page shows: its last turn's, once it ended
@@ -830,8 +837,11 @@ enum NotchClaudeSessionFormat {
             if showsTitle, let title = session.title { parts.append(title) }
             if session.cost > 0 { parts.append(AgentFormat.cost(session.cost)) }
         }
-        // A dev server or an emulator left running, which is not work.
-        if session.services > 0, !session.phase.isWorking { parts.append(text.leftRunning(session.services)) }
+        // A dev server or an emulator left running, which is not work; the
+        // row's own mark says it once the processes are read (#440).
+        if session.services > 0, !session.phase.isWorking, session.running.isEmpty {
+            parts.append(text.leftRunning(session.services))
+        }
         // The row draws the task list's reading itself (#215).
         return parts.filter { !$0.isEmpty }.joined(separator: " · ")
     }

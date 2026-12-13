@@ -30,9 +30,68 @@ struct NotchSessionRunningSection: View {
         }
     }
 
+    /// A port's color, the same in the list and on the row.
+    static let portTint = Color(red: 0.39, green: 0.82, blue: 1)
+
     static func open(_ port: Int) {
         guard let url = URL(string: "http://localhost:\(port)") else { return }
         NSWorkspace.shared.open(url)
+    }
+}
+
+/// On a session's row, a small mark while it has something running (#440):
+/// a lone server's port, which opens in the browser from there, else how
+/// many run. The commands are in its tooltip.
+struct NotchSessionRunningMark: View {
+    let session: ClaudeSession
+    let text: NotchClaudeSessionStrings
+    @State private var hovered = false
+
+    var body: some View {
+        if let mark = SessionRunning.mark(session.running) {
+            switch mark {
+            case let .port(port):
+                Button { NotchSessionRunningSection.open(port) } label: { label(":\(port)", port: true) }
+                    .buttonStyle(.plain)
+                    .onHover { hovering in
+                        hovered = hovering
+                        (hovering ? NSCursor.pointingHand : NSCursor.arrow).set()
+                    }
+                    .animation(.easeOut(duration: 0.12), value: hovered)
+                    .help(SessionRunning.markHelp(session.running))
+                    .accessibilityLabel(text.runningOpenPort("localhost:\(port)"))
+            case let .count(count):
+                label(text.runningCount(count), port: false)
+                    .help(SessionRunning.markHelp(session.running))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(text.runningCount(count))
+            }
+        }
+    }
+
+    /// What the row's mark says to VoiceOver, read with the row.
+    static func spoken(_ session: ClaudeSession, text: NotchClaudeSessionStrings) -> String? {
+        guard !session.running.isEmpty else { return nil }
+        let ports = session.running.flatMap(\.ports).map { ":\($0)" }
+        return ([text.runningCount(session.running.count)] + ports).joined(separator: " ")
+    }
+
+    private func label(_ title: String, port: Bool) -> some View {
+        HStack(spacing: 4) {
+            Circle()
+                .fill(NotchSessionProgress.finishedTint)
+                .frame(width: 5, height: 5)
+                .accessibilityHidden(true)
+            Text(verbatim: title)
+        }
+        .font(.system(size: 9.5, weight: .semibold, design: port ? .monospaced : .default))
+        .monospacedDigit()
+        .foregroundStyle(port ? NotchSessionRunningSection.portTint : .white.opacity(0.72))
+        .padding(.horizontal, 6)
+        .padding(.vertical, 1)
+        .background(Capsule().fill(port && hovered ? NotchSessionRunningSection.portTint.opacity(0.18) : .white.opacity(0.08)))
+        .contentShape(Capsule())
+        .fixedSize()
     }
 }
 
@@ -72,11 +131,24 @@ private struct NotchSessionRunningRow: View {
                 .font(.system(size: size - 1))
                 .monospacedDigit()
                 .foregroundStyle(.white.opacity(0.45))
-            stopButton
+            if task.guess { guessMark } else { stopButton }
         }
         .frame(minHeight: side + 2)
         .opacity(stopping ? 0.5 : 1)
         .animation(.easeOut(duration: 0.15), value: stopping)
+    }
+
+    /// A server matched by the session's folder, not its agent: no Stop,
+    /// as it may be the person's own.
+    private var guessMark: some View {
+        Text(verbatim: "?")
+            .font(.system(size: side * 0.45, weight: .semibold))
+            .foregroundStyle(.white.opacity(0.55))
+            .frame(width: side, height: side)
+            .overlay(Circle().strokeBorder(.white.opacity(0.25), style: StrokeStyle(lineWidth: 1, dash: [2, 2])))
+            .help(text.runningGuess)
+            .accessibilityElement()
+            .accessibilityLabel(text.runningGuess)
     }
 
     private var stopButton: some View {
@@ -153,10 +225,10 @@ private struct NotchSessionPortChip: View {
         Button { NotchSessionRunningSection.open(port) } label: {
             Text(verbatim: ":\(port)")
                 .font(.system(size: size, design: .monospaced))
-                .foregroundStyle(Color(red: 0.39, green: 0.82, blue: 1))
+                .foregroundStyle(NotchSessionRunningSection.portTint)
                 .padding(.horizontal, 7)
                 .frame(height: size + 7.5)
-                .background(hovered ? Color(red: 0.39, green: 0.82, blue: 1).opacity(0.18) : .white.opacity(0.08),
+                .background(hovered ? NotchSessionRunningSection.portTint.opacity(0.18) : .white.opacity(0.08),
                             in: Capsule(style: .continuous))
                 .contentShape(Capsule(style: .continuous))
         }

@@ -189,7 +189,7 @@ struct NotchClaudeSessionLargeView: View {
                                   size: CGSize(width: 48, height: 42), badge: 34)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
-                    Text(text.phase(session.phase))
+                    Text(session.ended != nil ? text.endedMark : text.phase(session.phase))
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(session.tint)
                     NotchHandoffOpenMark(session: session, text: text, size: 15, gap: 8)
@@ -630,6 +630,7 @@ struct NotchClaudeSessionComposer: View {
     private var recording: Bool { voice.isRecording(session) }
 
     private var unavailable: String? {
+        if session.ended != nil { return text.endedReply }
         if session.phase.isWaiting { return text.replyWhileWaiting }
         if session.waitingFor != nil { return text.replyWhileDialog }
         // Codex and OpenCode take replies through their own channel, wherever their terminal is.

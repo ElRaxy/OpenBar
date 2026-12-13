@@ -84,7 +84,7 @@ struct ClipboardQuickPanelView: View {
                       systemImage: history.quickPreviewPresented ? "sidebar.right" : "eye")
                     .foregroundStyle(history.quickPreviewPresented ? Color.brandAccent : Color.secondary)
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.brandBordered)
             .controlSize(.small)
             .disabled(history.selectedQuickEntry == nil && !history.quickPreviewPresented)
             .help(text.previewLabel)

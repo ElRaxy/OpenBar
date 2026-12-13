@@ -102,7 +102,7 @@ struct AppUpdatesListView: View {
                         .font(.system(size: compact ? 10.5 : 12, weight: .medium))
                 }
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.brandBordered)
             .controlSize(.small)
             .disabled(isBusy)
         }
@@ -206,7 +206,7 @@ struct AppUpdatesListView: View {
                     Button(action: chooseExceptionApp) {
                         Image(systemName: "plus")
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.brandBordered)
                     .controlSize(.small)
                     .disabled(isBusy)
                     .help(text.addException)
@@ -261,7 +261,7 @@ struct AppUpdatesListView: View {
                     .help(rule.bundleID)
                     Spacer(minLength: 0)
                     Button(text.removeRule) { updates.removeRule(rule) }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.brandBordered)
                         .controlSize(.small)
                         .disabled(isBusy)
                         .accessibilityLabel("\(text.removeRule): \(rule.name)")
@@ -360,7 +360,7 @@ struct AppUpdatesListView: View {
                 Text(actionTitle(for: item))
                     .font(.system(size: compact ? 10 : 11, weight: .medium))
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.brandBordered)
             .controlSize(.small)
             .disabled(isBusy)
             .help(actionHint(for: item))

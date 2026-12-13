@@ -4,7 +4,7 @@
 // How sessions read in the island (NotchClaudeSessionsSupport.swift,
 // NotchAgentSupport.swift; spec 02-sessions §4).
 
-import { tf } from "../i18n";
+import { t, tf } from "../i18n";
 
 import { S } from "./strings";
 import { waitedMinutes } from "./reminders";
@@ -160,7 +160,9 @@ export function backgroundPhase(session: Session): string | null {
   return null;
 }
 
-export const sessionPhaseLabel = (session: Session): string => backgroundPhase(session) ?? phaseLabel(session.phase);
+export const sessionPhaseLabel = (session: Session): string =>
+  // Its agent exited; it stays while something it left runs (#440).
+  session.ended !== undefined ? t("windows.sessions.ended") : (backgroundPhase(session) ?? phaseLabel(session.phase));
 
 export const canStopBackground = (session: Session): boolean => !!session.background && !session.background.ended;
 
@@ -299,7 +301,9 @@ export function activityText(session: Session, name: string, resumes?: string | 
       if (session.cost > 0) parts.push(cost(session.cost));
       break;
   }
-  if (session.services > 0 && !isWorking(session.phase)) parts.push(S.leftRunning(session.services));
+  // The row's own mark says it, once the processes are read (#440).
+  if (session.services > 0 && !isWorking(session.phase) && !session.running?.length)
+    parts.push(S.leftRunning(session.services));
   // The row draws the list's reading itself (#215), so the words leave it out.
   return parts.filter((x): x is string => !!x && x.length > 0).join(" · ");
 }

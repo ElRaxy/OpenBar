@@ -10,7 +10,8 @@ import SwiftUI
 /// Everything a tile shows stays inside the shape that is seen: Glass draws
 /// its pane a little inside the cell, keeps six points above the icon and
 /// below the shortcut, and lets a long name take two lines or shrink before
-/// it would reach the rounded edge.
+/// it would reach the rounded edge. Classic marks the open section with a
+/// check in its corner, Glass with a short bar on the pane's bottom edge.
 struct NotchSectionTileFace: View {
     let module: NotchModule
     let title: String
@@ -98,8 +99,10 @@ struct NotchSectionTileFace: View {
                 if lit { NotchGlassRim(shape: shape) }
             }
         }
-        // Inside the corner's curve, not on it.
-        .overlay(alignment: .topTrailing) { check.padding(showsLabels ? 8 : 10) }
+        // The open section's mark sits on the pane's bottom edge, under the
+        // icon or the shortcut: the corners curve away, and a badge at the
+        // icon's corner runs into strokes such as Agents' sparkles.
+        .overlay(alignment: .bottom) { currentBar.padding(.bottom, 2) }
         // Names take the cell's full height, so the icon keeps its distance
         // from the top edge; the tiles still read apart across the gaps.
         .padding(showsLabels ? NotchGlass.labeledTileInset : NotchGlass.tileInset)
@@ -141,6 +144,17 @@ struct NotchSectionTileFace: View {
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 10))
                 .foregroundStyle(.white.opacity(0.7))
+                .accessibilityHidden(true)
+        }
+    }
+
+    /// Glass's mark of the open section, as on Windows and Linux
+    /// (`.n-tile-mark`): a short bar, 85 % white, solid with more contrast.
+    @ViewBuilder private var currentBar: some View {
+        if current {
+            Capsule()
+                .fill(.white.opacity(contrast == .increased ? 1 : 0.85))
+                .frame(width: 14, height: 3)
                 .accessibilityHidden(true)
         }
     }

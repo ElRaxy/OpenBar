@@ -521,7 +521,10 @@ pub async fn preview_drag<R: Runtime>(
                     &[],
                     false,
                     Box::new(move |x, y| {
-                        !embedded || island.state::<crate::island::IslandState>().contains(x, y)
+                        !embedded
+                            || island
+                                .state::<crate::island::IslandState>()
+                                .contains_on_screen(x, y)
                     }),
                 );
                 let _ = source.set_ignore_cursor_events(false);

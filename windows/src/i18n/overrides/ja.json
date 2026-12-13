@@ -1459,5 +1459,9 @@
   "windows.settings.sessions.continueAfterLimitAlways": "常に",
   "windows.settings.sessions.continueAfterLimitText": "返信",
   "windows.settings.sessions.continueAfterLimitTextCaption": "Openbar がセッションに入力する内容。",
-  "windows.settings.sessions.phoneEventContinued": "制限の後に続行しました"
+  "windows.settings.sessions.phoneEventContinued": "制限の後に続行しました",
+  "windows.sessions.runningCount": "%d 件実行中",
+  "windows.sessions.ended": "終了",
+  "windows.sessions.endedReply": "エージェントは終了しました。実行したままのものは下にあります。",
+  "windows.sessions.runningGuess": "エージェントの配下ではありません。セッションのフォルダと開始時刻で照合しました。実行している場所で停止してください。"
 }

@@ -20,6 +20,9 @@ struct SettingsSearchItem: Identifiable {
     /// Optional feature owner for each keyword. This is parallel to
     /// `keywords`; absent entries are page-level settings.
     var keywordFeatures: [AppFeature?] = []
+    /// Optional section of the page for each page-level keyword, parallel
+    /// to `keywords`, so a row like Telegram lands on its section (#488).
+    var keywordAnchors: [SettingsSectionAnchor?] = []
     /// The hub feature this result represents, when it corresponds to exactly
     /// one `AppFeature` — including a dedicated page result such as Homebrew,
     /// whose `id` stays `.page(...)` for identity stability. `nil` for a
@@ -232,6 +235,7 @@ enum SettingsSearchSupport {
                 var fallbackItem = item
                 fallbackItem.keywords = []
                 fallbackItem.keywordFeatures = []
+                fallbackItem.keywordAnchors = []
                 return fallbackItem
             }
             guard FeatureVisibilitySupport.isPageVisible(
@@ -268,12 +272,23 @@ enum SettingsSearchSupport {
                     let keywordFeature = item.keywordFeatures.indices.contains(index)
                         ? item.keywordFeatures[index] : nil
                     if let keywordFeature, !isAvailable(keywordFeature) { continue }
+                    let keywordAnchor = item.keywordAnchors.indices.contains(index)
+                        ? item.keywordAnchors[index] : nil
                     let suggestionItem = keywordFeature.map { feature in
                         SettingsSearchItem(id: .feature(feature),
                                            destination: feature.settingsDestination,
                                            title: keyword,
                                            icon: feature.symbolName,
                                            feature: feature)
+                    } ?? keywordAnchor.flatMap { anchor in
+                        // The page's own row, landing on one of its sections.
+                        anchor.page == page
+                            ? SettingsSearchItem(id: pageItem.id,
+                                                 destination: FeatureSettingsDestination(page, sectionAnchor: anchor),
+                                                 title: keyword,
+                                                 icon: pageItem.icon,
+                                                 feature: pageItem.feature)
+                            : nil
                     } ?? pageItem
                     appendSuggestion(
                         SettingsSearchSuggestion(id: .keyword(page, index),

@@ -74,16 +74,35 @@
   border-radius: 36cqmin;
 }
 
-/* The mark of the open section sits inside the glass's curve. */
-.n-tile.is-glass .n-tile-check {
-  top: 10px;
-  right: 13px;
+/* The open section's mark: a short bar on the glass's bottom edge. Corners
+   curve away under glass, and the icon's corner runs into strokes (Agents'
+   sparkles, Weather's sun); below the content there is always room, with or
+   without names and shortcuts and in large tiles. */
+.n-tile-mark {
+  position: absolute;
+  left: calc(50% - 7px);
+  bottom: 5px;
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(248, 245, 245, 0.85);
+  pointer-events: none;
+}
+
+@media (forced-colors: active) {
+  .n-tile-mark {
+    background: Highlight;
+  }
 }
 
 /* A name and its shortcut take the room of a rounder corner, so the glass
    rounds less and the lines sit closer; the icon then never meets the top. */
 .n-tile.is-glass .n-tile-face.has-labels {
-  gap: 4px;
+  gap: 3px;
+  /* Room under the shortcut for the open section's bar, even when a name
+     takes two lines; the tighter gap keeps the icon as far from the top as
+     before. */
+  padding-bottom: 10px;
   border-radius: 22px;
 }
 

@@ -591,6 +591,8 @@ export interface Session {
   services: number;
   /** Commands it left running, with their ports, read from its processes (#440). */
   running?: RunningTask[];
+  /** When its agent exited, for a session kept listed while what it left runs (#440). */
+  ended?: number;
   /** Set for a whole session running in the background, with no terminal. */
   background?: BackgroundDetails;
   /** Why the session stopped, while `phase` is "limited". */
@@ -855,4 +857,6 @@ export interface RunningTask {
   ports?: number[];
   /** When its shell started, epoch seconds. */
   started: number;
+  /** Found by the session's folder and start, not under its agent (`nohup`): no Stop. */
+  guess?: boolean;
 }

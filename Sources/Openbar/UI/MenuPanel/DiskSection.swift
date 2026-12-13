@@ -388,7 +388,7 @@ struct DiskSection: View {
                         Label(l10n.s.diskEject, systemImage: "eject.fill")
                             .font(.system(size: 10.5, weight: .medium))
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.brandBordered)
                     .controlSize(.small)
                     .disabled(!disk.canEject || protection.state(for: disk) == .ejecting)
 
@@ -398,7 +398,7 @@ struct DiskSection: View {
                         Label(l10n.s.diskEjectAll, systemImage: "eject.fill")
                             .font(.system(size: 10.5, weight: .medium))
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.brandBordered)
                     .controlSize(.small)
                     .disabled(ejectableDisks.isEmpty)
                 }
@@ -448,7 +448,7 @@ struct DiskSection: View {
                         Label(l10n.s.diskOpenInFinder, systemImage: "folder")
                             .font(.system(size: 10.5))
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.brandBordered)
                     .controlSize(.small)
                 }
                 Button {
@@ -459,7 +459,7 @@ struct DiskSection: View {
                     Label(l10n.s.diskStorageSettings, systemImage: "gearshape")
                         .font(.system(size: 10.5, weight: .medium))
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.brandBordered)
                 .controlSize(.small)
             }
         }

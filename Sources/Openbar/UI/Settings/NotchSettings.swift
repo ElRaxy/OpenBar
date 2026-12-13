@@ -195,6 +195,8 @@ struct NotchSettings: View {
         .onChange(of: router.notchModule) { _, _ in consumeModuleHint() }
         .onAppear(perform: consumeCompanionHint)
         .onChange(of: router.notchCompanion) { _, _ in consumeCompanionHint() }
+        .onAppear(perform: openRequestedSection)
+        .onChange(of: router.requestID) { _, _ in openRequestedSection() }
         // Uninstalled while its tab shows, the companion leaves the page to the layout.
         .onChange(of: features.isAvailable(.notchMascot)) { _, installed in
             if !installed, tab == .companion { tab = .layout }
@@ -222,6 +224,18 @@ struct NotchSettings: View {
         }.id(tab)
     }
 
+    /// A search result for one of this page's sections opens the tab, and
+    /// the island section, that holds it; the shared section focus then
+    /// scrolls to it and outlines it (#488).
+    private func openRequestedSection() {
+        guard router.destination.page == .notch else { return }
+        let landing = router.destination.sectionAnchor.flatMap { NotchSettingsLanding($0) }
+            ?? router.sidebarFeature.flatMap { NotchSettingsLanding(feature: $0) }
+        guard let landing else { return }
+        if let module = landing.module { selectedModule = module }
+        tab = landing.tab
+    }
+
     /// A section of the island can ask for its own options; the hint is one-shot.
     private func consumeModuleHint() {
         guard let module = router.notchModule else { return }
@@ -243,6 +257,7 @@ struct NotchSettings: View {
                 selectedModule = .controls; tab = .content
             }
             NotchIslandStyleSettings()
+                .settingsSectionAnchor(.notchIslandStyle, cornerRadius: 16)
             SettingsCard(title: sideText.position) {
                 HStack(spacing: 10) {
                     // An edge this version does not offer reads as the top, as the island does.
@@ -295,6 +310,7 @@ struct NotchSettings: View {
                                capsuleFitWidth: $capsuleFitWidth, capsuleFitHeight: $capsuleFitHeight, capsuleFitDrop: $capsuleFitDrop,
                                showDisplayHint: enabled && NotchSupport.hasDisplayWithoutNotch && !NotchService.reachesDisplayWithoutNotch(NotchDisplay(rawValue: display) ?? .automatic),
                                showAllDisplays: { display = NotchDisplay.all.rawValue })
+                .settingsSectionAnchor(.notchShape, cornerRadius: 16)
             SettingsCard { switchRow("capsule", text.showOutline, isOn: $outlineEnabled) }
             // Only a physical camera has an outline to match.
             if NotchSupport.hasNotchedDisplay {
@@ -310,6 +326,7 @@ struct NotchSettings: View {
                     }
                     Text(text.cameraFitHint).font(.caption).foregroundStyle(.secondary)
                 }
+                .settingsSectionAnchor(.notchCameraFit, cornerRadius: 16)
             }
         }
     }
@@ -344,6 +361,7 @@ struct NotchSettings: View {
                                        reason: available ? nil : moduleFeature(module).map { $0.enableReason(l10n) } ?? text.disabled) {
                         SettingsRouter.shared.request(FeatureSettingsDestination(.features), targetFeature: moduleFeature(module))
                     }
+                    .settingsSectionAnchor(ifAny: NotchSettingsLanding.headerAnchor(for: module), cornerRadius: 12)
                     if !wide { preview(width: detailWidth, limit: 280) }
                     if available, hasOptions(module) {
                         SettingsCard { moduleOptions(module) }
@@ -437,6 +455,7 @@ struct NotchSettings: View {
             let activities = FeatureStrings.notchActivities(l10n.language)
             SettingsFeatureSwitchRow(symbol: NotchControlItem.keepAwake.symbol, title: activities.keepAwakeActivity,
                                      caption: activities.keepAwakeActivityHint, isOn: $keepAwakeActivity, feature: .keepAwake)
+                .settingsSectionAnchor(.notchKeepAwakeActivity)
         case .music:
             let music = FeatureStrings.notchMusicExtras(l10n.language)
             switchRow("music.note", text.playingMusic, isOn: $showPlayingMusic)
@@ -544,6 +563,7 @@ struct NotchSettings: View {
             NotchClaudeSessionsSettingsControls()
                 .toggleStyle(TrailingSwitchToggleStyle())
             DiagnosticsSettingsRow()
+                .settingsSectionAnchor(.notchSessionDiagnostics)
         case .watch:
             NotchWatchSettingsControls()
                 .toggleStyle(TrailingSwitchToggleStyle())
@@ -656,11 +676,13 @@ struct NotchSettings: View {
                 if voiceChat { Text(FeatureStrings.notchVoice(l10n.language).hint).font(.caption).foregroundStyle(.secondary) }
                 if enabled, (volume || brightness || keyboardLight || voiceChat), !permissions.accessibility { PermissionRow(kind: .accessibility) }
             }
+            .settingsSectionAnchor(.notchFeedback, cornerRadius: 16)
             let locked = FeatureStrings.notchLockScreen(l10n.language)
             SettingsCard(title: locked.title) {
                 switchRow("lock.display", locked.show, caption: locked.showHint, isOn: $lockScreen)
                 switchRow("speaker.wave.2", locked.sounds, caption: locked.soundsHint, isOn: $lockSounds)
             }
+            .settingsSectionAnchor(.notchLockScreen, cornerRadius: 16)
         }
     }
 
@@ -756,6 +778,7 @@ struct NotchSettings: View {
                 destination(text.captures, symbol: "camera.viewfinder", value: $captureControls)
                 destination(FeatureStrings.scratchpad(l10n.language).pageTitle, symbol: "note.text", value: $scratchpad, available: AppFeature.scratchpad.isAvailable)
             }
+            .settingsSectionAnchor(.notchDestinations, cornerRadius: 16)
             SettingsCard(title: editor.privacy) {
                 switchRow("camera.viewfinder", text.showInCaptures, isOn: $showInCaptures)
             }

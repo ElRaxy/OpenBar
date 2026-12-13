@@ -57,8 +57,10 @@ struct NotchClaudeSessionsSettingsControls: View {
                 let awake = FeatureStrings.keepAwakeAutomation(l10n.language)
                 switchRow("bolt.fill", awake.agentWorkToggle, caption: awake.agentWorkCaptionMac, isOn: $agentWork)
                     .onChange(of: agentWork) { _, _ in KeepAwakeManager.shared.automationPreferencesDidChange() }
+                    .settingsSectionAnchor(.notchSessionAgentWork)
             }
             SessionLimitResumeSettings()
+                .settingsSectionAnchor(.notchSessionLimitResume)
             SessionQuietSettings()
             SessionRulesSettings()
             SessionAutoModeSettings()
@@ -66,20 +68,24 @@ struct NotchClaudeSessionsSettingsControls: View {
             switchRow("text.bubble", text.contentPreview, caption: text.contentPreviewHint, isOn: $previews)
             switchRow("gauge.with.dots.needle.50percent", text.limitsSetting, caption: text.limitsSettingHint, isOn: $limits)
             buddiesRow
+                .settingsSectionAnchor(.notchSessionBuddies)
             progress
             voice
             Divider()
             hooksLink
+                .settingsSectionAnchor(.notchSessionHooks)
             CommandLineToolSettings()
             ClaudeAccountsSettings()
             codex
             agents
             bridge
+                .settingsSectionAnchor(.notchSessionBridge)
             jetbrains
             RemoteHostsSettings()
             ContainersSettings()
             Divider()
             PhoneApprovalsSettings()
+                .settingsSectionAnchor(.notchAwayNotifications)
         }
         .onAppear {
             service.checkHooks()

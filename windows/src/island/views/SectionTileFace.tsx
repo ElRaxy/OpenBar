@@ -18,7 +18,15 @@ export function SectionTileFace(props: {
   const size = (props.large ? 28 : 22) + (props.showLabels ? 0 : 6);
   return (
     <span className={`n-tile-face${props.showLabels ? " has-labels" : ""}`}>
-      {props.current ? <Check className="n-tile-check" size={10} strokeWidth={3} /> : null}
+      {props.current ? (
+        props.classic ? (
+          <Check className="n-tile-check" size={10} strokeWidth={3} />
+        ) : (
+          // Glass curves its corners away, so it marks the open section with a
+          // short bar on the glass's bottom edge, below names and shortcuts.
+          <span className="n-tile-mark" aria-hidden />
+        )
+      ) : null}
       <Icon
         className="n-tile-icon"
         size={size}

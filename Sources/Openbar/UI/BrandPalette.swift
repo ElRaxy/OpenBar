@@ -58,7 +58,46 @@ extension Color {
 extension View {
     /// Gives the system controls in a window the Graphite tint. Applied at
     /// each window's root, since `.tint` only reaches the views below it.
+    /// Regular buttons are kept out of it, see `BrandPushButtonStyle`.
     func brandControlTint() -> some View {
-        tint(Color.brandControlTint)
+        buttonStyle(BrandPushButtonStyle())
+            .tint(Color.brandControlTint)
     }
+}
+
+/// A regular push button with the system's own label color. Since macOS 26 a
+/// bordered button draws its label in the tint, and in the dark the Graphite
+/// tint is a mid grey that reads as a disabled button on the grey plate
+/// (#488). The tint is dropped for the button and Graphite comes back as its
+/// accent, which colors only what a button fills: a default button, and a
+/// button-style toggle while it's on. Switches, checkboxes, sliders, segments
+/// and prominent buttons keep the tint. Set at a window's root by
+/// `brandControlTint`, so it reaches every button that doesn't pick a style of
+/// its own. A `Link` takes its look from the button style too, so one says
+/// `.link`, or it turns into a push button; a button that wants a tinted
+/// label names `.bordered` with its own `.tint`.
+struct BrandPushButtonStyle: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button(configuration)
+            .buttonStyle(.automatic)
+            .tint(nil)
+            .accentColor(Color.brandControlTint)
+    }
+}
+
+/// `.bordered` with the system's label color, for the same reason as
+/// `BrandPushButtonStyle`. A button that wants its label tinted, such as a red
+/// destructive one, keeps `.bordered` with its own `.tint`.
+struct BrandBorderedButtonStyle: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button(configuration)
+            .buttonStyle(.bordered)
+            .tint(nil)
+            .accentColor(Color.brandControlTint)
+    }
+}
+
+extension PrimitiveButtonStyle where Self == BrandBorderedButtonStyle {
+    /// See `BrandBorderedButtonStyle`.
+    static var brandBordered: BrandBorderedButtonStyle { BrandBorderedButtonStyle() }
 }
