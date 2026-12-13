@@ -444,6 +444,9 @@ enum SessionRunning {
         return items.sorted { $0.started < $1.started }
     }
 
+    /// Servers of terminal multiplexers, which detach from whoever started them.
+    static let multiplexers: Set<String> = ["tmux", "screen", "zellij", "abduco", "dtach"]
+
     /// A process tree that left its agent's (`nohup`, `disown`) and may be
     /// one of its session's commands.
     struct Stray: Equatable {
@@ -459,14 +462,19 @@ enum SessionRunning {
     /// (started with `nohup`, its terminal closed): its own tree is never one.
     static func strays(_ table: Table, agents: [(id: String, pid: Int32, cwd: String)], now: Double,
                        ours: (Int32) -> Bool, cwd: (Int32) -> String?) -> [Stray] {
-        let starts = agents.filter { !$0.cwd.isEmpty }.compactMap { agent in
+        // The home folder is where apps launched from the Dock or Finder keep
+        // theirs, each one taken in by launchd: too broad to guess by.
+        let home = trimmed(NSHomeDirectory())
+        let starts = agents.filter { !$0.cwd.isEmpty && trimmed($0.cwd) != home }.compactMap { agent in
             table.procs[agent.pid].map { (id: agent.id, cwd: agent.cwd, started: $0.started) }
         }
         guard let since = starts.map(\.started).min() else { return [] }
         let pids = Set(agents.map(\.pid))
         var out: [Stray] = []
         for orphan in table.procs.values where orphan.parent == 1 && orphan.started >= since
-            && now - orphan.started >= minAge && !pids.contains(orphan.pid) {
+            && now - orphan.started >= minAge && !pids.contains(orphan.pid)
+            // A terminal multiplexer's server detaches by itself, and holds the person's own shells.
+            && !multiplexers.contains(orphan.name) {
             guard let folder = cwd(orphan.pid) else { continue }
             // Of two sessions in the folder, the one that started last.
             guard let session = starts.filter({ orphan.started >= $0.started + 1 && trimmed($0.cwd) == trimmed(folder) })

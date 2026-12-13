@@ -32,9 +32,11 @@ enum SessionRunningTests {
             proc(37, 40, "node", 175), proc(40, 1, "zsh", 50),
             proc(50, 1, "claude", 120),
             proc(60, 1, "node", 180),
+            proc(70, 1, "tmux", 181),
         ])
         let folders: [Int32: String] = [30: "/w/app", 31: "/w/app", 32: "/elsewhere", 33: "/w/app", 34: "/w/app/",
-                                        35: "/w/app", 37: "/w/app", 50: "/w/app", 60: "/w/app"]
+                                        35: "/w/app", 37: "/w/app", 50: "/w/app", 60: "/w/app",
+                                        70: "/w/app"]
         let ours = { (pid: Int32) in pid == 36 }
         let agents = [(id: "a", pid: Int32(10), cwd: "/w/app")]
         let found = SessionRunning.strays(table, agents: agents, now: 200, ours: ours, cwd: { folders[$0] })
@@ -48,6 +50,10 @@ enum SessionRunningTests {
         suite.expect(!shared.contains { $0.root == 50 }, "an agent that is an orphan itself is never one")
         suite.expect(SessionRunning.strays(table, agents: [(id: "c", pid: 99, cwd: "/w/app")], now: 200, ours: ours,
                                            cwd: { folders[$0] }).isEmpty, "an agent that is gone")
+        // The home folder is where the Dock's apps keep theirs: no guesses there.
+        let home = NSHomeDirectory()
+        suite.expect(SessionRunning.strays(table, agents: [(id: "h", pid: 10, cwd: home)], now: 200, ours: ours,
+                                           cwd: { _ in home }).isEmpty, "a session in the home folder guesses nothing")
     }
 
     static func session(_ id: String, pid: Int32, cwd: String) -> ClaudeSession {
@@ -69,6 +75,15 @@ enum SessionRunningTests {
         suite.expect(SessionRunning.ended(ended, now: Date(timeIntervalSince1970: 200)).ended == at, "kept once more, it keeps when it ended")
         let text = NotchClaudeSessionStrings.enUS
         suite.expect(text.endedMark == "Ended", "called Ended")
+        // Keys typed into its terminal would go to the shell left behind.
+        var typed = last
+        typed.phase = .idle
+        typed.waitingFor = nil
+        typed.host = .tmux(ClaudeTmuxPane(tmux: "/tmp/t,42,0", pane: "%1")!)
+        suite.expect(NotchClaudeSessionsSupport.canReply(typed), "a live one in tmux takes a reply")
+        let gone = SessionRunning.ended(typed, now: at)
+        suite.expect(!NotchClaudeSessionsSupport.repliesReach(gone) && !NotchClaudeSessionsSupport.canReply(gone),
+                     "an ended one takes none")
         for language in AppLanguage.allCases where language != .enUS {
             let words = FeatureStrings.notchClaudeSessions(language)
             suite.expect(words.endedMark != text.endedMark && words.endedReply != text.endedReply

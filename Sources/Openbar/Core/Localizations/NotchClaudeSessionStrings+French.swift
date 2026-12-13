@@ -685,7 +685,7 @@ extension NotchClaudeSessionStrings {
         $0.runningOpenPortFormat = "Ouvrir %@ dans le navigateur"
         $0.runningCountFormat = "%d en cours"
         $0.endedMark = "Terminée"
-        $0.endedReply = "Son agent s’est arrêté ; ce qu’il a laissé tourner est ci-dessous."
-        $0.runningGuess = "Pas sous son agent : associé par le dossier et l’heure de début de la session. Arrêtez-le là où il tourne."
+        $0.endedReply = "Son agent s’est arrêté\u{00A0}; ce qu’il a laissé tourner est ci-dessous."
+        $0.runningGuess = "Pas sous son agent\u{00A0}: associé par le dossier et l’heure de début de la session. Arrêtez-le là où il tourne."
     }
 }

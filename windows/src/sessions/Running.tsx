@@ -130,7 +130,12 @@ function RunningRow({ session, task, now }: { session: Session; task: RunningTas
       ))}
       <time className="s-running-time">{clock(now - task.started)}</time>
       {task.guess ? (
-        <span className="s-running-guess" title={t("windows.sessions.runningGuess")}>
+        <span
+          className="s-running-guess"
+          role="img"
+          aria-label={t("windows.sessions.runningGuess")}
+          title={t("windows.sessions.runningGuess")}
+        >
           ?
         </span>
       ) : (

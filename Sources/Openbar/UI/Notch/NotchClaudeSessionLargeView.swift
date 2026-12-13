@@ -630,6 +630,7 @@ struct NotchClaudeSessionComposer: View {
     private var recording: Bool { voice.isRecording(session) }
 
     private var unavailable: String? {
+        if session.ended != nil { return text.endedReply }
         if session.phase.isWaiting { return text.replyWhileWaiting }
         if session.waitingFor != nil { return text.replyWhileDialog }
         // Codex and OpenCode take replies through their own channel, wherever their terminal is.

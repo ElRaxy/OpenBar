@@ -503,6 +503,10 @@ fn ended(last: &Session, now: Time) -> Session {
     session.waiting_for = None;
     session.current_tool = None;
     session.background_label = None;
+    session.wait_seen = None;
+    session.waiting_diffs.clear();
+    session.limit_stop = None;
+    session.auto_continue = None;
     session
 }
 
@@ -682,6 +686,9 @@ fn scan(sessions: &[Session], previous: &[Item], now: Time) -> Vec<Item> {
     items
 }
 
+/// Servers of terminal multiplexers, which detach from whoever started them.
+const MULTIPLEXERS: &[&str] = &["tmux", "screen", "zellij", "abduco", "dtach"];
+
 /// A process tree that left its agent's (`nohup`, `disown`) and may be one
 /// of its session's commands.
 struct Stray {
@@ -702,9 +709,14 @@ fn strays(
     now: Time,
     is_ours: &impl Fn(u32) -> bool,
 ) -> Vec<Stray> {
+    // The home folder is where the desktop starts its apps (Spotify,
+    // Discord, an editor), each one a process that lost its parent: too
+    // broad to guess by.
+    let home = crate::hooks::installer::home_dir().map(|h| h.to_string_lossy().into_owned());
     let starts: Vec<(&Session, f64)> = wanted
         .iter()
         .filter(|s| s.pid > 0 && !s.cwd.is_empty())
+        .filter(|s| !home.as_deref().is_some_and(|h| same_folder(h, &s.cwd)))
         .filter_map(|s| table.get(s.pid as u32).map(|agent| (*s, agent.started)))
         .collect();
     let Some(since) = starts.iter().map(|(_, at)| *at).reduce(f64::min) else {
@@ -713,6 +725,14 @@ fn strays(
     let mut out = Vec::new();
     for (root, started) in platform::orphans(table, since) {
         if now - started < MIN_AGE || agents.contains(&root) {
+            continue;
+        }
+        // A terminal multiplexer's server detaches by itself, and holds the
+        // person's own shells.
+        if table
+            .get(root)
+            .is_some_and(|p| MULTIPLEXERS.contains(&p.name.as_str()))
+        {
             continue;
         }
         let Some(folder) = platform::cwd(root) else {
@@ -1763,7 +1783,7 @@ mod tests {
         let guess = items.iter().find(|i| i.task.guess).unwrap();
         assert!(guess.task.command.starts_with("python3 -m http.server"));
         assert!(!guess.task.ports.is_empty());
-        // The agent, an orphan itself here, is never one.
+        // The agent's own process is never one.
         assert!(!items.iter().any(|i| i.shell == session.pid as u32));
         // Another folder's session does not get it.
         let mut elsewhere = session.clone();
@@ -1779,11 +1799,17 @@ mod tests {
     fn an_ended_session_rests_with_nothing_to_answer() {
         let mut last = super::super::sample::waiting(1, "/home/me", 50.0);
         last.can_stop = true;
+        last.wait_seen = Some(60.0);
         let ended = ended(&last, 100.0);
         assert_eq!(ended.ended, Some(100.0));
         assert_eq!(ended.phase, super::super::models::SessionPhase::Idle);
         assert!(ended.permission.is_none() && !ended.can_stop && !ended.accepts_replies);
         assert_eq!(ended.pid, 0);
+        assert!(
+            ended.wait_seen.is_none()
+                && ended.limit_stop.is_none()
+                && ended.auto_continue.is_none()
+        );
         // Kept once more, it keeps when it ended.
         assert_eq!(super::ended(&ended, 200.0).ended, Some(100.0));
     }

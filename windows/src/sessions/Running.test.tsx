@@ -77,6 +77,7 @@ describe("what a session left running (#440)", () => {
       />,
     );
     expect(html).toContain("s-running-guess");
+    expect(html).toContain('aria-label="Not under its agent');
     expect(html).not.toContain("s-running-stop");
     expect(sessionPhaseLabel(session({ ended: 1500 }))).toBe("Ended");
     expect(sessionPhaseLabel(session())).not.toBe("Ended");
