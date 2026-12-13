@@ -761,7 +761,7 @@ final class TelegramBridge: ObservableObject {
         // Written in the session's own thread: a 👍 on the person's message
         // says it arrived, as in any chat.
         let own = thread != nil && topics[session.id]?.thread == thread && !ids.isEmpty
-        service.send(text, to: session, images: images) { [weak self] failure in
+        service.send(text, to: session, images: images, fromPhone: true) { [weak self] failure in
             MainActor.assumeIsolated {
                 let said = failure.map { PhoneMessages.replyFailed($0, name: name) }
                     ?? (pictures.isEmpty ? PhoneMessages.sent(to: name) : PhoneMessages.sentWithPictures(to: name, count: pictures.count))

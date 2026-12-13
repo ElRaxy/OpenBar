@@ -337,6 +337,52 @@ enum PhoneApprovalTests {
             }
         }
 
+        suite.run("phone approvals: the hint about pictures") {
+            let origins = PhoneOrigins()
+            func hook(_ session: String, _ prompt: String, event: String = "UserPromptSubmit") -> Data {
+                (try? JSONSerialization.data(withJSONObject: ["hook_event_name": event, "session_id": session, "prompt": prompt,
+                                                              "cwd": "/w"])) ?? Data()
+            }
+            let at = start
+            suite.expect(PhoneHint.reply(to: hook("s1", "hi"), origins: origins, now: at) == nil, "nothing from the phone, no hint")
+            origins.note(session: "s1", text: "  Show me\n\nthe  result ", at: at)
+            suite.expect(PhoneHint.reply(to: hook("s2", "Show me the result"), origins: origins, now: at) == nil,
+                         "another session's prompt isn't the one")
+            suite.expect(PhoneHint.reply(to: hook("s1", "Show me the result", event: "Stop"), origins: origins, now: at) == nil,
+                         "only the prompt hook")
+            suite.expect(PhoneHint.reply(to: hook("s1", "Show me something else"), origins: origins, now: at) == nil,
+                         "other words aren't the phone's")
+            let reply = PhoneHint.reply(to: hook("s1", "Show me the\nresult"), origins: origins, now: at.addingTimeInterval(59))
+            let answer = reply.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
+            let output = answer?["hookSpecificOutput"] as? [String: Any]
+            suite.expect(answer?.count == 1 && output?.count == 2 && output?["hookEventName"] as? String == "UserPromptSubmit"
+                             && output?["additionalContext"] as? String == PhoneHint.text,
+                         "the phone's prompt gets the hint as context: \(String(decoding: reply ?? Data(), as: UTF8.self))")
+            suite.expect(PhoneHint.reply(to: hook("s1", "Show me the result"), origins: origins, now: at) == nil, "told once")
+            origins.note(session: "s1", text: "late", at: at)
+            suite.expect(!origins.take(session: "s1", prompt: "late", at: at.addingTimeInterval(61)) && origins.isEmpty,
+                         "a minute on, it's forgotten")
+            origins.note(session: "s1", text: "Look at this", at: at)
+            suite.expect(origins.take(session: "s1", prompt: "[Image #1] Look at this [image #2]", at: at),
+                         "pasted pictures' labels")
+            origins.note(session: "s1", text: "Look", at: at)
+            suite.expect(origins.take(session: "s1", prompt: "Look\n\n[Image: /tmp/a b.png]\n/tmp/c.png C:\\x\\d.png", at: at),
+                         "pictures' paths after the words")
+            origins.note(session: "s1", text: "Look", at: at)
+            suite.expect(!origins.take(session: "s1", prompt: "Looks fine", at: at)
+                             && !origins.take(session: "s1", prompt: "Look here /tmp/a.png", at: at),
+                         "only paths may follow")
+            origins.note(session: "s1", text: "", at: at)
+            suite.expect(origins.take(session: "s1", prompt: "[Image #1]", at: at), "pictures alone")
+            suite.expect(PhoneOrigins.normalized(" a \t b\n") == "a b" && PhoneOrigins.withoutImageLabels("[Image #x] [Imag #1]")
+                             == "[Image #x] [Imag #1]", "only whole labels go")
+            for index in 0..<(PhoneOrigins.most + 5) { origins.note(session: "s\(index)", text: "x", at: at) }
+            suite.expect(!origins.take(session: "s0", prompt: "x", at: at)
+                             && origins.take(session: "s\(PhoneOrigins.most + 4)", prompt: "x", at: at),
+                         "the oldest go past the limit")
+            suite.expect(PhoneHint.isHint("\n" + PhoneHint.text + " ") && !PhoneHint.isHint("hi"), "the hint is known when it comes back")
+        }
+
         suite.run("away notifications: channel payloads") {
             func canonical(_ value: Any) -> String {
                 (try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys, .fragmentsAllowed]))

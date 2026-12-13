@@ -303,12 +303,14 @@ final class CodexSessionClient {
         lock.withLock { state.pending(session: session).contains { $0.requestID == requestID } }
     }
 
-    /// A prompt for an idle thread, or one queued after the current turn of a working one.
-    func reply(_ session: String, text: String, images: [URL] = []) -> Bool {
+    /// A prompt for an idle thread, or one queued after the current turn of
+    /// a working one. `hint` goes with it as a part of its own, which the
+    /// island never shows (#497).
+    func reply(_ session: String, text: String, images: [URL] = [], hint: String? = nil) -> Bool {
         lock.withLock {
             // Images are files on this Mac, which a host's Codex can't open.
             guard isConnected, let thread = state.threads[session], state.pending(session: session).isEmpty,
-                  let input = Self.input(text: text, images: remoteAlias == nil ? images : [])
+                  let input = Self.input(text: text, images: remoteAlias == nil ? images : [], hint: hint)
             else { return false }
             if thread.isActive {
                 call("thread/queue/add", ["threadId": session, "input": input, "clientUserMessageId": Self.uuidV7()],
@@ -361,8 +363,9 @@ final class CodexSessionClient {
     }
 
     /// What a reply gives Codex: its text, unless there is none, then each
-    /// image as the file Codex reads it from. Nil when there is neither.
-    static func input(text: String, images: [URL]) -> [[String: Any]]? {
+    /// image as the file Codex reads it from, then the hint as a text of its
+    /// own. Nil when there is neither text nor image.
+    static func input(text: String, images: [URL], hint: String? = nil) -> [[String: Any]]? {
         var input: [[String: Any]] = []
         if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             input.append(["type": "text", "text": text, "text_elements": [Any]()])
@@ -370,7 +373,9 @@ final class CodexSessionClient {
         for image in images.prefix(ClaudeImageAttachments.limit) where image.isFileURL {
             input.append(["type": "localImage", "path": image.path])
         }
-        return input.isEmpty ? nil : input
+        guard !input.isEmpty else { return nil }
+        if let hint { input.append(["type": "text", "text": hint, "text_elements": [Any]()]) }
+        return input
     }
 
     /// Joined to Codex's app-server right now.

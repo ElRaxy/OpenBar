@@ -1129,7 +1129,9 @@ final class ClaudeSessionService: ObservableObject {
     /// there. Calls back on the main thread.
     /// Pictures given here (from the phone) go instead of the island's own
     /// attachments, and the island's draft is left as it is.
-    func send(_ text: String, to session: ClaudeSession, images given: [URL]? = nil,
+    /// `fromPhone`: the person wrote it on the phone (#497), which Claude
+    /// Code and Codex on this Mac are told out of sight.
+    func send(_ text: String, to session: ClaudeSession, images given: [URL]? = nil, fromPhone: Bool = false,
               completion: @escaping (SendFailure?) -> Void) {
         if session.id == ClaudeSessionSample.id { return completion(nil) }
         let keep = given != nil
@@ -1228,9 +1230,11 @@ final class ClaudeSessionService: ObservableObject {
         if session.provider == .codex {
             // Codex takes replies through its server: nothing is typed into
             // the terminal, and images go as the files they are.
+            // A host's Codex makes its files there: the hint about pictures isn't for it.
+            let hint = fromPhone && session.host.remoteAlias == nil ? PhoneHint.text : nil
             queue.async { [self] in
                 let owner = codexOwner(session.id)
-                let sent = owner?.reply(session.id, text: reply, images: images) ?? false
+                let sent = owner?.reply(session.id, text: reply, images: images, hint: hint) ?? false
                 if sent { owner?.acknowledge(session.id, now: Date()) }
                 // Refused while it waits on a prompt, one Always answers too;
                 // otherwise Codex couldn't be reached.
@@ -1241,6 +1245,8 @@ final class ClaudeSessionService: ObservableObject {
         }
         let folders = ClaudeSessionRegistryReader.folders(home)
         let bridge = ClaudeTerminalBridge.folder(home: home)
+        // Its prompt hook tells Claude Code it came from the phone.
+        if fromPhone, session.provider == .claude { PhoneOrigins.shared.note(session: session.id, text: reply) }
         // A permission the hooks already hold opens a dialog the registry may
         // not show yet; the keys would land in it.
         queue.async { [self] in
@@ -2281,7 +2287,10 @@ final class ClaudeSessionService: ObservableObject {
             let chain = ClaudePaneLink.ancestry(of: connection.peer)
             let envelope = AgentHookMessage.isEnvelope(payload)
             if envelope ? !AgentHookMessage.waits(payload) : !ClaudeHookMessage.isPermissionRequest(payload) {
-                connection.finish()
+                // A prompt from the phone: Claude Code reads, out of sight, that
+                // the person reads its replies there (#497). Answered here and
+                // now, like the bare close it takes the place of.
+                connection.finish(envelope ? nil : PhoneHint.reply(to: payload, origins: .shared, now: delivered))
             }
             self?.queue.async { self?.receive(payload, from: connection, at: delivered, chain: chain) }
         }
