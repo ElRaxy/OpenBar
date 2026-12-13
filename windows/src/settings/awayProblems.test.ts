@@ -4,7 +4,8 @@ import { problemText as botProblem } from "./BotChannel";
 
 describe("away channel problems", () => {
   it("puts each code from the app into words, and passes anything else on", () => {
-    expect(problemText("discord", "incomplete")).toContain("https://");
+    expect(problemText("discord", "incomplete")).toContain("credential store");
+    expect(problemText("discord", "incomplete")).toContain("Discord bot above");
     expect(problemText("discord", "failed")).toContain("Discord");
     expect(problemText("discord", "failed")).toContain("didn't go through");
     expect(problemText("discord", "storeFailed")).toContain("credential store");

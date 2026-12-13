@@ -3,7 +3,8 @@
 
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { resolve } from "../shared/prefs";
+import { type AwayChannel, resolve } from "../shared/prefs";
+import { AwayChannels, WebhookChannel } from "./AwayChannels";
 import { BotChannel, type BotKind, DEMO, demoStep, type PhoneStatus } from "./BotChannel";
 import { resetSettings } from "./state";
 
@@ -213,5 +214,41 @@ describe("the stand-in outside the app", () => {
     expect(demoStep("discord", "phone_unlink", linking)).toEqual(DEMO);
     // Telegram goes straight to its code, as before.
     expect(demoStep("telegram", "phone_use_token", DEMO).linking?.link).toMatch(/^https:\/\/t\.me\//);
+  });
+});
+
+describe("Discord's old webhook (#214, #497)", () => {
+  const webhook: AwayChannel = { kind: "discord", enabled: true, events: ["permission", "question"], hideCode: false };
+  const row = (held?: boolean) =>
+    renderToStaticMarkup(
+      <WebhookChannel
+        channel={webhook}
+        live={{ kind: "discord", hasSecret: true, problem: null, busy: false, held }}
+        onChange={() => {}}
+        onRemove={() => {}}
+        onTest={() => {}}
+      />,
+    );
+
+  it("says the bot replaces it while the bot holds it", () => {
+    expect(words(row(true))).toContain(
+      "The Discord bot above replaces this webhook: while the bot is linked, nothing is posted here.",
+    );
+    expect(words(row(false))).not.toContain("replaces this webhook");
+    expect(words(row(undefined))).not.toContain("replaces this webhook");
+  });
+
+  it("keeps Remove and its test, and offers no way to add another", () => {
+    expect(buttons(row(true))).toEqual(expect.arrayContaining(["Send a test message", "Remove", "How to set it up"]));
+    resetSettings(resolve({ sessions: { awayChannels: [webhook] } }));
+    const section = words(renderToStaticMarkup(<AwayChannels />));
+    expect(section).toContain("Discord webhook");
+    expect(section).not.toContain("Add a channel");
+    expect(section).not.toContain("Webhook address");
+  });
+
+  it("shows nothing where no webhook was set up", () => {
+    resetSettings(resolve({ sessions: { awayChannels: [] } }));
+    expect(renderToStaticMarkup(<AwayChannels />)).toBe("");
   });
 });

@@ -2460,21 +2460,9 @@ select {
   padding-top: 4px;
   border-top: 1px solid var(--st-divider);
 }
-.st-away-editor {
-  display: grid;
-  gap: 8px;
-  margin: 8px 16px 10px 0;
-  padding: 12px;
-  border: 1px solid var(--st-control-stroke);
-  border-radius: 8px;
-  background: var(--st-control);
-}
-.st-away-field {
-  display: grid;
-  gap: 3px;
-  max-width: 420px;
-  color: var(--st-text-2);
-  font-size: 12px;
+/* While Discord's bot holds the webhook: under the switch's caption, in line with it. */
+.st-away-held {
+  margin: 0 16px 8px var(--st-subrow-inset);
 }
 .st-away-topic {
   margin: 4px 0;
