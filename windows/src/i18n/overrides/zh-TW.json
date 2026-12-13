@@ -1459,5 +1459,6 @@
   "windows.settings.sessions.continueAfterLimitAlways": "一律",
   "windows.settings.sessions.continueAfterLimitText": "回覆",
   "windows.settings.sessions.continueAfterLimitTextCaption": "Openbar 在工作階段中輸入的內容。",
-  "windows.settings.sessions.phoneEventContinued": "額度重設後已繼續"
+  "windows.settings.sessions.phoneEventContinued": "額度重設後已繼續",
+  "windows.sessions.runningCount": "%d 個執行中"
 }

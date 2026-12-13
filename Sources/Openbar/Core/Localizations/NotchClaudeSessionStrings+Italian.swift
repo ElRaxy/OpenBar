@@ -683,5 +683,6 @@ extension NotchClaudeSessionStrings {
         $0.runningStopHold = "Tieni premuto per interromperlo insieme a ciò che ha avviato"
         $0.runningStopFailed = "Impossibile interromperlo. Tieni premuto per riprovare."
         $0.runningOpenPortFormat = "Apri %@ nel browser"
+        $0.runningCountFormat = "%d in esecuzione"
     }
 }

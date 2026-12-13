@@ -299,7 +299,9 @@ export function activityText(session: Session, name: string, resumes?: string | 
       if (session.cost > 0) parts.push(cost(session.cost));
       break;
   }
-  if (session.services > 0 && !isWorking(session.phase)) parts.push(S.leftRunning(session.services));
+  // The row's own mark says it, once the processes are read (#440).
+  if (session.services > 0 && !isWorking(session.phase) && !session.running?.length)
+    parts.push(S.leftRunning(session.services));
   // The row draws the list's reading itself (#215), so the words leave it out.
   return parts.filter((x): x is string => !!x && x.length > 0).join(" · ");
 }

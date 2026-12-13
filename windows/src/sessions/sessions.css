@@ -1788,9 +1788,21 @@
   font-weight: 600;
 }
 
+/* The star steps through · ✢ ✳ ✶ ✻ ✽: the dot comes from the text font,
+   the rest from a symbol font with other metrics. On the row's baseline each
+   one gave the row its own height, so the conversation pinned to the bottom
+   above it jumped about 2 px every time the dot came round. A fixed box
+   outside the baseline keeps the row's height to the text's. */
 .s-thinking-glyph {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
   width: 1.1em;
-  text-align: center;
+  height: 1em;
+  line-height: 1;
+  overflow: visible;
 }
 
 .s-dress {
@@ -4623,6 +4635,39 @@
   .s-running-stop.is-holding::before {
     transition-duration: 0.01ms;
   }
+}
+
+/* The row's mark while a session has something running (#440). */
+.s-running-mark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 16px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.07);
+  font-size: 10px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.7);
+  white-space: nowrap;
+}
+.s-running-mark.is-port {
+  font-family: "Cascadia Mono", Consolas, ui-monospace, monospace;
+  color: #64d2ff;
+  cursor: pointer;
+  transition: background 0.12s;
+}
+.s-running-mark.is-port:hover,
+.s-running-mark.is-port:focus-visible {
+  background: rgba(100, 210, 255, 0.18);
+}
+.s-running-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #30d158;
 }
 
 /* Continue after the limit resets (#511): the permission card's padding,

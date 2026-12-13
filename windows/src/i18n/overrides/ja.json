@@ -1459,5 +1459,6 @@
   "windows.settings.sessions.continueAfterLimitAlways": "常に",
   "windows.settings.sessions.continueAfterLimitText": "返信",
   "windows.settings.sessions.continueAfterLimitTextCaption": "Openbar がセッションに入力する内容。",
-  "windows.settings.sessions.phoneEventContinued": "制限の後に続行しました"
+  "windows.settings.sessions.phoneEventContinued": "制限の後に続行しました",
+  "windows.sessions.runningCount": "%d 件実行中"
 }
