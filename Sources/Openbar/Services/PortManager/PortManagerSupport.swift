@@ -10,10 +10,20 @@ struct PortManagerEntry: Identifiable, Equatable {
     let pid: Int32
     let processName: String
     let startedAt: UInt64?
+    /// The session that left it running, where known (#440).
+    var origin: SessionRunning.Origin? = nil
     var id: String { "\(protocolName)-\(port)-\(pid)-\(address)" }
 }
 
 enum PortManagerSupport {
+    /// "from Claude Code · my-app": the session behind a port, or nil.
+    static func originText(_ entry: PortManagerEntry, strings: PortManagerFeatureStrings) -> String? {
+        guard let origin = entry.origin, !origin.agent.isEmpty else { return nil }
+        // A session with no folder has no project to name: the agent alone.
+        guard !origin.project.isEmpty else { return origin.agent }
+        return String(format: strings.fromSessionFormat, origin.agent, origin.project)
+    }
+
     static func browserURL(for entry: PortManagerEntry) -> URL? {
         guard entry.protocolName == "TCP", (1...65535).contains(entry.port),
               let separator = entry.address.lastIndex(of: ":") else { return nil }

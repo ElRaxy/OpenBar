@@ -583,13 +583,19 @@ fn scan(sessions: &[Session], previous: &[Item], now: Time) -> Vec<Item> {
             let shared = session.pid <= 0;
             for item in found.iter() {
                 if shared {
-                    let threads: Vec<(&str, &str)> = wanted
+                    let threads: Vec<Thread> = wanted
                         .iter()
                         .filter(|s| s.pid <= 0)
-                        .map(|s| (s.id.as_str(), s.cwd.as_str()))
+                        .map(|s| Thread {
+                            id: s.id.as_str(),
+                            cwd: s.cwd.as_str(),
+                            calls: s.timeline.iter().map(|tool| tool.started).collect(),
+                        })
                         .collect();
                     let folder = platform::cwd(item.shell);
-                    if folder.as_deref().and_then(|f| thread_of(f, &threads))
+                    if folder
+                        .as_deref()
+                        .and_then(|f| thread_of(f, item.started, &threads))
                         != Some(session.id.as_str())
                     {
                         continue;
@@ -800,23 +806,48 @@ fn within(folder: &str, cwd: &str) -> bool {
         })
 }
 
+/// A Codex thread as its app-server's commands are shared out: its folder,
+/// and when each of its tool calls started.
+struct Thread<'a> {
+    id: &'a str,
+    cwd: &'a str,
+    calls: Vec<Time>,
+}
+
+/// How far a command's shell may start from the tool call that ran it: just
+/// after it, give or take the clocks.
+const CALL_BEFORE: f64 = 2.0;
+const CALL_AFTER: f64 = 5.0;
+
 /// Of the threads that share Codex's app-server, the one a command in
-/// `folder` belongs to: the one with the deepest folder holding it, and
-/// none when two share that folder.
-fn thread_of<'a>(folder: &str, threads: &[(&'a str, &str)]) -> Option<&'a str> {
-    let holding: Vec<&(&str, &str)> = threads
+/// `folder`, whose shell started at `started`, belongs to: the one with the
+/// deepest folder holding it. When several share that folder (an older
+/// thread still loaded there), the one alone with a tool call that started
+/// just before the shell; else none.
+fn thread_of<'a>(folder: &str, started: f64, threads: &[Thread<'a>]) -> Option<&'a str> {
+    let holding: Vec<&Thread> = threads
         .iter()
-        .filter(|(_, cwd)| within(folder, cwd))
+        .filter(|thread| within(folder, thread.cwd))
         .collect();
     let deepest = holding
         .iter()
-        .map(|(_, cwd)| trim_folder(cwd).len())
+        .map(|thread| trim_folder(thread.cwd).len())
         .max()?;
-    let mut best = holding
+    let best: Vec<&&Thread> = holding
         .iter()
-        .filter(|(_, cwd)| trim_folder(cwd).len() == deepest);
-    let first = best.next()?;
-    best.next().is_none().then_some(first.0)
+        .filter(|thread| trim_folder(thread.cwd).len() == deepest)
+        .collect();
+    if let [only] = best.as_slice() {
+        return Some(only.id);
+    }
+    let mut called = best.iter().filter(|thread| {
+        thread
+            .calls
+            .iter()
+            .any(|call| started >= call - CALL_BEFORE && started <= call + CALL_AFTER)
+    });
+    let first = called.next()?;
+    called.next().is_none().then_some(first.id)
 }
 
 /// Ends a command a session left running, with everything under its shell.
@@ -1492,19 +1523,30 @@ mod tests {
 
     #[test]
     fn a_codex_command_goes_to_the_thread_of_its_folder() {
+        let thread = |id, cwd, calls: &[f64]| Thread {
+            id,
+            cwd,
+            calls: calls.to_vec(),
+        };
         let threads = [
-            ("a", "/w/app"),
-            ("b", "/w/app/web"),
-            ("c", "/w/api"),
-            ("d", "/w/api/"),
+            thread("a", "/w/app", &[]),
+            thread("b", "/w/app/web", &[]),
+            thread("c", "/w/api", &[100.0]),
+            thread("d", "/w/api/", &[500.0]),
         ];
-        assert_eq!(thread_of("/w/app", &threads), Some("a"));
-        assert_eq!(thread_of("/w/app/docs", &threads), Some("a"));
-        assert_eq!(thread_of("/w/app/web/src", &threads), Some("b"));
-        assert_eq!(thread_of("/w/api", &threads), None);
-        assert_eq!(thread_of("/w/app-two", &threads), None);
-        assert_eq!(thread_of("/elsewhere", &threads), None);
+        assert_eq!(thread_of("/w/app", 0.0, &threads), Some("a"));
+        assert_eq!(thread_of("/w/app/docs", 0.0, &threads), Some("a"));
+        assert_eq!(thread_of("/w/app/web/src", 0.0, &threads), Some("b"));
+        assert_eq!(thread_of("/w/app-two", 0.0, &threads), None);
+        assert_eq!(thread_of("/elsewhere", 0.0, &threads), None);
         assert!(!within("/w/app", ""));
+        // Two threads in one folder: the one whose call ran the shell.
+        assert_eq!(thread_of("/w/api", 501.0, &threads), Some("d"));
+        assert_eq!(thread_of("/w/api", 99.0, &threads), Some("c"));
+        assert_eq!(thread_of("/w/api", 300.0, &threads), None);
+        assert_eq!(thread_of("/w/api", 506.0, &threads), None);
+        let both = [thread("c", "/w/api", &[500.0]), thread("d", "/w/api", &[501.0])];
+        assert_eq!(thread_of("/w/api", 502.0, &both), None);
     }
 
     #[test]
