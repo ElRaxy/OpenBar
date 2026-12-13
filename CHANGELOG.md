@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [3.17.0] - 2026-12-13
+
 ### Added
 
 - What a session left running, on Mac, Windows and Linux (#440). A session's page lists under **Running** each command its agent started that still runs, such as `npm run dev` or `python -m http.server`: the ports it listens on as links that open `http://localhost:<port>`, how long it has run, and Stop, held like stopping a turn, which ends the command and everything it started. They are read from the agent's own processes, so its MCP and language servers stay out of the list, and a Codex thread's commands go to the thread of their folder. A command that ends by itself leaves the list. The session's row in the list carries a small mark meanwhile: the port when one command serves one (`:3000`, which opens the page), else how many run (`2 running`), in place of the old "2 left running" words. Sessions over SSH, in containers or in the Claude app show no list. When the agent exits, its session stays in the list as **Ended**, with its Running list and Stop, until the last command ends. A server the agent sent off with `nohup … &` is matched by the session's folder, its start and its port, and shows with a **?** and no Stop, since it could be one you started there. On the Mac, Port Manager names the session behind each of these ports ("from Claude Code · my-app"), and its filter finds them by agent or project. When two Codex threads share a folder, a command goes to the thread whose tool call started it, where before it went to neither. On Windows, `npm run dev` and anything else Git Bash runs through its own `bash` stays under its command, with its port and Stop; before, the server showed up on its own as a **?** guess.
@@ -29,6 +31,10 @@ All notable changes to this project are documented here. The format follows
 - Mac: ⌘V pasted nothing into a session's reply box on the island when the clipboard held text, so dictation apps that paste their result, such as Handy, never got their words in. Text now pastes at the cursor, and images are still attached as before (#442).
 - Windows: an unattended update over a running Openbar (`winget upgrade`, `setup.exe /S` or `/P`) closed the island and left it closed, and one started from another Windows session (over SSH, from a remote script) stopped with exit code 2 and kept the old version. The installer now closes the island itself and opens it again on your desktop afterwards (#491).
 - A session already waiting on a permission or a question when Openbar started, or when its SSH host came back, said "waiting N min" from that moment rather than from when it began to wait, so a wait of two days could read "waiting 17 min". It now counts from when Claude Code began the wait, on Mac, Windows and Linux (#501). Reminders still count from when Openbar first saw the wait, so old waits don't all come up at once after a restart, a wait that began before Openbar started no longer plays the waiting sound on the Mac, and a finished turn nobody looked at is reminded of as before.
+- In an agent team, a teammate's **Working** mark wears the teammate's own color, like its name and figure, on Mac, Windows and Linux (#518). It was always Claude's orange, so a blue teammate or a Codex delegate read "● Working" in orange. Waiting and failed keep their amber and coral.
+- Mac: replies didn't reach a cmux session when cmux's socket asks for a password (#499). Openbar now treats that like a socket that turns it away and replies through cmux's AppleScript instead, with the permission macOS asks for once.
+
+Thanks to @ElRaxy.
 
 ## [3.16.0] - 2026-12-10
 
