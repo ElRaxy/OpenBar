@@ -20,7 +20,7 @@ pub mod rest;
 #[cfg(any(windows, target_os = "linux"))]
 pub mod ws;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::Hash;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Weak};
@@ -52,7 +52,13 @@ const DEFERRED_FOR: Duration = if cfg!(test) {
 const TOKEN_FOR: Duration = Duration::from_secs(14 * 60);
 /// How long a command's answer waits for Discord to have heard of its
 /// "thinking…" (answered on a thread of its own), before it can replace it.
-const HEARD_WAIT: Duration = Duration::from_secs(3);
+const HEARD_WAIT: Duration = if cfg!(test) {
+    Duration::from_millis(300)
+} else {
+    Duration::from_secs(3)
+};
+/// How long a "thinking…" to take back waits for Discord to have it first.
+const TAKE_BACK_WAIT: Duration = Duration::from_secs(5);
 /// Old taps, prompts and answers are let go this often.
 const TIDY_EVERY: Duration = Duration::from_secs(60);
 /// Discord renames a thread twice in ten minutes at most.
@@ -163,19 +169,55 @@ fn has_threads(kind: u64) -> bool {
     kind == 0
 }
 
-/// Whether a message is to the bot: it mentions it.
-fn mentions(d: &Value, bot: Option<i64>) -> bool {
+/// Whether a message is to the bot: it mentions the bot, or the role a
+/// server gives it (which people often pick instead).
+fn mentions(d: &Value, bot: Option<i64>, roles: &HashSet<i64>) -> bool {
     let Some(bot) = bot else {
         return false;
     };
+    let content = d["content"].as_str().unwrap_or("");
     d["mentions"]
         .as_array()
         .into_iter()
         .flatten()
         .any(|user| snow(&user["id"]) == Some(bot))
-        || d["content"]
-            .as_str()
-            .is_some_and(|c| c.contains(&format!("<@{bot}>")) || c.contains(&format!("<@!{bot}>")))
+        || content.contains(&format!("<@{bot}>"))
+        || content.contains(&format!("<@!{bot}>"))
+        || d["mention_roles"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(snow)
+            .any(|role| roles.contains(&role))
+        || roles
+            .iter()
+            .any(|role| content.contains(&format!("<@&{role}>")))
+}
+
+/// A server channel whose threads are its own (text, announcement).
+fn has_own_threads(kind: u64) -> bool {
+    kind == 0 || kind == 5
+}
+
+/// Takes a command's "thinking…" back once Discord has it (taken back
+/// before, Discord would make it after and it would stay).
+fn take_back_later(rest: Arc<Rest>, app: String, token: String, heard: Arc<Mutex<Option<bool>>>) {
+    thread::spawn(move || {
+        let deadline = Instant::now() + TAKE_BACK_WAIT;
+        let made = loop {
+            if let Some(heard) = *heard.lock().unwrap() {
+                break heard;
+            }
+            if Instant::now() >= deadline {
+                break true;
+            }
+            thread::sleep(Duration::from_millis(20));
+        };
+        if made {
+            let path = format!("/webhooks/{app}/{token}/messages/@original");
+            let _ = rest.call("DELETE", &path, None, Scope::Other);
+        }
+    });
 }
 
 /// A thread's renames lately, and the name it waits to be given.
@@ -252,6 +294,8 @@ struct Shared {
     renames: HashMap<i64, Rename>,
     commands: Option<Value>,
     tidied: Instant,
+    /// The roles servers give the bot, so mentioning one is mentioning it.
+    bot_roles: HashSet<i64>,
 }
 
 impl Shared {
@@ -289,6 +333,7 @@ impl Shared {
             renames: HashMap::new(),
             commands: None,
             tidied: Instant::now(),
+            bot_roles: HashSet::new(),
         }
     }
 
@@ -683,6 +728,15 @@ impl Inner {
                 if let (Some(guild), Some(count)) = (guild, d["member_count"].as_u64()) {
                     state.members.insert(guild, count);
                 }
+                let bot = state.bot;
+                for role in d["roles"].as_array().into_iter().flatten() {
+                    if bot.is_some()
+                        && snow(&role["tags"]["bot_id"]) == bot
+                        && let Some(id) = snow(&role["id"])
+                    {
+                        state.bot_roles.insert(id);
+                    }
+                }
                 for channel in d["channels"]
                     .as_array()
                     .into_iter()
@@ -761,7 +815,10 @@ impl Inner {
         }
         // While linking, a server's channels are many people's: only a
         // message to the bot (its mention) tries a code. A DM always does.
-        if state.chat.is_none() && !d["guild_id"].is_null() && !mentions(d, state.bot) {
+        if state.chat.is_none()
+            && !d["guild_id"].is_null()
+            && !mentions(d, state.bot, &state.bot_roles)
+        {
             return;
         }
         // The person's message came empty: maybe the Message Content Intent
@@ -834,11 +891,7 @@ impl Inner {
                     )
                     && let Some(app) = state.app.clone()
                 {
-                    let rest = self.rest.clone();
-                    thread::spawn(move || {
-                        let path = format!("/webhooks/{app}/{}/messages/@original", old.token);
-                        let _ = rest.call("DELETE", &path, None, Scope::Other);
-                    });
+                    take_back_later(self.rest.clone(), app, old.token, old.heard);
                 }
                 json!({"type": 5})
             }
@@ -851,8 +904,14 @@ impl Inner {
             // Once more after a moment, if Discord didn't take it (it waits three seconds).
             let mut sent = rest.call("POST", &path, Some(&answer), Scope::Other);
             if matches!(sent, Err(Failure::Network | Failure::TooMany(_))) {
+                let timed_out = sent == Err(Failure::Network);
                 thread::sleep(Duration::from_millis(300));
                 sent = rest.call("POST", &path, Some(&answer), Scope::Other);
+                // Refused after a call that got no answer: Discord had that
+                // one already (an interaction is answered once).
+                if timed_out && matches!(sent, Err(Failure::Refused(_))) {
+                    sent = Ok(Value::Null);
+                }
             }
             *heard.lock().unwrap() = Some(sent.is_ok());
             if let (Some(token), Some(app), true) = (take_back, app, sent.is_ok()) {
@@ -1009,6 +1068,13 @@ impl Inner {
             seen.bot = state.bot;
             match name {
                 "MESSAGE_CREATE" => {
+                    // The chat's message (in a thread only learnt now): kept for its 👍.
+                    if let (Some(id), Some(channel)) = (snow(&d["id"]), channel)
+                        && state.chat.is_some()
+                        && (parent == state.chat || Some(channel) == state.chat)
+                    {
+                        state.messages.insert(id, channel);
+                    }
                     let author = snow(&d["author"]["id"]);
                     // The person's next message after a prompt answers it.
                     let said = d["content"].as_str().is_some_and(|c| !c.trim().is_empty())
@@ -1071,7 +1137,7 @@ impl Inner {
         }
         let parent = known.parent?;
         match self.known(parent) {
-            Some(p) if !has_threads(p.kind) => None,
+            Some(p) if !has_own_threads(p.kind) => None,
             _ => Some(parent),
         }
     }
@@ -1212,13 +1278,21 @@ impl Inner {
             // Discord didn't take it: there's nothing to replace.
             (Some(false), _) => None,
             // Not heard yet, or no application known: the chores take it
-            // back once its time is up.
-            _ => {
-                self.state
-                    .lock()
-                    .unwrap()
-                    .deferred
-                    .insert(channel, deferred);
+            // back once its time is up, unless a newer command came
+            // meanwhile (that one stays): then it is taken back now.
+            (_, app) => {
+                let mut state = self.state.lock().unwrap();
+                match state.deferred.entry(channel) {
+                    std::collections::hash_map::Entry::Vacant(slot) => {
+                        slot.insert(deferred);
+                    }
+                    std::collections::hash_map::Entry::Occupied(_) => {
+                        drop(state);
+                        if let Some(app) = app {
+                            take_back_later(self.rest.clone(), app, deferred.token, deferred.heard);
+                        }
+                    }
+                }
                 None
             }
         }
@@ -2312,5 +2386,136 @@ mod tests {
                 .is_empty()
         });
         assert_eq!(inner.state.lock().unwrap().deferred.len(), 1);
+    }
+
+    #[test]
+    fn an_earlier_commands_thinking_is_taken_back_after_discord_has_it() {
+        let discord = FakeDiscord::new();
+        *discord.slow_callbacks.lock().unwrap() = Duration::from_millis(300);
+        let inner = Inner::new(&fake::api(&discord), fake::TOKEN);
+        inner.state.lock().unwrap().app = Some(fake::APP.into());
+        let first = discord.command(CHAT, "sessions");
+        let first_token = first["token"].as_str().unwrap().to_owned();
+        inner.dispatch("INTERACTION_CREATE", &first);
+        inner.dispatch("INTERACTION_CREATE", &discord.command(CHAT, "help"));
+        wait("taken back", || {
+            !discord
+                .requests("DELETE", &format!("/webhooks/{}/{first_token}/", fake::APP))
+                .is_empty()
+        });
+        let order: Vec<String> = discord
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|r| format!("{} {}", r.verb, r.path))
+            .collect();
+        let callback = order
+            .iter()
+            .position(|r| r.starts_with("POST /interactions/") && r.contains(&first_token))
+            .unwrap();
+        let delete = order
+            .iter()
+            .position(|r| r.starts_with("DELETE") && r.contains(&first_token))
+            .unwrap();
+        assert!(callback < delete, "{order:?}");
+    }
+
+    #[test]
+    fn a_thinking_not_heard_in_time_gives_way_to_a_newer_command() {
+        let discord = FakeDiscord::new();
+        let inner = Inner::new(&fake::api(&discord), fake::TOKEN);
+        inner.state.lock().unwrap().app = Some(fake::APP.into());
+        let slow = Arc::new(Mutex::new(None));
+        inner.state.lock().unwrap().deferred.insert(
+            CHAT,
+            Deferred {
+                token: "slow".into(),
+                until: Instant::now() + Duration::from_secs(10),
+                heard: slow.clone(),
+            },
+        );
+        let waiting = {
+            let inner = inner.clone();
+            thread::spawn(move || inner.take_deferred(CHAT))
+        };
+        thread::sleep(Duration::from_millis(50));
+        // A newer command meanwhile.
+        inner.state.lock().unwrap().deferred.insert(
+            CHAT,
+            Deferred {
+                token: "newer".into(),
+                until: Instant::now() + Duration::from_secs(10),
+                heard: Arc::new(Mutex::new(Some(true))),
+            },
+        );
+        assert_eq!(waiting.join().unwrap(), None);
+        assert_eq!(inner.state.lock().unwrap().deferred[&CHAT].token, "newer");
+        // Discord had the slow one after all: it is taken back.
+        *slow.lock().unwrap() = Some(true);
+        wait("the slow one taken back", || {
+            !discord
+                .requests("DELETE", &format!("/webhooks/{}/slow/", fake::APP))
+                .is_empty()
+        });
+        assert!(
+            discord
+                .requests("DELETE", &format!("/webhooks/{}/newer/", fake::APP))
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_thread_learnt_from_its_message_gets_the_thumbs_up_there() {
+        let discord = FakeDiscord::new();
+        let transport = linked(&discord);
+        // A thread the person made while the Gateway was away: unknown here.
+        let thread = discord.id();
+        discord.channels.lock().unwrap().insert(
+            thread,
+            json!({"id": thread.to_string(), "type": 11, "parent_id": CHAT.to_string()}),
+        );
+        let message = discord.message(thread, "in my own thread");
+        let id: i64 = message["id"].as_str().unwrap().parse().unwrap();
+        discord.dispatch("MESSAGE_CREATE", message);
+        wait("read", || !poll(&transport).is_empty());
+        assert_eq!(poll(&transport)[0]["message"]["message_thread_id"], thread);
+        transport
+            .call(
+                "setMessageReaction",
+                &json!({"chat_id": CHAT, "message_id": id, "reaction": [{"type": "emoji", "emoji": "👍"}]}),
+                rest::STEP,
+            )
+            .unwrap();
+        assert!(
+            discord
+                .requests(
+                    "PUT",
+                    &format!("/channels/{thread}/messages/{id}/reactions")
+                )
+                .len()
+                == 1
+        );
+    }
+
+    #[test]
+    fn mentioning_the_bots_role_while_linking_is_mentioning_the_bot() {
+        let discord = FakeDiscord::new();
+        let inner = Inner::new(&fake::api(&discord), fake::TOKEN);
+        inner.state.lock().unwrap().bot = Some(fake::BOT);
+        inner.dispatch(
+            "GUILD_CREATE",
+            &json!({"id": fake::GUILD.to_string(), "member_count": 2, "channels": [],
+                    "roles": [{"id": "77", "tags": {"bot_id": fake::BOT.to_string()}},
+                              {"id": "78", "tags": {}}]}),
+        );
+        let mut other_role = discord.message(CHAT, "<@&78> ABCD2345");
+        other_role["mention_roles"] = json!(["78"]);
+        inner.dispatch("MESSAGE_CREATE", &other_role);
+        assert_eq!(inner.state.lock().unwrap().raw.len(), 0);
+        let mut bot_role = discord.message(CHAT, "<@&77> ABCD2345");
+        bot_role["mention_roles"] = json!(["77"]);
+        inner.dispatch("MESSAGE_CREATE", &bot_role);
+        assert_eq!(inner.state.lock().unwrap().raw.len(), 1);
     }
 }
