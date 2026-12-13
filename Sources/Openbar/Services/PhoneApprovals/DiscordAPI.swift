@@ -17,6 +17,8 @@ actor DiscordAPI: PhoneTransport {
     static let idleAfter: TimeInterval = 120
     /// A slash command's "thinking…" waits this long for the bridge's answer.
     static let commandWait: TimeInterval = 10
+    /// An interaction's token works this long.
+    static let tokenFor: TimeInterval = 900
     /// A force_reply prompt stands for the next message this long.
     static let promptFor: TimeInterval = 600
     /// Typing lasts ten seconds on Discord; renewed at most this often.
@@ -98,6 +100,8 @@ actor DiscordAPI: PhoneTransport {
     private var prompts: [String: (message: Int64, at: Date)] = [:]
     private var interactions: [String: (token: String, app: String, at: Date)] = [:]
     private var commandsWaiting: [String: [(token: String, app: String)]] = [:]
+    /// Slash commands' answers, edited through their interaction while its token lasts.
+    private var responses: [Int64: (token: String, app: String, at: Date)] = [:]
     private var refusedUntil: [String: Date] = [:]
     private var renameWanted: [String: String] = [:]
     private var renamedAt: [String: [Date]] = [:]
@@ -222,6 +226,14 @@ actor DiscordAPI: PhoneTransport {
             request.json = json
         }
         learnThread(body)
+        if method == "sendMessage", let channel = DiscordDialect.channel(of: body),
+           let answer = try await answerCommand(String(channel), body) {
+            return answer
+        }
+        if ["editMessageText", "editMessageReplyMarkup", "deleteMessage"].contains(method),
+           let edited = try await editAnswer(method, body) {
+            return edited
+        }
         let result = try await send(request, timeout: timeout)
         switch method {
         case "sendMessage":
@@ -535,6 +547,53 @@ actor DiscordAPI: PhoneTransport {
         }
         if names(registered) != names(wanted) { _ = try await send(request) }
         return true
+    }
+
+    /// The bridge's message where a slash command waits: it takes the place
+    /// of the command's "thinking…". Nil when none waits there, or the
+    /// "thinking…" couldn't be replaced (it goes, and the message is sent as any).
+    private func answerCommand(_ channel: String, _ body: [String: Any]) async throws -> Any? {
+        guard var waiting = commandsWaiting[channel], !waiting.isEmpty else { return nil }
+        let command = waiting.removeFirst()
+        commandsWaiting[channel] = waiting.isEmpty ? nil : waiting
+        var json = DiscordDialect.message(body, nonce: nil, edit: true)
+        json["flags"] = nil
+        let path = "/webhooks/\(command.app)/\(command.token)/messages/@original"
+        guard let made = try? await send(.init(verb: "PATCH", path: path, json: json), scope: .other) as? [String: Any],
+              let id = DiscordDialect.snow(made["id"]) else {
+            await dropThinking(command.app, command.token)
+            return nil
+        }
+        remember(id, in: Int64(channel) ?? 0)
+        wrote(id, in: channel)
+        responses[id] = (command.token, command.app, Date())
+        if responses.count > 200 { responses = responses.filter { Date().timeIntervalSince($0.value.at) < Self.tokenFor } }
+        if (body["reply_markup"] as? [String: Any])?["force_reply"] != nil { prompts[channel] = (id, Date()) }
+        // Any other command there is answered too.
+        await answered(channel)
+        return ["message_id": NSNumber(value: id), "chat": ["id": NSNumber(value: DiscordDialect.snow(body["chat_id"]) ?? 0)]]
+    }
+
+    /// An edit or deletion of a command's answer, through its interaction
+    /// while the token lasts; nil for any other message.
+    private func editAnswer(_ method: String, _ body: [String: Any]) async throws -> Any? {
+        guard let id = DiscordDialect.snow(body["message_id"]), let answer = responses[id],
+              Date().timeIntervalSince(answer.at) < Self.tokenFor else { return nil }
+        let path = "/webhooks/\(answer.app)/\(answer.token)/messages/\(id)"
+        switch method {
+        case "deleteMessage":
+            _ = try await send(.init(verb: "DELETE", path: path, json: nil), scope: .message)
+            responses[id] = nil
+            return true
+        case "editMessageReplyMarkup":
+            let keyboard = (body["reply_markup"] as? [String: Any])?["inline_keyboard"]
+            _ = try await send(.init(verb: "PATCH", path: path, json: ["components": DiscordDialect.components(keyboard)]), scope: .message)
+        default:
+            var json = DiscordDialect.message(body, nonce: nil, edit: true)
+            json["flags"] = nil
+            _ = try await send(.init(verb: "PATCH", path: path, json: json), scope: .message)
+        }
+        return ["message_id": NSNumber(value: id)]
     }
 
     /// The bridge answered in a channel where a slash command waits: its
