@@ -24,6 +24,8 @@ public enum AccionAsistente: Codable, Equatable, Sendable {
     case fecha
     case temporizador(minutos: Int)
     case captura
+    /// 13-12: vigilar una zona con una plantilla de Observar (NotchWatchPresets.swift); Alex elige la zona.
+    case vigilar(NotchWatchPreset)
     /// 12-12: cerrar, wifi, bluetooth, música, recordatorios, AirDrop; siempre tras un Sí en la isla (AssistantDelicate.swift).
     case delicada(AccionDelicada)
 

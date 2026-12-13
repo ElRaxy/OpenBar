@@ -409,6 +409,8 @@ import IslandProtocol
                 resumen.append(temporizador(minutos))
             case .captura:
                 resumen.append(capturaDePantalla())
+            case let .vigilar(plantilla):
+                resumen.append(vigilar(plantilla))
             case let .manos(peticion):
                 // También desde un atajo aprendido: cada vez se pregunta.
                 resumen.append(await confirmarManos(peticion))
@@ -429,6 +431,17 @@ import IslandProtocol
         servicio.start(mode: .timer, minutes: limitado)
         guard servicio.session.hasSession else { return "No he podido poner el temporizador" }
         return "Temporizador de \(limitado) min" + (limitado < minutos ? ", el máximo de la isla" : "")
+    }
+
+    /// 13-12: Observar de la isla con una plantilla; el selector de zona queda abierto para que Alex la marque.
+    private func vigilar(_ plantilla: NotchWatchPreset) -> String {
+        guard NotchWatchSupport.isEnabled() else { return "Observar está apagado en Openbar" }
+        guard Permissions.shared.screenRecording else {
+            NotchWatchService.shared.start(plantilla)
+            return "Para vigilar una zona necesito el permiso de Grabación de pantalla"
+        }
+        NotchWatchService.shared.start(plantilla)
+        return "Marca la zona: te aviso \(plantilla.avisoHablado)"
     }
 
     /// 12-12: la captura de pantalla completa de Openbar (`ScreenshotService`), con sus ajustes de siempre.

@@ -3,6 +3,7 @@
 
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct NotchDownloadsSettingsControls: View {
     @ObservedObject private var downloads = NotchDownloadService.shared
@@ -165,7 +166,7 @@ struct NotchDownloadsView: View {
                 ScrollView {
                     LazyVStack(spacing: 8) {
                         ForEach(downloads.items) { item in
-                            downloadCard(item)
+                            NotchDownloadCard(item: item)
                         }
                     }
                 }
@@ -196,66 +197,110 @@ struct NotchDownloadsView: View {
         .help(watched.map(\.url.path).joined(separator: "\n"))
         .accessibilityValue(name)
     }
+}
 
-    private func downloadCard(_ item: NotchDownloadItem) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                let fileLabel = HStack(spacing: 8) {
-                    Image(systemName: item.completed ? "checkmark.circle.fill" : "arrow.down.circle")
-                        .foregroundStyle(item.completed ? .green : .white)
-                        .accessibilityHidden(true)
-                    Text(item.name).font(.system(size: 12, weight: .medium)).lineLimit(1).truncationMode(.middle)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                if item.completed {
-                    Button {
-                        if !NSWorkspace.shared.open(item.url) { NSSound.beep() }
-                    } label: {
-                        fileLabel.frame(minHeight: 28).contentShape(Rectangle())
-                    }
-                    .buttonStyle(NotchButtonStyle(cornerRadius: 6, lifts: false))
-                    .help(l10n.s.shelfActionOpen)
-                    .accessibilityHint(l10n.s.shelfActionOpen)
-                    NotchIconButton(symbol: "folder", title: l10n.s.mediaOpenInFinder) {
-                        NSWorkspace.shared.activateFileViewerSelecting([item.url])
-                    }
-                    if AppFeature.shelf.isAvailable {
-                        NotchIconButton(symbol: "tray.and.arrow.down", title: FeatureStrings.notch(l10n.language).files) {
-                            _ = ShelfService.shared.addFiles([item.url])
-                        }
-                    }
-                } else {
-                    fileLabel
-                    if let fraction = item.fraction {
-                        Text(fraction, format: .percent.precision(.fractionLength(0)))
-                            .font(.caption).monospacedDigit()
-                    }
-                }
-            }
+/// One download as a tile (13-12, VanguardIA): a ring of how far it has come
+/// around the file's icon, the name and what is known of it, and the
+/// percentage large on the right. Once saved, the ring becomes a green check
+/// and the right side holds Finder and the shelf.
+struct NotchDownloadCard: View {
+    let item: NotchDownloadItem
+    @ObservedObject private var l10n = L10n.shared
+    private var text: NotchFilesStrings { FeatureStrings.notchFiles(l10n.language) }
+
+    static let markSize: CGFloat = 44
+
+    var body: some View {
+        HStack(spacing: 12) {
             if item.completed {
-                Text(text.saved).font(.caption).foregroundStyle(.secondary)
-            } else {
-                if let fraction = item.fraction {
-                    NotchMeter(value: fraction)
-                } else if item.active {
-                    ProgressView().controlSize(.small)
+                Button {
+                    if !NSWorkspace.shared.open(item.url) { NSSound.beep() }
+                } label: {
+                    label.frame(minHeight: 44).contentShape(Rectangle())
                 }
-                HStack {
-                    Text(item.active ? text.inProgress : "")
-                    Spacer()
-                    if let bytes = item.receivedBytes, bytes > 0 {
-                        Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
-                    } else if item.fraction == nil {
-                        Text(text.totalUnknown)
+                .buttonStyle(NotchButtonStyle(cornerRadius: 10, lifts: false, highlights: false))
+                .help(l10n.s.shelfActionOpen)
+                .accessibilityHint(l10n.s.shelfActionOpen)
+                NotchIconButton(symbol: "folder", title: l10n.s.mediaOpenInFinder) {
+                    NSWorkspace.shared.activateFileViewerSelecting([item.url])
+                }
+                if AppFeature.shelf.isAvailable {
+                    NotchIconButton(symbol: "tray.and.arrow.down", title: FeatureStrings.notch(l10n.language).files) {
+                        _ = ShelfService.shared.addFiles([item.url])
                     }
-                }.font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                }
+            } else {
+                label
+                if let fraction = item.fraction {
+                    Text(fraction, format: .percent.precision(.fractionLength(0)))
+                        .font(.system(size: 20, weight: .semibold)).monospacedDigit()
+                        .foregroundStyle(.white)
+                        .lineLimit(1).fixedSize()
+                }
             }
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .modifier(NotchCardFill(cornerRadius: 14))
-        .clipped()
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(NotchCardFill(cornerRadius: 16))
         .accessibilityElement(children: .contain)
+    }
+
+    private var label: some View {
+        HStack(spacing: 12) {
+            mark
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.name)
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                    .lineLimit(1).truncationMode(.middle)
+                Text(detail)
+                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// The ring with the file's own icon inside, or a check once it is saved.
+    @ViewBuilder private var mark: some View {
+        if item.completed {
+            Image(systemName: "checkmark")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(.green)
+                .frame(width: Self.markSize, height: Self.markSize)
+                .background(Color.green.opacity(0.18), in: Circle())
+                .accessibilityHidden(true)
+        } else {
+            ZStack {
+                if let fraction = item.fraction {
+                    NotchProgressRing(value: fraction, lineWidth: 3, tint: .white)
+                } else {
+                    Circle().stroke(.white.opacity(0.18), lineWidth: 3).padding(1.5)
+                }
+                Image(nsImage: icon).resizable().interpolation(.high)
+                    .frame(width: 24, height: 24)
+            }
+            .frame(width: Self.markSize, height: Self.markSize)
+            .accessibilityHidden(true)
+        }
+    }
+
+    private var icon: NSImage {
+        let ext = (item.name as NSString).pathExtension
+        return NSWorkspace.shared.icon(for: UTType(filenameExtension: ext) ?? .data)
+    }
+
+    /// Saved; or in progress with what has arrived; or, with no total, that it is unknown.
+    private var detail: String {
+        if item.completed { return text.saved }
+        var parts: [String] = []
+        if item.active { parts.append(text.inProgress) }
+        if let bytes = item.receivedBytes, bytes > 0 {
+            parts.append(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
+        } else if item.fraction == nil {
+            parts.append(text.totalUnknown)
+        }
+        return parts.joined(separator: " · ")
     }
 }
 

@@ -270,22 +270,75 @@ private struct NotchWatchRuleRow: View {
 /// starts it, in the same voice as the island's other empty pages.
 private struct NotchWatchSetupView: View {
     @ObservedObject private var permissions = Permissions.shared
-    @ObservedObject private var l10n = L10n.shared
     @AppStorage(DefaultsKey.notchWatchEnabled) private var enabled = true
     /// The page follows a grant made in System Settings while it is shown;
     /// nothing checks for one while it is away.
     @State private var pollingDemandID = UUID()
-    private var text: NotchWatchStrings { FeatureStrings.notchWatch(l10n.language) }
 
     var body: some View {
+        NotchWatchSetupContent(enabled: $enabled, granted: permissions.screenRecording,
+                               available: AppFeature.notchWatch.isAvailable,
+                               allow: { Permissions.shared.requestScreenRecording() },
+                               start: { preset in NotchService.shared.perform { NotchWatchService.shared.start(preset) } })
+            .onAppear { permissions.setActivePermissionSurface(pollingDemandID, visible: true) }
+            .onDisappear { permissions.setActivePermissionSurface(pollingDemandID, visible: false) }
+    }
+}
+
+/// The setup page from plain values, so it can be drawn without the live
+/// permission. 13-12 (VanguardIA): with access granted, the rules are four
+/// tiles; one tap sets the rule and opens the area chooser.
+struct NotchWatchSetupContent: View {
+    @Binding var enabled: Bool
+    let granted: Bool
+    var available = true
+    let allow: () -> Void
+    let start: (NotchWatchPreset) -> Void
+    @ObservedObject private var l10n = L10n.shared
+    private var text: NotchWatchStrings { FeatureStrings.notchWatch(l10n.language) }
+
+    static let tileHeight: CGFloat = 118
+    static let tileSpacing: CGFloat = 8
+
+    var body: some View {
+        Group {
+            if enabled && granted { presets } else { setup }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// The page's name and what it does, then the four rules side by side.
+    private var presets: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 12) {
+                NotchWatchSetupContent.eye(size: 40)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(text.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                    Text(text.setupHint)
+                        .font(.system(size: 12)).foregroundStyle(.white.opacity(0.62))
+                        .lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            HStack(spacing: Self.tileSpacing) {
+                ForEach(NotchWatchPreset.allCases) { preset in
+                    NotchWatchPresetTile(preset: preset, text: text) { start(preset) }
+                }
+            }
+            .frame(height: Self.tileHeight)
+        }
+        .padding(.horizontal, 2)
+    }
+
+    /// Off, or without access: the glyph, what to do and its one button.
+    private var setup: some View {
         ViewThatFits(in: .vertical) {
             VStack(spacing: 12) {
-                glyph
+                NotchWatchSetupContent.eye(size: 56)
                 copy.multilineTextAlignment(.center)
                 actions
             }
             HStack(spacing: 16) {
-                glyph
+                NotchWatchSetupContent.eye(size: 56)
                 VStack(alignment: .leading, spacing: 10) {
                     copy.multilineTextAlignment(.leading)
                     actions
@@ -294,22 +347,20 @@ private struct NotchWatchSetupView: View {
         }
         .frame(maxWidth: 360)
         .padding(12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear { permissions.setActivePermissionSurface(pollingDemandID, visible: true) }
-        .onDisappear { permissions.setActivePermissionSurface(pollingDemandID, visible: false) }
     }
 
-    private var glyph: some View {
+    /// The watching eye in a circle of its own color, as the closed island shows it.
+    static func eye(size: CGFloat) -> some View {
         Image(systemName: NotchModule.watch.symbol)
-            .font(.system(size: 26, weight: .light))
-            .foregroundStyle(.white.opacity(0.65))
-            .frame(width: 56, height: 56)
-            .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .font(.system(size: size * 0.42, weight: .medium))
+            .foregroundStyle(NotchWatchStrip.tint)
+            .frame(width: size, height: size)
+            .background(NotchWatchStrip.tint.opacity(0.16), in: Circle())
             .accessibilityHidden(true)
     }
 
     private var copy: some View {
-        Text(!enabled ? text.description : permissions.screenRecording ? text.setupHint : text.permissionHint)
+        Text(!enabled ? text.description : text.permissionHint)
             .font(.system(size: 12))
             .foregroundStyle(.white.opacity(0.65))
             .fixedSize(horizontal: false, vertical: true)
@@ -317,20 +368,56 @@ private struct NotchWatchSetupView: View {
 
     @ViewBuilder private var actions: some View {
         if !enabled {
-            if AppFeature.notchWatch.isAvailable {
+            if available {
                 Toggle(text.title, isOn: $enabled)
                     .toggleStyle(.switch)
                     .onChange(of: enabled) { NotchService.shared.syncWithPreferences() }
             }
-        } else if !permissions.screenRecording {
-            NotchPillButton(title: text.allowAccess, prominent: true) {
-                Permissions.shared.requestScreenRecording()
-            }
         } else {
-            NotchPillButton(title: text.choose, prominent: true) {
-                NotchService.shared.perform { NotchWatchService.shared.chooseArea() }
-            }
+            NotchPillButton(title: text.allowAccess, prominent: true, action: allow)
         }
+    }
+}
+
+/// One rule as a tile: its mark in a circle, the rule, and what it waits for.
+private struct NotchWatchPresetTile: View {
+    let preset: NotchWatchPreset
+    let text: NotchWatchStrings
+    let action: () -> Void
+
+    private var title: String { text.condition(preset.condition) }
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 8) {
+                Image(systemName: preset.condition.symbol)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(NotchWatchStrip.tint)
+                    .frame(width: 36, height: 36)
+                    .background(NotchWatchStrip.tint.opacity(0.18), in: Circle())
+                Text(title)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.92))
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2).minimumScaleFactor(0.85)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let value = preset.value {
+                    Text(value)
+                        .font(.system(size: 12, weight: .semibold)).monospacedDigit()
+                        .foregroundStyle(.white.opacity(0.6))
+                        .lineLimit(1)
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.top, 14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .modifier(NotchControlSurface(cornerRadius: 16))
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(NotchButtonStyle(cornerRadius: 16))
+        .help([title, preset.value].compactMap { $0 }.joined(separator: " "))
+        .accessibilityLabel([title, preset.value].compactMap { $0 }.joined(separator: " "))
+        .accessibilityHint(text.choose)
     }
 }
 

@@ -172,7 +172,7 @@ enum HoraPorVoz {
     }
 }
 
-/// «pon un temporizador de 5 minutos», «captura de pantalla», «minimiza la ventana» y los sinónimos de abrir una web.
+/// «pon un temporizador de 5 minutos», «captura de pantalla», «vigila esta zona», «minimiza la ventana» y los sinónimos de abrir una web.
 enum OrdenMas {
     private static let temporizador =
         #"^(?:(?:pon|ponme|activa|inicia|empieza|arranca|programa|crea) )?(?:un |una |el |la )?(?:temporizador|cuenta atras|timer)(?: de| para| a| por)? (.+?) (minutos|minuto|min|horas|hora)$"#
@@ -183,6 +183,8 @@ enum OrdenMas {
     static func leer(_ parte: String) -> AccionAsistente? {
         let t = OrdenSistema.normalizar(parte)
         if let minutos = minutosDeTemporizador(t) { return .temporizador(minutos: minutos) }
+        // 13-12: «vigila esta zona hasta que diga Done»: la plantilla de Observar, y Alex elige la zona.
+        if let plantilla = NotchWatchPreset.leer(t) { return .vigilar(plantilla) }
         if t.range(of: captura, options: .regularExpression) != nil { return .captura }
         if t.range(of: papelera, options: .regularExpression) != nil { return .ajuste(.vaciarPapelera) }
         return HoraPorVoz.leer(parte)

@@ -281,6 +281,15 @@ enum NotchTimerSupport {
         return seconds >= 3600 ? hoursText(hours: seconds / 3600, minutes: seconds / 60 % 60) : clockText(seconds: seconds)
     }
 
+    /// How much of a countdown has gone, from 0 to 1, for the ring around
+    /// its button. A stopwatch has no end, so it has no ring.
+    static func progress(for session: NotchTimerSession, at now: TimeInterval) -> Double? {
+        guard session.hasSession, !session.countsUp else { return nil }
+        if session.completed { return 1 }
+        guard session.duration > 0 else { return nil }
+        return min(1, max(0, 1 - session.reading(at: now) / session.duration))
+    }
+
     static func clockText(for session: NotchTimerSession, at now: TimeInterval) -> String {
         session.countsUp ? stopwatchText(session.reading(at: now)) : clockText(session.reading(at: now))
     }
