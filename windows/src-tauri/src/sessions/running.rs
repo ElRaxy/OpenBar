@@ -82,6 +82,8 @@ const INTERPRETERS: [&str; 8] = [
 /// A program the agent started directly counts as a command only this
 /// long after the agent itself: its helpers start with it.
 const LATE: f64 = 10.0;
+/// How soon after the shell it forked from an MSYS fork's child starts.
+const FORK_GAP: f64 = 2.0;
 
 /// The agent's own helpers, by what they run: MCP servers, language servers.
 fn is_helper(args: &[String]) -> bool {
@@ -290,6 +292,57 @@ impl Table {
             at += 1;
         }
         out
+    }
+
+    /// Git for Windows' bash (MSYS) runs a program by forking: it starts a
+    /// new process for the child and ends the one in between, so `npm run
+    /// dev` under Claude Code's shell lands under a parent that is gone,
+    /// outside the agent's tree. Each such `orphan` (a shell whose parent
+    /// is gone, its start known) is given back to the shell it forked from:
+    /// the last shell of the table that started at most `FORK_GAP` before it,
+    /// in the same folder, itself not one of the orphans. Returns the
+    /// orphans adopted.
+    pub fn adopt_forks(
+        &mut self,
+        orphans: &[u32],
+        cwd: &impl Fn(u32) -> Option<String>,
+    ) -> Vec<u32> {
+        let mut adopted = Vec::new();
+        for &orphan in orphans {
+            let Some(child) = self.procs.get(&orphan).cloned() else {
+                continue;
+            };
+            if !is_shell(&child.name) || child.started <= 0.0 {
+                continue;
+            }
+            let Some(parent) = self
+                .procs
+                .values()
+                .filter(|p| p.pid != orphan && !orphans.contains(&p.pid) && is_shell(&p.name))
+                .filter(|p| p.started > 0.0 && p.started <= child.started)
+                .filter(|p| child.started - p.started <= FORK_GAP)
+                .max_by(|a, b| a.started.total_cmp(&b.started))
+                .map(|p| p.pid)
+            else {
+                continue;
+            };
+            let same = match (cwd(parent), cwd(orphan)) {
+                (Some(a), Some(b)) => same_folder(&a, &b),
+                _ => false,
+            };
+            if !same {
+                continue;
+            }
+            if let Some(proc) = self.procs.get_mut(&orphan) {
+                if let Some(old) = self.children.get_mut(&proc.parent) {
+                    old.retain(|pid| *pid != orphan);
+                }
+                proc.parent = parent;
+            }
+            self.children.entry(parent).or_default().push(orphan);
+            adopted.push(orphan);
+        }
+        adopted
     }
 
     /// The commands `owner` runs, through its sandboxes: each shell it ran a
@@ -1159,11 +1212,60 @@ mod platform {
             }
             at += 1;
         }
-        for pid in reach {
-            if let Some(started) = process::started_at(pid)
-                && let Some(proc) = table.procs.get_mut(&pid)
+        for pid in &reach {
+            if let Some(started) = process::started_at(*pid)
+                && let Some(proc) = table.procs.get_mut(pid)
             {
                 proc.started = started;
+            }
+        }
+        // Git Bash's forks: a shell of its own runtime (`usr\bin`) whose
+        // parent is gone goes back under the shell it forked from, so the
+        // program it runs stays in its command's tree.
+        let forks: Vec<u32> = table
+            .procs
+            .values()
+            .filter(|p| {
+                super::is_shell(&p.name) && p.parent != 0 && !table.procs.contains_key(&p.parent)
+            })
+            .filter(|p| {
+                process::image_path(p.pid).is_some_and(|path| {
+                    path.to_string_lossy()
+                        .to_ascii_lowercase()
+                        .contains("\\usr\\bin\\")
+                })
+            })
+            .map(|p| p.pid)
+            .collect();
+        for pid in &forks {
+            if let Some(started) = process::started_at(*pid)
+                && let Some(proc) = table.procs.get_mut(pid)
+            {
+                proc.started = started;
+            }
+        }
+        for orphan in table.adopt_forks(&forks, &cwd) {
+            // What the adopted shell runs gets its start, as the rest of the tree.
+            let mut under = vec![orphan];
+            let mut at = 0;
+            while at < under.len() && under.len() < 512 {
+                let kids: Vec<u32> = table
+                    .children
+                    .get(&under[at])
+                    .into_iter()
+                    .flatten()
+                    .copied()
+                    .filter(|k| !under.contains(k))
+                    .collect();
+                under.extend(kids);
+                at += 1;
+            }
+            for pid in under.into_iter().skip(1) {
+                if let Some(started) = process::started_at(pid)
+                    && let Some(proc) = table.procs.get_mut(&pid)
+                {
+                    proc.started = started;
+                }
             }
         }
         Some(table)
@@ -1521,6 +1623,64 @@ mod tests {
         assert_eq!(found[0].task.ports, vec![8522]);
     }
 
+    /// Claude Code (10) runs `npm run dev` through Git Bash on Windows: its
+    /// shell (12) forks through a process that is gone (99), leaving bash
+    /// (40) and what it runs (npm, cmd, node) outside the tree.
+    #[test]
+    fn a_git_bash_fork_goes_back_under_its_shell() {
+        let mut table = Table::new(vec![
+            proc(10, 1, "claude", 100.0),
+            proc(11, 10, "bash", 150.0),
+            proc(12, 11, "bash", 150.02),
+            proc(13, 12, "conhost", 150.04),
+            proc(40, 99, "bash", 150.2),
+            proc(41, 40, "bash", 151.1),
+            proc(42, 41, "node", 151.15),
+            proc(43, 42, "cmd", 153.7),
+            proc(44, 43, "node", 153.75),
+            // Someone's own Git Bash, in another folder, at the same time.
+            proc(50, 98, "bash", 150.3),
+            // One in the same folder, but long after any shell.
+            proc(60, 97, "bash", 400.0),
+        ]);
+        let folders: HashMap<u32, &str> = HashMap::from([
+            (11, "C:\\w\\app"),
+            (12, "C:\\w\\app"),
+            (40, "C:\\w\\app\\"),
+            (50, "C:\\Users\\me"),
+            (60, "C:\\w\\app"),
+        ]);
+        let cwd = |pid: u32| folders.get(&pid).map(|f| f.to_string());
+        let adopted = table.adopt_forks(&[40, 50, 60], &cwd);
+        assert_eq!(adopted, vec![40]);
+        assert_eq!(table.get(40).unwrap().parent, 12);
+        assert_eq!(table.tree(11), vec![11, 12, 13, 40, 41, 42, 43, 44]);
+        let args: HashMap<u32, Vec<String>> = HashMap::from([
+            (11, words("bash -c -l \"eval 'npm run dev'\"")),
+            (
+                42,
+                words("node C:\\nodejs\\node_modules\\npm\\bin\\npm-cli.js run dev"),
+            ),
+        ]);
+        let found = find(
+            &table,
+            10,
+            200.0,
+            &|pid| args.get(&pid).cloned().unwrap_or_default(),
+            &|_| false,
+            &|members: &[u32]| {
+                if members.contains(&44) {
+                    vec![8547]
+                } else {
+                    Vec::new()
+                }
+            },
+        );
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].task.command, "npm run dev");
+        assert_eq!(found[0].task.ports, vec![8547]);
+    }
+
     #[test]
     fn a_codex_command_goes_to_the_thread_of_its_folder() {
         let thread = |id, cwd, calls: &[f64]| Thread {
@@ -1545,7 +1705,10 @@ mod tests {
         assert_eq!(thread_of("/w/api", 99.0, &threads), Some("c"));
         assert_eq!(thread_of("/w/api", 300.0, &threads), None);
         assert_eq!(thread_of("/w/api", 506.0, &threads), None);
-        let both = [thread("c", "/w/api", &[500.0]), thread("d", "/w/api", &[501.0])];
+        let both = [
+            thread("c", "/w/api", &[500.0]),
+            thread("d", "/w/api", &[501.0]),
+        ];
         assert_eq!(thread_of("/w/api", 502.0, &both), None);
     }
 
