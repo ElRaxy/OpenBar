@@ -150,6 +150,14 @@ final class NotchWatchService: ObservableObject {
         notch.open(.watch, feedback: false)
     }
 
+    /// 13-12 (VanguardIA): una plantilla pone la regla y abre el selector de zona; la baldosa y la voz la usan.
+    func start(_ preset: NotchWatchPreset) {
+        setCondition(preset.condition)
+        if let text = preset.matchText { setMatchText(text) }
+        if let number = preset.matchNumber { setMatchNumber(number) }
+        chooseArea()
+    }
+
     // MARK: Watching
 
     func watchAgain() {
