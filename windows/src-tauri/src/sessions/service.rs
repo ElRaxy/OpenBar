@@ -276,6 +276,13 @@ struct Inner {
     /// Gemini CLI and Copilot CLI requests whose keys are being pressed, so a
     /// second click can't press them again (#417).
     pressing: HashSet<String>,
+    /// Requests an approval rule answers that weren't answered as they came:
+    /// an agent answered with keys, or a card shown before the rule was made
+    /// (#513). Hidden while their answer goes; one whose answer didn't go
+    /// shows its card again.
+    ruled: HashMap<String, RuledAsk>,
+    /// Their answers, sent once the lock is let go: (session, request, rule).
+    rule_queue: Vec<(String, models::Permission, super::rules::Outcome)>,
     /// The Gemini CLI release each agent process runs, once read (#417).
     gemini_versions: HashMap<i32, Option<String>>,
     /// Cline's sessions, read from its own store (#241).
@@ -294,6 +301,8 @@ struct Inner {
     agent_pending: HashMap<String, AgentPending>,
     /// Sessions whose turn the person stopped from the island, and when (#309).
     stopped: HashMap<String, Time>,
+    /// Continue after the limit resets (#511).
+    resumer: super::limit_resume::Resumer,
     inspection: super::inspection::Gate,
     /// What each ask looks like it does, for the queue's Allow all (#269).
     risks: super::risk::Cache,
@@ -415,6 +424,7 @@ impl Service {
                 minimax_waits: HashMap::new(),
                 agent_pending: HashMap::new(),
                 stopped: HashMap::new(),
+                resumer: Default::default(),
                 inspection: Default::default(),
                 risks: {
                     let home = hooks::installer::home_dir()
@@ -456,6 +466,8 @@ impl Service {
                 ticks: 0,
                 terminal_asks: HashMap::new(),
                 pressing: HashSet::new(),
+                ruled: HashMap::new(),
+                rule_queue: Vec::new(),
                 gemini_versions: HashMap::new(),
                 hooks_installed: false,
                 background_jobs: Vec::new(),
@@ -507,9 +519,12 @@ impl Service {
                             // A held request whose time is up goes back to its agent (#320).
                             ticker.release_agents(&mut inner, t);
                             ticker.publish(&mut inner, t);
+                            drop(inner);
+                            ticker.run_rules();
                         }
                         Err(_) => {
                             let busy = ticker.tick();
+                            ticker.run_rules();
                             Service::list_background_jobs(&ticker, false);
                             // Hooks lost at launch or since come back (#236).
                             hooks::page_service::tick();
@@ -1232,23 +1247,54 @@ impl Service {
             drop(connection.take());
             proceeded = Some(request.clone());
         }
+        // The person's approval rules come first (#513): Deny and Allow
+        // answer the held hook at once, and nothing waits on the island. Ask
+        // keeps the card, past Always proceed.
+        let mut kept_by_rule = false;
         if let Some((session, request)) = &decoded.permission
+            && connection.is_some()
+            && let Some(asked) = allowable(&decoded.events, request)
+            && let Some(outcome) = super::rules::ruling(
+                provider,
+                decoded
+                    .events
+                    .first()
+                    .and_then(|e| e.cwd.as_deref())
+                    .unwrap_or(""),
+                &asked,
+                !inner
+                    .remote
+                    .is_peer(connection.as_ref().and_then(|c| c.peer_pid)),
+            )
+            && {
+                kept_by_rule = outcome.action == super::rules::Action::Ask;
+                !kept_by_rule
+            }
+            && let Some(body) = agent_reply(
+                provider,
+                if outcome.action == super::rules::Action::Deny {
+                    &Decision::Deny
+                } else {
+                    &Decision::Allow
+                },
+            )
+            && let Some(connection) = connection.take()
+        {
+            if let Some(old) = inner.agent_pending.remove(request) {
+                drop(old);
+            }
+            let _ = connection.reply(&body);
+            super::auto_mode::LOG.add(
+                super::auto_mode::LetThrough::ruled(&asked, t, &outcome),
+                &hook_agents::id(provider, session),
+            );
+            proceeded = Some(request.clone());
+        }
+        if let Some((session, request)) = &decoded.permission
+            && !kept_by_rule
             && let Some(reason) = super::auto_mode::settings().passes(provider, false)
             && let Some(asked) = allowable(&decoded.events, request)
-            && let Some(body) = match provider {
-                models::Provider::Vibe => hook_agents::vibe_reply(&Decision::Allow, &[]),
-                models::Provider::Zcode => hook_agents::zcode_reply(&Decision::Allow, None),
-                models::Provider::Qoder => super::qoder::reply(&Decision::Allow, None, None, false),
-                models::Provider::Traecli => super::trae::reply(&Decision::Allow),
-                models::Provider::Qwen => super::qwen::reply(&Decision::Allow),
-                models::Provider::Kiro => super::kiro::reply(&Decision::Allow),
-                models::Provider::Codebuddy => super::codebuddy::reply(&Decision::Allow),
-                models::Provider::Minimax => super::minimax::reply(&Decision::Allow),
-                models::Provider::Deepseek => super::deepseek::reply(&Decision::Allow, &[]),
-                models::Provider::Commandcode => super::commandcode::reply(&Decision::Allow, &[]),
-                models::Provider::Ohmypi => super::ohmypi::reply(&Decision::Allow, &[]),
-                _ => hook_agents::opencode_reply(&Decision::Allow),
-            }
+            && let Some(body) = agent_reply(provider, &Decision::Allow)
             && let Some(connection) = connection.take()
         {
             if let Some(old) = inner.agent_pending.remove(request) {
@@ -2075,6 +2121,33 @@ impl Service {
             session.context = Some(context.with_window(window));
         }
         super::accounts::note_in_use(&sessions, &inner.accounts);
+        // Asks an approval rule answers leave before anything shows them (#513).
+        {
+            let Inner {
+                ruled, rule_queue, ..
+            } = &mut *inner;
+            let queued = rule_queue.len();
+            rule_asks(
+                ruled,
+                rule_queue,
+                &mut sessions,
+                &mut snapshot.events,
+                t,
+                |session, ask| {
+                    super::rules::ruling(
+                        session.provider,
+                        &session.cwd,
+                        ask,
+                        session.remote.is_none(),
+                    )
+                },
+            );
+            if rule_queue.len() > queued
+                && let Some(wake) = self.wake.lock().unwrap().clone()
+            {
+                let _ = wake.send(());
+            }
+        }
         // What the island let through for each session (#234).
         let listed: HashSet<String> = sessions.iter().map(|s| s.id.clone()).collect();
         super::auto_mode::LOG.prune(&listed, t);
@@ -2084,6 +2157,9 @@ impl Service {
         crate::phone::answers::LOG.decorate(&mut sessions);
         // Muted and hidden by the person, one by one or by folder (#310).
         super::quiet::decorate(&mut sessions, &inner.quiet_marks, &super::quiet::rules());
+        // What each session left running, with its ports (#440).
+        super::running::decorate(&mut sessions, t);
+        self.continue_after_limits(inner, &mut sessions, t);
         self.update_keep_awake(&sessions, t);
         inner.risks.assess(&mut sessions, t);
         let live = sessions
@@ -2155,6 +2231,40 @@ impl Service {
         crate::usage_stats::note_sessions(&sessions);
         inner.sessions = sessions;
         busy
+    }
+
+    /// Plans each continue after a limit and sends the ones due (#511). The
+    /// reply goes on its own thread: the reply path takes the lock again.
+    fn continue_after_limits(&self, inner: &mut Inner, sessions: &mut [Session], t: Time) {
+        let (mode, text) = self
+            .app
+            .try_state::<crate::prefs::Prefs>()
+            .map(|prefs| prefs.continue_after_limit())
+            .unwrap_or_default();
+        let due = inner.resumer.step(sessions, mode, t);
+        if due.is_empty() {
+            return;
+        }
+        let Some(service) = self.app.try_state::<Shared>().map(|s| s.inner().clone()) else {
+            return;
+        };
+        thread::spawn(move || {
+            for due in due {
+                let refusal = service.reply(&due.session, &text, &[]);
+                crate::diagnostics::log::info(
+                    "sessions",
+                    &format!(
+                        "continued after the limit{}: {}",
+                        if due.late { ", late" } else { "" },
+                        refusal.unwrap_or("sent")
+                    ),
+                );
+                let mut inner = service.inner.lock().unwrap();
+                inner.resumer.finished(&due.session, refusal);
+                let t = now();
+                service.publish(&mut inner, t);
+            }
+        });
     }
 
     fn update_keep_awake(&self, sessions: &[Session], time: Time) {
@@ -2437,9 +2547,59 @@ impl Service {
             drop(connection.take());
             message = message.settled();
         }
+        // The person's approval rules come first (#513): Deny answers at
+        // once with a reason Claude Code reads, Allow lets it through, and
+        // nothing waits on the island or the phone. Ask keeps the card, even
+        // for a session that would otherwise run without asking.
+        let mut kept_by_rule = false;
+        if connection.is_some()
+            && let Some(asked) = message.lets_through()
+        {
+            let cwd =
+                serde_json::from_slice::<serde_json::Value>(&connection.as_ref().unwrap().payload)
+                    .ok()
+                    .and_then(|v| v.get("cwd").and_then(|c| c.as_str()).map(str::to_owned))
+                    .or_else(|| {
+                        inner
+                            .engine
+                            .record(&message.fact.session_id)
+                            .map(|r| r.cwd.clone())
+                    })
+                    .unwrap_or_default();
+            let remote = inner
+                .remote
+                .is_peer(connection.as_ref().and_then(|c| c.peer_pid));
+            let outcome = super::rules::ruling(models::Provider::Claude, &cwd, asked, !remote);
+            kept_by_rule = outcome
+                .as_ref()
+                .is_some_and(|o| o.action == super::rules::Action::Ask);
+            if let Some(outcome) = outcome
+                && outcome.action != super::rules::Action::Ask
+            {
+                let body = if outcome.action == super::rules::Action::Deny {
+                    hook_message::rule_deny_reply(&outcome.message())
+                } else {
+                    hook_message::reply(
+                        &Decision::Allow,
+                        None,
+                        None,
+                        message.approval_input.as_ref(),
+                    )
+                };
+                if let Some(connection) = connection.take() {
+                    let _ = connection.reply(&body);
+                }
+                super::auto_mode::LOG.add(
+                    super::auto_mode::LetThrough::ruled(asked, now(), &outcome),
+                    &message.fact.session_id,
+                );
+                message = message.settled();
+            }
+        }
         // A session that runs without asking is never held (#234): its tool
         // goes ahead now, and its page lists it.
         if connection.is_some()
+            && !kept_by_rule
             && let Some(asked) = message.lets_through()
         {
             let mode = message.fact.mode.clone().or_else(|| {
@@ -2523,6 +2683,40 @@ impl Service {
     }
 
     // MARK: Actions
+
+    /// Sends the answers approval rules gave to asks already published
+    /// (#513), as a click would, and lists each on its session's page. One
+    /// that didn't go shows its card again.
+    fn run_rules(&self) {
+        let queued = std::mem::take(&mut self.inner.lock().unwrap().rule_queue);
+        if queued.is_empty() {
+            return;
+        }
+        let mut failed = Vec::new();
+        for (session, ask, outcome) in queued {
+            let decision = if outcome.action == super::rules::Action::Deny {
+                Decision::Deny
+            } else {
+                Decision::Allow
+            };
+            if self.answer(&session, &ask.request_id, decision) {
+                super::auto_mode::LOG.add(
+                    super::auto_mode::LetThrough::ruled(&ask, now(), &outcome),
+                    &session,
+                );
+            } else {
+                failed.push(ask.request_id);
+            }
+        }
+        let mut inner = self.inner.lock().unwrap();
+        for request in failed {
+            if let Some(r) = inner.ruled.get_mut(&request) {
+                r.failed = true;
+            }
+        }
+        let t = now();
+        self.publish(&mut inner, t);
+    }
 
     fn answer(&self, session: &str, request: &str, decision: Decision) -> bool {
         self.answer_inspected(session, request, decision, None, None, Origin::Island)
@@ -5419,6 +5613,7 @@ fn codex_refusal(sessions: &[Session], session: &str) -> &'static str {
 /// The session page the island shows (None for the list), so Codex keeps that thread joined.
 #[tauri::command]
 pub fn sessions_focus(service: tauri::State<'_, Shared>, session_id: Option<String>) {
+    super::running::focus(session_id.as_deref());
     for codex in service.codex_clients() {
         codex.focus(session_id.as_deref());
     }
@@ -5543,6 +5738,94 @@ type HeardEvent = (models::Provider, String, (&'static str, Option<String>));
 /// The state a session was last shown in; None when it isn't listed.
 /// The request among an agent's events that a plain allow answers: a
 /// tool's, never a question (#234).
+/// An ask an approval rule answers after it was published (#513).
+#[derive(Clone, Debug)]
+struct RuledAsk {
+    failed: bool,
+    at: Time,
+}
+
+/// Takes out of the snapshot each ask an approval rule allows or denies,
+/// before anything shows it, sounds for it or sends it to the phone, and
+/// queues its answer. An ask whose answer didn't go (a terminal that takes
+/// no keys) keeps its card, which says to answer there.
+fn rule_asks(
+    ruled: &mut HashMap<String, RuledAsk>,
+    queue: &mut Vec<(String, models::Permission, super::rules::Outcome)>,
+    sessions: &mut [models::Session],
+    events: &mut Vec<SessionEvent>,
+    t: Time,
+    decide: impl Fn(&models::Session, &models::Permission) -> Option<super::rules::Outcome>,
+) {
+    let mut present: HashSet<String> = HashSet::new();
+    for session in sessions.iter_mut() {
+        let asks: Vec<models::Permission> = session
+            .permission
+            .take()
+            .into_iter()
+            .chain(session.later_asks.drain(..))
+            .collect();
+        let before = asks.len();
+        let mut kept: Vec<models::Permission> = Vec::with_capacity(before);
+        for ask in asks {
+            present.insert(ask.request_id.clone());
+            match ruled.get(&ask.request_id) {
+                Some(r) if r.failed => kept.push(ask),
+                Some(_) => {}
+                None => match decide(session, &ask) {
+                    Some(outcome) if outcome.action != super::rules::Action::Ask => {
+                        ruled.insert(
+                            ask.request_id.clone(),
+                            RuledAsk {
+                                failed: false,
+                                at: t,
+                            },
+                        );
+                        queue.push((session.id.clone(), ask, outcome));
+                    }
+                    _ => kept.push(ask),
+                },
+            }
+        }
+        let removed = kept.len() < before;
+        let mut kept = kept.into_iter();
+        session.permission = kept.next();
+        session.later_asks = kept.collect();
+        if removed && session.permission.is_none() {
+            if session.phase == models::SessionPhase::WaitingPermission {
+                session.phase = models::SessionPhase::RunningTool;
+            }
+            let id = session.id.clone();
+            events.retain(
+                |e| !matches!(e, SessionEvent::NeedsPermission { id: of, .. } if *of == id),
+            );
+        }
+    }
+    ruled.retain(|request, r| present.contains(request) || t - r.at < 60.0);
+}
+
+/// What a held agent hook gets for a tool request the island answers by
+/// itself (#234, #513), in each agent's own form; the same as `decide`
+/// sends for a request with no questions.
+fn agent_reply(provider: models::Provider, decision: &Decision) -> Option<Vec<u8>> {
+    match provider {
+        models::Provider::Vibe => hook_agents::vibe_reply(decision, &[]),
+        models::Provider::Zcode => hook_agents::zcode_reply(decision, None),
+        models::Provider::Qoder => super::qoder::reply(decision, None, None, false),
+        models::Provider::Traecli => super::trae::reply(decision),
+        models::Provider::Qwen => super::qwen::reply(decision),
+        models::Provider::Kiro => super::kiro::reply(decision),
+        models::Provider::Codebuddy => super::codebuddy::reply(decision),
+        models::Provider::Minimax => super::minimax::reply(decision),
+        models::Provider::Deepseek => super::deepseek::reply(decision, &[]),
+        models::Provider::Commandcode => super::commandcode::reply(decision, &[]),
+        models::Provider::Mimo => super::mimo::reply(decision, &[]),
+        models::Provider::Kilo => super::kilo::reply(decision, &[]),
+        models::Provider::Ohmypi => super::ohmypi::reply(decision, &[]),
+        _ => hook_agents::opencode_reply(decision),
+    }
+}
+
 fn allowable(events: &[hook_agents::AgentEvent], request: &str) -> Option<models::Permission> {
     events.iter().find_map(|event| match &event.kind {
         hook_agents::Kind::Permission(p) | hook_agents::Kind::HeldPermission(p)
@@ -6648,6 +6931,22 @@ pub async fn sessions_reply(
         .map_err(|_| ())
 }
 
+/// The switch on a session the limit stopped: continue it when the limit
+/// resets, or not (#511). False when it has no continue planned.
+#[tauri::command]
+pub fn sessions_set_auto_continue(
+    service: tauri::State<'_, Shared>,
+    session_id: String,
+    on: bool,
+) -> bool {
+    let mut inner = service.inner.lock().unwrap();
+    let planned = inner.resumer.set_on(&session_id, on);
+    if planned {
+        service.publish(&mut inner, now());
+    }
+    planned
+}
+
 /// Stops the session's turn (#309). None when sent, else why not.
 #[tauri::command]
 pub async fn sessions_stop(
@@ -6658,6 +6957,28 @@ pub async fn sessions_stop(
     tauri::async_runtime::spawn_blocking(move || service.stop(&session_id))
         .await
         .map_err(|_| ())
+}
+
+/// Ends a command the session left running, and what it started (#440).
+/// None when done, else why not.
+#[tauri::command]
+pub async fn sessions_stop_running(
+    service: tauri::State<'_, Shared>,
+    session_id: String,
+    task_id: String,
+) -> Result<Option<&'static str>, ()> {
+    let service = service.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let why = super::running::stop(&session_id, &task_id);
+        if why.is_none()
+            && let Some(wake) = service.wake.lock().unwrap().clone()
+        {
+            let _ = wake.send(());
+        }
+        why
+    })
+    .await
+    .map_err(|_| ())
 }
 
 /// Compacts the session's conversation, with optional instructions (#309).
@@ -6881,6 +7202,92 @@ mod tests {
         );
         assert_eq!(codex_refusal(&sessions, "gone"), "unreachable");
         assert_eq!(codex_refusal(&[], "idle"), "unreachable");
+    }
+
+    #[test]
+    fn a_ruled_ask_leaves_the_snapshot_and_comes_back_if_its_answer_didnt_go() {
+        use crate::sessions::rules::{Action, Outcome, Rule, Target};
+        let rule = |action| Outcome {
+            action,
+            rule: Rule {
+                id: "r".into(),
+                action,
+                target: Target::Command,
+                pattern: "x".into(),
+                outside: false,
+                folder: None,
+                agents: Vec::new(),
+                on: true,
+            },
+        };
+        let mut session = crate::sessions::sample::waiting(1, "/w/app", 1.0);
+        session.phase = SessionPhase::WaitingPermission;
+        let first = session.permission.clone().unwrap();
+        let mut second = first.clone();
+        second.request_id = "second".into();
+        session.later_asks = vec![second];
+        let mut sessions = vec![session];
+        let id = sessions[0].id.clone();
+        let mut events = vec![SessionEvent::NeedsPermission {
+            id: id.clone(),
+            tool: "Bash".into(),
+        }];
+        let mut ruled = HashMap::new();
+        let mut queue = Vec::new();
+        // The first is denied by a rule, the second asks.
+        let decide = |_: &Session, ask: &models::Permission| {
+            Some(rule(if ask.request_id == "second" {
+                Action::Ask
+            } else {
+                Action::Deny
+            }))
+        };
+        rule_asks(
+            &mut ruled,
+            &mut queue,
+            &mut sessions,
+            &mut events,
+            2.0,
+            decide,
+        );
+        assert_eq!(queue.len(), 1);
+        assert_eq!(queue[0].1.request_id, first.request_id);
+        assert_eq!(
+            sessions[0].permission.as_ref().unwrap().request_id,
+            "second",
+            "the ask a rule keeps moves up"
+        );
+        assert!(sessions[0].later_asks.is_empty());
+        assert_eq!(events.len(), 1, "a session still waiting keeps its event");
+
+        // Published again: the ruled ask stays out and isn't queued twice.
+        let mut again = vec![{
+            let mut s = sessions[0].clone();
+            s.permission = Some(first.clone());
+            s.later_asks = Vec::new();
+            s
+        }];
+        queue.clear();
+        rule_asks(&mut ruled, &mut queue, &mut again, &mut events, 3.0, decide);
+        assert!(queue.is_empty());
+        assert!(again[0].permission.is_none());
+        assert_eq!(again[0].phase, SessionPhase::RunningTool);
+        assert!(events.is_empty(), "nothing rings for it");
+
+        // Its answer didn't go: the card shows again.
+        ruled.get_mut(&first.request_id).unwrap().failed = true;
+        let mut shown = vec![{
+            let mut s = sessions[0].clone();
+            s.permission = Some(first.clone());
+            s.later_asks = Vec::new();
+            s
+        }];
+        rule_asks(&mut ruled, &mut queue, &mut shown, &mut events, 4.0, decide);
+        assert!(shown[0].permission.is_some());
+
+        // Forgotten a while after it is gone.
+        rule_asks(&mut ruled, &mut queue, &mut [], &mut events, 100.0, decide);
+        assert!(ruled.is_empty());
     }
 
     fn claude(phase: SessionPhase) -> Session {

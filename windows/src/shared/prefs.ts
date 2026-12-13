@@ -19,6 +19,7 @@ import {
 } from "../island/settings";
 import { inTauri } from "./bridge";
 import type { ContainerTarget } from "../sessions/containers";
+import { approvalRules, SUGGESTED_RULES, type ApprovalRule } from "../sessions/approvalRules";
 import { constrainIslandPosition } from "../island/placement";
 import { MONITOR_METRICS, type MonitorMetric } from "../system/types";
 import { CONTROL_ITEMS, type ControlItem } from "../controls/types";
@@ -38,6 +39,10 @@ export interface SessionPrefs extends SessionSoundPrefs {
   /** Show what sessions say and run; off keeps only names and phases. */
   previews: boolean;
   keepAwakeWhileAgentsWork: boolean;
+  /** Continue a session the plan's limit stopped once the limit resets (#511). */
+  continueAfterLimit: ContinueAfterLimit;
+  /** What it types into the session then; empty sends "continue". */
+  continueAfterLimitText: string;
   /** A session that needs the person opens the island on its page. */
   autoExpand: boolean;
   /** A sound once when a session starts waiting for the person (sessions/waitingSound.ts). */
@@ -152,6 +157,9 @@ export interface SessionPrefs extends SessionSoundPrefs {
   alwaysProceedCodex: boolean;
   alwaysProceedOpencode: boolean;
   alwaysProceedVibe: boolean;
+  /** Allow, Ask or Deny for any agent's requests (#513; sessions/rules.rs);
+   * starts with the suggested rules, all off. */
+  approvalRules: ApprovalRule[];
   /** Folders muted or hidden, with their worktrees and subfolders (#310). */
   quietFolders: QuietFolder[];
   /** Quiet hours (#310): no sounds and no island opening by itself between
@@ -200,8 +208,12 @@ export interface SessionPrefs extends SessionSoundPrefs {
   awayChannels: AwayChannel[];
 }
 
-export const AWAY_EVENTS = ["permission", "question", "finished", "error", "limit"] as const;
+export const AWAY_EVENTS = ["permission", "question", "finished", "error", "limit", "continued"] as const;
 export type AwayEvent = (typeof AWAY_EVENTS)[number];
+
+/** Settings › Sessions › Continue after the limit resets (#511). */
+export const CONTINUE_AFTER_LIMIT = ["off", "ask", "always"] as const;
+export type ContinueAfterLimit = (typeof CONTINUE_AFTER_LIMIT)[number];
 export const AWAY_KINDS = ["discord"] as const;
 export type AwayKind = (typeof AWAY_KINDS)[number];
 export interface AwayChannel {
@@ -241,6 +253,8 @@ export const DEFAULT_SESSION_PREFS: SessionPrefs = {
   ...DEFAULT_SOUND_PREFS,
   previews: false,
   keepAwakeWhileAgentsWork: false,
+  continueAfterLimit: "off",
+  continueAfterLimitText: "continue",
   autoExpand: true,
   waitingSound: true,
   waitingSoundChoice: "",
@@ -312,6 +326,7 @@ export const DEFAULT_SESSION_PREFS: SessionPrefs = {
   alwaysProceedCodex: false,
   alwaysProceedOpencode: false,
   alwaysProceedVibe: false,
+  approvalRules: SUGGESTED_RULES,
   grouping: "none",
   collapsedGroups: [],
   placement: "island",
@@ -637,8 +652,11 @@ function sessionPrefs(stored: unknown): SessionPrefs {
     : DEFAULT_SESSION_PREFS.recentDays;
   if (!Number.isFinite(sessions.recentClearedAt) || sessions.recentClearedAt < 0) sessions.recentClearedAt = 0;
   sessions.quietFolders = quietFolders(sessions.quietFolders);
+  sessions.approvalRules = approvalRules(sessions.approvalRules);
   sessions.quietDays = [...new Set(sessions.quietDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort();
   sessions.phoneEvents = awayEvents(sessions.phoneEvents) ?? [...AWAY_EVENTS];
+  if (!CONTINUE_AFTER_LIMIT.includes(sessions.continueAfterLimit)) sessions.continueAfterLimit = "off";
+  sessions.continueAfterLimitText = sessions.continueAfterLimitText.slice(0, 4000);
   sessions.awayChannels = awayChannels(sessions.awayChannels);
   return sessions;
 }

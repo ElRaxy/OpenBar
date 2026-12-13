@@ -23,6 +23,7 @@ import {
   CircleDot,
   Eye,
   FastForward,
+  ListPlus,
   ShieldAlert,
   Square,
   TextSearch,
@@ -41,6 +42,7 @@ import { AutoAllowButton } from "./AutoAllowButton";
 import { FileDiffView } from "./FileDiffView";
 import { HandFill } from "./glyphs";
 import { keepCardInSight } from "./cardReveal";
+import { ruleFrom, saveDraft } from "./approvalRules";
 
 /** The tool Claude Code calls to have its plan approved (ClaudeToolSummary.planTool). */
 export const PLAN_TOOL = "ExitPlanMode";
@@ -279,6 +281,21 @@ function ToolRequest({ session }: { session: Session }) {
           {plan ? S.keepPlanning : S.deny}
         </button>
         <span className="s-spacer" />
+        {/* Make a rule… (#513): the rules page opens with this request filled in. */}
+        {plan ? null : (
+          <button
+            type="button"
+            className="s-button is-secondary is-icon"
+            title={S.makeRule}
+            aria-label={S.makeRule}
+            onClick={() => {
+              saveDraft(ruleFrom(session, p));
+              void bridge.openSettings("content", "sessions");
+            }}
+          >
+            <ListPlus size={11} strokeWidth={2.75} />
+          </button>
+        )}
         {session.provider === "codex" ? (
           restricted ? (
             <button

@@ -1166,6 +1166,19 @@ final class TelegramBridge: ObservableObject {
             post(message, chat: chat, about: session.id, silent: delivery == .silent,
                  pictures: settings.hideCode ? nil : PictureSource(session), final: final?.entry)
         }
+        // Continued after the limit (#511): once per reply, like an end.
+        for session in sessions where session.id != ClaudeSessionSample.id {
+            guard let resume = session.autoContinue, let key = resume.continuedKey else { continue }
+            let id = "\(session.id)\u{2}\(key)"
+            current.insert(id)
+            guard endsReady, away, !ends.contains(id), settings.events.contains(.continued) else { continue }
+            let delivery = PhoneAway.delivery(session, event: .continued)
+            guard delivery != .skip else { continue }
+            let late = resume.late
+            post(PhoneMessages.continued(session, name: service.displayName(session), late: late),
+                 chat: PhoneMessage(text: PhoneMessages.continuedSummary(late: late)), about: session.id,
+                 silent: delivery == .silent)
+        }
         ends.formUnion(current)
         if ends.count > 2048 { ends = current }
         endsReady = true

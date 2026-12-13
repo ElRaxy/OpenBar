@@ -206,6 +206,20 @@ struct ClaudeHookMessage {
         return (try? JSONSerialization.data(withJSONObject: output, options: [.sortedKeys])) ?? Data()
     }
 
+    /// What the hook prints when one of the person's approval rules denies
+    /// the request (#513): Claude Code reads `message` as the reason.
+    static func ruleDenyReply(_ message: String) -> Data {
+        let output: [String: Any] = ["hookSpecificOutput": [
+            "hookEventName": "PermissionRequest", "decision": ["behavior": "deny", "message": message],
+        ]]
+        return (try? JSONSerialization.data(withJSONObject: output, options: [.sortedKeys])) ?? Data()
+    }
+
+    /// The session's folder as the hook names it (`cwd`), for approval rules.
+    static func cwd(_ data: Data) -> String? {
+        ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["cwd"] as? String
+    }
+
     /// Whether the input is a permission request, told without decoding the rest.
     static func isPermissionRequest(_ data: Data) -> Bool {
         AgentLogParser.contains(data, #""hook_event_name":"PermissionRequest""#)

@@ -982,6 +982,9 @@ enum DefaultsKey {
     /// The plan limits show beside the sessions, read by the AI section's
     /// reader, which then runs for them even with that section off.
     static let notchSessionsLimits = "notchSessionsLimits"
+    /// Continue after the limit resets (#511): "off", "ask" or "always", and the reply typed then.
+    static let notchSessionsContinueAfterLimit = "notchSessionsContinueAfterLimit"
+    static let notchSessionsContinueAfterLimitText = "notchSessionsContinueAfterLimitText"
     /// How a session's task list shows on its row: ring, dots or bar (#215).
     static let notchSessionsProgressStyle = "notchSessionsProgressStyle"
     /// A small ring on each session for how full its context is (#308).
@@ -1031,6 +1034,10 @@ enum DefaultsKey {
     static let notchSessionsAlwaysProceedCodex = "notchSessionsAlwaysProceedCodex"
     static let notchSessionsAlwaysProceedOpenCode = "notchSessionsAlwaysProceedOpenCode"
     static let notchSessionsAlwaysProceedVibe = "notchSessionsAlwaysProceedVibe"
+    /// Approval rules for every agent (#513), as JSON: the same list the
+    /// Windows and Linux app keeps under `sessions.approvalRules`. Absent
+    /// means the suggested rules, all off.
+    static let notchSessionsApprovalRules = "notchSessionsApprovalRules"
     /// Claude Code accounts (config folders) the person named, hid or added
     /// by hand (issue #216), as JSON: `[{"path", "name"?, "hidden"?, "manual"?}]`.
     static let notchSessionsClaudeAccounts = "notchSessionsClaudeAccounts"
@@ -1054,7 +1061,7 @@ enum DefaultsKey {
     /// Telegram's messages carry only the agent, the project and the kind of request.
     static let notchSessionsPhoneHideCode = "notchSessionsPhoneHideCode"
     /// What Telegram is told of: `permission`, `question`, `finished`,
-    /// `error` and `limit`, comma-separated (AwayEvent).
+    /// `error`, `limit` and `continued`, comma-separated (AwayEvent).
     static let notchSessionsPhoneEvents = "notchSessionsPhoneEvents"
     /// Telegram keeps you posted on what each session does: its words in its
     /// thread, or a card per session without threads.
@@ -1798,6 +1805,8 @@ enum Defaults {
         DefaultsKey.notchSessionsSidebarHidden: false,
         DefaultsKey.notchSessionsBuddies: true,
         DefaultsKey.notchSessionsLimits: true,
+        DefaultsKey.notchSessionsContinueAfterLimit: "off",
+        DefaultsKey.notchSessionsContinueAfterLimitText: "continue",
         DefaultsKey.notchSessionsProgressStyle: "ring",
         DefaultsKey.notchSessionsContextUse: true,
         DefaultsKey.notchSessionsGrouping: "none",
@@ -1810,7 +1819,7 @@ enum Defaults {
         DefaultsKey.notchSessionsPhoneAwayMinutes: 5,
         DefaultsKey.notchSessionsPhoneSendAlways: false,
         DefaultsKey.notchSessionsPhoneHideCode: false,
-        DefaultsKey.notchSessionsPhoneEvents: "permission,question,finished,error,limit",
+        DefaultsKey.notchSessionsPhoneEvents: "permission,question,finished,error,limit,continued",
         DefaultsKey.notchSessionsPhoneFeed: true,
         DefaultsKey.notchSessionsPhoneScreenshots: true,
         DefaultsKey.notchSessionsAwayChannels: "[]",

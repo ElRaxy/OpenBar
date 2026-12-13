@@ -67,6 +67,20 @@ final class IslandNoticeService: ObservableObject {
         }
     }
 
+    /// A request one of the person's approval rules denied (#513): a short
+    /// notice naming the session and the rule, as Windows and Linux show it.
+    /// A muted or hidden session brings none. Main thread.
+    func ruleDenied(session: ClaudeSession, rule: String, now: Date = Date()) {
+        guard NotchClaudeSessionsSupport.isEnabled(), session.quiet == nil else { return }
+        let text = FeatureStrings.notchClaudeSessions(L10n.shared.language)
+        let notice = IslandNotice(id: UUID().uuidString, kind: .notice(.error), source: "Openbar", title: session.name,
+                                  text: text.deniedByRule(rule), project: session.cwd.isEmpty ? nil : session.cwd,
+                                  date: now)
+        _ = board.add(notice)
+        keepTicking()
+        interrupt(notice, now: now)
+    }
+
     // MARK: Answers
 
     /// The person picked a choice. Main thread.

@@ -19,6 +19,8 @@ enum AwayEvent: String, CaseIterable, Codable, Hashable {
     case error
     /// Stopped at a plan's usage limit.
     case limit
+    /// Openbar continued it once its limit reset (#511).
+    case continued
 
     static let all = Set(allCases)
     /// What a channel added in Settings starts with.
@@ -805,6 +807,16 @@ enum PhoneMessages {
 
     static let answerAbove = "Answer the request above first."
     static let stopWhere = "Write /stop in a session’s thread."
+
+    /// What the phone is told when Openbar continued a session (#511).
+    static func continuedSummary(late: Bool) -> String {
+        late ? "Continued after the limit, late: the computer was asleep at the reset." : "Continued after the limit."
+    }
+
+    /// Openbar continued the session after its limit reset (#511).
+    static func continued(_ session: ClaudeSession, name: String, late: Bool) -> PhoneMessage {
+        PhoneMessage(text: [header(session, name: name), continuedSummary(late: late)].joined(separator: "\n\n"))
+    }
 
     /// A session finished its turn, stopped on an error or hit a usage limit.
     static func ended(_ kind: SessionSoundKind, of session: ClaudeSession, name: String, hideCode: Bool) -> PhoneMessage {

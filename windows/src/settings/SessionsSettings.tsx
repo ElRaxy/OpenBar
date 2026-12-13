@@ -38,7 +38,9 @@ import { T } from "./strings";
 import { SessionSounds } from "./SessionSounds";
 import { SessionReminders } from "./SessionReminders";
 import { SessionQuiet } from "./SessionQuiet";
+import { ContinueAfterLimitRows } from "./ContinueAfterLimit";
 import { SessionAutoMode } from "./SessionAutoMode";
+import { SessionRules } from "./SessionRules";
 import { BatchApprovals } from "./BatchApprovals";
 import { PhoneApprovals } from "./PhoneApprovals";
 import { DiagnosticsSubRow } from "./DiagnosticsDialog";
@@ -244,11 +246,12 @@ function EditorExtensions() {
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, [refresh]);
-  const install = async (id: string) => {
+  // Remove keeps the extension out of that editor: Openbar no longer puts it back (#510).
+  const change = async (id: string, install: boolean) => {
     setBusy(id);
     setFailure(null);
     try {
-      await invoke("ide_bridge_install", { id });
+      await invoke(install ? "ide_bridge_install" : "ide_bridge_remove", { id });
     } catch (e) {
       setFailure({ id, reason: String(e) });
     }
@@ -275,18 +278,26 @@ function EditorExtensions() {
         >
           {editor.state === "current" ? (
             <Status tone="ok">{T.sessions.bridgeOn}</Status>
+          ) : editor.state === "outdated" ? (
+            <Status tone="warn">{T.sessions.bridgeStale}</Status>
           ) : (
-            <>
-              {editor.state === "outdated" ? (
-                <Status tone="warn">{T.sessions.bridgeStale}</Status>
-              ) : (
-                <Status tone="off">{T.sessions.bridgeOff}</Status>
-              )}
-              <Button accent onClick={() => void install(editor.id)} busy={busy === editor.id} disabled={busy !== null}>
-                {editor.state === "outdated" ? T.sessions.bridgeUpdate : T.sessions.bridgeInstall}
-              </Button>
-            </>
+            <Status tone="off">{T.sessions.bridgeOff}</Status>
           )}
+          {editor.state !== "current" ? (
+            <Button
+              accent
+              onClick={() => void change(editor.id, true)}
+              busy={busy === editor.id}
+              disabled={busy !== null}
+            >
+              {editor.state === "outdated" ? T.sessions.bridgeUpdate : T.sessions.bridgeInstall}
+            </Button>
+          ) : null}
+          {editor.state !== "missing" ? (
+            <Button onClick={() => void change(editor.id, false)} disabled={busy !== null}>
+              {T.sessions.bridgeRemove}
+            </Button>
+          ) : null}
         </SubRow>
       ))}
     </>
@@ -1038,7 +1049,9 @@ export function SessionsOptions() {
           onChange={(on) => set("keepAwakeWhileAgentsWork", on)}
         />
       </SubRow>
+      <ContinueAfterLimitRows prefs={prefs} set={set} />
       <SessionQuiet prefs={prefs} set={set} />
+      <SessionRules prefs={prefs} set={set} />
       <SessionAutoMode prefs={prefs} set={set} />
       <BatchApprovals />
       <SubRow title={T.sessions.previews} caption={T.sessions.previewsCaption}>

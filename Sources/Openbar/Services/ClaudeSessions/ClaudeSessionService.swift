@@ -190,7 +190,13 @@ final class ClaudeSessionService: ObservableObject {
     /// Sessions the person muted or hid one by one, and the folder rules
     /// Settings holds (#310). Queue.
     private var quietMarks = SessionQuiet.Marks()
+    /// Continue after the limit resets (#511). Queue.
+    private var resumer = SessionLimitResume()
     private var quietRules: [SessionQuiet.Rule] = []
+    /// Asks approval rules answer after they were published, by request (#513).
+    private var ruled: [String: ApprovalRules.RuledAsk] = [:]
+    /// Denials already brought up as a notice, by request. Main thread.
+    private var noticedDenials: Set<String> = []
     private var publishedAutoAllow: Set<String> = []
     /// Codex's sessions, from the app-server its terminal UIs share. They join
     /// the same list as Claude Code's (docs/codex-sessions.md).
@@ -308,6 +314,7 @@ final class ClaudeSessionService: ObservableObject {
 
     func syncWithPreferences() {
         SessionAutoMode.shared.settings = SessionAutoMode.Settings(defaults: .standard)
+        ApprovalRules.shared.rules = ApprovalRules.rules(defaults: .standard)
         let rules = SessionQuiet.rules()
         queue.async { [self] in
             guard quietRules != rules else { return }
@@ -545,6 +552,7 @@ final class ClaudeSessionService: ObservableObject {
         focusedRequest = id == nil ? nil : request
         dressingID = nil
         if let id { acknowledge(id) }
+        SessionRunning.focus(id)
         // An open Codex page keeps its thread joined, so its replies and
         // approvals reach the island while it is shown.
         queue.async { [self] in codexClients.forEach { $0.focus(id.map { [$0] } ?? []) } }
@@ -593,12 +601,14 @@ final class ClaudeSessionService: ObservableObject {
     /// phone (#214) waits for it to say so in its message.
     func decide(_ id: String, request: String, _ decision: ClaudeHookMessage.Decision, revision: String? = nil, inspectionToken: String? = nil,
                 autoAllowTurn: Bool = false, batch: BatchApproval? = nil, origin: DecisionOrigin = .island,
-                completion: ((Bool) -> Void)? = nil) {
+                byRule: Bool = false, completion: ((Bool) -> Void)? = nil) {
         // Says no on its own once nothing holds it any more, whichever way
         // the answer went nowhere.
         let reply = DecisionReply(completion)
-        // Deny waits the same moment, so a ⌘N meant for the request before cannot deny this one.
-        guard settled(id, request: request) else { return }
+        // Deny waits the same moment, so a ⌘N meant for the request before
+        // cannot deny this one. An approval rule's answer (#513) was never a
+        // click, and its ask was never shown.
+        guard byRule || settled(id, request: request) else { return }
         let revision = revision ?? sessions.first(where: { $0.id == id })?.ask(request)
             .flatMap { p in p.content.map { $0.revision(p) } }
         queue.async { [self] in
@@ -633,7 +643,7 @@ final class ClaudeSessionService: ObservableObject {
             switch decision {
             case .deny, .answer: break
             default:
-                guard inspection.allows(id, current, revision: revision, token: inspectionToken, origin: origin) else { return }
+                guard byRule || inspection.allows(id, current, revision: revision, token: inspectionToken, origin: origin) else { return }
             }
             if hookAgents.owns(id), let entry = hookAgents.entry(id), entry.provider == .aider {
                 // Aider's question takes its letter and Return in its terminal,
@@ -1280,6 +1290,18 @@ final class ClaudeSessionService: ObservableObject {
                     done(nil)
                 }
             }
+        }
+    }
+
+    /// Ends a command the session left running, and what it started (#440).
+    /// Nil when done, else why not.
+    func stopRunning(_ id: String, task: String, completion: @escaping (SessionRunning.Refusal?) -> Void) {
+        actions.async { [self] in
+            let refusal = SessionRunning.stop(session: id, task: task)
+            DispatchQueue.main.async { completion(refusal) }
+            // The list loses it at once, and again once what lingered is gone.
+            queue.async { [self] in publish(now: Date()) }
+            queue.asyncAfter(deadline: .now() + 3.3) { [self] in publish(now: Date()) }
         }
     }
 
@@ -2310,12 +2332,26 @@ final class ClaudeSessionService: ObservableObject {
         case .teamTasks, .teammateIdle: taskStamps[session] = nil
         default: break
         }
+        // The person's approval rules come first (#513): Deny answers at once
+        // with a reason Claude Code reads, Allow lets it through, and nothing
+        // waits on the island or the phone. Ask keeps the card, even for a
+        // session that would otherwise run without asking.
+        let hookRuling = message.letsThrough.flatMap { permission in
+            ApprovalRules.ruling(agent: .claude, cwd: ClaudeHookMessage.cwd(payload) ?? engine.record(session)?.cwd ?? "",
+                                 permission: permission, local: !remote)
+        }
         if message.isPermissionRequest, hiddenSession(session, cwd: nil, remote: remote) {
             // A hidden session's ask goes back to Claude Code's own prompt:
             // the hook is let go unanswered, and nothing waits on the island (#310).
             connection.finish()
             message = message.settled()
-        } else if let permission = message.letsThrough,
+        } else if let permission = message.letsThrough, let outcome = hookRuling, outcome.action != .ask {
+            connection.finish(outcome.action == .deny
+                ? ClaudeHookMessage.ruleDenyReply(outcome.message)
+                : ClaudeHookMessage.reply(.allow, suggestions: nil, approved: message.approvalInput))
+            SessionAutoMode.log.add(ClaudeLetThrough(permission, at: now, outcome: outcome), to: session)
+            message = message.settled()
+        } else if hookRuling?.action != .ask, let permission = message.letsThrough,
            let reason = SessionAutoMode.shared.settings.passes(
                .claude, autoMode: SessionAutoMode.isAuto(claudeMode: message.fact.mode ?? engine.mode(of: session))) {
             // A session that runs without asking is never held (#234): its
@@ -2393,18 +2429,24 @@ final class ClaudeSessionService: ObservableObject {
             agentPending.removeValue(forKey: asked.request)?.connection.finish()
             connection.finish()
             proceeded = asked.request
+        } else if let asked = decoded.permission, let permission = Self.allowable(decoded.events, request: asked.request),
+           let outcome = ApprovalRules.ruling(agent: decoded.provider, cwd: decoded.events.first?.cwd ?? "",
+                                              permission: permission, local: !isRemotePeer(connection.peer)),
+           outcome.action != .ask,
+           let reply = Self.agentReply(decoded.provider, outcome.action == .deny ? .deny : .allow) {
+            // The person's approval rules come first (#513): Deny and Allow
+            // answer the held hook at once, and nothing waits on the island.
+            let id = AgentHookEvent.id(decoded.provider, asked.session)
+            agentPending.removeValue(forKey: asked.request)?.connection.finish()
+            connection.finish(reply)
+            SessionAutoMode.log.add(ClaudeLetThrough(permission, at: now, outcome: outcome), to: id)
+            proceeded = asked.request
         } else if let asked = decoded.permission, let reason = SessionAutoMode.shared.settings.passes(decoded.provider, autoMode: false),
            let permission = Self.allowable(decoded.events, request: asked.request),
-           let reply = decoded.provider == .vibe ? AgentHookMessage.vibeReply(.allow)
-            : decoded.provider == .deepseek ? AgentDeepSeek.reply(.allow)
-            : decoded.provider == .commandcode ? AgentCommandCode.reply(.allow)
-            : decoded.provider == .zcode ? AgentHookMessage.zcodeReply(.allow)
-            : decoded.provider == .qoder ? AgentQoder.reply(.allow)
-            : decoded.provider == .qwen ? AgentQwen.reply(.allow)
-            : decoded.provider == .kiro ? AgentKiro.reply(.allow)
-            : decoded.provider == .codebuddy ? AgentCodeBuddy.reply(.allow)
-            : decoded.provider == .minimax ? AgentMiniMax.reply(.allow)
-            : decoded.provider == .traecli ? AgentTrae.reply(.allow) : AgentHookMessage.opencodeReply(.allow) {
+           // An Ask rule keeps the card, past Always proceed (#513).
+           ApprovalRules.ruling(agent: decoded.provider, cwd: decoded.events.first?.cwd ?? "", permission: permission,
+                                local: !isRemotePeer(connection.peer))?.action != .ask,
+           let reply = Self.agentReply(decoded.provider, .allow) {
             let id = AgentHookEvent.id(decoded.provider, asked.session)
             agentPending.removeValue(forKey: asked.request)?.connection.finish()
             connection.finish(reply)
@@ -2648,6 +2690,28 @@ final class ClaudeSessionService: ObservableObject {
             DiagnosticsJournal.shared.record(DiagnosticsJournal.make(
                 agent: event.provider, event: DiagnosticsJournal.label(event.kind), session: event.id,
                 from: before[event.id] ?? nil, to: phase(of: event.id), at: now), at: now)
+        }
+    }
+
+    /// What a held agent hook gets for a tool request the island answers by
+    /// itself (#234, #513), in each agent's own form; the same as a click
+    /// sends for a request with no questions.
+    static func agentReply(_ provider: ClaudeSessionProvider, _ decision: ClaudeHookMessage.Decision) -> Data? {
+        switch provider {
+        case .vibe: return AgentHookMessage.vibeReply(decision)
+        case .deepseek: return AgentDeepSeek.reply(decision)
+        case .commandcode: return AgentCommandCode.reply(decision)
+        case .zcode: return AgentHookMessage.zcodeReply(decision)
+        case .qoder: return AgentQoder.reply(decision)
+        case .qwen: return AgentQwen.reply(decision)
+        case .kiro: return AgentKiro.reply(decision)
+        case .codebuddy: return AgentCodeBuddy.reply(decision)
+        case .minimax: return AgentMiniMax.reply(decision)
+        case .traecli: return AgentTrae.reply(decision)
+        case .mimo: return AgentMiMo.reply(decision)
+        case .kilo: return AgentKilo.reply(decision)
+        case .ohmypi: return AgentOhMyPi.reply(decision)
+        default: return AgentHookMessage.opencodeReply(decision)
         }
     }
 
@@ -3730,12 +3794,23 @@ final class ClaudeSessionService: ObservableObject {
             return hosts[pid] ?? .unknown
         }, branch: { [self] folder in branches.branch(of: folder, now: now) })
         let agentSessions = fromAgents.sessions.filter { shownAgents.contains($0.provider) }
-        let sorted = PhoneAnswerLog.shared.decorate(SessionAutoMode.log.decorate(NotchClaudeSessionsSupport.sorted(
+        // Asks an approval rule answers leave before anything shows them (#513).
+        let byRule = ApprovalRules.ruleAsks(NotchClaudeSessionsSupport.sorted(
             withBackground(claude, now: now) + codexSessions + agentSessions + fromCowork.sessions + (sample.map { [$0] } ?? [])
-        ).map { withLiveBranch($0, now: now) }))
+        ).map { withLiveBranch($0, now: now) }, ruled: &ruled, now: now) { session, ask in
+            // The sample session only shows what a card looks like.
+            guard session.id != ClaudeSessionSample.id else { return nil }
+            return ApprovalRules.ruling(agent: session.provider, cwd: session.cwd, permission: ask,
+                                        local: session.host.remoteAlias == nil)
+        }
+        sendRuled(byRule.answers)
+        let sorted = PhoneAnswerLog.shared.decorate(SessionAutoMode.log.decorate(byRule.sessions))
         // Muted and hidden by the person, one by one or by folder (#310).
-        let assessed = SessionQuiet.decorate(withStopAndCompact(risks.assess(sorted, now: now)),
-                                             marks: quietMarks, rules: quietRules)
+        let quieted = SessionQuiet.decorate(withStopAndCompact(risks.assess(sorted, now: now)),
+                                            marks: quietMarks, rules: quietRules)
+        // What each session left running, with its ports (#440).
+        var assessed = SessionRunning.decorate(quieted, now: now)
+        continueAfterLimits(&assessed, now: now)
         inspection.retain(assessed)
         SessionAutoMode.log.prune(listed: Set(assessed.map(\.id)), now: now)
         PhoneAnswerLog.shared.prune(listed: Set(assessed.map(\.id)), now: now)
@@ -3749,6 +3824,11 @@ final class ClaudeSessionService: ObservableObject {
         let events = (snapshot.events.filter { !hiddenDesktop.contains(Self.eventID($0)) }
                       + codexEvents + fromAgents.events + fromCowork.events)
             .filter { NotchClaudeSessionsSupport.shows($0, hidden: hidden) && !quiet.contains(Self.eventID($0)) }
+            // Nothing rings for an ask a rule answered (#513).
+            .filter { event in
+                if case .needsPermission(let id, _) = event { return !byRule.cleared.contains(id) }
+                return true
+            }
             + sampleEvents
         sampleEvents = []
         let changed = shown != published || allowed != publishedAutoAllow
@@ -3776,6 +3856,7 @@ final class ClaudeSessionService: ObservableObject {
                 let held = Set(shown.flatMap { session in session.asks.map { Self.shownKey(session.id, $0.requestID) } })
                 shownRequests = shownRequests.filter { held.contains($0.key) }
                 for key in held where shownRequests[key] == nil { shownRequests[key] = Date() }
+                noticeDenials(shown, now: Date())
                 let listed = Set(shown.map(\.id))
                 if let focusedID, !listed.contains(focusedID) {
                     self.focusedID = nil
@@ -3785,6 +3866,73 @@ final class ClaudeSessionService: ObservableObject {
                 }
             }
             events.forEach(self.events.send)
+        }
+    }
+
+    /// A short notice for each request an approval rule just denied (#513),
+    /// once. Main thread.
+    private func noticeDenials(_ shown: [ClaudeSession], now: Date) {
+        var listed: Set<String> = []
+        for session in shown {
+            for entry in session.letThrough where entry.denied {
+                listed.insert(entry.id)
+                guard !noticedDenials.contains(entry.id), now.timeIntervalSince(entry.at) < 15 else { continue }
+                IslandNoticeService.shared.ruleDenied(session: session, rule: entry.rule ?? entry.tool, now: now)
+            }
+        }
+        noticedDenials = listed
+    }
+
+    /// Sends the answers approval rules gave to published asks (#513), as a
+    /// click would, and lists each on its session's page. One that didn't go
+    /// shows its card again. Queue.
+    private func sendRuled(_ answers: [(session: String, permission: ClaudePermission, outcome: ApprovalRules.Outcome)]) {
+        for answer in answers {
+            let p = answer.permission
+            let revision = p.content.map { $0.revision(p) }
+            DispatchQueue.main.async { [self] in
+                decide(answer.session, request: p.requestID, answer.outcome.action == .deny ? .deny : .allow,
+                       revision: revision, byRule: true) { [self] took in
+                    queue.async { [self] in
+                        if took {
+                            SessionAutoMode.log.add(ClaudeLetThrough(p, at: Date(), outcome: answer.outcome),
+                                                    to: answer.session)
+                        } else {
+                            ruled[p.requestID]?.failed = true
+                        }
+                        publish(now: Date())
+                    }
+                }
+            }
+        }
+    }
+
+    /// Plans each continue after a limit and sends the ones due (#511), on
+    /// the main thread as any reply; the answer comes back here. Queue.
+    private func continueAfterLimits(_ sessions: inout [ClaudeSession], now: Date) {
+        let (mode, text) = SessionLimitResume.settings()
+        let due = resumer.step(&sessions, mode: mode, now: now)
+        for item in due {
+            guard let session = sessions.first(where: { $0.id == item.session }) else { continue }
+            DispatchQueue.main.async { [self] in
+                send(text, to: session, images: []) { [weak self] failure in
+                    guard let self else { return }
+                    DiagnosticsLog.info("sessions", "continued after the limit\(item.late ? ", late" : ""): "
+                                        + (failure.map(SessionLimitResume.reason) ?? "sent"))
+                    queue.async { [self] in
+                        resumer.finished(item.session, refusal: failure.map(SessionLimitResume.reason))
+                        publish(now: Date())
+                    }
+                }
+            }
+        }
+    }
+
+    /// The switch on a session the limit stopped: continue it when the
+    /// limit resets, or not (#511).
+    func setAutoContinue(_ id: String, on: Bool) {
+        queue.async { [self] in
+            if resumer.setOn(id, on) { publish(now: Date()) }
         }
     }
 

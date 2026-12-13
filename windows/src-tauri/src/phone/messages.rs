@@ -26,15 +26,18 @@ pub enum Event {
     Error,
     /// Stopped at a plan's usage limit.
     Limit,
+    /// Openbar continued it once its limit reset (#511).
+    Continued,
 }
 
 impl Event {
-    pub const ALL: [Event; 5] = [
+    pub const ALL: [Event; 6] = [
         Event::Permission,
         Event::Question,
         Event::Finished,
         Event::Error,
         Event::Limit,
+        Event::Continued,
     ];
 
     pub fn name(self) -> &'static str {
@@ -44,6 +47,7 @@ impl Event {
             Event::Finished => "finished",
             Event::Error => "error",
             Event::Limit => "limit",
+            Event::Continued => "continued",
         }
     }
 
@@ -1219,6 +1223,34 @@ pub fn ended(end: End, session: &Session, name: &str, hide_code: bool) -> Messag
     }
 }
 
+/// The session Openbar continued after its limit reset, once per reply
+/// (#511): the key it is told under, and whether it went late.
+pub fn continued_of(session: &Session) -> Option<(String, bool)> {
+    use crate::sessions::limit_resume::ResumeState;
+    let resume = session.auto_continue.as_ref()?;
+    let sent = resume
+        .sent_at
+        .filter(|_| resume.state == ResumeState::Continued)?;
+    Some((format!("{}\u{2}{sent}", session.id), resume.late))
+}
+
+/// What the phone is told when Openbar continued a session (#511).
+pub fn continued_summary(late: bool) -> &'static str {
+    if late {
+        "Continued after the limit, late: the computer was asleep at the reset."
+    } else {
+        "Continued after the limit."
+    }
+}
+
+/// Openbar continued the session after its limit reset (#511).
+pub fn continued(session: &Session, name: &str, late: bool) -> Message {
+    Message {
+        text: [header(session, name), continued_summary(late).to_owned()].join("\n\n"),
+        buttons: Vec::new(),
+    }
+}
+
 /// The agent's own words as they go to the phone: its Markdown as
 /// Telegram's, cut to `WORDS_LIMIT` with an ellipsis.
 pub fn agent_words(text: &str) -> String {
@@ -2302,7 +2334,7 @@ mod tests {
         assert_eq!(Settings::from_prefs(&json!({})), Settings::default());
         assert_eq!(
             Settings::default().events.len(),
-            5,
+            6,
             "Telegram hears of everything at first"
         );
     }

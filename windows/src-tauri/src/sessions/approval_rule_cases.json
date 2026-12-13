@@ -1,0 +1,227 @@
+{
+  "comment": "Approval rules (#513): what a list of rules does to a request. The Mac's ApprovalRulesTests.swift and rules.rs both run these, and the Windows settings start from `suggested`. cwd defaults to /w/app, home is /home/me, agent defaults to claude, a request is complete unless it says otherwise.",
+  "rules": [
+    { "id": "d.rm", "action": "deny", "target": "command", "pattern": "rm -rf" },
+    { "id": "a.npm", "action": "allow", "target": "command", "pattern": "npm test" },
+    { "id": "a.git", "action": "allow", "target": "command", "pattern": "git status" },
+    { "id": "d.push", "action": "deny", "target": "command", "pattern": "git push --force" },
+    { "id": "a.ls", "action": "allow", "target": "command", "pattern": "ls", "folder": "/w/app" },
+    { "id": "d.sudo", "action": "deny", "target": "command", "pattern": "sudo", "agents": ["codex"] },
+    { "id": "a.src", "action": "allow", "target": "edit", "pattern": "src" },
+    { "id": "d.env", "action": "deny", "target": "edit", "pattern": "*.env" },
+    { "id": "q.ci", "action": "ask", "target": "edit", "pattern": ".github" },
+    { "id": "a.fetch", "action": "allow", "target": "tool", "pattern": "WebFetch" },
+    { "id": "d.mcp", "action": "deny", "target": "tool", "pattern": "mcp__evil*" },
+    { "id": "off", "action": "deny", "target": "command", "pattern": "npm", "on": false },
+    { "id": "q.publish", "action": "ask", "target": "command", "pattern": "npm publish" },
+    { "id": "a.publish", "action": "allow", "target": "command", "pattern": "npm publish" }
+  ],
+  "cases": [
+    { "name": "deny stops rm -rf", "tool": "Bash", "text": "rm -rf build", "expect": "deny", "rule": "d.rm" },
+    { "name": "allow lets npm test through", "tool": "Bash", "text": "npm test", "expect": "allow", "rule": "a.npm" },
+    { "name": "allow takes more arguments", "tool": "Bash", "text": "npm test -- --watch=false", "expect": "allow" },
+    { "name": "a chain never matches allow", "tool": "Bash", "text": "npm test && echo done", "expect": "none" },
+    {
+      "name": "a chain with a denied part is denied",
+      "tool": "Bash",
+      "text": "npm test && rm -rf x",
+      "expect": "deny",
+      "rule": "d.rm"
+    },
+    { "name": "semicolon", "tool": "Bash", "text": "npm test; ls", "expect": "none" },
+    { "name": "redirect", "tool": "Bash", "text": "npm test > out.txt", "expect": "none" },
+    { "name": "pipe", "tool": "Bash", "text": "git status | sh", "expect": "none" },
+    { "name": "backticks", "tool": "Bash", "text": "git status `whoami`", "expect": "none" },
+    { "name": "substitution", "tool": "Bash", "text": "git status $(whoami)", "expect": "none" },
+    {
+      "name": "codex's shell is unwrapped for allow",
+      "agent": "codex",
+      "tool": "Command",
+      "text": "/bin/zsh -lc 'npm test'",
+      "expect": "allow"
+    },
+    {
+      "name": "codex's powershell is unwrapped for allow",
+      "agent": "codex",
+      "tool": "Command",
+      "text": "\"C:\\\\Windows\\\\System32\\\\WindowsPowerShell\\\\v1.0\\\\powershell.exe\" -Command 'git status --short'",
+      "expect": "allow"
+    },
+    {
+      "name": "a shell's script is read for deny",
+      "agent": "codex",
+      "tool": "Command",
+      "text": "/bin/bash -lc 'rm -rf /tmp/x'",
+      "expect": "deny",
+      "rule": "d.rm"
+    },
+    {
+      "name": "flags in another order, past sudo",
+      "tool": "Bash",
+      "text": "sudo rm -fr dist",
+      "expect": "deny",
+      "rule": "d.rm"
+    },
+    { "name": "split flags", "tool": "Bash", "text": "rm -r -f dist", "expect": "deny" },
+    { "name": "not recursive", "tool": "Bash", "text": "rm -f a.txt", "expect": "none" },
+    {
+      "name": "force push anywhere in the line",
+      "tool": "Bash",
+      "text": "git push origin main --force",
+      "expect": "deny",
+      "rule": "d.push"
+    },
+    { "name": "plain push", "tool": "Bash", "text": "git push origin main", "expect": "none" },
+    {
+      "name": "a rule for one agent",
+      "agent": "codex",
+      "tool": "Command",
+      "text": "sudo apt install x",
+      "expect": "deny",
+      "rule": "d.sudo"
+    },
+    {
+      "name": "other agents are not held by it",
+      "agent": "claude",
+      "tool": "Bash",
+      "text": "sudo apt install x",
+      "expect": "none"
+    },
+    {
+      "name": "deny in a pipe",
+      "agent": "codex",
+      "tool": "Command",
+      "text": "echo hi | sudo tee /etc/x",
+      "expect": "deny"
+    },
+    {
+      "name": "a rule for one folder, inside it",
+      "tool": "Bash",
+      "text": "ls -la",
+      "cwd": "/w/app/sub",
+      "expect": "allow",
+      "rule": "a.ls"
+    },
+    {
+      "name": "a rule for one folder, elsewhere",
+      "tool": "Bash",
+      "text": "ls -la",
+      "cwd": "/w/other",
+      "expect": "none"
+    },
+    {
+      "name": "a folder by its own name only",
+      "tool": "Bash",
+      "text": "ls",
+      "cwd": "/w/application",
+      "expect": "none"
+    },
+    {
+      "name": "an edit in the allowed folder",
+      "tool": "Edit",
+      "paths": ["/w/app/src/main.ts"],
+      "expect": "allow",
+      "rule": "a.src"
+    },
+    {
+      "name": "every file of an allowed edit",
+      "tool": "MultiEdit",
+      "paths": ["/w/app/src/a.ts", "/w/app/README.md"],
+      "expect": "none"
+    },
+    {
+      "name": "deny beats allow for an edit",
+      "tool": "Write",
+      "paths": ["/w/app/src/.env"],
+      "expect": "deny",
+      "rule": "d.env"
+    },
+    {
+      "name": "a relative path from the project",
+      "tool": "Edit",
+      "paths": [".github/workflows/ci.yml"],
+      "expect": "ask",
+      "rule": "q.ci"
+    },
+    {
+      "name": "codex's file change",
+      "agent": "codex",
+      "tool": "Edit",
+      "text": "Add a test\n/w/app/src/x.test.ts",
+      "expect": "allow"
+    },
+    { "name": "a command rule is not an edit rule", "tool": "Edit", "paths": ["/w/app/rm -rf"], "expect": "none" },
+    {
+      "name": "a tool by name",
+      "tool": "WebFetch",
+      "text": "url: https://example.com",
+      "expect": "allow",
+      "rule": "a.fetch"
+    },
+    { "name": "a tool by glob", "tool": "mcp__evil__run", "text": "{}", "expect": "deny", "rule": "d.mcp" },
+    { "name": "another tool", "tool": "WebSearch", "text": "query: x", "expect": "none" },
+    { "name": "ask beats allow", "tool": "Bash", "text": "npm publish", "expect": "ask", "rule": "q.publish" },
+    { "name": "a rule turned off", "tool": "Bash", "text": "npm install", "expect": "none" },
+    {
+      "name": "never allow what wasn't read whole",
+      "tool": "Bash",
+      "text": "npm test",
+      "complete": false,
+      "expect": "none"
+    },
+    {
+      "name": "deny what wasn't read whole",
+      "tool": "Bash",
+      "text": "rm -rf build",
+      "complete": false,
+      "expect": "deny"
+    },
+    { "name": "a plan is never ruled on", "tool": "ExitPlanMode", "text": "plan", "expect": "none" }
+  ],
+  "suggested": [
+    {
+      "id": "suggested.rm-outside",
+      "action": "deny",
+      "target": "command",
+      "pattern": "rm -rf",
+      "outside": true,
+      "agents": [],
+      "on": false
+    },
+    {
+      "id": "suggested.push-force",
+      "action": "deny",
+      "target": "command",
+      "pattern": "git push --force",
+      "agents": [],
+      "on": false
+    },
+    { "id": "suggested.sudo", "action": "deny", "target": "command", "pattern": "sudo", "agents": [], "on": false },
+    { "id": "suggested.ls", "action": "allow", "target": "command", "pattern": "ls", "agents": [], "on": false },
+    { "id": "suggested.cat", "action": "allow", "target": "command", "pattern": "cat", "agents": [], "on": false },
+    {
+      "id": "suggested.git-status",
+      "action": "allow",
+      "target": "command",
+      "pattern": "git status",
+      "agents": [],
+      "on": false
+    },
+    {
+      "id": "suggested.git-diff",
+      "action": "allow",
+      "target": "command",
+      "pattern": "git diff",
+      "agents": [],
+      "on": false
+    },
+    {
+      "id": "suggested.git-log",
+      "action": "allow",
+      "target": "command",
+      "pattern": "git log",
+      "agents": [],
+      "on": false
+    }
+  ]
+}

@@ -98,6 +98,11 @@ struct NotchClaudeSessionDetailView: View {
                                                          reveal: { withAnimation(.easeOut(duration: 0.2)) { page.scrollTo(Self.permissionCard, anchor: .bottom) } })
                             .id(Self.permissionCard)
                     }
+                    // Continue after the limit resets (#511).
+                    if let resume = session.autoContinue {
+                        NotchSessionContinueCard(session: session, resume: resume, now: context.date, text: text)
+                            .notchContinueCardTransition()
+                    }
                     if let title = session.title {
                         Text(title)
                             .font(.system(size: 13, weight: .semibold))
@@ -108,6 +113,8 @@ struct NotchClaudeSessionDetailView: View {
                     if NotchClaudeTeam.team(session) != nil {
                         NotchTeamSection(session: session, text: text, now: context.date)
                     } else if let tasks = session.tasks { tasksRow(tasks) }
+                    // What it left running, with its ports and Stop (#440).
+                    NotchSessionRunningSection(session: session, now: context.date, text: text)
                     if !session.timeline.isEmpty { timeline }
                     if !session.subagents.isEmpty { subagents(now: context.date) }
                     if !session.letThrough.isEmpty { NotchSessionLetThroughList(session: session, text: text) }
@@ -120,6 +127,7 @@ struct NotchClaudeSessionDetailView: View {
                     }
                     lastReply
                 }
+                .animation(PanelMotion.disclosure, value: session.autoContinue != nil)
                 .padding(.bottom, 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -614,6 +622,15 @@ struct NotchClaudeSessionPermissionCard: View {
         }
         .disabled(settling)
         Spacer(minLength: 0)
+        if !plan {
+            // An approval rule from this request, filled in (#513).
+            NotchClaudeDecisionButton(title: text.makeRule, symbol: "list.bullet.rectangle", role: .secondary,
+                                      compact: true, help: text.makeRule) {
+                ApprovalRules.draft.rule = ApprovalRules.rule(from: permission, agent: session.provider, cwd: session.cwd)
+                NotchService.shared.openSettings(showing: .sessions)
+            }
+            .accessibilityLabel(text.makeRule)
+        }
         if session.codexServer {
             if restricted {
                 NotchClaudeDecisionButton(title: text.alwaysAllow, symbol: "checkmark.seal", role: .secondary) {

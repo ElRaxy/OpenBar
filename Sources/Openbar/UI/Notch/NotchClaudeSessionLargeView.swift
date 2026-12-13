@@ -27,6 +27,7 @@ struct NotchClaudeSessionLargeView: View {
     @State private var textSettling = false
     @State private var allTools = false
     @State private var allLetThrough = false
+    @State private var allRuled = false
     @State private var allAgents = false
     @State private var handleHovered = false
     @State private var pageHeight: CGFloat = 0
@@ -61,6 +62,11 @@ struct NotchClaudeSessionLargeView: View {
                                                      diffHeight: Self.diffHeight(cardLimit: cardLimit))
                         .modifier(NotchClaudeFittedScroll(maxHeight: cardLimit,
                                                           start: [session.id, session.permission?.requestID ?? ""]))
+                }
+                // Continue after the limit resets (#511).
+                if let resume = session.autoContinue {
+                    NotchSessionContinueCard(session: session, resume: resume, now: context.date, text: text, size: 13)
+                        .notchContinueCardTransition()
                 }
                 // Text that changes width on every frame breaks its lines on
                 // every frame. So the conversation takes its new width at
@@ -396,6 +402,8 @@ struct NotchClaudeSessionLargeView: View {
             if NotchClaudeTeam.team(session) != nil {
                 NotchTeamSection(session: session, text: text, now: now, large: true)
             } else if let tasks = session.tasks { tasksRow(tasks) }
+            // What it left running, with its ports and Stop (#440).
+            NotchSessionRunningSection(session: session, now: now, text: text, large: true)
             // The whole session's files and checks (#404).
             if let whole = session.sessionHandoff, !whole.checks.isEmpty || whole.changedCount > 0 {
                 NotchSessionHandoffBlock(session: session, handoff: whole, text: text, title: text.handoffWholeSession,
@@ -412,11 +420,19 @@ struct NotchClaudeSessionLargeView: View {
                     ForEach(session.subagents.prefix(allAgents ? session.subagents.count : Self.foldedRows)) { agentRow($0, now: now) }
                 }
             }
-            if !session.letThrough.isEmpty {
+            let letThrough = Array(session.letThrough.reversed())
+            let plain = letThrough.filter { $0.reason != .rule }
+            let ruled = letThrough.filter { $0.reason == .rule }
+            if !plain.isEmpty {
                 // What the island allowed without asking (#234).
-                let entries = Array(session.letThrough.reversed())
-                fold(text.letThroughTitle, count: entries.count, expanded: $allLetThrough) {
-                    ForEach(entries.prefix(allLetThrough ? entries.count : Self.foldedRows)) { letThroughRow($0) }
+                fold(text.letThroughTitle, count: plain.count, expanded: $allLetThrough) {
+                    ForEach(plain.prefix(allLetThrough ? plain.count : Self.foldedRows)) { letThroughRow($0) }
+                }
+            }
+            if !ruled.isEmpty {
+                // What approval rules allowed or denied (#513).
+                fold(text.byRuleTitle, count: ruled.count, expanded: $allRuled) {
+                    ForEach(ruled.prefix(allRuled ? ruled.count : Self.foldedRows)) { letThroughRow($0) }
                 }
             }
             if !session.phoneAnswers.isEmpty {
@@ -482,9 +498,9 @@ struct NotchClaudeSessionLargeView: View {
 
     private func letThroughRow(_ entry: ClaudeLetThrough) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: "forward.fill")
+            Image(systemName: NotchSessionRuleMark.symbol(entry))
                 .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(session.provider.tint.opacity(0.8))
+                .foregroundStyle(NotchSessionRuleMark.tint(entry, session: session))
                 .frame(width: 14)
             Text(entry.tool)
                 .font(.system(size: 13, weight: .medium))
@@ -498,8 +514,9 @@ struct NotchClaudeSessionLargeView: View {
                     .textSelection(.enabled)
             }
             Spacer(minLength: 6)
-            if entry.reason == .alwaysProceed {
-                Text(text.letThroughAlways).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+            if let note = NotchSessionRuleMark.note(entry, text: text) {
+                Text(note).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+                    .lineLimit(1).truncationMode(.tail)
             }
             Text(entry.at, style: .time).font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary)
         }

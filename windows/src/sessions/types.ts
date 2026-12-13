@@ -16,6 +16,21 @@ export interface LimitStop {
   kind?: "session" | "weekly" | "other";
 }
 
+/** A continue after the limit resets (limit_resume.rs, seconds). */
+export interface AutoContinue {
+  state: "scheduled" | "sending" | "continued" | "gaveUp" | "failed";
+  resetsAt: number;
+  /** A minute after the reset. */
+  dueAt: number;
+  /** The page's switch. */
+  on: boolean;
+  sentAt?: number;
+  /** Sent well after its time: the computer slept through the reset. */
+  late?: boolean;
+  /** Why it failed, as the reply path said. */
+  reason?: string;
+}
+
 export type HostKind =
   | "windowsTerminal"
   | "vscode"
@@ -574,10 +589,14 @@ export interface Session {
   chat: ChatMessage[];
   backgroundLabel?: string;
   services: number;
+  /** Commands it left running, with their ports, read from its processes (#440). */
+  running?: RunningTask[];
   /** Set for a whole session running in the background, with no terminal. */
   background?: BackgroundDetails;
   /** Why the session stopped, while `phase` is "limited". */
   limitStop?: LimitStop;
+  /** Continue after the limit resets (#511), while one is planned or just went. */
+  autoContinue?: AutoContinue;
   /** The config folder of the Claude Code account it runs under, on this PC (#216). */
   account?: string;
   /** That account's identity, as the limits name it. */
@@ -621,7 +640,11 @@ export interface LetThrough {
   tool: string;
   summary?: string;
   at: number;
-  reason: "autoMode" | "alwaysProceed";
+  reason: "autoMode" | "alwaysProceed" | "rule";
+  /** The pattern of the approval rule that answered it (#513; sessions/rules.rs). */
+  rule?: string;
+  /** The rule denied it rather than let it through. */
+  denied?: boolean;
 }
 
 /** A Claude Code account: a config folder with its own sign-in (#216; hooks/mod.rs AccountStatus). */
@@ -724,7 +747,7 @@ export type Decision = "allow" | "always" | "deny";
 
 /** Why a reply didn't go. The warp ones typed nothing into a tab that
  * couldn't be told apart for sure (#325), and say why. */
-export type ReplyFailure = "waiting" | "unreachable" | "warpNotShown" | "warpSeveral" | "warpTaken";
+export type ReplyFailure = "waiting" | "unreachable" | "noBridge" | "warpNotShown" | "warpSeveral" | "warpTaken";
 
 export interface ReplyAttachment {
   path: string;
@@ -821,3 +844,15 @@ export type SessionOrigin = "desktop" | "cowork";
 
 /** The Claude app's name, the same in every language. */
 export const CLAUDE_DESKTOP = "Claude Desktop";
+
+/** A command a session left running, such as a dev server (#440). */
+export interface RunningTask {
+  /** Its shell's pid and start, which Stop names it by. */
+  id: string;
+  /** The program that runs, shortened: `npm run dev`. */
+  command: string;
+  /** The TCP ports it or its children listen on, lowest first. */
+  ports?: number[];
+  /** When its shell started, epoch seconds. */
+  started: number;
+}
