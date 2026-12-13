@@ -84,8 +84,7 @@ final class TelegramBridge: ObservableObject {
     /// Which session each message tells of, so a reply to it goes there.
     private var messageSessions: [Int64: String] = [:]
     private var messageOrder: [Int64] = []
-    private var ends: Set<String> = []
-    private var endsReady = false
+    private var ends = PhoneEnds()
     private var outbox: [() async -> Void] = []
     private var pumping = false
 
@@ -225,6 +224,7 @@ final class TelegramBridge: ObservableObject {
         guard !running else { return }
         running = true
         startedAt = Date()
+        ends = PhoneEnds(since: startedAt)
         settings = PhoneSettings.load(keys: channel.keys)
         link = PhoneLink.load(keys: channel.keys)
         bot = UserDefaults.standard.string(forKey: channel.keys.bot)
@@ -317,7 +317,7 @@ final class TelegramBridge: ObservableObject {
         pollDeadline = nil
         typingTimer?.invalidate()
         typingTimer = nil
-        endsReady = false
+        ends.reset()
     }
 
     private func settingsChanged() {
@@ -325,7 +325,7 @@ final class TelegramBridge: ObservableObject {
         guard next != settings else { return }
         let wasActive = active
         settings = next
-        if !active, wasActive { endsReady = false }
+        if !active, wasActive { ends.reset() }
         listen()
         sync()
     }
@@ -428,7 +428,7 @@ final class TelegramBridge: ObservableObject {
         actions = [:]
         messageSessions = [:]
         messageOrder = []
-        endsReady = false
+        ends.reset()
         cards = [:]
         writeTarget = nil
         waitingTexts = [:]
@@ -661,7 +661,7 @@ final class TelegramBridge: ObservableObject {
         problem = nil
         UserDefaults.standard.set(true, forKey: channel.keys.enabled)
         settings = PhoneSettings.load(keys: channel.keys)
-        endsReady = false
+        ends.reset()
         say(PhoneMessages.linked(computer: Self.computerName), to: link.chat)
         // Discord learns the linked chat when asked about itself: whether it
         // can have threads, and who to add to them.
@@ -1141,6 +1141,9 @@ final class TelegramBridge: ObservableObject {
     /// Looks at what waits and sends, updates or settles messages.
     func sync() {
         guard active else { return }
+        // The first look since listening began again marks when: nothing
+        // from before then goes, however late it shows (#497).
+        ends.look(at: Date())
         let service = ClaudeSessionService.shared
         // A session kept as ended (#440) is gone here: its thread closes as before.
         let sessions = service.sessions.filter { $0.id != ClaudeSessionSample.id && $0.ended == nil }
@@ -1178,7 +1181,7 @@ final class TelegramBridge: ObservableObject {
         }
         if fresh { scheduleResync() }
         // Ends seen when the bridge starts, or while the person was here,
-        // are never sent later.
+        // are never sent later, nor any from before it started.
         var current: Set<String> = []
         for session in sessions {
             guard let ending = NotchSessionWaitingSound.terminal(session) else { continue }
@@ -1187,7 +1190,8 @@ final class TelegramBridge: ObservableObject {
             let turn = session.turnStarted.map { String($0.timeIntervalSince1970) } ?? ending.id
             let id = "\(session.id)\u{1}\(turn)"
             let final = Self.finalWords(session)
-            if endsReady, away, !ends.contains(id), mirrors(session), final != nil, final?.entry == nil {
+            let news = ends.isNew(id, endedAt: ending.at)
+            if news, away, mirrors(session), final != nil, final?.entry == nil {
                 // The Stop hook told the last words before the transcript did: up
                 // to 2 s for it, so what the agent wrote on the way comes first.
                 let since = endsWaiting[id] ?? Date()
@@ -1199,7 +1203,7 @@ final class TelegramBridge: ObservableObject {
             }
             endsWaiting[id] = nil
             current.insert(id)
-            guard endsReady, away, !ends.contains(id), let event = AwayEvent.of(ending.kind) else { continue }
+            guard news, away, let event = AwayEvent.of(ending.kind) else { continue }
             // Those last words may have gone already, while the session still worked.
             let finalSent = final?.entry != nil && spoken[session.id]?.sentEntry == final?.entry
             // What it wrote on the way and wasn't sent yet goes first, quietly.
@@ -1233,7 +1237,7 @@ final class TelegramBridge: ObservableObject {
             guard let resume = session.autoContinue, let key = resume.continuedKey else { continue }
             let id = "\(session.id)\u{2}\(key)"
             current.insert(id)
-            guard endsReady, away, !ends.contains(id), settings.events.contains(.continued) else { continue }
+            guard ends.isNew(id, endedAt: nil), away, settings.events.contains(.continued) else { continue }
             let delivery = PhoneAway.delivery(session, event: .continued)
             guard delivery != .skip else { continue }
             let late = resume.late
@@ -1241,9 +1245,7 @@ final class TelegramBridge: ObservableObject {
                  chat: PhoneMessage(text: PhoneMessages.continuedSummary(late: late)), about: session.id,
                  silent: delivery == .silent)
         }
-        ends.formUnion(current)
-        if ends.count > 2048 { ends = current }
-        endsReady = true
+        ends.looked(current)
         syncCards(sessions, away: away)
         mirror(sessions, away: away)
         syncTyping(sessions, away: away)
@@ -1274,8 +1276,8 @@ final class TelegramBridge: ObservableObject {
         for session in sessions {
             let newest = session.chat.last?.id ?? 0
             if away, mirrors(session), spoken[session.id] == nil {
-                // First seen while away: what it wrote before Openbar started never comes.
-                spoken[session.id] = Spoken(last: session.chat.last(where: { $0.at < startedAt })?.id ?? 0)
+                // First seen while away: what it wrote before listening began never comes.
+                spoken[session.id] = Spoken(last: session.chat.last(where: { $0.at < ends.since })?.id ?? 0)
             }
             guard away, mirrors(session), var record = spoken[session.id] else {
                 // Not now: what's there already never comes later.
@@ -1288,8 +1290,10 @@ final class TelegramBridge: ObservableObject {
             let going = session.phase.isActive || session.phase.isWaiting
             for (index, entry) in session.chat.enumerated() where entry.role == .assistant && entry.id > record.last {
                 let later = index < session.chat.count - 1
-                // A turn's last words are its end's to carry, and so is what came before an end already sent.
-                if entry.endsTurn || record.closedAt.map({ entry.at <= $0 }) == true {
+                // A turn's last words are its end's to carry, and so is what
+                // came before an end already sent; what came before listening
+                // began (a transcript read late) never goes.
+                if !PhoneFeed.goes(entry, since: ends.since, closedAt: record.closedAt) {
                     record.last = entry.id
                     continue
                 }
@@ -1345,7 +1349,7 @@ final class TelegramBridge: ObservableObject {
         guard mirrors(session), var record = spoken[session.id] else { return }
         for entry in session.chat where entry.role == .assistant && entry.id > record.last {
             record.last = entry.id
-            guard entry.id != final, !entry.endsTurn, record.closedAt.map({ entry.at > $0 }) != false else { continue }
+            guard entry.id != final, PhoneFeed.goes(entry, since: ends.since, closedAt: record.closedAt) else { continue }
             record.sentEntry = entry.id
             record.sentMessage = nil
             spoken[session.id] = record

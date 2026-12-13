@@ -648,6 +648,62 @@ enum PhoneImages {
     }
 }
 
+/// Which ends of turns went to the phone already, or never will: those seen
+/// on the first look after the bridge began listening, or while the person
+/// was at the computer, and any turn that ended before listening began,
+/// however many looks later its session is listed or its transcript read
+/// (right after a restart, say). Kept in step with the bridge's `ends` and
+/// `ready_at`.
+struct PhoneEnds {
+    private(set) var seen: Set<String> = []
+    private(set) var ready = false
+    /// When listening began: at the start, or when switched on, linked or
+    /// given a token later. Nothing that ended or was written before goes.
+    private(set) var since: Date
+    /// Listening stopped since: it begins again at the next look.
+    private var stopped = false
+
+    init(since: Date = Date()) { self.since = since }
+
+    /// A look begins: the first one after listening stopped marks when it
+    /// began again.
+    mutating func look(at now: Date) {
+        if !ready, stopped {
+            since = now
+            stopped = false
+        }
+    }
+
+    /// Whether the end `id`, of a turn that ended `at`, is news.
+    func isNew(_ id: String, endedAt at: Date?) -> Bool {
+        ready && !seen.contains(id) && at.map { $0 >= since } != false
+    }
+
+    /// The look is over: the ends it saw are known from now on.
+    mutating func looked(_ current: Set<String>) {
+        seen.formUnion(current)
+        if seen.count > 2048 { seen = current }
+        ready = true
+    }
+
+    /// Listening stopped: the next look starts afresh.
+    mutating func reset() {
+        ready = false
+        stopped = true
+    }
+}
+
+/// Which of the agent's replies may still go to its session's thread.
+enum PhoneFeed {
+    /// Written since the bridge began listening (a transcript read late,
+    /// right after a restart, holds older words), not the words a turn ended
+    /// on (the end's message carries them), and not from before an end that
+    /// went already.
+    static func goes(_ entry: ClaudeChatMessage, since: Date, closedAt: Date?) -> Bool {
+        entry.role == .assistant && !entry.endsTurn && entry.at >= since && closedAt.map { entry.at > $0 } != false
+    }
+}
+
 /// The pictures a session's turn sent already: those its words named on
 /// the way went right after them, and its end sends only the rest, four a
 /// turn in all. Kept in step with the bridge's TurnPictures.
