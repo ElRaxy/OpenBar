@@ -8076,4 +8076,412 @@ mod tests {
         bridge.failed(Failure::Problem("intentOff".into()), &mut 0);
         assert_eq!(bridge.status().problem.as_deref(), Some("intentOff"));
     }
+
+    // MARK: The bridge over Discord's transport, on a stand-in Discord
+
+    mod discord_shim {
+        use super::*;
+        use crate::phone::discord::fake::{self, BOT, CHAT, FakeDiscord, PERSON};
+        use std::sync::atomic::Ordering::Relaxed;
+
+        /// Waits up to ten seconds for what the bridge's threads do.
+        fn wait(what: &str, done: impl Fn() -> bool) {
+            for _ in 0..1000 {
+                if done() {
+                    return;
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+            panic!("never happened: {what}");
+        }
+
+        fn running(discord: &Arc<FakeDiscord>) -> (Arc<Bridge>, Arc<FakeHost>) {
+            let host = Arc::new(FakeHost::default());
+            *host.idle.lock().unwrap() = 400.0;
+            *host.figure.lock().unwrap() = Some(FIGURE.to_vec());
+            let bridge = Bridge::for_channel(
+                Channel::Discord,
+                host.clone(),
+                Arc::new(fake::api(discord)),
+                Stored::default(),
+                None,
+                Settings::default(),
+            );
+            bridge.start();
+            (bridge, host)
+        }
+
+        /// A Discord bridge running on the stand-in, linked by its code in
+        /// the server's channel.
+        fn linked(discord: &Arc<FakeDiscord>) -> (Arc<Bridge>, Arc<FakeHost>) {
+            let (bridge, host) = running(discord);
+            let status = bridge.use_token(fake::TOKEN);
+            let code = status.linking.expect("a code to link with").code;
+            wait("the Gateway identifies", || {
+                discord.identifies.load(Relaxed) >= 1
+            });
+            discord.dispatch(
+                "MESSAGE_CREATE",
+                discord.message(CHAT, &format!("<@{BOT}> {code}")),
+            );
+            wait("linked", || bridge.status().linked.is_some());
+            wait("threads, in a server's channel", || bridge.status().threads);
+            (bridge, host)
+        }
+
+        fn request_in(discord: &FakeDiscord, channel: i64) -> Option<fake::Request> {
+            discord
+                .posted(channel)
+                .into_iter()
+                .find(|r| !r.buttons().is_empty())
+        }
+
+        #[test]
+        fn a_code_links_and_a_tap_answers_a_request_in_its_private_thread() {
+            let discord = FakeDiscord::new();
+            let (bridge, host) = linked(&discord);
+            let status = bridge.status();
+            assert_eq!(status.linked.as_deref(), Some("@dawid"));
+            assert_eq!(status.bot.as_deref(), Some("openbar"));
+            assert_eq!(status.members, Some(2));
+            assert!(
+                status
+                    .invite
+                    .unwrap()
+                    .contains("client_id=1311111111111110999")
+            );
+            wait("Connected, said in the channel", || {
+                discord
+                    .posted(CHAT)
+                    .iter()
+                    .any(|r| r.content().starts_with("**Connected to PC.**"))
+            });
+            wait("its slash commands", || {
+                !discord
+                    .commands
+                    .lock()
+                    .unwrap()
+                    .as_array()
+                    .unwrap()
+                    .is_empty()
+            });
+            let names: Vec<String> = discord
+                .commands
+                .lock()
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|c| c["name"].as_str().unwrap().to_owned())
+                .collect();
+            assert_eq!(names, ["sessions", "new", "stop", "screen", "help"]);
+            // A request while away: the session's own private thread, the
+            // person in it, its figure first, then the request.
+            bridge.publish(&[waiting(false)]);
+            wait("the request in a thread", || {
+                discord
+                    .threads()
+                    .first()
+                    .is_some_and(|t| request_in(&discord, *t).is_some())
+            });
+            let thread = discord.threads()[0];
+            let made = discord.requests("POST", &format!("/channels/{CHAT}/threads"));
+            assert_eq!(made[0].json["type"], 12);
+            assert_eq!(made[0].json["name"], "web");
+            assert_eq!(
+                discord
+                    .requests(
+                        "PUT",
+                        &format!("/channels/{thread}/thread-members/{PERSON}")
+                    )
+                    .len(),
+                1
+            );
+            let posted = discord.posted(thread);
+            assert_eq!(posted[0].files, ["figure.png"], "its figure first");
+            assert_eq!(posted[0].json["flags"], 4096, "quietly");
+            let request = request_in(&discord, thread).unwrap();
+            assert_eq!(request.content(), "**Can I run this?**\n\n```\nls\n```");
+            let buttons = request.buttons();
+            let labels: Vec<&str> = buttons.iter().map(|(l, _)| l.as_str()).collect();
+            assert_eq!(labels, ["Deny", "Always", "Allow"]);
+            assert!(
+                discord.posted(CHAT).iter().all(|r| r.buttons().is_empty()),
+                "nothing about it in the channel itself"
+            );
+            // Allow, tapped: Discord hears back at once, the session gets
+            // it, and the request says so with its buttons gone.
+            let message = request.made();
+            discord.dispatch(
+                "INTERACTION_CREATE",
+                discord.tap(thread, message, &buttons[2].1),
+            );
+            wait("decided", || host.decided.lock().unwrap().len() == 1);
+            assert_eq!(host.decided.lock().unwrap()[0].2, Decision::Allow);
+            assert!(
+                discord
+                    .requests("POST", "/interactions/")
+                    .iter()
+                    .any(|r| r.json == json!({"type": 6}))
+            );
+            wait("settled", || {
+                discord
+                    .requests("PATCH", &format!("/channels/{thread}/messages/{message}"))
+                    .iter()
+                    .any(|r| {
+                        r.content().ends_with("*✓ Allowed*") && r.json["components"] == json!([])
+                    })
+            });
+            assert_eq!(
+                bridge.status().problem,
+                None,
+                "its own messages aren't another computer's"
+            );
+        }
+
+        #[test]
+        fn a_sessions_thread_reads_like_a_chat_with_a_thumbs_up_and_an_album() {
+            let discord = FakeDiscord::new();
+            let (bridge, host) = linked(&discord);
+            bridge.publish(&[working("s1", "web")]);
+            wait("its thread", || discord.threads().len() == 1);
+            let thread = discord.threads()[0];
+            wait("kept", || {
+                bridge
+                    .state
+                    .lock()
+                    .unwrap()
+                    .topics
+                    .get("s1")
+                    .is_some_and(|t| t.thread == Some(thread))
+            });
+            // The next look (the session changed) says "typing…" there.
+            bridge.publish(&[working("s1", "web")]);
+            wait("typing… in it", || {
+                !discord
+                    .requests("POST", &format!("/channels/{thread}/typing"))
+                    .is_empty()
+            });
+            let words = discord.message(thread, "run the tests");
+            let id = words["id"].as_str().unwrap().to_owned();
+            discord.dispatch("MESSAGE_CREATE", words);
+            wait("the session gets it", || {
+                host.replied.lock().unwrap().as_slice()
+                    == [("s1".to_owned(), "run the tests".to_owned())]
+            });
+            wait("a 👍 on it, in its thread", || {
+                !discord
+                    .requests(
+                        "PUT",
+                        &format!("/channels/{thread}/messages/{id}/reactions/%F0%9F%91%8D/@me"),
+                    )
+                    .is_empty()
+            });
+            // Two pictures in one message: one reply with both, one 👍.
+            let album = discord.pictures(thread, "both of these", 2);
+            let album_id = album["id"].as_str().unwrap().to_owned();
+            discord.dispatch("MESSAGE_CREATE", album);
+            wait("both pictures reach it", || {
+                host.pictures
+                    .lock()
+                    .unwrap()
+                    .last()
+                    .is_some_and(|p| p.len() == 2)
+            });
+            assert_eq!(
+                host.replied.lock().unwrap().last().unwrap(),
+                &("s1".to_owned(), "both of these".to_owned())
+            );
+            assert_eq!(
+                *host.kept.lock().unwrap(),
+                [fake::PICTURE.len(), fake::PICTURE.len()]
+            );
+            wait("a 👍 on the album", || {
+                !discord
+                    .requests(
+                        "PUT",
+                        &format!("/channels/{thread}/messages/{album_id}/reactions"),
+                    )
+                    .is_empty()
+            });
+            thread::sleep(Duration::from_millis(400));
+            assert_eq!(
+                discord
+                    .requests(
+                        "PUT",
+                        &format!("/channels/{thread}/messages/{album_id}/reactions")
+                    )
+                    .len(),
+                1,
+                "once for the album"
+            );
+            assert!(
+                discord
+                    .posted(thread)
+                    .iter()
+                    .all(|r| !r.content().starts_with("Sent to")),
+                "no words about it: the 👍 says it"
+            );
+        }
+
+        #[test]
+        fn a_thread_deleted_on_discord_is_made_again() {
+            let discord = FakeDiscord::new();
+            let (bridge, _) = linked(&discord);
+            bridge.publish(&[waiting(false)]);
+            wait("the first thread's request", || {
+                discord
+                    .threads()
+                    .first()
+                    .is_some_and(|t| request_in(&discord, *t).is_some())
+            });
+            let first = discord.threads()[0];
+            discord.gone.lock().unwrap().insert(first);
+            let mut next = waiting(false);
+            next.permission.as_mut().unwrap().request_id = "r2".into();
+            bridge.publish(&[next]);
+            wait("the request in a new thread", || {
+                discord.threads().len() == 2 && request_in(&discord, discord.threads()[1]).is_some()
+            });
+            let second = discord.threads()[1];
+            assert_eq!(discord.posted(second)[0].files, ["figure.png"]);
+            assert_eq!(
+                bridge.state.lock().unwrap().topics["s1"].thread,
+                Some(second)
+            );
+            assert_eq!(bridge.status().problem, None);
+        }
+
+        #[test]
+        fn write_from_sessions_in_another_sessions_thread_goes_to_the_one_picked() {
+            let discord = FakeDiscord::new();
+            let (bridge, host) = linked(&discord);
+            bridge.publish(&[working("s1", "web"), working("s2", "api")]);
+            wait("two threads", || discord.threads().len() == 2);
+            wait("both kept", || {
+                bridge.state.lock().unwrap().topics.len() == 2
+            });
+            let web = bridge.state.lock().unwrap().topics["s1"].thread.unwrap();
+            discord.dispatch("MESSAGE_CREATE", discord.message(web, "/sessions"));
+            wait("the list, in web's thread", || {
+                discord
+                    .posted(web)
+                    .iter()
+                    .any(|r| r.content().starts_with("**Sessions on PC**"))
+            });
+            let list = discord
+                .posted(web)
+                .into_iter()
+                .find(|r| r.content().starts_with("**Sessions on PC**"))
+                .unwrap();
+            let write = list
+                .buttons()
+                .into_iter()
+                .find(|(label, _)| label == "2. Write")
+                .unwrap()
+                .1;
+            discord.dispatch("INTERACTION_CREATE", discord.tap(web, list.made(), &write));
+            wait("asked for the message, in web's thread", || {
+                discord
+                    .posted(web)
+                    .iter()
+                    .any(|r| r.content().starts_with("Writing to **api**."))
+            });
+            // Written there, not as a reply: it still goes to api.
+            discord.dispatch("MESSAGE_CREATE", discord.message(web, "deploy it"));
+            wait("api takes it", || {
+                host.replied.lock().unwrap().last()
+                    == Some(&("s2".to_owned(), "deploy it".to_owned()))
+            });
+            // The next one written there is web's own again.
+            discord.dispatch("MESSAGE_CREATE", discord.message(web, "and run the tests"));
+            wait("web takes it", || {
+                host.replied.lock().unwrap().last()
+                    == Some(&("s1".to_owned(), "and run the tests".to_owned()))
+            });
+        }
+
+        #[test]
+        fn a_slash_command_is_answered_in_place_of_thinking() {
+            let discord = FakeDiscord::new();
+            let (_bridge, _) = linked(&discord);
+            discord.dispatch("INTERACTION_CREATE", discord.command(CHAT, "sessions"));
+            wait("thinking…, at once", || {
+                discord
+                    .requests("POST", "/interactions/")
+                    .iter()
+                    .any(|r| r.json == json!({"type": 5}))
+            });
+            wait("the list in its place", || {
+                discord
+                    .requests("PATCH", &format!("/webhooks/{}/", fake::APP))
+                    .iter()
+                    .any(|r| {
+                        r.path.ends_with("/messages/@original")
+                            && r.content() == "No sessions are running on PC."
+                    })
+            });
+            assert!(
+                discord
+                    .posted(CHAT)
+                    .iter()
+                    .all(|r| r.content() != "No sessions are running on PC."),
+                "not a second message"
+            );
+        }
+
+        #[test]
+        fn the_same_bot_on_another_computer_says_so() {
+            let discord = FakeDiscord::new();
+            let (bridge, _) = linked(&discord);
+            wait("Connected, said and seen", || {
+                !discord.posted(CHAT).is_empty()
+            });
+            thread::sleep(Duration::from_millis(300));
+            assert_eq!(bridge.status().problem, None);
+            discord.dispatch(
+                "MESSAGE_CREATE",
+                json!({"id": discord.id().to_string(), "channel_id": CHAT.to_string(),
+                       "guild_id": fake::GUILD.to_string(), "type": 0, "content": "Hi",
+                       "author": {"id": BOT.to_string(), "username": "openbar", "bot": true},
+                       "nonce": "another-computer"}),
+            );
+            wait("shared", || {
+                bridge.status().problem.as_deref() == Some("sharedChannel")
+            });
+        }
+
+        #[test]
+        fn the_message_content_intent_off_says_so_while_linking() {
+            let discord = FakeDiscord::new();
+            *discord.refuse_identify.lock().unwrap() = Some(4014);
+            let (bridge, _) = running(&discord);
+            assert!(bridge.use_token(fake::TOKEN).linking.is_some());
+            wait("intentOff", || {
+                bridge.status().problem.as_deref() == Some("intentOff")
+            });
+            // Not tried again and again: Discord counts new sessions.
+            thread::sleep(Duration::from_millis(500));
+            assert_eq!(discord.identifies.load(Relaxed), 1);
+        }
+
+        #[test]
+        fn a_dropped_gateway_resumes_and_what_comes_after_still_arrives() {
+            let discord = FakeDiscord::new();
+            let (bridge, host) = linked(&discord);
+            bridge.publish(&[working("s1", "web")]);
+            wait("its thread", || discord.threads().len() == 1);
+            let thread = discord.threads()[0];
+            discord.drop_connection();
+            wait("resumed", || discord.resumes.load(Relaxed) == 1);
+            assert_eq!(discord.identifies.load(Relaxed), 1, "not identified again");
+            assert_eq!(discord.gateway_sent()[0]["d"]["session_id"], "session");
+            discord.dispatch("MESSAGE_CREATE", discord.message(thread, "still there?"));
+            wait("the session gets it", || {
+                host.replied.lock().unwrap().last()
+                    == Some(&("s1".to_owned(), "still there?".to_owned()))
+            });
+            assert_eq!(bridge.status().problem, None);
+        }
+    }
 }
