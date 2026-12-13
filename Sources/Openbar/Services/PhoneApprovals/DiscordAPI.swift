@@ -97,7 +97,7 @@ actor DiscordAPI: PhoneTransport {
     private var typedAt: [Int64: Date] = [:]
     private var prompts: [String: (message: Int64, at: Date)] = [:]
     private var interactions: [String: (token: String, app: String, at: Date)] = [:]
-    private var commandsWaiting: [String: (token: String, app: String)] = [:]
+    private var commandsWaiting: [String: [(token: String, app: String)]] = [:]
     private var refusedUntil: [String: Date] = [:]
     private var renameWanted: [String: String] = [:]
     private var renamedAt: [String: [Date]] = [:]
@@ -132,6 +132,8 @@ actor DiscordAPI: PhoneTransport {
     private var acked = true
     private var heartbeat: Task<Void, Never>?
     private var reconnect: Task<Void, Never>?
+    /// Which reconnect is the current one: a cancelled one never connects.
+    private var reconnectGeneration = 0
     private var idle: Task<Void, Never>?
     private var tries = 0
     /// A session was made while getUpdates was called: a new one fetches what came between.
@@ -171,7 +173,7 @@ actor DiscordAPI: PhoneTransport {
         guard !closed else { return }
         closed = true
         closeSocket(ending: true)
-        reconnect?.cancel()
+        cancelReconnect()
         idle?.cancel()
         renameTimers.values.forEach { $0.cancel() }
         renameTimers = [:]
@@ -219,6 +221,7 @@ actor DiscordAPI: PhoneTransport {
             json["allowed_mentions"] = ["parse": [String](), "users": [String(user)]]
             request.json = json
         }
+        learnThread(body)
         let result = try await send(request, timeout: timeout)
         switch method {
         case "sendMessage":
@@ -258,6 +261,7 @@ actor DiscordAPI: PhoneTransport {
             throw PhoneFailure.refused(400, DiscordDialect.refused)
         }
         let request = DiscordDialect.Request(verb: "POST", path: "/channels/\(form.channel)/messages", json: form.payload)
+        learnThread(fields)
         let message = try await send(request, files: form.files, timeout: timeout) as? [String: Any] ?? [:]
         if let id = DiscordDialect.snow(message["id"]), let channel = DiscordDialect.snow(message["channel_id"]) {
             remember(id, in: channel)
@@ -300,16 +304,18 @@ actor DiscordAPI: PhoneTransport {
         lastPoll = Date()
         watchIdle()
         openGateway()
+        let offset = (body["offset"] as? NSNumber)?.int64Value ?? 0
+        if offset == -1 {
+            // Taps and messages from while nothing listened are dropped. A
+            // problem waits for the reads that follow, which tell Settings.
+            if revoked { throw PhoneFailure.unauthorized }
+            queue.removeAll()
+            return [[String: Any]]()
+        }
         try refusalFailure()
         if let problem = pendingProblem {
             pendingProblem = nil
             throw PhoneFailure.problem(problem)
-        }
-        let offset = (body["offset"] as? NSNumber)?.int64Value ?? 0
-        if offset == -1 {
-            // Taps and messages from while nothing listened are dropped.
-            queue.removeAll()
-            return [[String: Any]]()
         }
         queue.removeAll { (($0["update_id"] as? NSNumber)?.int64Value ?? 0) < offset }
         let wait = (body["timeout"] as? NSNumber)?.doubleValue ?? 0
@@ -381,8 +387,7 @@ actor DiscordAPI: PhoneTransport {
     private func idleCheck() -> Bool {
         guard Date().timeIntervalSince(lastPoll) > Self.idleAfter else { return true }
         closeSocket(ending: true)
-        reconnect?.cancel()
-        reconnect = nil
+        cancelReconnect()
         idle = nil
         // Nothing listened meanwhile: what comes before the next session is dropped, not fetched back.
         identified = false
@@ -473,6 +478,7 @@ actor DiscordAPI: PhoneTransport {
         let wait = recent.count < Self.renames ? 0 : Self.renameWindow - now.timeIntervalSince(recent[0]) + 1
         renameTimers[thread] = Task { [weak self] in
             if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            guard !Task.isCancelled else { return }
             await self?.sendRename(thread, name)
         }
     }
@@ -480,17 +486,29 @@ actor DiscordAPI: PhoneTransport {
     private func sendRename(_ thread: String, _ name: String) async {
         guard !closed else { return }
         let wanted = renameWanted[thread] ?? name
-        renamedAt[thread, default: []].append(Date())
+        var retry = false
         do {
             _ = try await send(.init(verb: "PATCH", path: "/channels/\(thread)", json: ["name": wanted]), scope: .thread)
+            renamedAt[thread, default: []].append(Date())
             if renameWanted[thread] == wanted { renameWanted[thread] = nil }
         } catch PhoneFailure.network {
-            // Tried again once the window lets it.
+            // Didn't reach Discord, or its limit holds: again in a while.
+            retry = true
         } catch PhoneFailure.tooMany(_) {
-            // The same.
+            retry = true
         } catch {
             renameWanted[thread] = nil
         }
+        renameTimers[thread] = nil
+        guard retry else { return pumpRename(thread) }
+        renameTimers[thread] = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(30))
+            guard !Task.isCancelled else { return }
+            await self?.retryRename(thread)
+        }
+    }
+
+    private func retryRename(_ thread: String) {
         renameTimers[thread] = nil
         pumpRename(thread)
     }
@@ -522,8 +540,7 @@ actor DiscordAPI: PhoneTransport {
     /// The bridge answered in a channel where a slash command waits: its
     /// "thinking…" goes.
     private func answered(_ channel: String) async {
-        guard let waiting = commandsWaiting.removeValue(forKey: channel) else { return }
-        await dropThinking(waiting.app, waiting.token)
+        for waiting in commandsWaiting.removeValue(forKey: channel) ?? [] { await dropThinking(waiting.app, waiting.token) }
     }
 
     private func dropThinking(_ app: String, _ token: String) async {
@@ -531,14 +548,24 @@ actor DiscordAPI: PhoneTransport {
     }
 
     private func commandTimedOut(_ channel: String, _ token: String) async {
-        guard let waiting = commandsWaiting[channel], waiting.token == token else { return }
-        commandsWaiting[channel] = nil
+        guard let waiting = commandsWaiting[channel]?.first(where: { $0.token == token }) else { return }
+        commandsWaiting[channel]?.removeAll { $0.token == token }
+        if commandsWaiting[channel]?.isEmpty == true { commandsWaiting[channel] = nil }
         await dropThinking(waiting.app, waiting.token)
     }
 
     // MARK: REST
 
     static var agent: String { "DiscordBot (https://openbar.run, \(AppInfo.version))" }
+
+    /// A thread the bridge names with its chat (one kept from an earlier run,
+    /// say): it is that chat's, and an error about it is about a thread.
+    private func learnThread(_ body: [String: Any]) {
+        guard let thread = DiscordDialect.snow(body["message_thread_id"]), let chat = DiscordDialect.snow(body["chat_id"]),
+              parents[String(thread)] == nil else { return }
+        parents[String(thread)] = String(chat)
+        notThreads.remove(String(thread))
+    }
 
     /// The newest message in a channel the person may answer in, and when:
     /// after a fresh start, what came after it is fetched back.
@@ -578,9 +605,12 @@ actor DiscordAPI: PhoneTransport {
         if parts.count >= 2, ["channels", "guilds", "webhooks"].contains(parts[0]) {
             major = parts[0] + "/" + parts[1] + (parts[0] == "webhooks" && parts.count >= 3 ? "/" + parts[2] : "")
         }
+        let tokens = ["webhooks", "interactions"].contains(parts.first ?? "")
         let template = parts.enumerated().map { index, part -> String in
             if index > 0, parts[index - 1] == "reactions" { return "{emoji}" }
-            return index != 1 && part.allSatisfy(\.isNumber) ? "{id}" : part
+            // An interaction's id and token are new every time: one route for all of them.
+            if tokens, index == 2 { return "{token}" }
+            return (index != 1 || tokens) && part.allSatisfy(\.isNumber) ? "{id}" : part
         }.joined(separator: "/")
         return (request.verb + " " + template, major)
     }
@@ -627,6 +657,8 @@ actor DiscordAPI: PhoneTransport {
             if let remaining = http.value(forHTTPHeaderField: "X-RateLimit-Remaining").flatMap(Int.init),
                let after = http.value(forHTTPHeaderField: "X-RateLimit-Reset-After").flatMap(Double.init) {
                 buckets[bucket + "|" + major] = (remaining, Date().addingTimeInterval(after))
+                // A webhook's limits are per token: the spent ones go.
+                if buckets.count > 300 { buckets = buckets.filter { $0.value.reset > Date() } }
             }
         }
         if (200..<300).contains(http.statusCode) {
@@ -727,7 +759,8 @@ actor DiscordAPI: PhoneTransport {
                 }
             }
         }
-        guard !closed, socket == nil, var parts = url.flatMap({ URLComponents(url: $0, resolvingAgainstBaseURL: false) }) else {
+        // Closed for want of getUpdates while Discord was asked where to connect: not now.
+        guard wanted, socket == nil, var parts = url.flatMap({ URLComponents(url: $0, resolvingAgainstBaseURL: false) }) else {
             if url == nil { refusal = (.broken, Date().addingTimeInterval(300)) }
             return
         }
@@ -808,23 +841,35 @@ actor DiscordAPI: PhoneTransport {
         guard !closed, reconnect == nil, Date().timeIntervalSince(lastPoll) < Self.idleAfter else { return }
         tries += 1
         let delay = min(60, pow(2, Double(min(tries, 6)))) * Double.random(in: 0.5...1.5)
+        reconnectGeneration += 1
+        let mine = reconnectGeneration
         reconnect = Task { [weak self] in
             try? await Task.sleep(for: .seconds(delay))
-            await self?.reconnectNow()
+            guard !Task.isCancelled else { return }
+            await self?.reconnectNow(mine)
         }
     }
 
-    private func reconnectNow() {
+    private func reconnectNow(_ mine: Int) {
+        guard mine == reconnectGeneration else { return }
         reconnect = nil
         openGateway()
     }
 
-    /// Back from sleep: the old connection is surely gone; resumed at once.
-    fileprivate func woke() {
-        guard socket != nil || reconnect != nil else { return }
-        closeSocket(ending: false)
+    private func cancelReconnect() {
         reconnect?.cancel()
         reconnect = nil
+        reconnectGeneration += 1
+    }
+
+    /// Wanted at all: getUpdates was called lately and nothing closed it.
+    private var wanted: Bool { !closed && !revoked && Date().timeIntervalSince(lastPoll) < Self.idleAfter }
+
+    /// Back from sleep: the old connection is surely gone; resumed at once.
+    fileprivate func woke() {
+        guard socket != nil || reconnect != nil, wanted else { return }
+        closeSocket(ending: false)
+        cancelReconnect()
         tries = 0
         openGateway()
     }
@@ -915,7 +960,8 @@ actor DiscordAPI: PhoneTransport {
             refusal = nil
             let again = identified
             identified = true
-            if again { await backfill() }
+            // Off the reader, so taps and heartbeats aren't held while it fetches.
+            if again { Task { await self.backfill() } }
         case "RESUMED":
             tries = 0
             refusal = nil
@@ -929,7 +975,8 @@ actor DiscordAPI: PhoneTransport {
         case "MESSAGE_CREATE":
             await message(event)
         case "INTERACTION_CREATE":
-            await interaction(event)
+            // Off the reader: a tap has three seconds, whatever else is under way.
+            Task { await self.interaction(event) }
         default:
             break
         }
@@ -949,9 +996,13 @@ actor DiscordAPI: PhoneTransport {
     /// A server's channel the bot hasn't seen: asked once whether it's a thread.
     private func locate(_ channel: String, guild: Bool) async {
         guard guild, parents[channel] == nil, !notThreads.contains(channel), channel != linkedChat.map(String.init) else { return }
-        if let found = (try? await send(.init(verb: "GET", path: "/channels/\(channel)", json: nil))) as? [String: Any] {
-            learn(found)
-        } else {
+        do {
+            if let found = try await send(.init(verb: "GET", path: "/channels/\(channel)", json: nil)) as? [String: Any] { learn(found) }
+        } catch PhoneFailure.network {
+            // Not known yet: asked again with the next message there.
+        } catch PhoneFailure.tooMany(_) {
+            // The same.
+        } catch {
             notThreads.insert(channel)
         }
     }
@@ -1024,7 +1075,7 @@ actor DiscordAPI: PhoneTransport {
         }
         guard let update = DiscordDialect.interaction(event, seen: seen(channel)) else { return }
         if kind == 2 {
-            commandsWaiting[channel] = (token, app)
+            commandsWaiting[channel, default: []].append((token, app))
             Task { [weak self] in
                 try? await Task.sleep(for: .seconds(Self.commandWait))
                 await self?.commandTimedOut(channel, token)
