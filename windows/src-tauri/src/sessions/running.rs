@@ -298,41 +298,52 @@ impl Table {
     /// new process for the child and ends the one in between, so `npm run
     /// dev` under Claude Code's shell lands under a parent that is gone,
     /// outside the agent's tree. Each such `orphan` (a shell whose parent
-    /// is gone, its start known) is given back to the shell it forked from:
-    /// the last shell of the table that started at most `FORK_GAP` before it,
-    /// in the same folder, itself not one of the orphans. Returns the
-    /// orphans adopted.
+    /// is gone, its start known), oldest first, is given back to the shell
+    /// it forked from: of the MSYS shells (`msys`) with a known start, in
+    /// the same folder, started at most `FORK_GAP` before it and still
+    /// waiting on their fork (no program under them yet, nothing adopted
+    /// this round), the last one to start. Returns the orphans adopted.
     pub fn adopt_forks(
         &mut self,
         orphans: &[u32],
         cwd: &impl Fn(u32) -> Option<String>,
+        msys: &impl Fn(u32) -> bool,
     ) -> Vec<u32> {
+        let mut order: Vec<(u32, f64)> = orphans
+            .iter()
+            .filter_map(|pid| self.procs.get(pid).map(|p| (*pid, p.started)))
+            .filter(|(_, started)| *started > 0.0)
+            .collect();
+        order.sort_by(|a, b| a.1.total_cmp(&b.1));
         let mut adopted = Vec::new();
-        for &orphan in orphans {
-            let Some(child) = self.procs.get(&orphan).cloned() else {
-                continue;
-            };
-            if !is_shell(&child.name) || child.started <= 0.0 {
+        let mut fathers: Vec<u32> = Vec::new();
+        for (orphan, started) in order {
+            if !self.procs.get(&orphan).is_some_and(|p| is_shell(&p.name)) {
                 continue;
             }
-            let Some(parent) = self
+            let Some(folder) = cwd(orphan) else {
+                continue;
+            };
+            let parent = self
                 .procs
                 .values()
-                .filter(|p| p.pid != orphan && !orphans.contains(&p.pid) && is_shell(&p.name))
-                .filter(|p| p.started > 0.0 && p.started <= child.started)
-                .filter(|p| child.started - p.started <= FORK_GAP)
+                .filter(|p| {
+                    p.pid != orphan && !orphans.contains(&p.pid) && !fathers.contains(&p.pid)
+                })
+                .filter(|p| is_shell(&p.name) && p.started > 0.0)
+                .filter(|p| p.started <= started && started - p.started <= FORK_GAP)
+                .filter(|p| {
+                    self.children_of(p.pid)
+                        .iter()
+                        .all(|child| is_console_host(&child.name))
+                })
+                .filter(|p| msys(p.pid))
+                .filter(|p| cwd(p.pid).is_some_and(|f| same_folder(&f, &folder)))
                 .max_by(|a, b| a.started.total_cmp(&b.started))
-                .map(|p| p.pid)
-            else {
+                .map(|p| p.pid);
+            let Some(parent) = parent else {
                 continue;
             };
-            let same = match (cwd(parent), cwd(orphan)) {
-                (Some(a), Some(b)) => same_folder(&a, &b),
-                _ => false,
-            };
-            if !same {
-                continue;
-            }
             if let Some(proc) = self.procs.get_mut(&orphan) {
                 if let Some(old) = self.children.get_mut(&proc.parent) {
                     old.retain(|pid| *pid != orphan);
@@ -340,6 +351,7 @@ impl Table {
                 proc.parent = parent;
             }
             self.children.entry(parent).or_default().push(orphan);
+            fathers.push(parent);
             adopted.push(orphan);
         }
         adopted
@@ -1220,31 +1232,40 @@ mod platform {
             }
         }
         // Git Bash's forks: a shell of its own runtime (`usr\bin`) whose
-        // parent is gone goes back under the shell it forked from, so the
-        // program it runs stays in its command's tree.
-        let forks: Vec<u32> = table
+        // parent is gone (or whose parent's pid now names a younger
+        // process) goes back under the shell it forked from, so the program
+        // it runs stays in its command's tree.
+        let msys = |pid: u32| {
+            process::image_path(pid).is_some_and(|path| {
+                path.to_string_lossy()
+                    .to_ascii_lowercase()
+                    .contains("\\usr\\bin\\")
+            })
+        };
+        let shells: Vec<(u32, u32)> = table
             .procs
             .values()
-            .filter(|p| {
-                super::is_shell(&p.name) && p.parent != 0 && !table.procs.contains_key(&p.parent)
-            })
-            .filter(|p| {
-                process::image_path(p.pid).is_some_and(|path| {
-                    path.to_string_lossy()
-                        .to_ascii_lowercase()
-                        .contains("\\usr\\bin\\")
-                })
-            })
-            .map(|p| p.pid)
+            .filter(|p| super::is_shell(&p.name) && p.parent != 0)
+            .map(|p| (p.pid, p.parent))
             .collect();
-        for pid in &forks {
-            if let Some(started) = process::started_at(*pid)
-                && let Some(proc) = table.procs.get_mut(pid)
-            {
+        let mut forks = Vec::new();
+        for (pid, parent) in shells {
+            if !msys(pid) {
+                continue;
+            }
+            let Some(started) = process::started_at(pid) else {
+                continue;
+            };
+            let gone = !table.procs.contains_key(&parent)
+                || process::started_at(parent).is_none_or(|at| at > started + 0.5);
+            if let Some(proc) = table.procs.get_mut(&pid) {
                 proc.started = started;
             }
+            if gone {
+                forks.push(pid);
+            }
         }
-        for orphan in table.adopt_forks(&forks, &cwd) {
+        for orphan in table.adopt_forks(&forks, &cwd, &msys) {
             // What the adopted shell runs gets its start, as the rest of the tree.
             let mut under = vec![orphan];
             let mut at = 0;
@@ -1624,8 +1645,9 @@ mod tests {
     }
 
     /// Claude Code (10) runs `npm run dev` through Git Bash on Windows: its
-    /// shell (12) forks through a process that is gone (99), leaving bash
-    /// (40) and what it runs (npm, cmd, node) outside the tree.
+    /// launcher (11) starts MSYS bash (12), which forks through a process
+    /// that is gone (99), leaving bash (40) and what it runs (npm, cmd,
+    /// node) outside the tree.
     #[test]
     fn a_git_bash_fork_goes_back_under_its_shell() {
         let mut table = Table::new(vec![
@@ -1638,6 +1660,9 @@ mod tests {
             proc(42, 41, "node", 151.15),
             proc(43, 42, "cmd", 153.7),
             proc(44, 43, "node", 153.75),
+            // Another session's shell in another folder, newer than 12.
+            proc(20, 10, "bash", 150.1),
+            proc(21, 20, "bash", 150.12),
             // Someone's own Git Bash, in another folder, at the same time.
             proc(50, 98, "bash", 150.3),
             // One in the same folder, but long after any shell.
@@ -1646,12 +1671,16 @@ mod tests {
         let folders: HashMap<u32, &str> = HashMap::from([
             (11, "C:\\w\\app"),
             (12, "C:\\w\\app"),
+            (20, "C:\\w\\api"),
+            (21, "C:\\w\\api"),
             (40, "C:\\w\\app\\"),
             (50, "C:\\Users\\me"),
             (60, "C:\\w\\app"),
         ]);
         let cwd = |pid: u32| folders.get(&pid).map(|f| f.to_string());
-        let adopted = table.adopt_forks(&[40, 50, 60], &cwd);
+        // Git's launcher (`Git\\bin\\bash.exe`) is not the MSYS runtime.
+        let msys = |pid: u32| pid != 11 && pid != 20;
+        let adopted = table.adopt_forks(&[40, 50, 60], &cwd, &msys);
         assert_eq!(adopted, vec![40]);
         assert_eq!(table.get(40).unwrap().parent, 12);
         assert_eq!(table.tree(11), vec![11, 12, 13, 40, 41, 42, 43, 44]);
@@ -1676,9 +1705,38 @@ mod tests {
                 }
             },
         );
-        assert_eq!(found.len(), 1);
+        assert_eq!(
+            found.iter().filter(|f| f.task.ports == vec![8547]).count(),
+            1
+        );
         assert_eq!(found[0].task.command, "npm run dev");
-        assert_eq!(found[0].task.ports, vec![8547]);
+    }
+
+    /// Two commands of one agent in one folder, half a second apart: each
+    /// fork goes back under its own shell, not the newer one.
+    #[test]
+    fn two_git_bash_forks_in_one_folder_keep_their_own_shells() {
+        let mut table = Table::new(vec![
+            proc(10, 1, "claude", 100.0),
+            proc(12, 10, "bash", 150.0),
+            proc(40, 99, "bash", 150.2),
+            proc(41, 40, "node", 150.3),
+            proc(14, 10, "bash", 150.5),
+            proc(42, 98, "bash", 150.7),
+            proc(43, 42, "node", 150.8),
+        ]);
+        let cwd = |_: u32| Some("C:\\w\\app".to_string());
+        let adopted = table.adopt_forks(&[42, 40], &cwd, &|_| true);
+        assert_eq!(adopted, vec![40, 42]);
+        assert_eq!(table.get(40).unwrap().parent, 12);
+        assert_eq!(table.get(42).unwrap().parent, 14);
+        // A shell that already runs a program is not waiting on a fork.
+        let mut busy = Table::new(vec![
+            proc(12, 10, "bash", 150.0),
+            proc(13, 12, "node", 150.1),
+            proc(40, 99, "bash", 150.2),
+        ]);
+        assert!(busy.adopt_forks(&[40], &cwd, &|_| true).is_empty());
     }
 
     #[test]
