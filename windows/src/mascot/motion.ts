@@ -4,8 +4,15 @@
 // Where the companion can walk in a closed strip, and its strolls, sampled
 // densely enough to play as given (NotchMascotTrack, NotchMascotMotion).
 
-import { type Geometry, restingWingWidth } from "../island/geometry";
-import { type MascotMood, type MascotReaction, type MascotSide, REACTION_LENGTH, WING_ROOM } from "./model";
+import { type Geometry, notchMetrics, restingWingWidth } from "../island/geometry";
+import {
+  type MascotMood,
+  type MascotReaction,
+  type MascotSign,
+  type MascotSide,
+  REACTION_LENGTH,
+  WING_ROOM,
+} from "./model";
 
 export type VisitKind =
   /** From its resting place, around the island and back. */
@@ -13,9 +20,9 @@ export type VisitKind =
   /** In at one end and out at the other, over what the island shows. */
   | { type: "pass" }
   /** Out from behind the camera over what the island shows, to play a reaction and go back. */
-  | { type: "cameo"; reaction: MascotReaction }
+  | { type: "cameo"; reaction: MascotReaction; sign?: MascotSign | null }
   /** Still where it rested as an activity took its place: it plays a reaction there and goes. */
-  | { type: "linger"; reaction: MascotReaction }
+  | { type: "linger"; reaction: MascotReaction; sign?: MascotSign | null }
   /** The last seconds of a countdown, this long: out over the timer's mark to watch it run out. */
   | { type: "countdown"; total: number }
   /** A countdown it watched was paused: back behind the camera. */
@@ -50,6 +57,10 @@ export const takesOnlyItsWing = (kind: VisitKind) =>
 /** The reaction it comes out for, played as it lands or at once where it stands. */
 export const visitReaction = (kind: VisitKind): MascotReaction | null =>
   kind.type === "cameo" || kind.type === "linger" ? kind.reaction : null;
+
+/** What it shows beside its head as it plays that reaction, when not the reaction's own sign. */
+export const visitSign = (kind: VisitKind): MascotSign | null | undefined =>
+  kind.type === "cameo" || kind.type === "linger" ? kind.sign : undefined;
 
 export interface MascotTrack {
   width: number;
@@ -124,8 +135,10 @@ export function makeTrack(input: {
   floats: boolean;
   bodyHeight: number;
   side?: MascotSide;
+  /** How far in from each end of the strip its outline's ear and rounded corner reach. */
+  edge?: number;
 }): MascotTrack {
-  const { stripWidth, stripHeight, wing, cameraWidth, floats, bodyHeight, side = "left" } = input;
+  const { stripWidth, stripHeight, wing, cameraWidth, floats, bodyHeight, side = "left", edge } = input;
   if (floats) {
     return {
       width: stripWidth,
@@ -140,8 +153,19 @@ export function makeTrack(input: {
     };
   }
   const size = mascotSize(stripHeight, false);
-  const gap = Math.max(4, Math.min(8, wing - size - 6));
-  const rest = Math.max(size / 2, wing - gap - size / 2);
+  let rest: number;
+  if (edge === undefined) {
+    const gap = Math.max(4, Math.min(8, wing - size - 6));
+    rest = Math.max(size / 2, wing - gap - size / 2);
+  } else {
+    // In the middle of the wing's flat black, clear of the ear and rounded
+    // corner on one side and the camera on the other.
+    const half = size * FIGURE_HALF_WIDTH;
+    const inner = wing - 3;
+    const nearest = edge + half + 2;
+    const farthest = inner - half;
+    rest = Math.max(size / 2, Math.min(farthest, Math.max(nearest, (edge + inner) / 2)));
+  }
   return {
     width: stripWidth,
     height: stripHeight,
@@ -153,6 +177,16 @@ export function makeTrack(input: {
     mirrored: side === "right",
     scale: 1,
   };
+}
+
+/** Half the figure's width, in shares of its size: narrower than its box. */
+const FIGURE_HALF_WIDTH = 0.42;
+
+/** How far in from an end of a strip `width` wide the hanging island's ear and rounded corner reach; none for a capsule. */
+export function islandEdge(geometry: Geometry, width: number): number | undefined {
+  if (geometry.floatingGap !== null) return undefined;
+  const { s, b } = notchMetrics(width, geometry.stripHeight, geometry.input);
+  return s + b * 0.8;
 }
 
 const stripBody = (geometry: Geometry) =>
@@ -170,6 +204,7 @@ export function restingTrack(geometry: Geometry, width: number, side: MascotSide
     floats,
     bodyHeight: stripBody(geometry),
     side,
+    edge: islandEdge(geometry, geometry.cameraWidth + 2 * wing),
   });
 }
 
@@ -186,6 +221,7 @@ export function activityTrack(geometry: Geometry, width: number, side: MascotSid
     floats,
     bodyHeight: stripBody(geometry),
     side,
+    edge: islandEdge(geometry, width),
   });
 }
 

@@ -28,6 +28,7 @@ import {
   type MascotVisit,
   visitPath,
   visitReaction,
+  visitSign,
   watchesTimer,
 } from "./motion";
 import { type MascotCue, MascotRig, mediaTime } from "./rig";
@@ -130,13 +131,17 @@ export function MascotTrackView(props: {
     rig.reduceMotion = reducedMotion();
     rig.lowPower = lowPower;
     rig.configure(look, track.size);
+    // Signs show beside its head away from the camera, where the wing has room.
+    rig.showsSigns = true;
+    rig.signSide = track.hidden && !track.mirrored ? -1 : 1;
     const wanted = awake ? mood : "sleepy";
     if (wanted !== own.requestedMood) {
       rig.setMood(wanted, own.requestedMood !== null);
       own.requestedMood = wanted;
     }
     rig.setIdles(rests && awake);
-    rig.root.style.transform = `translate(${x - track.size / 2}px, ${y - track.size / 2}px)`;
+    // On whole pixels at rest, so its cells stay sharp.
+    rig.root.style.transform = `translate(${Math.round(x - track.size / 2)}px, ${Math.round(y - track.size / 2)}px)`;
 
     // A countdown is watched from the camera's left whatever the side.
     const stand = (visit && watchesTimer(visit.kind) ? leftSide(track) : track).rest;
@@ -159,19 +164,21 @@ export function MascotTrackView(props: {
         { x, y },
       );
       const coming = visitReaction(visit.kind);
+      const sign = visitSign(visit.kind);
       if (coming) {
         // A strip drawn again after it landed picks the visit up there, and
         // does not play the reaction late. Lingering, it is already there.
         const wait = visit.start + (visit.kind.type === "linger" ? 0 : CAMEO_ARRIVAL) - mediaTime();
         if (wait > -0.2) {
-          own.cameo = setTimeout(() => rig.react(coming, hopHeight(track, 0.22)), Math.max(0, wait) * 1000);
+          own.cameo = setTimeout(() => rig.react(coming, hopHeight(track, 0.22), sign), Math.max(0, wait) * 1000);
         }
       }
     }
     if (rests && reaction && reaction.id !== own.playedReaction) {
       own.playedReaction = reaction.id;
       // Only while it's fresh: a strip drawn after its moment keeps still.
-      if (mediaTime() - reaction.start < 1.5 && !rig.isVisiting) rig.react(reaction.reaction, hopHeight(track, 0.22));
+      if (mediaTime() - reaction.start < 1.5 && !rig.isVisiting)
+        rig.react(reaction.reaction, hopHeight(track, 0.22), reaction.sign);
     }
   });
 

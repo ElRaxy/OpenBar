@@ -8,6 +8,7 @@
 
 import { ART } from "./art";
 import type { MascotEye } from "./model";
+import { PIXEL_FRAME, PIXEL_UNIT } from "./pixel";
 
 export const EYE_CURVES = 24;
 
@@ -22,12 +23,11 @@ const n = (value: number) => Number(value.toFixed(3));
 export const cssRgb = ([r, g, b]: readonly [number, number, number]) => `rgb(${r} ${g} ${b})`;
 
 /**
- * How far below the middle of its box the body's own middle sits, as a share
- * of the box. The box keeps room above the body for what it wears, so a body
- * placed by its box would sit a little low.
+ * How far below the middle of its box the figure's own middle sits, as a share
+ * of the box. The pixel figure (pixel.ts) is drawn centred on its box.
  */
 export function figureOffset(): number {
-  return ART.bodyBounds.y + ART.bodyBounds.height / 2 - 0.5;
+  return PIXEL_FRAME.y + 12 * PIXEL_UNIT - 0.5;
 }
 
 /** Where the sprites are drawn around a box of `size` pixels. */

@@ -561,8 +561,26 @@ export function restingSize(geometry: Geometry, showsIdleContent = false): Size 
   return { width: Math.min(geometry.screen.width - 24, geometry.cameraWidth + 2 * wing), height: strip };
 }
 
-/** The wing beside the camera the closed island opens for what rests there; none when the display has no room. */
-export const restingWingWidth = (geometry: Geometry) => (geometry.compactSideRoom >= MINIMUM_WING ? MINIMUM_WING : 0);
+/** Room the companion needs in a wing past the ear and rounded corner: its figure, and a little air either side. */
+const RESTING_ROOM = 22;
+
+/**
+ * The wing beside the camera the closed island opens for what rests there:
+ * wider when big ears and round corners take up its end, so what rests there
+ * stays on the flat black. None when the display has no room.
+ */
+export function restingWingWidth(geometry: Geometry): number {
+  if (geometry.compactSideRoom < MINIMUM_WING) return 0;
+  const ends =
+    geometry.floatingGap === null
+      ? (() => {
+          const { s, b } = notchMetrics(Number.MAX_SAFE_INTEGER, geometry.stripHeight, geometry.input);
+          return s + b;
+        })()
+      : 0;
+  const wanted = Math.max(MINIMUM_WING, Math.ceil(ends + RESTING_ROOM));
+  return Math.min(wanted, geometry.compactSideRoom);
+}
 
 /** A subtle, proportional hover response; choices remain a click action. */
 export function hoverPulse(geometry: Geometry, closed: Size): Size {

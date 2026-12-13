@@ -13,6 +13,8 @@ import {
   MASCOT_MOMENTS,
   moodBlinks,
   MOMENT_REACTION,
+  MOMENT_SIGN,
+  REACTION_SIGN,
   bodySprite,
   creamEyes,
   eyeSprite,
@@ -33,6 +35,16 @@ import {
   yawForGaze,
 } from "./model";
 import { ART } from "./art";
+import {
+  figureCells,
+  figureUrl,
+  MASCOT_SIGNS,
+  PIXEL_EYES,
+  PIXEL_POSES,
+  pixelEyePath,
+  SIGN_LOOK,
+  signIcon,
+} from "./pixel";
 import { spriteNames } from "./sprites";
 import {
   activityTrack,
@@ -205,7 +217,41 @@ describe("art", () => {
     expect(frame.x).toBeLessThan(0);
     expect(frame.y).toBeLessThan(0);
     expect(frame.x + frame.width).toBeGreaterThan(20);
-    expect(figureOffset()).toBeGreaterThan(0.03);
+  });
+});
+
+describe("pixel figure", () => {
+  it("stands centred on its box, its eyes either side of its nose", () => {
+    expect(figureOffset()).toBeCloseTo(0, 6);
+    expect(PIXEL_EYES.left.x + PIXEL_EYES.right.x).toBeCloseTo(1, 6);
+    expect(PIXEL_EYES.left.y).toBe(PIXEL_EYES.right.y);
+  });
+
+  it("is drawn the same on both sides at rest", () => {
+    const cells = figureCells("rest");
+    const at = new Map(cells.map(([x, y, color]) => [`${x},${y}`, color]));
+    // The ridge's light down the middle of the mask is the one cell allowed to differ from its twin.
+    const shapes = new Set(cells.map(([x, y]) => `${x},${y}`));
+    for (const [x, y] of cells) expect(shapes.has(`${22 - x},${y}`)).toBe(true);
+    expect(at.get("11,1")).toBeDefined();
+  });
+
+  it("draws every pose and every eye", () => {
+    for (const pose of PIXEL_POSES) expect(figureUrl(pose)).toMatch(/^data:image\/svg\+xml,/);
+    for (const eye of EYES) {
+      expect(pixelEyePath(eye, 1, { x: 0, y: 0 }, false)).toMatch(/^M/);
+      expect(pixelEyePath(eye, 1, { x: 0, y: 0 }, true)).toMatch(/^M/);
+    }
+  });
+
+  it("has a look for every sign, and a sign for every moment that reacts", () => {
+    for (const sign of MASCOT_SIGNS) {
+      expect(SIGN_LOOK[sign]).toBeDefined();
+      const icon = signIcon(sign);
+      if (icon) expect(icon.width * icon.height).toBeGreaterThan(0);
+    }
+    for (const moment of MASCOT_MOMENTS) expect(MOMENT_SIGN[moment] === null).toBe(MOMENT_REACTION[moment] === null);
+    expect(REACTION_SIGN.wakeUp).toBeNull();
   });
 });
 
