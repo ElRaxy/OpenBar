@@ -72,7 +72,12 @@ struct NotchFilesView: View {
                     .frame(maxHeight: .infinity)
                     .transition(folderTransition)
             } else if shelf.items.isEmpty {
-                NotchEmptyView(symbol: "tray.and.arrow.down", message: FeatureStrings.notch(l10n.language).dropHint)
+                NotchEmptyView(symbol: "tray.and.arrow.down", message: FeatureStrings.notch(l10n.language).dropHint) {
+                    // 13-12 (VanguardIA): what the shelf is for once something is on it.
+                    Label(NotchModulosStrings.shelfShareHint(l10n.language), systemImage: "square.and.arrow.up")
+                        .font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                     .frame(maxHeight: .infinity)
                     .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous)
                         .strokeBorder(.white.opacity(0.18), style: StrokeStyle(lineWidth: 0.75, dash: [4, 5])) }
