@@ -1788,9 +1788,21 @@
   font-weight: 600;
 }
 
+/* The star steps through · ✢ ✳ ✶ ✻ ✽: the dot comes from the text font,
+   the rest from a symbol font with other metrics. On the row's baseline each
+   one gave the row its own height, so the conversation pinned to the bottom
+   above it jumped about 2 px every time the dot came round. A fixed box
+   outside the baseline keeps the row's height to the text's. */
 .s-thinking-glyph {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
   width: 1.1em;
-  text-align: center;
+  height: 1em;
+  line-height: 1;
+  overflow: visible;
 }
 
 .s-dress {
