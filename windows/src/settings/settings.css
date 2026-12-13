@@ -1985,13 +1985,15 @@ select {
   min-width: 0;
 }
 .st-session-sounds > .st-group-title,
-.st-session-sounds > .st-card-caption {
+.st-session-sounds > .st-card-caption,
+.st-session-sounds > .st-bot > .st-card-caption {
   margin-inline: var(--st-subrow-inset) 16px;
 }
 .st-session-sounds > .st-group-title {
   margin-block: 12px 4px;
 }
-.st-session-sounds > .st-card-caption {
+.st-session-sounds > .st-card-caption,
+.st-session-sounds > .st-bot > .st-card-caption {
   margin-block: 0 10px;
 }
 .st-session-sounds .st-subrow {
@@ -2409,9 +2411,10 @@ select {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Notifications away from the computer (#214, PhoneApprovals.tsx and
- * AwayChannels.tsx): what leaves the PC, when, Telegram's steps and its code
- * with a QR while linking, and the other channels. */
+/* Notifications away from the computer (#214, #497; PhoneApprovals.tsx,
+ * BotChannel.tsx and AwayChannels.tsx): what leaves the PC, when, each bot's
+ * steps and its code (Telegram's with a QR) while linking, and Discord's old
+ * webhook. */
 .st-phone-privacy {
   box-sizing: border-box;
   margin-right: 16px;
@@ -2457,21 +2460,9 @@ select {
   padding-top: 4px;
   border-top: 1px solid var(--st-divider);
 }
-.st-away-editor {
-  display: grid;
-  gap: 8px;
-  margin: 8px 16px 10px 0;
-  padding: 12px;
-  border: 1px solid var(--st-control-stroke);
-  border-radius: 8px;
-  background: var(--st-control);
-}
-.st-away-field {
-  display: grid;
-  gap: 3px;
-  max-width: 420px;
-  color: var(--st-text-2);
-  font-size: 12px;
+/* While Discord's bot holds the webhook: under the switch's caption, in line with it. */
+.st-away-held {
+  margin: 0 16px 8px var(--st-subrow-inset);
 }
 .st-away-topic {
   margin: 4px 0;

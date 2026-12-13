@@ -255,7 +255,7 @@ webhook stays quiet, so nothing comes twice. A new webhook can't be added.
 
 | | Mac | Windows and Linux |
 | --- | --- | --- |
-| Settings | `UI/Settings/PhoneApprovalsSettings.swift`, `AwayChannelsSettings.swift` | `windows/src/settings/PhoneApprovals.tsx`, `AwayChannels.tsx` |
+| Settings | `UI/Settings/PhoneApprovalsSettings.swift`, `AwayChannelsSettings.swift` | `windows/src/settings/PhoneApprovals.tsx`, `BotChannel.tsx`, `AwayChannels.tsx` |
 | Events, gate, Telegram messages, cards | `Services/PhoneApprovals/PhoneApprovalsSupport.swift` | `windows/src-tauri/src/phone/messages.rs` |
 | Telegram bridge, commands, cards | `Services/PhoneApprovals/TelegramBridge.swift` | `windows/src-tauri/src/phone/bridge.rs` |
 | The channel a bridge runs on (keys, token, link) | `Services/PhoneApprovals/PhoneChannel.swift`, `PhoneTransport.swift` | `windows/src-tauri/src/phone/channel.rs` |

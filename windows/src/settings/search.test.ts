@@ -44,6 +44,22 @@ describe("settings search: notifications away from the computer", () => {
     }
   });
 
+  it("finds Discord's bot by Discord, bot, Developer Portal and Message Content Intent (#497)", () => {
+    const title = t("windows.settings.sessions.phoneDiscordTitle");
+    for (const query of ["Discord", "Discord bot", "bot", "Developer Portal", "message content intent", "token"]) {
+      const hit = searchSettings(query, pages).find((r) => r.title === title);
+      expect(hit, query).toBeDefined();
+      expect(hit?.page, query).toBe("content");
+      // It opens the Sessions part of Content and lands on the bot's own heading.
+      expect(hit?.target, query).toBe(title);
+      expect(hit?.expander, query).toBe(t("module.sessions"));
+    }
+    // The bot comes first for its own name and its setup's.
+    for (const query of ["Discord", "Developer Portal", "Message Content Intent"]) {
+      expect(titles(query)[0], query).toBe(`content: ${title}`);
+    }
+  });
+
   it("finds Screenshots on request by /screen and screenshot", () => {
     const title = t("windows.settings.sessions.phoneScreenshots");
     for (const query of ["/screen", "screenshot", "Telegram screenshot"]) {

@@ -46,7 +46,7 @@ export function revealSearchResult(main: HTMLElement, result: SettingsResult): (
   const find = (title: string) =>
     [
       ...main.querySelectorAll<HTMLElement>(
-        ".st-card-title, .st-group-title, .st-download-folders label, .st-island-position-footer button",
+        ".st-card-title, .st-group-title, .st-phone-subtitle, .st-download-folders label, .st-island-position-footer button",
       ),
     ].find((element) => element.textContent?.trim() === title);
   const header = result.expander ? find(result.expander) : undefined;
