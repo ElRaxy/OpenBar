@@ -418,9 +418,10 @@ pub fn create<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindow<R>>
 /// Spans the chosen display, from its top
 /// edge: room for the largest page, the floating buttons beside and below
 /// it, and the island's swing. Transparent and click-through outside the
-/// island, so its size costs nothing the person can notice, and it never
-/// resizes during a motion (spec 01-shell §6.2). On Windows the native window
-/// is then cut down to what is drawn (`fitted`); the page keeps the canvas.
+/// island, so its size costs nothing the person can notice, and the page never
+/// lays out again during a motion (spec 01-shell §6.2). On Windows the native
+/// window is then cut down to what is drawn (`fitted`), following it frame by
+/// frame; the page keeps the canvas.
 pub fn place<R: Runtime>(window: &WebviewWindow<R>, choice: DisplayChoice) -> tauri::Result<()> {
     #[cfg(target_os = "linux")]
     let choice = platform::usable(choice);
@@ -1399,14 +1400,14 @@ mod platform {
     }
 
     /// The window back to the whole canvas, before it is placed on a display.
+    /// The webview is left as it is: fitted to the still cut-down window, the
+    /// page would see a display a few hundred pixels wide for a moment. The
+    /// display-sized `set_size` that follows fits it on its WM_SIZE.
     pub fn unfit<R: Runtime>(window: &WebviewWindow<R>) {
         let Ok(hwnd) = window.hwnd() else { return };
         let key = hwnd.0 as isize;
         let _ = window.run_on_main_thread(move || {
-            let hwnd = HWND(key as _);
-            if set_layout(hwnd, None) {
-                place_canvas(hwnd);
-            }
+            set_layout(HWND(key as _), None);
         });
     }
 
