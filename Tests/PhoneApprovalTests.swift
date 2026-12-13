@@ -172,6 +172,31 @@ enum PhoneApprovalTests {
                                             home: item["home"] as? String ?? "")
                 suite.expect(got == item["expect"] as? [String], "image paths \(item) -> \(got)")
             }
+            // A turn's pictures are looked for in its last reply, then in every reply of the turn.
+            let began = Date(timeIntervalSince1970: 1000)
+            let chat = [
+                ClaudeChatMessage(id: 1, role: .assistant, text: "old.png", at: began.addingTimeInterval(-10)),
+                ClaudeChatMessage(id: 2, role: .user, text: "mine.png", at: began),
+                ClaudeChatMessage(id: 3, role: .assistant, text: "a.png", at: began),
+                ClaudeChatMessage(id: 4, role: .assistant, text: "b.png", at: began.addingTimeInterval(5), endsTurn: true),
+            ]
+            suite.expect(PhoneImages.turnTexts(lastText: "last.png", chat: chat, since: began) == ["last.png", "a.png", "b.png"],
+                         "a turn's replies after its last one")
+            suite.expect(PhoneImages.turnTexts(lastText: "last.png", chat: chat, since: nil) == ["last.png"],
+                         "a turn whose start isn't known: its last reply alone")
+            suite.expect(PhoneImages.turnTexts(lastText: nil, chat: [], since: began).isEmpty, "nothing said, nothing looked in")
+            // What a turn sent on the way doesn't go again, four a turn in all; the next turn starts afresh.
+            var pictured = PhoneTurnPictures()
+            suite.expect(pictured.left(in: began) == PhoneImages.most, "nothing sent yet")
+            pictured.add(["/a.png", "/b.png", "/a.png"], in: began)
+            suite.expect(pictured.sent(in: began) == ["/a.png", "/b.png"] && pictured.left(in: began) == 2, "sent once each")
+            suite.expect(pictured.sent(in: nil).isEmpty && pictured.left(in: began.addingTimeInterval(60)) == 4,
+                         "another turn's count is its own")
+            pictured.add(["/c.png", "/d.png"], in: began)
+            suite.expect(pictured.left(in: began) == 0, "four a turn")
+            pictured.add(["/e.png"], in: began.addingTimeInterval(60))
+            suite.expect(pictured.sent(in: began.addingTimeInterval(60)) == ["/e.png"] && pictured.sent(in: began).isEmpty,
+                         "the next turn starts afresh")
         }
 
         suite.run("phone approvals: messages and buttons") {

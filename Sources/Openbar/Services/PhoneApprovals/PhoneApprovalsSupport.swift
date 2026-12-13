@@ -540,6 +540,17 @@ enum PhoneImages {
         return found
     }
 
+    /// What a turn's pictures are looked for in, besides its commands: its
+    /// last reply first, then every reply of the turn (from `since`, when it
+    /// began) in order, since a picture named on the way counts too.
+    static func turnTexts(lastText: String?, chat: [ClaudeChatMessage], since: Date?) -> [String] {
+        var texts = lastText.map { [$0] } ?? []
+        if let since {
+            texts += chat.filter { $0.role == .assistant && $0.at >= since }.map(\.text)
+        }
+        return texts
+    }
+
     static func isImage(_ path: String) -> Bool {
         let lower = path.lowercased()
         return extensions.contains { lower.hasSuffix($0) }
@@ -632,6 +643,29 @@ enum PhoneImages {
             }
         }
         return String(bytes: out, encoding: .utf8)
+    }
+}
+
+/// The pictures a session's turn sent already: those its words named on
+/// the way went right after them, and its end sends only the rest, four a
+/// turn in all. Kept in step with the bridge's TurnPictures.
+struct PhoneTurnPictures: Equatable {
+    /// When the turn began, which tells one turn from the next.
+    private(set) var turn: Date?
+    private(set) var paths: [String] = []
+
+    /// What went in turn `turn`; nothing for another turn.
+    func sent(in turn: Date?) -> [String] { self.turn == turn ? paths : [] }
+
+    /// How many more may go in turn `turn`.
+    func left(in turn: Date?) -> Int { max(0, PhoneImages.most - sent(in: turn).count) }
+
+    mutating func add(_ sent: [String], in turn: Date?) {
+        if self.turn != turn {
+            self.turn = turn
+            paths = []
+        }
+        for path in sent where !paths.contains(path) { paths.append(path) }
     }
 }
 

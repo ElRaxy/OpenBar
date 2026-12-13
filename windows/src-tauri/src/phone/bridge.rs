@@ -343,11 +343,14 @@ enum Job {
         /// The turn's last words it carries: sent before on their own, they give way.
         replaces: Option<i64>,
     },
-    /// What a session wrote, into its thread (nowhere without one).
+    /// What a session wrote, into its thread (nowhere without one), and
+    /// the pictures it names right after it.
     Words {
         session: String,
         text: String,
         entry: Option<i64>,
+        pictures: Vec<Picture>,
+        turn: Option<f64>,
     },
     /// A session's thread and figure, made before anything goes there.
     Place {
@@ -368,11 +371,15 @@ enum Job {
         body: Value,
         agent: Provider,
     },
-    /// The pictures a turn pointed at, after the message about its end.
+    /// The pictures a turn pointed at, after the message about its end,
+    /// those of turn `turn` that went already left out. With `own`, only
+    /// into the session's thread, as its words go.
     Pictures {
         session: String,
         pictures: Vec<Picture>,
         silent: bool,
+        turn: Option<f64>,
+        own: bool,
     },
 }
 
@@ -499,6 +506,8 @@ struct State {
     not_picture_group: Option<String>,
     /// What each session wrote that went to its thread, by session.
     spoken: HashMap<String, Spoken>,
+    /// The pictures each session's turn sent already, by session.
+    pictured: HashMap<String, TurnPictures>,
     /// Sessions shown "typing…" in their threads, and when it was last said.
     typing: HashMap<String, f64>,
     /// Sessions at work whose thread is being made, for "typing…".
@@ -529,6 +538,35 @@ struct Spoken {
 
 /// The sessions' places in their threads kept at most.
 const SPOKEN_KEPT: usize = 500;
+
+/// The pictures a session's turn sent already: those its words named on
+/// the way went right after them, and its end sends only the rest, four a
+/// turn in all.
+#[derive(Default)]
+struct TurnPictures {
+    /// When the turn began, which tells one turn from the next.
+    turn: Option<f64>,
+    sent: Vec<String>,
+}
+
+impl TurnPictures {
+    /// What went in turn `turn`; nothing for another turn.
+    fn sent(&self, turn: Option<f64>) -> &[String] {
+        if self.turn == turn { &self.sent } else { &[] }
+    }
+
+    fn add(&mut self, paths: impl IntoIterator<Item = String>, turn: Option<f64>) {
+        if self.turn != turn {
+            self.turn = turn;
+            self.sent.clear();
+        }
+        for path in paths {
+            if !self.sent.contains(&path) {
+                self.sent.push(path);
+            }
+        }
+    }
+}
 
 /// A photo sent without words: the words that follow it within a moment go with it.
 struct Held {
@@ -777,9 +815,9 @@ const PICTURE_TYPES: [&str; 5] = [
 /// The tools that run commands: Claude Code's Bash and PowerShell, Codex's Command.
 const SHELLS: [&str; 3] = ["Bash", "Command", "PowerShell"];
 
-/// What a turn pointed at: the files its last reply names, whatever their
-/// date, then those its commands name, if they changed during the turn;
-/// nothing for a session on another host.
+/// What a turn pointed at: the files its replies name (the last one's
+/// first), whatever their date, then those its commands name, if they
+/// changed during the turn; nothing for a session on another host.
 fn turn_pictures(session: &Session, home: &str) -> Vec<Picture> {
     let mut pictures: Vec<Picture> = Vec::new();
     // A session on another host names its files, not this computer's.
@@ -796,6 +834,16 @@ fn turn_pictures(session: &Session, home: &str) -> Vec<Picture> {
     if let Some(text) = session.last_text.as_deref() {
         add(text, None);
     }
+    // Every reply of the turn, not only the last: a picture named on the way counts too.
+    if let Some(began) = session.turn_started {
+        for reply in session
+            .chat
+            .iter()
+            .filter(|m| m.role == ChatRole::Assistant && m.at >= began)
+        {
+            add(&reply.text, None);
+        }
+    }
     if let Some(began) = session.turn_started {
         for tool in session
             .timeline
@@ -809,6 +857,25 @@ fn turn_pictures(session: &Session, home: &str) -> Vec<Picture> {
         }
     }
     pictures
+}
+
+/// The pictures one of a session's replies names, to go right after it.
+fn reply_pictures(session: &Session, text: &str) -> Vec<Picture> {
+    // A session on another host names its files, not this computer's.
+    if session.remote.is_some() {
+        return Vec::new();
+    }
+    messages::image_paths(text, &session.cwd, &home())
+        .into_iter()
+        .map(|path| Picture { path, since: None })
+        .collect()
+}
+
+/// This computer's home folder, for the paths an agent writes from it (`~/…`).
+fn home() -> String {
+    crate::hooks::installer::home_dir()
+        .map(|h| h.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 /// What came of making a session's thread.
@@ -1106,6 +1173,7 @@ impl Bridge {
                 next_photo: 0,
                 not_picture_group: None,
                 spoken: HashMap::new(),
+                pictured: HashMap::new(),
                 typing: HashMap::new(),
                 placing: HashSet::new(),
                 held: None,
@@ -1441,6 +1509,7 @@ impl Bridge {
         state.albums.clear();
         state.not_picture_group = None;
         state.spoken.clear();
+        state.pictured.clear();
         state.typing.clear();
         state.placing.clear();
         state.held = None;
@@ -2834,7 +2903,8 @@ impl Bridge {
                         .map(|m| (m.text.clone(), m.id))
                         .collect();
                     for (text, entry) in pending {
-                        self.speak(&mut state, &session.id, &text, Some(entry));
+                        let pictures = reply_pictures(session, &text);
+                        self.speak(&mut state, session, &text, Some(entry), pictures);
                     }
                 }
                 // Those words went already on their own (they stayed the same
@@ -2856,12 +2926,23 @@ impl Bridge {
                 }
                 let delivery = moment.delivery(session, event, &state.settings.hours);
                 if !state.settings.events.contains(&event) || delivery == messages::Delivery::Skip {
-                    // Ends not wanted: in the session's thread its last words still come, quietly.
-                    if let Some((text, entry)) = last
-                        && mirrors(&state, session)
-                        && !went
-                    {
-                        self.speak(&mut state, &session.id, &text, entry);
+                    // Ends not wanted: in the session's thread its last words
+                    // still come, quietly, and the turn's pictures after them.
+                    if mirrors(&state, session) {
+                        let pictures = turn_pictures(session, &home());
+                        match last {
+                            Some((text, entry)) if !went => {
+                                self.speak(&mut state, session, &text, entry, pictures);
+                            }
+                            _ if !pictures.is_empty() => self.enqueue(Job::Pictures {
+                                session: session.id.clone(),
+                                pictures,
+                                silent: true,
+                                turn: session.turn_started,
+                                own: true,
+                            }),
+                            _ => {}
+                        }
                     }
                 } else {
                     let hide = state.settings.hide_code;
@@ -3005,7 +3086,8 @@ impl Bridge {
                 said.push((entry.text.clone(), entry.id));
             }
             for (text, entry) in said {
-                self.speak(state, &session.id, &text, Some(entry));
+                let pictures = reply_pictures(session, &text);
+                self.speak(state, session, &text, Some(entry), pictures);
             }
         }
         for session in sessions {
@@ -3023,6 +3105,10 @@ impl Bridge {
                 break;
             };
             state.spoken.remove(&oldest);
+        }
+        // A session's pictures go with its place.
+        if state.pictured.len() > state.spoken.len() {
+            state.pictured.retain(|id, _| state.spoken.contains_key(id));
         }
         if let Some(check) = check {
             resync_by(state, now + check.max(0.3) + 0.1);
@@ -3122,15 +3208,14 @@ impl Bridge {
 
     /// The pictures the turn pointed at, after the message about its end.
     fn post_pictures(&self, session: &Session, silent: bool) {
-        let home = crate::hooks::installer::home_dir()
-            .map(|h| h.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let pictures = turn_pictures(session, &home);
+        let pictures = turn_pictures(session, &home());
         if !pictures.is_empty() {
             self.enqueue(Job::Pictures {
                 session: session.id.clone(),
                 pictures,
                 silent,
+                turn: session.turn_started,
+                own: false,
             });
         }
     }
@@ -3367,15 +3452,41 @@ impl Bridge {
         session: &str,
         pictures: &[Picture],
         silent: bool,
+        turn: Option<f64>,
+        own: bool,
     ) {
-        let files: Vec<Upload> = pictures
-            .iter()
-            .filter_map(readable)
-            .take(messages::IMAGE_LIMIT)
-            .collect();
-        let Some(chat) = self.state.lock().unwrap().link.as_ref().map(|l| l.chat) else {
-            return;
+        let (chat, sent) = {
+            let state = self.state.lock().unwrap();
+            let Some(chat) = state.link.as_ref().map(|l| l.chat) else {
+                return;
+            };
+            let sent = state
+                .pictured
+                .get(session)
+                .map(|p| p.sent(turn).to_vec())
+                .unwrap_or_default();
+            (chat, sent)
         };
+        // Those that went already this turn don't come again, and four a turn at most.
+        let files: Vec<(String, Upload)> = pictures
+            .iter()
+            .filter(|p| !sent.contains(&p.path))
+            .filter_map(|p| readable(p).map(|file| (p.path.clone(), file)))
+            .take(messages::IMAGE_LIMIT.saturating_sub(sent.len()))
+            .collect();
+        if files.is_empty() {
+            return;
+        }
+        self.state
+            .lock()
+            .unwrap()
+            .pictured
+            .entry(session.to_owned())
+            .or_default()
+            .add(files.iter().map(|(path, _)| path.clone()), turn);
+        let files: Vec<Upload> = files.into_iter().map(|(_, file)| file).collect();
+        // Only into the session's thread, as its words go: none, nowhere.
+        let place = |thread: Option<i64>| (own && thread.is_none()).then_some(Value::Null);
         let quiet = silent.to_string();
         if files.len() > 1 {
             let media: Vec<Value> = (0..files.len())
@@ -3391,6 +3502,9 @@ impl Bridge {
                 })
                 .collect();
             let sent = self.about(transport, session, |thread| {
+                if let Some(nowhere) = place(thread) {
+                    return Ok(nowhere);
+                }
                 let fields = fields(
                     chat,
                     thread,
@@ -3417,7 +3531,7 @@ impl Bridge {
             }
         }
         for file in files {
-            if !self.send_picture(transport, session, chat, file, &quiet) {
+            if !self.send_picture(transport, session, chat, file, &quiet, own) {
                 return;
             }
         }
@@ -3431,6 +3545,7 @@ impl Bridge {
         chat: i64,
         file: Upload,
         quiet: &str,
+        own: bool,
     ) -> bool {
         for (method, field) in [("sendPhoto", "photo"), ("sendDocument", "document")] {
             let upload = [Upload {
@@ -3438,6 +3553,9 @@ impl Bridge {
                 ..file.clone()
             }];
             let sent = self.about(transport, session, |thread| {
+                if own && thread.is_none() {
+                    return Ok(Value::Null);
+                }
                 let fields = fields(chat, thread, &[("disable_notification", quiet)]);
                 patient(|| transport.upload(method, &fields, &upload))
             });
@@ -3799,23 +3917,43 @@ impl Bridge {
         }
     }
 
-    /// One of the agent's replies, quietly into its session's thread.
-    fn speak(&self, state: &mut State, session: &str, text: &str, entry: Option<i64>) {
-        // Words that come to nothing (a lone code fence): Telegram takes no empty message.
+    /// One of the agent's replies, quietly into its session's thread, and
+    /// the pictures it names right after it.
+    fn speak(
+        &self,
+        state: &mut State,
+        session: &Session,
+        text: &str,
+        entry: Option<i64>,
+        pictures: Vec<Picture>,
+    ) {
+        // Words that come to nothing (a lone code fence): Telegram takes no
+        // empty message, so only its pictures go.
         let words = messages::agent_words(text);
         if words.trim().is_empty() {
+            if !pictures.is_empty() {
+                self.enqueue(Job::Pictures {
+                    session: session.id.clone(),
+                    pictures,
+                    silent: true,
+                    turn: session.turn_started,
+                    own: true,
+                });
+            }
             return;
         }
         if let Some(entry) = entry
-            && let Some(spoken) = state.spoken.get_mut(session)
+            && let Some(spoken) = state.spoken.get_mut(&session.id)
         {
             spoken.sent_entry = Some(entry);
             spoken.sent_message = None;
         }
         self.enqueue(Job::Words {
-            session: session.to_owned(),
+            session: session.id.clone(),
             text: words,
             entry,
+            pictures,
+            turn: session.turn_started,
         });
     }
 
@@ -4044,6 +4182,8 @@ impl Bridge {
                 session,
                 text,
                 entry,
+                pictures,
+                turn,
             } => {
                 let Some(chat) = self.state.lock().unwrap().link.as_ref().map(|l| l.chat) else {
                     return;
@@ -4060,13 +4200,20 @@ impl Bridge {
                 let Some(id) = sent.ok().and_then(|sent| int(&sent["message_id"])) else {
                     return;
                 };
-                let mut state = self.state.lock().unwrap();
-                remember(&mut state, id, session.clone());
-                if let Some(spoken) = state.spoken.get_mut(&session)
-                    && entry.is_some()
-                    && spoken.sent_entry == entry
                 {
-                    spoken.sent_message = Some(id);
+                    let mut state = self.state.lock().unwrap();
+                    remember(&mut state, id, session.clone());
+                    if let Some(spoken) = state.spoken.get_mut(&session)
+                        && entry.is_some()
+                        && spoken.sent_entry == entry
+                    {
+                        spoken.sent_message = Some(id);
+                    }
+                }
+                // The pictures these words name come right after them; not
+                // sent, they wait for the turn's end.
+                if !pictures.is_empty() {
+                    self.send_pictures(transport, &session, &pictures, true, turn, true);
                 }
             }
             Job::Place { session } => {
@@ -4168,7 +4315,9 @@ impl Bridge {
                 session,
                 pictures,
                 silent,
-            } => self.send_pictures(transport, &session, &pictures, silent),
+                turn,
+                own,
+            } => self.send_pictures(transport, &session, &pictures, silent, turn, own),
         }
     }
 }
@@ -7446,6 +7595,230 @@ mod tests {
         assert_eq!(sent.len(), 1);
         assert_eq!(text(&sent[0]), "All done.");
         assert_eq!(sent[0]["disable_notification"], true);
+    }
+
+    /// What went out from call `from` on: each message's words, each
+    /// upload's files.
+    fn sends(transport: &FakeTransport, from: usize) -> Vec<String> {
+        let calls = transport.calls.lock().unwrap().clone();
+        let uploads = transport.uploads.lock().unwrap().clone();
+        let is_upload = |m: &str| matches!(m, "sendPhoto" | "sendMediaGroup" | "sendDocument");
+        let mut next = calls[..from].iter().filter(|(m, _)| is_upload(m)).count();
+        let mut out = Vec::new();
+        for (method, body) in &calls[from..] {
+            if method == "sendMessage" {
+                out.push(format!("sendMessage {}", text(body)));
+            } else if is_upload(method) {
+                let names: Vec<String> = uploads[next].2.iter().map(|f| f.name.clone()).collect();
+                next += 1;
+                out.push(format!("{method} {}", names.join(",")));
+            }
+        }
+        out
+    }
+
+    fn words(text: &str) -> String {
+        format!("sendMessage {}", messages::agent_words(text))
+    }
+
+    #[test]
+    fn pictures_named_on_the_way_follow_their_words_and_dont_come_again_at_the_end() {
+        let dir = picture_folder(
+            "on-the-way",
+            &[
+                ("a.png", 9),
+                ("b.png", 9),
+                ("c.png", 9),
+                ("d.png", 9),
+                ("e.png", 9),
+            ],
+        );
+        let (bridge, transport, host) = threaded(true);
+        let mut s = working("s1", "web");
+        s.cwd = dir.to_string_lossy().into_owned();
+        look(&bridge, &host, &s, 0.0);
+        let thread = bridge.state.lock().unwrap().topics["s1"].thread.unwrap();
+        let from = transport.calls.lock().unwrap().len();
+        let uploads_from = transport.uploads.lock().unwrap().len();
+        let first = "First try: file://localhost/a.png? No, `a.png`.";
+        let second = "Then ![both](b.png) and c.png.";
+        say(&mut s, &host, 1, first, false);
+        say(&mut s, &host, 2, second, false);
+        say(&mut s, &host, 3, "Checking.", false);
+        look(&bridge, &host, &s, 1.0);
+        assert_eq!(
+            sends(&transport, from),
+            [
+                words(first),
+                "sendPhoto a.png".into(),
+                words(second),
+                "sendMediaGroup b.png,c.png".into(),
+            ]
+        );
+        for (_, fields, _) in &transport.uploads.lock().unwrap()[uploads_from..] {
+            assert!(fields.contains(&("disable_notification".into(), "true".into())));
+            assert!(fields.contains(&("message_thread_id".into(), thread.to_string())));
+        }
+        // The end names them again and two more: one more goes, four a turn in all.
+        let last = "Done: a.png, b.png, d.png and e.png.";
+        say(&mut s, &host, 4, last, true);
+        finish(&mut s);
+        s.last_text = Some(last.into());
+        look(&bridge, &host, &s, 1.0);
+        let end = format!(
+            "sendMessage {}",
+            messages::chat_ended(messages::End::Finished, Some(last), false)
+        );
+        assert_eq!(
+            sends(&transport, from)[4..],
+            [words("Checking."), end, "sendPhoto d.png".into()]
+        );
+        // The next turn starts afresh.
+        let from = transport.calls.lock().unwrap().len();
+        s.phase = crate::sessions::models::SessionPhase::Generating;
+        s.turn_completed = false;
+        s.turn_started = Some(host.now());
+        later(&host, 1.0);
+        let again = "Again `a.png`.";
+        say(&mut s, &host, 5, again, true);
+        finish(&mut s);
+        s.turn_ended_at = Some(host.now());
+        s.last_text = Some(again.into());
+        look(&bridge, &host, &s, 1.0);
+        let end = format!(
+            "sendMessage {}",
+            messages::chat_ended(messages::End::Finished, Some(again), false)
+        );
+        assert_eq!(sends(&transport, from), [end, "sendPhoto a.png".into()]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_picture_any_reply_of_the_turn_named_goes_with_its_end() {
+        let dir = picture_folder(
+            "any-reply",
+            &[("early.png", 9), ("shot.png", 9), ("old.png", 9)],
+        );
+        // Without threads nothing goes on the way: the end brings them all.
+        let (bridge, transport, host) = bridge_with(400.0, true);
+        let mut s = working("s1", "web");
+        s.cwd = dir.to_string_lossy().into_owned();
+        say(&mut s, &host, 1, "Before this turn: old.png", false);
+        s.chat[0].at = 980.0;
+        look(&bridge, &host, &s, 0.0);
+        say(&mut s, &host, 2, "Saved ![the result](<shot.png>)", false);
+        say(&mut s, &host, 3, "And `early.png`.", false);
+        look(&bridge, &host, &s, 5.0);
+        assert!(
+            transport.uploads.lock().unwrap().is_empty(),
+            "the card tells it instead"
+        );
+        finish(&mut s);
+        s.last_text = Some("All done.".into());
+        look(&bridge, &host, &s, 1.0);
+        let order = methods(&transport);
+        let end = order.iter().rposition(|m| m == "sendMessage").unwrap();
+        let album = order.iter().position(|m| m == "sendMediaGroup").unwrap();
+        assert!(end < album, "after the end: {order:?}");
+        assert_eq!(
+            uploaded(&transport, 0),
+            [(
+                "sendMediaGroup".to_owned(),
+                vec!["shot.png".to_owned(), "early.png".to_owned()]
+            )]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn with_its_end_unwanted_the_turns_pictures_still_come_quietly() {
+        let dir = picture_folder("unwanted", &[("shot.png", 9)]);
+        let unwanted = |bridge: &Bridge| {
+            bridge
+                .state
+                .lock()
+                .unwrap()
+                .settings
+                .events
+                .remove(&messages::Event::of_end(messages::End::Finished));
+        };
+        let (bridge, transport, host) = threaded(true);
+        unwanted(&bridge);
+        let mut s = working("s1", "web");
+        s.cwd = dir.to_string_lossy().into_owned();
+        look(&bridge, &host, &s, 0.0);
+        let from = transport.calls.lock().unwrap().len();
+        let here = "Here: ![result](<shot.png>)";
+        say(&mut s, &host, 1, here, true);
+        finish(&mut s);
+        look(&bridge, &host, &s, 1.0);
+        assert_eq!(
+            sends(&transport, from),
+            [words(here), "sendPhoto shot.png".into()]
+        );
+        let (_, fields, _) = transport.uploads.lock().unwrap().last().cloned().unwrap();
+        assert!(fields.contains(&("disable_notification".into(), "true".into())));
+        // Its last words went on their own already, before the picture they
+        // named was made: the picture still comes, alone.
+        let from = transport.calls.lock().unwrap().len();
+        s.phase = crate::sessions::models::SessionPhase::Generating;
+        s.turn_completed = false;
+        s.turn_started = Some(host.now());
+        later(&host, 1.0);
+        say(&mut s, &host, 2, "I'll save it as later.png", false);
+        say(&mut s, &host, 3, "Saved.", false);
+        look(&bridge, &host, &s, 1.0);
+        look(&bridge, &host, &s, 5.0);
+        std::fs::write(dir.join("later.png"), [7u8; 9]).unwrap();
+        finish(&mut s);
+        s.turn_ended_at = Some(host.now());
+        look(&bridge, &host, &s, 1.0);
+        assert_eq!(
+            sends(&transport, from),
+            [
+                words("I'll save it as later.png"),
+                words("Saved."),
+                "sendPhoto later.png".into()
+            ]
+        );
+        // Without threads, or with Don't send code, nothing comes.
+        for threads in [false, true] {
+            let (bridge, transport, host) = if threads {
+                threaded(true)
+            } else {
+                bridge_with(400.0, true)
+            };
+            unwanted(&bridge);
+            bridge.state.lock().unwrap().settings.hide_code = threads;
+            let mut s = working("s1", "web");
+            s.cwd = dir.to_string_lossy().into_owned();
+            look(&bridge, &host, &s, 0.0);
+            say(&mut s, &host, 1, "Here: shot.png", true);
+            finish(&mut s);
+            look(&bridge, &host, &s, 1.0);
+            assert!(
+                transport
+                    .uploads
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .all(|(_, _, files)| files.iter().all(|f| f.name != "shot.png")),
+                "threads {threads}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn turn_pictures_tell_one_turn_from_the_next() {
+        let mut pictured = TurnPictures::default();
+        pictured.add(["a".to_owned(), "b".to_owned(), "a".to_owned()], Some(1.0));
+        assert_eq!(pictured.sent(Some(1.0)), ["a", "b"]);
+        assert!(pictured.sent(Some(2.0)).is_empty());
+        assert!(pictured.sent(None).is_empty());
+        pictured.add(["c".to_owned()], Some(2.0));
+        assert_eq!(pictured.sent(Some(2.0)), ["c"]);
+        assert!(pictured.sent(Some(1.0)).is_empty());
     }
 
     #[test]
