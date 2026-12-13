@@ -42,6 +42,30 @@ enum CodexSessionTests {
                      "a reply carries at most five images")
         suite.expect(CodexSessionClient.input(text: "", images: [URL(string: "https://example.com/a.png")!]) == nil,
                      "an address that is no file is never sent")
+
+        // A reply from the phone carries the hint about pictures as a text of its own (#497)...
+        let hint = PhoneHint.text
+        let hinted = CodexSessionClient.input(text: "Look at this", images: [shot], hint: hint) ?? []
+        suite.expect(hinted.count == 3 && hinted[0]["text"] as? String == "Look at this"
+                         && hinted[1]["type"] as? String == "localImage"
+                         && hinted[2]["type"] as? String == "text" && hinted[2]["text"] as? String == hint
+                         && (hinted[2]["text_elements"] as? [Any])?.isEmpty == true,
+                     "the hint comes after the person's words and pictures")
+        suite.expect(CodexSessionClient.input(text: " ", images: [], hint: hint) == nil, "the hint alone is no reply")
+        // ...which the island never shows: Codex gives the prompt back with it.
+        let state = stateWithThread()
+        state.setPreviews(true)
+        let now = Date(timeIntervalSince1970: 1_792_600_000)
+        func prompt(_ id: String, _ content: [[String: Any]]) {
+            state.notify("item/completed", params: ["threadId": "t1", "item": ["type": "userMessage", "id": id, "content": content]],
+                         now: now)
+        }
+        prompt("u1", [["type": "text", "text": "Show me the result"], ["type": "text", "text": hint]])
+        prompt("u2", [["type": "localImage", "path": "/tmp/shot.png"], ["type": "text", "text": "\n" + hint + "\n"]])
+        prompt("u3", [["type": "text", "text": hint]])
+        let chat = state.snapshot(now: now, previews: true).sessions.first?.chat ?? []
+        suite.expect(chat.map(\.text) == ["Show me the result", ""] && chat.last?.images.count == 1,
+                     "the person's words and pictures show, the hint never: \(chat.map(\.text))")
     }
 
     // MARK: Review findings

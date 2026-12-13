@@ -260,6 +260,9 @@ struct Inner {
     local_codex: Vec<super::codex::local::LocalSession>,
     /// Gemini CLI's, Copilot CLI's, OpenCode's and Cursor's sessions.
     hook_agents: HookAgents,
+    /// Prompts the phone sent to Claude Code sessions, for their prompt
+    /// hooks to tell them so (#497).
+    phone_origins: super::phone_hint::PhoneOrigins,
     /// Where each Hermes session runs: its hooks name only its gateway (#244).
     hermes_places: super::hermes::Places,
     /// Which of Qwen Code's events end or carry on its turns (#239).
@@ -411,6 +414,7 @@ impl Service {
                 #[cfg(any(windows, target_os = "linux"))]
                 local_codex: Vec::new(),
                 hook_agents: HookAgents::default(),
+                phone_origins: Default::default(),
                 hermes_places: Default::default(),
                 cline: Default::default(),
                 cline_stamp: Vec::new(),
@@ -2678,9 +2682,17 @@ impl Service {
                     since: now(),
                 },
             );
-        } else {
-            // Everything but a permission is answered at once, with nothing.
-            drop(connection);
+        } else if let Some(connection) = connection {
+            // Everything but a permission is answered at once: with nothing,
+            // or, for a prompt from the phone, with the hint that Claude Code
+            // reads out of sight (#497).
+            match super::phone_hint::reply_to(&connection.payload, &mut inner.phone_origins, now())
+            {
+                Some(hint) => {
+                    let _ = connection.reply(&hint);
+                }
+                None => drop(connection),
+            }
         }
         let t = now();
         self.publish(&mut inner, t);
@@ -2785,8 +2797,28 @@ impl Service {
         images: &[String],
     ) -> Option<&'static str> {
         let text: String = text.trim().chars().take(4000).collect();
+        // Claude Code's prompt hook tells it the prompt came from the phone
+        // (#497); not typed, no hook comes for it.
+        let noted = self.note_from_phone(session, &text);
+        let refusal = self.deliver_from_phone(session, &text, images);
+        if noted && refusal.is_some() {
+            self.inner
+                .lock()
+                .unwrap()
+                .phone_origins
+                .forget(session, &text);
+        }
+        refusal
+    }
+
+    fn deliver_from_phone(
+        &self,
+        session: &str,
+        text: &str,
+        images: &[String],
+    ) -> Option<&'static str> {
         if images.is_empty() || self.codex_owner(session).is_some() {
-            return self.reply(session, &text, images);
+            return self.reply_from(session, text, images, true);
         }
         let (remote, words_only) = {
             let inner = self.inner.lock().unwrap();
@@ -2800,9 +2832,24 @@ impl Service {
             return Some("unreachable");
         }
         if words_only {
-            return self.reply(session, &with_picture_paths(&text, images), &[]);
+            return self.reply(session, &with_picture_paths(text, images), &[]);
         }
-        self.reply(session, &text, images)
+        self.reply_from(session, text, images, true)
+    }
+
+    /// Notes a prompt the phone sends a Claude Code session on this
+    /// computer, for its prompt hook to tell it so (#497); whether it did.
+    /// Other agents, and a session on another host, which makes its files
+    /// there, get nothing.
+    fn note_from_phone(&self, session: &str, text: &str) -> bool {
+        let mut inner = self.inner.lock().unwrap();
+        let claude = inner.sessions.iter().any(|s| {
+            s.id == session && s.provider == models::Provider::Claude && s.remote.is_none()
+        }) && inner.hook_agents.entry(session).is_none();
+        if claude {
+            inner.phone_origins.note(session, text, now());
+        }
+        claude
     }
 
     /// Stops a session's turn from the phone, as the island's Stop does.
@@ -3714,11 +3761,24 @@ impl Service {
     /// Never types while the session waits on a prompt: the registry is read
     /// again right before, as a dialog may be open before it says so.
     fn reply(&self, session: &str, text: &str, images: &[String]) -> Option<&'static str> {
+        self.reply_from(session, text, images, false)
+    }
+
+    /// `reply`, of words written on the phone when `phone` (#497): Codex's
+    /// server takes the hint with them.
+    fn reply_from(
+        &self,
+        session: &str,
+        text: &str,
+        images: &[String],
+        phone: bool,
+    ) -> Option<&'static str> {
         // A host's Codex takes replies through its own server too, before
         // the host's tmux is looked at.
         if let Some(codex) = self.codex_owner(session) {
             // Codex takes replies through its own server: no terminal typing, no Esc risk.
-            if codex.reply(session, text, images) {
+            let hint = phone.then_some(super::phone_hint::HINT);
+            if codex.reply_with(session, text, images, hint) {
                 self.acknowledge(session);
                 return None;
             }

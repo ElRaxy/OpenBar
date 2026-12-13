@@ -488,6 +488,42 @@
       "home": "/Users/x"
     },
     {
+      "text": "Here: file:///Users/x/Desktop/shot%20one.png and file://localhost/tmp/b.jpg.",
+      "expect": ["/Users/x/Desktop/shot one.png", "/tmp/b.jpg"],
+      "cwd": "/Users/x/p",
+      "home": "/Users/x"
+    },
+    {
+      "text": "FILE:///tmp/UP.PNG, file://server/share/a.png, file:/tmp/c.png and file:///tmp/50%25-%zz.gif",
+      "expect": ["/tmp/UP.PNG", "/tmp/50%-%zz.gif"],
+      "cwd": "/Users/x/p",
+      "home": "/Users/x"
+    },
+    {
+      "text": "![Result](/tmp/result.png) and ![after.png](<shots/after fix.png> \"After\")",
+      "expect": ["/tmp/result.png", "/Users/x/p/shots/after fix.png"],
+      "cwd": "/Users/x/p",
+      "home": "/Users/x"
+    },
+    {
+      "text": "![shot](file:///C:/Users/x/My%20shot.png) beside http://localhost:3000/a.png and ftp://h/b.png",
+      "expect": ["C:\\Users\\x\\My shot.png"],
+      "cwd": "/Users/x/p",
+      "home": "/Users/x"
+    },
+    {
+      "text": "Saved </Users/x/my shot.webp>; not <https://example.com/a.png>, but <b>c.gif</b> and <file:///tmp/d%20e.jpeg>",
+      "expect": ["/Users/x/my shot.webp", "/tmp/d e.jpeg", "/Users/x/p/c.gif"],
+      "cwd": "/Users/x/p",
+      "home": "/Users/x"
+    },
+    {
+      "text": "a < b, and c > d.png, ![broken](x.png",
+      "expect": ["/Users/x/p/d.png", "/Users/x/p/x.png"],
+      "cwd": "/Users/x/p",
+      "home": "/Users/x"
+    },
+    {
       "text": "nothing to show",
       "expect": [],
       "cwd": "/Users/x/p",
