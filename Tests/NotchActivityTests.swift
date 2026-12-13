@@ -12,6 +12,7 @@ enum NotchActivityTests {
         lowBatteryContracts(suite)
         pomodoroContracts(suite)
         stopwatchContracts(suite)
+        progressRingContracts(suite)
         modePickerContracts(suite)
         rulerContracts(suite)
         compactTimerContracts(suite)
@@ -435,6 +436,27 @@ enum NotchActivityTests {
                && geometry.contentSize(for: setup).height <= geometry.contentBudget
                && geometry.contentSize(for: active).height == NotchLayout.timerRulerHeight && active.height < setup.height,
                "the Pomodoro setup fits the strip with its readouts under the ruler; running, its progress is in the top row and the island shortens")
+    }
+
+    private static func progressRingContracts(_ suite: TestSuite) {
+        var session = NotchTimerSession()
+        suite.expect(NotchTimerSupport.progress(for: session, at: 0) == nil, "an idle page draws no ring")
+        session.start(mode: .timer, minutes: 10, now: 1000)
+        suite.expect(NotchTimerSupport.progress(for: session, at: 1000) == 0
+                     && NotchTimerSupport.progress(for: session, at: 1300) == 0.5,
+                     "the ring fills with the share of the countdown that has gone")
+        suite.expect(NotchTimerSupport.progress(for: session, at: 5000) == 1
+                     && NotchTimerSupport.progress(for: session, at: 900) == 0,
+                     "the ring stays between empty and full, before its start and after its end")
+        session.pause(at: 1150)
+        suite.expect(NotchTimerSupport.progress(for: session, at: 9000) == 0.25, "a paused countdown holds its ring")
+        session.resume(at: 9000)
+        _ = session.finishIfDue(at: 99_999)
+        suite.expect(session.completed && NotchTimerSupport.progress(for: session, at: 99_999) == 1,
+                     "a finished countdown shows a full ring")
+        var stopwatch = NotchTimerSession()
+        stopwatch.start(mode: .stopwatch, minutes: 1, now: 0)
+        suite.expect(NotchTimerSupport.progress(for: stopwatch, at: 30) == nil, "a stopwatch has no end, so no ring")
     }
 
     private static func stopwatchContracts(_ suite: TestSuite) {

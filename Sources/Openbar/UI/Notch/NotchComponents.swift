@@ -80,6 +80,27 @@ struct NotchMeter: View {
     }
 }
 
+/// How far something has come, as a ring: a faint track and the part done
+/// in the tint, starting at twelve o'clock and running clockwise.
+struct NotchProgressRing: View {
+    let value: Double
+    var lineWidth: CGFloat = 3
+    var tint: Color = .white
+
+    var body: some View {
+        let fraction = value.isFinite ? min(1, max(0, value)) : 0
+        ZStack {
+            Circle().stroke(tint.opacity(0.18), lineWidth: lineWidth)
+            Circle()
+                .trim(from: 0, to: fraction)
+                .stroke(tint, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+        .padding(lineWidth / 2)
+        .accessibilityHidden(true)
+    }
+}
+
 /// A clock's digits roll into the next reading, downward while it counts
 /// down and upward while it counts up; Reduce Motion changes them in place.
 struct NotchRollingDigits: ViewModifier {
