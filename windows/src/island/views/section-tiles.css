@@ -98,10 +98,11 @@
 /* A name and its shortcut take the room of a rounder corner, so the glass
    rounds less and the lines sit closer; the icon then never meets the top. */
 .n-tile.is-glass .n-tile-face.has-labels {
-  gap: 4px;
+  gap: 3px;
   /* Room under the shortcut for the open section's bar, even when a name
-     takes two lines. */
-  padding-bottom: 11px;
+     takes two lines; the tighter gap keeps the icon as far from the top as
+     before. */
+  padding-bottom: 10px;
   border-radius: 22px;
 }
 
