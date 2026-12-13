@@ -275,6 +275,8 @@ struct PhoneChannelSection: View {
             }
             HStack(spacing: 8) {
                 Button(PhoneApprovalStrings.sendTest) { bridge.sendTest() }.controlSize(.small).disabled(!enabled)
+                // A permission missing on the server is fixed by adding the bot again.
+                addToServer
                 // Unlinking works with the bot switched off too: it is how the token leaves the keychain.
                 Button(PhoneApprovalStrings.unlink) { confirmingUnlink = true }.controlSize(.small)
             }

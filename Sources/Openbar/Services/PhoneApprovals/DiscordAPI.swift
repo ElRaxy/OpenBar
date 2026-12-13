@@ -225,6 +225,7 @@ actor DiscordAPI: PhoneTransport {
             let message = result as? [String: Any] ?? [:]
             if let id = DiscordDialect.snow(message["id"]), let channel = DiscordDialect.snow(message["channel_id"]) {
                 remember(id, in: channel)
+                wrote(id, in: String(channel))
                 if (body["reply_markup"] as? [String: Any])?["force_reply"] != nil { prompts[String(channel)] = (id, Date()) }
                 await answered(String(channel))
             }
@@ -260,6 +261,7 @@ actor DiscordAPI: PhoneTransport {
         let message = try await send(request, files: form.files, timeout: timeout) as? [String: Any] ?? [:]
         if let id = DiscordDialect.snow(message["id"]), let channel = DiscordDialect.snow(message["channel_id"]) {
             remember(id, in: channel)
+            wrote(id, in: String(channel))
             await answered(String(channel))
         }
         let sent = Self.sent(message)
@@ -537,6 +539,13 @@ actor DiscordAPI: PhoneTransport {
     // MARK: REST
 
     static var agent: String { "DiscordBot (https://openbar.run, \(AppInfo.version))" }
+
+    /// The newest message in a channel the person may answer in, and when:
+    /// after a fresh start, what came after it is fetched back.
+    private func wrote(_ message: Int64, in channel: String) {
+        if (lastMessage[channel].flatMap { Int64($0) } ?? 0) < message { lastMessage[channel] = String(message) }
+        activeAt[channel] = Date()
+    }
 
     private func remember(_ message: Int64, in channel: Int64) {
         if channelOf[message] == nil { channelOrder.append(message) }
@@ -988,8 +997,7 @@ actor DiscordAPI: PhoneTransport {
         // A prompt that asked for an answer stands for the next message there.
         let prompt = prompts.removeValue(forKey: channel).flatMap { Date().timeIntervalSince($0.at) < Self.promptFor ? $0.message : nil }
         let messages = DiscordDialect.messages(event, seen: seen(channel, sticky: prompt))
-        lastMessage[channel] = id
-        activeAt[channel] = Date()
+        wrote(number, in: channel)
         for message in messages { push(["message": message]) }
     }
 
@@ -1050,7 +1058,9 @@ actor DiscordAPI: PhoneTransport {
                                                      json: nil))) as? [[String: Any]] else { continue }
             let ordered = found.sorted { (UInt64($0["id"] as? String ?? "") ?? 0) < (UInt64($1["id"] as? String ?? "") ?? 0) }
             for var event in ordered {
-                guard let id = DiscordDialect.snow(event["id"]),
+                // The bot's own messages come back without the nonce they went
+                // with: they'd read as another computer's.
+                guard let id = DiscordDialect.snow(event["id"]), (event["author"] as? [String: Any])?["bot"] as? Bool != true,
                       Double(DiscordDialect.madeAt(id)) >= since.timeIntervalSince1970 else { continue }
                 if let linkedGuild { event["guild_id"] = linkedGuild }
                 if event["channel_id"] == nil { event["channel_id"] = channel }
