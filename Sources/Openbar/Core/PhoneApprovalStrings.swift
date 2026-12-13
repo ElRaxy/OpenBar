@@ -14,13 +14,10 @@ enum PhoneApprovalStrings {
     static let whenTitle = "When to send"
     static let telegramTitle = "Telegram"
     static let telegramHint = "Your own bot sends you each request with the island’s buttons. With threads, each session writes to you in its own thread; write there, or reply to its messages, to answer. /new starts a session."
-    static let channelsTitle = "Other channels"
-    static let addChannel = "Add a channel"
-    static let save = "Save"
+    static let channelsTitle = "Discord webhook"
     static let remove = "Remove"
     static let removeConfirmTitle = "Remove %@?"
     static let removeConfirm = "Openbar stops sending there right away and deletes what it kept in your keychain for it."
-    static let webhookAddress = "Webhook address"
     static let on = "On"
     static func channelHint(_ kind: AwayChannelKind) -> String {
         switch kind {
@@ -76,7 +73,7 @@ enum PhoneApprovalStrings {
 
     static func channelIncomplete(_ kind: AwayChannelKind) -> String {
         switch kind {
-        case .discord: return "Paste the webhook address from the Discord channel’s Integrations; it starts with https://."
+        case .discord: return "This webhook’s address isn’t in this Mac’s keychain. Remove it and use the Discord bot above."
         }
     }
     static func channelFailed(_ kind: AwayChannelKind) -> String {
@@ -125,6 +122,8 @@ enum PhoneApprovalStrings {
     static let discordThreadsOn = "Each session gets its own private thread in the linked channel."
     static let discordThreadsOff = "Linked in a DM, which has no threads: sessions share the chat. Link a server’s channel to give each session its own thread."
     static let discordShared = "Other people on this server can see the linked channel. Session threads are private, but the bot’s other messages aren’t. Use a server only you are on to keep it all to yourself."
+    static let discordLink = "Link a channel"
+    static let discordUnlinkTitle = "Unlink Discord?"
     static let discordUnlinkConfirm = "Openbar stops sending and reading messages right away and removes the bot’s token from your keychain. The bot stays on your server; remove it there, or delete the application in the Developer Portal, if you no longer need it."
     static let discordEnable = "Send requests to Discord"
     static let webhookReplaced = "The Discord bot above replaces this webhook: while the bot is linked, nothing is posted here."

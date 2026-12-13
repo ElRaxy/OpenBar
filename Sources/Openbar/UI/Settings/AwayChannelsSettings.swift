@@ -3,14 +3,14 @@
 
 import SwiftUI
 
-/// The channels besides Telegram (#214): Discord, which only tells. Each
-/// one added shows its switch, the events it hears of, Don't send code, Send
-/// a test message and Remove; adding one asks for what reaches it.
+/// A Discord webhook set up before Discord's bot (#214), which only tells.
+/// It shows its switch, the events it hears of, Don't send code, Send a test
+/// message and Remove. A new one can't be added: the bot took its place (#497).
 struct AwayChannelsSettings: View {
     @ObservedObject private var notifier = AwayNotifier.shared
     @AppStorage(DefaultsKey.notchSessionsAwayChannels) private var stored = "[]"
-    @State private var adding: AwayChannelKind?
-    @State private var draft = AwayChannelSecret()
+    @AppStorage(DefaultsKey.notchSessionsDiscordEnabled) private var botOn = false
+    @AppStorage(DefaultsKey.notchSessionsDiscordLink) private var botLink = ""
     @State private var removing: AwayChannelKind?
 
     private var channels: [AwayChannelSettings] {
@@ -23,20 +23,6 @@ struct AwayChannelsSettings: View {
             Text(PhoneApprovalStrings.channelsTitle).font(.headline)
             ForEach(channels) { channel in
                 row(channel)
-                Divider().opacity(0.5)
-            }
-            if let adding {
-                editor(adding)
-            } else {
-                let left = AwayChannelKind.allCases.filter { kind in !channels.contains { $0.kind == kind } }
-                if !left.isEmpty {
-                    HStack(spacing: 8) {
-                        Text(PhoneApprovalStrings.addChannel).font(.callout).foregroundStyle(.secondary)
-                        ForEach(left, id: \.self) { kind in
-                            Button(kind.title) { startAdding(kind) }
-                        }
-                    }
-                }
             }
         }
         .alert(String(format: PhoneApprovalStrings.removeConfirmTitle, removing?.title ?? ""),
@@ -63,6 +49,11 @@ struct AwayChannelsSettings: View {
                 }
                 Spacer()
                 Toggle(PhoneApprovalStrings.on, isOn: binding(channel, \.enabled)).labelsHidden().toggleStyle(.switch)
+            }
+            if channel.kind == .discord, botOn, !botLink.isEmpty {
+                // Nothing would come twice: the bot speaks instead.
+                Label(PhoneApprovalStrings.webhookReplaced, systemImage: "info.circle")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if notifier.secrets[channel.kind] == nil {
                 // Settings brought over from another Mac, without the keychain item.
@@ -103,66 +94,5 @@ struct AwayChannelsSettings: View {
             next[keyPath: path] = value
             notifier.update(next)
         })
-    }
-
-    // MARK: Adding
-
-    private func startAdding(_ kind: AwayChannelKind) {
-        draft = AwayChannelSecret()
-        adding = kind
-    }
-
-    private func editor(_ kind: AwayChannelKind) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(kind.title).font(.callout.weight(.semibold))
-            Text(PhoneApprovalStrings.channelHint(kind)).font(.caption).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            switch kind {
-            case .discord:
-                field(PhoneApprovalStrings.webhookAddress, text: $draft.url, secure: true)
-            }
-            if let problem = notifier.problems[kind] {
-                Label(problem, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-            }
-            HStack(spacing: 8) {
-                if notifier.busy.contains(kind) {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Button(PhoneApprovalStrings.save) { save(kind) }.keyboardShortcut(.defaultAction)
-                }
-                Button(PhoneApprovalStrings.cancel) { adding = nil }
-                Link(PhoneApprovalStrings.howTo, destination: PhoneApprovalStrings.guide(kind.rawValue)).font(.caption)
-                    .buttonStyle(.link)
-            }
-            .controlSize(.small)
-        }
-        .padding(10)
-        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-    }
-
-    private func field(_ title: String, text: Binding<String?>, secure: Bool = false) -> some View {
-        let value = Binding(get: { text.wrappedValue ?? "" },
-                            set: { text.wrappedValue = $0.isEmpty ? nil : $0 })
-        return VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
-            Group {
-                if secure {
-                    SecureField(title, text: value)
-                } else {
-                    TextField(title, text: value)
-                }
-            }
-            .textFieldStyle(.roundedBorder)
-            .controlSize(.small)
-            .accessibilityLabel(title)
-        }
-    }
-
-    private func save(_ kind: AwayChannelKind) {
-        let secret = draft
-        Task {
-            if await notifier.save(kind, secret: secret) { adding = nil }
-        }
     }
 }
