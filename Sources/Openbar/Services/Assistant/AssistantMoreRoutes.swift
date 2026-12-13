@@ -32,7 +32,7 @@ enum NumeroHablado {
     }
 
     /// Antes de partir la frase por « y »: «treinta y cinco» → «35», «las 9 y media» → «las 9:30», «la una y cuarto» →
-    /// «la 1:15». Lo demás queda igual.
+    /// «la 1:15», «una hora y media» → «90 minutos», «tres cuartos de hora» → «45 minutos». Lo demás queda igual.
     static func compactar(_ texto: String) -> String {
         var s = reemplazar(#"(?i)\b(\#(decenas))\s+y\s+(\#(unidades))\b"#, en: texto) { g in
             guard let d = palabras[plegar(g[1])], let u = palabras[plegar(g[2])] else { return nil }
@@ -41,6 +41,15 @@ enum NumeroHablado {
         s = reemplazar(#"(?i)\b(las?)\s+(\#(horas))\s+y\s+(media|cuarto)\b"#, en: s) { g in
             guard let h = valor(plegar(g[2])), (0...24).contains(h) else { return nil }
             return "\(g[1]) \(h):\(plegar(g[3]) == "media" ? "30" : "15")"
+        }
+        // 13-12: «una hora y media», «hora y cuarto», «tres cuartos de hora» son minutos, no dos órdenes.
+        s = reemplazar(#"(?i)\b(?:(\#(horas)|un)\s+)?horas?\s+y\s+(media|cuarto)\b"#, en: s) { g in
+            let h = g[1].isEmpty ? 1 : valor(plegar(g[1]))
+            guard let h, (1...24).contains(h) else { return nil }
+            return "\(h * 60 + (plegar(g[2]) == "media" ? 30 : 15)) minutos"
+        }
+        s = reemplazar(#"(?i)\b(un|tres)\s+cuartos?\s+de\s+hora\b"#, en: s) { g in
+            "\(plegar(g[1]) == "un" ? 15 : 45) minutos"
         }
         return s
     }

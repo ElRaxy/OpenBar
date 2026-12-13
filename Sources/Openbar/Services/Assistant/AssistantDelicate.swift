@@ -47,7 +47,8 @@ public struct CuandoHablado: Codable, Equatable, Sendable {
     var tieneHora: Bool { hora != nil || enMinutos != nil || franja != nil }
 
     /// La fecha a la que se refiere, o nil si no dice ni día ni hora. Sin día, la próxima vez que llegue esa hora; con
-    /// día y sin hora, a las 9:00 (17:00 por la tarde, 21:00 por la noche). «a las 8» es las 8:00, no las 20:00.
+    /// día y sin hora, a las 9:00 (17:00 por la tarde, 21:00 por la noche). «a las 8» a secas (sin día ni franja) son
+    /// las 20:00 de hoy si ya han pasado las 8:00 y aún no las 20:00; si no, las próximas 8:00.
     func fecha(ahora: Date, calendario: Calendar) -> Date? {
         if let enMinutos { return ahora.addingTimeInterval(TimeInterval(enMinutos * 60)) }
         guard dia != nil || hora != nil || franja != nil else { return nil }
@@ -66,6 +67,11 @@ public struct CuandoHablado: Codable, Equatable, Sendable {
         }
         guard let base = calendario.date(byAdding: .day, value: desplazamiento, to: hoy),
               var fecha = calendario.date(bySettingHour: h, minute: m, second: 0, of: base) else { return nil }
+        // 13-12: lo dicho entre las 8:00 y las 20:00 sin «de la mañana» es lo que viene, las 20:00.
+        if dia == nil, franja == nil, let hora, (1...11).contains(hora), fecha < ahora,
+           let tarde = calendario.date(bySettingHour: hora + 12, minute: m, second: 0, of: base), ahora < tarde {
+            fecha = tarde
+        }
         if dia == nil, fecha <= ahora, let siguiente = calendario.date(byAdding: .day, value: 1, to: fecha) { fecha = siguiente }
         return fecha
     }

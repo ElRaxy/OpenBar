@@ -13,6 +13,7 @@ enum AssistantDelicateTests {
         suite.run("assistant: delicadasSinNadaQuePreguntar") { delicadasSinNadaQuePreguntar(suite) }
         suite.run("assistant: delicadasPreguntasClaras") { delicadasPreguntasClaras(suite) }
         suite.run("assistant: cuandoSeResuelve") { cuandoSeResuelve(suite) }
+        suite.run("assistant: aLasOchoSegunLaHora") { aLasOchoSegunLaHora(suite) }
         suite.run("assistant: delicadasCableado") { delicadasCableado(suite) }
     }
 
@@ -186,7 +187,7 @@ enum AssistantDelicateTests {
         suite.expect(pregunta(.recordatorio(titulo: "comprar pan", cuando: CuandoHablado())).0
                      == "¿Creo el recordatorio «comprar pan» en Recordatorios, sin hora?", "sin hora, lo dice")
         suite.expect(pregunta(.alarma(CuandoHablado(hora: 8))).0
-                     == "¿Pongo una alarma mañana a las 8:00? Será un recordatorio con aviso en Recordatorios", "la alarma, cuándo y cómo")
+                     == "¿Pongo una alarma hoy a las 20:00? Será un recordatorio con aviso en Recordatorios", "la alarma, cuándo y cómo")
         suite.expect(pregunta(.airdrop).0 == "¿Abro AirDrop para mandar «factura.pdf»? Es lo último de Descargas", "AirDrop dice qué fichero")
         guard case let .preguntar(id, _, _) = m.preparar(.musica(consulta: "Bad Bunny & Co", app: .spotify)),
               case let .actuar(r) = m.responder(id, si: true) else { return suite.expect(false, "música") }
@@ -202,7 +203,7 @@ enum AssistantDelicateTests {
             return CuandoHablado.describir(f, ahora: reloj, calendario: madrid)
         }
         // Sábado 12-12-2026, 14:05 en Madrid.
-        suite.expect(fecha(CuandoHablado(hora: 8)) == "mañana a las 8:00", "«a las 8» ya pasada: mañana")
+        suite.expect(fecha(CuandoHablado(hora: 8)) == "hoy a las 20:00", "«a las 8» dicho por la tarde: las 20:00")
         suite.expect(fecha(CuandoHablado(hora: 21)) == "hoy a las 21:00", "«a las 21» aún hoy")
         suite.expect(fecha(CuandoHablado(hora: 5, franja: .tarde)) == "hoy a las 17:00", "«a las 5 de la tarde»")
         suite.expect(fecha(CuandoHablado(dia: .manana)) == "mañana a las 9:00", "mañana sin hora, a las 9")
@@ -212,6 +213,44 @@ enum AssistantDelicateTests {
         suite.expect(fecha(CuandoHablado(dia: .hoy, hora: 9)) == "hoy a las 9:00", "con «hoy» explícito no salta a mañana")
         suite.expect(CuandoHablado(enMinutos: 20).fecha(ahora: reloj, calendario: madrid) == reloj.addingTimeInterval(1200), "en 20 minutos")
         suite.expect(CuandoHablado().fecha(ahora: reloj, calendario: madrid) == nil, "sin día ni hora no hay fecha")
+    }
+
+    /// 13-12: «a las 8» sin franja: entre las 8:00 y las 20:00, las 20:00 de hoy; si no, las próximas 8:00.
+    static func aLasOchoSegunLaHora(_ suite: TestSuite) {
+        // reloj = sábado 12-12-2026, 14:05 en Madrid.
+        let horas: [(nombre: String, ahora: Date, aSecas: String, manana: String, tarde: String)] = [
+            ("06:30", reloj.addingTimeInterval(-27_300), "hoy a las 8:00", "hoy a las 8:00", "hoy a las 20:00"),
+            ("14:05", reloj, "hoy a las 20:00", "mañana a las 8:00", "hoy a las 20:00"),
+            ("21:30", reloj.addingTimeInterval(26_700), "mañana a las 8:00", "mañana a las 8:00", "mañana a las 20:00"),
+        ]
+        for caso in horas {
+            let m = modelo(EfectosDelicadosFingidos(), ahora: { caso.ahora })
+            func pregunta(_ frase: String) -> String {
+                guard case let .acciones(acciones) = interpretar(frase), acciones.count == 1,
+                      case let .delicada(accion) = acciones[0],
+                      case let .preguntar(_, texto, _) = m.preparar(accion) else { return "sin pregunta" }
+                return texto
+            }
+            let alarma = { (cuando: String) in "¿Pongo una alarma \(cuando)? Será un recordatorio con aviso en Recordatorios" }
+            suite.expect(pregunta("pon una alarma a las 8") == alarma(caso.aSecas),
+                         "a las \(caso.nombre), «a las 8» → \(caso.aSecas); obtuvo \(pregunta("pon una alarma a las 8"))")
+            suite.expect(pregunta("recuérdame a las 8 llamar a mamá") == "¿Creo el recordatorio «llamar a mamá» para \(caso.aSecas)?",
+                         "a las \(caso.nombre), el recordatorio «a las 8» → \(caso.aSecas)")
+            suite.expect(pregunta("pon una alarma a las 8 de la mañana") == alarma(caso.manana),
+                         "a las \(caso.nombre), «de la mañana» → \(caso.manana)")
+            suite.expect(pregunta("pon una alarma a las 8 de la tarde") == alarma(caso.tarde),
+                         "a las \(caso.nombre), «de la tarde» → \(caso.tarde)")
+            suite.expect(pregunta("pon una alarma a las 8 de la noche") == alarma(caso.tarde),
+                         "a las \(caso.nombre), «de la noche» → \(caso.tarde)")
+        }
+        // Con día dicho, «a las 8» sigue siendo las 8:00; la hora de 24 h no se toca.
+        let m = modelo(EfectosDelicadosFingidos())
+        if case let .preguntar(_, texto, _) = m.preparar(.alarma(CuandoHablado(dia: .manana, hora: 8))) {
+            suite.expect(texto.contains("mañana a las 8:00"), "con «mañana», las 8:00: \(texto)")
+        } else { suite.expect(false, "mañana a las 8 pregunta") }
+        if case let .preguntar(_, texto, _) = m.preparar(.alarma(CuandoHablado(hora: 15))) {
+            suite.expect(texto.contains("hoy a las 15:00"), "«a las 15» no cambia: \(texto)")
+        } else { suite.expect(false, "a las 15 pregunta") }
     }
 
     static func delicadasCableado(_ suite: TestSuite) {

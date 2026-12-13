@@ -12,6 +12,7 @@ enum AssistantMoreRoutesTests {
         suite.run("assistant: numerosCompuestos") { numerosCompuestos(suite) }
         suite.run("assistant: lasDeAntesSiguenIgual") { lasDeAntesSiguenIgual(suite) }
         suite.run("assistant: papeleraSoloExplica") { papeleraSoloExplica(suite) }
+        suite.run("assistant: temporizadorConTiemposHablados") { temporizadorConTiemposHablados(suite) }
     }
 
     private static func interpretar(_ frase: String) -> Interpretacion {
@@ -19,6 +20,26 @@ enum AssistantMoreRoutesTests {
     }
 
     private static let youtube = "https://www.youtube.com"
+
+    // 13-12: «una hora y media» se partía por « y » y acababa en claude.
+    static func temporizadorConTiemposHablados(_ suite: TestSuite) {
+        let casos: [(String, Int)] = [
+            ("pon un temporizador de una hora y media", 90),
+            ("temporizador de hora y cuarto", 75),
+            ("pon un temporizador de media hora", 30),
+            ("pon un temporizador de tres cuartos de hora", 45),
+            ("pon un temporizador de 90 minutos", 90),
+            ("Pon un temporizador de dos horas y media", 150),
+            ("temporizador de un cuarto de hora", 15),
+        ]
+        for (frase, minutos) in casos {
+            let obtenido = interpretar(frase)
+            suite.expect(obtenido == .acciones([.temporizador(minutos: minutos)]),
+                         "«\(frase)» → temporizador de \(minutos) min; obtuvo \(obtenido)")
+        }
+        suite.expect(NumeroHablado.compactar("a las 9 y media") == "a las 9:30", "la hora del reloj sigue siendo hora")
+        suite.expect(NumeroHablado.compactar("una hora y media") == "90 minutos", "una hora y media son 90 minutos")
+    }
 
     static func rutasSegurasPorFrase(_ suite: TestSuite) {
         let casos: [(String, [AccionAsistente])] = [
