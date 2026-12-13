@@ -1459,5 +1459,6 @@
   "windows.settings.sessions.continueAfterLimitAlways": "Her zaman",
   "windows.settings.sessions.continueAfterLimitText": "Yanıt",
   "windows.settings.sessions.continueAfterLimitTextCaption": "Openbar’ın oturuma yazdığı metin.",
-  "windows.settings.sessions.phoneEventContinued": "Limitten sonra devam etti"
+  "windows.settings.sessions.phoneEventContinued": "Limitten sonra devam etti",
+  "windows.sessions.runningCount": "%d çalışıyor"
 }

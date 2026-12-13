@@ -1459,5 +1459,6 @@
   "windows.settings.sessions.continueAfterLimitAlways": "항상",
   "windows.settings.sessions.continueAfterLimitText": "답장",
   "windows.settings.sessions.continueAfterLimitTextCaption": "Openbar가 세션에 입력하는 내용.",
-  "windows.settings.sessions.phoneEventContinued": "한도 후 계속함"
+  "windows.settings.sessions.phoneEventContinued": "한도 후 계속함",
+  "windows.sessions.runningCount": "%d개 실행 중"
 }

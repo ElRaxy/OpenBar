@@ -683,5 +683,6 @@ extension NotchClaudeSessionStrings {
         $0.runningStopHold = "Podržaním ho zastavíte aj s tým, čo spustil"
         $0.runningStopFailed = "Nepodarilo sa zastaviť. Podržaním to skúsite znova."
         $0.runningOpenPortFormat = "Otvoriť %@ v prehliadači"
+        $0.runningCountFormat = "Beží: %d"
     }
 }

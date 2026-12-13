@@ -4381,6 +4381,7 @@ export type CatalogKey =
   | "windows.sessions.runInBackground"
   | "windows.sessions.runInTerminal"
   | "windows.sessions.running"
+  | "windows.sessions.runningCount"
   | "windows.sessions.runningOpenPort"
   | "windows.sessions.runningStop"
   | "windows.sessions.runningStopFailed"

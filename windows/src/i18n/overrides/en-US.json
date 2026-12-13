@@ -1493,5 +1493,6 @@
   "windows.settings.sessions.continueAfterLimitAlways": "Always",
   "windows.settings.sessions.continueAfterLimitText": "Reply",
   "windows.settings.sessions.continueAfterLimitTextCaption": "What Openbar types into the session.",
-  "windows.settings.sessions.phoneEventContinued": "Continued after the limit"
+  "windows.settings.sessions.phoneEventContinued": "Continued after the limit",
+  "windows.sessions.runningCount": "%d running"
 }

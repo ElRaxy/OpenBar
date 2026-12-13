@@ -683,5 +683,6 @@ extension NotchClaudeSessionStrings {
         $0.runningStopHold = "按住以停止它及其启动的进程"
         $0.runningStopFailed = "无法停止。按住以重试。"
         $0.runningOpenPortFormat = "在浏览器中打开 %@"
+        $0.runningCountFormat = "%d 个运行中"
     }
 }

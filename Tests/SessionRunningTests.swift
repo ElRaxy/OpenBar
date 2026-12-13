@@ -13,6 +13,25 @@ enum SessionRunningTests {
         suite.run("the agent's commands are found and its helpers left out") { found(suite) }
         suite.run("a Codex command goes to the thread of its folder") { folders(suite) }
         suite.run("a real server is found with its port and stopped") { realServer(suite) }
+        suite.run("the row's mark: a lone server's port, else how many run") { marks(suite) }
+    }
+
+    static func marks(_ suite: TestSuite) {
+        let at = Date(timeIntervalSince1970: 1)
+        let dev = ClaudeRunningTask(id: "1:1", command: "npm run dev", ports: [3000, 24678], started: at)
+        let watch = ClaudeRunningTask(id: "2:2", command: "vitest --watch", ports: [], started: at)
+        suite.expect(SessionRunning.mark([]) == nil, "nothing running, no mark")
+        suite.expect(SessionRunning.mark([dev]) == .port(3000), "one server: its first port")
+        suite.expect(SessionRunning.mark([watch]) == .count(1), "one command with no port: the count")
+        suite.expect(SessionRunning.mark([dev, watch]) == .count(2), "two: the count")
+        suite.expect(SessionRunning.markHelp([dev, watch]) == "npm run dev :3000 :24678\nvitest --watch",
+                     "the tooltip names each command with its ports")
+        let text = NotchClaudeSessionStrings.enUS
+        suite.expect(text.runningCount(2) == "2 running", "the count's words")
+        for language in AppLanguage.allCases {
+            let words = FeatureStrings.notchClaudeSessions(language).runningCount(3)
+            suite.expect(words.contains("3") && !words.contains("%"), "\(language): \(words)")
+        }
     }
 
     static func words(_ line: String) -> [String] { line.split(separator: " ").map(String.init) }

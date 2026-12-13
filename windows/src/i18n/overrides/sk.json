@@ -1459,5 +1459,6 @@
   "windows.settings.sessions.continueAfterLimitAlways": "Vždy",
   "windows.settings.sessions.continueAfterLimitText": "Odpoveď",
   "windows.settings.sessions.continueAfterLimitTextCaption": "Čo Openbar napíše do relácie.",
-  "windows.settings.sessions.phoneEventContinued": "Pokračovala po limite"
+  "windows.settings.sessions.phoneEventContinued": "Pokračovala po limite",
+  "windows.sessions.runningCount": "Beží: %d"
 }

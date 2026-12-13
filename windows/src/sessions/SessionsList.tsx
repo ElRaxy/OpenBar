@@ -41,6 +41,7 @@ import {
 } from "./Background";
 import { AutoMark } from "./AutoMode";
 import { HiddenFooter, QuietButton, QuietMark, quietEntries } from "./QuietMenu";
+import { RunningMark } from "./Running";
 import { useMenu } from "../shared/ui/Menu";
 import { isQuiet } from "./quiet";
 import { S } from "./strings";
@@ -293,6 +294,7 @@ function Row({
             <ModelLabel session={session} />
             <ContextRing session={session} />
             <TaskCount session={session} />
+            <RunningMark session={session} />
             {/* The ⋯ takes the clock's place under the pointer or the keyboard, so no row keeps an empty
                 column for it and the clocks of all rows end on one line. */}
             <span className="s-row-end">

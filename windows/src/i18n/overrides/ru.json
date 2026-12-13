@@ -1459,5 +1459,6 @@
   "windows.settings.sessions.continueAfterLimitAlways": "Всегда",
   "windows.settings.sessions.continueAfterLimitText": "Ответ",
   "windows.settings.sessions.continueAfterLimitTextCaption": "Что Openbar вводит в сессию.",
-  "windows.settings.sessions.phoneEventContinued": "Продолжено после лимита"
+  "windows.settings.sessions.phoneEventContinued": "Продолжено после лимита",
+  "windows.sessions.runningCount": "Работает: %d"
 }
