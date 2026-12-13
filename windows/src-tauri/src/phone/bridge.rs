@@ -1066,7 +1066,8 @@ fn asking(to: To, text: &str, placeholder: &str) -> Value {
 }
 
 impl Bridge {
-    /// Telegram's bridge.
+    /// Telegram's bridge, as the tests make it.
+    #[cfg(test)]
     pub fn new(
         host: Arc<dyn Host>,
         api: Arc<dyn Api>,

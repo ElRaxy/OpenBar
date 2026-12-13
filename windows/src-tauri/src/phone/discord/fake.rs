@@ -267,7 +267,7 @@ impl FakeDiscord {
             .lock()
             .unwrap()
             .values()
-            .filter(|c| c["parent_id"] == CHAT.to_string())
+            .filter(|c| c["parent_id"].as_str().and_then(|p| p.parse::<i64>().ok()) == Some(CHAT))
             .filter_map(|c| c["id"].as_str()?.parse().ok())
             .collect();
         threads.sort();

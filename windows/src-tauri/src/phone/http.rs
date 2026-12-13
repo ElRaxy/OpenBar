@@ -22,16 +22,6 @@ pub struct Reply {
     pub headers: Vec<(String, String)>,
 }
 
-impl Reply {
-    /// A header's value, by its name in any case.
-    pub fn header(&self, name: &str) -> Option<&str> {
-        self.headers
-            .iter()
-            .find(|(n, _)| n.eq_ignore_ascii_case(name))
-            .map(|(_, v)| v.as_str())
-    }
-}
-
 /// How long a call may take; Telegram's long poll asks for more.
 pub const STEP: Duration = Duration::from_secs(20);
 
@@ -407,9 +397,16 @@ mod tests {
         )
         .unwrap();
         assert_eq!(reply.status, 429);
-        assert_eq!(reply.header("x-ratelimit-bucket"), Some("abc123"));
-        assert_eq!(reply.header("X-RateLimit-Reset-After"), Some("1.5"));
-        assert_eq!(reply.header("x-missing"), None);
+        let header = |name: &str| {
+            reply
+                .headers
+                .iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, v)| v.as_str())
+        };
+        assert_eq!(header("x-ratelimit-bucket"), Some("abc123"));
+        assert_eq!(header("x-ratelimit-reset-after"), Some("1.5"));
+        assert_eq!(header("x-missing"), None);
         let (head, _) = seen.recv_timeout(Duration::from_secs(5)).unwrap();
         let lower = head.to_ascii_lowercase();
         assert!(lower.contains("authorization: bot secret"), "{head}");

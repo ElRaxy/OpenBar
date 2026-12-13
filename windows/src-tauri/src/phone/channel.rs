@@ -33,13 +33,6 @@ pub const DISCORD_PERMISSIONS: u64 = (1 << 10)
 impl Channel {
     pub const ALL: [Channel; 2] = [Channel::Telegram, Channel::Discord];
 
-    pub fn name(self) -> &'static str {
-        match self {
-            Channel::Telegram => "telegram",
-            Channel::Discord => "discord",
-        }
-    }
-
     /// The channel a command names; none (an older Settings) is Telegram.
     pub fn from_name(name: Option<&str>) -> Option<Channel> {
         match name.map(str::trim) {

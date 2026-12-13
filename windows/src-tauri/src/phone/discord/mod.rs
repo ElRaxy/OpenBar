@@ -305,6 +305,8 @@ impl Discord {
         }
     }
 
+    /// Stand-ins, for tests.
+    #[cfg(test)]
     pub fn with(
         net: Arc<dyn rest::Net>,
         dial: Arc<dyn Dial>,

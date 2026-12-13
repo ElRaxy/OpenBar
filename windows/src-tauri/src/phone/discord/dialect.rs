@@ -892,6 +892,7 @@ pub enum Scope {
 }
 
 impl Scope {
+    #[cfg(test)]
     pub fn from_name(name: &str) -> Scope {
         match name {
             "chat" => Scope::Chat,
