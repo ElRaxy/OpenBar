@@ -83,10 +83,11 @@ enum NotchCompactTests {
         func show(allowsIsland: Bool = true) {}
         func exportText(suggestedName: String, from window: NSWindow? = nil) {}
     }
-    struct NotchEmptyView: View {
+    struct NotchEmptyView<Actions: View>: View {
         let symbol: String
         let message: String
-        var body: some View { Text(message) }
+        @ViewBuilder var actions: () -> Actions
+        var body: some View { VStack { Text(message); actions() } }
     }
     struct NotchControlSurface: ViewModifier {
         let cornerRadius: CGFloat
@@ -851,4 +852,10 @@ struct NotchBandMenuLabel: View {
     var truncation: Text.TruncationMode = .tail
 
     var body: some View { Text(title).lineLimit(1).truncationMode(truncation) }
+}
+
+extension NotchCompactTests.NotchEmptyView where Actions == EmptyView {
+    init(symbol: String, message: String) {
+        self.init(symbol: symbol, message: message) { EmptyView() }
+    }
 }
