@@ -530,8 +530,11 @@ async fn run_drag<R: Runtime>(
     let hwnd = hwnd.0 as isize;
     let (tx, rx) = std::sync::mpsc::channel();
     let island = app.clone();
-    let on_island: drag_out::OnIsland =
-        Box::new(move |x, y| island.state::<crate::island::IslandState>().contains(x, y));
+    let on_island: drag_out::OnIsland = Box::new(move |x, y| {
+        island
+            .state::<crate::island::IslandState>()
+            .contains_on_screen(x, y)
+    });
     // On the island's own thread: OLE drags start where the button went down.
     let started = app.run_on_main_thread(move || {
         let _ = tx.send(drag_out::run(hwnd, &paths, &texts, allow_move, on_island));

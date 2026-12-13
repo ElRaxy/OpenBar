@@ -19,8 +19,8 @@
 use std::path::Path;
 
 use windows::Win32::Foundation::{
-    COLORREF, DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, HWND, POINT, RECT,
-    S_OK, SIZE,
+    COLORREF, DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, HWND, POINT, S_OK,
+    SIZE,
 };
 use windows::Win32::Graphics::Gdi::{BITMAP, DeleteObject, GetObjectW, HGDIOBJ};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IDataObject};
@@ -29,22 +29,22 @@ use windows::Win32::System::Ole::{
     IDropSource, IDropSource_Impl,
 };
 use windows::Win32::System::SystemServices::{MK_LBUTTON, MODIFIERKEYS_FLAGS};
-use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Shell::{
     CFSTR_INETURLW, CFSTR_PERFORMEDDROPEFFECT, CLSID_DragDropHelper, IDragSourceHelper,
     IShellItemImageFactory, SHCreateDataObject, SHCreateItemFromParsingName, SHDRAGIMAGE,
     SIIGBF_RESIZETOFIT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetCursorPos, GetWindowLongPtrW, GetWindowRect, SetWindowLongPtrW, WS_EX_LAYERED,
+    GWL_EXSTYLE, GetCursorPos, GetWindowLongPtrW, SetWindowLongPtrW, WS_EX_LAYERED,
     WS_EX_TRANSPARENT,
 };
 use windows::core::{BOOL, HRESULT, HSTRING, implement};
 
 use super::{ole, payload, store};
 
-/// Whether a point in the island window's CSS pixels is on the island.
-pub type OnIsland = Box<dyn Fn(f64, f64) -> bool + Send>;
+/// Whether a point on screen, in physical pixels, is on the island. The
+/// island's window may be only part of the canvas the page draws on.
+pub type OnIsland = Box<dyn Fn(i32, i32) -> bool + Send>;
 
 #[implement(IDropSource)]
 struct Source {
@@ -58,19 +58,10 @@ impl Source {
     fn follow_pointer(&self) {
         unsafe {
             let mut pointer = POINT::default();
-            let mut frame = RECT::default();
-            if GetCursorPos(&mut pointer).is_err() || GetWindowRect(self.hwnd, &mut frame).is_err()
-            {
+            if GetCursorPos(&mut pointer).is_err() {
                 return;
             }
-            let scale = match GetDpiForWindow(self.hwnd) {
-                0 => 1.0,
-                dpi => dpi as f64 / 96.0,
-            };
-            let inside = (self.on_island)(
-                (pointer.x - frame.left) as f64 / scale,
-                (pointer.y - frame.top) as f64 / scale,
-            );
+            let inside = (self.on_island)(pointer.x, pointer.y);
             let style = GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE);
             let through = (WS_EX_TRANSPARENT.0 | WS_EX_LAYERED.0) as isize;
             let wanted = if inside {
