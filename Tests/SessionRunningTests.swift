@@ -117,6 +117,10 @@ enum SessionRunningTests {
         suite.expect(guess?.command.contains("-m http.server") == true, "the guess is named by its program")
         kill(agent.processIdentifier, SIGKILL)
         agent.waitUntilExit()
+        // The list can show the session a moment longer, its agent gone.
+        SessionRunning.refreshSoon()
+        let lagging = SessionRunning.decorate([live], now: later())
+        suite.expect(lagging.first?.running.count == 2, "both kept while the session outlives its agent")
         // The agent's session leaves the list; it stays, ended, with both.
         let gone = SessionRunning.decorate([], now: later())
         suite.expect(gone.count == 1 && gone.first?.ended != nil && gone.first?.id == live.id, "listed as ended")

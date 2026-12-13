@@ -604,12 +604,18 @@ fn scan(sessions: &[Session], previous: &[Item], now: Time) -> Vec<Item> {
     // once it left the tree: the agent exited, or the shell between them did.
     // A guess stays only beside one of those, with a session whose agent
     // exited: it alone never keeps a session listed, as it may be the
-    // person's own (a live session's guesses are looked for afresh below).
-    let live = |id: &str| wanted.iter().any(|s| s.id == id);
+    // person's own. A session whose agent is still here has its guesses
+    // looked for afresh below; one still listed after its agent is gone
+    // keeps them.
+    let searched = |id: &str| {
+        wanted
+            .iter()
+            .any(|s| s.id == id && s.pid > 0 && table.get(s.pid as u32).is_some())
+    };
     let tracked = previous.iter().filter(|item| !item.task.guess);
     let guessed = previous
         .iter()
-        .filter(|item| item.task.guess && !live(&item.session));
+        .filter(|item| item.task.guess && !searched(&item.session));
     for item in tracked.chain(guessed) {
         if items.iter().any(|i: &Item| i.shell == item.shell) {
             continue;
@@ -1694,8 +1700,10 @@ mod tests {
         let guess = items.iter().find(|i| i.task.guess).map(|i| i.shell);
         unsafe { libc::kill(owner.id() as i32, libc::SIGKILL) };
         let _ = owner.wait();
+        // The registry can list the session a moment longer, its agent gone.
+        let lagging = scan(std::slice::from_ref(&session), &items, later());
         let gone = [ended(&session, later())];
-        let both = scan(&gone, &items, later());
+        let both = scan(&gone, &lagging, later());
         if let Some(shell) = tracked {
             stop_tree(shell);
         }
@@ -1708,6 +1716,11 @@ mod tests {
             found,
             "both found: {:?}",
             items.iter().map(|i| &i.task).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            lagging.len(),
+            2,
+            "both kept while the session outlives its agent"
         );
         assert_eq!(both.len(), 2, "both kept once the agent exited");
         assert!(both.iter().any(|i| i.task.guess && Some(i.shell) == guess));

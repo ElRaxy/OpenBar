@@ -415,9 +415,11 @@ enum SessionRunning {
         // also once it left the tree: the agent exited, or the shell between
         // them did. A guess stays only beside one of those, with a session
         // whose agent exited: it alone never keeps a session listed, as it
-        // may be the person's own (a live session's are looked for afresh).
-        let live = Set(wanted.map(\.id))
-        for item in previous.filter({ !$0.task.guess }) + previous.filter({ $0.task.guess && !live.contains($0.session) }) {
+        // may be the person's own. A session whose agent is still here has
+        // its guesses looked for afresh; one still listed after its agent is
+        // gone keeps them.
+        let searched = Set(wanted.filter { $0.pid > 0 && table.procs[$0.pid] != nil }.map(\.id))
+        for item in previous.filter({ !$0.task.guess }) + previous.filter({ $0.task.guess && !searched.contains($0.session) }) {
             if items.contains(where: { $0.shell == item.shell }) { continue }
             if item.task.guess, !items.contains(where: { $0.session == item.session && !$0.task.guess }) { continue }
             guard let proc = table.procs[item.shell], abs(proc.started - item.started) < 1 else { continue }
