@@ -1985,13 +1985,15 @@ select {
   min-width: 0;
 }
 .st-session-sounds > .st-group-title,
-.st-session-sounds > .st-card-caption {
+.st-session-sounds > .st-card-caption,
+.st-session-sounds > .st-bot > .st-card-caption {
   margin-inline: var(--st-subrow-inset) 16px;
 }
 .st-session-sounds > .st-group-title {
   margin-block: 12px 4px;
 }
-.st-session-sounds > .st-card-caption {
+.st-session-sounds > .st-card-caption,
+.st-session-sounds > .st-bot > .st-card-caption {
   margin-block: 0 10px;
 }
 .st-session-sounds .st-subrow {
@@ -2409,9 +2411,10 @@ select {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Notifications away from the computer (#214, PhoneApprovals.tsx and
- * AwayChannels.tsx): what leaves the PC, when, Telegram's steps and its code
- * with a QR while linking, and the other channels. */
+/* Notifications away from the computer (#214, #497; PhoneApprovals.tsx,
+ * BotChannel.tsx and AwayChannels.tsx): what leaves the PC, when, each bot's
+ * steps and its code (Telegram's with a QR) while linking, and Discord's old
+ * webhook. */
 .st-phone-privacy {
   box-sizing: border-box;
   margin-right: 16px;
