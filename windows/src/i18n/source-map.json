@@ -8814,7 +8814,7 @@
   {
     "file": "src/settings/PhoneApprovals.tsx",
     "key": "windows.settings.sessions.phoneCaption",
-    "english": "When you step away, sessions that need you reach your phone in Telegram or Discord. In Telegram you can also answer: allow, deny, reply or start a session. Everything here is off until you set it up.",
+    "english": "When you step away, sessions that need you reach your phone in Telegram or Discord. From there you can also answer: allow, deny, reply or start a session. Everything here is off until you set it up.",
     "source": null
   },
   {
@@ -9247,6 +9247,150 @@
     "file": "src/settings/PhoneApprovals.tsx",
     "key": "windows.settings.sessions.phoneScreenshotsHint",
     "english": "The bot sends a screenshot of this computer's screen when you ask for one with /screen.",
+    "source": null
+  },
+  {
+    "file": "src/settings/BotChannel.tsx",
+    "key": "windows.settings.sessions.phoneDiscordTitle",
+    "english": "Discord",
+    "source": null
+  },
+  {
+    "file": "src/settings/BotChannel.tsx",
+    "key": "windows.settings.sessions.phoneDiscordHint",
+    "english": "Your own Discord bot works like the Telegram one: each session writes to you in its own thread, with the island’s buttons. Write there to answer. /new starts a session.",
+    "source": null
+  },
+  {
+    "file": "src/settings/BotChannel.tsx",
+    "key": "windows.settings.sessions.phoneDiscordStep1",
+    "english": "In Discord’s Developer Portal, make a New Application, open Bot and press Reset Token.",
+    "source": null
+  },
+  {
+    "file": "src/settings/BotChannel.tsx",
+    "key": "windows.settings.sessions.phoneDiscordStep2",
+    "english": "On the same page, turn on Message Content Intent.",
+    "source": null
+  },
+  {
+    "file": "src/settings/BotChannel.tsx",
+    "key": "windows.settings.sessions.phoneOpenDeveloperPortal",
+    "english": "Open the Developer Portal",
+    "source": null
+  },
+  {
+    "file": "src/settings/BotChannel.tsx",
+    "key": "windows.settings.sessions.phoneAddToServer",
+    "english": "Add to server",
+    "source": null
+  },
+  {
+    "file": "src/settings/BotChannel.tsx",
+    "key": "windows.settings.sessions.phoneDiscordBotReady",
+    "english": "Bot %@ is ready to link. Add it to your server first.",
+    "source": null
+  },
+  {
+    "file": "src/settings/BotChannel.tsx",
+    "key": "windows.settings.sessions.phoneDiscordCodeIntro",
+    "english": "Add %@ to your server, then send this code in the channel where your sessions should go, or in a DM to the bot.",
+    "source": null
+  },
+  {
+    "file": "src/settings/BotChannel.tsx",
+    "key": "windows.settings.sessions.phoneDiscordLinked",
+    "english": "Linked to %1$@ through %2$@.",
+    "source": null
+  },
+  {
+    "file": "src/settings/BotChannel.tsx",
+    "key": "windows.settings.sessions.phoneDiscordThreadsOn",
+    "english": "Each session gets its own private thread in the linked channel.",
+    "source": null
+  },
+  {
+    "file": "src/settings/BotChannel.tsx",
+    "key": "windows.settings.sessions.phoneDiscordThreadsOff",
+    "english": "Linked in a DM, which has no threads: sessions share the chat. Link a server’s channel to give each session its own thread.",
+    "source": null
+  },
+  {
+    "file": "src/settings/BotChannel.tsx",
+    "key": "windows.settings.sessions.phoneDiscordShared",
+    "english": "Other people on this server can see the linked channel. Session threads are private, but the bot’s other messages aren’t. Use a server only you are on to keep it all to yourself.",
+    "source": null
+  },
+  {
+    "file": "src/settings/BotChannel.tsx",
+    "key": "windows.settings.sessions.phoneDiscordLink",
+    "english": "Link a channel",
+    "source": null
+  },
+  {
+    "file": "src/settings/BotChannel.tsx",
+    "key": "windows.settings.sessions.phoneDiscordUnlinkTitle",
+    "english": "Unlink Discord?",
+    "source": null
+  },
+  {
+    "file": "src/settings/BotChannel.tsx",
+    "key": "windows.settings.sessions.phoneDiscordUnlinkMessage",
+    "english": "Openbar stops sending and reading messages right away and removes the bot’s token from the system’s credential store. The bot stays on your server; remove it there, or delete the application in the Developer Portal, if you no longer need it.",
+    "source": null
+  },
+  {
+    "file": "src/settings/BotChannel.tsx",
+    "key": "windows.settings.sessions.phoneDiscordEnable",
+    "english": "Send requests to Discord",
+    "source": null
+  },
+  {
+    "file": "src/settings/BotChannel.tsx",
+    "key": "windows.settings.sessions.phoneDiscordProblemInvalidToken",
+    "english": "That isn’t a working bot token. Copy the token from your application’s Bot page in the Developer Portal.",
+    "source": null
+  },
+  {
+    "file": "src/settings/BotChannel.tsx",
+    "key": "windows.settings.sessions.phoneDiscordProblemOffline",
+    "english": "Can’t reach Discord right now. Openbar keeps trying.",
+    "source": null
+  },
+  {
+    "file": "src/settings/BotChannel.tsx",
+    "key": "windows.settings.sessions.phoneDiscordProblemRevoked",
+    "english": "Discord no longer accepts this bot’s token. Unlink and set the bot up again.",
+    "source": null
+  },
+  {
+    "file": "src/settings/BotChannel.tsx",
+    "key": "windows.settings.sessions.phoneDiscordProblemBlocked",
+    "english": "Discord won’t deliver to the linked channel: the bot can’t see it any more. Add the bot to the server again, or unlink and link another channel.",
+    "source": null
+  },
+  {
+    "file": "src/settings/BotChannel.tsx",
+    "key": "windows.settings.sessions.phoneProblemIntentOff",
+    "english": "Turn on Message Content Intent on your application’s Bot page in the Developer Portal. Without it the bot can’t read what you write.",
+    "source": null
+  },
+  {
+    "file": "src/settings/BotChannel.tsx",
+    "key": "windows.settings.sessions.phoneProblemMissingAccess",
+    "english": "The bot is missing a permission in the linked channel. Press Add to server again, or give the bot access to that channel.",
+    "source": null
+  },
+  {
+    "file": "src/settings/BotChannel.tsx",
+    "key": "windows.settings.sessions.phoneProblemSharedChannel",
+    "english": "Another computer posts to this channel with the same bot. Give each computer its own channel, or its own bot.",
+    "source": null
+  },
+  {
+    "file": "src/settings/BotChannel.tsx",
+    "key": "windows.settings.sessions.phoneProblemUnknown",
+    "english": "Something on the bot’s side isn’t set up right (%@).",
     "source": null
   }
 ]
