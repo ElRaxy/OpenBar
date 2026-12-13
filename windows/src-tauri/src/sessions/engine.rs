@@ -981,6 +981,7 @@ fn session(
         can_stop: false,
         can_compact: false,
         stopped_at: None,
+        auto_continue: None,
         title: if previews { entry.title.clone() } else { None },
         last_text: if previews {
             entry.last_text.clone()

@@ -106,6 +106,12 @@ function settingsByPage(): Record<SettingsPageId, Setting[]> {
         `sleep ${t("keepAwakeAutomation.agentWorkCaption")}`,
         moduleTitle("sessions"),
       ],
+      // Continue after the limit resets (#511): found by "limit", "continue" and "resume" too.
+      [
+        t("windows.settings.sessions.continueAfterLimit"),
+        `limit continue resume ${t("windows.settings.sessions.continueAfterLimitCaption")}`,
+        moduleTitle("sessions"),
+      ],
       // Notifications away from the computer (#214): found by the channels' and the bot maker's
       // names too, and by its threads (BotFather's Threaded Mode).
       [

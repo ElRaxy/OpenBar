@@ -190,6 +190,8 @@ final class ClaudeSessionService: ObservableObject {
     /// Sessions the person muted or hid one by one, and the folder rules
     /// Settings holds (#310). Queue.
     private var quietMarks = SessionQuiet.Marks()
+    /// Continue after the limit resets (#511). Queue.
+    private var resumer = SessionLimitResume()
     private var quietRules: [SessionQuiet.Rule] = []
     /// Asks approval rules answer after they were published, by request (#513).
     private var ruled: [String: ApprovalRules.RuledAsk] = [:]
@@ -550,6 +552,7 @@ final class ClaudeSessionService: ObservableObject {
         focusedRequest = id == nil ? nil : request
         dressingID = nil
         if let id { acknowledge(id) }
+        SessionRunning.focus(id)
         // An open Codex page keeps its thread joined, so its replies and
         // approvals reach the island while it is shown.
         queue.async { [self] in codexClients.forEach { $0.focus(id.map { [$0] } ?? []) } }
@@ -1287,6 +1290,18 @@ final class ClaudeSessionService: ObservableObject {
                     done(nil)
                 }
             }
+        }
+    }
+
+    /// Ends a command the session left running, and what it started (#440).
+    /// Nil when done, else why not.
+    func stopRunning(_ id: String, task: String, completion: @escaping (SessionRunning.Refusal?) -> Void) {
+        actions.async { [self] in
+            let refusal = SessionRunning.stop(session: id, task: task)
+            DispatchQueue.main.async { completion(refusal) }
+            // The list loses it at once, and again once what lingered is gone.
+            queue.async { [self] in publish(now: Date()) }
+            queue.asyncAfter(deadline: .now() + 3.3) { [self] in publish(now: Date()) }
         }
     }
 
@@ -3791,8 +3806,11 @@ final class ClaudeSessionService: ObservableObject {
         sendRuled(byRule.answers)
         let sorted = PhoneAnswerLog.shared.decorate(SessionAutoMode.log.decorate(byRule.sessions))
         // Muted and hidden by the person, one by one or by folder (#310).
-        let assessed = SessionQuiet.decorate(withStopAndCompact(risks.assess(sorted, now: now)),
-                                             marks: quietMarks, rules: quietRules)
+        let quieted = SessionQuiet.decorate(withStopAndCompact(risks.assess(sorted, now: now)),
+                                            marks: quietMarks, rules: quietRules)
+        // What each session left running, with its ports (#440).
+        var assessed = SessionRunning.decorate(quieted, now: now)
+        continueAfterLimits(&assessed, now: now)
         inspection.retain(assessed)
         SessionAutoMode.log.prune(listed: Set(assessed.map(\.id)), now: now)
         PhoneAnswerLog.shared.prune(listed: Set(assessed.map(\.id)), now: now)
@@ -3885,6 +3903,35 @@ final class ClaudeSessionService: ObservableObject {
                     }
                 }
             }
+        }
+    }
+
+    /// Plans each continue after a limit and sends the ones due (#511), on
+    /// the main thread as any reply; the answer comes back here. Queue.
+    private func continueAfterLimits(_ sessions: inout [ClaudeSession], now: Date) {
+        let (mode, text) = SessionLimitResume.settings()
+        let due = resumer.step(&sessions, mode: mode, now: now)
+        for item in due {
+            guard let session = sessions.first(where: { $0.id == item.session }) else { continue }
+            DispatchQueue.main.async { [self] in
+                send(text, to: session, images: []) { [weak self] failure in
+                    guard let self else { return }
+                    DiagnosticsLog.info("sessions", "continued after the limit\(item.late ? ", late" : ""): "
+                                        + (failure.map(SessionLimitResume.reason) ?? "sent"))
+                    queue.async { [self] in
+                        resumer.finished(item.session, refusal: failure.map(SessionLimitResume.reason))
+                        publish(now: Date())
+                    }
+                }
+            }
+        }
+    }
+
+    /// The switch on a session the limit stopped: continue it when the
+    /// limit resets, or not (#511).
+    func setAutoContinue(_ id: String, on: Bool) {
+        queue.async { [self] in
+            if resumer.setOn(id, on) { publish(now: Date()) }
         }
     }
 

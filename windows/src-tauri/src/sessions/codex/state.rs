@@ -1491,6 +1491,7 @@ fn session(
         can_stop: false,
         can_compact: false,
         stopped_at: None,
+        auto_continue: None,
         title: if previews {
             thread.preview.clone()
         } else {

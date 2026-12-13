@@ -349,6 +349,8 @@ export const bridge = {
     closeInspection: (token: string) => call("sessions_close_inspection", { token }),
     answer: (sessionId: string, requestId: string, answers: Record<string, string | string[]>) =>
       call<boolean>("sessions_answer", { sessionId, requestId, answers }),
+    /** The page's switch on a session the limit stopped (#511). */
+    setAutoContinue: (sessionId: string, on: boolean) => call<boolean>("sessions_set_auto_continue", { sessionId, on }),
     /** null when delivered. */
     reply: (sessionId: string, text: string, images: string[]) =>
       call<ReplyFailure | null>("sessions_reply", { sessionId, text, images }),
