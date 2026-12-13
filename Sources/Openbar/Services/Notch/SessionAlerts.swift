@@ -35,9 +35,11 @@ final class SessionAlerts {
         guard !running else { return }
         running = true
         // Requests reach the phone while the person is away (#214), with the
-        // island or with the sessions only in the menu bar.
+        // island or with the sessions only in the menu bar: through Telegram,
+        // Discord's bot (#497) and the webhooks.
         Task { @MainActor in
             TelegramBridge.shared.start()
+            TelegramBridge.discord.start()
             AwayNotifier.shared.start()
         }
         // Requests already waiting when the sessions come up stay quiet.
@@ -64,6 +66,7 @@ final class SessionAlerts {
         running = false
         Task { @MainActor in
             TelegramBridge.shared.stop()
+            TelegramBridge.discord.stop()
             AwayNotifier.shared.stop()
         }
         subscriptions.removeAll()

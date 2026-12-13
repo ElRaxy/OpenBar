@@ -7,17 +7,20 @@ import CoreGraphics
 import os
 import SystemConfiguration
 
-/// Phone approvals through a Telegram bot (#214). While the person is away
-/// from the Mac, each request a session waits on goes to their phone with the
-/// island's buttons; a tap or a typed reply comes back into the session the
-/// way the island's does, marked as coming from the phone. Only the one
-/// Telegram account linked in Settings, in its private chat with the bot, is
-/// listened to. The bot's token is kept in the keychain.
+/// Phone approvals through a Telegram bot (#214), and through a Discord bot
+/// the same way (#497): one bridge each, Discord's talking to a transport
+/// that answers Telegram's calls. While the person is away from the Mac,
+/// each request a session waits on goes to their phone with the island's
+/// buttons; a tap or a typed reply comes back into the session the way the
+/// island's does, marked as coming from the phone. Only the one account
+/// linked in Settings, in its chat with the bot, is listened to. The bot's
+/// token is kept in the keychain.
 @MainActor
 final class TelegramBridge: ObservableObject {
-    static let shared = TelegramBridge()
-    static let tokenName = "telegram-bot"
-    private static let log = Logger(subsystem: "com.openbar.app", category: "phone-approvals")
+    static let shared = TelegramBridge(channel: .telegram)
+    static let discord = TelegramBridge(channel: .discord)
+    let channel: PhoneChannel
+    private let log: Logger
 
     struct Linking: Equatable {
         let code: String
@@ -32,9 +35,13 @@ final class TelegramBridge: ObservableObject {
     /// What went wrong last, for Settings.
     @Published private(set) var problem: String?
     @Published private(set) var checking = false
-    /// The bot has threads on (BotFather's Threaded Mode): each session gets
-    /// its own thread in the chat.
+    /// The bot has threads on (BotFather's Threaded Mode, or a Discord
+    /// server's channel): each session gets its own thread in the chat.
     @Published private(set) var threads = false
+    /// Discord: the bot's application, for the link that adds it to a server.
+    @Published private(set) var app: String?
+    /// Discord: how many people are on the linked channel's server.
+    @Published private(set) var members: Int?
 
     /// A request's message on the phone.
     private struct Sent {
@@ -55,9 +62,9 @@ final class TelegramBridge: ObservableObject {
     }
 
     private var token: String?
-    private var api: TelegramAPI?
+    private var api: PhoneTransport?
     private var running = false
-    private var settings = PhoneSettings.load()
+    private var settings: PhoneSettings
     private var poll: Task<Void, Never>?
     private var pollGeneration = 0
     private var serial = 0
@@ -140,7 +147,7 @@ final class TelegramBridge: ObservableObject {
     private var startFolders: [ClaudeRecentFolder] = []
     private var commandsSet = false
     /// Each session's place in the chat: its thread, and whether its figure was shown.
-    private var topics = PhoneTopicRecord.load()
+    private var topics: [String: PhoneTopicRecord]
     /// The thread the message or tap being handled came from; answers go back there.
     private var hereThread: Int64?
 
@@ -187,6 +194,16 @@ final class TelegramBridge: ObservableObject {
     /// stuck (a request lost across sleep) and starts again.
     private var pollDeadline: Date?
 
+    private init(channel: PhoneChannel) {
+        self.channel = channel
+        log = Logger(subsystem: "com.openbar.app", category: channel.kind == .telegram ? "phone-approvals" : "phone-discord")
+        settings = PhoneSettings.load(keys: channel.keys)
+        topics = PhoneTopicRecord.load(keys: channel.keys)
+    }
+
+    /// What Settings and the phone are told on this channel.
+    private var texts: PhoneChannelText { channel.text }
+
     /// The person can be reached: switched on, a token, a linked chat.
     private var active: Bool { running && settings.enabled && token != nil && link != nil }
     /// Updates are read while linked, and while a code waits to be sent.
@@ -199,9 +216,9 @@ final class TelegramBridge: ObservableObject {
         guard !running else { return }
         running = true
         startedAt = Date()
-        settings = PhoneSettings.load()
-        link = PhoneLink.load()
-        bot = UserDefaults.standard.string(forKey: DefaultsKey.notchSessionsPhoneBot)
+        settings = PhoneSettings.load(keys: channel.keys)
+        link = PhoneLink.load(keys: channel.keys)
+        bot = UserDefaults.standard.string(forKey: channel.keys.bot)
         // A bot kept from before counts too: its token was accepted, and "Link a phone" needs it.
         if token == nil, link != nil || settings.enabled || bot != nil { loadToken() }
         ClaudeSessionService.shared.$sessions
@@ -234,7 +251,7 @@ final class TelegramBridge: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in MainActor.assumeIsolated { self?.restartPoll("the Mac woke") } }
             .store(in: &subscriptions)
-        Self.log.notice("phone approvals started: enabled \(self.settings.enabled, privacy: .public), linked \(self.link != nil, privacy: .public)")
+        log.notice("phone approvals started: enabled \(self.settings.enabled, privacy: .public), linked \(self.link != nil, privacy: .public)")
         listen()
         sync()
     }
@@ -246,14 +263,14 @@ final class TelegramBridge: ObservableObject {
         #if OPENBAR_DEVELOPMENT
         // Development builds only: a stand-in bot's token for tests against
         // a stand-in Bot API, which never reaches the keychain.
-        if let test = ProcessInfo.processInfo.environment["OPENBAR_TELEGRAM_TEST_TOKEN"], TelegramAPI.validToken(test) {
+        if let test = ProcessInfo.processInfo.environment[channel.testTokenVariable], channel.validToken(test) {
             return tokenLoaded(test)
         }
         #endif
-        let name = Self.tokenName
-        Task.detached(priority: .utility) {
+        let name = channel.tokenName
+        Task.detached(priority: .utility) { [weak self] in
             let token = KeychainSecret.read(name)
-            await MainActor.run { TelegramBridge.shared.tokenLoaded(token) }
+            await self?.tokenLoaded(token)
         }
     }
 
@@ -265,8 +282,8 @@ final class TelegramBridge: ObservableObject {
         }
         guard self.token == nil else { return }
         self.token = token
-        api = TelegramAPI(token: token)
-        Self.log.notice("phone approvals: the bot's token is ready")
+        api = channel.transport(token: token)
+        log.notice("phone approvals: the bot's token is ready")
         checkThreads()
         if link != nil { setCommands() }
         if linkWhenReady {
@@ -293,7 +310,7 @@ final class TelegramBridge: ObservableObject {
     }
 
     private func settingsChanged() {
-        let next = PhoneSettings.load()
+        let next = PhoneSettings.load(keys: channel.keys)
         guard next != settings else { return }
         let wasActive = active
         settings = next
@@ -304,21 +321,22 @@ final class TelegramBridge: ObservableObject {
 
     // MARK: Settings actions
 
-    /// Checks a token BotFather gave and keeps it in the keychain.
+    /// Checks a token BotFather (or Discord's Developer Portal) gave and
+    /// keeps it in the keychain.
     func useToken(_ raw: String) async {
-        let token = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard TelegramAPI.validToken(token) else {
-            problem = PhoneApprovalStrings.invalidToken
+        let token = channel.cleanToken(raw)
+        guard channel.validToken(token) else {
+            problem = texts.invalidToken
             return
         }
         checking = true
         defer { checking = false }
-        let api = TelegramAPI(token: token)
+        let api = channel.transport(token: token)
         do {
             let me = try await api.call("getMe") as? [String: Any]
             guard let name = me?["username"] as? String, !name.isEmpty else { throw TelegramAPI.Failure.unauthorized }
-            let item = Self.tokenName
-            let label = PhoneApprovalStrings.keychainLabel
+            let item = channel.tokenName
+            let label = texts.keychainLabel
             let saved = await Task.detached(priority: .userInitiated) {
                 KeychainSecret.write(token, item, label: label)
             }.value
@@ -332,16 +350,17 @@ final class TelegramBridge: ObservableObject {
             if bot != name {
                 // Another bot: the old one's threads aren't in this chat.
                 topics = [:]
-                PhoneTopicRecord.save(topics)
+                PhoneTopicRecord.save(topics, keys: channel.keys)
             }
             bot = name
             threads = me?["has_topics_enabled"] as? Bool ?? false
-            UserDefaults.standard.set(name, forKey: DefaultsKey.notchSessionsPhoneBot)
+            if let me { learn(me) }
+            UserDefaults.standard.set(name, forKey: channel.keys.bot)
             problem = nil
             startLinking()
         } catch {
             api.close()
-            problem = (error as? TelegramAPI.Failure) == .network ? PhoneApprovalStrings.offline : PhoneApprovalStrings.invalidToken
+            problem = (error as? TelegramAPI.Failure) == .network ? texts.offline : texts.invalidToken
         }
     }
 
@@ -366,7 +385,12 @@ final class TelegramBridge: ObservableObject {
 
     var linkURL: String? {
         guard let bot, let linking else { return nil }
-        return PhoneLinkCode.link(bot: bot, code: linking.code)
+        return channel.link(bot: bot, code: linking.code)
+    }
+
+    /// Discord: the link that adds the bot to a server.
+    var inviteURL: URL? {
+        app.flatMap(PhoneChannel.discordInvite(app:)).flatMap(URL.init(string:))
     }
 
     /// Unlinks the phone and forgets the bot: nothing more is sent or read.
@@ -378,12 +402,14 @@ final class TelegramBridge: ObservableObject {
         api?.close()
         api = nil
         token = nil
-        let name = Self.tokenName
+        let name = channel.tokenName
         Task.detached(priority: .userInitiated) { KeychainSecret.delete(name) }
-        PhoneLink.clear()
-        UserDefaults.standard.set(false, forKey: DefaultsKey.notchSessionsPhoneEnabled)
+        PhoneLink.clear(keys: channel.keys)
+        UserDefaults.standard.set(false, forKey: channel.keys.enabled)
         link = nil
         bot = nil
+        app = nil
+        members = nil
         linking = nil
         problem = nil
         sent = [:]
@@ -451,7 +477,7 @@ final class TelegramBridge: ObservableObject {
                         }
                         drained = true
                     } catch TelegramAPI.Failure.unauthorized {
-                        self.problem = PhoneApprovalStrings.revoked
+                        self.problem = self.texts.revoked
                         break
                     } catch {
                         guard !Task.isCancelled else { break }
@@ -468,17 +494,25 @@ final class TelegramBridge: ObservableObject {
                                                                    "allowed_updates": ["message", "callback_query"]], timeout: 65)
                     guard !Task.isCancelled else { break }
                     backoff = 2
-                    if self.problem == PhoneApprovalStrings.offline || self.problem == PhoneApprovalStrings.conflict { self.problem = nil }
+                    if self.problem == self.texts.offline || self.problem == self.texts.conflict
+                        || self.problem == self.texts.problem(PhoneProblem.intentOff) { self.problem = nil }
                     for update in result as? [[String: Any]] ?? [] {
                         if let id = Self.int(update["update_id"]) { self.offset = max(self.offset, id + 1) }
                         self.handle(update)
                     }
                 } catch TelegramAPI.Failure.unauthorized {
-                    Self.log.error("the bot's token was refused")
-                    self.problem = PhoneApprovalStrings.revoked
+                    self.log.error("the bot's token was refused")
+                    self.problem = self.texts.revoked
                     break
                 } catch TelegramAPI.Failure.conflict {
-                    self.problem = PhoneApprovalStrings.conflict
+                    self.problem = self.texts.conflict
+                    self.pollDeadline = Date().addingTimeInterval(60)
+                    try? await Task.sleep(for: .seconds(30))
+                } catch TelegramAPI.Failure.problem(let code) {
+                    // Set up wrong on the channel's side (Discord's Message
+                    // Content Intent off, say): Settings tells how to fix it.
+                    self.log.error("the channel reports a problem: \(code, privacy: .public)")
+                    self.problem = self.texts.problem(code)
                     self.pollDeadline = Date().addingTimeInterval(60)
                     try? await Task.sleep(for: .seconds(30))
                 } catch TelegramAPI.Failure.tooMany(let wait) {
@@ -486,8 +520,8 @@ final class TelegramBridge: ObservableObject {
                     try? await Task.sleep(for: .seconds(wait))
                 } catch {
                     guard !Task.isCancelled else { break }
-                    Self.log.error("reading updates failed: \(String(describing: error), privacy: .public)")
-                    if (error as? TelegramAPI.Failure) == .network { self.problem = PhoneApprovalStrings.offline }
+                    self.log.error("reading updates failed: \(String(describing: error), privacy: .public)")
+                    if (error as? TelegramAPI.Failure) == .network { self.problem = self.texts.offline }
                     self.pollDeadline = Date().addingTimeInterval(backoff + 30)
                     try? await Task.sleep(for: .seconds(backoff))
                     backoff = min(backoff * 2, 60)
@@ -508,7 +542,7 @@ final class TelegramBridge: ObservableObject {
 
     private func restartPoll(_ why: String) {
         guard listens, poll != nil else { return }
-        Self.log.notice("phone approvals: \(why, privacy: .public); reading updates again")
+        log.notice("phone approvals: \(why, privacy: .public); reading updates again")
         poll?.cancel()
         poll = nil
         pollDeadline = nil
@@ -552,7 +586,7 @@ final class TelegramBridge: ObservableObject {
         // Anyone but the linked person, or a group, is not answered at all.
         guard active, let link, chatID == link.chat, userID == link.user else { return }
         // The linked person wrote (pressed Start, say): the bot isn't blocked any more.
-        if problem == PhoneApprovalStrings.blocked { problem = nil }
+        if problem == texts.blocked { problem = nil }
         // Nothing typed while Openbar was not running reaches a session later.
         let date = Date(timeIntervalSince1970: (message["date"] as? Double) ?? 0)
         guard date >= startedAt.addingTimeInterval(-120) else { return }
@@ -595,20 +629,23 @@ final class TelegramBridge: ObservableObject {
             return received(picture, caption: caption, replyTo: replyTo, thread: thread, album: album, id: id)
         }
         if ["document", "video", "animation", "audio", "voice", "video_note"].contains(where: { message[$0] != nil }) {
-            return say(PhoneMessages.notPicture, to: link.chat)
+            return say(texts.notPicture, to: link.chat)
         }
         typed(text, replyTo: replyTo == thread ? nil : replyTo, thread: thread, ids: id.map { [$0] } ?? [])
     }
 
     private func linked(_ link: PhoneLink) {
-        link.save()
+        link.save(keys: channel.keys)
         self.link = link
         linking = nil
         problem = nil
-        UserDefaults.standard.set(true, forKey: DefaultsKey.notchSessionsPhoneEnabled)
-        settings = PhoneSettings.load()
+        UserDefaults.standard.set(true, forKey: channel.keys.enabled)
+        settings = PhoneSettings.load(keys: channel.keys)
         endsReady = false
         say(PhoneMessages.linked(computer: Self.computerName), to: link.chat)
+        // Discord learns the linked chat when asked about itself: whether it
+        // can have threads, and who to add to them.
+        if channel.kind == .discord { checkThreads() }
         setCommands()
         listen()
         sync()
@@ -1068,7 +1105,7 @@ final class TelegramBridge: ObservableObject {
                 entry.answering = false
                 self.sent[key] = entry
                 if answered {
-                    Self.log.info("answered a request from the phone")
+                    self.log.info("answered a request from the phone")
                     self.settle(key, outcome)
                 } else {
                     let changed = ClaudeSessionService.shared.sessions.first { $0.id == entry.session }?.ask(entry.request)
@@ -1431,14 +1468,14 @@ final class TelegramBridge: ObservableObject {
                         card.done = true
                         cards[id] = card
                     }
-                    if Self.blocked(reason), self.link != nil { problem = PhoneApprovalStrings.blocked }
+                    if Self.blocked(reason), self.link != nil { problem = texts.blocked }
                 } else if cards[id]?.serial == serial {
                     // Not sent: the next look starts it again.
                     cards[id] = nil
                 }
                 return
             }
-            if problem == PhoneApprovalStrings.blocked { problem = nil }
+            if problem == texts.blocked { problem = nil }
             remember(messageID, session: id)
             guard var card = cards[id], card.serial == serial else { return }
             card.message = messageID
@@ -1597,14 +1634,14 @@ final class TelegramBridge: ObservableObject {
                 } else if case .failure(TelegramAPI.Failure.refused(_, let reason)) = answer {
                     // Refused for good (the bot blocked, say): kept as sent, so it isn't sent again at every look.
                     sent[key]?.settled = true
-                    if Self.blocked(reason), self.link != nil { problem = PhoneApprovalStrings.blocked }
+                    if Self.blocked(reason), self.link != nil { problem = texts.blocked }
                 } else {
                     // Not sent: the next look tries again.
                     sent[key] = nil
                 }
                 return
             }
-            if problem == PhoneApprovalStrings.blocked { problem = nil }
+            if problem == texts.blocked { problem = nil }
             remember(id, session: session.id)
             if var entry = sent[key], entry.serial == serial {
                 entry.message = id
@@ -1756,13 +1793,22 @@ final class TelegramBridge: ObservableObject {
     private func call(_ method: String, _ body: [String: Any]) async throws -> Any {
         guard let api else { throw TelegramAPI.Failure.unauthorized }
         do {
-            return try await api.call(method, body)
-        } catch TelegramAPI.Failure.tooMany(let wait) {
-            try? await Task.sleep(for: .seconds(wait))
-            return try await api.call(method, body)
+            let result: Any
+            do {
+                result = try await api.call(method, body)
+            } catch TelegramAPI.Failure.tooMany(let wait) {
+                try? await Task.sleep(for: .seconds(wait))
+                result = try await api.call(method, body)
+            }
+            // A message went: whatever kept them from going is fixed.
+            if method == "sendMessage", problem == texts.problem(PhoneProblem.missingAccess) { problem = nil }
+            return result
         } catch TelegramAPI.Failure.unauthorized {
-            problem = PhoneApprovalStrings.revoked
+            problem = texts.revoked
             throw TelegramAPI.Failure.unauthorized
+        } catch TelegramAPI.Failure.problem(let code) {
+            problem = texts.problem(code)
+            throw TelegramAPI.Failure.problem(code)
         }
     }
 
@@ -1779,9 +1825,22 @@ final class TelegramBridge: ObservableObject {
     /// minute later before a new session's first message, so turning Threaded
     /// Mode on in BotFather works without a restart.
     private func refreshThreads() async {
-        guard let me = try? await call("getMe", [:]) as? [String: Any], token != nil else { return }
+        // Discord's transport learns the linked chat this way: whether it's a
+        // server's channel (threads) or the bot's DM, and who to add to threads.
+        // Telegram is asked as it always was.
+        var body: [String: Any] = [:]
+        if channel.kind == .discord, let link { body = ["chat_id": link.chat, "user_id": link.user] }
+        guard let me = try? await call("getMe", body) as? [String: Any], token != nil else { return }
         threads = me["has_topics_enabled"] as? Bool ?? false
         threadsCheckedAt = Date()
+        learn(me)
+    }
+
+    /// What Discord's transport tells of the bot beside Telegram's fields.
+    private func learn(_ me: [String: Any]) {
+        guard channel.kind == .discord else { return }
+        if let id = me["application_id"] as? String, !id.isEmpty { app = id }
+        members = (me["member_count"] as? NSNumber)?.intValue
     }
 
     /// Where a session's messages go: its own thread when the bot has them,
@@ -1815,11 +1874,11 @@ final class TelegramBridge: ObservableObject {
                     madeAt[id] = Date()
                     // Kept at once, so a failed figure can't leave a thread Openbar forgot.
                     topics[id] = record
-                    PhoneTopicRecord.save(topics)
+                    PhoneTopicRecord.save(topics, keys: channel.keys)
                 }
             } catch TelegramAPI.Failure.refused(_, let reason) where !Self.blocked(reason) {
                 // Threads turned off in BotFather since: the chat, until a check says otherwise.
-                Self.log.notice("phone approvals: no thread for a session (\(reason, privacy: .public)), using the chat")
+                log.notice("phone approvals: no thread for a session (\(reason, privacy: .public)), using the chat")
                 threads = false
                 threadsCheckedAt = Date()
             } catch {
@@ -1836,7 +1895,7 @@ final class TelegramBridge: ObservableObject {
         if topics.count > PhoneTopicRecord.most {
             for (old, _) in topics.sorted(by: { $0.value.used < $1.value.used }).prefix(topics.count - PhoneTopicRecord.most) { topics[old] = nil }
         }
-        PhoneTopicRecord.save(topics)
+        PhoneTopicRecord.save(topics, keys: channel.keys)
         return thread
     }
 
@@ -1865,11 +1924,11 @@ final class TelegramBridge: ObservableObject {
         guard topics[id]?.thread != nil else { return }
         topics[id]?.thread = nil
         topics[id]?.intro = false
-        PhoneTopicRecord.save(topics)
+        PhoneTopicRecord.save(topics, keys: channel.keys)
         // Gone right after it was made: the bot can't keep threads (as when
         // Telegram wants something the account lacks); the chat this run.
         if let made = madeAt.removeValue(forKey: id), Date().timeIntervalSince(made) < 30 {
-            Self.log.notice("phone approvals: a new thread was gone at once, using the chat")
+            log.notice("phone approvals: a new thread was gone at once, using the chat")
             threads = false
             threadsCheckedAt = Date()
         }
@@ -2057,7 +2116,7 @@ final class TelegramBridge: ObservableObject {
             if let id, var waiting = self.held, waiting.first == id {
                 guard let url else {
                     self.held = nil
-                    self.say(PhoneMessages.pictureFailed, to: link.chat, thread: thread)
+                    self.say(self.texts.pictureFailed, to: link.chat, thread: thread)
                     // Words that came for it still go, alone, then what waited behind it.
                     if let text = waiting.text {
                         self.hand([], caption: text, replyTo: waiting.replyTo, thread: waiting.thread, ids: Array(waiting.ids.dropFirst()))
@@ -2070,7 +2129,7 @@ final class TelegramBridge: ObservableObject {
                 if waiting.text != nil || waiting.expired { self.releaseHeld() }
                 return
             }
-            guard let url else { return self.say(PhoneMessages.pictureFailed, to: link.chat, thread: thread) }
+            guard let url else { return self.say(self.texts.pictureFailed, to: link.chat, thread: thread) }
             guard let album else {
                 return self.hand([url], caption: caption, replyTo: replyTo, thread: thread, ids: id.map { [$0] } ?? [])
             }

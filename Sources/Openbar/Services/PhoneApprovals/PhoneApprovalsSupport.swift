@@ -50,7 +50,8 @@ enum AwayEvent: String, CaseIterable, Codable, Hashable {
     }
 }
 
-/// What the person set for Telegram, and for when anything goes out at all.
+/// What the person set for one bot channel (Telegram or Discord, #497), and
+/// for when anything goes out at all, which every channel shares.
 struct PhoneSettings: Equatable {
     var enabled = false
     /// Minutes without keyboard or mouse input before messages go out, on every channel.
@@ -59,7 +60,7 @@ struct PhoneSettings: Equatable {
     var sendAlways = false
     /// Messages carry only the agent, the project and the kind of request.
     var hideCode = false
-    /// What Telegram is told of.
+    /// What the channel is told of.
     var events = AwayEvent.all
     /// A card per session, kept up to date with what it does.
     var feed = true
@@ -68,15 +69,15 @@ struct PhoneSettings: Equatable {
 
     static let awayChoices = [1, 2, 5, 10, 15, 30]
 
-    static func load(_ defaults: UserDefaults = .standard) -> PhoneSettings {
+    static func load(_ defaults: UserDefaults = .standard, keys: PhoneKeys = .telegram) -> PhoneSettings {
         var settings = PhoneSettings()
-        settings.enabled = defaults.object(forKey: DefaultsKey.notchSessionsPhoneEnabled) as? Bool ?? false
+        settings.enabled = defaults.object(forKey: keys.enabled) as? Bool ?? false
         settings.awayMinutes = max(1, defaults.object(forKey: DefaultsKey.notchSessionsPhoneAwayMinutes) as? Int ?? 5)
         settings.sendAlways = defaults.object(forKey: DefaultsKey.notchSessionsPhoneSendAlways) as? Bool ?? false
-        settings.hideCode = defaults.object(forKey: DefaultsKey.notchSessionsPhoneHideCode) as? Bool ?? false
-        settings.events = AwayEvent.parse(defaults.string(forKey: DefaultsKey.notchSessionsPhoneEvents)) ?? AwayEvent.all
-        settings.feed = defaults.object(forKey: DefaultsKey.notchSessionsPhoneFeed) as? Bool ?? true
-        settings.screenshots = defaults.object(forKey: DefaultsKey.notchSessionsPhoneScreenshots) as? Bool ?? true
+        settings.hideCode = defaults.object(forKey: keys.hideCode) as? Bool ?? false
+        settings.events = AwayEvent.parse(defaults.string(forKey: keys.events)) ?? AwayEvent.all
+        settings.feed = defaults.object(forKey: keys.feed) as? Bool ?? true
+        settings.screenshots = defaults.object(forKey: keys.screenshots) as? Bool ?? true
         return settings
     }
 }
@@ -92,43 +93,44 @@ struct PhoneTopicRecord: Codable, Equatable {
 
     static let most = 200
 
-    static func load(_ defaults: UserDefaults = .standard) -> [String: PhoneTopicRecord] {
-        guard let text = defaults.string(forKey: DefaultsKey.notchSessionsPhoneTopics) else { return [:] }
+    static func load(_ defaults: UserDefaults = .standard, keys: PhoneKeys = .telegram) -> [String: PhoneTopicRecord] {
+        guard let text = defaults.string(forKey: keys.topics) else { return [:] }
         return (try? JSONDecoder().decode([String: PhoneTopicRecord].self, from: Data(text.utf8))) ?? [:]
     }
 
-    static func save(_ records: [String: PhoneTopicRecord], _ defaults: UserDefaults = .standard) {
+    static func save(_ records: [String: PhoneTopicRecord], _ defaults: UserDefaults = .standard, keys: PhoneKeys = .telegram) {
         var records = records
         if records.count > most {
             for (id, _) in records.sorted(by: { $0.value.used < $1.value.used }).prefix(records.count - most) { records[id] = nil }
         }
         guard let data = try? JSONEncoder().encode(records) else { return }
-        defaults.set(String(decoding: data, as: UTF8.self), forKey: DefaultsKey.notchSessionsPhoneTopics)
+        defaults.set(String(decoding: data, as: UTF8.self), forKey: keys.topics)
     }
 }
 
-/// The Telegram chat linked to this computer: only its person, in a private
-/// chat with the bot, is listened to.
+/// The chat linked to this computer: in Telegram the private chat with the
+/// bot, in Discord a server's channel or the bot's DM (#497). Only its
+/// person, there, is listened to.
 struct PhoneLink: Codable, Equatable {
     let chat: Int64
     let user: Int64
-    /// How the person goes by in Telegram, to show in Settings.
+    /// How the person goes by on the channel, to show in Settings.
     let name: String
 
-    static func load(_ defaults: UserDefaults = .standard) -> PhoneLink? {
-        guard let text = defaults.string(forKey: DefaultsKey.notchSessionsPhoneLink) else { return nil }
+    static func load(_ defaults: UserDefaults = .standard, keys: PhoneKeys = .telegram) -> PhoneLink? {
+        guard let text = defaults.string(forKey: keys.link) else { return nil }
         return try? JSONDecoder().decode(PhoneLink.self, from: Data(text.utf8))
     }
 
-    func save(_ defaults: UserDefaults = .standard) {
+    func save(_ defaults: UserDefaults = .standard, keys: PhoneKeys = .telegram) {
         guard let data = try? JSONEncoder().encode(self) else { return }
-        defaults.set(String(decoding: data, as: UTF8.self), forKey: DefaultsKey.notchSessionsPhoneLink)
+        defaults.set(String(decoding: data, as: UTF8.self), forKey: keys.link)
     }
 
-    static func clear(_ defaults: UserDefaults = .standard) {
-        defaults.removeObject(forKey: DefaultsKey.notchSessionsPhoneLink)
-        defaults.removeObject(forKey: DefaultsKey.notchSessionsPhoneBot)
-        defaults.removeObject(forKey: DefaultsKey.notchSessionsPhoneTopics)
+    static func clear(_ defaults: UserDefaults = .standard, keys: PhoneKeys = .telegram) {
+        defaults.removeObject(forKey: keys.link)
+        defaults.removeObject(forKey: keys.bot)
+        defaults.removeObject(forKey: keys.topics)
     }
 }
 
