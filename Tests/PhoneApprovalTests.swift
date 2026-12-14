@@ -524,6 +524,24 @@ enum PhoneApprovalTests {
             }
             suite.expect(!(picks["outcomes"] as? [Any] ?? []).isEmpty && !(picks["confirms"] as? [Any] ?? []).isEmpty,
                          "phone_cases.json has switch outcomes")
+            // A PreModelSwitch hook may be set where Claude Code reads managed
+            // settings too: the file and the .json drop-ins beside it.
+            let managed = FileManager.default.temporaryDirectory.appending(path: "phone-managed-\(UUID().uuidString)")
+            let dropIns = managed.appending(path: "managed-settings.d")
+            try? FileManager.default.createDirectory(at: dropIns, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: managed) }
+            let hook = #"{"hooks":{"PreModelSwitch":[{"hooks":[{"type":"command","command":"check"}]}]}}"#
+            try? Data(hook.utf8).write(to: dropIns.appending(path: "20-models.json"))
+            try? Data(hook.utf8).write(to: dropIns.appending(path: "notes.txt"))
+            let files = ClaudeModelSwitch.settingsFiles(configHome: "/Users/me/.claude-work", cwd: "/w/app",
+                                                        home: URL(fileURLWithPath: "/Users/me"), managed: managed)
+            suite.expect(files.map(\.lastPathComponent) == ["settings.json", "settings.json", "settings.local.json",
+                                                            "managed-settings.json", "20-models.json"],
+                         "the account's, the project's, the managed file and its .json drop-ins: \(files.map(\.path))")
+            suite.expect(ClaudeModelSwitch.hookAsks(files.compactMap { try? Data(contentsOf: $0) }),
+                         "a hook in a drop-in counts")
+            suite.expect(ClaudeModelSwitch.managedFolder.path == "/Library/Application Support/ClaudeCode",
+                         "where Claude Code 2.1.318 reads managed settings on a Mac")
             // The next command waits for the dialog to close, never longer than it may take.
             var looks = 0
             suite.expect(ClaudeModelSwitch.waitUntil(tries: 5, pause: 0) { looks += 1; return looks == 3 } && looks == 3,

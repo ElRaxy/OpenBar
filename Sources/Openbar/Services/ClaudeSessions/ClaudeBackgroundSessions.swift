@@ -802,13 +802,20 @@ enum ClaudeModelSwitch {
 
     /// The settings that could set one for a session: its account's, the
     /// project's, and the managed ones.
-    static func settingsFiles(configHome: String?, cwd: String, home: URL) -> [URL] {
+    static func settingsFiles(configHome: String?, cwd: String, home: URL, managed: URL = managedFolder) -> [URL] {
         let account = configHome.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? home.appending(path: ".claude")
         let project = URL(fileURLWithPath: cwd, isDirectory: true).appending(path: ".claude")
+        let dropIns = managed.appending(path: "managed-settings.d", directoryHint: .isDirectory)
+        let added = ((try? FileManager.default.contentsOfDirectory(at: dropIns, includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.pathExtension == "json" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
         return [account.appending(path: "settings.json"), project.appending(path: "settings.json"),
-                project.appending(path: "settings.local.json"),
-                URL(fileURLWithPath: "/Library/Application Support/ClaudeCode/managed-settings.json")]
+                project.appending(path: "settings.local.json"), managed.appending(path: "managed-settings.json")] + added
     }
+
+    /// Where Claude Code reads its managed settings on a Mac (2.1.318):
+    /// `managed-settings.json` and the `.json` drop-ins of `managed-settings.d`.
+    static let managedFolder = URL(fileURLWithPath: "/Library/Application Support/ClaudeCode", isDirectory: true)
 
     private static func content(_ json: [String: Any]) -> String {
         let value = json["content"] ?? (json["message"] as? [String: Any])?["content"]

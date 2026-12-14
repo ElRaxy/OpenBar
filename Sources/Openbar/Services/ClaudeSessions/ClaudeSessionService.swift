@@ -147,6 +147,8 @@ final class ClaudeSessionService: ObservableObject {
     let queue = DispatchQueue(label: "com.openbar.claude-sessions", qos: .utility, autoreleaseFrequency: .workItem)
     /// AppleScript and window lookups block until the other app answers.
     private let actions = DispatchQueue(label: "com.openbar.claude-actions", qos: .userInitiated)
+    /// A model switch from the phone, which waits on Claude Code for seconds (#497).
+    private let switches = DispatchQueue(label: "com.openbar.claude-model-switch", qos: .userInitiated)
     private let hookQueue = DispatchQueue(label: "com.openbar.claude-hooks", qos: .userInitiated)
     private let home = FileManager.default.homeDirectoryForCurrentUser
 
@@ -1659,19 +1661,24 @@ final class ClaudeSessionService: ObservableObject {
             let transcript = transcripts[id].map { URL(fileURLWithPath: $0) }
             let settings = ClaudeModelSwitch.settingsFiles(configHome: session.account ?? session.background?.configHome,
                                                            cwd: session.cwd, home: home)
-            actions.async { [self] in
+            // The waits run on a queue of their own: what the session's
+            // terminal is sent still goes through `actions`, one at a time,
+            // and the island's other replies, stops and answers never wait
+            // on a switch.
+            switches.async { [self] in
                 let hookAsks = ClaudeModelSwitch.hookAsks(settings.compactMap { try? Data(contentsOf: $0) })
                 for (index, command) in commands.enumerated() {
                     let failed: ModelSwitch = index == 0 ? .unchanged : .modelOnly
                     if index > 0 {
                         // The dialog the command before asked closes a moment after Return.
                         let settled = ClaudeModelSwitch.waitUntil {
+                            guard alive(id) else { return true }
                             guard session.background == nil else { return true }
                             let now = ClaudeSessionRegistryReader.read(folders).first { $0.pid == session.pid }
                             let shown = queue.sync { latest.first { $0.id == session.id }?.waitingFor }
                             return now?.status != .waiting && now?.status != .busy && shown == nil
                         }
-                        if !settled { return done(failed) }
+                        if !settled || !alive(id) { return done(failed) }
                         if session.background != nil { Thread.sleep(forTimeInterval: 0.8) }
                     }
                     if session.background == nil {
@@ -1681,7 +1688,7 @@ final class ClaudeSessionService: ObservableObject {
                         if now?.status == .busy { return done(index == 0 ? .refused(.working) : failed) }
                     }
                     let offset = transcript.flatMap(Self.size) ?? 0
-                    guard ClaudeTerminalReply.send(command, to: session, bridge: bridge) == nil else {
+                    guard actions.sync(execute: { ClaudeTerminalReply.send(command, to: session, bridge: bridge) }) == nil else {
                         return done(index == 0 ? .refused(.unreachable) : failed)
                     }
                     let name = command.hasPrefix("/model") ? "model" : "effort"
@@ -1702,17 +1709,23 @@ final class ClaudeSessionService: ObservableObject {
     /// permission, a request Openbar holds or a PreModelSwitch hook's
     /// question. A consent it asks with No picked is declined by Return,
     /// and the transcript then says it kept the model. Nil when nothing
-    /// says in time, or there is no transcript to tell. Actions.
+    /// says in time, when the session ended, or there is no transcript to
+    /// tell. Switches.
     private func awaitSwitch(_ command: String, expected: String?, session: ClaudeSession, transcript: URL?,
                              offset: UInt64, hookAsks: Bool, folders: [URL], bridge: URL) -> ClaudeModelSwitch.Outcome? {
         guard let transcript else { return nil }
-        let enter = { _ = ClaudeTyping.takesKeys(session.host) ? ClaudeTerminalReply.press([.enter], to: session)
-                                                               : ClaudeTerminalReply.send("", to: session, bridge: bridge) }
+        let enter = { [self] in
+            actions.sync {
+                _ = ClaudeTyping.takesKeys(session.host) ? ClaudeTerminalReply.press([.enter], to: session)
+                                                         : ClaudeTerminalReply.send("", to: session, bridge: bridge)
+            }
+        }
         var confirmed = false
         var looked = 0
         let started = Date()
         while Date().timeIntervalSince(started) < 8 {
             Thread.sleep(forTimeInterval: 0.25)
+            guard alive(session.id) else { return nil }
             if let outcome = ClaudeModelSwitch.outcome(Self.tail(transcript, from: offset), command: command,
                                                        expected: command == "model" ? expected : nil) {
                 return outcome
@@ -1723,9 +1736,10 @@ final class ClaudeSessionService: ObservableObject {
                 let elapsed = Date().timeIntervalSince(started)
                 guard (looked == 0 && elapsed > 1) || (looked == 1 && elapsed > 3.5) else { continue }
                 looked += 1
-                if !hookAsks, let screen = ClaudeBackgroundReply.screen(job: job, configHome: session.background?.configHome),
+                let configHome = session.background?.configHome
+                if !hookAsks, let screen = actions.sync(execute: { ClaudeBackgroundReply.screen(job: job, configHome: configHome) }),
                    ClaudeModelSwitch.asksToSwitch(screen: screen) {
-                    _ = ClaudeBackgroundReply.send("", images: [], job: job, configHome: session.background?.configHome)
+                    _ = actions.sync { ClaudeBackgroundReply.send("", images: [], job: job, configHome: configHome) }
                     confirmed = true
                 }
                 continue
@@ -1742,6 +1756,11 @@ final class ClaudeSessionService: ObservableObject {
             }
         }
         return nil
+    }
+
+    /// Whether the session is still on the list. Not on `queue`.
+    private func alive(_ id: String) -> Bool {
+        queue.sync { latest.contains { $0.id == id && $0.ended == nil } }
     }
 
     private static func size(_ url: URL) -> UInt64? {

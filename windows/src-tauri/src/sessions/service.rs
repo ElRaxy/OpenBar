@@ -2982,6 +2982,7 @@ impl Service {
                             config_home.as_deref(),
                             &current.cwd,
                             &home,
+                            &background::model_switch::managed_folder(),
                         ),
                     )
                 };

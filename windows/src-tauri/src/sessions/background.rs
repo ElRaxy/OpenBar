@@ -1297,23 +1297,46 @@ pub mod model_switch {
     }
 
     /// The settings that could set one for a session: its account's, the
-    /// project's, and the managed ones.
-    pub fn settings_files(config_home: Option<&str>, cwd: &str, home: &Path) -> Vec<PathBuf> {
+    /// project's, and the managed ones in `managed`: `managed-settings.json`
+    /// and the `.json` drop-ins of `managed-settings.d`.
+    pub fn settings_files(
+        config_home: Option<&str>,
+        cwd: &str,
+        home: &Path,
+        managed: &Path,
+    ) -> Vec<PathBuf> {
         let account = config_home
             .map(PathBuf::from)
             .unwrap_or_else(|| home.join(".claude"));
         let project = Path::new(cwd).join(".claude");
-        let managed = if cfg!(windows) {
-            PathBuf::from(r"C:\ProgramData\ClaudeCode\managed-settings.json")
-        } else {
-            PathBuf::from("/etc/claude-code/managed-settings.json")
-        };
-        vec![
+        let mut added: Vec<PathBuf> = std::fs::read_dir(managed.join("managed-settings.d"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|e| e == "json"))
+            .collect();
+        added.sort();
+        let mut files = vec![
             account.join("settings.json"),
             project.join("settings.json"),
             project.join("settings.local.json"),
-            managed,
-        ]
+            managed.join("managed-settings.json"),
+        ];
+        files.extend(added);
+        files
+    }
+
+    /// Where Claude Code reads its managed settings (2.1.318): Program Files
+    /// on Windows, `/etc/claude-code` on Linux.
+    pub fn managed_folder() -> PathBuf {
+        if cfg!(windows) {
+            PathBuf::from(r"C:\Program Files\ClaudeCode")
+        } else if cfg!(target_os = "macos") {
+            PathBuf::from("/Library/Application Support/ClaudeCode")
+        } else {
+            PathBuf::from("/etc/claude-code")
+        }
     }
 
     fn content(json: &Value) -> String {
@@ -1817,6 +1840,49 @@ pub const CODEX_DAEMON_START: [&str; 3] = ["app-server", "daemon", "start"];
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hook_in_managed_settings_or_their_drop_ins_counts() {
+        let managed = std::env::temp_dir().join(format!("phone-managed-{}", std::process::id()));
+        let drop_ins = managed.join("managed-settings.d");
+        std::fs::create_dir_all(&drop_ins).unwrap();
+        let hook =
+            r#"{"hooks":{"PreModelSwitch":[{"hooks":[{"type":"command","command":"check"}]}]}}"#;
+        std::fs::write(drop_ins.join("20-models.json"), hook).unwrap();
+        std::fs::write(drop_ins.join("notes.txt"), hook).unwrap();
+        let files = model_switch::settings_files(
+            Some("/home/me/.claude-work"),
+            "/w/app",
+            std::path::Path::new("/home/me"),
+            &managed,
+        );
+        let names: Vec<_> = files
+            .iter()
+            .map(|f| f.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "settings.json",
+                "settings.json",
+                "settings.local.json",
+                "managed-settings.json",
+                "20-models.json"
+            ]
+        );
+        let read: Vec<Vec<u8>> = files.iter().filter_map(|f| std::fs::read(f).ok()).collect();
+        assert!(model_switch::hook_asks(&read), "a hook in a drop-in counts");
+        let _ = std::fs::remove_dir_all(&managed);
+        let folder = model_switch::managed_folder();
+        if cfg!(windows) {
+            assert_eq!(
+                folder,
+                std::path::PathBuf::from(r"C:\Program Files\ClaudeCode")
+            );
+        } else if cfg!(target_os = "linux") {
+            assert_eq!(folder, std::path::PathBuf::from("/etc/claude-code"));
+        }
+    }
 
     #[test]
     fn the_next_command_waits_for_the_dialog_to_close() {

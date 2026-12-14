@@ -3127,6 +3127,8 @@ impl Bridge {
                 to,
             } => {
                 let me = self.me.clone();
+                // The link it was asked from: an Unlink meanwhile keeps nothing.
+                let link = self.state.lock().unwrap().link.clone();
                 self.aside(to, move |host, _| {
                     let model = pick
                         .as_ref()
@@ -3141,10 +3143,15 @@ impl Bridge {
                             // What was picked on the phone is offered first next time.
                             if let (Some((key, effort)), Some(bridge)) = (&pick, me.upgrade()) {
                                 let mut state = bridge.state.lock().unwrap();
-                                state
-                                    .picks
-                                    .remember(agent, &folder.path, key, effort.as_deref());
-                                bridge.host.save(&stored(&state));
+                                if link.is_some() && state.link == link {
+                                    state.picks.remember(
+                                        agent,
+                                        &folder.path,
+                                        key,
+                                        effort.as_deref(),
+                                    );
+                                    bridge.host.save(&stored(&state));
+                                }
                             }
                             messages::new_started(messages::agent_name(agent), &folder.name)
                         }
@@ -5306,6 +5313,8 @@ mod tests {
         switch_result: StdMutex<Option<ModelSwitch>>,
         /// Why New session doesn't start, when it doesn't.
         start_fails: StdMutex<Option<String>>,
+        /// How long New session takes to start.
+        start_takes: StdMutex<Duration>,
     }
 
     impl Host for FakeHost {
@@ -5426,6 +5435,7 @@ mod tests {
                 model.map(str::to_owned),
                 effort.map(str::to_owned),
             ));
+            thread::sleep(*self.start_takes.lock().unwrap());
             self.start_fails.lock().unwrap().clone()
         }
         fn models(&self, agent: Provider, _config_home: Option<&str>) -> Vec<NewSessionModel> {
@@ -6681,6 +6691,50 @@ mod tests {
         let state = bridge.state.lock().unwrap();
         assert_eq!(state.picks, Picks::default());
         assert!(state.choosing.is_none() && state.new_steps.model.is_none());
+    }
+
+    /// An Unlink while New session starts keeps none of its picks (#497).
+    #[test]
+    fn an_unlink_during_a_start_keeps_no_picks() {
+        let (bridge, transport, host) = bridge(10.0);
+        *host.folders.lock().unwrap() = vec![RecentFolder {
+            path: "/p/web".into(),
+            name: "web".into(),
+            config_home: None,
+            used: Some(5.0),
+        }];
+        *host.agents.lock().unwrap() = vec![Provider::Claude];
+        host.models
+            .lock()
+            .unwrap()
+            .insert(Provider::Claude, claude_listed());
+        *host.start_takes.lock().unwrap() = Duration::from_millis(300);
+        type_text(&bridge, "/new", None);
+        flush(&bridge);
+        press(&bridge, &transport, "web");
+        flush(&bridge);
+        press(&bridge, &transport, "Claude Code");
+        flush(&bridge);
+        press(&bridge, &transport, "Haiku 5.5");
+        flush(&bridge);
+        let prompt = bridge
+            .state
+            .lock()
+            .unwrap()
+            .starting
+            .as_ref()
+            .and_then(|s| s.prompt)
+            .unwrap();
+        type_text(&bridge, "go", Some(prompt));
+        eventually("starting", || host.started.lock().unwrap().len() == 1);
+        bridge.unlink();
+        thread::sleep(Duration::from_millis(600));
+        assert_eq!(bridge.state.lock().unwrap().picks, Picks::default());
+        assert_eq!(
+            host.saved.lock().unwrap().as_ref().map(|s| s.picks.clone()),
+            Some(Picks::default()),
+            "nothing written back after the Unlink"
+        );
     }
 
     /// A tap on an older step's button (another agent's list, an earlier
