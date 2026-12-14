@@ -2458,15 +2458,16 @@ enum NotchTests {
                              "gallery name «\(name)» (\(language.rawValue)) fits its column: \(width) pt")
             }
         }
-        // A white glyph on each page's square keeps 3:1, the least for an icon.
-        func luminance(_ channel: Double) -> Double {
-            channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
-        }
+        // A page without an app icon draws its glyph in its hue on a dark
+        // tile; every page's glyph keeps 3:1 on the tile's lightest point,
+        // the least for an icon, so whichever page lacks its app still reads.
         for module in allModules {
-            let tint = module.galleryTint
-            let light = 0.2126 * luminance(tint.red) + 0.7152 * luminance(tint.green) + 0.0722 * luminance(tint.blue)
-            suite.expect(1.05 / (light + 0.05) >= 3, "the white glyph on \(module.rawValue)'s square keeps 3:1")
+            let ratio = NotchIconPalette.glyphContrast(for: module.galleryTint)
+            suite.expect(ratio >= 3, "the glyph on \(module.rawValue)'s dark tile keeps 3:1: \(ratio)")
         }
+        suite.expect(NotchIconPalette.glyph(for: (0.42, 0.44, 0.5)) == (1, 1, 1)
+                     && NotchIconPalette.glyph(for: (0.85, 0.17, 0.38)) != (1, 1, 1),
+                     "a grey page keeps a white glyph and a coloured one keeps its hue")
         suite.expect(NotchSupport.filteredModules(allModules, query: "", title: { $0.rawValue }) == allModules
                && NotchSupport.filteredModules(allModules, query: "unmatched", title: { $0.rawValue }).isEmpty,
                "empty queries preserve configured ordering and unmatched queries have no action")
