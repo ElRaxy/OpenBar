@@ -474,8 +474,6 @@ final class TelegramBridge: ObservableObject {
             return
         }
         guard poll == nil, let api else { return }
-        // A start before the network was up couldn't ask; ask again now.
-        if threadsCheckedAt == nil, token != nil { checkThreads() }
         pollGeneration += 1
         let generation = pollGeneration
         poll = Task { [weak self] in
@@ -485,6 +483,9 @@ final class TelegramBridge: ObservableObject {
             // Started again after a stall, what came meanwhile is still for us.
             var drained = resuming
             while !Task.isCancelled {
+                // Threads, and Discord's linked chat, asked again until the
+                // bot answers once: a start before the network was up couldn't.
+                if let self, self.threadsCheckedAt == nil, self.token != nil { await self.refreshThreads() }
                 if !drained {
                     guard let self, self.listens else { break }
                     do {

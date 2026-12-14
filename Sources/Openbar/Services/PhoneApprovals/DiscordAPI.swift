@@ -1187,8 +1187,10 @@ actor DiscordAPI: PhoneTransport {
         guard let id = event["id"] as? String, let token = event["token"] as? String,
               let channel = event["channel_id"] as? String ?? (event["channel"] as? [String: Any])?["id"] as? String else { return }
         await locate(channel, guild: event["guild_id"] != nil)
-        // Only taps in this computer's chat: another computer with the same bot answers its own.
-        guard linkedChat != nil, ours(channel) else { return }
+        // Only taps in this computer's chat: another computer with the same
+        // bot answers its own. Before the bridge has told the chat (a start
+        // offline), every tap is answered and the bridge sorts them.
+        guard ours(channel) else { return }
         let app = event["application_id"] as? String ?? appID ?? ""
         let kind = (event["type"] as? NSNumber)?.intValue ?? 0
         guard kind == 2 || kind == 3 else { return }
