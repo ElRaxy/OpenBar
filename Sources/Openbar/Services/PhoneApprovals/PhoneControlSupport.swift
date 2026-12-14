@@ -49,6 +49,8 @@ enum PhoneModeSwitch {
             if line.contains("accept edits on") { return .acceptEdits }
             if line.contains("bypass permissions on") { return .bypass }
             if line.contains("auto mode on") { return .auto }
+            // Claude Code 2.1.3 names its default "manual mode".
+            if line.contains("manual mode on") { return .normal }
         }
         // A plain footer, or none: still the prompt box, so default.
         if footer.isEmpty || footer.contains(where: { $0.contains("for shortcuts") || $0.contains("shift+tab") }) {

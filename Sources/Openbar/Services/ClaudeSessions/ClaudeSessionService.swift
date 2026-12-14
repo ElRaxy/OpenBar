@@ -1614,7 +1614,7 @@ final class ClaudeSessionService: ObservableObject {
         guard session.provider == .claude else { return completion(nil) }
         queue.async { [self] in
             let current = latest.first { $0.id == session.id }
-            let refusal = current.map { ClaudeSessionStop.compactRefusal($0, asking: asking($0.id)) } ?? .unreachable
+            let refusal = current.map { ClaudeSessionStop.phoneRefusal($0, asking: asking($0.id)) } ?? .unreachable
             DispatchQueue.main.async { completion(refusal) }
         }
     }
@@ -1843,7 +1843,7 @@ final class ClaudeSessionService: ObservableObject {
     private func modeRefusal(_ id: String, session: ClaudeSession, folders: [URL]) -> ClaudeSessionStop.Refusal? {
         let looked = queue.sync { () -> ClaudeSessionStop.Refusal? in
             guard let now = latest.first(where: { $0.id == id }) else { return .unreachable }
-            return ClaudeSessionStop.compactRefusal(now, asking: asking(id))
+            return ClaudeSessionStop.phoneRefusal(now, asking: asking(id))
         }
         if let looked { return looked }
         guard session.background == nil else { return nil }
@@ -1930,7 +1930,14 @@ final class ClaudeSessionService: ObservableObject {
     func phoneCompact(_ session: ClaudeSession, completion: @escaping (ClaudeSessionStop.Refusal?) -> Void) {
         switch session.provider {
         case .claude:
-            compact(session.id, note: "", completion: completion)
+            // A session waiting on the person says so; the rest as Compact goes.
+            queue.async { [self] in
+                let refusal = latest.first { $0.id == session.id }.map { ClaudeSessionStop.phoneRefusal($0, asking: asking($0.id)) }
+                DispatchQueue.main.async { [self] in
+                    if refusal == .waiting { return completion(.waiting) }
+                    compact(session.id, note: "", completion: completion)
+                }
+            }
         case .codex:
             let done = { (refusal: ClaudeSessionStop.Refusal?) in DispatchQueue.main.async { completion(refusal) } }
             if session.phase.isActive { return done(.working) }

@@ -140,6 +140,24 @@ enum PhoneControlTests {
             suite.expect(!PhoneResume.needsPrompt(codex: true, background: false), "a terminal waits for the person")
         }
 
+        suite.run("phone control: a session waiting on the person says so") {
+            var session = ClaudeSessionStopTests.session(.waitingPermission)
+            suite.expect(ClaudeSessionStop.compactRefusal(session, asking: false) == .unreachable,
+                         "the island greys Compact while a request waits")
+            suite.expect(ClaudeSessionStop.phoneRefusal(session, asking: false) == .waiting, "the phone says it waits")
+            session.phase = .idle
+            suite.expect(ClaudeSessionStop.phoneRefusal(session, asking: true) == .waiting, "a request Openbar holds")
+            suite.expect(ClaudeSessionStop.phoneRefusal(session, asking: false) == nil, "an idle session takes it")
+            session.phase = .generating
+            suite.expect(ClaudeSessionStop.phoneRefusal(session, asking: false) == .working, "at work")
+            session.phase = .idle
+            session.host = .unknown
+            suite.expect(ClaudeSessionStop.phoneRefusal(session, asking: false) == .unreachable, "nowhere to type it")
+            session.provider = .codex
+            session.phase = .waitingPermission
+            suite.expect(ClaudeSessionStop.phoneRefusal(session, asking: false) == .unreachable, "not Claude Code")
+        }
+
         suite.run("phone control: commands and help") {
             let names = PhoneMessages.commands.compactMap { $0["command"] }
             for command in ["mode", "compact", "usage", "resume"] {
