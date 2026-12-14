@@ -19,7 +19,18 @@ enum PhoneFiles {
     /// Words in a folder's or file's name that mark it as holding a secret.
     static let secretWords = ["secret", "credential", "password", "passwd", "token", "apikey", "api_key", "api-key",
                               "private_key", "privatekey", "private-key", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519",
-                              "keystore", "keychain", "service-account", "service_account"]
+                              "keystore", "keychain", "service-account", "service_account", "serviceaccount", "adminsdk"]
+    /// Extensions of files that hold keys or certificates.
+    static let secretExtensions = ["p12", "pfx", "keystore", "jks", "pem", "key", "p8", "ppk"]
+
+    /// Whether one part of a path is named like a secret: a word, or a key
+    /// file's extension.
+    static func secretName(_ part: String) -> Bool {
+        let lower = part.lowercased()
+        if secretWords.contains(where: { lower.contains($0) }) { return true }
+        guard let dot = lower.lastIndex(of: ".") else { return false }
+        return secretExtensions.contains(String(lower[lower.index(after: dot)...]))
+    }
 
     /// Why a file doesn't go.
     enum Refusal: String, Equatable {
@@ -197,8 +208,7 @@ enum PhoneFiles {
         guard let inside = relative(resolved, roots: roots, caseInsensitive: caseInsensitive) else { return .outside }
         let written = relative(requested, roots: roots, caseInsensitive: caseInsensitive) ?? []
         if (inside + written).contains(where: { $0.hasPrefix(".") }) { return .hidden }
-        let names = (inside + written).map { $0.lowercased() }
-        if names.contains(where: { name in secretWords.contains { name.contains($0) } }) { return .secret }
+        if (inside + written).contains(where: secretName) { return .secret }
         guard let size else { return .missing }
         guard size > 0 else { return .empty }
         guard size <= maxBytes else { return .tooBig }
@@ -209,8 +219,7 @@ enum PhoneFiles {
     /// or named like a secret: the new files /diff leaves out.
     static func isPrivate(_ path: String) -> Bool {
         let parts = normalized(path).split(separator: "/").map(String.init)
-        return parts.contains { $0.hasPrefix(".") }
-            || parts.map { $0.lowercased() }.contains { name in secretWords.contains { name.contains($0) } }
+        return parts.contains { $0.hasPrefix(".") || secretName($0) }
     }
 
     /// The parts of `path` under the first of `roots` it is in; nil when in none.

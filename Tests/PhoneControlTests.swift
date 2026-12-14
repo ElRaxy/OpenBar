@@ -100,6 +100,15 @@ enum PhoneControlTests {
             suite.expect(PhoneMessages.modeLost("a<b").hasPrefix("a&lt;b may be"), "lost, said so")
         }
 
+        suite.run("phone control: modes are named for the agent") {
+            for item in cases["titles"] as? [[String: Any]] ?? [] {
+                let got = mode(item["mode"])?.title(codex: item["codex"] as? Bool ?? false)
+                suite.expect(got == item["title"] as? String, "\(item): \(got ?? "nil")")
+            }
+            suite.expect(PhoneMessages.modeSet("api", to: .acceptEdits, nextTurn: true)
+                         == "api goes on in <b>Auto-accept</b> mode from its next turn.", "Codex's set message")
+        }
+
         suite.run("phone control: Codex's answer comes once, or its limit's") {
             let lock = NSLock()
             var got: [String] = []
@@ -229,6 +238,17 @@ enum PhoneControlTests {
             session.provider = .codex
             session.phase = .waitingPermission
             suite.expect(ClaudeSessionStop.phoneRefusal(session, asking: false) == .unreachable, "not Claude Code")
+        }
+
+        suite.run("phone control: /help and the command list, as Windows and Linux have them") {
+            guard let data = FileManager.default.contents(atPath: "windows/src-tauri/src/phone/phone_cases.json"),
+                  let phone = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                  let pinned = phone["botCommands"] as? [String: Any] else {
+                return suite.expect(false, "botCommands case readable")
+            }
+            suite.expect(PhoneMessages.help == pinned["help"] as? String, "/help as pinned")
+            let commands = (pinned["commands"] as? [[String: String]]) ?? []
+            suite.expect(PhoneMessages.commands == commands, "the command list as pinned")
         }
 
         suite.run("phone control: commands and help") {

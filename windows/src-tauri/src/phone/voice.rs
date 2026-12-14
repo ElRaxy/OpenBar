@@ -370,6 +370,72 @@ mod tests {
     }
 
     #[test]
+    fn damaged_opus_in_sound_pages_never_panics() {
+        // The pages written again with their checksums right, so the damage
+        // reaches opus-rs itself: changed, cut, lengthened, or made-up
+        // packets. An error or some sound, never a panic.
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let mut reached = 0;
+        for fixture in [EN, PL, STEREO] {
+            let mut reader = ogg::PacketReader::new(Cursor::new(fixture));
+            let mut packets = Vec::new();
+            while let Some(p) = reader.read_packet().unwrap() {
+                packets.push((p.data.clone(), p.absgp_page()));
+            }
+            for _ in 0..300 {
+                let mut changed = packets.clone();
+                for (data, _) in changed.iter_mut().skip(2) {
+                    match next() % 6 {
+                        0 if !data.is_empty() => {
+                            for _ in 0..1 + next() % 8 {
+                                let at = next() as usize % data.len();
+                                data[at] = next() as u8;
+                            }
+                        }
+                        1 => data.truncate(next() as usize % (data.len() + 1)),
+                        2 => data.extend((0..next() % 64).map(|_| next() as u8)),
+                        3 => {
+                            *data = (0..1 + next() % 1275).map(|_| next() as u8).collect();
+                        }
+                        4 if !data.is_empty() => data[0] = next() as u8,
+                        _ => {}
+                    }
+                }
+                let mut bytes = Vec::new();
+                {
+                    let mut writer = ogg::PacketWriter::new(Cursor::new(&mut bytes));
+                    let last = changed.len() - 1;
+                    for (i, (data, granule)) in changed.into_iter().enumerate() {
+                        let end = if i == last {
+                            ogg::PacketWriteEndInfo::EndStream
+                        } else if i < 2 {
+                            ogg::PacketWriteEndInfo::EndPage
+                        } else {
+                            ogg::PacketWriteEndInfo::NormalPacket
+                        };
+                        writer.write_packet(data, 7, end, granule).unwrap();
+                    }
+                }
+                match decode(&bytes) {
+                    Ok(sound) => {
+                        reached += 1;
+                        assert!(sound.iter().all(|s| s.is_finite()));
+                    }
+                    Err(Unreadable::Undecodable | Unreadable::TooLong) => reached += 1,
+                    Err(_) => {}
+                }
+            }
+        }
+        assert!(reached > 300, "the damage reached the decoder: {reached}");
+    }
+
+    #[test]
     fn quiet_audio_has_no_speech() {
         assert!(!heard_speech(&vec![0.0; RATE as usize * 2]));
         assert!(!heard_speech(&vec![0.001; RATE as usize]));

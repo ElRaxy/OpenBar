@@ -1388,7 +1388,7 @@ final class TelegramBridge: ObservableObject {
                         self.hereThread = thread
                         defer { self.hereThread = nil }
                         self.ask(PhoneMessages.whichMode(for: name),
-                                 buttons: modes.map { PhoneButton(title: $0.title, action: .mode(step: step, mode: $0)) },
+                                 buttons: modes.map { PhoneButton(title: $0.title(codex: change == .codex), action: .mode(step: step, mode: $0)) },
                                  key: Self.sessionKey(session.id))
                     }
                 }

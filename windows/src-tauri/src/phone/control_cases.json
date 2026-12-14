@@ -185,6 +185,13 @@
       "params": null
     }
   ],
+  "titles": [
+    {"mode": "default", "codex": false, "title": "Default"},
+    {"mode": "acceptEdits", "codex": false, "title": "Accept edits"},
+    {"mode": "acceptEdits", "codex": true, "title": "Auto-accept"},
+    {"mode": "default", "codex": true, "title": "Default"},
+    {"mode": "plan", "codex": false, "title": "Plan"}
+  ],
   "offered": [
     {
       "cycles": true,

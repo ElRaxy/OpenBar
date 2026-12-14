@@ -3944,10 +3944,11 @@ impl Bridge {
                     return;
                 }
                 state.mode_session = Some(session.id.clone());
+                let codex = matches!(change, ModeChange::Codex);
                 let buttons = modes
                     .into_iter()
                     .map(|mode| Button {
-                        title: mode.title().into(),
+                        title: mode.title_for(codex).into(),
                         action: Action::Mode(step, mode),
                     })
                     .collect();
@@ -7738,7 +7739,7 @@ mod tests {
         // Codex: its two, from its next turn.
         bridge.handle(&in_thread("/mode", 72));
         flush(&bridge);
-        assert_eq!(titles(&last()), [vec!["Default", "Accept edits"]]);
+        assert_eq!(titles(&last()), [vec!["Default", "Auto-accept"]]);
         // A newer /mode makes the older buttons answer nothing.
         let older = last();
         bridge.handle(&in_thread("/mode", 71));

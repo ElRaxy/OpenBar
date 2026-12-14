@@ -1085,8 +1085,8 @@ enum PhoneMessages {
         /stop stops a session’s turn, in its thread.
         /model picks a session’s model and effort, in its thread or replying to it.
         /diff shows a session’s uncommitted changes, in its thread or replying to it.
-        /mode switches a session between Default, Accept edits and Plan, in its thread.
-        /compact compacts a session’s conversation, in its thread.
+        /mode switches a session between Default, Accept edits and Plan, in its thread or replying to it.
+        /compact compacts a session’s conversation, in its thread or replying to it.
         /usage shows your plan limits.
         /resume brings back a session that ended.
         /screen sends a screenshot of the computer’s screen.

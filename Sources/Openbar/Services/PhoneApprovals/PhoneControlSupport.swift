@@ -21,6 +21,10 @@ enum PhoneMode: String, CaseIterable, Equatable {
         case .plan: return "Plan"
         }
     }
+
+    /// Its name for a session: Codex's second mode runs commands without
+    /// asking too, not edits alone, so it's "Auto-accept" there.
+    func title(codex: Bool) -> String { codex && self == .acceptEdits ? "Auto-accept" : title }
 }
 
 /// The mode Claude Code's footer shows under its prompt.
@@ -312,7 +316,7 @@ extension PhoneMessages {
         "The mode of \(PhoneHTML.escape(name)) can’t be changed from the phone."
     }
     static func modeSet(_ name: String, to mode: PhoneMode, nextTurn: Bool) -> String {
-        nextTurn ? "\(PhoneHTML.escape(name)) goes on in <b>\(mode.title)</b> mode from its next turn."
+        nextTurn ? "\(PhoneHTML.escape(name)) goes on in <b>\(mode.title(codex: true))</b> mode from its next turn."
             : "\(PhoneHTML.escape(name)) is in <b>\(mode.title)</b> mode now."
     }
     static func modeAlready(_ name: String, _ mode: PhoneMode) -> String {

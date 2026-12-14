@@ -42,6 +42,16 @@ impl Mode {
             Mode::Plan => "Plan",
         }
     }
+
+    /// Its name for a session: Codex's second mode runs commands without
+    /// asking too, not edits alone, so it's "Auto-accept" there.
+    pub fn title_for(self, codex: bool) -> &'static str {
+        if codex && self == Mode::AcceptEdits {
+            "Auto-accept"
+        } else {
+            self.title()
+        }
+    }
 }
 
 /// The mode Claude Code's footer shows under its prompt.
@@ -576,7 +586,7 @@ pub fn mode_set(name: &str, mode: Mode, next_turn: bool) -> String {
         format!(
             "{} goes on in <b>{}</b> mode from its next turn.",
             escape(name),
-            mode.title()
+            mode.title_for(true)
         )
     } else {
         format!("{} is in <b>{}</b> mode now.", escape(name), mode.title())
@@ -896,6 +906,21 @@ mod tests {
             .map(|e| e.account)
             .collect();
         assert_eq!(names, [Some("Ann".to_owned()), Some("Zed".to_owned())]);
+    }
+
+    #[test]
+    fn modes_are_named_for_the_agent() {
+        for item in cases()["titles"].as_array().unwrap() {
+            let mode = Mode::from_key(item["mode"].as_str().unwrap()).unwrap();
+            assert_eq!(
+                mode.title_for(item["codex"].as_bool().unwrap()),
+                item["title"].as_str().unwrap()
+            );
+        }
+        assert_eq!(
+            mode_set("api", Mode::AcceptEdits, true),
+            "api goes on in <b>Auto-accept</b> mode from its next turn."
+        );
     }
 
     #[test]

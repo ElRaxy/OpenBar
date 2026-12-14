@@ -1877,13 +1877,72 @@
       {"path": "src/id_ed25519", "expect": true},
       {"path": "src/app.js", "expect": false},
       {"path": "docs/notes.md", "expect": false},
-      {"path": "dir with space/é.txt", "expect": false}
+      {"path": "dir with space/é.txt", "expect": false},
+      {"path": "firebase-adminsdk-x1y2.json", "expect": true},
+      {"path": "config/gcp-ServiceAccount.json", "expect": true},
+      {"path": "certs/client.p12", "expect": true},
+      {"path": "certs/site.PFX", "expect": true},
+      {"path": "android/release.keystore", "expect": true},
+      {"path": "certs/server.pem", "expect": true},
+      {"path": "keys/deploy.key", "expect": true},
+      {"path": "docs/keynote-notes.md", "expect": false},
+      {"path": "src/monkey.rs", "expect": false}
     ],
     "names": [
       {"project": "web-app_2.0", "expect": "web-app_2.0.diff"},
       {"project": "my proj", "expect": "myproj.diff"},
       {"project": "...", "expect": "changes.diff"},
       {"project": "żółw", "expect": "żółw.diff"}
+    ]
+  },
+  "botCommands": {
+    "about": "What /help says and the commands Telegram and Discord list, the same on the Mac (PhoneMessages.help, .commands) and on Windows and Linux (messages::HELP, commands()).",
+    "help": "While you’re away from the computer, your sessions write to you here, and ask when they need you. Tap a button to answer.\n\nTo write to a session, write in its thread, or reply to one of its messages. A photo or a voice note you send goes to the session too.\n/sessions lists what’s running.\n/new starts a session in a folder you used before.\n/stop stops a session’s turn, in its thread.\n/model picks a session’s model and effort, in its thread or replying to it.\n/diff shows a session’s uncommitted changes, in its thread or replying to it.\n/mode switches a session between Default, Accept edits and Plan, in its thread or replying to it.\n/compact compacts a session’s conversation, in its thread or replying to it.\n/usage shows your plan limits.\n/resume brings back a session that ended.\n/screen sends a screenshot of the computer’s screen.",
+    "commands": [
+      {
+        "command": "sessions",
+        "description": "What each session is doing"
+      },
+      {
+        "command": "new",
+        "description": "Start a session"
+      },
+      {
+        "command": "stop",
+        "description": "Stop the session's turn (in its thread)"
+      },
+      {
+        "command": "model",
+        "description": "The session's model and effort (in its thread)"
+      },
+      {
+        "command": "diff",
+        "description": "The session's uncommitted changes (in its thread)"
+      },
+      {
+        "command": "mode",
+        "description": "The session's mode: default, accept edits, plan (in its thread)"
+      },
+      {
+        "command": "compact",
+        "description": "Compact the session's conversation (in its thread)"
+      },
+      {
+        "command": "usage",
+        "description": "Your plan limits"
+      },
+      {
+        "command": "resume",
+        "description": "Bring back a session that ended"
+      },
+      {
+        "command": "screen",
+        "description": "A screenshot of the computer's screen"
+      },
+      {
+        "command": "help",
+        "description": "What this bot can do"
+      }
     ]
   }
 }

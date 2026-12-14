@@ -17,7 +17,7 @@ pub const MOST: usize = 4;
 /// Under what both Telegram (50 MB) and Discord (20 MiB) take from a bot.
 pub const MAX_BYTES: u64 = 20_000_000;
 /// Words in a folder's or file's name that mark it as holding a secret.
-pub const SECRET_WORDS: [&str; 19] = [
+pub const SECRET_WORDS: [&str; 21] = [
     "secret",
     "credential",
     "password",
@@ -37,7 +37,22 @@ pub const SECRET_WORDS: [&str; 19] = [
     "keychain",
     "service-account",
     "service_account",
+    "serviceaccount",
+    "adminsdk",
 ];
+/// Extensions of files that hold keys or certificates.
+pub const SECRET_EXTENSIONS: [&str; 8] =
+    ["p12", "pfx", "keystore", "jks", "pem", "key", "p8", "ppk"];
+
+/// Whether one part of a path is named like a secret: a word, or a key
+/// file's extension.
+fn secret_name(part: &str) -> bool {
+    let lower = part.to_lowercase();
+    SECRET_WORDS.iter().any(|w| lower.contains(w))
+        || lower
+            .rsplit_once('.')
+            .is_some_and(|(_, extension)| SECRET_EXTENSIONS.contains(&extension))
+}
 
 /// Why a file doesn't go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -303,10 +318,7 @@ pub fn refusal(
     if parts.iter().any(|p| p.starts_with('.')) {
         return Some(Refusal::Hidden);
     }
-    if parts.iter().any(|p| {
-        let p = p.to_lowercase();
-        SECRET_WORDS.iter().any(|w| p.contains(w))
-    }) {
+    if parts.iter().any(|p| secret_name(p)) {
         return Some(Refusal::Secret);
     }
     match size {
@@ -320,10 +332,9 @@ pub fn refusal(
 /// Whether a path in a checkout is hidden (a part starting with a dot) or
 /// named like a secret: the new files /diff leaves out.
 pub fn is_private(path: &str) -> bool {
-    normalized(path).split('/').any(|part| {
-        let lower = part.to_lowercase();
-        part.starts_with('.') || SECRET_WORDS.iter().any(|w| lower.contains(w))
-    })
+    normalized(path)
+        .split('/')
+        .any(|part| part.starts_with('.') || secret_name(part))
 }
 
 /// The parts of `path` under the first of `roots` it is in; None when in none.
