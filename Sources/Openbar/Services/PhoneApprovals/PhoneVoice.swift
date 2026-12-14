@@ -13,8 +13,11 @@ import Foundation
 enum PhoneVoice {
     /// The longest voice note that becomes a prompt, in seconds.
     static let maxSeconds = 300
-    /// The most of a voice note's words its answer shows.
-    static let echoLimit = 3000
+    /// The most of a voice note's words its answer shows: one short line.
+    static let echoLimit = 300
+    /// The most of a voice note's words that go to the session. Typed text
+    /// stops at 4000, but five minutes of speech can run past that.
+    static let spokenLimit = 6000
     /// The rate the recognizers get.
     static let rate: Double = 16000
     /// Opus' own rate: pre-skip and granule positions count in it (RFC 7845).
@@ -41,12 +44,74 @@ enum PhoneVoice {
         return kind.isEmpty || oggTypes.contains(kind) ? .fetch : .notOgg
     }
 
-    /// A voice note's words, as the answer to it: what went to the session.
-    static func echo(_ words: String) -> String {
-        let trimmed = words.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// A recognizer's pieces as one text: a space where two pieces meet
+    /// with none between them, and every run of spaces and line breaks one
+    /// space, as Windows and Linux make whisper's.
+    static func joined(_ pieces: [String]) -> String {
+        var text = ""
+        for piece in pieces {
+            if let last = text.last, let first = piece.first, !last.isWhitespace, !first.isWhitespace { text += " " }
+            text += piece
+        }
+        return text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    }
+
+    /// The words that go to the session, and whether they were cut at
+    /// `spokenLimit`.
+    static func spoken(_ words: String) -> (text: String, cut: Bool) {
+        let text = joined([words])
+        let (shown, left) = PhoneHTML.clip(text, utf16: spokenLimit)
+        return left > 0 ? (shown.trimmingCharacters(in: .whitespaces), true) : (text, false)
+    }
+
+    /// A voice note's words, as the answer to it: one short line of what
+    /// went to the session, and a word when not all of it could go.
+    static func echo(_ words: String, cut: Bool = false) -> String {
+        let trimmed = joined([words])
         let (shown, left) = PhoneHTML.clip(trimmed, utf16: echoLimit)
         let text = left > 0 ? shown.trimmingCharacters(in: .whitespaces) + "…" : shown
-        return "<i>\(PhoneHTML.escape(text))</i>"
+        let line = "<i>\(PhoneHTML.escape(text))</i>"
+        return cut ? line + "\n" + PhoneMessages.voiceCut : line
+    }
+
+    /// `work`'s answer, or `late` once `limit` passes, whether or not the
+    /// work heeds being cancelled: a recognizer that keeps going never holds
+    /// the answer (or the voice notes after it) up. A task group would wait
+    /// for it to finish.
+    static func within(_ limit: Duration, otherwise late: Error,
+                       _ work: @escaping @Sendable () async throws -> String) async throws -> String {
+        let answer = FirstAnswer()
+        return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<String, Error>) in
+            let working = Task.detached(priority: .userInitiated) {
+                do {
+                    let words = try await work()
+                    if answer.take() { continuation.resume(returning: words) }
+                } catch {
+                    if answer.take() { continuation.resume(throwing: error) }
+                }
+            }
+            Task.detached {
+                try? await Task.sleep(for: limit)
+                if answer.take() {
+                    working.cancel()
+                    continuation.resume(throwing: late)
+                }
+            }
+        }
+    }
+
+    /// The first of two answers, taken once.
+    private final class FirstAnswer: @unchecked Sendable {
+        private let lock = NSLock()
+        private var given = false
+
+        func take() -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            if given { return false }
+            given = true
+            return true
+        }
     }
 
     // MARK: The file

@@ -42,12 +42,54 @@ enum PhoneVoiceTests {
             }
             suite.expect(gates.count >= 8, "gate cases: \(gates.count)")
             for item in voice["echo"] as? [[String: Any]] ?? [] {
-                let got = PhoneVoice.echo(item["words"] as? String ?? "")
+                let got = PhoneVoice.echo(item["words"] as? String ?? "", cut: item["cut"] as? Bool ?? false)
                 suite.expect(got == item["expect"] as? String, "echo: \(got.debugDescription)")
             }
             suite.expect(PhoneVoice.gate([:]) == .fetch, "nothing said: the file tells")
-            let long = PhoneVoice.echo(String(repeating: "word ", count: 1000))
-            suite.expect(long.hasSuffix("…</i>") && long.utf16.count <= PhoneVoice.echoLimit + 8, "a long one shows its start")
+            if let long = voice["echoLong"] as? [String: Any], let times = long["times"] as? Int,
+               let shows = long["shows"] as? Int, let ending = long["endsWith"] as? String {
+                let echo = PhoneVoice.echo(String(repeating: long["repeat"] as? String ?? "", count: times))
+                let shown = echo.dropFirst("<i>".count).dropLast(ending.count)
+                suite.expect(echo.hasSuffix(ending) && shown.utf16.count <= shows && !echo.contains("\n"),
+                             "a long one shows one short line: \(shown.utf16.count)")
+            } else {
+                suite.expect(false, "echoLong case readable")
+            }
+            for item in voice["joined"] as? [[String: Any]] ?? [] {
+                let got = PhoneVoice.joined(item["pieces"] as? [String] ?? [])
+                suite.expect(got == item["expect"] as? String, "joined \(item["pieces"] ?? []): \(got.debugDescription)")
+            }
+            for item in voice["spoken"] as? [[String: Any]] ?? [] {
+                let words = item["words"] as? String
+                    ?? String(repeating: item["repeat"] as? String ?? "", count: item["times"] as? Int ?? 0)
+                let (text, cut) = PhoneVoice.spoken(words)
+                let fits = (item["text"] as? String).map { $0 == text } ?? (text.utf16.count == item["length"] as? Int)
+                suite.expect(fits && cut == item["cut"] as? Bool, "spoken: \(text.utf16.count) cut \(cut)")
+            }
+            // The limit holds even when the work ignores being cancelled.
+            let started = Date()
+            let done = DispatchSemaphore(value: 0)
+            final class Box: @unchecked Sendable { var result: Result<String, Error>? }
+            let box = Box()
+            Task.detached {
+                do {
+                    box.result = .success(try await PhoneVoice.within(.milliseconds(200), otherwise: CancellationError()) {
+                        await withCheckedContinuation { (late: CheckedContinuation<String, Never>) in
+                            DispatchQueue.global().asyncAfter(deadline: .now() + 3) { late.resume(returning: "late") }
+                        }
+                    })
+                } catch {
+                    box.result = .failure(error)
+                }
+                done.signal()
+            }
+            _ = done.wait(timeout: .now() + 5)
+            let took = Date().timeIntervalSince(started)
+            if case .failure = box.result {
+                suite.expect(took < 1.5, "gave up after its limit, not the work's 3 s: \(took)")
+            } else {
+                suite.expect(false, "a work past its limit gives the limit's error: \(String(describing: box.result))")
+            }
         }
 
         suite.run("phone voice: Ogg pages and their packets") {

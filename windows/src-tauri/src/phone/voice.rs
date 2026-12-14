@@ -11,6 +11,40 @@ use std::io::Cursor;
 
 /// The longest voice note that becomes a prompt, in seconds.
 pub const MAX_SECONDS: u64 = 300;
+/// The most of a voice note's words that go to the session. Typed text
+/// stops at 4000, but five minutes of speech can run past that.
+pub const SPOKEN_LIMIT: usize = 6000;
+/// The longest a voice note may take to be heard, as on the Mac.
+pub const HEARING_PATIENCE: std::time::Duration = std::time::Duration::from_secs(180);
+
+/// A recognizer's pieces as one text: a space where two pieces meet with
+/// none between them, and every run of spaces and line breaks one space,
+/// as on the Mac (PhoneVoice.joined).
+pub fn joined(pieces: &[&str]) -> String {
+    let mut text = String::new();
+    for piece in pieces {
+        if let (Some(last), Some(first)) = (text.chars().last(), piece.chars().next())
+            && !last.is_whitespace()
+            && !first.is_whitespace()
+        {
+            text.push(' ');
+        }
+        text.push_str(piece);
+    }
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The words that go to the session, and whether they were cut at
+/// SPOKEN_LIMIT.
+pub fn spoken(words: &str) -> (String, bool) {
+    let text = joined(&[words]);
+    let (shown, left) = super::messages::clip(&text, SPOKEN_LIMIT);
+    if left > 0 {
+        (shown.trim_end().to_owned(), true)
+    } else {
+        (text, false)
+    }
+}
 /// The rate whisper wants.
 pub const RATE: u32 = crate::voice::SAMPLE_RATE;
 /// Opus' own rate: pre-skip and granule positions count in it (RFC 7845).

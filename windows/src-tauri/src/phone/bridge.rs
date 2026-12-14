@@ -718,6 +718,8 @@ enum Effect {
         to: To,
         /// The person's message it came in, for the 👍.
         ids: Vec<i64>,
+        /// Which voice note holds what comes after it (`State::hearing`).
+        mark: u64,
     },
     /// /mode: the modes to offer for a session (#497).
     SessionModes {
@@ -849,6 +851,9 @@ struct State {
     placing: HashSet<String>,
     /// A photo sent without words, waiting a moment for them.
     held: Option<Held>,
+    /// A voice note being fetched and heard: what came after it waits, in
+    /// order, so nothing overtakes its words. Commands don't wait.
+    hearing: Option<Hearing>,
     /// Ends waiting for the transcript to catch up, since when.
     end_waits: HashMap<String, f64>,
     /// Discord's application, and its server's people (`getMe` says both).
@@ -927,6 +932,20 @@ impl TurnPictures {
         }
     }
 }
+
+/// A voice note on its way to words, and what came after it meanwhile.
+struct Hearing {
+    mark: u64,
+    queued: Vec<Value>,
+}
+
+/// How long a voice note may hold what came after it: the recognizer's own
+/// limit, and a minute to fetch it.
+const HEARING_LIMIT: Duration = if cfg!(test) {
+    Duration::from_millis(1500)
+} else {
+    Duration::from_secs(240)
+};
 
 /// A photo sent without words: the words that follow it within a moment go with it.
 struct Held {
@@ -1627,6 +1646,7 @@ impl Bridge {
                 typing: HashMap::new(),
                 placing: HashSet::new(),
                 held: None,
+                hearing: None,
                 end_waits: HashMap::new(),
                 app: stored.app,
                 members: None,
@@ -2025,6 +2045,7 @@ impl Bridge {
         state.typing.clear();
         state.placing.clear();
         state.held = None;
+        state.hearing = None;
         state.end_waits.clear();
         state.app = None;
         state.members = None;
@@ -2298,6 +2319,13 @@ impl Bridge {
         if message["date"].as_f64().unwrap_or(0.0) < state.started - 120.0 {
             return Vec::new();
         }
+        // A voice note still being heard: this waits behind it, in order.
+        if let Some(hearing) = state.hearing.as_mut()
+            && !text.trim_start().starts_with('/')
+        {
+            hearing.queued.push(message.clone());
+            return Vec::new();
+        }
         // In a thread every message answers the thread's first one (the
         // service message that made it, whose number isn't the thread's):
         // that is the thread itself, not a reply.
@@ -2335,12 +2363,21 @@ impl Bridge {
             let note = &message["voice"];
             match (voice::gate(note), note["file_id"].as_str()) {
                 (voice::Gate::TooLong, _) => self.say(to, messages::VOICE_TOO_LONG),
-                (voice::Gate::Fetch, Some(file)) => effects.push(Effect::Voice {
-                    file: file.to_owned(),
-                    reply_to,
-                    to,
-                    ids,
-                }),
+                (voice::Gate::Fetch, Some(file)) => {
+                    state.next_photo += 1;
+                    let mark = state.next_photo;
+                    state.hearing = Some(Hearing {
+                        mark,
+                        queued: Vec::new(),
+                    });
+                    effects.push(Effect::Voice {
+                        file: file.to_owned(),
+                        reply_to,
+                        to,
+                        ids,
+                        mark,
+                    });
+                }
                 _ => self.say(to, messages::VOICE_UNREADABLE),
             }
             return effects;
@@ -2501,17 +2538,40 @@ impl Bridge {
         }
     }
 
-    /// A voice note's words: shown back where it was sent, then on their
-    /// way as if typed there.
-    fn heard(&self, words: &str, reply_to: Option<i64>, to: To, ids: Vec<i64>) {
+    /// The voice note `mark` is done: its words, shown back where it was sent
+    /// and on their way as if typed there (or why there are none), then what
+    /// waited behind it, in order. Nothing when another took its place.
+    fn heard(
+        &self,
+        mark: u64,
+        heard: Result<String, &'static str>,
+        reply_to: Option<i64>,
+        to: To,
+        ids: Vec<i64>,
+    ) {
         let effects = {
             let mut state = self.state.lock().unwrap();
-            // Unlinked, or linked elsewhere, meanwhile: nothing goes.
-            if !state.active() || state.link.as_ref().is_none_or(|link| link.chat != to.chat) {
+            if !state.hearing.as_ref().is_some_and(|h| h.mark == mark) {
                 return;
             }
-            self.say(to, &messages::voice_echo(words));
-            self.typed_as(&mut state, words, reply_to, to, Vec::new(), ids, true)
+            let queued = state.hearing.take().map(|h| h.queued).unwrap_or_default();
+            let mut effects = Vec::new();
+            // Unlinked, or linked elsewhere, meanwhile: nothing goes.
+            if state.active() && state.link.as_ref().is_some_and(|link| link.chat == to.chat) {
+                match heard.map(|words| voice::spoken(&words)) {
+                    Ok((words, _)) if words.is_empty() => self.say(to, messages::VOICE_EMPTY),
+                    Ok((words, cut)) => {
+                        self.say(to, &messages::voice_echo(&words, cut));
+                        effects =
+                            self.typed_as(&mut state, &words, reply_to, to, Vec::new(), ids, true);
+                    }
+                    Err(said) => self.say(to, said),
+                }
+            }
+            for message in &queued {
+                effects.extend(self.handle_message(&mut state, message));
+            }
+            effects
         };
         for effect in effects {
             self.perform(effect);
@@ -2555,7 +2615,8 @@ impl Bridge {
         ids: Vec<i64>,
         spoken: bool,
     ) -> Vec<Effect> {
-        let text: String = raw.trim().chars().take(4000).collect();
+        let limit = if spoken { voice::SPOKEN_LIMIT } else { 4000 };
+        let text: String = raw.trim().chars().take(limit).collect();
         if text.is_empty() && pictures.is_empty() {
             return Vec::new();
         }
@@ -3767,17 +3828,24 @@ impl Bridge {
                 reply_to,
                 to,
                 ids,
+                mark,
             } => {
                 let host = self.host.clone();
                 let me = self.me.clone();
                 let Some(transport) = self.state.lock().unwrap().transport.clone() else {
                     return;
                 };
+                // Should fetching hang past the recognizer's own limit, what
+                // waits behind it goes anyway.
+                let watch = self.me.clone();
+                thread::spawn(move || {
+                    thread::sleep(HEARING_LIMIT);
+                    if let Some(bridge) = watch.upgrade() {
+                        bridge.heard(mark, Err(messages::VOICE_FAILED), None, to, Vec::new());
+                    }
+                });
                 // Fetching and hearing it take a while: not on the thread that reads updates.
                 thread::spawn(move || {
-                    let tell = |words: &str| {
-                        let _ = transport.call("sendMessage", &to.body(words, json!([])), STEP);
-                    };
                     let heard = fetch(transport.as_ref(), &file)
                         .ok_or(messages::VOICE_UNREADABLE)
                         .and_then(|bytes| {
@@ -3795,14 +3863,8 @@ impl Bridge {
                                 VoiceFailure::Failed => messages::VOICE_FAILED,
                             })
                         });
-                    match heard {
-                        Ok(words) if words.trim().is_empty() => tell(messages::VOICE_EMPTY),
-                        Ok(words) => {
-                            if let Some(bridge) = me.upgrade() {
-                                bridge.heard(&words, reply_to, to, ids);
-                            }
-                        }
-                        Err(said) => tell(said),
+                    if let Some(bridge) = me.upgrade() {
+                        bridge.heard(mark, heard, reply_to, to, ids);
                     }
                 });
             }
@@ -6063,6 +6125,8 @@ mod tests {
         start_takes: StdMutex<Duration>,
         /// What a voice note's sound is heard as; Failed when unset.
         heard: StdMutex<Option<Result<String, VoiceFailure>>>,
+        /// How long hearing a voice note takes.
+        hear_takes: StdMutex<Duration>,
         /// The sounds heard, by their length in samples.
         sounds: StdMutex<Vec<usize>>,
         /// How each session's mode changes (#497).
@@ -6110,6 +6174,8 @@ mod tests {
             None
         }
         fn transcribe(&self, sound: &[f32]) -> Result<String, VoiceFailure> {
+            let takes = *self.hear_takes.lock().unwrap();
+            thread::sleep(takes);
             self.sounds.lock().unwrap().push(sound.len());
             self.heard
                 .lock()
@@ -8468,6 +8534,86 @@ mod tests {
         );
     }
 
+    /// The linked person writes in a session's thread.
+    fn type_in_thread(bridge: &Bridge, text: &str, thread: i64) {
+        bridge.handle(
+            &json!({"update_id": 31, "message": {"message_id": 10, "date": 1000,
+            "chat": {"id": 555, "type": "private"}, "from": {"id": 555}, "text": text,
+            "message_thread_id": thread, "is_topic_message": true,
+            "reply_to_message": {"message_id": thread}}}),
+        );
+    }
+
+    #[test]
+    fn what_comes_after_a_voice_note_waits_for_its_words() {
+        let (bridge, transport, host) = threaded(false);
+        bridge.publish(&[working("s2", "api")]);
+        bridge
+            .state
+            .lock()
+            .unwrap()
+            .topics
+            .insert("s2".into(), topic(77, "api"));
+        transport
+            .voices
+            .lock()
+            .unwrap()
+            .insert("v1".into(), VOICE_EN.to_vec());
+        *host.heard.lock().unwrap() = Some(Ok(HEARD.into()));
+        *host.hear_takes.lock().unwrap() = Duration::from_millis(400);
+        bridge.handle(&voice_note("v1", 2, Some(77), None));
+        // Typed while the note is still being heard: it waits behind it.
+        type_in_thread(&bridge, "and then this", 77);
+        assert!(
+            host.replied.lock().unwrap().is_empty(),
+            "nothing overtakes it"
+        );
+        // A command carries nothing for a session: it doesn't wait.
+        type_text(&bridge, "/help", None);
+        flush(&bridge);
+        assert!(said_in(&transport, messages::HELP, None));
+        eventually("both, in the order sent", || {
+            host.replied.lock().unwrap().as_slice()
+                == [
+                    ("s2".to_owned(), HEARD.to_owned()),
+                    ("s2".to_owned(), "and then this".to_owned()),
+                ]
+        });
+    }
+
+    #[test]
+    fn a_voice_note_that_never_finishes_doesnt_hold_the_rest() {
+        let (bridge, transport, host) = threaded(false);
+        bridge.publish(&[working("s2", "api")]);
+        bridge
+            .state
+            .lock()
+            .unwrap()
+            .topics
+            .insert("s2".into(), topic(77, "api"));
+        transport
+            .voices
+            .lock()
+            .unwrap()
+            .insert("v1".into(), VOICE_EN.to_vec());
+        *host.heard.lock().unwrap() = Some(Ok(HEARD.into()));
+        // Longer than HEARING_LIMIT (1.5 s in tests).
+        *host.hear_takes.lock().unwrap() = Duration::from_millis(2200);
+        bridge.handle(&voice_note("v1", 2, Some(77), None));
+        type_in_thread(&bridge, "and then this", 77);
+        eventually("what waited goes once the limit passes", || {
+            flush(&bridge);
+            host.replied.lock().unwrap().as_slice()
+                == [("s2".to_owned(), "and then this".to_owned())]
+                && said_in(&transport, messages::VOICE_FAILED, Some(77))
+        });
+        // The late words go nowhere.
+        thread::sleep(Duration::from_millis(1200));
+        flush(&bridge);
+        assert_eq!(host.replied.lock().unwrap().len(), 1);
+        assert!(!said_in(&transport, &format!("<i>{HEARD}</i>"), Some(77)));
+    }
+
     #[test]
     fn a_voice_note_replying_to_a_sessions_message_goes_to_that_session() {
         let (bridge, transport, host) = bridge(10.0);
@@ -8586,6 +8732,7 @@ mod tests {
             let before = sent_messages(&transport).len();
             bridge.handle(&voice_note(file, 2, None, None));
             eventually(why, || {
+                flush(&bridge);
                 sent_messages(&transport)[before..]
                     .iter()
                     .any(|m| text(m) == why)
@@ -8602,6 +8749,7 @@ mod tests {
             let before = sent_messages(&transport).len();
             bridge.handle(&voice_note("good", 2, None, None));
             eventually(why, || {
+                flush(&bridge);
                 sent_messages(&transport)[before..]
                     .iter()
                     .any(|m| text(m) == why)
@@ -8623,15 +8771,51 @@ mod tests {
         let cases: Value = serde_json::from_str(include_str!("phone_cases.json")).unwrap();
         for item in cases["voice"]["echo"].as_array().unwrap() {
             assert_eq!(
-                messages::voice_echo(item["words"].as_str().unwrap()),
+                messages::voice_echo(
+                    item["words"].as_str().unwrap(),
+                    item["cut"].as_bool().unwrap_or(false)
+                ),
                 item["expect"].as_str().unwrap()
             );
         }
-        // A long one shows its start.
-        let long = "word ".repeat(1000);
-        let echo = messages::voice_echo(&long);
-        assert!(echo.ends_with("…</i>"));
-        assert!(echo.encode_utf16().count() <= messages::VOICE_ECHO_LIMIT + 8);
+        // A long one shows one short line of its start.
+        let long = &cases["voice"]["echoLong"];
+        let words = long["repeat"]
+            .as_str()
+            .unwrap()
+            .repeat(long["times"].as_u64().unwrap() as usize);
+        let echo = messages::voice_echo(&words, false);
+        let ending = long["endsWith"].as_str().unwrap();
+        let shown = &echo["<i>".len()..echo.len() - ending.len()];
+        assert!(echo.ends_with(ending) && !echo.contains('\n'));
+        assert!(shown.encode_utf16().count() <= long["shows"].as_u64().unwrap() as usize);
+        for item in cases["voice"]["joined"].as_array().unwrap() {
+            let pieces: Vec<&str> = item["pieces"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|p| p.as_str().unwrap())
+                .collect();
+            assert_eq!(voice::joined(&pieces), item["expect"].as_str().unwrap());
+        }
+        for item in cases["voice"]["spoken"].as_array().unwrap() {
+            let words = match item["words"].as_str() {
+                Some(words) => words.to_owned(),
+                None => item["repeat"]
+                    .as_str()
+                    .unwrap()
+                    .repeat(item["times"].as_u64().unwrap() as usize),
+            };
+            let (text, cut) = voice::spoken(&words);
+            match item["text"].as_str() {
+                Some(expected) => assert_eq!(text, expected),
+                None => assert_eq!(
+                    text.encode_utf16().count() as u64,
+                    item["length"].as_u64().unwrap()
+                ),
+            }
+            assert_eq!(cut, item["cut"].as_bool().unwrap(), "{item}");
+        }
     }
 
     #[test]

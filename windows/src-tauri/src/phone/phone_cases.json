@@ -1776,7 +1776,22 @@
     "echo": [
       {"words": "Run the tests and tell me which ones fail.", "expect": "<i>Run the tests and tell me which ones fail.</i>"},
       {"words": "Fix <b> & ship it", "expect": "<i>Fix &lt;b&gt; &amp; ship it</i>"},
-      {"words": "  Uruchom testy.\n", "expect": "<i>Uruchom testy.</i>"}
+      {"words": "  Uruchom testy.\n", "expect": "<i>Uruchom testy.</i>"},
+      {"words": "Two   spaces\nand a line", "expect": "<i>Two spaces and a line</i>"},
+      {"words": "Fix it", "cut": true, "expect": "<i>Fix it</i>\nOnly the first 6,000 characters went to the session."}
+    ],
+    "echoLong": {"repeat": "word ", "times": 100, "shows": 300, "endsWith": "…</i>"},
+    "joined": [
+      {"pieces": ["Hello there.", " How are you"], "expect": "Hello there. How are you"},
+      {"pieces": ["one", "two"], "expect": "one two"},
+      {"pieces": ["a  b\n", "c"], "expect": "a b c"},
+      {"pieces": ["", "solo", ""], "expect": "solo"},
+      {"pieces": [], "expect": ""}
+    ],
+    "spoken": [
+      {"words": "  keep   it\nshort ", "text": "keep it short", "cut": false},
+      {"repeat": "word ", "times": 1200, "length": 5999, "cut": false},
+      {"repeat": "word ", "times": 1201, "length": 5999, "cut": true}
     ]
   },
   "files": {
@@ -1792,7 +1807,13 @@
       {"text": "[a\nb](/t/a.txt) and [c] (/t/c.txt)", "expect": []},
       {"text": "[r](file://server/share/r.pdf) [s](file:///tmp/s.json)", "expect": ["/tmp/s.json"]},
       {"text": "[Log](/var/log/app.LOG 'Latest') then [patch](/tmp/fix.patch)", "expect": ["/var/log/app.LOG", "/tmp/fix.patch"]},
-      {"text": "An unpaired ` here, then [m](/tmp/m.md)", "expect": ["/tmp/m.md"]}
+      {"text": "An unpaired ` here, then [m](/tmp/m.md)", "expect": ["/tmp/m.md"]},
+      {"text": "~~~\n[x](/tmp/a.pdf)\n~~~\nbut [y](/tmp/b.pdf) goes", "expect": ["/tmp/b.pdf"]},
+      {"text": "~~~~\n~~~\n[x](/tmp/a.pdf)\n~~~~\n[z](/tmp/z.pdf)", "expect": ["/tmp/z.pdf"]},
+      {"text": "   ~~~ text\n[x](/tmp/a.pdf)", "expect": []},
+      {"text": "Example:\n\n    [x](/tmp/a.pdf)\n\tand [t](/tmp/t.pdf)\n\nthen [y](/tmp/b.pdf)", "expect": ["/tmp/b.pdf"]},
+      {"text": "A line\n    [still prose](/tmp/c.pdf)", "expect": ["/tmp/c.pdf"]},
+      {"text": "    ~~~ isn't a fence when indented\n[w](/tmp/w.pdf)", "expect": ["/tmp/w.pdf"]}
     ],
     "rules": [
       {"name": "a PDF in the project goes", "requested": "/Users/x/p/out/report.pdf", "resolved": "/Users/x/p/out/report.pdf", "roots": ["/Users/x/p", "/private/tmp"], "size": 1000, "hideCode": false, "caseInsensitive": false, "expect": null},

@@ -1194,6 +1194,8 @@ enum PhoneMessages {
     /// It couldn't be fetched, isn't Ogg/Opus or wouldn't decode.
     static let voiceUnreadable = "Couldn’t read that voice note."
     static let voiceEmpty = "Couldn’t make out any words."
+    /// Under a voice note's words when only the first 6000 characters went.
+    static let voiceCut = "Only the first 6,000 characters went to the session."
     static let voiceFailed = "Couldn’t turn that voice note into words."
     /// Before macOS 26 the recognizer has to have been allowed, and no one is there to allow it.
     static let voiceNotAllowed = "Voice notes need speech recognition allowed on this Mac: use a voice reply on the island once to allow it."

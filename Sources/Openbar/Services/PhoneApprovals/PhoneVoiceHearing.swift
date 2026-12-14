@@ -53,17 +53,9 @@ enum PhoneVoiceHearing {
         guard FileManager.default.createFile(atPath: file.path, contents: PhoneVoice.wav(sound),
                                              attributes: [.posixPermissions: 0o600]) else { throw Failure.failed }
         let locale = Locale(identifier: identifier)
-        return try await withThrowingTaskGroup(of: String.self) { group in
-            group.addTask {
-                if #available(macOS 26.0, *) { return try await dictated(file, locale: locale) }
-                return try await recognized(file, locale: locale)
-            }
-            group.addTask {
-                try await Task.sleep(for: patience)
-                throw Failure.failed
-            }
-            defer { group.cancelAll() }
-            return try await group.next() ?? ""
+        return try await PhoneVoice.within(patience, otherwise: Failure.failed) {
+            if #available(macOS 26.0, *) { return try await dictated(file, locale: locale) }
+            return try await recognized(file, locale: locale)
         }
     }
 
@@ -84,10 +76,10 @@ enum PhoneVoiceHearing {
                 try await request.downloadAndInstall()
             }
             let analyzer = SpeechAnalyzer(modules: [transcriber])
-            async let words: String = transcriber.results.reduce("") { $0 + String($1.text.characters) }
+            async let pieces: [String] = transcriber.results.reduce(into: [String]()) { $0.append(String($1.text.characters)) }
             let audio = try AVAudioFile(forReading: file)
             try await analyzer.start(inputAudioFile: audio, finishAfterFile: true)
-            return try await words
+            return PhoneVoice.joined(try await pieces)
         } catch is CancellationError {
             throw Failure.failed
         } catch let error as NSError {

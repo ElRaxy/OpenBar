@@ -106,10 +106,63 @@ pub fn paths(text: &str) -> Vec<String> {
     found
 }
 
-/// The text with what is shown as code blanked out: fenced blocks and spans
-/// in backticks, each as many spaces as it was long.
+/// The text with its tilde-fenced and indented code blocks blanked out, line
+/// by line: a `~~~` fence (three or more, up to three spaces in) until one as
+/// long closes it, or to the end; an indented block (four spaces or a tab)
+/// where a blank line or another such line comes before it, as a paragraph's
+/// own indented line isn't code. As on the Mac (PhoneFiles.unblocked).
+pub fn unblocked(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut fence: Option<usize> = None;
+    let mut after_blank = true;
+    let mut in_block = false;
+    for (number, line) in text.split('\n').enumerate() {
+        if number > 0 {
+            out.push('\n');
+        }
+        let blank = " ".repeat(line.chars().count());
+        let shallow = line.trim_start_matches(' ');
+        let indent = line.chars().count() - shallow.chars().count();
+        let opening = if indent <= 3 {
+            shallow.chars().take_while(|&c| c == '~').count()
+        } else {
+            0
+        };
+        if let Some(length) = fence {
+            if opening >= length && shallow.chars().skip(opening).all(char::is_whitespace) {
+                fence = None;
+            }
+            out.push_str(&blank);
+            continue;
+        }
+        if opening >= 3 {
+            fence = Some(opening);
+            out.push_str(&blank);
+            continue;
+        }
+        let is_blank = line.chars().all(char::is_whitespace);
+        if !is_blank
+            && (line.starts_with("    ") || line.starts_with('\t'))
+            && (after_blank || in_block)
+        {
+            in_block = true;
+            out.push_str(&blank);
+            continue;
+        }
+        if !is_blank {
+            in_block = false;
+        }
+        after_blank = is_blank;
+        out.push_str(line);
+    }
+    out
+}
+
+/// The text with what is shown as code blanked out: blocks fenced in
+/// backticks or tildes, indented blocks, and spans in backticks, each as many
+/// spaces as it was long.
 pub fn uncoded(text: &str) -> String {
-    let chars: Vec<char> = text.chars().collect();
+    let chars: Vec<char> = unblocked(text).chars().collect();
     let mut out = String::with_capacity(text.len());
     let mut i = 0;
     let run_at = |at: usize| chars[at..].iter().take_while(|&&c| c == '`').count();

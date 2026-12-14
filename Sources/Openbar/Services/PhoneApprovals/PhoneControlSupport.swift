@@ -350,3 +350,33 @@ extension PhoneMessages {
     }
     static func resumeFailed(_ problem: String) -> String { "Couldn’t resume it: \(PhoneHTML.escape(problem))" }
 }
+
+/// An answer given once: the first of the real one and, after a while,
+/// `otherwise` (Codex not answering at all).
+enum PhoneOnce {
+    private final class Given: @unchecked Sendable {
+        private let lock = NSLock()
+        private var given = false
+
+        func first() -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            if given { return false }
+            given = true
+            return true
+        }
+    }
+
+    static func within<T>(_ seconds: TimeInterval, otherwise late: T,
+                          _ done: @escaping (T) -> Void) -> (T) -> Void {
+        let given = Given()
+        nonisolated(unsafe) let done = done
+        nonisolated(unsafe) let late = late
+        DispatchQueue.global().asyncAfter(deadline: .now() + seconds) {
+            if given.first() { done(late) }
+        }
+        return { value in
+            if given.first() { done(value) }
+        }
+    }
+}

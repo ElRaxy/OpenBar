@@ -53,10 +53,11 @@ enum PhoneFiles {
         return found
     }
 
-    /// The text with what is shown as code blanked out: fenced blocks and
-    /// spans in backticks, each as many spaces as it was long.
+    /// The text with what is shown as code blanked out: blocks fenced in
+    /// backticks or tildes, indented blocks, and spans in backticks, each as
+    /// many spaces as it was long.
     static func uncoded(_ text: String) -> String {
-        let chars = Array(text)
+        let chars = Array(unblocked(text))
         var out = ""
         var index = 0
         while index < chars.count {
@@ -88,6 +89,45 @@ enum PhoneFiles {
             }
             out.append(chars[index])
             index += 1
+        }
+        return out
+    }
+
+    /// The text with its tilde-fenced and indented code blocks blanked out,
+    /// line by line: a `~~~` fence (three or more, up to three spaces in)
+    /// until one as long closes it, or to the end; an indented block (four
+    /// spaces or a tab) where a blank line or another such line comes before
+    /// it, as a paragraph's own indented line isn't code.
+    static func unblocked(_ text: String) -> String {
+        var out = ""
+        var fence: Int?
+        var afterBlank = true
+        var inBlock = false
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        for (number, line) in lines.enumerated() {
+            if number > 0 { out += "\n" }
+            let blank = String(repeating: " ", count: line.count)
+            let shallow = line.drop(while: { $0 == " " })
+            let opening = line.count - shallow.count <= 3 ? shallow.prefix(while: { $0 == "~" }).count : 0
+            if let length = fence {
+                if opening >= length, shallow.dropFirst(opening).allSatisfy({ $0.isWhitespace }) { fence = nil }
+                out += blank
+                continue
+            }
+            if opening >= 3 {
+                fence = opening
+                out += blank
+                continue
+            }
+            let isBlank = line.allSatisfy { $0.isWhitespace }
+            if !isBlank, line.hasPrefix("    ") || line.hasPrefix("\t"), afterBlank || inBlock {
+                inBlock = true
+                out += blank
+                continue
+            }
+            if !isBlank { inBlock = false }
+            afterBlank = isBlank
+            out += line
         }
         return out
     }

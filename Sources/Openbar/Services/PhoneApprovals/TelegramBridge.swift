@@ -221,6 +221,14 @@ final class TelegramBridge: ObservableObject {
         var queued: [[String: Any]] = []
     }
     private var held: Held?
+    /// A voice note being fetched and heard: what came after it waits, in
+    /// order, so nothing overtakes its words. Commands don't wait: they
+    /// carry nothing for a session.
+    private struct Hearing {
+        let mark: UUID
+        var queued: [[String: Any]] = []
+    }
+    private var hearing: Hearing?
     /// Until when the read loop's current wait may take; past it the loop is
     /// stuck (a request lost across sleep) and starts again.
     private var pollDeadline: Date?
@@ -487,6 +495,7 @@ final class TelegramBridge: ObservableObject {
         typingTimer = nil
         placing = []
         held = nil
+        hearing = nil
     }
 
     func sendTest() {
@@ -663,6 +672,10 @@ final class TelegramBridge: ObservableObject {
         defer { hereThread = nil }
         let picture = Self.picture(in: message)
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if hearing != nil, !trimmed.hasPrefix("/") {
+            hearing?.queued.append(message)
+            return
+        }
         if var waiting = held {
             if picture == nil, message["text"] is String, waiting.thread == thread, !trimmed.isEmpty, !trimmed.hasPrefix("/"),
                waiting.text == nil {
@@ -740,6 +753,14 @@ final class TelegramBridge: ObservableObject {
             return say(PhoneMessages.voiceUnreadable, to: link.chat, thread: thread)
         }
         let language = PhoneVoiceHearing.localeIdentifier()
+        let mark = UUID()
+        hearing = Hearing(mark: mark)
+        // Should fetching hang past the recognizer's own limit, what waits behind it goes anyway.
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.hearingLimit) { [weak self] in
+            MainActor.assumeIsolated {
+                self?.finishHearing(mark) { self?.say(PhoneMessages.voiceFailed, to: link.chat, thread: thread) }
+            }
+        }
         Task { [weak self] in
             var words = ""
             var said: String?
@@ -755,17 +776,33 @@ final class TelegramBridge: ObservableObject {
             } else {
                 said = PhoneMessages.voiceUnreadable
             }
-            // Unlinked, or linked elsewhere, meanwhile: nothing goes.
-            guard let self, self.active, let now = self.link, now.chat == link.chat else { return }
-            if let said { return self.say(said, to: link.chat, thread: thread) }
-            let text = words.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !text.isEmpty else { return self.say(PhoneMessages.voiceEmpty, to: link.chat, thread: thread) }
-            self.say(PhoneVoice.echo(text), to: link.chat, thread: thread)
-            self.hereThread = thread
-            defer { self.hereThread = nil }
-            self.typed(text, replyTo: replyTo == thread ? nil : replyTo, thread: thread, ids: id.map { [$0] } ?? [],
-                       spoken: true)
+            guard let self else { return }
+            self.finishHearing(mark) {
+                // Unlinked, or linked elsewhere, meanwhile: nothing goes.
+                guard self.active, let now = self.link, now.chat == link.chat else { return }
+                if let said { return self.say(said, to: link.chat, thread: thread) }
+                let (text, cut) = PhoneVoice.spoken(words)
+                guard !text.isEmpty else { return self.say(PhoneMessages.voiceEmpty, to: link.chat, thread: thread) }
+                self.say(PhoneVoice.echo(text, cut: cut), to: link.chat, thread: thread)
+                self.hereThread = thread
+                defer { self.hereThread = nil }
+                self.typed(text, replyTo: replyTo == thread ? nil : replyTo, thread: thread, ids: id.map { [$0] } ?? [],
+                           spoken: true)
+            }
         }
+    }
+
+    /// How long a voice note may hold what came after it: the recognizer's
+    /// own limit, and a minute to fetch it.
+    private static let hearingLimit: TimeInterval = 240
+
+    /// The voice note `mark` is done: its words (or why none) go, then what
+    /// waited behind it, in order. Nothing when another took its place.
+    private func finishHearing(_ mark: UUID, _ deliver: () -> Void) {
+        guard let done = hearing, done.mark == mark else { return }
+        hearing = nil
+        deliver()
+        done.queued.forEach { handleMessage($0) }
     }
 
     private static func saying(_ failure: PhoneVoiceHearing.Failure) -> String {
@@ -783,7 +820,7 @@ final class TelegramBridge: ObservableObject {
     /// reply into a session. A voice note's words (`spoken`) are never a command.
     private func typed(_ raw: String, replyTo: Int64?, thread: Int64? = nil, pictures: [URL] = [], ids: [Int64] = [],
                        spoken: Bool = false) {
-        let text = String(raw.trimmingCharacters(in: .whitespacesAndNewlines).prefix(4000))
+        let text = String(raw.trimmingCharacters(in: .whitespacesAndNewlines).prefix(spoken ? PhoneVoice.spokenLimit : 4000))
         guard !text.isEmpty || !pictures.isEmpty, let link else { return }
         if pictures.isEmpty, !spoken, text.hasPrefix("/") {
             let command = text.dropFirst().prefix { !$0.isWhitespace && $0 != "@" }.lowercased()
@@ -2798,14 +2835,18 @@ final class TelegramBridge: ObservableObject {
             // git can take a while on a big checkout: not on the main thread.
             let result = await Task.detached(priority: .userInitiated) { PhoneDiff.collect(in: cwd) }.value
             guard let self else { return }
+            // Don't send code turned on while git ran: nothing goes.
+            guard !self.settings.hideCode else { return self.say(PhoneDiff.hidden, to: link.chat, thread: thread) }
             switch result {
             case .failure(let problem):
                 self.say(PhoneDiff.said(problem, name: name), to: link.chat, thread: thread)
             case .success(let changes):
                 let (text, file) = PhoneDiff.message(changes)
                 self.enqueue { [self] in
+                    // And again as it goes, for one turned on while it waited its turn.
+                    guard !self.settings.hideCode else { return }
                     _ = try? await self.call("sendMessage", self.message(chat: link.chat, text: text, buttons: [], thread: thread))
-                    guard let file else { return }
+                    guard let file, !self.settings.hideCode else { return }
                     await self.sendDocument(file, name: PhoneDiff.fileName(changes.project), mime: "text/x-diff",
                                             chat: link.chat, thread: thread, silent: false)
                 }

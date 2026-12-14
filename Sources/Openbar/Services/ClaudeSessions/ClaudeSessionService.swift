@@ -1798,11 +1798,13 @@ final class ClaudeSessionService: ObservableObject {
                 guard let params = PhoneModeSwitch.codexSettings(thread: session.id, mode: mode) else {
                     return done(.refused(.unreachable))
                 }
+                // Codex says within 8 s, as on Windows and Linux, or it didn't switch.
+                let answer = PhoneOnce.within(8, otherwise: ModeSwitch.unchanged, done)
                 queue.async { [self] in
                     let asked = codexOwner(session.id)?.applySettings(session.id, params) { error in
-                        done(error == nil ? .switched : .unchanged)
+                        answer(error == nil ? .switched : .unchanged)
                     } ?? false
-                    if !asked { done(.refused(.unreachable)) }
+                    if !asked { answer(.refused(.unreachable)) }
                 }
             case .claude(let cycles):
                 if mode == .plan {
@@ -1929,10 +1931,14 @@ final class ClaudeSessionService: ObservableObject {
             let done = { (refusal: ClaudeSessionStop.Refusal?) in DispatchQueue.main.async { completion(refusal) } }
             if session.phase.isActive { return done(.working) }
             if session.phase.isWaiting || session.permission != nil { return done(.waiting) }
+            // Codex says within 8 s, as on Windows and Linux, or it can't be reached.
+            let answer = PhoneOnce.within(8, otherwise: ClaudeSessionStop.Refusal?.some(.unreachable), done)
             queue.async { [self] in
-                guard let owner = codexOwner(session.id), owner.runsAlone(session.id) else { return done(.unreachable) }
-                let asked = owner.compact(session.id) { error in done(error == nil ? nil : .unreachable) }
-                if !asked { done(.unreachable) }
+                // Gone since the island last looked: nothing to compact.
+                guard latest.contains(where: { $0.id == session.id && $0.ended == nil }),
+                      let owner = codexOwner(session.id), owner.runsAlone(session.id) else { return answer(.unreachable) }
+                let asked = owner.compact(session.id) { error in answer(error == nil ? nil : .unreachable) }
+                if !asked { answer(.unreachable) }
             }
         default:
             completion(.unreachable)

@@ -1728,15 +1728,22 @@ pub const VOICE_FAILED: &str = "Couldn’t turn that voice note into words.";
 pub const VOICE_NO_MODEL: &str = "Voice notes need the speech model: turn on Voice replies in Settings on the computer and download it.";
 
 /// A voice note's words, as the answer to it: what went to the session.
-pub fn voice_echo(words: &str) -> String {
-    format!(
+pub fn voice_echo(words: &str, cut: bool) -> String {
+    let line = format!(
         "<i>{}</i>",
-        escape(&clipped(words.trim(), VOICE_ECHO_LIMIT))
-    )
+        escape(&clipped(&super::voice::joined(&[words]), VOICE_ECHO_LIMIT))
+    );
+    if cut {
+        format!("{line}\n{VOICE_CUT}")
+    } else {
+        line
+    }
 }
 
-/// The most of a voice note's words its answer shows.
-pub const VOICE_ECHO_LIMIT: usize = 3000;
+/// The most of a voice note's words its answer shows: one short line.
+pub const VOICE_ECHO_LIMIT: usize = 300;
+/// Under a voice note's words when only the first 6000 characters went.
+pub const VOICE_CUT: &str = "Only the first 6,000 characters went to the session.";
 pub const SCREEN_OFF: &str = "Screenshots from the phone are off. Turn on Screenshots on request in Settings on the computer.";
 /// A screen can show code: with Don't send code on, none leaves.
 pub const SCREEN_HIDDEN: &str = "Screenshots from the phone are off while Don’t send code is on.";

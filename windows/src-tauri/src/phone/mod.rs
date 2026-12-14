@@ -343,8 +343,13 @@ mod host {
                 .unwrap()
                 .clone()
                 .unwrap_or(serde_json::Value::Null);
-            crate::voice::whisper::transcribe_once(&model, super::voice::language(&prefs), sound)
-                .map_err(|_| VoiceFailure::Failed)
+            crate::voice::whisper::transcribe_within(
+                &model,
+                super::voice::language(&prefs),
+                sound,
+                super::voice::HEARING_PATIENCE,
+            )
+            .map_err(|_| VoiceFailure::Failed)
         }
         /// The island draws it, as the session's row shows it (phoneFigure.ts).
         fn figure(&self, session: &Session) -> Option<Vec<u8>> {

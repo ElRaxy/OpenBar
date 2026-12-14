@@ -3245,23 +3245,24 @@ impl Service {
         if !codex.runs_alone(session) {
             return Some("unreachable");
         }
-        {
+        let now = {
             let inner = self.inner.lock().unwrap();
-            let current = inner.sessions.iter().find(|s| s.id == session)?;
-            if current.phase.is_active() {
-                return Some("working");
-            }
-            if current.phase.is_waiting() || current.permission.is_some() {
-                return Some("waiting");
-            }
-        }
-        match codex
-            .compact(session)?
-            .recv_timeout(std::time::Duration::from_secs(8))
-        {
-            Ok(None) => None,
-            _ => Some("unreachable"),
-        }
+            inner
+                .sessions
+                .iter()
+                .find(|s| s.id == session)
+                .map(|current| {
+                    (
+                        current.phase.is_active(),
+                        current.phase.is_waiting() || current.permission.is_some(),
+                    )
+                })
+        };
+        codex_compact(
+            now,
+            || codex.compact(session),
+            std::time::Duration::from_secs(8),
+        )
     }
 
     /// Waits for Claude Code's answer to a typed `/model` or `/effort` in
@@ -7784,12 +7785,91 @@ pub(super) fn image_format(bytes: &[u8]) -> Option<(&'static str, &'static str)>
     }
 }
 
+/// What /compact says for a Codex thread the island runs (#497): why not, or
+/// None once Codex began. `now` is the session as the island last looked (at
+/// work, waiting on the person), None once it's gone; a thread gone from
+/// Codex, or no word from it in time, can't be compacted either.
+fn codex_compact(
+    now: Option<(bool, bool)>,
+    ask: impl FnOnce() -> Option<std::sync::mpsc::Receiver<Option<String>>>,
+    patience: std::time::Duration,
+) -> Option<&'static str> {
+    let Some((working, waiting)) = now else {
+        return Some("unreachable");
+    };
+    if working {
+        return Some("working");
+    }
+    if waiting {
+        return Some("waiting");
+    }
+    let Some(asked) = ask() else {
+        return Some("unreachable");
+    };
+    match asked.recv_timeout(patience) {
+        Ok(None) => None,
+        _ => Some("unreachable"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::sessions::codex::state::State as CodexState;
     use crate::sessions::models::SessionPhase;
     use serde_json::json;
+
+    #[test]
+    fn a_codex_compact_says_began_only_once_codex_did() {
+        use std::sync::mpsc::channel;
+        let quick = std::time::Duration::from_millis(50);
+        let answered = |answer: Option<Option<String>>| {
+            move || {
+                let (tx, rx) = channel();
+                if let Some(answer) = answer {
+                    tx.send(answer).unwrap();
+                }
+                // A sender dropped without a word: no answer in time.
+                Some(rx)
+            }
+        };
+        assert_eq!(
+            codex_compact(Some((false, false)), answered(Some(None)), quick),
+            None
+        );
+        assert_eq!(
+            codex_compact(None, answered(Some(None)), quick),
+            Some("unreachable"),
+            "a session that ended meanwhile"
+        );
+        assert_eq!(
+            codex_compact(Some((false, false)), || None, quick),
+            Some("unreachable"),
+            "a thread gone from Codex"
+        );
+        assert_eq!(
+            codex_compact(
+                Some((false, false)),
+                answered(Some(Some("no".into()))),
+                quick
+            ),
+            Some("unreachable"),
+            "Codex said no"
+        );
+        assert_eq!(
+            codex_compact(Some((false, false)), answered(None), quick),
+            Some("unreachable"),
+            "no word in time"
+        );
+        assert_eq!(
+            codex_compact(Some((true, false)), || None, quick),
+            Some("working")
+        );
+        assert_eq!(
+            codex_compact(Some((false, true)), || None, quick),
+            Some("waiting")
+        );
+    }
 
     #[test]
     fn an_agent_that_takes_only_words_gets_the_pictures_paths() {

@@ -100,6 +100,22 @@ enum PhoneControlTests {
             suite.expect(PhoneMessages.modeLost("a<b").hasPrefix("a&lt;b may be"), "lost, said so")
         }
 
+        suite.run("phone control: Codex's answer comes once, or its limit's") {
+            let lock = NSLock()
+            var got: [String] = []
+            let note = { (value: String) in lock.lock(); got.append(value); lock.unlock() }
+            let quick = PhoneOnce.within(0.2, otherwise: "late", note)
+            quick("answered")
+            quick("again")
+            let silent = PhoneOnce.within(0.1, otherwise: "late", note)
+            _ = silent
+            Thread.sleep(forTimeInterval: 0.4)
+            lock.lock()
+            let seen = got
+            lock.unlock()
+            suite.expect(seen == ["answered", "late"], "the first answer only, and the limit's for the silent one: \(seen)")
+        }
+
         suite.run("phone control: Codex modes and what's offered") {
             for item in cases["codex"] as? [[String: Any]] ?? [] {
                 guard let target = mode(item["mode"]) else {
