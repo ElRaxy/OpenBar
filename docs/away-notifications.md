@@ -123,6 +123,18 @@ answer the new one.
   only Codex's listed models and levels. Codex in a terminal, a session on
   another host and other agents answer that their model can't be changed
   from the phone. Buttons of an earlier step or an earlier /new pick nothing.
+- `/diff`, written in a session's thread or as a reply to one of its
+  messages, sends that session's uncommitted changes: everything in its git
+  checkout against the last commit, staged or not, new files too. Ignored
+  files stay out, and so do new files that are hidden or named like a secret
+  (a `.env` nobody ignored, say); the summary counts those. Openbar reads them through a copy of the index, so the
+  checkout's own index never changes, and runs nothing the checkout's
+  settings name (no fsmonitor, external diff or textconv). A summary comes
+  first, one line a file (`+12 −3 path`, `binary` for a binary file). Up to
+  three files and about 3,000 characters show under it as diff blocks;
+  anything longer comes as a `<project>.diff` file after it, up to 10 MB.
+  With **Don't send code** on, for a session on another host, a folder
+  outside git or no changes, it says so in one line.
 - `/stop`, written in a session's thread, stops that session's turn, as Escape
   would: Claude Code in a terminal the island can stop. Other agents answer
   that Openbar can't stop them from here.
@@ -208,6 +220,18 @@ thread, the next message about that session starts a new one.
   they go to the session as if typed, never as a command. Up to five
   minutes; a longer one, one that isn't Ogg/Opus, silence or no model yet
   gets one line instead. The audio isn't kept.
+- Files the agent links go too: a PDF or a text file (`txt`, `log`, `md`,
+  `csv`, `json`, `diff`, `patch`) a reply links in Markdown by its absolute
+  path (`[report](/path/to/report.pdf)`, or a `file://` address), as a
+  document after the reply's pictures. A path only written, or a link shown
+  as code, sends nothing. A file goes only from the session's git checkout
+  (its folder, when it isn't in one) or a temp folder, with links followed,
+  never from the home folder itself; never anything hidden (a part of its
+  path starting with a dot, such as `.env` or `.ssh`) or named like a secret
+  (`credentials`, `secret`, `token`, `password`, `id_rsa` and the like); up
+  to 20 MB each and four a turn, apart from the four pictures. With **Don't
+  send code** on only a PDF goes. Claude Code and Codex are told how, in the
+  same hint as for pictures.
 - `/screen` sends a screenshot of the computer's screen: the main display on
   the Mac, the one under the pointer on Windows and Linux. The Mac leaves
   Openbar's own windows out and Windows the island; on Linux the island can
@@ -249,7 +273,7 @@ own channel; Settings warns when another computer posts to the same one.
   Linked in a direct message there are no threads: sessions share the chat
   and each gets a live card, as Telegram without threads does.
 - The commands are Discord's slash commands: type `/` and pick `/sessions`,
-  `/new`, `/stop`, `/model`, `/screen` or `/help`. Typing them as a plain message works
+  `/new`, `/stop`, `/model`, `/diff`, `/screen` or `/help`. Typing them as a plain message works
   too.
 - Taps on buttons answer at once; a short answer only you see (Discord's
   "Only you can see this") comes where Telegram would show a pop-up.
@@ -305,6 +329,7 @@ webhook speaks again. A new webhook can't be added.
 | Discord's old webhook | `Services/PhoneApprovals/AwayChannels.swift`, `AwayNotifier.swift` | `windows/src-tauri/src/phone/channels.rs`, `notifier.rs` |
 | A session's figure for its thread | `NotchClawdSprite` (in `TelegramBridge.swift`) | `windows/src/sessions/phoneFigure.ts` |
 | The hint about pictures an agent gets | `Services/ClaudeSessions/PhoneHint.swift` | `windows/src-tauri/src/sessions/phone_hint.rs` |
+| `/diff`, and the files an agent links | `Services/PhoneApprovals/PhoneFiles.swift` | `windows/src-tauri/src/phone/diff.rs`, `files.rs` |
 
 The bridge is one piece of code per platform for both bots: Discord's
 transport takes the same Bot API calls Telegram's does and turns them into

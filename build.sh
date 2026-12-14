@@ -335,6 +335,7 @@ if (( TEST )); then
         Sources/Openbar/Services/PhoneApprovals/PhoneApprovalsSupport.swift
         Sources/Openbar/Services/PhoneApprovals/PhoneVoice.swift
         Sources/Openbar/Services/PhoneApprovals/PhoneControlSupport.swift
+        Sources/Openbar/Services/PhoneApprovals/PhoneFiles.swift
         Sources/Openbar/Services/PhoneApprovals/AwayChannels.swift
         Sources/Openbar/Services/ClaudeSessions/SessionAutoMode.swift
         Sources/Openbar/Services/ClaudeSessions/SessionQuiet.swift

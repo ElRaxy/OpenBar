@@ -146,7 +146,12 @@ enum DiscordDialect {
         let name = inner.prefix { !$0.isWhitespace }
         let attributes = inner.dropFirst(name.count).drop { $0.isWhitespace }
         guard let found = tag(name.lowercased()) else { return nil }
-        return .open(found, found == .link ? attribute(attributes[...], "href") : nil)
+        switch found {
+        case .link: return .open(found, attribute(attributes[...], "href"))
+        // A block's language, which only a diff keeps (#497).
+        case .code: return .open(found, attribute(attributes[...], "class"))
+        default: return .open(found, nil)
+        }
     }
 
     /// Telegram's entities: &lt; &gt; &amp; &quot; and numbered ones.
@@ -354,12 +359,13 @@ enum DiscordDialect {
             raw(code.contains("`") ? "`` \(code) ``" : "`\(code)`")
         }
 
-        mutating func block(_ code: String) {
+        /// `language`: what Discord colors the block as ("diff" only).
+        mutating func block(_ code: String, language: String? = nil) {
             if !lineStart { newline() }
             pendingBreak = false
             let trimmed = code.trimmingCharacters(in: CharacterSet(charactersIn: "\n"))
                 .replacingOccurrences(of: "```", with: "`\u{200B}``")
-            let lines = ["```"] + trimmed.components(separatedBy: "\n") + ["```"]
+            let lines = ["```" + (language ?? "")] + trimmed.components(separatedBy: "\n") + ["```"]
             for (index, line) in lines.enumerated() {
                 if index > 0 { newline() }
                 if quote { out += "> " }
@@ -392,6 +398,7 @@ enum DiscordDialect {
         var writer = Writer()
         var code: String?
         var pre: String?
+        var language: String?
         var links: [String?] = []
         for piece in pieces(fences(reworded(html))) {
             switch piece {
@@ -403,15 +410,19 @@ enum DiscordDialect {
                 } else {
                     writer.text(text)
                 }
-            // In a block, <code> is only its language.
-            case .open(.code, _) where pre != nil, .close(.code) where pre != nil:
+            // In a block, <code> is only its language: a diff's stays, for its colors.
+            case .open(.code, let kind) where pre != nil:
+                if kind?.split(separator: " ").contains("language-diff") == true { language = "diff" }
+            case .close(.code) where pre != nil:
                 break
             case .open(.pre, _):
                 pre = ""
+                language = nil
             case .close(.pre):
                 if let block = pre {
-                    writer.block(block)
+                    writer.block(block, language: language)
                     pre = nil
+                    language = nil
                 }
             case .open(.code, _):
                 code = ""
@@ -438,7 +449,7 @@ enum DiscordDialect {
             }
         }
         // A tag left open still shows what it held.
-        if let block = pre { writer.block(block) }
+        if let block = pre { writer.block(block, language: language) }
         if let inline = code { writer.inlineCode(inline) }
         return writer.out
     }

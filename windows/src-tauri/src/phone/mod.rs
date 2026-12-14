@@ -16,7 +16,11 @@ pub mod channel;
 pub mod channels;
 pub mod control;
 #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+pub mod diff;
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 pub mod discord;
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+pub mod files;
 #[cfg(any(windows, target_os = "linux"))]
 mod http;
 #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]

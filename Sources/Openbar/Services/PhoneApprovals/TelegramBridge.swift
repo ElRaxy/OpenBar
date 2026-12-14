@@ -807,6 +807,14 @@ final class TelegramBridge: ObservableObject {
                     return say(PhoneMessages.modelWhere, to: link.chat)
                 }
                 chooseModel(session)
+            case "diff":
+                // In a session's thread, or replying to one of its messages.
+                let owner = thread.flatMap { thread in topics.first(where: { $0.value.thread == thread })?.key }
+                    ?? replyTo.flatMap { messageSessions[$0] }
+                guard let session = ClaudeSessionService.shared.sessions.first(where: { $0.id == owner }) else {
+                    return say(PhoneDiff.whereTo, to: link.chat)
+                }
+                showDiff(session)
             case "mode":
                 guard let session = owned(thread: thread, replyTo: replyTo) else {
                     return say(PhoneMessages.modeWhere, to: link.chat)
@@ -1805,7 +1813,8 @@ final class TelegramBridge: ObservableObject {
             // The turn's card gives way to the message about its end.
             if let card = cards[session.id], card.turn == Self.turn(of: session) { retire(session.id) }
             post(message, chat: chat, about: session.id, silent: delivery == .silent,
-                 pictures: settings.hideCode ? nil : PictureSource(session), final: final?.entry)
+                 // Don't send code keeps the pictures home, and every file but a PDF.
+                 pictures: PictureSource(session, hideCode: settings.hideCode), final: final?.entry)
         }
         // Continued after the limit (#511): once per reply, like an end.
         for session in sessions where session.id != ClaudeSessionSample.id {
@@ -2613,17 +2622,20 @@ final class TelegramBridge: ObservableObject {
         /// When the turn began: a command's pictures must be newer, and it
         /// tells this turn's pictures from the last one's.
         let since: Date?
+        /// Don't send code is on: no pictures, and of the files only a PDF.
+        var hideCode = false
 
-        init?(_ session: ClaudeSession) {
+        init?(_ session: ClaudeSession, hideCode: Bool = false) {
             // A session on another host made its files there, not here.
             guard session.host.remoteAlias == nil else { return nil }
             cwd = session.cwd
             texts = PhoneImages.turnTexts(lastText: session.lastText, chat: session.chat, since: session.turnStarted)
             since = session.turnStarted
             let shells: Set<String> = ["Bash", "Command", "PowerShell"]
-            commands = session.turnStarted.map { started in
+            commands = hideCode ? [] : session.turnStarted.map { started in
                 session.timeline.filter { shells.contains($0.name) && $0.started >= started }.compactMap(\.summary)
             } ?? []
+            self.hideCode = hideCode
         }
 
         init?(_ session: ClaudeSession, words: String) {
@@ -2634,10 +2646,27 @@ final class TelegramBridge: ObservableObject {
             since = session.turnStarted
         }
 
-        /// Whether it names a picture at all, before any file is looked at.
+        /// Whether it names a picture or links a file at all, before any
+        /// file is looked at.
         var namesAny: Bool {
-            (texts + commands).contains { !PhoneImages.paths(in: $0, cwd: cwd, home: "~").isEmpty }
+            texts.contains { !PhoneFiles.paths(in: $0).isEmpty }
+                || (!hideCode && (texts + commands).contains { !PhoneImages.paths(in: $0, cwd: cwd, home: "~").isEmpty })
         }
+    }
+
+    /// The files the turn's replies link that may go (#497), those in `sent`
+    /// left out, `most` at most.
+    nonisolated static func documents(_ source: PictureSource, except sent: [String] = [],
+                                      most: Int = PhoneFiles.most) -> [URL] {
+        var found: [URL] = []
+        for text in source.texts {
+            for path in PhoneFiles.paths(in: text) where found.count < most {
+                guard let url = PhoneFiles.check(path, cwd: source.cwd, hideCode: source.hideCode),
+                      !found.contains(url), !sent.contains(url.path) else { continue }
+                found.append(url)
+            }
+        }
+        return found
     }
 
     /// The turn's pictures: files its replies name, whatever their age, and
@@ -2645,6 +2674,8 @@ final class TelegramBridge: ObservableObject {
     /// left out, `most` at most.
     nonisolated static func pictures(_ source: PictureSource, except sent: [String] = [],
                                      most: Int = PhoneImages.most) -> [URL] {
+        // A picture can show code: with Don't send code on, none goes.
+        guard !source.hideCode else { return [] }
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         var found: [URL] = []
         func add(_ paths: [String], since: Date?) {
@@ -2667,17 +2698,36 @@ final class TelegramBridge: ObservableObject {
     }
 
     /// The pictures `source` points at that this turn didn't send yet, four
-    /// a turn in all.
+    /// a turn in all, then the files it links (#497), four a turn too.
     private func sendPictures(of source: PictureSource, session: String, chat: Int64, thread: Int64?, silent: Bool) async {
         let record = pictured[session] ?? PhoneTurnPictures()
-        let left = record.left(in: source.since)
-        guard left > 0 else { return }
+        let left = source.hideCode ? 0 : record.left(in: source.since)
+        let filesLeft = record.filesLeft(in: source.since)
+        guard left > 0 || filesLeft > 0 else { return }
         let sent = record.sent(in: source.since)
         // Files are checked off the main thread: a session's folder may be on a slow disk.
-        let files = await Task.detached(priority: .utility) { Self.pictures(source, except: sent, most: left) }.value
-        guard !files.isEmpty else { return }
-        pictured[session, default: PhoneTurnPictures()].add(files.map(\.path), in: source.since)
-        await sendPictures(files, chat: chat, thread: thread, silent: silent, session: session)
+        let (files, documents) = await Task.detached(priority: .utility) {
+            (left > 0 ? Self.pictures(source, except: sent, most: left) : [],
+             filesLeft > 0 ? Self.documents(source, except: sent, most: filesLeft) : [])
+        }.value
+        guard !files.isEmpty || !documents.isEmpty else { return }
+        pictured[session, default: PhoneTurnPictures()].add((files + documents).map(\.path), in: source.since)
+        if !files.isEmpty { await sendPictures(files, chat: chat, thread: thread, silent: silent, session: session) }
+        for url in documents {
+            guard let data = try? Data(contentsOf: url) else { continue }
+            await sendDocument(data, name: url.lastPathComponent, mime: PhoneFiles.mime(of: url.path), chat: chat,
+                               thread: thread, silent: silent, session: session)
+        }
+    }
+
+    /// A file as a document, never as a photo.
+    private func sendDocument(_ data: Data, name: String, mime: String, chat: Int64, thread: Int64?, silent: Bool,
+                              session: String? = nil) async {
+        guard let api else { return }
+        var fields: [String: Any] = ["chat_id": chat, "disable_notification": silent]
+        if let thread { fields["message_thread_id"] = thread }
+        let sent = try? await api.upload("sendDocument", fields, files: [.init(field: "document", name: name, mime: mime, data: data)])
+        if let session, let id = Self.int((sent as? [String: Any])?["message_id"]) { remember(id, session: session) }
     }
 
     /// One picture as a photo, several as an album; a file Telegram won't
@@ -2727,6 +2777,37 @@ final class TelegramBridge: ObservableObject {
         case "gif": return "image/gif"
         case "webp": return "image/webp"
         default: return "image/jpeg"
+        }
+    }
+
+    /// /diff (#497): a session's uncommitted changes, into the thread it was
+    /// asked in: a summary with the diff under it when it's short, else
+    /// with the diff as a file after it.
+    private func showDiff(_ session: ClaudeSession) {
+        guard let link else { return }
+        let name = ClaudeSessionService.shared.displayName(session)
+        // A diff is code: with Don't send code on, none leaves.
+        guard !settings.hideCode else { return say(PhoneDiff.hidden, to: link.chat) }
+        // A session on another host changed files there, not here.
+        guard session.host.remoteAlias == nil else { return say(PhoneDiff.remote(name), to: link.chat) }
+        let thread = hereThread
+        let cwd = session.cwd
+        Task { [weak self] in
+            // git can take a while on a big checkout: not on the main thread.
+            let result = await Task.detached(priority: .userInitiated) { PhoneDiff.collect(in: cwd) }.value
+            guard let self else { return }
+            switch result {
+            case .failure(let problem):
+                self.say(PhoneDiff.said(problem, name: name), to: link.chat, thread: thread)
+            case .success(let changes):
+                let (text, file) = PhoneDiff.message(changes)
+                self.enqueue { [self] in
+                    _ = try? await self.call("sendMessage", self.message(chat: link.chat, text: text, buttons: [], thread: thread))
+                    guard let file else { return }
+                    await self.sendDocument(file, name: PhoneDiff.fileName(changes.project), mime: "text/x-diff",
+                                            chat: link.chat, thread: thread, silent: false)
+                }
+            }
         }
     }
 

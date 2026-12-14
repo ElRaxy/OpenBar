@@ -1333,7 +1333,7 @@ pub fn linked(computer: &str) -> String {
 }
 
 /// What the bot does, for /help and right after linking.
-pub const HELP: &str = "While you’re away from the computer, your sessions write to you here, and ask when they need you. Tap a button to answer.\n\nTo write to a session, write in its thread, or reply to one of its messages. A photo or a voice note you send goes to the session too.\n/sessions lists what’s running.\n/new starts a session in a folder you used before.\n/stop stops a session’s turn, in its thread.\n/model picks a session’s model and effort, in its thread or replying to it.\n/mode switches a session between Default, Accept edits and Plan, in its thread.\n/compact compacts a session’s conversation, in its thread.\n/usage shows your plan limits.\n/resume brings back a session that ended.\n/screen sends a screenshot of the computer’s screen.";
+pub const HELP: &str = "While you’re away from the computer, your sessions write to you here, and ask when they need you. Tap a button to answer.\n\nTo write to a session, write in its thread, or reply to one of its messages. A photo or a voice note you send goes to the session too.\n/sessions lists what’s running.\n/new starts a session in a folder you used before.\n/stop stops a session’s turn, in its thread.\n/model picks a session’s model and effort, in its thread or replying to it.\n/diff shows a session’s uncommitted changes, in its thread or replying to it.\n/mode switches a session between Default, Accept edits and Plan, in its thread.\n/compact compacts a session’s conversation, in its thread.\n/usage shows your plan limits.\n/resume brings back a session that ended.\n/screen sends a screenshot of the computer’s screen.";
 
 /// The test message from Settings, with buttons that answer nothing.
 pub const TEST: &str = "<b>Test from Openbar.</b>\n\nThis is how a request looks. The buttons below answer nothing; requests from your sessions come here while you’re away from the computer.";
@@ -1360,6 +1360,7 @@ pub fn commands() -> Value {
         {"command": "new", "description": "Start a session"},
         {"command": "stop", "description": "Stop the session's turn (in its thread)"},
         {"command": "model", "description": "The session's model and effort (in its thread)"},
+        {"command": "diff", "description": "The session's uncommitted changes (in its thread)"},
         {"command": "mode", "description": "The session's mode: default, accept edits, plan (in its thread)"},
         {"command": "compact", "description": "Compact the session's conversation (in its thread)"},
         {"command": "usage", "description": "Your plan limits"},
@@ -1964,7 +1965,7 @@ fn markdown_image(chars: &[char], bang: usize) -> Option<(String, usize)> {
 /// `file://localhost/…`, its `%xx` escapes decoded, a Windows drive's
 /// (`file:///C:/x`) as `C:\x`. None for a file on another computer or an
 /// address that doesn't decode.
-fn file_url_path(url: &str) -> Option<String> {
+pub(super) fn file_url_path(url: &str) -> Option<String> {
     let rest = url.get(5..)?.strip_prefix("//")?;
     let slash = rest.find('/')?;
     let host = &rest[..slash];
@@ -3029,8 +3030,8 @@ mod tests {
         assert_eq!(
             names,
             [
-                "sessions", "new", "stop", "model", "mode", "compact", "usage", "resume", "screen",
-                "help"
+                "sessions", "new", "stop", "model", "diff", "mode", "compact", "usage", "resume",
+                "screen", "help"
             ]
         );
         assert_eq!(

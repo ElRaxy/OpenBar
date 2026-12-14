@@ -728,9 +728,10 @@ enum PhoneFeed {
     }
 }
 
-/// The pictures a session's turn sent already: those its words named on
-/// the way went right after them, and its end sends only the rest, four a
-/// turn in all. Kept in step with the bridge's TurnPictures.
+/// The pictures and files a session's turn sent already: those its words
+/// named on the way went right after them, and its end sends only the
+/// rest, four pictures and four files (#497) a turn in all. Kept in step
+/// with the bridge's TurnPictures.
 struct PhoneTurnPictures: Equatable {
     /// When the turn began, which tells one turn from the next.
     private(set) var turn: Date?
@@ -740,8 +741,15 @@ struct PhoneTurnPictures: Equatable {
     /// whose start isn't known, which can't be told from the next.
     func sent(in turn: Date?) -> [String] { turn != nil && self.turn == turn ? paths : [] }
 
-    /// How many more may go in turn `turn`.
-    func left(in turn: Date?) -> Int { max(0, PhoneImages.most - sent(in: turn).count) }
+    /// How many more pictures may go in turn `turn`.
+    func left(in turn: Date?) -> Int {
+        max(0, PhoneImages.most - sent(in: turn).filter { PhoneFiles.kind(of: $0) == nil }.count)
+    }
+
+    /// How many more files may go in turn `turn`.
+    func filesLeft(in turn: Date?) -> Int {
+        max(0, PhoneFiles.most - sent(in: turn).filter { PhoneFiles.kind(of: $0) != nil }.count)
+    }
 
     mutating func add(_ sent: [String], in turn: Date?) {
         guard turn != nil else { return }
@@ -1076,6 +1084,7 @@ enum PhoneMessages {
         /new starts a session in a folder you used before.
         /stop stops a session’s turn, in its thread.
         /model picks a session’s model and effort, in its thread or replying to it.
+        /diff shows a session’s uncommitted changes, in its thread or replying to it.
         /mode switches a session between Default, Accept edits and Plan, in its thread.
         /compact compacts a session’s conversation, in its thread.
         /usage shows your plan limits.
@@ -1095,6 +1104,7 @@ enum PhoneMessages {
         ["command": "new", "description": "Start a session"],
         ["command": "stop", "description": "Stop the session's turn (in its thread)"],
         ["command": "model", "description": "The session's model and effort (in its thread)"],
+        ["command": "diff", "description": "The session's uncommitted changes (in its thread)"],
         ["command": "mode", "description": "The session's mode: default, accept edits, plan (in its thread)"],
         ["command": "compact", "description": "Compact the session's conversation (in its thread)"],
         ["command": "usage", "description": "Your plan limits"],

@@ -162,15 +162,21 @@ enum SessionWorktrees {
             || manager.fileExists(atPath: "/Applications/Xcode.app/Contents/Developer/usr/bin/git")
     }
 
-    static func git(_ arguments: [String], in folder: String, timeout: TimeInterval = 15) -> ClaudeCLI.Output? {
+    /// `extra`: more of the environment, such as another index to use.
+    static func git(_ arguments: [String], in folder: String, timeout: TimeInterval = 15,
+                    extra: [String: String] = [:]) -> ClaudeCLI.Output? {
         let shell = ClaudeCLI.shell()
         guard let git = gitExecutable(path: shell.environment["PATH"]) else { return nil }
         var environment = shell.environment
         // Never stop to ask for anything: nobody sees the question.
         environment["GIT_TERMINAL_PROMPT"] = "0"
         environment["GIT_OPTIONAL_LOCKS"] = "0"
+        environment.merge(extra) { _, new in new }
         return ClaudeCLI.run(git, ["-C", folder] + arguments, environment: environment, timeout: timeout)
     }
+
+    /// Whether `git` can be run here at all.
+    static var gitInstalled: Bool { gitExecutable(path: ClaudeCLI.shell().environment["PATH"]) != nil }
 
     private static func text(_ output: ClaudeCLI.Output?) -> String? {
         guard let output, output.status == 0 else { return nil }

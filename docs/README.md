@@ -168,6 +168,6 @@ Then turn on Sessions as the [README](../README.md#install) describes.
 | [Remote hosts](remote-hosts.md) | Sessions on machines reached over SSH |
 | [Containers](containers.md) | Sessions in Docker containers and devcontainers |
 | [Notices and questions](island-protocol.md) | `openbar notify`, `openbar ask`, `openbar mcp`, and the protocol for scripts and agents of your own |
-| [Notifications away from the computer](away-notifications.md) | Requests, a thread per session that reads like a chat (or a live card), prompts, `/stop`, new sessions and a session's model from a Telegram or Discord bot, pictures both ways and `/screen` |
+| [Notifications away from the computer](away-notifications.md) | Requests, a thread per session that reads like a chat (or a live card), prompts, `/stop`, new sessions and a session's model from a Telegram or Discord bot, pictures both ways, files and `/diff` from the agent's work, and `/screen` |
 | [Windows](../windows/README.md) | The Windows island, installer and build |
 | [Linux](../windows/docs/linux.md) | The island under X11 and Wayland: the build and what works |

@@ -79,6 +79,11 @@
         "expect": "```\nlet x = 1;\n```"
       },
       {
+        "name": "a diff keeps its language, for its colors (/diff, #497)",
+        "html": "<b>web</b> · 1 file\n\n<pre><code class=\"language-diff\">--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a &lt; b\n+a &gt; b</code></pre>",
+        "expect": "**web** · 1 file\n\n```diff\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a < b\n+a > b\n```"
+      },
+      {
         "name": "a tag Openbar doesn't write reads as written",
         "html": "a <tag> b",
         "expect": "a \\<tag\\> b"

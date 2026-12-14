@@ -167,12 +167,13 @@ fn parse_tag(inner: &str) -> Option<Piece> {
     }
     let (name, attrs) = inner.split_once(char::is_whitespace).unwrap_or((inner, ""));
     let tag = tag_of(&name.to_ascii_lowercase())?;
-    let href = if tag == Tag::Link {
-        attribute(attrs, "href")
-    } else {
-        None
+    let value = match tag {
+        Tag::Link => attribute(attrs, "href"),
+        // A block's language, which only a diff keeps (#497).
+        Tag::Code => attribute(attrs, "class"),
+        _ => None,
     };
-    Some(Piece::Open(tag, href))
+    Some(Piece::Open(tag, value))
 }
 
 /// Telegram's entities: &lt; &gt; &amp; &quot; and numbered ones.
@@ -403,13 +404,15 @@ impl Writer {
         }
     }
 
-    fn block(&mut self, code: &str) {
+    /// `language`: what Discord colors the block as ("diff" only).
+    fn block(&mut self, code: &str, language: Option<&str>) {
         if !self.line_start {
             self.newline();
         }
         self.pending_break = false;
         let code = code.trim_matches('\n').replace("```", "`\u{200B}``");
-        let lines: Vec<&str> = std::iter::once("```")
+        let fence = format!("```{}", language.unwrap_or(""));
+        let lines: Vec<&str> = std::iter::once(fence.as_str())
             .chain(code.split('\n'))
             .chain(std::iter::once("```"))
             .collect();
@@ -456,6 +459,7 @@ pub fn markdown(html: &str) -> String {
     };
     let mut code: Option<String> = None;
     let mut pre: Option<String> = None;
+    let mut language: Option<&str> = None;
     let mut links: Vec<Option<String>> = Vec::new();
     for piece in pieces(&html) {
         match piece {
@@ -464,12 +468,20 @@ pub fn markdown(html: &str) -> String {
                 (None, Some(inline)) => inline.push_str(&text),
                 (None, None) => writer.text(&text),
             },
-            // In a block, `<code>` is only its language.
-            Piece::Open(Tag::Code, _) | Piece::Close(Tag::Code) if pre.is_some() => {}
-            Piece::Open(Tag::Pre, _) => pre = Some(String::new()),
+            // In a block, `<code>` is only its language: a diff's stays, for its colors.
+            Piece::Open(Tag::Code, kind) if pre.is_some() => {
+                if kind.is_some_and(|k| k.split_whitespace().any(|c| c == "language-diff")) {
+                    language = Some("diff");
+                }
+            }
+            Piece::Close(Tag::Code) if pre.is_some() => {}
+            Piece::Open(Tag::Pre, _) => {
+                pre = Some(String::new());
+                language = None;
+            }
             Piece::Close(Tag::Pre) => {
                 if let Some(block) = pre.take() {
-                    writer.block(&block);
+                    writer.block(&block, language.take());
                 }
             }
             Piece::Open(Tag::Code, _) => code = Some(String::new()),
@@ -506,7 +518,7 @@ pub fn markdown(html: &str) -> String {
     }
     // A tag left open still shows what it held.
     if let Some(block) = pre {
-        writer.block(&block);
+        writer.block(&block, language);
     }
     if let Some(inline) = code {
         writer.inline_code(&inline);

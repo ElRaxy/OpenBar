@@ -71,6 +71,18 @@ MUTATIONS = [
     ("the hint about pictures goes with every matching prompt", "src/sessions/phone_hint.rs",
      "        self.notes.remove(index);\n        true\n", "        true\n",
      "sessions::phone_hint::tests::the_phones_prompt_gets_the_hint_once_within_a_minute", False),
+    # #497: a file the agent links never goes from a hidden folder, and /diff
+    # never touches the checkout's own index.
+    ("a hidden file goes to the phone", "src/phone/files.rs",
+     "    if parts.iter().any(|p| p.starts_with('.')) {", "    if false {",
+     "phone::files::tests::rules_as_the_mac_has_them", False),
+    ("/diff writes the checkout's own index", "src/phone/diff.rs",
+     '            ("GIT_INDEX_FILE", copy.as_str()),\n            ("GIT_LITERAL_PATHSPECS", "1"),',
+     '            ("GIT_LITERAL_PATHSPECS", "1"),',
+     "phone::diff::tests::real_checkouts", False),
+    ("/diff sends a new .env", "src/phone/diff.rs",
+     ".filter(|p| !super::files::is_private(p))", ".filter(|_| true)",
+     "phone::diff::tests::real_checkouts", False),
     ("the hook socket lets in another user's process", "src/linux/hooks.rs",
      "    peer.is_none_or(|uid| uid == own)", "    peer.is_none_or(|_| true)",
      "linux::hooks::tests::only_this_users_hooks_are_let_in", True),
