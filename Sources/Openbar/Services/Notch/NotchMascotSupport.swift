@@ -1130,8 +1130,7 @@ enum NotchMascotSupport {
         restingWingLock.unlock()
         if let known { return known }
         let band = NotchMascotPixel.hangingBand(height: geometry.stripHeight)
-        let full = NotchMascotPixel.cellsDown(from: min(band.bottom - band.top, NotchMascotPixel.maxFigureHeight)
-                                                  / CGFloat(NotchMascotPixel.figureRows), scale: geometry.scale).first ?? 0
+        let full = NotchMascotPixel.tallestCell(in: band, scale: geometry.scale)
         func fits(_ wing: CGFloat) -> Bool {
             let outline = geometry.mascotOutline(width: geometry.cameraWidth + wing * 2)
             return NotchMascotSide.allCases.allSatisfy { side in
@@ -1203,12 +1202,13 @@ enum NotchMascotSupport {
     /// from the top of what holds it, `height` tall), at most a `slot`
     /// square, its figure in the band's middle.
     static func face(slot: CGFloat, band: (top: CGFloat, bottom: CGFloat), height: CGFloat, scale: CGFloat) -> Face {
-        let room = max(0, band.bottom - band.top)
-        let fitting = NotchMascotPixel.cellsDown(from: room / CGFloat(NotchMascotPixel.figureRows), scale: scale).first ?? 0
-        let cell = min(faceSize(slot: slot, scale: scale) / 18, fitting)
-        let middle = (band.top + band.bottom) / 2 - NotchMascotPixel.figureMiddleRowOffset * cell
-        return Face(size: cell * 18, offset: middle - height / 2,
-                    headroom: max(0, (room - CGFloat(NotchMascotPixel.figureRows) * cell) / 2))
+        // Nothing beside it to keep from: as wide a room as there is.
+        let tallest = faceSize(slot: slot, scale: scale) / 18 * CGFloat(NotchMascotPixel.figureRows)
+        guard let place = NotchMascotPixel.place(band: band, room: { _, _ in (-1e6, 1e6) }, scale: scale, signSide: 1,
+                                                 center: 0, signs: false, tallest: max(0, tallest)) else {
+            return Face(size: 0, offset: 0, headroom: 0)
+        }
+        return Face(size: place.size, offset: place.y - height / 2, headroom: place.headroom)
     }
 
     /// In a notice in the closed island hanging from the top, `stripHeight`

@@ -502,9 +502,8 @@ enum NotchMascotTests {
                 placed += 1
                 crowded += crowding(track, outline: outline, overhang: geometry.cameraOverhang, hangs: true)
                     .prefix(2).map { "\(name) \(side): \($0)" }
-                if track.signSide == 0 || track.cell < NotchMascotPixel.cellsDown(
-                    from: min(geometry.stripHeight - 3, NotchMascotPixel.maxFigureHeight) / CGFloat(NotchMascotPixel.figureRows),
-                    scale: geometry.scale)[0] - 1e-9 {
+                if track.signSide == 0 || track.cell < NotchMascotPixel.tallestCell(
+                    in: NotchMascotPixel.hangingBand(height: geometry.stripHeight), scale: geometry.scale) - 1e-9 {
                     crowded.append("\(name) \(side): rests smaller than it stands, or without its sign")
                 }
                 // Over an activity's strip, in the wing it has there.

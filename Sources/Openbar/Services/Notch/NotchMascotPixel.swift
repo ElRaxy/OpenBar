@@ -607,26 +607,50 @@ enum NotchMascotPixel {
     /// figure's middle goes to `center` across when given, else to the
     /// middle of its room; it moves aside only as far as its sign needs.
     /// Nil when it does not fit.
-    static func place(band: (top: CGFloat, bottom: CGFloat), room: NotchMascotRoom, scale: CGFloat, signSide: Int,
+    static func place(band: (top: CGFloat, bottom: CGFloat), room given: NotchMascotRoom, scale: CGFloat, signSide: Int,
                       center: CGFloat? = nil, signs: Bool = true,
                       tallest: CGFloat = maxFigureHeight) -> NotchMascotPlace? {
-        let height = band.bottom - band.top
+        // The band on whole device pixels, so a figure of whole-pixel cells
+        // lands on them as placed. Put on the screen's pixels, it may still
+        // move half a device pixel: across, as the island is centred on the
+        // screen, and down too when its cells are a fraction of a pixel.
+        let ratio = scale > 0 ? scale : 1
+        let slack = 0.5 / ratio
+        let top = (band.top * ratio - 1e-6).rounded(.up) / ratio
+        let bottom = (band.bottom * ratio + 1e-6).rounded(.down) / ratio
+        let height = bottom - top
         guard height > 0 else { return nil }
-        let most = min(height, tallest) / CGFloat(figureRows)
-        for cell in cellsDown(from: most, scale: scale) {
-            if cell * CGFloat(figureRows) > height + 1e-6 { continue }
-            let y = (band.top + band.bottom) / 2 - figureMiddleRowOffset * cell
+        let room: NotchMascotRoom = { from, to in
+            let edges = given(from, to)
+            return (edges.left + slack, edges.right - slack)
+        }
+        let rows = CGFloat(figureRows)
+        let most = min(height, tallest) / rows
+        for candidate in cellsDown(from: most, scale: ratio) {
+            let whole = abs(candidate * ratio - (candidate * ratio).rounded()) < 1e-6
+            let cell = whole ? candidate : min(candidate, (height - 2 * slack) / rows)
+            guard cell > 0, cell * rows <= height + 1e-6 else { continue }
+            // Its figure in the middle of the band, its top on a pixel when its cells are whole ones.
+            let spare = height - rows * cell
+            let above = whole ? ((spare / 2) * ratio + 1e-6).rounded(.down) / ratio : spare / 2
+            let y = top + above - CGFloat(figureTopRow - frameCells - 9) * cell
+            let headroom = max(0, whole ? above : above - slack)
             guard let alone = acrossRange(companionReach(signSide: 0), cell: cell, middleY: y, room: room) else { continue }
             for side in signs ? [signSide, 0] : [0] {
                 let range = side == 0 ? alone : acrossRange(companionReach(signSide: side), cell: cell, middleY: y, room: room)
                 guard let range else { continue }
                 let wanted = center.map { boxMiddle(forFigureAt: $0, cell: cell) } ?? (alone.least + alone.most) / 2
                 let x = min(range.most, max(range.least, wanted))
-                return NotchMascotPlace(cell: cell, size: cell * 18, x: x, y: y,
-                                        headroom: max(0, (height - CGFloat(figureRows) * cell) / 2), signSide: side)
+                return NotchMascotPlace(cell: cell, size: cell * 18, x: x, y: y, headroom: headroom, signSide: side)
             }
         }
         return nil
+    }
+
+    /// The cell it stands at in `band` with all the room in the world across:
+    /// as large as the band's height lets it stand.
+    static func tallestCell(in band: (top: CGFloat, bottom: CGFloat), scale: CGFloat) -> CGFloat {
+        place(band: band, room: { _, _ in (-1e6, 1e6) }, scale: scale, signSide: -1)?.cell ?? .infinity
     }
 
     /// How far in from an end the hanging island's black starts, at the
