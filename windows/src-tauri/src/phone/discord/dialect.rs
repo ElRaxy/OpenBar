@@ -625,6 +625,17 @@ pub fn channel_of(body: &Value) -> Option<i64> {
     snow(&body["message_thread_id"]).or_else(|| snow(&body["chat_id"]))
 }
 
+/// Discord draws a code block with room above it but none below, so buttons
+/// under one would touch it. An empty line (a zero-width space, which Discord
+/// doesn't trim) keeps them a line away, as the question is above the code.
+fn spaced(content: String, has_buttons: bool) -> String {
+    if has_buttons && content.ends_with("```") && utf16_len(&content) + 2 <= CONTENT_LIMIT {
+        content + "\n\u{200B}"
+    } else {
+        content
+    }
+}
+
 /// A sendMessage's or an edit's body as Discord's message. Never pings
 /// anyone; a silent one doesn't push. An edit always says its components
 /// (Discord keeps old buttons otherwise) and its embeds.
@@ -639,9 +650,11 @@ pub fn message(body: &Value, nonce: Option<&str>, edit: bool) -> Value {
         || flag(&body["disable_web_page_preview"]);
     let mut json = json!({"allowed_mentions": {"parse": []}});
     let mut flags = 0;
+    let components = components(&body["reply_markup"]["inline_keyboard"]);
+    let has_buttons = components.as_array().is_some_and(|c| !c.is_empty());
     match fit(&words) {
         (Some(content), _) => {
-            json["content"] = json!(content);
+            json["content"] = json!(spaced(content, has_buttons));
             if edit {
                 json["embeds"] = json!([]);
             }
@@ -663,8 +676,7 @@ pub fn message(body: &Value, nonce: Option<&str>, edit: bool) -> Value {
     if edit || flags != 0 {
         json["flags"] = json!(flags);
     }
-    let components = components(&body["reply_markup"]["inline_keyboard"]);
-    if edit || components.as_array().is_some_and(|c| !c.is_empty()) {
+    if edit || has_buttons {
         json["components"] = components;
     }
     if let Some(nonce) = nonce {

@@ -529,6 +529,14 @@ enum DiscordDialect {
         (body["reply_markup"] as? [String: Any])?["inline_keyboard"]
     }
 
+    /// Discord draws a code block with room above it but none below, so buttons
+    /// under one would touch it. An empty line (a zero-width space, which Discord
+    /// doesn't trim) keeps them a line away, as the question is above the code.
+    private static func spaced(_ content: String, buttons: Bool) -> String {
+        guard buttons, content.hasSuffix("```"), utf16Count(content) + 2 <= contentLimit else { return content }
+        return content + "\n\u{200B}"
+    }
+
     /// A sendMessage's or an edit's body as Discord's message. Never pings
     /// anyone; a silent one doesn't push. An edit always says its components
     /// (Discord keeps old buttons otherwise) and its embeds.
@@ -539,9 +547,10 @@ enum DiscordDialect {
             || flag(body["disable_web_page_preview"])
         var json: [String: Any] = ["allowed_mentions": ["parse": [String]()]]
         var flags = 0
+        let components = components(keyboard(body))
         switch fit(words) {
         case (let content?, _):
-            json["content"] = content
+            json["content"] = spaced(content, buttons: !components.isEmpty)
             if edit { json["embeds"] = [[String: Any]]() }
             if previewsOff { flags |= suppressEmbeds }
         case (nil, let description?):
@@ -552,7 +561,6 @@ enum DiscordDialect {
         }
         if !edit, flag(body["disable_notification"]) { flags |= silent }
         if edit || flags != 0 { json["flags"] = flags }
-        let components = components(keyboard(body))
         if edit || !components.isEmpty { json["components"] = components }
         if let nonce { json["nonce"] = nonce }
         return json

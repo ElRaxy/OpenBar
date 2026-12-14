@@ -814,6 +814,82 @@
         }
       },
       {
+        "name": "buttons under a code block keep a line between them, as the question above it does",
+        "method": "sendMessage",
+        "body": {
+          "chat_id": 1311111111111111100,
+          "message_thread_id": 1311111111111111300,
+          "text": "<b>Can I run this?</b>\n\n<pre>git push</pre>",
+          "parse_mode": "HTML",
+          "reply_markup": {
+            "inline_keyboard": [
+              [
+                {
+                  "text": "Allow",
+                  "callback_data": "k3x9ab:2"
+                }
+              ]
+            ]
+          }
+        },
+        "context": {
+          "nonce": "n2"
+        },
+        "expect": {
+          "verb": "POST",
+          "path": "/channels/1311111111111111300/messages",
+          "json": {
+            "allowed_mentions": {
+              "parse": []
+            },
+            "content": "**Can I run this?**\n\n```\ngit push\n```\n​",
+            "components": [
+              {
+                "type": 1,
+                "components": [
+                  {
+                    "type": 2,
+                    "style": 2,
+                    "label": "Allow",
+                    "custom_id": "k3x9ab:2"
+                  }
+                ]
+              }
+            ],
+            "nonce": "n2"
+          }
+        }
+      },
+      {
+        "name": "a code block with no buttons under it ends the message",
+        "method": "editMessageText",
+        "body": {
+          "chat_id": 1311111111111111100,
+          "message_id": 1311111111111111500,
+          "text": "<b>Can I run this?</b>\n\n<pre>git push</pre>",
+          "parse_mode": "HTML",
+          "reply_markup": {
+            "inline_keyboard": []
+          }
+        },
+        "context": {
+          "channel": 1311111111111111300
+        },
+        "expect": {
+          "verb": "PATCH",
+          "path": "/channels/1311111111111111300/messages/1311111111111111500",
+          "json": {
+            "allowed_mentions": {
+              "parse": []
+            },
+            "content": "**Can I run this?**\n\n```\ngit push\n```",
+            "embeds": [],
+            "flags": 0,
+            "components": []
+          }
+        }
+      },
+      {
         "name": "a message that asks for a reply has no buttons",
         "method": "sendMessage",
         "body": {

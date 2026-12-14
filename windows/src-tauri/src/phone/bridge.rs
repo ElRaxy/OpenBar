@@ -10089,7 +10089,11 @@ mod tests {
             assert_eq!(posted[0].files, ["figure.png"], "its figure first");
             assert_eq!(posted[0].json["flags"], 4096, "quietly");
             let request = request_in(&discord, thread).unwrap();
-            assert_eq!(request.content(), "**Can I run this?**\n\n```\nls\n```");
+            assert_eq!(
+                request.content(),
+                "**Can I run this?**\n\n```\nls\n```\n\u{200B}",
+                "a line between the code and the buttons"
+            );
             let buttons = request.buttons();
             let labels: Vec<&str> = buttons.iter().map(|(l, _)| l.as_str()).collect();
             assert_eq!(labels, ["Deny", "Always", "Allow"]);
