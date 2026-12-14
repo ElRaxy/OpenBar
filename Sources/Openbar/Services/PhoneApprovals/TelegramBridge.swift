@@ -209,8 +209,13 @@ final class TelegramBridge: ObservableObject {
     private var tokenMissing = false
 
     /// The bot can't send at all: its token is gone from the keychain or
-    /// refused. Discord's webhook speaks again meanwhile.
-    var cannotSend: Bool { tokenMissing || problem == texts.revoked }
+    /// refused, or the chat won't take its messages (blocked, a permission
+    /// missing). Discord's webhook speaks again meanwhile; with Message
+    /// Content Intent off the bot still sends.
+    var cannotSend: Bool {
+        tokenMissing || problem == texts.revoked || problem == texts.blocked
+            || problem == texts.problem(PhoneProblem.missingAccess)
+    }
 
     /// The person can be reached: switched on, a token, a linked chat.
     private var active: Bool { running && settings.enabled && token != nil && link != nil }

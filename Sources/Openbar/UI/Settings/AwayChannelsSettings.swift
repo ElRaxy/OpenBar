@@ -9,8 +9,6 @@ import SwiftUI
 struct AwayChannelsSettings: View {
     @ObservedObject private var notifier = AwayNotifier.shared
     @AppStorage(DefaultsKey.notchSessionsAwayChannels) private var stored = "[]"
-    @AppStorage(DefaultsKey.notchSessionsDiscordEnabled) private var botOn = false
-    @AppStorage(DefaultsKey.notchSessionsDiscordLink) private var botLink = ""
     @State private var removing: AwayChannelKind?
 
     private var channels: [AwayChannelSettings] {
@@ -50,8 +48,8 @@ struct AwayChannelsSettings: View {
                 Spacer()
                 Toggle(PhoneApprovalStrings.on, isOn: binding(channel, \.enabled)).labelsHidden().toggleStyle(.switch)
             }
-            if channel.kind == .discord, botOn, !botLink.isEmpty {
-                // Nothing would come twice: the bot speaks instead.
+            if channel.kind == .discord, notifier.discordBot {
+                // Nothing would come twice: the bot speaks instead, while it can send.
                 Label(PhoneApprovalStrings.webhookReplaced, systemImage: "info.circle")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }

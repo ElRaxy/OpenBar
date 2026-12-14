@@ -136,7 +136,8 @@ pub trait Host: Send + Sync {
     /// Settings shows what changed.
     fn changed(&self, status: &Status);
     /// Whether the bot reaches the person now: switched on, linked, its
-    /// token good. Discord's webhook keeps quiet meanwhile (#497).
+    /// token good, and the chat takes its messages. Discord's webhook keeps
+    /// quiet meanwhile (#497).
     fn sends(&self, _on: bool) {}
     fn save(&self, stored: &Stored);
     fn save_token(&self, token: Option<&str>) -> bool;
@@ -1488,7 +1489,13 @@ impl Bridge {
         }
         self.poll_wake.notify_all();
         self.host.changed(&self.status_of(state));
-        self.host.sends(state.active());
+        // A chat that won't take the bot's messages (blocked, a permission
+        // missing) leaves Discord's webhook to speak; with Message Content
+        // Intent off the bot still sends. As AwayNotifier.discordBotSends.
+        self.host.sends(
+            state.active()
+                && !matches!(state.problem.as_deref(), Some("blocked" | "missingAccess")),
+        );
     }
 
     /// Checks a token BotFather gave and keeps it in the secret store.
@@ -8688,7 +8695,7 @@ mod tests {
 
     #[test]
     fn a_problem_in_the_bots_setup_shows_and_clears_once_a_message_goes() {
-        let (bridge, transport, _) = bridge(400.0);
+        let (bridge, transport, host) = bridge(400.0);
         *transport.fail.lock().unwrap() = Some(Failure::Problem("missingAccess".into()));
         for _ in 0..3 {
             bridge.publish(&[waiting(false)]);
@@ -8701,6 +8708,11 @@ mod tests {
             "refused for good, not sent again"
         );
         assert_eq!(bridge.status().problem.as_deref(), Some("missingAccess"));
+        assert_eq!(
+            *host.sending.lock().unwrap(),
+            Some(false),
+            "the bot reaches no one: Discord's webhook speaks"
+        );
         *transport.fail.lock().unwrap() = None;
         let mut next = waiting(false);
         next.permission.as_mut().unwrap().request_id = "r2".into();
@@ -8708,6 +8720,12 @@ mod tests {
         bridge.sync();
         flush(&bridge);
         assert_eq!(bridge.status().problem, None);
+        assert_eq!(*host.sending.lock().unwrap(), Some(true));
+        // Blocked, likewise; with Message Content Intent off it still sends.
+        bridge.set_problem("blocked");
+        assert_eq!(*host.sending.lock().unwrap(), Some(false));
+        bridge.set_problem("intentOff");
+        assert_eq!(*host.sending.lock().unwrap(), Some(true));
         // A call's problem shows too; reading's shows even while linking.
         let (bridge, _, _) = bridge_with(400.0, false);
         bridge.set_problem("intentOff");

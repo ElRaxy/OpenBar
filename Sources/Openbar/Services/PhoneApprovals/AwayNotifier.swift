@@ -25,8 +25,11 @@ final class AwayNotifier: ObservableObject {
     @Published private(set) var secretsRead = false
     /// What went wrong last, by channel, for Settings.
     @Published private(set) var problems: [AwayChannelKind: String] = [:]
-    /// A test or a save under way.
+    /// A test under way.
     @Published private(set) var busy: Set<AwayChannelKind> = []
+    /// Discord's bot reaches the person: the webhook stays quiet, and
+    /// Settings says so.
+    @Published private(set) var discordBot = false
 
     /// A request told of, and Discord's message about it, so the message
     /// can say how it ended.
@@ -44,8 +47,6 @@ final class AwayNotifier: ObservableObject {
     private var timer: Timer?
     private var resync: DispatchWorkItem?
     private var settings = PhoneSettings.load()
-    /// Discord's bot reaches the person: the webhook stays quiet.
-    private var discordBot = false
     private var open: [String: Open] = [:]
     /// Requests whose post failed: the tries so far and when the next may go.
     private var retries: [String: (tries: Int, at: Date)] = [:]
@@ -342,6 +343,7 @@ final class AwayNotifier: ObservableObject {
     }
 
     /// Discord's bot speaks in the webhook's place: on, and able to send.
+    /// Kept in step with the bridge's `sends` on Windows and Linux.
     private func discordBotSends() -> Bool {
         Self.discordBotOn() && !TelegramBridge.discord.cannotSend
     }
