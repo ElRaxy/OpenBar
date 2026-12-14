@@ -2941,18 +2941,78 @@ impl Service {
                 let Some(commands) = background::model_commands(model, effort) else {
                     return Some("unreachable");
                 };
-                for (index, command) in commands.iter().enumerate() {
-                    if index > 0 {
-                        // Claude Code takes the next command once the first has run.
-                        std::thread::sleep(std::time::Duration::from_millis(800));
+                // Between turns, as /compact goes (#309).
+                {
+                    let inner = self.inner.lock().unwrap();
+                    let Some(current) = inner.sessions.iter().find(|s| s.id == session) else {
+                        return Some("unreachable");
+                    };
+                    let asking = inner.engine.permission(session).is_some()
+                        || inner.pending.values().any(|p| p.session == session);
+                    if let Some(why) = compact_refusal(current, asking) {
+                        return Some(why);
                     }
+                }
+                for command in &commands {
                     if let Some(refusal) = self.reply_from(session, command, &[], false) {
                         return Some(refusal);
                     }
+                    self.confirm_switch(session);
                 }
                 None
             }
             None => Some("unreachable"),
+        }
+    }
+
+    /// Takes the Yes of Claude Code's "Switch model?" (or "Change effort
+    /// level?"), which it asks before it switches a conversation it holds
+    /// cached, its Yes picked: Return takes it. A session in a terminal
+    /// shows the question in the registry; a background one doesn't, so it
+    /// gets a Return a moment later, which an empty prompt ignores.
+    fn confirm_switch(&self, session: &str) {
+        let pause = |ms| std::thread::sleep(std::time::Duration::from_millis(ms));
+        if let Some(details) = self.background_of(session) {
+            pause(1500);
+            background::reply("", &[], &details.job, details.config_home.as_deref());
+            pause(800);
+            return;
+        }
+        let (pid, located) = {
+            let inner = self.inner.lock().unwrap();
+            let Some(current) = inner.sessions.iter().find(|s| s.id == session) else {
+                return;
+            };
+            (current.pid, inner.hosts.get(&current.pid).cloned())
+        };
+        let (Some(located), Some(home)) = (located, hooks::installer::home_dir()) else {
+            return;
+        };
+        let files = registry_files(&home);
+        let waits = || {
+            registry::scan(&files, pid_domains(), process_start)
+                .records
+                .iter()
+                .any(|r| r.pid == pid && r.status == Some(models::RegistryStatus::Waiting))
+        };
+        // It asks once its own checks have run: a moment, never seconds.
+        for _ in 0..12 {
+            pause(250);
+            if !waits() {
+                continue;
+            }
+            let _ = if hosts::takes_keys(&located.host) {
+                hosts::press(pid as u32, &located, hosts::Key::Enter)
+            } else {
+                hosts::deliver(pid as u32, &located, "", &[])
+            };
+            for _ in 0..8 {
+                if !waits() {
+                    break;
+                }
+                pause(250);
+            }
+            return;
         }
     }
 

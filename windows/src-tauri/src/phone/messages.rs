@@ -1463,6 +1463,17 @@ pub fn model_cant(name: &str) -> String {
     )
 }
 
+/// Why a session's model didn't change: Claude Code takes it between turns.
+pub fn model_refused(refusal: &str, name: &str) -> String {
+    match refusal {
+        "working" => format!(
+            "{} is working. Change its model once its turn ends.",
+            escape(name)
+        ),
+        other => reply_failed(other, name),
+    }
+}
+
 pub fn model_set(name: &str, choice: &str) -> String {
     format!(
         "{} goes on with <b>{}</b> from its next turn.",
@@ -2148,6 +2159,22 @@ mod tests {
 
     fn picked_one(cases: &Value, item: &Value) -> NewSessionModel {
         picked_list(cases, item)[item["model"].as_u64().unwrap() as usize].clone()
+    }
+
+    #[test]
+    fn a_model_change_refused_says_why() {
+        assert_eq!(
+            model_refused("working", "a&b"),
+            "a&amp;b is working. Change its model once its turn ends."
+        );
+        assert_eq!(
+            model_refused("waiting", "web"),
+            "web is waiting on a request. Answer that first."
+        );
+        assert_eq!(
+            model_refused("unreachable", "web"),
+            "Couldn’t reach web. Look at it on the computer."
+        );
     }
 
     #[test]

@@ -499,8 +499,9 @@ enum PhoneApprovalTests {
             suite.expect(CodexSessionClient.settingsUpdate(thread: "t1", model: nil, effort: "no way") == nil,
                          "settings: nothing to set")
             // What the phone started a session with is kept as New session keeps it.
-            let suiteName = "phone-picks-\(UUID().uuidString)"
+            let suiteName = "com.openbar.tests.phone-picks"
             let defaults = UserDefaults(suiteName: suiteName)!
+            defaults.removePersistentDomain(forName: suiteName)
             defer { defaults.removePersistentDomain(forName: suiteName) }
             NewSessionChoiceStore.save(NewSessionChoices(agent: "claude", background: true), for: "/w/app", defaults)
             NewSessionChoiceStore.remember(agent: "codex", model: "gpt-5.5", effort: "high", for: "/w/app", defaults)

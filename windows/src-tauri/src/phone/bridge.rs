@@ -580,7 +580,7 @@ enum Effect {
     },
     /// /model: the models to offer for a session (#497).
     SessionModels {
-        session: Session,
+        session: Box<Session>,
         to: To,
     },
     /// /model: the session switches.
@@ -2295,7 +2295,7 @@ impl Bridge {
                 {
                     Some(session) => {
                         return vec![Effect::SessionModels {
-                            session: session.clone(),
+                            session: Box::new(session.clone()),
                             to,
                         }];
                     }
@@ -3190,7 +3190,7 @@ impl Bridge {
                             &name,
                             &messages::pick_summary(&model, effort.as_deref()),
                         ),
-                        Some(refusal) => messages::reply_failed(refusal, &name),
+                        Some(refusal) => messages::model_refused(refusal, &name),
                     },
                 )
             }),
