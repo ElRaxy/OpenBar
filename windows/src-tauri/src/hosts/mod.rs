@@ -600,10 +600,14 @@ impl Key {
         }
     }
 
-    /// Its name for zellij's `send-keys`, which calls Escape `Esc`.
+    /// Its name for zellij's `send-keys`: modifiers by name before the key
+    /// (`Shift Tab`, `Ctrl c`), and Escape as `Esc`. tmux's `BTab` and
+    /// `C-c` aren't keys to zellij.
     pub fn zellij_name(self) -> String {
         match self {
             Key::Escape => "Esc".into(),
+            Key::BackTab => "Shift Tab".into(),
+            Key::Interrupt => "Ctrl c".into(),
             _ => self.multiplexer_name(),
         }
     }
@@ -1555,6 +1559,20 @@ fn platform_raise_host(_pids: &[u32], _cwd: &str) -> bool {
 mod tests {
     use super::process::Entry;
     use super::*;
+
+    #[test]
+    fn shift_tab_by_each_hosts_name_for_it() {
+        assert_eq!(Key::BackTab.bytes(), "\u{1b}[Z");
+        assert_eq!(Key::BackTab.multiplexer_name(), "BTab", "tmux");
+        // zellij-utils' KeyWithModifier: modifiers by name, then the key.
+        assert_eq!(Key::BackTab.zellij_name(), "Shift Tab");
+        assert_eq!(Key::Interrupt.zellij_name(), "Ctrl c");
+        assert_eq!(Key::Escape.zellij_name(), "Esc");
+        assert_eq!(Key::Down.zellij_name(), "Down");
+        assert_eq!(Key::BackTab.herdr_name(), "shift+tab");
+        #[cfg(target_os = "linux")]
+        assert_eq!(Key::BackTab.kitty_name(), "shift+tab");
+    }
 
     fn tabs(list: &[(&str, bool)]) -> Vec<(String, bool)> {
         list.iter().map(|(n, s)| ((*n).to_owned(), *s)).collect()

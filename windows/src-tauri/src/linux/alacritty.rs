@@ -435,6 +435,15 @@ pub(super) fn press_now(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn shift_tab_is_iso_left_tab_with_shift() {
+        assert_eq!(
+            super::keysyms(crate::hosts::Key::BackTab),
+            vec![super::SHIFT, 0xfe20]
+        );
+        assert_eq!(super::keysyms(crate::hosts::Key::Tab), vec![0xff09]);
+    }
+
     use super::*;
 
     #[derive(Default)]

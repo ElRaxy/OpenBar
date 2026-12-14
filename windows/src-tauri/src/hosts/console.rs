@@ -1001,3 +1001,20 @@ pub fn select_terminal_tab(pids: &[u32], title: &str) -> bool {
     })();
     result.unwrap_or(false)
 }
+
+#[cfg(test)]
+mod shift_tab_tests {
+    use super::*;
+
+    #[test]
+    fn shift_tab_is_tab_down_and_up_with_shift_held() {
+        let records = shifted(VK_TAB.0, '\t');
+        assert_eq!(records.len(), 2);
+        for record in &records {
+            let event = unsafe { record.Event.KeyEvent };
+            assert_eq!(event.wVirtualKeyCode, VK_TAB.0);
+            assert_eq!(event.dwControlKeyState, 0x0010, "SHIFT_PRESSED");
+            assert_eq!(unsafe { event.uChar.UnicodeChar }, u16::from(b'\t'));
+        }
+    }
+}

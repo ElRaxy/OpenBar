@@ -194,8 +194,16 @@ enum ClaudeKey: Equatable {
         }
     }
 
-    /// The key's name for zellij's `send-keys`, which calls Escape `Esc`.
-    var zellijName: String { self == .escape ? "Esc" : multiplexerName }
+    /// The key's name for zellij's `send-keys`: modifiers by name before the
+    /// key (`Shift Tab`), and Escape as `Esc`. tmux's `BTab` isn't a key to
+    /// zellij.
+    var zellijName: String {
+        switch self {
+        case .escape: return "Esc"
+        case .shiftTab: return "Shift Tab"
+        default: return multiplexerName
+        }
+    }
 
     /// The key's name for kitty's `send-key`.
     var kittyName: String {

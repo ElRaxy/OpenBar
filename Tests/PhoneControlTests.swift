@@ -125,7 +125,11 @@ enum PhoneControlTests {
             suite.expect(!PhoneModeSwitch.cycles(.kitty(window: 1, socket: nil)), "kitty without its socket isn't reached")
             suite.expect(PhoneModeSwitch.cycles(.kitty(window: 1, socket: "unix:/tmp/k")), "kitty with its socket is")
             suite.expect(ClaudeKey.shiftTab.bytes == "\u{1B}[Z" && ClaudeKey.shiftTab.multiplexerName == "BTab",
-                         "Shift+Tab is what a terminal sends for it")
+                         "Shift+Tab is what a terminal sends for it, and tmux's BTab")
+            // zellij-utils' KeyWithModifier: modifiers by name, then the key.
+            suite.expect(ClaudeKey.shiftTab.zellijName == "Shift Tab" && ClaudeKey.escape.zellijName == "Esc"
+                         && ClaudeKey.down.zellijName == "Down", "zellij's names: Shift Tab, Esc")
+            suite.expect(ClaudeKey.shiftTab.kittyName == "shift+tab", "kitty's name: shift+tab")
         }
 
         suite.run("phone control: /plan's answer in the transcript") {
