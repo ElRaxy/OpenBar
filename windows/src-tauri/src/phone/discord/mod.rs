@@ -1945,6 +1945,54 @@ mod tests {
     }
 
     #[test]
+    fn slash_commands_are_written_only_when_discord_has_others() {
+        let discord = FakeDiscord::new();
+        let path = format!("/applications/{}/commands", fake::APP);
+        let set = |transport: &Arc<dyn Transport>, commands: Value| {
+            transport
+                .call("setMyCommands", &json!({"commands": commands}), rest::STEP)
+                .unwrap();
+        };
+        let two = json!([
+            {"command": "new", "description": "Start a session"},
+            {"command": "stop", "description": "Stop the turn"},
+        ]);
+        let transport = connect(&discord);
+        set(&transport, two.clone());
+        assert_eq!(discord.requests("PUT", &path).len(), 1);
+        // The same again in this run: Discord isn't asked at all.
+        set(&transport, two.clone());
+        assert_eq!(discord.requests("GET", &path).len(), 1);
+        assert_eq!(discord.requests("PUT", &path).len(), 1);
+        // After a restart Discord already has them, in any order: read, not written.
+        let again = connect(&discord);
+        set(
+            &again,
+            json!([
+                {"command": "stop", "description": "Stop the turn"},
+                {"command": "new", "description": "Start a session"},
+            ]),
+        );
+        assert_eq!(discord.requests("GET", &path).len(), 2);
+        assert_eq!(
+            discord.requests("PUT", &path).len(),
+            1,
+            "Discord allows few new commands a day"
+        );
+        // A description that changed is written.
+        set(
+            &again,
+            json!([
+                {"command": "new", "description": "Start a session"},
+                {"command": "stop", "description": "Stop what it does"},
+            ]),
+        );
+        let written = discord.requests("PUT", &path);
+        assert_eq!(written.len(), 2);
+        assert_eq!(written[1].json[1]["description"], "Stop what it does");
+    }
+
+    #[test]
     fn typing_is_said_once_in_eight_seconds_and_renames_wait_for_discords_limit() {
         let discord = FakeDiscord::new();
         let transport = connect(&discord);
