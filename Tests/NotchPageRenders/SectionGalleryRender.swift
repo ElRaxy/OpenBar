@@ -25,16 +25,18 @@ enum SectionGalleryRender {
     /// Where the page starts in the island: under the header row and its gap.
     static let pageTop = NotchLayout.headerHeight + NotchLayout.spacing
 
-    static func run() {
+    static func run(style: NotchIconStyle = .flat, name: String = "selector") {
         let columns = geometry.sectionColumns
         let visible = geometry.sectionRows(count: modules.count)
         let height = geometry.contentSize(for: geometry.sectionPickerSize(count: modules.count)).height
         PageRender.expect(geometry.contentWidth == PageRender.contentWidth,
                           "gallery: the geometry's page is the rendered one (\(geometry.contentWidth) pt)")
         PageRender.expect(columns == 7 && visible == 2, "gallery: seven columns and two rows on a spacious island")
-        guard let image = PageRender.render("selector", height: height, page: { gallery(columns: columns, visible: visible) })
+        guard let image = PageRender.render(name, height: height, page: {
+            gallery(columns: columns, visible: visible).environment(\.notchIconStyle, style)
+        })
         else { return }
-        print("hecho selector alto_isla_pt=\(image.height / 2) alto_pagina_pt=\(Int(height)) columnas=\(columns) filas=\(visible)")
+        print("hecho \(name) alto_isla_pt=\(image.height / 2) alto_pagina_pt=\(Int(height)) columnas=\(columns) filas=\(visible)")
         let pixels = Pixels(image)
         let cell = (PageRender.contentWidth - CGFloat(columns - 1) * NotchLayout.sectionColumnSpacing) / CGFloat(columns)
         var pills: [NotchModule] = [], rings: [NotchModule] = []
@@ -53,13 +55,13 @@ enum SectionGalleryRender {
             // The ring's left side, between the square and the column's edge.
             let ringSide = CGRect(x: middle - NotchLayout.sectionIconSide / 2 - 3, y: iconTop + 20, width: 1.5, height: 16)
             let ring = pixels.share(in: ringSide) { $0.min() ?? 0 >= 200 }
-            print("hecho celda \(module.rawValue) «\(module.galleryTitle(language))» blanco_nombre=\(String(format: "%.2f", white)) "
+            print("hecho \(name) celda \(module.rawValue) «\(module.galleryTitle(language))» blanco_nombre=\(String(format: "%.2f", white)) "
                   + "aro=\(String(format: "%.2f", ring))")
             if white >= 0.5 { pills.append(module) }
             if ring >= 0.5 { rings.append(module) }
         }
-        PageRender.expect(pills == [current], "gallery: only the open page's name is on a white pill: \(pills)")
-        PageRender.expect(rings == [current], "gallery: only the keyboard's choice wears the white ring: \(rings)")
+        PageRender.expect(pills == [current], "\(name): only the open page's name is on a white pill: \(pills)")
+        PageRender.expect(rings == [current], "\(name): only the keyboard's choice wears the white ring: \(rings)")
     }
 
     static func gallery(columns: Int, visible: Int) -> some View {
