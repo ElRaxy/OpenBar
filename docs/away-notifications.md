@@ -142,9 +142,9 @@ answer the new one.
   terminal the island types into. Default and Accept edits are its
   Shift+Tab, pressed only where Openbar can both read the terminal's screen
   and press a key on its own: it reads the mode line after each press and
-  stops once it shows the mode you picked. It never stops on bypass or auto
-  mode; when something cuts the presses short there, the phone says which
-  mode the session was left in. Terminal.app, Ghostty and editors' terminals
+  stops once it shows the mode you picked. It presses on past bypass and
+  auto mode rather than stop there, and when something cuts the presses
+  short, the phone says which mode the session was left in. Terminal.app, Ghostty and editors' terminals
   offer Plan only, since a key pressed there also sends what you left typed.
   A Codex session Openbar runs itself with no terminal offers Default and
   Auto-accept, as its thread's settings: Auto-accept runs commands and edits
@@ -158,7 +158,10 @@ answer the new one.
 - `/usage` shows the plan limits the island read last for its AI section,
   for each agent and account it knows: how much of each window is used (or
   left, when the island shows what's left) and when it resets. A reading
-  older than half an hour is marked as old.
+  older than half an hour is marked as old. Limits are read while the AI
+  section, or Sessions' plan limits, is on; they come once Claude Code or
+  Codex is signed in, or with a Codex turn. With none to show, it says
+  which of the two holds.
 - `/resume` lists what Recent offers, up to eight sessions, as buttons. Pick
   one, then where it goes on: in the background, when that session can, or
   in a terminal on the computer. A Codex session going on in the background
