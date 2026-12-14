@@ -2065,10 +2065,13 @@ final class ClaudeSessionService: ObservableObject {
     enum RecentPlace { case keep, recreate, root }
 
     /// Reads the agents' files again; the cache keeps what didn't change.
-    func refreshRecent() {
+    /// `then` runs on the main thread once `recent` holds the new reading
+    /// (/resume from the phone, where the island may not have looked lately).
+    func refreshRecent(then: (() -> Void)? = nil) {
         let defaults = UserDefaults.standard
         guard defaults.object(forKey: DefaultsKey.notchSessionsRecentEnabled) as? Bool ?? true else {
             if !recent.isEmpty { recent = [] }
+            then?()
             return
         }
         let stored = defaults.integer(forKey: DefaultsKey.notchSessionsRecentDays)
@@ -2098,6 +2101,7 @@ final class ClaudeSessionService: ObservableObject {
                 let running = Set(sessions.map(\.id))
                 let shown = rows.filter { !running.contains($0.id) }
                 if recent != shown { recent = shown }
+                then?()
             }
         }
     }

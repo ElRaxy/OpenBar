@@ -1376,8 +1376,21 @@ final class TelegramBridge: ObservableObject {
         say(PhoneUsage.message(entries, now: Date(), used: NotchAgentSupport.limitDisplay() == .used), to: link.chat)
     }
 
-    /// /resume: what Recent lists, newest first, as the island shows it.
+    /// /resume: what Recent lists, newest first, as the island shows it,
+    /// read again first: the island may not have looked since sessions ended.
     private func listRecent() {
+        let thread = hereThread
+        ClaudeSessionService.shared.refreshRecent { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.hereThread = thread
+                defer { self.hereThread = nil }
+                self.offerRecent()
+            }
+        }
+    }
+
+    private func offerRecent() {
         guard let link else { return }
         let service = ClaudeSessionService.shared
         let defaults = UserDefaults.standard
