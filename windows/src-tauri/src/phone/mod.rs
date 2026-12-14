@@ -563,6 +563,11 @@ mod host {
                 });
             (control::usage_entries(&snapshot), used)
         }
+        fn reads_limits(&self) -> bool {
+            self.app
+                .try_state::<crate::prefs::Prefs>()
+                .is_none_or(|p| crate::agent_usage::reads_limits(&p.get()))
+        }
         fn utc_offset(&self) -> i64 {
             use chrono::Offset;
             i64::from(chrono::Local::now().offset().fix().local_minus_utc())

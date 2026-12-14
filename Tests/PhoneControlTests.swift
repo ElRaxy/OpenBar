@@ -202,7 +202,8 @@ enum PhoneControlTests {
                                              resetsAt: date(window["resetsAt"]))
                         })
                 }
-                let got = PhoneUsage.message(entries, now: now, used: item["used"] as? Bool ?? false, timeZone: zone)
+                let got = PhoneUsage.message(entries, now: now, used: item["used"] as? Bool ?? false,
+                                            reads: item["reads"] as? Bool ?? true, timeZone: zone)
                 suite.expect(got == item["message"] as? String, "\(item["name"] ?? "?"):\n\(got)")
             }
         }

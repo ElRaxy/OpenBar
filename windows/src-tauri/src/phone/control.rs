@@ -273,15 +273,24 @@ pub struct UsageEntry {
 /// A reading older than this may no longer hold.
 pub const STALE_AFTER: f64 = 30.0 * 60.0;
 
-pub const USAGE_NONE: &str =
-    "No plan limits to show yet. Openbar reads them for the AI section on the computer.";
+pub const USAGE_NONE: &str = "No plan limits read yet. They come once Claude Code or Codex is signed in, or with a Codex turn.";
+/// Nothing reads plan limits: the AI section and Sessions' plan limits are
+/// both off (the same rule on the Mac).
+pub const USAGE_OFF: &str = "Plan limits aren’t read on the computer now. Turn on the AI section, or Sessions’ plan limits, in Settings.";
 
 /// One block per reading: the agent, its account and plan and when it was
 /// read, then a line per window, as used or as left. `offset` is the local
-/// time's distance from UTC, in seconds.
-pub fn usage_message(entries: &[UsageEntry], now: f64, used: bool, offset: i64) -> String {
+/// time's distance from UTC, in seconds. `reads`: limits are read at all;
+/// with none to show, the answer says which of the two it is.
+pub fn usage_message(
+    entries: &[UsageEntry],
+    now: f64,
+    used: bool,
+    offset: i64,
+    reads: bool,
+) -> String {
     if entries.is_empty() {
-        return USAGE_NONE.to_owned();
+        return if reads { USAGE_NONE } else { USAGE_OFF }.to_owned();
     }
     // As many readings as fit one message, well under Telegram's 4096; the rest counted.
     let mut blocks: Vec<String> = Vec::new();
@@ -905,7 +914,7 @@ mod tests {
                 windows: vec![window("session"), window("weekly"), window("other")],
             })
             .collect();
-        let message = usage_message(&entries, 1_797_242_400.0, true, 0);
+        let message = usage_message(&entries, 1_797_242_400.0, true, 0, true);
         assert!(
             message.encode_utf16().count() <= USAGE_LIMIT,
             "{}",
@@ -915,7 +924,7 @@ mod tests {
         let shown = message.matches("<b>Claude</b>").count();
         assert!(message.ends_with(&format!("… and {} more", 40 - shown)));
         // A few fit whole, with nothing counted.
-        let few = usage_message(&entries[..2], 1_797_242_400.0, true, 0);
+        let few = usage_message(&entries[..2], 1_797_242_400.0, true, 0, true);
         assert!(!few.contains("more") && few.matches("<b>Claude</b>").count() == 2);
 
         let snapshot = json!({"claudeAccounts": [
@@ -1026,7 +1035,13 @@ mod tests {
                         .collect(),
                 })
                 .collect();
-            let got = usage_message(&entries, now, item["used"] == true, 0);
+            let got = usage_message(
+                &entries,
+                now,
+                item["used"] == true,
+                0,
+                item["reads"] != false,
+            );
             assert_eq!(
                 Some(got.as_str()),
                 item["message"].as_str(),

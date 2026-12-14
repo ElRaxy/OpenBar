@@ -1476,7 +1476,10 @@ final class TelegramBridge: ObservableObject {
             entries.append(PhoneUsageEntry(agent: "Codex", account: state.profile.name, plan: state.plan,
                                            observedAt: limits.observedAt, windows: windows(limits)))
         }
-        say(PhoneUsage.message(entries, now: Date(), used: NotchAgentSupport.limitDisplay() == .used), to: link.chat)
+        // The rule the reading runs by: the AI section, or Sessions' plan limits, is on.
+        let reads = NotchAgentSupport.isEnabled() || NotchSessionLimitsSupport.isEnabled()
+        say(PhoneUsage.message(entries, now: Date(), used: NotchAgentSupport.limitDisplay() == .used, reads: reads),
+            to: link.chat)
     }
 
     /// /resume: what Recent lists, newest first, as the island shows it,

@@ -441,7 +441,14 @@
         "name": "nothing read",
         "used": true,
         "entries": [],
-        "message": "No plan limits to show yet. Openbar reads them for the AI section on the computer."
+        "message": "No plan limits read yet. They come once Claude Code or Codex is signed in, or with a Codex turn."
+      },
+      {
+        "name": "not read at all",
+        "used": true,
+        "entries": [],
+        "reads": false,
+        "message": "Plan limits aren’t read on the computer now. Turn on the AI section, or Sessions’ plan limits, in Settings."
       }
     ]
   },

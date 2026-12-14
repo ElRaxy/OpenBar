@@ -218,6 +218,11 @@ pub trait Host: Send + Sync {
     fn usage(&self) -> (Vec<UsageEntry>, bool) {
         (Vec::new(), false)
     }
+    /// Whether plan limits are read at all: the AI section, or Sessions'
+    /// plan limits, is on (#497).
+    fn reads_limits(&self) -> bool {
+        true
+    }
     /// The local time's distance from UTC, in seconds.
     fn utc_offset(&self) -> i64 {
         0
@@ -995,7 +1000,13 @@ pub struct Bridge {
     look: Mutex<bool>,
     look_wake: Condvar,
     copies: AtomicBool,
+    /// Replies on their way, by session: one session's go one after another,
+    /// in the order they came, on a thread of their own while any wait.
+    lanes: Mutex<HashMap<String, VecDeque<Lane>>>,
 }
+
+/// A reply's work, waiting its turn in its session's lane.
+type Lane = Box<dyn FnOnce() + Send>;
 
 pub(super) fn key(session: &str, request: &str) -> String {
     format!("{session}\u{1}{request}")
@@ -1665,6 +1676,7 @@ impl Bridge {
             look: Mutex::new(false),
             look_wake: Condvar::new(),
             copies: AtomicBool::new(false),
+            lanes: Mutex::new(HashMap::new()),
         })
     }
 
@@ -2319,9 +2331,11 @@ impl Bridge {
         if message["date"].as_f64().unwrap_or(0.0) < state.started - 120.0 {
             return Vec::new();
         }
-        // A voice note still being heard: this waits behind it, in order.
+        // A voice note still being heard: this waits behind it, in order. A
+        // command carries nothing for a session and doesn't wait; a photo
+        // does, whatever its caption starts with.
         if let Some(hearing) = state.hearing.as_mut()
-            && !text.trim_start().starts_with('/')
+            && (!text.trim_start().starts_with('/') || picture_in(message).is_some())
         {
             hearing.queued.push(message.clone());
             return Vec::new();
@@ -2664,8 +2678,8 @@ impl Bridge {
         ids: Vec<i64>,
         spoken: bool,
     ) -> Vec<Effect> {
-        let limit = if spoken { voice::SPOKEN_LIMIT } else { 4000 };
-        let text: String = raw.trim().chars().take(limit).collect();
+        // What reaches a session: a voice note's words were cut to it already.
+        let text = crate::sessions::service::reply_text(raw);
         if text.is_empty() && pictures.is_empty() {
             return Vec::new();
         }
@@ -2947,6 +2961,37 @@ impl Bridge {
             name,
             to,
         }]
+    }
+
+    /// /diff's summary, and the diff as a file when it's long. Don't send
+    /// code is read again here, as on the Mac: one turned on while git ran
+    /// keeps the diff on the computer.
+    fn send_diff(
+        &self,
+        transport: &dyn Transport,
+        to: To,
+        changes: &super::diff::Changes,
+    ) -> Option<String> {
+        let hidden = || self.state.lock().unwrap().settings.hide_code;
+        if hidden() {
+            return Some(super::diff::HIDDEN.to_owned());
+        }
+        let (text, file) = super::diff::message(changes);
+        let _ = patient(|| transport.call("sendMessage", &to.body(&text, json!([])), STEP));
+        // And again before the file, for one turned on while the summary went.
+        if let Some(data) = file.filter(|_| !hidden()) {
+            let fields = fields(to.chat, to.thread, &[]);
+            let upload = Upload {
+                field: "document".into(),
+                name: super::diff::file_name(&changes.project),
+                mime: "text/x-diff".into(),
+                data,
+            };
+            let _ = patient(|| {
+                transport.upload("sendDocument", &fields, std::slice::from_ref(&upload))
+            });
+        }
+        None
     }
 
     /// Asks where a message goes, one button a session; the message waits.
@@ -3623,7 +3668,7 @@ impl Bridge {
                 ids,
                 own,
                 hide_code,
-            } => self.aside(to, move |host, transport| {
+            } => self.in_turn(&session.clone(), to, move |host, transport| {
                 // The pictures that came: one that didn't stays out.
                 let images: Vec<String> = pictures
                     .iter()
@@ -3829,29 +3874,17 @@ impl Bridge {
                     },
                 )
             }),
-            Effect::Diff { cwd, name, to } => self.aside(to, move |_, transport| {
-                // git can take a while on a big checkout: not on the thread that reads updates.
-                let changes = match super::diff::collect(&cwd) {
-                    Ok(changes) => changes,
-                    Err(problem) => return Some(super::diff::said(problem, &name)),
-                };
-                let (text, file) = super::diff::message(&changes);
-                let transport = transport?;
-                let _ = patient(|| transport.call("sendMessage", &to.body(&text, json!([])), STEP));
-                if let Some(data) = file {
-                    let fields = fields(to.chat, to.thread, &[]);
-                    let upload = Upload {
-                        field: "document".into(),
-                        name: super::diff::file_name(&changes.project),
-                        mime: "text/x-diff".into(),
-                        data,
+            Effect::Diff { cwd, name, to } => {
+                let me = self.me.clone();
+                self.aside(to, move |_, transport| {
+                    // git can take a while on a big checkout: not on the thread that reads updates.
+                    let changes = match super::diff::collect(&cwd) {
+                        Ok(changes) => changes,
+                        Err(problem) => return Some(super::diff::said(problem, &name)),
                     };
-                    let _ = patient(|| {
-                        transport.upload("sendDocument", &fields, std::slice::from_ref(&upload))
-                    });
-                }
-                None
-            }),
+                    me.upgrade()?.send_diff(transport?, to, &changes)
+                })
+            }
             Effect::Screen { to } => {
                 let host = self.host.clone();
                 let Some(transport) = self.state.lock().unwrap().transport.clone() else {
@@ -3994,6 +4027,7 @@ impl Bridge {
                     host.now(),
                     used,
                     host.utc_offset(),
+                    host.reads_limits(),
                 ))
             }),
             Effect::Recent { to } => {
@@ -4102,6 +4136,65 @@ impl Bridge {
 
     /// Runs what may take a while off the thread that reads updates, then
     /// says on the phone how it went (unless a reaction said it).
+    /// As `aside`, but after the work already on its way to `session`:
+    /// what is written to a session reaches it in the order it was written,
+    /// and a slow session holds up no other.
+    fn in_turn(
+        &self,
+        session: &str,
+        to: To,
+        work: impl FnOnce(&dyn Host, Option<&dyn Transport>) -> Option<String> + Send + 'static,
+    ) {
+        let host = self.host.clone();
+        let me = self.state.lock().unwrap().transport.clone();
+        let job: Lane = Box::new(move || {
+            let words = work(host.as_ref(), me.as_deref());
+            if let (Some(transport), Some(words)) = (me, words) {
+                let _ = transport.call("sendMessage", &to.body(&words, json!([])), STEP);
+            }
+        });
+        // A lane in the map has a thread working through it; a new one gets one.
+        let first = {
+            let mut lanes = self.lanes.lock().unwrap();
+            match lanes.get_mut(session) {
+                Some(waiting) => {
+                    waiting.push_back(job);
+                    false
+                }
+                None => {
+                    lanes.insert(session.to_owned(), VecDeque::from([job]));
+                    true
+                }
+            }
+        };
+        if !first {
+            return;
+        }
+        let bridge = self.me.clone();
+        let session = session.to_owned();
+        thread::spawn(move || {
+            loop {
+                let Some(me) = bridge.upgrade() else {
+                    return;
+                };
+                let next = {
+                    let mut lanes = me.lanes.lock().unwrap();
+                    let next = lanes.get_mut(&session).and_then(VecDeque::pop_front);
+                    if next.is_none() {
+                        // Emptied under the lock: the next reply starts a new thread.
+                        lanes.remove(&session);
+                    }
+                    next
+                };
+                drop(me);
+                match next {
+                    Some(job) => job(),
+                    None => return,
+                }
+            }
+        });
+    }
+
     fn aside(
         &self,
         to: To,
@@ -6141,6 +6234,12 @@ mod tests {
         heard: StdMutex<Option<Result<String, VoiceFailure>>>,
         /// How long hearing a voice note takes.
         hear_takes: StdMutex<Duration>,
+        /// How long a reply with these words takes to reach its session.
+        reply_takes: StdMutex<HashMap<String, Duration>>,
+        /// Refuses a reply to a session another is still being typed into,
+        /// as two pastes at once into one tmux did (one buffer for both).
+        one_at_a_time: StdMutex<bool>,
+        typing: StdMutex<HashSet<String>>,
         /// The sounds heard, by their length in samples.
         sounds: StdMutex<Vec<usize>>,
         /// How each session's mode changes (#497).
@@ -6151,6 +6250,8 @@ mod tests {
         compacted: StdMutex<Vec<String>>,
         compact_refusal: StdMutex<Option<&'static str>>,
         usage: StdMutex<(Vec<UsageEntry>, bool)>,
+        /// Neither the AI section nor Sessions' plan limits are on.
+        limits_off: StdMutex<bool>,
         recent: StdMutex<Vec<RecentRow>>,
         resumed: StdMutex<Vec<(String, bool, Option<String>)>>,
         resume_fails: StdMutex<Option<String>>,
@@ -6179,10 +6280,21 @@ mod tests {
             images: &[String],
             hide_code: bool,
         ) -> Option<&'static str> {
+            let alone = *self.one_at_a_time.lock().unwrap();
+            if alone && !self.typing.lock().unwrap().insert(session.to_owned()) {
+                return Some("unreachable");
+            }
+            let takes = self.reply_takes.lock().unwrap().get(text).copied();
+            if let Some(takes) = takes {
+                thread::sleep(takes);
+            }
             self.replied
                 .lock()
                 .unwrap()
                 .push((session.into(), text.into()));
+            if alone {
+                self.typing.lock().unwrap().remove(session);
+            }
             self.pictures.lock().unwrap().push(images.to_vec());
             self.hid_code.lock().unwrap().push(hide_code);
             None
@@ -6337,6 +6449,9 @@ mod tests {
         }
         fn usage(&self) -> (Vec<UsageEntry>, bool) {
             self.usage.lock().unwrap().clone()
+        }
+        fn reads_limits(&self) -> bool {
+            !*self.limits_off.lock().unwrap()
         }
         fn recent(&self) -> Vec<RecentRow> {
             self.recent.lock().unwrap().clone()
@@ -7879,6 +7994,14 @@ mod tests {
                 .iter()
                 .any(|m| text(m) == control::USAGE_NONE)
         });
+        // Nothing reads them: the AI section and Sessions' plan limits are off.
+        *host.limits_off.lock().unwrap() = true;
+        type_text(&bridge, "/usage", None);
+        eventually("not read at all", || {
+            sent_messages(&transport)
+                .iter()
+                .any(|m| text(m) == control::USAGE_OFF)
+        });
     }
 
     fn row(key: &str, name: &str, agent: Provider, background: bool) -> RecentRow {
@@ -8634,6 +8757,184 @@ mod tests {
         assert!(!said_in(&transport, &format!("<i>{HEARD}</i>"), Some(77)));
     }
 
+    /// The linked person writes `text` in a session's thread, as message `id`.
+    fn write_in_thread(bridge: &Bridge, text: &str, thread: i64, id: i64) {
+        bridge.handle(
+            &json!({"update_id": 100 + id, "message": {"message_id": id, "date": 1000,
+            "chat": {"id": 555, "type": "private"}, "from": {"id": 555}, "text": text,
+            "message_thread_id": thread, "is_topic_message": true,
+            "reply_to_message": {"message_id": thread}}}),
+        );
+    }
+
+    #[test]
+    fn replies_reach_a_session_in_order_and_a_slow_one_holds_no_other_up() {
+        let (bridge, _transport, host) = threaded(false);
+        bridge.publish(&[working("s1", "web"), working("s2", "api")]);
+        {
+            let mut state = bridge.state.lock().unwrap();
+            state.topics.insert("s1".into(), topic(71, "web"));
+            state.topics.insert("s2".into(), topic(77, "api"));
+        }
+        host.reply_takes
+            .lock()
+            .unwrap()
+            .insert("slow first".into(), Duration::from_millis(500));
+        write_in_thread(&bridge, "slow first", 77, 41);
+        write_in_thread(&bridge, "then this", 77, 42);
+        write_in_thread(&bridge, "elsewhere", 71, 43);
+        // Another session's reply doesn't wait behind a slow one.
+        eventually("web's goes at once", || {
+            host.replied
+                .lock()
+                .unwrap()
+                .contains(&("s1".to_owned(), "elsewhere".to_owned()))
+        });
+        assert!(
+            !host
+                .replied
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|(session, _)| session == "s2"),
+            "api's first is still on its way"
+        );
+        // One session's replies land in the order they were written.
+        eventually("api's, in order", || {
+            host.replied
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|(session, _)| session == "s2")
+                .map(|(_, text)| text.as_str())
+                .collect::<Vec<_>>()
+                == ["slow first", "then this"]
+        });
+    }
+
+    #[test]
+    fn what_a_voice_note_held_back_reaches_its_session_in_order() {
+        let (bridge, transport, host) = threaded(false);
+        bridge.publish(&[working("s2", "api")]);
+        bridge
+            .state
+            .lock()
+            .unwrap()
+            .topics
+            .insert("s2".into(), topic(77, "api"));
+        transport
+            .voices
+            .lock()
+            .unwrap()
+            .insert("v1".into(), VOICE_EN.to_vec());
+        *host.heard.lock().unwrap() = Some(Ok(HEARD.into()));
+        *host.hear_takes.lock().unwrap() = Duration::from_millis(300);
+        // The note's words take long to land; what waited behind them must not pass them.
+        host.reply_takes
+            .lock()
+            .unwrap()
+            .insert(HEARD.into(), Duration::from_millis(500));
+        bridge.handle(&voice_note("v1", 2, Some(77), None));
+        write_in_thread(&bridge, "and then this", 77, 44);
+        eventually("both, in the order sent", || {
+            host.replied.lock().unwrap().len() == 2
+        });
+        assert_eq!(
+            host.replied.lock().unwrap().as_slice(),
+            [
+                ("s2".to_owned(), HEARD.to_owned()),
+                ("s2".to_owned(), "and then this".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn what_waited_behind_a_voice_note_isnt_typed_over_its_words() {
+        // Linux, two runs of two: a note, a line, a note; the line got
+        // "Couldn't reach" as it was typed while the note's words still were.
+        let (bridge, transport, host) = threaded(false);
+        bridge.publish(&[working("s2", "api")]);
+        bridge
+            .state
+            .lock()
+            .unwrap()
+            .topics
+            .insert("s2".into(), topic(77, "api"));
+        transport
+            .voices
+            .lock()
+            .unwrap()
+            .insert("v1".into(), VOICE_EN.to_vec());
+        *host.heard.lock().unwrap() = Some(Ok(HEARD.into()));
+        *host.hear_takes.lock().unwrap() = Duration::from_millis(300);
+        *host.one_at_a_time.lock().unwrap() = true;
+        host.reply_takes
+            .lock()
+            .unwrap()
+            .insert(HEARD.into(), Duration::from_millis(300));
+        bridge.handle(&voice_note("v1", 20, Some(77), None));
+        write_in_thread(&bridge, "and then this", 77, 46);
+        eventually("both reach it", || host.replied.lock().unwrap().len() == 2);
+        flush(&bridge);
+        assert!(
+            !sent_messages(&transport)
+                .iter()
+                .any(|m| text(m).starts_with("Couldn’t reach")),
+            "nothing was refused"
+        );
+        assert_eq!(
+            host.replied.lock().unwrap().as_slice(),
+            [
+                ("s2".to_owned(), HEARD.to_owned()),
+                ("s2".to_owned(), "and then this".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_photo_captioned_like_a_command_waits_behind_a_voice_note() {
+        let (bridge, transport, host) = threaded(false);
+        bridge.publish(&[working("s2", "api")]);
+        bridge
+            .state
+            .lock()
+            .unwrap()
+            .topics
+            .insert("s2".into(), topic(77, "api"));
+        transport
+            .voices
+            .lock()
+            .unwrap()
+            .insert("v1".into(), VOICE_EN.to_vec());
+        *host.heard.lock().unwrap() = Some(Ok(HEARD.into()));
+        *host.hear_takes.lock().unwrap() = Duration::from_millis(400);
+        bridge.handle(&voice_note("v1", 2, Some(77), None));
+        // A photo is for a session, whatever its caption starts with.
+        bridge.handle(
+            &json!({"update_id": 45, "message": {"message_id": 45, "date": 1000,
+            "chat": {"id": 555, "type": "private"}, "from": {"id": 555},
+            "caption": "/tmp/shot.png looks off",
+            "message_thread_id": 77, "is_topic_message": true,
+            "reply_to_message": {"message_id": 77},
+            "photo": [{"file_id": "big", "width": 1280, "height": 853}]}}),
+        );
+        thread::sleep(Duration::from_millis(150));
+        assert!(
+            host.replied.lock().unwrap().is_empty(),
+            "nothing overtakes the voice note"
+        );
+        eventually("both, in the order sent", || {
+            host.replied.lock().unwrap().len() == 2
+        });
+        assert_eq!(
+            host.replied.lock().unwrap().as_slice(),
+            [
+                ("s2".to_owned(), HEARD.to_owned()),
+                ("s2".to_owned(), "/tmp/shot.png looks off".to_owned()),
+            ]
+        );
+    }
+
     #[test]
     fn a_voice_note_replying_to_a_sessions_message_goes_to_that_session() {
         let (bridge, transport, host) = bridge(10.0);
@@ -8835,6 +9136,18 @@ mod tests {
                 ),
             }
             assert_eq!(cut, item["cut"].as_bool().unwrap(), "{item}");
+            // What reaches the session is all the echo says went: no more is cut
+            // on the way, and the cut notice shows exactly when some was left out.
+            assert_eq!(
+                crate::sessions::service::reply_text(&text),
+                text,
+                "delivered as heard: {item}"
+            );
+            assert_eq!(
+                messages::voice_echo(&text, cut).contains(messages::VOICE_CUT),
+                cut,
+                "{item}"
+            );
         }
     }
 
@@ -9385,6 +9698,41 @@ mod tests {
             1,
             "nothing more went"
         );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_diff_doesnt_go_when_dont_send_code_came_on_while_git_ran() {
+        let base = picture_folder("diff-late", &[]);
+        let repo = base.join("web");
+        std::fs::create_dir_all(&repo).unwrap();
+        std::fs::write(repo.join("a.txt"), "one\n").unwrap();
+        git_in(&repo, &["init", "-q"]);
+        git_in(&repo, &["add", "-A"]);
+        git_in(&repo, &["commit", "-q", "-m", "first"]);
+        for name in ["a.txt", "b.txt", "c.txt", "d.txt"] {
+            std::fs::write(repo.join(name), "changed\n").unwrap();
+        }
+        let changes = super::super::diff::collect(&repo.to_string_lossy()).unwrap();
+        let (bridge, transport, _host) = threaded(false);
+        let to = To {
+            chat: 555,
+            thread: Some(71),
+        };
+        // Collected while it was off; on by the time the diff would go.
+        bridge.state.lock().unwrap().settings.hide_code = true;
+        let said = bridge.send_diff(transport.as_ref(), to, &changes);
+        assert_eq!(said.as_deref(), Some(super::super::diff::HIDDEN));
+        assert!(
+            calls(&transport, "sendMessage").is_empty(),
+            "no summary went"
+        );
+        assert!(transport.uploads.lock().unwrap().is_empty(), "no file went");
+        // Off again: the summary and the file go.
+        bridge.state.lock().unwrap().settings.hide_code = false;
+        assert_eq!(bridge.send_diff(transport.as_ref(), to, &changes), None);
+        assert_eq!(calls(&transport, "sendMessage").len(), 1);
+        assert_eq!(transport.uploads.lock().unwrap().len(), 1);
         let _ = std::fs::remove_dir_all(&base);
     }
 
