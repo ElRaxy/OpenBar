@@ -1614,6 +1614,17 @@ SESSION_MUTATIONS = [
      '            scalar.isASCII && (CharacterSet.alphanumerics.contains(scalar) || "-._[]:@".unicodeScalars.contains(scalar))\n',
      "            true\n",
      "commands: opus; rm -rf ~ high"),
+    # #497: a file the agent links never goes from a hidden folder, and /diff
+    # never touches the checkout's own index.
+    ("a hidden file goes to the phone", "phone-files",
+     "Sources/Openbar/Services/PhoneApprovals/PhoneFiles.swift",
+     '        if (inside + written).contains(where: { $0.hasPrefix(".") }) { return .hidden }\n', "",
+     "in a hidden folder"),
+    ("/diff writes the checkout's own index", "phone-files",
+     "Sources/Openbar/Services/PhoneApprovals/PhoneFiles.swift",
+     '        guard git(safe + ["add", "-A", "-N", "--", "."], index)?.status == 0 else { return .failure(.failed) }\n',
+     '        guard git(safe + ["add", "-A", "-N", "--", "."], [:])?.status == 0 else { return .failure(.failed) }\n',
+     "the real index is never touched"),
     ("Deny on a Codex request accepts it", "codex-sessions",
      S + "CodexSessionState.swift",
      '            return ["decision": "decline"]\n', '            return ["decision": "accept"]\n',

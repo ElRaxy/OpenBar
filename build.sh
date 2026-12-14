@@ -333,6 +333,7 @@ if (( TEST )); then
         Sources/Openbar/Services/PhoneApprovals/PhoneChannel.swift
         Sources/Openbar/Services/PhoneApprovals/DiscordDialect.swift
         Sources/Openbar/Services/PhoneApprovals/PhoneApprovalsSupport.swift
+        Sources/Openbar/Services/PhoneApprovals/PhoneFiles.swift
         Sources/Openbar/Services/PhoneApprovals/AwayChannels.swift
         Sources/Openbar/Services/ClaudeSessions/SessionAutoMode.swift
         Sources/Openbar/Services/ClaudeSessions/SessionQuiet.swift

@@ -197,9 +197,11 @@ struct MetricsTests {
                 LegacyIdentityTests.run(suite)
                 PhoneApprovalTests.run(suite)
                 DiscordDialectTests.run(suite)
+                PhoneFilesTests.run(suite)
             }),
             ("phone-approvals", { PhoneApprovalTests.run(suite) }),
             ("discord-dialect", { DiscordDialectTests.run(suite) }),
+            ("phone-files", { PhoneFilesTests.run(suite) }),
             ("permission-security", {
                 PermissionInspectionTests.run(suite)
                 PermissionRiskTests.run(suite)
