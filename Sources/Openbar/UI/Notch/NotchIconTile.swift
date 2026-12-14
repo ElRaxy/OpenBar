@@ -9,7 +9,6 @@ enum NotchRealIcon {
     /// The first installed app among these bundle identifiers.
     case app([String])
     case file(String)
-    case named(NSImage.Name)
     /// GitHub's mark, drawn as the glyph on a dark tile.
     case github
 
@@ -21,7 +20,6 @@ enum NotchRealIcon {
         switch self {
         case .app(let identifiers): key = identifiers.joined(separator: ",")
         case .file(let path): key = path
-        case .named(let name): key = name
         case .github: return nil
         }
         if let found = Self.images[key] { return found }
@@ -32,7 +30,6 @@ enum NotchRealIcon {
                 .first.map { NSWorkspace.shared.icon(forFile: $0.path) }
         case .file(let path):
             image = FileManager.default.fileExists(atPath: path) ? NSWorkspace.shared.icon(forFile: path) : nil
-        case .named(let name): image = NSImage(named: name)
         case .github: image = nil
         }
         Self.images[key] = image
@@ -71,12 +68,11 @@ extension QuickLauncherItem {
         case .colorPicker: return .app(["com.apple.DigitalColorMeter"])
         case .windowLayout: return .app(["com.apple.exposelauncher"])
         case .media: return .app(["com.apple.Preview"])
-        case .uninstaller: return .named(NSImage.trashEmptyName)
         case .screenshot: return .app(["com.apple.screenshot.launcher"])
         case .screenRecorder: return .app(["com.apple.QuickTimePlayerX"])
         case .cameraPreview: return .app(["com.apple.PhotoBooth"])
         case .scratchpad: return .app(["com.apple.Notes"])
-        case .keepAwake, .cleaner, .toggles, .micMute, .screenOCR, .clipboard, .cleaning, .homebrew, .urlCleaner:
+        case .keepAwake, .cleaner, .toggles, .micMute, .screenOCR, .clipboard, .cleaning, .homebrew, .urlCleaner, .uninstaller:
             return nil
         }
     }
