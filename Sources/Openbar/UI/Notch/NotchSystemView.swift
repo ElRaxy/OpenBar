@@ -130,18 +130,22 @@ struct NotchSystemView: View {
 
     private func cardButton(_ card: Card) -> some View {
         Button { select(card.kind) } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                Label(card.title, systemImage: card.symbol)
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.secondary).lineLimit(1)
+            VStack(alignment: .leading, spacing: 5) {
+                Label {
+                    Text(card.title).foregroundStyle(.secondary)
+                } icon: {
+                    Image(systemName: card.symbol).foregroundStyle(Self.tint(card.kind))
+                }
+                .font(.system(size: 12, weight: .medium))
+                .lineLimit(1)
                 Text(card.value ?? "…")
-                    .font(.system(size: card.detail == nil ? 22 : 15, weight: .medium, design: .rounded))
+                    .font(.system(size: card.detail == nil ? 26 : 18, weight: .semibold, design: .rounded))
                     .monospacedDigit().contentTransition(.numericText()).lineLimit(1).minimumScaleFactor(0.75)
                     .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: card.value)
                 if let detail = card.detail {
-                    Text(detail).font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
+                    Text(detail).font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
                 } else if let level = card.level {
-                    NotchMeter(value: level, tint: card.wantsAttention ? .orange : .white)
+                    NotchMeter(value: level, tint: card.wantsAttention ? .orange : Self.tint(card.kind))
                 }
             }
             .padding(.horizontal, 12)
@@ -156,6 +160,21 @@ struct NotchSystemView: View {
         .accessibilityAction { select(card.kind) }
         .accessibilityLabel(card.title)
         .accessibilityValue([card.value, card.detail].compactMap { $0 }.joined(separator: ", "))
+    }
+
+    /// Each reading keeps its colour on its icon and meter, so a card is
+    /// found by colour before its name is read.
+    static func tint(_ kind: MetricDetailKind) -> Color {
+        switch kind {
+        case .cpu: return Color(red: 0.35, green: 0.68, blue: 1)
+        case .gpu: return Color(red: 0.72, green: 0.55, blue: 1)
+        case .memory: return Color(red: 0.4, green: 0.85, blue: 0.55)
+        case .battery: return Color(red: 0.45, green: 0.9, blue: 0.4)
+        case .network: return Color(red: 0.35, green: 0.85, blue: 0.9)
+        case .disk: return Color(red: 0.95, green: 0.75, blue: 0.35)
+        case .power: return Color(red: 1, green: 0.8, blue: 0.3)
+        default: return .white.opacity(0.8)
+        }
     }
 
     private func percent(_ value: Double?) -> String? {
