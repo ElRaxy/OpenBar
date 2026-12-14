@@ -3091,9 +3091,7 @@ impl Service {
             }
             let (pid, located, shown, open_ask) = {
                 let inner = self.inner.lock().unwrap();
-                let Some(current) = inner.sessions.iter().find(|s| s.id == session) else {
-                    return None;
-                };
+                let current = inner.sessions.iter().find(|s| s.id == session)?;
                 let open_ask = current.permission.is_some()
                     || inner.engine.permission(session).is_some()
                     || inner.pending.values().any(|p| p.session == session);
