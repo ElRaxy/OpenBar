@@ -2538,6 +2538,55 @@ impl Bridge {
         }
     }
 
+    /// /resume: Recent's rows, read off the thread that reads updates, as
+    /// numbered buttons.
+    fn offer_recent(&self, rows: Vec<RecentRow>, to: To) {
+        let mut state = self.state.lock().unwrap();
+        state.starting = None;
+        state.resume_step += 1;
+        let step = state.resume_step;
+        if rows.is_empty() {
+            state.resuming = None;
+            drop(state);
+            return self.say(to, control::RESUME_NONE);
+        }
+        let lines: Vec<String> = rows
+            .iter()
+            .enumerate()
+            .map(|(i, r)| {
+                control::resume_line(i, messages::agent_name(r.agent), &r.name, &r.project)
+            })
+            .collect();
+        let buttons: Vec<Vec<Button>> = rows
+            .iter()
+            .enumerate()
+            .map(|(i, r)| {
+                vec![Button {
+                    title: control::resume_button(i, &r.name),
+                    action: Action::Resume(step, i),
+                }]
+            })
+            .collect();
+        state.resuming = Some(Resuming {
+            rows,
+            step,
+            row: None,
+            background: false,
+            prompt: None,
+            thread: None,
+            since: 0.0,
+        });
+        let (keyboard, _) = self.numbered(&mut state, &buttons, "resume");
+        let text = std::iter::once(control::RESUME_WHICH.to_owned())
+            .chain(lines)
+            .collect::<Vec<_>>()
+            .join("\n");
+        self.enqueue(Job::Call {
+            method: "sendMessage",
+            body: to.body(&text, json!(keyboard)),
+        });
+    }
+
     /// The voice note `mark` is done: its words, shown back where it was sent
     /// and on their way as if typed there (or why there are none), then what
     /// waited behind it, in order. Nothing when another took its place.
@@ -3947,51 +3996,15 @@ impl Bridge {
                 ))
             }),
             Effect::Recent { to } => {
-                let mut rows = self.host.recent();
-                rows.truncate(control::RESUME_LIMIT);
-                let mut state = self.state.lock().unwrap();
-                state.starting = None;
-                state.resume_step += 1;
-                let step = state.resume_step;
-                if rows.is_empty() {
-                    state.resuming = None;
-                    drop(state);
-                    return self.say(to, control::RESUME_NONE);
-                }
-                let lines: Vec<String> = rows
-                    .iter()
-                    .enumerate()
-                    .map(|(i, r)| {
-                        control::resume_line(i, messages::agent_name(r.agent), &r.name, &r.project)
-                    })
-                    .collect();
-                let buttons: Vec<Vec<Button>> = rows
-                    .iter()
-                    .enumerate()
-                    .map(|(i, r)| {
-                        vec![Button {
-                            title: control::resume_button(i, &r.name),
-                            action: Action::Resume(step, i),
-                        }]
-                    })
-                    .collect();
-                state.resuming = Some(Resuming {
-                    rows,
-                    step,
-                    row: None,
-                    background: false,
-                    prompt: None,
-                    thread: None,
-                    since: 0.0,
-                });
-                let (keyboard, _) = self.numbered(&mut state, &buttons, "resume");
-                let text = std::iter::once(control::RESUME_WHICH.to_owned())
-                    .chain(lines)
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                self.enqueue(Job::Call {
-                    method: "sendMessage",
-                    body: to.body(&text, json!(keyboard)),
+                // Recent reads every transcript: not on the thread that reads updates.
+                let host = self.host.clone();
+                let me = self.me.clone();
+                thread::spawn(move || {
+                    let mut rows = host.recent();
+                    rows.truncate(control::RESUME_LIMIT);
+                    if let Some(bridge) = me.upgrade() {
+                        bridge.offer_recent(rows, to);
+                    }
                 });
             }
             Effect::Resume {
@@ -7880,20 +7893,30 @@ mod tests {
     /// /resume (#497): what Recent lists, then how it comes back, and the
     /// prompt Codex goes on with in the background; older buttons answer
     /// nothing, and /new in between drops the prompt it waited for.
+    /// /resume, and its rows once Recent was read on a thread of its own.
+    fn ask_resume(bridge: &Bridge, transport: &FakeTransport) {
+        let before = sent_messages(transport).len();
+        type_text(bridge, "/resume", None);
+        eventually("Recent's rows", || {
+            flush(bridge);
+            sent_messages(transport)[before..].iter().any(|m| {
+                text(m).starts_with(control::RESUME_WHICH) || text(m) == control::RESUME_NONE
+            })
+        });
+    }
+
     #[test]
     fn resume_brings_back_what_recent_lists() {
         let (bridge, transport, host) = threaded(false);
         let last = || sent_messages(&transport).last().cloned().unwrap();
-        type_text(&bridge, "/resume", None);
-        flush(&bridge);
+        ask_resume(&bridge, &transport);
         assert_eq!(text(&last()), control::RESUME_NONE);
         *host.recent.lock().unwrap() = vec![
             row("c1", "Fix the login test", Provider::Claude, true),
             row("x1", "api", Provider::Codex, true),
             row("c2", "Old one", Provider::Claude, false),
         ];
-        type_text(&bridge, "/resume", None);
-        flush(&bridge);
+        ask_resume(&bridge, &transport);
         assert!(text(&last()).starts_with(
             "Resume which session?\n1. <b>Claude Code</b> · Fix the login test · web"
         ));
@@ -7926,8 +7949,7 @@ mod tests {
             })
         });
         // A row that can't go in the background: a terminal only.
-        type_text(&bridge, "/resume", None);
-        flush(&bridge);
+        ask_resume(&bridge, &transport);
         press(&bridge, &transport, "3. Old one");
         flush(&bridge);
         assert_eq!(titles(&last()), [vec![control::RESUME_TERMINAL]]);
@@ -7936,8 +7958,7 @@ mod tests {
             host.resumed.lock().unwrap().last() == Some(&("c2".to_owned(), false, None))
         });
         // Codex in the background asks for its prompt first; a reply is it.
-        type_text(&bridge, "/resume", None);
-        flush(&bridge);
+        ask_resume(&bridge, &transport);
         press(&bridge, &transport, "2. api");
         flush(&bridge);
         press(&bridge, &transport, control::RESUME_BACKGROUND);
@@ -7963,8 +7984,7 @@ mod tests {
         });
         assert_eq!(host.resumed.lock().unwrap().len(), resumed_before + 1);
         // /new in between drops a prompt still asked for.
-        type_text(&bridge, "/resume", None);
-        flush(&bridge);
+        ask_resume(&bridge, &transport);
         press(&bridge, &transport, "2. api");
         flush(&bridge);
         press(&bridge, &transport, control::RESUME_BACKGROUND);
@@ -7974,8 +7994,7 @@ mod tests {
         assert!(bridge.state.lock().unwrap().resuming.is_none());
         // Recent's own problem, in words.
         *host.resume_fails.lock().unwrap() = Some("folderGone".into());
-        type_text(&bridge, "/resume", None);
-        flush(&bridge);
+        ask_resume(&bridge, &transport);
         press(&bridge, &transport, "3. Old one");
         flush(&bridge);
         press(&bridge, &transport, control::RESUME_TERMINAL);

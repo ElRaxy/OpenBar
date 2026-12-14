@@ -2946,6 +2946,7 @@ impl Service {
         expected: Option<&str>,
     ) -> crate::phone::bridge::ModelSwitch {
         use crate::phone::bridge::{ModelChange, ModelSwitch};
+        let _one_at_a_time = SWITCHES.lock().unwrap_or_else(|e| e.into_inner());
         match self.phone_model_change(session) {
             Some(ModelChange::Codex) => {
                 let changed = self
@@ -3082,6 +3083,9 @@ impl Service {
     ) -> crate::phone::bridge::ModeSwitch {
         use crate::phone::bridge::{ModeChange, ModeSwitch};
         use crate::phone::control::{self, Mode};
+        // One switch at a time, as the Mac's switches queue goes: two taps'
+        // keys never interleave in a session.
+        let _one_at_a_time = SWITCHES.lock().unwrap_or_else(|e| e.into_inner());
         match self.phone_mode_change(session) {
             Some(ModeChange::Codex) => {
                 let Some(asked) = control::codex_settings(session, mode)
@@ -6157,19 +6161,10 @@ fn stop_target(inner: &Inner, session: &Session) -> Result<(i32, Located), &'sta
 /// Whether a session's mode can be cycled from the phone (#497): Shift+Tab
 /// pressed alone in its terminal, and its screen read after every press.
 fn mode_cycles(host: &hosts::Host) -> bool {
-    use hosts::Host;
-    hosts::takes_keys(host)
-        && match host {
-            Host::Tmux { .. } | Host::Kitty { .. } => cfg!(target_os = "linux"),
-            Host::Wezterm { .. } => cfg!(any(windows, target_os = "linux")),
-            Host::WindowsTerminal { .. }
-            | Host::Conhost
-            | Host::Alacritty { .. }
-            | Host::Warp { .. } => {
-                cfg!(windows)
-            }
-            _ => false,
-        }
+    // Shift+Tab only where a key goes alone and the screen is read after it:
+    // the rule the Mac's PhoneModeSwitch.cycles follows too. Linux's
+    // Alacritty and Warp take keys, but their screens aren't read.
+    hosts::takes_keys(host) && super::aider::reads_screen(host)
 }
 
 /// Why `/compact` can't be typed into a session: the ways a reply reaches
@@ -7785,6 +7780,9 @@ pub(super) fn image_format(bytes: &[u8]) -> Option<(&'static str, &'static str)>
     }
 }
 
+/// Model and mode switches from the phone, one at a time (#497).
+static SWITCHES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// What /compact says for a Codex thread the island runs (#497): why not, or
 /// None once Codex began. `now` is the session as the island last looked (at
 /// work, waiting on the person), None once it's gone; a thread gone from
@@ -7818,6 +7816,20 @@ mod tests {
     use crate::sessions::codex::state::State as CodexState;
     use crate::sessions::models::SessionPhase;
     use serde_json::json;
+
+    #[test]
+    fn shift_tab_only_where_the_screen_is_read_after_it() {
+        use hosts::Host;
+        let hosts = [Host::Conhost, Host::Alacritty { window: 1 }, Host::Unknown];
+        for host in &hosts {
+            assert_eq!(
+                mode_cycles(host),
+                hosts::takes_keys(host) && crate::sessions::aider::reads_screen(host),
+                "{host:?}"
+            );
+        }
+        assert!(!mode_cycles(&Host::Unknown));
+    }
 
     #[test]
     fn a_codex_compact_says_began_only_once_codex_did() {
