@@ -2,11 +2,11 @@
 // Copyright (C) 2026 MF DEV, Adrian and the Openbar contributors
 
 //! The secrets of notifications away from the computer (#214), never in
-//! settings.json: the Telegram bot's token and each channel's keys and
-//! addresses. Windows Credential Manager on Windows; on Linux the Secret
-//! Service (GNOME Keyring, KWallet) over D-Bus. Named after the app's
-//! identifier, so a test build under another one neither reads nor
-//! replaces the real app's.
+//! settings.json: the bots' tokens (Telegram's and Discord's) and each
+//! channel's keys and addresses. Windows Credential Manager on Windows; on
+//! Linux the Secret Service (GNOME Keyring, KWallet) over D-Bus. Named after
+//! the app's identifier, so a test build under another one neither reads
+//! nor replaces the real app's.
 
 /// One secret: its name, as the Mac's keychain names it, and what the
 /// store shows it as.
@@ -42,7 +42,8 @@ mod imp {
 
     use super::{Failure, Item};
 
-    /// "Openbar Telegram bot (com.openbar.app)", "Openbar Discord (com.openbar.app)".
+    /// "Openbar Telegram bot (com.openbar.app)", "Openbar Discord bot
+    /// (com.openbar.app)", "Openbar Discord (com.openbar.app)" (the webhook).
     fn target(identifier: &str, item: &Item) -> String {
         format!("{} ({identifier})", item.label)
     }

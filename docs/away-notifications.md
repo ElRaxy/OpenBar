@@ -232,8 +232,10 @@ own channel; Settings warns when another computer posts to the same one.
 
 Before the bot, Discord could only be told about requests through a channel's
 webhook. A webhook set up then keeps working and shows in Settings under
-**Discord webhook**, with **Remove**. While the Discord bot is linked the
-webhook stays quiet, so nothing comes twice. A new webhook can't be added.
+**Discord webhook**, with **Remove**. While the Discord bot is linked and can
+send, the webhook stays quiet, so nothing comes twice; while the bot's chat
+won't take its messages (the bot blocked, or a permission missing), the
+webhook speaks again. A new webhook can't be added.
 
 ## Safety
 
@@ -241,7 +243,10 @@ webhook stays quiet, so nothing comes twice. A new webhook can't be added.
   bot, is listened to. On Discord, only the account that sent the code, in
   the channel (or direct message) it was sent in and that channel's threads.
   Anyone else gets no answer, except "That code doesn't match" when they send
-  something shaped like a code while a code waits.
+  something shaped like a code while a code waits. On Discord that answer
+  (and the try it costs) comes only for a direct message to the bot or a
+  message that mentions it: a wrong code written in a server channel without
+  mentioning the bot gets no answer and costs no try.
 - Every button carries a number for this run of Openbar. A tap on a message
   from before a restart does nothing, and taps sent while nothing listened
   (Openbar closed, Telegram switched off) are dropped when listening starts
@@ -268,6 +273,7 @@ webhook stays quiet, so nothing comes twice. A new webhook can't be added.
 | Discord's bot: Telegram's calls as Discord REST and Gateway | `Services/PhoneApprovals/DiscordAPI.swift`, `DiscordDialect.swift` | `windows/src-tauri/src/phone/discord/` |
 | Discord's old webhook | `Services/PhoneApprovals/AwayChannels.swift`, `AwayNotifier.swift` | `windows/src-tauri/src/phone/channels.rs`, `notifier.rs` |
 | A session's figure for its thread | `NotchClawdSprite` (in `TelegramBridge.swift`) | `windows/src/sessions/phoneFigure.ts` |
+| The hint about pictures an agent gets | `Services/ClaudeSessions/PhoneHint.swift` | `windows/src-tauri/src/sessions/phone_hint.rs` |
 
 The bridge is one piece of code per platform for both bots: Discord's
 transport takes the same Bot API calls Telegram's does and turns them into
