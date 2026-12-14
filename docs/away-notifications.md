@@ -125,8 +125,9 @@ answer the new one.
   from the phone. Buttons of an earlier step or an earlier /new pick nothing.
 - `/diff`, written in a session's thread or as a reply to one of its
   messages, sends that session's uncommitted changes: everything in its git
-  checkout against the last commit, staged or not, new files too (ignored
-  ones stay out). Openbar reads them through a copy of the index, so the
+  checkout against the last commit, staged or not, new files too. Ignored
+  files stay out, and so do new files that are hidden or named like a secret
+  (a `.env` nobody ignored, say); the summary counts those. Openbar reads them through a copy of the index, so the
   checkout's own index never changes, and runs nothing the checkout's
   settings name (no fsmonitor, external diff or textconv). A summary comes
   first, one line a file (`+12 −3 path`, `binary` for a binary file). Up to

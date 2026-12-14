@@ -165,6 +165,14 @@ enum PhoneFiles {
         return nil
     }
 
+    /// Whether a path in a checkout is hidden (a part starting with a dot)
+    /// or named like a secret: the new files /diff leaves out.
+    static func isPrivate(_ path: String) -> Bool {
+        let parts = normalized(path).split(separator: "/").map(String.init)
+        return parts.contains { $0.hasPrefix(".") }
+            || parts.map { $0.lowercased() }.contains { name in secretWords.contains { name.contains($0) } }
+    }
+
     /// The parts of `path` under the first of `roots` it is in; nil when in none.
     static func relative(_ path: String, roots: [String], caseInsensitive: Bool) -> [String]? {
         let path = normalized(path)
@@ -250,6 +258,8 @@ enum PhoneDiff {
         let project: String
         let files: [File]
         let patch: String
+        /// New files kept out for being hidden or named like a secret.
+        var leftOut = 0
     }
 
     enum Problem: Error, Equatable {
@@ -296,7 +306,24 @@ enum PhoneDiff {
         let index = ["GIT_INDEX_FILE": copy.path]
         // Nothing the checkout's settings name runs: no fsmonitor, no external diff, no textconv.
         let safe = ["-c", "core.fsmonitor=false", "-c", "core.quotepath=false"]
-        guard git(safe + ["add", "-A", "-N", "--", "."], index)?.status == 0 else { return .failure(.failed) }
+        // New files join it, but not hidden or secret-looking ones (a .env
+        // nobody ignored, say): those stay on the computer.
+        guard let others = git(safe + ["ls-files", "--others", "--exclude-standard", "-z"], [:]), others.status == 0 else {
+            return .failure(.failed)
+        }
+        let untracked = others.out.split(separator: 0).map { String(decoding: $0, as: UTF8.self) }
+        let joining = untracked.filter { !PhoneFiles.isPrivate($0) }
+        let leftOut = untracked.count - joining.count
+        if !joining.isEmpty {
+            let list = copy.appendingPathExtension("paths")
+            defer { try? FileManager.default.removeItem(at: list) }
+            // Their names as they are: no pathspec magic in a file's name.
+            let adding = index.merging(["GIT_LITERAL_PATHSPECS": "1"]) { _, new in new }
+            guard (try? Data(joining.joined(separator: "\0").utf8).write(to: list)) != nil,
+                  git(safe + ["add", "-N", "--pathspec-from-file=" + list.path, "--pathspec-file-nul"], adding)?.status == 0 else {
+                return .failure(.failed)
+            }
+        }
         let head = text(git(["rev-parse", "--verify", "-q", "HEAD^{commit}"], [:]))
         // A checkout with no commit yet: everything is new, against the empty tree.
         guard let base = head ?? text(git(["hash-object", "-t", "tree", "--stdin"], [:])), !base.isEmpty else {
@@ -308,7 +335,8 @@ enum PhoneDiff {
         let files = parse(numstat: numstat.out)
         guard !files.isEmpty else { return .failure(.noChanges) }
         let project = (root as NSString).lastPathComponent
-        return .success(Changes(project: project, files: files, patch: String(decoding: patch.out, as: UTF8.self)))
+        return .success(Changes(project: project, files: files, patch: String(decoding: patch.out, as: UTF8.self),
+                                leftOut: leftOut))
     }
 
     /// `git diff --numstat -z`: `added\tdeleted\tpath\0`, or for a rename
@@ -360,6 +388,10 @@ enum PhoneDiff {
             lines.append("\(counts) \(PhoneHTML.escape(file.path))")
         }
         if changes.files.count > listed { lines.append("… and \(changes.files.count - listed) more") }
+        if changes.leftOut > 0 {
+            lines.append(changes.leftOut == 1 ? "1 hidden or secret-looking new file left out"
+                                              : "\(changes.leftOut) hidden or secret-looking new files left out")
+        }
         return lines.joined(separator: "\n")
     }
 

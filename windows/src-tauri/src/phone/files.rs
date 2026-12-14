@@ -264,6 +264,15 @@ pub fn refusal(
     }
 }
 
+/// Whether a path in a checkout is hidden (a part starting with a dot) or
+/// named like a secret: the new files /diff leaves out.
+pub fn is_private(path: &str) -> bool {
+    normalized(path).split('/').any(|part| {
+        let lower = part.to_lowercase();
+        part.starts_with('.') || SECRET_WORDS.iter().any(|w| lower.contains(w))
+    })
+}
+
 /// The parts of `path` under the first of `roots` it is in; None when in none.
 pub fn relative(path: &str, roots: &[String], case_insensitive: bool) -> Option<Vec<String>> {
     let path = normalized(path);

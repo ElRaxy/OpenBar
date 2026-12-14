@@ -24,6 +24,8 @@ pub struct Changes {
     pub project: String,
     pub files: Vec<File>,
     pub patch: String,
+    /// New files kept out for being hidden or named like a secret.
+    pub left_out: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,8 +118,44 @@ pub fn collect_with(
     fn with<'a>(safe: &[&'a str], more: &[&'a str]) -> Vec<&'a str> {
         safe.iter().chain(more.iter()).copied().collect()
     }
-    if !git(&with(&safe, &["add", "-A", "-N", "--", "."]), &index).is_some_and(|o| o.ok) {
-        return Err(Problem::Failed);
+    // New files join it, but not hidden or secret-looking ones (a .env
+    // nobody ignored, say): those stay on the computer.
+    let others = git(
+        &with(&safe, &["ls-files", "--others", "--exclude-standard", "-z"]),
+        &[],
+    )
+    .filter(|o| o.ok)
+    .ok_or(Problem::Failed)?;
+    let untracked: Vec<String> = others
+        .out
+        .split(|&b| b == 0)
+        .filter(|p| !p.is_empty())
+        .map(|p| String::from_utf8_lossy(p).into_owned())
+        .collect();
+    let joining: Vec<&str> = untracked
+        .iter()
+        .map(String::as_str)
+        .filter(|p| !super::files::is_private(p))
+        .collect();
+    let left_out = untracked.len() - joining.len();
+    if !joining.is_empty() {
+        let list = format!("{copy}.paths");
+        let _list_gone = Gone(std::path::PathBuf::from(&list));
+        std::fs::write(&list, joining.join("\0")).map_err(|_| Problem::Failed)?;
+        let from = format!("--pathspec-from-file={list}");
+        // Their names as they are: no pathspec magic in a file's name.
+        let adding = [
+            ("GIT_INDEX_FILE", copy.as_str()),
+            ("GIT_LITERAL_PATHSPECS", "1"),
+        ];
+        if !git(
+            &with(&safe, &["add", "-N", from.as_str(), "--pathspec-file-nul"]),
+            &adding,
+        )
+        .is_some_and(|o| o.ok)
+        {
+            return Err(Problem::Failed);
+        }
     }
     let head = text(git(&["rev-parse", "--verify", "-q", "HEAD^{commit}"], &[]));
     // A checkout with no commit yet: everything is new, against the empty tree.
@@ -148,6 +186,7 @@ pub fn collect_with(
         project,
         files,
         patch: String::from_utf8_lossy(&patch.out).into_owned(),
+        left_out,
     })
 }
 
@@ -224,6 +263,11 @@ pub fn summary(changes: &Changes) -> String {
     }
     if changes.files.len() > LISTED {
         lines.push(format!("… and {} more", changes.files.len() - LISTED));
+    }
+    match changes.left_out {
+        0 => {}
+        1 => lines.push("1 hidden or secret-looking new file left out".to_owned()),
+        n => lines.push(format!("{n} hidden or secret-looking new files left out")),
     }
     lines.join("\n")
 }
@@ -346,6 +390,7 @@ mod tests {
                 project: case["project"].as_str().unwrap().to_owned(),
                 files: case["files"].as_array().unwrap().iter().map(file).collect(),
                 patch: case["patch"].as_str().unwrap().to_owned(),
+                left_out: case["leftOut"].as_u64().unwrap_or(0) as usize,
             };
             let (text, data) = message(&changes);
             assert_eq!(
@@ -378,6 +423,14 @@ mod tests {
                 .collect();
             assert_eq!(parse_numstat(raw.as_bytes()), expect);
         }
+        for case in cases["private"].as_array().unwrap() {
+            let path = case["path"].as_str().unwrap();
+            assert_eq!(
+                Some(super::super::files::is_private(path)),
+                case["expect"].as_bool(),
+                "kept out of /diff: {path}"
+            );
+        }
         for case in cases["names"].as_array().unwrap() {
             assert_eq!(
                 Some(file_name(case["project"].as_str().unwrap()).as_str()),
@@ -396,6 +449,7 @@ mod tests {
                 path: "big.txt".into(),
             }],
             patch: "x".repeat(FILE_LIMIT + 1),
+            left_out: 0,
         };
         let (text, data) = message(&changes);
         assert!(data.is_none());
@@ -497,6 +551,9 @@ mod tests {
         sh(&["mv", "old.txt", "moved.txt"]);
         write("blob.bin", &[0, 9, 9, 255, 1]);
         write("ignored.log", b"noise\n");
+        write(".env", b"SECRET=1\n");
+        std::fs::create_dir_all(repo.join("secrets")).unwrap();
+        write("secrets/prod.txt", b"hunter2\n");
         let status = sh(&["status", "--porcelain"]);
         let index = repo.join(".git").join("index");
         let before = std::fs::read(&index).unwrap();
@@ -515,6 +572,14 @@ mod tests {
             assert!(paths.contains(&expected), "{expected} in {paths:?}");
         }
         assert!(!paths.contains(&"ignored.log"), "ignored files stay out");
+        assert!(
+            !paths.contains(&".env")
+                && !paths.contains(&"secrets/prod.txt")
+                && changes.left_out == 2
+                && !changes.patch.contains("SECRET")
+                && !changes.patch.contains("hunter2"),
+            "new hidden and secret-looking files stay on the computer: {paths:?}"
+        );
         assert_eq!(
             changes
                 .files
@@ -549,7 +614,9 @@ mod tests {
         );
         let (text, data) = message(&changes);
         assert!(
-            text.starts_with("<b>web</b> · 5 files") && data.is_some(),
+            text.starts_with("<b>web</b> · 5 files")
+                && text.ends_with("2 hidden or secret-looking new files left out")
+                && data.is_some(),
             "{text}"
         );
 

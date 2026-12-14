@@ -45,7 +45,7 @@ enum PhoneFilesTests {
             for item in diff["messages"] as? [[String: Any]] ?? [] {
                 let changes = PhoneDiff.Changes(project: item["project"] as? String ?? "",
                                                 files: (item["files"] as? [[Any]] ?? []).map(Self.file),
-                                                patch: item["patch"] as? String ?? "")
+                                                patch: item["patch"] as? String ?? "", leftOut: item["leftOut"] as? Int ?? 0)
                 let expect = item["expect"] as? [String: Any] ?? [:]
                 let (text, file) = PhoneDiff.message(changes)
                 suite.expect(text == expect["text"] as? String, "\(item["name"] ?? ""): \(text)")
@@ -56,6 +56,10 @@ enum PhoneFilesTests {
                 let parsed = PhoneDiff.parse(numstat: Data((item["raw"] as? String ?? "").utf8))
                 let expect = (item["expect"] as? [[Any]] ?? []).map(Self.file)
                 suite.expect(parsed == expect, "numstat \(parsed)")
+            }
+            for item in diff["private"] as? [[String: Any]] ?? [] {
+                let path = item["path"] as? String ?? ""
+                suite.expect(PhoneFiles.isPrivate(path) == item["expect"] as? Bool, "kept out of /diff: \(path)")
             }
             for item in diff["names"] as? [[String: Any]] ?? [] {
                 let name = PhoneDiff.fileName(item["project"] as? String ?? "")
@@ -208,6 +212,9 @@ enum PhoneFilesTests {
             sh("mv", "old.txt", "moved.txt")
             try? Data([0, 9, 9, 255, 1]).write(to: repo.appendingPathComponent("blob.bin"))
             write("ignored.log", "noise\n")
+            write(".env", "SECRET=1\n")
+            try? manager.createDirectory(at: repo.appendingPathComponent("secrets"), withIntermediateDirectories: true)
+            write("secrets/prod.txt", "hunter2\n")
             let index = repo.appendingPathComponent(".git/index")
             let statusBefore = sh("status", "--porcelain")
             let before = manager.contents(atPath: index.path)
@@ -220,6 +227,9 @@ enum PhoneFilesTests {
             suite.expect(paths.contains("a.txt") && paths.contains("src/new.swift") && paths.contains("gone.txt")
                          && paths.contains("old.txt → moved.txt") && paths.contains("blob.bin"), "every change: \(paths)")
             suite.expect(!paths.contains("ignored.log"), "ignored files stay out")
+            suite.expect(!paths.contains(".env") && !paths.contains("secrets/prod.txt") && changes.leftOut == 2
+                         && !changes.patch.contains("SECRET") && !changes.patch.contains("hunter2"),
+                         "new hidden and secret-looking files stay on the computer: \(paths), \(changes.leftOut)")
             suite.expect(changes.files.first { $0.path == "a.txt" } == PhoneDiff.File(added: 2, deleted: 0, path: "a.txt"),
                          "staged and unstaged together, against the last commit")
             suite.expect(changes.files.first { $0.path == "blob.bin" }?.added == nil, "a binary file has no counts")
@@ -231,7 +241,8 @@ enum PhoneFilesTests {
                 .filter { $0.hasPrefix("openbar-diff-") && $0.hasSuffix(".index") } ?? []
             suite.expect(leftovers.isEmpty, "the index's copy is removed: \(leftovers)")
             let (text, file) = PhoneDiff.message(changes)
-            suite.expect(text.hasPrefix("<b>web</b> · 5 files") && file != nil, "five files go as a file: \(text)")
+            suite.expect(text.hasPrefix("<b>web</b> · 5 files") && text.hasSuffix("2 hidden or secret-looking new files left out")
+                         && file != nil, "five files go as a file: \(text)")
 
             // A worktree: its own changes, its own index untouched.
             sh("commit", "-q", "-a", "-m", "second")
