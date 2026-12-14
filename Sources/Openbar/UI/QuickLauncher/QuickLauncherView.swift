@@ -258,16 +258,24 @@ struct QuickLauncherView: View {
                 launcher.run(item)
             }
         } label: {
-            VStack(spacing: notchSize == nil ? 7 : 6) {
+            VStack(spacing: notchSize == nil ? 7 : 3) {
                 ZStack(alignment: .topTrailing) {
-                    RoundedRectangle(cornerRadius: notchSize == nil ? 12 : 16, style: .continuous)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .fill(iconBackground(item, isSelected: isSelected, isHovered: isHovered))
-                        .frame(width: notchSize == nil ? 46 : 32, height: notchSize == nil ? 46 : 32)
+                        .frame(width: iconSide, height: iconSide)
                         .overlay(
                             Image(systemName: icon(for: item))
-                                .font(.system(size: notchSize == nil ? 19 : 16, weight: .semibold))
+                                .font(.system(size: notchSize == nil ? 19 : 18, weight: .semibold))
                                 .foregroundStyle(iconColor(item))
                         )
+                        // The island's colour tiles show the pointer and the
+                        // keyboard's choice as a ring, since their fill is the tool's.
+                        .overlay {
+                            if notchSize != nil {
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .strokeBorder(.white.opacity(isSelected || isHovered ? 0.9 : 0), lineWidth: 2)
+                            }
+                        }
                     if launcher.isEditing {
                         Button {
                             withAnimation(.easeOut(duration: 0.15)) {
@@ -287,7 +295,7 @@ struct QuickLauncherView: View {
                                 .font(.system(size: 14))
                                 .foregroundStyle(optionsItem == item ? Color.brandOnAccent : Color.white,
                                                  optionsItem == item ? Color.brandAccent : Color.secondary)
-                                .frame(width: notchSize == nil ? 46 : 32, height: notchSize == nil ? 46 : 32, alignment: .topLeading)
+                                .frame(width: iconSide, height: iconSide, alignment: .topLeading)
                                 .offset(x: -7, y: -7)
                                 .help(l10n.s.menuSettings)
                                 .allowsHitTesting(false)
@@ -315,7 +323,7 @@ struct QuickLauncherView: View {
                     }
                 }
                 Text(title(for: item))
-                    .font(.system(size: notchSize == nil ? 10.5 : 10, weight: .medium))
+                    .font(.system(size: notchSize == nil ? 10.5 : 11, weight: .medium))
                     .foregroundStyle(.primary)
                     .multilineTextAlignment(.center)
                     .lineLimit(2, reservesSpace: true)
@@ -323,7 +331,7 @@ struct QuickLauncherView: View {
                     .padding(.horizontal, titleInset)
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, notchSize == nil ? 9 : 4)
+            .padding(.vertical, notchSize == nil ? 9 : 0)
             .background(
                 RoundedRectangle(cornerRadius: 13, style: .continuous)
                     .fill(notchSize != nil ? .clear : isSelected ? Color.brandAccent.opacity(0.14)
@@ -550,17 +558,52 @@ struct QuickLauncherView: View {
         }
     }
 
+    /// The island draws each tool as a colour tile, as the section gallery's
+    /// icons; the panel keeps its quiet squares.
+    private var iconSide: CGFloat { notchSize == nil ? 46 : 40 }
+
     private func iconColor(_ item: QuickLauncherItem) -> Color {
+        if notchSize != nil { return .white }
         if item == .micMute, micMute.isMuted { return .red }
         if isActive(item) { return .brandAccent }
         return .primary.opacity(0.85)
     }
 
     private func iconBackground(_ item: QuickLauncherItem, isSelected: Bool, isHovered: Bool) -> Color {
-        if notchSize != nil { return .white.opacity(isSelected || isHovered ? 0.14 : 0.065) }
+        if notchSize != nil {
+            if item == .micMute, micMute.isMuted { return Self.islandRed }
+            return isActive(item) ? .brandAccent : Self.islandTint(item)
+        }
         if isActive(item) { return Color.brandAccent.opacity(0.18) }
         if isSelected || isHovered { return Color.primary.opacity(0.1) }
         return Color.primary.opacity(0.07)
+    }
+}
+
+extension QuickLauncherView {
+    static let islandRed = Color(red: 0.78, green: 0.17, blue: 0.2)
+
+    /// One colour per tool, dark enough that its white glyph keeps 3:1.
+    static func islandTint(_ item: QuickLauncherItem) -> Color {
+        switch item {
+        case .keepAwake: return Color(red: 0.78, green: 0.4, blue: 0.05)
+        case .cleaner: return Color(red: 0.0, green: 0.48, blue: 0.53)
+        case .toggles: return Color(red: 0.33, green: 0.33, blue: 0.82)
+        case .micMute: return Color(red: 0.7, green: 0.2, blue: 0.45)
+        case .screenOCR: return Color(red: 0.1, green: 0.4, blue: 0.82)
+        case .colorPicker: return Color(red: 0.52, green: 0.3, blue: 0.78)
+        case .clipboard: return Color(red: 0.6, green: 0.42, blue: 0.08)
+        case .windowLayout: return Color(red: 0.05, green: 0.45, blue: 0.68)
+        case .cleaning: return Color(red: 0.15, green: 0.5, blue: 0.25)
+        case .homebrew: return Color(red: 0.68, green: 0.43, blue: 0.0)
+        case .media: return Color(red: 0.66, green: 0.24, blue: 0.62)
+        case .urlCleaner: return Color(red: 0.16, green: 0.38, blue: 0.76)
+        case .uninstaller: return islandRed
+        case .screenshot: return Color(red: 0.33, green: 0.38, blue: 0.48)
+        case .screenRecorder: return Color(red: 0.75, green: 0.15, blue: 0.22)
+        case .cameraPreview: return Color(red: 0.08, green: 0.5, blue: 0.38)
+        case .scratchpad: return Color(red: 0.6, green: 0.48, blue: 0.05)
+        }
     }
 }
 
