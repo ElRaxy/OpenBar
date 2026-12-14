@@ -22,7 +22,7 @@ struct NotchSettingsLanding: Equatable {
 
     init?(_ anchor: SettingsSectionAnchor) {
         switch anchor {
-        case .notchIslandStyle, .notchShape, .notchCameraFit: self.init(tab: .layout)
+        case .notchShape, .notchCameraFit: self.init(tab: .layout)
         case .notchFeedback, .notchLockScreen: self.init(tab: .activity)
         case .notchDestinations: self.init(tab: .behavior)
         case .notchKeepAwakeActivity: self.init(tab: .content, module: .controls)

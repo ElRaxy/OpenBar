@@ -58,7 +58,6 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
     case windowMaximizer
     // Sections of the Dynamic Island page a Settings search result lands on,
     // behind its tabs and the island's sections (#488).
-    case notchIslandStyle
     case notchShape
     case notchCameraFit
     case notchFeedback
@@ -85,7 +84,7 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
     /// Sections only a Settings search result asks for: no feature and no
     /// sidebar row leads to them.
     static let searchSections: Set<SettingsSectionAnchor> = [
-        .notchIslandStyle, .notchShape, .notchCameraFit, .notchFeedback, .notchLockScreen,
+        .notchShape, .notchCameraFit, .notchFeedback, .notchLockScreen,
         .notchDestinations, .notchKeepAwakeActivity, .notchMusic, .notchCamera, .notchClipboard,
         .notchCalendar, .notchTimer, .notchAgents, .notchSessions, .notchSessionHooks,
         .notchSessionBridge, .notchSessionBuddies, .notchSessionAgentWork, .notchSessionLimitResume,
@@ -112,7 +111,7 @@ enum SettingsSectionAnchor: String, CaseIterable, Hashable {
         case .keyboardBrightnessShortcuts: return .shortcuts
         case .fanControl: return .monitor
         case .windowMaximizer: return .windowLayout
-        case .notchIslandStyle, .notchShape, .notchCameraFit, .notchFeedback, .notchLockScreen,
+        case .notchShape, .notchCameraFit, .notchFeedback, .notchLockScreen,
              .notchDestinations, .notchKeepAwakeActivity, .notchMusic, .notchCamera, .notchClipboard,
              .notchCalendar, .notchTimer, .notchAgents, .notchSessions, .notchSessionHooks,
              .notchSessionBridge, .notchSessionBuddies, .notchSessionAgentWork, .notchSessionLimitResume,

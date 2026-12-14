@@ -119,7 +119,6 @@ enum SettingsSearchLandingTests {
         suite.expect(NotchSettingsLanding(.notchFeedback) == NotchSettingsLanding(tab: .activity)
                 && NotchSettingsLanding(.notchLockScreen) == NotchSettingsLanding(tab: .activity)
                 && NotchSettingsLanding(.notchDestinations) == NotchSettingsLanding(tab: .behavior)
-                && NotchSettingsLanding(.notchIslandStyle) == NotchSettingsLanding(tab: .layout)
                 && NotchSettingsLanding(.notchKeepAwakeActivity)
                     == NotchSettingsLanding(tab: .content, module: .controls),
                "each section opens the tab that draws it")

@@ -1611,41 +1611,6 @@ extension FeatureStrings {
     }
 }
 
-/// The section gallery's tile style (NotchIslandStyle) and its labels,
-/// worded as the Windows island's Settings word them.
-struct NotchIslandStyleStrings {
-    let sectionTileStyle: String
-    let classic: String
-    let glassIcons: String
-    let hint: String
-    let showSectionLabels: String
-}
-
-extension FeatureStrings {
-    static func notchIslandStyle(_ language: AppLanguage) -> NotchIslandStyleStrings {
-        let words: [String]
-        switch language {
-        case .enUS: words = ["Section tile style", "Classic", "Glass Icons", "Changes how the section gallery’s tiles look.", "Show section names and shortcuts"]
-        case .ptBR: words = ["Estilo dos blocos de seção", "Clássico", "Ícones de vidro", "Muda a aparência dos blocos na galeria de seções.", "Mostrar nomes e atalhos das seções"]
-        case .es: words = ["Estilo de los mosaicos de sección", "Clásico", "Iconos de cristal", "Cambia el aspecto de los mosaicos de la galería de secciones.", "Mostrar nombres y atajos de las secciones"]
-        case .sk: words = ["Štýl dlaždíc sekcií", "Klasický", "Sklenené ikony", "Mení vzhľad dlaždíc v galérii sekcií.", "Zobraziť názvy a skratky sekcií"]
-        case .de: words = ["Stil der Bereichskacheln", "Klassisch", "Glas-Symbole", "Ändert das Aussehen der Kacheln in der Bereichsübersicht.", "Namen und Kurzbefehle der Bereiche anzeigen"]
-        case .fr: words = ["Style des tuiles de section", "Classique", "Icônes en verre", "Modifie l’apparence des tuiles de la galerie des sections.", "Afficher les noms et raccourcis des sections"]
-        case .it: words = ["Stile dei riquadri delle sezioni", "Classico", "Icone in vetro", "Cambia l’aspetto dei riquadri nella galleria delle sezioni.", "Mostra nomi e scorciatoie delle sezioni"]
-        case .ru: words = ["Стиль плиток разделов", "Классический", "Стеклянные значки", "Меняет вид плиток в галерее разделов.", "Показывать названия и сочетания клавиш разделов"]
-        case .tr: words = ["Bölüm kutucuğu stili", "Klasik", "Cam simgeler", "Bölüm galerisindeki kutucukların görünümünü değiştirir.", "Bölüm adlarını ve kısayollarını göster"]
-        case .ja: words = ["セクションタイルのスタイル", "クラシック", "ガラスアイコン", "セクションギャラリーのタイルの見た目を変更します。", "セクション名とショートカットを表示"]
-        case .ko: words = ["섹션 타일 스타일", "클래식", "글래스 아이콘", "섹션 갤러리의 타일 모양을 바꿉니다.", "섹션 이름과 단축키 표시"]
-        case .zhHans: words = ["分区磁贴样式", "经典", "玻璃图标", "更改分区库中磁贴的外观。", "显示分区名称和快捷键"]
-        case .zhTW: words = ["區塊磚樣式", "經典", "玻璃圖示", "變更區塊總覽中磚塊的外觀。", "顯示區塊名稱與快速鍵"]
-        case .zhHK: words = ["區塊磚樣式", "經典", "玻璃圖示", "更改區塊總覽中磚塊的外觀。", "顯示區塊名稱及快捷鍵"]
-        case .uk: words = ["Стиль плиток розділів", "Класичний", "Скляні значки", "Змінює вигляд плиток у галереї розділів.", "Показувати назви та сполучення клавіш розділів"]
-        }
-        return NotchIslandStyleStrings(sectionTileStyle: words[0], classic: words[1], glassIcons: words[2],
-                                       hint: words[3], showSectionLabels: words[4])
-    }
-}
-
 /// The section gallery's header and the names under its icons. A column
 /// holds about 74 points of 11-point text, so a page whose title runs longer
 /// goes by a shorter name here; one whose title fits keeps it. The full title

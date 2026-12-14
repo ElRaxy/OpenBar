@@ -417,10 +417,6 @@ enum SettingsDirectory {
                                                                    "screenshot", "/screen", "thread", "Threaded Mode"]),
                                         (.notchLockScreen, [FeatureStrings.notchLockScreen(language).title,
                                                             FeatureStrings.notchLockScreen(language).sounds]),
-                                        (.notchIslandStyle, [FeatureStrings.notchIslandStyle(language).sectionTileStyle,
-                                                             FeatureStrings.notchIslandStyle(language).classic,
-                                                             FeatureStrings.notchIslandStyle(language).glassIcons,
-                                                             FeatureStrings.notchIslandStyle(language).showSectionLabels]),
                                       ]
                                       // The fit card only appears with a camera housing to fit.
                                       + (NotchSupport.hasNotchedDisplay

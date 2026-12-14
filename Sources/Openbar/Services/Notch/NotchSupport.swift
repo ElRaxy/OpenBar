@@ -157,32 +157,6 @@ enum NotchSilhouette: String, CaseIterable {
     }
 }
 
-/// Section tile style: how the section gallery draws its tiles. Classic keeps
-/// the flat cards with coloured icons; Glass Icons gives each tile a lit rim,
-/// a soft shadow and plain light icons, as Windows and Linux do
-/// (windows/src/island/views/section-tiles.css). Only the gallery changes;
-/// the rest of the island keeps its own look.
-enum NotchIslandStyle: String, CaseIterable {
-    case classic, glass
-
-    static let standard = NotchIslandStyle.glass
-
-    /// A value this version does not know, or none, reads as Glass.
-    init(stored: String?) {
-        self = stored.flatMap(NotchIslandStyle.init(rawValue:)) ?? .standard
-    }
-
-    static func current(in defaults: UserDefaults = .standard) -> NotchIslandStyle {
-        NotchIslandStyle(stored: defaults.string(forKey: DefaultsKey.notchIslandStyle))
-    }
-
-    /// Whether the section gallery shows each tile's name and shortcut under
-    /// its icon. Off, a tile shows only its icon; help and VoiceOver still say both.
-    static func showsSectionLabels(in defaults: UserDefaults = .standard) -> Bool {
-        defaults.bool(forKey: DefaultsKey.notchShowSectionTileLabels)
-    }
-}
-
 enum NotchSize: String, CaseIterable {
     case compact, spacious, custom
 
