@@ -1,0 +1,381 @@
+{
+  "about": "Session control from the phone (#497): /mode, /compact, /usage, /resume. PhoneModeSwitch, PhoneUsage and PhoneResume on the Mac (PhoneControlSupport.swift), phone::control on Windows and Linux.",
+  "footers": [
+    {
+      "name": "plan mode, rules",
+      "lines": [
+        "⏺ I'll look at the tests.",
+        "",
+        "────────────────────────────────────────────────────────────",
+        "> ",
+        "────────────────────────────────────────────────────────────",
+        "  ⏸ plan mode on (shift+tab to cycle)"
+      ],
+      "mode": "plan"
+    },
+    {
+      "name": "accept edits, rules",
+      "lines": [
+        "────────────────────────────────────────────────────────────",
+        ">",
+        "────────────────────────────────────────────────────────────",
+        "  ⏵⏵ accept edits on (shift+tab to cycle)"
+      ],
+      "mode": "acceptEdits"
+    },
+    {
+      "name": "default shows its shortcuts",
+      "lines": [
+        "╭──────────────────────────────────────────────────────────╮",
+        "│ >                                                        │",
+        "╰──────────────────────────────────────────────────────────╯",
+        "  ? for shortcuts"
+      ],
+      "mode": "default"
+    },
+    {
+      "name": "default with nothing under the box",
+      "lines": [
+        "⏺ Done.",
+        "────────────────────────────────────────────────────────────",
+        "> ",
+        "────────────────────────────────────────────────────────────"
+      ],
+      "mode": "default"
+    },
+    {
+      "name": "bypass",
+      "lines": [
+        "────────────────────────────────────────────────────────────",
+        "> ",
+        "────────────────────────────────────────────────────────────",
+        "  ⏵⏵ bypass permissions on (shift+tab to cycle)"
+      ],
+      "mode": "bypass"
+    },
+    {
+      "name": "auto",
+      "lines": [
+        "────────────────────────────────────────────────────────────",
+        "> ",
+        "────────────────────────────────────────────────────────────",
+        "  ⏵⏵ auto mode on (shift+tab to cycle)"
+      ],
+      "mode": "auto"
+    },
+    {
+      "name": "the agent's own words above the box don't count",
+      "lines": [
+        "⏺ Plan mode on means I only read.",
+        "────────────────────────────────────────────────────────────",
+        "> ",
+        "────────────────────────────────────────────────────────────",
+        "  ? for shortcuts"
+      ],
+      "mode": "default"
+    },
+    {
+      "name": "no prompt box: a dialog or another program",
+      "lines": [
+        "Do you want to proceed?",
+        "❯ 1. Yes",
+        "  2. No"
+      ],
+      "mode": null
+    },
+    {
+      "name": "an empty screen",
+      "lines": [],
+      "mode": null
+    },
+    {
+      "name": "something else under the box",
+      "lines": [
+        "────────────────────────────────────────────────────────────",
+        "> ",
+        "────────────────────────────────────────────────────────────",
+        "  esc to interrupt"
+      ],
+      "mode": null
+    }
+  ],
+  "steps": [
+    {
+      "current": "default",
+      "target": "default",
+      "presses": 0,
+      "next": "done"
+    },
+    {
+      "current": "default",
+      "target": "acceptEdits",
+      "presses": 0,
+      "next": "press"
+    },
+    {
+      "current": "plan",
+      "target": "default",
+      "presses": 2,
+      "next": "press"
+    },
+    {
+      "current": "bypass",
+      "target": "default",
+      "presses": 3,
+      "next": "press"
+    },
+    {
+      "current": "auto",
+      "target": "acceptEdits",
+      "presses": 4,
+      "next": "press"
+    },
+    {
+      "current": "plan",
+      "target": "acceptEdits",
+      "presses": 5,
+      "next": "giveUp"
+    },
+    {
+      "current": null,
+      "target": "plan",
+      "presses": 0,
+      "next": "giveUp"
+    },
+    {
+      "current": null,
+      "target": "default",
+      "presses": 2,
+      "next": "giveUp"
+    },
+    {
+      "current": "acceptEdits",
+      "target": "acceptEdits",
+      "presses": 1,
+      "next": "done"
+    }
+  ],
+  "codex": [
+    {
+      "mode": "default",
+      "params": {
+        "threadId": "t1",
+        "approvalPolicy": "on-request",
+        "sandboxPolicy": {
+          "type": "workspaceWrite"
+        }
+      }
+    },
+    {
+      "mode": "acceptEdits",
+      "params": {
+        "threadId": "t1",
+        "approvalPolicy": "never",
+        "sandboxPolicy": {
+          "type": "workspaceWrite"
+        }
+      }
+    },
+    {
+      "mode": "plan",
+      "params": null
+    }
+  ],
+  "offered": [
+    {
+      "cycles": true,
+      "codex": false,
+      "modes": [
+        "default",
+        "acceptEdits",
+        "plan"
+      ]
+    },
+    {
+      "cycles": false,
+      "codex": false,
+      "modes": [
+        "plan"
+      ]
+    },
+    {
+      "cycles": null,
+      "codex": true,
+      "modes": [
+        "default",
+        "acceptEdits"
+      ]
+    },
+    {
+      "cycles": null,
+      "codex": false,
+      "modes": []
+    }
+  ],
+  "plan": [
+    {
+      "tail": "{\"type\":\"user\",\"message\":{\"content\":\"<command-name>/plan</command-name>\\n<command-message>plan</command-message>\"}}\n{\"type\":\"system\",\"content\":\"<local-command-stdout>Enabled plan mode</local-command-stdout>\"}",
+      "on": true
+    },
+    {
+      "tail": "{\"type\":\"user\",\"message\":{\"content\":\"<command-name>/plan</command-name>\"}}\n{\"type\":\"system\",\"content\":\"<local-command-stdout>Unknown</local-command-stdout>\"}",
+      "on": false
+    },
+    {
+      "tail": "{\"type\":\"user\",\"message\":{\"content\":\"<command-name>/plan</command-name>\"}}",
+      "on": null
+    },
+    {
+      "tail": "{\"type\":\"user\",\"message\":{\"content\":\"plan mode please\"}}",
+      "on": null
+    }
+  ],
+  "usage": {
+    "about": "now is 2026-12-14 10:00 UTC (a Monday). Times are seconds since 1970.",
+    "timeZone": "UTC",
+    "now": 1797242400,
+    "cases": [
+      {
+        "name": "one Claude reading, as left",
+        "used": false,
+        "entries": [
+          {
+            "agent": "Claude",
+            "account": null,
+            "plan": "Max 20x",
+            "observedAt": 1797242220,
+            "windows": [
+              {
+                "kind": "session",
+                "minutes": 300,
+                "scope": null,
+                "usedPercent": 42,
+                "resetsAt": 1797269400
+              },
+              {
+                "kind": "weekly",
+                "minutes": 10080,
+                "scope": null,
+                "usedPercent": 61.4,
+                "resetsAt": 1797580800
+              }
+            ]
+          }
+        ],
+        "message": "<b>Claude</b> · Max 20x · checked 3 min ago\n5 h 58% left · resets 17:30\nWeek 39% left · resets Fri 08:00"
+      },
+      {
+        "name": "as used, a scoped week, a far reset",
+        "used": true,
+        "entries": [
+          {
+            "agent": "Claude",
+            "account": null,
+            "plan": null,
+            "observedAt": 1797242400,
+            "windows": [
+              {
+                "kind": "weekly",
+                "minutes": 10080,
+                "scope": "Opus",
+                "usedPercent": 99.6,
+                "resetsAt": 1798106400
+              }
+            ]
+          }
+        ],
+        "message": "<b>Claude</b> · checked just now\nWeek · Opus 100% used · resets 24 Dec 10:00"
+      },
+      {
+        "name": "an old reading whose window renewed since",
+        "used": true,
+        "entries": [
+          {
+            "agent": "Codex",
+            "account": "Work",
+            "plan": "Pro",
+            "observedAt": 1797228000,
+            "windows": [
+              {
+                "kind": "session",
+                "minutes": 300,
+                "scope": null,
+                "usedPercent": 12,
+                "resetsAt": 1797240000
+              },
+              {
+                "kind": "weekly",
+                "minutes": null,
+                "scope": null,
+                "usedPercent": 33,
+                "resetsAt": null
+              }
+            ]
+          }
+        ],
+        "message": "<b>Codex</b> · Work · Pro · checked 4 h ago · may be out of date\n5 h · renewed since, not read again yet\nWeek 33% used"
+      },
+      {
+        "name": "two accounts, escaped",
+        "used": false,
+        "entries": [
+          {
+            "agent": "Claude",
+            "account": "A & B",
+            "plan": null,
+            "observedAt": 1797242340,
+            "windows": [
+              {
+                "kind": "session",
+                "minutes": null,
+                "scope": null,
+                "usedPercent": 0,
+                "resetsAt": null
+              }
+            ]
+          },
+          {
+            "agent": "Codex",
+            "account": null,
+            "plan": null,
+            "observedAt": 1796983200,
+            "windows": []
+          }
+        ],
+        "message": "<b>Claude</b> · A &amp; B · checked 1 min ago\n5 h 100% left\n\n<b>Codex</b> · checked 3 days ago · may be out of date\nNo windows in this reading."
+      },
+      {
+        "name": "nothing read",
+        "used": true,
+        "entries": [],
+        "message": "No plan limits to show yet. Openbar reads them for the AI section on the computer."
+      }
+    ]
+  },
+  "resume": [
+    {
+      "index": 0,
+      "agent": "Claude Code",
+      "name": "Fix the login test",
+      "project": "web",
+      "button": "1. Fix the login test",
+      "line": "1. <b>Claude Code</b> · Fix the login test · web"
+    },
+    {
+      "index": 7,
+      "agent": "Codex",
+      "name": "web",
+      "project": "web",
+      "button": "8. web",
+      "line": "8. <b>Codex</b> · web"
+    },
+    {
+      "index": 2,
+      "agent": "Claude Code",
+      "name": "A very long title that goes on and on past what a button shows",
+      "project": "a<b>",
+      "button": "3. A very long title that goes on and on past what…",
+      "line": "3. <b>Claude Code</b> · A very long title that goes on and on past what a button shows · a&lt;b&gt;"
+    }
+  ]
+}

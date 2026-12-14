@@ -260,6 +260,12 @@ enum PhoneAction: Equatable {
     case model(step: Int, index: Int)
     /// /model: the session's next effort ("" for the model's default).
     case effort(step: Int, effort: String)
+    /// /mode: the session's mode (#497), from the step's buttons only.
+    case mode(step: Int, mode: PhoneMode)
+    /// /resume: a row of the list the step offered.
+    case resume(step: Int, index: Int)
+    /// /resume: how the row picked comes back.
+    case resumeHow(step: Int, background: Bool)
     /// The test message's buttons, which answer nothing.
     case test(allow: Bool)
 }
@@ -1070,6 +1076,10 @@ enum PhoneMessages {
         /new starts a session in a folder you used before.
         /stop stops a session’s turn, in its thread.
         /model picks a session’s model and effort, in its thread or replying to it.
+        /mode switches a session between Default, Accept edits and Plan, in its thread.
+        /compact compacts a session’s conversation, in its thread.
+        /usage shows your plan limits.
+        /resume brings back a session that ended.
         /screen sends a screenshot of the computer’s screen.
         """
 
@@ -1085,6 +1095,10 @@ enum PhoneMessages {
         ["command": "new", "description": "Start a session"],
         ["command": "stop", "description": "Stop the session's turn (in its thread)"],
         ["command": "model", "description": "The session's model and effort (in its thread)"],
+        ["command": "mode", "description": "The session's mode: default, accept edits, plan (in its thread)"],
+        ["command": "compact", "description": "Compact the session's conversation (in its thread)"],
+        ["command": "usage", "description": "Your plan limits"],
+        ["command": "resume", "description": "Bring back a session that ended"],
         ["command": "screen", "description": "A screenshot of the computer's screen"],
         ["command": "help", "description": "What this bot can do"],
     ]
