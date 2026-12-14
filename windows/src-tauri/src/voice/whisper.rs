@@ -260,7 +260,7 @@ mod tests {
             "the model is kept, not loaded again"
         );
         // A minute of noise with a limit far too short: given up, quickly.
-        let noise: Vec<f32> = (0..60 * 16_000)
+        let noise: Vec<f32> = (0..60 * 16_000u64)
             .map(|i| ((i * 7919 % 1000) as f32 / 1000.0 - 0.5) * 0.2)
             .collect();
         let started = Instant::now();
