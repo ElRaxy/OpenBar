@@ -1,7 +1,9 @@
 {
-  "about": "Notifications away from the computer (#214): shared by the Mac tests (Tests/PhoneApprovalTests.swift) and the Rust tests (phone/messages.rs). Message text is Telegram HTML. Dates are UTC.",
+  "about": "Notifications away from the computer (#214, #497): shared by the Mac tests (Tests/PhoneApprovalTests.swift, PhoneVoiceTests.swift, PhoneFilesTests.swift, PhoneControlTests.swift) and the Rust tests (phone/messages.rs, bridge.rs, channels.rs, voice.rs, files.rs, diff.rs; sessions/phone_hint.rs, background.rs). Message text is Telegram HTML. Dates are UTC.",
   "hint": "The user sent this from their phone through Openbar (Telegram or Discord) and reads your replies there, away from this computer. They can't open links or files that point at this computer (file://, localhost, local paths). To show them an image, such as a screenshot of the result, save it as a PNG or JPEG file and write its absolute path in your reply; Openbar sends that file to their phone. To send a PDF or a text file (txt, log, md, csv, json, diff, patch) from the project's folder or a temp folder, link its absolute path in Markdown, like [report](/absolute/path/report.pdf); Openbar sends it too.",
-  "hintEarlier": ["The user sent this from their phone through Openbar (Telegram or Discord) and reads your replies there, away from this computer. They can't open links or files that point at this computer (file://, localhost, local paths). To show them an image, such as a screenshot of the result, save it as a PNG or JPEG file and write its absolute path in your reply; Openbar sends that file to their phone."],
+  "hintEarlier": [
+    "The user sent this from their phone through Openbar (Telegram or Discord) and reads your replies there, away from this computer. They can't open links or files that point at this computer (file://, localhost, local paths). To show them an image, such as a screenshot of the result, save it as a PNG or JPEG file and write its absolute path in your reply; Openbar sends that file to their phone."
+  ],
   "away": [
     {
       "awayMinutes": 5,
@@ -1674,225 +1676,981 @@
     "about": "The models and efforts New session and /model offer on the phone (#497): PhonePicks and ClaudeModelCommands on the Mac, messages::model_picks and background::model_commands on Windows and Linux. A model is [id, name, detail, efforts, default effort]; an effort is [id, name]. The name of an agent's default (id null) is the island's word and isn't shown.",
     "lists": {
       "claude": [
-        [null, "Default", "Opus 5.5", [["low", "Low"], ["medium", "Medium"], ["high", "High"], ["xhigh", "Extra high"], ["max", "Max"]], "high"],
-        ["fable", "Fable 5.2", null, [["low", "Low"], ["medium", "Medium"], ["high", "High"], ["xhigh", "Extra high"], ["max", "Max"]], "high"],
-        ["opus", "Opus 5.5", null, [["low", "Low"], ["medium", "Medium"], ["high", "High"], ["xhigh", "Extra high"], ["max", "Max"]], "high"],
-        ["sonnet", "Sonnet 5.5", null, [["low", "Low"], ["medium", "Medium"], ["high", "High"], ["xhigh", "Extra high"], ["max", "Max"]], "high"],
+        [
+          null,
+          "Default",
+          "Opus 5.5",
+          [
+            ["low", "Low"],
+            ["medium", "Medium"],
+            ["high", "High"],
+            ["xhigh", "Extra high"],
+            ["max", "Max"]
+          ],
+          "high"
+        ],
+        [
+          "fable",
+          "Fable 5.2",
+          null,
+          [
+            ["low", "Low"],
+            ["medium", "Medium"],
+            ["high", "High"],
+            ["xhigh", "Extra high"],
+            ["max", "Max"]
+          ],
+          "high"
+        ],
+        [
+          "opus",
+          "Opus 5.5",
+          null,
+          [
+            ["low", "Low"],
+            ["medium", "Medium"],
+            ["high", "High"],
+            ["xhigh", "Extra high"],
+            ["max", "Max"]
+          ],
+          "high"
+        ],
+        [
+          "sonnet",
+          "Sonnet 5.5",
+          null,
+          [
+            ["low", "Low"],
+            ["medium", "Medium"],
+            ["high", "High"],
+            ["xhigh", "Extra high"],
+            ["max", "Max"]
+          ],
+          "high"
+        ],
         ["haiku", "Haiku 5.5", null, [], null]
       ],
       "codex": [
-        [null, "Default", "GPT-5.5", [["low", "Low"], ["medium", "Medium"], ["high", "High"]], "medium"],
-        ["gpt-5.5", "GPT-5.5", null, [["low", "Low"], ["medium", "Medium"], ["high", "High"]], "medium"],
+        [
+          null,
+          "Default",
+          "GPT-5.5",
+          [
+            ["low", "Low"],
+            ["medium", "Medium"],
+            ["high", "High"]
+          ],
+          "medium"
+        ],
+        [
+          "gpt-5.5",
+          "GPT-5.5",
+          null,
+          [
+            ["low", "Low"],
+            ["medium", "Medium"],
+            ["high", "High"]
+          ],
+          "medium"
+        ],
         ["gpt-5.4-mini", "GPT-5.4 mini", null, [], null]
       ],
       "plain": [
         [null, "Default", null, [], null],
         ["gpt-5.5", "GPT-5.5", null, [], null],
-        ["opus", "Opus 5.5", null, [["low", "Low"], ["high", "High"]], null]
+        [
+          "opus",
+          "Opus 5.5",
+          null,
+          [
+            ["low", "Low"],
+            ["high", "High"]
+          ],
+          null
+        ]
       ]
     },
     "models": [
-      {"name": "last first, marked", "list": "claude", "last": "sonnet", "withDefault": true, "expect": [[3, "✓ Sonnet 5.5"], [0, "Default (Opus 5.5)"], [1, "Fable 5.2"], [2, "Opus 5.5"], [4, "Haiku 5.5"]]},
-      {"name": "the default picked last", "list": "claude", "last": "", "withDefault": true, "expect": [[0, "✓ Default (Opus 5.5)"], [1, "Fable 5.2"], [2, "Opus 5.5"], [3, "Sonnet 5.5"], [4, "Haiku 5.5"]]},
-      {"name": "nothing picked yet", "list": "claude", "last": null, "withDefault": true, "expect": [[0, "Default (Opus 5.5)"], [1, "Fable 5.2"], [2, "Opus 5.5"], [3, "Sonnet 5.5"], [4, "Haiku 5.5"]]},
-      {"name": "a pick no longer listed", "list": "claude", "last": "opus-4", "withDefault": true, "expect": [[0, "Default (Opus 5.5)"], [1, "Fable 5.2"], [2, "Opus 5.5"], [3, "Sonnet 5.5"], [4, "Haiku 5.5"]]},
-      {"name": "Codex's thread settings: no default", "list": "codex", "last": "gpt-5.4-mini", "withDefault": false, "expect": [[2, "✓ GPT-5.4 mini"], [1, "GPT-5.5"]]},
-      {"name": "a default that doesn't say what it is", "list": "plain", "last": null, "withDefault": true, "expect": [[0, "Default"], [1, "GPT-5.5"], [2, "Opus 5.5"]]}
+      {
+        "name": "last first, marked",
+        "list": "claude",
+        "last": "sonnet",
+        "withDefault": true,
+        "expect": [
+          [3, "✓ Sonnet 5.5"],
+          [0, "Default (Opus 5.5)"],
+          [1, "Fable 5.2"],
+          [2, "Opus 5.5"],
+          [4, "Haiku 5.5"]
+        ]
+      },
+      {
+        "name": "the default picked last",
+        "list": "claude",
+        "last": "",
+        "withDefault": true,
+        "expect": [
+          [0, "✓ Default (Opus 5.5)"],
+          [1, "Fable 5.2"],
+          [2, "Opus 5.5"],
+          [3, "Sonnet 5.5"],
+          [4, "Haiku 5.5"]
+        ]
+      },
+      {
+        "name": "nothing picked yet",
+        "list": "claude",
+        "last": null,
+        "withDefault": true,
+        "expect": [
+          [0, "Default (Opus 5.5)"],
+          [1, "Fable 5.2"],
+          [2, "Opus 5.5"],
+          [3, "Sonnet 5.5"],
+          [4, "Haiku 5.5"]
+        ]
+      },
+      {
+        "name": "a pick no longer listed",
+        "list": "claude",
+        "last": "opus-4",
+        "withDefault": true,
+        "expect": [
+          [0, "Default (Opus 5.5)"],
+          [1, "Fable 5.2"],
+          [2, "Opus 5.5"],
+          [3, "Sonnet 5.5"],
+          [4, "Haiku 5.5"]
+        ]
+      },
+      {
+        "name": "Codex's thread settings: no default",
+        "list": "codex",
+        "last": "gpt-5.4-mini",
+        "withDefault": false,
+        "expect": [
+          [2, "✓ GPT-5.4 mini"],
+          [1, "GPT-5.5"]
+        ]
+      },
+      {
+        "name": "a default that doesn't say what it is",
+        "list": "plain",
+        "last": null,
+        "withDefault": true,
+        "expect": [
+          [0, "Default"],
+          [1, "GPT-5.5"],
+          [2, "Opus 5.5"]
+        ]
+      }
     ],
     "efforts": [
-      {"name": "last first, marked", "list": "claude", "model": 2, "last": "xhigh", "withDefault": true, "expect": [["xhigh", "✓ Extra high"], ["", "Default (High)"], ["low", "Low"], ["medium", "Medium"], ["high", "High"], ["max", "Max"]]},
-      {"name": "the model's own picked last", "list": "claude", "model": 2, "last": "", "withDefault": true, "expect": [["", "✓ Default (High)"], ["low", "Low"], ["medium", "Medium"], ["high", "High"], ["xhigh", "Extra high"], ["max", "Max"]]},
-      {"name": "Codex's thread settings: levels only", "list": "codex", "model": 1, "last": null, "withDefault": false, "expect": [["low", "Low"], ["medium", "Medium"], ["high", "High"]]},
-      {"name": "no default level known, a pick not offered", "list": "plain", "model": 2, "last": "medium", "withDefault": true, "expect": [["", "Default"], ["low", "Low"], ["high", "High"]]}
+      {
+        "name": "last first, marked",
+        "list": "claude",
+        "model": 2,
+        "last": "xhigh",
+        "withDefault": true,
+        "expect": [
+          ["xhigh", "✓ Extra high"],
+          ["", "Default (High)"],
+          ["low", "Low"],
+          ["medium", "Medium"],
+          ["high", "High"],
+          ["max", "Max"]
+        ]
+      },
+      {
+        "name": "the model's own picked last",
+        "list": "claude",
+        "model": 2,
+        "last": "",
+        "withDefault": true,
+        "expect": [
+          ["", "✓ Default (High)"],
+          ["low", "Low"],
+          ["medium", "Medium"],
+          ["high", "High"],
+          ["xhigh", "Extra high"],
+          ["max", "Max"]
+        ]
+      },
+      {
+        "name": "Codex's thread settings: levels only",
+        "list": "codex",
+        "model": 1,
+        "last": null,
+        "withDefault": false,
+        "expect": [
+          ["low", "Low"],
+          ["medium", "Medium"],
+          ["high", "High"]
+        ]
+      },
+      {
+        "name": "no default level known, a pick not offered",
+        "list": "plain",
+        "model": 2,
+        "last": "medium",
+        "withDefault": true,
+        "expect": [
+          ["", "Default"],
+          ["low", "Low"],
+          ["high", "High"]
+        ]
+      }
     ],
     "summaries": [
-      {"list": "claude", "model": 2, "effort": "high", "expect": "Opus 5.5 · High"},
-      {"list": "claude", "model": 0, "effort": "", "expect": "Default (Opus 5.5)"},
-      {"list": "claude", "model": 4, "effort": null, "expect": "Haiku 5.5"},
-      {"list": "claude", "model": 2, "effort": "bogus", "expect": "Opus 5.5"}
+      { "list": "claude", "model": 2, "effort": "high", "expect": "Opus 5.5 · High" },
+      { "list": "claude", "model": 0, "effort": "", "expect": "Default (Opus 5.5)" },
+      { "list": "claude", "model": 4, "effort": null, "expect": "Haiku 5.5" },
+      { "list": "claude", "model": 2, "effort": "bogus", "expect": "Opus 5.5" }
     ],
     "current": [
-      {"list": "claude", "running": "claude-sonnet-5-5", "named": "Sonnet 5.5", "expect": "sonnet"},
-      {"list": "codex", "running": "gpt-5.4-mini", "named": null, "expect": "gpt-5.4-mini"},
-      {"list": "claude", "running": null, "named": null, "expect": null},
-      {"list": "claude", "running": "claude-opus-4-1", "named": "Opus 4.1", "expect": null}
+      { "list": "claude", "running": "claude-sonnet-5-5", "named": "Sonnet 5.5", "expect": "sonnet" },
+      { "list": "codex", "running": "gpt-5.4-mini", "named": null, "expect": "gpt-5.4-mini" },
+      { "list": "claude", "running": null, "named": null, "expect": null },
+      { "list": "claude", "running": "claude-opus-4-1", "named": "Opus 4.1", "expect": null }
     ],
     "commands": [
-      {"model": "opus", "effort": "high", "expect": ["/model opus", "/effort high"]},
-      {"model": null, "effort": "", "expect": ["/model default", "/effort auto"]},
-      {"model": "claude-opus-5-5[1m]", "effort": null, "expect": ["/model claude-opus-5-5[1m]"]},
-      {"model": "us.anthropic.claude-opus-5-5-v1:0", "effort": "max", "expect": ["/model us.anthropic.claude-opus-5-5-v1:0", "/effort max"]},
-      {"model": "opus; rm -rf ~", "effort": "high", "expect": null},
-      {"model": "opus", "effort": "HIGH!", "expect": null},
-      {"model": "", "effort": null, "expect": null}
+      { "model": "opus", "effort": "high", "expect": ["/model opus", "/effort high"] },
+      { "model": null, "effort": "", "expect": ["/model default", "/effort auto"] },
+      { "model": "claude-opus-5-5[1m]", "effort": null, "expect": ["/model claude-opus-5-5[1m]"] },
+      {
+        "model": "us.anthropic.claude-opus-5-5-v1:0",
+        "effort": "max",
+        "expect": ["/model us.anthropic.claude-opus-5-5-v1:0", "/effort max"]
+      },
+      { "model": "opus; rm -rf ~", "effort": "high", "expect": null },
+      { "model": "opus", "effort": "HIGH!", "expect": null },
+      { "model": "", "effort": null, "expect": null }
     ],
     "outcomes": [
-      {"name": "switched", "command": "model", "expected": "Sonnet 5.5", "lines": ["{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>\"}}", "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"<command-name>/model</command-name>\\n            <command-message>model</command-message>\\n            <command-args>sonnet</command-args>\"}}", "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"<local-command-stdout>Set model to `Sonnet 5.5` and saved as your default for new sessions</local-command-stdout>\"}}"], "expect": "switched"},
-      {"name": "its question declined", "command": "model", "expected": "Sonnet 5.5", "lines": ["{\"type\": \"system\", \"subtype\": \"local_command\", \"content\": \"<command-name>/model</command-name>\\n            <command-message>model</command-message>\\n            <command-args>sonnet</command-args>\"}", "{\"type\": \"system\", \"subtype\": \"local_command\", \"content\": \"<local-command-stdout>Kept model as `Opus 5.5`</local-command-stdout>\", \"commandRun\": {\"command\": \"model\", \"args\": \"sonnet\"}}"], "expect": "kept"},
-      {"name": "kept as the model asked for", "command": "model", "expected": "Opus 5.5", "lines": ["{\"type\": \"system\", \"subtype\": \"local_command\", \"content\": \"<command-name>/model</command-name>\\n            <command-message>model</command-message>\\n            <command-args>opus</command-args>\"}", "{\"type\": \"system\", \"subtype\": \"local_command\", \"content\": \"<local-command-stdout>Kept model as `Opus 5.5`</local-command-stdout>\"}"], "expect": "switched"},
-      {"name": "a hook said no", "command": "model", "expected": "Sonnet 5.5", "lines": ["{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"<command-name>/model</command-name>\\n            <command-message>model</command-message>\\n            <command-args>sonnet</command-args>\"}}", "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"<local-command-stdout>Model switch to Sonnet 5.5 was blocked by a PreModelSwitch hook: not today</local-command-stdout>\"}}"], "expect": "kept"},
-      {"name": "effort set", "command": "effort", "expected": null, "lines": ["{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>\"}}", "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"<command-name>/effort</command-name>\\n            <command-message>effort</command-message>\\n            <command-args>low</command-args>\"}}", "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"<local-command-stdout>Set effort level to low (saved as your default for new sessions): Quick, straightforward implementation with minimal overhead</local-command-stdout>\"}}"], "expect": "switched"},
-      {"name": "effort back to auto", "command": "effort", "expected": null, "lines": ["{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"<command-name>/effort</command-name>\\n            <command-message>effort</command-message>\\n            <command-args>auto</command-args>\"}}", "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"<local-command-stdout>Effort level set to auto</local-command-stdout>\"}}"], "expect": "switched"},
-      {"name": "effort an environment variable holds", "command": "effort", "expected": null, "lines": ["{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"<command-name>/effort</command-name>\\n            <command-message>effort</command-message>\\n            <command-args>auto</command-args>\"}}", "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"<local-command-stdout>Effort set to auto for this session, but CLAUDE_CODE_EFFORT_LEVEL=high still controls this session</local-command-stdout>\"}}"], "expect": "kept"},
-      {"name": "not answered yet", "command": "model", "expected": "Sonnet 5.5", "lines": ["{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>\"}}", "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"<command-name>/model</command-name>\\n            <command-message>model</command-message>\\n            <command-args>sonnet</command-args>\"}}"], "expect": null},
-      {"name": "another command's answer", "command": "model", "expected": "Sonnet 5.5", "lines": ["{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"<command-name>/effort</command-name>\\n            <command-message>effort</command-message>\\n            <command-args>low</command-args>\"}}", "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"<local-command-stdout>Set effort level to low</local-command-stdout>\"}}"], "expect": null},
-      {"name": "a request's copy is no answer", "command": "model", "expected": "Sonnet 5.5", "lines": ["{\"type\": \"api-request-blob\", \"message\": {\"role\": \"user\", \"content\": [{\"type\": \"text\", \"text\": \"<command-name>/model</command-name>\\n            <command-message>model</command-message>\\n            <command-args>sonnet</command-args>\"}, {\"type\": \"text\", \"text\": \"<local-command-stdout>Set model to `Sonnet 5.5`</local-command-stdout>\"}]}}"], "expect": null}
+      {
+        "name": "switched",
+        "command": "model",
+        "expected": "Sonnet 5.5",
+        "lines": [
+          "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>\"}}",
+          "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"<command-name>/model</command-name>\\n            <command-message>model</command-message>\\n            <command-args>sonnet</command-args>\"}}",
+          "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"<local-command-stdout>Set model to `Sonnet 5.5` and saved as your default for new sessions</local-command-stdout>\"}}"
+        ],
+        "expect": "switched"
+      },
+      {
+        "name": "its question declined",
+        "command": "model",
+        "expected": "Sonnet 5.5",
+        "lines": [
+          "{\"type\": \"system\", \"subtype\": \"local_command\", \"content\": \"<command-name>/model</command-name>\\n            <command-message>model</command-message>\\n            <command-args>sonnet</command-args>\"}",
+          "{\"type\": \"system\", \"subtype\": \"local_command\", \"content\": \"<local-command-stdout>Kept model as `Opus 5.5`</local-command-stdout>\", \"commandRun\": {\"command\": \"model\", \"args\": \"sonnet\"}}"
+        ],
+        "expect": "kept"
+      },
+      {
+        "name": "kept as the model asked for",
+        "command": "model",
+        "expected": "Opus 5.5",
+        "lines": [
+          "{\"type\": \"system\", \"subtype\": \"local_command\", \"content\": \"<command-name>/model</command-name>\\n            <command-message>model</command-message>\\n            <command-args>opus</command-args>\"}",
+          "{\"type\": \"system\", \"subtype\": \"local_command\", \"content\": \"<local-command-stdout>Kept model as `Opus 5.5`</local-command-stdout>\"}"
+        ],
+        "expect": "switched"
+      },
+      {
+        "name": "a hook said no",
+        "command": "model",
+        "expected": "Sonnet 5.5",
+        "lines": [
+          "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"<command-name>/model</command-name>\\n            <command-message>model</command-message>\\n            <command-args>sonnet</command-args>\"}}",
+          "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"<local-command-stdout>Model switch to Sonnet 5.5 was blocked by a PreModelSwitch hook: not today</local-command-stdout>\"}}"
+        ],
+        "expect": "kept"
+      },
+      {
+        "name": "effort set",
+        "command": "effort",
+        "expected": null,
+        "lines": [
+          "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>\"}}",
+          "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"<command-name>/effort</command-name>\\n            <command-message>effort</command-message>\\n            <command-args>low</command-args>\"}}",
+          "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"<local-command-stdout>Set effort level to low (saved as your default for new sessions): Quick, straightforward implementation with minimal overhead</local-command-stdout>\"}}"
+        ],
+        "expect": "switched"
+      },
+      {
+        "name": "effort back to auto",
+        "command": "effort",
+        "expected": null,
+        "lines": [
+          "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"<command-name>/effort</command-name>\\n            <command-message>effort</command-message>\\n            <command-args>auto</command-args>\"}}",
+          "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"<local-command-stdout>Effort level set to auto</local-command-stdout>\"}}"
+        ],
+        "expect": "switched"
+      },
+      {
+        "name": "effort an environment variable holds",
+        "command": "effort",
+        "expected": null,
+        "lines": [
+          "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"<command-name>/effort</command-name>\\n            <command-message>effort</command-message>\\n            <command-args>auto</command-args>\"}}",
+          "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"<local-command-stdout>Effort set to auto for this session, but CLAUDE_CODE_EFFORT_LEVEL=high still controls this session</local-command-stdout>\"}}"
+        ],
+        "expect": "kept"
+      },
+      {
+        "name": "not answered yet",
+        "command": "model",
+        "expected": "Sonnet 5.5",
+        "lines": [
+          "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>\"}}",
+          "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"<command-name>/model</command-name>\\n            <command-message>model</command-message>\\n            <command-args>sonnet</command-args>\"}}"
+        ],
+        "expect": null
+      },
+      {
+        "name": "another command's answer",
+        "command": "model",
+        "expected": "Sonnet 5.5",
+        "lines": [
+          "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"<command-name>/effort</command-name>\\n            <command-message>effort</command-message>\\n            <command-args>low</command-args>\"}}",
+          "{\"type\": \"user\", \"message\": {\"role\": \"user\", \"content\": \"<local-command-stdout>Set effort level to low</local-command-stdout>\"}}"
+        ],
+        "expect": null
+      },
+      {
+        "name": "a request's copy is no answer",
+        "command": "model",
+        "expected": "Sonnet 5.5",
+        "lines": [
+          "{\"type\": \"api-request-blob\", \"message\": {\"role\": \"user\", \"content\": [{\"type\": \"text\", \"text\": \"<command-name>/model</command-name>\\n            <command-message>model</command-message>\\n            <command-args>sonnet</command-args>\"}, {\"type\": \"text\", \"text\": \"<local-command-stdout>Set model to `Sonnet 5.5`</local-command-stdout>\"}]}}"
+        ],
+        "expect": null
+      }
     ],
     "confirms": [
-      {"waitingFor": "dialog open", "openAsk": false, "hookAsks": false, "expect": true},
-      {"waitingFor": "permission prompt", "openAsk": false, "hookAsks": false, "expect": false},
-      {"waitingFor": "dialog open", "openAsk": true, "hookAsks": false, "expect": false},
-      {"waitingFor": "dialog open", "openAsk": false, "hookAsks": true, "expect": false},
-      {"waitingFor": null, "openAsk": false, "hookAsks": false, "expect": false}
+      { "waitingFor": "dialog open", "openAsk": false, "hookAsks": false, "expect": true },
+      { "waitingFor": "permission prompt", "openAsk": false, "hookAsks": false, "expect": false },
+      { "waitingFor": "dialog open", "openAsk": true, "hookAsks": false, "expect": false },
+      { "waitingFor": "dialog open", "openAsk": false, "hookAsks": true, "expect": false },
+      { "waitingFor": null, "openAsk": false, "hookAsks": false, "expect": false }
     ],
     "screens": [
-      {"screen": "   Switch model?\n   Your next response will be slower and use more tokens\n   ❯ 1. Yes, switch to Sonnet 5.5\n     2. No, go back", "expect": true},
-      {"screen": "   Change effort level?\n   ❯ 1. Yes, switch to high\n     2. No, go back", "expect": true},
-      {"screen": "   Switch model?\n   A PreModelSwitch hook asked you to confirm\n   ❯ 1. Yes, switch to Sonnet 5.5", "expect": false},
-      {"screen": "   Fable 5.2 uses usage credits\n   ❯ 1. No, keep my current model\n     2. Yes, use credits", "expect": false},
-      {"screen": "❯ \n  ⏸ manual mode on", "expect": false}
+      {
+        "screen": "   Switch model?\n   Your next response will be slower and use more tokens\n   ❯ 1. Yes, switch to Sonnet 5.5\n     2. No, go back",
+        "expect": true
+      },
+      { "screen": "   Change effort level?\n   ❯ 1. Yes, switch to high\n     2. No, go back", "expect": true },
+      {
+        "screen": "   Switch model?\n   A PreModelSwitch hook asked you to confirm\n   ❯ 1. Yes, switch to Sonnet 5.5",
+        "expect": false
+      },
+      {
+        "screen": "   Fable 5.2 uses usage credits\n   ❯ 1. No, keep my current model\n     2. Yes, use credits",
+        "expect": false
+      },
+      { "screen": "❯ \n  ⏸ manual mode on", "expect": false }
     ],
     "hooks": [
-      {"settings": [{"hooks": {"PreModelSwitch": [{"hooks": [{"type": "command", "command": "check-model"}]}]}}], "expect": true},
-      {"settings": [{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "x"}]}]}}, {"model": "opus"}], "expect": false},
-      {"settings": [{"hooks": {"PreModelSwitch": []}}], "expect": false},
-      {"settings": [], "expect": false}
+      {
+        "settings": [
+          { "hooks": { "PreModelSwitch": [{ "hooks": [{ "type": "command", "command": "check-model" }] }] } }
+        ],
+        "expect": true
+      },
+      {
+        "settings": [
+          { "hooks": { "Stop": [{ "hooks": [{ "type": "command", "command": "x" }] }] } },
+          { "model": "opus" }
+        ],
+        "expect": false
+      },
+      { "settings": [{ "hooks": { "PreModelSwitch": [] } }], "expect": false },
+      { "settings": [], "expect": false }
     ]
   },
   "voice": {
     "about": "A voice note from the phone (#497 follow-up): whether its file is fetched, from what its message says (duration in seconds, type), and the line that answers it with the words heard. Telegram's voice has a duration and, usually, audio/ogg; Discord's (DiscordDialect) the same.",
     "gate": [
-      {"name": "Telegram's", "voice": {"file_id": "v", "duration": 12, "mime_type": "audio/ogg"}, "expect": "fetch"},
-      {"name": "Discord's", "voice": {"file_id": "https://cdn.discordapp.com/a/voice-message.ogg", "duration": 4, "mime_type": "audio/ogg", "file_size": 20000}, "expect": "fetch"},
-      {"name": "no type given", "voice": {"file_id": "v", "duration": 3}, "expect": "fetch"},
-      {"name": "a type with its codec", "voice": {"file_id": "v", "duration": 3, "mime_type": "audio/ogg; codecs=opus"}, "expect": "fetch"},
-      {"name": "Opus by its own name", "voice": {"file_id": "v", "duration": 3, "mime_type": "audio/opus"}, "expect": "fetch"},
-      {"name": "five minutes exactly", "voice": {"file_id": "v", "duration": 300, "mime_type": "audio/ogg"}, "expect": "fetch"},
-      {"name": "longer than five minutes", "voice": {"file_id": "v", "duration": 301, "mime_type": "audio/ogg"}, "expect": "tooLong"},
-      {"name": "MP3, which Telegram also takes as a voice", "voice": {"file_id": "v", "duration": 3, "mime_type": "audio/mpeg"}, "expect": "notOgg"},
-      {"name": "M4A", "voice": {"file_id": "v", "duration": 3, "mime_type": "audio/mp4"}, "expect": "notOgg"},
-      {"name": "too long whatever its type", "voice": {"file_id": "v", "duration": 400, "mime_type": "audio/mpeg"}, "expect": "tooLong"}
+      {
+        "name": "Telegram's",
+        "voice": { "file_id": "v", "duration": 12, "mime_type": "audio/ogg" },
+        "expect": "fetch"
+      },
+      {
+        "name": "Discord's",
+        "voice": {
+          "file_id": "https://cdn.discordapp.com/a/voice-message.ogg",
+          "duration": 4,
+          "mime_type": "audio/ogg",
+          "file_size": 20000
+        },
+        "expect": "fetch"
+      },
+      { "name": "no type given", "voice": { "file_id": "v", "duration": 3 }, "expect": "fetch" },
+      {
+        "name": "a type with its codec",
+        "voice": { "file_id": "v", "duration": 3, "mime_type": "audio/ogg; codecs=opus" },
+        "expect": "fetch"
+      },
+      {
+        "name": "Opus by its own name",
+        "voice": { "file_id": "v", "duration": 3, "mime_type": "audio/opus" },
+        "expect": "fetch"
+      },
+      {
+        "name": "five minutes exactly",
+        "voice": { "file_id": "v", "duration": 300, "mime_type": "audio/ogg" },
+        "expect": "fetch"
+      },
+      {
+        "name": "longer than five minutes",
+        "voice": { "file_id": "v", "duration": 301, "mime_type": "audio/ogg" },
+        "expect": "tooLong"
+      },
+      {
+        "name": "MP3, which Telegram also takes as a voice",
+        "voice": { "file_id": "v", "duration": 3, "mime_type": "audio/mpeg" },
+        "expect": "notOgg"
+      },
+      { "name": "M4A", "voice": { "file_id": "v", "duration": 3, "mime_type": "audio/mp4" }, "expect": "notOgg" },
+      {
+        "name": "too long whatever its type",
+        "voice": { "file_id": "v", "duration": 400, "mime_type": "audio/mpeg" },
+        "expect": "tooLong"
+      }
     ],
     "echo": [
-      {"words": "Run the tests and tell me which ones fail.", "expect": "<i>Run the tests and tell me which ones fail.</i>"},
-      {"words": "Fix <b> & ship it", "expect": "<i>Fix &lt;b&gt; &amp; ship it</i>"},
-      {"words": "  Uruchom testy.\n", "expect": "<i>Uruchom testy.</i>"},
-      {"words": "Two   spaces\nand a line", "expect": "<i>Two spaces and a line</i>"},
-      {"words": "Fix it", "cut": true, "expect": "<i>Fix it</i>\nOnly the first 6,000 characters went to the session."}
+      {
+        "words": "Run the tests and tell me which ones fail.",
+        "expect": "<i>Run the tests and tell me which ones fail.</i>"
+      },
+      { "words": "Fix <b> & ship it", "expect": "<i>Fix &lt;b&gt; &amp; ship it</i>" },
+      { "words": "  Uruchom testy.\n", "expect": "<i>Uruchom testy.</i>" },
+      { "words": "Two   spaces\nand a line", "expect": "<i>Two spaces and a line</i>" },
+      {
+        "words": "Fix it",
+        "cut": true,
+        "expect": "<i>Fix it</i>\nOnly the first 6,000 characters went to the session."
+      }
     ],
-    "echoLong": {"repeat": "word ", "times": 100, "shows": 300, "endsWith": "…</i>"},
+    "echoLong": { "repeat": "word ", "times": 100, "shows": 300, "endsWith": "…</i>" },
     "joined": [
-      {"pieces": ["Hello there.", " How are you"], "expect": "Hello there. How are you"},
-      {"pieces": ["one", "two"], "expect": "one two"},
-      {"pieces": ["a  b\n", "c"], "expect": "a b c"},
-      {"pieces": ["", "solo", ""], "expect": "solo"},
-      {"pieces": [], "expect": ""}
+      { "pieces": ["Hello there.", " How are you"], "expect": "Hello there. How are you" },
+      { "pieces": ["one", "two"], "expect": "one two" },
+      { "pieces": ["a  b\n", "c"], "expect": "a b c" },
+      { "pieces": ["", "solo", ""], "expect": "solo" },
+      { "pieces": [], "expect": "" }
     ],
     "spoken": [
-      {"words": "  keep   it\nshort ", "text": "keep it short", "cut": false},
-      {"repeat": "word ", "times": 1200, "length": 5999, "cut": false},
-      {"repeat": "word ", "times": 1201, "length": 5999, "cut": true}
+      { "words": "  keep   it\nshort ", "text": "keep it short", "cut": false },
+      { "repeat": "word ", "times": 1200, "length": 5999, "cut": false },
+      { "repeat": "word ", "times": 1201, "length": 5999, "cut": true }
     ]
   },
   "files": {
     "about": "Files an agent links in Markdown by an absolute path (#497): what PhoneFiles.paths / files::paths find, the rules each file must pass (fileRules), and the folders it may come from (fileRoots, git: the folders with a .git).",
     "paths": [
-      {"text": "The report: [report](/Users/x/p/out/report.pdf) and the log [build log](</tmp/build output.log>).", "expect": ["/Users/x/p/out/report.pdf", "/tmp/build output.log"]},
-      {"text": "See [notes](notes.md), /Users/x/p/plain.pdf and ./r.txt", "expect": []},
-      {"text": "![chart](file:///tmp/chart%20one.PDF) [Data](file://localhost/tmp/data.CSV \"Data\")", "expect": ["/tmp/chart one.PDF", "/tmp/data.CSV"]},
-      {"text": "[shot](/tmp/a.png) [zip](/tmp/a.zip) [env](/p/.env) [no name](/p/.pdf)", "expect": []},
-      {"text": "Use `[x](/tmp/a.pdf)` like this:\n```\n[y](/tmp/b.pdf)\n```\nbut [z](/tmp/c.pdf) goes, and ``[w](/tmp/w.pdf)`` doesn't.", "expect": ["/tmp/c.pdf"]},
-      {"text": "[site](https://example.com/a.pdf) [win](C:\\Users\\x\\r.pdf) [unc](<\\\\server\\share\\r.txt>)", "expect": ["C:\\Users\\x\\r.pdf", "\\\\server\\share\\r.txt"]},
-      {"text": "[a](/t/a.txt) [a again](/t/a.txt) [b](/t/b.txt) [c](/t/c.txt) [d](/t/d.txt) [e](/t/e.txt)", "expect": ["/t/a.txt", "/t/b.txt", "/t/c.txt", "/t/d.txt"]},
-      {"text": "[a\nb](/t/a.txt) and [c] (/t/c.txt)", "expect": []},
-      {"text": "[r](file://server/share/r.pdf) [s](file:///tmp/s.json)", "expect": ["/tmp/s.json"]},
-      {"text": "[Log](/var/log/app.LOG 'Latest') then [patch](/tmp/fix.patch)", "expect": ["/var/log/app.LOG", "/tmp/fix.patch"]},
-      {"text": "An unpaired ` here, then [m](/tmp/m.md)", "expect": ["/tmp/m.md"]},
-      {"text": "~~~\n[x](/tmp/a.pdf)\n~~~\nbut [y](/tmp/b.pdf) goes", "expect": ["/tmp/b.pdf"]},
-      {"text": "~~~~\n~~~\n[x](/tmp/a.pdf)\n~~~~\n[z](/tmp/z.pdf)", "expect": ["/tmp/z.pdf"]},
-      {"text": "   ~~~ text\n[x](/tmp/a.pdf)", "expect": []},
-      {"text": "Example:\n\n    [x](/tmp/a.pdf)\n\tand [t](/tmp/t.pdf)\n\nthen [y](/tmp/b.pdf)", "expect": ["/tmp/b.pdf"]},
-      {"text": "A line\n    [still prose](/tmp/c.pdf)", "expect": ["/tmp/c.pdf"]},
-      {"text": "    ~~~ isn't a fence when indented\n[w](/tmp/w.pdf)", "expect": ["/tmp/w.pdf"]}
+      {
+        "text": "The report: [report](/Users/x/p/out/report.pdf) and the log [build log](</tmp/build output.log>).",
+        "expect": ["/Users/x/p/out/report.pdf", "/tmp/build output.log"]
+      },
+      { "text": "See [notes](notes.md), /Users/x/p/plain.pdf and ./r.txt", "expect": [] },
+      {
+        "text": "![chart](file:///tmp/chart%20one.PDF) [Data](file://localhost/tmp/data.CSV \"Data\")",
+        "expect": ["/tmp/chart one.PDF", "/tmp/data.CSV"]
+      },
+      { "text": "[shot](/tmp/a.png) [zip](/tmp/a.zip) [env](/p/.env) [no name](/p/.pdf)", "expect": [] },
+      {
+        "text": "Use `[x](/tmp/a.pdf)` like this:\n```\n[y](/tmp/b.pdf)\n```\nbut [z](/tmp/c.pdf) goes, and ``[w](/tmp/w.pdf)`` doesn't.",
+        "expect": ["/tmp/c.pdf"]
+      },
+      {
+        "text": "[site](https://example.com/a.pdf) [win](C:\\Users\\x\\r.pdf) [unc](<\\\\server\\share\\r.txt>)",
+        "expect": ["C:\\Users\\x\\r.pdf", "\\\\server\\share\\r.txt"]
+      },
+      {
+        "text": "[a](/t/a.txt) [a again](/t/a.txt) [b](/t/b.txt) [c](/t/c.txt) [d](/t/d.txt) [e](/t/e.txt)",
+        "expect": ["/t/a.txt", "/t/b.txt", "/t/c.txt", "/t/d.txt"]
+      },
+      { "text": "[a\nb](/t/a.txt) and [c] (/t/c.txt)", "expect": [] },
+      { "text": "[r](file://server/share/r.pdf) [s](file:///tmp/s.json)", "expect": ["/tmp/s.json"] },
+      {
+        "text": "[Log](/var/log/app.LOG 'Latest') then [patch](/tmp/fix.patch)",
+        "expect": ["/var/log/app.LOG", "/tmp/fix.patch"]
+      },
+      { "text": "An unpaired ` here, then [m](/tmp/m.md)", "expect": ["/tmp/m.md"] },
+      { "text": "~~~\n[x](/tmp/a.pdf)\n~~~\nbut [y](/tmp/b.pdf) goes", "expect": ["/tmp/b.pdf"] },
+      { "text": "~~~~\n~~~\n[x](/tmp/a.pdf)\n~~~~\n[z](/tmp/z.pdf)", "expect": ["/tmp/z.pdf"] },
+      { "text": "   ~~~ text\n[x](/tmp/a.pdf)", "expect": [] },
+      {
+        "text": "Example:\n\n    [x](/tmp/a.pdf)\n\tand [t](/tmp/t.pdf)\n\nthen [y](/tmp/b.pdf)",
+        "expect": ["/tmp/b.pdf"]
+      },
+      { "text": "A line\n    [still prose](/tmp/c.pdf)", "expect": ["/tmp/c.pdf"] },
+      { "text": "    ~~~ isn't a fence when indented\n[w](/tmp/w.pdf)", "expect": ["/tmp/w.pdf"] }
     ],
     "rules": [
-      {"name": "a PDF in the project goes", "requested": "/Users/x/p/out/report.pdf", "resolved": "/Users/x/p/out/report.pdf", "roots": ["/Users/x/p", "/private/tmp"], "size": 1000, "hideCode": false, "caseInsensitive": false, "expect": null},
-      {"name": "a file in a temp folder goes", "requested": "/tmp/build.log", "resolved": "/private/tmp/build.log", "roots": ["/Users/x/p", "/private/tmp"], "size": 1000, "hideCode": false, "caseInsensitive": false, "expect": null},
-      {"name": "outside the project and temp folders", "requested": "/Users/x/other/r.pdf", "resolved": "/Users/x/other/r.pdf", "roots": ["/Users/x/p", "/private/tmp"], "size": 1000, "hideCode": false, "caseInsensitive": false, "expect": "outside"},
-      {"name": "a link out of the project", "requested": "/Users/x/p/link.pdf", "resolved": "/Users/x/Documents/tax.pdf", "roots": ["/Users/x/p", "/private/tmp"], "size": 1000, "hideCode": false, "caseInsensitive": false, "expect": "outside"},
-      {"name": "a link to another kind of file", "requested": "/Users/x/p/notes.txt", "resolved": "/Users/x/p/deploy.key", "roots": ["/Users/x/p", "/private/tmp"], "size": 1000, "hideCode": false, "caseInsensitive": false, "expect": "kind"},
-      {"name": "a kind that never goes", "requested": "/Users/x/p/tool.exe", "resolved": "/Users/x/p/tool.exe", "roots": ["/Users/x/p", "/private/tmp"], "size": 1000, "hideCode": false, "caseInsensitive": false, "expect": "kind"},
-      {"name": "in a hidden folder", "requested": "/Users/x/p/.cache/r.pdf", "resolved": "/Users/x/p/.cache/r.pdf", "roots": ["/Users/x/p", "/private/tmp"], "size": 1000, "hideCode": false, "caseInsensitive": false, "expect": "hidden"},
-      {"name": "written through a hidden folder", "requested": "/Users/x/p/.hide/r.pdf", "resolved": "/Users/x/p/r.pdf", "roots": ["/Users/x/p", "/private/tmp"], "size": 1000, "hideCode": false, "caseInsensitive": false, "expect": "hidden"},
-      {"name": "a secret's name", "requested": "/Users/x/p/credentials.json", "resolved": "/Users/x/p/credentials.json", "roots": ["/Users/x/p", "/private/tmp"], "size": 1000, "hideCode": false, "caseInsensitive": false, "expect": "secret"},
-      {"name": "in a secrets folder", "requested": "/Users/x/p/secrets/report.pdf", "resolved": "/Users/x/p/secrets/report.pdf", "roots": ["/Users/x/p", "/private/tmp"], "size": 1000, "hideCode": false, "caseInsensitive": false, "expect": "secret"},
-      {"name": "a key's name, any case", "requested": "/Users/x/p/API_KEY.txt", "resolved": "/Users/x/p/API_KEY.txt", "roots": ["/Users/x/p", "/private/tmp"], "size": 1000, "hideCode": false, "caseInsensitive": false, "expect": "secret"},
-      {"name": "text while Don't send code is on", "requested": "/Users/x/p/build.log", "resolved": "/Users/x/p/build.log", "roots": ["/Users/x/p", "/private/tmp"], "size": 1000, "hideCode": true, "caseInsensitive": false, "expect": "code"},
-      {"name": "a PDF while Don't send code is on", "requested": "/Users/x/p/report.pdf", "resolved": "/Users/x/p/report.pdf", "roots": ["/Users/x/p", "/private/tmp"], "size": 1000, "hideCode": true, "caseInsensitive": false, "expect": null},
-      {"name": "no regular file there", "requested": "/Users/x/p/gone.pdf", "resolved": "/Users/x/p/gone.pdf", "roots": ["/Users/x/p", "/private/tmp"], "size": null, "hideCode": false, "caseInsensitive": false, "expect": "missing"},
-      {"name": "an empty file", "requested": "/Users/x/p/empty.txt", "resolved": "/Users/x/p/empty.txt", "roots": ["/Users/x/p", "/private/tmp"], "size": 0, "hideCode": false, "caseInsensitive": false, "expect": "empty"},
-      {"name": "over the limit", "requested": "/Users/x/p/huge.log", "resolved": "/Users/x/p/huge.log", "roots": ["/Users/x/p", "/private/tmp"], "size": 20000001, "hideCode": false, "caseInsensitive": false, "expect": "tooBig"},
-      {"name": "at the limit", "requested": "/Users/x/p/big.log", "resolved": "/Users/x/p/big.log", "roots": ["/Users/x/p", "/private/tmp"], "size": 20000000, "hideCode": false, "caseInsensitive": false, "expect": null},
-      {"name": "another case on a disk that ignores it", "requested": "/users/X/P/r.pdf", "resolved": "/users/X/P/r.pdf", "roots": ["/Users/x/p", "/private/tmp"], "size": 1000, "hideCode": false, "caseInsensitive": true, "expect": null},
-      {"name": "another case on a disk that keeps it", "requested": "/users/X/P/r.pdf", "resolved": "/users/X/P/r.pdf", "roots": ["/Users/x/p", "/private/tmp"], "size": 1000, "hideCode": false, "caseInsensitive": false, "expect": "outside"},
-      {"name": "a Windows path", "requested": "C:\\Users\\x\\p\\out\\r.pdf", "resolved": "C:\\Users\\x\\p\\out\\r.pdf", "roots": ["C:\\Users\\x\\p"], "size": 1000, "hideCode": false, "caseInsensitive": true, "expect": null},
-      {"name": "climbing out", "requested": "/Users/x/p/../q/r.pdf", "resolved": "/Users/x/q/r.pdf", "roots": ["/Users/x/p", "/private/tmp"], "size": 1000, "hideCode": false, "caseInsensitive": false, "expect": "outside"}
+      {
+        "name": "a PDF in the project goes",
+        "requested": "/Users/x/p/out/report.pdf",
+        "resolved": "/Users/x/p/out/report.pdf",
+        "roots": ["/Users/x/p", "/private/tmp"],
+        "size": 1000,
+        "hideCode": false,
+        "caseInsensitive": false,
+        "expect": null
+      },
+      {
+        "name": "a file in a temp folder goes",
+        "requested": "/tmp/build.log",
+        "resolved": "/private/tmp/build.log",
+        "roots": ["/Users/x/p", "/private/tmp"],
+        "size": 1000,
+        "hideCode": false,
+        "caseInsensitive": false,
+        "expect": null
+      },
+      {
+        "name": "outside the project and temp folders",
+        "requested": "/Users/x/other/r.pdf",
+        "resolved": "/Users/x/other/r.pdf",
+        "roots": ["/Users/x/p", "/private/tmp"],
+        "size": 1000,
+        "hideCode": false,
+        "caseInsensitive": false,
+        "expect": "outside"
+      },
+      {
+        "name": "a link out of the project",
+        "requested": "/Users/x/p/link.pdf",
+        "resolved": "/Users/x/Documents/tax.pdf",
+        "roots": ["/Users/x/p", "/private/tmp"],
+        "size": 1000,
+        "hideCode": false,
+        "caseInsensitive": false,
+        "expect": "outside"
+      },
+      {
+        "name": "a link to another kind of file",
+        "requested": "/Users/x/p/notes.txt",
+        "resolved": "/Users/x/p/deploy.key",
+        "roots": ["/Users/x/p", "/private/tmp"],
+        "size": 1000,
+        "hideCode": false,
+        "caseInsensitive": false,
+        "expect": "kind"
+      },
+      {
+        "name": "a kind that never goes",
+        "requested": "/Users/x/p/tool.exe",
+        "resolved": "/Users/x/p/tool.exe",
+        "roots": ["/Users/x/p", "/private/tmp"],
+        "size": 1000,
+        "hideCode": false,
+        "caseInsensitive": false,
+        "expect": "kind"
+      },
+      {
+        "name": "in a hidden folder",
+        "requested": "/Users/x/p/.cache/r.pdf",
+        "resolved": "/Users/x/p/.cache/r.pdf",
+        "roots": ["/Users/x/p", "/private/tmp"],
+        "size": 1000,
+        "hideCode": false,
+        "caseInsensitive": false,
+        "expect": "hidden"
+      },
+      {
+        "name": "written through a hidden folder",
+        "requested": "/Users/x/p/.hide/r.pdf",
+        "resolved": "/Users/x/p/r.pdf",
+        "roots": ["/Users/x/p", "/private/tmp"],
+        "size": 1000,
+        "hideCode": false,
+        "caseInsensitive": false,
+        "expect": "hidden"
+      },
+      {
+        "name": "a secret's name",
+        "requested": "/Users/x/p/credentials.json",
+        "resolved": "/Users/x/p/credentials.json",
+        "roots": ["/Users/x/p", "/private/tmp"],
+        "size": 1000,
+        "hideCode": false,
+        "caseInsensitive": false,
+        "expect": "secret"
+      },
+      {
+        "name": "in a secrets folder",
+        "requested": "/Users/x/p/secrets/report.pdf",
+        "resolved": "/Users/x/p/secrets/report.pdf",
+        "roots": ["/Users/x/p", "/private/tmp"],
+        "size": 1000,
+        "hideCode": false,
+        "caseInsensitive": false,
+        "expect": "secret"
+      },
+      {
+        "name": "a key's name, any case",
+        "requested": "/Users/x/p/API_KEY.txt",
+        "resolved": "/Users/x/p/API_KEY.txt",
+        "roots": ["/Users/x/p", "/private/tmp"],
+        "size": 1000,
+        "hideCode": false,
+        "caseInsensitive": false,
+        "expect": "secret"
+      },
+      {
+        "name": "text while Don't send code is on",
+        "requested": "/Users/x/p/build.log",
+        "resolved": "/Users/x/p/build.log",
+        "roots": ["/Users/x/p", "/private/tmp"],
+        "size": 1000,
+        "hideCode": true,
+        "caseInsensitive": false,
+        "expect": "code"
+      },
+      {
+        "name": "a PDF while Don't send code is on",
+        "requested": "/Users/x/p/report.pdf",
+        "resolved": "/Users/x/p/report.pdf",
+        "roots": ["/Users/x/p", "/private/tmp"],
+        "size": 1000,
+        "hideCode": true,
+        "caseInsensitive": false,
+        "expect": null
+      },
+      {
+        "name": "no regular file there",
+        "requested": "/Users/x/p/gone.pdf",
+        "resolved": "/Users/x/p/gone.pdf",
+        "roots": ["/Users/x/p", "/private/tmp"],
+        "size": null,
+        "hideCode": false,
+        "caseInsensitive": false,
+        "expect": "missing"
+      },
+      {
+        "name": "an empty file",
+        "requested": "/Users/x/p/empty.txt",
+        "resolved": "/Users/x/p/empty.txt",
+        "roots": ["/Users/x/p", "/private/tmp"],
+        "size": 0,
+        "hideCode": false,
+        "caseInsensitive": false,
+        "expect": "empty"
+      },
+      {
+        "name": "over the limit",
+        "requested": "/Users/x/p/huge.log",
+        "resolved": "/Users/x/p/huge.log",
+        "roots": ["/Users/x/p", "/private/tmp"],
+        "size": 20000001,
+        "hideCode": false,
+        "caseInsensitive": false,
+        "expect": "tooBig"
+      },
+      {
+        "name": "at the limit",
+        "requested": "/Users/x/p/big.log",
+        "resolved": "/Users/x/p/big.log",
+        "roots": ["/Users/x/p", "/private/tmp"],
+        "size": 20000000,
+        "hideCode": false,
+        "caseInsensitive": false,
+        "expect": null
+      },
+      {
+        "name": "another case on a disk that ignores it",
+        "requested": "/users/X/P/r.pdf",
+        "resolved": "/users/X/P/r.pdf",
+        "roots": ["/Users/x/p", "/private/tmp"],
+        "size": 1000,
+        "hideCode": false,
+        "caseInsensitive": true,
+        "expect": null
+      },
+      {
+        "name": "another case on a disk that keeps it",
+        "requested": "/users/X/P/r.pdf",
+        "resolved": "/users/X/P/r.pdf",
+        "roots": ["/Users/x/p", "/private/tmp"],
+        "size": 1000,
+        "hideCode": false,
+        "caseInsensitive": false,
+        "expect": "outside"
+      },
+      {
+        "name": "a Windows path",
+        "requested": "C:\\Users\\x\\p\\out\\r.pdf",
+        "resolved": "C:\\Users\\x\\p\\out\\r.pdf",
+        "roots": ["C:\\Users\\x\\p"],
+        "size": 1000,
+        "hideCode": false,
+        "caseInsensitive": true,
+        "expect": null
+      },
+      {
+        "name": "climbing out",
+        "requested": "/Users/x/p/../q/r.pdf",
+        "resolved": "/Users/x/q/r.pdf",
+        "roots": ["/Users/x/p", "/private/tmp"],
+        "size": 1000,
+        "hideCode": false,
+        "caseInsensitive": false,
+        "expect": "outside"
+      }
     ],
     "roots": [
-      {"name": "the checkout's top", "cwd": "/Users/x/p/src", "home": "/Users/x", "temps": ["/private/tmp"], "git": ["/Users/x/p"], "expect": ["/Users/x/p", "/private/tmp"]},
-      {"name": "no checkout: the folder", "cwd": "/Users/x/p/src", "home": "/Users/x", "temps": ["/private/tmp"], "git": [], "expect": ["/Users/x/p/src", "/private/tmp"]},
-      {"name": "the home folder never", "cwd": "/Users/x", "home": "/Users/x", "temps": ["/private/tmp"], "git": [], "expect": ["/private/tmp"]},
-      {"name": "a checkout of the home folder never", "cwd": "/Users/x/code", "home": "/Users/x", "temps": ["/private/tmp"], "git": ["/Users/x"], "expect": ["/private/tmp"]},
-      {"name": "the disk's root never", "cwd": "/", "home": "/Users/x", "temps": ["/private/tmp"], "git": [], "expect": ["/private/tmp"]},
-      {"name": "a trailing slash", "cwd": "/Users/x/p/", "home": "/Users/x", "temps": ["/private/tmp"], "git": ["/Users/x/p"], "expect": ["/Users/x/p", "/private/tmp"]},
-      {"name": "a drive's root never", "cwd": "C:\\", "home": "C:\\Users\\x", "temps": ["C:\\Users\\x\\AppData\\Local\\Temp"], "git": [], "expect": ["C:\\Users\\x\\AppData\\Local\\Temp"]},
-      {"name": "a checkout at a drive's root never", "cwd": "D:\\work", "home": "C:\\Users\\x", "temps": ["C:\\Temp"], "git": ["D:"], "expect": ["C:\\Temp"]},
-      {"name": "a share's root never", "cwd": "\\\\server\\share", "home": "C:\\Users\\x", "temps": ["C:\\Temp"], "git": [], "expect": ["C:\\Temp"]},
-      {"name": "Windows", "cwd": "C:\\Users\\x\\p\\src", "home": "C:\\Users\\x", "temps": ["C:\\Users\\x\\AppData\\Local\\Temp"], "git": ["C:/Users/x/p"], "expect": ["C:/Users/x/p", "C:\\Users\\x\\AppData\\Local\\Temp"]}
+      {
+        "name": "the checkout's top",
+        "cwd": "/Users/x/p/src",
+        "home": "/Users/x",
+        "temps": ["/private/tmp"],
+        "git": ["/Users/x/p"],
+        "expect": ["/Users/x/p", "/private/tmp"]
+      },
+      {
+        "name": "no checkout: the folder",
+        "cwd": "/Users/x/p/src",
+        "home": "/Users/x",
+        "temps": ["/private/tmp"],
+        "git": [],
+        "expect": ["/Users/x/p/src", "/private/tmp"]
+      },
+      {
+        "name": "the home folder never",
+        "cwd": "/Users/x",
+        "home": "/Users/x",
+        "temps": ["/private/tmp"],
+        "git": [],
+        "expect": ["/private/tmp"]
+      },
+      {
+        "name": "a checkout of the home folder never",
+        "cwd": "/Users/x/code",
+        "home": "/Users/x",
+        "temps": ["/private/tmp"],
+        "git": ["/Users/x"],
+        "expect": ["/private/tmp"]
+      },
+      {
+        "name": "the disk's root never",
+        "cwd": "/",
+        "home": "/Users/x",
+        "temps": ["/private/tmp"],
+        "git": [],
+        "expect": ["/private/tmp"]
+      },
+      {
+        "name": "a trailing slash",
+        "cwd": "/Users/x/p/",
+        "home": "/Users/x",
+        "temps": ["/private/tmp"],
+        "git": ["/Users/x/p"],
+        "expect": ["/Users/x/p", "/private/tmp"]
+      },
+      {
+        "name": "a drive's root never",
+        "cwd": "C:\\",
+        "home": "C:\\Users\\x",
+        "temps": ["C:\\Users\\x\\AppData\\Local\\Temp"],
+        "git": [],
+        "expect": ["C:\\Users\\x\\AppData\\Local\\Temp"]
+      },
+      {
+        "name": "a checkout at a drive's root never",
+        "cwd": "D:\\work",
+        "home": "C:\\Users\\x",
+        "temps": ["C:\\Temp"],
+        "git": ["D:"],
+        "expect": ["C:\\Temp"]
+      },
+      {
+        "name": "a share's root never",
+        "cwd": "\\\\server\\share",
+        "home": "C:\\Users\\x",
+        "temps": ["C:\\Temp"],
+        "git": [],
+        "expect": ["C:\\Temp"]
+      },
+      {
+        "name": "Windows",
+        "cwd": "C:\\Users\\x\\p\\src",
+        "home": "C:\\Users\\x",
+        "temps": ["C:\\Users\\x\\AppData\\Local\\Temp"],
+        "git": ["C:/Users/x/p"],
+        "expect": ["C:/Users/x/p", "C:\\Users\\x\\AppData\\Local\\Temp"]
+      }
     ]
   },
   "diff": {
     "about": "/diff (#497): the message for a set of changes (file: whether the diff goes as a file after it), git's --numstat -z read, the new files it leaves out (private: hidden or named like a secret), and the file's name.",
     "messages": [
-      {"name": "a short diff shows under its summary", "project": "web", "files": [[2, 1, "src/app.js"]], "patch": "diff --git a/src/app.js b/src/app.js\nindex 3b18e51..a9c2f1d 100644\n--- a/src/app.js\n+++ b/src/app.js\n@@ -1,3 +1,4 @@\n const a = 1;\n-const b = 2;\n+const b = 3;\n+const c = a < b && b > 0;\n", "expect": {"text": "<b>web</b> · 1 file · +2 −1\n+2 −1 src/app.js\n\n<pre><code class=\"language-diff\">--- a/src/app.js\n+++ b/src/app.js\n@@ -1,3 +1,4 @@\n const a = 1;\n-const b = 2;\n+const b = 3;\n+const c = a &lt; b &amp;&amp; b &gt; 0;</code></pre>", "file": false}},
-      {"name": "a binary file and a rename", "project": "web", "files": [[null, null, "logo.png"], [0, 0, "old.txt → new.txt"]], "patch": "diff --git a/logo.png b/logo.png\nnew file mode 100644\nindex 0000000..1f2e3d4\nBinary files /dev/null and b/logo.png differ\ndiff --git a/old.txt b/new.txt\nsimilarity index 100%\nrename from old.txt\nrename to new.txt\n", "expect": {"text": "<b>web</b> · 2 files · +0 −0\nbinary logo.png\n+0 −0 old.txt → new.txt\n\n<pre><code class=\"language-diff\">new file mode 100644\nBinary files /dev/null and b/logo.png differ</code></pre>\n<pre><code class=\"language-diff\">similarity index 100%\nrename from old.txt\nrename to new.txt</code></pre>", "file": false}},
-      {"name": "four files go as a file", "project": "web", "files": [[1, 0, "a.txt"], [1, 0, "b.txt"], [1, 0, "c.txt"], [2, 2, "d.txt"]], "patch": "diff --git a/a.txt b/a.txt\n+x\n", "expect": {"text": "<b>web</b> · 4 files · +5 −2\n+1 −0 a.txt\n+1 −0 b.txt\n+1 −0 c.txt\n+2 −2 d.txt", "file": true}},
-      {"name": "a long diff goes as a file", "project": "web", "files": [[120, 0, "big.txt"]], "patch": "diff --git a/big.txt b/big.txt\n--- a/big.txt\n+++ b/big.txt\n@@ -1 +1,100 @@\n+line number 0 of a long change\n+line number 1 of a long change\n+line number 2 of a long change\n+line number 3 of a long change\n+line number 4 of a long change\n+line number 5 of a long change\n+line number 6 of a long change\n+line number 7 of a long change\n+line number 8 of a long change\n+line number 9 of a long change\n+line number 10 of a long change\n+line number 11 of a long change\n+line number 12 of a long change\n+line number 13 of a long change\n+line number 14 of a long change\n+line number 15 of a long change\n+line number 16 of a long change\n+line number 17 of a long change\n+line number 18 of a long change\n+line number 19 of a long change\n+line number 20 of a long change\n+line number 21 of a long change\n+line number 22 of a long change\n+line number 23 of a long change\n+line number 24 of a long change\n+line number 25 of a long change\n+line number 26 of a long change\n+line number 27 of a long change\n+line number 28 of a long change\n+line number 29 of a long change\n+line number 30 of a long change\n+line number 31 of a long change\n+line number 32 of a long change\n+line number 33 of a long change\n+line number 34 of a long change\n+line number 35 of a long change\n+line number 36 of a long change\n+line number 37 of a long change\n+line number 38 of a long change\n+line number 39 of a long change\n+line number 40 of a long change\n+line number 41 of a long change\n+line number 42 of a long change\n+line number 43 of a long change\n+line number 44 of a long change\n+line number 45 of a long change\n+line number 46 of a long change\n+line number 47 of a long change\n+line number 48 of a long change\n+line number 49 of a long change\n+line number 50 of a long change\n+line number 51 of a long change\n+line number 52 of a long change\n+line number 53 of a long change\n+line number 54 of a long change\n+line number 55 of a long change\n+line number 56 of a long change\n+line number 57 of a long change\n+line number 58 of a long change\n+line number 59 of a long change\n+line number 60 of a long change\n+line number 61 of a long change\n+line number 62 of a long change\n+line number 63 of a long change\n+line number 64 of a long change\n+line number 65 of a long change\n+line number 66 of a long change\n+line number 67 of a long change\n+line number 68 of a long change\n+line number 69 of a long change\n+line number 70 of a long change\n+line number 71 of a long change\n+line number 72 of a long change\n+line number 73 of a long change\n+line number 74 of a long change\n+line number 75 of a long change\n+line number 76 of a long change\n+line number 77 of a long change\n+line number 78 of a long change\n+line number 79 of a long change\n+line number 80 of a long change\n+line number 81 of a long change\n+line number 82 of a long change\n+line number 83 of a long change\n+line number 84 of a long change\n+line number 85 of a long change\n+line number 86 of a long change\n+line number 87 of a long change\n+line number 88 of a long change\n+line number 89 of a long change\n+line number 90 of a long change\n+line number 91 of a long change\n+line number 92 of a long change\n+line number 93 of a long change\n+line number 94 of a long change\n+line number 95 of a long change\n+line number 96 of a long change\n+line number 97 of a long change\n+line number 98 of a long change\n+line number 99 of a long change\n+line number 100 of a long change\n+line number 101 of a long change\n+line number 102 of a long change\n+line number 103 of a long change\n+line number 104 of a long change\n+line number 105 of a long change\n+line number 106 of a long change\n+line number 107 of a long change\n+line number 108 of a long change\n+line number 109 of a long change\n+line number 110 of a long change\n+line number 111 of a long change\n+line number 112 of a long change\n+line number 113 of a long change\n+line number 114 of a long change\n+line number 115 of a long change\n+line number 116 of a long change\n+line number 117 of a long change\n+line number 118 of a long change\n+line number 119 of a long change\n", "expect": {"text": "<b>web</b> · 1 file · +120 −0\n+120 −0 big.txt", "file": true}},
-      {"name": "past ten files, the rest are counted", "project": "repo", "files": [[1, 0, "f00.txt"], [1, 0, "f01.txt"], [1, 0, "f02.txt"], [1, 0, "f03.txt"], [1, 0, "f04.txt"], [1, 0, "f05.txt"], [1, 0, "f06.txt"], [1, 0, "f07.txt"], [1, 0, "f08.txt"], [1, 0, "f09.txt"], [1, 0, "f10.txt"], [1, 0, "f11.txt"], [1, 0, "f12.txt"], [1, 0, "f13.txt"], [1, 0, "f14.txt"], [1, 0, "f15.txt"], [1, 0, "f16.txt"], [1, 0, "f17.txt"], [1, 0, "f18.txt"], [1, 0, "f19.txt"], [1, 0, "f20.txt"], [1, 0, "f21.txt"], [1, 0, "f22.txt"], [1, 0, "f23.txt"], [1, 0, "f24.txt"], [1, 0, "f25.txt"], [1, 0, "f26.txt"], [1, 0, "f27.txt"], [1, 0, "f28.txt"], [1, 0, "f29.txt"], [1, 0, "f30.txt"]], "patch": "diff --git a/f00.txt b/f00.txt\n+x\n", "expect": {"text": "<b>repo</b> · 31 files · +31 −0\n+1 −0 f00.txt\n+1 −0 f01.txt\n+1 −0 f02.txt\n+1 −0 f03.txt\n+1 −0 f04.txt\n+1 −0 f05.txt\n+1 −0 f06.txt\n+1 −0 f07.txt\n+1 −0 f08.txt\n+1 −0 f09.txt\n… and 21 more", "file": true}},
-      {"name": "a long path keeps its end", "project": "repo", "files": [[1, 0, "src/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/file.txt"]], "patch": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "expect": {"text": "<b>repo</b> · 1 file · +1 −0\n+1 −0 …/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/file.txt", "file": true}},
-      {"name": "names are escaped", "project": "a<b", "files": [[1, 1, "x&y.txt"]], "patch": "diff --git a/x&y.txt b/x&y.txt\n--- a/x&y.txt\n+++ b/x&y.txt\n@@ -1 +1 @@\n-<a>\n+<b>\n", "expect": {"text": "<b>a&lt;b</b> · 1 file · +1 −1\n+1 −1 x&amp;y.txt\n\n<pre><code class=\"language-diff\">--- a/x&amp;y.txt\n+++ b/x&amp;y.txt\n@@ -1 +1 @@\n-&lt;a&gt;\n+&lt;b&gt;</code></pre>", "file": false}},
-      {"name": "new files left out are counted", "project": "web", "files": [[2, 1, "src/app.js"]], "patch": "diff --git a/src/app.js b/src/app.js\nindex 3b18e51..a9c2f1d 100644\n--- a/src/app.js\n+++ b/src/app.js\n@@ -1,3 +1,4 @@\n const a = 1;\n-const b = 2;\n+const b = 3;\n+const c = a < b && b > 0;\n", "leftOut": 2, "expect": {"text": "<b>web</b> · 1 file · +2 −1\n+2 −1 src/app.js\n2 hidden or secret-looking new files left out\n\n<pre><code class=\"language-diff\">--- a/src/app.js\n+++ b/src/app.js\n@@ -1,3 +1,4 @@\n const a = 1;\n-const b = 2;\n+const b = 3;\n+const c = a &lt; b &amp;&amp; b &gt; 0;</code></pre>", "file": false}}
+      {
+        "name": "a short diff shows under its summary",
+        "project": "web",
+        "files": [[2, 1, "src/app.js"]],
+        "patch": "diff --git a/src/app.js b/src/app.js\nindex 3b18e51..a9c2f1d 100644\n--- a/src/app.js\n+++ b/src/app.js\n@@ -1,3 +1,4 @@\n const a = 1;\n-const b = 2;\n+const b = 3;\n+const c = a < b && b > 0;\n",
+        "expect": {
+          "text": "<b>web</b> · 1 file · +2 −1\n+2 −1 src/app.js\n\n<pre><code class=\"language-diff\">--- a/src/app.js\n+++ b/src/app.js\n@@ -1,3 +1,4 @@\n const a = 1;\n-const b = 2;\n+const b = 3;\n+const c = a &lt; b &amp;&amp; b &gt; 0;</code></pre>",
+          "file": false
+        }
+      },
+      {
+        "name": "a binary file and a rename",
+        "project": "web",
+        "files": [
+          [null, null, "logo.png"],
+          [0, 0, "old.txt → new.txt"]
+        ],
+        "patch": "diff --git a/logo.png b/logo.png\nnew file mode 100644\nindex 0000000..1f2e3d4\nBinary files /dev/null and b/logo.png differ\ndiff --git a/old.txt b/new.txt\nsimilarity index 100%\nrename from old.txt\nrename to new.txt\n",
+        "expect": {
+          "text": "<b>web</b> · 2 files · +0 −0\nbinary logo.png\n+0 −0 old.txt → new.txt\n\n<pre><code class=\"language-diff\">new file mode 100644\nBinary files /dev/null and b/logo.png differ</code></pre>\n<pre><code class=\"language-diff\">similarity index 100%\nrename from old.txt\nrename to new.txt</code></pre>",
+          "file": false
+        }
+      },
+      {
+        "name": "four files go as a file",
+        "project": "web",
+        "files": [
+          [1, 0, "a.txt"],
+          [1, 0, "b.txt"],
+          [1, 0, "c.txt"],
+          [2, 2, "d.txt"]
+        ],
+        "patch": "diff --git a/a.txt b/a.txt\n+x\n",
+        "expect": {
+          "text": "<b>web</b> · 4 files · +5 −2\n+1 −0 a.txt\n+1 −0 b.txt\n+1 −0 c.txt\n+2 −2 d.txt",
+          "file": true
+        }
+      },
+      {
+        "name": "a long diff goes as a file",
+        "project": "web",
+        "files": [[120, 0, "big.txt"]],
+        "patch": "diff --git a/big.txt b/big.txt\n--- a/big.txt\n+++ b/big.txt\n@@ -1 +1,100 @@\n+line number 0 of a long change\n+line number 1 of a long change\n+line number 2 of a long change\n+line number 3 of a long change\n+line number 4 of a long change\n+line number 5 of a long change\n+line number 6 of a long change\n+line number 7 of a long change\n+line number 8 of a long change\n+line number 9 of a long change\n+line number 10 of a long change\n+line number 11 of a long change\n+line number 12 of a long change\n+line number 13 of a long change\n+line number 14 of a long change\n+line number 15 of a long change\n+line number 16 of a long change\n+line number 17 of a long change\n+line number 18 of a long change\n+line number 19 of a long change\n+line number 20 of a long change\n+line number 21 of a long change\n+line number 22 of a long change\n+line number 23 of a long change\n+line number 24 of a long change\n+line number 25 of a long change\n+line number 26 of a long change\n+line number 27 of a long change\n+line number 28 of a long change\n+line number 29 of a long change\n+line number 30 of a long change\n+line number 31 of a long change\n+line number 32 of a long change\n+line number 33 of a long change\n+line number 34 of a long change\n+line number 35 of a long change\n+line number 36 of a long change\n+line number 37 of a long change\n+line number 38 of a long change\n+line number 39 of a long change\n+line number 40 of a long change\n+line number 41 of a long change\n+line number 42 of a long change\n+line number 43 of a long change\n+line number 44 of a long change\n+line number 45 of a long change\n+line number 46 of a long change\n+line number 47 of a long change\n+line number 48 of a long change\n+line number 49 of a long change\n+line number 50 of a long change\n+line number 51 of a long change\n+line number 52 of a long change\n+line number 53 of a long change\n+line number 54 of a long change\n+line number 55 of a long change\n+line number 56 of a long change\n+line number 57 of a long change\n+line number 58 of a long change\n+line number 59 of a long change\n+line number 60 of a long change\n+line number 61 of a long change\n+line number 62 of a long change\n+line number 63 of a long change\n+line number 64 of a long change\n+line number 65 of a long change\n+line number 66 of a long change\n+line number 67 of a long change\n+line number 68 of a long change\n+line number 69 of a long change\n+line number 70 of a long change\n+line number 71 of a long change\n+line number 72 of a long change\n+line number 73 of a long change\n+line number 74 of a long change\n+line number 75 of a long change\n+line number 76 of a long change\n+line number 77 of a long change\n+line number 78 of a long change\n+line number 79 of a long change\n+line number 80 of a long change\n+line number 81 of a long change\n+line number 82 of a long change\n+line number 83 of a long change\n+line number 84 of a long change\n+line number 85 of a long change\n+line number 86 of a long change\n+line number 87 of a long change\n+line number 88 of a long change\n+line number 89 of a long change\n+line number 90 of a long change\n+line number 91 of a long change\n+line number 92 of a long change\n+line number 93 of a long change\n+line number 94 of a long change\n+line number 95 of a long change\n+line number 96 of a long change\n+line number 97 of a long change\n+line number 98 of a long change\n+line number 99 of a long change\n+line number 100 of a long change\n+line number 101 of a long change\n+line number 102 of a long change\n+line number 103 of a long change\n+line number 104 of a long change\n+line number 105 of a long change\n+line number 106 of a long change\n+line number 107 of a long change\n+line number 108 of a long change\n+line number 109 of a long change\n+line number 110 of a long change\n+line number 111 of a long change\n+line number 112 of a long change\n+line number 113 of a long change\n+line number 114 of a long change\n+line number 115 of a long change\n+line number 116 of a long change\n+line number 117 of a long change\n+line number 118 of a long change\n+line number 119 of a long change\n",
+        "expect": { "text": "<b>web</b> · 1 file · +120 −0\n+120 −0 big.txt", "file": true }
+      },
+      {
+        "name": "past ten files, the rest are counted",
+        "project": "repo",
+        "files": [
+          [1, 0, "f00.txt"],
+          [1, 0, "f01.txt"],
+          [1, 0, "f02.txt"],
+          [1, 0, "f03.txt"],
+          [1, 0, "f04.txt"],
+          [1, 0, "f05.txt"],
+          [1, 0, "f06.txt"],
+          [1, 0, "f07.txt"],
+          [1, 0, "f08.txt"],
+          [1, 0, "f09.txt"],
+          [1, 0, "f10.txt"],
+          [1, 0, "f11.txt"],
+          [1, 0, "f12.txt"],
+          [1, 0, "f13.txt"],
+          [1, 0, "f14.txt"],
+          [1, 0, "f15.txt"],
+          [1, 0, "f16.txt"],
+          [1, 0, "f17.txt"],
+          [1, 0, "f18.txt"],
+          [1, 0, "f19.txt"],
+          [1, 0, "f20.txt"],
+          [1, 0, "f21.txt"],
+          [1, 0, "f22.txt"],
+          [1, 0, "f23.txt"],
+          [1, 0, "f24.txt"],
+          [1, 0, "f25.txt"],
+          [1, 0, "f26.txt"],
+          [1, 0, "f27.txt"],
+          [1, 0, "f28.txt"],
+          [1, 0, "f29.txt"],
+          [1, 0, "f30.txt"]
+        ],
+        "patch": "diff --git a/f00.txt b/f00.txt\n+x\n",
+        "expect": {
+          "text": "<b>repo</b> · 31 files · +31 −0\n+1 −0 f00.txt\n+1 −0 f01.txt\n+1 −0 f02.txt\n+1 −0 f03.txt\n+1 −0 f04.txt\n+1 −0 f05.txt\n+1 −0 f06.txt\n+1 −0 f07.txt\n+1 −0 f08.txt\n+1 −0 f09.txt\n… and 21 more",
+          "file": true
+        }
+      },
+      {
+        "name": "a long path keeps its end",
+        "project": "repo",
+        "files": [
+          [
+            1,
+            0,
+            "src/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/file.txt"
+          ]
+        ],
+        "patch": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "expect": {
+          "text": "<b>repo</b> · 1 file · +1 −0\n+1 −0 …/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/deep/file.txt",
+          "file": true
+        }
+      },
+      {
+        "name": "names are escaped",
+        "project": "a<b",
+        "files": [[1, 1, "x&y.txt"]],
+        "patch": "diff --git a/x&y.txt b/x&y.txt\n--- a/x&y.txt\n+++ b/x&y.txt\n@@ -1 +1 @@\n-<a>\n+<b>\n",
+        "expect": {
+          "text": "<b>a&lt;b</b> · 1 file · +1 −1\n+1 −1 x&amp;y.txt\n\n<pre><code class=\"language-diff\">--- a/x&amp;y.txt\n+++ b/x&amp;y.txt\n@@ -1 +1 @@\n-&lt;a&gt;\n+&lt;b&gt;</code></pre>",
+          "file": false
+        }
+      },
+      {
+        "name": "new files left out are counted",
+        "project": "web",
+        "files": [[2, 1, "src/app.js"]],
+        "patch": "diff --git a/src/app.js b/src/app.js\nindex 3b18e51..a9c2f1d 100644\n--- a/src/app.js\n+++ b/src/app.js\n@@ -1,3 +1,4 @@\n const a = 1;\n-const b = 2;\n+const b = 3;\n+const c = a < b && b > 0;\n",
+        "leftOut": 2,
+        "expect": {
+          "text": "<b>web</b> · 1 file · +2 −1\n+2 −1 src/app.js\n2 hidden or secret-looking new files left out\n\n<pre><code class=\"language-diff\">--- a/src/app.js\n+++ b/src/app.js\n@@ -1,3 +1,4 @@\n const a = 1;\n-const b = 2;\n+const b = 3;\n+const c = a &lt; b &amp;&amp; b &gt; 0;</code></pre>",
+          "file": false
+        }
+      }
     ],
     "numstat": [
-      {"raw": "2\t1\tsrc/a.js\u00001\t0\t\u0000old.txt\u0000new.txt\u0000-\t-\tlogo.png\u0000", "expect": [[2, 1, "src/a.js"], [1, 0, "old.txt → new.txt"], [null, null, "logo.png"]]},
-      {"raw": "", "expect": []},
-      {"raw": "0\t3\tdir with space/é.md\u0000", "expect": [[0, 3, "dir with space/é.md"]]}
+      {
+        "raw": "2\t1\tsrc/a.js\u00001\t0\t\u0000old.txt\u0000new.txt\u0000-\t-\tlogo.png\u0000",
+        "expect": [
+          [2, 1, "src/a.js"],
+          [1, 0, "old.txt → new.txt"],
+          [null, null, "logo.png"]
+        ]
+      },
+      { "raw": "", "expect": [] },
+      { "raw": "0\t3\tdir with space/é.md\u0000", "expect": [[0, 3, "dir with space/é.md"]] }
     ],
     "private": [
-      {"path": ".env", "expect": true},
-      {"path": "config/.env.local", "expect": true},
-      {"path": ".github/workflows/ci.yml", "expect": true},
-      {"path": "secrets/prod.txt", "expect": true},
-      {"path": "deploy/API_KEY.json", "expect": true},
-      {"path": "src/id_ed25519", "expect": true},
-      {"path": "src/app.js", "expect": false},
-      {"path": "docs/notes.md", "expect": false},
-      {"path": "dir with space/é.txt", "expect": false},
-      {"path": "firebase-adminsdk-x1y2.json", "expect": true},
-      {"path": "config/gcp-ServiceAccount.json", "expect": true},
-      {"path": "certs/client.p12", "expect": true},
-      {"path": "certs/site.PFX", "expect": true},
-      {"path": "android/release.keystore", "expect": true},
-      {"path": "certs/server.pem", "expect": true},
-      {"path": "keys/deploy.key", "expect": true},
-      {"path": "docs/keynote-notes.md", "expect": false},
-      {"path": "src/monkey.rs", "expect": false}
+      { "path": ".env", "expect": true },
+      { "path": "config/.env.local", "expect": true },
+      { "path": ".github/workflows/ci.yml", "expect": true },
+      { "path": "secrets/prod.txt", "expect": true },
+      { "path": "deploy/API_KEY.json", "expect": true },
+      { "path": "src/id_ed25519", "expect": true },
+      { "path": "src/app.js", "expect": false },
+      { "path": "docs/notes.md", "expect": false },
+      { "path": "dir with space/é.txt", "expect": false },
+      { "path": "firebase-adminsdk-x1y2.json", "expect": true },
+      { "path": "config/gcp-ServiceAccount.json", "expect": true },
+      { "path": "certs/client.p12", "expect": true },
+      { "path": "certs/site.PFX", "expect": true },
+      { "path": "android/release.keystore", "expect": true },
+      { "path": "certs/server.pem", "expect": true },
+      { "path": "keys/deploy.key", "expect": true },
+      { "path": "docs/keynote-notes.md", "expect": false },
+      { "path": "src/monkey.rs", "expect": false }
     ],
     "names": [
-      {"project": "web-app_2.0", "expect": "web-app_2.0.diff"},
-      {"project": "my proj", "expect": "myproj.diff"},
-      {"project": "...", "expect": "changes.diff"},
-      {"project": "żółw", "expect": "żółw.diff"}
+      { "project": "web-app_2.0", "expect": "web-app_2.0.diff" },
+      { "project": "my proj", "expect": "myproj.diff" },
+      { "project": "...", "expect": "changes.diff" },
+      { "project": "żółw", "expect": "żółw.diff" }
     ]
   },
   "botCommands": {

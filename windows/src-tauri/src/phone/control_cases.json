@@ -117,11 +117,7 @@
     },
     {
       "name": "no prompt box: a dialog or another program",
-      "lines": [
-        "Do you want to proceed?",
-        "❯ 1. Yes",
-        "  2. No"
-      ],
+      "lines": ["Do you want to proceed?", "❯ 1. Yes", "  2. No"],
       "mode": null
     },
     {
@@ -143,20 +139,115 @@
   "drives": {
     "about": "A run of Shift+Tab (drive): each screen read takes the next of `reads` (null: unreadable; reads past the end are unreadable), each check right before a press refuses with `refuse[i]` (null or missing: none), each press goes as `presses[i]` says (true when missing). An unreadable screen is read again, up to 3 times in all. The run ends with `outcome` after `pressed` presses; `stopped:<mode>` is a run cut short after a press, never left in bypass or auto without saying so.",
     "cases": [
-      {"name": "already there", "target": "plan", "reads": ["plan"], "outcome": "already", "pressed": 0},
-      {"name": "one press", "target": "acceptEdits", "reads": ["default", "acceptEdits"], "outcome": "switched", "pressed": 1},
-      {"name": "through bypass and auto", "target": "default", "reads": ["plan", "bypass", "auto", "default"], "outcome": "switched", "pressed": 3},
-      {"name": "a turn starts at bypass: left there, and said so", "target": "default", "reads": ["plan", "bypass"], "refuse": [null, "working"], "outcome": "stopped:bypass", "pressed": 1},
-      {"name": "a dialog opens at auto", "target": "default", "reads": ["plan", "bypass", "auto"], "refuse": [null, null, "waiting"], "outcome": "stopped:auto", "pressed": 2},
-      {"name": "refused before the first press", "target": "default", "reads": ["plan"], "refuse": ["working"], "outcome": "refused:working", "pressed": 0},
-      {"name": "a press fails midway", "target": "plan", "reads": ["default", "acceptEdits"], "presses": [true, false], "outcome": "stopped:acceptEdits", "pressed": 1},
-      {"name": "the first press fails", "target": "plan", "reads": ["default"], "presses": [false], "outcome": "refused:unreachable", "pressed": 0},
-      {"name": "unreadable from the start: nothing pressed", "target": "plan", "reads": [null, null, null], "outcome": "unchanged", "pressed": 0},
-      {"name": "unreadable once, then read", "target": "acceptEdits", "reads": [null, "default", "acceptEdits"], "outcome": "switched", "pressed": 1},
-      {"name": "unreadable after a press", "target": "default", "reads": ["plan", null, null, null], "outcome": "lost", "pressed": 1},
-      {"name": "the target never shows: stops in a safe mode", "target": "default", "reads": ["plan", "acceptEdits", "plan", "acceptEdits", "plan", "acceptEdits"], "outcome": "stopped:acceptEdits", "pressed": 5},
-      {"name": "the cycle's length reached in bypass: on to a safe mode", "target": "default", "reads": ["plan", "acceptEdits", "plan", "acceptEdits", "plan", "bypass", "plan"], "outcome": "stopped:plan", "pressed": 6},
-      {"name": "stuck in bypass: says so", "target": "default", "reads": ["bypass", "bypass", "bypass", "bypass", "bypass", "bypass", "bypass", "bypass", "bypass", "bypass", "bypass"], "outcome": "stopped:bypass", "pressed": 10}
+      { "name": "already there", "target": "plan", "reads": ["plan"], "outcome": "already", "pressed": 0 },
+      {
+        "name": "one press",
+        "target": "acceptEdits",
+        "reads": ["default", "acceptEdits"],
+        "outcome": "switched",
+        "pressed": 1
+      },
+      {
+        "name": "through bypass and auto",
+        "target": "default",
+        "reads": ["plan", "bypass", "auto", "default"],
+        "outcome": "switched",
+        "pressed": 3
+      },
+      {
+        "name": "a turn starts at bypass: left there, and said so",
+        "target": "default",
+        "reads": ["plan", "bypass"],
+        "refuse": [null, "working"],
+        "outcome": "stopped:bypass",
+        "pressed": 1
+      },
+      {
+        "name": "a dialog opens at auto",
+        "target": "default",
+        "reads": ["plan", "bypass", "auto"],
+        "refuse": [null, null, "waiting"],
+        "outcome": "stopped:auto",
+        "pressed": 2
+      },
+      {
+        "name": "refused before the first press",
+        "target": "default",
+        "reads": ["plan"],
+        "refuse": ["working"],
+        "outcome": "refused:working",
+        "pressed": 0
+      },
+      {
+        "name": "a press fails midway",
+        "target": "plan",
+        "reads": ["default", "acceptEdits"],
+        "presses": [true, false],
+        "outcome": "stopped:acceptEdits",
+        "pressed": 1
+      },
+      {
+        "name": "the first press fails",
+        "target": "plan",
+        "reads": ["default"],
+        "presses": [false],
+        "outcome": "refused:unreachable",
+        "pressed": 0
+      },
+      {
+        "name": "unreadable from the start: nothing pressed",
+        "target": "plan",
+        "reads": [null, null, null],
+        "outcome": "unchanged",
+        "pressed": 0
+      },
+      {
+        "name": "unreadable once, then read",
+        "target": "acceptEdits",
+        "reads": [null, "default", "acceptEdits"],
+        "outcome": "switched",
+        "pressed": 1
+      },
+      {
+        "name": "unreadable after a press",
+        "target": "default",
+        "reads": ["plan", null, null, null],
+        "outcome": "lost",
+        "pressed": 1
+      },
+      {
+        "name": "the target never shows: stops in a safe mode",
+        "target": "default",
+        "reads": ["plan", "acceptEdits", "plan", "acceptEdits", "plan", "acceptEdits"],
+        "outcome": "stopped:acceptEdits",
+        "pressed": 5
+      },
+      {
+        "name": "the cycle's length reached in bypass: on to a safe mode",
+        "target": "default",
+        "reads": ["plan", "acceptEdits", "plan", "acceptEdits", "plan", "bypass", "plan"],
+        "outcome": "stopped:plan",
+        "pressed": 6
+      },
+      {
+        "name": "stuck in bypass: says so",
+        "target": "default",
+        "reads": [
+          "bypass",
+          "bypass",
+          "bypass",
+          "bypass",
+          "bypass",
+          "bypass",
+          "bypass",
+          "bypass",
+          "bypass",
+          "bypass",
+          "bypass"
+        ],
+        "outcome": "stopped:bypass",
+        "pressed": 10
+      }
     ]
   },
   "codex": [
@@ -186,36 +277,27 @@
     }
   ],
   "titles": [
-    {"mode": "default", "codex": false, "title": "Default"},
-    {"mode": "acceptEdits", "codex": false, "title": "Accept edits"},
-    {"mode": "acceptEdits", "codex": true, "title": "Auto-accept"},
-    {"mode": "default", "codex": true, "title": "Default"},
-    {"mode": "plan", "codex": false, "title": "Plan"}
+    { "mode": "default", "codex": false, "title": "Default" },
+    { "mode": "acceptEdits", "codex": false, "title": "Accept edits" },
+    { "mode": "acceptEdits", "codex": true, "title": "Auto-accept" },
+    { "mode": "default", "codex": true, "title": "Default" },
+    { "mode": "plan", "codex": false, "title": "Plan" }
   ],
   "offered": [
     {
       "cycles": true,
       "codex": false,
-      "modes": [
-        "default",
-        "acceptEdits",
-        "plan"
-      ]
+      "modes": ["default", "acceptEdits", "plan"]
     },
     {
       "cycles": false,
       "codex": false,
-      "modes": [
-        "plan"
-      ]
+      "modes": ["plan"]
     },
     {
       "cycles": null,
       "codex": true,
-      "modes": [
-        "default",
-        "acceptEdits"
-      ]
+      "modes": ["default", "acceptEdits"]
     },
     {
       "cycles": null,

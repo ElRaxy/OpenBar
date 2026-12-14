@@ -1650,6 +1650,38 @@ mod tests {
         );
     }
 
+    /// /mode's and /compact's calls hear back once (#497): None when Codex
+    /// took it, its words when it refused, and a word when it went away.
+    #[test]
+    fn a_phone_calls_answer_comes_back_once() {
+        let (s, rx) = joined();
+        let shared = Arc::new(Mutex::new(s));
+        let ask = |method: &str| {
+            let (done, answer) = channel();
+            shared
+                .lock()
+                .unwrap()
+                .call(method, json!({"threadId": "t1"}), Waiting::Answered(done));
+            let id = sent(&rx).last().unwrap()["id"].clone();
+            (id, answer)
+        };
+        let (id, took) = ask("thread/compact/start");
+        handle(&json!({"id": id, "result": {}}).to_string(), &shared);
+        assert_eq!(took.recv().unwrap(), None);
+        let (id, refused) = ask("thread/settings/update");
+        handle(
+            &json!({"id": id, "error": {"code": -32600, "message": "no such thread"}}).to_string(),
+            &shared,
+        );
+        assert_eq!(refused.recv().unwrap().as_deref(), Some("no such thread"));
+        // Codex went away before it answered: the wait ends, not with a yes.
+        let (_, gone) = ask("thread/compact/start");
+        shared.lock().unwrap().reset();
+        assert!(gone.recv().unwrap().is_some());
+        // Nothing waits any more: a late answer for it is no one's.
+        assert!(shared.lock().unwrap().waiting.is_empty());
+    }
+
     /// Only threads the island runs with no terminal take the hint (#497):
     /// one New session started, one Recent brought back, never one a
     /// terminal shows.
