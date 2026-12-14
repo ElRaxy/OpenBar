@@ -75,17 +75,21 @@ fn send_with(
         match step {
             // A bracketed paste, so line breaks stay text.
             Step::Paste(content) => {
+                // A buffer of its own: two replies pasted at once (two sessions,
+                // or a voice note's words and what waited behind them, #497)
+                // loaded over and deleted each other's when they shared one.
+                let buffer = buffer_name();
                 tmux_with(
                     program,
                     socket,
-                    &["load-buffer", "-b", "openbar", "-"],
+                    &["load-buffer", "-b", &buffer, "-"],
                     Some(&content),
                 )
                 .ok_or(())?;
                 tmux_with(
                     program,
                     socket,
-                    &["paste-buffer", "-p", "-d", "-b", "openbar", "-t", pane],
+                    &["paste-buffer", "-p", "-d", "-b", &buffer, "-t", pane],
                     None,
                 )
                 .ok_or(())?;
@@ -97,6 +101,17 @@ fn send_with(
         }
     }
     Ok(())
+}
+
+/// A paste buffer no other paste of this app uses at the same time.
+fn buffer_name() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static PASTES: AtomicU64 = AtomicU64::new(0);
+    format!(
+        "openbar-{}-{}",
+        std::process::id(),
+        PASTES.fetch_add(1, Ordering::Relaxed)
+    )
 }
 
 /// Presses Ctrl-C in the pane, as a key (Grok CLI's no, #243).
@@ -344,11 +359,25 @@ mod tests {
         let log = fake.log();
         let lines: Vec<_> = log.lines().collect();
         assert_eq!(lines[0], "-S /s display-message -p -t %3 #{pane_tty}");
-        assert_eq!(lines[1], "-S /s load-buffer -b openbar -");
+        let buffer = lines[1]
+            .strip_prefix("-S /s load-buffer -b ")
+            .and_then(|rest| rest.strip_suffix(" -"))
+            .unwrap();
+        assert!(buffer.starts_with("openbar-"), "{buffer}");
         assert_eq!(lines[2], "stdin:hello");
         assert_eq!(lines[3], "there");
-        assert_eq!(lines[4], "-S /s paste-buffer -p -d -b openbar -t %3");
+        assert_eq!(
+            lines[4],
+            format!("-S /s paste-buffer -p -d -b {buffer} -t %3"),
+            "pasted from the buffer it loaded"
+        );
         assert_eq!(lines[5], "-S /s send-keys -t %3 Enter");
+    }
+
+    #[test]
+    fn two_pastes_never_share_a_buffer() {
+        let names: std::collections::HashSet<String> = (0..50).map(|_| buffer_name()).collect();
+        assert_eq!(names.len(), 50);
     }
 
     #[test]
