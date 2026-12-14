@@ -148,14 +148,16 @@ pub fn collect_with(
             ("GIT_INDEX_FILE", copy.as_str()),
             ("GIT_LITERAL_PATHSPECS", "1"),
         ];
-        if !git(
-            &with(&safe, &["add", "-N", from.as_str(), "--pathspec-file-nul"]),
-            &adding,
-        )
-        .is_some_and(|o| o.ok)
-        {
-            return Err(Problem::Failed);
-        }
+        // `--sparse`, for a sparse checkout's new files outside its cone
+        // (refused without it); a git too old for it tries without; and if
+        // they still can't join, the rest of the changes show all the same.
+        let _ = [&["add", "-N", "--sparse"][..], &["add", "-N"][..]]
+            .iter()
+            .any(|add| {
+                let mut arguments = add.to_vec();
+                arguments.extend([from.as_str(), "--pathspec-file-nul"]);
+                git(&with(&safe, &arguments), &adding).is_some_and(|o| o.ok)
+            });
     }
     let head = text(git(&["rev-parse", "--verify", "-q", "HEAD^{commit}"], &[]));
     // A checkout with no commit yet: everything is new, against the empty tree.
@@ -655,6 +657,49 @@ mod tests {
         assert!(
             none.is_none() && said.contains("too big to send"),
             "past the limit, only the summary"
+        );
+    }
+
+    #[test]
+    fn a_sparse_checkout_with_new_files_outside_its_cone() {
+        if crate::sessions::worktree::git_executable().is_none() {
+            panic!("git is needed for this test");
+        }
+        let base = std::env::temp_dir().join(format!(
+            "openbar-diff-sparse-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let repo = base.join("mono");
+        std::fs::create_dir_all(repo.join("app")).unwrap();
+        std::fs::create_dir_all(repo.join("lib")).unwrap();
+        let _scratch = Scratch(base.clone());
+        let git = runner(repo.clone());
+        let sh = |args: &[&str]| {
+            let out = git(args, &[]).unwrap();
+            assert!(out.ok, "git {args:?}: {}", out.error);
+        };
+        let write = |name: &str, text: &[u8]| std::fs::write(repo.join(name), text).unwrap();
+        sh(&["init", "-q"]);
+        write("app/main.rs", b"fn main() {}\n");
+        write("lib/lib.rs", b"pub fn x() {}\n");
+        sh(&["add", "-A"]);
+        sh(&["commit", "-q", "-m", "first"]);
+        sh(&["sparse-checkout", "set", "--cone", "app"]);
+        // Changed inside the cone, and a new file made outside it by hand.
+        write("app/main.rs", b"fn main() { run() }\n");
+        std::fs::create_dir_all(repo.join("lib")).unwrap();
+        write("lib/new.rs", b"pub fn y() {}\n");
+        let changes = collect_with(&repo.to_string_lossy(), &git)
+            .expect("a sparse checkout still shows its changes");
+        let paths: Vec<&str> = changes.files.iter().map(|f| f.path.as_str()).collect();
+        assert!(paths.contains(&"app/main.rs"), "{paths:?}");
+        assert!(
+            paths.contains(&"lib/new.rs"),
+            "new outside the cone too: {paths:?}"
         );
     }
 }

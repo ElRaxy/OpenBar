@@ -319,9 +319,12 @@ enum PhoneDiff {
             defer { try? FileManager.default.removeItem(at: list) }
             // Their names as they are: no pathspec magic in a file's name.
             let adding = index.merging(["GIT_LITERAL_PATHSPECS": "1"]) { _, new in new }
-            guard (try? Data(joining.joined(separator: "\0").utf8).write(to: list)) != nil,
-                  git(safe + ["add", "-N", "--pathspec-from-file=" + list.path, "--pathspec-file-nul"], adding)?.status == 0 else {
-                return .failure(.failed)
+            guard (try? Data(joining.joined(separator: "\0").utf8).write(to: list)) != nil else { return .failure(.failed) }
+            // `--sparse`, for a sparse checkout's new files outside its cone
+            // (refused without it); a git too old for it tries without; and
+            // if they still can't join, the rest of the changes show all the same.
+            _ = [["add", "-N", "--sparse"], ["add", "-N"]].contains { add in
+                git(safe + add + ["--pathspec-from-file=" + list.path, "--pathspec-file-nul"], adding)?.status == 0
             }
         }
         let head = text(git(["rev-parse", "--verify", "-q", "HEAD^{commit}"], [:]))

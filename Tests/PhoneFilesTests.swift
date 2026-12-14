@@ -94,6 +94,7 @@ enum PhoneFilesTests {
 
         filesOnDisk(suite)
         diffsInGit(suite)
+        sparseCheckout(suite)
     }
 
     private static func file(_ row: [Any]) -> PhoneDiff.File {
@@ -275,6 +276,34 @@ enum PhoneFilesTests {
                 suite.expect(none == nil && said.contains("too big to send"), "past \(PhoneDiff.fileLimit) bytes, only the summary")
             } else {
                 suite.expect(false, "a huge change")
+            }
+        }
+    }
+
+    private static func sparseCheckout(_ suite: TestSuite) {
+        suite.run("phone files: /diff in a sparse checkout with new files outside its cone") {
+            let manager = FileManager.default
+            let base = manager.temporaryDirectory.appendingPathComponent("openbar-sparse-\(UUID().uuidString)").resolvingSymlinksInPath()
+            defer { try? manager.removeItem(at: base) }
+            let repo = base.appendingPathComponent("mono")
+            for folder in ["app", "lib"] {
+                try? manager.createDirectory(at: repo.appendingPathComponent(folder), withIntermediateDirectories: true)
+            }
+            guard let git = runner(repo.path) else { return suite.expect(false, "git on PATH for the test") }
+            func sh(_ arguments: String...) { suite.expect(git(arguments, [:])?.status == 0, "git \(arguments)") }
+            func write(_ name: String, _ text: String) { try? Data(text.utf8).write(to: repo.appendingPathComponent(name)) }
+            sh("init", "-q")
+            write("app/main.rs", "fn main() {}\n"); write("lib/lib.rs", "pub fn x() {}\n")
+            sh("add", "-A"); sh("commit", "-q", "-m", "first")
+            sh("sparse-checkout", "set", "--cone", "app")
+            write("app/main.rs", "fn main() { run() }\n")
+            try? manager.createDirectory(at: repo.appendingPathComponent("lib"), withIntermediateDirectories: true)
+            write("lib/new.rs", "pub fn y() {}\n")
+            if case .success(let changes) = PhoneDiff.collect(in: repo.path, run: git) {
+                let paths = changes.files.map(\.path)
+                suite.expect(paths.contains("app/main.rs") && paths.contains("lib/new.rs"), "both show: \(paths)")
+            } else {
+                suite.expect(false, "a sparse checkout still shows its changes")
             }
         }
     }
