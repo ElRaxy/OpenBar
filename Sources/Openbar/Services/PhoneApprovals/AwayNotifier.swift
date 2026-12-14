@@ -55,6 +55,11 @@ final class AwayNotifier: ObservableObject {
     private static let retryLimit = 3
     private var ends: Set<String> = []
     private var endsReady = false
+    /// The Discord webhook held at the last look (its bot speaks, #497).
+    private var held = false
+    /// Requests that waited while the webhook was held: once it is let go,
+    /// they are the bot's, not news for the webhook.
+    private var skipped: Set<String> = []
     private lazy var http = AwayHTTP()
 
     // MARK: Lifecycle
@@ -183,8 +188,15 @@ final class AwayNotifier: ObservableObject {
         let targets = channels.filter {
             $0.enabled && secrets[$0.kind]?.complete($0.kind) == true && !($0.kind == .discord && discordBot)
         }
+        // Only held (the bot speaks): what went out before keeps its place,
+        // so it still gets its edit and nothing goes twice when the bot can't
+        // send for a moment.
+        let heldOnly = discordBot && channels.contains {
+            $0.kind == .discord && $0.enabled && secrets[$0.kind]?.complete($0.kind) == true
+        }
         guard !targets.isEmpty else {
-            open = [:]
+            if !heldOnly { open = [:] }
+            if heldOnly { held = true }
             endsReady = false
             return
         }
@@ -196,6 +208,14 @@ final class AwayNotifier: ObservableObject {
             for ask in session.asks { live[Self.key(session.id, ask.requestID)] = (session, ask) }
         }
         retries = retries.filter { live[$0.key] != nil }
+        // Let go since the last look: it starts from now, as when switched on.
+        if held && !discordBot {
+            skipped = Set(live.keys)
+            endsReady = false
+        } else {
+            skipped = skipped.filter { live[$0] != nil }
+        }
+        held = discordBot
         for (key, entry) in open {
             if let now = live[key], !entry.settled, Self.revision(now.ask) == entry.revision { continue }
             if !entry.settled {
@@ -209,7 +229,7 @@ final class AwayNotifier: ObservableObject {
         if away {
             var fresh = false
             var retry: Date?
-            for (key, item) in live where open[key] == nil {
+            for (key, item) in live where open[key] == nil && !skipped.contains(key) {
                 // A post that failed goes again once its wait is over.
                 if let due = retries[key]?.at, due > Date() {
                     retry = min(retry ?? due, due)

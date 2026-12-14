@@ -142,6 +142,9 @@ struct State {
     retries: HashMap<String, (u32, f64)>,
     /// Kinds whose bot took over (#497): nothing goes to their webhook.
     held: HashSet<Kind>,
+    /// Requests that waited while a channel was held: once it is let go,
+    /// they are its bot's, not news for the webhook.
+    skipped: HashSet<String>,
     shown: Option<AwayStatus>,
 }
 
@@ -213,6 +216,7 @@ impl Notifier {
                 resync_at: None,
                 retries: HashMap::new(),
                 held: HashSet::new(),
+                skipped: HashSet::new(),
                 shown: None,
             }),
             outbox: Mutex::new(VecDeque::new()),
@@ -325,9 +329,20 @@ impl Notifier {
             return;
         }
         *state.generations.entry(kind).or_default() += 1;
-        // Back from being held, it starts from now, as when switched on.
+        // Back from being held, it starts from now, as when switched on:
+        // neither the ends nor the requests that came meanwhile go out.
         if !held {
             state.ends_ready = false;
+            state.skipped = state
+                .sessions
+                .iter()
+                .flat_map(|s| {
+                    s.permission
+                        .iter()
+                        .chain(&s.later_asks)
+                        .map(move |ask| key(&s.id, &ask.request_id))
+                })
+                .collect();
         }
         self.refresh(&mut state);
         drop(state);
@@ -468,8 +483,21 @@ impl Notifier {
         }
         let targets = state.targets();
         if targets.is_empty() {
-            state.open.clear();
-            state.discord.clear();
+            // Only held (its bot speaks): what went out before keeps its
+            // place, so it still gets its edit and nothing goes twice when
+            // the bot can't send for a moment.
+            let held_only = state.channels.iter().any(|c| {
+                c.enabled
+                    && state.held.contains(&c.kind)
+                    && state
+                        .secrets
+                        .get(&c.kind)
+                        .is_some_and(|s| s.complete(c.kind))
+            });
+            if !held_only {
+                state.open.clear();
+                state.discord.clear();
+            }
             state.ends_ready = false;
             return;
         }
@@ -484,6 +512,7 @@ impl Notifier {
             }
         }
         state.retries.retain(|k, _| live.contains_key(k));
+        state.skipped.retain(|k| live.contains_key(k));
         let keys: Vec<String> = state.open.keys().cloned().collect();
         for k in keys {
             let entry = &state.open[&k];
@@ -513,7 +542,7 @@ impl Notifier {
             let mut waiting: Vec<(&String, &(&Session, &Permission))> = live.iter().collect();
             waiting.sort_by(|a, b| a.1.1.since.total_cmp(&b.1.1.since).then(a.0.cmp(b.0)));
             for (k, (session, ask)) in waiting {
-                if state.open.contains_key(k) {
+                if state.open.contains_key(k) || state.skipped.contains(k) {
                     continue;
                 }
                 // A post that failed goes again once its wait is over.
@@ -1355,5 +1384,32 @@ mod tests {
         assert_eq!(sent(&web).len(), 1);
         let json = serde_json::to_value(notifier.status()).unwrap();
         assert!(json["channels"][0].get("held").is_none(), "{json}");
+    }
+
+    #[test]
+    fn a_hold_that_comes_and_goes_posts_nothing_twice() {
+        let (notifier, web, _) = self::notifier(400.0, Settings::default());
+        look(&notifier, &[waiting()]);
+        assert_eq!(sent(&web).len(), 1, "the webhook tells of the request");
+        // The bot can send again, then can't, then can: the hold flaps.
+        notifier.hold(Kind::Discord, true);
+        look(&notifier, &[waiting()]);
+        notifier.hold(Kind::Discord, false);
+        look(&notifier, &[waiting()]);
+        notifier.hold(Kind::Discord, true);
+        let mut later = waiting();
+        later.permission.as_mut().unwrap().request_id = "r2".into();
+        look(&notifier, &[waiting(), later.clone()]);
+        notifier.hold(Kind::Discord, false);
+        look(&notifier, &[waiting(), later]);
+        assert!(
+            sent(&web).is_empty(),
+            "neither the first request nor one that came while held goes again"
+        );
+        // Answered: the first post still gets its edit.
+        look(&notifier, &[]);
+        let calls = sent(&web);
+        assert_eq!(calls.len(), 1, "{calls:?}");
+        assert_eq!(calls[0].0, "PATCH");
     }
 }
