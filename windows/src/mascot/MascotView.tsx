@@ -83,16 +83,19 @@ function usePixelPlacement(place: () => void) {
 function useRig() {
   const host = useRef<HTMLSpanElement>(null);
   const rig = useRef<MascotRig | null>(null);
+  /** How many times the rig was put in place: a view taken down and put back (as React may do) plays again. */
+  const mounts = useRef(0);
   rig.current ??= new MascotRig();
   useLayoutEffect(() => {
     const current = rig.current!;
+    mounts.current++;
     host.current?.append(current.root);
     return () => {
       current.dispose();
       current.root.remove();
     };
   }, []);
-  return { host, rig: rig.current };
+  return { host, rig: rig.current, mounts };
 }
 
 /** The companion on its own: a notice's mark, the drop hint and the choices in Settings. */
@@ -170,9 +173,10 @@ export function MascotTrackView(props: {
 }) {
   useLocale();
   const { look, track, rests, visit, mood = "idle", reaction = null, awake = true } = props;
-  const { host, rig } = useRig();
+  const { host, rig, mounts } = useRig();
   const lowPower = useMascotLowPower();
   const state = useRef({
+    mounts: 0,
     requestedMood: null as MascotMood | null,
     playedVisit: null as number | null,
     playedReaction: null as number | null,
@@ -188,6 +192,12 @@ export function MascotTrackView(props: {
 
   useLayoutEffect(() => {
     const own = state.current;
+    // Put back after being taken down, it lost every motion: what it was doing plays again.
+    if (own.mounts !== mounts.current) {
+      own.mounts = mounts.current;
+      own.playedVisit = null;
+      own.requestedMood = null;
+    }
     rig.reduceMotion = reducedMotion();
     rig.lowPower = lowPower;
     rig.devicePixelRatio = devicePixelRatio();

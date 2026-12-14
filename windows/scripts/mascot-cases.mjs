@@ -85,6 +85,12 @@ export async function checkMascot({ send, evaluate, base }) {
   await evaluate(`mascot.greetMascot()`);
   await wait(300);
   assert.equal(await evaluate(`getComputedStyle(document.querySelector('.mr-activity-content')).opacity!=='1'`), true);
+  // And it is there, on its way across: a view put back by React plays the visit again rather than drop it.
+  assert.equal(
+    await evaluate(`(document.querySelector('.mr-activity .mr-root')?.getAnimations().length ?? 0) > 0`),
+    true,
+    "it walks over the activity's strip",
+  );
   await wait(3500);
   assert.equal(await evaluate(`mascot.useMascot.getState().stepsAside`), false);
   assert.equal(await evaluate(`getComputedStyle(document.querySelector('.mr-activity-content')).opacity`), "1");
