@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Mac, Windows and Linux: while a timer or a Pomodoro phase counts down, a thin orange ring around its round button shows how much of it is left, draining as the time goes, so the time left reads at a glance before the digits do (#545). It holds while paused. A stopwatch and a finished phase have no ring.
+
 ### Fixed
 
 - Mac: on macOS 26 in dark mode, regular buttons in Settings, such as Add Folder…, Open Hooks, Install and Install Extension, had grey text on a grey plate and looked disabled while they worked (#488). Since macOS 26 a button draws its label in the window's tint, and Openbar's Graphite tint is grey in the dark. Regular buttons now keep the normal label color in Settings, the menu bar panel and the other windows, while switches, checkboxes, sliders and filled buttons stay Graphite, and only buttons that are really disabled look dimmed.

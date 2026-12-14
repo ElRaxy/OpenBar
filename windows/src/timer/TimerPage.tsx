@@ -33,6 +33,11 @@ const READOUTS_ROW = 28;
 export const pageHeight = (mode: model.TimerMode, session: boolean) =>
   RULER_ROW + (!session && mode === "pomodoro" ? ROW_SPACING + READOUTS_ROW : 0);
 
+/** The round button, and the ring of what is left around it: 3 px of air, 3 of ring. */
+const ROUND = 52;
+const RING_GAP = 6;
+const RING_WIDTH = 3;
+
 /** The mode picker (NotchTimerSupport.ModePicker). */
 const PICKER = { label: 12, padding: 4, spacing: 14, menuSpacing: 3, chevron: 9, minimumScale: 0.7 };
 const LABEL_FONT = `500 ${PICKER.label}px 'Inter Variable', Inter, sans-serif`;
@@ -147,12 +152,48 @@ function Active({ width }: { width: number }) {
       <RoundButton icon={Play} label={`${T.start} ${phaseTitle(model.nextPhase(session))}`} onClick={timer.startNext} />
     );
   }
+  const ring = model.ringFraction(session, now);
   return (
     <div className="tm-active" style={{ height: RULER_ROW }}>
-      {button}
+      {button ? (
+        <span className="tm-round-slot">
+          {ring === null ? null : <TimerRing value={ring} />}
+          {button}
+        </span>
+      ) : null}
       <span className="tm-spacer" />
-      <Clock text={text} size={62} room={width - (button ? 52 + 16 : 0)} rolling label={sessionTitle(session)} />
+      <Clock
+        text={text}
+        size={62}
+        room={width - (button ? ROUND + 2 * RING_GAP + 16 : 0)}
+        rolling
+        label={sessionTitle(session)}
+      />
     </div>
+  );
+}
+
+/** A countdown's button wears a ring of what is left, draining clockwise from twelve o'clock. */
+function TimerRing({ value }: { value: number }) {
+  const size = ROUND + 2 * RING_GAP;
+  const center = size / 2;
+  const radius = center - RING_WIDTH / 2;
+  return (
+    <svg className="tm-countdown" width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden>
+      <circle cx={center} cy={center} r={radius} className="tm-countdown-track" strokeWidth={RING_WIDTH} />
+      {value > 0 ? (
+        <circle
+          cx={center}
+          cy={center}
+          r={radius}
+          className="tm-countdown-left"
+          strokeWidth={RING_WIDTH}
+          pathLength="1"
+          strokeDasharray={`${value} 1`}
+          transform={`rotate(-90 ${center} ${center})`}
+        />
+      ) : null}
+    </svg>
   );
 }
 

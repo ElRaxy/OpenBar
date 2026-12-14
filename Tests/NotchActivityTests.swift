@@ -440,23 +440,33 @@ enum NotchActivityTests {
 
     private static func progressRingContracts(_ suite: TestSuite) {
         var session = NotchTimerSession()
-        suite.expect(NotchTimerSupport.progress(for: session, at: 0) == nil, "an idle page draws no ring")
+        suite.expect(NotchTimerSupport.ringFraction(for: session, at: 0) == nil, "an idle page draws no ring")
         session.start(mode: .timer, minutes: 10, now: 1000)
-        suite.expect(NotchTimerSupport.progress(for: session, at: 1000) == 0
-                     && NotchTimerSupport.progress(for: session, at: 1300) == 0.5,
-                     "the ring fills with the share of the countdown that has gone")
-        suite.expect(NotchTimerSupport.progress(for: session, at: 5000) == 1
-                     && NotchTimerSupport.progress(for: session, at: 900) == 0,
-                     "the ring stays between empty and full, before its start and after its end")
+        suite.expect(NotchTimerSupport.ringFraction(for: session, at: 1000) == 1
+                     && NotchTimerSupport.ringFraction(for: session, at: 1300) == 0.5,
+                     "the ring holds the share of the countdown that is left")
+        suite.expect(NotchTimerSupport.ringFraction(for: session, at: 1599) ?? 0 > 0
+                     && NotchTimerSupport.ringFraction(for: session, at: 900) == 1,
+                     "the ring stays full before its start and keeps a sliver in the last second")
         session.pause(at: 1150)
-        suite.expect(NotchTimerSupport.progress(for: session, at: 9000) == 0.25, "a paused countdown holds its ring")
+        suite.expect(NotchTimerSupport.ringFraction(for: session, at: 9000) == 0.75, "a paused countdown holds its ring")
         session.resume(at: 9000)
+        suite.expect(NotchTimerSupport.ringFraction(for: session, at: 9225) == 0.375, "a resumed countdown drains on from there")
         _ = session.finishIfDue(at: 99_999)
-        suite.expect(session.completed && NotchTimerSupport.progress(for: session, at: 99_999) == 1,
-                     "a finished countdown shows a full ring")
+        suite.expect(session.completed && NotchTimerSupport.ringFraction(for: session, at: 99_999) == nil,
+                     "a finished countdown has nothing left, so no ring")
+        var pomodoro = NotchTimerSession()
+        pomodoro.start(mode: .pomodoro, minutes: 25, now: 0, configuration: .init(focusMinutes: 20))
+        suite.expect(NotchTimerSupport.ringFraction(for: pomodoro, at: 300) == 0.75,
+                     "a Pomodoro phase drains over its own length")
+        _ = pomodoro.finishIfDue(at: 1200)
+        pomodoro.startNext(at: 1200)
+        suite.expect(NotchTimerSupport.ringFraction(for: pomodoro, at: 1200) == 1
+                     && NotchTimerSupport.ringFraction(for: pomodoro, at: 1350) == 0.5,
+                     "the next phase starts with a full ring of its own length")
         var stopwatch = NotchTimerSession()
         stopwatch.start(mode: .stopwatch, minutes: 1, now: 0)
-        suite.expect(NotchTimerSupport.progress(for: stopwatch, at: 30) == nil, "a stopwatch has no end, so no ring")
+        suite.expect(NotchTimerSupport.ringFraction(for: stopwatch, at: 30) == nil, "a stopwatch has no end, so no ring")
     }
 
     private static func stopwatchContracts(_ suite: TestSuite) {
