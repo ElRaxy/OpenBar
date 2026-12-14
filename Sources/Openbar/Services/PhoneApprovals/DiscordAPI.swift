@@ -324,6 +324,9 @@ actor DiscordAPI: PhoneTransport {
         watchIdle()
         openGateway()
         let offset = (body["offset"] as? NSNumber)?.int64Value ?? 0
+        // Numbers never fall behind what the bridge read (a clock set back,
+        // then a new token), or every update would fall below its offset.
+        nextUpdate = max(nextUpdate, offset - 1)
         if offset == -1 {
             // Taps and messages from while nothing listened are dropped. A
             // problem waits for the reads that follow, which tell Settings.
