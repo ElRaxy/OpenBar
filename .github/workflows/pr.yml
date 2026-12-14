@@ -61,6 +61,8 @@ jobs:
               - 'windows/src-tauri/src/sessions/teams.rs'
               - 'windows/src-tauri/src/usage_stats/tests.rs'
               - 'windows/src-tauri/src/discord_reply.rs'
+              - 'windows/src-tauri/src/phone/phone_cases.json'
+              - 'windows/src-tauri/src/phone/discord_cases.json'
               - '.github/workflows/pr.yml'
             windows:
               - 'windows/**'
