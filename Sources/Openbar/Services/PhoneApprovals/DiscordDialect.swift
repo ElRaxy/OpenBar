@@ -91,7 +91,7 @@ enum DiscordDialect {
 
     /// The bridge's own words that name Telegram, as Discord's.
     private static func reworded(_ html: String) -> String {
-        if html == PhoneMessages.notPicture { return "Only photos reach a session from here. That file stayed in Discord." }
+        if html == PhoneMessages.notPicture { return "Only photos and voice notes reach a session from here. That file stayed in Discord." }
         if html == PhoneMessages.pictureFailed { return "Couldn’t get that picture from Discord." }
         return html
     }
