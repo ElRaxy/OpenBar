@@ -196,8 +196,18 @@ thread, the next message about that session starts a new one.
   photo's caption as the message. Several photos sent together (up to five)
   go as one message. Agents that read only text (Gemini CLI, Copilot CLI, OpenCode and
   others heard through hooks) get the picture's file path instead. A session
-  on another host can't take pictures. Files that aren't photos stay in
-  Telegram, and the bot says so.
+  on another host can't take pictures. Files that aren't photos or voice
+  notes stay in Telegram, and the bot says so.
+- A voice note works like typed words, in a session's thread, as a reply to
+  one of its messages, or as `/new`'s prompt. It's heard on this computer,
+  in voice replies' language: on the Mac by Apple's recognizer (on macOS 26
+  Dictation's, which fetches a language's model from Apple the first time;
+  before 26 the on-device one, only once voice replies were allowed to use
+  it), on Windows and Linux by voice replies' speech model, which Settings
+  downloads. The bot answers it with the words it heard, in italics, and
+  they go to the session as if typed, never as a command. Up to five
+  minutes; a longer one, one that isn't Ogg/Opus, silence or no model yet
+  gets one line instead. The audio isn't kept.
 - `/screen` sends a screenshot of the computer's screen: the main display on
   the Mac, the one under the pointer on Windows and Linux. The Mac leaves
   Openbar's own windows out and Windows the island; on Linux the island can
