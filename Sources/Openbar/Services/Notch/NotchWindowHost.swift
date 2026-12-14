@@ -154,12 +154,14 @@ final class NotchWindowHost: NSObject, CAAnimationDelegate {
     /// `scale` grows or shrinks it on the way, as into or out of a notice,
     /// where it is drawn smaller. `trailsGrowth` starts it slowly, for a way
     /// out toward an edge the island is still growing to.
-    /// `hop` lifts it in an arc on the way, as it hops back home.
+    /// `hop` lifts it in an arc on the way, as it hops back home, and
+    /// `headroom` is how high its own hops may take it.
     func bridgeMascot(look: NotchMascotLook, size: CGFloat, mood: NotchMascotMood, from: CGFloat, to: CGFloat,
                       baseline: CGFloat, duration: CFTimeInterval, scale: (from: CGFloat, to: CGFloat) = (1, 1),
-                      trailsGrowth: Bool = false, hop: CGFloat = 0) {
+                      trailsGrowth: Bool = false, hop: CGFloat = 0, headroom: CGFloat = 0) {
         canvas.showMascotBridge(look: look, size: size, mood: mood, from: from, to: to, baseline: baseline,
-                                duration: duration, scale: scale, trailsGrowth: trailsGrowth, hop: hop)
+                                duration: duration, scale: scale, trailsGrowth: trailsGrowth, hop: hop,
+                                headroom: headroom)
     }
 
     func endMascotBridge(fading: Bool = false) { canvas.hideMascotBridge(fading: fading) }
@@ -1819,7 +1821,7 @@ private final class NotchCanvas: NSView {
 
     func showMascotBridge(look: NotchMascotLook, size: CGFloat, mood: NotchMascotMood, from: CGFloat, to: CGFloat,
                           baseline: CGFloat, duration: CFTimeInterval, scale: (from: CGFloat, to: CGFloat),
-                          trailsGrowth: Bool, hop: CGFloat) {
+                          trailsGrowth: Bool, hop: CGFloat, headroom: CGFloat) {
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         // Toward an edge still growing, it starts slowly and lets the edge
         // lead; otherwise it sets off at once and settles.
@@ -1830,6 +1832,7 @@ private final class NotchCanvas: NSView {
         // from where it last was.
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        mascotBridge.mascot.headroom = headroom
         mascotBridge.configure(look: look, size: size, mood: mood, idles: false, reduceMotion: reduceMotion,
                                animated: false)
         layoutMascotBridge()

@@ -18,14 +18,12 @@ import {
   Coffee,
   EyeOff,
   Footprints,
-  Crown,
   Hand,
   Hourglass,
   LockOpen,
   type LucideIcon,
   MicOff,
   Music,
-  Palette,
   PersonStanding,
   Smile,
   Sparkles,
@@ -34,7 +32,7 @@ import {
   Zap,
 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { islandPath, makeGeometry, restingSize } from "../island/geometry";
+import { islandPath, makeGeometry, restingSize, restingWingWidth } from "../island/geometry";
 import { MascotFace, MascotTrackView } from "../mascot/MascotView";
 import {
   type MascotFrequency,
@@ -42,19 +40,20 @@ import {
   type MascotMoment,
   MASCOT_FREQUENCIES,
   MASCOT_MOMENTS,
-  MASCOT_ITEMS,
-  MASCOT_PALETTES,
   MASCOT_SIDES,
-  MASCOT_TEXTURES,
   type MascotReaction,
   type MascotReactionEvent,
+  type MascotSign,
   type MascotSide,
   MOMENT_REACTION,
+  MOMENT_SIGN,
   momentFollowUp,
-  paletteSwatch,
   REACTION_LENGTH,
+  STANDARD_LOOK,
 } from "../mascot/model";
 import {
+  capsuleOutline,
+  islandEnds,
   makeTrack,
   type MascotTrack,
   type MascotVisit,
@@ -95,7 +94,8 @@ export function MascotSettings() {
   useLocale();
   const island = useSettings((s) => s.prefs.island);
   const set = useSettings((s) => s.island);
-  const look: MascotLook = { texture: island.mascotTexture, palette: island.mascotPalette, item: island.mascotItem };
+  // It has one look now: the figure in the mask from the logo.
+  const look = STANDARD_LOOK;
   const notch = island.silhouette === "notch";
   return (
     <Page title={S.title} lead={S.hint}>
@@ -110,73 +110,6 @@ export function MascotSettings() {
         ) : null}
       </Group>
       <StageCard look={look} />
-      <Group title={S.appearance}>
-        <div className="st-card st-mascot-card">
-          <div className="st-mascot-heading">
-            <Hand className="st-card-icon" size={18} strokeWidth={1.75} aria-hidden />
-            <span className="st-card-title">{S.material}</span>
-            <span className="st-mascot-value">{S.textures[island.mascotTexture]}</span>
-          </div>
-          <div className="st-mascot-tiles" role="radiogroup" aria-label={S.material}>
-            {MASCOT_TEXTURES.map((texture) => (
-              <Tile
-                key={texture}
-                title={S.textures[texture]}
-                selected={island.mascotTexture === texture}
-                onSelect={() => set("mascotTexture", texture)}
-              >
-                <span className="st-mascot-sample">
-                  <MascotFace look={{ ...look, texture }} size={30} />
-                </span>
-              </Tile>
-            ))}
-          </div>
-          <div className="st-mascot-heading">
-            <Crown className="st-card-icon" size={18} strokeWidth={1.75} aria-hidden />
-            <span className="st-card-title">{S.headwear}</span>
-            <span className="st-mascot-value">{S.items[island.mascotItem]}</span>
-          </div>
-          <div className="st-mascot-shapes" role="radiogroup" aria-label={S.headwear}>
-            {MASCOT_ITEMS.map((item) => (
-              <button
-                key={item}
-                type="button"
-                role="radio"
-                className="st-mascot-shape st-mascot-item"
-                aria-checked={island.mascotItem === item}
-                aria-label={S.items[item]}
-                title={S.items[item]}
-                onClick={() => set("mascotItem", item)}
-              >
-                <MascotFace look={{ ...look, item }} size={24} />
-              </button>
-            ))}
-          </div>
-          <div className="st-mascot-heading">
-            <Palette className="st-card-icon" size={18} strokeWidth={1.75} aria-hidden />
-            <span className="st-card-title">{S.color}</span>
-            <span className="st-mascot-value">{S.palettes[island.mascotPalette]}</span>
-          </div>
-          <div className="st-mascot-swatches" role="radiogroup" aria-label={S.color}>
-            {MASCOT_PALETTES.map((palette) => {
-              return (
-                <button
-                  key={palette}
-                  type="button"
-                  role="radio"
-                  className="st-mascot-swatch"
-                  aria-checked={island.mascotPalette === palette}
-                  aria-label={S.palettes[palette]}
-                  title={S.palettes[palette]}
-                  onClick={() => set("mascotPalette", palette)}
-                >
-                  <span style={{ background: paletteSwatch(palette) }} />
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </Group>
       <Group title={S.behavior}>
         {notch ? (
           <div className="st-card st-mascot-card">
@@ -267,8 +200,8 @@ function StageCard({ look }: { look: MascotLook }) {
   const visitNow = useRef<MascotVisit | null>(null);
   visitNow.current = visit;
 
-  const react = useCallback((next: MascotReaction) => {
-    setReaction({ id: nextId.current++, reaction: next, start: mediaTime() });
+  const react = useCallback((next: MascotReaction, sign?: MascotSign | null) => {
+    setReaction({ id: nextId.current++, reaction: next, start: mediaTime(), sign });
   }, []);
 
   /** Starts a stroll and clears it once it's over, returning how long it takes. */
@@ -288,7 +221,7 @@ function StageCard({ look }: { look: MascotLook }) {
       const first = MOMENT_REACTION[moment];
       let length: number;
       if (first) {
-        react(first);
+        react(first, MOMENT_SIGN[moment]);
         length = REACTION_LENGTH[first] + 0.15;
       } else {
         length = startVisit({ type: "lap" }, "wink");
@@ -451,7 +384,7 @@ function stageModel(island: ReturnType<typeof useSettings.getState>["prefs"]["is
   });
   const floats = geometry.floatingGap !== null;
   // A crowded display can leave the closed island no wings, but the preview always shows where it would rest.
-  const wing = 44;
+  const wing = Math.max(44, restingWingWidth({ ...geometry, compactSideRoom: Infinity }));
   const strip = floats
     ? restingSize(geometry)
     : { width: geometry.cameraWidth + wing * 2, height: geometry.stripHeight };
@@ -463,6 +396,9 @@ function stageModel(island: ReturnType<typeof useSettings.getState>["prefs"]["is
     floats,
     bodyHeight: floats ? strip.height - 2 * (geometry.floatingGap ?? 0) : strip.height,
     side,
+    ends: islandEnds(geometry, strip.width),
+    capsule: capsuleOutline(geometry, strip.width),
+    devicePixelRatio: 1,
   });
   return { geometry, strip, track, menuBar: geometry.menuBarHeight };
 }
@@ -480,8 +416,14 @@ function Stage(props: {
   useLocale();
   const island = useSettings((s) => s.prefs.island);
   const model = stageModel(island, props.side);
-  // As large as leaves the bar room on both sides, at most twice its size.
-  const scale = Math.max(1, Math.min(2, (props.width * 0.66) / model.strip.width, (STAGE_HEIGHT - 36) / model.menuBar));
+  // As large as leaves the bar room on both sides, at most twice its size, and
+  // a little smaller than that if need be so its cells are whole device pixels.
+  const wanted = Math.max(
+    1,
+    Math.min(2, (props.width * 0.66) / model.strip.width, (STAGE_HEIGHT - 36) / model.menuBar),
+  );
+  const device = model.track.cell * wanted * (globalThis.devicePixelRatio || 1);
+  const scale = device >= 1 ? (wanted * Math.floor(device + 1e-6)) / device : wanted;
   const track = scaledTrack(model.track, scale);
   const size = { width: model.strip.width * scale, height: model.strip.height * scale };
   const Icon = props.moment ? MOMENT_ICONS[props.moment] : null;

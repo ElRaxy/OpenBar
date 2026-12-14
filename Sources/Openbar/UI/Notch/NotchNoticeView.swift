@@ -88,13 +88,15 @@ struct NotchNoticeView: View {
                     // A notice about the agent itself wears its mark, and a
                     // warning keeps a symbol that says what happened.
                     if let reaction = companionReaction {
-                        let size = NotchMascotSupport.noticeSize
+                        let slot = NotchMascotSupport.noticeSize
+                        let face = NotchMascotSupport.noticeFace(stripHeight: geometry.stripHeight, scale: geometry.scale)
                         NotchMascotView(look: NotchMascotSupport.look(), mood: NotchService.shared.mascotRestingMood,
-                                        size: size, reaction: NotchMascotSupport.reacts() ? reaction : nil)
-                            .frame(width: size, height: size)
-                            // Half a point low, on the line it rests on beside
-                            // the camera, so it steps in and out with no jump.
-                            .offset(y: 0.5)
+                                        size: face.size, reaction: NotchMascotSupport.reacts() ? reaction : nil,
+                                        headroom: face.headroom)
+                            .frame(width: slot, height: slot)
+                            // In the rows the strip leaves its figure, as where it
+                            // rests beside the camera, so it steps in and out with no jump.
+                            .offset(y: face.offset)
                             // One notice in place of another plays its own reaction,
                             // swapped at once: two of it crossfading in one place dimmed it.
                             .id("\(notice.event)|\(notice.title)|\(notice.detail)|\(reaction.rawValue)")

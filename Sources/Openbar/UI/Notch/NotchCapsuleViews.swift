@@ -151,9 +151,13 @@ struct NotchCapsuleNoticeView: View {
         // keep a symbol that says what happened.
         if NotchMascotSupport.isEnabled(), let reaction = notice.mascot {
             let side = min(CapsuleLayout.symbolWidth, CapsuleLayout.artworkSide(geometry))
+            // Its figure stands clear of the capsule's top and bottom, and its hops too.
+            let face = NotchMascotSupport.capsuleNoticeFace(slot: side, geometry: geometry)
             NotchMascotView(look: NotchMascotSupport.look(), mood: NotchService.shared.mascotRestingMood,
-                            size: side, reaction: NotchMascotSupport.reacts() ? reaction : nil)
+                            size: face.size, reaction: NotchMascotSupport.reacts() ? reaction : nil,
+                            headroom: face.headroom)
                 .frame(width: CapsuleLayout.symbolWidth, height: side)
+                .offset(y: face.offset)
         } else if notice.event == .agents, let agent = notice.agent, notice.symbol == agent.symbol {
             NotchAgentMark(provider: agent, size: CapsuleLayout.symbolSize).frame(width: CapsuleLayout.symbolWidth)
         } else if notice.event == .sessions, let id = notice.sessionID, buddies {
@@ -213,10 +217,7 @@ struct NotchCapsuleRestingView: View {
             .overlay {
                 if service.mascotShows(on: geometry) {
                     NotchMascotTrackView(look: NotchMascotSupport.look(),
-                                         track: NotchMascotSupport.track(stripWidth: size.width,
-                                                                         stripHeight: geometry.stripHeight,
-                                                                         wing: 0, cameraWidth: 0, floats: true,
-                                                                         bodyHeight: geometry.stripBodyHeight),
+                                         track: NotchMascotSupport.restingTrack(on: geometry, capsuleWidth: size.width),
                                          rests: service.mascotAtRest, visit: service.mascotVisit,
                                          mood: service.mascotRestingMood, reaction: service.mascotReaction,
                                          yieldsToActivities: true)

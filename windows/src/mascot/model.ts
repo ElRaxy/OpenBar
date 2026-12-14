@@ -11,7 +11,10 @@
 // activity sharing the closed island on the Mac.
 
 import { ART } from "./art";
+import type { MascotSign } from "./pixel";
 import { cssRgb } from "./shapes";
+
+export type { MascotSign } from "./pixel";
 
 export type MascotTexture = "plush" | "knit" | "gummy" | "clay";
 export type MascotItem = "none" | "helmet" | "beanie" | "cap" | "crown" | "headphones";
@@ -235,7 +238,25 @@ export interface MascotReactionEvent {
   reaction: MascotReaction;
   /** When it was published, in seconds on the page's clock. */
   start: number;
+  /** What it shows beside its head for it, when not the reaction's own sign. */
+  sign?: MascotSign | null;
 }
+
+/** What each reaction shows beside its head unless told otherwise. Waking up shows nothing: the pointer does it too. */
+export const REACTION_SIGN: Record<MascotReaction, MascotSign | null> = {
+  celebrate: "check",
+  love: "heart",
+  surprised: "bang",
+  flash: "camera",
+  confused: "cross",
+  wakeUp: null,
+  yawn: "zzz",
+  perk: "bang",
+  bounce: "calendar",
+  hush: "micOff",
+  ready: "hourglass",
+  groove: "note",
+};
 
 /** No reaction within `SPACING` of the last, nor the same one within `REPEAT_INTERVAL`. */
 export class ReactionGate {
@@ -306,6 +327,24 @@ export const MOMENT_REACTION: Record<MascotMoment, MascotReaction | null> = {
   charging: "love",
   lowBattery: "yawn",
   unlocked: "wakeUp",
+};
+
+/** What it shows beside its head for each moment in the Settings preview. */
+export const MOMENT_SIGN: Record<MascotMoment, MascotSign | null> = {
+  visit: null,
+  timerStarted: "hourglass",
+  timeIsUp: "bang",
+  music: "note",
+  agents: "sparkles",
+  eventStarts: "calendar",
+  downloadFinished: "check",
+  downloadFailed: "cross",
+  screenshot: "camera",
+  micMuted: "micOff",
+  keepAwake: "mug",
+  charging: "bolt",
+  lowBattery: "battery",
+  unlocked: "unlock",
 };
 
 /** What it plays after the first reaction, for a moment told in two beats: an AI agent at work, then done. */

@@ -80,7 +80,7 @@ export async function subscribeMicrophone() {
         audio: next,
         mascot: next.muted ? "hush" : "perk",
       });
-      reactMascot(next.muted ? "hush" : "perk");
+      reactMascot(next.muted ? "hush" : "perk", undefined, 0, next.muted ? "micOff" : "mic");
     }
   };
   await bridge.microphone.onSnapshot((snapshot) => {

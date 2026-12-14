@@ -38,7 +38,8 @@ function followBattery() {
   useBattery.subscribe((s, previous) => {
     if (!s.battery || !previous.battery || s.battery === previous.battery) return;
     const reaction = batteryReaction(previous.battery, s.battery);
-    if (reaction) reactMascot(reaction);
+    // Plugged in or full shows a bolt, running low the battery.
+    if (reaction) reactMascot(reaction, undefined, 0, reaction === "yawn" ? "battery" : "bolt");
   });
 }
 
@@ -91,6 +92,6 @@ export function startMascot() {
   useTools.subscribe((s) => setMascotKeepAwake(s.keepAwake));
   setMascotLowPower(mascotLowPower());
   onMascotLowPower(() => setMascotLowPower(mascotLowPower()));
-  void bridge.session.onUnlock(() => reactMascot("wakeUp"));
+  void bridge.session.onUnlock(() => reactMascot("wakeUp", undefined, 0, "unlock"));
   void bridge.mascot.onGreet(() => greetMascot());
 }

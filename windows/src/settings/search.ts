@@ -159,7 +159,6 @@ function settingsByPage(): Record<SettingsPageId, Setting[]> {
       [behavior.captures, behavior.capturesCaption],
     ],
     mascot: [
-      [T.mascot.appearance],
       [T.mascot.hidesWhenIdle, T.mascot.hidesWhenIdleHint],
       [T.mascot.visits, T.mascot.visitsHint],
       [T.mascot.frequency],

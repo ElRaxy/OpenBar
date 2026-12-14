@@ -618,8 +618,14 @@ struct NotchSideNoticeCard: View {
         if let content = notice.notification {
             NotchNotificationAppIcon(app: content.app, size: 26)
         } else if NotchMascotSupport.isEnabled(), let reaction = notice.mascot {
+            // Its whole figure and its hops inside its mark's box, clear of its edges.
+            let face = NotchMascotSupport.face(slot: 26, band: (NotchMascotPixel.outlineClear, 26 - NotchMascotPixel.outlineClear),
+                                               height: 26, scale: geometry.scale)
             NotchMascotView(look: NotchMascotSupport.look(), mood: NotchService.shared.mascotRestingMood,
-                            size: 26, reaction: NotchMascotSupport.reacts() ? reaction : nil)
+                            size: face.size, reaction: NotchMascotSupport.reacts() ? reaction : nil,
+                            headroom: face.headroom)
+                .frame(width: 26, height: 26)
+                .offset(y: face.offset)
         } else if notice.event == .track {
             NotchArtwork(image: NotchMusicService.shared.artwork, size: NotchSideNotice.art,
                          source: NotchMusicService.shared.playback?.track)
