@@ -1742,8 +1742,8 @@ pub fn voice_echo(words: &str, cut: bool) -> String {
 
 /// The most of a voice note's words its answer shows: one short line.
 pub const VOICE_ECHO_LIMIT: usize = 300;
-/// Under a voice note's words when only the first 6000 characters went.
-pub const VOICE_CUT: &str = "Only the first 6,000 characters went to the session.";
+/// Under a voice note's words when only the first 4000 characters went.
+pub const VOICE_CUT: &str = "Only the first 4,000 characters went to the session.";
 pub const SCREEN_OFF: &str = "Screenshots from the phone are off. Turn on Screenshots on request in Settings on the computer.";
 /// A screen can show code: with Don't send code on, none leaves.
 pub const SCREEN_HIDDEN: &str = "Screenshots from the phone are off while Don’t send code is on.";

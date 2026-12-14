@@ -399,6 +399,16 @@ pub struct Service {
     wake: Mutex<Option<std::sync::mpsc::Sender<()>>>,
 }
 
+/// The most of a reply that reaches a session, from the island or the
+/// phone: typed words and a voice note's alike (#214, #497).
+pub(crate) const REPLY_LIMIT: usize = 4000;
+
+/// A reply as it reaches a session: trimmed, and its first REPLY_LIMIT
+/// characters.
+pub(crate) fn reply_text(text: &str) -> String {
+    text.trim().chars().take(REPLY_LIMIT).collect()
+}
+
 impl Service {
     pub fn start(app: AppHandle<Wry>) -> Arc<Self> {
         // What Allow all let through is kept beside the app's settings (#281).
@@ -2798,7 +2808,7 @@ impl Service {
         images: &[String],
         hide_code: bool,
     ) -> Option<&'static str> {
-        let text: String = text.trim().chars().take(4000).collect();
+        let text = reply_text(text);
         // The agent hears that the phone gets the pictures it names (#497)
         // only while it does.
         let hinted = {
@@ -7549,7 +7559,7 @@ pub async fn sessions_reply(
     images: Vec<String>,
 ) -> Result<Option<&'static str>, ()> {
     let service = service.inner().clone();
-    let text: String = text.trim().chars().take(4000).collect();
+    let text = reply_text(&text);
     let images: Vec<String> = images.into_iter().take(5).collect();
     tauri::async_runtime::spawn_blocking(move || service.reply(&session_id, &text, &images))
         .await
@@ -7683,7 +7693,7 @@ pub async fn sessions_teammate_reply(
     text: String,
 ) -> Result<Option<&'static str>, ()> {
     let service = service.inner().clone();
-    let text: String = text.trim().chars().take(4000).collect();
+    let text = reply_text(&text);
     tauri::async_runtime::spawn_blocking(move || service.reply_teammate(&session_id, &name, &text))
         .await
         .map_err(|_| ())

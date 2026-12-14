@@ -15,9 +15,11 @@ enum PhoneVoice {
     static let maxSeconds = 300
     /// The most of a voice note's words its answer shows: one short line.
     static let echoLimit = 300
-    /// The most of a voice note's words that go to the session. Typed text
-    /// stops at 4000, but five minutes of speech can run past that.
-    static let spokenLimit = 6000
+    /// The most of a voice note's words that go to the session: what any
+    /// reply to a session keeps (`NotchClaudeSessionsSupport.reply`), so the
+    /// echo never says more went than did. Five minutes of speech can run
+    /// past it.
+    static let spokenLimit = NotchClaudeSessionsSupport.replyLimit
     /// The rate the recognizers get.
     static let rate: Double = 16000
     /// Opus' own rate: pre-skip and granule positions count in it (RFC 7845).
@@ -57,11 +59,11 @@ enum PhoneVoice {
     }
 
     /// The words that go to the session, and whether they were cut at
-    /// `spokenLimit`.
+    /// `spokenLimit`, counted as `reply` counts (characters).
     static func spoken(_ words: String) -> (text: String, cut: Bool) {
         let text = joined([words])
-        let (shown, left) = PhoneHTML.clip(text, utf16: spokenLimit)
-        return left > 0 ? (shown.trimmingCharacters(in: .whitespaces), true) : (text, false)
+        guard text.count > spokenLimit else { return (text, false) }
+        return (String(text.prefix(spokenLimit)).trimmingCharacters(in: .whitespaces), true)
     }
 
     /// A voice note's words, as the answer to it: one short line of what

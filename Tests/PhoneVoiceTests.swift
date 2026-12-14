@@ -65,6 +65,11 @@ enum PhoneVoiceTests {
                 let (text, cut) = PhoneVoice.spoken(words)
                 let fits = (item["text"] as? String).map { $0 == text } ?? (text.utf16.count == item["length"] as? Int)
                 suite.expect(fits && cut == item["cut"] as? Bool, "spoken: \(text.utf16.count) cut \(cut)")
+                // What reaches the session is all the echo says went, and the cut
+                // notice shows exactly when some was left out.
+                suite.expect(NotchClaudeSessionsSupport.reply(text) == text, "spoken \(text.count) delivered as heard")
+                suite.expect(PhoneVoice.echo(text, cut: cut).contains(PhoneMessages.voiceCut) == cut,
+                             "spoken \(text.count): cut notice \(cut)")
             }
             // The limit holds even when the work ignores being cancelled.
             let started = Date()

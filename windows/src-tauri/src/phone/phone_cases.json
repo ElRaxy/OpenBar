@@ -2132,7 +2132,7 @@
       {
         "words": "Fix it",
         "cut": true,
-        "expect": "<i>Fix it</i>\nOnly the first 6,000 characters went to the session."
+        "expect": "<i>Fix it</i>\nOnly the first 4,000 characters went to the session."
       }
     ],
     "echoLong": { "repeat": "word ", "times": 100, "shows": 300, "endsWith": "…</i>" },
@@ -2145,8 +2145,12 @@
     ],
     "spoken": [
       { "words": "  keep   it\nshort ", "text": "keep it short", "cut": false },
-      { "repeat": "word ", "times": 1200, "length": 5999, "cut": false },
-      { "repeat": "word ", "times": 1201, "length": 5999, "cut": true }
+      { "repeat": "a", "times": 3999, "length": 3999, "cut": false },
+      { "repeat": "a", "times": 4000, "length": 4000, "cut": false },
+      { "repeat": "a", "times": 4001, "length": 4000, "cut": true },
+      { "repeat": "a", "times": 6500, "length": 4000, "cut": true },
+      { "repeat": "word ", "times": 800, "length": 3999, "cut": false },
+      { "repeat": "word ", "times": 801, "length": 3999, "cut": true }
     ]
   },
   "files": {

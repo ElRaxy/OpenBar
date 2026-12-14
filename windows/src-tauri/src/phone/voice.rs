@@ -11,9 +11,10 @@ use std::io::Cursor;
 
 /// The longest voice note that becomes a prompt, in seconds.
 pub const MAX_SECONDS: u64 = 300;
-/// The most of a voice note's words that go to the session. Typed text
-/// stops at 4000, but five minutes of speech can run past that.
-pub const SPOKEN_LIMIT: usize = 6000;
+/// The most of a voice note's words that go to the session: what any reply
+/// to a session keeps (`reply_text`), so the echo never says more went than
+/// did. Five minutes of speech can run past it.
+pub const SPOKEN_LIMIT: usize = crate::sessions::service::REPLY_LIMIT;
 /// The longest a voice note may take to be heard, as on the Mac.
 pub const HEARING_PATIENCE: std::time::Duration = std::time::Duration::from_secs(180);
 
@@ -35,15 +36,14 @@ pub fn joined(pieces: &[&str]) -> String {
 }
 
 /// The words that go to the session, and whether they were cut at
-/// SPOKEN_LIMIT.
+/// SPOKEN_LIMIT, counted as `reply_text` counts (characters).
 pub fn spoken(words: &str) -> (String, bool) {
     let text = joined(&[words]);
-    let (shown, left) = super::messages::clip(&text, SPOKEN_LIMIT);
-    if left > 0 {
-        (shown.trim_end().to_owned(), true)
-    } else {
-        (text, false)
+    if text.chars().count() <= SPOKEN_LIMIT {
+        return (text, false);
     }
+    let shown: String = text.chars().take(SPOKEN_LIMIT).collect();
+    (shown.trim_end().to_owned(), true)
 }
 /// The rate whisper wants.
 pub const RATE: u32 = crate::voice::SAMPLE_RATE;
