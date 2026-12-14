@@ -169,6 +169,7 @@ enum ClaudeAlacritty {
         case .tab: return .tab
         case .digit(let number): return .text(String(number))
         case .letter(let letter): return .text(String(letter))
+        case .shiftTab: return .text(ClaudeKey.shiftTab.bytes)
         }
     }
 }

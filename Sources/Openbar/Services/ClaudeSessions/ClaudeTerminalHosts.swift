@@ -165,6 +165,8 @@ enum ClaudeKey: Equatable {
     case tab
     /// A letter its dialog takes: Cline's `n` for Deny (#241).
     case letter(Character)
+    /// Shift+Tab: Claude Code's next permission mode (#497).
+    case shiftTab
 
     /// What a terminal sends the program for it.
     var bytes: String {
@@ -175,6 +177,7 @@ enum ClaudeKey: Equatable {
         case .escape: return "\u{1B}"
         case .tab: return "\t"
         case .letter(let letter): return String(letter)
+        case .shiftTab: return "\u{1B}[Z"
         }
     }
 
@@ -187,6 +190,7 @@ enum ClaudeKey: Equatable {
         case .escape: return "Escape"
         case .tab: return "Tab"
         case .letter(let letter): return String(letter)
+        case .shiftTab: return "BTab"
         }
     }
 
@@ -202,6 +206,7 @@ enum ClaudeKey: Equatable {
         case .escape: return "escape"
         case .tab: return "tab"
         case .letter(let letter): return String(letter)
+        case .shiftTab: return "shift+tab"
         }
     }
 
@@ -215,6 +220,7 @@ enum ClaudeKey: Equatable {
         case .escape: return "(character id 27)"
         case .tab: return "(character id 9)"
         case .letter(let letter): return "\"\(letter)\""
+        case .shiftTab: return "(character id 27) & \"[Z\""
         }
     }
 

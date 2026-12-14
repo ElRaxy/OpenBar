@@ -487,6 +487,18 @@ enum ClaudeBackgroundReply {
         return attached?.done == true ? nil : .unreachable
     }
 
+    /// Presses one key in the session, nothing pasted and no return: Shift+Tab
+    /// for its next mode (#497).
+    static func press(_ key: ClaudeKey, job: String, configHome: String?) -> Bool {
+        let attached = attach(job: job, configHome: configHome) { terminal, isRunning in
+            guard isRunning(), write(terminal, Data(key.bytes.utf8)) else { return false }
+            // Its footer repaints a moment after.
+            Thread.sleep(forTimeInterval: 0.3)
+            return true
+        }
+        return attached?.done == true
+    }
+
     /// The session's whole screen, which it paints anew for whoever attaches.
     static func screen(job: String, configHome: String?) -> String? {
         attach(job: job, configHome: configHome) { _, _ in true }.map { ClaudeTerminalScreen.text($0.output) }

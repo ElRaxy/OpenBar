@@ -406,6 +406,8 @@ pub fn keysyms(key: crate::hosts::Key) -> Vec<u32> {
         Key::Digit(n) => vec![0x30 + u32::from(n.min(9))],
         Key::Letter(c) if c.is_ascii_uppercase() => vec![SHIFT, u32::from(c.to_ascii_lowercase())],
         Key::Letter(c) => vec![u32::from(c)],
+        // ISO_Left_Tab with Shift, as X sends Shift+Tab.
+        Key::BackTab => vec![SHIFT, 0xfe20],
     }
 }
 

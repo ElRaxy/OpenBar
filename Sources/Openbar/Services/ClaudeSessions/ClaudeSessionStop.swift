@@ -33,6 +33,16 @@ enum ClaudeSessionStop {
         return asking || session.permission != nil ? .waiting : nil
     }
 
+    /// Why the phone can't type a command (`/compact`, `/model`, `/plan`)
+    /// into a session now (#497): Compact's rules, but a session waiting on
+    /// the person says so, where the island would just grey the button.
+    static func phoneRefusal(_ session: ClaudeSession, asking: Bool) -> Refusal? {
+        let refusal = compactRefusal(session, asking: asking)
+        guard refusal == .unreachable, session.provider == .claude, session.host.remoteAlias == nil, session.origin == nil,
+              session.phase.isWaiting || session.waitingFor != nil || session.permission != nil || asking else { return refusal }
+        return .waiting
+    }
+
     enum Refusal: Equatable {
         case unreachable, waiting, idle, working
     }

@@ -542,6 +542,18 @@ pub fn reply(text: &str, images: &[String], job: &str, config_home: Option<&str>
     executable().is_some_and(|executable| reply_to(&executable, text, images, job, config_home))
 }
 
+/// Presses one key in the session, nothing pasted and no return: Shift+Tab
+/// for its next mode (#497).
+pub fn press(bytes: &[u8], job: &str, config_home: Option<&str>) -> bool {
+    attached(job, config_home, |send| {
+        let sent = send(bytes);
+        // Its footer repaints a moment after.
+        std::thread::sleep(Duration::from_millis(300));
+        sent
+    })
+    .is_some_and(|(done, _)| done)
+}
+
 pub fn screen(job: &str, config_home: Option<&str>) -> Option<String> {
     attached(job, config_home, |_| true).map(|(_, screen)| screen_text(&screen))
 }

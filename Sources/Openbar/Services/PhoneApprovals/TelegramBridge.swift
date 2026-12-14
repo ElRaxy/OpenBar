@@ -156,6 +156,22 @@ final class TelegramBridge: ObservableObject {
     }
     private var choosing: Choosing?
     private var modelSteps = PhonePickSteps()
+    /// /mode (#497): the latest buttons' step and the session they're for.
+    private var modeStep = 0
+    private var modeSession: String?
+    /// /resume (#497): the rows offered, the one picked, how it comes back,
+    /// and the prompt asked for when it needs one.
+    private struct Resuming {
+        let rows: [RecentSessions.Row]
+        var step: Int
+        var row: RecentSessions.Row?
+        var background = false
+        var prompt: Int64?
+        var thread: Int64?
+        var since = Date()
+    }
+    private var resuming: Resuming?
+    private var resumeStep = 0
 
     private var startFolders: [ClaudeRecentFolder] = []
     private var commandsSet = false
@@ -791,6 +807,18 @@ final class TelegramBridge: ObservableObject {
                     return say(PhoneMessages.modelWhere, to: link.chat)
                 }
                 chooseModel(session)
+            case "mode":
+                guard let session = owned(thread: thread, replyTo: replyTo) else {
+                    return say(PhoneMessages.modeWhere, to: link.chat)
+                }
+                chooseMode(session)
+            case "compact":
+                guard let session = owned(thread: thread, replyTo: replyTo) else {
+                    return say(PhoneMessages.compactWhere, to: link.chat)
+                }
+                compactSession(session)
+            case "usage": usage()
+            case "resume": listRecent()
             default: say(PhoneMessages.help, to: link.chat)
             }
             return
@@ -802,6 +830,12 @@ final class TelegramBridge: ObservableObject {
             starting.prompt = nil
             self.starting = nil
             return start(starting, prompt: text)
+        }
+        // The prompt a session resumed from the phone goes on with (#497).
+        if pictures.isEmpty, let resuming, let row = resuming.row, let prompt = resuming.prompt,
+           replyTo == prompt || (replyTo == nil && thread == resuming.thread && Date().timeIntervalSince(resuming.since) < 600) {
+            self.resuming = nil
+            return resume(row, background: resuming.background, prompt: text)
         }
         if pictures.isEmpty, let replyTo, let key = sent.first(where: { $0.value.message == replyTo })?.key, var entry = sent[key],
            !entry.settled, !entry.answering,
@@ -1013,6 +1047,7 @@ final class TelegramBridge: ObservableObject {
                 let folders = Array(found.sorted { ($0.used ?? .distantPast) > ($1.used ?? .distantPast) }.prefix(8))
                 self.startFolders = folders
                 self.starting = nil
+                self.resuming = nil
                 guard !folders.isEmpty else { return self.say(PhoneMessages.newNoFolders, to: link.chat, thread: thread) }
                 let rows = folders.enumerated().map { [PhoneButton(title: $0.element.name, action: .newIn($0.offset))] }
                 let keyboard = self.numbered(rows, key: "new").keyboard
@@ -1272,6 +1307,233 @@ final class TelegramBridge: ObservableObject {
         }
     }
 
+    // MARK: /mode, /compact, /usage and /resume (#497)
+
+    /// The session a command is for: the thread it was written in, or the
+    /// message it replies to.
+    private func owned(thread: Int64?, replyTo: Int64?) -> ClaudeSession? {
+        let owner = thread.flatMap { thread in topics.first(where: { $0.value.thread == thread })?.key }
+            ?? replyTo.flatMap { messageSessions[$0] }
+        return ClaudeSessionService.shared.sessions.first { $0.id == owner }
+    }
+
+    /// /mode: the modes the session can take from here, as buttons. A
+    /// Claude Code session at work says so at once: it takes one between turns.
+    private func chooseMode(_ session: ClaudeSession) {
+        guard let link else { return }
+        let service = ClaudeSessionService.shared
+        let name = service.displayName(session)
+        let thread = hereThread
+        modeStep += 1
+        modeSession = nil
+        let step = modeStep
+        service.modeChange(of: session) { [weak self] change in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                guard let change else { return self.say(PhoneMessages.modeCant(name), to: link.chat, thread: thread) }
+                service.modelRefusal(of: session) { [weak self] refusal in
+                    MainActor.assumeIsolated {
+                        guard let self, self.modeStep == step else { return }
+                        if let refusal { return self.say(PhoneMessages.modeRefused(refusal, name: name), to: link.chat, thread: thread) }
+                        var cycles: Bool?
+                        if case .claude(let value) = change { cycles = value }
+                        let modes = PhoneModeSwitch.offered(claudeCycles: cycles, codex: change == .codex)
+                        guard !modes.isEmpty else { return self.say(PhoneMessages.modeCant(name), to: link.chat, thread: thread) }
+                        self.modeSession = session.id
+                        self.hereThread = thread
+                        defer { self.hereThread = nil }
+                        self.ask(PhoneMessages.whichMode(for: name),
+                                 buttons: modes.map { PhoneButton(title: $0.title, action: .mode(step: step, mode: $0)) },
+                                 key: Self.sessionKey(session.id))
+                    }
+                }
+            }
+        }
+    }
+
+    /// /mode: the mode picked, so the session switches. False for a tap on
+    /// an older message.
+    private func choseMode(_ mode: PhoneMode, step: Int, session: ClaudeSession) -> Bool {
+        guard let link, step == modeStep, modeSession == session.id else { return false }
+        modeStep += 1
+        modeSession = nil
+        let thread = hereThread
+        let name = ClaudeSessionService.shared.displayName(session)
+        let codex = session.provider == .codex
+        ClaudeSessionService.shared.changeMode(session, to: mode) { [weak self] result in
+            MainActor.assumeIsolated {
+                let said: String
+                switch result {
+                case .switched: said = PhoneMessages.modeSet(name, to: mode, nextTurn: codex)
+                case .already: said = PhoneMessages.modeAlready(name, mode)
+                case .unchanged: said = PhoneMessages.modeUnchanged(name)
+                case .refused(let refusal): said = PhoneMessages.modeRefused(refusal, name: name)
+                }
+                self?.say(said, to: link.chat, thread: thread)
+            }
+        }
+        return true
+    }
+
+    /// /compact: the island's Compact, from the phone.
+    private func compactSession(_ session: ClaudeSession) {
+        guard let link else { return }
+        let service = ClaudeSessionService.shared
+        let name = service.displayName(session)
+        let thread = hereThread
+        service.modelChange(of: session) { [weak self] change in
+            MainActor.assumeIsolated {
+                guard change != nil else { self?.say(PhoneMessages.compactCant(name), to: link.chat, thread: thread); return }
+                service.phoneCompact(session) { [weak self] refusal in
+                    MainActor.assumeIsolated {
+                        self?.say(refusal.map { PhoneMessages.compactRefused($0, name: name) } ?? PhoneMessages.compacting(name),
+                                  to: link.chat, thread: thread)
+                    }
+                }
+            }
+        }
+    }
+
+    /// /usage: the plan limits the island read last, as used or as left as
+    /// the island shows them. Nothing is asked of the agents.
+    private func usage() {
+        guard let link else { return }
+        let reading = AgentUsageService.shared
+        let snapshot = reading.snapshot
+        let accounts = ClaudeSessionService.shared.accounts
+        let user = FileManager.default.homeDirectoryForCurrentUser
+        func name(of account: String) -> String {
+            accounts.first { $0.id == account }?.name ?? ClaudeAccounts.name(for: account, home: user)
+        }
+        func windows(_ limits: AgentLimits) -> [PhoneUsageWindow] {
+            limits.windows.map {
+                PhoneUsageWindow(kind: PhoneUsageWindow.Kind(rawValue: $0.kind.rawValue) ?? .other, minutes: $0.minutes,
+                                 scope: $0.scope, usedPercent: $0.usedPercent, resetsAt: $0.resetsAt ?? $0.estimatedResetsAt)
+            }
+        }
+        var entries: [PhoneUsageEntry] = []
+        let several = !reading.claudeAccounts.isEmpty
+        for (provider, agent) in [(AgentProvider.claude, "Claude"), (.codex, "Codex")] {
+            guard let limits = snapshot.limits[provider] else { continue }
+            let account = provider == .claude && several ? reading.claudeAccountID.map(name(of:)) : nil
+            entries.append(PhoneUsageEntry(agent: agent, account: account, plan: snapshot.plans[provider]?.name,
+                                           observedAt: limits.observedAt, windows: windows(limits)))
+        }
+        for (id, state) in reading.claudeAccounts.sorted(by: { name(of: $0.key) < name(of: $1.key) }) {
+            guard let limits = state.limits else { continue }
+            entries.append(PhoneUsageEntry(agent: "Claude", account: name(of: id), plan: state.plan?.name,
+                                           observedAt: limits.observedAt, windows: windows(limits)))
+        }
+        for state in CodexProfileLimitsService.shared.states {
+            guard let limits = state.limits else { continue }
+            entries.append(PhoneUsageEntry(agent: "Codex", account: state.profile.name, plan: state.plan,
+                                           observedAt: limits.observedAt, windows: windows(limits)))
+        }
+        say(PhoneUsage.message(entries, now: Date(), used: NotchAgentSupport.limitDisplay() == .used), to: link.chat)
+    }
+
+    /// /resume: what Recent lists, newest first, as the island shows it,
+    /// read again first: the island may not have looked since sessions ended.
+    private func listRecent() {
+        let thread = hereThread
+        ClaudeSessionService.shared.refreshRecent { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.hereThread = thread
+                defer { self.hereThread = nil }
+                self.offerRecent()
+            }
+        }
+    }
+
+    private func offerRecent() {
+        guard let link else { return }
+        let service = ClaudeSessionService.shared
+        let defaults = UserDefaults.standard
+        let enabled = defaults.object(forKey: DefaultsKey.notchSessionsRecentEnabled) as? Bool ?? true
+        let rows = enabled
+            ? Array(RecentSessions.visible(service.recent, hidden: defaults.string(forKey: DefaultsKey.notchSessionsRecentHidden) ?? "",
+                                           clearedAt: defaults.double(forKey: DefaultsKey.notchSessionsRecentClearedAt))
+                .prefix(PhoneResume.limit))
+            : []
+        resumeStep += 1
+        starting = nil
+        guard !rows.isEmpty else {
+            resuming = nil
+            return say(PhoneMessages.resumeNone, to: link.chat)
+        }
+        resuming = Resuming(rows: rows, step: resumeStep)
+        let now = Date()
+        let names = rows.map { RecentSessions.name($0, custom: nil, now: now) }
+        let lines = rows.indices.map { PhoneResume.line($0, agent: rows[$0].provider.displayName, name: names[$0], project: rows[$0].project) }
+        let step = resumeStep
+        let buttons = rows.indices.map { [PhoneButton(title: PhoneResume.button($0, name: names[$0]), action: .resume(step: step, index: $0))] }
+        let keyboard = numbered(buttons, key: "resume").keyboard
+        let text = ([PhoneMessages.resumeWhich] + lines).joined(separator: "\n")
+        let thread = hereThread
+        enqueue { [self] in
+            _ = try? await call("sendMessage", message(chat: link.chat, text: text, buttons: keyboard, thread: thread))
+        }
+    }
+
+    /// /resume: the row picked; how it comes back next. False for a tap on
+    /// an older message.
+    private func pickedResume(_ index: Int, step: Int) -> Bool {
+        guard var resuming, resuming.step == step, resuming.row == nil, resuming.rows.indices.contains(index) else { return false }
+        let row = resuming.rows[index]
+        resumeStep += 1
+        resuming.step = resumeStep
+        resuming.row = row
+        self.resuming = resuming
+        let background = row.agent == .claude ? ClaudeSessionService.shared.backgroundAvailable : row.canBackground
+        var buttons: [PhoneButton] = []
+        if background { buttons.append(PhoneButton(title: PhoneMessages.resumeBackground, action: .resumeHow(step: resumeStep, background: true))) }
+        buttons.append(PhoneButton(title: PhoneMessages.resumeTerminal, action: .resumeHow(step: resumeStep, background: false)))
+        ask(PhoneMessages.resumeHow(RecentSessions.name(row, custom: nil, now: Date())), buttons: buttons, key: "resume")
+        return true
+    }
+
+    /// /resume: how it comes back picked; the prompt next when it needs one.
+    private func pickedResumeHow(_ background: Bool, step: Int) -> Bool {
+        guard let link, var resuming, resuming.step == step, let row = resuming.row, resuming.prompt == nil else { return false }
+        resumeStep += 1
+        resuming.step = resumeStep
+        resuming.background = background
+        guard PhoneResume.needsPrompt(codex: row.agent == .codex, background: background) else {
+            self.resuming = nil
+            resume(row, background: background, prompt: nil)
+            return true
+        }
+        resuming.thread = hereThread
+        resuming.since = Date()
+        self.resuming = resuming
+        let text = PhoneMessages.resumePrompt(RecentSessions.name(row, custom: nil, now: Date()))
+        let thread = hereThread
+        let asked = resumeStep
+        enqueue { [self] in
+            var body = message(chat: link.chat, text: text, buttons: [], thread: thread)
+            body["reply_markup"] = ["force_reply": true, "input_field_placeholder": "Prompt"]
+            guard let result = try? await call("sendMessage", body) as? [String: Any], let id = Self.int(result["message_id"]),
+                  var current = self.resuming, current.step == asked else { return }
+            current.prompt = id
+            self.resuming = current
+        }
+        return true
+    }
+
+    private func resume(_ row: RecentSessions.Row, background: Bool, prompt: String?) {
+        guard let link else { return }
+        let thread = hereThread
+        let name = RecentSessions.name(row, custom: nil, now: Date())
+        ClaudeSessionService.shared.resumeRecent(row, mode: background ? .background : .terminal, place: .keep,
+                                                 prompt: prompt) { [weak self] problem in
+            MainActor.assumeIsolated {
+                self?.say(problem.map(PhoneMessages.resumeFailed) ?? PhoneMessages.resumed(name, background: background),
+                          to: link.chat, thread: thread)
+            }
+        }
+    }
+
     private func handleTap(_ query: [String: Any]) {
         guard let id = query["id"] as? String, let link,
               let from = query["from"] as? [String: Any], Self.int(from["id"]) == link.user,
@@ -1324,7 +1586,8 @@ final class TelegramBridge: ObservableObject {
         case .send:
             guard let answers = PhoneMessages.answers(ask, picked: entry.picked, typed: entry.typed) else { return }
             answer(key, .answer(answers), outcome: .answered(Self.labels(answers, ask)))
-        case .write, .stop, .deliver, .newIn, .newWith, .newModel, .newEffort, .model, .effort, .test:
+        case .write, .stop, .deliver, .newIn, .newWith, .newModel, .newEffort, .model, .effort, .mode, .resume,
+             .resumeHow, .test:
             // Not a request's: `command` took it.
             return
         }
@@ -1395,6 +1658,24 @@ final class TelegramBridge: ObservableObject {
             reply(to: query)
         case .effort(let step, let effort):
             guard let session, choseEffort(effort, step: step, session: session) else {
+                reply(to: query, PhoneMessages.settled)
+                return true
+            }
+            reply(to: query)
+        case .mode(let step, let mode):
+            guard let session, choseMode(mode, step: step, session: session) else {
+                reply(to: query, PhoneMessages.settled)
+                return true
+            }
+            reply(to: query)
+        case .resume(let step, let index):
+            guard pickedResume(index, step: step) else {
+                reply(to: query, PhoneMessages.settled)
+                return true
+            }
+            reply(to: query)
+        case .resumeHow(let step, let background):
+            guard pickedResumeHow(background, step: step) else {
                 reply(to: query, PhoneMessages.settled)
                 return true
             }
