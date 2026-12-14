@@ -819,7 +819,11 @@ final class TelegramBridge: ObservableObject {
         // Written in the session's own thread: a 👍 on the person's message
         // says it arrived, as in any chat.
         let own = thread != nil && topics[session.id]?.thread == thread && !ids.isEmpty
-        service.send(text, to: session, images: images, fromPhone: true) { [weak self] failure in
+        // The agent hears that the phone gets the pictures it names only while it does.
+        let hinted = PhoneHint.goes(hideCode: settings.hideCode,
+                                    previews: UserDefaults.standard.bool(forKey: DefaultsKey.notchSessionsContentPreview),
+                                    remote: session.host.remoteAlias != nil)
+        service.send(text, to: session, images: images, hinted: hinted) { [weak self] failure in
             MainActor.assumeIsolated {
                 let said = failure.map { PhoneMessages.replyFailed($0, name: name) }
                     ?? (pictures.isEmpty ? PhoneMessages.sent(to: name) : PhoneMessages.sentWithPictures(to: name, count: pictures.count))

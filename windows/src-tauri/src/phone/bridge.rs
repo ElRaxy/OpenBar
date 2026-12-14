@@ -101,8 +101,16 @@ pub trait Host: Send + Sync {
         revision: Option<&str>,
     ) -> bool;
     /// Types a reply into a session, with pictures (their files): None when
-    /// it went, else why not.
-    fn reply(&self, session: &str, text: &str, images: &[String]) -> Option<&'static str>;
+    /// it went, else why not. `hide_code`: Don't send code is on where it
+    /// was written, so no pictures go back and the agent isn't told they
+    /// would (#497).
+    fn reply(
+        &self,
+        session: &str,
+        text: &str,
+        images: &[String],
+        hide_code: bool,
+    ) -> Option<&'static str>;
     /// Keeps a picture from the phone as a private file for a reply: its path.
     fn keep_image(&self, bytes: &[u8]) -> Option<String>;
     /// The session's figure as the island draws it, a PNG; none when the
@@ -425,6 +433,8 @@ enum Effect {
         /// in the session's own thread.
         ids: Vec<i64>,
         own: bool,
+        /// Don't send code, as it was when the reply came.
+        hide_code: bool,
     },
     /// A card's or the list's Stop.
     Stop {
@@ -2232,6 +2242,7 @@ impl Bridge {
             pictures,
             ids,
             own,
+            hide_code: state.settings.hide_code,
         }]
     }
 
@@ -2424,6 +2435,7 @@ impl Bridge {
                     pictures: waiting.pictures,
                     ids: Vec::new(),
                     own: false,
+                    hide_code: state.settings.hide_code,
                 }]);
             }
             Action::NewIn(folder) => {
@@ -2689,6 +2701,7 @@ impl Bridge {
                 pictures,
                 ids,
                 own,
+                hide_code,
             } => self.aside(to, move |host, transport| {
                 // The pictures that came: one that didn't stays out.
                 let images: Vec<String> = pictures
@@ -2708,7 +2721,7 @@ impl Bridge {
                         let _ = transport.call("sendMessage", &failed, STEP);
                     }
                 }
-                let sent = match host.reply(&session, &text, &images) {
+                let sent = match host.reply(&session, &text, &images, hide_code) {
                     None if images.is_empty() => messages::sent_to(&name),
                     None => messages::sent_with_pictures(&name, images.len()),
                     Some(why) => return Some(messages::reply_failed(why, &name)),
@@ -4688,6 +4701,8 @@ mod tests {
         /// Seconds since the test began.
         later: StdMutex<f64>,
         replied: StdMutex<Vec<(String, String)>>,
+        /// Don't send code, as each reply went with it.
+        hid_code: StdMutex<Vec<bool>>,
         /// The pictures each reply carried.
         pictures: StdMutex<Vec<Vec<String>>>,
         /// The pictures from the phone kept, by size.
@@ -4725,12 +4740,19 @@ mod tests {
             ));
             true
         }
-        fn reply(&self, session: &str, text: &str, images: &[String]) -> Option<&'static str> {
+        fn reply(
+            &self,
+            session: &str,
+            text: &str,
+            images: &[String],
+            hide_code: bool,
+        ) -> Option<&'static str> {
             self.replied
                 .lock()
                 .unwrap()
                 .push((session.into(), text.into()));
             self.pictures.lock().unwrap().push(images.to_vec());
+            self.hid_code.lock().unwrap().push(hide_code);
             None
         }
         fn keep_image(&self, bytes: &[u8]) -> Option<String> {
@@ -6215,6 +6237,14 @@ mod tests {
         bridge.handle(&in_thread("and the docs", 77));
         eventually("reaches api", || host.replied.lock().unwrap().len() == 2);
         assert_eq!(host.replied.lock().unwrap()[1].0, "s2");
+        // With Don't send code on, no pictures go back: the agent isn't told
+        // they would (#497).
+        bridge.state.lock().unwrap().settings.hide_code = true;
+        bridge.handle(&in_thread("and the tests", 77));
+        eventually("reaches api again", || {
+            host.replied.lock().unwrap().len() == 3
+        });
+        assert_eq!(*host.hid_code.lock().unwrap(), [false, false, true]);
     }
 
     #[test]

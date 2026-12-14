@@ -16,6 +16,13 @@ enum PhoneHint {
         + "localhost, local paths). To show them an image, such as a screenshot of the result, save it as a PNG or "
         + "JPEG file and write its absolute path in your reply; Openbar sends that file to their phone."
 
+    /// Whether a prompt from the phone is told the hint: only while the
+    /// phone gets the pictures the agent names, which Don't send code, Show
+    /// previews off and a session on another host each stop.
+    static func goes(hideCode: Bool, previews: Bool, remote: Bool) -> Bool {
+        !hideCode && previews && !remote
+    }
+
     /// Claude Code's answer to its UserPromptSubmit hook that adds the hint
     /// to what the model reads.
     static let hookReply: Data = (try? JSONSerialization.data(

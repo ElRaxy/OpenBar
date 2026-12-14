@@ -78,6 +78,13 @@ impl PhoneOrigins {
     }
 }
 
+/// Whether a prompt from the phone is told the hint: only while the phone
+/// gets the pictures the agent names, which Don't send code, previews off
+/// and a session on another host each stop.
+pub fn goes(hide_code: bool, previews: bool, remote: bool) -> bool {
+    !hide_code && previews && !remote
+}
+
 /// Claude Code's answer to its UserPromptSubmit hook that adds the hint to
 /// what the model reads.
 pub fn hook_reply() -> Vec<u8> {
@@ -315,5 +322,13 @@ mod tests {
             Some(HINT),
             "phone_cases.json \"hint\""
         );
+    }
+
+    #[test]
+    fn told_only_while_the_phone_gets_pictures() {
+        assert!(goes(false, true, false), "pictures go: the hint goes");
+        assert!(!goes(true, true, false), "not with Don't send code on");
+        assert!(!goes(false, false, false), "not with previews off");
+        assert!(!goes(false, true, true), "not to a session on another host");
     }
 }

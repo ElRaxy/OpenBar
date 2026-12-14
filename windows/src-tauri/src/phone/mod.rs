@@ -305,9 +305,15 @@ mod host {
         ) -> bool {
             self.answer(session, request, decision, revision)
         }
-        fn reply(&self, session: &str, text: &str, images: &[String]) -> Option<&'static str> {
+        fn reply(
+            &self,
+            session: &str,
+            text: &str,
+            images: &[String],
+            hide_code: bool,
+        ) -> Option<&'static str> {
             match self.app.try_state::<Shared>() {
-                Some(s) => s.phone_reply(session, text, images),
+                Some(s) => s.phone_reply(session, text, images, hide_code),
                 None => Some("unreachable"),
             }
         }

@@ -1129,9 +1129,10 @@ final class ClaudeSessionService: ObservableObject {
     /// there. Calls back on the main thread.
     /// Pictures given here (from the phone) go instead of the island's own
     /// attachments, and the island's draft is left as it is.
-    /// `fromPhone`: the person wrote it on the phone (#497), which Claude
-    /// Code and Codex on this Mac are told out of sight.
-    func send(_ text: String, to session: ClaudeSession, images given: [URL]? = nil, fromPhone: Bool = false,
+    /// `hinted`: the person wrote it on the phone, which gets the pictures
+    /// the agent names (#497); Claude Code, and Codex in a thread the island
+    /// runs with no terminal, are told so out of sight.
+    func send(_ text: String, to session: ClaudeSession, images given: [URL]? = nil, hinted: Bool = false,
               completion: @escaping (SendFailure?) -> Void) {
         if session.id == ClaudeSessionSample.id { return completion(nil) }
         let keep = given != nil
@@ -1230,8 +1231,7 @@ final class ClaudeSessionService: ObservableObject {
         if session.provider == .codex {
             // Codex takes replies through its server: nothing is typed into
             // the terminal, and images go as the files they are.
-            // A host's Codex makes its files there: the hint about pictures isn't for it.
-            let hint = fromPhone && session.host.remoteAlias == nil ? PhoneHint.text : nil
+            let hint = hinted ? PhoneHint.text : nil
             queue.async { [self] in
                 let owner = codexOwner(session.id)
                 let sent = owner?.reply(session.id, text: reply, images: images, hint: hint) ?? false
@@ -1247,7 +1247,7 @@ final class ClaudeSessionService: ObservableObject {
         let bridge = ClaudeTerminalBridge.folder(home: home)
         // Its prompt hook tells Claude Code it came from the phone; not
         // typed, no hook comes for it.
-        let noted = fromPhone && session.provider == .claude
+        let noted = hinted && session.provider == .claude
         if noted { PhoneOrigins.shared.note(session: session.id, text: reply) }
         let typed: (SendFailure?) -> Void = { failure in
             if noted, failure != nil { PhoneOrigins.shared.forget(session: session.id, text: reply) }

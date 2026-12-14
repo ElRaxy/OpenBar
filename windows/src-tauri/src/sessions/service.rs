@@ -2790,17 +2790,28 @@ impl Service {
     /// session as if typed in the island. A session on another host can't
     /// open this computer's files (the island takes no pictures for it
     /// either), and an agent that takes only words gets the pictures' paths.
+    /// `hide_code`: Don't send code on the channel it came from.
     pub(crate) fn phone_reply(
         &self,
         session: &str,
         text: &str,
         images: &[String],
+        hide_code: bool,
     ) -> Option<&'static str> {
         let text: String = text.trim().chars().take(4000).collect();
-        // Claude Code's prompt hook tells it the prompt came from the phone
-        // (#497); not typed, no hook comes for it.
-        let noted = self.note_from_phone(session, &text);
-        let refusal = self.deliver_from_phone(session, &text, images);
+        // The agent hears that the phone gets the pictures it names (#497)
+        // only while it does.
+        let hinted = {
+            let inner = self.inner.lock().unwrap();
+            let remote = inner
+                .sessions
+                .iter()
+                .any(|s| s.id == session && s.remote.is_some());
+            super::phone_hint::goes(hide_code, inner.engine.policy().previews, remote)
+        };
+        // Claude Code's prompt hook tells it so; not typed, no hook comes for it.
+        let noted = hinted && self.note_from_phone(session, &text);
+        let refusal = self.deliver_from_phone(session, &text, images, hinted);
         if noted && refusal.is_some() {
             self.inner
                 .lock()
@@ -2816,9 +2827,10 @@ impl Service {
         session: &str,
         text: &str,
         images: &[String],
+        hinted: bool,
     ) -> Option<&'static str> {
         if images.is_empty() || self.codex_owner(session).is_some() {
-            return self.reply_from(session, text, images, true);
+            return self.reply_from(session, text, images, hinted);
         }
         let (remote, words_only) = {
             let inner = self.inner.lock().unwrap();
@@ -2834,7 +2846,7 @@ impl Service {
         if words_only {
             return self.reply(session, &with_picture_paths(text, images), &[]);
         }
-        self.reply_from(session, text, images, true)
+        self.reply_from(session, text, images, hinted)
     }
 
     /// Notes a prompt the phone sends a Claude Code session on this
@@ -3764,8 +3776,9 @@ impl Service {
         self.reply_from(session, text, images, false)
     }
 
-    /// `reply`, of words written on the phone when `phone` (#497): Codex's
-    /// server takes the hint with them.
+    /// `reply`, with the hint about pictures when `phone` (#497): Codex's
+    /// server takes it with the words, for a thread the island runs with no
+    /// terminal.
     fn reply_from(
         &self,
         session: &str,

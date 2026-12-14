@@ -434,6 +434,11 @@ enum PhoneApprovalTests {
                          "the oldest go past the limit")
             suite.expect(PhoneHint.isHint("\n" + PhoneHint.text + " ") && !PhoneHint.isHint("hi"), "the hint is known when it comes back")
             suite.expect(PhoneHint.text == cases["hint"] as? String, "the hint reads as on Windows and Linux (phone_cases.json)")
+            // Told only while the phone gets the pictures the agent names.
+            suite.expect(PhoneHint.goes(hideCode: false, previews: true, remote: false), "pictures go: the hint goes")
+            suite.expect(!PhoneHint.goes(hideCode: true, previews: true, remote: false), "not with Don't send code on")
+            suite.expect(!PhoneHint.goes(hideCode: false, previews: false, remote: false), "not with Show previews off")
+            suite.expect(!PhoneHint.goes(hideCode: false, previews: true, remote: true), "not to a session on another host")
         }
 
         suite.run("away notifications: channel payloads") {
