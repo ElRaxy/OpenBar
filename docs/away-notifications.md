@@ -166,7 +166,8 @@ thread, the next message about that session starts a new one.
   wrote it, in the terminal and in the island. Codex hears it as an extra
   part of the prompt, which its terminal would show, so only a Codex session
   Openbar runs itself with no terminal (started from New session in the
-  background, or brought back from Recent) is told. Codex in a terminal and
+  background, or brought back from Recent, since Openbar last started) is
+  told. Codex in a terminal and
   other agents aren't told. Nothing is told while no pictures would go: with
   **Show previews** off, **Don't send code** on, or to a session on another
   host.
