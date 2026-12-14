@@ -472,6 +472,17 @@ const NOT_PICTURES: [&str; 6] = [
 struct Picture {
     path: String,
     since: Option<f64>,
+    /// A file the agent linked instead (#497), sent as a document when the
+    /// rules let it.
+    file: Option<FileRule>,
+}
+
+/// What a linked file is checked against (#497): its session's folder, and
+/// whether Don't send code is on (then only a PDF goes).
+#[derive(Clone, Debug, PartialEq)]
+struct FileRule {
+    cwd: String,
+    hide_code: bool,
 }
 
 enum Job {
@@ -607,6 +618,12 @@ enum Effect {
     Screen {
         to: To,
     },
+    /// /diff: a session's uncommitted changes (#497).
+    Diff {
+        cwd: String,
+        name: String,
+        to: To,
+    },
 }
 
 struct State {
@@ -733,9 +750,9 @@ struct Spoken {
 /// The sessions' places in their threads kept at most.
 const SPOKEN_KEPT: usize = 500;
 
-/// The pictures a session's turn sent already: those its words named on
-/// the way went right after them, and its end sends only the rest, four a
-/// turn in all.
+/// The pictures and files a session's turn sent already: those its words
+/// named on the way went right after them, and its end sends only the
+/// rest, four pictures and four files (#497) a turn in all.
 #[derive(Default)]
 struct TurnPictures {
     /// When the turn began, which tells one turn from the next.
@@ -1024,17 +1041,37 @@ const SHELLS: [&str; 3] = ["Bash", "Command", "PowerShell"];
 
 /// What a turn pointed at: the files its replies name (the last one's
 /// first), whatever their date, then those its commands name, if they
-/// changed during the turn; nothing for a session on another host.
-fn turn_pictures(session: &Session, home: &str) -> Vec<Picture> {
+/// changed during the turn, then the files its replies link (#497);
+/// nothing for a session on another host. With Don't send code on, no
+/// pictures, and of the files only a PDF.
+fn turn_pictures(session: &Session, home: &str, hide_code: bool) -> Vec<Picture> {
     let mut pictures: Vec<Picture> = Vec::new();
     // A session on another host names its files, not this computer's.
     if session.remote.is_some() {
         return pictures;
     }
+    let mut replies: Vec<&str> = session.last_text.as_deref().into_iter().collect();
+    if let Some(began) = session.turn_started {
+        replies.extend(
+            session
+                .chat
+                .iter()
+                .filter(|m| m.role == ChatRole::Assistant && m.at >= began)
+                .map(|m| m.text.as_str()),
+        );
+    }
+    let files = linked_files(session, &replies, hide_code);
+    if hide_code {
+        return files;
+    }
     let mut add = |text: &str, since: Option<f64>| {
         for path in messages::image_paths(text, &session.cwd, home) {
             if !pictures.iter().any(|p| p.path == path) {
-                pictures.push(Picture { path, since });
+                pictures.push(Picture {
+                    path,
+                    since,
+                    file: None,
+                });
             }
         }
     };
@@ -1063,7 +1100,28 @@ fn turn_pictures(session: &Session, home: &str) -> Vec<Picture> {
             }
         }
     }
+    pictures.extend(files);
     pictures
+}
+
+/// The files replies link (#497), each once, to be checked as they go.
+fn linked_files(session: &Session, replies: &[&str], hide_code: bool) -> Vec<Picture> {
+    let mut files: Vec<Picture> = Vec::new();
+    for text in replies {
+        for path in super::files::paths(text) {
+            if !files.iter().any(|f| f.path == path) {
+                files.push(Picture {
+                    path,
+                    since: None,
+                    file: Some(FileRule {
+                        cwd: session.cwd.clone(),
+                        hide_code,
+                    }),
+                });
+            }
+        }
+    }
+    files
 }
 
 /// The pictures one of a session's replies names, to go right after it.
@@ -1072,10 +1130,16 @@ fn reply_pictures(session: &Session, text: &str) -> Vec<Picture> {
     if session.remote.is_some() {
         return Vec::new();
     }
-    messages::image_paths(text, &session.cwd, &home())
+    let mut pictures: Vec<Picture> = messages::image_paths(text, &session.cwd, &home())
         .into_iter()
-        .map(|path| Picture { path, since: None })
-        .collect()
+        .map(|path| Picture {
+            path,
+            since: None,
+            file: None,
+        })
+        .collect();
+    pictures.extend(linked_files(session, &[text], false));
+    pictures
 }
 
 /// This computer's home folder, for the paths an agent writes from it (`~/…`).
@@ -1136,6 +1200,25 @@ fn readable(picture: &Picture) -> Option<Upload> {
         name,
         data,
     })
+}
+
+/// A file the agent linked (#497), as it goes: where it really is, and the
+/// document, when the file rules let it.
+fn readable_file(picture: &Picture) -> Option<(String, Upload)> {
+    let rule = picture.file.as_ref()?;
+    let real = super::files::check(&picture.path, &rule.cwd, rule.hide_code, None, None)?;
+    let data = std::fs::read(&real).ok()?;
+    let name = std::path::Path::new(&real)
+        .file_name()?
+        .to_string_lossy()
+        .into_owned();
+    let upload = Upload {
+        field: "document".into(),
+        mime: super::files::mime(&real).into(),
+        name,
+        data,
+    };
+    Some((real, upload))
 }
 
 /// A picture the person sent, from Telegram: where it is, then the file.
@@ -2323,6 +2406,14 @@ impl Bridge {
                     }
                     None => self.say(to, messages::MODEL_WHERE),
                 },
+                // In a session's thread, or replying to one of its messages (#497).
+                "diff" => match owner_of(state, to.thread)
+                    .or_else(|| reply_to.and_then(|id| state.message_sessions.get(&id).cloned()))
+                    .and_then(|id| state.sessions.iter().find(|s| s.id == id))
+                {
+                    Some(session) => return self.diff(state, session, to),
+                    None => self.say(to, super::diff::WHERE),
+                },
                 _ => self.say(to, messages::HELP),
             }
             return Vec::new();
@@ -2488,6 +2579,27 @@ impl Bridge {
             return Vec::new();
         }
         vec![Effect::Screen { to }]
+    }
+
+    /// /diff (#497): a session's uncommitted changes, unless Don't send code
+    /// is on or the session works on another host.
+    fn diff(&self, state: &State, session: &Session, to: To) -> Vec<Effect> {
+        let name = display_name(session);
+        // A diff is code: with Don't send code on, none leaves.
+        if state.settings.hide_code {
+            self.say(to, super::diff::HIDDEN);
+            return Vec::new();
+        }
+        // A session on another host changed files there, not here.
+        if session.remote.is_some() {
+            self.say(to, &super::diff::remote(&name));
+            return Vec::new();
+        }
+        vec![Effect::Diff {
+            cwd: session.cwd.clone(),
+            name,
+            to,
+        }]
     }
 
     /// Asks where a message goes, one button a session; the message waits.
@@ -3279,6 +3391,29 @@ impl Bridge {
                     },
                 )
             }),
+            Effect::Diff { cwd, name, to } => self.aside(to, move |_, transport| {
+                // git can take a while on a big checkout: not on the thread that reads updates.
+                let changes = match super::diff::collect(&cwd) {
+                    Ok(changes) => changes,
+                    Err(problem) => return Some(super::diff::said(problem, &name)),
+                };
+                let (text, file) = super::diff::message(&changes);
+                let transport = transport?;
+                let _ = patient(|| transport.call("sendMessage", &to.body(&text, json!([])), STEP));
+                if let Some(data) = file {
+                    let fields = fields(to.chat, to.thread, &[]);
+                    let upload = Upload {
+                        field: "document".into(),
+                        name: super::diff::file_name(&changes.project),
+                        mime: "text/x-diff".into(),
+                        data,
+                    };
+                    let _ = patient(|| {
+                        transport.upload("sendDocument", &fields, std::slice::from_ref(&upload))
+                    });
+                }
+                None
+            }),
             Effect::Screen { to } => {
                 let host = self.host.clone();
                 let Some(transport) = self.state.lock().unwrap().transport.clone() else {
@@ -3617,7 +3752,7 @@ impl Bridge {
                     // Ends not wanted: in the session's thread its last words
                     // still come, quietly, and the turn's pictures after them.
                     if mirrors(&state, session) {
-                        let pictures = turn_pictures(session, &home());
+                        let pictures = turn_pictures(session, &home(), false);
                         match last {
                             Some((text, entry)) if !went => {
                                 self.speak(&mut state, session, &text, entry, pictures);
@@ -3647,9 +3782,8 @@ impl Bridge {
                     let silent = delivery == messages::Delivery::Silent;
                     let carries = last.and_then(|l| l.1);
                     self.post(&state, message, chat, &session.id, silent, carries);
-                    if !hide {
-                        self.post_pictures(session, silent);
-                    }
+                    // Don't send code keeps the pictures home, and every file but a PDF.
+                    self.post_pictures(session, silent, hide);
                 }
             }
             current.insert(id);
@@ -3900,8 +4034,8 @@ impl Bridge {
     }
 
     /// The pictures the turn pointed at, after the message about its end.
-    fn post_pictures(&self, session: &Session, silent: bool) {
-        let pictures = turn_pictures(session, &home());
+    fn post_pictures(&self, session: &Session, silent: bool, hide_code: bool) {
+        let pictures = turn_pictures(session, &home(), hide_code);
         if !pictures.is_empty() {
             self.enqueue(Job::Pictures {
                 session: session.id.clone(),
@@ -4163,14 +4297,32 @@ impl Bridge {
                 .unwrap_or_default();
             (chat, sent)
         };
-        // Those that went already this turn don't come again, and four a turn at most.
+        // Those that went already this turn don't come again, and four a turn
+        // at most: four pictures, and four files the agent linked (#497).
+        let pictures_sent = sent
+            .iter()
+            .filter(|p| super::files::kind(p).is_none())
+            .count();
+        let files_sent = sent.len() - pictures_sent;
         let files: Vec<(String, Upload)> = pictures
             .iter()
-            .filter(|p| !sent.contains(&p.path))
+            .filter(|p| p.file.is_none() && !sent.contains(&p.path))
             .filter_map(|p| readable(p).map(|file| (p.path.clone(), file)))
-            .take(messages::IMAGE_LIMIT.saturating_sub(sent.len()))
+            .take(messages::IMAGE_LIMIT.saturating_sub(pictures_sent))
             .collect();
-        if files.is_empty() {
+        let mut documents: Vec<(String, Upload)> = Vec::new();
+        for picture in pictures.iter().filter(|p| p.file.is_some()) {
+            if documents.len() >= super::files::MOST.saturating_sub(files_sent) {
+                break;
+            }
+            if let Some((real, upload)) = readable_file(picture)
+                && !sent.contains(&real)
+                && !documents.iter().any(|(path, _)| *path == real)
+            {
+                documents.push((real, upload));
+            }
+        }
+        if files.is_empty() && documents.is_empty() {
             return;
         }
         self.state
@@ -4179,11 +4331,40 @@ impl Bridge {
             .pictured
             .entry(session.to_owned())
             .or_default()
-            .add(files.iter().map(|(path, _)| path.clone()), turn);
+            .add(
+                files
+                    .iter()
+                    .chain(documents.iter())
+                    .map(|(path, _)| path.clone()),
+                turn,
+            );
+        let quiet = silent.to_string();
         let files: Vec<Upload> = files.into_iter().map(|(_, file)| file).collect();
+        if self.send_photos(transport, session, chat, files, &quiet, own) {
+            for (_, document) in documents {
+                if !self.send_document(transport, session, chat, document, &quiet, own) {
+                    return;
+                }
+            }
+        }
+    }
+
+    /// The pictures: one as a photo, more as an album; one Telegram won't
+    /// take as a photo goes as a file. Whether to go on with what follows.
+    fn send_photos(
+        &self,
+        transport: &dyn Transport,
+        session: &str,
+        chat: i64,
+        files: Vec<Upload>,
+        quiet: &str,
+        own: bool,
+    ) -> bool {
+        if files.is_empty() {
+            return true;
+        }
         // Only into the session's thread, as its words go: none, nowhere.
         let place = |thread: Option<i64>| (own && thread.is_none()).then_some(Value::Null);
-        let quiet = silent.to_string();
         if files.len() > 1 {
             let media: Vec<Value> = (0..files.len())
                 .map(|i| json!({"type": "photo", "media": format!("attach://f{i}")}))
@@ -4204,7 +4385,7 @@ impl Bridge {
                 let fields = fields(
                     chat,
                     thread,
-                    &[("media", &media), ("disable_notification", &quiet)],
+                    &[("media", &media), ("disable_notification", quiet)],
                 );
                 patient(|| transport.upload("sendMediaGroup", &fields, &album))
             });
@@ -4219,17 +4400,49 @@ impl Bridge {
                     {
                         remember(&mut state, id, session.to_owned());
                     }
-                    return;
+                    return true;
                 }
                 // Telegram won't take one of them as a photo: each goes on its own.
                 Err(Failure::Refused(reason)) if !blocked(&reason) => {}
-                Err(_) => return,
+                Err(_) => return false,
             }
         }
         for file in files {
-            if !self.send_picture(transport, session, chat, file, &quiet, own) {
-                return;
+            if !self.send_picture(transport, session, chat, file, quiet, own) {
+                return false;
             }
+        }
+        true
+    }
+
+    /// A file the agent linked (#497), as a document: whether to go on with the next.
+    fn send_document(
+        &self,
+        transport: &dyn Transport,
+        session: &str,
+        chat: i64,
+        file: Upload,
+        quiet: &str,
+        own: bool,
+    ) -> bool {
+        let upload = [file];
+        let sent = self.about(transport, session, |thread| {
+            if own && thread.is_none() {
+                return Ok(Value::Null);
+            }
+            let fields = fields(chat, thread, &[("disable_notification", quiet)]);
+            patient(|| transport.upload("sendDocument", &fields, &upload))
+        });
+        match sent {
+            Ok(sent) => {
+                if let Some(id) = int(&sent["message_id"]) {
+                    remember(&mut self.state.lock().unwrap(), id, session.to_owned());
+                }
+                true
+            }
+            // The bot blocked: none of the others goes either.
+            Err(Failure::Refused(reason)) if blocked(&reason) => false,
+            Err(_) => true,
         }
     }
 
@@ -7730,6 +7943,192 @@ mod tests {
         assert_eq!(transport.uploads.lock().unwrap().len(), uploads);
     }
 
+    /// git in a test's checkout, with someone to commit as.
+    fn git_in(folder: &std::path::Path, args: &[&str]) {
+        let git = crate::sessions::worktree::git_executable().expect("git for the test");
+        let done = std::process::Command::new(git)
+            .arg("-C")
+            .arg(folder)
+            .args(args)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_AUTHOR_NAME", "t")
+            .env("GIT_AUTHOR_EMAIL", "t@t")
+            .env("GIT_COMMITTER_NAME", "t")
+            .env("GIT_COMMITTER_EMAIL", "t@t")
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "git {args:?}");
+    }
+
+    #[test]
+    fn diff_sends_a_sessions_changes_in_its_thread() {
+        let base = picture_folder("diff", &[]);
+        let repo = base.join("web");
+        std::fs::create_dir_all(&repo).unwrap();
+        std::fs::write(repo.join("a.txt"), "one\n").unwrap();
+        git_in(&repo, &["init", "-q"]);
+        git_in(&repo, &["add", "-A"]);
+        git_in(&repo, &["commit", "-q", "-m", "first"]);
+        let (bridge, transport, _host) = threaded(false);
+        let mut web = working("s1", "web");
+        web.cwd = repo.to_string_lossy().into_owned();
+        let mut far = working("s2", "far");
+        far.remote = Some("build-box".into());
+        let mut loose = working("s3", "loose");
+        loose.cwd = base.to_string_lossy().into_owned();
+        bridge.publish(&[web, far, loose]);
+        {
+            let mut state = bridge.state.lock().unwrap();
+            state.topics.insert("s1".into(), topic(71, "web"));
+            state.topics.insert("s2".into(), topic(72, "far"));
+            state.topics.insert("s3".into(), topic(73, "loose"));
+        }
+        let last = || sent_messages(&transport).last().cloned().unwrap();
+        // Not in a session's thread: where to write it.
+        type_text(&bridge, "/diff", None);
+        flush(&bridge);
+        assert_eq!(text(&last()), super::super::diff::WHERE);
+        // Nothing changed yet.
+        bridge.handle(&in_thread("/diff", 71));
+        eventually("no changes", || {
+            text(&last()) == "web has no uncommitted changes."
+        });
+        assert_eq!(thread_in(&last()), Some(71));
+        // A short change: under its summary, colored as a diff.
+        std::fs::write(repo.join("a.txt"), "one\ntwo <b>\n").unwrap();
+        bridge.handle(&in_thread("/diff", 71));
+        eventually("the diff", || text(&last()).contains("language-diff"));
+        assert!(
+            text(&last()).starts_with(
+                "<b>web</b> · 1 file · +1 −0\n+1 −0 a.txt\n\n<pre><code class=\"language-diff\">"
+            ),
+            "{}",
+            text(&last())
+        );
+        assert!(text(&last()).contains("+two &lt;b&gt;"), "escaped");
+        assert_eq!(thread_in(&last()), Some(71));
+        assert!(
+            transport.uploads.lock().unwrap().is_empty(),
+            "no file for a short one"
+        );
+        // Four files: the summary, then the diff as a file in the same thread.
+        for name in ["b.txt", "c.txt", "d.txt"] {
+            std::fs::write(repo.join(name), "new\n").unwrap();
+        }
+        bridge.handle(&in_thread("/diff", 71));
+        eventually("the file", || !transport.uploads.lock().unwrap().is_empty());
+        assert!(
+            text(&last()).starts_with("<b>web</b> · 4 files · +4 −0"),
+            "{}",
+            text(&last())
+        );
+        let (method, fields, files) = transport.uploads.lock().unwrap()[0].clone();
+        assert_eq!(method, "sendDocument");
+        assert_eq!(files[0].field, "document");
+        assert_eq!(files[0].name, "web.diff");
+        assert_eq!(files[0].mime, "text/x-diff");
+        assert!(String::from_utf8_lossy(&files[0].data).contains("+new"));
+        assert!(fields.contains(&("message_thread_id".into(), "71".into())));
+        // Another host's session, a folder outside git, and Don't send code.
+        bridge.handle(&in_thread("/diff", 72));
+        flush(&bridge);
+        assert_eq!(
+            text(&last()),
+            "far runs on another computer. Look at its changes there."
+        );
+        bridge.handle(&in_thread("/diff", 73));
+        eventually("not a repo", || {
+            text(&last()) == "loose’s folder isn’t a git repository."
+        });
+        bridge.state.lock().unwrap().settings.hide_code = true;
+        bridge.handle(&in_thread("/diff", 71));
+        flush(&bridge);
+        assert_eq!(text(&last()), super::super::diff::HIDDEN);
+        assert_eq!(
+            transport.uploads.lock().unwrap().len(),
+            1,
+            "nothing more went"
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn files_a_turn_links_go_as_documents_after_its_pictures() {
+        let dir = picture_folder(
+            "linked",
+            &[
+                ("report.pdf", 9),
+                ("build.log", 9),
+                ("a.png", 9),
+                ("credentials.json", 9),
+                ("v.txt", 9),
+                ("w.txt", 9),
+                ("x.txt", 9),
+                ("y.txt", 9),
+                ("z.txt", 9),
+            ],
+        );
+        std::fs::create_dir_all(dir.join(".cache")).unwrap();
+        std::fs::write(dir.join(".cache").join("r.pdf"), [7u8; 9]).unwrap();
+        let d = dir.to_string_lossy().into_owned();
+        let (bridge, transport, host) = bridge(400.0);
+        let mut s = working("s1", "web");
+        s.cwd = d.clone();
+        let said = format!(
+            "Done: [report]({d}/report.pdf), [log](<{d}/build.log>), see a.png, \
+             [hidden]({d}/.cache/r.pdf), [secret]({d}/credentials.json) and `[not this]({d}/v.txt)`."
+        );
+        turn(&bridge, &host, &mut s, 990.0, &said);
+        let pairs = |from: usize| uploaded(&transport, from);
+        let owned = |list: &[(&str, &str)]| -> Vec<(String, Vec<String>)> {
+            list.iter()
+                .map(|(m, n)| ((*m).to_owned(), vec![(*n).to_owned()]))
+                .collect()
+        };
+        assert_eq!(
+            pairs(0),
+            owned(&[
+                ("sendPhoto", "a.png"),
+                ("sendDocument", "report.pdf"),
+                ("sendDocument", "build.log")
+            ]),
+            "the picture, then the files; nothing hidden, secret or shown as code"
+        );
+        {
+            let uploads = transport.uploads.lock().unwrap();
+            assert_eq!(uploads[1].2[0].field, "document");
+            assert_eq!(uploads[1].2[0].mime, "application/pdf");
+            assert_eq!(uploads[2].2[0].mime, "text/plain");
+        }
+        // Don't send code: no pictures, and of the files only the PDF.
+        bridge.state.lock().unwrap().settings.hide_code = true;
+        turn(&bridge, &host, &mut s, 1010.0, &said);
+        assert_eq!(pairs(3), owned(&[("sendDocument", "report.pdf")]));
+        bridge.state.lock().unwrap().settings.hide_code = false;
+        // Four files a turn.
+        turn(
+            &bridge,
+            &host,
+            &mut s,
+            1030.0,
+            &format!("[v]({d}/v.txt) [w]({d}/w.txt) [x]({d}/x.txt) [y]({d}/y.txt) [z]({d}/z.txt)"),
+        );
+        assert_eq!(
+            pairs(4),
+            owned(&[
+                ("sendDocument", "v.txt"),
+                ("sendDocument", "w.txt"),
+                ("sendDocument", "x.txt"),
+                ("sendDocument", "y.txt")
+            ])
+        );
+        // A session on another host links its own files, not this computer's.
+        s.remote = Some("build-box".into());
+        turn(&bridge, &host, &mut s, 1050.0, &said);
+        assert_eq!(transport.uploads.lock().unwrap().len(), 8);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// A folder of pictures for a turn to name, made fresh.
     fn picture_folder(name: &str, files: &[(&str, usize)]) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("openbar-phone-{name}-{}", std::process::id()));
@@ -10061,7 +10460,7 @@ mod tests {
                 .collect();
             assert_eq!(
                 names,
-                ["sessions", "new", "stop", "model", "screen", "help"]
+                ["sessions", "new", "stop", "model", "diff", "screen", "help"]
             );
             // A request while away: the session's own private thread, the
             // person in it, its figure first, then the request.

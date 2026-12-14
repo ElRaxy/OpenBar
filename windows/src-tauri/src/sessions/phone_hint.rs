@@ -11,7 +11,13 @@
 
 use serde_json::json;
 
-pub const HINT: &str = "The user sent this from their phone through Openbar (Telegram or Discord) and reads your replies there, away from this computer. They can't open links or files that point at this computer (file://, localhost, local paths). To show them an image, such as a screenshot of the result, save it as a PNG or JPEG file and write its absolute path in your reply; Openbar sends that file to their phone.";
+pub const HINT: &str = "The user sent this from their phone through Openbar (Telegram or Discord) and reads your replies there, away from this computer. They can't open links or files that point at this computer (file://, localhost, local paths). To show them an image, such as a screenshot of the result, save it as a PNG or JPEG file and write its absolute path in your reply; Openbar sends that file to their phone. To send a PDF or a text file (txt, log, md, csv, json, diff, patch) from the project's folder or a temp folder, link its absolute path in Markdown, like [report](/absolute/path/report.pdf); Openbar sends it too.";
+
+/// What the hint said before: an agent may give one back from an older
+/// prompt, and it never shows among the person's words either.
+pub const EARLIER: [&str; 1] = [
+    "The user sent this from their phone through Openbar (Telegram or Discord) and reads your replies there, away from this computer. They can't open links or files that point at this computer (file://, localhost, local paths). To show them an image, such as a screenshot of the result, save it as a PNG or JPEG file and write its absolute path in your reply; Openbar sends that file to their phone.",
+];
 
 /// How long a prompt from the phone waits for its session's hook, in seconds.
 pub const VALID_FOR: f64 = 60.0;
@@ -112,7 +118,8 @@ pub fn reply_to(payload: &[u8], origins: &mut PhoneOrigins, at: f64) -> Option<V
 /// Whether a part of a prompt, as an agent gives it back, is the hint: it
 /// never shows among the person's words.
 pub fn is_hint(text: &str) -> bool {
-    text.trim() == HINT
+    let text = text.trim();
+    text == HINT || EARLIER.contains(&text)
 }
 
 /// Words with every run of spaces and line breaks as one space.
@@ -322,6 +329,22 @@ mod tests {
             Some(HINT),
             "phone_cases.json \"hint\""
         );
+        let earlier: Vec<&str> = cases["hintEarlier"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|v| v.as_str())
+            .collect();
+        assert_eq!(earlier, EARLIER, "phone_cases.json \"hintEarlier\"");
+        for old in earlier {
+            assert!(
+                is_hint(&format!("\n{old} ")),
+                "an earlier hint never shows as words"
+            );
+            assert_ne!(old, HINT, "the hint changed");
+        }
+        assert!(HINT.contains("[report](/absolute/path/report.pdf)"));
+        assert!(!is_hint(&format!("{HINT} more")));
     }
 
     #[test]
