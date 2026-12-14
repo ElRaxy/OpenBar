@@ -713,6 +713,27 @@ pub fn resume_problem(code: &str) -> String {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_windows_terminal_footer_is_only_read_below_the_cursor() {
+        let edge = "\u{2500}".repeat(97);
+        // Up to the cursor, Claude Code's prompt row ends the read: no footer.
+        let to_cursor = vec![
+            "\u{25cf} Got it: relink ping".to_owned(),
+            String::new(),
+            edge.clone(),
+            "\u{276f}\u{a0}".to_owned(),
+        ];
+        assert_eq!(claude_mode(&to_cursor), None);
+        // Down to the window's bottom: the lower edge, then the footer.
+        let mut to_bottom = to_cursor.clone();
+        to_bottom.push(edge);
+        to_bottom.push("  \u{23f8} manual mode on \u{b7} ? for shortcuts".to_owned());
+        assert_eq!(claude_mode(&to_bottom), Some(Footer::Default));
+        let last = to_bottom.len() - 1;
+        to_bottom[last] = "  \u{23f5}\u{23f5} accept edits on (shift+tab to cycle)".to_owned();
+        assert_eq!(claude_mode(&to_bottom), Some(Footer::AcceptEdits));
+    }
+
     fn cases() -> Value {
         serde_json::from_str(include_str!("control_cases.json")).unwrap()
     }

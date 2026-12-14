@@ -64,7 +64,14 @@ pub enum Action {
     /// Prints whether the console reads keys one by one (line input off, as
     /// a program's prompt sets it) and its last `rows` lines up to the
     /// cursor, as JSON: Aider's questions are read off the screen (#314).
-    Screen { rows: u16 },
+    /// With `window`, the lines go down to the window's bottom instead:
+    /// Claude Code keeps its cursor in the prompt box, above the box's lower
+    /// edge and the footer that names its mode (#497).
+    Screen {
+        rows: u16,
+        #[serde(default)]
+        window: bool,
+    },
 }
 
 /// Runs the helper for claude process `pid` and returns what it printed.
@@ -151,7 +158,7 @@ fn helper(pid: u32, action: Action) -> windows::core::Result<String> {
             }
             Action::Key { interrupt } => press(interrupt).map(|_| String::new()),
             Action::Press { key } => press_key(&key).map(|_| String::new()),
-            Action::Screen { rows } => screen(rows),
+            Action::Screen { rows, window } => screen(rows, window),
             Action::Type {
                 text,
                 images,
@@ -176,13 +183,37 @@ pub struct Screen {
     pub lines: Vec<String>,
 }
 
-/// The console's mode and last lines, through the helper.
+/// The console's mode and last lines up to its cursor, through the helper.
 pub fn screen_of(pid: u32, rows: u16) -> Option<Screen> {
-    let out = run_helper(pid, Action::Screen { rows }).ok()?;
+    let out = run_helper(
+        pid,
+        Action::Screen {
+            rows,
+            window: false,
+        },
+    )
+    .ok()?;
     serde_json::from_str(&out).ok()
 }
 
-unsafe fn screen(rows: u16) -> windows::core::Result<String> {
+/// The console's last lines down to its window's bottom, through the helper:
+/// what shows below the cursor too, as Claude Code's mode footer does.
+pub fn window_of(pid: u32, rows: u16) -> Option<Screen> {
+    let out = run_helper(pid, Action::Screen { rows, window: true }).ok()?;
+    serde_json::from_str(&out).ok()
+}
+
+/// The last row a screen read takes: the cursor's, or with `window` the
+/// window's bottom when that is lower.
+fn last_row(cursor: i16, window_bottom: i16, window: bool) -> i16 {
+    if window {
+        cursor.max(window_bottom)
+    } else {
+        cursor
+    }
+}
+
+unsafe fn screen(rows: u16, window: bool) -> windows::core::Result<String> {
     use windows::Win32::System::Console::{
         CONSOLE_MODE, CONSOLE_SCREEN_BUFFER_INFO, COORD, ENABLE_LINE_INPUT, GetConsoleMode,
         GetConsoleScreenBufferInfo, ReadConsoleOutputCharacterW,
@@ -206,7 +237,7 @@ unsafe fn screen(rows: u16) -> windows::core::Result<String> {
         let mut lines = Vec::new();
         if GetConsoleScreenBufferInfo(output, &mut info).is_ok() {
             let width = info.dwSize.X.max(1) as usize;
-            let last = info.dwCursorPosition.Y;
+            let last = last_row(info.dwCursorPosition.Y, info.srWindow.Bottom, window);
             let first = (i32::from(last) - i32::from(rows) + 1).max(0) as i16;
             for y in first..=last {
                 let mut units = vec![0u16; width];
@@ -999,6 +1030,45 @@ pub fn select_terminal_tab(pids: &[u32], title: &str) -> bool {
 #[cfg(test)]
 mod shift_tab_tests {
     use super::*;
+
+    #[test]
+    fn a_cursor_read_ends_at_the_cursor_and_a_window_read_at_the_bottom() {
+        // Claude Code in Windows Terminal: the cursor on the prompt's row
+        // (23), the box's lower edge and the mode footer below it (24, 25).
+        assert_eq!(
+            last_row(23, 25, false),
+            23,
+            "Aider's reads keep the cursor's row"
+        );
+        assert_eq!(last_row(23, 25, true), 25);
+        // A buffer scrolled past its window never reads above the cursor.
+        assert_eq!(last_row(30, 25, true), 30);
+    }
+
+    #[test]
+    fn a_screen_action_without_window_reads_to_the_cursor() {
+        let old: Action = serde_json::from_str(r#"{"action":"screen","rows":1}"#).unwrap();
+        assert!(matches!(
+            old,
+            Action::Screen {
+                rows: 1,
+                window: false
+            }
+        ));
+        let sent = serde_json::to_string(&Action::Screen {
+            rows: 40,
+            window: true,
+        })
+        .unwrap();
+        let back: Action = serde_json::from_str(&sent).unwrap();
+        assert!(matches!(
+            back,
+            Action::Screen {
+                rows: 40,
+                window: true
+            }
+        ));
+    }
 
     #[test]
     fn shift_tab_goes_as_its_terminal_sequence() {

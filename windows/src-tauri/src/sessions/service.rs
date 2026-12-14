@@ -3138,7 +3138,7 @@ impl Service {
             let current = inner.sessions.iter().find(|s| s.id == session)?;
             (current.pid, inner.hosts.get(&current.pid).cloned()?)
         };
-        super::aider::screen(pid as u32, &located)
+        super::aider::screen_with_footer(pid as u32, &located)
     }
 
     fn footer_of(&self, session: &str) -> Option<crate::phone::control::Footer> {
