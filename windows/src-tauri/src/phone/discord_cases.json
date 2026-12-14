@@ -60,8 +60,8 @@
       },
       {
         "name": "the words that name Telegram name Discord (a file)",
-        "html": "Only photos reach a session from here. That file stayed in Telegram.",
-        "expect": "Only photos reach a session from here. That file stayed in Discord."
+        "html": "Only photos and voice notes reach a session from here. That file stayed in Telegram.",
+        "expect": "Only photos and voice notes reach a session from here. That file stayed in Discord."
       },
       {
         "name": "the words that name Telegram name Discord (a picture)",

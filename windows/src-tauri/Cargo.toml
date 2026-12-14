@@ -38,6 +38,10 @@ rqrr = { version = "0.10.1", default-features = false }
 sha2 = "0.10"
 tauri-plugin-dialog = "2"
 zip = { version = "8.6", default-features = false, features = ["deflate-flate2-zlib-rs", "time"] }
+# Voice notes from the phone: Ogg/Opus decoded in Rust, no C library, so it
+# cross-builds for Arm64 Windows (src/phone/voice.rs). Pinned: opus-rs is young.
+ogg = "=0.9.2"
+opus-rs = "=0.1.42"
 time = { version = "0.3", features = ["local-offset"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # Watch folds accents and widths out of what it reads (both already in the tree via url/idna).

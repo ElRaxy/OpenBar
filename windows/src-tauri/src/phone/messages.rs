@@ -1327,7 +1327,7 @@ pub fn linked(computer: &str) -> String {
 }
 
 /// What the bot does, for /help and right after linking.
-pub const HELP: &str = "While you’re away from the computer, your sessions write to you here, and ask when they need you. Tap a button to answer.\n\nTo write to a session, write in its thread, or reply to one of its messages. A photo you send goes to the session too.\n/sessions lists what’s running.\n/new starts a session in a folder you used before.\n/stop stops a session’s turn, in its thread.\n/model picks a session’s model and effort, in its thread or replying to it.\n/screen sends a screenshot of the computer’s screen.";
+pub const HELP: &str = "While you’re away from the computer, your sessions write to you here, and ask when they need you. Tap a button to answer.\n\nTo write to a session, write in its thread, or reply to one of its messages. A photo or a voice note you send goes to the session too.\n/sessions lists what’s running.\n/new starts a session in a folder you used before.\n/stop stops a session’s turn, in its thread.\n/model picks a session’s model and effort, in its thread or replying to it.\n/screen sends a screenshot of the computer’s screen.";
 
 /// The test message from Settings, with buttons that answer nothing.
 pub const TEST: &str = "<b>Test from Openbar.</b>\n\nThis is how a request looks. The buttons below answer nothing; requests from your sessions come here while you’re away from the computer.";
@@ -1703,8 +1703,29 @@ pub fn sent_with_pictures(name: &str, count: usize) -> String {
 
 /// A file from the phone that isn't a picture a session can take.
 pub const NOT_PICTURE: &str =
-    "Only photos reach a session from here. That file stayed in Telegram.";
+    "Only photos and voice notes reach a session from here. That file stayed in Telegram.";
 pub const PICTURE_FAILED: &str = "Couldn’t get that picture from Telegram.";
+/// A voice note becomes words on this computer (src/phone/voice.rs), up to
+/// five minutes of it.
+pub const VOICE_TOO_LONG: &str =
+    "Voice notes up to 5 minutes reach a session. Send a shorter one, or type it.";
+/// It couldn't be fetched, isn't Ogg/Opus or wouldn't decode.
+pub const VOICE_UNREADABLE: &str = "Couldn’t read that voice note.";
+pub const VOICE_EMPTY: &str = "Couldn’t make out any words.";
+pub const VOICE_FAILED: &str = "Couldn’t turn that voice note into words.";
+/// Voice replies' speech model, which Settings downloads when asked.
+pub const VOICE_NO_MODEL: &str = "Voice notes need the speech model: turn on Voice replies in Settings on the computer and download it.";
+
+/// A voice note's words, as the answer to it: what went to the session.
+pub fn voice_echo(words: &str) -> String {
+    format!(
+        "<i>{}</i>",
+        escape(&clipped(words.trim(), VOICE_ECHO_LIMIT))
+    )
+}
+
+/// The most of a voice note's words its answer shows.
+pub const VOICE_ECHO_LIMIT: usize = 3000;
 pub const SCREEN_OFF: &str = "Screenshots from the phone are off. Turn on Screenshots on request in Settings on the computer.";
 /// A screen can show code: with Don't send code on, none leaves.
 pub const SCREEN_HIDDEN: &str = "Screenshots from the phone are off while Don’t send code is on.";

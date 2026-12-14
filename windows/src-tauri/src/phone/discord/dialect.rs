@@ -103,7 +103,7 @@ fn utf16_len(text: &str) -> usize {
 /// The bridge's own words that name Telegram, as Discord's.
 fn reworded(html: &str) -> &str {
     if html == messages::NOT_PICTURE {
-        "Only photos reach a session from here. That file stayed in Discord."
+        "Only photos and voice notes reach a session from here. That file stayed in Discord."
     } else if html == messages::PICTURE_FAILED {
         "Couldn’t get that picture from Discord."
     } else {

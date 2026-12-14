@@ -1065,7 +1065,7 @@ enum PhoneMessages {
     static let help = """
         While you’re away from the computer, your sessions write to you here, and ask when they need you. Tap a button to answer.
 
-        To write to a session, write in its thread, or reply to one of its messages. A photo you send goes to the session too.
+        To write to a session, write in its thread, or reply to one of its messages. A photo or a voice note you send goes to the session too.
         /sessions lists what’s running.
         /new starts a session in a folder you used before.
         /stop stops a session’s turn, in its thread.
@@ -1164,7 +1164,19 @@ enum PhoneMessages {
     static func sentWithPictures(to name: String, count: Int) -> String {
         count == 1 ? "Sent to \(PhoneHTML.escape(name)) with a picture." : "Sent to \(PhoneHTML.escape(name)) with \(count) pictures."
     }
-    static let notPicture = "Only photos reach a session from here. That file stayed in Telegram."
+    static let notPicture = "Only photos and voice notes reach a session from here. That file stayed in Telegram."
+    /// A voice note becomes words on this Mac (PhoneVoice), up to five minutes of it.
+    static let voiceTooLong = "Voice notes up to 5 minutes reach a session. Send a shorter one, or type it."
+    /// It couldn't be fetched, isn't Ogg/Opus or wouldn't decode.
+    static let voiceUnreadable = "Couldn’t read that voice note."
+    static let voiceEmpty = "Couldn’t make out any words."
+    static let voiceFailed = "Couldn’t turn that voice note into words."
+    /// Before macOS 26 the recognizer has to have been allowed, and no one is there to allow it.
+    static let voiceNotAllowed = "Voice notes need speech recognition allowed on this Mac: use a voice reply on the island once to allow it."
+    static let voiceDictationOff = "Voice notes need Dictation on this Mac: turn it on in Keyboard settings."
+    static func voiceLanguage(_ name: String) -> String {
+        "Voice notes in \(PhoneHTML.escape(name)) can’t be heard on this Mac. Pick another language for voice replies in Settings."
+    }
     static let screenHidden = "Screenshots from the phone are off while Don’t send code is on."
     static let pictureFailed = "Couldn’t get that picture from Telegram."
     static let screenOff = "Screenshots from the phone are off. Turn on Screenshots on request in Settings on the computer."

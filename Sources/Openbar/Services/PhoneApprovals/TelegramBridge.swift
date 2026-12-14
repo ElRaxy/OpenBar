@@ -675,6 +675,9 @@ final class TelegramBridge: ObservableObject {
             }
             return received(picture, caption: caption, replyTo: replyTo, thread: thread, album: album, id: id)
         }
+        if let note = message["voice"] as? [String: Any] {
+            return heard(note, replyTo: replyTo, thread: thread, id: id)
+        }
         if ["document", "video", "animation", "audio", "voice", "video_note"].contains(where: { message[$0] != nil }) {
             return say(PhoneMessages.notPicture, to: link.chat)
         }
@@ -708,12 +711,65 @@ final class TelegramBridge: ObservableObject {
         }
     }
 
+    /// A voice note: fetched, heard on this Mac, its words shown back where
+    /// it was sent and on their way as if typed there.
+    private func heard(_ note: [String: Any], replyTo: Int64?, thread: Int64?, id: Int64?) {
+        guard let link, let api else { return }
+        switch PhoneVoice.gate(note) {
+        case .tooLong: return say(PhoneMessages.voiceTooLong, to: link.chat, thread: thread)
+        case .notOgg: return say(PhoneMessages.voiceUnreadable, to: link.chat, thread: thread)
+        case .fetch: break
+        }
+        guard let fileID = note["file_id"] as? String else {
+            return say(PhoneMessages.voiceUnreadable, to: link.chat, thread: thread)
+        }
+        let language = PhoneVoiceHearing.localeIdentifier()
+        Task { [weak self] in
+            var words = ""
+            var said: String?
+            if let file = try? await api.call("getFile", ["file_id": fileID]) as? [String: Any],
+               let path = file["file_path"] as? String, let data = try? await api.download(path) {
+                do {
+                    words = try await PhoneVoiceHearing.words(in: data, locale: language)
+                } catch let failure as PhoneVoiceHearing.Failure {
+                    said = Self.saying(failure)
+                } catch {
+                    said = PhoneMessages.voiceFailed
+                }
+            } else {
+                said = PhoneMessages.voiceUnreadable
+            }
+            // Unlinked, or linked elsewhere, meanwhile: nothing goes.
+            guard let self, self.active, let now = self.link, now.chat == link.chat else { return }
+            if let said { return self.say(said, to: link.chat, thread: thread) }
+            let text = words.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { return self.say(PhoneMessages.voiceEmpty, to: link.chat, thread: thread) }
+            self.say(PhoneVoice.echo(text), to: link.chat, thread: thread)
+            self.hereThread = thread
+            defer { self.hereThread = nil }
+            self.typed(text, replyTo: replyTo == thread ? nil : replyTo, thread: thread, ids: id.map { [$0] } ?? [],
+                       spoken: true)
+        }
+    }
+
+    private static func saying(_ failure: PhoneVoiceHearing.Failure) -> String {
+        switch failure {
+        case .unreadable: return PhoneMessages.voiceUnreadable
+        case .tooLong: return PhoneMessages.voiceTooLong
+        case .notAllowed: return PhoneMessages.voiceNotAllowed
+        case .dictationOff: return PhoneMessages.voiceDictationOff
+        case .language(let name): return PhoneMessages.voiceLanguage(name)
+        case .failed: return PhoneMessages.voiceFailed
+        }
+    }
+
     /// Text the linked person typed: their own answer to a question, or a
-    /// reply into a session.
-    private func typed(_ raw: String, replyTo: Int64?, thread: Int64? = nil, pictures: [URL] = [], ids: [Int64] = []) {
+    /// reply into a session. A voice note's words (`spoken`) are never a command.
+    private func typed(_ raw: String, replyTo: Int64?, thread: Int64? = nil, pictures: [URL] = [], ids: [Int64] = [],
+                       spoken: Bool = false) {
         let text = String(raw.trimmingCharacters(in: .whitespacesAndNewlines).prefix(4000))
         guard !text.isEmpty || !pictures.isEmpty, let link else { return }
-        if pictures.isEmpty, text.hasPrefix("/") {
+        if pictures.isEmpty, !spoken, text.hasPrefix("/") {
             let command = text.dropFirst().prefix { !$0.isWhitespace && $0 != "@" }.lowercased()
             switch command {
             case "start": say(PhoneMessages.linked(computer: Self.computerName), to: link.chat)
