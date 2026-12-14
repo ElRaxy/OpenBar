@@ -155,6 +155,25 @@ enum PhoneControlTests {
             }
         }
 
+        suite.run("phone control: /usage stays one message") {
+            let window = { (kind: PhoneUsageWindow.Kind) in
+                PhoneUsageWindow(kind: kind, minutes: nil, scope: "A rather long scope name for the window",
+                                 usedPercent: 40, resetsAt: Date(timeIntervalSince1970: 2_000_000_000))
+            }
+            let entries = (0..<40).map { i in
+                PhoneUsageEntry(agent: "Claude", account: "account number \(i) with a long name", plan: "Max 20x",
+                                observedAt: Date(timeIntervalSince1970: 1_797_242_400),
+                                windows: [window(.session), window(.weekly), window(.other)])
+            }
+            let now = Date(timeIntervalSince1970: 1_797_242_400)
+            let message = PhoneUsage.message(entries, now: now, used: true, timeZone: TimeZone(identifier: "UTC")!)
+            let shown = message.components(separatedBy: "<b>Claude</b>").count - 1
+            suite.expect(message.utf16.count <= PhoneUsage.limit && message.hasSuffix("… and \(40 - shown) more"),
+                         "under the limit, the rest counted: \(message.utf16.count), \(shown) shown")
+            let few = PhoneUsage.message(Array(entries.prefix(2)), now: now, used: true, timeZone: TimeZone(identifier: "UTC")!)
+            suite.expect(!few.contains("more") && few.components(separatedBy: "<b>Claude</b>").count == 3, "a few fit whole")
+        }
+
         suite.run("phone control: /usage") {
             let usage = cases["usage"] as? [String: Any] ?? [:]
             let zone = TimeZone(identifier: usage["timeZone"] as? String ?? "UTC")!

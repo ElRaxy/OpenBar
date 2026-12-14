@@ -317,7 +317,7 @@
             ]
           }
         ],
-        "message": "<b>Codex</b> · Work · Pro · checked 4 h ago · may be out of date\n5 h · renewed since, not read again yet\nWeek 33% used"
+        "message": "<b>Codex</b> · Work · Pro · checked 4 h ago (old)\n5 h · renewed since\nWeek 33% used"
       },
       {
         "name": "two accounts, escaped",
@@ -346,7 +346,7 @@
             "windows": []
           }
         ],
-        "message": "<b>Claude</b> · A &amp; B · checked 1 min ago\n5 h 100% left\n\n<b>Codex</b> · checked 3 days ago · may be out of date\nNo windows in this reading."
+        "message": "<b>Claude</b> · A &amp; B · checked 1 min ago\n5 h 100% left\n\n<b>Codex</b> · checked 3 days ago (old)"
       },
       {
         "name": "nothing read",

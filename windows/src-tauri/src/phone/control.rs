@@ -273,12 +273,30 @@ pub fn usage_message(entries: &[UsageEntry], now: f64, used: bool, offset: i64) 
     if entries.is_empty() {
         return USAGE_NONE.to_owned();
     }
-    entries
-        .iter()
-        .map(|e| usage_block(e, now, used, offset))
-        .collect::<Vec<_>>()
-        .join("\n\n")
+    // As many readings as fit one message, well under Telegram's 4096; the rest counted.
+    let mut blocks: Vec<String> = Vec::new();
+    let mut size = 0;
+    for (index, entry) in entries.iter().enumerate() {
+        let block = usage_block(entry, now, used, offset);
+        let more = entries.len() - index - 1;
+        let tail = if more > 0 {
+            format!("\n\n… and {more} more").encode_utf16().count()
+        } else {
+            0
+        };
+        let length = block.encode_utf16().count();
+        if !blocks.is_empty() && size + 2 + length + tail > USAGE_LIMIT {
+            blocks.push(format!("… and {} more", entries.len() - index));
+            break;
+        }
+        size += if blocks.is_empty() { 0 } else { 2 } + length;
+        blocks.push(block);
+    }
+    blocks.join("\n\n")
 }
+
+/// The longest /usage message: Telegram takes 4096 characters.
+pub const USAGE_LIMIT: usize = 3600;
 
 fn usage_block(entry: &UsageEntry, now: f64, used: bool, offset: i64) -> String {
     let mut head = format!("<b>{}</b>", escape(&entry.agent));
@@ -290,7 +308,7 @@ fn usage_block(entry: &UsageEntry, now: f64, used: bool, offset: i64) -> String 
     let age = now - entry.observed_at;
     head += &format!(" · checked {}", ago(age));
     if age > STALE_AFTER {
-        head += " · may be out of date";
+        head += " (old)";
     }
     let mut lines = vec![head];
     for window in &entry.windows {
@@ -298,7 +316,7 @@ fn usage_block(entry: &UsageEntry, now: f64, used: bool, offset: i64) -> String 
         if let Some(resets) = window.resets_at
             && resets <= now
         {
-            lines.push(format!("{label} · renewed since, not read again yet"));
+            lines.push(format!("{label} · renewed since"));
             continue;
         }
         let share = if used {
@@ -312,9 +330,6 @@ fn usage_block(entry: &UsageEntry, now: f64, used: bool, offset: i64) -> String 
             line += &format!(" · resets {}", reset_text(resets, now, offset));
         }
         lines.push(line);
-    }
-    if entry.windows.is_empty() {
-        lines.push("No windows in this reading.".to_owned());
     }
     lines.join("\n")
 }
@@ -445,7 +460,12 @@ pub fn usage_entries(snapshot: &Value) -> Vec<UsageEntry> {
         entries.extend(entry(agent, account, plan, &snapshot["limits"][key]));
     }
     for (field, agent) in [("claudeAccounts", "Claude"), ("codexAccounts", "Codex")] {
-        for account in snapshot[field].as_array().into_iter().flatten() {
+        let mut accounts: Vec<&Value> = snapshot[field].as_array().into_iter().flatten().collect();
+        // Other Claude accounts by name, as the Mac lists them; Codex's as Settings orders them.
+        if field == "claudeAccounts" {
+            accounts.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+        }
+        for account in accounts {
             entries.extend(entry(
                 agent,
                 account["name"].as_str().map(str::to_owned),
@@ -834,6 +854,48 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn usage_stays_one_message_and_other_claude_accounts_go_by_name() {
+        let window = |kind: &str| UsageWindow {
+            kind: kind.into(),
+            minutes: None,
+            scope: Some("A rather long scope name for the window".into()),
+            used_percent: 40.0,
+            resets_at: Some(2_000_000_000.0),
+        };
+        let entries: Vec<UsageEntry> = (0..40)
+            .map(|i| UsageEntry {
+                agent: "Claude".into(),
+                account: Some(format!("account number {i} with a long name")),
+                plan: Some("Max 20x".into()),
+                observed_at: 1_797_242_400.0,
+                windows: vec![window("session"), window("weekly"), window("other")],
+            })
+            .collect();
+        let message = usage_message(&entries, 1_797_242_400.0, true, 0);
+        assert!(
+            message.encode_utf16().count() <= USAGE_LIMIT,
+            "{}",
+            message.len()
+        );
+        assert!(message.ends_with(" more"), "{message}");
+        let shown = message.matches("<b>Claude</b>").count();
+        assert!(message.ends_with(&format!("… and {} more", 40 - shown)));
+        // A few fit whole, with nothing counted.
+        let few = usage_message(&entries[..2], 1_797_242_400.0, true, 0);
+        assert!(!few.contains("more") && few.matches("<b>Claude</b>").count() == 2);
+
+        let snapshot = json!({"claudeAccounts": [
+            {"name": "Zed", "limits": {"observedAt": 1.0, "windows": []}},
+            {"name": "Ann", "limits": {"observedAt": 1.0, "windows": []}}
+        ]});
+        let names: Vec<Option<String>> = usage_entries(&snapshot)
+            .into_iter()
+            .map(|e| e.account)
+            .collect();
+        assert_eq!(names, [Some("Ann".to_owned()), Some("Zed".to_owned())]);
     }
 
     #[test]

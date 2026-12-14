@@ -41,8 +41,31 @@ pub const INLINE_FILES: usize = 3;
 pub const INLINE_CHARACTERS: usize = 3000;
 /// The biggest diff sent as a file.
 pub const FILE_LIMIT: usize = 10_000_000;
-/// The files a summary lists by name.
-pub const LISTED: usize = 30;
+/// The files a summary lists by name: the rest are counted, so it stays one
+/// short message well under Telegram's 4096 characters.
+pub const LISTED: usize = 10;
+/// The longest path a summary shows; a longer one keeps its end.
+pub const PATH_LIMIT: usize = 100;
+
+/// A path no longer than PATH_LIMIT: a long one keeps its end, which names
+/// the file. As on the Mac (PhoneDiff.shortened).
+pub fn shortened(path: &str) -> String {
+    if path.encode_utf16().count() <= PATH_LIMIT {
+        return path.to_owned();
+    }
+    let mut kept: Vec<char> = Vec::new();
+    let mut used = 0;
+    for c in path.chars().rev() {
+        let size = c.len_utf16();
+        if used + size > PATH_LIMIT - 1 {
+            break;
+        }
+        used += size;
+        kept.push(c);
+    }
+    kept.reverse();
+    format!("…{}", kept.into_iter().collect::<String>())
+}
 /// Telegram takes 4096 characters; as the rest of the bridge's messages.
 const MESSAGE_LIMIT: usize = 3600;
 
@@ -261,7 +284,7 @@ pub fn summary(changes: &Changes) -> String {
             Some(added) => format!("+{added} −{}", file.deleted.unwrap_or(0)),
             None => "binary".to_owned(),
         };
-        lines.push(format!("{counts} {}", escape(&file.path)));
+        lines.push(format!("{counts} {}", escape(&shortened(&file.path))));
     }
     if changes.files.len() > LISTED {
         lines.push(format!("… and {} more", changes.files.len() - LISTED));
@@ -439,6 +462,42 @@ mod tests {
                 case["expect"].as_str()
             );
         }
+    }
+
+    #[test]
+    fn a_summary_of_many_long_paths_stays_one_message() {
+        let files: Vec<File> = (0..30)
+            .map(|i| File {
+                added: Some(1),
+                deleted: Some(0),
+                path: format!(
+                    "src/main/java/com/example/billing/invoices/service/{}/InvoiceServiceImpl{i:02}.java",
+                    "deep/".repeat(40)
+                ),
+            })
+            .collect();
+        let changes = Changes {
+            project: "repo".into(),
+            files,
+            patch: "x".repeat(10),
+            left_out: 3,
+        };
+        let text = summary(&changes);
+        assert!(
+            text.encode_utf16().count() <= MESSAGE_LIMIT,
+            "{}",
+            text.len()
+        );
+        assert_eq!(
+            text.lines().filter(|l| l.starts_with("+1 −0 …")).count(),
+            LISTED
+        );
+        assert!(text.contains("… and 20 more"));
+        assert!(
+            text.lines()
+                .all(|l| l.encode_utf16().count() <= PATH_LIMIT + 20)
+        );
+        assert_eq!(shortened("short/path.rs"), "short/path.rs");
     }
 
     #[test]

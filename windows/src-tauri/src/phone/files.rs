@@ -385,6 +385,24 @@ fn last_part(path: &str) -> String {
 /// The folders a session's files may come from: its git checkout's top
 /// (the folder itself when it's in none), unless that is the home folder
 /// or the disk's root, and the temp folders.
+/// A disk's or a share's top, never a folder files come from: `/`, `C:`,
+/// `C:/`, `//server/share`.
+pub fn is_disk_root(path: &str) -> bool {
+    let path = normalized(path);
+    let trimmed = path.trim_end_matches('/');
+    if trimmed.is_empty() {
+        return true;
+    }
+    let bytes = trimmed.as_bytes();
+    if bytes.len() == 2 && bytes[1] == b':' && bytes[0].is_ascii_alphabetic() {
+        return true;
+    }
+    match trimmed.strip_prefix("//") {
+        Some(rest) => rest.split('/').filter(|part| !part.is_empty()).count() <= 2,
+        None => false,
+    }
+}
+
 pub fn roots(
     cwd: &str,
     home: &str,
@@ -420,7 +438,7 @@ pub fn roots(
         };
     }
     let project = top.unwrap_or_else(|| normalized(cwd));
-    if !project.is_empty() && project != "/" && normalized(&project) != normalized(home) {
+    if !project.is_empty() && !is_disk_root(&project) && normalized(&project) != normalized(home) {
         roots.push(project);
     }
     roots.extend(temps.iter().filter(|t| !t.is_empty()).cloned());

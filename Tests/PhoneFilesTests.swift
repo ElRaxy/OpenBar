@@ -79,6 +79,21 @@ enum PhoneFilesTests {
             suite.expect(!PhoneHint.isHint(PhoneHint.text + " more"), "only the hint itself is the hint")
         }
 
+        suite.run("phone files: a /diff summary of many long paths stays one message") {
+            let deep = String(repeating: "deep/", count: 40)
+            let files = (0..<30).map { i in
+                PhoneDiff.File(added: 1, deleted: 0,
+                               path: "src/main/java/com/example/billing/invoices/service/\(deep)/InvoiceServiceImpl\(String(format: "%02d", i)).java")
+            }
+            let text = PhoneDiff.summary(PhoneDiff.Changes(project: "repo", files: files, patch: "x", leftOut: 3))
+            let lines = text.components(separatedBy: "\n")
+            suite.expect(text.utf16.count <= 3600, "under Telegram's limit: \(text.utf16.count)")
+            suite.expect(lines.filter { $0.hasPrefix("+1 −0 …") }.count == PhoneDiff.listed && text.contains("… and 20 more"),
+                         "ten listed, the rest counted")
+            suite.expect(lines.allSatisfy { $0.utf16.count <= PhoneDiff.pathLimit + 20 }, "every path short")
+            suite.expect(PhoneDiff.shortened("short/path.rs") == "short/path.rs", "a short path as it is")
+        }
+
         suite.run("phone files: a turn counts pictures and files apart") {
             let turn = Date(timeIntervalSince1970: 1_800_000_000)
             var record = PhoneTurnPictures()

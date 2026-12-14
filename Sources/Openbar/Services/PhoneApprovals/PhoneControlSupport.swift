@@ -194,8 +194,25 @@ enum PhoneUsage {
     /// was read, then a line per window, as used or as left.
     static func message(_ entries: [PhoneUsageEntry], now: Date, used: Bool, timeZone: TimeZone = .current) -> String {
         guard !entries.isEmpty else { return none }
-        return entries.map { block($0, now: now, used: used, timeZone: timeZone) }.joined(separator: "\n\n")
+        // As many readings as fit one message, well under Telegram's 4096; the rest counted.
+        var blocks: [String] = []
+        var size = 0
+        for (index, entry) in entries.enumerated() {
+            let block = self.block(entry, now: now, used: used, timeZone: timeZone)
+            let more = entries.count - index - 1
+            let tail = more > 0 ? "\n\n… and \(more) more".utf16.count : 0
+            if !blocks.isEmpty, size + 2 + block.utf16.count + tail > limit {
+                blocks.append("… and \(entries.count - index) more")
+                break
+            }
+            size += (blocks.isEmpty ? 0 : 2) + block.utf16.count
+            blocks.append(block)
+        }
+        return blocks.joined(separator: "\n\n")
     }
+
+    /// The longest /usage message: Telegram takes 4096 characters.
+    static let limit = 3600
 
     static let none = "No plan limits to show yet. Openbar reads them for the AI section on the computer."
 
@@ -206,12 +223,12 @@ enum PhoneUsage {
         }
         let age = now.timeIntervalSince(entry.observedAt)
         head += " · checked " + ago(age)
-        if age > staleAfter { head += " · may be out of date" }
+        if age > staleAfter { head += " (old)" }
         var lines = [head]
         for window in entry.windows {
             let label = PhoneHTML.escape(self.label(window))
             if let resets = window.resetsAt, resets <= now {
-                lines.append("\(label) · renewed since, not read again yet")
+                lines.append("\(label) · renewed since")
                 continue
             }
             let percent = Int(min(100, max(0, used ? window.usedPercent : 100 - window.usedPercent)).rounded())
@@ -219,7 +236,6 @@ enum PhoneUsage {
             if let resets = window.resetsAt { line += " · resets " + resetText(resets, now: now, timeZone: timeZone) }
             lines.append(line)
         }
-        if entry.windows.isEmpty { lines.append("No windows in this reading.") }
         return lines.joined(separator: "\n")
     }
 

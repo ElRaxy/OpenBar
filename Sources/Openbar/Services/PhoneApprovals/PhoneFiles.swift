@@ -245,6 +245,18 @@ enum PhoneFiles {
     /// The folders a session's files may come from: its git checkout's top
     /// (the folder itself when it's in none), unless that is the home folder
     /// or the disk's root, and the temp folders.
+    /// A disk's or a share's top, never a folder files come from: `/`,
+    /// `C:`, `C:/`, `//server/share`.
+    static func isDiskRoot(_ path: String) -> Bool {
+        var trimmed = normalized(path)
+        while trimmed.hasSuffix("/") { trimmed.removeLast() }
+        if trimmed.isEmpty { return true }
+        let characters = Array(trimmed)
+        if characters.count == 2, characters[1] == ":", characters[0].isASCII, characters[0].isLetter { return true }
+        guard trimmed.hasPrefix("//") else { return false }
+        return trimmed.dropFirst(2).split(separator: "/").count <= 2
+    }
+
     static func roots(cwd: String, home: String, temps: [String], exists: (String) -> Bool) -> [String] {
         var roots: [String] = []
         var folder = normalized(cwd)
@@ -256,7 +268,7 @@ enum PhoneFiles {
             folder = slash == folder.startIndex ? "/" : String(folder[..<slash])
         }
         let project = top ?? normalized(cwd)
-        if !project.isEmpty, project != "/", normalized(project) != normalized(home) { roots.append(project) }
+        if !project.isEmpty, !isDiskRoot(project), normalized(project) != normalized(home) { roots.append(project) }
         roots += temps.filter { !$0.isEmpty }
         return roots
     }
@@ -311,8 +323,26 @@ enum PhoneDiff {
     static let inlineCharacters = 3000
     /// The biggest diff sent as a file.
     static let fileLimit = 10_000_000
-    /// The files a summary lists by name.
-    static let listed = 30
+    /// The files a summary lists by name: the rest are counted, so it stays
+    /// one short message well under Telegram's 4096 characters.
+    static let listed = 10
+    /// The longest path a summary shows; a longer one keeps its end.
+    static let pathLimit = 100
+
+    /// A path no longer than `pathLimit`: a long one keeps its end, which
+    /// names the file.
+    static func shortened(_ path: String) -> String {
+        guard path.utf16.count > pathLimit else { return path }
+        var kept = ""
+        var used = 0
+        for character in path.reversed() {
+            let size = character.utf16.count
+            guard used + size <= pathLimit - 1 else { break }
+            used += size
+            kept.insert(character, at: kept.startIndex)
+        }
+        return "…" + kept
+    }
 
     /// The changes in the git checkout `folder` is in.
     static func collect(in folder: String) -> Result<Changes, Problem> {
@@ -428,7 +458,7 @@ enum PhoneDiff {
         var lines = ["<b>\(PhoneHTML.escape(changes.project))</b> · \(count) · +\(added) −\(deleted)"]
         for file in changes.files.prefix(listed) {
             let counts = file.added.map { added in "+\(added) −\(file.deleted ?? 0)" } ?? "binary"
-            lines.append("\(counts) \(PhoneHTML.escape(file.path))")
+            lines.append("\(counts) \(PhoneHTML.escape(shortened(file.path)))")
         }
         if changes.files.count > listed { lines.append("… and \(changes.files.count - listed) more") }
         if changes.leftOut > 0 {
