@@ -1602,8 +1602,8 @@ final class ClaudeSessionService: ObservableObject {
     /// Codex thread the island runs takes them as its settings. `model` nil
     /// is the agent's default; `effort` nil leaves it, "" is the model's own.
     func changeModel(_ session: ClaudeSession, model: String?, effort: String?,
-                     completion: @escaping (SendFailure?) -> Void) {
-        let done = { (failure: SendFailure?) in DispatchQueue.main.async { completion(failure) } }
+                     completion: @escaping (ClaudeSessionStop.Refusal?) -> Void) {
+        let done = { (refusal: ClaudeSessionStop.Refusal?) in DispatchQueue.main.async { completion(refusal) } }
         modelChange(of: session) { [self] change in
             switch change {
             case .codex:
@@ -1613,25 +1613,63 @@ final class ClaudeSessionService: ObservableObject {
                 }
             case .claude:
                 guard let commands = ClaudeModelCommands.typed(model: model, effort: effort) else { return done(.unreachable) }
-                typeCommands(commands, into: session, completion: completion)
+                typeModelCommands(commands, into: session.id, done: done)
             case nil:
                 done(.unreachable)
             }
         }
     }
 
-    /// Types each command into the Claude Code session in turn, as a reply
-    /// would go, leaving the island's draft alone; stops at the first that
-    /// can't go. Main thread.
-    private func typeCommands(_ commands: [String], into session: ClaudeSession, completion: @escaping (SendFailure?) -> Void) {
-        guard let first = commands.first else { return completion(nil) }
-        send(first, to: session, images: []) { [weak self] failure in
-            guard failure == nil, commands.count > 1, let self else { return completion(failure) }
-            // Claude Code takes the next command once the first one has run.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-                let now = self.sessions.first { $0.id == session.id } ?? session
-                self.typeCommands(Array(commands.dropFirst()), into: now, completion: completion)
+    /// Types `/model` and `/effort` into a Claude Code session between its
+    /// turns, as `/compact` goes (#309); stops at the first that can't go.
+    /// Claude Code asks before it switches a conversation it holds cached
+    /// ("Switch model?", "Change effort level?", its Yes picked): Return
+    /// takes that Yes.
+    private func typeModelCommands(_ commands: [String], into id: String,
+                                   done: @escaping (ClaudeSessionStop.Refusal?) -> Void) {
+        let folders = ClaudeSessionRegistryReader.folders(home)
+        let bridge = ClaudeTerminalBridge.folder(home: home)
+        queue.async { [self] in
+            guard let session = latest.first(where: { $0.id == id }) else { return done(.unreachable) }
+            if let refusal = ClaudeSessionStop.compactRefusal(session, asking: asking(id)) { return done(refusal) }
+            actions.async { [self] in
+                for command in commands {
+                    if session.background == nil {
+                        let now = ClaudeSessionRegistryReader.read(folders).first { $0.pid == session.pid }
+                        if now?.sessionID != session.id { return done(.unreachable) }
+                        if now?.status == .waiting { return done(.waiting) }
+                        if now?.status == .busy { return done(.working) }
+                    }
+                    guard ClaudeTerminalReply.send(command, to: session, bridge: bridge) == nil else { return done(.unreachable) }
+                    Self.confirmSwitch(session, folders: folders, bridge: bridge)
+                }
+                DispatchQueue.main.async { self.acknowledge(id) }
+                done(nil)
             }
+        }
+    }
+
+    /// Takes the Yes of Claude Code's "Switch model?" (or "Change effort
+    /// level?") when it asks, with Return. A session in a terminal shows the
+    /// question in the registry; a background one doesn't, so it gets a
+    /// Return a moment later, which an empty prompt ignores. Actions.
+    private static func confirmSwitch(_ session: ClaudeSession, folders: [URL], bridge: URL) {
+        let enter = { _ = ClaudeTyping.takesKeys(session.host) ? ClaudeTerminalReply.press([.enter], to: session)
+                                                               : ClaudeTerminalReply.send("", to: session, bridge: bridge) }
+        guard session.background == nil else {
+            Thread.sleep(forTimeInterval: 1.5)
+            enter()
+            Thread.sleep(forTimeInterval: 0.8)
+            return
+        }
+        let waits = { ClaudeSessionRegistryReader.read(folders).first { $0.pid == session.pid }?.status == .waiting }
+        // It asks once its own checks have run: a moment, never seconds.
+        for _ in 0..<12 {
+            Thread.sleep(forTimeInterval: 0.25)
+            guard waits() else { continue }
+            enter()
+            for _ in 0..<8 where waits() { Thread.sleep(forTimeInterval: 0.25) }
+            return
         }
     }
 

@@ -1140,6 +1140,13 @@ enum PhoneMessages {
         "\(PhoneHTML.escape(name)) goes on with <b>\(PhoneHTML.escape(choice))</b> from its next turn."
     }
     static let modelsNone = "Openbar couldn’t find the models this agent takes."
+    static func modelRefused(_ refusal: ClaudeSessionStop.Refusal, name: String) -> String {
+        switch refusal {
+        case .working: return "\(PhoneHTML.escape(name)) is working. Change its model once its turn ends."
+        case .waiting: return "\(PhoneHTML.escape(name)) is waiting on a request. Answer that first."
+        case .idle, .unreachable: return "Couldn’t reach \(PhoneHTML.escape(name)). Look at it on the computer."
+        }
+    }
     static let wrongCode = "That code doesn’t match. Check the code Openbar shows in Settings."
     static let earlierRun = "This button is from before Openbar restarted. Look at the request on the computer."
     static let settled = "Already settled."

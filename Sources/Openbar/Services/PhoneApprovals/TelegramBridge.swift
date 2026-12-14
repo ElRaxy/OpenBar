@@ -1158,7 +1158,8 @@ final class TelegramBridge: ObservableObject {
         self.choosing = choosing
         let withDefault = choosing.change == .claude
         let efforts = PhonePicks.efforts(model, last: session.effort, withDefault: withDefault)
-        guard !efforts.isEmpty else {
+        // A model that takes no effort has nothing to pick.
+        guard !model.efforts.isEmpty, !efforts.isEmpty else {
             changeModel(session, model: model, effort: nil)
             return true
         }
@@ -1183,9 +1184,9 @@ final class TelegramBridge: ObservableObject {
         choosing = nil
         let thread = hereThread
         let name = ClaudeSessionService.shared.displayName(session)
-        ClaudeSessionService.shared.changeModel(session, model: model.id, effort: effort) { [weak self] failure in
+        ClaudeSessionService.shared.changeModel(session, model: model.id, effort: effort) { [weak self] refusal in
             MainActor.assumeIsolated {
-                let said = failure.map { PhoneMessages.replyFailed($0, name: name) }
+                let said = refusal.map { PhoneMessages.modelRefused($0, name: name) }
                     ?? PhoneMessages.modelSet(name, to: PhonePicks.summary(model, effort: effort))
                 self?.say(said, to: link.chat, thread: thread)
             }
