@@ -144,22 +144,20 @@ struct NotchSectionGallery: View {
     }
 }
 
-/// A page's colour square with its white glyph. The keyboard's choice wears a
-/// white ring a little outside it.
+/// A page's icon in the island's look. The keyboard's choice wears a white
+/// ring a little outside it.
 struct NotchSectionIcon: View {
     let module: NotchModule
     var ringed = false
+    @Environment(\.notchIconStyle) private var style
 
     var body: some View {
         let side = NotchLayout.sectionIconSide
-        let radius = side * 0.28
+        let radius = NotchIconTile.radius(side: side, flat: side * 0.28, style: style)
         let tint = module.galleryTint
-        SymbolImage(module.symbol)
-            .font(.system(size: 24, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(width: side, height: side)
-            .background(Color(.sRGB, red: tint.red, green: tint.green, blue: tint.blue, opacity: 1),
-                        in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+        NotchIconTile(symbol: module.symbol,
+                      tint: Color(.sRGB, red: tint.red, green: tint.green, blue: tint.blue, opacity: 1),
+                      realIcon: module.realIcon, side: side, glyph: 24, flatRadius: side * 0.28)
             .overlay {
                 if ringed {
                     RoundedRectangle(cornerRadius: radius + 3.5, style: .continuous)

@@ -6,6 +6,7 @@ import SwiftUI
 struct QuickLauncherView: View {
     var notchSize: CGSize? = nil
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.notchIconStyle) private var iconStyle
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var launcher = QuickLauncherService.shared
     @ObservedObject private var features = FeatureRuntime.shared
@@ -260,22 +261,29 @@ struct QuickLauncherView: View {
         } label: {
             VStack(spacing: notchSize == nil ? 7 : 3) {
                 ZStack(alignment: .topTrailing) {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(iconBackground(item, isSelected: isSelected, isHovered: isHovered))
-                        .frame(width: iconSide, height: iconSide)
-                        .overlay(
-                            Image(systemName: icon(for: item))
-                                .font(.system(size: notchSize == nil ? 19 : 18, weight: .semibold))
-                                .foregroundStyle(iconColor(item))
-                        )
-                        // The island's colour tiles show the pointer and the
-                        // keyboard's choice as a ring, since their fill is the tool's.
-                        .overlay {
-                            if notchSize != nil {
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    if notchSize != nil {
+                        NotchIconTile(symbol: icon(for: item),
+                                      tint: iconBackground(item, isSelected: isSelected, isHovered: isHovered),
+                                      realIcon: item.realIcon, side: iconSide, glyph: 18, flatRadius: 12,
+                                      active: isActive(item))
+                            // The island's tiles show the pointer and the
+                            // keyboard's choice as a ring, since their fill is the tool's.
+                            .overlay {
+                                RoundedRectangle(cornerRadius: NotchIconTile.radius(side: iconSide, flat: 12,
+                                                                                    style: iconStyle),
+                                                 style: .continuous)
                                     .strokeBorder(.white.opacity(isSelected || isHovered ? 0.9 : 0), lineWidth: 2)
                             }
-                        }
+                    } else {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(iconBackground(item, isSelected: isSelected, isHovered: isHovered))
+                            .frame(width: iconSide, height: iconSide)
+                            .overlay(
+                                Image(systemName: icon(for: item))
+                                    .font(.system(size: 19, weight: .semibold))
+                                    .foregroundStyle(iconColor(item))
+                            )
+                    }
                     if launcher.isEditing {
                         Button {
                             withAnimation(.easeOut(duration: 0.15)) {
@@ -563,7 +571,6 @@ struct QuickLauncherView: View {
     private var iconSide: CGFloat { notchSize == nil ? 46 : 40 }
 
     private func iconColor(_ item: QuickLauncherItem) -> Color {
-        if notchSize != nil { return .white }
         if item == .micMute, micMute.isMuted { return .red }
         if isActive(item) { return .brandAccent }
         return .primary.opacity(0.85)
