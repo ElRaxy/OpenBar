@@ -101,14 +101,17 @@ struct RecentCapturesView: View {
 
     @ViewBuilder
     private var content: some View {
-        if visibleEntries.isEmpty {
+        if visibleEntries.isEmpty, notchSize != nil {
+            // The island's empty pages share one face: the glyph on its tile
+            // over the message, at a size read from across the desk.
+            NotchEmptyView(symbol: NotchModule.captures.symbol, message: text.empty)
+        } else if visibleEntries.isEmpty {
             Text(text.empty)
                 .font(.system(size: 10.5))
                 .foregroundStyle(.tertiary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
-                .frame(height: notchSize == nil ? 92 : nil)
-                .frame(maxHeight: notchSize == nil ? nil : .infinity)
+                .frame(height: 92)
                 .panelCard()
         } else if let notchSize {
             let rows = NotchLayout.railRows(count: visibleEntries.count,
