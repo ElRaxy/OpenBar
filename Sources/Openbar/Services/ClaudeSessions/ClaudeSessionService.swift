@@ -1556,6 +1556,85 @@ final class ClaudeSessionService: ObservableObject {
         }
     }
 
+    /// The models one agent can start with, for the phone (#497): New
+    /// session's list, its default named in English as the phone speaks.
+    /// Empty for an agent the island offers no models for.
+    func phoneModels(_ provider: ClaudeSessionProvider, configHome: String?,
+                     completion: @escaping ([NewSessionModel]) -> Void) {
+        guard provider == .claude || provider == .codex else { return completion([]) }
+        commands.async {
+            let models = provider == .claude
+                ? NewSessionModels.readClaude(configHome: configHome, defaultName: "Default")
+                : NewSessionModels.readCodex(home: CodexSessionClient.home(), defaultName: "Default")
+            DispatchQueue.main.async { completion(models) }
+        }
+    }
+
+    /// How a session takes another model from the phone (#497).
+    enum ModelChange: Equatable {
+        /// Claude Code on this Mac: its own /model and /effort, typed.
+        case claude
+        /// A Codex thread the island runs with no terminal: its settings.
+        case codex
+    }
+
+    /// Whether, and how, the session's model can change from the phone:
+    /// nil for a terminal's Codex, a host's session and the other agents.
+    /// Calls back on the main thread.
+    func modelChange(of session: ClaudeSession, completion: @escaping (ModelChange?) -> Void) {
+        let done = { (change: ModelChange?) in DispatchQueue.main.async { completion(change) } }
+        if session.id == ClaudeSessionSample.id || session.host.remoteAlias != nil || session.origin != nil {
+            return done(nil)
+        }
+        switch session.provider {
+        case .claude:
+            done(session.heardThroughHooks || !NotchClaudeSessionsSupport.repliesReach(session) ? nil : .claude)
+        case .codex:
+            queue.async { [self] in done(codexOwner(session.id)?.runsAlone(session.id) == true ? .codex : nil) }
+        default:
+            done(nil)
+        }
+    }
+
+    /// Switches a session to another model and effort from its next turn
+    /// (#497). Claude Code gets its own `/model` and `/effort` typed, as
+    /// the person would type them (never a prompt: no hint, no title); a
+    /// Codex thread the island runs takes them as its settings. `model` nil
+    /// is the agent's default; `effort` nil leaves it, "" is the model's own.
+    func changeModel(_ session: ClaudeSession, model: String?, effort: String?,
+                     completion: @escaping (SendFailure?) -> Void) {
+        let done = { (failure: SendFailure?) in DispatchQueue.main.async { completion(failure) } }
+        modelChange(of: session) { [self] change in
+            switch change {
+            case .codex:
+                queue.async { [self] in
+                    let sent = codexOwner(session.id)?.changeSettings(session.id, model: model, effort: effort) ?? false
+                    done(sent ? nil : .unreachable)
+                }
+            case .claude:
+                guard let commands = ClaudeModelCommands.typed(model: model, effort: effort) else { return done(.unreachable) }
+                typeCommands(commands, into: session, completion: completion)
+            case nil:
+                done(.unreachable)
+            }
+        }
+    }
+
+    /// Types each command into the Claude Code session in turn, as a reply
+    /// would go, leaving the island's draft alone; stops at the first that
+    /// can't go. Main thread.
+    private func typeCommands(_ commands: [String], into session: ClaudeSession, completion: @escaping (SendFailure?) -> Void) {
+        guard let first = commands.first else { return completion(nil) }
+        send(first, to: session, images: []) { [weak self] failure in
+            guard failure == nil, commands.count > 1, let self else { return completion(failure) }
+            // Claude Code takes the next command once the first one has run.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                let now = self.sessions.first { $0.id == session.id } ?? session
+                self.typeCommands(Array(commands.dropFirst()), into: now, completion: completion)
+            }
+        }
+    }
+
     /// Starts Claude Code, Codex or another agent in a folder, in the
     /// background or in the person's terminal, with a model or the agent's
     /// default, and an effort or the model's default (Claude Code and Codex

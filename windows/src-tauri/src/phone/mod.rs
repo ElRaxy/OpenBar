@@ -105,12 +105,12 @@ mod host {
 
     use tauri::{AppHandle, Emitter, Manager, Wry};
 
-    use super::bridge::{Host, ShotFailure, Status, Stored};
+    use super::bridge::{Host, ModelChange, ShotFailure, Status, Stored};
     use super::channel::Channel;
     use super::channels::{self, Kind};
     use super::notifier::{self, AwayStatus};
     use super::secret;
-    use crate::sessions::background::RecentFolder;
+    use crate::sessions::background::{NewSessionModel, RecentFolder};
     use crate::sessions::hook_message::Decision;
     use crate::sessions::models::{Provider, Session};
     use crate::sessions::service::Shared;
@@ -447,8 +447,16 @@ mod host {
         }
         /// New session's per-folder choices live in the island's web
         /// storage, out of reach here, so the phone starts the agent with
-        /// its own defaults: in a terminal, the folder's Claude account.
-        fn start(&self, folder: &RecentFolder, agent: Provider, prompt: &str) -> Option<String> {
+        /// what was picked on the phone (#497), else its own defaults: in a
+        /// terminal, the folder's Claude account.
+        fn start(
+            &self,
+            folder: &RecentFolder,
+            agent: Provider,
+            prompt: &str,
+            model: Option<&str>,
+            effort: Option<&str>,
+        ) -> Option<String> {
             let Some(service) = self.app.try_state::<Shared>() else {
                 return Some("unavailable".into());
             };
@@ -459,13 +467,32 @@ mod host {
                 prompt.to_owned(),
                 false,
                 Some(agent.key().to_owned()),
-                None,
-                None,
+                model.map(str::to_owned),
+                effort.map(str::to_owned),
                 None,
                 None,
                 None,
             ))
             .unwrap_or_else(|_| Some("unavailable".into()))
+        }
+        fn models(&self, agent: Provider, config_home: Option<&str>) -> Vec<NewSessionModel> {
+            crate::sessions::service::phone_models(agent, config_home.map(str::to_owned))
+        }
+        fn model_change(&self, session: &str) -> Option<ModelChange> {
+            self.app
+                .try_state::<Shared>()
+                .and_then(|s| s.phone_model_change(session))
+        }
+        fn change_model(
+            &self,
+            session: &str,
+            model: Option<&str>,
+            effort: Option<&str>,
+        ) -> Option<&'static str> {
+            match self.app.try_state::<Shared>() {
+                Some(s) => s.phone_change_model(session, model, effort),
+                None => Some("unreachable"),
+            }
         }
     }
 

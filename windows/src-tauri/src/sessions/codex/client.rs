@@ -419,6 +419,28 @@ impl CodexClient {
         self.reply_with(session, text, images, None)
     }
 
+    /// Whether the island runs the thread with no terminal (New session or
+    /// Recent started it this run): only such a thread takes another model
+    /// from the phone, which a terminal's Codex wouldn't show (#497).
+    pub fn runs_alone(&self, session: &str) -> bool {
+        self.shared.lock().unwrap().runs_alone(session)
+    }
+
+    /// The model and effort for the thread's turns from the next one on, as
+    /// Codex's own picker sets them (`thread/settings/update`). False when
+    /// the thread isn't one the island runs alone.
+    pub fn change_settings(
+        &self,
+        session: &str,
+        model: Option<&str>,
+        effort: Option<&str>,
+    ) -> bool {
+        self.shared
+            .lock()
+            .unwrap()
+            .change_settings(session, model, effort)
+    }
+
     /// `reply`, with `hint` as a text of its own after the prompt, which the
     /// island never shows (#497), to a thread the island runs with no
     /// terminal only: Codex's terminal UI shows it as part of the prompt.
@@ -672,6 +694,26 @@ impl Shared {
         );
     }
 
+    fn runs_alone(&self, session: &str) -> bool {
+        self.connected && self.state.threads.contains_key(session) && self.unseen.contains(session)
+    }
+
+    fn change_settings(
+        &mut self,
+        session: &str,
+        model: Option<&str>,
+        effort: Option<&str>,
+    ) -> bool {
+        if !self.runs_alone(session) {
+            return false;
+        }
+        let Some(params) = settings_update(session, model, effort) else {
+            return false;
+        };
+        self.call("thread/settings/update", params, Waiting::Other);
+        true
+    }
+
     fn reply(&mut self, session: &str, text: &str, images: &[String], hint: Option<&str>) -> bool {
         if !self.connected || !self.state.pending(session).is_empty() {
             return false;
@@ -720,6 +762,19 @@ impl Shared {
         }
         true
     }
+}
+
+/// `thread/settings/update`'s params: only what is set; None when nothing is.
+pub fn settings_update(thread: &str, model: Option<&str>, effort: Option<&str>) -> Option<Value> {
+    let mut params = serde_json::Map::new();
+    params.insert("threadId".into(), json!(thread));
+    if let Some(model) = model.filter(|m| !m.is_empty()) {
+        params.insert("model".into(), json!(model));
+    }
+    if let Some(effort) = effort.filter(|e| crate::sessions::background::is_effort(e)) {
+        params.insert("effort".into(), json!(effort));
+    }
+    (params.len() > 1).then_some(Value::Object(params))
 }
 
 /// One connection, from handshake to the daemon going away.
@@ -1508,6 +1563,43 @@ mod tests {
         assert_eq!(
             sent(&rx)[0]["params"]["input"],
             json!([{"type": "text", "text": "Show me", "text_elements": []}])
+        );
+    }
+
+    /// The phone switches the model of a thread the island runs (#497),
+    /// never a terminal's, through Codex's own thread settings.
+    #[test]
+    fn the_phone_switches_the_model_of_threads_the_island_runs() {
+        let (mut s, rx) = joined();
+        s.state
+            .upsert_thread(&json!({"id": "t1", "status": {"type": "idle"}}));
+        assert!(!s.runs_alone("t1"));
+        assert!(
+            !s.change_settings("t1", Some("gpt-5.5"), Some("high")),
+            "a terminal's thread"
+        );
+        assert!(sent(&rx).is_empty());
+        s.unseen.insert("t1".into());
+        assert!(s.runs_alone("t1"));
+        assert!(s.change_settings("t1", Some("gpt-5.5"), Some("high")));
+        let messages = sent(&rx);
+        assert_eq!(messages[0]["method"], "thread/settings/update");
+        assert_eq!(
+            messages[0]["params"],
+            json!({"threadId": "t1", "model": "gpt-5.5", "effort": "high"})
+        );
+        assert!(s.change_settings("t1", None, Some("low")));
+        assert_eq!(
+            sent(&rx)[0]["params"],
+            json!({"threadId": "t1", "effort": "low"})
+        );
+        assert!(
+            !s.change_settings("t1", None, Some("no way")),
+            "nothing to set"
+        );
+        assert!(
+            !s.change_settings("t2", Some("gpt-5.5"), None),
+            "no such thread"
         );
     }
 

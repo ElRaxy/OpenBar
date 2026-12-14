@@ -693,6 +693,34 @@ struct NewSessionEffort: Equatable, Identifiable {
     }
 }
 
+/// What the phone types into Claude Code to switch a session's model and
+/// effort (#497): Claude Code's own `/model <model>` and `/effort <level>`,
+/// which hold from its next turn. `model` nil is the account's default
+/// (`/model default`); `effort` "" is the model's own (`/effort auto`) and
+/// nil leaves it. Nil when either isn't a plain word. Kept in step with
+/// background::model_commands on Windows and Linux (phone_cases.json "picks").
+enum ClaudeModelCommands {
+    static func typed(model: String?, effort: String?) -> [String]? {
+        let name = model ?? "default"
+        guard isModel(name) else { return nil }
+        var commands = ["/model \(name)"]
+        if let effort {
+            let level = effort.isEmpty ? "auto" : effort
+            guard NewSessionEffort.isValid(level) else { return nil }
+            commands.append("/effort \(level)")
+        }
+        return commands
+    }
+
+    /// A model goes typed into a terminal, so only an alias or an id passes:
+    /// `opus`, `claude-opus-5-5[1m]`, a provider's `us.anthropic.…:0`.
+    static func isModel(_ id: String) -> Bool {
+        !id.isEmpty && id.count <= 100 && id.unicodeScalars.allSatisfy { scalar in
+            scalar.isASCII && (CharacterSet.alphanumerics.contains(scalar) || "-._[]:@".unicodeScalars.contains(scalar))
+        }
+    }
+}
+
 /// The models offered for each agent on the New session page.
 enum NewSessionModels {
     /// Claude Code's aliases for its latest models (`claude --help`), so

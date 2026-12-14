@@ -69,4 +69,40 @@ enum NewSessionChoiceStore {
         efforts[key] = effort
         defaults.set(efforts, forKey: DefaultsKey.notchNewSessionEfforts)
     }
+
+    /// The model key an agent last started with in a project, else in any,
+    /// as New session picks it first (#497: the phone offers it first).
+    static func lastModel(agent: String, path: String, _ defaults: UserDefaults = .standard) -> String? {
+        if let model = load(path, defaults)?.models?[agent] { return model }
+        switch agent {
+        case ClaudeSessionProvider.claude.rawValue: return defaults.string(forKey: DefaultsKey.notchNewSessionClaudeModel)
+        case ClaudeSessionProvider.codex.rawValue: return defaults.string(forKey: DefaultsKey.notchNewSessionCodexModel)
+        default: return nil
+        }
+    }
+
+    /// The effort an agent's model last started with in a project, else in any.
+    static func lastEffort(agent: String, model: String, path: String, _ defaults: UserDefaults = .standard) -> String? {
+        let key = NewSessionChoices.effortKey(agent: agent, model: model)
+        return load(path, defaults)?.efforts?[key] ?? lastEfforts(defaults)[key]
+    }
+
+    /// What a session started from the phone was started with (#497),
+    /// kept as New session keeps its own: for the project, and as the last
+    /// of all projects. `effort` nil when the model takes none.
+    static func remember(agent: String, model: String, effort: String?, for path: String, now: Date = Date(),
+                         _ defaults: UserDefaults = .standard) {
+        var choices = load(path, defaults) ?? NewSessionChoices()
+        choices.agent = agent
+        choices.models = (choices.models ?? [:]).merging([agent: model]) { _, new in new }
+        if let effort {
+            let key = NewSessionChoices.effortKey(agent: agent, model: model)
+            choices.efforts = (choices.efforts ?? [:]).merging([key: effort]) { _, new in new }
+            rememberEffort(effort, for: key, defaults)
+        }
+        save(choices, for: path, now: now, defaults)
+        defaults.set(agent, forKey: DefaultsKey.notchNewSessionAgent)
+        if agent == ClaudeSessionProvider.claude.rawValue { defaults.set(model, forKey: DefaultsKey.notchNewSessionClaudeModel) }
+        if agent == ClaudeSessionProvider.codex.rawValue { defaults.set(model, forKey: DefaultsKey.notchNewSessionCodexModel) }
+    }
 }

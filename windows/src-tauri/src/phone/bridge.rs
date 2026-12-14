@@ -28,7 +28,7 @@ use serde_json::{Value, json};
 
 use super::channel::Channel;
 use super::messages::{self, Action, Button, Footer, Message, Outcome, Picked, Settings};
-use crate::sessions::background::RecentFolder;
+use crate::sessions::background::{NewSessionModel, RecentFolder};
 use crate::sessions::hook_message::Decision;
 use crate::sessions::models::{ChatRole, Permission, Provider, Session};
 
@@ -152,9 +152,92 @@ pub trait Host: Send + Sync {
     fn recent_folders(&self) -> Vec<RecentFolder>;
     /// The agents New session can start on this computer, in its order.
     fn startable(&self) -> Vec<Provider>;
-    /// Starts a session in a folder with a prompt, as New session would:
-    /// None when it started, else the problem's code or the agent's words.
-    fn start(&self, folder: &RecentFolder, agent: Provider, prompt: &str) -> Option<String>;
+    /// Starts a session in a folder with a prompt, as New session would,
+    /// with the model and effort picked on the phone (#497; None for the
+    /// agent's and the model's own): None when it started, else the
+    /// problem's code or the agent's words.
+    fn start(
+        &self,
+        folder: &RecentFolder,
+        agent: Provider,
+        prompt: &str,
+        model: Option<&str>,
+        effort: Option<&str>,
+    ) -> Option<String>;
+    /// The models an agent can start with, as New session lists them
+    /// (#497); none for an agent it offers no models for.
+    fn models(&self, agent: Provider, config_home: Option<&str>) -> Vec<NewSessionModel>;
+    /// Whether, and how, a session's model can change from the phone.
+    fn model_change(&self, session: &str) -> Option<ModelChange>;
+    /// Switches a session's model and effort from its next turn (`model`
+    /// None the agent's default, `effort` "" the model's own, None left as
+    /// it is): None when it went, else why not.
+    fn change_model(
+        &self,
+        session: &str,
+        model: Option<&str>,
+        effort: Option<&str>,
+    ) -> Option<&'static str>;
+}
+
+/// How a session takes another model from the phone (#497).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ModelChange {
+    /// Claude Code on this computer: its own /model and /effort, typed.
+    Claude,
+    /// A Codex thread the island runs with no terminal: its settings.
+    Codex,
+}
+
+/// The models and efforts sessions were last started with from the phone
+/// (#497), by agent and folder, and by agent alone for a folder with none.
+/// New session's own choices live in the island's web storage, out of
+/// reach here.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Picks {
+    /// `agent|folder` (and `agent|`) → the model's key ("" the default).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub models: BTreeMap<String, String>,
+    /// `agent|model|folder` (and `agent|model|`) → the effort ("" the model's own).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub efforts: BTreeMap<String, String>,
+}
+
+impl Picks {
+    /// How many folders' picks are kept; past it only the last of all stay.
+    const MOST: usize = 400;
+
+    fn model(&self, agent: Provider, folder: &str) -> Option<&str> {
+        let agent = agent.key();
+        self.models
+            .get(&format!("{agent}|{folder}"))
+            .or_else(|| self.models.get(&format!("{agent}|")))
+            .map(String::as_str)
+    }
+
+    fn effort(&self, agent: Provider, model: &str, folder: &str) -> Option<&str> {
+        let agent = agent.key();
+        self.efforts
+            .get(&format!("{agent}|{model}|{folder}"))
+            .or_else(|| self.efforts.get(&format!("{agent}|{model}|")))
+            .map(String::as_str)
+    }
+
+    fn remember(&mut self, agent: Provider, folder: &str, model: &str, effort: Option<&str>) {
+        if self.models.len() + self.efforts.len() > Self::MOST {
+            self.models.retain(|k, _| k.ends_with('|'));
+            self.efforts.retain(|k, _| k.ends_with('|'));
+        }
+        let agent = agent.key();
+        for place in [folder, ""] {
+            self.models
+                .insert(format!("{agent}|{place}"), model.to_owned());
+            if let Some(effort) = effort {
+                self.efforts
+                    .insert(format!("{agent}|{model}|{place}"), effort.to_owned());
+            }
+        }
+    }
 }
 
 /// The linked chat: only its person, in a private chat with the bot.
@@ -198,6 +281,13 @@ pub struct Stored {
     /// Discord's application, for the link that adds the bot to a server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app: Option<String>,
+    /// What sessions were last started with from the phone (#497).
+    #[serde(default, skip_serializing_if = "is_unpicked")]
+    pub picks: Picks,
+}
+
+fn is_unpicked(picks: &Picks) -> bool {
+    picks.models.is_empty() && picks.efforts.is_empty()
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -290,6 +380,23 @@ struct Starting {
     since: f64,
     /// The thread /new was asked in: a message there, not a reply, is the prompt too.
     thread: Option<i64>,
+    /// The models offered for the agent (#497), and the one picked with
+    /// its effort ("" the model's own); None while not picked, and for an
+    /// agent that offers none.
+    models: Vec<NewSessionModel>,
+    model: Option<NewSessionModel>,
+    effort: Option<String>,
+    /// The efforts the effort step offered, by their ids.
+    efforts: Vec<String>,
+}
+
+/// /model (#497): the session whose model is being picked, what it
+/// offered, and the model picked before its effort.
+struct Choosing {
+    session: String,
+    change: ModelChange,
+    models: Vec<NewSessionModel>,
+    model: Option<NewSessionModel>,
 }
 
 /// Where an answer goes: the linked chat, in the thread it was asked in.
@@ -457,11 +564,31 @@ enum Effect {
         folder: usize,
         to: To,
     },
+    /// New session: the models to offer once the agent is picked (#497).
+    Models {
+        agent: Provider,
+        to: To,
+    },
     /// New session, with its prompt.
     Start {
         folder: RecentFolder,
         agent: Provider,
         prompt: String,
+        model: Option<String>,
+        effort: Option<String>,
+        to: To,
+    },
+    /// /model: the models to offer for a session (#497).
+    SessionModels {
+        session: Session,
+        to: To,
+    },
+    /// /model: the session switches.
+    ChangeModel {
+        session: String,
+        name: String,
+        model: NewSessionModel,
+        effort: Option<String>,
         to: To,
     },
     /// /screen: a screenshot of this computer's screen.
@@ -563,6 +690,10 @@ struct State {
     /// Discord's application, and its server's people (`getMe` says both).
     app: Option<String>,
     members: Option<u64>,
+    /// /model's pick under way (#497).
+    choosing: Option<Choosing>,
+    /// What sessions were last started with from the phone (#497).
+    picks: Picks,
 }
 
 /// Where a session's words in its thread have got to.
@@ -1162,6 +1293,7 @@ fn stored(state: &State) -> Stored {
         link: state.link.clone(),
         topics: state.topics.clone(),
         app: state.app.clone(),
+        picks: state.picks.clone(),
     }
 }
 
@@ -1258,6 +1390,8 @@ impl Bridge {
                 end_waits: HashMap::new(),
                 app: stored.app,
                 members: None,
+                choosing: None,
+                picks: stored.picks,
             }),
             poll_wake: Condvar::new(),
             outbox: Mutex::new(VecDeque::new()),
@@ -2154,6 +2288,19 @@ impl Bridge {
                     }
                     None => self.say(to, messages::STOP_WHERE),
                 },
+                // In a session's thread, or replying to one of its messages.
+                "model" => match owner_of(state, to.thread)
+                    .or_else(|| reply_to.and_then(|id| state.message_sessions.get(&id).cloned()))
+                    .and_then(|id| state.sessions.iter().find(|s| s.id == id))
+                {
+                    Some(session) => {
+                        return vec![Effect::SessionModels {
+                            session: session.clone(),
+                            to,
+                        }];
+                    }
+                    None => self.say(to, messages::MODEL_WHERE),
+                },
                 _ => self.say(to, messages::HELP),
             }
             return Vec::new();
@@ -2167,11 +2314,27 @@ impl Bridge {
                     && to.thread == starting.thread
                     && self.host.now() - starting.since < 600.0))
         {
-            let folder = state.starting.take().map(|s| s.folder).unwrap();
+            let starting = state.starting.take().unwrap();
+            // What was picked on the phone (#497) is offered first next time.
+            let (model, effort) = match &starting.model {
+                Some(model) => {
+                    let key = model.id.clone().unwrap_or_default();
+                    let effort = (!model.efforts.is_empty())
+                        .then(|| starting.effort.clone().unwrap_or_default());
+                    state
+                        .picks
+                        .remember(agent, &starting.folder.path, &key, effort.as_deref());
+                    self.host.save(&stored(state));
+                    (model.id.clone(), effort.filter(|e| !e.is_empty()))
+                }
+                None => (None, None),
+            };
             return vec![Effect::Start {
-                folder,
+                folder: starting.folder,
                 agent,
                 prompt: text,
+                model,
+                effort,
                 to,
             }];
         }
@@ -2467,7 +2630,69 @@ impl Bridge {
             }
             Action::NewWith(agent) => {
                 self.answer_tap(state, query, None);
-                self.picked_agent(state, *agent, to);
+                let Some(starting) = state.starting.as_mut() else {
+                    return Some(Vec::new());
+                };
+                starting.agent = Some(*agent);
+                starting.thread = to.thread;
+                starting.models.clear();
+                starting.model = None;
+                starting.effort = None;
+                return Some(vec![Effect::Models { agent: *agent, to }]);
+            }
+            Action::NewModel(index) => {
+                self.answer_tap(state, query, None);
+                self.picked_model(state, *index, to);
+            }
+            Action::NewEffort(effort) => {
+                self.answer_tap(state, query, None);
+                let Some(starting) = state
+                    .starting
+                    .as_mut()
+                    .filter(|s| s.model.is_some() && s.efforts.contains(effort))
+                else {
+                    return Some(Vec::new());
+                };
+                starting.effort = Some(effort.clone());
+                self.ask_prompt(state, to);
+            }
+            Action::Model(index) => {
+                let Some(session) = session else {
+                    self.answer_tap(state, query, Some(messages::SETTLED));
+                    return Some(Vec::new());
+                };
+                let Some(effects) = self.chose_model(state, &session, *index, to) else {
+                    self.answer_tap(state, query, Some(messages::SETTLED));
+                    return Some(Vec::new());
+                };
+                self.answer_tap(state, query, None);
+                return Some(effects);
+            }
+            Action::Effort(effort) => {
+                let picked = session.as_ref().and_then(|session| {
+                    let choosing = state.choosing.as_ref()?;
+                    let model = choosing.model.clone()?;
+                    let offered = messages::effort_picks(
+                        &model,
+                        None,
+                        choosing.change == ModelChange::Claude,
+                    );
+                    (choosing.session == session.id && offered.iter().any(|(id, _)| id == effort))
+                        .then_some((session.clone(), model))
+                });
+                let Some((session, model)) = picked else {
+                    self.answer_tap(state, query, Some(messages::SETTLED));
+                    return Some(Vec::new());
+                };
+                self.answer_tap(state, query, None);
+                state.choosing = None;
+                return Some(vec![Effect::ChangeModel {
+                    name: display_name(&session),
+                    session: session.id,
+                    model,
+                    effort: Some(effort.clone()),
+                    to,
+                }]);
             }
             Action::Test(allow) => {
                 self.answer_tap(state, query, Some(messages::test_answered(*allow)));
@@ -2477,17 +2702,108 @@ impl Bridge {
         Some(Vec::new())
     }
 
-    /// New session: the agent picked, so the prompt is asked for.
-    fn picked_agent(&self, state: &mut State, agent: Provider, to: To) {
+    /// New session: the model picked, so its effort is asked for, when it
+    /// takes one, else the prompt (#497).
+    fn picked_model(&self, state: &mut State, index: usize, to: To) {
         let Some(starting) = state.starting.as_mut() else {
             return;
         };
-        starting.agent = Some(agent);
-        let text = messages::new_prompt(messages::agent_name(agent), &starting.folder.name);
+        let (Some(agent), Some(model)) = (starting.agent, starting.models.get(index).cloned())
+        else {
+            return;
+        };
+        starting.model = Some(model.clone());
+        starting.effort = None;
+        if model.efforts.is_empty() {
+            return self.ask_prompt(state, to);
+        }
+        let key = model.id.clone().unwrap_or_default();
+        let last = state
+            .picks
+            .effort(agent, &key, &starting.folder.path)
+            .map(str::to_owned);
+        let efforts = messages::effort_picks(&model, last.as_deref(), true);
+        starting.efforts = efforts.iter().map(|(id, _)| id.clone()).collect();
+        let buttons = efforts
+            .into_iter()
+            .map(|(id, title)| Button {
+                title,
+                action: Action::NewEffort(id),
+            })
+            .collect();
+        let text = messages::which_effort(&messages::model_title(&model));
+        self.ask(state, to, &text, buttons, "new");
+    }
+
+    /// New session's last step: the prompt, as a reply.
+    fn ask_prompt(&self, state: &mut State, to: To) {
+        let Some(starting) = state.starting.as_ref() else {
+            return;
+        };
+        let Some(agent) = starting.agent else {
+            return;
+        };
+        let mut name = messages::agent_name(agent).to_owned();
+        if let Some(model) = &starting.model {
+            name = format!(
+                "{name} · {}",
+                messages::pick_summary(model, starting.effort.as_deref())
+            );
+        }
+        let text = messages::new_prompt(&name, &starting.folder.name);
         self.enqueue(Job::Prompt {
             body: asking(to, &text, "Prompt"),
             agent,
         });
+    }
+
+    /// A question with buttons, two a row, where it was asked.
+    fn ask(&self, state: &mut State, to: To, text: &str, buttons: Vec<Button>, key: &str) {
+        let rows: Vec<Vec<Button>> = buttons.chunks(2).map(<[Button]>::to_vec).collect();
+        let (keyboard, _) = self.numbered(state, &rows, key);
+        self.enqueue(Job::Call {
+            method: "sendMessage",
+            body: to.body(text, json!(keyboard)),
+        });
+    }
+
+    /// /model: the model picked; its effort next, when it takes one. None
+    /// for a tap on an earlier /model's message.
+    fn chose_model(
+        &self,
+        state: &mut State,
+        session: &Session,
+        index: usize,
+        to: To,
+    ) -> Option<Vec<Effect>> {
+        let choosing = state
+            .choosing
+            .as_mut()
+            .filter(|c| c.session == session.id)?;
+        let model = choosing.models.get(index).cloned()?;
+        choosing.model = Some(model.clone());
+        let with_default = choosing.change == ModelChange::Claude;
+        let efforts = messages::effort_picks(&model, session.effort.as_deref(), with_default);
+        if model.efforts.is_empty() || efforts.is_empty() {
+            state.choosing = None;
+            return Some(vec![Effect::ChangeModel {
+                name: display_name(session),
+                session: session.id.clone(),
+                model,
+                effort: None,
+                to,
+            }]);
+        }
+        let buttons = efforts
+            .into_iter()
+            .map(|(id, title)| Button {
+                title,
+                action: Action::Effort(id),
+            })
+            .collect();
+        let text = messages::which_effort(&messages::model_title(&model));
+        self.ask(state, to, &text, buttons, &session_key(&session.id));
+        Some(Vec::new())
     }
 
     fn handle_tap(&self, state: &mut State, query: &Value) -> Vec<Effect> {
@@ -2632,6 +2948,10 @@ impl Bridge {
             | Action::Deliver(_)
             | Action::NewIn(_)
             | Action::NewWith(_)
+            | Action::NewModel(_)
+            | Action::NewEffort(_)
+            | Action::Model(_)
+            | Action::Effort(_)
             | Action::Test(_) => Vec::new(),
         }
     }
@@ -2772,12 +3092,107 @@ impl Bridge {
                 folder,
                 agent,
                 prompt,
+                model,
+                effort,
                 to,
             } => self.aside(to, move |host, _| {
-                Some(match host.start(&folder, agent, &prompt) {
-                    None => messages::new_started(messages::agent_name(agent), &folder.name),
-                    Some(problem) => messages::new_failed(&messages::start_problem(&problem)),
-                })
+                Some(
+                    match host.start(&folder, agent, &prompt, model.as_deref(), effort.as_deref()) {
+                        None => messages::new_started(messages::agent_name(agent), &folder.name),
+                        Some(problem) => messages::new_failed(&messages::start_problem(&problem)),
+                    },
+                )
+            }),
+            Effect::Models { agent, to } => {
+                let Some(folder) = self
+                    .state
+                    .lock()
+                    .unwrap()
+                    .starting
+                    .as_ref()
+                    .map(|s| s.folder.clone())
+                else {
+                    return;
+                };
+                let config_home = (agent == Provider::Claude)
+                    .then_some(folder.config_home.as_deref())
+                    .flatten();
+                let models = self.host.models(agent, config_home);
+                let mut state = self.state.lock().unwrap();
+                let Some(starting) = state
+                    .starting
+                    .as_mut()
+                    .filter(|s| s.agent == Some(agent) && s.model.is_none())
+                else {
+                    return;
+                };
+                // One model, or none, is no choice: the prompt comes next.
+                if models.len() < 2 {
+                    return self.ask_prompt(&mut state, to);
+                }
+                starting.models = models.clone();
+                let last = state.picks.model(agent, &folder.path).map(str::to_owned);
+                let buttons = messages::model_picks(&models, last.as_deref(), true)
+                    .into_iter()
+                    .map(|(index, title)| Button {
+                        title,
+                        action: Action::NewModel(index),
+                    })
+                    .collect();
+                let text = messages::which_model(messages::agent_name(agent));
+                self.ask(&mut state, to, &text, buttons, "new");
+            }
+            Effect::SessionModels { session, to } => {
+                let name = display_name(&session);
+                let Some(change) = self.host.model_change(&session.id) else {
+                    return self.say(to, &messages::model_cant(&name));
+                };
+                let models = self.host.models(session.provider, None);
+                // Codex's thread settings keep a model and a level, never "the default".
+                let with_default = change == ModelChange::Claude;
+                let named = session
+                    .model
+                    .as_deref()
+                    .map(|m| crate::sessions::background::claude_name(m, None));
+                let current =
+                    messages::current_model(&models, session.model.as_deref(), named.as_deref());
+                let picks = messages::model_picks(&models, current.as_deref(), with_default);
+                if picks.is_empty() {
+                    return self.say(to, messages::MODELS_NONE);
+                }
+                let buttons = picks
+                    .into_iter()
+                    .map(|(index, title)| Button {
+                        title,
+                        action: Action::Model(index),
+                    })
+                    .collect();
+                let mut state = self.state.lock().unwrap();
+                state.choosing = Some(Choosing {
+                    session: session.id.clone(),
+                    change,
+                    models,
+                    model: None,
+                });
+                let text = messages::which_model(&name);
+                self.ask(&mut state, to, &text, buttons, &session_key(&session.id));
+            }
+            Effect::ChangeModel {
+                session,
+                name,
+                model,
+                effort,
+                to,
+            } => self.aside(to, move |host, _| {
+                Some(
+                    match host.change_model(&session, model.id.as_deref(), effort.as_deref()) {
+                        None => messages::model_set(
+                            &name,
+                            &messages::pick_summary(&model, effort.as_deref()),
+                        ),
+                        Some(refusal) => messages::reply_failed(refusal, &name),
+                    },
+                )
             }),
             Effect::Screen { to } => {
                 let host = self.host.clone();
@@ -2867,6 +3282,10 @@ impl Bridge {
                     prompt: None,
                     since: self.host.now(),
                     thread: to.thread,
+                    models: Vec::new(),
+                    model: None,
+                    effort: None,
+                    efforts: Vec::new(),
                 });
                 self.enqueue(Job::Call {
                     method: "sendMessage",
@@ -4765,7 +5184,9 @@ mod tests {
     type Decided = (String, String, Decision, Option<String>);
 
     /// A session started from the phone: its folder, agent and prompt.
-    type Started = (String, Provider, String);
+    type Started = (String, Provider, String, Option<String>, Option<String>);
+    /// A session switched from the phone: its model and effort.
+    type Switched = (String, Option<String>, Option<String>);
 
     #[derive(Default)]
     struct FakeHost {
@@ -4797,6 +5218,11 @@ mod tests {
         agents: StdMutex<Vec<Provider>>,
         /// Whether the bot reaches the person, as last said.
         sending: StdMutex<Option<bool>>,
+        /// The models New session lists, by agent (#497).
+        models: StdMutex<HashMap<Provider, Vec<NewSessionModel>>>,
+        /// How each session takes another model.
+        changes: StdMutex<HashMap<String, ModelChange>>,
+        switched: StdMutex<Vec<Switched>>,
     }
 
     impl Host for FakeHost {
@@ -4902,11 +5328,45 @@ mod tests {
         fn startable(&self) -> Vec<Provider> {
             self.agents.lock().unwrap().clone()
         }
-        fn start(&self, folder: &RecentFolder, agent: Provider, prompt: &str) -> Option<String> {
-            self.started
+        fn start(
+            &self,
+            folder: &RecentFolder,
+            agent: Provider,
+            prompt: &str,
+            model: Option<&str>,
+            effort: Option<&str>,
+        ) -> Option<String> {
+            self.started.lock().unwrap().push((
+                folder.path.clone(),
+                agent,
+                prompt.into(),
+                model.map(str::to_owned),
+                effort.map(str::to_owned),
+            ));
+            None
+        }
+        fn models(&self, agent: Provider, _config_home: Option<&str>) -> Vec<NewSessionModel> {
+            self.models
                 .lock()
                 .unwrap()
-                .push((folder.path.clone(), agent, prompt.into()));
+                .get(&agent)
+                .cloned()
+                .unwrap_or_default()
+        }
+        fn model_change(&self, session: &str) -> Option<ModelChange> {
+            self.changes.lock().unwrap().get(session).copied()
+        }
+        fn change_model(
+            &self,
+            session: &str,
+            model: Option<&str>,
+            effort: Option<&str>,
+        ) -> Option<&'static str> {
+            self.switched.lock().unwrap().push((
+                session.into(),
+                model.map(str::to_owned),
+                effort.map(str::to_owned),
+            ));
             None
         }
     }
@@ -5913,6 +6373,8 @@ mod tests {
                     "C:\\p\\web".to_owned(),
                     Provider::Codex,
                     "add a readme".to_owned(),
+                    None,
+                    None,
                 )]
         });
         eventually("told so", || {
@@ -5930,6 +6392,268 @@ mod tests {
             text(sent_messages(&transport).last().unwrap()),
             messages::NEW_NO_FOLDERS
         );
+    }
+
+    fn listed(id: Option<&str>, name: &str, levels: &[&str], own: Option<&str>) -> NewSessionModel {
+        NewSessionModel {
+            id: id.map(str::to_owned),
+            name: name.into(),
+            detail: id.is_none().then(|| "Opus 5.5".to_owned()),
+            efforts: levels
+                .iter()
+                .map(|l| crate::sessions::background::NewSessionEffort {
+                    id: (*l).into(),
+                    name: crate::sessions::background::effort_name(l),
+                    detail: None,
+                })
+                .collect(),
+            default_effort: own.map(str::to_owned),
+        }
+    }
+
+    fn claude_listed() -> Vec<NewSessionModel> {
+        vec![
+            listed(None, "", &["low", "high"], Some("high")),
+            listed(
+                Some("opus"),
+                "Opus 5.5",
+                &["low", "high", "max"],
+                Some("high"),
+            ),
+            listed(Some("haiku"), "Haiku 5.5", &[], None),
+        ]
+    }
+
+    /// New session asks for the model and its effort (#497), starts with
+    /// them, and offers them first the next time.
+    #[test]
+    fn new_asks_for_the_model_and_its_effort() {
+        let (bridge, transport, host) = bridge(10.0);
+        *host.folders.lock().unwrap() = vec![RecentFolder {
+            path: "C:\\p\\web".into(),
+            name: "web".into(),
+            config_home: None,
+            used: Some(5.0),
+        }];
+        *host.agents.lock().unwrap() = vec![Provider::Claude, Provider::Gemini];
+        host.models
+            .lock()
+            .unwrap()
+            .insert(Provider::Claude, claude_listed());
+        let last = || sent_messages(&transport).last().cloned().unwrap();
+        type_text(&bridge, "/new", None);
+        flush(&bridge);
+        press(&bridge, &transport, "web");
+        flush(&bridge);
+        press(&bridge, &transport, "Claude Code");
+        flush(&bridge);
+        assert_eq!(text(&last()), "Which model for <b>Claude Code</b>?");
+        assert_eq!(
+            titles(&last()),
+            [vec!["Default (Opus 5.5)", "Opus 5.5"], vec!["Haiku 5.5"]]
+        );
+        press(&bridge, &transport, "Opus 5.5");
+        flush(&bridge);
+        assert_eq!(text(&last()), "Which effort for <b>Opus 5.5</b>?");
+        assert_eq!(
+            titles(&last()),
+            [vec!["Default (High)", "Low"], vec!["High", "Max"]]
+        );
+        press(&bridge, &transport, "Max");
+        flush(&bridge);
+        assert_eq!(
+            text(&last()),
+            "Send the prompt for <b>Claude Code · Opus 5.5 · Max</b> in <b>web</b>."
+        );
+        let prompt = || {
+            bridge
+                .state
+                .lock()
+                .unwrap()
+                .starting
+                .as_ref()
+                .and_then(|s| s.prompt)
+                .unwrap()
+        };
+        type_text(&bridge, "fix the build", Some(prompt()));
+        eventually("started with the picks", || {
+            host.started.lock().unwrap().last()
+                == Some(&(
+                    "C:\\p\\web".to_owned(),
+                    Provider::Claude,
+                    "fix the build".to_owned(),
+                    Some("opus".to_owned()),
+                    Some("max".to_owned()),
+                ))
+        });
+        let saved = host.saved.lock().unwrap().clone().unwrap();
+        assert_eq!(saved.picks.models["claude|C:\\p\\web"], "opus");
+        assert_eq!(saved.picks.efforts["claude|opus|"], "max");
+        // The next time, the picks come first, marked.
+        type_text(&bridge, "/new", None);
+        flush(&bridge);
+        press(&bridge, &transport, "web");
+        flush(&bridge);
+        press(&bridge, &transport, "Claude Code");
+        flush(&bridge);
+        assert_eq!(
+            titles(&last()),
+            [vec!["✓ Opus 5.5", "Default (Opus 5.5)"], vec!["Haiku 5.5"]]
+        );
+        press(&bridge, &transport, "✓ Opus 5.5");
+        flush(&bridge);
+        assert_eq!(titles(&last())[0][0], "✓ Max");
+        // A model that takes no effort goes straight to the prompt.
+        type_text(&bridge, "/new", None);
+        flush(&bridge);
+        press(&bridge, &transport, "web");
+        flush(&bridge);
+        press(&bridge, &transport, "Claude Code");
+        flush(&bridge);
+        press(&bridge, &transport, "Haiku 5.5");
+        flush(&bridge);
+        assert_eq!(
+            text(&last()),
+            "Send the prompt for <b>Claude Code · Haiku 5.5</b> in <b>web</b>."
+        );
+        type_text(&bridge, "tidy up", Some(prompt()));
+        eventually("started with no effort", || {
+            host.started
+                .lock()
+                .unwrap()
+                .last()
+                .map(|s| (s.3.clone(), s.4.clone()))
+                == Some((Some("haiku".to_owned()), None))
+        });
+        // The default model is no id: the agent's own.
+        type_text(&bridge, "/new", None);
+        flush(&bridge);
+        press(&bridge, &transport, "web");
+        flush(&bridge);
+        press(&bridge, &transport, "Claude Code");
+        flush(&bridge);
+        press(&bridge, &transport, "Default (Opus 5.5)");
+        flush(&bridge);
+        press(&bridge, &transport, "Default (High)");
+        flush(&bridge);
+        type_text(&bridge, "go", Some(prompt()));
+        eventually("started with the defaults", || {
+            host.started
+                .lock()
+                .unwrap()
+                .last()
+                .map(|s| (s.3.clone(), s.4.clone()))
+                == Some((None, None))
+        });
+        // An agent with no models asks for the prompt at once.
+        type_text(&bridge, "/new", None);
+        flush(&bridge);
+        press(&bridge, &transport, "web");
+        flush(&bridge);
+        press(&bridge, &transport, "Gemini CLI");
+        flush(&bridge);
+        assert_eq!(
+            text(&last()),
+            "Send the prompt for <b>Gemini CLI</b> in <b>web</b>."
+        );
+    }
+
+    /// /model in a session's thread switches its model and effort from its
+    /// next turn (#497); a session that can't says so, and outside a
+    /// thread it says where to write it.
+    #[test]
+    fn model_switches_the_session_of_its_thread() {
+        let (bridge, transport, host) = threaded(false);
+        let mut claude = working("s1", "web");
+        claude.model = Some("claude-opus-5-5".into());
+        claude.effort = Some("high".into());
+        let mut codex = working("s2", "api");
+        codex.provider = Provider::Codex;
+        let tui = working("s3", "cli");
+        bridge.publish(&[claude, codex, tui]);
+        {
+            let mut state = bridge.state.lock().unwrap();
+            state.topics.insert("s1".into(), topic(71, "web"));
+            state.topics.insert("s2".into(), topic(72, "api"));
+            state.topics.insert("s3".into(), topic(73, "cli"));
+        }
+        host.models
+            .lock()
+            .unwrap()
+            .insert(Provider::Claude, claude_listed());
+        host.models.lock().unwrap().insert(
+            Provider::Codex,
+            vec![
+                listed(None, "", &["low", "high"], Some("low")),
+                listed(Some("gpt-5.5"), "GPT-5.5", &["low", "high"], Some("low")),
+                listed(Some("gpt-5.4-mini"), "GPT-5.4 mini", &[], None),
+            ],
+        );
+        host.changes
+            .lock()
+            .unwrap()
+            .insert("s1".into(), ModelChange::Claude);
+        host.changes
+            .lock()
+            .unwrap()
+            .insert("s2".into(), ModelChange::Codex);
+        let last = || sent_messages(&transport).last().cloned().unwrap();
+        bridge.handle(&in_thread("/model", 71));
+        flush(&bridge);
+        assert_eq!(text(&last()), "Which model for <b>web</b>?");
+        assert_eq!(thread_in(&last()), Some(71));
+        assert_eq!(
+            titles(&last()),
+            [vec!["✓ Opus 5.5", "Default (Opus 5.5)"], vec!["Haiku 5.5"]],
+            "the model it runs first"
+        );
+        press(&bridge, &transport, "✓ Opus 5.5");
+        flush(&bridge);
+        assert_eq!(text(&last()), "Which effort for <b>Opus 5.5</b>?");
+        assert_eq!(titles(&last())[0], ["✓ High", "Default (High)"]);
+        press(&bridge, &transport, "Max");
+        eventually("switched", || {
+            host.switched.lock().unwrap().as_slice()
+                == [(
+                    "s1".to_owned(),
+                    Some("opus".to_owned()),
+                    Some("max".to_owned()),
+                )]
+        });
+        eventually("told so", || {
+            sent_messages(&transport)
+                .iter()
+                .any(|m| text(m) == "web goes on with <b>Opus 5.5 · Max</b> from its next turn.")
+        });
+        // An effort from a /model already done does nothing.
+        press(&bridge, &transport, "Low");
+        eventually("settled", || tap_answered(&transport, messages::SETTLED));
+        assert_eq!(host.switched.lock().unwrap().len(), 1);
+        // Codex: listed models and levels only, no "default".
+        bridge.handle(&in_thread("/model", 72));
+        flush(&bridge);
+        assert_eq!(titles(&last()), [vec!["GPT-5.5", "GPT-5.4 mini"]]);
+        press(&bridge, &transport, "GPT-5.4 mini");
+        eventually("switched with no effort", || {
+            host.switched.lock().unwrap().last()
+                == Some(&("s2".to_owned(), Some("gpt-5.4-mini".to_owned()), None))
+        });
+        bridge.handle(&in_thread("/model", 72));
+        flush(&bridge);
+        press(&bridge, &transport, "GPT-5.5");
+        flush(&bridge);
+        assert_eq!(titles(&last()), [vec!["Low", "High"]]);
+        // A session that can't take another model.
+        bridge.handle(&in_thread("/model", 73));
+        flush(&bridge);
+        assert_eq!(
+            text(&last()),
+            "The model of cli can’t be changed from the phone."
+        );
+        // Outside a session's thread.
+        type_text(&bridge, "/model", None);
+        flush(&bridge);
+        assert_eq!(text(&last()), messages::MODEL_WHERE);
     }
 
     #[test]
@@ -6320,6 +7044,8 @@ mod tests {
                     "/p/web".to_owned(),
                     Provider::Claude,
                     "add a readme".to_owned(),
+                    None,
+                    None,
                 )]
         });
     }
@@ -9050,7 +9776,10 @@ mod tests {
                 .iter()
                 .map(|c| c["name"].as_str().unwrap().to_owned())
                 .collect();
-            assert_eq!(names, ["sessions", "new", "stop", "screen", "help"]);
+            assert_eq!(
+                names,
+                ["sessions", "new", "stop", "model", "screen", "help"]
+            );
             // A request while away: the session's own private thread, the
             // person in it, its figure first, then the request.
             bridge.publish(&[waiting(false)]);

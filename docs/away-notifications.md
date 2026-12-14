@@ -100,9 +100,23 @@ answer the new one.
   several, the bot asks which and keeps your text until you tap one.
 - `/sessions` lists what runs, with Write and Stop.
 - `/new` starts a session: pick a folder you started sessions in before, then
-  the agent, then send the prompt. On the Mac it starts the way the island's
-  New session would in that folder, with its last account, model, effort and
-  background choice; on Windows and Linux with the agent's defaults.
+  the agent, then, for Claude Code and Codex, the model and its effort, then
+  send the prompt. The model and effort it last started with come first,
+  marked ✓; a model that takes no effort skips that step. On the Mac it starts
+  the way the island's New session would in that folder, with its last
+  account and background choice, and the model and effort picked become the
+  folder's last ones there too. On Windows and Linux the phone keeps its own
+  last picks (New session's choices stay in the island) and starts the agent
+  in a terminal.
+- `/model`, written in a session's thread or as a reply to one of its
+  messages, switches that session to another model and effort from its next
+  turn. Claude Code on this computer gets its own `/model` and `/effort`
+  typed, as if you typed them (Claude Code also keeps the model as your
+  default for new sessions, as it does when you type `/model` yourself). A
+  Codex session Openbar runs itself with no terminal takes them as its
+  thread's settings; it offers only Codex's listed models and levels. Codex in
+  a terminal, a session on another host and other agents answer that their
+  model can't be changed from the phone.
 - `/stop`, written in a session's thread, stops that session's turn, as Escape
   would: Claude Code in a terminal the island can stop. Other agents answer
   that Openbar can't stop them from here.
@@ -219,7 +233,7 @@ own channel; Settings warns when another computer posts to the same one.
   Linked in a direct message there are no threads: sessions share the chat
   and each gets a live card, as Telegram without threads does.
 - The commands are Discord's slash commands: type `/` and pick `/sessions`,
-  `/new`, `/stop`, `/screen` or `/help`. Typing them as a plain message works
+  `/new`, `/stop`, `/model`, `/screen` or `/help`. Typing them as a plain message works
   too.
 - Taps on buttons answer at once; a short answer only you see (Discord's
   "Only you can see this") comes where Telegram would show a pop-up.

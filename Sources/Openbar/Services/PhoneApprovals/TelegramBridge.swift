@@ -140,8 +140,26 @@ final class TelegramBridge: ObservableObject {
         /// The thread the prompt was asked for in: a plain message there is the prompt.
         var thread: Int64?
         let since = Date()
+        /// The models offered for the agent (#497), and the one picked with
+        /// its effort ("" the model's own); nil while not picked, and for an
+        /// agent that offers none, which starts as New session last did.
+        var models: [NewSessionModel] = []
+        var model: NewSessionModel?
+        var effort: String?
+        /// The efforts the effort step offered, by their ids.
+        var efforts: [String] = []
     }
     private var starting: Starting?
+    /// /model (#497): the session whose model is being picked, what it
+    /// offered, and the model picked before its effort.
+    private struct Choosing {
+        let session: String
+        let name: String
+        let change: ClaudeSessionService.ModelChange
+        let models: [NewSessionModel]
+        var model: NewSessionModel?
+    }
+    private var choosing: Choosing?
 
     private var startFolders: [ClaudeRecentFolder] = []
     private var commandsSet = false
@@ -710,6 +728,14 @@ final class TelegramBridge: ObservableObject {
                     return say(PhoneMessages.stopWhere, to: link.chat)
                 }
                 stopTurn(session)
+            case "model":
+                // In a session's thread, or replying to one of its messages.
+                let owner = thread.flatMap { thread in topics.first(where: { $0.value.thread == thread })?.key }
+                    ?? replyTo.flatMap { messageSessions[$0] }
+                guard let session = ClaudeSessionService.shared.sessions.first(where: { $0.id == owner }) else {
+                    return say(PhoneMessages.modelWhere, to: link.chat)
+                }
+                chooseModel(session)
             default: say(PhoneMessages.help, to: link.chat)
             }
             return
@@ -974,12 +1000,66 @@ final class TelegramBridge: ObservableObject {
         }
     }
 
+    /// New session: the agent picked, so its model is asked for, when it
+    /// offers a choice of models (#497), else the prompt.
     private func pickedAgent(_ provider: ClaudeSessionProvider) {
-        guard let link, var starting else { return }
+        guard var starting else { return }
         starting.provider = provider
         starting.thread = hereThread
+        starting.models = []
+        starting.model = nil
+        starting.effort = nil
         self.starting = starting
-        let text = PhoneMessages.newPrompt(agent: provider.displayName, folder: starting.folder.name)
+        let thread = hereThread
+        let folder = starting.folder
+        let configHome = provider == .claude ? (NewSessionChoiceStore.load(folder.path)?.account ?? folder.configHome) : nil
+        ClaudeSessionService.shared.phoneModels(provider, configHome: configHome) { [weak self] models in
+            MainActor.assumeIsolated {
+                guard let self, var current = self.starting, current.provider == provider, current.model == nil else { return }
+                self.hereThread = thread
+                defer { self.hereThread = nil }
+                guard models.count > 1 else { return self.askPrompt() }
+                current.models = models
+                self.starting = current
+                let last = NewSessionChoiceStore.lastModel(agent: provider.rawValue, path: folder.path)
+                let buttons = PhonePicks.models(models, last: last).map { PhoneButton(title: $0.title, action: .newModel($0.index)) }
+                self.ask(PhoneMessages.whichModel(for: provider.displayName), buttons: buttons, key: "new")
+            }
+        }
+    }
+
+    /// New session: the model picked, so its effort is asked for, when it
+    /// takes one, else the prompt.
+    private func pickedModel(_ index: Int) {
+        guard var starting, let provider = starting.provider, starting.models.indices.contains(index) else { return }
+        let model = starting.models[index]
+        starting.model = model
+        starting.effort = nil
+        guard !model.efforts.isEmpty else {
+            self.starting = starting
+            return askPrompt()
+        }
+        let last = NewSessionChoiceStore.lastEffort(agent: provider.rawValue, model: model.key, path: starting.folder.path)
+        let efforts = PhonePicks.efforts(model, last: last)
+        starting.efforts = efforts.map(\.id)
+        self.starting = starting
+        ask(PhoneMessages.whichEffort(for: PhonePicks.title(model)),
+            buttons: efforts.map { PhoneButton(title: $0.title, action: .newEffort($0.id)) }, key: "new")
+    }
+
+    private func pickedEffort(_ effort: String) {
+        guard var starting, starting.model != nil, starting.efforts.contains(effort) else { return }
+        starting.effort = effort
+        self.starting = starting
+        askPrompt()
+    }
+
+    /// New session's last step: the prompt, as a reply.
+    private func askPrompt() {
+        guard let link, let starting, let provider = starting.provider else { return }
+        let agent = ([provider.displayName] + [starting.model.map { PhonePicks.summary($0, effort: starting.effort) }].compactMap { $0 })
+            .joined(separator: " · ")
+        let text = PhoneMessages.newPrompt(agent: agent, folder: starting.folder.name)
         let thread = hereThread
         enqueue { [self] in
             var body = message(chat: link.chat, text: text, buttons: [], thread: thread)
@@ -991,27 +1071,123 @@ final class TelegramBridge: ObservableObject {
         }
     }
 
+    /// A question with buttons, two a row, where the message or tap being
+    /// handled came from.
+    private func ask(_ text: String, buttons: [PhoneButton], key: String) {
+        guard let link else { return }
+        let rows = stride(from: 0, to: buttons.count, by: 2).map { Array(buttons[$0..<min($0 + 2, buttons.count)]) }
+        let keyboard = numbered(rows, key: key).keyboard
+        let thread = hereThread
+        enqueue { [self] in
+            _ = try? await call("sendMessage", message(chat: link.chat, text: text, buttons: keyboard, thread: thread))
+        }
+    }
+
     /// Starts the session the way the island's New session would in that
-    /// folder: its last account, model, effort and background choice.
+    /// folder: its last account, model, effort and background choice, or
+    /// the model and effort picked on the phone, kept as the folder's last.
     private func start(_ starting: Starting, prompt: String) {
         guard let link, let provider = starting.provider else { return }
         let service = ClaudeSessionService.shared
         let folder = starting.folder
         let choices = NewSessionChoiceStore.load(folder.path)
-        let modelKey = choices?.models?[provider.rawValue] ?? ""
+        let modelKey = starting.model?.key ?? choices?.models?[provider.rawValue] ?? ""
         let model = modelKey.isEmpty ? nil : modelKey
         let effortKey = NewSessionChoices.effortKey(agent: provider.rawValue, model: modelKey)
-        let effort = (choices?.efforts?[effortKey]).flatMap { $0.isEmpty ? nil : $0 }
+        let effortPicked = starting.model == nil ? choices?.efforts?[effortKey] : starting.effort
+        let effort = effortPicked.flatMap { $0.isEmpty ? nil : $0 }
         let background = (choices?.background ?? false)
             && (provider == .codex || (provider == .claude && service.backgroundAvailable))
         let configHome = provider == .claude ? (choices?.account ?? folder.configHome) : folder.configHome
         let thread = hereThread
+        let picked = starting.model.map { model in (key: model.key, effort: model.efforts.isEmpty ? nil : starting.effort ?? "") }
         service.startSession(in: folder.path, configHome: configHome, prompt: prompt, background: background,
                              provider: provider, model: model, effort: effort) { [weak self] problem in
             MainActor.assumeIsolated {
+                if problem == nil, let picked {
+                    NewSessionChoiceStore.remember(agent: provider.rawValue, model: picked.key, effort: picked.effort, for: folder.path)
+                }
                 self?.say(problem.map(PhoneMessages.newFailed)
                           ?? PhoneMessages.newStarted(agent: provider.displayName, folder: folder.name), to: link.chat,
                           thread: thread)
+            }
+        }
+    }
+
+    // MARK: /model (#497)
+
+    /// /model in a session's thread, or replying to one of its messages:
+    /// its models, then their efforts, for its next turns.
+    private func chooseModel(_ session: ClaudeSession) {
+        guard let link else { return }
+        let service = ClaudeSessionService.shared
+        let name = service.displayName(session)
+        let thread = hereThread
+        service.modelChange(of: session) { [weak self] change in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                guard let change else { return self.say(PhoneMessages.modelCant(name), to: link.chat, thread: thread) }
+                let configHome = session.provider == .claude ? session.account : nil
+                service.phoneModels(session.provider, configHome: configHome) { [weak self] models in
+                    MainActor.assumeIsolated {
+                        guard let self else { return }
+                        self.hereThread = thread
+                        defer { self.hereThread = nil }
+                        // Codex's thread settings keep a model and a level, never "the default".
+                        let withDefault = change == .claude
+                        let current = PhonePicks.current(models, running: session.model,
+                                                         named: session.model.map { NewSessionModels.claudeName($0) })
+                        let picks = PhonePicks.models(models, last: current, withDefault: withDefault)
+                        guard !picks.isEmpty else { return self.say(PhoneMessages.modelsNone, to: link.chat, thread: thread) }
+                        self.choosing = Choosing(session: session.id, name: name, change: change, models: models)
+                        self.ask(PhoneMessages.whichModel(for: name),
+                                 buttons: picks.map { PhoneButton(title: $0.title, action: .model($0.index)) },
+                                 key: Self.sessionKey(session.id))
+                    }
+                }
+            }
+        }
+    }
+
+    /// /model: the model picked; its effort next, when it takes one. False
+    /// for a tap on an earlier /model's message.
+    private func choseModel(_ index: Int, session: ClaudeSession) -> Bool {
+        guard var choosing, choosing.session == session.id, choosing.models.indices.contains(index) else { return false }
+        let model = choosing.models[index]
+        choosing.model = model
+        self.choosing = choosing
+        let withDefault = choosing.change == .claude
+        let efforts = PhonePicks.efforts(model, last: session.effort, withDefault: withDefault)
+        guard !efforts.isEmpty else {
+            changeModel(session, model: model, effort: nil)
+            return true
+        }
+        ask(PhoneMessages.whichEffort(for: PhonePicks.title(model)),
+            buttons: efforts.map { PhoneButton(title: $0.title, action: .effort($0.id)) }, key: Self.sessionKey(session.id))
+        return true
+    }
+
+    /// /model: the effort picked, so the session switches. False for a tap
+    /// on an earlier /model's message.
+    private func choseEffort(_ effort: String, session: ClaudeSession) -> Bool {
+        guard let choosing, choosing.session == session.id, let model = choosing.model else { return false }
+        let offered = PhonePicks.efforts(model, last: nil, withDefault: choosing.change == .claude).map(\.id)
+        guard offered.contains(effort) else { return false }
+        changeModel(session, model: model, effort: effort)
+        return true
+    }
+
+    /// Switches the session, and says so where it was asked.
+    private func changeModel(_ session: ClaudeSession, model: NewSessionModel, effort: String?) {
+        guard let link else { return }
+        choosing = nil
+        let thread = hereThread
+        let name = ClaudeSessionService.shared.displayName(session)
+        ClaudeSessionService.shared.changeModel(session, model: model.id, effort: effort) { [weak self] failure in
+            MainActor.assumeIsolated {
+                let said = failure.map { PhoneMessages.replyFailed($0, name: name) }
+                    ?? PhoneMessages.modelSet(name, to: PhonePicks.summary(model, effort: effort))
+                self?.say(said, to: link.chat, thread: thread)
             }
         }
     }
@@ -1068,7 +1244,7 @@ final class TelegramBridge: ObservableObject {
         case .send:
             guard let answers = PhoneMessages.answers(ask, picked: entry.picked, typed: entry.typed) else { return }
             answer(key, .answer(answers), outcome: .answered(Self.labels(answers, ask)))
-        case .write, .stop, .deliver, .newIn, .newWith, .test:
+        case .write, .stop, .deliver, .newIn, .newWith, .newModel, .newEffort, .model, .effort, .test:
             // Not a request's: `command` took it.
             return
         }
@@ -1119,6 +1295,24 @@ final class TelegramBridge: ObservableObject {
         case .newWith(let provider):
             reply(to: query)
             pickedAgent(provider)
+        case .newModel(let index):
+            reply(to: query)
+            pickedModel(index)
+        case .newEffort(let effort):
+            reply(to: query)
+            pickedEffort(effort)
+        case .model(let index):
+            guard let session, choseModel(index, session: session) else {
+                reply(to: query, PhoneMessages.settled)
+                return true
+            }
+            reply(to: query)
+        case .effort(let effort):
+            guard let session, choseEffort(effort, session: session) else {
+                reply(to: query, PhoneMessages.settled)
+                return true
+            }
+            reply(to: query)
         case .test(let allow):
             reply(to: query, PhoneMessages.testAnswered(allow: allow))
         default:

@@ -251,6 +251,14 @@ enum PhoneAction: Equatable {
     case newIn(Int)
     /// New session: the agent.
     case newWith(ClaudeSessionProvider)
+    /// New session: the model, by its place in the list the message offered.
+    case newModel(Int)
+    /// New session: the effort ("" for the model's default).
+    case newEffort(String)
+    /// /model: the session's next model, by its place in the list offered.
+    case model(Int)
+    /// /model: the session's next effort ("" for the model's default).
+    case effort(String)
     /// The test message's buttons, which answer nothing.
     case test(allow: Bool)
 }
@@ -1060,6 +1068,7 @@ enum PhoneMessages {
         /sessions lists what’s running.
         /new starts a session in a folder you used before.
         /stop stops a session’s turn, in its thread.
+        /model picks a session’s model and effort, in its thread.
         /screen sends a screenshot of the computer’s screen.
         """
 
@@ -1074,6 +1083,7 @@ enum PhoneMessages {
         ["command": "sessions", "description": "What each session is doing"],
         ["command": "new", "description": "Start a session"],
         ["command": "stop", "description": "Stop the session's turn (in its thread)"],
+        ["command": "model", "description": "The session's model and effort (in its thread)"],
         ["command": "screen", "description": "A screenshot of the computer's screen"],
         ["command": "help", "description": "What this bot can do"],
     ]
@@ -1119,6 +1129,17 @@ enum PhoneMessages {
         "Started <b>\(PhoneHTML.escape(agent))</b> in <b>\(PhoneHTML.escape(folder))</b>. Its card shows up here once it’s running."
     }
     static func newFailed(_ problem: String) -> String { "Couldn’t start it: \(PhoneHTML.escape(problem))" }
+    /// New session's and /model's steps (#497): the model, then the effort.
+    static func whichModel(for name: String) -> String { "Which model for <b>\(PhoneHTML.escape(name))</b>?" }
+    static func whichEffort(for model: String) -> String { "Which effort for <b>\(PhoneHTML.escape(model))</b>?" }
+    static let modelWhere = "Write /model in a session’s thread."
+    static func modelCant(_ name: String) -> String {
+        "The model of \(PhoneHTML.escape(name)) can’t be changed from the phone."
+    }
+    static func modelSet(_ name: String, to choice: String) -> String {
+        "\(PhoneHTML.escape(name)) goes on with <b>\(PhoneHTML.escape(choice))</b> from its next turn."
+    }
+    static let modelsNone = "Openbar couldn’t find the models this agent takes."
     static let wrongCode = "That code doesn’t match. Check the code Openbar shows in Settings."
     static let earlierRun = "This button is from before Openbar restarted. Look at the request on the computer."
     static let settled = "Already settled."
@@ -1147,6 +1168,60 @@ enum PhoneMessages {
         case .unreachable: return "Couldn’t reach \(PhoneHTML.escape(name)). Look at it on the computer."
         case .unsure: return "Couldn’t tell which tab is \(PhoneHTML.escape(name)), so nothing was typed. Look at it on the computer."
         }
+    }
+}
+
+/// The models and efforts New session and /model offer on the phone (#497),
+/// in the order their buttons go: the one picked last first, marked. Kept
+/// in step with messages::model_picks on Windows and Linux
+/// (phone_cases.json "picks").
+enum PhonePicks {
+    static let mark = "✓ "
+
+    /// A model as its button names it: the agent's default says what it is.
+    static func title(_ model: NewSessionModel) -> String {
+        guard model.id == nil else { return model.name }
+        return model.detail.map { "Default (\($0))" } ?? "Default"
+    }
+
+    /// Each model's place in `models` with its button's title, `last` (a
+    /// model's key, "" the default) first. Without `withDefault` the agent's
+    /// default isn't offered.
+    static func models(_ models: [NewSessionModel], last: String?, withDefault: Bool = true) -> [(index: Int, title: String)] {
+        var shown = models.indices.filter { withDefault || models[$0].id != nil }
+        if let last, let at = shown.firstIndex(where: { models[$0].key == last }) {
+            shown.insert(shown.remove(at: at), at: 0)
+        }
+        return shown.map { index in (index, (models[index].key == last ? mark : "") + title(models[index])) }
+    }
+
+    /// A model's efforts with their buttons' titles: the model's default
+    /// ("", unless left out) and then its levels, `last` first.
+    static func efforts(_ model: NewSessionModel, last: String?, withDefault: Bool = true) -> [(id: String, title: String)] {
+        var shown: [(id: String, title: String)] = []
+        if withDefault {
+            let fallback = model.defaultEffort.flatMap { level in model.efforts.first { $0.id == level }?.name }
+            shown.append(("", fallback.map { "Default (\($0))" } ?? "Default"))
+        }
+        shown += model.efforts.map { ($0.id, $0.name) }
+        if let last, let at = shown.firstIndex(where: { $0.id == last }) {
+            let picked = shown.remove(at: at)
+            shown.insert((picked.id, mark + picked.title), at: 0)
+        }
+        return shown
+    }
+
+    /// What was picked, as the phone tells it: "Opus 5.5 · High".
+    static func summary(_ model: NewSessionModel, effort: String?) -> String {
+        let level = effort.flatMap { id in model.efforts.first { $0.id == id }?.name }
+        return [title(model), level].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// The listed model a session runs, for its mark on /model: the id it
+    /// reports, or the name that id reads as.
+    static func current(_ models: [NewSessionModel], running: String?, named: String?) -> String? {
+        guard let running, !running.isEmpty else { return nil }
+        return models.first { $0.id != nil && ($0.id == running || $0.name == named) }?.key
     }
 }
 

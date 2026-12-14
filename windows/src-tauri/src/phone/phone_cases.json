@@ -1668,5 +1668,62 @@
         }
       }
     }
-  ]
+  ],
+  "picks": {
+    "about": "The models and efforts New session and /model offer on the phone (#497): PhonePicks and ClaudeModelCommands on the Mac, messages::model_picks and background::model_commands on Windows and Linux. A model is [id, name, detail, efforts, default effort]; an effort is [id, name]. The name of an agent's default (id null) is the island's word and isn't shown.",
+    "lists": {
+      "claude": [
+        [null, "Default", "Opus 5.5", [["low", "Low"], ["medium", "Medium"], ["high", "High"], ["xhigh", "Extra high"], ["max", "Max"]], "high"],
+        ["fable", "Fable 5.2", null, [["low", "Low"], ["medium", "Medium"], ["high", "High"], ["xhigh", "Extra high"], ["max", "Max"]], "high"],
+        ["opus", "Opus 5.5", null, [["low", "Low"], ["medium", "Medium"], ["high", "High"], ["xhigh", "Extra high"], ["max", "Max"]], "high"],
+        ["sonnet", "Sonnet 5.5", null, [["low", "Low"], ["medium", "Medium"], ["high", "High"], ["xhigh", "Extra high"], ["max", "Max"]], "high"],
+        ["haiku", "Haiku 5.5", null, [], null]
+      ],
+      "codex": [
+        [null, "Default", "GPT-5.5", [["low", "Low"], ["medium", "Medium"], ["high", "High"]], "medium"],
+        ["gpt-5.5", "GPT-5.5", null, [["low", "Low"], ["medium", "Medium"], ["high", "High"]], "medium"],
+        ["gpt-5.4-mini", "GPT-5.4 mini", null, [], null]
+      ],
+      "plain": [
+        [null, "Default", null, [], null],
+        ["gpt-5.5", "GPT-5.5", null, [], null],
+        ["opus", "Opus 5.5", null, [["low", "Low"], ["high", "High"]], null]
+      ]
+    },
+    "models": [
+      {"name": "last first, marked", "list": "claude", "last": "sonnet", "withDefault": true, "expect": [[3, "✓ Sonnet 5.5"], [0, "Default (Opus 5.5)"], [1, "Fable 5.2"], [2, "Opus 5.5"], [4, "Haiku 5.5"]]},
+      {"name": "the default picked last", "list": "claude", "last": "", "withDefault": true, "expect": [[0, "✓ Default (Opus 5.5)"], [1, "Fable 5.2"], [2, "Opus 5.5"], [3, "Sonnet 5.5"], [4, "Haiku 5.5"]]},
+      {"name": "nothing picked yet", "list": "claude", "last": null, "withDefault": true, "expect": [[0, "Default (Opus 5.5)"], [1, "Fable 5.2"], [2, "Opus 5.5"], [3, "Sonnet 5.5"], [4, "Haiku 5.5"]]},
+      {"name": "a pick no longer listed", "list": "claude", "last": "opus-4", "withDefault": true, "expect": [[0, "Default (Opus 5.5)"], [1, "Fable 5.2"], [2, "Opus 5.5"], [3, "Sonnet 5.5"], [4, "Haiku 5.5"]]},
+      {"name": "Codex's thread settings: no default", "list": "codex", "last": "gpt-5.4-mini", "withDefault": false, "expect": [[2, "✓ GPT-5.4 mini"], [1, "GPT-5.5"]]},
+      {"name": "a default that doesn't say what it is", "list": "plain", "last": null, "withDefault": true, "expect": [[0, "Default"], [1, "GPT-5.5"], [2, "Opus 5.5"]]}
+    ],
+    "efforts": [
+      {"name": "last first, marked", "list": "claude", "model": 2, "last": "xhigh", "withDefault": true, "expect": [["xhigh", "✓ Extra high"], ["", "Default (High)"], ["low", "Low"], ["medium", "Medium"], ["high", "High"], ["max", "Max"]]},
+      {"name": "the model's own picked last", "list": "claude", "model": 2, "last": "", "withDefault": true, "expect": [["", "✓ Default (High)"], ["low", "Low"], ["medium", "Medium"], ["high", "High"], ["xhigh", "Extra high"], ["max", "Max"]]},
+      {"name": "Codex's thread settings: levels only", "list": "codex", "model": 1, "last": null, "withDefault": false, "expect": [["low", "Low"], ["medium", "Medium"], ["high", "High"]]},
+      {"name": "no default level known, a pick not offered", "list": "plain", "model": 2, "last": "medium", "withDefault": true, "expect": [["", "Default"], ["low", "Low"], ["high", "High"]]}
+    ],
+    "summaries": [
+      {"list": "claude", "model": 2, "effort": "high", "expect": "Opus 5.5 · High"},
+      {"list": "claude", "model": 0, "effort": "", "expect": "Default (Opus 5.5)"},
+      {"list": "claude", "model": 4, "effort": null, "expect": "Haiku 5.5"},
+      {"list": "claude", "model": 2, "effort": "bogus", "expect": "Opus 5.5"}
+    ],
+    "current": [
+      {"list": "claude", "running": "claude-sonnet-5-5", "named": "Sonnet 5.5", "expect": "sonnet"},
+      {"list": "codex", "running": "gpt-5.4-mini", "named": null, "expect": "gpt-5.4-mini"},
+      {"list": "claude", "running": null, "named": null, "expect": null},
+      {"list": "claude", "running": "claude-opus-4-1", "named": "Opus 4.1", "expect": null}
+    ],
+    "commands": [
+      {"model": "opus", "effort": "high", "expect": ["/model opus", "/effort high"]},
+      {"model": null, "effort": "", "expect": ["/model default", "/effort auto"]},
+      {"model": "claude-opus-5-5[1m]", "effort": null, "expect": ["/model claude-opus-5-5[1m]"]},
+      {"model": "us.anthropic.claude-opus-5-5-v1:0", "effort": "max", "expect": ["/model us.anthropic.claude-opus-5-5-v1:0", "/effort max"]},
+      {"model": "opus; rm -rf ~", "effort": "high", "expect": null},
+      {"model": "opus", "effort": "HIGH!", "expect": null},
+      {"model": "", "effort": null, "expect": null}
+    ]
+  }
 }

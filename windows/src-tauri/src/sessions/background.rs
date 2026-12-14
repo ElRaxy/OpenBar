@@ -1147,6 +1147,38 @@ pub fn effort_name(id: &str) -> String {
         .unwrap_or_default()
 }
 
+/// What the phone types into Claude Code to switch a session's model and
+/// effort (#497): Claude Code's own `/model <model>` and `/effort <level>`,
+/// which hold from its next turn. `model` None is the account's default
+/// (`/model default`); `effort` "" is the model's own (`/effort auto`) and
+/// None leaves it. None when either isn't a plain word. As
+/// `ClaudeModelCommands` on the Mac (phone_cases.json "picks").
+pub fn model_commands(model: Option<&str>, effort: Option<&str>) -> Option<Vec<String>> {
+    let model = model.unwrap_or("default");
+    if !is_model(model) {
+        return None;
+    }
+    let mut commands = vec![format!("/model {model}")];
+    if let Some(effort) = effort {
+        let level = if effort.is_empty() { "auto" } else { effort };
+        if !is_effort(level) {
+            return None;
+        }
+        commands.push(format!("/effort {level}"));
+    }
+    Some(commands)
+}
+
+/// A model goes typed into a terminal, so only an alias or an id passes:
+/// `opus`, `claude-opus-5-5[1m]`, a provider's `us.anthropic.…:0`.
+pub fn is_model(id: &str) -> bool {
+    !id.is_empty()
+        && id.chars().count() <= 100
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-._[]:@".contains(c))
+}
+
 /// Claude Code's aliases for its latest models (`claude --help`), so the
 /// list doesn't age with each release.
 pub const CLAUDE_ALIASES: [&str; 4] = ["fable", "opus", "sonnet", "haiku"];
@@ -1624,6 +1656,23 @@ pub const CODEX_DAEMON_START: [&str; 3] = ["app-server", "daemon", "start"];
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_phone_types_claude_codes_own_model_commands() {
+        let cases: serde_json::Value =
+            serde_json::from_str(include_str!("../phone/phone_cases.json")).unwrap();
+        let items = cases["picks"]["commands"].as_array().unwrap();
+        assert!(!items.is_empty());
+        for item in items {
+            let expected: Option<Vec<String>> =
+                serde_json::from_value(item["expect"].clone()).unwrap();
+            assert_eq!(
+                model_commands(item["model"].as_str(), item["effort"].as_str()),
+                expected,
+                "{item}"
+            );
+        }
+    }
 
     fn job(
         id: &str,

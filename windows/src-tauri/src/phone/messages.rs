@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{Value, json};
 
 use super::answers::Verdict;
+use crate::sessions::background::NewSessionModel;
 use crate::sessions::file_diff::{Change, FileDiff, LineKind};
 use crate::sessions::models::{Permission, Provider, Question, Session, SessionPhase, Time};
 use crate::sessions::plan_modes::PlanMode;
@@ -470,6 +471,14 @@ pub enum Action {
     NewIn(usize),
     /// New session: the agent.
     NewWith(Provider),
+    /// New session: the model, by its place in the list the message offered (#497).
+    NewModel(usize),
+    /// New session: the effort ("" for the model's own).
+    NewEffort(String),
+    /// /model: the session's next model, by its place in the list offered.
+    Model(usize),
+    /// /model: the session's next effort ("" for the model's own).
+    Effort(String),
     /// The test message's buttons, which answer nothing.
     Test(bool),
 }
@@ -1316,7 +1325,7 @@ pub fn linked(computer: &str) -> String {
 }
 
 /// What the bot does, for /help and right after linking.
-pub const HELP: &str = "While you’re away from the computer, your sessions write to you here, and ask when they need you. Tap a button to answer.\n\nTo write to a session, write in its thread, or reply to one of its messages. A photo you send goes to the session too.\n/sessions lists what’s running.\n/new starts a session in a folder you used before.\n/stop stops a session’s turn, in its thread.\n/screen sends a screenshot of the computer’s screen.";
+pub const HELP: &str = "While you’re away from the computer, your sessions write to you here, and ask when they need you. Tap a button to answer.\n\nTo write to a session, write in its thread, or reply to one of its messages. A photo you send goes to the session too.\n/sessions lists what’s running.\n/new starts a session in a folder you used before.\n/stop stops a session’s turn, in its thread.\n/model picks a session’s model and effort, in its thread.\n/screen sends a screenshot of the computer’s screen.";
 
 /// The test message from Settings, with buttons that answer nothing.
 pub const TEST: &str = "<b>Test from Openbar.</b>\n\nThis is how a request looks. The buttons below answer nothing; requests from your sessions come here while you’re away from the computer.";
@@ -1342,6 +1351,7 @@ pub fn commands() -> Value {
         {"command": "sessions", "description": "What each session is doing"},
         {"command": "new", "description": "Start a session"},
         {"command": "stop", "description": "Stop the session's turn (in its thread)"},
+        {"command": "model", "description": "The session's model and effort (in its thread)"},
         {"command": "screen", "description": "A screenshot of the computer's screen"},
         {"command": "help", "description": "What this bot can do"},
     ])
@@ -1431,6 +1441,130 @@ pub fn new_started(agent: &str, folder: &str) -> String {
 
 pub fn new_failed(problem: &str) -> String {
     format!("Couldn’t start it: {}", escape(problem))
+}
+
+/// New session's and /model's steps (#497): the model, then the effort.
+pub fn which_model(name: &str) -> String {
+    format!("Which model for <b>{}</b>?", escape(name))
+}
+
+pub fn which_effort(model: &str) -> String {
+    format!("Which effort for <b>{}</b>?", escape(model))
+}
+
+/// /model outside a session's thread.
+pub const MODEL_WHERE: &str = "Write /model in a session’s thread.";
+pub const MODELS_NONE: &str = "Openbar couldn’t find the models this agent takes.";
+
+pub fn model_cant(name: &str) -> String {
+    format!(
+        "The model of {} can’t be changed from the phone.",
+        escape(name)
+    )
+}
+
+pub fn model_set(name: &str, choice: &str) -> String {
+    format!(
+        "{} goes on with <b>{}</b> from its next turn.",
+        escape(name),
+        escape(choice)
+    )
+}
+
+/// The mark on the model or effort picked last.
+const PICKED: &str = "✓ ";
+
+/// A model as its button names it: the agent's default says what it is.
+pub fn model_title(model: &NewSessionModel) -> String {
+    match (&model.id, &model.detail) {
+        (Some(_), _) => model.name.clone(),
+        (None, Some(detail)) => format!("Default ({detail})"),
+        (None, None) => "Default".into(),
+    }
+}
+
+/// The models New session and /model offer (#497): each one's place in
+/// `models` with its button's title, `last` (a model's key, "" the default)
+/// first and marked. Without `with_default` the agent's default isn't
+/// offered. As `PhonePicks.models` on the Mac (phone_cases.json "picks").
+pub fn model_picks(
+    models: &[NewSessionModel],
+    last: Option<&str>,
+    with_default: bool,
+) -> Vec<(usize, String)> {
+    let key = |m: &NewSessionModel| m.id.clone().unwrap_or_default();
+    let mut shown: Vec<usize> = (0..models.len())
+        .filter(|&i| with_default || models[i].id.is_some())
+        .collect();
+    if let Some(last) = last
+        && let Some(at) = shown.iter().position(|&i| key(&models[i]) == last)
+    {
+        let picked = shown.remove(at);
+        shown.insert(0, picked);
+    }
+    shown
+        .into_iter()
+        .map(|i| {
+            let mark = if last == Some(key(&models[i]).as_str()) {
+                PICKED
+            } else {
+                ""
+            };
+            (i, format!("{mark}{}", model_title(&models[i])))
+        })
+        .collect()
+}
+
+/// A model's efforts with their buttons' titles: its own ("", unless left
+/// out) and then its levels, `last` first and marked.
+pub fn effort_picks(
+    model: &NewSessionModel,
+    last: Option<&str>,
+    with_default: bool,
+) -> Vec<(String, String)> {
+    let mut shown: Vec<(String, String)> = Vec::new();
+    if with_default {
+        let own = model
+            .default_effort
+            .as_deref()
+            .and_then(|level| model.efforts.iter().find(|e| e.id == level));
+        let title = own.map_or_else(|| "Default".to_owned(), |e| format!("Default ({})", e.name));
+        shown.push((String::new(), title));
+    }
+    shown.extend(model.efforts.iter().map(|e| (e.id.clone(), e.name.clone())));
+    if let Some(last) = last
+        && let Some(at) = shown.iter().position(|(id, _)| id == last)
+    {
+        let (id, title) = shown.remove(at);
+        shown.insert(0, (id, format!("{PICKED}{title}")));
+    }
+    shown
+}
+
+/// What was picked, as the phone tells it: "Opus 5.5 · High".
+pub fn pick_summary(model: &NewSessionModel, effort: Option<&str>) -> String {
+    let level = effort.and_then(|id| model.efforts.iter().find(|e| e.id == id));
+    match level {
+        Some(level) => format!("{} · {}", model_title(model), level.name),
+        None => model_title(model),
+    }
+}
+
+/// The listed model a session runs, for its mark on /model: the id it
+/// reports, or the name that id reads as.
+pub fn current_model(
+    models: &[NewSessionModel],
+    running: Option<&str>,
+    named: Option<&str>,
+) -> Option<String> {
+    let running = running.filter(|r| !r.is_empty())?;
+    models
+        .iter()
+        .find(|m| {
+            m.id.as_deref()
+                .is_some_and(|id| id == running || named == Some(m.name.as_str()))
+        })
+        .and_then(|m| m.id.clone())
 }
 
 /// What a code New session's start gives back means, as the island words
@@ -1975,6 +2109,100 @@ mod tests {
 
     fn cases() -> Value {
         serde_json::from_str(include_str!("phone_cases.json")).unwrap()
+    }
+
+    /// A model in phone_cases.json "picks": [id, name, detail, efforts,
+    /// default effort], an effort [id, name].
+    fn picked_model(row: &Value) -> NewSessionModel {
+        NewSessionModel {
+            id: row[0].as_str().map(str::to_owned),
+            // The island words its default; the phone doesn't show the name.
+            name: if row[0].is_null() {
+                String::new()
+            } else {
+                row[1].as_str().unwrap_or_default().to_owned()
+            },
+            detail: row[2].as_str().map(str::to_owned),
+            efforts: row[3]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|e| crate::sessions::background::NewSessionEffort {
+                    id: e[0].as_str().unwrap().to_owned(),
+                    name: e[1].as_str().unwrap().to_owned(),
+                    detail: None,
+                })
+                .collect(),
+            default_effort: row[4].as_str().map(str::to_owned),
+        }
+    }
+
+    fn picked_list(cases: &Value, item: &Value) -> Vec<NewSessionModel> {
+        cases["picks"]["lists"][item["list"].as_str().unwrap()]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(picked_model)
+            .collect()
+    }
+
+    fn picked_one(cases: &Value, item: &Value) -> NewSessionModel {
+        picked_list(cases, item)[item["model"].as_u64().unwrap() as usize].clone()
+    }
+
+    #[test]
+    fn model_and_effort_picks_read_as_on_the_mac() {
+        let cases = cases();
+        let picks = &cases["picks"];
+        assert!(!picks["models"].as_array().unwrap().is_empty());
+        for item in picks["models"].as_array().unwrap() {
+            let got = model_picks(
+                &picked_list(&cases, item),
+                item["last"].as_str(),
+                item["withDefault"].as_bool().unwrap(),
+            );
+            let expected: Vec<(usize, String)> = item["expect"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|p| {
+                    (
+                        p[0].as_u64().unwrap() as usize,
+                        p[1].as_str().unwrap().to_owned(),
+                    )
+                })
+                .collect();
+            assert_eq!(got, expected, "{}", item["name"]);
+        }
+        for item in picks["efforts"].as_array().unwrap() {
+            let got = effort_picks(
+                &picked_one(&cases, item),
+                item["last"].as_str(),
+                item["withDefault"].as_bool().unwrap(),
+            );
+            let expected: Vec<(String, String)> =
+                serde_json::from_value(item["expect"].clone()).unwrap();
+            assert_eq!(got, expected, "{}", item["name"]);
+        }
+        for item in picks["summaries"].as_array().unwrap() {
+            assert_eq!(
+                pick_summary(&picked_one(&cases, item), item["effort"].as_str()),
+                item["expect"].as_str().unwrap(),
+                "{item}"
+            );
+        }
+        for item in picks["current"].as_array().unwrap() {
+            assert_eq!(
+                current_model(
+                    &picked_list(&cases, item),
+                    item["running"].as_str(),
+                    item["named"].as_str()
+                )
+                .as_deref(),
+                item["expect"].as_str(),
+                "{item}"
+            );
+        }
     }
 
     fn session(json: &Value, asks: Vec<Permission>, last_text: Option<String>) -> Session {
@@ -2632,7 +2860,10 @@ mod tests {
             .iter()
             .map(|c| c["command"].as_str().unwrap())
             .collect();
-        assert_eq!(names, ["sessions", "new", "stop", "screen", "help"]);
+        assert_eq!(
+            names,
+            ["sessions", "new", "stop", "model", "screen", "help"]
+        );
         assert_eq!(
             sent_with_pictures("a&b", 1),
             "Sent to a&amp;b with a picture."

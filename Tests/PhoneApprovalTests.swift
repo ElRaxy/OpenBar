@@ -446,6 +446,77 @@ enum PhoneApprovalTests {
             suite.expect(!PhoneHint.goes(hideCode: false, previews: true, remote: true), "not to a session on another host")
         }
 
+        suite.run("phone approvals: model and effort picks (#497)") {
+            let picks = cases["picks"] as? [String: Any] ?? [:]
+            // A model is [id, name, detail, efforts, default effort]; an effort [id, name].
+            func model(_ json: Any?) -> NewSessionModel {
+                let row = json as? [Any] ?? []
+                func at(_ index: Int) -> Any? { row.indices.contains(index) ? row[index] : nil }
+                var model = NewSessionModel(id: at(0) as? String, name: at(1) as? String ?? "", detail: at(2) as? String)
+                model.efforts = (at(3) as? [[String]] ?? []).map { NewSessionEffort(id: $0[0], name: $0[1]) }
+                model.defaultEffort = at(4) as? String
+                return model
+            }
+            let lists = (picks["lists"] as? [String: [Any]] ?? [:]).mapValues { $0.map(model) }
+            func list(_ item: [String: Any]) -> [NewSessionModel] { lists[item["list"] as? String ?? ""] ?? [] }
+            func picked(_ item: [String: Any]) -> NewSessionModel {
+                let models = list(item)
+                let index = item["model"] as? Int ?? -1
+                return models.indices.contains(index) ? models[index] : NewSessionModel(id: "?", name: "?")
+            }
+            let modelCases = picks["models"] as? [[String: Any]] ?? []
+            suite.expect(!modelCases.isEmpty && !lists.isEmpty, "phone_cases.json has model picks")
+            for item in modelCases {
+                let got = PhonePicks.models(list(item), last: item["last"] as? String,
+                                            withDefault: item["withDefault"] as? Bool ?? true)
+                let expected = (item["expect"] as? [[Any]] ?? []).map { "\($0[0] as? Int ?? -1)|\($0[1] as? String ?? "")" }
+                suite.expect(got.map { "\($0.index)|\($0.title)" } == expected, "models: \(item["name"] ?? "")")
+            }
+            for item in picks["efforts"] as? [[String: Any]] ?? [] {
+                let got = PhonePicks.efforts(picked(item), last: item["last"] as? String,
+                                             withDefault: item["withDefault"] as? Bool ?? true)
+                let expected = (item["expect"] as? [[String]] ?? []).map { "\($0[0])|\($0[1])" }
+                suite.expect(got.map { "\($0.id)|\($0.title)" } == expected, "efforts: \(item["name"] ?? "")")
+            }
+            for item in picks["summaries"] as? [[String: Any]] ?? [] {
+                suite.expect(PhonePicks.summary(picked(item), effort: item["effort"] as? String) == item["expect"] as? String,
+                             "summary: \(item["expect"] ?? "")")
+            }
+            for item in picks["current"] as? [[String: Any]] ?? [] {
+                let got = PhonePicks.current(list(item), running: item["running"] as? String, named: item["named"] as? String)
+                suite.expect(got == item["expect"] as? String, "current: \(item["running"] ?? "none")")
+            }
+            for item in picks["commands"] as? [[String: Any]] ?? [] {
+                let got = ClaudeModelCommands.typed(model: item["model"] as? String, effort: item["effort"] as? String)
+                suite.expect(got == item["expect"] as? [String], "commands: \(item["model"] ?? "default") \(item["effort"] ?? "-")")
+            }
+            // Codex's thread settings carry only what was picked.
+            let update = CodexSessionClient.settingsUpdate(thread: "t1", model: "gpt-5.5", effort: "high")
+            suite.expect(update?["threadId"] as? String == "t1" && update?["model"] as? String == "gpt-5.5"
+                             && update?["effort"] as? String == "high", "settings: model and effort")
+            suite.expect(CodexSessionClient.settingsUpdate(thread: "t1", model: nil, effort: "low")?["model"] == nil,
+                         "settings: the effort alone")
+            suite.expect(CodexSessionClient.settingsUpdate(thread: "t1", model: nil, effort: "no way") == nil,
+                         "settings: nothing to set")
+            // What the phone started a session with is kept as New session keeps it.
+            let suiteName = "phone-picks-\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: suiteName)!
+            defer { defaults.removePersistentDomain(forName: suiteName) }
+            NewSessionChoiceStore.save(NewSessionChoices(agent: "claude", background: true), for: "/w/app", defaults)
+            NewSessionChoiceStore.remember(agent: "codex", model: "gpt-5.5", effort: "high", for: "/w/app", defaults)
+            let kept = NewSessionChoiceStore.load("/w/app", defaults)
+            suite.expect(kept?.agent == "codex" && kept?.models?["codex"] == "gpt-5.5"
+                             && kept?.efforts?["codex|gpt-5.5"] == "high" && kept?.background == true,
+                         "the folder keeps the pick and its other choices")
+            suite.expect(NewSessionChoiceStore.lastModel(agent: "codex", path: "/w/other", defaults) == "gpt-5.5"
+                             && NewSessionChoiceStore.lastEffort(agent: "codex", model: "gpt-5.5", path: "/w/other", defaults) == "high",
+                         "another folder offers the last of all first")
+            NewSessionChoiceStore.remember(agent: "claude", model: "", effort: nil, for: "/w/app", defaults)
+            suite.expect(NewSessionChoiceStore.lastModel(agent: "claude", path: "/w/app", defaults) == ""
+                             && NewSessionChoiceStore.load("/w/app", defaults)?.efforts?["claude|"] == nil,
+                         "a model with no effort keeps none")
+        }
+
         suite.run("away notifications: channel payloads") {
             func canonical(_ value: Any) -> String {
                 (try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys, .fragmentsAllowed]))

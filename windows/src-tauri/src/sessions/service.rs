@@ -2895,6 +2895,67 @@ impl Service {
         agents
     }
 
+    /// Whether, and how, a session's model can change from the phone
+    /// (#497): Claude Code on this computer takes its own /model typed, a
+    /// Codex thread the island runs takes its settings; a terminal's Codex,
+    /// a host's session and the other agents can't.
+    pub(crate) fn phone_model_change(
+        &self,
+        session: &str,
+    ) -> Option<crate::phone::bridge::ModelChange> {
+        use crate::phone::bridge::ModelChange;
+        if let Some(codex) = self.codex_owner(session) {
+            return codex.runs_alone(session).then_some(ModelChange::Codex);
+        }
+        let inner = self.inner.lock().unwrap();
+        let claude = inner.sessions.iter().any(|s| {
+            s.id == session
+                && s.provider == models::Provider::Claude
+                && s.remote.is_none()
+                && s.origin.is_none()
+                && s.accepts_replies
+        }) && inner.hook_agents.entry(session).is_none();
+        claude.then_some(ModelChange::Claude)
+    }
+
+    /// Switches a session to another model and effort from its next turn
+    /// (#497): Claude Code gets its own `/model` and `/effort` typed, as the
+    /// person would type them (never a prompt: no hint, no title); a Codex
+    /// thread the island runs takes them as its settings. `model` None is
+    /// the agent's default; `effort` None leaves it, "" is the model's own.
+    pub(crate) fn phone_change_model(
+        &self,
+        session: &str,
+        model: Option<&str>,
+        effort: Option<&str>,
+    ) -> Option<&'static str> {
+        use crate::phone::bridge::ModelChange;
+        match self.phone_model_change(session) {
+            Some(ModelChange::Codex) => {
+                let changed = self
+                    .codex_owner(session)
+                    .is_some_and(|codex| codex.change_settings(session, model, effort));
+                (!changed).then_some("unreachable")
+            }
+            Some(ModelChange::Claude) => {
+                let Some(commands) = background::model_commands(model, effort) else {
+                    return Some("unreachable");
+                };
+                for (index, command) in commands.iter().enumerate() {
+                    if index > 0 {
+                        // Claude Code takes the next command once the first has run.
+                        std::thread::sleep(std::time::Duration::from_millis(800));
+                    }
+                    if let Some(refusal) = self.reply_from(session, command, &[], false) {
+                        return Some(refusal);
+                    }
+                }
+                None
+            }
+            None => Some("unreachable"),
+        }
+    }
+
     fn answer_inspected(
         &self,
         session: &str,
@@ -6409,7 +6470,26 @@ pub struct NewSessionModels {
 
 #[tauri::command]
 pub async fn sessions_new_models(config_home: Option<String>) -> Result<NewSessionModels, ()> {
-    tauri::async_runtime::spawn_blocking(move || {
+    tauri::async_runtime::spawn_blocking(move || new_session_models(config_home))
+        .await
+        .map_err(|_| ())
+}
+
+/// The models one agent can start with, for the phone (#497): New
+/// session's list, empty for an agent it offers no models for.
+pub(crate) fn phone_models(
+    agent: models::Provider,
+    config_home: Option<String>,
+) -> Vec<background::NewSessionModel> {
+    match agent {
+        models::Provider::Claude => new_session_models(config_home).claude,
+        models::Provider::Codex => new_session_models(None).codex,
+        _ => Vec::new(),
+    }
+}
+
+fn new_session_models(config_home: Option<String>) -> NewSessionModels {
+    {
         let claude_folder = config_home
             .map(std::path::PathBuf::from)
             .or_else(|| hooks::installer::home_dir().map(|h| h.join(".claude")));
@@ -6444,9 +6524,7 @@ pub async fn sessions_new_models(config_home: Option<String>) -> Result<NewSessi
             ),
             codex: background::codex_models(cache.as_deref(), config.as_deref()),
         }
-    })
-    .await
-    .map_err(|_| ())
+    }
 }
 
 /// Starts Claude Code, Codex or another agent in a folder, in the background

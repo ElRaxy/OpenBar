@@ -328,6 +328,33 @@ final class CodexSessionClient {
         }
     }
 
+    /// Whether the island runs the thread with no terminal (New session or
+    /// Recent started it this run): only such a thread takes another model
+    /// from the phone, which a terminal's Codex wouldn't show (#497).
+    func runsAlone(_ session: String) -> Bool {
+        lock.withLock { isConnected && state.threads[session] != nil && unseen.contains(session) }
+    }
+
+    /// The model and effort for the thread's turns from the next one on,
+    /// as Codex's own picker sets them (`thread/settings/update`). False
+    /// when the thread isn't one the island runs alone.
+    func changeSettings(_ session: String, model: String?, effort: String?) -> Bool {
+        lock.withLock {
+            guard isConnected, state.threads[session] != nil, unseen.contains(session),
+                  let params = Self.settingsUpdate(thread: session, model: model, effort: effort) else { return false }
+            call("thread/settings/update", params, .other)
+            return true
+        }
+    }
+
+    /// `thread/settings/update`'s params: only what is set; nil when nothing is.
+    static func settingsUpdate(thread: String, model: String?, effort: String?) -> [String: Any]? {
+        var params: [String: Any] = ["threadId": thread]
+        if let model, !model.isEmpty { params["model"] = model }
+        if let effort, NewSessionEffort.isValid(effort) { params["effort"] = effort }
+        return params.count > 1 ? params : nil
+    }
+
     /// Starts a thread in a folder with no terminal, and its first turn.
     /// `done` gets nil once Codex has the thread, or Codex's error; it runs on
     /// the client's thread. False when not connected or there is no prompt.
