@@ -124,21 +124,6 @@ impl Secret {
         serde_json::from_str(text).ok()
     }
 
-    /// What Settings sends, trimmed, an empty address left out.
-    pub fn from_value(value: &Value) -> Secret {
-        Secret {
-            url: value["url"]
-                .as_str()
-                .map(str::trim)
-                .filter(|t| !t.is_empty())
-                .map(str::to_owned),
-        }
-    }
-
-    pub fn text(&self) -> String {
-        serde_json::to_string(self).unwrap_or_else(|_| "{}".into())
-    }
-
     /// Everything the kind needs is there and reads.
     pub fn complete(&self, kind: Kind) -> bool {
         match kind {
@@ -338,8 +323,6 @@ pub fn outcome(outcome: &Outcome) -> &'static str {
 
 // Codes; Settings puts them into words in the user's language.
 
-/// A channel's fields don't hold what it needs (a Discord webhook address).
-pub const INCOMPLETE: &str = "incomplete";
 /// The last message to a channel didn't go through.
 pub const FAILED: &str = "failed";
 /// The secret store refused to keep it.
@@ -478,15 +461,11 @@ mod tests {
         assert!(!hook("https://").complete(Kind::Discord));
         assert!(hook("https://discord.com/api/webhooks/1/a").complete(Kind::Discord));
         assert!(hook(" http://127.0.0.1:8080/hook ").complete(Kind::Discord));
-        // Settings' field: trimmed, an empty one left out, kept as the Mac keeps it.
-        let typed = Secret::from_value(&json!({"url": " https://discord.com/api/webhooks/1/a "}));
+        // Kept as the Mac keeps it.
         assert_eq!(
-            typed.text(),
-            r#"{"url":"https://discord.com/api/webhooks/1/a"}"#
+            Secret::decode(r#"{"url":"https://discord.com/api/webhooks/1/a"}"#),
+            Some(hook("https://discord.com/api/webhooks/1/a"))
         );
-        assert_eq!(Secret::decode(&typed.text()), Some(typed));
-        assert_eq!(Secret::from_value(&json!({"url": ""})), Secret::default());
-        assert_eq!(Secret::from_value(&json!({"url": 3})), Secret::default());
         assert_eq!(Secret::decode("not json"), None);
         // Fields it doesn't know are passed over.
         assert_eq!(

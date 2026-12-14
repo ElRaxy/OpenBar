@@ -755,23 +755,6 @@ pub fn away_status() -> AwayStatus {
     NOTIFIER.get().map_or_else(AwayStatus::none, |n| n.status())
 }
 
-/// Checks a channel's secret (`{url}`, the webhook's address) and
-/// keeps it in the secret store; the error is the problem to show. Settings
-/// adds the channel to `/sessions/awayChannels` itself.
-#[tauri::command]
-pub async fn away_save(kind: String, secret: Value) -> Result<AwayStatus, String> {
-    let Some(kind) = Kind::from_name(&kind) else {
-        return Err(format!("Openbar doesn’t know the channel {kind}."));
-    };
-    let Some(notifier) = NOTIFIER.get().cloned() else {
-        return Err("Notifications away from the computer aren’t available here.".into());
-    };
-    let secret = Secret::from_value(&secret);
-    tauri::async_runtime::spawn_blocking(move || notifier.save(kind, secret))
-        .await
-        .unwrap_or_else(|_| Err(channels::STORE_FAILED.into()))
-}
-
 /// Deletes a channel's secret and stops it at once; Settings takes it out
 /// of the prefs itself.
 #[tauri::command]

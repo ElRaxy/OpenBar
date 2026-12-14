@@ -124,13 +124,11 @@ struct State {
     channels: Vec<ChannelSettings>,
     settings: Settings,
     secrets: HashMap<Kind, Secret>,
-    /// Saved or removed since the start: what the store held then no longer counts.
+    /// Removed since the start: what the store held then no longer counts.
     touched: HashSet<Kind>,
     problems: HashMap<Kind, String>,
     busy: HashSet<Kind>,
     generations: HashMap<Kind, u64>,
-    /// Removes so far, by kind: a save that outlives one doesn't undo it.
-    removals: HashMap<Kind, u64>,
     open: HashMap<String, Open>,
     /// The message Discord made for each request, by request, until its edit.
     discord: HashMap<String, String>,
@@ -206,7 +204,6 @@ impl Notifier {
                 problems: HashMap::new(),
                 busy: HashSet::new(),
                 generations: HashMap::new(),
-                removals: HashMap::new(),
                 open: HashMap::new(),
                 discord: HashMap::new(),
                 ends: HashSet::new(),
@@ -296,7 +293,7 @@ impl Notifier {
         self.wake_look();
     }
 
-    /// The secrets the store held at the start; any saved or removed since win.
+    /// The secrets the store held at the start; any removed since stays removed.
     pub fn secrets_loaded(&self, found: HashMap<Kind, Secret>) {
         let mut state = self.state.lock().unwrap();
         for (kind, secret) in found {
@@ -350,57 +347,11 @@ impl Notifier {
             .collect()
     }
 
-    /// Adds a channel's secret, or replaces it, once it has all the kind
-    /// needs; Settings puts the channel in the prefs.
-    pub fn save(&self, kind: Kind, secret: Secret) -> Result<AwayStatus, String> {
-        if !secret.complete(kind) {
-            let problem = channels::INCOMPLETE.to_owned();
-            let mut state = self.state.lock().unwrap();
-            state.problems.insert(kind, problem.clone());
-            self.changed(&mut state);
-            return Err(problem);
-        }
-        let removals = {
-            let mut state = self.state.lock().unwrap();
-            state.busy.insert(kind);
-            self.changed(&mut state);
-            state.removals.get(&kind).copied()
-        };
-        let kept = self.host.keep_secret(kind, Some(&secret.text()));
-        let mut state = self.state.lock().unwrap();
-        state.busy.remove(&kind);
-        // Removed while the store took its time: it stays removed.
-        if state.removals.get(&kind).copied() != removals {
-            let status = status_of(&state);
-            self.changed(&mut state);
-            drop(state);
-            if kept.is_ok() {
-                let _ = self.host.keep_secret(kind, None);
-            }
-            return Ok(status);
-        }
-        if let Err(problem) = kept {
-            state.problems.insert(kind, problem.clone());
-            self.changed(&mut state);
-            return Err(problem);
-        }
-        state.touched.insert(kind);
-        state.secrets.insert(kind, secret);
-        state.problems.remove(&kind);
-        *state.generations.entry(kind).or_default() += 1;
-        self.refresh(&mut state);
-        let status = status_of(&state);
-        drop(state);
-        self.wake_look();
-        Ok(status)
-    }
-
     /// Takes a channel out: it stops at once and its secret is deleted.
     pub fn remove(&self, kind: Kind) -> AwayStatus {
         let status = {
             let mut state = self.state.lock().unwrap();
             state.touched.insert(kind);
-            *state.removals.entry(kind).or_default() += 1;
             state.secrets.remove(&kind);
             state.problems.remove(&kind);
             state.busy.remove(&kind);
@@ -896,8 +847,6 @@ mod tests {
         minute: StdMutex<u32>,
         later: StdMutex<f64>,
         kept: StdMutex<Vec<(Kind, Option<String>)>>,
-        refuse: StdMutex<Option<String>>,
-        statuses: StdMutex<Vec<AwayStatus>>,
     }
 
     impl Host for FakeHost {
@@ -920,15 +869,10 @@ mod tests {
             1000.0 + *self.later.lock().unwrap()
         }
         fn keep_secret(&self, kind: Kind, text: Option<&str>) -> Result<(), String> {
-            if let Some(problem) = self.refuse.lock().unwrap().clone() {
-                return Err(problem);
-            }
             self.kept.lock().unwrap().push((kind, text.map(Into::into)));
             Ok(())
         }
-        fn changed(&self, status: &AwayStatus) {
-            self.statuses.lock().unwrap().push(status.clone());
-        }
+        fn changed(&self, _: &AwayStatus) {}
     }
 
     fn discord_on(events: &[Event], hide_code: bool) -> Vec<ChannelSettings> {
@@ -1301,49 +1245,16 @@ mod tests {
     }
 
     #[test]
-    fn save_checks_and_keeps_the_secret_and_settings_hear_of_it() {
-        let (notifier, _, host) = notifier_with(400.0, Settings::default(), Vec::new());
+    fn a_late_read_of_the_store_doesnt_undo_a_remove() {
+        let (notifier, _, _) = notifier_with(400.0, Settings::default(), Vec::new());
         notifier.remove(Kind::Discord);
-        host.kept.lock().unwrap().clear();
-        assert_eq!(
-            notifier.save(Kind::Discord, Secret::default()),
-            Err(channels::INCOMPLETE.to_owned())
-        );
-        assert!(host.kept.lock().unwrap().is_empty());
-        let mine = Secret {
-            url: Some(HOOK.into()),
-        };
-        let status = notifier.save(Kind::Discord, mine.clone()).unwrap();
-        assert_eq!(status.channels.len(), 1);
-        let discord = &status.channels[0];
-        assert!(discord.has_secret && discord.problem.is_none() && !discord.busy);
-        assert_eq!(
-            host.kept.lock().unwrap().last(),
-            Some(&(Kind::Discord, Some(mine.text())))
-        );
-        // Settings heard of the save while it ran, then of its end.
-        let shown = host.statuses.lock().unwrap().clone();
-        assert!(shown.iter().any(|s| s.channels[0].busy));
-        assert_eq!(shown.last(), Some(&status));
-        // The store refuses: the problem says so, and the address kept before stays.
-        *host.refuse.lock().unwrap() = Some(channels::NO_KEYRING.into());
-        assert_eq!(
-            notifier.save(Kind::Discord, mine),
-            Err(channels::NO_KEYRING.to_owned())
-        );
-        let status = notifier.status();
-        assert_eq!(
-            status.channels[0].problem.as_deref(),
-            Some(channels::NO_KEYRING)
-        );
-        assert!(status.channels[0].has_secret && !status.channels[0].busy);
-        // A late read of the store doesn't undo the save.
-        notifier.secrets_loaded(HashMap::from([(Kind::Discord, Secret::default())]));
-        assert!(
-            notifier.state.lock().unwrap().secrets[&Kind::Discord]
-                .url
-                .is_some()
-        );
+        notifier.secrets_loaded(HashMap::from([(
+            Kind::Discord,
+            Secret {
+                url: Some(HOOK.into()),
+            },
+        )]));
+        assert!(!notifier.status().channels[0].has_secret);
         assert_eq!(
             serde_json::to_value(AwayStatus::none()).unwrap(),
             json!({"channels": [{"kind": "discord", "hasSecret": false, "problem": null, "busy": false}]})
