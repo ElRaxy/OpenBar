@@ -774,6 +774,18 @@ enum ClaudeModelSwitch {
         waitingFor == ClaudeSessionRecord.dialogOpen && !openAsk && !hookAsks
     }
 
+    /// Whether `ready` comes true within `tries` looks, `pause` apart.
+    /// Claude Code's dialog takes a moment to close after Return, and its
+    /// registry, and the island's look, a moment more to say so: the next
+    /// command waits for that rather than meet the dialog as a request.
+    static func waitUntil(tries: Int = 16, pause: TimeInterval = 0.25, _ ready: () -> Bool) -> Bool {
+        for attempt in 0..<max(tries, 1) {
+            if ready() { return true }
+            if attempt < tries - 1 { Thread.sleep(forTimeInterval: pause) }
+        }
+        return false
+    }
+
     /// A background job's screen asking to switch, its Yes first.
     static func asksToSwitch(screen: String) -> Bool {
         (screen.contains("Switch model?") || screen.contains("Change effort level?"))

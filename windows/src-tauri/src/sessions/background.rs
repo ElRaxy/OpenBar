@@ -1258,6 +1258,26 @@ pub mod model_switch {
         waiting_for == Some(SessionRecord::DIALOG_OPEN) && !open_ask && !hook_asks
     }
 
+    /// Whether `ready` comes true within `tries` looks, `pause` apart.
+    /// Claude Code's dialog takes a moment to close after Return, and its
+    /// registry, and the island's look, a moment more to say so: the next
+    /// command waits for that rather than meet the dialog as a request.
+    pub fn wait_until(
+        tries: u32,
+        pause: std::time::Duration,
+        mut ready: impl FnMut() -> bool,
+    ) -> bool {
+        for attempt in 0..tries.max(1) {
+            if ready() {
+                return true;
+            }
+            if attempt + 1 < tries {
+                std::thread::sleep(pause);
+            }
+        }
+        false
+    }
+
     /// A background job's screen asking to switch, its Yes first.
     pub fn asks_to_switch(screen: &str) -> bool {
         (screen.contains("Switch model?") || screen.contains("Change effort level?"))
@@ -1797,6 +1817,23 @@ pub const CODEX_DAEMON_START: [&str; 3] = ["app-server", "daemon", "start"];
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_next_command_waits_for_the_dialog_to_close() {
+        let zero = std::time::Duration::ZERO;
+        let mut looks = 0;
+        assert!(model_switch::wait_until(5, zero, || {
+            looks += 1;
+            looks == 3
+        }));
+        assert_eq!(looks, 3, "it looks again until the dialog has closed");
+        let mut looks = 0;
+        assert!(!model_switch::wait_until(4, zero, || {
+            looks += 1;
+            false
+        }));
+        assert_eq!(looks, 4, "and gives up after its looks");
+    }
 
     #[test]
     fn claude_codes_answer_to_a_switch_reads_as_on_the_mac() {

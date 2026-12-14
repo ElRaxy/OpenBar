@@ -1663,6 +1663,17 @@ final class ClaudeSessionService: ObservableObject {
                 let hookAsks = ClaudeModelSwitch.hookAsks(settings.compactMap { try? Data(contentsOf: $0) })
                 for (index, command) in commands.enumerated() {
                     let failed: ModelSwitch = index == 0 ? .unchanged : .modelOnly
+                    if index > 0 {
+                        // The dialog the command before asked closes a moment after Return.
+                        let settled = ClaudeModelSwitch.waitUntil {
+                            guard session.background == nil else { return true }
+                            let now = ClaudeSessionRegistryReader.read(folders).first { $0.pid == session.pid }
+                            let shown = queue.sync { latest.first { $0.id == session.id }?.waitingFor }
+                            return now?.status != .waiting && now?.status != .busy && shown == nil
+                        }
+                        if !settled { return done(failed) }
+                        if session.background != nil { Thread.sleep(forTimeInterval: 0.8) }
+                    }
                     if session.background == nil {
                         let now = ClaudeSessionRegistryReader.read(folders).first { $0.pid == session.pid }
                         if now?.sessionID != session.id { return done(index == 0 ? .refused(.unreachable) : failed) }

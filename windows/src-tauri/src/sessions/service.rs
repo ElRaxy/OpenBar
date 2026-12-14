@@ -2998,6 +2998,17 @@ impl Service {
                             ModelSwitch::ModelOnly
                         }
                     };
+                    // The dialog the command before asked closes a moment after
+                    // Return; the island's look says so a moment later.
+                    if index > 0
+                        && !background::model_switch::wait_until(
+                            16,
+                            std::time::Duration::from_millis(250),
+                            || self.takes_a_command(session),
+                        )
+                    {
+                        return ModelSwitch::ModelOnly;
+                    }
                     let offset = transcript
                         .as_ref()
                         .and_then(|t| std::fs::metadata(t).ok())
@@ -3118,6 +3129,24 @@ impl Service {
             }
         }
         None
+    }
+
+    /// Whether a typed command reaches the session now: nothing waits in
+    /// it, as the island last looked and as its registry says right now.
+    fn takes_a_command(&self, session: &str) -> bool {
+        let pid = {
+            let inner = self.inner.lock().unwrap();
+            let Some(current) = inner.sessions.iter().find(|s| s.id == session) else {
+                return false;
+            };
+            let asking = inner.engine.permission(session).is_some()
+                || inner.pending.values().any(|p| p.session == session);
+            if !models::can_reply(current) || asking {
+                return false;
+            }
+            current.pid
+        };
+        self.background_of(session).is_some() || self.registry_wait(pid).is_none()
     }
 
     /// What the session's registry record waits for, read as it is now

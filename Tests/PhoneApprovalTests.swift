@@ -524,6 +524,13 @@ enum PhoneApprovalTests {
             }
             suite.expect(!(picks["outcomes"] as? [Any] ?? []).isEmpty && !(picks["confirms"] as? [Any] ?? []).isEmpty,
                          "phone_cases.json has switch outcomes")
+            // The next command waits for the dialog to close, never longer than it may take.
+            var looks = 0
+            suite.expect(ClaudeModelSwitch.waitUntil(tries: 5, pause: 0) { looks += 1; return looks == 3 } && looks == 3,
+                         "a dialog still closing: the next command waits for it")
+            looks = 0
+            suite.expect(!ClaudeModelSwitch.waitUntil(tries: 4, pause: 0) { looks += 1; return false } && looks == 4,
+                         "one that stays: it gives up after its looks")
             // A tap on an older step's button picks nothing (#497).
             var steps = PhonePickSteps()
             let claude = lists["claude"] ?? []
