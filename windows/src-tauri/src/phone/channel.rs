@@ -111,6 +111,22 @@ impl Channel {
         }
     }
 
+    /// A token as pasted: around spaces, and without the `Bot ` a Discord
+    /// header would carry. Kept in step with PhoneChannel.cleanToken.
+    pub fn clean_token(self, raw: &str) -> String {
+        let token = raw.trim();
+        match self {
+            Channel::Discord
+                if token
+                    .get(..4)
+                    .is_some_and(|start| start.eq_ignore_ascii_case("bot ")) =>
+            {
+                token[4..].trim().to_owned()
+            }
+            _ => token.to_owned(),
+        }
+    }
+
     /// A token as the bot's maker hands it out. Telegram: the bot's number, a
     /// colon, a secret. Discord: three parts with dots between them, the
     /// first the bot's number in base64; that it is a bot's (not a person's
@@ -237,6 +253,18 @@ mod tests {
         ));
         assert!(Channel::Telegram.valid_token("123456789:AAtesttokentesttokentesttokentest00"));
         assert!(!Channel::Telegram.valid_token(DISCORD_TOKEN));
+        // Pasted with the `Bot ` of Discord's header, as the Mac takes it.
+        assert_eq!(
+            Channel::Discord.clean_token(&format!("  Bot {DISCORD_TOKEN}\n")),
+            DISCORD_TOKEN
+        );
+        assert_eq!(
+            Channel::Discord.clean_token(&format!("bot  {DISCORD_TOKEN}")),
+            DISCORD_TOKEN
+        );
+        assert_eq!(Channel::Discord.clean_token(" Bo"), "Bo");
+        assert_eq!(Channel::Discord.clean_token("Bötx"), "Bötx");
+        assert_eq!(Channel::Telegram.clean_token(" Bot x "), "Bot x");
     }
 
     #[test]

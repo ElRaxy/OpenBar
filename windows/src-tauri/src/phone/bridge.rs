@@ -1500,7 +1500,7 @@ impl Bridge {
 
     /// Checks a token BotFather gave and keeps it in the secret store.
     pub fn use_token(&self, raw: &str) -> Status {
-        let token = raw.trim().to_owned();
+        let token = self.channel.clean_token(raw);
         if !self.channel.valid_token(&token) {
             let mut state = self.state.lock().unwrap();
             state.problem = Some("invalidToken".into());
@@ -8603,8 +8603,13 @@ mod tests {
             bridge.use_token(TOKEN).problem.as_deref(),
             Some("invalidToken")
         );
-        let status = bridge.use_token(DISCORD_TOKEN);
+        // Pasted with the `Bot ` of Discord's header, it is the token all the same.
+        let status = bridge.use_token(&format!(" Bot {DISCORD_TOKEN}\n"));
         assert_eq!(status.problem, None);
+        assert_eq!(
+            bridge.state.lock().unwrap().token.as_deref(),
+            Some(DISCORD_TOKEN)
+        );
         let invite = "https://discord.com/oauth2/authorize?client_id=1311111111111110999&scope=bot%20applications.commands&permissions=377957239872";
         assert_eq!(status.invite.as_deref(), Some(invite));
         let linking = status.linking.unwrap();
