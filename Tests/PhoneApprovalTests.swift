@@ -367,6 +367,11 @@ enum PhoneApprovalTests {
                              && ends.isNew("s4\u{1}t2", endedAt: began.addingTimeInterval(101)),
                          "what ended while no one listened stays unsaid")
             suite.expect(ends.since == began.addingTimeInterval(100), "listening began again at the first look after")
+            // The clock set back an hour: what comes after it is news all the same.
+            let back = began.addingTimeInterval(-3600)
+            ends.look(at: back)
+            suite.expect(ends.since == back && ends.isNew("s5\u{1}t1", endedAt: back.addingTimeInterval(10)),
+                         "a clock set back moves the start back with it")
             func reply(_ id: Int, at offset: TimeInterval, endsTurn: Bool = false,
                        role: ClaudeChatMessage.Role = .assistant) -> ClaudeChatMessage {
                 ClaudeChatMessage(id: id, role: role, text: "words \(id)", at: began.addingTimeInterval(offset), endsTurn: endsTurn)

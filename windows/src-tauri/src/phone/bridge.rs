@@ -2971,6 +2971,9 @@ impl Bridge {
         }
         let away = messages::sends(&state.settings, moment.locked, moment.idle);
         let now = self.host.now();
+        // A clock set back: listening began no later than now, or nothing
+        // that comes from here on would be news.
+        state.ready_at = state.ready_at.min(now);
         if away {
             let mut fresh = false;
             let mut waiting: Vec<(&String, &(&Session, &Permission))> = live.iter().collect();
@@ -8028,6 +8031,53 @@ mod tests {
             at,
             ends_turn,
         });
+    }
+
+    #[test]
+    fn a_clock_set_back_leaves_what_comes_after_it_news() {
+        for threads in [false, true] {
+            let (bridge, transport, host) = if threads {
+                threaded(true)
+            } else {
+                bridge(400.0)
+            };
+            bridge.publish(&[]);
+            bridge.sync();
+            flush(&bridge);
+            // The clock goes back an hour.
+            later(&host, -3600.0);
+            let mut s = working("s1", "web");
+            s.turn_started = Some(host.now());
+            look(&bridge, &host, &s, 0.0);
+            // What it writes now goes to its thread...
+            say(&mut s, &host, 1, "Looking at login.ts.", false);
+            say(&mut s, &host, 2, "Still", false);
+            look(&bridge, &host, &s, 1.0);
+            if threads {
+                assert!(
+                    sent_messages(&transport)
+                        .iter()
+                        .any(|m| text(m) == "Looking at login.ts."),
+                    "{:?}",
+                    sent_messages(&transport)
+                );
+            }
+            // ...and the end of its turn goes.
+            later(&host, 2.0);
+            s.phase = crate::sessions::models::SessionPhase::Finished;
+            s.turn_completed = true;
+            s.turn_ended_at = Some(host.now());
+            s.last_text = Some("Fixed the build.".into());
+            say(&mut s, &host, 3, "Fixed the build.", true);
+            look(&bridge, &host, &s, 1.0);
+            assert!(
+                sent_messages(&transport)
+                    .iter()
+                    .any(|m| text(m).contains("Fixed the build")),
+                "threads {threads}: {:?}",
+                sent_messages(&transport)
+            );
+        }
     }
 
     #[test]

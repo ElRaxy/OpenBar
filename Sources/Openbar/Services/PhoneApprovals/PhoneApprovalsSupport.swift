@@ -673,12 +673,14 @@ struct PhoneEnds {
     init(since: Date = Date()) { self.since = since }
 
     /// A look begins: the first one after listening stopped marks when it
-    /// began again.
+    /// began again. A clock set back moves it back too, or nothing that
+    /// comes from here on would be news.
     mutating func look(at now: Date) {
         if !ready, stopped {
             since = now
             stopped = false
         }
+        since = min(since, now)
     }
 
     /// Whether the end `id`, of a turn that ended `at`, is news.
