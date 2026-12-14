@@ -7,6 +7,7 @@
 // See windows/docs/spec/01-shell.md §1 for every formula and its source line.
 
 import type { Size } from "./motion";
+import { type HangingOutline, hangingBand, placeCompanion, wingRoom } from "../mascot/fit";
 
 export type Silhouette = "notch" | "capsule";
 export type LayoutPreset = "compact" | "spacious" | "custom";
@@ -561,25 +562,65 @@ export function restingSize(geometry: Geometry, showsIdleContent = false): Size 
   return { width: Math.min(geometry.screen.width - 24, geometry.cameraWidth + 2 * wing), height: strip };
 }
 
-/** Room the companion needs in a wing past the ear and rounded corner: its figure, and a little air either side. */
-const RESTING_ROOM = 22;
+/** The hanging island `wing` wide either side of its camera, as the companion sees it. */
+export function hangingOutline(geometry: Geometry, wing: number): HangingOutline {
+  const width = geometry.cameraWidth + 2 * wing;
+  const { s, rise, b } = notchMetrics(width, geometry.stripHeight, geometry.input);
+  return { width, height: geometry.stripHeight, s, rise, b };
+}
+
+/**
+ * Whether the companion stands in a wing `wing` wide on either side at full
+ * size, its sign beside it, clear of the ear, the rounded corner, the camera
+ * and the screen's edge.
+ */
+function companionFitsWing(geometry: Geometry, wing: number): boolean {
+  const outline = hangingOutline(geometry, wing);
+  const band = hangingBand(geometry.stripHeight);
+  const devicePixelRatio = geometry.input.devicePixelRatio;
+  // As large as the strip's height lets it stand, with all the room in the world across.
+  const full = placeCompanion({ band, room: () => [-1e6, 1e6], devicePixelRatio, signSide: -1 })?.cell ?? Infinity;
+  return (["left", "right"] as const).every((side) => {
+    const place = placeCompanion({
+      band,
+      room: wingRoom(outline, geometry.cameraWidth, side),
+      devicePixelRatio,
+      signSide: side === "left" ? -1 : 1,
+    });
+    return place !== null && place.signSide !== 0 && place.cell >= full - 1e-9;
+  });
+}
+
+const wings = new Map<string, number>();
 
 /**
  * The wing beside the camera the closed island opens for what rests there:
- * wider when big ears and round corners take up its end, so what rests there
- * stays on the flat black. None when the display has no room.
+ * as wide as the companion needs to stand there at full size with its sign,
+ * clear of the ear, the rounded corner and the camera, and never narrower
+ * than a battery or a cover needs. None when the display has no room.
  */
 export function restingWingWidth(geometry: Geometry): number {
   if (geometry.compactSideRoom < MINIMUM_WING) return 0;
-  const ends =
-    geometry.floatingGap === null
-      ? (() => {
-          const { s, b } = notchMetrics(Number.MAX_SAFE_INTEGER, geometry.stripHeight, geometry.input);
-          return s + b;
-        })()
-      : 0;
-  const wanted = Math.max(MINIMUM_WING, Math.ceil(ends + RESTING_ROOM));
-  return Math.min(wanted, geometry.compactSideRoom);
+  if (geometry.floatingGap !== null) return MINIMUM_WING;
+  const input = geometry.input;
+  const key = [
+    geometry.stripHeight,
+    geometry.cameraWidth,
+    geometry.compactSideRoom,
+    input.devicePixelRatio,
+    input.roundness,
+    input.shoulderWidth,
+    input.shoulderHeight,
+  ].join(",");
+  let wing = wings.get(key);
+  if (wing === undefined) {
+    wing = MINIMUM_WING;
+    while (wing < geometry.compactSideRoom && !companionFitsWing(geometry, wing)) wing++;
+    wing = Math.min(wing, geometry.compactSideRoom);
+    if (wings.size > 64) wings.clear();
+    wings.set(key, wing);
+  }
+  return wing;
 }
 
 /** A subtle, proportional hover response; choices remain a click action. */

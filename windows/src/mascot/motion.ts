@@ -4,7 +4,18 @@
 // Where the companion can walk in a closed strip, and its strolls, sampled
 // densely enough to play as given (NotchMascotTrack, NotchMascotMotion).
 
-import { type Geometry, notchMetrics, restingWingWidth } from "../island/geometry";
+import { capsuleBody, capsuleRadius, type Geometry, notchMetrics, restingWingWidth } from "../island/geometry";
+import {
+  capsuleBand,
+  type CapsuleOutline,
+  capsuleRoom,
+  type HangingOutline,
+  hangingBand,
+  OUTLINE_CLEAR,
+  placeCompanion,
+  wingRoom,
+} from "./fit";
+import { FIGURE_ROWS } from "./pixel";
 import {
   type MascotMood,
   type MascotReaction,
@@ -65,7 +76,7 @@ export const visitSign = (kind: VisitKind): MascotSign | null | undefined =>
 export interface MascotTrack {
   width: number;
   height: number;
-  /** The companion's square. */
+  /** The companion's square: 18 cells of its pixel figure. */
   size: number;
   /** Its centre while resting. */
   rest: number;
@@ -79,17 +90,19 @@ export interface MascotTrack {
   mirrored: boolean;
   /** How many times larger than the island it is drawn, for the Settings preview. */
   scale: number;
+  /** Pixels a cell of its figure takes: whole device pixels where it can. */
+  cell: number;
+  /** Room over its figure at rest for hops and stretches, kept clear of the island's top. */
+  headroom: number;
+  /** Which side of its head a sign shows on, away from the camera; 0 where a sign has no room. */
+  signSide: -1 | 0 | 1;
+  /** Where it would rest on the camera's left, with that wing's own sign side: for watching a countdown. */
+  leftRest?: { rest: number; signSide: -1 | 0 | 1 };
 }
 
-/** How high a hop of `share` of its size lifts it, kept clear of the island's top. */
+/** How high a hop of `share` of its size lifts it: never into the room kept clear above it. */
 export function hopHeight(track: MascotTrack, share: number): number {
-  return Math.min(
-    track.size * share,
-    Math.max(
-      track.scale,
-      track.baseline - track.size / 2 - track.ceiling - (track.hidden === null ? 1 : 2) * track.scale,
-    ),
-  );
+  return Math.max(0, Math.min(track.size * share, track.headroom));
 }
 
 /** Where it stands just out of sight behind the camera, `margin` past the camera's edge on its side. */
@@ -108,12 +121,18 @@ export function scaledTrack(track: MascotTrack, scale: number): MascotTrack {
     ceiling: track.ceiling * scale,
     mirrored: track.mirrored,
     scale: track.scale * scale,
+    cell: track.cell * scale,
+    headroom: track.headroom * scale,
+    signSide: track.signSide,
+    leftRest: track.leftRest && { rest: track.leftRest.rest * scale, signSide: track.leftRest.signSide },
   };
 }
 
 /** The same track with its resting place on the camera's left. */
 export function leftSide(track: MascotTrack): MascotTrack {
-  return track.mirrored ? { ...track, mirrored: false, rest: track.width - track.rest } : track;
+  if (!track.mirrored) return track;
+  const left = track.leftRest ?? { rest: track.width - track.rest, signSide: 0 as const };
+  return { ...track, mirrored: false, rest: left.rest, signSide: left.signSide, leftRest: undefined };
 }
 
 /** Where it says hello across the strip: past the camera, or toward a capsule's far end. */
@@ -122,12 +141,14 @@ function farSpot(track: MascotTrack): number {
   return track.hidden[1] + (track.hidden[0] - track.rest);
 }
 
-/** Its square in a closed strip of `height`, with or without a capsule's margins around its body. */
-export const mascotSize = (stripHeight: number, floats: boolean) =>
-  floats ? Math.max(10, Math.min(18, stripHeight - 6)) : Math.max(12, Math.min(20, stripHeight - 12));
+/** The ears and bottom corners of a hanging island, as `notchMetrics` gives them. */
+export interface HangingEnds {
+  s: number;
+  rise: number;
+  b: number;
+}
 
-/** Inside a wing, a little way from the camera; a capsule has no camera, so it rests in the middle. */
-export function makeTrack(input: {
+export interface TrackInput {
   stripWidth: number;
   stripHeight: number;
   wing: number;
@@ -135,76 +156,167 @@ export function makeTrack(input: {
   floats: boolean;
   bodyHeight: number;
   side?: MascotSide;
-  /** How far in from each end of the strip its outline's ear and rounded corner reach. */
-  edge?: number;
-}): MascotTrack {
-  const { stripWidth, stripHeight, wing, cameraWidth, floats, bodyHeight, side = "left", edge } = input;
+  /** A hanging island's ears and corners; without them, square ends. */
+  ends?: HangingEnds;
+  /** A capsule's body and corners; without it, the body runs the strip's width with square ends. */
+  capsule?: CapsuleOutline;
+  devicePixelRatio?: number;
+  /** Standing on a side edge: how long the strip runs, its middle level with the track's. */
+  along?: number;
+  /** Whether it may show a sign beside it there. */
+  signs?: boolean;
+}
+
+/**
+ * Where it stands in a strip, or null where it does not fit: in a wing, its
+ * figure in the middle of the flat black between the ear and rounded corner
+ * and the camera; in a capsule, in the middle. As large as the strip lets it
+ * stand, clear of every edge (fit.ts).
+ */
+export function fitTrack(input: TrackInput): MascotTrack | null {
+  const { stripWidth, stripHeight, wing, cameraWidth, floats, bodyHeight, side = "left" } = input;
+  const devicePixelRatio = input.devicePixelRatio ?? 1;
   if (floats) {
+    const gap = Math.max(0, (stripHeight - bodyHeight) / 2);
+    const body: CapsuleOutline = input.capsule ?? { x: 0, y: gap, width: stripWidth, height: bodyHeight, radius: 0 };
+    const along = input.along;
+    const band: readonly [number, number] =
+      along !== undefined
+        ? [stripHeight / 2 - along / 2 + 2 * OUTLINE_CLEAR, stripHeight / 2 + along / 2 - 2 * OUTLINE_CLEAR]
+        : capsuleBand(body);
+    const room =
+      along !== undefined
+        ? (): readonly [number, number] => [gap + OUTLINE_CLEAR, stripWidth - gap - OUTLINE_CLEAR]
+        : capsuleRoom(body);
+    const place = placeCompanion({
+      band,
+      room,
+      devicePixelRatio,
+      signSide: 1,
+      center: stripWidth / 2,
+      signs: input.signs,
+    });
+    if (!place) return null;
     return {
       width: stripWidth,
       height: stripHeight,
-      size: mascotSize(bodyHeight, true),
-      rest: stripWidth / 2,
+      size: place.size,
+      rest: place.x,
       hidden: null,
-      baseline: stripHeight / 2,
-      ceiling: Math.max(0, (stripHeight - bodyHeight) / 2),
+      baseline: place.y,
+      ceiling: along !== undefined ? 0 : body.y,
       mirrored: false,
       scale: 1,
+      cell: place.cell,
+      headroom: place.headroom,
+      signSide: place.signSide,
     };
   }
-  const size = mascotSize(stripHeight, false);
-  let rest: number;
-  if (edge === undefined) {
-    const gap = Math.max(4, Math.min(8, wing - size - 6));
-    rest = Math.max(size / 2, wing - gap - size / 2);
-  } else {
-    // In the middle of the wing's flat black, clear of the ear and rounded
-    // corner on one side and the camera on the other.
-    const half = size * FIGURE_HALF_WIDTH;
-    const inner = wing - 3;
-    const nearest = edge + half + 2;
-    const farthest = inner - half;
-    rest = Math.max(size / 2, Math.min(farthest, Math.max(nearest, (edge + inner) / 2)));
-  }
+  const outline: HangingOutline = {
+    width: stripWidth,
+    height: stripHeight,
+    ...(input.ends ?? { s: 0, rise: 0, b: 0 }),
+  };
+  const placeOn = (on: MascotSide) =>
+    placeCompanion({
+      band: hangingBand(stripHeight),
+      room: wingRoom(outline, cameraWidth, on),
+      devicePixelRatio,
+      signSide: on === "right" ? 1 : -1,
+      signs: input.signs,
+    });
+  const place = placeOn(side);
+  if (!place) return null;
+  // A countdown is watched from the camera's left whichever side it rests on.
+  const left = side === "right" ? placeOn("left") : null;
   return {
     width: stripWidth,
     height: stripHeight,
-    size,
-    rest: side === "right" ? stripWidth - rest : rest,
+    size: place.size,
+    rest: place.x,
     hidden: [wing, wing + cameraWidth],
-    baseline: stripHeight / 2 + 0.5,
+    baseline: place.y,
     ceiling: 0,
     mirrored: side === "right",
     scale: 1,
+    cell: place.cell,
+    headroom: place.headroom,
+    signSide: place.signSide,
+    // As large on the left, it stands there the same; otherwise it walks over as it is, without a sign.
+    leftRest: left && left.cell === place.cell ? { rest: left.x, signSide: left.signSide } : undefined,
   };
 }
 
-/** Half the figure's width, in shares of its size: narrower than its box. */
-const FIGURE_HALF_WIDTH = 0.42;
+/** `fitTrack`, or where nothing fits, its smallest self in the middle of its place, with no sign. */
+export function makeTrack(input: TrackInput): MascotTrack {
+  const fitted = fitTrack(input);
+  if (fitted) return fitted;
+  const cell = Math.max(0.25, Math.min(input.bodyHeight, input.stripHeight) / 2 / FIGURE_ROWS);
+  const floats = input.floats;
+  const mirrored = !floats && input.side === "right";
+  const rest = floats
+    ? input.stripWidth / 2
+    : mirrored
+      ? input.wing + input.cameraWidth + (input.stripWidth - input.wing - input.cameraWidth) / 2
+      : input.wing / 2;
+  return {
+    width: input.stripWidth,
+    height: input.stripHeight,
+    size: cell * 18,
+    rest,
+    hidden: floats ? null : [input.wing, input.wing + input.cameraWidth],
+    baseline: input.stripHeight / 2,
+    ceiling: floats ? (input.stripHeight - input.bodyHeight) / 2 : 0,
+    mirrored,
+    scale: 1,
+    cell,
+    headroom: 0,
+    signSide: 0,
+  };
+}
 
-/** How far in from an end of a strip `width` wide the hanging island's ear and rounded corner reach; none for a capsule. */
-export function islandEdge(geometry: Geometry, width: number): number | undefined {
+/** The ears and corners of a hanging island `width` wide; none for a capsule. */
+export function islandEnds(geometry: Geometry, width: number): HangingEnds | undefined {
   if (geometry.floatingGap !== null) return undefined;
-  const { s, b } = notchMetrics(width, geometry.stripHeight, geometry.input);
-  return s + b * 0.8;
+  const { s, rise, b } = notchMetrics(width, geometry.stripHeight, geometry.input);
+  return { s, rise, b };
+}
+
+/** The body of a capsule `width` wide as the companion sees it, or the black of an edge notch between its ears. */
+export function capsuleOutline(geometry: Geometry, width: number): CapsuleOutline | undefined {
+  if (geometry.floatingGap === null) return undefined;
+  if (geometry.edgeNotch) {
+    const { s, b } = notchMetrics(width, geometry.stripHeight, geometry.input);
+    return { x: s, y: 0, width: Math.max(0, width - 2 * s), height: geometry.stripHeight, radius: b };
+  }
+  const body = capsuleBody(width, geometry.stripHeight, geometry.floatingGap);
+  const roundness = Math.min(200, Math.max(0, geometry.input.roundness ?? 100)) / 100;
+  return { ...body, radius: Math.min(capsuleRadius(body.height) * roundness, body.height / 2, body.width / 2) };
 }
 
 const stripBody = (geometry: Geometry) =>
   geometry.floatingGap !== null ? geometry.stripHeight - 2 * geometry.floatingGap : geometry.stripHeight;
 
-/** Where it walks in the closed island at rest, `width` being a capsule's. */
-export function restingTrack(geometry: Geometry, width: number, side: MascotSide): MascotTrack {
+/**
+ * Where it walks in the closed island at rest, `width` being a capsule's.
+ * Standing on a side edge, `along` is how long the upright strip runs.
+ */
+export function restingTrack(geometry: Geometry, width: number, side: MascotSide, along?: number): MascotTrack {
   const floats = geometry.floatingGap !== null;
   const wing = floats ? 0 : restingWingWidth(geometry);
+  const stripWidth = floats ? width : geometry.cameraWidth + 2 * wing;
   return makeTrack({
-    stripWidth: floats ? width : geometry.cameraWidth + 2 * wing,
+    stripWidth,
     stripHeight: geometry.stripHeight,
     wing,
     cameraWidth: geometry.cameraWidth,
     floats,
     bodyHeight: stripBody(geometry),
     side,
-    edge: islandEdge(geometry, geometry.cameraWidth + 2 * wing),
+    ends: islandEnds(geometry, stripWidth),
+    capsule: along === undefined ? capsuleOutline(geometry, stripWidth) : undefined,
+    devicePixelRatio: geometry.input.devicePixelRatio,
+    along,
   });
 }
 
@@ -212,8 +324,8 @@ export function restingTrack(geometry: Geometry, width: number, side: MascotSide
 export function activityTrack(geometry: Geometry, width: number, side: MascotSide): MascotTrack | null {
   const floats = geometry.floatingGap !== null;
   const wing = floats ? 0 : (width - geometry.cameraWidth) / 2;
-  if (!floats && wing < mascotSize(geometry.stripHeight, false) + WING_ROOM) return null;
-  return makeTrack({
+  if (!floats && wing < WING_ROOM) return null;
+  return fitTrack({
     stripWidth: width,
     stripHeight: geometry.stripHeight,
     wing,
@@ -221,7 +333,9 @@ export function activityTrack(geometry: Geometry, width: number, side: MascotSid
     floats,
     bodyHeight: stripBody(geometry),
     side,
-    edge: islandEdge(geometry, width),
+    ends: islandEnds(geometry, width),
+    capsule: capsuleOutline(geometry, width),
+    devicePixelRatio: geometry.input.devicePixelRatio,
   });
 }
 

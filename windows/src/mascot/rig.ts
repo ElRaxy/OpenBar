@@ -7,13 +7,13 @@
 // through their animations, each starting from the end of the last.
 //
 // The layers nest as the Mac's do: root (where it stands) › hopper › squasher
-// › tilter › body and item sprites, face window (what it wears covers the eyes
-// through) › attention (what its eyes are drawn to) › turner (the eyes move
-// with the head) › face (the look its mood keeps) › eyes. The body and what it
-// wears are sprites rendered in Blender, one per turn of its head, stacked so
-// a turn fades from one into the next. What the Mac adds to a layer's transform goes in the
-// separate translate, rotate and scale properties here, which stack on top of
-// `transform` by themselves.
+// › tilter › the figure in each pose, face window › attention (what its eyes
+// are drawn to) › turner › face (the look its mood keeps) › eyes. The figure
+// is pixel art (pixel.ts): one canvas a pose, a canvas pixel a cell, scaled up
+// without smoothing, and every layer inside the box sits whole cells from its
+// corner, so with the box on a device pixel every cell is sharp. What the Mac
+// adds to a layer's transform goes in the separate translate, rotate and scale
+// properties here, which stack on top of `transform` by themselves.
 
 import {
   blinkInterval,
@@ -36,22 +36,32 @@ import { ART } from "./art";
 import type { MascotPath } from "./motion";
 import {
   EYE_COLOR,
-  figureUrl,
+  EYE_REACH,
+  FIGURE_ROWS,
+  FRAME_CELLS,
   GLINT_COLOR,
+  GRID,
   type MascotSign,
+  paintFigure,
+  paintSign,
   PIXEL_EYES,
-  PIXEL_FRAME,
   PIXEL_POSES,
   PIXEL_UNIT,
   type PixelPose,
+  pixelBlinkPath,
   pixelEyePath,
   pixelGlintPath,
+  sharpCell,
   SIGN_LOOK,
   signIcon,
+  type SignIcon,
   signPlace,
+  WALK_POSES,
 } from "./pixel";
 
 const SVG = "http://www.w3.org/2000/svg";
+/** The least a sign shows for, in seconds, so it can be read. */
+const SIGN_LEAST = 1.4;
 const SETTLE = "cubic-bezier(0.2, 0.8, 0.3, 1)";
 const EASE_IN_OUT = "ease-in-out";
 
@@ -126,7 +136,7 @@ export class MascotRig {
   private readonly bodyFrames = ART.yaws.map(() => this.makeFrame());
   private readonly itemFrames = ART.yaws.map(() => this.makeFrame());
   /** The figure in another pose, over the body while a reaction plays. */
-  private readonly poseFrames = new Map<PixelPose, HTMLImageElement>(
+  private readonly poseFrames = new Map<PixelPose, HTMLCanvasElement>(
     PIXEL_POSES.filter((pose) => pose !== "rest").map((pose) => [pose, this.makeFrame()]),
   );
   /** A sign beside its head for what it reacts to. */
@@ -136,6 +146,14 @@ export class MascotRig {
   signSide: -1 | 1 = 1;
   /** Only where there is room beside it: not in a notice's symbol slot. */
   showsSigns = false;
+  /**
+   * Room over its figure for hops and stretches before it would come near
+   * the island's top: what its place leaves (fit.ts), Infinity where nothing
+   * is above it.
+   */
+  headroom = Infinity;
+  /** The display's pixels per CSS pixel, for drawing its cells sharp. */
+  devicePixelRatio = globalThis.devicePixelRatio || 1;
   /** Where the eyes may show: what it wears covers them as the head turns. */
   private readonly faceWindow = div("mr-layer");
   /** Moves the eyes with the head as it turns. */
@@ -156,6 +174,8 @@ export class MascotRig {
   private blinksResume = 0;
   private blinkAnimation: Animation | null = null;
   private configured = false;
+  /** Whether its cells are a device pixel or more, drawn with hard edges. */
+  private sharp = true;
   private static nextPattern = 0;
 
   constructor() {
@@ -174,13 +194,12 @@ export class MascotRig {
     this.faceLayer.append(this.leftEye.box, this.rightEye.box);
   }
 
+  /** A canvas for one picture of it, a canvas pixel a cell. */
   private makeFrame() {
-    const image = document.createElement("img");
-    image.className = "mr-frame";
-    image.alt = "";
-    image.decoding = "async";
-    image.draggable = false;
-    return image;
+    const canvas = document.createElement("canvas");
+    canvas.className = "mr-frame";
+    canvas.setAttribute("aria-hidden", "true");
+    return canvas;
   }
 
   /** An eye: its outline, filled with the fabric it is stitched from. */
@@ -247,7 +266,9 @@ export class MascotRig {
 
   /** Draws it at `size` pixels with `look`. Nothing moves, and a new look at the same size fades in. */
   configure(look: MascotLook, size: number) {
-    if (this.configured && sameLook(look, this.look) && size === this.size) return;
+    const sharp = sharpCell(size * PIXEL_UNIT, this.devicePixelRatio);
+    if (this.configured && sameLook(look, this.look) && size === this.size && sharp === this.sharp) return;
+    this.sharp = sharp;
     const restyled = this.configured && !sameLook(look, this.look) && size === this.size && !this.reduceMotion;
     this.configured = true;
     this.look = look;
@@ -256,24 +277,24 @@ export class MascotRig {
       layer.style.width = layer.style.height = `${size}px`;
     }
     for (const layer of [this.faceWindow, this.turner]) layer.style.width = layer.style.height = `${size}px`;
+    const cell = size * PIXEL_UNIT;
     for (const layer of [this.body, this.item, this.poses]) {
-      layer.style.left = `${PIXEL_FRAME.x * size}px`;
-      layer.style.top = `${PIXEL_FRAME.y * size}px`;
-      layer.style.width = layer.style.height = `${PIXEL_FRAME.size * size}px`;
+      layer.style.left = layer.style.top = `${-FRAME_CELLS * cell}px`;
+      layer.style.width = layer.style.height = `${GRID * cell}px`;
     }
+    // Whole device pixels a cell and more: hard edges. Smaller: smoothed down, never a cell dropped.
+    const rendering = sharp ? "pixelated" : "auto";
+    for (const layer of [this.body, this.poses, this.signLayer]) layer.style.imageRendering = rendering;
     // One figure, whichever way it looks: the pixel figure faces you.
-    const rest = figureUrl("rest");
-    for (const frame of this.bodyFrames) frame.src = rest;
-    for (const frame of this.itemFrames) {
-      frame.removeAttribute("src");
-      frame.style.display = "none";
-    }
+    for (const frame of this.bodyFrames) paintFigure(frame, "rest");
+    for (const frame of this.itemFrames) frame.style.display = "none";
     for (const [pose, frame] of this.poseFrames) {
-      frame.src = figureUrl(pose);
+      paintFigure(frame, pose);
       frame.style.opacity = "0";
     }
     const face = { leftEye: PIXEL_EYES.left, rightEye: PIXEL_EYES.right };
-    const side = size * 0.4;
+    // Whole cells either side of the eye's centre, which is on a cell's corner.
+    const side = 2 * EYE_REACH * cell;
     const place = (eye: ReturnType<MascotRig["makeEye"]>, at: { x: number; y: number }) => {
       eye.box.style.left = `${at.x * size - side / 2}px`;
       eye.box.style.top = `${at.y * size - side / 2}px`;
@@ -286,12 +307,18 @@ export class MascotRig {
         node.setAttribute("height", String(side));
       }
       eye.path.setAttribute("fill", EYE_COLOR);
+      eye.svg.setAttribute("shape-rendering", sharp ? "crispEdges" : "geometricPrecision");
     };
     place(this.leftEye, face.leftEye);
     place(this.rightEye, face.rightEye);
     this.showYaw(this.yaw);
     if (restyled) this.play(this.tilter, [{ opacity: 0.2 }, { opacity: 1 }], { key: "look", duration: 0.24 });
     this.apply(EXPRESSIONS[this.mood], false);
+    // A blink on its way was drawn at the old size.
+    if (this.blinkAnimation) {
+      this.stopBlinking();
+      this.syncBlinking();
+    }
   }
 
   // MARK: Faces
@@ -304,6 +331,8 @@ export class MascotRig {
     this.dozed = false;
     if (mood !== "sleepy") this.blinks = 0;
     const moving = animated && !this.reduceMotion;
+    // A blink on its way was drawn for the old eyes.
+    this.stopBlinking();
     this.apply(EXPRESSIONS[mood], moving);
     if (animated && !this.reduceMotion && this.size > 0) {
       if (mood === "surprised") this.pop();
@@ -314,18 +343,33 @@ export class MascotRig {
     this.syncBlinking();
   }
 
+  /** Where an eye's centre is in its own box: whole cells in from its corner. */
+  private eyeCenter() {
+    const reach = EYE_REACH * this.cell();
+    return { x: reach, y: reach };
+  }
+
   private eyeD(eye: MascotEye, right: boolean): string {
-    const side = this.size * 0.4;
-    return pixelEyePath(eye, PIXEL_UNIT * this.size, { x: side / 2, y: side / 2 }, right);
+    return pixelEyePath(eye, this.cell(), this.eyeCenter(), right);
   }
 
   private glintD(eye: MascotEye, right: boolean): string {
-    const side = this.size * 0.4;
-    return pixelGlintPath(eye, PIXEL_UNIT * this.size, { x: side / 2, y: side / 2 }, right);
+    return pixelGlintPath(eye, this.cell(), this.eyeCenter(), right);
+  }
+
+  /** The eye shut for a blink: its bottom row. */
+  private blinkD(eye: MascotEye, right: boolean): string {
+    return pixelBlinkPath(eye, this.cell(), this.eyeCenter(), right);
+  }
+
+  /** `value` pixels, to the nearest whole cell: its eyes move a cell at a time, as pixel art does. */
+  private cells(value: number) {
+    const cell = this.cell();
+    return cell > 0 ? Math.round(value / cell) * cell : 0;
   }
 
   private gazeTransform(gaze: { x: number; y: number }) {
-    return `translate(${gaze.x * this.size}px, ${gaze.y * this.size}px)`;
+    return `translate(${this.cells(gaze.x * this.size)}px, ${this.cells(gaze.y * this.size)}px)`;
   }
 
   private apply(expression: MascotExpression, animated: boolean) {
@@ -477,7 +521,7 @@ export class MascotRig {
   /** Whether a visit under way has it standing at `x`, where ending the visit leaves it without a jump. */
   standsAt(x: number) {
     const transform = new DOMMatrixReadOnly(this.current(this.root, "transform"));
-    return Math.abs(transform.m41 + this.size / 2 - x) < 0.5;
+    return Math.abs(transform.m41 - this.pixelShift.x + this.size / 2 - x) < 0.5;
   }
 
   /** Ends a visit under way where it stands, and it blinks again. */
@@ -487,8 +531,10 @@ export class MascotRig {
       this.squasher,
       this.faceLayer,
       this.turner,
+      this.body,
       ...this.bodyFrames,
       ...this.itemFrames,
+      ...this.walkFrames(),
     ]) {
       this.stop(layer, "visit");
     }
@@ -506,8 +552,10 @@ export class MascotRig {
       this.squasher,
       this.faceLayer,
       this.turner,
+      this.body,
       ...this.bodyFrames,
       ...this.itemFrames,
+      ...this.walkFrames(),
     ]) {
       this.stop(layer, "visit");
     }
@@ -610,8 +658,8 @@ export class MascotRig {
         this.faceLayer,
         [
           { translate: "0px", offset: 0 },
-          { translate: `${s * 0.07}px`, offset: 0.3 },
-          { translate: `${s * -0.06}px`, offset: 0.7 },
+          { translate: `${this.cells(s * 0.07)}px`, offset: 0.3 },
+          { translate: `${this.cells(s * -0.06)}px`, offset: 0.7 },
           { translate: "0px", offset: 1 },
         ],
         { key: "glance", duration: 0.42, easing: EASE_IN_OUT },
@@ -619,18 +667,28 @@ export class MascotRig {
     }
   }
 
-  /** Positive flattens it on the ground, negative stretches it up, and its bottom stays where it was. */
-  private squashed(amount: number) {
-    const scaleX = 1 + amount * 0.8;
-    const scaleY = 1 - amount;
-    return `translate(0px, ${this.size * 0.42 * (1 - scaleY)}px) scale(${scaleX}, ${scaleY})`;
+  /**
+   * Positive flattens it on the ground, negative stretches it up, and its feet
+   * stay where they were. A stretch reaches no higher than the room over it,
+   * less `lift` where a hop takes some of that room at the same time.
+   */
+  private squashed(amount: number, lift = 0) {
+    const cell = this.cell();
+    // Its head rises the figure's height times the stretch; its feet stay put.
+    const most = cell > 0 ? Math.max(0, this.headroom - lift) / (FIGURE_ROWS * cell) : 0;
+    const clamped = amount < 0 ? Math.max(amount, -most) : amount;
+    const scaleX = 1 + clamped * 0.8;
+    const scaleY = 1 - clamped;
+    const feet = (FIGURE_ROWS / 2 - 0.5) * cell;
+    return `translate(0px, ${feet * (1 - scaleY)}px) scale(${scaleX}, ${scaleY})`;
   }
 
-  private squashFrames(values: number[], offsets: number[]): Keyframe[] {
-    return values.map((value, index) => ({ transform: this.squashed(value), offset: offsets[index]! }));
+  private squashFrames(values: number[], offsets: number[], lift = 0): Keyframe[] {
+    return values.map((value, index) => ({ transform: this.squashed(value, lift), offset: offsets[index]! }));
   }
 
-  private hop(height: number) {
+  private hop(lift: number) {
+    const height = Math.max(0, Math.min(lift, this.headroom));
     this.play(
       this.hopper,
       [
@@ -642,10 +700,11 @@ export class MascotRig {
       ],
       { key: "hop", duration: 0.62 },
     );
-    this.play(this.squasher, this.squashFrames([0, -0.12, 0, 0.14, 0, 0.06, 0], [0, 0.12, 0.3, 0.62, 0.72, 0.84, 1]), {
-      key: "squash",
-      duration: 0.62,
-    });
+    this.play(
+      this.squasher,
+      this.squashFrames([0, -0.12, 0, 0.14, 0, 0.06, 0], [0, 0.12, 0.3, 0.62, 0.72, 0.84, 1], height),
+      { key: "squash", duration: 0.62 },
+    );
   }
 
   private pop() {
@@ -697,11 +756,29 @@ export class MascotRig {
     this.play(this.squasher, frames, { key: "stretch", duration, begin });
   }
 
-  private eyesScale(key: string, values: string[], offsets: number[], duration: number) {
-    for (const eye of [this.leftEye, this.rightEye]) {
+  /** Its eyes through `shapes` in turn, a frame each: its own, shut (their bottom row) or wide open. */
+  private eyesThrough(key: string, shapes: ("own" | "shut" | "wide")[], offsets: number[], duration: number) {
+    const own = EXPRESSIONS[this.mood];
+    for (const [eye, base, right] of [
+      [this.leftEye, own.left, false],
+      [this.rightEye, own.right, true],
+    ] as const) {
+      const d = (shape: "own" | "shut" | "wide") =>
+        shape === "own"
+          ? this.eyeD(base, right)
+          : shape === "shut"
+            ? this.blinkD(base, right)
+            : this.eyeD("wide", right);
+      const glint = (shape: "own" | "shut" | "wide") =>
+        shape === "own" ? this.glintD(base, right) : shape === "shut" ? "M0 0" : this.glintD("wide", right);
       this.play(
-        eye.box,
-        values.map((scale, index) => ({ scale, offset: offsets[index]! })),
+        eye.path,
+        shapes.map((shape, index) => ({ d: `path("${d(shape)}")`, offset: offsets[index]!, easing: "step-end" })),
+        { key, duration },
+      );
+      this.play(
+        eye.glint,
+        shapes.map((shape, index) => ({ d: `path("${glint(shape)}")`, offset: offsets[index]!, easing: "step-end" })),
         { key, duration },
       );
     }
@@ -721,7 +798,8 @@ export class MascotRig {
     this.blinks = 0;
     const now = mediaTime();
     const shown = sign === undefined ? REACTION_SIGN[reaction] : sign;
-    if (shown) this.showSign(shown, REACTION_LENGTH[reaction] + 0.2);
+    // Long enough to read, however short the reaction.
+    if (shown) this.showSign(shown, Math.max(SIGN_LEAST, REACTION_LENGTH[reaction] + 0.2));
     if (this.reduceMotion) {
       if (reaction === "celebrate" || reaction === "wakeUp") this.flashFace("happy", 1);
       else if (reaction === "love") this.flashFace("love", 1.2);
@@ -748,7 +826,7 @@ export class MascotRig {
         break;
       case "flash":
         // Squeezed shut, then wide open, as a camera's flash goes off.
-        this.eyesScale("flashBlink", ["1 1", "1 0.06", "1 0.06", "1 1.18", "1 1"], [0, 0.18, 0.42, 0.7, 1], 0.45);
+        this.eyesThrough("flashBlink", ["own", "shut", "shut", "wide", "own"], [0, 0.18, 0.42, 0.7, 1], 0.45);
         this.pop();
         this.pauseBlinking(0.5);
         break;
@@ -775,7 +853,7 @@ export class MascotRig {
         // Time to go: two quick hops, the second lower, and a small rebound,
         // squashing as it lands and stretching to leave again.
         this.flashFace("alert", REACTION_LENGTH.bounce);
-        const height = Math.max(1, lift * 0.6);
+        const height = Math.max(0, Math.min(lift * 0.6, this.headroom));
         const heights = [0, -height, 0, -height * 0.7, 0, -height * 0.15, 0];
         const times = [0, 0.14, 0.32, 0.46, 0.63, 0.75, 0.88];
         this.play(
@@ -796,6 +874,7 @@ export class MascotRig {
             ...this.squashFrames(
               [0, -0.12, 0, 0.14, -0.1, 0, 0.12, 0, 0.04, 0],
               [0, 0.04, 0.14, 0.32, 0.36, 0.46, 0.63, 0.7, 0.8, 0.88],
+              height,
             ),
             { transform: this.squashed(0), offset: 1 },
           ],
@@ -805,7 +884,7 @@ export class MascotRig {
       }
       case "hush":
         // Eyes shut for a moment as it ducks, then back.
-        this.eyesScale("hush", ["1 1", "1 0.1", "1 0.1", "1 1"], [0, 0.22, 0.78, 1], 0.95);
+        this.eyesThrough("hush", ["own", "shut", "shut", "own"], [0, 0.22, 0.78, 1], 0.95);
         this.play(this.squasher, this.squashFrames([0, 0.1, 0.1, -0.03, 0], [0, 0.25, 0.7, 0.88, 1]), {
           key: "duck",
           duration: 0.95,
@@ -827,7 +906,7 @@ export class MascotRig {
         const length = REACTION_LENGTH.groove;
         this.flashFace("happy", length);
         const beats = 4;
-        const height = Math.max(1, lift * 0.45);
+        const height = Math.max(0, Math.min(lift * 0.45, this.headroom));
         const bob: Keyframe[] = [];
         const sway: Keyframe[] = [];
         const land: Keyframe[] = [];
@@ -836,7 +915,10 @@ export class MascotRig {
           const up = step % 2 === 1;
           bob.push({ translate: `0px ${up ? -height : 0}px`, offset, easing: step % 2 === 0 ? "ease-out" : "ease-in" });
           sway.push({ translate: `${up ? (step % 4 === 1 ? this.cell() : -this.cell()) : 0}px 0px`, offset });
-          land.push({ transform: this.squashed(up ? -0.05 : step === 0 || step === beats * 2 ? 0 : 0.07), offset });
+          land.push({
+            transform: this.squashed(up ? -0.05 : step === 0 || step === beats * 2 ? 0 : 0.07, height),
+            offset,
+          });
         }
         this.play(this.hopper, bob, { key: "hop", duration: length });
         this.play(this.tilter, sway, { key: "wobble", duration: length, easing: EASE_IN_OUT });
@@ -892,10 +974,10 @@ export class MascotRig {
   private showPose(pose: PixelPose, duration: number, begin?: number) {
     const frame = this.poseFrames.get(pose);
     if (!frame || duration <= 0) return;
-    const fill = begin === undefined ? "none" : "backwards";
+    // Only from `begin`: filled back to now, a greeting's wave would show all the way there.
     for (const other of this.poseFrames.values()) if (other !== frame) this.stop(other, "pose");
-    this.play(frame, [{ opacity: 1 }, { opacity: 1 }], { key: "pose", duration, begin, fill });
-    this.play(this.body, [{ opacity: 0 }, { opacity: 0 }], { key: "pose", duration, begin, fill });
+    this.play(frame, [{ opacity: 1 }, { opacity: 1 }], { key: "pose", duration, begin });
+    this.play(this.body, [{ opacity: 0 }, { opacity: 0 }], { key: "pose", duration, begin });
   }
 
   /** Takes the pose `sign` asks for, lights its eyes up in its colour and shows its icon beside its head. */
@@ -919,42 +1001,55 @@ export class MascotRig {
     const icon = this.showsSigns ? signIcon(sign) : null;
     if (!icon) return;
     this.placeIcon(icon);
-    const rise = this.reduceMotion ? 0 : this.size * PIXEL_UNIT * 2;
-    this.play(
-      this.signLayer,
-      [
-        { opacity: 0, translate: `0px ${rise}px`, scale: this.reduceMotion ? "1" : "0.4", offset: 0, easing: SETTLE },
-        { opacity: 1, translate: "0px 0px", scale: "1", offset: 0.18 },
-        { opacity: 1, translate: `0px ${-rise * 0.5}px`, scale: "1", offset: 0.8 },
-        { opacity: 0, translate: `0px ${-rise}px`, scale: "1", offset: 1 },
-      ],
-      { key: "sign", duration },
-    );
+    const cell = this.cell();
+    // It pops up beside its head from two cells lower, a cell at a time as
+    // pixel art moves, stays, and fades where it is: never above the tip of
+    // its mask, so never nearer the island's top than the figure itself.
+    const frames: Keyframe[] = this.reduceMotion
+      ? [
+          { opacity: 0, offset: 0 },
+          { opacity: 1, offset: 0.06 },
+          { opacity: 1, offset: 0.85 },
+          { opacity: 0, offset: 1 },
+        ]
+      : [
+          { opacity: 0, translate: `0px ${2 * cell}px`, offset: 0, easing: "step-end" },
+          { opacity: 1, translate: `0px ${2 * cell}px`, offset: 0.04, easing: "step-end" },
+          { opacity: 1, translate: `0px ${cell}px`, offset: 0.08, easing: "step-end" },
+          { opacity: 1, translate: "0px 0px", offset: 0.12 },
+          { opacity: 1, translate: "0px 0px", offset: 0.82 },
+          { opacity: 0, translate: "0px 0px", offset: 1 },
+        ];
+    this.play(this.signLayer, frames, { key: "sign", duration });
   }
 
-  private placeIcon(icon: { url: string; width: number; height: number }) {
-    const unit = PIXEL_UNIT * this.size;
+  /** Puts `icon` beside its head, on the side it shows signs, whole cells from its box's corner. */
+  private placeIcon(icon: SignIcon) {
+    const cell = this.cell();
     const place = signPlace(icon, this.signSide);
-    this.signImage.src = icon.url;
-    this.signLayer.style.left = `${PIXEL_FRAME.x * this.size + place.x * unit}px`;
-    this.signLayer.style.top = `${PIXEL_FRAME.y * this.size + place.y * unit}px`;
-    this.signLayer.style.width = `${icon.width * unit}px`;
-    this.signLayer.style.height = `${icon.height * unit}px`;
+    paintSign(this.signImage, icon);
+    this.signLayer.style.left = `${(place.x - FRAME_CELLS) * cell}px`;
+    this.signLayer.style.top = `${(place.y - FRAME_CELLS) * cell}px`;
+    this.signLayer.style.width = `${icon.width * cell}px`;
+    this.signLayer.style.height = `${icon.height * cell}px`;
   }
 
-  /** Dozing on its own, z's drift up beside its head until something wakes it. */
+  /** Dozing on its own, z's drift up beside its head, a cell at a time, until something wakes it. */
   private snore() {
     const icon = this.showsSigns && !this.reduceMotion ? signIcon("zzz") : null;
     if (!icon) return;
     this.placeIcon(icon);
-    const rise = this.size * PIXEL_UNIT * 3;
+    const cell = this.cell();
+    const rise = (cells: number) => `0px ${cells * cell}px`;
     this.play(
       this.signLayer,
       [
-        { opacity: 0, translate: `0px ${rise * 0.3}px`, offset: 0 },
-        { opacity: 0.9, translate: "0px 0px", offset: 0.25 },
-        { opacity: 0.9, translate: `0px ${-rise * 0.5}px`, offset: 0.7 },
-        { opacity: 0, translate: `0px ${-rise}px`, offset: 1 },
+        { opacity: 0, translate: rise(3), offset: 0, easing: "step-end" },
+        { opacity: 0.9, translate: rise(3), offset: 0.08, easing: "step-end" },
+        { opacity: 0.9, translate: rise(2), offset: 0.32, easing: "step-end" },
+        { opacity: 0.9, translate: rise(1), offset: 0.56 },
+        { opacity: 0.9, translate: rise(0), offset: 0.8 },
+        { opacity: 0, translate: rise(0), offset: 1 },
       ],
       { key: "sign", duration: 2.6, iterations: Infinity },
     );
@@ -982,7 +1077,10 @@ export class MascotRig {
     // One that already ended out of sight still holds its last frame.
     if (now >= start + path.duration && !(holdsEnd && !this.reduceMotion)) return;
     this.visitEnds = start + path.duration;
-    const position = (x: number, y: number) => `translate(${x - this.size / 2}px, ${y - this.size / 2}px)`;
+    // Where it stands still (its own place, a cameo's), its cells land on device pixels too.
+    const shift = this.pixelShift;
+    const position = (x: number, y: number) =>
+      `translate(${x - this.size / 2 + shift.x}px, ${y - this.size / 2 + shift.y}px)`;
     const greet = path.greeting[1] - path.greeting[0];
     if (this.reduceMotion) {
       // No stroll: it fades in where it would greet, says hello and fades out.
@@ -1020,9 +1118,13 @@ export class MascotRig {
     });
     this.play(
       this.squasher,
-      path.squash.map((squash, index) => ({ transform: this.squashed(squash), offset: path.keyTimes[index]! })),
+      path.squash.map((squash, index) => ({
+        transform: this.squashed(squash, path.lift[index]),
+        offset: path.keyTimes[index]!,
+      })),
       { key: "visit", duration: path.duration, begin: start },
     );
+    this.walk(path, start);
     this.play(
       this.faceLayer,
       path.gaze.map((gaze, index) => ({ translate: `${gaze * this.size}px`, offset: path.keyTimes[index]! })),
@@ -1047,6 +1149,58 @@ export class MascotRig {
     // No blink while it walks, as the face it shows is the greeting's.
     this.pauseBlinking(start + path.duration - now);
   }
+
+  /** Its walk's two frames. */
+  private walkFrames(): HTMLCanvasElement[] {
+    return WALK_POSES.map((pose) => this.poseFrames.get(pose)!);
+  }
+
+  /**
+   * Its legs walk while a stroll moves it along the ground: a foot up, then
+   * the other, a step every `STEP` seconds, standing still in between and
+   * while it hops through the air or says hello.
+   */
+  private walk(path: MascotPath, start: number) {
+    const STEP = 0.14;
+    const count = path.keyTimes.length;
+    if (count < 2 || this.reduceMotion) return;
+    const states: (PixelPose | null)[] = [];
+    for (let index = 0; index < count; index++) {
+      const time = path.keyTimes[index]! * path.duration;
+      const before = Math.max(0, index - 1);
+      const after = Math.min(count - 1, index + 1);
+      const span = (path.keyTimes[after]! - path.keyTimes[before]!) * path.duration;
+      const speed = span > 0 ? Math.abs(path.x[after]! - path.x[before]!) / span : 0;
+      const greeting = time >= path.greeting[0] && time < path.greeting[1];
+      const aloft = path.lift[index]! > Math.max(1, this.cell());
+      const walking = speed > this.size * 0.5 && !greeting && !aloft;
+      states.push(walking ? WALK_POSES[Math.floor(time / STEP) % 2]! : null);
+    }
+    if (states.every((state) => state === null)) return;
+    const layers: [Element, (state: PixelPose | null) => number][] = [
+      [this.body, (state) => (state ? 0 : 1)],
+      ...WALK_POSES.map((pose): [Element, (state: PixelPose | null) => number] => [
+        this.poseFrames.get(pose)!,
+        (state) => (state === pose ? 1 : 0),
+      ]),
+    ];
+    for (const [layer, opacity] of layers) {
+      const frames: Keyframe[] = [];
+      let last: number | null = null;
+      states.forEach((state, index) => {
+        const value = opacity(state);
+        if (value === last) return;
+        last = value;
+        frames.push({ opacity: value, offset: path.keyTimes[index]!, easing: "step-end" });
+      });
+      frames.push({ opacity: last ?? 1, offset: 1 });
+      if (frames[0]!.offset !== 0) frames.unshift({ opacity: opacity(null), offset: 0, easing: "step-end" });
+      this.play(layer, frames, { key: "visit", duration: path.duration, begin: start });
+    }
+  }
+
+  /** What the view adds to where it stands so its cells land on the screen's pixels. */
+  pixelShift = { x: 0, y: 0 };
 
   // MARK: Blinking
 
@@ -1076,8 +1230,10 @@ export class MascotRig {
   private stopBlinking() {
     if (this.blinkAnimation) this.blinkAnimation.onfinish = null;
     this.blinkAnimation = null;
-    this.stop(this.leftEye.box, "blink");
-    this.stop(this.rightEye.box, "blink");
+    for (const eye of [this.leftEye, this.rightEye]) {
+      this.stop(eye.path, "blink");
+      this.stop(eye.glint, "blink");
+    }
     // A glance on its way goes with the blink it led to; one under way
     // finishes, so the eyes never jump.
     const glance = this.running.get(this.attention)?.get("idleGlance");
@@ -1097,17 +1253,17 @@ export class MascotRig {
     const [low, high] = blinkInterval(this.lowPower);
     const delay = Math.max(0, this.blinksResume - now) + low + Math.random() * (high - low);
     const twice = Math.random() < 0.18;
-    const values = twice ? ["1 1", "1 0.1", "1 1", "1 1", "1 0.1", "1 1"] : ["1 1", "1 0.1", "1 1"];
-    const offsets = twice ? [0, 0.2, 0.4, 0.58, 0.78, 1] : [0, 0.45, 1];
+    // Pixel eyes don't squash shut: they drop to their bottom row for a frame or two and open again.
+    const shapes: ("own" | "shut")[] = twice
+      ? ["own", "shut", "own", "own", "shut", "own"]
+      : ["own", "shut", "own", "own"];
+    const offsets = twice ? [0, 0.16, 0.38, 0.56, 0.72, 0.94] : [0, 0.2, 0.75, 1];
     const begin = now + delay;
-    // Reduced motion: the eyes close and open without a motion between.
-    const easing = this.reduceMotion ? "step-end" : "linear";
-    const frames = values.map((scale, index): Keyframe => ({ scale, offset: offsets[index]!, easing }));
-    const duration = twice ? 0.44 : 0.17;
+    const duration = twice ? 0.48 : 0.2;
     // Now and then its eyes wander to one side, and the blink comes as they find
     // their way back. Not while they follow something.
     if (!twice && !this.reduceMotion && now - this.attended > 3 && Math.random() < GLANCE_CHANCE) {
-      const away = (Math.random() < 0.5 ? 1 : -1) * this.size * 0.12;
+      const away = (Math.random() < 0.5 ? 1 : -1) * this.cells(this.size * 0.12);
       this.play(
         this.attention,
         [
@@ -1122,17 +1278,32 @@ export class MascotRig {
       const aside = yawForGaze(EXPRESSIONS[this.mood].gaze.x + away / Math.max(1, this.size));
       this.turnHead([rest, aside, aside, rest], 1.3, [0, 0.2, 0.8, 1], begin - 1.1, "turnGlance");
     }
-    const blink = this.play(this.leftEye.box, frames, { key: "blink", duration, begin });
-    this.play(this.rightEye.box, frames, { key: "blink", duration, begin });
+    const own = EXPRESSIONS[this.mood];
+    let blink: Animation | null = null;
+    for (const [eye, base, right] of [
+      [this.leftEye, own.left, false],
+      [this.rightEye, own.right, true],
+    ] as const) {
+      const d = (shape: "own" | "shut") =>
+        `path("${shape === "own" ? this.eyeD(base, right) : this.blinkD(base, right)}")`;
+      const glint = (shape: "own" | "shut") => `path("${shape === "own" ? this.glintD(base, right) : "M0 0"}")`;
+      const frames = (draw: (shape: "own" | "shut") => string) =>
+        shapes.map((shape, index): Keyframe => ({ d: draw(shape), offset: offsets[index]!, easing: "step-end" }));
+      const animation = this.play(eye.path, frames(d), { key: "blink", duration, begin });
+      this.play(eye.glint, frames(glint), { key: "blink", duration, begin });
+      blink ??= animation;
+    }
     this.blinkAnimation = blink;
-    blink.onfinish = () => this.blinkDidStop(blink);
+    blink!.onfinish = () => this.blinkDidStop(blink!);
   }
 
   private blinkDidStop(animation: Animation) {
     if (animation !== this.blinkAnimation || !this.idles) return;
     this.blinkAnimation = null;
-    this.running.get(this.leftEye.box)?.delete("blink");
-    this.running.get(this.rightEye.box)?.delete("blink");
+    for (const eye of [this.leftEye, this.rightEye]) {
+      this.running.get(eye.path)?.delete("blink");
+      this.running.get(eye.glint)?.delete("blink");
+    }
     this.blinks++;
     // A long rest makes its eyes heavy, and it stops blinking then.
     if (this.mood === "idle" && this.blinks >= blinksBeforeSleep(new Date().getHours())) {

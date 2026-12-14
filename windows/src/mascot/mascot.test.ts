@@ -2,7 +2,8 @@
 // Copyright (C) 2026 Vorssaint
 
 import { describe, expect, it } from "vitest";
-import { makeGeometry } from "../island/geometry";
+import { hangingOutline, makeGeometry, notchMetrics, restingWingWidth } from "../island/geometry";
+import { EDGE_CLEAR, hangingInset, OUTLINE_CLEAR } from "./fit";
 import { resolve } from "../shared/prefs";
 import {
   blinkInterval,
@@ -36,14 +37,26 @@ import {
 } from "./model";
 import { ART } from "./art";
 import {
+  companionReach,
+  crispCell,
+  FIGURE_END_ROW,
+  FIGURE_MIDDLE_COLUMN,
+  FIGURE_ROWS,
+  FIGURE_TOP_ROW,
   figureCells,
   figureUrl,
+  FRAME_CELLS,
   MASCOT_SIGNS,
   PIXEL_EYES,
+  PIXEL_FRAME,
   PIXEL_POSES,
+  PIXEL_UNIT,
+  pixelBlinkPath,
   pixelEyePath,
   SIGN_LOOK,
   signIcon,
+  signPlace,
+  WALK_POSES,
 } from "./pixel";
 import { spriteNames } from "./sprites";
 import {
@@ -56,7 +69,7 @@ import {
   LAP_DURATION,
   leftSide,
   makeTrack,
-  mascotSize,
+  type MascotTrack,
   PASS_DURATION,
   restingTrack,
   scaledTrack,
@@ -90,6 +103,28 @@ const KINDS: VisitKind[] = [
   { type: "cross" },
   { type: "arrive" },
 ];
+
+/** The top of its figure at rest, in the strip. */
+const figureTop = (track: MascotTrack) => track.baseline + (FIGURE_TOP_ROW - FRAME_CELLS - 9) * track.cell;
+/** The middle of its figure across, at rest. */
+const figureMiddle = (track: MascotTrack) => track.rest + (FIGURE_MIDDLE_COLUMN - FRAME_CELLS - 9) * track.cell;
+/** Each row it may draw in at rest, with its sign and its sways: [top, bottom, left, right] in the strip. */
+function reachRows(track: MascotTrack): [number, number, number, number][] {
+  const left = track.rest - 9 * track.cell;
+  const top = track.baseline - 9 * track.cell;
+  const rows: [number, number, number, number][] = [];
+  companionReach(track.signSide).forEach((span, row) => {
+    if (!span) return;
+    const y = top + (row - FRAME_CELLS) * track.cell;
+    rows.push([
+      y,
+      y + track.cell,
+      left + (span[0] - FRAME_CELLS) * track.cell,
+      left + (span[1] - FRAME_CELLS) * track.cell,
+    ]);
+  });
+  return rows;
+}
 
 describe("preferences", () => {
   it("starts off, with the Mac's defaults", () => {
@@ -221,10 +256,53 @@ describe("art", () => {
 });
 
 describe("pixel figure", () => {
-  it("stands centred on its box, its eyes either side of its nose", () => {
+  it("stands whole cells from its box's corner, its eyes either side of its nose", () => {
     expect(figureOffset()).toBeCloseTo(0, 6);
-    expect(PIXEL_EYES.left.x + PIXEL_EYES.right.x).toBeCloseTo(1, 6);
+    // Whole cells, so every cell lands on the same pixel grid as its box.
+    expect(PIXEL_FRAME.x / PIXEL_UNIT).toBeCloseTo(-FRAME_CELLS, 9);
+    expect(PIXEL_FRAME.y / PIXEL_UNIT).toBeCloseTo(-FRAME_CELLS, 9);
+    expect((PIXEL_EYES.left.x + PIXEL_EYES.right.x) / 2).toBeCloseTo(
+      (FIGURE_MIDDLE_COLUMN - FRAME_CELLS) * PIXEL_UNIT,
+      6,
+    );
     expect(PIXEL_EYES.left.y).toBe(PIXEL_EYES.right.y);
+    // Its rows, tip to toe, are centred on its box but for half a cell.
+    expect(FIGURE_TOP_ROW).toBe(1);
+    expect(FIGURE_ROWS).toBe(21);
+  });
+
+  it("walks a foot up at a time, the rest of it as it stands", () => {
+    const rest = new Map(figureCells("rest").map(([x, y, color]) => [`${x},${y}`, color]));
+    for (const pose of WALK_POSES) {
+      const step = figureCells(pose);
+      const changed = step.filter(([x, y, color]) => rest.get(`${x},${y}`) !== color);
+      expect(changed.length).toBeGreaterThan(0);
+      // Only its legs, shoes and an arm move: nothing above its chest.
+      for (const [, y] of changed) expect(y).toBeGreaterThanOrEqual(15);
+    }
+    const left = figureCells("stepLeft").map(([x, y]) => `${x},${y}`);
+    const right = figureCells("stepRight").map(([x, y]) => `${x},${y}`);
+    expect(left).not.toEqual(right);
+  });
+
+  it("shows every sign beside its head, never above the tip of its mask", () => {
+    for (const sign of MASCOT_SIGNS) {
+      const icon = signIcon(sign);
+      if (!icon) continue;
+      for (const side of [-1, 1] as const) {
+        const place = signPlace(icon, side);
+        expect(place.y).toBeGreaterThanOrEqual(FIGURE_TOP_ROW);
+        expect(place.y + icon.height).toBeLessThanOrEqual(FIGURE_END_ROW);
+        // Clear of the head (columns 4 to 18) on its side.
+        if (side > 0) expect(place.x).toBeGreaterThan(18);
+        else expect(place.x + icon.width).toBeLessThanOrEqual(4);
+      }
+    }
+  });
+
+  it("blinks to the bottom row of its eyes", () => {
+    expect(pixelBlinkPath("open", 1, { x: 0, y: 0 }, false)).toBe(pixelEyePath("sleepy", 1, { x: 0, y: 0 }, false));
+    expect(pixelBlinkPath("wide", 2, { x: 4, y: 4 }, true)).toMatch(/^M/);
   });
 
   it("is drawn the same on both sides at rest", () => {
@@ -366,16 +444,38 @@ describe("shapes", () => {
 });
 
 describe("tracks", () => {
-  it("sizes it to the strip within its limits", () => {
-    expect(mascotSize(20, true)).toBe(14);
-    expect(mascotSize(40, true)).toBe(18);
-    expect(mascotSize(4, true)).toBe(10);
-    expect(mascotSize(24, false)).toBe(12);
-    expect(mascotSize(64, false)).toBe(20);
+  it("takes whole device pixels a cell where that keeps most of its size", () => {
+    expect(crispCell(1.3, 1)).toBe(1);
+    expect(crispCell(1, 1.25)).toBeCloseTo(0.8, 9);
+    expect(crispCell(1.24, 2)).toBe(1);
+    // One and a half device pixels: whole ones would take a third off, so it keeps the fraction.
+    expect(crispCell(1, 1.5)).toBe(1);
+    // Under a device pixel nothing whole fits.
+    expect(crispCell(0.9, 1)).toBeCloseTo(0.9, 9);
+  });
+
+  it("stands as tall as the strip leaves it, clear of its top and bottom", () => {
+    for (const height of [20, 24, 32, 40, 64]) {
+      for (const ratio of [1, 1.25, 1.5, 2]) {
+        const track = makeTrack({
+          stripWidth: 400,
+          stripHeight: height,
+          wing: 132,
+          cameraWidth: 136,
+          floats: false,
+          bodyHeight: height,
+          devicePixelRatio: ratio,
+        });
+        const top = figureTop(track);
+        expect(top).toBeGreaterThanOrEqual(EDGE_CLEAR - 1e-6);
+        expect(top + FIGURE_ROWS * track.cell).toBeLessThanOrEqual(height - OUTLINE_CLEAR + 1e-6);
+        expect(FIGURE_ROWS * track.cell).toBeLessThanOrEqual(26 + 1e-6);
+      }
+    }
   });
 
   it("rests in a capsule's middle whatever the side", () => {
-    expect(capsule.rest).toBe(40);
+    expect(figureMiddle(capsule)).toBeCloseTo(40, 6);
     expect(capsule.hidden).toBeNull();
     const right = makeTrack({
       stripWidth: 80,
@@ -386,7 +486,7 @@ describe("tracks", () => {
       bodyHeight: 20,
       side: "right",
     });
-    expect(right.rest).toBe(40);
+    expect(figureMiddle(right)).toBeCloseTo(40, 6);
     expect(right.mirrored).toBe(false);
   });
 
@@ -402,15 +502,93 @@ describe("tracks", () => {
       bodyHeight: 24,
       side: "right",
     });
-    expect(right.rest).toBe(223 - notch.rest);
+    expect(right.rest).toBeGreaterThan(179);
     expect(right.mirrored).toBe(true);
-    expect(leftSide(right).rest).toBe(notch.rest);
+    expect(leftSide(right).rest).toBeLessThan(44);
   });
 
-  it("never hops above the island's top", () => {
+  it("watches a countdown from the left as if it rested there, sign and all", () => {
+    const right = makeTrack({
+      stripWidth: 223,
+      stripHeight: 24,
+      wing: 44,
+      cameraWidth: 135,
+      floats: false,
+      bodyHeight: 24,
+      side: "right",
+    });
+    const left = leftSide(right);
+    expect(left.mirrored).toBe(false);
+    expect(left.rest).toBeCloseTo(notch.rest, 6);
+    expect(left.signSide).toBe(-1);
+  });
+
+  it("shows its signs away from the camera", () => {
+    expect(notch.signSide).toBe(-1);
+    expect(
+      makeTrack({
+        stripWidth: 223,
+        stripHeight: 24,
+        wing: 44,
+        cameraWidth: 135,
+        floats: false,
+        bodyHeight: 24,
+        side: "right",
+      }).signSide,
+    ).toBe(1);
+  });
+
+  it("never hops into the room kept over it", () => {
     for (const track of [capsule, notch]) {
-      const top = track.baseline - track.size / 2 - hopHeight(track, 5);
-      expect(top).toBeGreaterThanOrEqual(Math.min(track.ceiling, 0) - track.scale);
+      expect(figureTop(track) - hopHeight(track, 5)).toBeGreaterThanOrEqual(
+        track.ceiling + (track.hidden ? EDGE_CLEAR : OUTLINE_CLEAR) - 1e-6,
+      );
+    }
+  });
+
+  it("opens a wing that keeps all of it, and its sign, clear of the ear, the corner and the camera", () => {
+    for (const notchHeight of [20, 24, 32, 40, 64]) {
+      for (const contour of [
+        { shoulderWidth: 0, shoulderHeight: 0, roundness: 0 },
+        { shoulderWidth: 100, shoulderHeight: 100, roundness: 100 },
+        { shoulderWidth: 300, shoulderHeight: 300, roundness: 200 },
+      ]) {
+        for (const devicePixelRatio of [1, 1.25, 1.5, 2]) {
+          const geometry = makeGeometry({
+            screen: { width: 1920, height: 1080 },
+            devicePixelRatio,
+            silhouette: "notch",
+            layout: "spacious",
+            notchHeight,
+            ...contour,
+          });
+          const wing = restingWingWidth(geometry);
+          const outline = hangingOutline(geometry, wing);
+          // Never wider than it needs: its reach with its sign (33 cells) and the room kept, past the ear and corner.
+          const cell = restingTrack(geometry, 0, "left").cell;
+          expect(wing).toBeLessThanOrEqual(
+            Math.max(44, Math.ceil(outline.s + outline.b + 33 * cell + 2 * OUTLINE_CLEAR + 1)),
+          );
+          for (const side of ["left", "right"] as const) {
+            const track = restingTrack(geometry, 0, side);
+            expect(track.signSide).not.toBe(0);
+            for (const [top, bottom, left, right] of reachRows(track)) {
+              const inset = hangingInset(outline, top, bottom);
+              const description = `${notchHeight} ${JSON.stringify(contour)} @${devicePixelRatio} ${side}`;
+              expect(top, description).toBeGreaterThanOrEqual(EDGE_CLEAR - 1e-6);
+              expect(bottom, description).toBeLessThanOrEqual(notchHeight - OUTLINE_CLEAR + 1e-6);
+              if (side === "left") {
+                expect(left, description).toBeGreaterThanOrEqual(inset + OUTLINE_CLEAR - 1e-6);
+                expect(right, description).toBeLessThanOrEqual(wing - OUTLINE_CLEAR + 1e-6);
+              } else {
+                expect(left, description).toBeGreaterThanOrEqual(wing + geometry.cameraWidth + OUTLINE_CLEAR - 1e-6);
+                expect(right, description).toBeLessThanOrEqual(outline.width - inset - OUTLINE_CLEAR + 1e-6);
+              }
+            }
+          }
+          expect(notchMetrics(outline.width, notchHeight, geometry.input).s).toBeLessThan(wing);
+        }
+      }
     }
   });
 
@@ -438,7 +616,7 @@ describe("tracks", () => {
       layout: "spacious",
     });
     expect(activityTrack(floating, 100, "right")?.hidden).toBeNull();
-    expect(restingTrack(floating, 100, "right").rest).toBe(50);
+    expect(figureMiddle(restingTrack(floating, 100, "right"))).toBeCloseTo(50, 6);
     expect(restingTrack(geometry, 100, "right").width).toBe(geometry.cameraWidth + 88);
   });
 });

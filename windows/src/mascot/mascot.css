@@ -27,14 +27,11 @@
   transform-origin: 50% 50%;
 }
 
-/* A sign beside its head for what it reacts to. */
+/* A sign beside its head for what it reacts to. Its rendering (sharp or
+   smoothed) is set with the figure's, as the size of its cells allows. */
 .mr-sign {
   position: absolute;
   transform-origin: 50% 100%;
-}
-
-.mr-sign .mr-frame {
-  image-rendering: pixelated;
 }
 
 /* The body and what it wears: a sprite per turn of the head, stacked. */

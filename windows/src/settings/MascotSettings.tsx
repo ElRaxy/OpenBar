@@ -52,7 +52,8 @@ import {
   STANDARD_LOOK,
 } from "../mascot/model";
 import {
-  islandEdge,
+  capsuleOutline,
+  islandEnds,
   makeTrack,
   type MascotTrack,
   type MascotVisit,
@@ -395,7 +396,9 @@ function stageModel(island: ReturnType<typeof useSettings.getState>["prefs"]["is
     floats,
     bodyHeight: floats ? strip.height - 2 * (geometry.floatingGap ?? 0) : strip.height,
     side,
-    edge: islandEdge(geometry, strip.width),
+    ends: islandEnds(geometry, strip.width),
+    capsule: capsuleOutline(geometry, strip.width),
+    devicePixelRatio: 1,
   });
   return { geometry, strip, track, menuBar: geometry.menuBarHeight };
 }
@@ -413,8 +416,14 @@ function Stage(props: {
   useLocale();
   const island = useSettings((s) => s.prefs.island);
   const model = stageModel(island, props.side);
-  // As large as leaves the bar room on both sides, at most twice its size.
-  const scale = Math.max(1, Math.min(2, (props.width * 0.66) / model.strip.width, (STAGE_HEIGHT - 36) / model.menuBar));
+  // As large as leaves the bar room on both sides, at most twice its size, and
+  // a little smaller than that if need be so its cells are whole device pixels.
+  const wanted = Math.max(
+    1,
+    Math.min(2, (props.width * 0.66) / model.strip.width, (STAGE_HEIGHT - 36) / model.menuBar),
+  );
+  const device = model.track.cell * wanted * (globalThis.devicePixelRatio || 1);
+  const scale = device >= 1 ? (wanted * Math.floor(device + 1e-6)) / device : wanted;
   const track = scaledTrack(model.track, scale);
   const size = { width: model.strip.width * scale, height: model.strip.height * scale };
   const Icon = props.moment ? MOMENT_ICONS[props.moment] : null;

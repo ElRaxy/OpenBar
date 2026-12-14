@@ -32,10 +32,52 @@ import {
   watchesTimer,
 } from "./motion";
 import { type MascotCue, MascotRig, mediaTime } from "./rig";
-import { figureOffset } from "./shapes";
+import { OUTLINE_CLEAR } from "./fit";
+import { crispCell, FIGURE_ROWS, FRAME_CELLS, PIXEL_UNIT } from "./pixel";
 import { useMascotLowPower } from "./power";
 
 const reducedMotion = () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+
+const devicePixelRatio = () => globalThis.devicePixelRatio || 1;
+
+/**
+ * Puts `rig`'s box with its corner at `left`, `top` in `stage`, nudged by less
+ * than a device pixel so the corner of its grid, and so every cell, lands on
+ * the screen's own pixels wherever the island has put the stage.
+ */
+function placeOnPixels(rig: MascotRig, stage: HTMLElement | null, left: number, top: number) {
+  const ratio = devicePixelRatio();
+  let x = 0;
+  let y = 0;
+  if (stage?.isConnected) {
+    const box = stage.getBoundingClientRect();
+    const grid = FRAME_CELLS * rig.size * PIXEL_UNIT;
+    const snap = (value: number) => Math.round(value * ratio) / ratio - value;
+    x = snap(box.left + left - grid);
+    y = snap(box.top + top - grid);
+  }
+  rig.pixelShift = { x, y };
+  rig.root.style.transform = `translate(${left + x}px, ${top + y}px)`;
+}
+
+/** Calls `place` again whenever something around may have moved the stage: a transition ending, a resize. */
+function usePixelPlacement(place: () => void) {
+  const latest = useRef(place);
+  latest.current = place;
+  useEffect(() => {
+    const again = () => latest.current();
+    window.addEventListener("resize", again);
+    document.addEventListener("transitionend", again, true);
+    document.addEventListener("animationend", again, true);
+    const frame = requestAnimationFrame(again);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("resize", again);
+      document.removeEventListener("transitionend", again, true);
+      document.removeEventListener("animationend", again, true);
+    };
+  }, []);
+}
 
 /** A rig mounted in `host` for as long as the view lives. */
 function useRig() {
@@ -64,20 +106,30 @@ export function MascotFace(props: {
   /** A one-off motion, played whenever `cueId` changes. */
   cue?: MascotCue;
   cueId?: number;
+  /** The height it has in what holds it, its middle level with the middle of that: its hops stay inside. */
+  room?: number;
   style?: CSSProperties;
 }) {
   useLocale();
-  const { look, size, mood = "idle", idles = false, reaction, cue, cueId = 0 } = props;
+  const { look, mood = "idle", idles = false, reaction, cue, cueId = 0, room } = props;
+  // Its cells on whole device pixels where they can be, a little smaller than asked if need be.
+  const size = crispCell(props.size * PIXEL_UNIT, devicePixelRatio()) / PIXEL_UNIT;
+  const offset = (props.size - size) / 2;
   const { host, rig } = useRig();
   const lowPower = useMascotLowPower();
   const first = useRef(true);
   const lastCue = useRef(0);
 
+  const place = () => placeOnPixels(rig, host.current, offset, offset);
+  usePixelPlacement(place);
   useLayoutEffect(() => {
     rig.reduceMotion = reducedMotion();
     rig.lowPower = lowPower;
+    rig.devicePixelRatio = devicePixelRatio();
+    rig.headroom =
+      room === undefined ? Infinity : Math.max(0, (room - FIGURE_ROWS * size * PIXEL_UNIT) / 2 - OUTLINE_CLEAR);
     rig.configure(look, size);
-    rig.root.style.transform = `translate(0px, ${-figureOffset() * size}px)`;
+    place();
     rig.setMood(mood, !first.current);
     rig.setIdles(idles);
   });
@@ -94,7 +146,14 @@ export function MascotFace(props: {
     lastCue.current = cueId;
   }, [cue, cueId, rig]);
 
-  return <span ref={host} className="mr-face" style={{ width: size, height: size, ...props.style }} aria-hidden />;
+  return (
+    <span
+      ref={host}
+      className="mr-face"
+      style={{ width: props.size, height: props.size, ...props.style }}
+      aria-hidden
+    />
+  );
 }
 
 export function MascotTrackView(props: {
@@ -121,27 +180,30 @@ export function MascotTrackView(props: {
     mounted: false,
   });
 
-  const shift = figureOffset() * track.size;
   const offstage = track.mirrored ? -track.size * 2 : track.width + track.size * 2;
   const x = rests ? track.rest : offstage;
-  const y = track.baseline - shift;
+  const y = track.baseline;
+  const place = () => placeOnPixels(rig, host.current, x - track.size / 2, y - track.size / 2);
+  usePixelPlacement(place);
 
   useLayoutEffect(() => {
     const own = state.current;
     rig.reduceMotion = reducedMotion();
     rig.lowPower = lowPower;
+    rig.devicePixelRatio = devicePixelRatio();
+    rig.headroom = track.headroom;
     rig.configure(look, track.size);
-    // Signs show beside its head away from the camera, where the wing has room.
-    rig.showsSigns = true;
-    rig.signSide = track.hidden && !track.mirrored ? -1 : 1;
+    // Signs show beside its head away from the camera, where its place has room for them.
+    rig.showsSigns = track.signSide !== 0;
+    rig.signSide = track.signSide === 0 ? 1 : track.signSide;
     const wanted = awake ? mood : "sleepy";
     if (wanted !== own.requestedMood) {
       rig.setMood(wanted, own.requestedMood !== null);
       own.requestedMood = wanted;
     }
     rig.setIdles(rests && awake);
-    // On whole pixels at rest, so its cells stay sharp.
-    rig.root.style.transform = `translate(${Math.round(x - track.size / 2)}px, ${Math.round(y - track.size / 2)}px)`;
+    // On the screen's own pixels at rest, so its cells stay sharp.
+    place();
 
     // A countdown is watched from the camera's left whatever the side.
     const stand = (visit && watchesTimer(visit.kind) ? leftSide(track) : track).rest;
