@@ -1782,14 +1782,7 @@ final class ClaudeSessionService: ObservableObject {
     }
 
     /// How a mode change from the phone went.
-    enum ModeSwitch: Equatable {
-        case switched
-        /// It was in that mode already: nothing was pressed or typed.
-        case already
-        /// Nothing said it switched in time, or its footer never showed it.
-        case unchanged
-        case refused(ClaudeSessionStop.Refusal)
-    }
+    typealias ModeSwitch = PhoneModeResult
 
     /// Puts a session in a mode from the phone. Claude Code takes Plan as
     /// `/plan` typed between turns; Default and Accept edits by Shift+Tab,
@@ -1885,40 +1878,34 @@ final class ClaudeSessionService: ObservableObject {
         }
     }
 
-    /// Shift+Tab until Claude Code's footer shows the mode: the screen read
-    /// before every press, and the session checked again right before it.
+    /// Shift+Tab until Claude Code's footer shows the mode, as
+    /// `PhoneModeSwitch.drive` goes: the screen read before every press, and
+    /// the session checked again right before it.
     private func cycleMode(_ id: String, to mode: PhoneMode, done: @escaping (ModeSwitch) -> Void) {
         let folders = ClaudeSessionRegistryReader.folders(home)
         queue.async { [self] in
             guard let session = latest.first(where: { $0.id == id }) else { return done(.refused(.unreachable)) }
             switches.async { [self] in
-                var presses = 0
-                while true {
-                    guard alive(id) else { return done(presses == 0 ? .refused(.unreachable) : .unchanged) }
-                    let current = PhoneModeSwitch.claudeMode(screen(of: session) ?? [])
-                    switch PhoneModeSwitch.next(current: current, target: mode, presses: presses) {
-                    case .done:
-                        if presses > 0 { DispatchQueue.main.async { self.acknowledge(id) } }
-                        return done(presses == 0 ? .already : .switched)
-                    case .giveUp:
-                        return done(.unchanged)
-                    case .press:
-                        break
-                    }
-                    if let refusal = modeRefusal(id, session: session, folders: folders) {
-                        return done(presses == 0 ? .refused(refusal) : .unchanged)
-                    }
-                    let pressed: Bool
+                var pressed = false
+                let result = PhoneModeSwitch.drive(target: mode, read: {
+                    PhoneModeSwitch.claudeMode(screen(of: session) ?? [])
+                }, refusal: {
+                    alive(id) ? modeRefusal(id, session: session, folders: folders) : .unreachable
+                }, press: {
+                    let went: Bool
                     if let job = session.background?.job {
                         let configHome = session.background?.configHome
-                        pressed = actions.sync { ClaudeBackgroundReply.press(.shiftTab, job: job, configHome: configHome) }
+                        went = actions.sync { ClaudeBackgroundReply.press(.shiftTab, job: job, configHome: configHome) }
                     } else {
-                        pressed = actions.sync { ClaudeTerminalReply.press([.keys([.shiftTab])], to: session) } == nil
+                        went = actions.sync { ClaudeTerminalReply.press([.keys([.shiftTab])], to: session) } == nil
                     }
-                    guard pressed else { return done(presses == 0 ? .refused(.unreachable) : .unchanged) }
-                    presses += 1
+                    pressed = pressed || went
+                    return went
+                }, wait: {
                     Thread.sleep(forTimeInterval: 0.35)
-                }
+                })
+                if pressed { DispatchQueue.main.async { self.acknowledge(id) } }
+                done(result)
             }
         }
     }

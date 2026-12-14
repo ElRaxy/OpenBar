@@ -1376,6 +1376,8 @@ final class TelegramBridge: ObservableObject {
                 case .already: said = PhoneMessages.modeAlready(name, mode)
                 case .unchanged: said = PhoneMessages.modeUnchanged(name)
                 case .refused(let refusal): said = PhoneMessages.modeRefused(refusal, name: name)
+                case .stopped(let footer): said = PhoneMessages.modeStopped(name, at: footer, target: mode)
+                case .lost: said = PhoneMessages.modeLost(name)
                 }
                 self?.say(said, to: link.chat, thread: thread)
             }

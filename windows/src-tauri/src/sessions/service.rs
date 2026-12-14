@@ -3213,40 +3213,21 @@ impl Service {
         ModeSwitch::Unchanged
     }
 
-    /// Shift+Tab until Claude Code's footer shows the mode: the screen read
-    /// before every press, and the session checked again right before it.
+    /// Shift+Tab until Claude Code's footer shows the mode, as
+    /// `control::drive` goes: the screen read before every press, and the
+    /// session checked again right before it.
     fn cycle_mode(
         &self,
         session: &str,
         mode: crate::phone::control::Mode,
     ) -> crate::phone::bridge::ModeSwitch {
-        use crate::phone::bridge::ModeSwitch;
-        use crate::phone::control::{self, Next};
-        let mut presses = 0;
-        loop {
-            match control::next(self.footer_of(session), mode, presses) {
-                Next::Done if presses == 0 => return ModeSwitch::Already,
-                Next::Done => return ModeSwitch::Switched,
-                Next::GiveUp => return ModeSwitch::Unchanged,
-                Next::Press => {}
-            }
-            if let Some(why) = self.mode_refusal(session) {
-                return if presses == 0 {
-                    ModeSwitch::Refused(why)
-                } else {
-                    ModeSwitch::Unchanged
-                };
-            }
-            if !self.press_back_tab(session) {
-                return if presses == 0 {
-                    ModeSwitch::Refused("unreachable")
-                } else {
-                    ModeSwitch::Unchanged
-                };
-            }
-            presses += 1;
-            std::thread::sleep(std::time::Duration::from_millis(350));
-        }
+        crate::phone::control::drive(
+            mode,
+            || self.footer_of(session),
+            || self.mode_refusal(session),
+            || self.press_back_tab(session),
+            || std::thread::sleep(std::time::Duration::from_millis(350)),
+        )
     }
 
     /// /compact from the phone (#497): Claude Code gets `/compact` typed as

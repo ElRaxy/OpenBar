@@ -27,6 +27,34 @@ enum PhoneMode: String, CaseIterable, Equatable {
 enum ClaudeFooterMode: String, Equatable {
     case normal = "default"
     case acceptEdits, plan, bypass, auto
+
+    var title: String {
+        switch self {
+        case .normal: return "Default"
+        case .acceptEdits: return "Accept edits"
+        case .plan: return "Plan"
+        case .bypass: return "Bypass permissions"
+        case .auto: return "Auto"
+        }
+    }
+
+    /// A mode the phone never leaves a session in: only the person turns
+    /// these on, at the computer.
+    var risky: Bool { self == .bypass || self == .auto }
+}
+
+/// How a mode change from the phone went.
+enum PhoneModeResult: Equatable {
+    case switched
+    /// It was in that mode already: nothing was pressed or typed.
+    case already
+    /// Nothing said it switched in time, or its footer never showed it.
+    case unchanged
+    case refused(ClaudeSessionStop.Refusal)
+    /// Shift+Tab was pressed but the run was cut short: the mode it shows.
+    case stopped(ClaudeFooterMode)
+    /// Shift+Tab was pressed and then the screen couldn't be read.
+    case lost
 }
 
 enum PhoneModeSwitch {
@@ -67,20 +95,35 @@ enum PhoneModeSwitch {
         return dashes >= 20 && dashes * 10 >= line.count * 9
     }
 
-    /// What the loop does next.
-    enum Next: Equatable {
-        case done
-        case press
-        case giveUp
-    }
+    /// How often an unreadable screen is read again before giving up on it.
+    static let readTries = 3
 
-    /// Shift+Tab until the footer shows the target: done there, a press
-    /// while it shows another mode and the cycle isn't round yet, else give
-    /// up. An unreadable screen gives up too: no key goes blind.
-    static func next(current: ClaudeFooterMode?, target: PhoneMode, presses: Int) -> Next {
-        guard let current else { return .giveUp }
-        if current.rawValue == target.rawValue { return .done }
-        return presses < cycleLimit ? .press : .giveUp
+    /// Shift+Tab until the footer shows the target. The screen is read
+    /// before every press (again, up to `readTries` times, while it can't
+    /// be read) and the session checked right before it, so no key goes
+    /// blind or lands on a dialog. A run cut short after a press says where
+    /// it stopped; one cut short in bypass or auto, or past the cycle's
+    /// length there, presses on to a safe mode while it may, else says it
+    /// was left there.
+    static func drive(target: PhoneMode, read: () -> ClaudeFooterMode?, refusal: () -> ClaudeSessionStop.Refusal?,
+                      press: () -> Bool, wait: () -> Void) -> PhoneModeResult {
+        var presses = 0
+        while true {
+            var current = read()
+            var tries = 1
+            while current == nil, tries < readTries {
+                wait()
+                current = read()
+                tries += 1
+            }
+            guard let current else { return presses == 0 ? .unchanged : .lost }
+            if current.rawValue == target.rawValue { return presses == 0 ? .already : .switched }
+            if presses >= cycleLimit, !current.risky || presses >= 2 * cycleLimit { return .stopped(current) }
+            if let refusal = refusal() { return presses == 0 ? .refused(refusal) : .stopped(current) }
+            guard press() else { return presses == 0 ? .refused(.unreachable) : .stopped(current) }
+            presses += 1
+            wait()
+        }
     }
 
     /// Whether the session's mode can be cycled from the phone: its screen
@@ -258,6 +301,15 @@ extension PhoneMessages {
     }
     static func modeAlready(_ name: String, _ mode: PhoneMode) -> String {
         "\(PhoneHTML.escape(name)) is already in <b>\(mode.title)</b> mode."
+    }
+    /// A run of Shift+Tab cut short: where the session is now.
+    static func modeStopped(_ name: String, at footer: ClaudeFooterMode, target: PhoneMode) -> String {
+        footer.risky
+            ? "\(PhoneHTML.escape(name)) was left in <b>\(footer.title)</b> mode. Check it on the computer."
+            : "\(PhoneHTML.escape(name)) stopped in <b>\(footer.title)</b> mode, not <b>\(target.title)</b>."
+    }
+    static func modeLost(_ name: String) -> String {
+        "\(PhoneHTML.escape(name)) may be in another mode now. Check it on the computer."
     }
     static func modeUnchanged(_ name: String) -> String {
         "\(PhoneHTML.escape(name)) didn’t switch. Check its mode on the computer."

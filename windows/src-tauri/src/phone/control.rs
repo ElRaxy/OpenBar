@@ -7,6 +7,7 @@
 
 use serde_json::{Value, json};
 
+use super::bridge::ModeSwitch;
 use super::messages::escape;
 
 /// A mode the phone can put a session in. Never bypass, never auto: those
@@ -62,6 +63,22 @@ impl Footer {
             Footer::Bypass => "bypass",
             Footer::Auto => "auto",
         }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Footer::Default => "Default",
+            Footer::AcceptEdits => "Accept edits",
+            Footer::Plan => "Plan",
+            Footer::Bypass => "Bypass permissions",
+            Footer::Auto => "Auto",
+        }
+    }
+
+    /// A mode the phone never leaves a session in: only the person turns
+    /// these on, at the computer.
+    pub fn risky(self) -> bool {
+        matches!(self, Footer::Bypass | Footer::Auto)
     }
 }
 
@@ -119,27 +136,65 @@ pub fn claude_mode(lines: &[String]) -> Option<Footer> {
     .then_some(Footer::Default)
 }
 
-/// What the loop does next.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Next {
-    Done,
-    Press,
-    GiveUp,
-}
+/// How often an unreadable screen is read again before giving up on it.
+pub const READ_TRIES: usize = 3;
 
-/// Shift+Tab until the footer shows the target: done there, a press while
-/// it shows another mode and the cycle isn't round yet, else give up. An
-/// unreadable screen gives up too: no key goes blind.
-pub fn next(current: Option<Footer>, target: Mode, presses: usize) -> Next {
-    let Some(current) = current else {
-        return Next::GiveUp;
-    };
-    if current.key() == target.key() {
-        Next::Done
-    } else if presses < CYCLE_LIMIT {
-        Next::Press
-    } else {
-        Next::GiveUp
+/// Shift+Tab until the footer shows the target. The screen is read before
+/// every press (again, up to READ_TRIES times, while it can't be read) and
+/// the session checked right before it, so no key goes blind or lands on a
+/// dialog. A run cut short after a press says where it stopped; one cut short
+/// in bypass or auto, or past the cycle's length there, presses on to a safe
+/// mode while it may, else says it was left there.
+pub fn drive(
+    target: Mode,
+    mut read: impl FnMut() -> Option<Footer>,
+    mut refusal: impl FnMut() -> Option<&'static str>,
+    mut press: impl FnMut() -> bool,
+    mut wait: impl FnMut(),
+) -> ModeSwitch {
+    let mut presses = 0;
+    loop {
+        let mut current = read();
+        for _ in 1..READ_TRIES {
+            if current.is_some() {
+                break;
+            }
+            wait();
+            current = read();
+        }
+        let Some(current) = current else {
+            return if presses == 0 {
+                ModeSwitch::Unchanged
+            } else {
+                ModeSwitch::Lost
+            };
+        };
+        if current.key() == target.key() {
+            return if presses == 0 {
+                ModeSwitch::Already
+            } else {
+                ModeSwitch::Switched
+            };
+        }
+        if presses >= CYCLE_LIMIT && (!current.risky() || presses >= 2 * CYCLE_LIMIT) {
+            return ModeSwitch::Stopped(current);
+        }
+        if let Some(why) = refusal() {
+            return if presses == 0 {
+                ModeSwitch::Refused(why)
+            } else {
+                ModeSwitch::Stopped(current)
+            };
+        }
+        if !press() {
+            return if presses == 0 {
+                ModeSwitch::Refused("unreachable")
+            } else {
+                ModeSwitch::Stopped(current)
+            };
+        }
+        presses += 1;
+        wait();
     }
 }
 
@@ -514,6 +569,29 @@ pub fn mode_already(name: &str, mode: Mode) -> String {
         mode.title()
     )
 }
+/// A run of Shift+Tab cut short: where the session is now.
+pub fn mode_stopped(name: &str, at: Footer, target: Mode) -> String {
+    if at.risky() {
+        format!(
+            "{} was left in <b>{}</b> mode. Check it on the computer.",
+            escape(name),
+            at.title()
+        )
+    } else {
+        format!(
+            "{} stopped in <b>{}</b> mode, not <b>{}</b>.",
+            escape(name),
+            at.title(),
+            target.title()
+        )
+    }
+}
+pub fn mode_lost(name: &str) -> String {
+    format!(
+        "{} may be in another mode now. Check it on the computer.",
+        escape(name)
+    )
+}
 pub fn mode_unchanged(name: &str) -> String {
     format!(
         "{} didn’t switch. Check its mode on the computer.",
@@ -634,50 +712,141 @@ mod tests {
         }
     }
 
+    fn footer(key: &str) -> Option<Footer> {
+        [
+            Footer::Default,
+            Footer::AcceptEdits,
+            Footer::Plan,
+            Footer::Bypass,
+            Footer::Auto,
+        ]
+        .into_iter()
+        .find(|f| f.key() == key)
+    }
+
+    fn outcome(switch: ModeSwitch) -> String {
+        match switch {
+            ModeSwitch::Switched => "switched".into(),
+            ModeSwitch::Already => "already".into(),
+            ModeSwitch::Unchanged => "unchanged".into(),
+            ModeSwitch::Lost => "lost".into(),
+            ModeSwitch::Refused(why) => format!("refused:{why}"),
+            ModeSwitch::Stopped(at) => format!("stopped:{}", at.key()),
+        }
+    }
+
+    /// Plays a script: the screens read, the refusals and the presses.
+    fn play(item: &Value) -> (ModeSwitch, usize) {
+        let target = Mode::from_key(item["target"].as_str().unwrap()).unwrap();
+        let reads: Vec<Option<Footer>> = item["reads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r.as_str().and_then(footer))
+            .collect();
+        let refuse: Vec<Option<&'static str>> = item["refuse"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|r| match r.as_str() {
+                Some("working") => Some("working"),
+                Some("waiting") => Some("waiting"),
+                Some(_) => Some("unreachable"),
+                None => None,
+            })
+            .collect();
+        let goes: Vec<bool> = item["presses"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|p| p.as_bool().unwrap())
+            .collect();
+        let (mut read, mut checked, mut pressed) = (0, 0, 0);
+        let got = drive(
+            target,
+            || {
+                read += 1;
+                reads.get(read - 1).copied().flatten()
+            },
+            || {
+                checked += 1;
+                refuse.get(checked - 1).copied().flatten()
+            },
+            || {
+                let goes = goes.get(pressed).copied().unwrap_or(true);
+                if goes {
+                    pressed += 1;
+                }
+                goes
+            },
+            || {},
+        );
+        (got, pressed)
+    }
+
     #[test]
     fn shift_tab_goes_until_the_footer_shows_the_mode() {
-        let footer = |key: &str| {
-            [
-                Footer::Default,
-                Footer::AcceptEdits,
-                Footer::Plan,
-                Footer::Bypass,
-                Footer::Auto,
-            ]
-            .into_iter()
-            .find(|f| f.key() == key)
-        };
-        for item in cases()["steps"].as_array().unwrap() {
-            let current = item["current"].as_str().and_then(footer);
-            let target = Mode::from_key(item["target"].as_str().unwrap()).unwrap();
-            let presses = item["presses"].as_u64().unwrap() as usize;
-            let got = match next(current, target, presses) {
-                Next::Done => "done",
-                Next::Press => "press",
-                Next::GiveUp => "giveUp",
-            };
-            assert_eq!(Some(got), item["next"].as_str(), "{item}");
+        let cases = cases();
+        let items = cases["drives"]["cases"].as_array().unwrap();
+        assert!(items.len() >= 12);
+        for item in items {
+            let (got, pressed) = play(item);
+            assert_eq!(
+                Some(outcome(got).as_str()),
+                item["outcome"].as_str(),
+                "{}",
+                item["name"]
+            );
+            assert_eq!(
+                pressed as u64,
+                item["pressed"].as_u64().unwrap(),
+                "{}",
+                item["name"]
+            );
         }
-        // Round the whole cycle from every mode to every target: never more
-        // presses than the limit, never stopping on bypass or auto.
-        let cycle = [
+        // Round the whole cycle from every mode to every target, the cycle
+        // with and without bypass and auto: always there, within the limit.
+        let full = [
             Footer::Default,
             Footer::AcceptEdits,
             Footer::Plan,
             Footer::Bypass,
             Footer::Auto,
         ];
-        for start in 0..cycle.len() {
-            for target in Mode::ALL {
-                let (mut at, mut presses) = (start, 0);
-                while next(Some(cycle[at]), target, presses) == Next::Press {
-                    at = (at + 1) % cycle.len();
-                    presses += 1;
+        for cycle in [&full[..], &full[..3], &full[..4]] {
+            for start in 0..cycle.len() {
+                for target in Mode::ALL {
+                    let at = std::cell::Cell::new(start);
+                    let presses = std::cell::Cell::new(0);
+                    let got = drive(
+                        target,
+                        || Some(cycle[at.get()]),
+                        || None,
+                        || {
+                            at.set((at.get() + 1) % cycle.len());
+                            presses.set(presses.get() + 1);
+                            true
+                        },
+                        || {},
+                    );
+                    assert!(matches!(got, ModeSwitch::Switched | ModeSwitch::Already));
+                    assert!(presses.get() <= CYCLE_LIMIT);
                 }
-                assert_eq!(cycle[at].key(), target.key());
-                assert!(presses <= CYCLE_LIMIT);
             }
         }
+    }
+
+    #[test]
+    fn a_run_cut_short_says_where_it_stopped() {
+        assert_eq!(
+            mode_stopped("web", Footer::Bypass, Mode::Default),
+            "web was left in <b>Bypass permissions</b> mode. Check it on the computer."
+        );
+        assert_eq!(
+            mode_stopped("web", Footer::AcceptEdits, Mode::Plan),
+            "web stopped in <b>Accept edits</b> mode, not <b>Plan</b>."
+        );
+        assert!(mode_lost("a<b").starts_with("a&lt;b may be"));
     }
 
     #[test]

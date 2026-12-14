@@ -254,6 +254,10 @@ pub enum ModeSwitch {
     Unchanged,
     /// Why it couldn't go: "working", "waiting", "unreachable".
     Refused(&'static str),
+    /// Shift+Tab was pressed but the run was cut short: the mode it shows.
+    Stopped(control::Footer),
+    /// Shift+Tab was pressed and then the screen couldn't be read.
+    Lost,
 }
 
 /// How a switch from the phone went (#497).
@@ -3856,6 +3860,8 @@ impl Bridge {
                     ModeSwitch::Already => control::mode_already(&name, mode),
                     ModeSwitch::Unchanged => control::mode_unchanged(&name),
                     ModeSwitch::Refused(why) => control::mode_refused(why, &name),
+                    ModeSwitch::Stopped(at) => control::mode_stopped(&name, at, mode),
+                    ModeSwitch::Lost => control::mode_lost(&name),
                 })
             }),
             Effect::Compact { session, name, to } => {

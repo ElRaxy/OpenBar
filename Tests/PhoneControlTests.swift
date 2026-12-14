@@ -34,36 +34,70 @@ enum PhoneControlTests {
         }
 
         suite.run("phone control: Shift+Tab until the footer shows the mode") {
-            let items = cases["steps"] as? [[String: Any]] ?? []
-            suite.expect(items.count >= 8, "step cases are there")
+            let drives = cases["drives"] as? [String: Any] ?? [:]
+            let items = drives["cases"] as? [[String: Any]] ?? []
+            suite.expect(items.count >= 12, "run scripts are there")
             for item in items {
-                let current = (item["current"] as? String).flatMap(ClaudeFooterMode.init(rawValue:))
-                guard let target = mode(item["target"]), let presses = item["presses"] as? Int else {
-                    suite.expect(false, "step case readable: \(item)")
+                guard let target = mode(item["target"]) else {
+                    suite.expect(false, "run script readable: \(item)")
                     continue
                 }
-                let next: String
-                switch PhoneModeSwitch.next(current: current, target: target, presses: presses) {
-                case .done: next = "done"
-                case .press: next = "press"
-                case .giveUp: next = "giveUp"
-                }
-                suite.expect(next == item["next"] as? String, "\(item): \(next)")
-            }
-            // Round the whole cycle from every mode to every target: it never
-            // takes more presses than the limit, and never stops on bypass or auto.
-            let cycle: [ClaudeFooterMode] = [.normal, .acceptEdits, .plan, .bypass, .auto]
-            for start in cycle.indices {
-                for target in PhoneMode.allCases {
-                    var at = start, presses = 0
-                    while PhoneModeSwitch.next(current: cycle[at], target: target, presses: presses) == .press {
-                        at = (at + 1) % cycle.count
-                        presses += 1
+                let reads = (item["reads"] as? [Any] ?? []).map { ($0 as? String).flatMap(ClaudeFooterMode.init(rawValue:)) }
+                let refuse = (item["refuse"] as? [Any] ?? []).map { raw -> ClaudeSessionStop.Refusal? in
+                    switch raw as? String {
+                    case "working": return .working
+                    case "waiting": return .waiting
+                    case nil: return nil
+                    default: return .unreachable
                     }
-                    suite.expect(cycle[at].rawValue == target.rawValue && presses <= PhoneModeSwitch.cycleLimit,
-                                 "from \(cycle[start]) to \(target) in \(presses)")
+                }
+                let goes = item["presses"] as? [Bool] ?? []
+                var read = 0, checked = 0, pressed = 0
+                let result = PhoneModeSwitch.drive(target: target, read: {
+                    read += 1
+                    return read <= reads.count ? reads[read - 1] : nil
+                }, refusal: {
+                    checked += 1
+                    return checked <= refuse.count ? refuse[checked - 1] : nil
+                }, press: {
+                    let go = pressed < goes.count ? goes[pressed] : true
+                    if go { pressed += 1 }
+                    return go
+                }, wait: {})
+                let outcome: String
+                switch result {
+                case .switched: outcome = "switched"
+                case .already: outcome = "already"
+                case .unchanged: outcome = "unchanged"
+                case .lost: outcome = "lost"
+                case .refused(let why): outcome = "refused:\(why == .working ? "working" : why == .waiting ? "waiting" : "unreachable")"
+                case .stopped(let footer): outcome = "stopped:\(footer.rawValue)"
+                }
+                suite.expect(outcome == item["outcome"] as? String && pressed == item["pressed"] as? Int,
+                             "\(item["name"] ?? "?"): \(outcome) after \(pressed)")
+            }
+            // Round the whole cycle from every mode to every target, with and
+            // without bypass and auto: always there, within the limit.
+            let full: [ClaudeFooterMode] = [.normal, .acceptEdits, .plan, .bypass, .auto]
+            for cycle in [full, Array(full.prefix(3)), Array(full.prefix(4))] {
+                for start in cycle.indices {
+                    for target in PhoneMode.allCases {
+                        var at = start, presses = 0
+                        let result = PhoneModeSwitch.drive(target: target, read: { cycle[at] }, refusal: { nil }, press: {
+                            at = (at + 1) % cycle.count
+                            presses += 1
+                            return true
+                        }, wait: {})
+                        suite.expect((result == .switched || result == .already) && presses <= PhoneModeSwitch.cycleLimit,
+                                     "from \(cycle[start]) to \(target) in \(presses)")
+                    }
                 }
             }
+            suite.expect(PhoneMessages.modeStopped("web", at: .bypass, target: .normal)
+                         == "web was left in <b>Bypass permissions</b> mode. Check it on the computer.", "left in bypass, said so")
+            suite.expect(PhoneMessages.modeStopped("web", at: .acceptEdits, target: .plan)
+                         == "web stopped in <b>Accept edits</b> mode, not <b>Plan</b>.", "stopped short, said where")
+            suite.expect(PhoneMessages.modeLost("a<b").hasPrefix("a&lt;b may be"), "lost, said so")
         }
 
         suite.run("phone control: Codex modes and what's offered") {
