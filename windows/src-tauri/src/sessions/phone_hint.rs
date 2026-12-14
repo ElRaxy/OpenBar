@@ -6,7 +6,8 @@
 //! computer's links or files, and gets the pictures it names. Claude Code
 //! hears it from its prompt hook, Codex as a second part of the prompt it
 //! is sent; the prompt itself stays as the person wrote it, in the terminal
-//! and in the island. Kept in step with PhoneHint.swift.
+//! and in the island. Kept in step with PhoneHint.swift and phone_cases.json
+//! "hint".
 
 use serde_json::json;
 
@@ -303,5 +304,16 @@ mod tests {
         assert!(origins.take(&format!("s{}", MOST + 4), "x", at));
         assert!(is_hint(&format!("\n{HINT} ")));
         assert!(!is_hint("hi"));
+    }
+
+    #[test]
+    fn the_hint_reads_as_on_the_mac() {
+        let cases: serde_json::Value =
+            serde_json::from_str(include_str!("../phone/phone_cases.json")).unwrap();
+        assert_eq!(
+            cases["hint"].as_str(),
+            Some(HINT),
+            "phone_cases.json \"hint\""
+        );
     }
 }

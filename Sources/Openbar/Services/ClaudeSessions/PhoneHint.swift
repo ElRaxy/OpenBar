@@ -8,7 +8,8 @@ import Foundation
 /// computer's links or files, and gets the pictures it names. Claude Code
 /// hears it from its prompt hook, Codex as a second part of the prompt it
 /// is sent; the prompt itself stays as the person wrote it, in the terminal
-/// and in the island. Kept in step with sessions::phone_hint.
+/// and in the island. Kept in step with sessions::phone_hint and
+/// phone_cases.json "hint".
 enum PhoneHint {
     static let text = "The user sent this from their phone through Openbar (Telegram or Discord) and reads your replies "
         + "there, away from this computer. They can't open links or files that point at this computer (file://, "

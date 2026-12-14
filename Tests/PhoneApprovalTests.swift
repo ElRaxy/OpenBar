@@ -433,6 +433,7 @@ enum PhoneApprovalTests {
                              && origins.take(session: "s\(PhoneOrigins.most + 4)", prompt: "x", at: at),
                          "the oldest go past the limit")
             suite.expect(PhoneHint.isHint("\n" + PhoneHint.text + " ") && !PhoneHint.isHint("hi"), "the hint is known when it comes back")
+            suite.expect(PhoneHint.text == cases["hint"] as? String, "the hint reads as on Windows and Linux (phone_cases.json)")
         }
 
         suite.run("away notifications: channel payloads") {

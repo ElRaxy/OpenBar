@@ -1,5 +1,6 @@
 {
   "about": "Notifications away from the computer (#214): shared by the Mac tests (Tests/PhoneApprovalTests.swift) and the Rust tests (phone/messages.rs). Message text is Telegram HTML. Dates are UTC.",
+  "hint": "The user sent this from their phone through Openbar (Telegram or Discord) and reads your replies there, away from this computer. They can't open links or files that point at this computer (file://, localhost, local paths). To show them an image, such as a screenshot of the result, save it as a PNG or JPEG file and write its absolute path in your reply; Openbar sends that file to their phone.",
   "away": [
     {
       "awayMinutes": 5,
