@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Openbar
 
-// The companion's sprites, shared with the Mac app: Resources/Companion holds
-// them, rendered in Blender by Tools/companion. Vite gives each its own URL,
-// so the island loads only those a look shows.
+// The old companion's sprites (Resources/Companion, rendered in Blender by
+// Tools/companion). The pixel companion (pixel.ts) no longer draws them;
+// they stay for the art tables' tests. Vite gives each its own URL, so
+// nothing loads one unless asked.
 
 const files = import.meta.glob("../../../Resources/Companion/*.webp", {
   eager: true,

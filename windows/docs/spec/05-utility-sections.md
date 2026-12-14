@@ -495,7 +495,7 @@ Source: `NSPV:14-333`, model `SPSup:9-130`, `505-545`.
 
 ## 12. Mascot (the companion)
 
-The mascot is Openbar's own companion: a soft bean made of plush, knit, gummy or clay, with an optional head item. Its **body and head items are sprites** rendered in Blender (`Tools/companion`), one per turn of its head; its **eyes are vector outlines** filled with the fabric they are stitched from, so every face still morphs into any other. Motion is Core Animation keyframes on the Mac and the Web Animations API in the webview. (The pixel-art "Clawd" buddies are a separate feature in the sessions spec.) Source: `NMS` (model, geometry, motion), `NMasV` (rig and animation), settings `UI/Settings/NotchMascotSettings.swift`, scheduling `NSvc:4434-5060`.
+The mascot is Openbar's own companion: a pixel figure in the metal mask from the Openbar logo, in a suit, with arms and legs. The figure, its poses, its eyes and the signs it shows beside its head are grids of cells drawn from the same rows of letters on both apps (`windows/src/mascot/pixel.ts`, `Services/Notch/NotchMascotPixel.swift`), painted a pixel a cell and scaled up without smoothing. Motion is Core Animation keyframes on the Mac and the Web Animations API in the webview. (The "Clawd" session buddies are a separate feature in the sessions spec.) Source: `NMS` (model, geometry, motion), `NMasV` (rig and animation), settings `UI/Settings/NotchMascotSettings.swift`, scheduling `NSvc:4434-5060`.
 
 ### 12.1 Preferences (`DEF:956-964`, `1554-1562`)
 
@@ -514,59 +514,15 @@ The mascot is Openbar's own companion: a soft bean made of plush, knit, gummy or
 
 Enabled = feature available, island on, and `notchMascotEnabled` (`NMS:1233-1236`).
 
-### 12.2 Look: sprites and art tables
+### 12.2 Look: the pixel figure, and the room it takes
 
-Everything is measured in **shares of the mascot's square** (its box), y pointing down, origin top-left. The bare body facing front is 0.84 of the box high and stands 0.04 above its bottom, so placement keeps the old numbers.
+The texture, head item and palette preferences above are still read and ignored: the companion has one look. The Blender sprites in `Resources/Companion` and the art tables are no longer drawn by either app.
 
-* **Sprites** (`Resources/Companion/*.webp`, shared by both apps, 256 px):
-  * `body-<texture>-<palette>-<yaw>`: the bean with its feet, no eyes;
-  * `item-<texture>-<item>-<yaw>`: a head item alone, rendered with the body as a shadow catcher, so it keeps its shadow on the body and is hidden where the body is in front;
-  * `mask-<item>-<yaw>`: where the eyes may show past an item that covers them (white where they show);
-  * `eye-<texture>-<ink|cream>`: a square swatch of the eye fabric. Dark palettes (rose, berry, navy) get cream eyes.
-* **Yaws**: −24°, −12°, 0, 12°, 24°. The head turns with the gaze: a gaze under 0.03 of the box keeps the front, under 0.075 turns one step, more turns two. A turn fades from one sprite into the next while the eyes move with the head.
-* **Art tables**: `NotchMascotArt.swift` and `windows/src/mascot/art.ts`, generated together by `Tools/companion/build_assets.py`: the sprite rectangle around the box, the body's bounds, the eyes' centres per yaw, the open eye's size, each item's headroom above the box, which items have an eye window, and each palette's swatch.
-* **Rebuilding**: `Tools/companion/render_all.sh` (Blender 5.2) renders the PNGs; `build_assets.py` turns them into the sprites and both tables.
-
-Rendering rules:
-* Layer order: `root › hopper › squasher › tilter › [body sprite, item sprite, face window (masked by the item's eye window) › attention › turner › face › eyes]`.
-* Each eye is a box 0.4·size wide centred on its eye point; its outline masks the eye fabric.
-* A look change at the same size crossfades for 0.24 s.
-* No implicit animations: every motion is explicit.
-
-**Eyes as data** (`NMS:441-480`, `604-667`). Each eye is generated from a shape function at unit size, mirrored for the right eye, **resampled to exactly 24 points** (`eyeCurveCount`) evenly spaced along the outline, starting where the outline crosses x=0 at the top and running clockwise. It is drawn as a closed curve with one cubic per point, using controls `p_i + (p_{i+1} − p_{i−1})/6` and `p_{i+1} − (p_{i+2} − p_i)/6`. Because every eye has the same 24-point structure, any eye morphs into any other by interpolating points. That works in WebView2 either by JS interpolation or by animating the CSS `d: path()` property, which Chromium interpolates between paths with identical command lists.
-
-With `w`, `h` the face's eye size × mascot size, the eye shapes (`NMS:455-479`) are:
-
-| Eye | Outline |
-|---|---|
-| open | stadium w × h, centered |
-| closed | stadium 1.5w × 0.45w at (0, +0.12h) |
-| squint | stadium w × 0.55h at (0, +0.08h) |
-| wide | circle of radius 0.8w at (0, −0.02h) |
-| happy | arch band: span 2.1w, rise 0.42h, thickness 0.55w, top −0.18h, round caps |
-| heart | the classic heart curve `x=16sin³t, y=13cos t−5cos2t−2cos3t−cos4t`, scaled to 2.0w × 1.8w at (0, −0.02h) |
-| sleepy | lid: flat top at +0.02h, width 1.25w, half-ellipse below of depth 0.38h |
-| determined | the open stadium clipped below the line from (−w/2, −0.30h) to (w/2, +0.02h) (the lid slants toward the nose) |
-
-Port `eyePoints` + `resample` + `smoothClosedPath` to TS verbatim (≈150 lines, pure math), or precompute the 24-point arrays per eye and face at unit size into `mascot.json` (8 eyes × 5 faces × 2 sides).
-
-**Moods** (`NMS:286-302`): `{left, right, gaze(x,y in shares of size), tilt(rad, clockwise)}`
-
-| mood | left | right | gaze | tilt |
-|---|---|---|---|---|
-| idle | open | open | 0,0 | 0 |
-| happy | happy | happy | 0,−0.02 | 0 |
-| wink | open | happy | 0,0 | −0.08 |
-| love | heart | heart | 0,0 | 0 |
-| sleepy | sleepy | sleepy | 0,0.03 | 0.05 |
-| determined | determined | determined | 0,0 | 0 |
-| surprised | wide | wide | 0,−0.02 | 0 |
-| searching | open | open | 0.05,0 | 0 |
-| thinking | squint | open | 0.06,−0.06 | −0.1 |
-| confused | open | squint | −0.03,0.01 | 0.14 |
-| alert | wide | wide | 0,0 | 0 |
-
-A mood change morphs the eye paths over 0.22 s with `cubic-bezier(0.2,0.8,0.3,1)`. Gaze moves on a spring (damping 16, stiffness 260); tilt on a spring (damping 12, stiffness 200) (`NMasV:199-234`). The resting mood is `alert` while Keep Awake is active, else `idle` (`NSvc:471`).
+* **Grid.** The figure stands on a 23-cell grid whose corner sits three whole cells up and left of its 18-cell box, so every cell of it, its eyes and its sign lands on one pixel grid. It stands 21 rows tall, from the tip of its mask to its shoes (its shadow row barely shows on black and is left out of every clearance).
+* **Poses** swap, never blend: rest, wave, cheer, flex, mouth, laptop, hourglass, camera, mug, headphones, and the two frames of its walk (a foot up at a time, played every 0.14 s while a visit moves it along the ground). Nothing tilts or turns; its eyes move a whole cell at a time, and a blink drops them to their bottom row.
+* **Signs.** Each reaction shows a sign beside its head, away from the camera (`REACTION_SIGN`, or the caller's own: microphone, charger, battery, unlock, agents, Keep Awake). A sign pops up from two cells lower a cell at a time, stays at least 1.4 s, and fades where it is; it never goes above the tip of the mask. Dozing, z's drift up the same way.
+* **Size.** A cell is whole device pixels when that keeps at least three quarters of the size the strip allows (`crispCell`), a fraction of one (still nearest-neighbour) otherwise, and smoothed only below one device pixel. The figure is at most 26 px tall.
+* **Room** (`windows/src/mascot/fit.ts`). Every row it may draw in, in any pose, with what it holds, its sign and two cells of sway, stays at least 2 px from the island's outline in every direction (round the ears, the rounded corners and a capsule's ends too) and from the camera, and 1 px from the screen's edge. The resting wing opens as wide as that needs (44 px at the default notch). Over an activity's narrower wing it reacts without a sign where a sign has no room, and does not come out where the figure has none. Hops and stretches stay within the room left over it.
 
 ### 12.3 Transform stack and keyframe primitives
 The layers nest as `root (position) › hopper (translateY) › squasher (squash transform) › tilter (rotation) › attention (eye offset) › face (gaze) › eyes`. In SVG these are nested `<g>`s, each with its own WAAPI animations. Additive animations translate to `composite: "add"`.
