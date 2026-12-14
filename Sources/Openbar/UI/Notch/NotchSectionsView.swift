@@ -79,7 +79,9 @@ struct NotchSectionGallery: View {
         .offset(y: -CGFloat(first) * Self.pitch)
         .frame(height: NotchLayout.railHeight(rows: visibleRows, rowHeight: NotchLayout.sectionTileHeight,
                                               spacing: NotchLayout.sectionSpacing), alignment: .top)
-        .clipped()
+        // Rows that stepped away hide above and below; names keep the gap
+        // beside the outer columns, as they do between columns.
+        .mask { Rectangle().padding(.horizontal, -NotchLayout.sectionColumnSpacing / 2) }
         .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0), value: first)
         .accessibilityScrollAction { edge in
             if edge == .bottom { scroll(1) }
