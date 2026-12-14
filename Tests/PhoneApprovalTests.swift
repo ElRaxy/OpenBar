@@ -494,10 +494,51 @@ enum PhoneApprovalTests {
             let update = CodexSessionClient.settingsUpdate(thread: "t1", model: "gpt-5.5", effort: "high")
             suite.expect(update?["threadId"] as? String == "t1" && update?["model"] as? String == "gpt-5.5"
                              && update?["effort"] as? String == "high", "settings: model and effort")
-            suite.expect(CodexSessionClient.settingsUpdate(thread: "t1", model: nil, effort: "low")?["model"] == nil,
+            let effortOnly = CodexSessionClient.settingsUpdate(thread: "t1", model: nil, effort: "low")
+            suite.expect(effortOnly != nil && effortOnly?["model"] == nil && effortOnly?["effort"] as? String == "low"
+                             && effortOnly?["threadId"] as? String == "t1",
                          "settings: the effort alone")
             suite.expect(CodexSessionClient.settingsUpdate(thread: "t1", model: nil, effort: "no way") == nil,
                          "settings: nothing to set")
+            // How Claude Code took a typed /model or /effort, read from its transcript.
+            for item in picks["outcomes"] as? [[String: Any]] ?? [] {
+                let text = (item["lines"] as? [String] ?? []).joined(separator: "\n")
+                let got = ClaudeModelSwitch.outcome(text, command: item["command"] as? String ?? "",
+                                                    expected: item["expected"] as? String)
+                let word: String? = got.map { if case .switched = $0 { return "switched" } else { return "kept" } }
+                suite.expect(word == item["expect"] as? String, "outcome: \(item["name"] ?? "")")
+            }
+            for item in picks["confirms"] as? [[String: Any]] ?? [] {
+                suite.expect(ClaudeModelSwitch.confirms(waitingFor: item["waitingFor"] as? String,
+                                                        openAsk: item["openAsk"] as? Bool ?? true,
+                                                        hookAsks: item["hookAsks"] as? Bool ?? true) == item["expect"] as? Bool,
+                             "confirms: \(item)")
+            }
+            for item in picks["screens"] as? [[String: Any]] ?? [] {
+                suite.expect(ClaudeModelSwitch.asksToSwitch(screen: item["screen"] as? String ?? "") == item["expect"] as? Bool,
+                             "screen: \(item["screen"] ?? "")")
+            }
+            for item in picks["hooks"] as? [[String: Any]] ?? [] {
+                let settings = (item["settings"] as? [Any] ?? []).compactMap { try? JSONSerialization.data(withJSONObject: $0) }
+                suite.expect(ClaudeModelSwitch.hookAsks(settings) == item["expect"] as? Bool, "hooks: \(item)")
+            }
+            suite.expect(!(picks["outcomes"] as? [Any] ?? []).isEmpty && !(picks["confirms"] as? [Any] ?? []).isEmpty,
+                         "phone_cases.json has switch outcomes")
+            // A tap on an older step's button picks nothing (#497).
+            var steps = PhonePickSteps()
+            let claude = lists["claude"] ?? []
+            let first = steps.offer(claude)
+            let second = steps.offer(lists["codex"] ?? [])
+            suite.expect(steps.pickModel(1, step: first) == nil, "another agent's model button answers nothing")
+            suite.expect(steps.pickModel(1, step: second)?.id == "gpt-5.5", "the latest list's button picks from it")
+            suite.expect(steps.pickModel(2, step: second) == nil, "a second tap on the same step answers nothing")
+            let efforts = steps.offerEfforts(["low", "high"])
+            suite.expect(!steps.pickEffort("low", step: second), "an effort tap needs the effort step")
+            suite.expect(!steps.pickEffort("max", step: efforts), "an effort not offered answers nothing")
+            suite.expect(steps.pickEffort("high", step: efforts) && steps.effort == "high", "the effort offered is picked")
+            suite.expect(!steps.pickEffort("low", step: efforts), "and only once")
+            steps.reset()
+            suite.expect(steps.model == nil && !steps.pickEffort("high", step: efforts), "a new /new or an unlink drops it all")
             // What the phone started a session with is kept as New session keeps it.
             let suiteName = "com.openbar.tests.phone-picks"
             let defaults = UserDefaults(suiteName: suiteName)!

@@ -111,12 +111,18 @@ answer the new one.
 - `/model`, written in a session's thread or as a reply to one of its
   messages, switches that session to another model and effort from its next
   turn. Claude Code on this computer gets its own `/model` and `/effort`
-  typed, as if you typed them (Claude Code also keeps the model as your
-  default for new sessions, as it does when you type `/model` yourself). A
-  Codex session Openbar runs itself with no terminal takes them as its
-  thread's settings; it offers only Codex's listed models and levels. Codex in
-  a terminal, a session on another host and other agents answer that their
-  model can't be changed from the phone.
+  typed between turns, as if you typed them (Claude Code also keeps the model
+  as your default for new sessions, as it does when you type `/model`
+  yourself); a session at work says so before any button. When Claude Code
+  asks "Switch model?" first (it does while it still holds the conversation
+  cached), Openbar takes its Yes, but never a permission, a request it holds,
+  or a question a PreModelSwitch hook of yours asks. The phone says it
+  switched only once Claude Code's transcript does; otherwise it says the
+  session didn't switch, to check on the computer. A Codex session Openbar
+  runs itself with no terminal takes them as its thread's settings; it offers
+  only Codex's listed models and levels. Codex in a terminal, a session on
+  another host and other agents answer that their model can't be changed
+  from the phone. Buttons of an earlier step or an earlier /new pick nothing.
 - `/stop`, written in a session's thread, stops that session's turn, as Escape
   would: Claude Code in a terminal the island can stop. Other agents answer
   that Openbar can't stop them from here.

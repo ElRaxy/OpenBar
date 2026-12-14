@@ -1596,81 +1596,153 @@ final class ClaudeSessionService: ObservableObject {
         }
     }
 
+    /// How a switch from the phone went (#497).
+    enum ModelSwitch: Equatable {
+        case switched
+        /// The model changed; its effort didn't.
+        case modelOnly
+        /// Claude Code kept what it had, or said nothing in time.
+        case unchanged
+        case refused(ClaudeSessionStop.Refusal)
+    }
+
+    /// Why Claude Code can't take a model now: it takes one between turns,
+    /// as `/compact` goes (#309). Nil for any other agent. Main thread.
+    func modelRefusal(of session: ClaudeSession, completion: @escaping (ClaudeSessionStop.Refusal?) -> Void) {
+        guard session.provider == .claude else { return completion(nil) }
+        queue.async { [self] in
+            let current = latest.first { $0.id == session.id }
+            let refusal = current.map { ClaudeSessionStop.compactRefusal($0, asking: asking($0.id)) } ?? .unreachable
+            DispatchQueue.main.async { completion(refusal) }
+        }
+    }
+
     /// Switches a session to another model and effort from its next turn
     /// (#497). Claude Code gets its own `/model` and `/effort` typed, as
-    /// the person would type them (never a prompt: no hint, no title); a
-    /// Codex thread the island runs takes them as its settings. `model` nil
-    /// is the agent's default; `effort` nil leaves it, "" is the model's own.
-    func changeModel(_ session: ClaudeSession, model: String?, effort: String?,
-                     completion: @escaping (ClaudeSessionStop.Refusal?) -> Void) {
-        let done = { (refusal: ClaudeSessionStop.Refusal?) in DispatchQueue.main.async { completion(refusal) } }
+    /// the person would type them (never a prompt: no hint, no title), and
+    /// counts as switched only once its transcript says so; a Codex thread
+    /// the island runs takes them as its settings. `model` nil is the
+    /// agent's default; `effort` nil leaves it, "" is the model's own.
+    /// `expected` is the model's name, as Claude Code says it.
+    func changeModel(_ session: ClaudeSession, model: String?, effort: String?, expected: String?,
+                     completion: @escaping (ModelSwitch) -> Void) {
+        let done = { (result: ModelSwitch) in DispatchQueue.main.async { completion(result) } }
         modelChange(of: session) { [self] change in
             switch change {
             case .codex:
                 queue.async { [self] in
                     let sent = codexOwner(session.id)?.changeSettings(session.id, model: model, effort: effort) ?? false
-                    done(sent ? nil : .unreachable)
+                    done(sent ? .switched : .refused(.unreachable))
                 }
             case .claude:
-                guard let commands = ClaudeModelCommands.typed(model: model, effort: effort) else { return done(.unreachable) }
-                typeModelCommands(commands, into: session.id, done: done)
+                guard let commands = ClaudeModelCommands.typed(model: model, effort: effort) else {
+                    return done(.refused(.unreachable))
+                }
+                typeModelCommands(commands, expected: expected, into: session.id, done: done)
             case nil:
-                done(.unreachable)
+                done(.refused(.unreachable))
             }
         }
     }
 
-    /// Types `/model` and `/effort` into a Claude Code session between its
-    /// turns, as `/compact` goes (#309); stops at the first that can't go.
-    /// Claude Code asks before it switches a conversation it holds cached
-    /// ("Switch model?", "Change effort level?", its Yes picked): Return
-    /// takes that Yes.
-    private func typeModelCommands(_ commands: [String], into id: String,
-                                   done: @escaping (ClaudeSessionStop.Refusal?) -> Void) {
+    /// Types `/model`, then `/effort`, into a Claude Code session between
+    /// its turns, as `/compact` goes (#309). Each counts once Claude Code's
+    /// transcript says it switched; the next goes only after.
+    private func typeModelCommands(_ commands: [String], expected: String?, into id: String,
+                                   done: @escaping (ModelSwitch) -> Void) {
         let folders = ClaudeSessionRegistryReader.folders(home)
         let bridge = ClaudeTerminalBridge.folder(home: home)
+        let home = home
         queue.async { [self] in
-            guard let session = latest.first(where: { $0.id == id }) else { return done(.unreachable) }
-            if let refusal = ClaudeSessionStop.compactRefusal(session, asking: asking(id)) { return done(refusal) }
+            guard let session = latest.first(where: { $0.id == id }) else { return done(.refused(.unreachable)) }
+            if let refusal = ClaudeSessionStop.compactRefusal(session, asking: asking(id)) { return done(.refused(refusal)) }
+            let transcript = transcripts[id].map { URL(fileURLWithPath: $0) }
+            let settings = ClaudeModelSwitch.settingsFiles(configHome: session.account ?? session.background?.configHome,
+                                                           cwd: session.cwd, home: home)
             actions.async { [self] in
-                for command in commands {
+                let hookAsks = ClaudeModelSwitch.hookAsks(settings.compactMap { try? Data(contentsOf: $0) })
+                for (index, command) in commands.enumerated() {
+                    let failed: ModelSwitch = index == 0 ? .unchanged : .modelOnly
                     if session.background == nil {
                         let now = ClaudeSessionRegistryReader.read(folders).first { $0.pid == session.pid }
-                        if now?.sessionID != session.id { return done(.unreachable) }
-                        if now?.status == .waiting { return done(.waiting) }
-                        if now?.status == .busy { return done(.working) }
+                        if now?.sessionID != session.id { return done(index == 0 ? .refused(.unreachable) : failed) }
+                        if now?.status == .waiting { return done(index == 0 ? .refused(.waiting) : failed) }
+                        if now?.status == .busy { return done(index == 0 ? .refused(.working) : failed) }
                     }
-                    guard ClaudeTerminalReply.send(command, to: session, bridge: bridge) == nil else { return done(.unreachable) }
-                    Self.confirmSwitch(session, folders: folders, bridge: bridge)
+                    let offset = transcript.flatMap(Self.size) ?? 0
+                    guard ClaudeTerminalReply.send(command, to: session, bridge: bridge) == nil else {
+                        return done(index == 0 ? .refused(.unreachable) : failed)
+                    }
+                    let name = command.hasPrefix("/model") ? "model" : "effort"
+                    let outcome = awaitSwitch(name, expected: expected, session: session, transcript: transcript,
+                                              offset: offset, hookAsks: hookAsks, folders: folders, bridge: bridge)
+                    guard outcome == .switched else { return done(failed) }
                 }
                 DispatchQueue.main.async { self.acknowledge(id) }
-                done(nil)
+                done(.switched)
             }
         }
     }
 
-    /// Takes the Yes of Claude Code's "Switch model?" (or "Change effort
-    /// level?") when it asks, with Return. A session in a terminal shows the
-    /// question in the registry; a background one doesn't, so it gets a
-    /// Return a moment later, which an empty prompt ignores. Actions.
-    private static func confirmSwitch(_ session: ClaudeSession, folders: [URL], bridge: URL) {
+    /// Waits for Claude Code's answer to a typed `/model` or `/effort` in
+    /// the session's transcript. Claude Code asks first ("Switch model?",
+    /// "Change effort level?", its Yes picked) while its prompt cache is
+    /// warm; Return takes that Yes only for its own dialog, never a
+    /// permission, a request Openbar holds or a PreModelSwitch hook's
+    /// question. A consent it asks with No picked is declined by Return,
+    /// and the transcript then says it kept the model. Nil when nothing
+    /// says in time, or there is no transcript to tell. Actions.
+    private func awaitSwitch(_ command: String, expected: String?, session: ClaudeSession, transcript: URL?,
+                             offset: UInt64, hookAsks: Bool, folders: [URL], bridge: URL) -> ClaudeModelSwitch.Outcome? {
+        guard let transcript else { return nil }
         let enter = { _ = ClaudeTyping.takesKeys(session.host) ? ClaudeTerminalReply.press([.enter], to: session)
                                                                : ClaudeTerminalReply.send("", to: session, bridge: bridge) }
-        guard session.background == nil else {
-            Thread.sleep(forTimeInterval: 1.5)
-            enter()
-            Thread.sleep(forTimeInterval: 0.8)
-            return
-        }
-        let waits = { ClaudeSessionRegistryReader.read(folders).first { $0.pid == session.pid }?.status == .waiting }
-        // It asks once its own checks have run: a moment, never seconds.
-        for _ in 0..<12 {
+        var confirmed = false
+        var looked = 0
+        let started = Date()
+        while Date().timeIntervalSince(started) < 8 {
             Thread.sleep(forTimeInterval: 0.25)
-            guard waits() else { continue }
-            enter()
-            for _ in 0..<8 where waits() { Thread.sleep(forTimeInterval: 0.25) }
-            return
+            if let outcome = ClaudeModelSwitch.outcome(Self.tail(transcript, from: offset), command: command,
+                                                       expected: command == "model" ? expected : nil) {
+                return outcome
+            }
+            guard !confirmed else { continue }
+            if let job = session.background?.job {
+                // A background job's dialog isn't in the registry: its screen says.
+                let elapsed = Date().timeIntervalSince(started)
+                guard (looked == 0 && elapsed > 1) || (looked == 1 && elapsed > 3.5) else { continue }
+                looked += 1
+                if !hookAsks, let screen = ClaudeBackgroundReply.screen(job: job, configHome: session.background?.configHome),
+                   ClaudeModelSwitch.asksToSwitch(screen: screen) {
+                    _ = ClaudeBackgroundReply.send("", images: [], job: job, configHome: session.background?.configHome)
+                    confirmed = true
+                }
+                continue
+            }
+            let record = ClaudeSessionRegistryReader.read(folders).first { $0.pid == session.pid }
+            let (shown, openAsk) = queue.sync { () -> (String?, Bool) in
+                let now = latest.first { $0.id == session.id }
+                return (now?.waitingFor, asking(session.id) || now?.permission != nil)
+            }
+            let waitingFor = record?.status == .waiting ? record?.waitingFor : shown
+            if ClaudeModelSwitch.confirms(waitingFor: waitingFor, openAsk: openAsk, hookAsks: hookAsks) {
+                enter()
+                confirmed = true
+            }
         }
+        return nil
+    }
+
+    private static func size(_ url: URL) -> UInt64? {
+        (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? UInt64
+    }
+
+    /// What a file gained past `offset`, as text.
+    private static func tail(_ url: URL, from offset: UInt64) -> String {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return "" }
+        defer { try? handle.close() }
+        guard (try? handle.seek(toOffset: offset)) != nil, let data = try? handle.readToEnd() else { return "" }
+        return String(decoding: data, as: UTF8.self)
     }
 
     /// Starts Claude Code, Codex or another agent in a folder, in the

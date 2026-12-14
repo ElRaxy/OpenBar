@@ -251,14 +251,15 @@ enum PhoneAction: Equatable {
     case newIn(Int)
     /// New session: the agent.
     case newWith(ClaudeSessionProvider)
-    /// New session: the model, by its place in the list the message offered.
-    case newModel(Int)
+    /// New session: the model, by its place in the list the step offered
+    /// (#497). A step's buttons answer only while it is the latest.
+    case newModel(step: Int, index: Int)
     /// New session: the effort ("" for the model's default).
-    case newEffort(String)
+    case newEffort(step: Int, effort: String)
     /// /model: the session's next model, by its place in the list offered.
-    case model(Int)
+    case model(step: Int, index: Int)
     /// /model: the session's next effort ("" for the model's default).
-    case effort(String)
+    case effort(step: Int, effort: String)
     /// The test message's buttons, which answer nothing.
     case test(allow: Bool)
 }
@@ -1068,7 +1069,7 @@ enum PhoneMessages {
         /sessions lists what’s running.
         /new starts a session in a folder you used before.
         /stop stops a session’s turn, in its thread.
-        /model picks a session’s model and effort, in its thread.
+        /model picks a session’s model and effort, in its thread or replying to it.
         /screen sends a screenshot of the computer’s screen.
         """
 
@@ -1132,9 +1133,15 @@ enum PhoneMessages {
     /// New session's and /model's steps (#497): the model, then the effort.
     static func whichModel(for name: String) -> String { "Which model for <b>\(PhoneHTML.escape(name))</b>?" }
     static func whichEffort(for model: String) -> String { "Which effort for <b>\(PhoneHTML.escape(model))</b>?" }
-    static let modelWhere = "Write /model in a session’s thread."
+    static let modelWhere = "Write /model in a session’s thread, or reply to one of its messages with it."
     static func modelCant(_ name: String) -> String {
         "The model of \(PhoneHTML.escape(name)) can’t be changed from the phone."
+    }
+    static func modelUnchanged(_ name: String) -> String {
+        "\(PhoneHTML.escape(name)) didn’t switch. Check it on the computer."
+    }
+    static func modelOnly(_ name: String, to model: String) -> String {
+        "\(PhoneHTML.escape(name)) goes on with <b>\(PhoneHTML.escape(model))</b>, but its effort didn’t change. Check it on the computer."
     }
     static func modelSet(_ name: String, to choice: String) -> String {
         "\(PhoneHTML.escape(name)) goes on with <b>\(PhoneHTML.escape(choice))</b> from its next turn."
@@ -1224,11 +1231,66 @@ enum PhonePicks {
         return [title(model), level].compactMap { $0 }.joined(separator: " · ")
     }
 
+    /// The name Claude Code gives a model when it switches to it: the
+    /// listed name, or what the agent's default is.
+    static func name(_ model: NewSessionModel) -> String? {
+        model.id == nil ? model.detail : model.name
+    }
+
     /// The listed model a session runs, for its mark on /model: the id it
     /// reports, or the name that id reads as.
     static func current(_ models: [NewSessionModel], running: String?, named: String?) -> String? {
         guard let running, !running.isEmpty else { return nil }
         return models.first { $0.id != nil && ($0.id == running || $0.name == named) }?.key
+    }
+}
+
+/// The model and effort steps of New session and /model on the phone
+/// (#497). Each step's buttons carry its number, so a tap on an older
+/// message (another agent's list, an earlier /new) answers nothing rather
+/// than pick from the list shown now.
+struct PhonePickSteps: Equatable {
+    private(set) var step = 0
+    private(set) var models: [NewSessionModel] = []
+    private(set) var model: NewSessionModel?
+    private(set) var efforts: [String] = []
+    private(set) var effort: String?
+
+    /// Every button shown so far stops answering.
+    mutating func reset() {
+        step += 1
+        models = []
+        model = nil
+        efforts = []
+        effort = nil
+    }
+
+    /// Offers these models as a new step; its number goes on their buttons.
+    mutating func offer(_ models: [NewSessionModel]) -> Int {
+        reset()
+        self.models = models
+        return step
+    }
+
+    /// The model a tap on the latest model step picks; nil for any other.
+    mutating func pickModel(_ index: Int, step tapped: Int) -> NewSessionModel? {
+        guard tapped == step, model == nil, models.indices.contains(index) else { return nil }
+        model = models[index]
+        return model
+    }
+
+    /// Offers the picked model's efforts (their ids) as a new step.
+    mutating func offerEfforts(_ ids: [String]) -> Int {
+        step += 1
+        efforts = ids
+        return step
+    }
+
+    /// Whether a tap on the latest effort step picks this effort.
+    mutating func pickEffort(_ id: String, step tapped: Int) -> Bool {
+        guard tapped == step, model != nil, effort == nil, efforts.contains(id) else { return false }
+        effort = id
+        return true
     }
 }
 

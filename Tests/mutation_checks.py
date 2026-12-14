@@ -1607,6 +1607,13 @@ SESSION_MUTATIONS = [
      S + "PhoneHint.swift",
      "            notes.remove(at: index)\n            return true\n", "            return true\n",
      "told once"),
+    # #497: a model the phone types into Claude Code is a plain word, never
+    # anything a terminal would run.
+    ("a typed model takes any text", "phone-approvals",
+     S + "ClaudeBackgroundSessions.swift",
+     '            scalar.isASCII && (CharacterSet.alphanumerics.contains(scalar) || "-._[]:@".unicodeScalars.contains(scalar))\n',
+     "            true\n",
+     "commands: opus; rm -rf ~ high"),
     ("Deny on a Codex request accepts it", "codex-sessions",
      S + "CodexSessionState.swift",
      '            return ["decision": "decline"]\n', '            return ["decision": "accept"]\n',

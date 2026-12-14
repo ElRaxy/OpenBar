@@ -119,6 +119,18 @@ enum CodexSessionTests {
                      "with the hint, as no terminal shows it: \(json(input(told)))")
         suite.expect(client.reply("bg", text: "plain"), "a reply not from the phone")
         suite.expect(input(daemon.message()).count == 1, "goes without it")
+
+        // The phone switches the model only of a thread the island runs (#497).
+        suite.expect(!client.runsAlone("tui") && client.runsAlone("bg") && !client.runsAlone("gone"),
+                     "only the island's own thread runs alone")
+        suite.expect(!client.changeSettings("tui", model: "gpt-5.5", effort: "high"), "a terminal's thread keeps its model")
+        suite.expect(client.changeSettings("bg", model: "gpt-5.5", effort: "high"), "the island's thread takes one")
+        let update = daemon.message()
+        let params = update?["params"] as? [String: Any]
+        suite.expect(update?["method"] as? String == "thread/settings/update" && params?["threadId"] as? String == "bg"
+                         && params?["model"] as? String == "gpt-5.5" && params?["effort"] as? String == "high",
+                     "as Codex's own thread settings: \(json(params ?? [:]))")
+        suite.expect(!client.changeSettings("bg", model: nil, effort: "no way"), "nothing to set goes nowhere")
     }
 
     // MARK: Review findings
