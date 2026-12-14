@@ -6,10 +6,10 @@ import Foundation
 /// What an agent is told, out of sight, about a prompt that came from the
 /// phone (#497): the person reads its replies there, can't open this
 /// computer's links or files, and gets the pictures it names. Claude Code
-/// hears it from its prompt hook, Codex as a second part of the prompt it
-/// is sent; the prompt itself stays as the person wrote it, in the terminal
-/// and in the island. Kept in step with sessions::phone_hint and
-/// phone_cases.json "hint".
+/// hears it from its prompt hook; Codex, in a thread the island runs with no
+/// terminal, as a second part of the prompt it is sent. The prompt itself
+/// stays as the person wrote it, in the terminal and in the island. Kept in
+/// step with sessions::phone_hint and phone_cases.json "hint".
 enum PhoneHint {
     static let text = "The user sent this from their phone through Openbar (Telegram or Discord) and reads your replies "
         + "there, away from this computer. They can't open links or files that point at this computer (file://, "

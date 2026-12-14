@@ -15,6 +15,7 @@ enum CodexSessionTests {
         suite.run("codex conversation review") { CodexConversationReviewTests.run(suite) }
         suite.run("codex conversation images") { CodexConversationTests.images(suite) }
         suite.run("codex reply input") { replyInput(suite) }
+        suite.run("codex hint only where no terminal shows it") { hintUnseen(suite) }
         suite.run("codex sessions requests") { requests(suite) }
         suite.run("codex sessions commands") { commands(suite) }
         suite.run("codex sessions websocket") { websocket(suite) }
@@ -66,6 +67,58 @@ enum CodexSessionTests {
         let chat = state.snapshot(now: now, previews: true).sessions.first?.chat ?? []
         suite.expect(chat.map(\.text) == ["Show me the result", ""] && chat.last?.images.count == 1,
                      "the person's words and pictures show, the hint never: \(chat.map(\.text))")
+    }
+
+    /// The hint about pictures (#497) goes to a thread the island runs with
+    /// no terminal; Codex's terminal UI would show it as part of the prompt.
+    static func hintUnseen(_ suite: TestSuite) {
+        guard let daemon = FakeDaemon() else { return suite.expect(false, "temporary home made") }
+        defer { daemon.finish() }
+        suite.expect(daemon.listen(), "the fake daemon listens")
+        let client = CodexSessionClient(home: daemon.home, clientVersion: "test", retry: 0.1)
+        client.start {}
+        defer { client.stop() }
+        guard daemon.accept() else { return suite.expect(false, "the island connects") }
+        let initialize = daemon.message()
+        daemon.send(["id": initialize?["id"] ?? 0, "result": [:]])
+        _ = daemon.message() // initialized
+        let list = daemon.message()
+        daemon.send(["id": list?["id"] ?? 0, "result": ["data": ["tui"]]])
+        let read = daemon.message()
+        daemon.send(["id": read?["id"] ?? 0, "result": ["thread": ["id": "tui", "cwd": "/Users/me/code/app",
+                                                                    "status": ["type": "idle"]]]])
+        suite.expect(eventually { client.snapshot(now: Date(), previews: false).sessions.count == 1 }, "the terminal's thread shows")
+        let hint = PhoneHint.text
+        func input(_ message: [String: Any]?) -> [[String: Any]] {
+            (message?["params"] as? [String: Any])?["input"] as? [[String: Any]] ?? []
+        }
+        suite.expect(client.reply("tui", text: "tell me something", hint: hint), "a terminal's thread takes the reply")
+        let typed = daemon.message()
+        suite.expect(typed?["method"] as? String == "turn/start" && input(typed).count == 1
+                         && input(typed).first?["text"] as? String == "tell me something",
+                     "without the hint, which its terminal would show: \(json(input(typed)))")
+
+        let started = Counter()
+        suite.expect(client.startThread(cwd: "/Users/me/code/api", model: nil, prompt: "go") { error in
+            if error == nil { started.add() }
+        }, "a thread with no terminal starts")
+        let start = daemon.message()
+        suite.expect(start?["method"] as? String == "thread/start", "Codex is asked for the thread")
+        daemon.send(["id": start?["id"] ?? 0, "result": ["thread": ["id": "bg", "cwd": "/Users/me/code/api"]]])
+        let first = daemon.message()
+        suite.expect(first?["method"] as? String == "turn/start" && eventually { started.count == 1 }, "and its first turn")
+        daemon.send(["method": "thread/status/changed", "params": ["threadId": "bg", "status": ["type": "idle"]]])
+        let readBack = daemon.message()
+        suite.expect(readBack?["method"] as? String == "thread/read", "the new thread is read")
+        daemon.send(["id": readBack?["id"] ?? 0, "result": ["thread": ["id": "bg", "cwd": "/Users/me/code/api",
+                                                                        "status": ["type": "idle"]]]])
+        suite.expect(eventually { client.snapshot(now: Date(), previews: false).sessions.count == 2 }, "the new thread shows")
+        suite.expect(client.reply("bg", text: "and now?", hint: hint), "the island's own thread takes the reply")
+        let told = daemon.message()
+        suite.expect(input(told).count == 2 && input(told).last?["text"] as? String == hint,
+                     "with the hint, as no terminal shows it: \(json(input(told)))")
+        suite.expect(client.reply("bg", text: "plain"), "a reply not from the phone")
+        suite.expect(input(daemon.message()).count == 1, "goes without it")
     }
 
     // MARK: Review findings

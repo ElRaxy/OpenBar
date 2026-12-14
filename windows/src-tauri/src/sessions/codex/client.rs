@@ -116,6 +116,10 @@ struct Shared {
     version: Option<String>,
     /// The safe commands of threads New session started (#270).
     grants: crate::sessions::safe_commands::Grants,
+    /// Threads the island runs with no terminal: started from New session
+    /// or brought back from Recent. Only these take the hint about pictures
+    /// (#497); a terminal's Codex shows it as part of the prompt.
+    unseen: HashSet<String>,
 }
 
 impl Shared {
@@ -131,6 +135,7 @@ impl Shared {
             connected: false,
             version: None,
             grants: Default::default(),
+            unseen: HashSet::new(),
         }
     }
 
@@ -415,7 +420,8 @@ impl CodexClient {
     }
 
     /// `reply`, with `hint` as a text of its own after the prompt, which the
-    /// island never shows (#497).
+    /// island never shows (#497), to a thread the island runs with no
+    /// terminal only: Codex's terminal UI shows it as part of the prompt.
     pub fn reply_with(
         &self,
         session: &str,
@@ -694,7 +700,8 @@ impl Shared {
             return false;
         }
         // A host's Codex makes its files there: the hint about pictures isn't for it.
-        if let Some(hint) = hint.filter(|_| self.remote.is_none()) {
+        if let Some(hint) = hint.filter(|_| self.remote.is_none() && self.unseen.contains(session))
+        {
             input.push(json!({"type": "text", "text": hint, "text_elements": []}));
         }
         if active {
@@ -850,6 +857,7 @@ fn handle_at(text: &str, s: &mut Shared, now: Time) -> bool {
                     if let Some(t) = s.state.threads.get_mut(&id) {
                         t.subscribed = true;
                     }
+                    s.unseen.insert(id.clone());
                     s.call(
                         "turn/start",
                         first_turn_params(&id, input, None),
@@ -869,6 +877,7 @@ fn handle_at(text: &str, s: &mut Shared, now: Time) -> bool {
                 let thread = result.pointer("/thread/id").and_then(Value::as_str);
                 if let Some(thread) = thread {
                     s.grants.grant(thread, safe.clone());
+                    s.unseen.insert(thread.to_owned());
                     let params = first_turn_params(thread, input, effort.as_deref());
                     s.call("turn/start", params, Waiting::Other);
                     let _ = done.send(None);
@@ -1467,8 +1476,19 @@ mod tests {
             ])
         );
         assert!(!s.reply("t1", "", &[], None));
-        // A reply from the phone carries the hint as a text of its own (#497).
+        // A reply from the phone carries the hint as a text of its own (#497),
+        // in a thread the island runs with no terminal only.
         let hint = crate::sessions::phone_hint::HINT;
+        assert!(s.reply("t1", "Show me", &paths, Some(hint)));
+        assert_eq!(
+            sent(&rx)[0]["params"]["input"],
+            json!([
+                {"type": "text", "text": "Show me", "text_elements": []},
+                {"type": "localImage", "path": paths[0]}
+            ]),
+            "a terminal's thread would show it as part of the prompt"
+        );
+        s.unseen.insert("t1".into());
         assert!(s.reply("t1", "Show me", &paths, Some(hint)));
         assert_eq!(
             sent(&rx)[0]["params"]["input"],
@@ -1489,6 +1509,59 @@ mod tests {
             sent(&rx)[0]["params"]["input"],
             json!([{"type": "text", "text": "Show me", "text_elements": []}])
         );
+    }
+
+    /// Only threads the island runs with no terminal take the hint (#497):
+    /// one New session started, one Recent brought back, never one a
+    /// terminal shows.
+    #[test]
+    fn the_threads_the_island_runs_take_the_hint() {
+        let (mut s, rx) = joined();
+        for id in ["tui", "bg"] {
+            read_thread(
+                &mut s,
+                &rx,
+                json!({"id": id, "cwd": "C:\\code", "status": {"type": "idle"}}),
+            );
+        }
+        let prompt = json!([{"type": "text", "text": "go", "text_elements": []}]);
+        let (done, started) = channel();
+        s.call(
+            "thread/start",
+            json!({"cwd": "C:\\code"}),
+            Waiting::Started(prompt.clone(), Vec::new(), None, done),
+        );
+        respond(
+            &mut s,
+            &sent(&rx),
+            "thread/start",
+            json!({"thread": {"id": "bg"}}),
+        );
+        assert_eq!(started.try_recv(), Ok(None));
+        let (done, revived) = channel();
+        s.call(
+            "thread/resume",
+            json!({"threadId": "old"}),
+            Waiting::Revived(prompt, done),
+        );
+        respond(
+            &mut s,
+            &sent(&rx),
+            "thread/resume",
+            json!({"thread": {"id": "old", "cwd": "C:\\code", "status": {"type": "idle"}}}),
+        );
+        assert_eq!(revived.try_recv(), Ok(None));
+        let _ = sent(&rx);
+        let hint = crate::sessions::phone_hint::HINT;
+        for (thread, told) in [("bg", true), ("old", true), ("tui", false)] {
+            assert!(s.reply(thread, "and now?", &[], Some(hint)), "{thread}");
+            let input = sent(&rx)[0]["params"]["input"].clone();
+            assert_eq!(
+                input.as_array().unwrap().len(),
+                if told { 2 } else { 1 },
+                "{thread}: {input}"
+            );
+        }
     }
 
     #[test]

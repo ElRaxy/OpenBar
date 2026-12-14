@@ -159,12 +159,15 @@ thread, the next message about that session starts a new one.
   twice; several come as an album. They need **Show previews** on, as the
   agent's words do. With **Don't send code** on, or from a session on
   another host, no pictures go.
-- Claude Code and Codex are told, out of sight, that a message came from the
-  phone: the person reads the replies there and can't open links or files on
-  the computer, so a picture is best saved as a PNG or JPEG file and named by
-  its full path. Claude Code hears it from its prompt hook, Codex (through
-  its server) as an extra part of the prompt. The prompt itself shows as you
-  wrote it, in the terminal and in the island. Other agents aren't told.
+- Claude Code is told, out of sight, that a message came from the phone: the
+  person reads the replies there and can't open links or files on the
+  computer, so a picture is best saved as a PNG or JPEG file and named by its
+  full path. It hears this from its prompt hook, so the prompt shows as you
+  wrote it, in the terminal and in the island. Codex hears it as an extra
+  part of the prompt, which its terminal would show, so only a Codex session
+  Openbar runs itself with no terminal (started from New session in the
+  background, or brought back from Recent) is told. Codex in a terminal and
+  other agents aren't told.
 - Send the bot a photo in a session's thread, or as a reply to one of its
   messages, and it goes to that session as an attached picture, with the
   photo's caption as the message. Several photos sent together (up to five)

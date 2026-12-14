@@ -80,6 +80,10 @@ final class CodexSessionClient {
     var letThroughLog: SessionAutoMode.Log = SessionAutoMode.log
     /// The safe commands of threads New session started (#270).
     private var grants = SafeCommandGrants()
+    /// Threads the island runs with no terminal: started from New session or
+    /// brought back from Recent. Only these take the hint about pictures
+    /// (#497); a terminal's Codex shows it as part of the prompt.
+    private var unseen: Set<String> = []
     private var nextID = 0
     private var waiting: [Int: Waiting] = [:]
     /// Text frames queued for the daemon; nil while not connected.
@@ -305,12 +309,14 @@ final class CodexSessionClient {
 
     /// A prompt for an idle thread, or one queued after the current turn of
     /// a working one. `hint` goes with it as a part of its own, which the
-    /// island never shows (#497).
+    /// island never shows (#497), to a thread the island runs with no
+    /// terminal only: Codex's terminal UI shows it as part of the prompt.
     func reply(_ session: String, text: String, images: [URL] = [], hint: String? = nil) -> Bool {
         lock.withLock {
             // Images are files on this Mac, which a host's Codex can't open.
             guard isConnected, let thread = state.threads[session], state.pending(session: session).isEmpty,
-                  let input = Self.input(text: text, images: remoteAlias == nil ? images : [], hint: hint)
+                  let input = Self.input(text: text, images: remoteAlias == nil ? images : [],
+                                         hint: unseen.contains(session) ? hint : nil)
             else { return false }
             if thread.isActive {
                 call("thread/queue/add", ["threadId": session, "input": input, "clientUserMessageId": Self.uuidV7()],
@@ -472,6 +478,7 @@ final class CodexSessionClient {
                     state.upsertThread(thread, historyRevision: state.chatRevision, historyOrder: number)
                     state.setApprovalPolicy(id, result["approvalPolicy"])
                     state.setSubscribed(id, true)
+                    unseen.insert(id)
                     call("turn/start", Self.firstTurn(thread: id, input: input, effort: nil), .other)
                     done(nil)
                     return true
@@ -483,6 +490,7 @@ final class CodexSessionClient {
                         return false
                     }
                     grants.grant(thread, safe)
+                    unseen.insert(thread)
                     call("turn/start", Self.firstTurn(thread: thread, input: input, effort: effort), .other)
                     done(nil)
                     return false
