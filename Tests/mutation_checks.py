@@ -1601,6 +1601,12 @@ SESSION_MUTATIONS = [
      '            let code = yesNo && answer.lowercased() == "no" ? Exit.no : Exit.done\n',
      "            let code = Exit.done\n",
      "no: printed, 1"),
+    # #497: the hint about pictures goes with the phone's prompt once, never
+    # with a later one the person typed at the computer.
+    ("the hint about pictures goes with every matching prompt", "phone-approvals",
+     S + "PhoneHint.swift",
+     "            notes.remove(at: index)\n            return true\n", "            return true\n",
+     "told once"),
     ("Deny on a Codex request accepts it", "codex-sessions",
      S + "CodexSessionState.swift",
      '            return ["decision": "decline"]\n', '            return ["decision": "accept"]\n',

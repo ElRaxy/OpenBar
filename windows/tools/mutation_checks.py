@@ -60,6 +60,11 @@ MUTATIONS = [
     ("a runaway loop floods the island", "src/external/protocol.rs",
      "        if times.len() >= RATE_LIMIT || total >= GLOBAL_RATE_LIMIT {", "        if false {",
      "external::protocol::tests::ten_requests_a_minute_per_source", False),
+    # #497: the hint about pictures goes with the phone's prompt once, never
+    # with a later one the person typed at the computer.
+    ("the hint about pictures goes with every matching prompt", "src/sessions/phone_hint.rs",
+     "        self.notes.remove(index);\n        true\n", "        true\n",
+     "sessions::phone_hint::tests::the_phones_prompt_gets_the_hint_once_within_a_minute", False),
     ("the hook socket lets in another user's process", "src/linux/hooks.rs",
      "    peer.is_none_or(|uid| uid == own)", "    peer.is_none_or(|_| true)",
      "linux::hooks::tests::only_this_users_hooks_are_let_in", True),
