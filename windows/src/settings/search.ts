@@ -116,7 +116,7 @@ function settingsByPage(): Record<SettingsPageId, Setting[]> {
       // names too, and by its threads (BotFather's Threaded Mode).
       [
         t("windows.settings.sessions.phoneTitle"),
-        `Telegram BotFather bot phone Discord webhook thread Threaded Mode ${t("windows.settings.sessions.phoneCaption")}`,
+        `Telegram BotFather bot phone Discord webhook thread Threaded Mode voice note /diff /mode /usage ${t("windows.settings.sessions.phoneCaption")}`,
         moduleTitle("sessions"),
       ],
       // Discord's bot (#497): found by the names its setup uses too, the Developer Portal and

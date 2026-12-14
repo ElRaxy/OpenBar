@@ -185,6 +185,8 @@ enum SettingsSearchLandingTests {
                 && group("notchAwayNotifications").contains("\"Developer Portal\"")
                 && group("notchAwayNotifications").contains("\"Message Content Intent\""),
                "Discord's bot and where it's set up land on away notifications (#497)")
+        suite.expect(["voice note", "/diff", "/mode", "/usage"].allSatisfy { group("notchAwayNotifications").contains("\"\($0)\"") },
+               "voice notes and the phone's commands land on away notifications (#497)")
         suite.expect(group("notchFeedback").contains("\"Discord\"")
                 && group("notchSessionHooks").contains("\"hooks\"")
                 && group("notchSessionBridge").contains("\"VS Code\"")
