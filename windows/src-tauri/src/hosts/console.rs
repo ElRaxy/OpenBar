@@ -799,8 +799,12 @@ unsafe fn press_key(name: &str) -> windows::core::Result<()> {
         "escape" => key(VK_ESCAPE.0, '\u{1b}'),
         // Factory Droid's dialogs (#242): Tab moves on, a number picks.
         "tab" => key(VK_TAB.0, '\t'),
-        // Claude Code's next permission mode (#497): Tab with Shift held.
-        "backtab" => shifted(VK_TAB.0, '\t'),
+        // Claude Code's next permission mode (#497). Node reads the console
+        // in raw mode and turns a key record into its character alone, so
+        // Tab with Shift held reaches it as a plain Tab; the terminal
+        // sequence for Shift+Tab, as characters, is what Windows Terminal
+        // itself hands over for the key.
+        "backtab" => records("\u{1b}[Z"),
         digit if digit.len() == 1 && ('1'..='9').contains(&digit.chars().next().unwrap_or('0')) => {
             let ch = digit.chars().next().unwrap_or('1');
             key(ch as u16, ch)
@@ -829,16 +833,6 @@ fn records(text: &str) -> Vec<INPUT_RECORD> {
 
 fn key(virtual_key: u16, ch: char) -> Vec<INPUT_RECORD> {
     key_unit(virtual_key, ch as u16).to_vec()
-}
-
-/// A key pressed with Shift held, as a console program reads Shift+Tab.
-fn shifted(virtual_key: u16, ch: char) -> Vec<INPUT_RECORD> {
-    let mut keys = key_unit(virtual_key, ch as u16);
-    for key in &mut keys {
-        // SHIFT_PRESSED
-        key.Event.KeyEvent.dwControlKeyState = 0x0010;
-    }
-    keys.to_vec()
 }
 
 fn ctrl_j() -> [INPUT_RECORD; 2] {
@@ -1007,14 +1001,12 @@ mod shift_tab_tests {
     use super::*;
 
     #[test]
-    fn shift_tab_is_tab_down_and_up_with_shift_held() {
-        let records = shifted(VK_TAB.0, '\t');
-        assert_eq!(records.len(), 2);
-        for record in &records {
-            let event = unsafe { record.Event.KeyEvent };
-            assert_eq!(event.wVirtualKeyCode, VK_TAB.0);
-            assert_eq!(event.dwControlKeyState, 0x0010, "SHIFT_PRESSED");
-            assert_eq!(unsafe { event.uChar.UnicodeChar }, u16::from(b'\t'));
-        }
+    fn shift_tab_goes_as_its_terminal_sequence() {
+        let units: Vec<u16> = records("\u{1b}[Z")
+            .iter()
+            .filter(|record| unsafe { record.Event.KeyEvent }.bKeyDown.as_bool())
+            .map(|record| unsafe { record.Event.KeyEvent.uChar.UnicodeChar })
+            .collect();
+        assert_eq!(units, [0x1b, u16::from(b'['), u16::from(b'Z')]);
     }
 }
