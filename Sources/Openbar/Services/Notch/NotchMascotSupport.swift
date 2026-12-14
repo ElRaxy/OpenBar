@@ -5,25 +5,30 @@ import CoreGraphics
 import Foundation
 
 // The companion is Openbar's own little friend who lives in the Dynamic
-// Island: a soft bean with two stitched eyes, made of felt, knit, gummy or
-// clay, with something on its head if it likes. It rests beside the camera
-// when the closed island has nothing else to show, passes by now and then,
-// and is the Command Bar's face when the bar comes out of the island. The
-// code calls it the mascot, because "companion" already names the second
-// activity sharing the closed island.
+// Island: a pixel-art figure in the metal mask from the Openbar logo, in a
+// suit, with arms and legs. It rests beside the camera when the closed island
+// has nothing else to show, passes by now and then, and is the Command Bar's
+// face when the bar comes out of the island. The code calls it the mascot,
+// because "companion" already names the second activity sharing the closed
+// island.
 //
-// Its body and what it wears are rendered in Blender (Tools/companion) as
-// sprites, one per turn of its head; the eyes stay outlines here, so every
-// face can turn into any other. `NotchMascotArt` says where they all sit.
+// The figure, its eyes and the signs it shows are grids of cells
+// (NotchMascotPixel), drawn crisp at any size without image files.
+//
+// It used to be a bean rendered in Blender, in a material, a colour and a
+// head item of one's choosing. Those choices are still read from older
+// preferences and backups, and `NotchMascotArt` still holds the bean's tables
+// for Tools/companion and the Windows and Linux tests, but the figure looks
+// the same whatever they say.
 
-/// What it is made of.
+/// What the bean was made of.
 enum NotchMascotTexture: String, CaseIterable, Identifiable {
     case plush, knit, gummy, clay
 
     var id: String { rawValue }
 }
 
-/// What it wears on its head.
+/// What the bean wore on its head.
 enum NotchMascotItem: String, CaseIterable, Identifiable {
     case none, helmet, beanie, cap, crown, headphones
 
@@ -38,30 +43,19 @@ struct NotchMascotColor: Equatable {
     var alpha: CGFloat = 1
 
     var cgColor: CGColor { CGColor(srgbRed: red, green: green, blue: blue, alpha: alpha) }
-
-    /// The eyes, a soft black that still reads on the black island's edge.
-    static let ink = NotchMascotColor(red: 0.12, green: 0.10, blue: 0.12)
-    /// Eyes stitched in cream, on dark felt.
-    static let cream = NotchMascotColor(red: 0.95, green: 0.90, blue: 0.79)
 }
 
-/// The colors it comes in, warm to cool, so the swatches in Settings read as
-/// one row. The first seven are the ones it came in before it was Openbar's.
+/// The colors the bean came in, warm to cool. The first seven are the ones
+/// it came in before it was Openbar's.
 enum NotchMascotPalette: String, CaseIterable, Identifiable {
     case pearl, lemon, peach, rose, berry, lilac, sky, navy, mint, grass
 
     var id: String { rawValue }
-
-    /// Its body's color, for the swatch.
-    var swatch: NotchMascotColor {
-        let rgb = NotchMascotArt.swatches[self] ?? (240, 232, 214)
-        return NotchMascotColor(red: CGFloat(rgb.0) / 255, green: CGFloat(rgb.1) / 255, blue: CGFloat(rgb.2) / 255)
-    }
-
-    /// Dark bodies get cream eyes, as stitched felt toys do.
-    var creamEyes: Bool { NotchMascotArt.creamEyes.contains(self) }
 }
 
+/// What the bean was made of, its color and what it wore, as older
+/// preferences and backups still say. The pixel figure looks the same
+/// whatever they say.
 struct NotchMascotLook: Equatable {
     var texture: NotchMascotTexture
     var palette: NotchMascotPalette
@@ -69,22 +63,6 @@ struct NotchMascotLook: Equatable {
 
     /// Pearl felt in the helmet from the logo.
     static let standard = NotchMascotLook(texture: .plush, palette: .pearl, item: .helmet)
-
-    /// The sprite of its body turned to `yaw`, an index into `NotchMascotArt.yaws`.
-    func bodySprite(yaw: Int) -> String { "body-\(texture.rawValue)-\(palette.rawValue)-\(yaw)" }
-
-    /// What it wears, turned to `yaw`, or nil with nothing on its head.
-    func itemSprite(yaw: Int) -> String? {
-        item == .none ? nil : "item-\(texture.rawValue)-\(item.rawValue)-\(yaw)"
-    }
-
-    /// Where its eyes may show past what it wears, or nil where nothing covers them.
-    func eyeWindow(yaw: Int) -> String? {
-        NotchMascotArt.maskedItems.contains(item) ? "mask-\(item.rawValue)-\(yaw)" : nil
-    }
-
-    /// The fabric its eyes are stitched from.
-    var eyeSprite: String { "eye-\(texture.rawValue)-\(palette.creamEyes ? "cream" : "ink")" }
 }
 
 enum NotchMascotMood: String, CaseIterable, Identifiable {
@@ -226,6 +204,16 @@ struct NotchMascotReactionEvent: Equatable {
     let reaction: NotchMascotReaction
     /// When it was published, on the media clock.
     let start: CFTimeInterval
+    /// What it shows beside its head for it: the reaction's own sign unless
+    /// what happened asked for another.
+    var sign: NotchMascotSign?
+
+    init(id: UUID, reaction: NotchMascotReaction, start: CFTimeInterval, sign: NotchMascotSign?? = nil) {
+        self.id = id
+        self.reaction = reaction
+        self.start = start
+        self.sign = sign ?? reaction.sign
+    }
 }
 
 /// Keeps reactions short and rare. None comes within `spacing` of the last,
@@ -280,10 +268,10 @@ enum NotchMascotEye: Equatable {
 struct NotchMascotExpression: Equatable {
     var left: NotchMascotEye
     var right: NotchMascotEye
-    /// Where the eyes look, in shares of the companion's size. Y grows downward.
+    /// Where the eyes look, in shares of the companion's size. Y grows
+    /// downward. The figure itself stays upright: only its eyes move, a
+    /// whole cell at a time.
     var gaze: CGPoint = .zero
-    /// The head's lean in radians, clockwise on screen.
-    var tilt: CGFloat = 0
 
     /// Open eyes blink now and then. Closed, curved or heart eyes do not.
     var blinks: Bool { left.blinks && right.blinks }
@@ -294,309 +282,16 @@ extension NotchMascotMood {
         switch self {
         case .idle: return NotchMascotExpression(left: .open, right: .open)
         case .happy: return NotchMascotExpression(left: .happy, right: .happy, gaze: CGPoint(x: 0, y: -0.02))
-        case .wink: return NotchMascotExpression(left: .open, right: .happy, tilt: -0.08)
+        case .wink: return NotchMascotExpression(left: .open, right: .happy)
         case .love: return NotchMascotExpression(left: .heart, right: .heart)
-        case .sleepy: return NotchMascotExpression(left: .sleepy, right: .sleepy, gaze: CGPoint(x: 0, y: 0.03), tilt: 0.05)
+        case .sleepy: return NotchMascotExpression(left: .sleepy, right: .sleepy, gaze: CGPoint(x: 0, y: 0.03))
         case .determined: return NotchMascotExpression(left: .determined, right: .determined)
         case .surprised: return NotchMascotExpression(left: .wide, right: .wide, gaze: CGPoint(x: 0, y: -0.02))
         case .searching: return NotchMascotExpression(left: .open, right: .open, gaze: CGPoint(x: 0.05, y: 0))
-        case .thinking: return NotchMascotExpression(left: .squint, right: .open, gaze: CGPoint(x: 0.06, y: -0.06), tilt: -0.1)
-        case .confused: return NotchMascotExpression(left: .open, right: .squint, gaze: CGPoint(x: -0.03, y: 0.01), tilt: 0.14)
+        case .thinking: return NotchMascotExpression(left: .squint, right: .open, gaze: CGPoint(x: 0.06, y: -0.06))
+        case .confused: return NotchMascotExpression(left: .open, right: .squint, gaze: CGPoint(x: -0.03, y: 0.01))
         case .alert: return NotchMascotExpression(left: .wide, right: .wide)
         }
-    }
-}
-
-/// Where the face sits, in shares of the companion's size from its top left
-/// corner.
-struct NotchMascotFaceLayout: Equatable {
-    let leftEye: CGPoint
-    let rightEye: CGPoint
-    /// An open eye's width and height.
-    let eyeSize: CGSize
-}
-
-extension NotchMascotLook {
-    /// The face with its head turned to `yaw`. Every look shares the same body,
-    /// so the eyes sit in the same place whatever it is made of or wears.
-    func face(yaw: Int = NotchMascotArt.frontYaw) -> NotchMascotFaceLayout {
-        let eyes = NotchMascotArt.eyes[max(0, min(NotchMascotArt.eyes.count - 1, yaw))]
-        return NotchMascotFaceLayout(leftEye: eyes.left, rightEye: eyes.right, eyeSize: NotchMascotArt.eyeSize)
-    }
-
-    var face: NotchMascotFaceLayout { face() }
-
-    /// How far above its box what it wears reaches, in shares of its size.
-    var headroom: CGFloat { NotchMascotArt.headroom[item] ?? 0 }
-}
-
-/// Outlines in a square of `size` points, from its top left corner.
-enum NotchMascotGeometry {
-    /// Every eye is drawn with this many curves, so any eye can turn into
-    /// any other one point at a time.
-    static let eyeCurveCount = 24
-
-    /// How far below the middle of its box the body's own middle sits, as a
-    /// share of the box. The box keeps room above the body for what it
-    /// wears, so a body placed by its box would sit a little low wherever it
-    /// is meant to be centred.
-    static func figureOffset(_ look: NotchMascotLook) -> CGFloat {
-        NotchMascotArt.bodyBounds.midY - 0.5
-    }
-
-    /// Where the sprites are drawn, around a box of `size` points.
-    static func spriteFrame(size: CGFloat) -> CGRect {
-        let rect = NotchMascotArt.spriteRect
-        return CGRect(x: rect.minX * size, y: rect.minY * size, width: rect.width * size, height: rect.height * size)
-    }
-
-    /// The head's turn for eyes looking `gaze` to the side, in shares of its
-    /// size: an index into `NotchMascotArt.yaws`, the front in the middle.
-    static func yaw(forGaze gaze: CGFloat) -> Int {
-        let front = NotchMascotArt.frontYaw
-        let step: Int
-        switch abs(gaze) {
-        case ..<0.03: step = 0
-        case ..<0.075: step = 1
-        default: step = 2
-        }
-        return max(0, min(NotchMascotArt.yaws.count - 1, front + (gaze < 0 ? -step : step)))
-    }
-
-    /// How far the eyes move as the head turns to `yaw`, in shares of its size.
-    static func turnOffset(yaw: Int) -> CGPoint {
-        let front = NotchMascotArt.eyes[NotchMascotArt.frontYaw]
-        let eyes = NotchMascotArt.eyes[max(0, min(NotchMascotArt.eyes.count - 1, yaw))]
-        return CGPoint(x: (eyes.left.x + eyes.right.x - front.left.x - front.right.x) / 2,
-                       y: (eyes.left.y + eyes.right.y - front.left.y - front.right.y) / 2)
-    }
-
-    /// An eye's outline around `center`. `size` is an open eye's width and
-    /// height, and the right eye mirrors the left one.
-    static func eye(_ eye: NotchMascotEye, size: CGSize, center: CGPoint, right: Bool) -> CGPath {
-        let points = eyePoints(eye, size: size, right: right).map {
-            CGPoint(x: $0.x + center.x, y: $0.y + center.y)
-        }
-        return smoothClosedPath(points)
-    }
-
-    /// The eye's outline as `eyeCurveCount` points, from the top of its
-    /// middle line, clockwise on screen.
-    static func eyePoints(_ eye: NotchMascotEye, size: CGSize, right: Bool) -> [CGPoint] {
-        let width = max(0.5, size.width), height = max(0.5, size.height)
-        var outline: [CGPoint]
-        switch eye {
-        case .open:
-            outline = stadium(width: width, height: height, center: .zero)
-        case .closed:
-            outline = stadium(width: width * 1.5, height: width * 0.45, center: CGPoint(x: 0, y: height * 0.12))
-        case .squint:
-            outline = stadium(width: width, height: height * 0.55, center: CGPoint(x: 0, y: height * 0.08))
-        case .wide:
-            outline = ellipse(radii: CGSize(width: width * 0.8, height: width * 0.8), center: CGPoint(x: 0, y: -height * 0.02))
-        case .happy:
-            outline = arch(span: width * 2.1, rise: height * 0.42, thickness: width * 0.55, top: -height * 0.18)
-        case .heart:
-            outline = heart(width: width * 2.0, height: width * 1.8, center: CGPoint(x: 0, y: -height * 0.02))
-        case .sleepy:
-            outline = lid(width: width * 1.25, top: height * 0.02, depth: height * 0.38)
-        case .determined:
-            // The left eye's lid falls toward the nose, on its right.
-            outline = clipBelow(stadium(width: width, height: height, center: .zero),
-                                from: CGPoint(x: -width / 2, y: -height * 0.30),
-                                to: CGPoint(x: width / 2, y: height * 0.02))
-        }
-        if right { outline = outline.map { CGPoint(x: -$0.x, y: $0.y) } }
-        return resample(outline, count: eyeCurveCount)
-    }
-
-    // MARK: Outlines
-
-    private static let dense = 96
-
-    /// A capsule standing on its round ends, or lying on them when wider.
-    private static func stadium(width: CGFloat, height: CGFloat, center: CGPoint) -> [CGPoint] {
-        let radius = min(width, height) / 2
-        let rect = CGRect(x: center.x - width / 2, y: center.y - height / 2, width: width, height: height)
-        return roundedRect(rect, radius: radius)
-    }
-
-    private static func roundedRect(_ rect: CGRect, radius: CGFloat) -> [CGPoint] {
-        let corners: [(CGPoint, CGFloat)] = [
-            (CGPoint(x: rect.maxX - radius, y: rect.minY + radius), -.pi / 2),
-            (CGPoint(x: rect.maxX - radius, y: rect.maxY - radius), 0),
-            (CGPoint(x: rect.minX + radius, y: rect.maxY - radius), .pi / 2),
-            (CGPoint(x: rect.minX + radius, y: rect.minY + radius), .pi),
-        ]
-        var points: [CGPoint] = []
-        let steps = dense / 4
-        for (center, start) in corners {
-            for step in 0...steps {
-                let angle = start + CGFloat(step) / CGFloat(steps) * .pi / 2
-                points.append(CGPoint(x: center.x + radius * cos(angle), y: center.y + radius * sin(angle)))
-            }
-        }
-        return points
-    }
-
-    private static func ellipse(radii: CGSize, center: CGPoint) -> [CGPoint] {
-        (0..<dense).map { index in
-            let angle = -CGFloat.pi / 2 + CGFloat(index) / CGFloat(dense) * 2 * .pi
-            return CGPoint(x: center.x + radii.width * cos(angle), y: center.y + radii.height * sin(angle))
-        }
-    }
-
-    /// Eyes shut with a smile: a band bent upward, round at both ends.
-    private static func arch(span: CGFloat, rise: CGFloat, thickness: CGFloat, top: CGFloat) -> [CGPoint] {
-        let half = max(0.1, span / 2 - thickness / 2)
-        let lift = max(0.1, rise)
-        let radius = (half * half + lift * lift) / (2 * lift)
-        let apex = top + thickness / 2
-        let center = CGPoint(x: 0, y: apex + radius)
-        let reach = asin(min(1, half / radius))
-        func onArc(_ angle: CGFloat, _ radius: CGFloat) -> CGPoint {
-            CGPoint(x: center.x + radius * sin(angle), y: center.y - radius * cos(angle))
-        }
-        let steps = dense / 3
-        var points: [CGPoint] = []
-        for step in 0...steps {
-            points.append(onArc(-reach + CGFloat(step) / CGFloat(steps) * reach * 2, radius + thickness / 2))
-        }
-        // The right end's round cap, from the outer arc to the inner one.
-        let rightEnd = onArc(reach, radius)
-        for step in 1..<12 {
-            let angle = reach + CGFloat(step) / 12 * .pi
-            points.append(CGPoint(x: rightEnd.x + thickness / 2 * sin(angle), y: rightEnd.y - thickness / 2 * cos(angle)))
-        }
-        for step in 0...steps {
-            points.append(onArc(reach - CGFloat(step) / CGFloat(steps) * reach * 2, radius - thickness / 2))
-        }
-        let leftEnd = onArc(-reach, radius)
-        for step in 1..<12 {
-            let angle = -reach + .pi + CGFloat(step) / 12 * .pi
-            points.append(CGPoint(x: leftEnd.x + thickness / 2 * sin(angle), y: leftEnd.y - thickness / 2 * cos(angle)))
-        }
-        return points
-    }
-
-    private static func heart(width: CGFloat, height: CGFloat, center: CGPoint) -> [CGPoint] {
-        // The classic heart curve, 32 wide and about 29 tall, with y up.
-        let raw: [CGPoint] = (0..<dense).map { index in
-            let t = CGFloat(index) / CGFloat(dense) * 2 * .pi
-            let x = 16 * pow(sin(t), 3)
-            let y = 13 * cos(t) - 5 * cos(2 * t) - 2 * cos(3 * t) - cos(4 * t)
-            return CGPoint(x: x, y: y)
-        }
-        let minY = raw.map(\.y).min() ?? 0, maxY = raw.map(\.y).max() ?? 1
-        let middle = (minY + maxY) / 2
-        return raw.map {
-            CGPoint(x: center.x + $0.x / 32 * width,
-                    y: center.y - ($0.y - middle) / (maxY - minY) * height)
-        }
-    }
-
-    /// A drowsy eye: the lid's flat edge on top, the eye's round bottom below.
-    private static func lid(width: CGFloat, top: CGFloat, depth: CGFloat) -> [CGPoint] {
-        let half = width / 2
-        var points: [CGPoint] = []
-        let flat = dense / 4
-        for step in 0...flat {
-            points.append(CGPoint(x: -half + CGFloat(step) / CGFloat(flat) * width, y: top))
-        }
-        let round = dense - flat
-        for step in 1..<round {
-            let angle = CGFloat(step) / CGFloat(round) * .pi
-            points.append(CGPoint(x: half * cos(angle), y: top + depth * sin(angle)))
-        }
-        return points
-    }
-
-    /// The part of a convex outline below the line from `from` to `to`.
-    private static func clipBelow(_ points: [CGPoint], from: CGPoint, to: CGPoint) -> [CGPoint] {
-        func side(_ point: CGPoint) -> CGFloat {
-            // Positive below the line, with y growing downward.
-            (to.x - from.x) * (point.y - from.y) - (to.y - from.y) * (point.x - from.x)
-        }
-        var clipped: [CGPoint] = []
-        for index in points.indices {
-            let current = points[index], next = points[(index + 1) % points.count]
-            let a = side(current), b = side(next)
-            if a >= 0 { clipped.append(current) }
-            if (a >= 0) != (b >= 0) {
-                let share = a / (a - b)
-                clipped.append(CGPoint(x: current.x + (next.x - current.x) * share,
-                                       y: current.y + (next.y - current.y) * share))
-            }
-        }
-        return clipped.count >= 3 ? clipped : points
-    }
-
-    // MARK: Resampling
-
-    /// `count` points evenly spaced along the outline, starting where its top
-    /// crosses the middle line and going clockwise on screen. Every eye then
-    /// has its points in the same places, which is what lets one become another.
-    static func resample(_ outline: [CGPoint], count: Int) -> [CGPoint] {
-        guard outline.count >= 3, count >= 3 else { return outline }
-        var points = outline
-        // Clockwise on screen, with y growing downward, is a positive area.
-        var area: CGFloat = 0
-        for index in points.indices {
-            let a = points[index], b = points[(index + 1) % points.count]
-            area += a.x * b.y - b.x * a.y
-        }
-        if area < 0 { points.reverse() }
-        // The start: the highest place where the outline crosses x = 0.
-        var start: (index: Int, point: CGPoint)?
-        for index in points.indices {
-            let a = points[index], b = points[(index + 1) % points.count]
-            guard (a.x <= 0 && b.x > 0) || (a.x >= 0 && b.x < 0) || a.x == 0 else { continue }
-            let share = b.x == a.x ? 0 : -a.x / (b.x - a.x)
-            let crossing = CGPoint(x: 0, y: a.y + (b.y - a.y) * share)
-            if start == nil || crossing.y < start!.point.y { start = (index, crossing) }
-        }
-        guard let start else { return Array(points.prefix(count)) }
-        var walk = [start.point]
-        for offset in 1...points.count {
-            walk.append(points[(start.index + offset) % points.count])
-        }
-        walk.append(start.point)
-        var lengths: [CGFloat] = [0]
-        for index in 1..<walk.count {
-            lengths.append(lengths[index - 1] + hypot(walk[index].x - walk[index - 1].x, walk[index].y - walk[index - 1].y))
-        }
-        let total = lengths.last ?? 0
-        guard total > 0 else { return Array(repeating: start.point, count: count) }
-        var result: [CGPoint] = []
-        var segment = 1
-        for step in 0..<count {
-            let target = total * CGFloat(step) / CGFloat(count)
-            while segment < lengths.count - 1, lengths[segment] < target { segment += 1 }
-            let span = lengths[segment] - lengths[segment - 1]
-            let share = span > 0 ? (target - lengths[segment - 1]) / span : 0
-            let a = walk[segment - 1], b = walk[segment]
-            result.append(CGPoint(x: a.x + (b.x - a.x) * share, y: a.y + (b.y - a.y) * share))
-        }
-        return result
-    }
-
-    /// A closed curve through every point, one cubic per point.
-    static func smoothClosedPath(_ points: [CGPoint]) -> CGPath {
-        let path = CGMutablePath()
-        let count = points.count
-        guard count >= 3 else { return path }
-        path.move(to: points[0])
-        for index in 0..<count {
-            let previous = points[(index - 1 + count) % count]
-            let current = points[index]
-            let next = points[(index + 1) % count]
-            let after = points[(index + 2) % count]
-            let first = CGPoint(x: current.x + (next.x - previous.x) / 6, y: current.y + (next.y - previous.y) / 6)
-            let second = CGPoint(x: next.x - (after.x - current.x) / 6, y: next.y - (after.y - current.y) / 6)
-            path.addCurve(to: next, control1: first, control2: second)
-        }
-        path.closeSubpath()
-        return path
     }
 }
 
@@ -610,8 +305,9 @@ struct NotchMascotVisit: Equatable {
         /// Back from the Command Bar's drop: out from behind the camera to its place.
         case home
         /// Out from behind the camera over what the island shows, to play
-        /// a reaction where it would rest, and back behind the camera.
-        case cameo(NotchMascotReaction)
+        /// a reaction where it would rest, and back behind the camera,
+        /// with the sign it shows for it.
+        case cameo(NotchMascotReaction, sign: NotchMascotSign?)
         /// The last seconds of a countdown, this long: out over the timer's
         /// mark to watch the reading run out, and back behind the camera.
         case countdown(TimeInterval)
@@ -629,7 +325,7 @@ struct NotchMascotVisit: Equatable {
         /// Still where it rested as an activity took its place: it plays a
         /// reaction right there and goes behind the camera, rather than
         /// leaving its place only to come back out for it.
-        case linger(NotchMascotReaction)
+        case linger(NotchMascotReaction, sign: NotchMascotSign?)
 
         /// It ends out of sight, past the strip's end or behind the camera,
         /// so it can cross an activity's strip and leave nothing behind.
@@ -664,9 +360,23 @@ struct NotchMascotVisit: Equatable {
         /// where it already stands.
         var reaction: NotchMascotReaction? {
             switch self {
-            case .cameo(let reaction), .linger(let reaction): return reaction
+            case .cameo(let reaction, _), .linger(let reaction, _): return reaction
             default: return nil
             }
+        }
+
+        /// What it shows beside its head as it plays that reaction.
+        var sign: NotchMascotSign? {
+            switch self {
+            case .cameo(_, let sign), .linger(_, let sign): return sign
+            default: return nil
+            }
+        }
+
+        /// It plays its reaction where it already stands.
+        var lingers: Bool {
+            if case .linger = self { return true }
+            return false
         }
     }
 
@@ -685,13 +395,14 @@ struct NotchMascotVisit: Equatable {
 struct NotchMascotTrack: Equatable {
     var width: CGFloat
     var height: CGFloat
-    /// The companion's square.
+    /// The companion's square: 18 cells of its figure, which stands a little
+    /// taller than it (NotchMascotPixel).
     var size: CGFloat
-    /// Its center while resting.
+    /// Its square's center while resting.
     var rest: CGFloat
     /// The camera: walking there, it is behind it.
     var hidden: ClosedRange<CGFloat>?
-    /// The height of its center.
+    /// The height of its square's center.
     var baseline: CGFloat
     /// The top of the island over it: the screen's edge, or a capsule's.
     var ceiling: CGFloat = 0
@@ -700,11 +411,55 @@ struct NotchMascotTrack: Equatable {
     /// How many times larger than the island it is drawn, so the few points
     /// it keeps from edges grow with it in the Settings preview.
     var scale: CGFloat = 1
+    /// Points a cell of its figure takes: whole device pixels where it can.
+    var cell: CGFloat = 1
+    /// Room over its figure at rest for hops and stretches, kept clear of
+    /// the island's top.
+    var headroom: CGFloat = 0
+    /// Which side of its head a sign shows on, away from the camera: -1
+    /// left, 1 right, 0 where a sign has no room.
+    var signSide = 0
+    /// Where it stands on the camera's other side, and its sign's side
+    /// there: where it says hello on a stroll, and where it watches a
+    /// countdown from when it rests on the right.
+    var other: (rest: CGFloat, signSide: Int)?
 
-    /// How high a hop of `share` of its size lifts it, kept clear of the
-    /// island's top so it never brushes the screen's edge or a capsule's.
+    init(width: CGFloat, height: CGFloat, size: CGFloat, rest: CGFloat, hidden: ClosedRange<CGFloat>?,
+         baseline: CGFloat, ceiling: CGFloat = 0, mirrored: Bool = false, scale: CGFloat = 1, cell: CGFloat? = nil,
+         headroom: CGFloat = 0, signSide: Int = 0, other: (rest: CGFloat, signSide: Int)? = nil) {
+        self.width = width
+        self.height = height
+        self.size = size
+        self.rest = rest
+        self.hidden = hidden
+        self.baseline = baseline
+        self.ceiling = ceiling
+        self.mirrored = mirrored
+        self.scale = scale
+        self.cell = cell ?? size / 18
+        self.headroom = headroom
+        self.signSide = signSide
+        self.other = other
+    }
+
+    static func == (lhs: NotchMascotTrack, rhs: NotchMascotTrack) -> Bool {
+        lhs.width == rhs.width && lhs.height == rhs.height && lhs.size == rhs.size && lhs.rest == rhs.rest
+            && lhs.hidden == rhs.hidden && lhs.baseline == rhs.baseline && lhs.ceiling == rhs.ceiling
+            && lhs.mirrored == rhs.mirrored && lhs.scale == rhs.scale && lhs.cell == rhs.cell
+            && lhs.headroom == rhs.headroom && lhs.signSide == rhs.signSide
+            && lhs.other?.rest == rhs.other?.rest && lhs.other?.signSide == rhs.other?.signSide
+    }
+
+    /// Where its square's middle goes for its figure seen in a mirror down
+    /// the strip's middle: the figure stands half a cell left of its
+    /// square's middle, so the square moves a cell further.
+    func mirror(_ x: CGFloat) -> CGFloat { width - x - 2 * NotchMascotPixel.figureMiddleColumnOffset * cell }
+
+    /// How high a hop of `share` of its size lifts it: never into the room
+    /// kept clear above it, so it never brushes the screen's edge or a
+    /// capsule's.
     func hop(_ share: CGFloat) -> CGFloat {
-        min(size * share, max(scale, baseline - size / 2 - ceiling - (hidden == nil ? 1 : 2) * scale))
+        max(0, min(size * share, headroom))
     }
 
     /// Where it stands just out of sight behind the camera, `margin` points
@@ -720,23 +475,29 @@ struct NotchMascotTrack: Equatable {
         NotchMascotTrack(width: width * scale, height: height * scale, size: size * scale, rest: rest * scale,
                          hidden: hidden.map { ($0.lowerBound * scale)...($0.upperBound * scale) },
                          baseline: baseline * scale, ceiling: ceiling * scale, mirrored: mirrored,
-                         scale: self.scale * scale)
+                         scale: self.scale * scale, cell: cell * scale, headroom: headroom * scale, signSide: signSide,
+                         other: other.map { ($0.rest * scale, $0.signSide) })
     }
 
-    /// The same track with its resting place on the camera's left.
+    /// The same track with its resting place on the camera's left. Its sign
+    /// shows on the left too, away from the camera, where the wing it came
+    /// from kept room for it.
     var leftSide: NotchMascotTrack {
         guard mirrored else { return self }
         var left = self
         left.mirrored = false
-        left.rest = width - rest
+        left.rest = other?.rest ?? mirror(rest)
+        left.signSide = other?.signSide ?? (signSide == 0 ? 0 : -1)
+        left.other = (rest, signSide)
         return left
     }
 
     /// Where it says hello across the strip: past the camera, as far from it
     /// as it rests, or toward a capsule's far end.
     var farSpot: CGFloat {
+        if let other { return other.rest }
         guard let hidden else { return min(width - size * 0.8, rest + width * 0.22) }
-        return hidden.upperBound + (hidden.lowerBound - rest)
+        return mirror(rest) - (width - hidden.upperBound - hidden.lowerBound)
     }
 }
 
@@ -776,8 +537,8 @@ enum NotchMascotMotion {
         case .lap: return lapDuration
         case .pass: return passDuration
         case .home, .arrive: return homeDuration
-        case .cameo(let reaction): return cameoArrival + cameoHold(reaction) + cameoExit
-        case .linger(let reaction): return cameoHold(reaction) + cameoExit
+        case .cameo(let reaction, _): return cameoArrival + cameoHold(reaction) + cameoExit
+        case .linger(let reaction, _): return cameoHold(reaction) + cameoExit
         case .countdown(let total): return total + countdownLinger + cameoExit
         case .retreat: return cameoExit
         case .farewell: return farewellDuration
@@ -802,7 +563,7 @@ enum NotchMascotMotion {
     /// visit that comes out for no reaction.
     static func handBack(of kind: NotchMascotVisit.Kind, floats: Bool) -> TimeInterval? {
         guard let reaction = kind.reaction else { return nil }
-        let arrival = kind == .linger(reaction) ? 0 : cameoArrival
+        let arrival = kind.lingers ? 0 : cameoArrival
         return arrival + cameoHold(reaction) + (floats ? cameoExit / 4 : 0)
     }
 
@@ -821,8 +582,8 @@ enum NotchMascotMotion {
             case .lap: return lap(on: track)
             case .pass: return pass(on: track)
             case .home: return home(on: track)
-            case .cameo(let reaction): return cameo(on: track, hold: cameoHold(reaction))
-            case .linger(let reaction): return linger(on: track, hold: cameoHold(reaction))
+            case .cameo(let reaction, _): return cameo(on: track, hold: cameoHold(reaction))
+            case .linger(let reaction, _): return linger(on: track, hold: cameoHold(reaction))
             case .farewell: return farewell(on: track)
             case .cross: return cross(on: track)
             case .arrive: return arrive(on: track)
@@ -831,9 +592,11 @@ enum NotchMascotMotion {
         }
         var left = track
         left.mirrored = false
-        left.rest = track.width - track.rest
+        left.rest = track.mirror(track.rest)
+        left.signSide = -track.signSide
+        left.other = track.other.map { (track.mirror($0.rest), -$0.signSide) }
         var path = self.path(for: kind, on: left)
-        path.x = path.x.map { track.width - $0 }
+        path.x = path.x.map { track.mirror($0) }
         path.gaze = path.gaze.map { -$0 }
         return path
     }
@@ -1114,7 +877,7 @@ enum NotchMascotSupport {
     static let hideRetry: TimeInterval = 3
     /// How it goes into the island to hide: a yawn where it rests, then in
     /// behind the camera, or out at a capsule's far end.
-    static let hideAway = NotchMascotVisit.Kind.linger(.yawn)
+    static let hideAway = NotchMascotVisit.Kind.linger(.yawn, sign: NotchMascotReaction.yawn.sign)
 
     /// How it takes a countdown running out: startled by a plain timer's
     /// ring, glad at the end of a focus session, and ready to go again when
@@ -1269,55 +1032,241 @@ enum NotchMascotSupport {
         greetings[min(greetings.count - 1, max(0, Int(random * Double(greetings.count))))]
     }
 
-    /// The companion's square in a closed strip of `height`, with or without
-    /// a capsule's margins around its body.
-    static func size(stripHeight: CGFloat, floats: Bool) -> CGFloat {
-        floats ? max(10, min(18, stripHeight - 6)) : max(12, min(20, stripHeight - 12))
+    /// Where it stands in a closed strip, or nil where it does not fit: in a
+    /// wing, its figure in the middle of the flat black between the ear and
+    /// rounded corner and the camera; in a capsule, in the middle. As large
+    /// as the strip lets it stand, at whole device pixels a cell where it
+    /// can, and clear of every edge whatever it does (NotchMascotPixel).
+    /// Without an outline the strip's ends count as square.
+    static func fitTrack(stripWidth: CGFloat, stripHeight: CGFloat, wing: CGFloat, cameraWidth: CGFloat,
+                         floats: Bool, bodyHeight: CGFloat, side: NotchMascotSide = .left,
+                         outline: NotchMascotHangingOutline? = nil, capsule: NotchMascotCapsuleOutline? = nil,
+                         cameraOverhang: CGFloat = 0, scale: CGFloat = 2, signs: Bool = true) -> NotchMascotTrack? {
+        if floats {
+            let gap = max(0, (stripHeight - bodyHeight) / 2)
+            let body = capsule ?? NotchMascotCapsuleOutline(
+                body: CGRect(x: 0, y: gap, width: stripWidth, height: bodyHeight), radius: 0)
+            let band = NotchMascotPixel.capsuleBand(body), room = NotchMascotPixel.capsuleRoom(body)
+            guard let place = NotchMascotPixel.place(band: band, room: room, scale: scale, signSide: 1,
+                                                     center: stripWidth / 2, signs: signs) else { return nil }
+            // Where it says hello on a stroll, toward the far end, as far as
+            // its rounded end leaves it room.
+            let far = NotchMascotPixel.place(band: band, room: room, scale: scale, signSide: 1,
+                                             center: stripWidth * 0.72, signs: false, tallest: place.cell
+                                                 * CGFloat(NotchMascotPixel.figureRows))
+            return NotchMascotTrack(width: stripWidth, height: stripHeight, size: place.size, rest: place.x,
+                                    hidden: nil, baseline: place.y, ceiling: body.body.minY, cell: place.cell,
+                                    headroom: place.headroom, signSide: place.signSide,
+                                    other: far.map { ($0.x, 0) })
+        }
+        let shape = outline ?? NotchMascotHangingOutline(width: stripWidth, height: stripHeight, shoulder: 0, rise: 0,
+                                                         bottom: 0)
+        let band = NotchMascotPixel.hangingBand(height: stripHeight)
+        func place(_ side: NotchMascotSide, tallest: CGFloat = NotchMascotPixel.maxFigureHeight) -> NotchMascotPlace? {
+            NotchMascotPixel.place(band: band, room: NotchMascotPixel.wingRoom(shape, camera: cameraWidth, side: side,
+                                                                               overhang: cameraOverhang),
+                                   scale: scale, signSide: side == .right ? 1 : -1, signs: signs, tallest: tallest)
+        }
+        guard let here = place(side) else { return nil }
+        // The other wing is the same size, so it stands there at the same size.
+        let there = place(side == .left ? .right : .left, tallest: here.cell * CGFloat(NotchMascotPixel.figureRows))
+            .flatMap { $0.cell == here.cell ? $0 : nil }
+        return NotchMascotTrack(width: stripWidth, height: stripHeight, size: here.size, rest: here.x,
+                                hidden: wing...(wing + cameraWidth), baseline: here.y, mirrored: side == .right,
+                                cell: here.cell, headroom: here.headroom, signSide: here.signSide,
+                                other: there.map { ($0.x, $0.signSide) })
     }
 
-    /// Where it rests in a strip with a camera: inside a wing, a little way
-    /// from the camera, so it sits beside it and never under it. A capsule
-    /// has no camera, so it rests in the middle whatever the side.
-    static func track(stripWidth: CGFloat, stripHeight: CGFloat, wing: CGFloat,
-                      cameraWidth: CGFloat, floats: Bool, bodyHeight: CGFloat,
-                      side: NotchMascotSide = .left) -> NotchMascotTrack {
-        if floats {
-            let size = self.size(stripHeight: bodyHeight, floats: true)
-            return NotchMascotTrack(width: stripWidth, height: stripHeight, size: size, rest: stripWidth / 2,
-                                    hidden: nil, baseline: stripHeight / 2,
-                                    ceiling: max(0, (stripHeight - bodyHeight) / 2))
+    /// `fitTrack`, or where nothing fits, its smallest self in the middle
+    /// of its place, with no sign and no hops.
+    static func track(stripWidth: CGFloat, stripHeight: CGFloat, wing: CGFloat, cameraWidth: CGFloat,
+                      floats: Bool, bodyHeight: CGFloat, side: NotchMascotSide = .left,
+                      outline: NotchMascotHangingOutline? = nil, capsule: NotchMascotCapsuleOutline? = nil,
+                      cameraOverhang: CGFloat = 0, scale: CGFloat = 2) -> NotchMascotTrack {
+        if let fitted = fitTrack(stripWidth: stripWidth, stripHeight: stripHeight, wing: wing,
+                                 cameraWidth: cameraWidth, floats: floats, bodyHeight: bodyHeight, side: side,
+                                 outline: outline, capsule: capsule, cameraOverhang: cameraOverhang, scale: scale) {
+            return fitted
         }
-        let size = self.size(stripHeight: stripHeight, floats: false)
-        let gap = max(4, min(8, wing - size - 6))
-        let rest = max(size / 2, wing - gap - size / 2)
-        return NotchMascotTrack(width: stripWidth, height: stripHeight, size: size,
-                                rest: side == .right ? stripWidth - rest : rest,
-                                hidden: wing...(wing + cameraWidth), baseline: stripHeight / 2 + 0.5,
-                                mirrored: side == .right)
+        let cell = max(0.25, min(bodyHeight, stripHeight) / 2 / CGFloat(NotchMascotPixel.figureRows))
+        let mirrored = !floats && side == .right
+        let rest = floats ? stripWidth / 2 : mirrored ? wing + cameraWidth + (stripWidth - wing - cameraWidth) / 2 : wing / 2
+        return NotchMascotTrack(width: stripWidth, height: stripHeight, size: cell * 18, rest: rest,
+                                hidden: floats ? nil : wing...(wing + cameraWidth), baseline: stripHeight / 2,
+                                ceiling: floats ? max(0, (stripHeight - bodyHeight) / 2) : 0, mirrored: mirrored,
+                                cell: cell)
     }
+
+    /// Where it walks in the closed island at rest: beside the camera in the
+    /// wings it opens, or through a capsule `capsuleWidth` wide.
+    static func restingTrack(on geometry: NotchGeometry, capsuleWidth: CGFloat? = nil,
+                             side: NotchMascotSide = .left) -> NotchMascotTrack {
+        if geometry.floats {
+            let width = capsuleWidth ?? geometry.restingSize(showsContent: false).width
+            return track(stripWidth: width, stripHeight: geometry.stripHeight, wing: 0, cameraWidth: 0, floats: true,
+                         bodyHeight: geometry.stripBodyHeight, capsule: geometry.mascotCapsule(width: width),
+                         scale: geometry.scale)
+        }
+        let wing = geometry.restingWingWidth
+        let width = geometry.cameraWidth + wing * 2
+        return track(stripWidth: width, stripHeight: geometry.stripHeight, wing: wing,
+                     cameraWidth: geometry.cameraWidth, floats: false, bodyHeight: geometry.stripBodyHeight, side: side,
+                     outline: geometry.mascotOutline(width: width), cameraOverhang: geometry.cameraOverhang,
+                     scale: geometry.scale)
+    }
+
+    /// The narrowest a wing at rest may be, for a battery's charge or a cover.
+    static let minimumRestingWing: CGFloat = 44
+
+    /// The wing the closed island opens beside the camera for the companion
+    /// to stand at full size with its sign, on either side, clear of the
+    /// ear, the rounded corner and the camera. Asked whenever the island
+    /// lays out, so each shape is worked out once.
+    static func restingWing(for geometry: NotchGeometry) -> CGFloat {
+        let key = RestingWingKey(height: geometry.stripHeight, camera: geometry.cameraWidth, scale: geometry.scale,
+                                 overhang: geometry.cameraOverhang, fit: geometry.shapeFit)
+        restingWingLock.lock()
+        let known = restingWings[key]
+        restingWingLock.unlock()
+        if let known { return known }
+        let band = NotchMascotPixel.hangingBand(height: geometry.stripHeight)
+        let full = NotchMascotPixel.cellsDown(from: min(band.bottom - band.top, NotchMascotPixel.maxFigureHeight)
+                                                  / CGFloat(NotchMascotPixel.figureRows), scale: geometry.scale).first ?? 0
+        func fits(_ wing: CGFloat) -> Bool {
+            let outline = geometry.mascotOutline(width: geometry.cameraWidth + wing * 2)
+            return NotchMascotSide.allCases.allSatisfy { side in
+                guard let place = NotchMascotPixel.place(
+                    band: band, room: NotchMascotPixel.wingRoom(outline, camera: geometry.cameraWidth, side: side,
+                                                                overhang: geometry.cameraOverhang),
+                    scale: geometry.scale, signSide: side == .right ? 1 : -1) else { return false }
+                return place.signSide != 0 && place.cell >= full - 1e-9
+            }
+        }
+        var wing = minimumRestingWing
+        // A shape so odd nothing fits by then keeps the widest wing tried.
+        while wing < 160, !fits(wing) { wing += 1 }
+        restingWingLock.lock()
+        if restingWings.count > 64 { restingWings.removeAll() }
+        restingWings[key] = wing
+        restingWingLock.unlock()
+        return wing
+    }
+
+    private struct RestingWingKey: Hashable {
+        let height: CGFloat
+        let camera: CGFloat
+        let scale: CGFloat
+        let overhang: CGFloat
+        let roundness: CGFloat
+        let shoulderWidth: CGFloat
+        let shoulderHeight: CGFloat
+
+        init(height: CGFloat, camera: CGFloat, scale: CGFloat, overhang: CGFloat, fit: NotchShapeFit) {
+            self.height = height
+            self.camera = camera
+            self.scale = scale
+            self.overhang = overhang
+            roundness = fit.roundness
+            shoulderWidth = fit.shoulderWidth
+            shoulderHeight = fit.shoulderHeight
+        }
+    }
+
+    private static let restingWingLock = NSLock()
+    nonisolated(unsafe) private static var restingWings: [RestingWingKey: CGFloat] = [:]
 
     /// Room a wing keeps beyond the companion for it to come out in, so it
-    /// stays clear of the strip's rounded end.
+    /// stays clear of the strip's rounded end: narrower than this, no
+    /// companion is worked out for it at all.
     static let wingRoom: CGFloat = 10
 
-    /// Its size in a notice it stands in, in place of the notice's symbol.
+    /// Its square in a notice, in place of the notice's symbol, at most.
     static let noticeSize: CGFloat = 18
+
+    /// Its square in a slot `slot` points tall, on a display of `scale`
+    /// pixels a point: as large as whole pixels a cell allow, a little
+    /// smaller than the slot if need be.
+    static func faceSize(slot: CGFloat, scale: CGFloat) -> CGFloat {
+        NotchMascotPixel.crispCell(max(0, slot) / 18, scale: scale) * 18
+    }
+
+    /// The companion on its own in a notice's mark: its square, how far
+    /// below the middle of what holds it its square's middle goes, and the
+    /// room left over its figure for hops.
+    struct Face: Equatable {
+        let size: CGFloat
+        let offset: CGFloat
+        let headroom: CGFloat
+    }
+
+    /// It stands in `band` (the rows the outline leaves it, top and bottom,
+    /// from the top of what holds it, `height` tall), at most a `slot`
+    /// square, its figure in the band's middle.
+    static func face(slot: CGFloat, band: (top: CGFloat, bottom: CGFloat), height: CGFloat, scale: CGFloat) -> Face {
+        let room = max(0, band.bottom - band.top)
+        let fitting = NotchMascotPixel.cellsDown(from: room / CGFloat(NotchMascotPixel.figureRows), scale: scale).first ?? 0
+        let cell = min(faceSize(slot: slot, scale: scale) / 18, fitting)
+        let middle = (band.top + band.bottom) / 2 - NotchMascotPixel.figureMiddleRowOffset * cell
+        return Face(size: cell * 18, offset: middle - height / 2,
+                    headroom: max(0, (room - CGFloat(NotchMascotPixel.figureRows) * cell) / 2))
+    }
+
+    /// In a notice in the closed island hanging from the top, `stripHeight`
+    /// tall: its figure stands in the rows the strip leaves it, as where it
+    /// rests, so it steps in and out of the notice without a jump.
+    static func noticeFace(stripHeight: CGFloat, scale: CGFloat) -> Face {
+        face(slot: noticeSize, band: NotchMascotPixel.hangingBand(height: stripHeight), height: stripHeight, scale: scale)
+    }
+
+    /// In a closed capsule's notice, at most a `slot` square, clear of the
+    /// capsule's top and bottom.
+    static func capsuleNoticeFace(slot: CGFloat, geometry: NotchGeometry) -> Face {
+        let gap = (geometry.stripHeight - geometry.stripBodyHeight) / 2
+        let band = (gap + NotchMascotPixel.outlineClear, geometry.stripHeight - gap - NotchMascotPixel.outlineClear)
+        return face(slot: slot, band: band, height: geometry.stripHeight, scale: geometry.scale)
+    }
 
     /// Where it comes out over an activity's closed strip of `size`, drawn
     /// with `strip`: through a capsule, or in the wing on its side of the
     /// camera. Nil when that wing has no room for it, as when the menus
-    /// leave none and the activity hangs below the camera instead.
+    /// leave none and the activity hangs below the camera instead; a wing
+    /// with room for it but not its sign has it react without one.
     static func track(overActivity strip: NotchGeometry, size: CGSize,
                       side: NotchMascotSide = .left) -> NotchMascotTrack? {
         if strip.floats {
-            return track(stripWidth: size.width, stripHeight: strip.stripHeight, wing: 0, cameraWidth: 0,
-                         floats: true, bodyHeight: strip.stripBodyHeight)
+            return fitTrack(stripWidth: size.width, stripHeight: strip.stripHeight, wing: 0, cameraWidth: 0,
+                            floats: true, bodyHeight: strip.stripBodyHeight,
+                            capsule: strip.mascotCapsule(width: size.width), scale: strip.scale)
         }
         guard !strip.compactActivityUsesFooter else { return nil }
         let wing = strip.compactActivityWingWidth
-        guard wing >= self.size(stripHeight: strip.stripHeight, floats: false) + wingRoom else { return nil }
-        return track(stripWidth: strip.compactActivitySize.width, stripHeight: strip.stripHeight, wing: wing,
-                     cameraWidth: strip.compactActivityCameraGap, floats: false, bodyHeight: strip.stripBodyHeight,
-                     side: side)
+        guard wing >= wingRoom else { return nil }
+        let width = strip.compactActivitySize.width
+        return fitTrack(stripWidth: width, stripHeight: strip.stripHeight, wing: wing,
+                        cameraWidth: strip.compactActivityCameraGap, floats: false, bodyHeight: strip.stripBodyHeight,
+                        side: side, outline: strip.mascotOutline(width: width), cameraOverhang: strip.cameraOverhang,
+                        scale: strip.scale)
+    }
+}
+
+extension NotchGeometry {
+    /// The closed island's outline hanging from the top, `width` wide at a
+    /// strip's height, as the companion sees it: the ears and the rounded
+    /// bottom corners `NotchShape` draws.
+    func mascotOutline(width: CGFloat) -> NotchMascotHangingOutline {
+        let height = stripHeight
+        let shoulder = shapeFit.shoulder(height: height, width: width)
+        let radius = min(shapeFit.radius(height: height), height / 2, max(0, (width - shoulder * 2) / 2))
+        return NotchMascotHangingOutline(width: width, height: height, shoulder: shoulder,
+                                         rise: shapeFit.rise(height: height), bottom: radius)
+    }
+
+    /// A closed capsule's body `width` wide, as `NotchLayout.capsulePath` draws it.
+    func mascotCapsule(width: CGFloat) -> NotchMascotCapsuleOutline? {
+        guard let floatingGap else { return nil }
+        let body = NotchLayout.capsuleBody(in: CGRect(x: 0, y: 0, width: width, height: stripHeight), gap: floatingGap)
+        let radius = min(NotchLayout.capsuleRadius(height: body.height) * shapeFit.roundness, body.height / 2,
+                         body.width / 2)
+        return NotchMascotCapsuleOutline(body: body, radius: max(0, radius))
     }
 }
