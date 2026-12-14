@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import { hangingOutline, makeGeometry, notchMetrics, restingWingWidth } from "../island/geometry";
-import { EDGE_CLEAR, hangingInset, OUTLINE_CLEAR } from "./fit";
+import { EDGE_CLEAR, type HangingOutline, hangingInset, OUTLINE_CLEAR } from "./fit";
 import { resolve } from "../shared/prefs";
 import {
   blinkInterval,
@@ -124,6 +124,43 @@ function reachRows(track: MascotTrack): [number, number, number, number][] {
     ]);
   });
   return rows;
+}
+
+/** How near a row [top, bottom, left, right] comes, in any direction, to a hanging island's sides, bottom corners and bottom. */
+function outlineGap(outline: HangingOutline, [top, bottom, left, right]: [number, number, number, number]): number {
+  const { width: w, height: h, s, rise, b } = outline;
+  const path: [number, number][] = [
+    [s, rise],
+    [s, h - b],
+  ];
+  for (let i = 1; i <= 64; i++) {
+    const angle = Math.PI - (i / 64) * (Math.PI / 2);
+    path.push([s + b + b * Math.cos(angle), h - b + b * Math.sin(-angle + 2 * Math.PI) * -1]);
+  }
+  path.push([w - s - b, h]);
+  for (let i = 0; i <= 64; i++) {
+    const angle = Math.PI / 2 - (i / 64) * (Math.PI / 2);
+    path.push([w - s - b + b * Math.cos(angle), h - b + b * Math.sin(angle)]);
+  }
+  path.push([w - s, rise]);
+  const points: [number, number][] = [];
+  for (let i = 0; i <= 8; i++) {
+    const x = left + ((right - left) * i) / 8;
+    const y = top + ((bottom - top) * i) / 8;
+    points.push([x, top], [x, bottom], [left, y], [right, y]);
+  }
+  let least = Infinity;
+  for (const [px, py] of points) {
+    for (let i = 1; i < path.length; i++) {
+      const [ax, ay] = path[i - 1]!;
+      const [bx, by] = path[i]!;
+      const dx = bx - ax;
+      const dy = by - ay;
+      const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1)));
+      least = Math.min(least, Math.hypot(px - (ax + t * dx), py - (ay + t * dy)));
+    }
+  }
+  return least;
 }
 
 describe("preferences", () => {
@@ -572,9 +609,12 @@ describe("tracks", () => {
           for (const side of ["left", "right"] as const) {
             const track = restingTrack(geometry, 0, side);
             expect(track.signSide).not.toBe(0);
-            for (const [top, bottom, left, right] of reachRows(track)) {
+            for (const row of reachRows(track)) {
+              const [top, bottom, left, right] = row;
               const inset = hangingInset(outline, top, bottom);
               const description = `${notchHeight} ${JSON.stringify(contour)} @${devicePixelRatio} ${side}`;
+              // In every direction, round the corners too, not only straight across.
+              expect(outlineGap(outline, row), description).toBeGreaterThanOrEqual(OUTLINE_CLEAR - 0.02);
               expect(top, description).toBeGreaterThanOrEqual(EDGE_CLEAR - 1e-6);
               expect(bottom, description).toBeLessThanOrEqual(notchHeight - OUTLINE_CLEAR + 1e-6);
               if (side === "left") {
@@ -587,6 +627,38 @@ describe("tracks", () => {
             }
           }
           expect(notchMetrics(outline.width, notchHeight, geometry.input).s).toBeLessThan(wing);
+        }
+      }
+    }
+  });
+
+  it("comes out over an activity's wing clear of its outline, sign and all, or not at all", () => {
+    for (const notchHeight of [20, 24, 32, 40]) {
+      for (const roundness of [0, 100, 200]) {
+        for (const devicePixelRatio of [1, 1.25, 2]) {
+          const geometry = makeGeometry({
+            screen: { width: 1920, height: 1080 },
+            devicePixelRatio,
+            silhouette: "notch",
+            layout: "spacious",
+            notchHeight,
+            roundness,
+          });
+          for (const wing of [30, 44, 54, 64, 90]) {
+            const outline = hangingOutline(geometry, wing);
+            for (const side of ["left", "right"] as const) {
+              const track = activityTrack(geometry, outline.width, side);
+              if (!track) continue;
+              for (const row of reachRows(track)) {
+                expect(
+                  outlineGap(outline, row),
+                  `${notchHeight} r${roundness} @${devicePixelRatio} w${wing} ${side}`,
+                ).toBeGreaterThanOrEqual(OUTLINE_CLEAR - 0.02);
+                if (side === "left") expect(row[3]).toBeLessThanOrEqual(wing - OUTLINE_CLEAR + 1e-6);
+                else expect(row[2]).toBeGreaterThanOrEqual(wing + geometry.cameraWidth + OUTLINE_CLEAR - 1e-6);
+              }
+            }
+          }
         }
       }
     }

@@ -112,15 +112,42 @@ export function hangingInset(outline: HangingOutline, top: number, bottom: numbe
   return s + b - Math.sqrt(Math.max(0, b * b - into * into));
 }
 
+/**
+ * How far in from an end everything between `top` and `bottom` must stay to
+ * be `clear` from the outline in every direction, not only straight across:
+ * beside a rounded corner the outline is nearer on a slant. `inset(y)` is
+ * where the black starts at height `y`, for heights within `heights`.
+ */
+export function clearInset(
+  top: number,
+  bottom: number,
+  clear: number,
+  heights: readonly [number, number],
+  inset: (y: number) => number,
+): number {
+  const within = (y: number) => Math.min(heights[1], Math.max(heights[0], y));
+  const upper = Math.min(top, bottom);
+  const lower = Math.max(top, bottom);
+  let most = Math.max(inset(within(upper)), inset(within(lower))) + clear;
+  const steps = 16;
+  for (let step = 1; step <= steps; step++) {
+    const away = (clear * step) / steps;
+    const across = Math.sqrt(Math.max(0, clear * clear - away * away));
+    for (const y of [upper - away, lower + away]) {
+      if (y >= heights[0] && y <= heights[1]) most = Math.max(most, inset(y) + across);
+    }
+  }
+  return most;
+}
+
 /** The room in the wing on `side` of a hanging notch whose camera is `camera` wide in its middle. */
 export function wingRoom(outline: HangingOutline, camera: number, side: "left" | "right"): RoomAt {
   const wing = (outline.width - camera) / 2;
+  const inset = (top: number, bottom: number) =>
+    clearInset(top, bottom, OUTLINE_CLEAR, [0, outline.height], (y) => hangingInset(outline, y, y));
   return side === "left"
-    ? (top, bottom) => [hangingInset(outline, top, bottom) + OUTLINE_CLEAR, wing - OUTLINE_CLEAR]
-    : (top, bottom) => [
-        wing + camera + OUTLINE_CLEAR,
-        outline.width - hangingInset(outline, top, bottom) - OUTLINE_CLEAR,
-      ];
+    ? (top, bottom) => [inset(top, bottom), wing - OUTLINE_CLEAR]
+    : (top, bottom) => [wing + camera + OUTLINE_CLEAR, outline.width - inset(top, bottom)];
 }
 
 /** The rows a hanging notch `height` tall leaves it: clear of the screen's edge above and its outline below. */
@@ -149,8 +176,14 @@ export function capsuleInset(capsule: CapsuleOutline, top: number, bottom: numbe
 export const capsuleRoom =
   (capsule: CapsuleOutline): RoomAt =>
   (top, bottom) => {
-    const inset = capsuleInset(capsule, top, bottom) - capsule.x;
-    return [capsule.x + inset + OUTLINE_CLEAR, capsule.x + capsule.width - inset - OUTLINE_CLEAR];
+    const inset = clearInset(
+      top,
+      bottom,
+      OUTLINE_CLEAR,
+      [capsule.y, capsule.y + capsule.height],
+      (y) => capsuleInset(capsule, y, y) - capsule.x,
+    );
+    return [capsule.x + inset, capsule.x + capsule.width - inset];
   };
 
 /** The rows a capsule's body leaves it. */
