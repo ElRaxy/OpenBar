@@ -1714,7 +1714,9 @@ final class TelegramBridge: ObservableObject {
                 entry.message = id
                 sent[key] = entry
             }
-            if let outcome = owed.removeValue(forKey: serial) { await edit(id, text: text + "\n\n" + PhoneMessages.outcome(outcome)) }
+            if let outcome = owed.removeValue(forKey: serial) {
+                await editSettled(id, text: text + "\n\n" + PhoneMessages.outcome(outcome))
+            }
         }
     }
 
@@ -1759,7 +1761,7 @@ final class TelegramBridge: ObservableObject {
         sent[key] = entry
         if let id = entry.message {
             let text = entry.text + "\n\n" + PhoneMessages.outcome(outcome)
-            enqueue { [self] in await edit(id, text: text) }
+            enqueue { [self] in await editSettled(id, text: text) }
         } else {
             owed[entry.serial] = outcome
         }
@@ -1779,12 +1781,30 @@ final class TelegramBridge: ObservableObject {
         }
     }
 
-    private func edit(_ id: Int64, text: String) async {
-        guard let link else { return }
+    /// A settled request's message, ended with how it went and its buttons
+    /// gone. A failure that may pass (the network, a wait the channel asked
+    /// for) is tried again a little later, three times at most, so the
+    /// message doesn't keep offering buttons that do nothing. Kept in step
+    /// with the bridge's `Job::Settle`.
+    private func editSettled(_ id: Int64, text: String, chat: Int64? = nil, tries: Int = 0) async {
+        guard let link, chat == nil || chat == link.chat else { return }
         var body = message(chat: link.chat, text: text, buttons: [])
         body["message_id"] = id
-        _ = try? await call("editMessageText", body)
+        do {
+            _ = try await call("editMessageText", body)
+        } catch TelegramAPI.Failure.network, TelegramAPI.Failure.tooMany(_) {
+            guard tries < Self.settleTries else { return }
+            let chat = link.chat
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(Self.settleRetry * Double(tries + 1)))
+                self?.enqueue { [weak self] in await self?.editSettled(id, text: text, chat: chat, tries: tries + 1) }
+            }
+        } catch {}
     }
+
+    /// Tries again of a settled request's edit, and the wait before the first.
+    private static let settleTries = 3
+    private static let settleRetry: TimeInterval = 5
 
     /// A plain answer, into the thread being answered unless told otherwise.
     private func say(_ text: String, to chat: Int64, thread: Int64? = nil) {

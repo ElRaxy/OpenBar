@@ -387,6 +387,11 @@ enum Job {
         method: &'static str,
         body: Value,
     },
+    /// A settled request's message, ended with how it went; `tries` so far.
+    Settle {
+        body: Value,
+        tries: u32,
+    },
     /// A session's card; its message is kept for the edits that follow.
     Card {
         body: Value,
@@ -486,6 +491,9 @@ struct State {
     serial: u64,
     /// How a request went, for its message once it's sent.
     owed: HashMap<u64, String>,
+    /// Settled requests' edits that failed for a reason that may pass: the
+    /// edit, the tries so far, and when to try again.
+    settle_retries: Vec<(Value, u32, f64)>,
     message_sessions: HashMap<i64, String>,
     order: VecDeque<i64>,
     ends: HashSet<String>,
@@ -848,6 +856,9 @@ fn patient<T>(attempt: impl Fn() -> Result<T, Failure>) -> Result<T, Failure> {
 
 /// How long a call may take.
 const STEP: Duration = Duration::from_secs(20);
+/// Tries again of a settled request's edit, and the wait before the first.
+const SETTLE_TRIES: u32 = 3;
+const SETTLE_RETRY: f64 = 5.0;
 /// Telegram takes photos up to this size; a bigger picture goes as a file.
 const PHOTO_LIMIT: u64 = 10_000_000;
 /// Telegram hands bots files up to this size.
@@ -1209,6 +1220,7 @@ impl Bridge {
                 next: 0,
                 serial: 0,
                 owed: HashMap::new(),
+                settle_retries: Vec::new(),
                 message_sessions: HashMap::new(),
                 order: VecDeque::new(),
                 ends: HashSet::new(),
@@ -1606,6 +1618,7 @@ impl Bridge {
         state.sent.clear();
         state.actions.clear();
         state.owed.clear();
+        state.settle_retries.clear();
         state.message_sessions.clear();
         state.order.clear();
         state.ends_ready = false;
@@ -2974,6 +2987,22 @@ impl Bridge {
         // A clock set back: listening began no later than now, or nothing
         // that comes from here on would be news.
         state.ready_at = state.ready_at.min(now);
+        // Settled requests' edits that failed go again once due.
+        let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut state.settle_retries)
+            .into_iter()
+            .partition(|(_, _, at)| *at <= now);
+        state.settle_retries = later;
+        for (body, tries, _) in due {
+            self.enqueue(Job::Settle { body, tries });
+        }
+        if let Some(next) = state
+            .settle_retries
+            .iter()
+            .map(|(_, _, at)| *at)
+            .min_by(f64::total_cmp)
+        {
+            resync_by(&mut state, next);
+        }
         if away {
             let mut fresh = false;
             let mut waiting: Vec<(&String, &(&Session, &Permission))> = live.iter().collect();
@@ -4149,10 +4178,7 @@ impl Bridge {
             Some(id) => {
                 let mut body = message_body(chat, &text, json!([]));
                 body["message_id"] = json!(id);
-                self.enqueue(Job::Call {
-                    method: "editMessageText",
-                    body,
-                });
+                self.enqueue(Job::Settle { body, tries: 0 });
             }
             None => {
                 state.owed.insert(serial, messages::outcome(&outcome));
@@ -4219,6 +4245,36 @@ impl Bridge {
         self.outbox_wake.notify_all();
     }
 
+    /// What a call's failure tells of the bot: its token refused, or a
+    /// problem in its setup.
+    fn call_failed(&self, failure: Failure) {
+        match failure {
+            Failure::Unauthorized => {
+                let mut state = self.state.lock().unwrap();
+                state.revoked = true;
+                state.problem = Some("revoked".into());
+                self.refresh(&mut state);
+            }
+            Failure::Problem(code) => self.set_problem(&code),
+            _ => {}
+        }
+    }
+
+    /// A settled request's edit that didn't go. One that may pass (the
+    /// network, a wait the channel asked for) is tried again on a look a
+    /// little later, a few times at most, so the message doesn't keep
+    /// offering buttons that do nothing. As TelegramBridge.editSettled.
+    fn settle_failed(&self, body: Value, tries: u32, failure: Failure) {
+        if matches!(failure, Failure::Network | Failure::TooMany(_)) && tries < SETTLE_TRIES {
+            let mut state = self.state.lock().unwrap();
+            let at = self.host.now() + SETTLE_RETRY * f64::from(tries + 1);
+            state.settle_retries.push((body, tries + 1, at));
+            resync_by(&mut state, at);
+            return;
+        }
+        self.call_failed(failure);
+    }
+
     /// One call at a time, a moment apart, as Telegram asks of bots.
     fn send_jobs(self: Arc<Self>) {
         loop {
@@ -4241,16 +4297,16 @@ impl Bridge {
         let transport = transport.as_ref();
         let call = |method: &str, body: &Value| patient(|| transport.call(method, body, STEP));
         match job {
-            Job::Call { method, body } => match call(method, &body) {
-                Err(Failure::Unauthorized) => {
-                    let mut state = self.state.lock().unwrap();
-                    state.revoked = true;
-                    state.problem = Some("revoked".into());
-                    self.refresh(&mut state);
+            Job::Call { method, body } => {
+                if let Err(failure) = call(method, &body) {
+                    self.call_failed(failure);
                 }
-                Err(Failure::Problem(code)) => self.set_problem(&code),
-                _ => {}
-            },
+            }
+            Job::Settle { body, tries } => {
+                if let Err(failure) = call("editMessageText", &body) {
+                    self.settle_failed(body, tries, failure);
+                }
+            }
             Job::Send {
                 body,
                 chat,
@@ -4340,7 +4396,9 @@ impl Bridge {
                     let mut body = message_body(chat, &format!("{said}\n\n{outcome}"), json!([]));
                     body["message_id"] = json!(id);
                     drop(state);
-                    let _ = call("editMessageText", &body);
+                    if let Err(failure) = call("editMessageText", &body) {
+                        self.settle_failed(body, 0, failure);
+                    }
                 }
             }
             Job::Words {
@@ -4561,6 +4619,8 @@ mod tests {
         fail: StdMutex<Option<Failure>>,
         /// More that getMe says (Discord's application, its server's people).
         me_extra: StdMutex<Value>,
+        /// The next edits fail these ways, one each.
+        edit_fail: StdMutex<VecDeque<Failure>>,
     }
 
     impl FakeTransport {
@@ -4590,6 +4650,11 @@ mod tests {
                 .lock()
                 .unwrap()
                 .push((method.to_owned(), body.clone()));
+            if method == "editMessageText"
+                && let Some(failure) = self.edit_fail.lock().unwrap().pop_front()
+            {
+                return Err(failure);
+            }
             match method {
                 "getMe" if *self.me_offline.lock().unwrap() => Err(Failure::Network),
                 "getMe" => {
@@ -5075,6 +5140,65 @@ mod tests {
         // A second tap is too late.
         tap(&bridge, 555, "Deny", &transport);
         assert_eq!(host.decided.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_settled_message_that_missed_its_edit_gets_it_later() {
+        let (bridge, transport, host) = bridge(400.0);
+        let look = |seconds: f64, ask: &Session| {
+            later(&host, seconds);
+            bridge.publish(std::slice::from_ref(ask));
+            bridge.sync();
+            flush(&bridge);
+        };
+        let allowed = || {
+            calls(&transport, "editMessageText")
+                .iter()
+                .filter(|b| b["text"].as_str().unwrap().ends_with("<i>✓ Allowed</i>"))
+                .count()
+        };
+        let first = waiting(false);
+        look(0.0, &first);
+        // The network drops as the tap is answered: the request is, its
+        // message isn't edited yet.
+        transport
+            .edit_fail
+            .lock()
+            .unwrap()
+            .extend([Failure::Network, Failure::Network]);
+        tap(&bridge, 555, "Allow", &transport);
+        flush(&bridge);
+        assert_eq!(host.decided.lock().unwrap().len(), 1);
+        assert_eq!(allowed(), 1, "tried once");
+        look(1.0, &first);
+        assert_eq!(allowed(), 1, "not due yet");
+        look(5.0, &first);
+        assert_eq!(allowed(), 2, "tried again a little later");
+        look(10.0, &first);
+        assert_eq!(allowed(), 3, "and once more, when it went");
+        assert!(bridge.state.lock().unwrap().settle_retries.is_empty());
+        look(60.0, &first);
+        assert_eq!(allowed(), 3, "nothing more once it went");
+        // A message that never takes its edit is tried a few times, then let be.
+        let mut second = waiting(false);
+        second.permission.as_mut().unwrap().request_id = "r2".into();
+        look(0.0, &second);
+        let before = calls(&transport, "editMessageText").len();
+        transport
+            .edit_fail
+            .lock()
+            .unwrap()
+            .extend(std::iter::repeat_n(Failure::Network, 10));
+        tap(&bridge, 555, "Allow", &transport);
+        flush(&bridge);
+        for _ in 0..6 {
+            look(60.0, &second);
+        }
+        assert_eq!(
+            calls(&transport, "editMessageText").len() - before,
+            1 + SETTLE_TRIES as usize
+        );
+        assert!(bridge.state.lock().unwrap().settle_retries.is_empty());
     }
 
     #[test]
