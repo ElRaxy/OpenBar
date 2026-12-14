@@ -1757,5 +1757,25 @@
       {"settings": [{"hooks": {"PreModelSwitch": []}}], "expect": false},
       {"settings": [], "expect": false}
     ]
+  },
+  "voice": {
+    "about": "A voice note from the phone (#497 follow-up): whether its file is fetched, from what its message says (duration in seconds, type), and the line that answers it with the words heard. Telegram's voice has a duration and, usually, audio/ogg; Discord's (DiscordDialect) the same.",
+    "gate": [
+      {"name": "Telegram's", "voice": {"file_id": "v", "duration": 12, "mime_type": "audio/ogg"}, "expect": "fetch"},
+      {"name": "Discord's", "voice": {"file_id": "https://cdn.discordapp.com/a/voice-message.ogg", "duration": 4, "mime_type": "audio/ogg", "file_size": 20000}, "expect": "fetch"},
+      {"name": "no type given", "voice": {"file_id": "v", "duration": 3}, "expect": "fetch"},
+      {"name": "a type with its codec", "voice": {"file_id": "v", "duration": 3, "mime_type": "audio/ogg; codecs=opus"}, "expect": "fetch"},
+      {"name": "Opus by its own name", "voice": {"file_id": "v", "duration": 3, "mime_type": "audio/opus"}, "expect": "fetch"},
+      {"name": "five minutes exactly", "voice": {"file_id": "v", "duration": 300, "mime_type": "audio/ogg"}, "expect": "fetch"},
+      {"name": "longer than five minutes", "voice": {"file_id": "v", "duration": 301, "mime_type": "audio/ogg"}, "expect": "tooLong"},
+      {"name": "MP3, which Telegram also takes as a voice", "voice": {"file_id": "v", "duration": 3, "mime_type": "audio/mpeg"}, "expect": "notOgg"},
+      {"name": "M4A", "voice": {"file_id": "v", "duration": 3, "mime_type": "audio/mp4"}, "expect": "notOgg"},
+      {"name": "too long whatever its type", "voice": {"file_id": "v", "duration": 400, "mime_type": "audio/mpeg"}, "expect": "tooLong"}
+    ],
+    "echo": [
+      {"words": "Run the tests and tell me which ones fail.", "expect": "<i>Run the tests and tell me which ones fail.</i>"},
+      {"words": "Fix <b> & ship it", "expect": "<i>Fix &lt;b&gt; &amp; ship it</i>"},
+      {"words": "  Uruchom testy.\n", "expect": "<i>Uruchom testy.</i>"}
+    ]
   }
 }

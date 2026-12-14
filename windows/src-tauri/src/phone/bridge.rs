@@ -28,6 +28,7 @@ use serde_json::{Value, json};
 
 use super::channel::Channel;
 use super::messages::{self, Action, Button, Footer, Message, Outcome, Picked, Settings};
+use super::voice;
 use crate::sessions::background::{NewSessionModel, RecentFolder};
 use crate::sessions::hook_message::Decision;
 use crate::sessions::models::{ChatRole, Permission, Provider, Session};
@@ -91,6 +92,15 @@ pub trait Api: Send + Sync {
 }
 
 /// What the bridge needs from the app and the system.
+/// Why a voice note gave no words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VoiceFailure {
+    /// Voice replies' speech model isn't on this computer yet.
+    NoModel,
+    /// The model wouldn't load, or recognition failed.
+    Failed,
+}
+
 pub trait Host: Send + Sync {
     /// Answers a request as the island would, from the phone.
     fn decide(
@@ -113,6 +123,11 @@ pub trait Host: Send + Sync {
     ) -> Option<&'static str>;
     /// Keeps a picture from the phone as a private file for a reply: its path.
     fn keep_image(&self, bytes: &[u8]) -> Option<String>;
+    /// A voice note's words, from its sound at 16 kHz, mono, through voice
+    /// replies' speech model. Where there is none, none.
+    fn transcribe(&self, _sound: &[f32]) -> Result<String, VoiceFailure> {
+        Err(VoiceFailure::Failed)
+    }
     /// The session's figure as the island draws it, a PNG; none when the
     /// island doesn't answer in time.
     fn figure(&self, session: &Session) -> Option<Vec<u8>>;
@@ -606,6 +621,15 @@ enum Effect {
     /// /screen: a screenshot of this computer's screen.
     Screen {
         to: To,
+    },
+    /// A voice note: fetched, heard on this computer, its words on their way.
+    Voice {
+        /// The file on Telegram (Discord's attachment address).
+        file: String,
+        reply_to: Option<i64>,
+        to: To,
+        /// The person's message it came in, for the 👍.
+        ids: Vec<i64>,
     },
 }
 
@@ -2102,6 +2126,21 @@ impl Bridge {
                 held.ids,
             );
         }
+        // A voice note: its words go as if typed, once heard on this computer.
+        if picture.is_none() && message["voice"].is_object() {
+            let note = &message["voice"];
+            match (voice::gate(note), note["file_id"].as_str()) {
+                (voice::Gate::TooLong, _) => self.say(to, messages::VOICE_TOO_LONG),
+                (voice::Gate::Fetch, Some(file)) => effects.push(Effect::Voice {
+                    file: file.to_owned(),
+                    reply_to,
+                    to,
+                    ids,
+                }),
+                _ => self.say(to, messages::VOICE_UNREADABLE),
+            }
+            return effects;
+        }
         if picture.is_none() && NOT_PICTURES.iter().any(|kind| !message[*kind].is_null()) {
             // Its caption doesn't go on its own either: it was about the file.
             if group.is_none() || state.not_picture_group.as_deref() != group {
@@ -2258,6 +2297,23 @@ impl Bridge {
         }
     }
 
+    /// A voice note's words: shown back where it was sent, then on their
+    /// way as if typed there.
+    fn heard(&self, words: &str, reply_to: Option<i64>, to: To, ids: Vec<i64>) {
+        let effects = {
+            let mut state = self.state.lock().unwrap();
+            // Unlinked, or linked elsewhere, meanwhile: nothing goes.
+            if !state.active() || state.link.as_ref().is_none_or(|link| link.chat != to.chat) {
+                return;
+            }
+            self.say(to, &messages::voice_echo(words));
+            self.typed_as(&mut state, words, reply_to, to, Vec::new(), ids, true)
+        };
+        for effect in effects {
+            self.perform(effect);
+        }
+    }
+
     fn deliver_album(&self, state: &mut State, album: Album) -> Vec<Effect> {
         self.typed(
             state,
@@ -2280,11 +2336,27 @@ impl Bridge {
         pictures: Vec<String>,
         ids: Vec<i64>,
     ) -> Vec<Effect> {
+        self.typed_as(state, raw, reply_to, to, pictures, ids, false)
+    }
+
+    /// The same for a voice note's words (`spoken`): they're never a command.
+    #[allow(clippy::too_many_arguments)]
+    fn typed_as(
+        &self,
+        state: &mut State,
+        raw: &str,
+        reply_to: Option<i64>,
+        to: To,
+        pictures: Vec<String>,
+        ids: Vec<i64>,
+        spoken: bool,
+    ) -> Vec<Effect> {
         let text: String = raw.trim().chars().take(4000).collect();
         if text.is_empty() && pictures.is_empty() {
             return Vec::new();
         }
         if pictures.is_empty()
+            && !spoken
             && let Some(rest) = text.strip_prefix('/')
         {
             let command = rest
@@ -3296,6 +3368,50 @@ impl Bridge {
                             ShotFailure::Failed => messages::SCREEN_FAILED,
                         };
                         let _ = transport.call("sendMessage", &to.body(said, json!([])), STEP);
+                    }
+                });
+            }
+            Effect::Voice {
+                file,
+                reply_to,
+                to,
+                ids,
+            } => {
+                let host = self.host.clone();
+                let me = self.me.clone();
+                let Some(transport) = self.state.lock().unwrap().transport.clone() else {
+                    return;
+                };
+                // Fetching and hearing it take a while: not on the thread that reads updates.
+                thread::spawn(move || {
+                    let tell = |words: &str| {
+                        let _ = transport.call("sendMessage", &to.body(words, json!([])), STEP);
+                    };
+                    let heard = fetch(transport.as_ref(), &file)
+                        .ok_or(messages::VOICE_UNREADABLE)
+                        .and_then(|bytes| {
+                            voice::decode(&bytes).map_err(|why| match why {
+                                voice::Unreadable::TooLong => messages::VOICE_TOO_LONG,
+                                _ => messages::VOICE_UNREADABLE,
+                            })
+                        })
+                        .and_then(|sound| {
+                            if !voice::heard_speech(&sound) {
+                                return Err(messages::VOICE_EMPTY);
+                            }
+                            host.transcribe(&sound).map_err(|why| match why {
+                                VoiceFailure::NoModel => messages::VOICE_NO_MODEL,
+                                VoiceFailure::Failed => messages::VOICE_FAILED,
+                            })
+                        });
+                    match heard {
+                        Ok(words) if words.trim().is_empty() => tell(messages::VOICE_EMPTY),
+                        Ok(words) => {
+                            if let Some(bridge) = me.upgrade() {
+                                bridge.heard(&words, reply_to, to, ids);
+                            }
+                        }
+                        Err(said) => tell(said),
                     }
                 });
             }
@@ -5114,6 +5230,8 @@ mod tests {
         me_offline: StdMutex<bool>,
         /// Files the phone sent that can't be fetched.
         missing: StdMutex<HashSet<String>>,
+        /// What a file holds, by its id, for voice notes.
+        voices: StdMutex<HashMap<String, Vec<u8>>>,
         /// Telegram won't put a reaction on a message.
         no_reactions: StdMutex<bool>,
         /// Telegram's words for a thread that is gone, if not the usual ones.
@@ -5253,6 +5371,15 @@ mod tests {
             {
                 return Err(Failure::Network);
             }
+            if let Some((_, bytes)) = self
+                .voices
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|(file, _)| file_path == format!("photos/{file}.jpg"))
+            {
+                return Ok(bytes.clone());
+            }
             Ok(b"\xff\xd8\xff\xe0".to_vec())
         }
     }
@@ -5315,6 +5442,10 @@ mod tests {
         start_fails: StdMutex<Option<String>>,
         /// How long New session takes to start.
         start_takes: StdMutex<Duration>,
+        /// What a voice note's sound is heard as; Failed when unset.
+        heard: StdMutex<Option<Result<String, VoiceFailure>>>,
+        /// The sounds heard, by their length in samples.
+        sounds: StdMutex<Vec<usize>>,
     }
 
     impl Host for FakeHost {
@@ -5347,6 +5478,14 @@ mod tests {
             self.pictures.lock().unwrap().push(images.to_vec());
             self.hid_code.lock().unwrap().push(hide_code);
             None
+        }
+        fn transcribe(&self, sound: &[f32]) -> Result<String, VoiceFailure> {
+            self.sounds.lock().unwrap().push(sound.len());
+            self.heard
+                .lock()
+                .unwrap()
+                .clone()
+                .unwrap_or(Err(VoiceFailure::Failed))
         }
         fn keep_image(&self, bytes: &[u8]) -> Option<String> {
             let mut kept = self.kept.lock().unwrap();
@@ -7289,6 +7428,237 @@ mod tests {
         assert_eq!(thread_in(sent_messages(&transport).last().unwrap()), made);
     }
 
+    const VOICE_EN: &[u8] = include_bytes!("voice_fixtures/en-20ms.ogg");
+    const VOICE_QUIET: &[u8] = include_bytes!("voice_fixtures/silence.ogg");
+    const HEARD: &str = "Run the tests and tell me which ones fail.";
+
+    /// A voice note from the phone, in a thread or the chat, maybe a reply.
+    fn voice_note(file: &str, duration: u64, thread: Option<i64>, reply_to: Option<i64>) -> Value {
+        let mut message = json!({"message_id": 9, "date": 1000,
+            "chat": {"id": 555, "type": "private"}, "from": {"id": 555},
+            "voice": {"file_id": file, "file_unique_id": "u", "duration": duration,
+                      "mime_type": "audio/ogg", "file_size": 4886}});
+        if let Some(thread) = thread {
+            message["message_thread_id"] = json!(thread);
+            message["is_topic_message"] = json!(true);
+            message["reply_to_message"] = json!({"message_id": thread});
+        } else if let Some(id) = reply_to {
+            message["reply_to_message"] = json!({"message_id": id});
+        }
+        json!({"update_id": 30, "message": message})
+    }
+
+    fn said_in(transport: &FakeTransport, words: &str, thread: Option<i64>) -> bool {
+        sent_messages(transport)
+            .iter()
+            .any(|m| text(m) == words && thread_in(m) == thread)
+    }
+
+    #[test]
+    fn a_voice_note_in_a_sessions_thread_goes_there_as_its_words() {
+        let (bridge, transport, host) = threaded(false);
+        bridge.publish(&[working("s1", "web"), working("s2", "api")]);
+        bridge
+            .state
+            .lock()
+            .unwrap()
+            .topics
+            .insert("s2".into(), topic(77, "api"));
+        transport
+            .voices
+            .lock()
+            .unwrap()
+            .insert("v1".into(), VOICE_EN.to_vec());
+        *host.heard.lock().unwrap() = Some(Ok(format!("  {HEARD}  ")));
+        bridge.handle(&voice_note("v1", 2, Some(77), None));
+        eventually("reaches api, as words", || {
+            host.replied.lock().unwrap().as_slice() == [("s2".to_owned(), HEARD.to_owned())]
+        });
+        // Heard on this computer: the note's 2.14 s, at 16 kHz.
+        let sounds = host.sounds.lock().unwrap().clone();
+        assert_eq!(sounds.len(), 1);
+        assert!((33_500..34_700).contains(&sounds[0]), "{sounds:?}");
+        // Its words are shown back where it was sent, in italics; a 👍 on it.
+        eventually("shown back", || {
+            flush(&bridge);
+            said_in(&transport, &format!("<i>{HEARD}</i>"), Some(77))
+        });
+        eventually("a 👍 on the note", || reacted(&transport) == [9]);
+        assert_eq!(calls(&transport, "getFile").len(), 1);
+        assert!(
+            !sent_messages(&transport)
+                .iter()
+                .any(|m| text(m) == messages::NOT_PICTURE),
+            "a voice note is no longer turned away"
+        );
+    }
+
+    #[test]
+    fn a_voice_note_replying_to_a_sessions_message_goes_to_that_session() {
+        let (bridge, transport, host) = bridge(10.0);
+        bridge.publish(&[working("s1", "web"), working("s2", "api")]);
+        bridge
+            .state
+            .lock()
+            .unwrap()
+            .message_sessions
+            .insert(500, "s1".into());
+        transport
+            .voices
+            .lock()
+            .unwrap()
+            .insert("v2".into(), VOICE_EN.to_vec());
+        *host.heard.lock().unwrap() = Some(Ok(HEARD.into()));
+        bridge.handle(&voice_note("v2", 2, None, Some(500)));
+        eventually("reaches web", || {
+            host.replied.lock().unwrap().as_slice() == [("s1".to_owned(), HEARD.to_owned())]
+        });
+        eventually("shown back in the chat", || {
+            flush(&bridge);
+            said_in(&transport, &format!("<i>{HEARD}</i>"), None)
+        });
+    }
+
+    #[test]
+    fn a_voice_note_can_be_a_new_sessions_prompt() {
+        let (bridge, transport, host) = bridge(10.0);
+        *host.folders.lock().unwrap() = vec![RecentFolder {
+            path: "/p/web".into(),
+            name: "web".into(),
+            config_home: None,
+            used: Some(1.0),
+        }];
+        *host.agents.lock().unwrap() = vec![Provider::Claude];
+        type_text(&bridge, "/new", None);
+        flush(&bridge);
+        press(&bridge, &transport, "web");
+        flush(&bridge);
+        press(&bridge, &transport, "Claude Code");
+        flush(&bridge);
+        transport
+            .voices
+            .lock()
+            .unwrap()
+            .insert("v3".into(), VOICE_EN.to_vec());
+        *host.heard.lock().unwrap() = Some(Ok("add a readme".into()));
+        bridge.handle(&voice_note("v3", 2, None, None));
+        eventually("started with its words", || {
+            host.started.lock().unwrap().as_slice()
+                == [(
+                    "/p/web".to_owned(),
+                    Provider::Claude,
+                    "add a readme".to_owned(),
+                    None,
+                    None,
+                )]
+        });
+    }
+
+    #[test]
+    fn a_voice_notes_words_are_never_a_command() {
+        let (bridge, transport, host) = bridge(10.0);
+        bridge.publish(&[working("s1", "web")]);
+        *host.folders.lock().unwrap() = vec![RecentFolder {
+            path: "/p/web".into(),
+            name: "web".into(),
+            config_home: None,
+            used: Some(1.0),
+        }];
+        transport
+            .voices
+            .lock()
+            .unwrap()
+            .insert("v4".into(), VOICE_EN.to_vec());
+        *host.heard.lock().unwrap() = Some(Ok("/new please".into()));
+        bridge.handle(&voice_note("v4", 2, None, None));
+        eventually("the words reach web", || {
+            host.replied.lock().unwrap().as_slice() == [("s1".to_owned(), "/new please".to_owned())]
+        });
+        flush(&bridge);
+        assert!(
+            !said_in(&transport, messages::NEW_WHERE, None),
+            "/new wasn't run"
+        );
+    }
+
+    #[test]
+    fn a_voice_note_that_cant_be_heard_says_why_and_goes_nowhere() {
+        let (bridge, transport, host) = bridge(10.0);
+        bridge.publish(&[working("s1", "web")]);
+        {
+            let mut voices = transport.voices.lock().unwrap();
+            voices.insert("good".into(), VOICE_EN.to_vec());
+            voices.insert("quiet".into(), VOICE_QUIET.to_vec());
+            voices.insert("bad".into(), b"ID3 not an ogg file".to_vec());
+        }
+        transport.missing.lock().unwrap().insert("gone".into());
+        // Too long, or not Ogg: not even fetched.
+        bridge.handle(&voice_note("good", 301, None, None));
+        let mut mp3 = voice_note("good", 3, None, None);
+        mp3["message"]["voice"]["mime_type"] = json!("audio/mpeg");
+        bridge.handle(&mp3);
+        flush(&bridge);
+        assert!(said_in(&transport, messages::VOICE_TOO_LONG, None));
+        assert!(said_in(&transport, messages::VOICE_UNREADABLE, None));
+        assert!(calls(&transport, "getFile").is_empty());
+        // Fetched, but not sound, or not there.
+        for (file, why) in [
+            ("bad", messages::VOICE_UNREADABLE),
+            ("gone", messages::VOICE_UNREADABLE),
+            // Silence isn't handed to the model, which would make words up.
+            ("quiet", messages::VOICE_EMPTY),
+        ] {
+            let before = sent_messages(&transport).len();
+            bridge.handle(&voice_note(file, 2, None, None));
+            eventually(why, || {
+                sent_messages(&transport)[before..]
+                    .iter()
+                    .any(|m| text(m) == why)
+            });
+        }
+        assert!(host.sounds.lock().unwrap().is_empty(), "nothing heard yet");
+        // Heard, but the model isn't there, fails, or hears nothing.
+        for (heard, why) in [
+            (Err(VoiceFailure::NoModel), messages::VOICE_NO_MODEL),
+            (Err(VoiceFailure::Failed), messages::VOICE_FAILED),
+            (Ok("  ".to_owned()), messages::VOICE_EMPTY),
+        ] {
+            *host.heard.lock().unwrap() = Some(heard);
+            let before = sent_messages(&transport).len();
+            bridge.handle(&voice_note("good", 2, None, None));
+            eventually(why, || {
+                sent_messages(&transport)[before..]
+                    .iter()
+                    .any(|m| text(m) == why)
+            });
+        }
+        assert_eq!(host.sounds.lock().unwrap().len(), 3);
+        thread::sleep(Duration::from_millis(50));
+        assert!(host.replied.lock().unwrap().is_empty(), "nothing went");
+        // Unlinked while it was heard: its words go nowhere.
+        *host.heard.lock().unwrap() = Some(Ok(HEARD.into()));
+        bridge.state.lock().unwrap().link = None;
+        bridge.handle(&voice_note("good", 2, None, None));
+        thread::sleep(Duration::from_millis(300));
+        assert!(host.replied.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn voice_echoes_match_the_mac() {
+        let cases: Value = serde_json::from_str(include_str!("phone_cases.json")).unwrap();
+        for item in cases["voice"]["echo"].as_array().unwrap() {
+            assert_eq!(
+                messages::voice_echo(item["words"].as_str().unwrap()),
+                item["expect"].as_str().unwrap()
+            );
+        }
+        // A long one shows its start.
+        let long = "word ".repeat(1000);
+        let echo = messages::voice_echo(&long);
+        assert!(echo.ends_with("…</i>"));
+        assert!(echo.encode_utf16().count() <= messages::VOICE_ECHO_LIMIT + 8);
+    }
+
     #[test]
     fn a_new_sessions_prompt_comes_from_where_new_was_asked() {
         let (bridge, transport, host) = bridge(10.0);
@@ -7590,7 +7960,7 @@ mod tests {
         assert_eq!(text(&said), messages::NOT_PICTURE);
         assert_eq!(
             text(&said),
-            "Only photos reach a session from here. That file stayed in Telegram."
+            "Only photos and voice notes reach a session from here. That file stayed in Telegram."
         );
         assert_eq!(thread_in(&said), Some(77));
         thread::sleep(Duration::from_millis(50));
@@ -10214,6 +10584,61 @@ mod tests {
                     .all(|r| !r.content().starts_with("Sent to")),
                 "no words about it: the 👍 says it"
             );
+        }
+
+        #[test]
+        fn a_voice_message_in_a_sessions_thread_becomes_its_words() {
+            let discord = FakeDiscord::new();
+            let (bridge, host) = linked(&discord);
+            bridge.publish(&[working("s1", "web")]);
+            wait("its thread", || discord.threads().len() == 1);
+            let thread = discord.threads()[0];
+            wait("kept", || {
+                bridge
+                    .state
+                    .lock()
+                    .unwrap()
+                    .topics
+                    .get("s1")
+                    .is_some_and(|t| t.thread == Some(thread))
+            });
+            *host.heard.lock().unwrap() = Some(Ok(HEARD.into()));
+            let note = discord.voice(thread, VOICE_EN, 2.138);
+            let id = note["id"].as_str().unwrap().to_owned();
+            discord.dispatch("MESSAGE_CREATE", note);
+            wait("the session gets its words", || {
+                host.replied.lock().unwrap().as_slice() == [("s1".to_owned(), HEARD.to_owned())]
+            });
+            // The Ogg file came from the CDN and was heard whole.
+            assert!((33_500..34_700).contains(&host.sounds.lock().unwrap()[0]));
+            wait("its words shown back in the thread", || {
+                discord
+                    .posted(thread)
+                    .iter()
+                    .any(|r| r.content() == format!("*{HEARD}*"))
+            });
+            wait("a 👍 on it", || {
+                !discord
+                    .requests(
+                        "PUT",
+                        &format!("/channels/{thread}/messages/{id}/reactions/%F0%9F%91%8D/@me"),
+                    )
+                    .is_empty()
+            });
+            // Over five minutes: said so, and the CDN not asked.
+            let asked = discord.requests("GET", "https://cdn.discordapp.com").len();
+            discord.dispatch("MESSAGE_CREATE", discord.voice(thread, VOICE_EN, 301.0));
+            wait("too long, said in the thread", || {
+                discord
+                    .posted(thread)
+                    .iter()
+                    .any(|r| r.content().starts_with("Voice notes up to 5 minutes"))
+            });
+            assert_eq!(
+                discord.requests("GET", "https://cdn.discordapp.com").len(),
+                asked
+            );
+            assert_eq!(host.replied.lock().unwrap().len(), 1);
         }
 
         #[test]

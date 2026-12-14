@@ -97,6 +97,8 @@ pub struct FakeDiscord {
     pub resumes: AtomicUsize,
     /// Connections Openbar closed.
     pub closed: AtomicUsize,
+    /// What a file on the CDN holds, by its address; a picture otherwise.
+    pub cdn: Mutex<HashMap<String, Vec<u8>>>,
 }
 
 impl Default for FakeDiscord {
@@ -119,6 +121,7 @@ impl Default for FakeDiscord {
             identifies: AtomicUsize::new(0),
             resumes: AtomicUsize::new(0),
             closed: AtomicUsize::new(0),
+            cdn: Mutex::new(HashMap::new()),
         }
     }
 }
@@ -226,6 +229,21 @@ impl FakeDiscord {
                 })
                 .collect(),
         );
+        message
+    }
+
+    /// A voice message from the person: no words, one Ogg file, its length
+    /// and waveform, and the voice message flag (1 << 13).
+    pub fn voice(&self, channel: i64, sound: &[u8], seconds: f64) -> Value {
+        let mut message = self.message(channel, "");
+        let id = self.id();
+        let url =
+            format!("https://cdn.discordapp.com/attachments/{channel}/{id}/voice-message.ogg");
+        self.cdn.lock().unwrap().insert(url.clone(), sound.to_vec());
+        message["flags"] = json!(8192);
+        message["attachments"] = json!([{"id": id.to_string(), "filename": "voice-message.ogg",
+            "content_type": "audio/ogg", "size": sound.len(), "url": url,
+            "duration_secs": seconds, "waveform": "AAAA"}]);
         message
     }
 
@@ -398,10 +416,11 @@ impl Net for FakeDiscord {
                 files: Vec::new(),
                 answer: Value::Null,
             });
+            let body = self.cdn.lock().unwrap().get(url).cloned();
             return Some(Answer {
                 status: 200,
                 headers: Vec::new(),
-                body: PICTURE.to_vec(),
+                body: body.unwrap_or_else(|| PICTURE.to_vec()),
             });
         };
         let (json, files) = match kind {

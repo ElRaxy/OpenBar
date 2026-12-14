@@ -26,6 +26,8 @@ pub mod notifier;
 mod secret;
 #[cfg(any(windows, target_os = "linux"))]
 mod telegram;
+/// Voice notes from the phone, as sound for the speech model.
+pub mod voice;
 
 use std::collections::HashMap;
 use std::sync::mpsc::Sender;
@@ -105,7 +107,9 @@ mod host {
 
     use tauri::{AppHandle, Emitter, Manager, Wry};
 
-    use super::bridge::{Host, ModelChange, ModelSwitch, ShotFailure, Status, Stored};
+    use super::bridge::{
+        Host, ModelChange, ModelSwitch, ShotFailure, Status, Stored, VoiceFailure,
+    };
     use super::channel::Channel;
     use super::channels::{self, Kind};
     use super::notifier::{self, AwayStatus};
@@ -319,6 +323,19 @@ mod host {
         }
         fn keep_image(&self, bytes: &[u8]) -> Option<String> {
             crate::sessions::attachments::keep(bytes).ok()
+        }
+        /// Voice replies' speech model on this PC (src/voice), in their language.
+        fn transcribe(&self, sound: &[f32]) -> Result<String, VoiceFailure> {
+            let model = crate::voice::model::path(&self.app)
+                .filter(|path| crate::voice::model::is_ready(path))
+                .ok_or(VoiceFailure::NoModel)?;
+            let prefs = super::PREFS
+                .lock()
+                .unwrap()
+                .clone()
+                .unwrap_or(serde_json::Value::Null);
+            crate::voice::whisper::transcribe_once(&model, super::voice::language(&prefs), sound)
+                .map_err(|_| VoiceFailure::Failed)
         }
         /// The island draws it, as the session's row shows it (phoneFigure.ts).
         fn figure(&self, session: &Session) -> Option<Vec<u8>> {
