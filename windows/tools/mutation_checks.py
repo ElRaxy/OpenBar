@@ -60,6 +60,12 @@ MUTATIONS = [
     ("a runaway loop floods the island", "src/external/protocol.rs",
      "        if times.len() >= RATE_LIMIT || total >= GLOBAL_RATE_LIMIT {", "        if false {",
      "external::protocol::tests::ten_requests_a_minute_per_source", False),
+    # #497: a model the phone types into Claude Code is a plain word, never
+    # anything a terminal would run.
+    ("a typed model takes any text", "src/sessions/background.rs",
+     '            .all(|c| c.is_ascii_alphanumeric() || "-._[]:@".contains(c))',
+     "            .all(|_| true)",
+     "sessions::background::tests::the_phone_types_claude_codes_own_model_commands", False),
     # #497: the hint about pictures goes with the phone's prompt once, never
     # with a later one the person typed at the computer.
     ("the hint about pictures goes with every matching prompt", "src/sessions/phone_hint.rs",

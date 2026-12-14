@@ -1179,6 +1179,147 @@ pub fn is_model(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || "-._[]:@".contains(c))
 }
 
+/// How Claude Code took a `/model` or `/effort` the phone typed (#497):
+/// what it wrote back, and when Return may answer the question it asks
+/// first. As `ClaudeModelSwitch` on the Mac (phone_cases.json "picks").
+pub mod model_switch {
+    use std::path::{Path, PathBuf};
+
+    use serde_json::Value;
+
+    use crate::sessions::models::SessionRecord;
+
+    #[derive(Clone, Debug, PartialEq)]
+    pub enum Outcome {
+        Switched,
+        /// Anything else Claude Code said: kept the model, a consent or a
+        /// hook said no, an unknown model.
+        Kept(String),
+    }
+
+    /// What Claude Code answered `command` ("model" or "effort") with, in
+    /// the transcript lines written since it was typed; None while it
+    /// hasn't. It records the command, then its output
+    /// (`<local-command-stdout>`): "Set model to `Sonnet 5.5`…", "Set effort
+    /// level to low…" or "Effort level set to auto…" when it switched, "Kept
+    /// model as `Opus 5.5`" when its question was declined. Kept as
+    /// `expected` (the model's name) is that model too.
+    pub fn outcome(text: &str, command: &str, expected: Option<&str>) -> Option<Outcome> {
+        let asked_for = format!("<command-name>/{command}</command-name>");
+        let mut asked = false;
+        for line in text.lines() {
+            let Ok(json) = serde_json::from_str::<Value>(line) else {
+                continue;
+            };
+            if !matches!(json["type"].as_str(), Some("user" | "system")) {
+                continue;
+            }
+            let content = content(&json);
+            if content.contains(&asked_for) {
+                asked = true;
+            } else if asked
+                && let Some(said) = between(
+                    &content,
+                    "<local-command-stdout>",
+                    "</local-command-stdout>",
+                )
+            {
+                return Some(verdict(said, command, expected));
+            }
+        }
+        None
+    }
+
+    pub fn verdict(said: &str, command: &str, expected: Option<&str>) -> Outcome {
+        let said = said.trim();
+        let switched = if command == "model" {
+            said.starts_with("Set model to ")
+                || said.starts_with("Model set to ")
+                || (said.starts_with("Kept model as ")
+                    && expected.is_some_and(|name| {
+                        between(said, "`", "`").is_some_and(|kept| kept.eq_ignore_ascii_case(name))
+                    }))
+        } else {
+            said.starts_with("Set effort level to ") || said.starts_with("Effort level set to ")
+        };
+        if switched {
+            Outcome::Switched
+        } else {
+            Outcome::Kept(said.to_owned())
+        }
+    }
+
+    /// Whether Return may take the question the session waits on: Claude
+    /// Code's own dialog ("dialog open", never a permission prompt), while
+    /// Openbar holds no request of the session's and no PreModelSwitch hook
+    /// may have asked, which is the person's to answer. The session took
+    /// input before the command, so a dialog now opened after it.
+    pub fn confirms(waiting_for: Option<&str>, open_ask: bool, hook_asks: bool) -> bool {
+        waiting_for == Some(SessionRecord::DIALOG_OPEN) && !open_ask && !hook_asks
+    }
+
+    /// A background job's screen asking to switch, its Yes first.
+    pub fn asks_to_switch(screen: &str) -> bool {
+        (screen.contains("Switch model?") || screen.contains("Change effort level?"))
+            && screen.contains("Yes, switch to")
+            && !screen.contains("PreModelSwitch")
+    }
+
+    /// Whether any of these settings sets a PreModelSwitch hook.
+    pub fn hook_asks(settings: &[Vec<u8>]) -> bool {
+        settings.iter().any(|data| {
+            serde_json::from_slice::<Value>(data).is_ok_and(|json| {
+                json["hooks"]["PreModelSwitch"]
+                    .as_array()
+                    .is_some_and(|hooks| !hooks.is_empty())
+            })
+        })
+    }
+
+    /// The settings that could set one for a session: its account's, the
+    /// project's, and the managed ones.
+    pub fn settings_files(config_home: Option<&str>, cwd: &str, home: &Path) -> Vec<PathBuf> {
+        let account = config_home
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join(".claude"));
+        let project = Path::new(cwd).join(".claude");
+        let managed = if cfg!(windows) {
+            PathBuf::from(r"C:\ProgramData\ClaudeCode\managed-settings.json")
+        } else {
+            PathBuf::from("/etc/claude-code/managed-settings.json")
+        };
+        vec![
+            account.join("settings.json"),
+            project.join("settings.json"),
+            project.join("settings.local.json"),
+            managed,
+        ]
+    }
+
+    fn content(json: &Value) -> String {
+        let value = if json["content"].is_null() {
+            &json["message"]["content"]
+        } else {
+            &json["content"]
+        };
+        match value {
+            Value::String(text) => text.clone(),
+            Value::Array(blocks) => blocks
+                .iter()
+                .filter_map(|b| b["text"].as_str())
+                .collect::<Vec<_>>()
+                .join("\n"),
+            _ => String::new(),
+        }
+    }
+
+    fn between<'a>(text: &'a str, open: &str, close: &str) -> Option<&'a str> {
+        let start = text.find(open)? + open.len();
+        let end = text[start..].find(close)? + start;
+        Some(&text[start..end])
+    }
+}
+
 /// Claude Code's aliases for its latest models (`claude --help`), so the
 /// list doesn't age with each release.
 pub const CLAUDE_ALIASES: [&str; 4] = ["fable", "opus", "sonnet", "haiku"];
@@ -1656,6 +1797,64 @@ pub const CODEX_DAEMON_START: [&str; 3] = ["app-server", "daemon", "start"];
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn claude_codes_answer_to_a_switch_reads_as_on_the_mac() {
+        let cases: serde_json::Value =
+            serde_json::from_str(include_str!("../phone/phone_cases.json")).unwrap();
+        let picks = &cases["picks"];
+        assert!(!picks["outcomes"].as_array().unwrap().is_empty());
+        for item in picks["outcomes"].as_array().unwrap() {
+            let text = item["lines"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|l| l.as_str().unwrap())
+                .collect::<Vec<_>>()
+                .join("\n");
+            let got = model_switch::outcome(
+                &text,
+                item["command"].as_str().unwrap(),
+                item["expected"].as_str(),
+            )
+            .map(|o| match o {
+                model_switch::Outcome::Switched => "switched",
+                model_switch::Outcome::Kept(_) => "kept",
+            });
+            assert_eq!(got, item["expect"].as_str(), "{}", item["name"]);
+        }
+        for item in picks["confirms"].as_array().unwrap() {
+            assert_eq!(
+                model_switch::confirms(
+                    item["waitingFor"].as_str(),
+                    item["openAsk"].as_bool().unwrap(),
+                    item["hookAsks"].as_bool().unwrap()
+                ),
+                item["expect"].as_bool().unwrap(),
+                "{item}"
+            );
+        }
+        for item in picks["screens"].as_array().unwrap() {
+            assert_eq!(
+                model_switch::asks_to_switch(item["screen"].as_str().unwrap()),
+                item["expect"].as_bool().unwrap(),
+                "{item}"
+            );
+        }
+        for item in picks["hooks"].as_array().unwrap() {
+            let settings: Vec<Vec<u8>> = item["settings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| serde_json::to_vec(s).unwrap())
+                .collect();
+            assert_eq!(
+                model_switch::hook_asks(&settings),
+                item["expect"].as_bool().unwrap(),
+                "{item}"
+            );
+        }
+    }
 
     #[test]
     fn the_phone_types_claude_codes_own_model_commands() {

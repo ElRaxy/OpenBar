@@ -2918,102 +2918,222 @@ impl Service {
         claude.then_some(ModelChange::Claude)
     }
 
+    /// Why Claude Code can't take a model now: it takes one between turns,
+    /// as `/compact` goes (#309). None for any other agent.
+    pub(crate) fn phone_model_refusal(&self, session: &str) -> Option<&'static str> {
+        let inner = self.inner.lock().unwrap();
+        let current = inner.sessions.iter().find(|s| s.id == session)?;
+        if current.provider != models::Provider::Claude {
+            return None;
+        }
+        let asking = inner.engine.permission(session).is_some()
+            || inner.pending.values().any(|p| p.session == session);
+        compact_refusal(current, asking)
+    }
+
     /// Switches a session to another model and effort from its next turn
-    /// (#497): Claude Code gets its own `/model` and `/effort` typed, as the
-    /// person would type them (never a prompt: no hint, no title); a Codex
-    /// thread the island runs takes them as its settings. `model` None is
-    /// the agent's default; `effort` None leaves it, "" is the model's own.
+    /// (#497). Claude Code gets its own `/model` and `/effort` typed, as the
+    /// person would type them (never a prompt: no hint, no title), and counts
+    /// as switched only once its transcript says so; a Codex thread the
+    /// island runs takes them as its settings. `model` None is the agent's
+    /// default; `effort` None leaves it, "" is the model's own. `expected` is
+    /// the model's name, as Claude Code says it.
     pub(crate) fn phone_change_model(
         &self,
         session: &str,
         model: Option<&str>,
         effort: Option<&str>,
-    ) -> Option<&'static str> {
-        use crate::phone::bridge::ModelChange;
+        expected: Option<&str>,
+    ) -> crate::phone::bridge::ModelSwitch {
+        use crate::phone::bridge::{ModelChange, ModelSwitch};
         match self.phone_model_change(session) {
             Some(ModelChange::Codex) => {
                 let changed = self
                     .codex_owner(session)
                     .is_some_and(|codex| codex.change_settings(session, model, effort));
-                (!changed).then_some("unreachable")
+                if changed {
+                    ModelSwitch::Switched
+                } else {
+                    ModelSwitch::Refused("unreachable")
+                }
             }
             Some(ModelChange::Claude) => {
                 let Some(commands) = background::model_commands(model, effort) else {
-                    return Some("unreachable");
+                    return ModelSwitch::Refused("unreachable");
                 };
-                // Between turns, as /compact goes (#309).
-                {
+                if let Some(why) = self.phone_model_refusal(session) {
+                    return ModelSwitch::Refused(why);
+                }
+                let (transcript, settings) = {
                     let inner = self.inner.lock().unwrap();
                     let Some(current) = inner.sessions.iter().find(|s| s.id == session) else {
-                        return Some("unreachable");
+                        return ModelSwitch::Refused("unreachable");
                     };
-                    let asking = inner.engine.permission(session).is_some()
-                        || inner.pending.values().any(|p| p.session == session);
-                    if let Some(why) = compact_refusal(current, asking) {
-                        return Some(why);
-                    }
-                }
-                for command in &commands {
+                    let home = hooks::installer::home_dir().unwrap_or_default();
+                    let config_home = current.account.clone().or_else(|| {
+                        current
+                            .background
+                            .as_ref()
+                            .and_then(|b| b.config_home.clone())
+                    });
+                    (
+                        inner.transcripts.get(session).cloned(),
+                        background::model_switch::settings_files(
+                            config_home.as_deref(),
+                            &current.cwd,
+                            &home,
+                        ),
+                    )
+                };
+                let settings: Vec<Vec<u8>> = settings
+                    .iter()
+                    .filter_map(|path| std::fs::read(path).ok())
+                    .collect();
+                let hook_asks = background::model_switch::hook_asks(&settings);
+                for (index, command) in commands.iter().enumerate() {
+                    let failed = |why| {
+                        if index == 0 {
+                            ModelSwitch::Refused(why)
+                        } else {
+                            ModelSwitch::ModelOnly
+                        }
+                    };
+                    let offset = transcript
+                        .as_ref()
+                        .and_then(|t| std::fs::metadata(t).ok())
+                        .map_or(0, |m| m.len());
                     if let Some(refusal) = self.reply_from(session, command, &[], false) {
-                        return Some(refusal);
+                        return failed(refusal);
                     }
-                    self.confirm_switch(session);
+                    let name = if command.starts_with("/model") {
+                        "model"
+                    } else {
+                        "effort"
+                    };
+                    let outcome = self.await_switch(
+                        session,
+                        name,
+                        expected.filter(|_| name == "model"),
+                        transcript.as_deref(),
+                        offset,
+                        hook_asks,
+                    );
+                    if outcome != Some(background::model_switch::Outcome::Switched) {
+                        return if index == 0 {
+                            ModelSwitch::Unchanged
+                        } else {
+                            ModelSwitch::ModelOnly
+                        };
+                    }
                 }
-                None
+                ModelSwitch::Switched
             }
-            None => Some("unreachable"),
+            None => ModelSwitch::Refused("unreachable"),
         }
     }
 
-    /// Takes the Yes of Claude Code's "Switch model?" (or "Change effort
-    /// level?"), which it asks before it switches a conversation it holds
-    /// cached, its Yes picked: Return takes it. A session in a terminal
-    /// shows the question in the registry; a background one doesn't, so it
-    /// gets a Return a moment later, which an empty prompt ignores.
-    fn confirm_switch(&self, session: &str) {
+    /// Waits for Claude Code's answer to a typed `/model` or `/effort` in
+    /// the session's transcript. Claude Code asks first ("Switch model?",
+    /// "Change effort level?", its Yes picked) while its prompt cache is
+    /// warm; Return takes that Yes only for its own dialog, never a
+    /// permission, a request Openbar holds or a PreModelSwitch hook's
+    /// question. A consent it asks with No picked is declined by Return,
+    /// and the transcript then says it kept the model. None when nothing
+    /// says in time, or there is no transcript to tell.
+    fn await_switch(
+        &self,
+        session: &str,
+        command: &str,
+        expected: Option<&str>,
+        transcript: Option<&std::path::Path>,
+        offset: u64,
+        hook_asks: bool,
+    ) -> Option<background::model_switch::Outcome> {
+        use std::io::{Read, Seek, SeekFrom};
+        let transcript = transcript?;
         let pause = |ms| std::thread::sleep(std::time::Duration::from_millis(ms));
-        if let Some(details) = self.background_of(session) {
-            pause(1500);
-            background::reply("", &[], &details.job, details.config_home.as_deref());
-            pause(800);
-            return;
-        }
-        let (pid, located) = {
-            let inner = self.inner.lock().unwrap();
-            let Some(current) = inner.sessions.iter().find(|s| s.id == session) else {
-                return;
-            };
-            (current.pid, inner.hosts.get(&current.pid).cloned())
+        let tail = || {
+            let mut text = String::new();
+            if let Ok(mut file) = std::fs::File::open(transcript)
+                && file.seek(SeekFrom::Start(offset)).is_ok()
+            {
+                let _ = file.read_to_string(&mut text);
+            }
+            text
         };
-        let (Some(located), Some(home)) = (located, hooks::installer::home_dir()) else {
-            return;
-        };
-        let files = registry_files(&home);
-        let waits = || {
-            registry::scan(&files, pid_domains(), process_start)
-                .records
-                .iter()
-                .any(|r| r.pid == pid && r.status == Some(models::RegistryStatus::Waiting))
-        };
-        // It asks once its own checks have run: a moment, never seconds.
-        for _ in 0..12 {
+        let job = self.background_of(session);
+        let started = std::time::Instant::now();
+        let mut confirmed = false;
+        let mut looked = 0;
+        while started.elapsed() < std::time::Duration::from_secs(8) {
             pause(250);
-            if !waits() {
+            if let Some(outcome) = background::model_switch::outcome(&tail(), command, expected) {
+                return Some(outcome);
+            }
+            if confirmed {
                 continue;
             }
-            let _ = if hosts::takes_keys(&located.host) {
-                hosts::press(pid as u32, &located, hosts::Key::Enter)
-            } else {
-                hosts::deliver(pid as u32, &located, "", &[])
-            };
-            for _ in 0..8 {
-                if !waits() {
-                    break;
+            if let Some(details) = &job {
+                // A background job's dialog isn't in the registry: its screen says.
+                let elapsed = started.elapsed().as_secs_f64();
+                if !((looked == 0 && elapsed > 1.0) || (looked == 1 && elapsed > 3.5)) {
+                    continue;
                 }
-                pause(250);
+                looked += 1;
+                if !hook_asks
+                    && background::screen(&details.job, details.config_home.as_deref())
+                        .is_some_and(|screen| background::model_switch::asks_to_switch(&screen))
+                {
+                    background::reply("", &[], &details.job, details.config_home.as_deref());
+                    confirmed = true;
+                }
+                continue;
             }
-            return;
+            let (pid, located, shown, open_ask) = {
+                let inner = self.inner.lock().unwrap();
+                let Some(current) = inner.sessions.iter().find(|s| s.id == session) else {
+                    return None;
+                };
+                let open_ask = current.permission.is_some()
+                    || inner.engine.permission(session).is_some()
+                    || inner.pending.values().any(|p| p.session == session);
+                (
+                    current.pid,
+                    inner.hosts.get(&current.pid).cloned(),
+                    current.waiting_for.clone(),
+                    open_ask,
+                )
+            };
+            // The registry says it first; the island's own look, which reads
+            // every account's registry, says it too a moment later.
+            let recorded = self.registry_wait(pid);
+            let waiting_for = recorded.or(shown);
+            if let Some(located) = located
+                && background::model_switch::confirms(waiting_for.as_deref(), open_ask, hook_asks)
+            {
+                let _ = if hosts::takes_keys(&located.host) {
+                    hosts::press(pid as u32, &located, hosts::Key::Enter)
+                } else {
+                    hosts::deliver(pid as u32, &located, "", &[])
+                };
+                confirmed = true;
+            }
         }
+        None
+    }
+
+    /// What the session's registry record waits for, read as it is now
+    /// from every registry folder this computer's accounts keep.
+    fn registry_wait(&self, pid: i32) -> Option<String> {
+        let home = hooks::installer::home_dir()?;
+        registry_files(&home)
+            .into_iter()
+            .filter(|file| registry::pid_of_file(&file.name) == Some(pid))
+            .filter_map(|file| registry::record(file.data.as_deref()?, pid_domains()))
+            .find(|record| {
+                record.pid == pid && record.status == Some(models::RegistryStatus::Waiting)
+            })
+            .and_then(|record| record.waiting_for)
     }
 
     fn answer_inspected(

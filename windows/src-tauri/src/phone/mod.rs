@@ -105,7 +105,7 @@ mod host {
 
     use tauri::{AppHandle, Emitter, Manager, Wry};
 
-    use super::bridge::{Host, ModelChange, ShotFailure, Status, Stored};
+    use super::bridge::{Host, ModelChange, ModelSwitch, ShotFailure, Status, Stored};
     use super::channel::Channel;
     use super::channels::{self, Kind};
     use super::notifier::{self, AwayStatus};
@@ -483,15 +483,21 @@ mod host {
                 .try_state::<Shared>()
                 .and_then(|s| s.phone_model_change(session))
         }
+        fn model_refusal(&self, session: &str) -> Option<&'static str> {
+            self.app
+                .try_state::<Shared>()
+                .and_then(|s| s.phone_model_refusal(session))
+        }
         fn change_model(
             &self,
             session: &str,
             model: Option<&str>,
             effort: Option<&str>,
-        ) -> Option<&'static str> {
+            expected: Option<&str>,
+        ) -> ModelSwitch {
             match self.app.try_state::<Shared>() {
-                Some(s) => s.phone_change_model(session, model, effort),
-                None => Some("unreachable"),
+                Some(s) => s.phone_change_model(session, model, effort, expected),
+                None => ModelSwitch::Refused("unreachable"),
             }
         }
     }

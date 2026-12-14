@@ -471,14 +471,16 @@ pub enum Action {
     NewIn(usize),
     /// New session: the agent.
     NewWith(Provider),
-    /// New session: the model, by its place in the list the message offered (#497).
-    NewModel(usize),
-    /// New session: the effort ("" for the model's own).
-    NewEffort(String),
-    /// /model: the session's next model, by its place in the list offered.
-    Model(usize),
+    /// New session: the model, by the step that offered it and its place
+    /// in that step's list (#497). A step's buttons answer only while it
+    /// is the latest.
+    NewModel(u64, usize),
+    /// New session: the effort ("" for the model's own), by its step.
+    NewEffort(u64, String),
+    /// /model: the session's next model, by its step and place.
+    Model(u64, usize),
     /// /model: the session's next effort ("" for the model's own).
-    Effort(String),
+    Effort(u64, String),
     /// The test message's buttons, which answer nothing.
     Test(bool),
 }
@@ -1325,7 +1327,7 @@ pub fn linked(computer: &str) -> String {
 }
 
 /// What the bot does, for /help and right after linking.
-pub const HELP: &str = "While you’re away from the computer, your sessions write to you here, and ask when they need you. Tap a button to answer.\n\nTo write to a session, write in its thread, or reply to one of its messages. A photo you send goes to the session too.\n/sessions lists what’s running.\n/new starts a session in a folder you used before.\n/stop stops a session’s turn, in its thread.\n/model picks a session’s model and effort, in its thread.\n/screen sends a screenshot of the computer’s screen.";
+pub const HELP: &str = "While you’re away from the computer, your sessions write to you here, and ask when they need you. Tap a button to answer.\n\nTo write to a session, write in its thread, or reply to one of its messages. A photo you send goes to the session too.\n/sessions lists what’s running.\n/new starts a session in a folder you used before.\n/stop stops a session’s turn, in its thread.\n/model picks a session’s model and effort, in its thread or replying to it.\n/screen sends a screenshot of the computer’s screen.";
 
 /// The test message from Settings, with buttons that answer nothing.
 pub const TEST: &str = "<b>Test from Openbar.</b>\n\nThis is how a request looks. The buttons below answer nothing; requests from your sessions come here while you’re away from the computer.";
@@ -1453,7 +1455,8 @@ pub fn which_effort(model: &str) -> String {
 }
 
 /// /model outside a session's thread.
-pub const MODEL_WHERE: &str = "Write /model in a session’s thread.";
+pub const MODEL_WHERE: &str =
+    "Write /model in a session’s thread, or reply to one of its messages with it.";
 pub const MODELS_NONE: &str = "Openbar couldn’t find the models this agent takes.";
 
 pub fn model_cant(name: &str) -> String {
@@ -1471,6 +1474,87 @@ pub fn model_refused(refusal: &str, name: &str) -> String {
             escape(name)
         ),
         other => reply_failed(other, name),
+    }
+}
+
+pub fn model_unchanged(name: &str) -> String {
+    format!("{} didn’t switch. Check it on the computer.", escape(name))
+}
+
+pub fn model_only(name: &str, model: &str) -> String {
+    format!(
+        "{} goes on with <b>{}</b>, but its effort didn’t change. Check it on the computer.",
+        escape(name),
+        escape(model)
+    )
+}
+
+/// The name Claude Code gives a model when it switches to it: the listed
+/// name, or what the agent's default is.
+pub fn model_name(model: &NewSessionModel) -> Option<String> {
+    match &model.id {
+        Some(_) => Some(model.name.clone()),
+        None => model.detail.clone(),
+    }
+}
+
+/// The model and effort steps of New session and /model on the phone
+/// (#497). Each step's buttons carry its number, so a tap on an older
+/// message (another agent's list, an earlier /new) answers nothing rather
+/// than pick from the list shown now. As `PhonePickSteps` on the Mac.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PickSteps {
+    pub step: u64,
+    pub models: Vec<NewSessionModel>,
+    pub model: Option<NewSessionModel>,
+    pub efforts: Vec<String>,
+    pub effort: Option<String>,
+}
+
+impl PickSteps {
+    /// Every button shown so far stops answering.
+    pub fn reset(&mut self) {
+        self.step += 1;
+        self.models.clear();
+        self.model = None;
+        self.efforts.clear();
+        self.effort = None;
+    }
+
+    /// Offers these models as a new step; its number goes on their buttons.
+    pub fn offer(&mut self, models: Vec<NewSessionModel>) -> u64 {
+        self.reset();
+        self.models = models;
+        self.step
+    }
+
+    /// The model a tap on the latest model step picks; None for any other.
+    pub fn pick_model(&mut self, index: usize, step: u64) -> Option<NewSessionModel> {
+        if step != self.step || self.model.is_some() {
+            return None;
+        }
+        self.model = Some(self.models.get(index)?.clone());
+        self.model.clone()
+    }
+
+    /// Offers the picked model's efforts (their ids) as a new step.
+    pub fn offer_efforts(&mut self, ids: Vec<String>) -> u64 {
+        self.step += 1;
+        self.efforts = ids;
+        self.step
+    }
+
+    /// Whether a tap on the latest effort step picks this effort.
+    pub fn pick_effort(&mut self, id: &str, step: u64) -> bool {
+        if step != self.step
+            || self.model.is_none()
+            || self.effort.is_some()
+            || !self.efforts.iter().any(|e| e == id)
+        {
+            return false;
+        }
+        self.effort = Some(id.to_owned());
+        true
     }
 }
 
@@ -2159,6 +2243,30 @@ mod tests {
 
     fn picked_one(cases: &Value, item: &Value) -> NewSessionModel {
         picked_list(cases, item)[item["model"].as_u64().unwrap() as usize].clone()
+    }
+
+    #[test]
+    fn a_tap_on_an_older_step_picks_nothing() {
+        let cases = cases();
+        let claude = picked_list(&cases, &json!({"list": "claude"}));
+        let codex = picked_list(&cases, &json!({"list": "codex"}));
+        let mut steps = PickSteps::default();
+        let first = steps.offer(claude);
+        let second = steps.offer(codex);
+        assert!(steps.pick_model(1, first).is_none(), "another agent's list");
+        assert_eq!(
+            steps.pick_model(1, second).and_then(|m| m.id).as_deref(),
+            Some("gpt-5.5")
+        );
+        assert!(steps.pick_model(2, second).is_none(), "the same step twice");
+        let efforts = steps.offer_efforts(vec!["low".into(), "high".into()]);
+        assert!(!steps.pick_effort("low", second), "not the effort step");
+        assert!(!steps.pick_effort("max", efforts), "not offered");
+        assert!(steps.pick_effort("high", efforts));
+        assert_eq!(steps.effort.as_deref(), Some("high"));
+        assert!(!steps.pick_effort("low", efforts), "only once");
+        steps.reset();
+        assert!(steps.model.is_none() && !steps.pick_effort("high", efforts));
     }
 
     #[test]
