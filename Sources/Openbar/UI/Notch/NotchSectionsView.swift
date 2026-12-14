@@ -144,20 +144,20 @@ struct NotchSectionGallery: View {
     }
 }
 
-/// A page's icon in the island's look. The keyboard's choice wears a white
-/// ring a little outside it.
+/// A page's icon: its app's own where it stands for one, otherwise a dark
+/// tile with its glyph in the page's colour. The keyboard's choice wears a
+/// white ring a little outside it.
 struct NotchSectionIcon: View {
     let module: NotchModule
     var ringed = false
-    @Environment(\.notchIconStyle) private var style
 
     var body: some View {
         let side = NotchLayout.sectionIconSide
-        let radius = NotchIconTile.radius(side: side, flat: side * 0.28, style: style)
+        let radius = NotchIconTile.radius(side: side)
         let tint = module.galleryTint
         NotchIconTile(symbol: module.symbol,
                       tint: Color(.sRGB, red: tint.red, green: tint.green, blue: tint.blue, opacity: 1),
-                      realIcon: style == .apps ? module.realIcon : nil, side: side, glyph: 24, flatRadius: side * 0.28)
+                      realIcon: module.realIcon, side: side, glyph: 24)
             .overlay {
                 if ringed {
                     RoundedRectangle(cornerRadius: radius + 3.5, style: .continuous)

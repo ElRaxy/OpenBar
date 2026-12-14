@@ -64,8 +64,9 @@ enum NotchModule: String, CaseIterable, Identifiable {
         }
     }
 
-    /// The colour of the page's square in the gallery, in sRGB, under a white
-    /// glyph. Each keeps that glyph at 3:1 or more, the least for an icon.
+    /// The page's hue in the gallery, in sRGB. A page without an app icon
+    /// draws its glyph in this hue, evened out, on a dark tile
+    /// (`NotchIconPalette.glyph(for:)`).
     var galleryTint: (red: Double, green: Double, blue: Double) {
         switch self {
         case .controls: return (0.42, 0.44, 0.5)

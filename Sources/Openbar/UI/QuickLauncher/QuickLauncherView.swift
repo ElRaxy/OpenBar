@@ -6,7 +6,6 @@ import SwiftUI
 struct QuickLauncherView: View {
     var notchSize: CGSize? = nil
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.notchIconStyle) private var iconStyle
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var launcher = QuickLauncherService.shared
     @ObservedObject private var features = FeatureRuntime.shared
@@ -264,14 +263,11 @@ struct QuickLauncherView: View {
                     if notchSize != nil {
                         NotchIconTile(symbol: icon(for: item),
                                       tint: iconBackground(item, isSelected: isSelected, isHovered: isHovered),
-                                      realIcon: iconStyle == .apps ? item.realIcon : nil, side: iconSide, glyph: 18, flatRadius: 12,
-                                      active: isActive(item))
+                                      realIcon: item.realIcon, side: iconSide, glyph: 18)
                             // The island's tiles show the pointer and the
-                            // keyboard's choice as a ring, since their fill is the tool's.
+                            // keyboard's choice as a ring, since their own looks vary.
                             .overlay {
-                                RoundedRectangle(cornerRadius: NotchIconTile.radius(side: iconSide, flat: 12,
-                                                                                    style: iconStyle),
-                                                 style: .continuous)
+                                RoundedRectangle(cornerRadius: NotchIconTile.radius(side: iconSide), style: .continuous)
                                     .strokeBorder(.white.opacity(isSelected || isHovered ? 0.9 : 0), lineWidth: 2)
                             }
                     } else {
@@ -566,7 +562,7 @@ struct QuickLauncherView: View {
         }
     }
 
-    /// The island draws each tool as a colour tile, as the section gallery's
+    /// The island draws each tool as an app icon or a dark tile, as the section gallery's
     /// icons; the panel keeps its quiet squares.
     private var iconSide: CGFloat { notchSize == nil ? 46 : 40 }
 
@@ -590,7 +586,7 @@ struct QuickLauncherView: View {
 extension QuickLauncherView {
     static let islandRed = Color(red: 0.78, green: 0.17, blue: 0.2)
 
-    /// One colour per tool, dark enough that its white glyph keeps 3:1.
+    /// One hue per tool, for its glyph on a dark tile when it has no app icon.
     static func islandTint(_ item: QuickLauncherItem) -> Color {
         switch item {
         case .keepAwake: return Color(red: 0.78, green: 0.4, blue: 0.05)
