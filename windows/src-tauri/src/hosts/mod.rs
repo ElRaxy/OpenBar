@@ -565,6 +565,8 @@ pub enum Key {
     Digit(u8),
     /// A letter its dialog takes: Cline's `n` for Deny (#241).
     Letter(char),
+    /// Shift+Tab: Claude Code's next permission mode (#497).
+    BackTab,
 }
 
 impl Key {
@@ -579,6 +581,7 @@ impl Key {
             Key::Tab => "\t".into(),
             Key::Digit(n) => n.to_string(),
             Key::Letter(c) => c.to_string(),
+            Key::BackTab => "\u{1b}[Z".into(),
         }
     }
 
@@ -593,6 +596,7 @@ impl Key {
             Key::Tab => "Tab".into(),
             Key::Digit(n) => n.to_string(),
             Key::Letter(c) => c.to_string(),
+            Key::BackTab => "BTab".into(),
         }
     }
 
@@ -615,6 +619,7 @@ impl Key {
             Key::Tab => "tab".into(),
             Key::Digit(n) => n.to_string(),
             Key::Letter(c) => c.to_string(),
+            Key::BackTab => "shift+tab".into(),
         }
     }
 
@@ -630,6 +635,7 @@ impl Key {
             Key::Tab => "tab".into(),
             Key::Digit(n) => n.to_string(),
             Key::Letter(c) => c.to_string(),
+            Key::BackTab => "shift+tab".into(),
         }
     }
 }
@@ -695,6 +701,7 @@ pub fn press(pid: u32, located: &Located, key: Key) -> Result<(), DeliveryError>
                     Key::Tab => "tab".into(),
                     Key::Digit(n) => n.to_string(),
                     Key::Letter(c) => c.to_string(),
+                    Key::BackTab => "backtab".into(),
                     Key::Enter | Key::Interrupt => unreachable!(),
                 },
             },
@@ -708,7 +715,13 @@ pub fn press(pid: u32, located: &Located, key: Key) -> Result<(), DeliveryError>
         .map_err(|_| DeliveryError::Unreachable),
         (Key::Enter, _) => deliver(pid, located, "", &[]),
         (
-            Key::Down | Key::Space | Key::Escape | Key::Tab | Key::Digit(_) | Key::Letter(_),
+            Key::Down
+            | Key::Space
+            | Key::Escape
+            | Key::Tab
+            | Key::Digit(_)
+            | Key::Letter(_)
+            | Key::BackTab,
             Host::Wezterm {
                 gui_pid,
                 pane,
@@ -717,7 +730,13 @@ pub fn press(pid: u32, located: &Located, key: Key) -> Result<(), DeliveryError>
         ) => wezterm::keys(*gui_pid, *pane, socket, &key.bytes())
             .map_err(|_| DeliveryError::Unreachable),
         (
-            Key::Down | Key::Space | Key::Escape | Key::Tab | Key::Digit(_) | Key::Letter(_),
+            Key::Down
+            | Key::Space
+            | Key::Escape
+            | Key::Tab
+            | Key::Digit(_)
+            | Key::Letter(_)
+            | Key::BackTab,
             Host::Zellij {
                 session,
                 pane,
@@ -742,6 +761,7 @@ pub fn press(pid: u32, located: &Located, key: Key) -> Result<(), DeliveryError>
             | Key::Tab
             | Key::Digit(_)
             | Key::Letter(_)
+            | Key::BackTab
             | Key::Interrupt,
             Host::Herdr {
                 socket,
@@ -765,7 +785,13 @@ pub fn press(pid: u32, located: &Located, key: Key) -> Result<(), DeliveryError>
         }
         #[cfg(target_os = "linux")]
         (
-            Key::Down | Key::Space | Key::Escape | Key::Tab | Key::Digit(_) | Key::Letter(_),
+            Key::Down
+            | Key::Space
+            | Key::Escape
+            | Key::Tab
+            | Key::Digit(_)
+            | Key::Letter(_)
+            | Key::BackTab,
             Host::Tmux { .. } | Host::Kitty { .. } | Host::Alacritty { .. } | Host::Warp { .. },
         ) => crate::linux::hosts::keys(pid, located, key),
         (

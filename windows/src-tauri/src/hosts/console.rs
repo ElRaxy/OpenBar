@@ -799,6 +799,8 @@ unsafe fn press_key(name: &str) -> windows::core::Result<()> {
         "escape" => key(VK_ESCAPE.0, '\u{1b}'),
         // Factory Droid's dialogs (#242): Tab moves on, a number picks.
         "tab" => key(VK_TAB.0, '\t'),
+        // Claude Code's next permission mode (#497): Tab with Shift held.
+        "backtab" => shifted(VK_TAB.0, '\t'),
         digit if digit.len() == 1 && ('1'..='9').contains(&digit.chars().next().unwrap_or('0')) => {
             let ch = digit.chars().next().unwrap_or('1');
             key(ch as u16, ch)
@@ -827,6 +829,16 @@ fn records(text: &str) -> Vec<INPUT_RECORD> {
 
 fn key(virtual_key: u16, ch: char) -> Vec<INPUT_RECORD> {
     key_unit(virtual_key, ch as u16).to_vec()
+}
+
+/// A key pressed with Shift held, as a console program reads Shift+Tab.
+fn shifted(virtual_key: u16, ch: char) -> Vec<INPUT_RECORD> {
+    let mut keys = key_unit(virtual_key, ch as u16);
+    for key in &mut keys {
+        // SHIFT_PRESSED
+        key.Event.KeyEvent.dwControlKeyState = 0x0010;
+    }
+    keys.to_vec()
 }
 
 fn ctrl_j() -> [INPUT_RECORD; 2] {

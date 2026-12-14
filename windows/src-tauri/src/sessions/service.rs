@@ -2928,7 +2928,7 @@ impl Service {
         }
         let asking = inner.engine.permission(session).is_some()
             || inner.pending.values().any(|p| p.session == session);
-        compact_refusal(current, asking)
+        phone_refusal(current, asking)
     }
 
     /// Switches a session to another model and effort from its next turn
@@ -3041,6 +3041,245 @@ impl Service {
                 ModelSwitch::Switched
             }
             None => ModelSwitch::Refused("unreachable"),
+        }
+    }
+
+    /// Whether, and how, a session's mode can change from the phone (#497):
+    /// the sessions whose model can. Claude Code cycles where Shift+Tab goes
+    /// alone and its screen is read after every press.
+    pub(crate) fn phone_mode_change(
+        &self,
+        session: &str,
+    ) -> Option<crate::phone::bridge::ModeChange> {
+        use crate::phone::bridge::{ModeChange, ModelChange};
+        match self.phone_model_change(session)? {
+            ModelChange::Codex => Some(ModeChange::Codex),
+            ModelChange::Claude => {
+                let cycles = self.background_of(session).is_some() || {
+                    let inner = self.inner.lock().unwrap();
+                    inner
+                        .sessions
+                        .iter()
+                        .find(|s| s.id == session)
+                        .and_then(|s| inner.hosts.get(&s.pid))
+                        .is_some_and(|located| mode_cycles(&located.host))
+                };
+                Some(ModeChange::Claude { cycles })
+            }
+        }
+    }
+
+    /// Puts a session in a mode from the phone (#497). Claude Code takes
+    /// Plan as `/plan` typed between turns; Default and Accept edits by
+    /// Shift+Tab, only where its screen is read after every press, never at
+    /// a dialog (Shift+Tab at the plan's dialog approves the plan) and never
+    /// left in bypass or auto. A Codex thread the island runs takes them as
+    /// its approval and sandbox from its next turn, once Codex says so.
+    pub(crate) fn phone_change_mode(
+        &self,
+        session: &str,
+        mode: crate::phone::control::Mode,
+    ) -> crate::phone::bridge::ModeSwitch {
+        use crate::phone::bridge::{ModeChange, ModeSwitch};
+        use crate::phone::control::{self, Mode};
+        match self.phone_mode_change(session) {
+            Some(ModeChange::Codex) => {
+                let Some(asked) = control::codex_settings(session, mode)
+                    .and_then(|params| self.codex_owner(session)?.apply_settings(session, params))
+                else {
+                    return ModeSwitch::Refused("unreachable");
+                };
+                match asked.recv_timeout(std::time::Duration::from_secs(8)) {
+                    Ok(None) => ModeSwitch::Switched,
+                    _ => ModeSwitch::Unchanged,
+                }
+            }
+            Some(ModeChange::Claude { cycles }) if mode == Mode::Plan => {
+                self.type_plan(session, cycles)
+            }
+            Some(ModeChange::Claude { cycles: true }) => self.cycle_mode(session, mode),
+            Some(ModeChange::Claude { cycles: false }) | None => ModeSwitch::Refused("unreachable"),
+        }
+    }
+
+    /// Why nothing may be typed or pressed in a Claude Code session right
+    /// now: gone, at work, or something waiting in it, as the island last
+    /// looked and as its registry says this moment.
+    fn mode_refusal(&self, session: &str) -> Option<&'static str> {
+        if !self
+            .inner
+            .lock()
+            .unwrap()
+            .sessions
+            .iter()
+            .any(|s| s.id == session)
+        {
+            return Some("unreachable");
+        }
+        if let Some(why) = self.phone_model_refusal(session) {
+            return Some(why);
+        }
+        (!self.takes_a_command(session)).then_some("waiting")
+    }
+
+    /// The session's screen where the island reads it: a background job's
+    /// as it paints it for whoever attaches, a terminal's as it shows it.
+    fn screen_of(&self, session: &str) -> Option<Vec<String>> {
+        if let Some(details) = self.background_of(session) {
+            return background::screen(&details.job, details.config_home.as_deref())
+                .map(|text| text.lines().map(str::to_owned).collect());
+        }
+        let (pid, located) = {
+            let inner = self.inner.lock().unwrap();
+            let current = inner.sessions.iter().find(|s| s.id == session)?;
+            (current.pid, inner.hosts.get(&current.pid).cloned()?)
+        };
+        super::aider::screen(pid as u32, &located)
+    }
+
+    fn footer_of(&self, session: &str) -> Option<crate::phone::control::Footer> {
+        crate::phone::control::claude_mode(&self.screen_of(session)?)
+    }
+
+    /// Shift+Tab, alone, in the session.
+    fn press_back_tab(&self, session: &str) -> bool {
+        if let Some(details) = self.background_of(session) {
+            return background::press(
+                hosts::Key::BackTab.bytes().as_bytes(),
+                &details.job,
+                details.config_home.as_deref(),
+            );
+        }
+        let located = {
+            let inner = self.inner.lock().unwrap();
+            inner
+                .sessions
+                .iter()
+                .find(|s| s.id == session)
+                .and_then(|s| Some((s.pid, inner.hosts.get(&s.pid).cloned()?)))
+        };
+        located.is_some_and(|(pid, located)| {
+            hosts::press(pid as u32, &located, hosts::Key::BackTab).is_ok()
+        })
+    }
+
+    /// Types `/plan` (never with words after it, which would send them as a
+    /// prompt) and waits for Claude Code to say plan mode is on: its
+    /// transcript, or its footer where the screen can be read.
+    fn type_plan(&self, session: &str, cycles: bool) -> crate::phone::bridge::ModeSwitch {
+        use crate::phone::bridge::ModeSwitch;
+        use crate::phone::control::{self, Footer};
+        use std::io::{Read, Seek, SeekFrom};
+        if let Some(why) = self.mode_refusal(session) {
+            return ModeSwitch::Refused(why);
+        }
+        if cycles && self.footer_of(session) == Some(Footer::Plan) {
+            return ModeSwitch::Already;
+        }
+        let transcript = self.inner.lock().unwrap().transcripts.get(session).cloned();
+        let offset = transcript
+            .as_ref()
+            .and_then(|t| std::fs::metadata(t).ok())
+            .map_or(0, |m| m.len());
+        if let Some(why) = self.reply_from(session, "/plan", &[], false) {
+            return ModeSwitch::Refused(why);
+        }
+        let tail = |path: &std::path::Path| {
+            let mut text = String::new();
+            if let Ok(mut file) = std::fs::File::open(path)
+                && file.seek(SeekFrom::Start(offset)).is_ok()
+            {
+                let _ = file.read_to_string(&mut text);
+            }
+            text
+        };
+        let started = std::time::Instant::now();
+        while started.elapsed() < std::time::Duration::from_secs(6) {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            if let Some(on) = transcript
+                .as_deref()
+                .and_then(|path| control::plan_outcome(&tail(path)))
+            {
+                return if on {
+                    ModeSwitch::Switched
+                } else {
+                    ModeSwitch::Unchanged
+                };
+            }
+            if cycles && self.footer_of(session) == Some(Footer::Plan) {
+                return ModeSwitch::Switched;
+            }
+        }
+        ModeSwitch::Unchanged
+    }
+
+    /// Shift+Tab until Claude Code's footer shows the mode: the screen read
+    /// before every press, and the session checked again right before it.
+    fn cycle_mode(
+        &self,
+        session: &str,
+        mode: crate::phone::control::Mode,
+    ) -> crate::phone::bridge::ModeSwitch {
+        use crate::phone::bridge::ModeSwitch;
+        use crate::phone::control::{self, Next};
+        let mut presses = 0;
+        loop {
+            match control::next(self.footer_of(session), mode, presses) {
+                Next::Done if presses == 0 => return ModeSwitch::Already,
+                Next::Done => return ModeSwitch::Switched,
+                Next::GiveUp => return ModeSwitch::Unchanged,
+                Next::Press => {}
+            }
+            if let Some(why) = self.mode_refusal(session) {
+                return if presses == 0 {
+                    ModeSwitch::Refused(why)
+                } else {
+                    ModeSwitch::Unchanged
+                };
+            }
+            if !self.press_back_tab(session) {
+                return if presses == 0 {
+                    ModeSwitch::Refused("unreachable")
+                } else {
+                    ModeSwitch::Unchanged
+                };
+            }
+            presses += 1;
+            std::thread::sleep(std::time::Duration::from_millis(350));
+        }
+    }
+
+    /// /compact from the phone (#497): Claude Code gets `/compact` typed as
+    /// the island's Compact types it; a Codex thread the island runs with no
+    /// terminal compacts through its app server, once Codex says so. None
+    /// once it began, else why not.
+    pub(crate) fn phone_compact(&self, session: &str) -> Option<&'static str> {
+        let Some(codex) = self.codex_owner(session) else {
+            // A session waiting on the person says so; the rest as Compact goes.
+            if self.phone_model_refusal(session) == Some("waiting") {
+                return Some("waiting");
+            }
+            return self.compact(session, "");
+        };
+        if !codex.runs_alone(session) {
+            return Some("unreachable");
+        }
+        {
+            let inner = self.inner.lock().unwrap();
+            let current = inner.sessions.iter().find(|s| s.id == session)?;
+            if current.phase.is_active() {
+                return Some("working");
+            }
+            if current.phase.is_waiting() || current.permission.is_some() {
+                return Some("waiting");
+            }
+        }
+        match codex
+            .compact(session)?
+            .recv_timeout(std::time::Duration::from_secs(8))
+        {
+            Ok(None) => None,
+            _ => Some("unreachable"),
         }
     }
 
@@ -5933,6 +6172,24 @@ fn stop_target(inner: &Inner, session: &Session) -> Result<(i32, Located), &'sta
     }
 }
 
+/// Whether a session's mode can be cycled from the phone (#497): Shift+Tab
+/// pressed alone in its terminal, and its screen read after every press.
+fn mode_cycles(host: &hosts::Host) -> bool {
+    use hosts::Host;
+    hosts::takes_keys(host)
+        && match host {
+            Host::Tmux { .. } | Host::Kitty { .. } => cfg!(target_os = "linux"),
+            Host::Wezterm { .. } => cfg!(any(windows, target_os = "linux")),
+            Host::WindowsTerminal { .. }
+            | Host::Conhost
+            | Host::Alacritty { .. }
+            | Host::Warp { .. } => {
+                cfg!(windows)
+            }
+            _ => false,
+        }
+}
+
 /// Why `/compact` can't be typed into a session: the ways a reply reaches
 /// it, while it isn't working (#309).
 fn compact_refusal(session: &Session, asking: bool) -> Option<&'static str> {
@@ -5946,6 +6203,26 @@ fn compact_refusal(session: &Session, asking: bool) -> Option<&'static str> {
         return Some("unreachable");
     }
     asking.then_some("waiting")
+}
+
+/// Why the phone can't type a command (`/compact`, `/model`, `/plan`) into
+/// a session now (#497): Compact's rules, but a session waiting on the
+/// person says so, where the island would just grey the button.
+fn phone_refusal(session: &Session, asking: bool) -> Option<&'static str> {
+    let refusal = compact_refusal(session, asking);
+    let waits = session.phase.is_waiting()
+        || session.waiting_for.is_some()
+        || session.permission.is_some()
+        || asking;
+    if refusal == Some("unreachable")
+        && session.provider == models::Provider::Claude
+        && session.remote.is_none()
+        && waits
+    {
+        Some("waiting")
+    } else {
+        refusal
+    }
 }
 
 fn compact_target(inner: &Inner, session: &Session) -> Result<(), &'static str> {
@@ -7739,6 +8016,30 @@ mod tests {
         let mut codex = claude(SessionPhase::Idle);
         codex.provider = models::Provider::Codex;
         assert_eq!(compact_refusal(&codex, false), Some("unreachable"));
+    }
+
+    /// The phone hears that a session waits on the person (#497), where the
+    /// island only greys Compact.
+    #[test]
+    fn the_phone_hears_a_session_waits_on_the_person() {
+        let waiting = claude(SessionPhase::WaitingPermission);
+        assert_eq!(compact_refusal(&waiting, false), Some("unreachable"));
+        assert_eq!(phone_refusal(&waiting, false), Some("waiting"));
+        assert_eq!(
+            phone_refusal(&claude(SessionPhase::Idle), true),
+            Some("waiting")
+        );
+        assert_eq!(phone_refusal(&claude(SessionPhase::Idle), false), None);
+        assert_eq!(
+            phone_refusal(&claude(SessionPhase::Generating), false),
+            Some("working")
+        );
+        let mut deaf = claude(SessionPhase::Idle);
+        deaf.accepts_replies = false;
+        assert_eq!(phone_refusal(&deaf, false), Some("unreachable"));
+        let mut codex = claude(SessionPhase::WaitingPermission);
+        codex.provider = models::Provider::Codex;
+        assert_eq!(phone_refusal(&codex, false), Some("unreachable"));
     }
 }
 

@@ -79,6 +79,9 @@ enum Waiting {
     /// An ended thread the island brings back from Recent (#332), the prompt
     /// it goes on with, and who waits: None once Codex has it.
     Revived(Value, Sender<Option<String>>),
+    /// A call whose answer the phone waits on (#497): None once Codex took
+    /// it, else its words ("" when it said none).
+    Answered(Sender<Option<String>>),
     Other,
 }
 
@@ -145,7 +148,10 @@ impl Shared {
         self.outbox = None;
         // A start the daemon never answered failed.
         for (_, waiting) in self.waiting.drain() {
-            if let Waiting::Started(_, _, _, done) | Waiting::Revived(_, done) = waiting {
+            if let Waiting::Started(_, _, _, done)
+            | Waiting::Revived(_, done)
+            | Waiting::Answered(done) = waiting
+            {
                 let _ = done.send(Some(String::new()));
             }
         }
@@ -439,6 +445,37 @@ impl CodexClient {
             .lock()
             .unwrap()
             .change_settings(session, model, effort)
+    }
+
+    /// A thread the island runs alone takes these settings from its next
+    /// turn (#497): /mode's approval and sandbox. The receiver gets None
+    /// once Codex took them, else its words. None when the thread isn't one
+    /// the island runs alone.
+    pub fn apply_settings(&self, session: &str, params: Value) -> Option<Receiver<Option<String>>> {
+        let mut s = self.shared.lock().unwrap();
+        if !s.runs_alone(session) || params.get("threadId").and_then(Value::as_str) != Some(session)
+        {
+            return None;
+        }
+        let (done, receiver) = channel();
+        s.call("thread/settings/update", params, Waiting::Answered(done));
+        Some(receiver)
+    }
+
+    /// Compacts a thread the island runs alone (`thread/compact/start`,
+    /// #497). The receiver as for `apply_settings`.
+    pub fn compact(&self, session: &str) -> Option<Receiver<Option<String>>> {
+        let mut s = self.shared.lock().unwrap();
+        if !s.runs_alone(session) {
+            return None;
+        }
+        let (done, receiver) = channel();
+        s.call(
+            "thread/compact/start",
+            json!({"threadId": session}),
+            Waiting::Answered(done),
+        );
+        Some(receiver)
     }
 
     /// `reply`, with `hint` as a text of its own after the prompt, which the
@@ -899,6 +936,16 @@ fn handle_at(text: &str, s: &mut Shared, now: Time) -> bool {
         (None, Some(id)) => {
             let waiting = id.as_i64().and_then(|id| s.waiting.remove(&id));
             let result = message.get("result").cloned().unwrap_or(Value::Null);
+            if let Some(Waiting::Answered(done)) = &waiting {
+                let words = message.get("error").map(|e| {
+                    e.get("message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned()
+                });
+                let _ = done.send(words);
+                return false;
+            }
             if let Some(Waiting::Revived(input, done)) = &waiting {
                 let thread = result.get("thread").filter(|t| t.is_object());
                 let id = thread

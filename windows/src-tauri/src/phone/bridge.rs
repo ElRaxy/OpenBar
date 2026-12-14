@@ -27,6 +27,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::channel::Channel;
+use super::control::{self, RecentRow, UsageEntry};
 use super::messages::{self, Action, Button, Footer, Message, Outcome, Picked, Settings};
 use crate::sessions::background::{NewSessionModel, RecentFolder};
 use crate::sessions::hook_message::Decision;
@@ -183,6 +184,61 @@ pub trait Host: Send + Sync {
         effort: Option<&str>,
         expected: Option<&str>,
     ) -> ModelSwitch;
+    /// Whether, and how, a session's mode can change from the phone (#497).
+    fn mode_change(&self, _session: &str) -> Option<ModeChange> {
+        None
+    }
+    /// Puts a session in a mode from the phone (#497): Claude Code between
+    /// its turns, a Codex thread the island runs from its next turn.
+    fn change_mode(&self, _session: &str, _mode: control::Mode) -> ModeSwitch {
+        ModeSwitch::Refused("unreachable")
+    }
+    /// Compacts a session's conversation, as the island's Compact does
+    /// (#497): None once it began, else why not.
+    fn compact(&self, _session: &str) -> Option<&'static str> {
+        Some("unreachable")
+    }
+    /// The plan limits the island read last, and whether it shows them as
+    /// used (#497). Nothing is asked of the agents.
+    fn usage(&self) -> (Vec<UsageEntry>, bool) {
+        (Vec::new(), false)
+    }
+    /// The local time's distance from UTC, in seconds.
+    fn utc_offset(&self) -> i64 {
+        0
+    }
+    /// What Recent lists, newest first, after what the person hid or
+    /// cleared (#497).
+    fn recent(&self) -> Vec<RecentRow> {
+        Vec::new()
+    }
+    /// Brings back a row Recent listed (#497), in the background or in a
+    /// terminal: None once it did, else the problem's code or the agent's words.
+    fn resume(&self, _key: &str, _background: bool, _prompt: Option<&str>) -> Option<String> {
+        Some("unavailable".into())
+    }
+}
+
+/// How a session's mode changes from the phone (#497).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ModeChange {
+    /// Claude Code on this computer: `/plan` typed, and with `cycles` the
+    /// other modes by Shift+Tab, its footer read after every press.
+    Claude { cycles: bool },
+    /// A Codex thread the island runs with no terminal: its settings.
+    Codex,
+}
+
+/// How a mode change from the phone went (#497).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ModeSwitch {
+    Switched,
+    /// It was in that mode already: nothing was pressed or typed.
+    Already,
+    /// Nothing said it switched in time, or its footer never showed it.
+    Unchanged,
+    /// Why it couldn't go: "working", "waiting", "unreachable".
+    Refused(&'static str),
 }
 
 /// How a switch from the phone went (#497).
@@ -402,6 +458,18 @@ struct Starting {
     picked: bool,
 }
 
+/// /resume (#497): the rows offered, the one picked, how it comes back,
+/// and the prompt asked for when it needs one.
+struct Resuming {
+    rows: Vec<RecentRow>,
+    step: u64,
+    row: Option<RecentRow>,
+    background: bool,
+    prompt: Option<i64>,
+    thread: Option<i64>,
+    since: f64,
+}
+
 /// /model (#497): the session whose model is being picked, and how it
 /// takes one; `model_steps` holds what was offered and picked.
 struct Choosing {
@@ -520,6 +588,11 @@ enum Job {
         body: Value,
         agent: Provider,
     },
+    /// /resume's question for the prompt (#497), asked at its step.
+    ResumePrompt {
+        body: Value,
+        step: u64,
+    },
     /// The pictures a turn pointed at, after the message about its end,
     /// those of turn `turn` that went already left out. With `own`, only
     /// into the session's thread, as its words go.
@@ -605,6 +678,40 @@ enum Effect {
     },
     /// /screen: a screenshot of this computer's screen.
     Screen {
+        to: To,
+    },
+    /// /mode: the modes to offer for a session (#497).
+    SessionModes {
+        session: Box<Session>,
+        to: To,
+    },
+    /// /mode: the session switches.
+    ChangeMode {
+        session: String,
+        name: String,
+        mode: control::Mode,
+        codex: bool,
+        to: To,
+    },
+    /// /compact.
+    Compact {
+        session: String,
+        name: String,
+        to: To,
+    },
+    /// /usage.
+    Usage {
+        to: To,
+    },
+    /// /resume: the rows to offer.
+    Recent {
+        to: To,
+    },
+    /// /resume: the row picked comes back.
+    Resume {
+        row: RecentRow,
+        background: bool,
+        prompt: Option<String>,
         to: To,
     },
 }
@@ -710,6 +817,12 @@ struct State {
     model_steps: messages::PickSteps,
     /// What sessions were last started with from the phone (#497).
     picks: Picks,
+    /// /mode's latest buttons: their step and the session (#497).
+    mode_step: u64,
+    mode_session: Option<String>,
+    /// /resume under way (#497), and its latest step.
+    resuming: Option<Resuming>,
+    resume_step: u64,
 }
 
 /// Where a session's words in its thread have got to.
@@ -1410,6 +1523,10 @@ impl Bridge {
                 new_steps: messages::PickSteps::default(),
                 model_steps: messages::PickSteps::default(),
                 picks: stored.picks,
+                mode_step: 0,
+                mode_session: None,
+                resuming: None,
+                resume_step: 0,
             }),
             poll_wake: Condvar::new(),
             outbox: Mutex::new(VecDeque::new()),
@@ -2323,6 +2440,34 @@ impl Bridge {
                     }
                     None => self.say(to, messages::MODEL_WHERE),
                 },
+                // In a session's thread, or replying to one of its messages (#497).
+                "mode" | "compact" => {
+                    let session = owner_of(state, to.thread)
+                        .or_else(|| {
+                            reply_to.and_then(|id| state.message_sessions.get(&id).cloned())
+                        })
+                        .and_then(|id| state.sessions.iter().find(|s| s.id == id))
+                        .cloned();
+                    match (command.as_str(), session) {
+                        ("mode", Some(session)) => {
+                            return vec![Effect::SessionModes {
+                                session: Box::new(session),
+                                to,
+                            }];
+                        }
+                        ("mode", None) => self.say(to, control::MODE_WHERE),
+                        (_, Some(session)) => {
+                            return vec![Effect::Compact {
+                                name: display_name(&session),
+                                session: session.id,
+                                to,
+                            }];
+                        }
+                        (_, None) => self.say(to, control::COMPACT_WHERE),
+                    }
+                }
+                "usage" => return vec![Effect::Usage { to }],
+                "resume" => return vec![Effect::Recent { to }],
                 _ => self.say(to, messages::HELP),
             }
             return Vec::new();
@@ -2353,6 +2498,23 @@ impl Bridge {
                 agent,
                 prompt: text,
                 pick,
+                to,
+            }];
+        }
+        // The prompt a session resumed from the phone goes on with (#497).
+        if pictures.is_empty()
+            && let Some(resuming) = &state.resuming
+            && let (Some(_), Some(prompt)) = (&resuming.row, resuming.prompt)
+            && (reply_to == Some(prompt)
+                || (reply_to.is_none()
+                    && to.thread == resuming.thread
+                    && self.host.now() - resuming.since < 600.0))
+        {
+            let resuming = state.resuming.take().unwrap();
+            return vec![Effect::Resume {
+                row: resuming.row.unwrap(),
+                background: resuming.background,
+                prompt: Some(text),
                 to,
             }];
         }
@@ -2714,6 +2876,94 @@ impl Bridge {
                     to,
                 }]);
             }
+            Action::Mode(step, mode) => {
+                let Some(session) = session.filter(|s| {
+                    state.mode_step == *step && state.mode_session.as_deref() == Some(s.id.as_str())
+                }) else {
+                    self.answer_tap(state, query, Some(messages::SETTLED));
+                    return Some(Vec::new());
+                };
+                self.answer_tap(state, query, None);
+                state.mode_step += 1;
+                state.mode_session = None;
+                return Some(vec![Effect::ChangeMode {
+                    name: display_name(&session),
+                    codex: session.provider == Provider::Codex,
+                    session: session.id,
+                    mode: *mode,
+                    to,
+                }]);
+            }
+            Action::Resume(step, index) => {
+                let picked = state
+                    .resuming
+                    .as_ref()
+                    .filter(|r| r.step == *step && r.row.is_none())
+                    .and_then(|r| r.rows.get(*index).cloned());
+                let Some(row) = picked else {
+                    self.answer_tap(state, query, Some(messages::SETTLED));
+                    return Some(Vec::new());
+                };
+                self.answer_tap(state, query, None);
+                state.resume_step += 1;
+                let step = state.resume_step;
+                if let Some(resuming) = state.resuming.as_mut() {
+                    resuming.step = step;
+                    resuming.row = Some(row.clone());
+                }
+                let mut buttons = Vec::new();
+                if row.background {
+                    buttons.push(Button {
+                        title: control::RESUME_BACKGROUND.into(),
+                        action: Action::ResumeHow(step, true),
+                    });
+                }
+                buttons.push(Button {
+                    title: control::RESUME_TERMINAL.into(),
+                    action: Action::ResumeHow(step, false),
+                });
+                self.ask(
+                    state,
+                    to,
+                    &control::resume_how(&row.name),
+                    buttons,
+                    "resume",
+                );
+            }
+            Action::ResumeHow(step, background) => {
+                let picked = state
+                    .resuming
+                    .as_ref()
+                    .filter(|r| r.step == *step && r.prompt.is_none())
+                    .and_then(|r| r.row.clone());
+                let Some(row) = picked else {
+                    self.answer_tap(state, query, Some(messages::SETTLED));
+                    return Some(Vec::new());
+                };
+                self.answer_tap(state, query, None);
+                state.resume_step += 1;
+                let step = state.resume_step;
+                if !control::needs_prompt(row.agent == Provider::Codex, *background) {
+                    state.resuming = None;
+                    return Some(vec![Effect::Resume {
+                        row,
+                        background: *background,
+                        prompt: None,
+                        to,
+                    }]);
+                }
+                let now = self.host.now();
+                if let Some(resuming) = state.resuming.as_mut() {
+                    resuming.step = step;
+                    resuming.background = *background;
+                    resuming.thread = to.thread;
+                    resuming.since = now;
+                }
+                self.enqueue(Job::ResumePrompt {
+                    body: asking(to, &control::resume_prompt(&row.name), "Prompt"),
+                    step,
+                });
+            }
             Action::Test(allow) => {
                 self.answer_tap(state, query, Some(messages::test_answered(*allow)));
             }
@@ -2983,6 +3233,9 @@ impl Bridge {
             | Action::NewEffort(..)
             | Action::Model(..)
             | Action::Effort(..)
+            | Action::Mode(..)
+            | Action::Resume(..)
+            | Action::ResumeHow(..)
             | Action::Test(_) => Vec::new(),
         }
     }
@@ -3299,6 +3552,141 @@ impl Bridge {
                     }
                 });
             }
+            Effect::SessionModes { session, to } => {
+                let name = display_name(&session);
+                let step = {
+                    let mut state = self.state.lock().unwrap();
+                    state.mode_step += 1;
+                    state.mode_session = None;
+                    state.mode_step
+                };
+                let Some(change) = self.host.mode_change(&session.id) else {
+                    return self.say(to, &control::mode_cant(&name));
+                };
+                // Claude Code takes a mode between turns: a session at work says so at once.
+                if let Some(why) = self.host.model_refusal(&session.id) {
+                    return self.say(to, &control::mode_refused(why, &name));
+                }
+                let modes = match change {
+                    ModeChange::Claude { cycles } => control::offered(Some(cycles), false),
+                    ModeChange::Codex => control::offered(None, true),
+                };
+                if modes.is_empty() {
+                    return self.say(to, &control::mode_cant(&name));
+                }
+                let mut state = self.state.lock().unwrap();
+                if state.mode_step != step {
+                    return;
+                }
+                state.mode_session = Some(session.id.clone());
+                let buttons = modes
+                    .into_iter()
+                    .map(|mode| Button {
+                        title: mode.title().into(),
+                        action: Action::Mode(step, mode),
+                    })
+                    .collect();
+                self.ask(
+                    &mut state,
+                    to,
+                    &control::which_mode(&name),
+                    buttons,
+                    &session_key(&session.id),
+                );
+            }
+            Effect::ChangeMode {
+                session,
+                name,
+                mode,
+                codex,
+                to,
+            } => self.aside(to, move |host, _| {
+                Some(match host.change_mode(&session, mode) {
+                    ModeSwitch::Switched => control::mode_set(&name, mode, codex),
+                    ModeSwitch::Already => control::mode_already(&name, mode),
+                    ModeSwitch::Unchanged => control::mode_unchanged(&name),
+                    ModeSwitch::Refused(why) => control::mode_refused(why, &name),
+                })
+            }),
+            Effect::Compact { session, name, to } => {
+                if self.host.model_change(&session).is_none() {
+                    return self.say(to, &control::compact_cant(&name));
+                }
+                self.aside(to, move |host, _| {
+                    Some(match host.compact(&session) {
+                        None => control::compacting(&name),
+                        Some(why) => control::compact_refused(why, &name),
+                    })
+                });
+            }
+            Effect::Usage { to } => self.aside(to, move |host, _| {
+                let (entries, used) = host.usage();
+                Some(control::usage_message(
+                    &entries,
+                    host.now(),
+                    used,
+                    host.utc_offset(),
+                ))
+            }),
+            Effect::Recent { to } => {
+                let mut rows = self.host.recent();
+                rows.truncate(control::RESUME_LIMIT);
+                let mut state = self.state.lock().unwrap();
+                state.starting = None;
+                state.resume_step += 1;
+                let step = state.resume_step;
+                if rows.is_empty() {
+                    state.resuming = None;
+                    drop(state);
+                    return self.say(to, control::RESUME_NONE);
+                }
+                let lines: Vec<String> = rows
+                    .iter()
+                    .enumerate()
+                    .map(|(i, r)| {
+                        control::resume_line(i, messages::agent_name(r.agent), &r.name, &r.project)
+                    })
+                    .collect();
+                let buttons: Vec<Vec<Button>> = rows
+                    .iter()
+                    .enumerate()
+                    .map(|(i, r)| {
+                        vec![Button {
+                            title: control::resume_button(i, &r.name),
+                            action: Action::Resume(step, i),
+                        }]
+                    })
+                    .collect();
+                state.resuming = Some(Resuming {
+                    rows,
+                    step,
+                    row: None,
+                    background: false,
+                    prompt: None,
+                    thread: None,
+                    since: 0.0,
+                });
+                let (keyboard, _) = self.numbered(&mut state, &buttons, "resume");
+                let text = std::iter::once(control::RESUME_WHICH.to_owned())
+                    .chain(lines)
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                self.enqueue(Job::Call {
+                    method: "sendMessage",
+                    body: to.body(&text, json!(keyboard)),
+                });
+            }
+            Effect::Resume {
+                row,
+                background,
+                prompt,
+                to,
+            } => self.aside(to, move |host, _| {
+                Some(match host.resume(&row.key, background, prompt.as_deref()) {
+                    None => control::resumed(&row.name, background),
+                    Some(problem) => control::resume_failed(&control::resume_problem(&problem)),
+                })
+            }),
             Effect::Folders { to } => {
                 let mut folders = self.host.recent_folders();
                 folders.sort_by(|a, b| {
@@ -3309,6 +3697,7 @@ impl Bridge {
                 folders.truncate(8);
                 let mut state = self.state.lock().unwrap();
                 state.starting = None;
+                state.resuming = None;
                 state.start_folders = folders;
                 if state.start_folders.is_empty() {
                     self.say(to, messages::NEW_NO_FOLDERS);
@@ -5036,6 +5425,18 @@ impl Bridge {
                     starting.prompt = Some(id);
                 }
             }
+            Job::ResumePrompt { body, step } => {
+                let Some(id) = call("sendMessage", &body)
+                    .ok()
+                    .and_then(|sent| int(&sent["message_id"]))
+                else {
+                    return;
+                };
+                let mut state = self.state.lock().unwrap();
+                if let Some(resuming) = state.resuming.as_mut().filter(|r| r.step == step) {
+                    resuming.prompt = Some(id);
+                }
+            }
             Job::Pictures {
                 session,
                 pictures,
@@ -5315,6 +5716,17 @@ mod tests {
         start_fails: StdMutex<Option<String>>,
         /// How long New session takes to start.
         start_takes: StdMutex<Duration>,
+        /// How each session's mode changes (#497).
+        mode_changes: StdMutex<HashMap<String, ModeChange>>,
+        modes_set: StdMutex<Vec<(String, control::Mode)>>,
+        /// How a mode change goes; Switched when unset.
+        mode_result: StdMutex<Option<ModeSwitch>>,
+        compacted: StdMutex<Vec<String>>,
+        compact_refusal: StdMutex<Option<&'static str>>,
+        usage: StdMutex<(Vec<UsageEntry>, bool)>,
+        recent: StdMutex<Vec<RecentRow>>,
+        resumed: StdMutex<Vec<(String, bool, Option<String>)>>,
+        resume_fails: StdMutex<Option<String>>,
     }
 
     impl Host for FakeHost {
@@ -5468,6 +5880,36 @@ mod tests {
                 .lock()
                 .unwrap()
                 .unwrap_or(ModelSwitch::Switched)
+        }
+        fn mode_change(&self, session: &str) -> Option<ModeChange> {
+            self.mode_changes.lock().unwrap().get(session).copied()
+        }
+        fn change_mode(&self, session: &str, mode: control::Mode) -> ModeSwitch {
+            self.modes_set.lock().unwrap().push((session.into(), mode));
+            self.mode_result
+                .lock()
+                .unwrap()
+                .unwrap_or(ModeSwitch::Switched)
+        }
+        fn compact(&self, session: &str) -> Option<&'static str> {
+            let refusal = *self.compact_refusal.lock().unwrap();
+            if refusal.is_none() {
+                self.compacted.lock().unwrap().push(session.into());
+            }
+            refusal
+        }
+        fn usage(&self) -> (Vec<UsageEntry>, bool) {
+            self.usage.lock().unwrap().clone()
+        }
+        fn recent(&self) -> Vec<RecentRow> {
+            self.recent.lock().unwrap().clone()
+        }
+        fn resume(&self, key: &str, background: bool, prompt: Option<&str>) -> Option<String> {
+            self.resumed
+                .lock()
+                .unwrap()
+                .push((key.into(), background, prompt.map(str::to_owned)));
+            self.resume_fails.lock().unwrap().clone()
         }
     }
 
@@ -6804,6 +7246,321 @@ mod tests {
         flush(&bridge);
         press_on(&bridge, &codex, "GPT-5.5");
         eventually("an earlier /new's", || settled() == 3);
+    }
+
+    /// /mode in a session's thread (#497): the modes it can take as buttons,
+    /// the pick switches it, an older message's buttons answer nothing, a
+    /// session at work or one that can't says so, and outside a thread it
+    /// says where to write it.
+    #[test]
+    fn mode_switches_the_session_of_its_thread() {
+        let (bridge, transport, host) = threaded(false);
+        let mut codex = working("s2", "api");
+        codex.provider = Provider::Codex;
+        bridge.publish(&[
+            working("s1", "web"),
+            codex,
+            working("s3", "cli"),
+            working("s4", "ide"),
+        ]);
+        {
+            let mut state = bridge.state.lock().unwrap();
+            state.topics.insert("s1".into(), topic(71, "web"));
+            state.topics.insert("s2".into(), topic(72, "api"));
+            state.topics.insert("s3".into(), topic(73, "cli"));
+            state.topics.insert("s4".into(), topic(74, "ide"));
+        }
+        {
+            let mut changes = host.mode_changes.lock().unwrap();
+            changes.insert("s1".into(), ModeChange::Claude { cycles: true });
+            changes.insert("s2".into(), ModeChange::Codex);
+            changes.insert("s4".into(), ModeChange::Claude { cycles: false });
+        }
+        let last = || sent_messages(&transport).last().cloned().unwrap();
+        bridge.handle(&in_thread("/mode", 71));
+        flush(&bridge);
+        assert_eq!(text(&last()), "Which mode for <b>web</b>?");
+        assert_eq!(thread_in(&last()), Some(71));
+        assert_eq!(
+            titles(&last()),
+            [vec!["Default", "Accept edits"], vec!["Plan"]]
+        );
+        press(&bridge, &transport, "Accept edits");
+        eventually("switched", || {
+            host.modes_set.lock().unwrap().as_slice()
+                == [("s1".to_owned(), control::Mode::AcceptEdits)]
+        });
+        eventually("told so", || {
+            sent_messages(&transport)
+                .iter()
+                .any(|m| text(m) == "web is in <b>Accept edits</b> mode now.")
+        });
+        // The same buttons, once picked, answer nothing.
+        press(&bridge, &transport, "Plan");
+        eventually("settled", || tap_answered(&transport, messages::SETTLED));
+        assert_eq!(host.modes_set.lock().unwrap().len(), 1);
+        // Codex: its two, from its next turn.
+        bridge.handle(&in_thread("/mode", 72));
+        flush(&bridge);
+        assert_eq!(titles(&last()), [vec!["Default", "Accept edits"]]);
+        // A newer /mode makes the older buttons answer nothing.
+        let older = last();
+        bridge.handle(&in_thread("/mode", 71));
+        flush(&bridge);
+        press_on(&bridge, &older, "Default");
+        eventually("an older /mode's", || {
+            tap_answered(&transport, messages::SETTLED)
+        });
+        assert_eq!(host.modes_set.lock().unwrap().len(), 1);
+        bridge.handle(&in_thread("/mode", 72));
+        flush(&bridge);
+        press(&bridge, &transport, "Default");
+        eventually("Codex told so", || {
+            sent_messages(&transport)
+                .iter()
+                .any(|m| text(m) == "api goes on in <b>Default</b> mode from its next turn.")
+        });
+        // A terminal that takes no Shift+Tab: Plan alone.
+        bridge.handle(&in_thread("/mode", 74));
+        flush(&bridge);
+        assert_eq!(titles(&last()), [vec!["Plan"]]);
+        // A session whose mode can't change.
+        bridge.handle(&in_thread("/mode", 73));
+        flush(&bridge);
+        assert_eq!(
+            text(&last()),
+            "The mode of cli can’t be changed from the phone."
+        );
+        assert!(titles(&last()).is_empty());
+        // At work, Claude Code says so before any button.
+        host.model_refusals
+            .lock()
+            .unwrap()
+            .insert("s1".into(), "working");
+        bridge.handle(&in_thread("/mode", 71));
+        flush(&bridge);
+        assert_eq!(
+            text(&last()),
+            "web is working. Change its mode once its turn ends."
+        );
+        assert!(titles(&last()).is_empty());
+        host.model_refusals.lock().unwrap().clear();
+        // What the session says back.
+        for (result, said) in [
+            (ModeSwitch::Already, "web is already in <b>Plan</b> mode."),
+            (
+                ModeSwitch::Unchanged,
+                "web didn’t switch. Check its mode on the computer.",
+            ),
+            (
+                ModeSwitch::Refused("waiting"),
+                "web is waiting on a request. Answer that first.",
+            ),
+        ] {
+            *host.mode_result.lock().unwrap() = Some(result);
+            bridge.handle(&in_thread("/mode", 71));
+            flush(&bridge);
+            press(&bridge, &transport, "Plan");
+            eventually(said, || {
+                sent_messages(&transport).iter().any(|m| text(m) == said)
+            });
+        }
+        // Outside a session's thread, and replying to a session's message.
+        type_text(&bridge, "/mode", None);
+        flush(&bridge);
+        assert_eq!(text(&last()), control::MODE_WHERE);
+    }
+
+    /// /compact in a session's thread (#497): the island's Compact; one
+    /// that can't, or is at work, says so.
+    #[test]
+    fn compact_goes_to_the_session_of_its_thread() {
+        let (bridge, transport, host) = threaded(false);
+        bridge.publish(&[working("s1", "web"), working("s3", "cli")]);
+        {
+            let mut state = bridge.state.lock().unwrap();
+            state.topics.insert("s1".into(), topic(71, "web"));
+            state.topics.insert("s3".into(), topic(73, "cli"));
+        }
+        host.changes
+            .lock()
+            .unwrap()
+            .insert("s1".into(), ModelChange::Claude);
+        let said = |words: &str| sent_messages(&transport).iter().any(|m| text(m) == words);
+        bridge.handle(&in_thread("/compact", 71));
+        eventually("compacted", || {
+            host.compacted.lock().unwrap().as_slice() == ["s1"]
+        });
+        eventually("told so", || said("Compacting web’s conversation."));
+        *host.compact_refusal.lock().unwrap() = Some("working");
+        bridge.handle(&in_thread("/compact", 71));
+        eventually("refused", || {
+            said("web is working. Compact it once its turn ends.")
+        });
+        assert_eq!(host.compacted.lock().unwrap().len(), 1);
+        bridge.handle(&in_thread("/compact", 73));
+        flush(&bridge);
+        assert!(said(
+            "cli’s conversation can’t be compacted from the phone."
+        ));
+        type_text(&bridge, "/compact", None);
+        flush(&bridge);
+        assert!(said(control::COMPACT_WHERE));
+    }
+
+    /// /usage (#497): the island's last reading, as the island shows it.
+    #[test]
+    fn usage_reads_back_the_islands_limits() {
+        let (bridge, transport, host) = threaded(false);
+        let now = host.now();
+        *host.usage.lock().unwrap() = (
+            vec![UsageEntry {
+                agent: "Claude".into(),
+                account: None,
+                plan: Some("Max".into()),
+                observed_at: now - 120.0,
+                windows: vec![control::UsageWindow {
+                    kind: "session".into(),
+                    minutes: Some(300),
+                    scope: None,
+                    used_percent: 30.0,
+                    resets_at: None,
+                }],
+            }],
+            true,
+        );
+        type_text(&bridge, "/usage", None);
+        eventually("read back", || {
+            sent_messages(&transport)
+                .iter()
+                .any(|m| text(m) == "<b>Claude</b> · Max · checked 2 min ago\n5 h 30% used")
+        });
+        *host.usage.lock().unwrap() = (Vec::new(), false);
+        type_text(&bridge, "/usage", None);
+        eventually("nothing read", || {
+            sent_messages(&transport)
+                .iter()
+                .any(|m| text(m) == control::USAGE_NONE)
+        });
+    }
+
+    fn row(key: &str, name: &str, agent: Provider, background: bool) -> RecentRow {
+        RecentRow {
+            key: key.into(),
+            name: name.into(),
+            agent,
+            project: "web".into(),
+            background,
+        }
+    }
+
+    /// /resume (#497): what Recent lists, then how it comes back, and the
+    /// prompt Codex goes on with in the background; older buttons answer
+    /// nothing, and /new in between drops the prompt it waited for.
+    #[test]
+    fn resume_brings_back_what_recent_lists() {
+        let (bridge, transport, host) = threaded(false);
+        let last = || sent_messages(&transport).last().cloned().unwrap();
+        type_text(&bridge, "/resume", None);
+        flush(&bridge);
+        assert_eq!(text(&last()), control::RESUME_NONE);
+        *host.recent.lock().unwrap() = vec![
+            row("c1", "Fix the login test", Provider::Claude, true),
+            row("x1", "api", Provider::Codex, true),
+            row("c2", "Old one", Provider::Claude, false),
+        ];
+        type_text(&bridge, "/resume", None);
+        flush(&bridge);
+        assert!(text(&last()).starts_with(
+            "Resume which session?\n1. <b>Claude Code</b> · Fix the login test · web"
+        ));
+        assert_eq!(
+            titles(&last()),
+            [
+                vec!["1. Fix the login test"],
+                vec!["2. api"],
+                vec!["3. Old one"]
+            ]
+        );
+        let list = last();
+        press(&bridge, &transport, "1. Fix the login test");
+        flush(&bridge);
+        assert_eq!(text(&last()), "Resume <b>Fix the login test</b> how?");
+        assert_eq!(
+            titles(&last()),
+            [vec![control::RESUME_BACKGROUND, control::RESUME_TERMINAL]]
+        );
+        // Another row of the same list, once one was picked, answers nothing.
+        press_on(&bridge, &list, "2. api");
+        eventually("settled", || tap_answered(&transport, messages::SETTLED));
+        press(&bridge, &transport, control::RESUME_BACKGROUND);
+        eventually("resumed", || {
+            host.resumed.lock().unwrap().as_slice() == [("c1".to_owned(), true, None)]
+        });
+        eventually("told so", || {
+            sent_messages(&transport).iter().any(|m| {
+                text(m) == "Resumed <b>Fix the login test</b> in the background. Its thread shows up here once it’s running."
+            })
+        });
+        // A row that can't go in the background: a terminal only.
+        type_text(&bridge, "/resume", None);
+        flush(&bridge);
+        press(&bridge, &transport, "3. Old one");
+        flush(&bridge);
+        assert_eq!(titles(&last()), [vec![control::RESUME_TERMINAL]]);
+        press(&bridge, &transport, control::RESUME_TERMINAL);
+        eventually("in a terminal", || {
+            host.resumed.lock().unwrap().last() == Some(&("c2".to_owned(), false, None))
+        });
+        // Codex in the background asks for its prompt first; a reply is it.
+        type_text(&bridge, "/resume", None);
+        flush(&bridge);
+        press(&bridge, &transport, "2. api");
+        flush(&bridge);
+        press(&bridge, &transport, control::RESUME_BACKGROUND);
+        flush(&bridge);
+        assert_eq!(text(&last()), "Send the prompt <b>api</b> goes on with.");
+        let asked = bridge
+            .state
+            .lock()
+            .unwrap()
+            .resuming
+            .as_ref()
+            .and_then(|r| r.prompt)
+            .unwrap();
+        let resumed_before = host.resumed.lock().unwrap().len();
+        type_text(&bridge, "go on with the tests", Some(asked));
+        eventually("resumed with its prompt", || {
+            host.resumed.lock().unwrap().last()
+                == Some(&(
+                    "x1".to_owned(),
+                    true,
+                    Some("go on with the tests".to_owned()),
+                ))
+        });
+        assert_eq!(host.resumed.lock().unwrap().len(), resumed_before + 1);
+        // /new in between drops a prompt still asked for.
+        type_text(&bridge, "/resume", None);
+        flush(&bridge);
+        press(&bridge, &transport, "2. api");
+        flush(&bridge);
+        press(&bridge, &transport, control::RESUME_BACKGROUND);
+        flush(&bridge);
+        type_text(&bridge, "/new", None);
+        flush(&bridge);
+        assert!(bridge.state.lock().unwrap().resuming.is_none());
+        // Recent's own problem, in words.
+        *host.resume_fails.lock().unwrap() = Some("folderGone".into());
+        type_text(&bridge, "/resume", None);
+        flush(&bridge);
+        press(&bridge, &transport, "3. Old one");
+        flush(&bridge);
+        press(&bridge, &transport, control::RESUME_TERMINAL);
+        eventually("failed", || {
+            sent_messages(&transport)
+                .iter()
+                .any(|m| text(m) == "Couldn’t resume it: Its folder is gone.")
+        });
     }
 
     /// /model in a session's thread switches its model and effort from its
@@ -10061,7 +10818,10 @@ mod tests {
                 .collect();
             assert_eq!(
                 names,
-                ["sessions", "new", "stop", "model", "screen", "help"]
+                [
+                    "sessions", "new", "stop", "model", "mode", "compact", "usage", "resume",
+                    "screen", "help"
+                ]
             );
             // A request while away: the session's own private thread, the
             // person in it, its figure first, then the request.
