@@ -46,6 +46,11 @@ enum PhoneVoiceTests {
                 suite.expect(got == item["expect"] as? String, "echo: \(got.debugDescription)")
             }
             suite.expect(PhoneVoice.gate([:]) == .fetch, "nothing said: the file tells")
+            suite.expect(PhoneVoice.waits("and run the tests", picture: false), "words wait behind a voice note")
+            suite.expect(!PhoneVoice.waits("  /stop", picture: false), "a command doesn't wait")
+            suite.expect(PhoneVoice.waits("/tmp/shot.png looks off", picture: true),
+                         "a photo waits whatever its caption starts with")
+            suite.expect(PhoneVoice.waits("", picture: true), "a photo with no caption waits")
             if let long = voice["echoLong"] as? [String: Any], let times = long["times"] as? Int,
                let shows = long["shows"] as? Int, let ending = long["endsWith"] as? String {
                 let echo = PhoneVoice.echo(String(repeating: long["repeat"] as? String ?? "", count: times))

@@ -66,6 +66,13 @@ enum PhoneVoice {
         return (String(text.prefix(spokenLimit)).trimmingCharacters(in: .whitespaces), true)
     }
 
+    /// Whether a message waits behind a voice note still being heard, so it
+    /// can't overtake its words: everything but a command, which carries
+    /// nothing for a session. A photo waits whatever its caption starts with.
+    static func waits(_ text: String, picture: Bool) -> Bool {
+        picture || !text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("/")
+    }
+
     /// A voice note's words, as the answer to it: one short line of what
     /// went to the session, and a word when not all of it could go.
     static func echo(_ words: String, cut: Bool = false) -> String {

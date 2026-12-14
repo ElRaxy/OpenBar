@@ -672,7 +672,7 @@ final class TelegramBridge: ObservableObject {
         defer { hereThread = nil }
         let picture = Self.picture(in: message)
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if hearing != nil, !trimmed.hasPrefix("/") {
+        if hearing != nil, PhoneVoice.waits(text, picture: picture != nil) {
             hearing?.queued.append(message)
             return
         }
