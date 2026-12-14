@@ -448,7 +448,7 @@
         "used": true,
         "entries": [],
         "reads": false,
-        "message": "Plan limits aren’t read on the computer now. Turn on the AI section, or Sessions’ plan limits, in Settings."
+        "message": "Plan limits aren’t read on the computer now: they need the island on, with its AI section or Sessions’ plan limits, in Settings."
       }
     ]
   },

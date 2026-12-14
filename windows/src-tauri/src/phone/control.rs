@@ -274,9 +274,9 @@ pub struct UsageEntry {
 pub const STALE_AFTER: f64 = 30.0 * 60.0;
 
 pub const USAGE_NONE: &str = "No plan limits read yet. They come once Claude Code or Codex is signed in, or with a Codex turn.";
-/// Nothing reads plan limits: the AI section and Sessions' plan limits are
-/// both off (the same rule on the Mac).
-pub const USAGE_OFF: &str = "Plan limits aren’t read on the computer now. Turn on the AI section, or Sessions’ plan limits, in Settings.";
+/// Nothing reads plan limits: the island is off, or the AI section and
+/// Sessions' plan limits both are (the same rule on the Mac).
+pub const USAGE_OFF: &str = "Plan limits aren’t read on the computer now: they need the island on, with its AI section or Sessions’ plan limits, in Settings.";
 
 /// One block per reading: the agent, its account and plan and when it was
 /// read, then a line per window, as used or as left. `offset` is the local

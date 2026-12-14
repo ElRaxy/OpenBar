@@ -221,9 +221,9 @@ enum PhoneUsage {
     static let limit = 3600
 
     static let none = "No plan limits read yet. They come once Claude Code or Codex is signed in, or with a Codex turn."
-    /// Nothing reads plan limits: the AI section and Sessions' plan limits
-    /// are both off (the same rule on Windows and Linux).
-    static let off = "Plan limits aren’t read on the computer now. Turn on the AI section, or Sessions’ plan limits, in Settings."
+    /// Nothing reads plan limits: the island is off, or the AI section and
+    /// Sessions' plan limits both are (the same rule on Windows and Linux).
+    static let off = "Plan limits aren’t read on the computer now: they need the island on, with its AI section or Sessions’ plan limits, in Settings."
 
     static func block(_ entry: PhoneUsageEntry, now: Date, used: Bool, timeZone: TimeZone) -> String {
         var head = "<b>\(PhoneHTML.escape(entry.agent))</b>"

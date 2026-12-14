@@ -158,8 +158,8 @@ answer the new one.
 - `/usage` shows the plan limits the island read last for its AI section,
   for each agent and account it knows: how much of each window is used (or
   left, when the island shows what's left) and when it resets. A reading
-  older than half an hour is marked as old. Limits are read while the AI
-  section, or Sessions' plan limits, is on; they come once Claude Code or
+  older than half an hour is marked as old. Limits are read while the
+  island is on with its AI section, or Sessions' plan limits, on; they come once Claude Code or
   Codex is signed in, or with a Codex turn. With none to show, it says
   which of the two holds.
 - `/resume` lists what Recent offers, up to eight sessions, as buttons. Pick

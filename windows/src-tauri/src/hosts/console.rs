@@ -213,6 +213,24 @@ fn last_row(cursor: i16, window_bottom: i16, window: bool) -> i16 {
     }
 }
 
+/// The most rows a window read takes, however tall the window.
+const WINDOW_ROWS: i32 = 400;
+
+/// The first row a screen read takes: `rows` above `last`, or with `window`
+/// the whole window. In a tall window Claude Code's prompt and the mode
+/// footer under it sit near the top right after it starts (or after
+/// /clear), more than `rows` above the window's bottom.
+fn first_row(last: i16, rows: u16, window_top: i16, window: bool) -> i16 {
+    let from_last = |count: i32| (i32::from(last) - count + 1).max(0);
+    if window {
+        i32::from(window_top)
+            .max(from_last(WINDOW_ROWS))
+            .min(from_last(i32::from(rows))) as i16
+    } else {
+        from_last(i32::from(rows)) as i16
+    }
+}
+
 unsafe fn screen(rows: u16, window: bool) -> windows::core::Result<String> {
     use windows::Win32::System::Console::{
         CONSOLE_MODE, CONSOLE_SCREEN_BUFFER_INFO, COORD, ENABLE_LINE_INPUT, GetConsoleMode,
@@ -238,7 +256,7 @@ unsafe fn screen(rows: u16, window: bool) -> windows::core::Result<String> {
         if GetConsoleScreenBufferInfo(output, &mut info).is_ok() {
             let width = info.dwSize.X.max(1) as usize;
             let last = last_row(info.dwCursorPosition.Y, info.srWindow.Bottom, window);
-            let first = (i32::from(last) - i32::from(rows) + 1).max(0) as i16;
+            let first = first_row(last, rows, info.srWindow.Top, window);
             for y in first..=last {
                 let mut units = vec![0u16; width];
                 let mut read = 0u32;
@@ -1043,6 +1061,24 @@ mod shift_tab_tests {
         assert_eq!(last_row(23, 25, true), 25);
         // A buffer scrolled past its window never reads above the cursor.
         assert_eq!(last_row(30, 25, true), 30);
+    }
+
+    #[test]
+    fn a_window_read_takes_the_whole_window_however_tall() {
+        // Aider's cursor reads keep their rows.
+        assert_eq!(first_row(23, 40, 0, false), 0);
+        assert_eq!(first_row(100, 40, 0, false), 61);
+        // A 26-row window: all of it.
+        assert_eq!(first_row(25, 40, 0, true), 0);
+        // A maximized window, 70 rows, just after Claude Code starts: the
+        // prompt and its footer near the top (rows 3 to 7) are read too.
+        let (top, bottom) = (0, 69);
+        let first = first_row(last_row(4, bottom, true), 40, top, true);
+        assert!(first <= 3, "the footer's rows are read: from {first}");
+        // A buffer scrolled far down: only its window, not the scrollback.
+        assert_eq!(first_row(last_row(5010, 5029, true), 40, 4960, true), 4960);
+        // An absurd window is capped.
+        assert_eq!(first_row(9999, 40, 0, true), 9999 - 400 + 1);
     }
 
     #[test]

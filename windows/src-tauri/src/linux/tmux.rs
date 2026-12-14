@@ -79,20 +79,27 @@ fn send_with(
                 // or a voice note's words and what waited behind them, #497)
                 // loaded over and deleted each other's when they shared one.
                 let buffer = buffer_name();
-                tmux_with(
+                let pasted = tmux_with(
                     program,
                     socket,
                     &["load-buffer", "-b", &buffer, "-"],
                     Some(&content),
                 )
-                .ok_or(())?;
-                tmux_with(
-                    program,
-                    socket,
-                    &["paste-buffer", "-p", "-d", "-b", &buffer, "-t", pane],
-                    None,
-                )
-                .ok_or(())?;
+                .and_then(|_| {
+                    tmux_with(
+                        program,
+                        socket,
+                        &["paste-buffer", "-p", "-d", "-b", &buffer, "-t", pane],
+                        None,
+                    )
+                });
+                if pasted.is_none() {
+                    // `-d` drops the buffer only once it's pasted: a paste
+                    // that failed (the pane went, tmux took too long) would
+                    // keep the words in tmux until its server quits.
+                    let _ = tmux_with(program, socket, &["delete-buffer", "-b", &buffer], None);
+                    return Err(());
+                }
             }
             Step::Wait(ms) => std::thread::sleep(std::time::Duration::from_millis(ms)),
             Step::Enter => {
@@ -315,6 +322,11 @@ mod tests {
 
     impl Fake {
         fn new(name: &str) -> Fake {
+            Fake::with(name, "")
+        }
+
+        /// Like `new`, with more `case` arms first (a command that fails).
+        fn with(name: &str, arms: &str) -> Fake {
             let dir =
                 std::env::temp_dir().join(format!("openbar-tmux-{name}-{}", std::process::id()));
             let log = dir.join("log");
@@ -322,7 +334,7 @@ mod tests {
                 &dir,
                 "tmux",
                 &format!(
-                    "echo \"$*\" >> {log}\ncase \"$*\" in\n*'-t %3 #{{pane_tty}}'*) echo {DEVICE};;\n*display-message*) exit 1;;\n*load-buffer*) echo \"stdin:$(cat)\" >> {log};;\n*list-clients*) printf '41\\n42\\n';;\nesac\n",
+                    "echo \"$*\" >> {log}\ncase \"$*\" in\n{arms}*'-t %3 #{{pane_tty}}'*) echo {DEVICE};;\n*display-message*) exit 1;;\n*load-buffer*) echo \"stdin:$(cat)\" >> {log};;\n*list-clients*) printf '41\\n42\\n';;\nesac\n",
                     log = log.display()
                 ),
             );
@@ -372,6 +384,23 @@ mod tests {
             "pasted from the buffer it loaded"
         );
         assert_eq!(lines[5], "-S /s send-keys -t %3 Enter");
+    }
+
+    #[test]
+    fn a_paste_that_fails_takes_its_buffer_back() {
+        let fake = Fake::with("pastefail", "*paste-buffer*) exit 1;;\n");
+        assert!(send_with(&fake.program(), "/s", "%3", Some(DEVICE), "the words", &[]).is_err());
+        let log = fake.log();
+        let buffer = log
+            .lines()
+            .find_map(|line| line.strip_prefix("-S /s load-buffer -b "))
+            .and_then(|rest| rest.strip_suffix(" -"))
+            .unwrap();
+        assert!(
+            log.contains(&format!("-S /s delete-buffer -b {buffer}")),
+            "the words don't stay in tmux: {log}"
+        );
+        assert!(!log.contains("send-keys"), "nothing more is typed");
     }
 
     #[test]
