@@ -270,9 +270,10 @@ enum RecentSessions {
                 if let cwd = text(payload?["cwd"]) { facts.cwd = cwd }
             case "response_item":
                 guard let item = payload, text(item["type"]) == "message", text(item["role"]) == "user" else { continue }
+                // The hint about pictures (#497) is Openbar's, never the person's words.
                 let prompt = (item["content"] as? [[String: Any]] ?? [])
                     .compactMap { $0["text"] as? String }
-                    .first { typed($0) && !$0.drop(while: \.isWhitespace).hasPrefix("# AGENTS.md") }
+                    .first { typed($0) && !$0.drop(while: \.isWhitespace).hasPrefix("# AGENTS.md") && !PhoneHint.isHint($0) }
                 if let prompt {
                     facts.prompted = true
                     facts.ending = .unknown
