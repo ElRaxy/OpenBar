@@ -15,7 +15,7 @@ UserDefaults.standard.register(defaults: Defaults.registeredDefaults.merging(Pag
 MainActor.assumeIsolated {
     NotchPageRenders.run()
     SectionGalleryRender.run()
-    IconStyleRenders.run()
+    AppIconChecks.run()
 }
 print("notch-page-renders: \(PageRender.checks) checks, \(PageRender.failures) failed")
 exit(PageRender.failures == 0 ? 0 : 1)
