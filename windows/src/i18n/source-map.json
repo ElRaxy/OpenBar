@@ -8820,7 +8820,7 @@
   {
     "file": "src/settings/PhoneApprovals.tsx",
     "key": "windows.settings.sessions.phonePrivacy",
-    "english": "These messages leave your computer. Each one holds the agent, the project and the request (the command, file names and a short diff, a question, a plan) and goes through the servers of the channel you pick: Telegram or Discord. With Don't send code on, it holds only the agent, the project and the kind of request.",
+    "english": "These messages leave your computer. Each one holds the agent, the project and the request (the command, file names and a short diff, a question, a plan) and goes through the servers of the channel you pick: Telegram or Discord. /diff and /screen send more when you ask, and an agent can send a PDF or a text file it links. With Don't send code on, a message holds only the agent, the project and the kind of request, and only a PDF can still come. Voice notes you send are heard on this computer.",
     "source": null
   },
   {
@@ -8976,7 +8976,7 @@
   {
     "file": "src/settings/BotChannel.tsx",
     "key": "windows.settings.sessions.phoneHideCodeHint",
-    "english": "Messages carry only the agent, the project and the kind of request. Allow and Deny still work.",
+    "english": "Messages carry only the agent, the project and the kind of request; /diff and /screen send nothing, and only a PDF an agent links can still come. Allow and Deny still work.",
     "source": null
   },
   {
