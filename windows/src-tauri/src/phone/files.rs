@@ -68,6 +68,8 @@ pub enum Refusal {
 }
 
 impl Refusal {
+    /// Its name in phone_cases.json, for the tests that read it.
+    #[cfg(test)]
     pub fn key(self) -> &'static str {
         match self {
             Refusal::Kind => "kind",
