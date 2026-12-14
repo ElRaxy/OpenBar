@@ -299,13 +299,13 @@ struct NotchAgentLimitsCard: View {
                             updated: limits.map { text.updated($0.observedAt.formatted(
                                 .relative(presentation: .named, unitsStyle: .abbreviated).locale(locale))) })
                         if let placeholder = notes.placeholder {
-                            Text(placeholder).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(2)
+                            Text(placeholder).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
                         }
                         if !windows.isEmpty { meters(windows) }
                         // What went wrong since the reading shown, or how old it is.
                         if let note = notes.caption {
                             Text(note)
-                                .font(.system(size: 8.5))
+                                .font(.system(size: 11))
                                 .foregroundStyle(account.failure == nil && !stale ? Color.secondary : Color.orange)
                                 .lineLimit(1)
                         }
@@ -333,6 +333,8 @@ struct NotchAgentLimitsCard: View {
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(.white)
                 .lineLimit(1)
+                // Down to 12 pt before it cuts the agent's name short.
+                .minimumScaleFactor(0.86)
         }
         return HStack(spacing: 5) {
             if let account {
@@ -382,7 +384,7 @@ struct NotchAgentLimitsCard: View {
         if let observed = limits?.observedAt, now.timeIntervalSince(observed) > 600 {
             Text(text.updated(observed.formatted(.relative(presentation: .named, unitsStyle: .abbreviated)
                 .locale(locale))))
-                .font(.system(size: 9.5))
+                .font(.system(size: 11))
                 .foregroundStyle(.tertiary)
                 .lineLimit(1)
         }
@@ -401,7 +403,7 @@ struct NotchAgentLimitsCard: View {
             resetLine(window)
             NotchAgentUsageBar(value: fraction, pace: pace.map { remaining ? 1 - $0.elapsed : $0.elapsed }, tint: tint)
             Text(remaining ? text.left(share) : text.usedShare(share))
-                .font(.system(size: 10.5, weight: .medium))
+                .font(.system(size: 11, weight: .medium))
                 .monospacedDigit()
                 .foregroundStyle(window.usedFraction >= 0.95 ? Color.red : Color.white.opacity(0.78))
                 .lineLimit(1)
@@ -434,7 +436,7 @@ struct NotchAgentLimitsCard: View {
                 if clock { Image(systemName: "clock").font(.system(size: 9, weight: .medium)) }
                 Text(reset).monospacedDigit()
             }
-            .font(.system(size: 10))
+            .font(.system(size: 11))
             .foregroundStyle(.white.opacity(0.62))
             .lineLimit(1)
             .fixedSize()
@@ -512,11 +514,11 @@ struct NotchAgentLimitsCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
                     Text(text.session)
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.white.opacity(0.85))
                     Label(countdown(to: block.end), systemImage: "arrow.clockwise")
                         .labelStyle(NotchAgentInlineLabel())
-                        .font(.system(size: 9.5))
+                        .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 2)
                     Text(AgentFormat.cost(block.totals.cost))
@@ -529,7 +531,7 @@ struct NotchAgentLimitsCard: View {
             .help(text.estimated)
             setUpLimits
         } else if provider == .claude {
-            Text(text.noSession).font(.system(size: 10.5)).foregroundStyle(.secondary)
+            Text(text.noSession).font(.system(size: 11)).foregroundStyle(.secondary)
             setUpLimits
         } else if provider == .opencode {
             let todayUsage = snapshot.usage(.today).byProvider[.opencode]
@@ -543,7 +545,7 @@ struct NotchAgentLimitsCard: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 5) {
                         Text(text.period(.today))
-                            .font(.system(size: 10, weight: .medium))
+                            .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(.white.opacity(0.85))
                         Spacer(minLength: 2)
                         Text(costText)
@@ -553,11 +555,11 @@ struct NotchAgentLimitsCard: View {
                     .help(todayUsage.unpriced > 0 ? text.unpriced : text.valueNote)
                     HStack(spacing: 4) {
                         Text(AgentFormat.tokens(todayUsage.tokens.total))
-                            .font(.system(size: 9.5))
+                            .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                         if let rate = todayUsage.tokens.cacheHitRate, rate > 0 {
                             Text("· " + text.cached(AgentFormat.percent(rate)))
-                                .font(.system(size: 9.5))
+                                .font(.system(size: 11))
                                 .foregroundStyle(.tertiary)
                         }
                         Spacer()
@@ -565,11 +567,11 @@ struct NotchAgentLimitsCard: View {
                     }
                 }
             } else {
-                Text(text.noSession).font(.system(size: 10.5)).foregroundStyle(.secondary)
+                Text(text.noSession).font(.system(size: 11)).foregroundStyle(.secondary)
                 lastUsed
             }
         } else {
-            Text(text.waitingForLimits).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(2)
+            Text(text.waitingForLimits).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
             lastUsed
         }
     }
@@ -582,7 +584,7 @@ struct NotchAgentLimitsCard: View {
         } label: {
             Label(text.claudeLimitsHint, systemImage: "arrow.up.forward")
                 .labelStyle(NotchAgentInlineLabel())
-                .font(.system(size: 9.5, weight: .medium))
+                .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(provider.tint)
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
@@ -594,7 +596,7 @@ struct NotchAgentLimitsCard: View {
     @ViewBuilder private var lastUsed: some View {
         if let last = snapshot.lastActivity[provider] {
             Text(last.formatted(.relative(presentation: .named, unitsStyle: .abbreviated).locale(locale)))
-                .font(.system(size: 9.5))
+                .font(.system(size: 11))
                 .foregroundStyle(.tertiary)
         }
     }
@@ -635,7 +637,7 @@ struct NotchAgentSpendCard: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                     Text(text.apiValue)
-                        .font(.system(size: 9.5))
+                        .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                     Spacer(minLength: 0)
@@ -643,7 +645,7 @@ struct NotchAgentSpendCard: View {
                 .help(usage.fullyPriced ? text.valueNote : text.unpriced)
                 split(usage)
                 Text(footer(usage))
-                    .font(.system(size: 10))
+                    .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
@@ -754,7 +756,7 @@ struct NotchAgentLiveCard: View {
                   session.tokens.output > 0 ? text.written(AgentFormat.tokens(session.tokens.output)) : "",
                   session.cost > 0 ? AgentFormat.cost(session.cost) : ""]
                     .filter { !$0.isEmpty }.joined(separator: " · "))
-                .font(.system(size: 9.5))
+                .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
@@ -765,12 +767,12 @@ struct NotchAgentLiveCard: View {
     private func idleRow(_ provider: AgentProvider) -> some View {
         HStack(spacing: 5) {
             NotchAgentGlyph(provider: provider, size: 9, working: false)
-            Text(provider.displayName).font(.system(size: 10.5, weight: .medium))
+            Text(provider.displayName).font(.system(size: 11, weight: .medium))
             Spacer(minLength: 4)
             Text(snapshot.lastActivity[provider].map {
                 $0.formatted(.relative(presentation: .named, unitsStyle: .abbreviated).locale(locale))
             } ?? text.idle)
-                .font(.system(size: 9.5))
+                .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
