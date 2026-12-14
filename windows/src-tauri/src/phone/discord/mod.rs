@@ -2384,7 +2384,9 @@ mod tests {
     #[test]
     fn a_commands_answer_waits_for_discord_to_hear_of_its_thinking() {
         let discord = FakeDiscord::new();
-        *discord.slow_callbacks.lock().unwrap() = Duration::from_millis(300);
+        // Slow, but well inside HEARD_WAIT (300 ms in tests): as long as it
+        // was, a busy machine missed the wait and the test failed by chance.
+        *discord.slow_callbacks.lock().unwrap() = Duration::from_millis(120);
         let inner = Inner::new(&fake::api(&discord), fake::TOKEN);
         let transport = Client(inner.clone());
         transport.call("getMe", &json!({}), rest::STEP).unwrap();
