@@ -1214,6 +1214,10 @@ actor DiscordAPI: PhoneTransport {
         } catch PhoneFailure.tooMany(_) {
             try? await Task.sleep(for: .milliseconds(300))
             guard (try? await send(callback, scope: .other)) != nil else { return }
+        } catch PhoneFailure.refused(_, _) where kind == 3 {
+            // Answered already (another computer with the same bot, before it
+            // knew its chat): the tap still stands, and the bridge answers it
+            // by editing its message.
         } catch {
             return
         }

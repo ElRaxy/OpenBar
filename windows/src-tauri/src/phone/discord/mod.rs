@@ -847,6 +847,17 @@ impl Inner {
             state.keep_channel(channel, known);
         }
         let channel = snow(&d["channel_id"]).or_else(|| snow(&d["channel"]["id"]));
+        // Only taps and commands in this computer's chat (or anywhere before
+        // it's known): another computer with the same bot answers its own,
+        // and Discord takes one answer. A server's channel not known yet may
+        // be a thread of the chat.
+        let elsewhere = state.chat.is_some()
+            && channel.is_none_or(|c| {
+                !state.in_reach(c) && (d["guild_id"].is_null() || state.channels.contains_key(&c))
+            });
+        if elsewhere {
+            return;
+        }
         // The message tapped is where its edits go.
         if let (Some(message), Some(channel)) = (snow(&d["message"]["id"]), channel) {
             state.messages.insert(message, channel);
@@ -2141,6 +2152,42 @@ mod tests {
             2,
             "tried once more"
         );
+    }
+
+    #[test]
+    fn another_channels_taps_and_commands_are_left_to_its_computer() {
+        // Two computers with one bot, a channel each: Discord takes one
+        // answer, so each answers only its own chat's.
+        let discord = FakeDiscord::new();
+        let transport = linked(&discord);
+        discord.dispatch(
+            "CHANNEL_CREATE",
+            json!({"id": "42", "type": 0, "guild_id": fake::GUILD.to_string()}),
+        );
+        let tap = discord.tap(42, discord.id(), "k3x9ab:1");
+        let command = discord.command(42, "help");
+        let mut dm = discord.tap(77, discord.id(), "k3x9ab:2");
+        dm.as_object_mut().unwrap().remove("guild_id");
+        // A thread of the chat not seen yet: the tap tells whose it is.
+        let mut threaded = discord.tap(55, discord.id(), "k3x9ab:3");
+        threaded["channel"] = json!({"id": "55", "type": 11, "parent_id": CHAT.to_string(),
+                                     "guild_id": fake::GUILD.to_string()});
+        let own = discord.command(CHAT, "sessions");
+        for event in [&tap, &command, &dm, &threaded, &own] {
+            discord.dispatch("INTERACTION_CREATE", event.clone());
+        }
+        let answered = |event: &Value| {
+            let path = format!("/interactions/{}/", event["id"].as_str().unwrap());
+            !discord.requests("POST", &path).is_empty()
+        };
+        wait("the chat's own answered", || {
+            answered(&own) && answered(&threaded)
+        });
+        let read = poll(&transport);
+        assert_eq!(read.len(), 2, "{read:?}");
+        for event in [&tap, &command, &dm] {
+            assert!(!answered(event), "{event}");
+        }
     }
 
     #[test]
