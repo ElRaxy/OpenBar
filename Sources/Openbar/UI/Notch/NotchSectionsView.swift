@@ -157,7 +157,7 @@ struct NotchSectionIcon: View {
         let tint = module.galleryTint
         NotchIconTile(symbol: module.symbol,
                       tint: Color(.sRGB, red: tint.red, green: tint.green, blue: tint.blue, opacity: 1),
-                      realIcon: module.realIcon, side: side, glyph: 24, flatRadius: side * 0.28)
+                      realIcon: style == .apps ? module.realIcon : nil, side: side, glyph: 24, flatRadius: side * 0.28)
             .overlay {
                 if ringed {
                     RoundedRectangle(cornerRadius: radius + 3.5, style: .continuous)

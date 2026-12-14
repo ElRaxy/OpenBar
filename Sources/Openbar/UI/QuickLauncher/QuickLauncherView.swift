@@ -264,7 +264,7 @@ struct QuickLauncherView: View {
                     if notchSize != nil {
                         NotchIconTile(symbol: icon(for: item),
                                       tint: iconBackground(item, isSelected: isSelected, isHovered: isHovered),
-                                      realIcon: item.realIcon, side: iconSide, glyph: 18, flatRadius: 12,
+                                      realIcon: iconStyle == .apps ? item.realIcon : nil, side: iconSide, glyph: 18, flatRadius: 12,
                                       active: isActive(item))
                             // The island's tiles show the pointer and the
                             // keyboard's choice as a ring, since their fill is the tool's.
