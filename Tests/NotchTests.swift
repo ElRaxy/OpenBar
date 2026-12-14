@@ -2434,6 +2434,39 @@ enum NotchTests {
         suite.expect(NotchSupport.filteredModules([.files, .controls], query: "arquivo novo", title: {
             $0 == .files ? "Novo arquivo" : "Controles"
         }) == [.files], "gallery search matches every word independently of their order")
+        // The gallery shows short names (Sonido for «Mezclador de volumen»);
+        // typing either the name on screen or the page's full title finds it.
+        for (query, page) in [("sonido", NotchModule.mixer), ("Mezclador de volumen", .mixer), ("avisos", .notifications),
+                              ("notificaciones", .notifications), ("camara", .camera), ("espejo", .camera),
+                              ("uso de ia", .agents), ("agentes de ia", .agents), ("musica", .music),
+                              ("reproduciendo", .music)] {
+            suite.expect(NotchSupport.filteredModules(allModules, query: query, title: { $0.gallerySearchText(.es) }) == [page],
+                         "typing «\(query)» in the gallery finds \(page.rawValue) alone")
+        }
+        suite.expect(NotchModule.mixer.galleryTitle(.es) == "Sonido" && NotchModule.music.galleryTitle(.es) == "Música"
+                     && NotchModule.notifications.galleryTitle(.es) == "Avisos" && NotchModule.camera.galleryTitle(.es) == "Cámara"
+                     && NotchModule.agents.galleryTitle(.es) == "Uso de IA" && NotchModule.timer.galleryTitle(.es) == "Temporizador",
+                     "the gallery's Spanish names are the short ones chosen on 14-12; the others keep their title")
+        // Every name fits its column at the least size it shrinks to, so two
+        // neighbours never touch and none is cut, in every language.
+        let leastName = NSFont.systemFont(ofSize: NotchLayout.sectionNameLeastSize, weight: .medium)
+        for language in AppLanguage.allCases {
+            for module in allModules {
+                let name = module.galleryTitle(language)
+                let width = (name as NSString).size(withAttributes: [.font: leastName]).width
+                suite.expect(!name.isEmpty && width <= NotchLayout.sectionNameWidth,
+                             "gallery name «\(name)» (\(language.rawValue)) fits its column: \(width) pt")
+            }
+        }
+        // A white glyph on each page's square keeps 3:1, the least for an icon.
+        func luminance(_ channel: Double) -> Double {
+            channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+        }
+        for module in allModules {
+            let tint = module.galleryTint
+            let light = 0.2126 * luminance(tint.red) + 0.7152 * luminance(tint.green) + 0.0722 * luminance(tint.blue)
+            suite.expect(1.05 / (light + 0.05) >= 3, "the white glyph on \(module.rawValue)'s square keeps 3:1")
+        }
         suite.expect(NotchSupport.filteredModules(allModules, query: "", title: { $0.rawValue }) == allModules
                && NotchSupport.filteredModules(allModules, query: "unmatched", title: { $0.rawValue }).isEmpty,
                "empty queries preserve configured ordering and unmatched queries have no action")
@@ -2723,7 +2756,7 @@ enum NotchTests {
                && tall.sectionRows(count: allModules.count)
                    <= NotchSectionPaging.rows(count: allModules.count, columns: tall.sectionColumns),
                "the gallery is a page: presets show three whole rows and a tall island shows more")
-        suite.expect(compact.sectionColumns == 4 && spacious.sectionColumns == 5
+        suite.expect(compact.sectionColumns == 5 && spacious.sectionColumns == 7
                && compact.sectionColumns * compact.sectionRows(count: allModules.count) < allModules.count
                && spacious.sectionColumns * (spacious.sectionRows(count: allModules.count) + 1) >= allModules.count,
                "a compact island steps rows to reach its last sections and a spacious one steps at most one")
@@ -2732,10 +2765,9 @@ enum NotchTests {
                "two rows fit the compact strip and three rows fit the gallery's page exactly or better")
         for geometry in [compact, spacious, tall] {
             let columns = geometry.sectionColumns
-            let tileWidth = (geometry.contentWidth - NotchLayout.sectionIndicatorWidth
-                             - CGFloat(columns - 1) * NotchLayout.sectionSpacing) / CGFloat(columns)
-            suite.expect(tileWidth >= NotchLayout.sectionTileWidth,
-                   "gallery tiles keep their readable width beside the row indicator")
+            let tileWidth = (geometry.contentWidth - CGFloat(columns - 1) * NotchLayout.sectionColumnSpacing) / CGFloat(columns)
+            suite.expect(tileWidth >= NotchLayout.sectionTileWidth && tileWidth >= NotchLayout.sectionIconSide,
+                   "gallery columns keep their least width and hold the page's square")
             suite.expect(QuickToolsSupport.gridIndex(after: 0, count: allModules.count,
                                                      flow: .rows(columns: columns), direction: .down) == columns,
                    "gallery Down follows the next visible row rather than the old sideways rail")

@@ -5,27 +5,22 @@ import SwiftUI
 
 /// An in-place destination gallery. It only observes navigation, never the
 /// contents or services of the sections represented by its buttons.
-///
-/// Rows step in whole, so the grid always rests on a row boundary; a dot per
-/// resting position shows where it is and that more rows follow. Rows that
-/// have stepped away keep their place for the motion but take no clicks.
 struct NotchSectionsView: View {
     @ObservedObject var service: NotchService
     @ObservedObject private var l10n = L10n.shared
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @AppStorage(DefaultsKey.notchShowSectionTileLabels) private var showsLabels = false
-    private let look = NotchIslandLook()
-    private var text: NotchStrings { FeatureStrings.notch(l10n.language) }
     private var sections: [NotchModule] { service.filteredSections }
-    private static let pitch = NotchLayout.sectionTileHeight + NotchLayout.sectionSpacing
 
     var body: some View {
         Group {
             if sections.isEmpty {
                 NotchEmptyView(symbol: "magnifyingglass", message: FeatureStrings.clipboard(l10n.language).noResults)
             } else {
-                gallery
+                NotchSectionGallery(sections: sections, columns: service.geometry.sectionColumns,
+                                    visibleRows: service.geometry.sectionRows(count: sections.count),
+                                    firstRow: service.sectionRow, current: service.selected,
+                                    highlighted: service.highlightedSection, language: l10n.language,
+                                    select: service.select, showRow: service.showSectionRow,
+                                    scroll: service.scrollSections(by:))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -35,54 +30,78 @@ struct NotchSectionsView: View {
             }
         }
     }
+}
 
-    private var gallery: some View {
-        let columns = service.geometry.sectionColumns
+/// The gallery's tiles: each page's colour square with its name under it.
+/// The open page's name sits on a white pill; the keyboard's choice wears a
+/// white ring around its square.
+///
+/// Rows step in whole, so the grid always rests on a row boundary; a dot per
+/// resting position shows where it is and that more rows follow. Rows that
+/// have stepped away keep their place for the motion but take no clicks.
+struct NotchSectionGallery: View {
+    let sections: [NotchModule]
+    let columns: Int
+    let visibleRows: Int
+    let firstRow: Int
+    let current: NotchModule
+    let highlighted: NotchModule?
+    let language: AppLanguage
+    let select: (NotchModule) -> Void
+    let showRow: (Int) -> Void
+    let scroll: (Int) -> Void
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var text: NotchStrings { FeatureStrings.notch(language) }
+    private static let pitch = NotchLayout.sectionTileHeight + NotchLayout.sectionSpacing
+
+    var body: some View {
         let rows = NotchSectionPaging.rows(count: sections.count, columns: columns)
-        let visible = service.geometry.sectionRows(count: sections.count)
-        let positions = NotchSectionPaging.positions(rows: rows, visible: visible)
-        let first = NotchSectionPaging.clamped(service.sectionRow, rows: rows, visible: visible)
-        let shown = first..<(first + visible)
-        return HStack(spacing: 0) {
-            VStack(spacing: NotchLayout.sectionSpacing) {
-                ForEach(0..<rows, id: \.self) { row in
-                    HStack(spacing: NotchLayout.sectionSpacing) {
-                        ForEach(0..<columns, id: \.self) { column in
-                            let index = row * columns + column
-                            if index < sections.count {
-                                tile(sections[index], visible: shown.contains(row))
-                            } else {
-                                Color.clear.frame(maxWidth: .infinity).frame(height: NotchLayout.sectionTileHeight)
-                            }
+        let positions = NotchSectionPaging.positions(rows: rows, visible: visibleRows)
+        let first = NotchSectionPaging.clamped(firstRow, rows: rows, visible: visibleRows)
+        let shown = first..<(first + visibleRows)
+        return VStack(spacing: NotchLayout.sectionSpacing) {
+            ForEach(0..<rows, id: \.self) { row in
+                HStack(spacing: NotchLayout.sectionColumnSpacing) {
+                    ForEach(0..<columns, id: \.self) { column in
+                        let index = row * columns + column
+                        if index < sections.count {
+                            tile(sections[index], visible: shown.contains(row))
+                        } else {
+                            Color.clear.frame(maxWidth: .infinity).frame(height: NotchLayout.sectionTileHeight)
                         }
                     }
-                    .allowsHitTesting(shown.contains(row))
-                    .accessibilityHidden(!shown.contains(row))
                 }
+                .allowsHitTesting(shown.contains(row))
+                .accessibilityHidden(!shown.contains(row))
             }
-            .offset(y: -CGFloat(first) * Self.pitch)
-            .frame(height: NotchLayout.railHeight(rows: visible, rowHeight: NotchLayout.sectionTileHeight,
-                                                  spacing: NotchLayout.sectionSpacing), alignment: .top)
-            .clipped()
-            .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0), value: first)
-            .accessibilityScrollAction { edge in
-                if edge == .bottom { service.scrollSections(by: 1) }
-                else if edge == .top { service.scrollSections(by: -1) }
-            }
+        }
+        .offset(y: -CGFloat(first) * Self.pitch)
+        .frame(height: NotchLayout.railHeight(rows: visibleRows, rowHeight: NotchLayout.sectionTileHeight,
+                                              spacing: NotchLayout.sectionSpacing), alignment: .top)
+        .clipped()
+        .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0), value: first)
+        .accessibilityScrollAction { edge in
+            if edge == .bottom { scroll(1) }
+            else if edge == .top { scroll(-1) }
+        }
+        // In the island's margin, so the columns keep the page's width
+        // whether or not more rows follow.
+        .overlay(alignment: .topTrailing) {
             indicator(positions: positions, current: first)
                 .frame(width: NotchLayout.sectionIndicatorWidth, alignment: .trailing)
+                .offset(x: NotchLayout.sectionIndicatorWidth + 2)
         }
         .accessibilityHint(text.sectionKeyboardHint)
     }
 
     /// One dot per resting position, the current one lit. Clicking a dot
-    /// rests the gallery there; the wheel and the arrow keys step rows. The
-    /// column keeps its width when everything fits, so tiles never shift.
+    /// rests the gallery there; the wheel and the arrow keys step rows.
     @ViewBuilder private func indicator(positions: Int, current: Int) -> some View {
         if positions > 1 {
             VStack(spacing: 5) {
                 ForEach(0..<positions, id: \.self) { position in
-                    Button { service.showSectionRow(position) } label: {
+                    Button { showRow(position) } label: {
                         Circle()
                             .fill(.white.opacity(position == current ? 0.9 : contrast == .increased ? 0.5 : 0.28))
                             .frame(width: 6, height: 6)
@@ -94,30 +113,92 @@ struct NotchSectionsView: View {
             }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: current)
             .accessibilityHidden(true)
-        } else {
-            Color.clear
         }
     }
 
     private func tile(_ module: NotchModule, visible: Bool) -> some View {
-        let current = service.selected == module
-        let title = module.title(l10n.language)
+        let open = current == module
+        let title = module.title(language)
         let shortcut = "⌥⌘" + module.shortcutKey.uppercased()
-        return Button { service.select(module) } label: {
-            NotchSectionTileFace(module: module, title: title, shortcut: shortcut,
-                                 style: look.style, showsLabels: showsLabels,
-                                 highlighted: service.highlightedSection == module, current: current,
-                                 lit: !look.liquidGlassIsland)
-                .frame(maxWidth: .infinity)
-                .frame(height: NotchLayout.sectionTileHeight)
+        return Button { select(module) } label: {
+            VStack(spacing: 5) {
+                NotchSectionIcon(module: module, ringed: highlighted == module)
+                    .padding(.top, NotchLayout.sectionIconTop)
+                NotchSectionName(name: module.galleryTitle(language), open: open)
+                    .frame(height: NotchLayout.sectionTileHeight - NotchLayout.sectionIconTop
+                           - NotchLayout.sectionIconSide - 5)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: NotchLayout.sectionTileHeight, alignment: .top)
+            .contentShape(Rectangle())
         }
-        .modifier(NotchSectionTileButton(style: look.style))
+        .buttonStyle(NotchButtonStyle(cornerRadius: 14, lifts: false))
         .accessibilityLabel(title)
-        .accessibilityAddTraits(current ? .isSelected : [])
+        .accessibilityAddTraits(open ? .isSelected : [])
         .accessibilityIdentifier("notch.module.\(module.rawValue)")
         // A stepped-away row sits under the header, clipped; it keeps no
         // tooltip there.
         .help(visible ? title + "  " + shortcut : "")
+    }
+}
+
+/// A page's colour square with its white glyph. The keyboard's choice wears a
+/// white ring a little outside it.
+struct NotchSectionIcon: View {
+    let module: NotchModule
+    var ringed = false
+
+    var body: some View {
+        let side = NotchLayout.sectionIconSide
+        let radius = side * 0.28
+        let tint = module.galleryTint
+        SymbolImage(module.symbol)
+            .font(.system(size: 24, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: side, height: side)
+            .background(Color(.sRGB, red: tint.red, green: tint.green, blue: tint.blue, opacity: 1),
+                        in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .overlay {
+                if ringed {
+                    RoundedRectangle(cornerRadius: radius + 3.5, style: .continuous)
+                        .strokeBorder(.white, lineWidth: 2.5)
+                        .padding(-3.5)
+                }
+            }
+            .accessibilityHidden(true)
+    }
+}
+
+/// A page's name under its square. It may use the gap beside its column and
+/// shrinks to 11 points before it would be cut. The open page's name is
+/// black on a white pill and keeps its size, reaching further if it must.
+struct NotchSectionName: View {
+    let name: String
+    let open: Bool
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        Group {
+            if open {
+                Text(name)
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(.black)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 0.5)
+                    .background(.white, in: Capsule())
+            } else {
+                Text(name)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white.opacity(contrast == .increased ? 1 : 0.92))
+                    .lineLimit(1)
+                    .minimumScaleFactor(NotchLayout.sectionNameLeastSize / 12)
+                    .allowsTightening(true)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, -NotchLayout.sectionColumnSpacing / 2)
     }
 }
 

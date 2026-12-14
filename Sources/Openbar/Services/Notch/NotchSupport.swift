@@ -64,6 +64,33 @@ enum NotchModule: String, CaseIterable, Identifiable {
         }
     }
 
+    /// The colour of the page's square in the gallery, in sRGB, under a white
+    /// glyph. Each keeps that glyph at 3:1 or more, the least for an icon.
+    var galleryTint: (red: Double, green: Double, blue: Double) {
+        switch self {
+        case .controls: return (0.42, 0.44, 0.5)
+        case .mixer: return (0.66, 0.24, 0.62)
+        case .music: return (0.85, 0.17, 0.38)
+        case .clipboard: return (0.33, 0.3, 0.72)
+        case .captures: return (0.4, 0.48, 0.1)
+        case .files: return (0.6, 0.42, 0.08)
+        case .system: return (0.27, 0.4, 0.56)
+        case .tools: return (0.55, 0.33, 0.25)
+        case .calendar: return (0.78, 0.17, 0.2)
+        case .notifications: return (0.16, 0.38, 0.76)
+        case .timer: return (0.72, 0.48, 0.0)
+        case .camera: return (0.05, 0.45, 0.68)
+        case .downloads: return (0.13, 0.55, 0.25)
+        case .scratchpad: return (0.62, 0.5, 0.05)
+        case .agents: return (0.55, 0.28, 0.8)
+        case .sessions: return (0.8, 0.36, 0.22)
+        case .watch: return (0.0, 0.5, 0.45)
+        case .rss: return (0.86, 0.36, 0.0)
+        case .weather: return (0.2, 0.52, 0.76)
+        case .github: return (0.24, 0.27, 0.33)
+        }
+    }
+
     func isAvailable(in defaults: UserDefaults = .standard) -> Bool {
         switch self {
         case .controls, .music, .rss, .weather, .github: return true
@@ -380,11 +407,25 @@ enum NotchLayout {
     /// to none, before their rail scrolls, so the narrowest island holds
     /// four across, as the home page's shortcuts do.
     static let toolLeastSpacing: CGFloat = 0
-    /// Three rows fit the gallery's page; two still fill a compact strip.
-    static let sectionTileHeight: CGFloat = 86
-    static let sectionTileWidth: CGFloat = 92
-    static let sectionSpacing: CGFloat = 8
-    /// The gallery's row indicator beside the tiles, with its gap.
+    /// The gallery: a page's colour square with its name under it, seven
+    /// across a spacious island. Three rows fit the gallery's page; two
+    /// still fill a compact strip.
+    static let sectionTileHeight: CGFloat = 80
+    /// A column is at least this wide; its name also takes the gap beside
+    /// it, so a name has `sectionNameWidth` points before two would touch.
+    static let sectionTileWidth: CGFloat = 58
+    /// Between rows.
+    static let sectionSpacing: CGFloat = 10
+    /// Between columns.
+    static let sectionColumnSpacing: CGFloat = 16
+    static let sectionNameWidth: CGFloat = sectionTileWidth + sectionColumnSpacing
+    /// The smallest a name shrinks to before it would be cut.
+    static let sectionNameLeastSize: CGFloat = 11
+    static let sectionIconSide: CGFloat = 56
+    /// Room above the square for the keyboard's ring around it.
+    static let sectionIconTop: CGFloat = 4
+    /// The row indicator, drawn in the island's margin beside the tiles so
+    /// the columns keep the page's whole width.
     static let sectionIndicatorWidth: CGFloat = 12
     /// The search field the clipboard page shows once it is wanted.
     static let clipboardSearchHeight: CGFloat = 36
@@ -3051,11 +3092,11 @@ struct NotchGeometry: Equatable {
                       height: min(preferredHeight, screen.height - 48 - quickAccessBottomInset))
     }
 
-    /// Leave room for the row indicator without narrowing the tiles below
-    /// their readable width. Keyboard navigation uses these same columns.
+    /// As many columns as keep each at its least width. Keyboard navigation
+    /// uses these same columns.
     var sectionColumns: Int {
-        NotchLayout.railCapacity(width: contentWidth - NotchLayout.sectionIndicatorWidth, itemWidth: NotchLayout.sectionTileWidth,
-                                 spacing: NotchLayout.sectionSpacing)
+        NotchLayout.railCapacity(width: contentWidth, itemWidth: NotchLayout.sectionTileWidth,
+                                 spacing: NotchLayout.sectionColumnSpacing)
     }
 
     /// Visible rows. The gallery is a page like the app panel, so a preset

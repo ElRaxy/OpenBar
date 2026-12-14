@@ -402,14 +402,19 @@ struct NotchView: View {
                 // The island's own marks follow the page's controls while they
                 // fit their side, never pushing them under the camera; the menu
                 // offers the same actions either way.
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 6) { items.trailing; trailingSections(band); updateControl(band); pinMark }
-                    HStack(spacing: 6) {
-                        items.trailing; trailingSections(band)
-                        NotchUpdateControl(action: service.showUpdate, compact: true); pinMark
+                HStack(alignment: .center, spacing: 6) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) { items.trailing; trailingSections(band); updateControl(band); pinMark }
+                        HStack(spacing: 6) {
+                            items.trailing; trailingSections(band)
+                            NotchUpdateControl(action: service.showUpdate, compact: true); pinMark
+                        }
+                        HStack(spacing: 6) { items.trailing; trailingSections(band); pinMark }
+                        HStack(spacing: 6) { items.trailing; trailingSections(band) }
                     }
-                    HStack(spacing: 6) { items.trailing; trailingSections(band); pinMark }
-                    HStack(spacing: 6) { items.trailing; trailingSections(band) }
+                    // The gallery's search ends the row, outside the choice
+                    // above, so it keeps its field and focus as it unfolds.
+                    if service.showingSections { NotchSectionSearch(service: service) }
                 }
             }
         }
@@ -450,10 +455,7 @@ struct NotchView: View {
 
     @ViewBuilder private func bandLeading(_ band: NotchBand) -> some View {
         if service.showingSections {
-            NotchIconButton(symbol: "chevron.left", title: l10n.s.obBack, action: service.toggleSections)
-            // Beside the camera the field takes the rest of its side.
-            NotchSectionSearch(service: service, maximumFieldWidth: band.besideCamera ? .infinity : 150)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            NotchBandBackButton(title: FeatureStrings.notchGallery(l10n.language).goTo, action: service.toggleSections)
         } else if showsDetail {
             NotchBandBackButton(title: service.detailTitle, action: service.goBack)
         } else if band.sectionsButton {
@@ -890,6 +892,32 @@ extension NotchModule: PanelOrderItem {
         case .github: return GitHubStrings.of(language.rawValue).title
         case .rss: return FeatureStrings.notchRSS(language).title
         }
+    }
+
+    /// The name under the page's icon in the gallery (NotchGalleryStrings).
+    func galleryTitle(_ language: AppLanguage) -> String {
+        let names = FeatureStrings.notchGallery(language)
+        switch self {
+        case .mixer: return names.sound
+        case .music: return FeatureStrings.notch(language).music
+        case .notifications: return names.notifications
+        case .camera: return names.camera
+        case .agents: return names.aiUsage
+        case .captures: return names.captures
+        case .clipboard: return names.clipboard
+        case .tools: return names.tools
+        case .scratchpad: return names.scratchpad
+        case .downloads: return names.downloads
+        case .watch: return names.watch
+        case .weather: return names.weather
+        default: return title(language)
+        }
+    }
+
+    /// What the gallery's filter reads: the name shown, the page's full
+    /// title and its identifier, so either name finds it.
+    func gallerySearchText(_ language: AppLanguage) -> String {
+        [galleryTitle(language), title(language), rawValue].joined(separator: " ")
     }
 }
 

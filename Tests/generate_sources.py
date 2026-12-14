@@ -141,8 +141,11 @@ def main():
           + declaration("Sources/Openbar/UI/Notch/NotchView.swift", "struct NotchShape: Shape {")
           + declaration("Sources/Openbar/UI/Notch/NotchView.swift", "struct NotchActivityPicker: View {"))
     write("NotchModuleTitle.swift", "import Foundation\nextension NotchModule {\n"
-          + declaration("Sources/Openbar/UI/Notch/NotchView.swift", "    func title(_ language: AppLanguage)",
-                        scope="extension NotchModule: PanelOrderItem {")
+          + "".join(declaration("Sources/Openbar/UI/Notch/NotchView.swift", prefix,
+                                scope="extension NotchModule: PanelOrderItem {")
+                    for prefix in ["    func title(_ language: AppLanguage)",
+                                   "    func galleryTitle(_ language: AppLanguage)",
+                                   "    func gallerySearchText(_ language: AppLanguage)"])
           + "}\n")
     write("ScrollingCaptureLoop.swift", "import AppKit\nimport CoreGraphics\n"
           + "extension ScreenshotScrollingCaptureTests {\n"

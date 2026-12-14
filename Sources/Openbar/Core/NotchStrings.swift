@@ -1645,3 +1645,49 @@ extension FeatureStrings {
                                        hint: words[3], showSectionLabels: words[4])
     }
 }
+
+/// The section gallery's header and the names under its icons. A column
+/// holds about 74 points of 11-point text, so a page whose title runs longer
+/// goes by a shorter name here; one whose title fits keeps it. The full title
+/// stays the tile's accessibility label and tooltip, and the filter reads both.
+struct NotchGalleryStrings {
+    let goTo: String
+    let sound: String
+    let notifications: String
+    let camera: String
+    /// The Agents page shows what the AI tools are using and spending.
+    let aiUsage: String
+    let captures: String
+    let clipboard: String
+    let tools: String
+    let scratchpad: String
+    let downloads: String
+    let watch: String
+    let weather: String
+}
+
+extension FeatureStrings {
+    static func notchGallery(_ language: AppLanguage) -> NotchGalleryStrings {
+        let words: [String]
+        switch language {
+        case .enUS: words = ["Go to…", "Sound", "Notifications", "Camera", "AI usage", "Captures", "Clipboard", "Tools", "Scratchpad", "Downloads", "Watch", "Weather"]
+        case .ptBR: words = ["Ir para…", "Som", "Notificações", "Câmera", "Uso de IA", "Capturas", "Clipboard", "Ferramentas", "Rascunho", "Downloads", "Observar", "Tempo"]
+        case .es: words = ["Ir a…", "Sonido", "Avisos", "Cámara", "Uso de IA", "Capturas", "Portapapeles", "Herramientas", "Borrador", "Descargas", "Observar", "Tiempo"]
+        case .sk: words = ["Prejsť na…", "Zvuk", "Hlásenia", "Kamera", "Využitie AI", "Zábery", "Schránka", "Nástroje", "Poznámky", "Stiahnuté", "Sledovať", "Počasie"]
+        case .de: words = ["Gehe zu…", "Ton", "Mitteilungen", "Kamera", "KI-Nutzung", "Aufnahmen", "Ablage", "Werkzeuge", "Notizen", "Downloads", "Beobachten", "Wetter"]
+        case .fr: words = ["Aller à…", "Son", "Notifications", "Caméra", "Usage IA", "Captures", "Copies", "Outils", "Brouillon", "Téléchargés", "Surveiller", "Météo"]
+        case .it: words = ["Vai a…", "Audio", "Notifiche", "Fotocamera", "Uso IA", "Catture", "Appunti", "Strumenti", "Bozza", "Download", "Osserva", "Meteo"]
+        case .ru: words = ["Перейти…", "Звук", "Оповещения", "Камера", "Расход ИИ", "Снимки", "Буфер", "Утилиты", "Черновик", "Загрузки", "Наблюдение", "Погода"]
+        case .tr: words = ["Git…", "Ses", "Bildirimler", "Kamera", "YZ kullanımı", "Çekimler", "Pano", "Araçlar", "Karalama", "İndirmeler", "İzle", "Hava durumu"]
+        case .ja: words = ["移動…", "サウンド", "通知", "カメラ", "AI使用量", "キャプチャ", "クリップボード", "ツール", "クイックメモ", "ダウンロード", "ウォッチ", "天気"]
+        case .ko: words = ["이동…", "사운드", "알림", "카메라", "AI 사용량", "최근 캡처", "클립보드", "도구", "빠른 메모", "다운로드", "지켜보기", "날씨"]
+        case .zhHans: words = ["前往…", "声音", "通知", "摄像头", "AI 用量", "最近捕捉", "剪贴板", "工具", "草稿板", "下载", "观察", "天气"]
+        case .zhTW: words = ["前往…", "聲音", "通知", "相機", "AI 用量", "最近擷取", "剪貼簿", "工具", "草稿板", "下載", "觀察", "天氣"]
+        case .zhHK: words = ["前往…", "聲音", "通知", "相機", "AI 用量", "最近擷取", "剪貼簿", "工具", "草稿板", "下載", "觀察", "天氣"]
+        case .uk: words = ["Перейти…", "Звук", "Сповіщення", "Камера", "Витрати ШІ", "Знімки", "Буфер", "Інструменти", "Нотатник", "Завантажене", "Стеження", "Погода"]
+        }
+        return NotchGalleryStrings(goTo: words[0], sound: words[1], notifications: words[2], camera: words[3],
+                                   aiUsage: words[4], captures: words[5], clipboard: words[6], tools: words[7],
+                                   scratchpad: words[8], downloads: words[9], watch: words[10], weather: words[11])
+    }
+}
