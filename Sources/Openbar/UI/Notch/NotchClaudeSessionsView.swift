@@ -355,21 +355,29 @@ struct NotchClaudeSessionsView: View {
     /// Starts a session from here, where Claude Code is there to start one.
     @ViewBuilder private var newSessionButton: some View {
         if service.canStartSessions || service.canStartCodex, !preview {
-            Button {
-                service.composingSession = true
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "plus").font(.system(size: 11, weight: .semibold))
-                    Text(text.newSession).font(.system(size: 12, weight: .medium)).lineLimit(1)
-                }
-                .foregroundStyle(.white.opacity(0.9))
-                .padding(.horizontal, 9)
-                .frame(height: 28)
-                .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-            }
-            .buttonStyle(NotchButtonStyle(cornerRadius: 9))
-            .help(text.newSession)
+            NotchNewSessionButton(text: text) { service.composingSession = true }
         }
+    }
+}
+
+/// «+ New session» in the band (VanguardIA fork: its own view, so the page renders draw the same one).
+struct NotchNewSessionButton: View {
+    let text: NotchClaudeSessionStrings
+    var action: () -> Void = {}
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: "plus").font(.system(size: 11, weight: .semibold))
+                Text(text.newSession).font(.system(size: 12, weight: .medium)).lineLimit(1)
+            }
+            .foregroundStyle(.white.opacity(0.9))
+            .padding(.horizontal, 9)
+            .frame(height: 28)
+            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        }
+        .buttonStyle(NotchButtonStyle(cornerRadius: 9))
+        .help(text.newSession)
     }
 }
 

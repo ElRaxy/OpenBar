@@ -167,39 +167,9 @@ enum NotchPageRenders {
         }
     }
 
-    /// Four sessions in the list's own rows: one asks to run a command, one
-    /// runs a tool, a Codex one writes, one has finished.
+    /// The whole list with ten sessions, the Map and «Olvidadas» (`SessionsPageRender`).
     static func sessions() {
-        let now = Date()
-        func session(_ id: String, _ project: String, _ provider: ClaudeSessionProvider, _ phase: ClaudeSessionPhase,
-                     since: TimeInterval, tool: ClaudeToolUse? = nil) -> ClaudeSession {
-            var session = ClaudeSession(id: id, pid: 7, cwd: "/Users/demo/Projects/\(project)", project: project,
-                                        name: project, branch: "main",
-                                        host: .terminal(tty: "/dev/ttys00\(id)"), phase: phase,
-                                        phaseSince: now.addingTimeInterval(since), turnStarted: now.addingTimeInterval(since),
-                                        currentTool: tool, timeline: [], subagents: [], tokens: AgentTokens(), cost: 0,
-                                        hooked: true)
-            session.provider = provider
-            return session
-        }
-        let sessions = [
-            ClaudeSessionSample.waiting(round: 1, home: URL(fileURLWithPath: "/Users/demo"), now: now),
-            session("2", "kairo", .claude, .runningTool, since: -95,
-                    tool: ClaudeToolUse(id: "t", name: "Bash", summary: "swift build", started: now.addingTimeInterval(-8))),
-            session("3", "mapa", .codex, .generating, since: -40),
-            session("4", "web", .claude, .finished, since: -600),
-        ]
-        let text = FeatureStrings.notchClaudeSessions(L10n.shared.language)
-        PageRender.render("sessions", preview: true) {
-            ScrollView {
-                VStack(spacing: FilaSesion.entreFilas) {
-                    ForEach(sessions) { session in
-                        NotchClaudeSessionRow(session: session, name: session.name, now: now, text: text, open: {})
-                    }
-                }
-            }
-            .notchScrollEdgeFade()
-        }
+        SessionsPageRender.render()
     }
 
     /// The four templates, with Screen Recording granted.
