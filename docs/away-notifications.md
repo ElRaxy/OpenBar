@@ -82,9 +82,10 @@ program read a bot's messages at a time.
   you come back to the computer the card says "Paused while you're at the
   computer". When the turn ends, the card makes way for the message about the
   end.
-- The end of a turn rings: finished (with the session's last reply),
-  stopped on an error, or stopped at a plan's limit. Reply to it to send the
-  next prompt.
+- The end of a turn rings: finished (with the reply the turn ended on; for
+  Claude Code none when the turn said nothing of its own, such as one that
+  only ran a command), stopped on an error, or stopped at a plan's limit. Reply to it
+  to send the next prompt.
 
 Once a request is answered its message ends with a short mark ("✓ Allowed",
 "✕ Denied", "✓ Ada") and loses its buttons. Answered on the computer, it says
@@ -123,14 +124,71 @@ answer the new one.
   only Codex's listed models and levels. Codex in a terminal, a session on
   another host and other agents answer that their model can't be changed
   from the phone. Buttons of an earlier step or an earlier /new pick nothing.
+- `/diff`, written in a session's thread or as a reply to one of its
+  messages, sends that session's uncommitted changes: everything in its git
+  checkout against the last commit, staged or not, new files too. Ignored
+  files stay out, and so do new files that are hidden or named like a secret
+  (a `.env` nobody ignored, say); the summary counts those. Openbar reads
+  them through a copy of the index, so the checkout's own index never
+  changes, and runs nothing the checkout's settings name (no fsmonitor,
+  external diff or textconv). A summary comes first, one line a file
+  (`+12 −3 path`, `binary` for a binary file) for up to ten files, then how
+  many more. Up to three files and about 3,000 characters show under it as
+  diff blocks; anything longer comes as a `<project>.diff` file after it, up
+  to 10 MB. With **Don't send code** on, for a session on another host, a
+  folder outside git or no changes, it says so in one line.
+- `/mode`, written in a session's thread or as a reply to one of its
+  messages, switches that session between Default, Accept edits and Plan.
+  Claude Code gets Plan through its own `/plan`, typed between turns, in any
+  terminal the island types into. Default and Accept edits are its
+  Shift+Tab, pressed only where Openbar can both read the terminal's screen
+  and press a key on its own: it reads the mode line after each press and
+  stops once it shows the mode you picked. It presses on past bypass and
+  auto mode rather than stop there, and when something cuts the presses
+  short, the phone says which mode the session was left in. Terminal.app, Ghostty and editors' terminals
+  offer Plan only, since a key pressed there also sends what you left typed.
+  A Codex session Openbar runs itself with no terminal offers Default and
+  Auto-accept, as its thread's settings: Auto-accept runs commands and edits
+  without asking, inside the project only, never with full access. A session
+  at work or waiting on a request says so first; Codex in a terminal and
+  other agents answer that their mode can't be changed from the phone.
+- `/compact`, in the same places, compacts the session's conversation
+  between turns, as the island's Compact does: Claude Code gets its own
+  `/compact`, and a Codex session Openbar runs itself compacts its thread.
+  The phone says when it has started.
+- `/usage` shows the plan limits the island read last for its AI section,
+  for each agent and account it knows: how much of each window is used (or
+  left, when the island shows what's left) and when it resets. A reading
+  older than half an hour is marked as old. Limits are read while the
+  island is on with its AI section, or Sessions' plan limits, on; they come once Claude Code or
+  Codex is signed in, or with a Codex turn. With none to show, it says
+  which of the two holds.
+- `/resume` lists what Recent offers, up to eight sessions, as buttons. Pick
+  one, then where it goes on: in the background, when that session can, or
+  in a terminal on the computer. A Codex session going on in the background
+  asks for its prompt first. Its thread shows up once it runs, and buttons of
+  an earlier step pick nothing.
 - `/stop`, written in a session's thread, stops that session's turn, as Escape
   would: Claude Code in a terminal the island can stop. Other agents answer
-  that Openbar can't stop them from here.
+  that Openbar can't stop them from here. Stopped before Claude wrote
+  anything, Claude Code puts the prompt back in its input; Openbar clears it,
+  so the next message goes in alone, and the turn ends without a finished
+  message.
 - `/help` says all this in the chat.
 
 A typed message goes into the session like one typed in the island. A reply
 can't reach a session that is waiting on a request (answer that first) or one
-in an app the island can't type into.
+in an app the island can't type into. Where the words and their Return go
+apart (iTerm2, Ghostty, tmux, zellij, Herdr, cmux, WezTerm, kitty, Alacritty,
+Warp, JetBrains on the Mac; the Windows console and Windows Terminal; tmux,
+kitty, Alacritty, Warp, zellij, Herdr and WezTerm on Linux), the session is
+looked at again right before the Return: if it started asking something
+while the words went in, the Return isn't pressed, as Claude Code's dialog
+would take it for its first choice, a Yes. The bot says so, and the words
+may still be typed in its prompt; the island empties its reply field for
+the same reason. A Return that fails once the words went in is said as
+that too. Terminal.app sends the Return with the
+words, so there only the look before typing guards it.
 
 ### A thread per session
 
@@ -196,8 +254,31 @@ thread, the next message about that session starts a new one.
   photo's caption as the message. Several photos sent together (up to five)
   go as one message. Agents that read only text (Gemini CLI, Copilot CLI, OpenCode and
   others heard through hooks) get the picture's file path instead. A session
-  on another host can't take pictures. Files that aren't photos stay in
-  Telegram, and the bot says so.
+  on another host can't take pictures. Files that aren't photos or voice
+  notes stay in Telegram, and the bot says so.
+- A voice note works like typed words, in a session's thread, as a reply to
+  one of its messages, or as `/new`'s prompt. It's heard on this computer,
+  in voice replies' language: on the Mac by Apple's recognizer (on macOS 26
+  Dictation's, which fetches a language's model from Apple the first time;
+  before 26 the on-device one, only once voice replies were allowed to use
+  it), on Windows and Linux by voice replies' speech model, which Settings
+  downloads. The bot answers it with the words it heard, in italics (only
+  their start when they're long), and they go to the session as if typed,
+  never as a command. Up to five
+  minutes; a longer one, one that isn't Ogg/Opus, silence or no model yet
+  gets one line instead. The audio isn't kept.
+- Files the agent links go too: a PDF or a text file (`txt`, `log`, `md`,
+  `csv`, `json`, `diff`, `patch`) a reply links in Markdown by its absolute
+  path (`[report](/path/to/report.pdf)`, or a `file://` address), as a
+  document after the reply's pictures. A path only written, or a link shown
+  as code, sends nothing. A file goes only from the session's git checkout
+  (its folder, when it isn't in one) or a temp folder, with links followed,
+  never from the home folder itself; never anything hidden (a part of its
+  path starting with a dot, such as `.env` or `.ssh`) or named like a secret
+  (`credentials`, `secret`, `token`, `password`, `id_rsa` and the like); up
+  to 20 MB each and four a turn, apart from the four pictures. With **Don't
+  send code** on only a PDF goes. Claude Code and Codex are told how, in the
+  same hint as for pictures.
 - `/screen` sends a screenshot of the computer's screen: the main display on
   the Mac, the one under the pointer on Windows and Linux. The Mac leaves
   Openbar's own windows out and Windows the island; on Linux the island can
@@ -207,7 +288,8 @@ thread, the next message about that session starts a new one.
   Spectacle.
 
 An agent's Markdown shows as Telegram formatting: bold, italics, inline
-code, code blocks, lists and links.
+code, code blocks, lists and links. A link to a file on the computer, which
+the phone can't open, shows as its label alone, as Claude Code shows it.
 
 ## Discord
 
@@ -239,8 +321,8 @@ own channel; Settings warns when another computer posts to the same one.
   Linked in a direct message there are no threads: sessions share the chat
   and each gets a live card, as Telegram without threads does.
 - The commands are Discord's slash commands: type `/` and pick `/sessions`,
-  `/new`, `/stop`, `/model`, `/screen` or `/help`. Typing them as a plain message works
-  too.
+  `/new`, `/stop`, `/model`, `/diff`, `/mode`, `/compact`, `/usage`,
+  `/resume`, `/screen` or `/help`. Typing them as a plain message works too.
 - Taps on buttons answer at once; a short answer only you see (Discord's
   "Only you can see this") comes where Telegram would show a pop-up.
 - Long messages come as an embed, since Discord's messages stop at 2,000
@@ -295,12 +377,16 @@ webhook speaks again. A new webhook can't be added.
 | Discord's old webhook | `Services/PhoneApprovals/AwayChannels.swift`, `AwayNotifier.swift` | `windows/src-tauri/src/phone/channels.rs`, `notifier.rs` |
 | A session's figure for its thread | `NotchClawdSprite` (in `TelegramBridge.swift`) | `windows/src/sessions/phoneFigure.ts` |
 | The hint about pictures an agent gets | `Services/ClaudeSessions/PhoneHint.swift` | `windows/src-tauri/src/sessions/phone_hint.rs` |
+| `/diff`, and the files an agent links | `Services/PhoneApprovals/PhoneFiles.swift` | `windows/src-tauri/src/phone/diff.rs`, `files.rs` |
+| Voice notes: the Ogg/Opus file read and heard | `Services/PhoneApprovals/PhoneVoice.swift`, `PhoneVoiceHearing.swift` | `windows/src-tauri/src/phone/voice.rs`, `windows/src-tauri/src/voice/` |
+| `/mode`, `/compact`, `/usage`, `/resume` | `Services/PhoneApprovals/PhoneControlSupport.swift` | `windows/src-tauri/src/phone/control.rs` |
 
 The bridge is one piece of code per platform for both bots: Discord's
 transport takes the same Bot API calls Telegram's does and turns them into
 Discord's. Both platforms check their messages, cards and channel payloads
-against the same cases, `windows/src-tauri/src/phone/phone_cases.json`, and
-Discord's translation against `discord_cases.json` beside it.
+against the same cases, `windows/src-tauri/src/phone/phone_cases.json`,
+Discord's translation against `discord_cases.json` beside it, and the
+session-control commands against `control_cases.json`.
 
 ## Testing without the real services
 

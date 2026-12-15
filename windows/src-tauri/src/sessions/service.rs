@@ -397,6 +397,19 @@ pub struct Service {
     remote_codex: Mutex<HashMap<String, Arc<CodexClient>>>,
     /// Wakes the ticker for an early publish (Codex says something changed).
     wake: Mutex<Option<std::sync::mpsc::Sender<()>>>,
+    /// One turn at a time at each session's keyboard: a stop, from its
+    /// Escape to the prompt it clears, then a reply (#309).
+    keyboards: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+}
+
+/// The most of a reply that reaches a session, from the island or the
+/// phone: typed words and a voice note's alike (#214, #497).
+pub(crate) const REPLY_LIMIT: usize = 4000;
+
+/// A reply as it reaches a session: trimmed, and its first REPLY_LIMIT
+/// characters.
+pub(crate) fn reply_text(text: &str) -> String {
+    text.trim().chars().take(REPLY_LIMIT).collect()
 }
 
 impl Service {
@@ -491,6 +504,7 @@ impl Service {
             codex: Mutex::new(None),
             remote_codex: Mutex::new(HashMap::new()),
             wake: Mutex::new(None),
+            keyboards: Mutex::new(HashMap::new()),
         });
         let (wake_tx, wake_rx) = std::sync::mpsc::channel::<()>();
         *service.wake.lock().unwrap() = Some(wake_tx.clone());
@@ -2798,7 +2812,7 @@ impl Service {
         images: &[String],
         hide_code: bool,
     ) -> Option<&'static str> {
-        let text: String = text.trim().chars().take(4000).collect();
+        let text = reply_text(text);
         // The agent hears that the phone gets the pictures it names (#497)
         // only while it does.
         let hinted = {
@@ -2862,6 +2876,16 @@ impl Service {
             inner.phone_origins.note(session, text, now());
         }
         claude
+    }
+
+    /// The lock a session's keyboard is taken by in turn (#309).
+    fn keyboard(&self, session: &str) -> Arc<Mutex<()>> {
+        let mut keyboards = self.keyboards.lock().unwrap_or_else(|e| e.into_inner());
+        // Sessions come and go: the locks no one holds go with them.
+        if keyboards.len() > 64 {
+            keyboards.retain(|_, lock| Arc::strong_count(lock) > 1);
+        }
+        keyboards.entry(session.to_owned()).or_default().clone()
     }
 
     /// Stops a session's turn from the phone, as the island's Stop does.
@@ -2928,7 +2952,7 @@ impl Service {
         }
         let asking = inner.engine.permission(session).is_some()
             || inner.pending.values().any(|p| p.session == session);
-        compact_refusal(current, asking)
+        phone_refusal(current, asking)
     }
 
     /// Switches a session to another model and effort from its next turn
@@ -2946,6 +2970,7 @@ impl Service {
         expected: Option<&str>,
     ) -> crate::phone::bridge::ModelSwitch {
         use crate::phone::bridge::{ModelChange, ModelSwitch};
+        let _one_at_a_time = SWITCHES.lock().unwrap_or_else(|e| e.into_inner());
         match self.phone_model_change(session) {
             Some(ModelChange::Codex) => {
                 let changed = self
@@ -3042,6 +3067,233 @@ impl Service {
             }
             None => ModelSwitch::Refused("unreachable"),
         }
+    }
+
+    /// Whether, and how, a session's mode can change from the phone (#497):
+    /// the sessions whose model can. Claude Code cycles where Shift+Tab goes
+    /// alone and its screen is read after every press.
+    pub(crate) fn phone_mode_change(
+        &self,
+        session: &str,
+    ) -> Option<crate::phone::bridge::ModeChange> {
+        use crate::phone::bridge::{ModeChange, ModelChange};
+        match self.phone_model_change(session)? {
+            ModelChange::Codex => Some(ModeChange::Codex),
+            ModelChange::Claude => {
+                let cycles = self.background_of(session).is_some() || {
+                    let inner = self.inner.lock().unwrap();
+                    inner
+                        .sessions
+                        .iter()
+                        .find(|s| s.id == session)
+                        .and_then(|s| inner.hosts.get(&s.pid))
+                        .is_some_and(|located| mode_cycles(&located.host))
+                };
+                Some(ModeChange::Claude { cycles })
+            }
+        }
+    }
+
+    /// Puts a session in a mode from the phone (#497). Claude Code takes
+    /// Plan as `/plan` typed between turns; Default and Accept edits by
+    /// Shift+Tab, only where its screen is read after every press, never at
+    /// a dialog (Shift+Tab at the plan's dialog approves the plan) and never
+    /// left in bypass or auto. A Codex thread the island runs takes them as
+    /// its approval and sandbox from its next turn, once Codex says so.
+    pub(crate) fn phone_change_mode(
+        &self,
+        session: &str,
+        mode: crate::phone::control::Mode,
+    ) -> crate::phone::bridge::ModeSwitch {
+        use crate::phone::bridge::{ModeChange, ModeSwitch};
+        use crate::phone::control::{self, Mode};
+        // One switch at a time, as the Mac's switches queue goes: two taps'
+        // keys never interleave in a session.
+        let _one_at_a_time = SWITCHES.lock().unwrap_or_else(|e| e.into_inner());
+        match self.phone_mode_change(session) {
+            Some(ModeChange::Codex) => {
+                let Some(asked) = control::codex_settings(session, mode)
+                    .and_then(|params| self.codex_owner(session)?.apply_settings(session, params))
+                else {
+                    return ModeSwitch::Refused("unreachable");
+                };
+                match asked.recv_timeout(std::time::Duration::from_secs(8)) {
+                    Ok(None) => ModeSwitch::Switched,
+                    _ => ModeSwitch::Unchanged,
+                }
+            }
+            Some(ModeChange::Claude { cycles }) if mode == Mode::Plan => {
+                self.type_plan(session, cycles)
+            }
+            Some(ModeChange::Claude { cycles: true }) => self.cycle_mode(session, mode),
+            Some(ModeChange::Claude { cycles: false }) | None => ModeSwitch::Refused("unreachable"),
+        }
+    }
+
+    /// Why nothing may be typed or pressed in a Claude Code session right
+    /// now: gone, at work, or something waiting in it, as the island last
+    /// looked and as its registry says this moment.
+    fn mode_refusal(&self, session: &str) -> Option<&'static str> {
+        if !self
+            .inner
+            .lock()
+            .unwrap()
+            .sessions
+            .iter()
+            .any(|s| s.id == session)
+        {
+            return Some("unreachable");
+        }
+        if let Some(why) = self.phone_model_refusal(session) {
+            return Some(why);
+        }
+        (!self.takes_a_command(session)).then_some("waiting")
+    }
+
+    /// The session's screen where the island reads it: a background job's
+    /// as it paints it for whoever attaches, a terminal's as it shows it.
+    fn screen_of(&self, session: &str) -> Option<Vec<String>> {
+        if let Some(details) = self.background_of(session) {
+            return background::screen(&details.job, details.config_home.as_deref())
+                .map(|text| text.lines().map(str::to_owned).collect());
+        }
+        let (pid, located) = {
+            let inner = self.inner.lock().unwrap();
+            let current = inner.sessions.iter().find(|s| s.id == session)?;
+            (current.pid, inner.hosts.get(&current.pid).cloned()?)
+        };
+        super::aider::screen_with_footer(pid as u32, &located)
+    }
+
+    fn footer_of(&self, session: &str) -> Option<crate::phone::control::Footer> {
+        crate::phone::control::claude_mode(&self.screen_of(session)?)
+    }
+
+    /// Shift+Tab, alone, in the session.
+    fn press_back_tab(&self, session: &str) -> bool {
+        // After a stop still clearing the prompt it put back, as a reply waits.
+        let keyboard = self.keyboard(session);
+        let _turn = keyboard.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(details) = self.background_of(session) {
+            return background::press(
+                hosts::Key::BackTab.bytes().as_bytes(),
+                &details.job,
+                details.config_home.as_deref(),
+            );
+        }
+        let located = {
+            let inner = self.inner.lock().unwrap();
+            inner
+                .sessions
+                .iter()
+                .find(|s| s.id == session)
+                .and_then(|s| Some((s.pid, inner.hosts.get(&s.pid).cloned()?)))
+        };
+        located.is_some_and(|(pid, located)| {
+            hosts::press(pid as u32, &located, hosts::Key::BackTab).is_ok()
+        })
+    }
+
+    /// Types `/plan` (never with words after it, which would send them as a
+    /// prompt) and waits for Claude Code to say plan mode is on: its
+    /// transcript, or its footer where the screen can be read.
+    fn type_plan(&self, session: &str, cycles: bool) -> crate::phone::bridge::ModeSwitch {
+        use crate::phone::bridge::ModeSwitch;
+        use crate::phone::control::{self, Footer};
+        use std::io::{Read, Seek, SeekFrom};
+        if let Some(why) = self.mode_refusal(session) {
+            return ModeSwitch::Refused(why);
+        }
+        if cycles && self.footer_of(session) == Some(Footer::Plan) {
+            return ModeSwitch::Already;
+        }
+        let transcript = self.inner.lock().unwrap().transcripts.get(session).cloned();
+        let offset = transcript
+            .as_ref()
+            .and_then(|t| std::fs::metadata(t).ok())
+            .map_or(0, |m| m.len());
+        if let Some(why) = self.reply_from(session, "/plan", &[], false) {
+            return ModeSwitch::Refused(why);
+        }
+        let tail = |path: &std::path::Path| {
+            let mut text = String::new();
+            if let Ok(mut file) = std::fs::File::open(path)
+                && file.seek(SeekFrom::Start(offset)).is_ok()
+            {
+                let _ = file.read_to_string(&mut text);
+            }
+            text
+        };
+        let started = std::time::Instant::now();
+        while started.elapsed() < std::time::Duration::from_secs(6) {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            if let Some(on) = transcript
+                .as_deref()
+                .and_then(|path| control::plan_outcome(&tail(path)))
+            {
+                return if on {
+                    ModeSwitch::Switched
+                } else {
+                    ModeSwitch::Unchanged
+                };
+            }
+            if cycles && self.footer_of(session) == Some(Footer::Plan) {
+                return ModeSwitch::Switched;
+            }
+        }
+        ModeSwitch::Unchanged
+    }
+
+    /// Shift+Tab until Claude Code's footer shows the mode, as
+    /// `control::drive` goes: the screen read before every press, and the
+    /// session checked again right before it.
+    fn cycle_mode(
+        &self,
+        session: &str,
+        mode: crate::phone::control::Mode,
+    ) -> crate::phone::bridge::ModeSwitch {
+        crate::phone::control::drive(
+            mode,
+            || self.footer_of(session),
+            || self.mode_refusal(session),
+            || self.press_back_tab(session),
+            || std::thread::sleep(std::time::Duration::from_millis(350)),
+        )
+    }
+
+    /// /compact from the phone (#497): Claude Code gets `/compact` typed as
+    /// the island's Compact types it; a Codex thread the island runs with no
+    /// terminal compacts through its app server, once Codex says so. None
+    /// once it began, else why not.
+    pub(crate) fn phone_compact(&self, session: &str) -> Option<&'static str> {
+        let Some(codex) = self.codex_owner(session) else {
+            // A session waiting on the person says so; the rest as Compact goes.
+            if self.phone_model_refusal(session) == Some("waiting") {
+                return Some("waiting");
+            }
+            return self.compact(session, "");
+        };
+        if !codex.runs_alone(session) {
+            return Some("unreachable");
+        }
+        let now = {
+            let inner = self.inner.lock().unwrap();
+            inner
+                .sessions
+                .iter()
+                .find(|s| s.id == session)
+                .map(|current| {
+                    (
+                        current.phase.is_active(),
+                        current.phase.is_waiting() || current.permission.is_some(),
+                    )
+                })
+        };
+        codex_compact(
+            now,
+            || codex.compact(session),
+            std::time::Duration::from_secs(8),
+        )
     }
 
     /// Waits for Claude Code's answer to a typed `/model` or `/effort` in
@@ -4040,7 +4292,9 @@ impl Service {
     }
 
     /// Never types while the session waits on a prompt: the registry is read
-    /// again right before, as a dialog may be open before it says so.
+    /// again right before, as a dialog may be open before it says so. A
+    /// dialog that opened while the words went in is said as it is ("asked"):
+    /// the island empties its reply field, as the words sit in the prompt.
     fn reply(&self, session: &str, text: &str, images: &[String]) -> Option<&'static str> {
         self.reply_from(session, text, images, false)
     }
@@ -4055,6 +4309,9 @@ impl Service {
         images: &[String],
         phone: bool,
     ) -> Option<&'static str> {
+        // After a stop still clearing the prompt it put back, never into it.
+        let keyboard = self.keyboard(session);
+        let _turn = keyboard.lock().unwrap_or_else(|e| e.into_inner());
         // A host's Codex takes replies through its own server too, before
         // the host's tmux is looked at.
         if let Some(codex) = self.codex_owner(session) {
@@ -4164,7 +4421,31 @@ impl Service {
         // back to the window the island took it from (#326).
         #[cfg(target_os = "linux")]
         crate::linux::alacritty::remember_previous(crate::island::previous_foreground(&self.app));
-        let delivered = hosts::deliver(pid as u32, &located, text, images);
+        // A dialog can open while the words go in: looked at again right
+        // before the Return, which would answer it for a Yes (#497).
+        let before_return = || {
+            let asking = {
+                let inner = self.inner.lock().unwrap();
+                inner.engine.permission(session).is_some()
+                    || inner.pending.values().any(|p| p.session == session)
+            };
+            let record = hooks::installer::home_dir().and_then(|home| {
+                registry::scan(&registry_files(&home), pid_domains(), process_start)
+                    .records
+                    .into_iter()
+                    .find(|r| r.pid == pid)
+                    .map(|r| {
+                        let waiting = r.status == Some(models::RegistryStatus::Waiting);
+                        (r.session_id, waiting)
+                    })
+            });
+            return_refusal(
+                asking,
+                record.as_ref().map(|(id, waiting)| (id.as_str(), *waiting)),
+                session,
+            )
+        };
+        let delivered = hosts::deliver_checked(pid as u32, &located, text, images, &before_return);
         // Only Alacritty and Warp give that window the keyboard back; for any
         // other terminal it is forgotten here, so it never outlives the reply.
         #[cfg(target_os = "linux")]
@@ -4183,16 +4464,29 @@ impl Service {
     /// key does; the session stays alive and waits for the next prompt (#309).
     /// None when it was sent, else why not.
     fn stop(&self, session: &str) -> Option<&'static str> {
-        let (pid, located) = {
+        let keyboard = self.keyboard(session);
+        let _turn = keyboard.lock().unwrap_or_else(|e| e.into_inner());
+        let (pid, located, restored, transcript) = {
             let inner = self.inner.lock().unwrap();
             let Some(current) = inner.sessions.iter().find(|s| s.id == session) else {
                 return Some("unreachable");
             };
             match stop_target(&inner, current) {
-                Ok(target) => target,
+                Ok((pid, located)) => (
+                    pid,
+                    located,
+                    inner.engine.unanswered_prompt(session),
+                    inner.transcripts.get(session).cloned(),
+                ),
                 Err(why) => return Some(why),
             }
         };
+        // Where its transcript ends now: what Claude Code writes after the
+        // stop tells how it took it.
+        let written = transcript
+            .as_deref()
+            .and_then(|p| std::fs::metadata(p).ok())
+            .map(|m| m.len());
         // A dialog the registry already knows of is never answered with Escape.
         if let Some(home) = hooks::installer::home_dir() {
             let files = registry_files(&home);
@@ -4207,6 +4501,21 @@ impl Service {
         }
         match hosts::press(pid as u32, &located, hosts::Key::Escape) {
             Ok(()) => {
+                // Stopped before the model answered, the prompt goes back to
+                // the input: cleared once Claude Code rests, before anything
+                // else is typed there.
+                if let Some(prompt) = restored
+                    && rests(pid, session)
+                    && !interrupted(&written_since(transcript.as_deref(), written))
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(300));
+                    let _ = hosts::press_times(
+                        pid as u32,
+                        &located,
+                        hosts::Key::ClearRow,
+                        clear_restored(&prompt),
+                    );
+                }
                 let t = now();
                 let mut inner = self.inner.lock().unwrap();
                 inner.stopped.insert(session.to_owned(), t);
@@ -5933,6 +6242,107 @@ fn stop_target(inner: &Inner, session: &Session) -> Result<(i32, Located), &'sta
     }
 }
 
+/// Whether a session's mode can be cycled from the phone (#497): Shift+Tab
+/// pressed alone in its terminal, and its screen read after every press.
+fn mode_cycles(host: &hosts::Host) -> bool {
+    // Shift+Tab only where a key goes alone and the screen is read after it:
+    // the rule the Mac's PhoneModeSwitch.cycles follows too. Linux's
+    // Alacritty and Warp take keys, but their screens aren't read.
+    hosts::takes_keys(host) && super::aider::reads_screen(host)
+}
+
+/// Waits up to 3 s for the registry to show the session at rest after a
+/// stop, its input free: never into a dialog that opened meanwhile.
+fn rests(pid: i32, session: &str) -> bool {
+    let Some(home) = hooks::installer::home_dir() else {
+        return false;
+    };
+    for _ in 0..20 {
+        let fresh = registry::scan(&registry_files(&home), pid_domains(), process_start);
+        let record = fresh.records.iter().find(|r| r.pid == pid);
+        // Gone from the registry, rather than caught mid-rewrite: nothing to wait for.
+        if record.is_none() && !fresh.unreadable.contains(&pid) {
+            return false;
+        }
+        if let Some(rests) = rest_of(
+            record.is_some(),
+            record.is_some_and(|r| r.session_id == session),
+            record.and_then(|r| r.status),
+        ) {
+            return rests;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(150));
+    }
+    false
+}
+
+/// Whether a stop's wait for the session to rest goes on (None), or ends
+/// with its input free (true) or not to be touched (false): a dialog that
+/// opened, another session in its place, or a status not known. A record
+/// not read, as one caught mid-rewrite, is waited for. As the Mac's
+/// `ClaudeSessionStop.rests`.
+fn rest_of(
+    found: bool,
+    same_session: bool,
+    status: Option<models::RegistryStatus>,
+) -> Option<bool> {
+    if !found {
+        return None;
+    }
+    if !same_session {
+        return Some(false);
+    }
+    match status {
+        Some(models::RegistryStatus::Busy) => None,
+        Some(models::RegistryStatus::Idle | models::RegistryStatus::Shell) => Some(true),
+        _ => Some(false),
+    }
+}
+
+/// What a transcript gained since it was `since` bytes long, at most 64 KB;
+/// nothing when its length before wasn't known.
+fn written_since(path: Option<&Path>, since: Option<u64>) -> String {
+    let (Some(since), Some(mut file)) = (since, path.and_then(|p| File::open(p).ok())) else {
+        return String::new();
+    };
+    let mut bytes = Vec::new();
+    if file.seek(SeekFrom::Start(since)).is_err()
+        || file.take(64 * 1024).read_to_end(&mut bytes).is_err()
+    {
+        return String::new();
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+/// Whether what Claude Code wrote after a stop shows it took the turn back
+/// as interrupted: then the prompt didn't go back to its input.
+fn interrupted(written: &str) -> bool {
+    written.contains("[Request interrupted by user")
+}
+
+/// How many times Ctrl-U clears the prompt Escape put back in Claude Code's
+/// input when the turn it stopped was never answered, so the next reply
+/// isn't typed after it: a press clears a row, as wrapped on screen, a line
+/// break takes a press of its own, and a press with nothing left clears
+/// nothing. Rows are counted 20 columns wide, narrower than a pane Claude
+/// Code is usable in, with two presses to spare; words not known count as
+/// 40. As `ClaudeSessionStop.clearRestored`.
+fn clear_restored(prompt: &str) -> u32 {
+    let presses = if prompt.is_empty() {
+        40
+    } else {
+        let lines = prompt.split('\n');
+        // A line break takes a press of its own.
+        let breaks = lines.clone().count() as u32 - 1;
+        lines
+            .map(|line| (line.chars().count() as u32).div_ceil(20).max(1))
+            .sum::<u32>()
+            + breaks
+            + 2
+    };
+    presses.min(400)
+}
+
 /// Why `/compact` can't be typed into a session: the ways a reply reaches
 /// it, while it isn't working (#309).
 fn compact_refusal(session: &Session, asking: bool) -> Option<&'static str> {
@@ -5946,6 +6356,26 @@ fn compact_refusal(session: &Session, asking: bool) -> Option<&'static str> {
         return Some("unreachable");
     }
     asking.then_some("waiting")
+}
+
+/// Why the phone can't type a command (`/compact`, `/model`, `/plan`) into
+/// a session now (#497): Compact's rules, but a session waiting on the
+/// person says so, where the island would just grey the button.
+fn phone_refusal(session: &Session, asking: bool) -> Option<&'static str> {
+    let refusal = compact_refusal(session, asking);
+    let waits = session.phase.is_waiting()
+        || session.waiting_for.is_some()
+        || session.permission.is_some()
+        || asking;
+    if refusal == Some("unreachable")
+        && session.provider == models::Provider::Claude
+        && session.remote.is_none()
+        && waits
+    {
+        Some("waiting")
+    } else {
+        refusal
+    }
 }
 
 fn compact_target(inner: &Inner, session: &Session) -> Result<(), &'static str> {
@@ -7295,7 +7725,7 @@ pub async fn sessions_reply(
     images: Vec<String>,
 ) -> Result<Option<&'static str>, ()> {
     let service = service.inner().clone();
-    let text: String = text.trim().chars().take(4000).collect();
+    let text = reply_text(&text);
     let images: Vec<String> = images.into_iter().take(5).collect();
     tauri::async_runtime::spawn_blocking(move || service.reply(&session_id, &text, &images))
         .await
@@ -7429,7 +7859,7 @@ pub async fn sessions_teammate_reply(
     text: String,
 ) -> Result<Option<&'static str>, ()> {
     let service = service.inner().clone();
-    let text: String = text.trim().chars().take(4000).collect();
+    let text = reply_text(&text);
     tauri::async_runtime::spawn_blocking(move || service.reply_teammate(&session_id, &name, &text))
         .await
         .map_err(|_| ())
@@ -7526,12 +7956,246 @@ pub(super) fn image_format(bytes: &[u8]) -> Option<(&'static str, &'static str)>
     }
 }
 
+/// Model and mode switches from the phone, one at a time (#497).
+static SWITCHES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// What /compact says for a Codex thread the island runs (#497): why not, or
+/// None once Codex began. `now` is the session as the island last looked (at
+/// work, waiting on the person), None once it's gone; a thread gone from
+/// Codex, or no word from it in time, can't be compacted either.
+fn codex_compact(
+    now: Option<(bool, bool)>,
+    ask: impl FnOnce() -> Option<std::sync::mpsc::Receiver<Option<String>>>,
+    patience: std::time::Duration,
+) -> Option<&'static str> {
+    let Some((working, waiting)) = now else {
+        return Some("unreachable");
+    };
+    if working {
+        return Some("working");
+    }
+    if waiting {
+        return Some("waiting");
+    }
+    let Some(asked) = ask() else {
+        return Some("unreachable");
+    };
+    match asked.recv_timeout(patience) {
+        Ok(None) => None,
+        _ => Some("unreachable"),
+    }
+}
+
+/// Why a reply's Return mustn't go now, Ok when it may (#497): a request the
+/// hooks hold for the session, its registry saying it waits (a dialog that
+/// opened while the words went in, which would take the Return for its first
+/// choice, a Yes), or another session in its terminal. No registry record
+/// says nothing, as the look before typing takes it.
+fn return_refusal(
+    asking: bool,
+    record: Option<(&str, bool)>,
+    session: &str,
+) -> Result<(), hosts::DeliveryError> {
+    match record {
+        Some((id, _)) if id != session => Err(hosts::DeliveryError::Unreachable),
+        Some((_, true)) => Err(hosts::DeliveryError::Asked),
+        _ if asking => Err(hosts::DeliveryError::Asked),
+        _ => Ok(()),
+    }
+}
+#[cfg(test)]
+mod return_tests {
+    use super::*;
+
+    #[test]
+    fn the_return_goes_only_when_nothing_started_asking() {
+        assert_eq!(return_refusal(false, Some(("s1", false)), "s1"), Ok(()));
+        assert_eq!(
+            return_refusal(false, None, "s1"),
+            Ok(()),
+            "no record: as the look before typing"
+        );
+        // A dialog opened while the words went in: its first choice is a Yes.
+        assert_eq!(
+            return_refusal(false, Some(("s1", true)), "s1"),
+            Err(hosts::DeliveryError::Asked)
+        );
+        // The hooks hold a request before the registry says so.
+        assert_eq!(
+            return_refusal(true, Some(("s1", false)), "s1"),
+            Err(hosts::DeliveryError::Asked)
+        );
+        assert_eq!(
+            return_refusal(true, None, "s1"),
+            Err(hosts::DeliveryError::Asked)
+        );
+        // Another session took the terminal: not called a question.
+        assert_eq!(
+            return_refusal(false, Some(("s2", true)), "s1"),
+            Err(hosts::DeliveryError::Unreachable)
+        );
+        assert_eq!(hosts::DeliveryError::Asked.code(), "asked");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::sessions::codex::state::State as CodexState;
     use crate::sessions::models::SessionPhase;
     use serde_json::json;
+
+    #[test]
+    fn shift_tab_only_where_the_screen_is_read_after_it() {
+        use hosts::Host;
+        let hosts = [Host::Conhost, Host::Alacritty { window: 1 }, Host::Unknown];
+        for host in &hosts {
+            assert_eq!(
+                mode_cycles(host),
+                hosts::takes_keys(host) && crate::sessions::aider::reads_screen(host),
+                "{host:?}"
+            );
+        }
+        assert!(!mode_cycles(&Host::Unknown));
+    }
+
+    #[test]
+    fn a_codex_compact_says_began_only_once_codex_did() {
+        use std::sync::mpsc::channel;
+        let quick = std::time::Duration::from_millis(50);
+        let answered = |answer: Option<Option<String>>| {
+            move || {
+                let (tx, rx) = channel();
+                if let Some(answer) = answer {
+                    tx.send(answer).unwrap();
+                }
+                // A sender dropped without a word: no answer in time.
+                Some(rx)
+            }
+        };
+        assert_eq!(
+            codex_compact(Some((false, false)), answered(Some(None)), quick),
+            None
+        );
+        assert_eq!(
+            codex_compact(None, answered(Some(None)), quick),
+            Some("unreachable"),
+            "a session that ended meanwhile"
+        );
+        assert_eq!(
+            codex_compact(Some((false, false)), || None, quick),
+            Some("unreachable"),
+            "a thread gone from Codex"
+        );
+        assert_eq!(
+            codex_compact(
+                Some((false, false)),
+                answered(Some(Some("no".into()))),
+                quick
+            ),
+            Some("unreachable"),
+            "Codex said no"
+        );
+        assert_eq!(
+            codex_compact(Some((false, false)), answered(None), quick),
+            Some("unreachable"),
+            "no word in time"
+        );
+        assert_eq!(
+            codex_compact(Some((true, false)), || None, quick),
+            Some("working")
+        );
+        assert_eq!(
+            codex_compact(Some((false, true)), || None, quick),
+            Some("waiting")
+        );
+    }
+
+    #[test]
+    fn a_prompt_put_back_by_a_stop_is_cleared_row_by_row() {
+        assert_eq!(
+            clear_restored("Run the tests"),
+            3,
+            "a short prompt: its row and two to spare"
+        );
+        assert_eq!(
+            clear_restored("Run the whole suite\nthen the linter\nand the build"),
+            7,
+            "a row a line, and a press for each line break"
+        );
+        assert_eq!(
+            clear_restored("fix a\nfix b\nfix c\nfix d"),
+            9,
+            "four lines: four rows, three breaks, two to spare"
+        );
+        assert_eq!(
+            clear_restored(&"a".repeat(41)),
+            5,
+            "a long line counts its rows 20 wide"
+        );
+        assert_eq!(
+            clear_restored("one\n\ntwo"),
+            7,
+            "an empty line is a row too"
+        );
+        assert_eq!(clear_restored(""), 40, "words not read: 40 rows");
+        assert_eq!(
+            clear_restored(&"word ".repeat(2000)),
+            400,
+            "never more than 400 presses"
+        );
+    }
+
+    #[test]
+    fn a_stop_clears_only_once_the_session_rests_and_took_the_prompt_back() {
+        use models::RegistryStatus::{Busy, Idle, Shell, Waiting};
+        assert_eq!(rest_of(true, true, Some(Idle)), Some(true), "at rest");
+        assert_eq!(
+            rest_of(true, true, Some(Shell)),
+            Some(true),
+            "at rest, a shell running"
+        );
+        assert_eq!(rest_of(true, true, Some(Busy)), None, "still busy: wait");
+        assert_eq!(rest_of(false, false, None), None, "a record not read: wait");
+        assert_eq!(
+            rest_of(true, true, Some(Waiting)),
+            Some(false),
+            "never into a dialog"
+        );
+        assert_eq!(
+            rest_of(true, false, Some(Idle)),
+            Some(false),
+            "another session in its place"
+        );
+        assert_eq!(rest_of(true, true, None), Some(false), "a status not known");
+        assert!(interrupted(
+            r#"{"type":"user","message":{"content":[{"type":"text","text":"[Request interrupted by user]"}]}}"#
+        ));
+        assert!(!interrupted(r#"{"type":"last-prompt"}"#));
+        let dir = std::env::temp_dir().join(format!("ob-written-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("t.jsonl");
+        std::fs::write(&path, "before\n").unwrap();
+        let len = std::fs::metadata(&path).unwrap().len();
+        std::fs::write(&path, "before\nafter\n").unwrap();
+        assert_eq!(
+            written_since(Some(&path), Some(len)),
+            "after\n",
+            "only what came after"
+        );
+        assert_eq!(
+            written_since(Some(&path), Some(999)),
+            "",
+            "past its end: nothing"
+        );
+        assert_eq!(
+            written_since(Some(&path), None),
+            "",
+            "its length before not known: nothing"
+        );
+        assert_eq!(written_since(None, Some(0)), "");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn an_agent_that_takes_only_words_gets_the_pictures_paths() {
@@ -7739,6 +8403,30 @@ mod tests {
         let mut codex = claude(SessionPhase::Idle);
         codex.provider = models::Provider::Codex;
         assert_eq!(compact_refusal(&codex, false), Some("unreachable"));
+    }
+
+    /// The phone hears that a session waits on the person (#497), where the
+    /// island only greys Compact.
+    #[test]
+    fn the_phone_hears_a_session_waits_on_the_person() {
+        let waiting = claude(SessionPhase::WaitingPermission);
+        assert_eq!(compact_refusal(&waiting, false), Some("unreachable"));
+        assert_eq!(phone_refusal(&waiting, false), Some("waiting"));
+        assert_eq!(
+            phone_refusal(&claude(SessionPhase::Idle), true),
+            Some("waiting")
+        );
+        assert_eq!(phone_refusal(&claude(SessionPhase::Idle), false), None);
+        assert_eq!(
+            phone_refusal(&claude(SessionPhase::Generating), false),
+            Some("working")
+        );
+        let mut deaf = claude(SessionPhase::Idle);
+        deaf.accepts_replies = false;
+        assert_eq!(phone_refusal(&deaf, false), Some("unreachable"));
+        let mut codex = claude(SessionPhase::WaitingPermission);
+        codex.provider = models::Provider::Codex;
+        assert_eq!(phone_refusal(&codex, false), Some("unreachable"));
     }
 }
 

@@ -92,6 +92,7 @@ extension ClaudeAlacritty {
             switch key {
             case .enter: return post(36)
             case .interrupt: return post(8, flags: .maskControl) // C
+            case .clearRow: return post(32, flags: .maskControl) // U
             case .down: return post(125)
             case .space: return post(49)
             case .escape: return post(53)

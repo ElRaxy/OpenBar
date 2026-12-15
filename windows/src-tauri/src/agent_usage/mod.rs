@@ -351,6 +351,12 @@ impl Settings {
     }
 }
 
+/// Whether plan limits are read at all, by the rule the reader runs by: the
+/// AI section, or Sessions' plan limits, is on (the phone's /usage, #497).
+pub fn reads_limits(prefs: &Value) -> bool {
+    settings(prefs).enabled
+}
+
 fn settings(prefs: &Value) -> Settings {
     let island = |key: &str| prefs.pointer(&format!("/island/{key}"));
     let flag = |key: &str, default: bool| island(key).and_then(Value::as_bool).unwrap_or(default);
@@ -1726,6 +1732,14 @@ mod tests {
         let both = settings(&json!({}));
         assert!(both.enabled && both.section && !both.limits_only);
         assert_eq!(both.providers.len(), 4);
+        // The phone's /usage says which it is when it has nothing to show.
+        assert!(reads_limits(&json!({})));
+        assert!(reads_limits(
+            &json!({"island": {"sections": {"agents": false}}})
+        ));
+        assert!(!reads_limits(
+            &json!({"island": {"sections": {"agents": false}}, "sessions": {"limits": false}})
+        ));
     }
 
     #[test]
@@ -1801,6 +1815,60 @@ mod tests {
         assert_eq!(last["periods"]["today"]["projects"][0]["name"], "site");
         assert!(last["periods"]["today"]["total"]["cost"].as_f64().unwrap() > 0.0);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_codex_logs_limits_and_plan_reach_the_snapshot() {
+        let dir = std::env::temp_dir().join(format!("openbar-codex-limits-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let day = dir.join("sessions").join("2026").join("12").join("14");
+        std::fs::create_dir_all(&day).unwrap();
+        let now = model::now();
+        let iso = |t: Time| {
+            chrono::DateTime::from_timestamp_millis((t * 1000.0) as i64)
+                .unwrap()
+                .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+        };
+        let resets = (now + 3600.0) as i64;
+        let lines = [
+            format!(
+                r#"{{"timestamp":"{}","type":"session_meta","payload":{{"id":"t1","cwd":"/code/api","source":"cli"}}}}"#,
+                iso(now - 60.0)
+            ),
+            format!(
+                r#"{{"timestamp":"{}","type":"turn_context","payload":{{"model":"gpt-5.6","cwd":"/code/api"}}}}"#,
+                iso(now - 59.0)
+            ),
+            format!(
+                r#"{{"timestamp":"{}","type":"event_msg","payload":{{"type":"token_count","info":{{"total_token_usage":{{"input_tokens":100,"cached_input_tokens":0,"output_tokens":36,"reasoning_output_tokens":0,"total_tokens":136}},"last_token_usage":{{"input_tokens":100,"cached_input_tokens":0,"output_tokens":36}}}},"rate_limits":{{"limit_id":"codex","primary":{{"used_percent":9.0,"window_minutes":300,"resets_at":{resets}}},"secondary":{{"used_percent":6.0,"window_minutes":10080,"resets_at":{resets}}},"plan_type":"plus"}}}}}}"#,
+                iso(now - 58.0)
+            ),
+        ];
+        std::fs::write(day.join("rollout-t1.jsonl"), lines.join("\n") + "\n").unwrap();
+        let mut h =
+            harness(json!({"island": {"agentsPriceUpdates": false, "agentsLimitAlert": false}}));
+        h.service.settings = Some(settings(&(h.service.prefs)()));
+        h.service.begin(
+            vec![Root {
+                provider: Provider::Codex,
+                path: dir.join("sessions"),
+            }],
+            now,
+        );
+        let snapshot = h.service.state.snapshot.lock().unwrap().clone();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            snapshot["limits"]["codex"]["windows"]
+                .as_array()
+                .is_some_and(|w| w.len() == 2),
+            "the log's two windows: {}",
+            snapshot["limits"]
+        );
+        assert_eq!(
+            snapshot["plans"]["codex"]["name"], "Plus",
+            "{}",
+            snapshot["plans"]
+        );
     }
 
     #[test]

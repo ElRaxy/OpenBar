@@ -14,8 +14,13 @@ pub mod bridge;
 pub mod channel;
 #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 pub mod channels;
+pub mod control;
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+pub mod diff;
 #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 pub mod discord;
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+pub mod files;
 #[cfg(any(windows, target_os = "linux"))]
 mod http;
 #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
@@ -26,6 +31,8 @@ pub mod notifier;
 mod secret;
 #[cfg(any(windows, target_os = "linux"))]
 mod telegram;
+/// Voice notes from the phone, as sound for the speech model.
+pub mod voice;
 
 use std::collections::HashMap;
 use std::sync::mpsc::Sender;
@@ -105,9 +112,15 @@ mod host {
 
     use tauri::{AppHandle, Emitter, Manager, Wry};
 
-    use super::bridge::{Host, ModelChange, ModelSwitch, ShotFailure, Status, Stored};
+    use serde_json::json;
+
+    use super::bridge::{
+        Host, ModeChange, ModeSwitch, ModelChange, ModelSwitch, ShotFailure, Status, Stored,
+        VoiceFailure,
+    };
     use super::channel::Channel;
     use super::channels::{self, Kind};
+    use super::control;
     use super::notifier::{self, AwayStatus};
     use super::secret;
     use crate::sessions::background::{NewSessionModel, RecentFolder};
@@ -320,6 +333,24 @@ mod host {
         fn keep_image(&self, bytes: &[u8]) -> Option<String> {
             crate::sessions::attachments::keep(bytes).ok()
         }
+        /// Voice replies' speech model on this PC (src/voice), in their language.
+        fn transcribe(&self, sound: &[f32]) -> Result<String, VoiceFailure> {
+            let model = crate::voice::model::path(&self.app)
+                .filter(|path| crate::voice::model::is_ready(path))
+                .ok_or(VoiceFailure::NoModel)?;
+            let prefs = super::PREFS
+                .lock()
+                .unwrap()
+                .clone()
+                .unwrap_or(serde_json::Value::Null);
+            crate::voice::whisper::transcribe_within(
+                &model,
+                super::voice::language(&prefs),
+                sound,
+                super::voice::HEARING_PATIENCE,
+            )
+            .map_err(|_| VoiceFailure::Failed)
+        }
         /// The island draws it, as the session's row shows it (phoneFigure.ts).
         fn figure(&self, session: &Session) -> Option<Vec<u8>> {
             static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -499,6 +530,85 @@ mod host {
                 Some(s) => s.phone_change_model(session, model, effort, expected),
                 None => ModelSwitch::Refused("unreachable"),
             }
+        }
+        fn mode_change(&self, session: &str) -> Option<ModeChange> {
+            self.app
+                .try_state::<Shared>()
+                .and_then(|s| s.phone_mode_change(session))
+        }
+        fn change_mode(&self, session: &str, mode: control::Mode) -> ModeSwitch {
+            match self.app.try_state::<Shared>() {
+                Some(s) => s.phone_change_mode(session, mode),
+                None => ModeSwitch::Refused("unreachable"),
+            }
+        }
+        fn compact(&self, session: &str) -> Option<&'static str> {
+            match self.app.try_state::<Shared>() {
+                Some(s) => s.phone_compact(session),
+                None => Some("unreachable"),
+            }
+        }
+        /// The AI section's last reading, as used or as left as it shows them.
+        fn usage(&self) -> (Vec<control::UsageEntry>, bool) {
+            let snapshot = self
+                .app
+                .try_state::<crate::agent_usage::State>()
+                .map(crate::agent_usage::agents_snapshot)
+                .unwrap_or_default();
+            let used = self
+                .app
+                .try_state::<crate::prefs::Prefs>()
+                .is_some_and(|p| {
+                    p.get().pointer("/island/agentsLimitDisplay") == Some(&json!("used"))
+                });
+            (control::usage_entries(&snapshot), used)
+        }
+        fn reads_limits(&self) -> bool {
+            self.app
+                .try_state::<crate::prefs::Prefs>()
+                .is_none_or(|p| crate::agent_usage::reads_limits(&p.get()))
+        }
+        fn utc_offset(&self) -> i64 {
+            use chrono::Offset;
+            i64::from(chrono::Local::now().offset().fix().local_minus_utc())
+        }
+        /// What Recent lists, after what the person hid or cleared there.
+        fn recent(&self) -> Vec<control::RecentRow> {
+            let (Some(service), Some(prefs)) = (
+                self.app.try_state::<Shared>(),
+                self.app.try_state::<crate::prefs::Prefs>(),
+            ) else {
+                return Vec::new();
+            };
+            let saved = prefs.get();
+            let sessions = &saved["sessions"];
+            if sessions["recentEnabled"] == json!(false) {
+                return Vec::new();
+            }
+            let days = sessions["recentDays"].as_f64();
+            let rows = tauri::async_runtime::block_on(crate::sessions::service::sessions_recent(
+                service, prefs, days,
+            ))
+            .unwrap_or_default();
+            control::visible_recent(
+                rows,
+                &sessions["recentHidden"],
+                sessions["recentClearedAt"].as_f64(),
+            )
+        }
+        fn resume(&self, key: &str, background: bool, prompt: Option<&str>) -> Option<String> {
+            let Some(service) = self.app.try_state::<Shared>() else {
+                return Some("unavailable".into());
+            };
+            let mode = if background { "background" } else { "terminal" };
+            tauri::async_runtime::block_on(crate::sessions::service::sessions_recent_resume(
+                service,
+                key.to_owned(),
+                mode.to_owned(),
+                None,
+                prompt.map(str::to_owned),
+            ))
+            .unwrap_or_else(|_| Some("unavailable".into()))
         }
     }
 

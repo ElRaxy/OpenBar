@@ -1271,11 +1271,25 @@ final class ClaudeSessionService: ObservableObject {
                     // has to name its images instead of attaching them.
                     let folder = transcript.flatMap { ClaudeImageAttachments.sessionFolder(transcript: $0, session: session.id) }
                     let named = images.isEmpty ? [] : ClaudeImageAttachments.copies(images, in: folder)
-                    failure = ClaudeTerminalReply.send(reply, images: images, named: named, to: session, bridge: bridge)
+                    // A dialog can open while the words go in: looked at again
+                    // right before the return, which would answer it (#497).
+                    failure = ClaudeTerminalReply.send(reply, images: images, named: named, to: session, bridge: bridge,
+                                                       beforeReturn: { [self] in returnRefusal(session, folders: folders) })
                 }
                 finishSend(failure, session: session, keep: keep, completion: typed)
             }
         }
+    }
+
+    /// Why a reply's return mustn't go now, nil when it may: a request the
+    /// hooks hold for the session, or its registry saying it waits or that
+    /// another session took its terminal. Read fresh, off `queue`, which this
+    /// waits on: nothing on `queue` waits on `actions`.
+    private func returnRefusal(_ session: ClaudeSession, folders: [URL]) -> SendFailure? {
+        let asking = queue.sync { engine.permission(of: session.id) != nil || pending.values.contains { $0.session == session.id } }
+        let now = ClaudeSessionRegistryReader.read(folders).first { $0.pid == session.pid }
+        return ClaudeTyping.returnRefusal(asking: asking, registry: now.map { ($0.sessionID, $0.status == .waiting) },
+                                          session: session.id)
     }
 
     // MARK: Stop and Compact (#309)
@@ -1292,12 +1306,23 @@ final class ClaudeSessionService: ObservableObject {
                                                        takesEscape: ClaudeSessionStop.takesEscape(session.host)) {
                 return done(refusal)
             }
+            let restored = engine.unansweredPrompt(of: id)
+            // Where its transcript ends now: what Claude Code writes after the stop tells how it took it.
+            let transcript = transcripts[id]
+            let written = transcript.flatMap { try? FileManager.default.attributesOfItem(atPath: $0)[.size] as? UInt64 }
             actions.async { [self] in
                 // A dialog may have opened since the island last looked: Escape would answer it.
                 let now = ClaudeSessionRegistryReader.read(folders).first { $0.pid == session.pid }
                 if now?.sessionID != session.id { return done(.unreachable) }
                 if now?.status == .waiting { return done(.waiting) }
                 guard ClaudeTerminalReply.press([.keys([.escape])], to: session) == nil else { return done(.unreachable) }
+                // Stopped before the model answered, the prompt goes back to the
+                // input: cleared once Claude Code rests, before anything else is
+                // typed there (#309).
+                if let restored, Self.rests(session, folders: folders),
+                   !ClaudeSessionStop.interrupted(Self.written(transcript, since: written)) {
+                    _ = ClaudeTerminalReply.press([.wait(0.3), .keys(ClaudeSessionStop.clearRestored(restored))], to: session)
+                }
                 queue.async { [self] in
                     stopped[id] = Date()
                     publish(now: Date())
@@ -1305,6 +1330,29 @@ final class ClaudeSessionService: ObservableObject {
                 }
             }
         }
+    }
+
+    /// Waits up to 3 s for the registry to show the session at rest after a
+    /// stop, its input free. Actions queue.
+    private static func rests(_ session: ClaudeSession, folders: [URL]) -> Bool {
+        for _ in 0..<20 {
+            let now = ClaudeSessionRegistryReader.read(folders).first { $0.pid == session.pid }
+            if let rests = ClaudeSessionStop.rests(found: now != nil, sameSession: now?.sessionID == session.id,
+                                                   status: now?.status) {
+                return rests
+            }
+            Thread.sleep(forTimeInterval: 0.15)
+        }
+        return false
+    }
+
+    /// What a transcript gained since it was `since` bytes long, at most 64 KB;
+    /// nothing when its length before wasn't known.
+    private static func written(_ path: String?, since: UInt64?) -> String {
+        guard let path, let since, let file = FileHandle(forReadingAtPath: path) else { return "" }
+        defer { try? file.close() }
+        guard (try? file.seek(toOffset: since)) != nil, let data = try? file.read(upToCount: 64 * 1024) else { return "" }
+        return String(decoding: data, as: UTF8.self)
     }
 
     /// Ends a command the session left running, and what it started (#440).
@@ -1368,14 +1416,14 @@ final class ClaudeSessionService: ObservableObject {
     private func finishSend(_ failure: SendFailure?, session: ClaudeSession, keep: Bool = false,
                             completion: @escaping (SendFailure?) -> Void) {
         DispatchQueue.main.async {
-            if failure == nil {
+            // Words left typed in its prompt (#497) leave the reply field too:
+            // sent again, they would go in twice.
+            if failure == nil || failure?.leftTyped == true, !keep {
                 // A reply from the phone leaves what waits in the island's reply field.
-                if !keep {
-                    self.drafts[session.id] = nil
-                    self.attachments[session.id] = nil
-                }
-                self.acknowledge(session.id)
+                self.drafts[session.id] = nil
+                self.attachments[session.id] = nil
             }
+            if failure == nil { self.acknowledge(session.id) }
             completion(failure)
         }
     }
@@ -1614,7 +1662,7 @@ final class ClaudeSessionService: ObservableObject {
         guard session.provider == .claude else { return completion(nil) }
         queue.async { [self] in
             let current = latest.first { $0.id == session.id }
-            let refusal = current.map { ClaudeSessionStop.compactRefusal($0, asking: asking($0.id)) } ?? .unreachable
+            let refusal = current.map { ClaudeSessionStop.phoneRefusal($0, asking: asking($0.id)) } ?? .unreachable
             DispatchQueue.main.async { completion(refusal) }
         }
     }
@@ -1758,6 +1806,193 @@ final class ClaudeSessionService: ObservableObject {
         return nil
     }
 
+    // MARK: /mode and /compact from the phone (#497)
+
+    /// How a session's mode changes from the phone.
+    enum ModeChange: Equatable {
+        /// Claude Code on this Mac: `/plan` typed, and with `cycles` the
+        /// other modes by Shift+Tab, its footer read after every press.
+        case claude(cycles: Bool)
+        /// A Codex thread the island runs with no terminal: its settings.
+        case codex
+    }
+
+    /// Whether, and how, the session's mode can change from the phone: the
+    /// sessions whose model can (`modelChange`). Main thread.
+    func modeChange(of session: ClaudeSession, completion: @escaping (ModeChange?) -> Void) {
+        modelChange(of: session) { change in
+            switch change {
+            case .claude: completion(.claude(cycles: PhoneModeSwitch.cycles(session.host)))
+            case .codex: completion(.codex)
+            case nil: completion(nil)
+            }
+        }
+    }
+
+    /// How a mode change from the phone went.
+    typealias ModeSwitch = PhoneModeResult
+
+    /// Puts a session in a mode from the phone. Claude Code takes Plan as
+    /// `/plan` typed between turns; Default and Accept edits by Shift+Tab,
+    /// only where its screen can be read after every press, never at a
+    /// dialog (Shift+Tab at the plan's dialog approves the plan) and never
+    /// left in bypass or auto. A Codex thread the island runs takes them
+    /// as its approval and sandbox from its next turn. Main thread.
+    func changeMode(_ session: ClaudeSession, to mode: PhoneMode, completion: @escaping (ModeSwitch) -> Void) {
+        let done = { (result: ModeSwitch) in DispatchQueue.main.async { completion(result) } }
+        modeChange(of: session) { [self] change in
+            switch change {
+            case .codex:
+                guard let params = PhoneModeSwitch.codexSettings(thread: session.id, mode: mode) else {
+                    return done(.refused(.unreachable))
+                }
+                // Codex says within 8 s, as on Windows and Linux, or it didn't switch.
+                let answer = PhoneOnce.within(8, otherwise: ModeSwitch.unchanged, done)
+                queue.async { [self] in
+                    let asked = codexOwner(session.id)?.applySettings(session.id, params) { error in
+                        answer(error == nil ? .switched : .unchanged)
+                    } ?? false
+                    if !asked { answer(.refused(.unreachable)) }
+                }
+            case .claude(let cycles):
+                if mode == .plan {
+                    typePlan(session.id, cycles: cycles, done: done)
+                } else if cycles {
+                    cycleMode(session.id, to: mode, done: done)
+                } else {
+                    done(.refused(.unreachable))
+                }
+            case nil:
+                done(.refused(.unreachable))
+            }
+        }
+    }
+
+    /// The session's screen where the island reads it: a background job's
+    /// as it paints it for whoever attaches, a terminal's as the terminal
+    /// shows it. Not on `queue`.
+    private func screen(of session: ClaudeSession) -> [String]? {
+        if let job = session.background?.job {
+            let configHome = session.background?.configHome
+            return actions.sync { ClaudeBackgroundReply.screen(job: job, configHome: configHome) }?
+                .components(separatedBy: .newlines)
+        }
+        return actions.sync { AgentAider.screen(session.host, pid: session.pid) }
+    }
+
+    /// Why nothing may be typed or pressed in the session right now: as the
+    /// island last looked (a turn, a request it holds) and as its registry
+    /// says this moment (a dialog open). Not on `queue`.
+    private func modeRefusal(_ id: String, session: ClaudeSession, folders: [URL]) -> ClaudeSessionStop.Refusal? {
+        let looked = queue.sync { () -> ClaudeSessionStop.Refusal? in
+            guard let now = latest.first(where: { $0.id == id }) else { return .unreachable }
+            return ClaudeSessionStop.phoneRefusal(now, asking: asking(id))
+        }
+        if let looked { return looked }
+        guard session.background == nil else { return nil }
+        let now = ClaudeSessionRegistryReader.read(folders).first { $0.pid == session.pid }
+        if now?.sessionID != session.id { return .unreachable }
+        if now?.status == .waiting { return .waiting }
+        if now?.status == .busy { return .working }
+        return nil
+    }
+
+    /// Types `/plan` (never with words after it, which would send them as a
+    /// prompt) and waits for Claude Code to say plan mode is on: its
+    /// transcript, or its footer where the screen can be read.
+    private func typePlan(_ id: String, cycles: Bool, done: @escaping (ModeSwitch) -> Void) {
+        let folders = ClaudeSessionRegistryReader.folders(home)
+        let bridge = ClaudeTerminalBridge.folder(home: home)
+        queue.async { [self] in
+            guard let session = latest.first(where: { $0.id == id }) else { return done(.refused(.unreachable)) }
+            let transcript = transcripts[id].map { URL(fileURLWithPath: $0) }
+            switches.async { [self] in
+                if let refusal = modeRefusal(id, session: session, folders: folders) { return done(.refused(refusal)) }
+                if cycles, PhoneModeSwitch.claudeMode(screen(of: session) ?? []) == .plan { return done(.already) }
+                let offset = transcript.flatMap(Self.size) ?? 0
+                guard actions.sync(execute: { ClaudeTerminalReply.send("/plan", to: session, bridge: bridge) }) == nil else {
+                    return done(.refused(.unreachable))
+                }
+                DispatchQueue.main.async { self.acknowledge(id) }
+                let started = Date()
+                while Date().timeIntervalSince(started) < 6 {
+                    Thread.sleep(forTimeInterval: 0.3)
+                    guard alive(id) else { return done(.unchanged) }
+                    if let transcript, let on = PhoneModeSwitch.planOutcome(Self.tail(transcript, from: offset)) {
+                        return done(on ? .switched : .unchanged)
+                    }
+                    if cycles, PhoneModeSwitch.claudeMode(screen(of: session) ?? []) == .plan { return done(.switched) }
+                }
+                done(.unchanged)
+            }
+        }
+    }
+
+    /// Shift+Tab until Claude Code's footer shows the mode, as
+    /// `PhoneModeSwitch.drive` goes: the screen read before every press, and
+    /// the session checked again right before it.
+    private func cycleMode(_ id: String, to mode: PhoneMode, done: @escaping (ModeSwitch) -> Void) {
+        let folders = ClaudeSessionRegistryReader.folders(home)
+        queue.async { [self] in
+            guard let session = latest.first(where: { $0.id == id }) else { return done(.refused(.unreachable)) }
+            switches.async { [self] in
+                var pressed = false
+                let result = PhoneModeSwitch.drive(target: mode, read: {
+                    PhoneModeSwitch.claudeMode(screen(of: session) ?? [])
+                }, refusal: {
+                    alive(id) ? modeRefusal(id, session: session, folders: folders) : .unreachable
+                }, press: {
+                    let went: Bool
+                    if let job = session.background?.job {
+                        let configHome = session.background?.configHome
+                        went = actions.sync { ClaudeBackgroundReply.press(.shiftTab, job: job, configHome: configHome) }
+                    } else {
+                        went = actions.sync { ClaudeTerminalReply.press([.keys([.shiftTab])], to: session) } == nil
+                    }
+                    pressed = pressed || went
+                    return went
+                }, wait: {
+                    Thread.sleep(forTimeInterval: 0.35)
+                })
+                if pressed { DispatchQueue.main.async { self.acknowledge(id) } }
+                done(result)
+            }
+        }
+    }
+
+    /// /compact from the phone (#497): Claude Code gets `/compact` typed as
+    /// the island's Compact types it; a Codex thread the island runs with no
+    /// terminal compacts through its app server. Nil once it began, else
+    /// why not. Main thread.
+    func phoneCompact(_ session: ClaudeSession, completion: @escaping (ClaudeSessionStop.Refusal?) -> Void) {
+        switch session.provider {
+        case .claude:
+            // A session waiting on the person says so; the rest as Compact goes.
+            queue.async { [self] in
+                let refusal = latest.first { $0.id == session.id }.map { ClaudeSessionStop.phoneRefusal($0, asking: asking($0.id)) }
+                DispatchQueue.main.async { [self] in
+                    if refusal == .waiting { return completion(.waiting) }
+                    compact(session.id, note: "", completion: completion)
+                }
+            }
+        case .codex:
+            let done = { (refusal: ClaudeSessionStop.Refusal?) in DispatchQueue.main.async { completion(refusal) } }
+            if session.phase.isActive { return done(.working) }
+            if session.phase.isWaiting || session.permission != nil { return done(.waiting) }
+            // Codex says within 8 s, as on Windows and Linux, or it can't be reached.
+            let answer = PhoneOnce.within(8, otherwise: ClaudeSessionStop.Refusal?.some(.unreachable), done)
+            queue.async { [self] in
+                // Gone since the island last looked: nothing to compact.
+                guard latest.contains(where: { $0.id == session.id && $0.ended == nil }),
+                      let owner = codexOwner(session.id), owner.runsAlone(session.id) else { return answer(.unreachable) }
+                let asked = owner.compact(session.id) { error in answer(error == nil ? nil : .unreachable) }
+                if !asked { answer(.unreachable) }
+            }
+        default:
+            completion(.unreachable)
+        }
+    }
+
     /// Whether the session is still on the list. Not on `queue`.
     private func alive(_ id: String) -> Bool {
         queue.sync { latest.contains { $0.id == id && $0.ended == nil } }
@@ -1871,10 +2106,13 @@ final class ClaudeSessionService: ObservableObject {
     enum RecentPlace { case keep, recreate, root }
 
     /// Reads the agents' files again; the cache keeps what didn't change.
-    func refreshRecent() {
+    /// `then` runs on the main thread once `recent` holds the new reading
+    /// (/resume from the phone, where the island may not have looked lately).
+    func refreshRecent(then: (() -> Void)? = nil) {
         let defaults = UserDefaults.standard
         guard defaults.object(forKey: DefaultsKey.notchSessionsRecentEnabled) as? Bool ?? true else {
             if !recent.isEmpty { recent = [] }
+            then?()
             return
         }
         let stored = defaults.integer(forKey: DefaultsKey.notchSessionsRecentDays)
@@ -1904,6 +2142,7 @@ final class ClaudeSessionService: ObservableObject {
                 let running = Set(sessions.map(\.id))
                 let shown = rows.filter { !running.contains($0.id) }
                 if recent != shown { recent = shown }
+                then?()
             }
         }
     }
@@ -4619,10 +4858,22 @@ enum ClaudeHostFocus {
 enum ClaudeTerminalReply {
     typealias Failure = ClaudeReplyFailure
 
-    static func send(_ text: String, images: [URL] = [], named: [URL] = [], to session: ClaudeSession, bridge: URL) -> Failure? {
+    /// `beforeReturn`: asked right before the return, in terminals where the
+    /// words and the return go apart; a failure it gives stops the return,
+    /// as a dialog that opened meanwhile would take it for a Yes (#497).
+    /// Terminal.app sends the return with the words, the IDE bridge and
+    /// background jobs take the reply whole: there it isn't asked.
+    static func send(_ text: String, images: [URL] = [], named: [URL] = [], to session: ClaudeSession, bridge: URL,
+                     beforeReturn: (() -> Failure?)? = nil) -> Failure? {
         let paths = images.map(\.path)
         let delay = ClaudeTyping.enterDelay(session.provider)
         let steps = delay.map { ClaudeTyping.steps(text, images: paths, enterAfter: $0) } ?? ClaudeTyping.steps(text, images: paths)
+        if let beforeReturn, ClaudeTyping.typesSteps(session.host), let typing = ClaudeTyping.beforeReturn(steps) {
+            // Each pass makes sure of the window again (Alacritty, Warp), so
+            // that look sits right before the return, after the session's.
+            return ClaudeTyping.split(typing, type: { typed($0, to: session, bridge: bridge) },
+                                      beforeReturn: beforeReturn)
+        }
         switch session.host {
         case .terminal(let tty):
             // Kimi Code sends on the return that comes with the paste there; a
@@ -4663,6 +4914,37 @@ enum ClaudeTerminalReply {
         case .background(let job):
             return ClaudeBackgroundReply.send(text, images: paths, job: job, configHome: session.background?.configHome)
         case .kitty, .app, .remote, .unknown:
+            return .unreachable
+        }
+    }
+
+    /// Types steps into a terminal `ClaudeTyping.typesSteps` takes.
+    private static func typed(_ steps: [ClaudeTypingStep], to session: ClaudeSession, bridge: URL) -> Failure? {
+        switch session.host {
+        case .iterm(let tty):
+            return run(ClaudeTTYTerminalScripts.itermType(steps, tty: tty), in: ClaudeTerminalApps.iterm)
+        case .ghostty(let tty):
+            return run(ClaudeTTYTerminalScripts.ghosttyType(steps, tty: tty), in: ClaudeTerminalApps.ghostty)
+        case .tmux(let target):
+            return ClaudeTmux.send(steps, to: target, tty: ClaudeSessionHosts.tty(of: session.pid))
+        case .zellij(let target):
+            return ClaudeZellij.send(steps, to: target, pid: session.pid)
+        case .herdr(let target):
+            return ClaudeHerdr.send(steps, to: target, pid: session.pid)
+        case .cmux(let target):
+            return ClaudeCmux.send(steps, to: target, pid: session.pid)
+        case .wezterm(let pane, let socket):
+            return ClaudeWezTerm.send(steps, pane: pane, socket: socket, tty: ClaudeSessionHosts.tty(of: session.pid))
+        case .kitty(let window, let socket?):
+            return ClaudeKitty.send(steps, window: window, pid: session.pid, socket: socket)
+        case .alacritty(let tty):
+            return ClaudeAlacritty.send(steps, pid: session.pid, tty: tty)
+        case .warp(let pane):
+            return ClaudeWarp.send(steps, to: pane, pid: session.pid)
+        case .jetbrains:
+            guard let shell = ClaudeTerminalBridge.shell(of: session.pid) else { return .unreachable }
+            return ClaudeTerminalBridge.steps(steps, shell: shell, folder: bridge) ? nil : .unreachable
+        default:
             return .unreachable
         }
     }

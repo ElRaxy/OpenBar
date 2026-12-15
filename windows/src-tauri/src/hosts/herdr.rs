@@ -351,8 +351,14 @@ fn ask(target: &Target, method: &str, params: serde_json::Value) -> Option<serde
 }
 
 /// Types the reply into the pane, whichever pane is in front. Err when
-/// Herdr or the pane is gone.
-pub fn send(target: &Target, text: &str, images: &[String]) -> Result<(), ()> {
+/// Herdr or the pane is gone, or when `may_return` says no right before the
+/// Return (#497).
+pub fn send(
+    target: &Target,
+    text: &str,
+    images: &[String],
+    may_return: &dyn Fn() -> bool,
+) -> Result<(), ()> {
     for step in crate::hosts::wezterm::steps(text, images) {
         match step {
             Step::Paste(content) => {
@@ -364,18 +370,24 @@ pub fn send(target: &Target, text: &str, images: &[String]) -> Result<(), ()> {
                 .ok_or(())?;
             }
             Step::Wait(ms) => std::thread::sleep(std::time::Duration::from_millis(ms)),
-            Step::Enter => keys(target, "enter")?,
+            Step::Enter => {
+                if !may_return() {
+                    return Err(());
+                }
+                keys(target, "enter", 1)?
+            }
         }
     }
     Ok(())
 }
 
 /// Presses a key in the pane by Herdr's name for it (`down`, `esc`, `2`).
-pub fn keys(target: &Target, name: &str) -> Result<(), ()> {
+pub fn keys(target: &Target, name: &str, times: u32) -> Result<(), ()> {
+    let keys = vec![name; times.max(1) as usize];
     ask(
         target,
         "pane.send_keys",
-        serde_json::json!({ "pane_id": target.pane, "keys": [name] }),
+        serde_json::json!({ "pane_id": target.pane, "keys": keys }),
     )
     .map(|_| ())
     .ok_or(())

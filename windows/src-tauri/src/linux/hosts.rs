@@ -256,12 +256,14 @@ fn kitty_host(environment: &HashMap<String, String>) -> Option<Host> {
     })
 }
 
-/// Types `text` into the tmux pane or kitty window `located` names, as a paste, then Return.
+/// Types `text` into the tmux pane or kitty window `located` names, as a
+/// paste, then Return, unless `may_return` says no right before it (#497).
 pub fn deliver(
     pid: u32,
     located: &Located,
     text: &str,
     images: &[String],
+    may_return: &dyn Fn() -> bool,
 ) -> Result<(), DeliveryError> {
     match &located.host {
         Host::Tmux { socket, pane } => tmux::send(
@@ -270,16 +272,26 @@ pub fn deliver(
             process::terminal_of(pid).as_deref(),
             text,
             images,
+            may_return,
         )
         .map_err(|_| DeliveryError::Unreachable),
         Host::Kitty { window, listen } => {
-            kitty::send(listen, *window, pid, text, images).map_err(|_| DeliveryError::Unreachable)
+            kitty::send(listen, *window, pid, text, images, may_return)
+                .map_err(|_| DeliveryError::Unreachable)
         }
-        Host::Alacritty { window } => alacritty::send(*window, &located.ancestors, text, images)
-            .map_err(|_| DeliveryError::Unreachable),
-        Host::Warp { focus, app_pid } => {
-            warp::send(pid, *app_pid, focus, &located.ancestors, text, images)
+        Host::Alacritty { window } => {
+            alacritty::send(*window, &located.ancestors, text, images, may_return)
+                .map_err(|_| DeliveryError::Unreachable)
         }
+        Host::Warp { focus, app_pid } => warp::send(
+            pid,
+            *app_pid,
+            focus,
+            &located.ancestors,
+            text,
+            images,
+            may_return,
+        ),
         _ => Err(DeliveryError::Unreachable),
     }
 }
@@ -295,7 +307,7 @@ pub fn interrupt(pid: u32, located: &Located) -> Result<(), DeliveryError> {
             kitty::interrupt(listen, *window, pid).map_err(|_| DeliveryError::Unreachable)
         }
         Host::Alacritty { window } => {
-            alacritty::press(*window, &located.ancestors, crate::hosts::Key::Interrupt)
+            alacritty::press(*window, &located.ancestors, crate::hosts::Key::Interrupt, 1)
                 .map_err(|_| DeliveryError::Unreachable)
         }
         Host::Warp { focus, app_pid } => warp::press(
@@ -304,6 +316,7 @@ pub fn interrupt(pid: u32, located: &Located) -> Result<(), DeliveryError> {
             focus,
             &located.ancestors,
             crate::hosts::Key::Interrupt,
+            1,
         ),
         _ => Err(DeliveryError::Unreachable),
     }
@@ -311,20 +324,30 @@ pub fn interrupt(pid: u32, located: &Located) -> Result<(), DeliveryError> {
 
 /// Presses an arrow or a character in the tmux pane or kitty window, for
 /// Hermes's menu (#244).
-pub fn keys(pid: u32, located: &Located, key: crate::hosts::Key) -> Result<(), DeliveryError> {
+pub fn keys(
+    pid: u32,
+    located: &Located,
+    key: crate::hosts::Key,
+    times: u32,
+) -> Result<(), DeliveryError> {
     match &located.host {
         Host::Tmux { socket, pane } => tmux::keys(
             socket,
             pane,
             process::terminal_of(pid).as_deref(),
             &key.multiplexer_name(),
+            times,
         )
         .map_err(|_| DeliveryError::Unreachable),
-        Host::Kitty { window, listen } => kitty::keys(listen, *window, pid, &key.kitty_name())
+        Host::Kitty { window, listen } => {
+            kitty::keys(listen, *window, pid, &key.kitty_name(), times)
+                .map_err(|_| DeliveryError::Unreachable)
+        }
+        Host::Alacritty { window } => alacritty::press(*window, &located.ancestors, key, times)
             .map_err(|_| DeliveryError::Unreachable),
-        Host::Alacritty { window } => alacritty::press(*window, &located.ancestors, key)
-            .map_err(|_| DeliveryError::Unreachable),
-        Host::Warp { focus, app_pid } => warp::press(pid, *app_pid, focus, &located.ancestors, key),
+        Host::Warp { focus, app_pid } => {
+            warp::press(pid, *app_pid, focus, &located.ancestors, key, times)
+        }
         _ => Err(DeliveryError::Unreachable),
     }
 }

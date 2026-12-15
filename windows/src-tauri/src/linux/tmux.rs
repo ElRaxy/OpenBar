@@ -49,15 +49,18 @@ pub(super) fn holds_with(program: &str, socket: &str, pane: &str, terminal: Opti
     .is_some_and(|device| device.trim() == terminal)
 }
 
-/// Types the reply into the pane. Err when tmux or the pane is gone, or the pane is not on `terminal`.
+/// Types the reply into the pane. Err when tmux or the pane is gone, the
+/// pane is not on `terminal`, or `may_return` says no right before the
+/// Return (#497).
 pub fn send(
     socket: &str,
     pane: &str,
     terminal: Option<&str>,
     text: &str,
     images: &[String],
+    may_return: &dyn Fn() -> bool,
 ) -> Result<(), ()> {
-    send_with("tmux", socket, pane, terminal, text, images)
+    send_with("tmux", socket, pane, terminal, text, images, may_return)
 }
 
 fn send_with(
@@ -67,6 +70,7 @@ fn send_with(
     terminal: Option<&str>,
     text: &str,
     images: &[String],
+    may_return: &dyn Fn() -> bool,
 ) -> Result<(), ()> {
     if !holds_with(program, socket, pane, terminal) {
         return Err(());
@@ -75,28 +79,53 @@ fn send_with(
         match step {
             // A bracketed paste, so line breaks stay text.
             Step::Paste(content) => {
-                tmux_with(
+                // A buffer of its own: two replies pasted at once (two sessions,
+                // or a voice note's words and what waited behind them, #497)
+                // loaded over and deleted each other's when they shared one.
+                let buffer = buffer_name();
+                let pasted = tmux_with(
                     program,
                     socket,
-                    &["load-buffer", "-b", "openbar", "-"],
+                    &["load-buffer", "-b", &buffer, "-"],
                     Some(&content),
                 )
-                .ok_or(())?;
-                tmux_with(
-                    program,
-                    socket,
-                    &["paste-buffer", "-p", "-d", "-b", "openbar", "-t", pane],
-                    None,
-                )
-                .ok_or(())?;
+                .and_then(|_| {
+                    tmux_with(
+                        program,
+                        socket,
+                        &["paste-buffer", "-p", "-d", "-b", &buffer, "-t", pane],
+                        None,
+                    )
+                });
+                if pasted.is_none() {
+                    // `-d` drops the buffer only once it's pasted: a paste
+                    // that failed (the pane went, tmux took too long) would
+                    // keep the words in tmux until its server quits.
+                    let _ = tmux_with(program, socket, &["delete-buffer", "-b", &buffer], None);
+                    return Err(());
+                }
             }
             Step::Wait(ms) => std::thread::sleep(std::time::Duration::from_millis(ms)),
             Step::Enter => {
+                if !may_return() {
+                    return Err(());
+                }
                 tmux_with(program, socket, &["send-keys", "-t", pane, "Enter"], None).ok_or(())?;
             }
         }
     }
     Ok(())
+}
+
+/// A paste buffer no other paste of this app uses at the same time.
+fn buffer_name() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static PASTES: AtomicU64 = AtomicU64::new(0);
+    format!(
+        "openbar-{}-{}",
+        std::process::id(),
+        PASTES.fetch_add(1, Ordering::Relaxed)
+    )
 }
 
 /// Presses Ctrl-C in the pane, as a key (Grok CLI's no, #243).
@@ -114,13 +143,19 @@ pub fn text(socket: &str, pane: &str, terminal: Option<&str>) -> Option<String> 
     )
 }
 
-pub fn keys(socket: &str, pane: &str, terminal: Option<&str>, name: &str) -> Result<(), ()> {
+pub fn keys(
+    socket: &str,
+    pane: &str,
+    terminal: Option<&str>,
+    name: &str,
+    times: u32,
+) -> Result<(), ()> {
     if !holds_with("tmux", socket, pane, terminal) {
         return Err(());
     }
-    tmux_with("tmux", socket, &["send-keys", "-t", pane, name], None)
-        .map(|_| ())
-        .ok_or(())
+    let mut args = vec!["send-keys", "-t", pane];
+    args.extend(std::iter::repeat_n(name, times.max(1) as usize));
+    tmux_with("tmux", socket, &args, None).map(|_| ()).ok_or(())
 }
 
 pub fn interrupt(socket: &str, pane: &str, terminal: Option<&str>) -> Result<(), ()> {
@@ -300,6 +335,11 @@ mod tests {
 
     impl Fake {
         fn new(name: &str) -> Fake {
+            Fake::with(name, "")
+        }
+
+        /// Like `new`, with more `case` arms first (a command that fails).
+        fn with(name: &str, arms: &str) -> Fake {
             let dir =
                 std::env::temp_dir().join(format!("openbar-tmux-{name}-{}", std::process::id()));
             let log = dir.join("log");
@@ -307,7 +347,7 @@ mod tests {
                 &dir,
                 "tmux",
                 &format!(
-                    "echo \"$*\" >> {log}\ncase \"$*\" in\n*'-t %3 #{{pane_tty}}'*) echo {DEVICE};;\n*display-message*) exit 1;;\n*load-buffer*) echo \"stdin:$(cat)\" >> {log};;\n*list-clients*) printf '41\\n42\\n';;\nesac\n",
+                    "echo \"$*\" >> {log}\ncase \"$*\" in\n{arms}*'-t %3 #{{pane_tty}}'*) echo {DEVICE};;\n*display-message*) exit 1;;\n*load-buffer*) echo \"stdin:$(cat)\" >> {log};;\n*list-clients*) printf '41\\n42\\n';;\nesac\n",
                     log = log.display()
                 ),
             );
@@ -339,22 +379,96 @@ mod tests {
             Some(DEVICE),
             "hello\nthere",
             &[],
+            &|| true,
         )
         .unwrap();
         let log = fake.log();
         let lines: Vec<_> = log.lines().collect();
         assert_eq!(lines[0], "-S /s display-message -p -t %3 #{pane_tty}");
-        assert_eq!(lines[1], "-S /s load-buffer -b openbar -");
+        let buffer = lines[1]
+            .strip_prefix("-S /s load-buffer -b ")
+            .and_then(|rest| rest.strip_suffix(" -"))
+            .unwrap();
+        assert!(buffer.starts_with("openbar-"), "{buffer}");
         assert_eq!(lines[2], "stdin:hello");
         assert_eq!(lines[3], "there");
-        assert_eq!(lines[4], "-S /s paste-buffer -p -d -b openbar -t %3");
+        assert_eq!(
+            lines[4],
+            format!("-S /s paste-buffer -p -d -b {buffer} -t %3"),
+            "pasted from the buffer it loaded"
+        );
         assert_eq!(lines[5], "-S /s send-keys -t %3 Enter");
+    }
+
+    #[test]
+    fn a_paste_that_fails_takes_its_buffer_back() {
+        let fake = Fake::with("pastefail", "*paste-buffer*) exit 1;;\n");
+        assert!(
+            send_with(
+                &fake.program(),
+                "/s",
+                "%3",
+                Some(DEVICE),
+                "the words",
+                &[],
+                &|| true
+            )
+            .is_err()
+        );
+        let log = fake.log();
+        let buffer = log
+            .lines()
+            .find_map(|line| line.strip_prefix("-S /s load-buffer -b "))
+            .and_then(|rest| rest.strip_suffix(" -"))
+            .unwrap();
+        assert!(
+            log.contains(&format!("-S /s delete-buffer -b {buffer}")),
+            "the words don't stay in tmux: {log}"
+        );
+        assert!(!log.contains("send-keys"), "nothing more is typed");
+    }
+
+    #[test]
+    fn no_return_when_the_session_started_asking_meanwhile() {
+        let fake = Fake::new("asked");
+        let looked = std::cell::Cell::new(0);
+        let asked = || {
+            looked.set(looked.get() + 1);
+            false
+        };
+        assert!(
+            send_with(
+                &fake.program(),
+                "/s",
+                "%3",
+                Some(DEVICE),
+                "the words",
+                &[],
+                &asked
+            )
+            .is_err()
+        );
+        let log = fake.log();
+        assert!(log.contains("paste-buffer"), "the words went in: {log}");
+        assert!(!log.contains("send-keys"), "but no Return: {log}");
+        assert_eq!(looked.get(), 1, "looked at once, right before the Return");
+    }
+
+    #[test]
+    fn two_pastes_never_share_a_buffer() {
+        let names: std::collections::HashSet<String> = (0..50).map(|_| buffer_name()).collect();
+        assert_eq!(names.len(), 50);
     }
 
     #[test]
     fn a_pane_that_is_gone_is_not_typed_into() {
         let fake = Fake::new("gone");
-        assert!(send_with(&fake.program(), "/s", "%9", Some(DEVICE), "x", &[]).is_err());
+        assert!(
+            send_with(&fake.program(), "/s", "%9", Some(DEVICE), "x", &[], &|| {
+                true
+            })
+            .is_err()
+        );
         assert!(!fake.log().contains("load-buffer"));
     }
 
@@ -362,8 +476,19 @@ mod tests {
     fn a_pane_on_another_terminal_is_not_typed_into() {
         // An editor started from a pane keeps TMUX_PANE, but not the pane's terminal.
         let fake = Fake::new("other");
-        assert!(send_with(&fake.program(), "/s", "%3", Some("/dev/pts/9"), "x", &[]).is_err());
-        assert!(send_with(&fake.program(), "/s", "%3", None, "x", &[]).is_err());
+        assert!(
+            send_with(
+                &fake.program(),
+                "/s",
+                "%3",
+                Some("/dev/pts/9"),
+                "x",
+                &[],
+                &|| true
+            )
+            .is_err()
+        );
+        assert!(send_with(&fake.program(), "/s", "%3", None, "x", &[], &|| true).is_err());
         assert!(!fake.log().contains("load-buffer") && !fake.log().contains("send-keys"));
         assert!(focus_with(&fake.program(), "/s", "%3", Some("/dev/pts/9")).is_empty());
         assert!(!fake.log().contains("select-"));

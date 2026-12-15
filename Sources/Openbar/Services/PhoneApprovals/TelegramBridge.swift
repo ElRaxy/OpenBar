@@ -156,6 +156,22 @@ final class TelegramBridge: ObservableObject {
     }
     private var choosing: Choosing?
     private var modelSteps = PhonePickSteps()
+    /// /mode (#497): the latest buttons' step and the session they're for.
+    private var modeStep = 0
+    private var modeSession: String?
+    /// /resume (#497): the rows offered, the one picked, how it comes back,
+    /// and the prompt asked for when it needs one.
+    private struct Resuming {
+        let rows: [RecentSessions.Row]
+        var step: Int
+        var row: RecentSessions.Row?
+        var background = false
+        var prompt: Int64?
+        var thread: Int64?
+        var since = Date()
+    }
+    private var resuming: Resuming?
+    private var resumeStep = 0
 
     private var startFolders: [ClaudeRecentFolder] = []
     private var commandsSet = false
@@ -205,6 +221,14 @@ final class TelegramBridge: ObservableObject {
         var queued: [[String: Any]] = []
     }
     private var held: Held?
+    /// A voice note being fetched and heard: what came after it waits, in
+    /// order, so nothing overtakes its words. Commands don't wait: they
+    /// carry nothing for a session.
+    private struct Hearing {
+        let mark: UUID
+        var queued: [[String: Any]] = []
+    }
+    private var hearing: Hearing?
     /// Until when the read loop's current wait may take; past it the loop is
     /// stuck (a request lost across sleep) and starts again.
     private var pollDeadline: Date?
@@ -471,6 +495,7 @@ final class TelegramBridge: ObservableObject {
         typingTimer = nil
         placing = []
         held = nil
+        hearing = nil
     }
 
     func sendTest() {
@@ -647,6 +672,10 @@ final class TelegramBridge: ObservableObject {
         defer { hereThread = nil }
         let picture = Self.picture(in: message)
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if hearing != nil, PhoneVoice.waits(text, picture: picture != nil) {
+            hearing?.queued.append(message)
+            return
+        }
         if var waiting = held {
             if picture == nil, message["text"] is String, waiting.thread == thread, !trimmed.isEmpty, !trimmed.hasPrefix("/"),
                waiting.text == nil {
@@ -674,6 +703,9 @@ final class TelegramBridge: ObservableObject {
                 hold(id, thread: thread, replyTo: replyTo)
             }
             return received(picture, caption: caption, replyTo: replyTo, thread: thread, album: album, id: id)
+        }
+        if let note = message["voice"] as? [String: Any] {
+            return heard(note, replyTo: replyTo, thread: thread, id: id)
         }
         if ["document", "video", "animation", "audio", "voice", "video_note"].contains(where: { message[$0] != nil }) {
             return say(PhoneMessages.notPicture, to: link.chat)
@@ -708,12 +740,89 @@ final class TelegramBridge: ObservableObject {
         }
     }
 
+    /// A voice note: fetched, heard on this Mac, its words shown back where
+    /// it was sent and on their way as if typed there.
+    private func heard(_ note: [String: Any], replyTo: Int64?, thread: Int64?, id: Int64?) {
+        guard let link, let api else { return }
+        switch PhoneVoice.gate(note) {
+        case .tooLong: return say(PhoneMessages.voiceTooLong, to: link.chat, thread: thread)
+        case .notOgg: return say(PhoneMessages.voiceUnreadable, to: link.chat, thread: thread)
+        case .fetch: break
+        }
+        guard let fileID = note["file_id"] as? String else {
+            return say(PhoneMessages.voiceUnreadable, to: link.chat, thread: thread)
+        }
+        let language = PhoneVoiceHearing.localeIdentifier()
+        let mark = UUID()
+        hearing = Hearing(mark: mark)
+        // Should fetching hang past the recognizer's own limit, what waits behind it goes anyway.
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.hearingLimit) { [weak self] in
+            MainActor.assumeIsolated {
+                self?.finishHearing(mark) { self?.say(PhoneMessages.voiceFailed, to: link.chat, thread: thread) }
+            }
+        }
+        Task { [weak self] in
+            var words = ""
+            var said: String?
+            if let file = try? await api.call("getFile", ["file_id": fileID]) as? [String: Any],
+               let path = file["file_path"] as? String, let data = try? await api.download(path) {
+                do {
+                    words = try await PhoneVoiceHearing.words(in: data, locale: language)
+                } catch let failure as PhoneVoiceHearing.Failure {
+                    said = Self.saying(failure)
+                } catch {
+                    said = PhoneMessages.voiceFailed
+                }
+            } else {
+                said = PhoneMessages.voiceUnreadable
+            }
+            guard let self else { return }
+            self.finishHearing(mark) {
+                // Unlinked, or linked elsewhere, meanwhile: nothing goes.
+                guard self.active, let now = self.link, now.chat == link.chat else { return }
+                if let said { return self.say(said, to: link.chat, thread: thread) }
+                let (text, cut) = PhoneVoice.spoken(words)
+                guard !text.isEmpty else { return self.say(PhoneMessages.voiceEmpty, to: link.chat, thread: thread) }
+                self.say(PhoneVoice.echo(text, cut: cut), to: link.chat, thread: thread)
+                self.hereThread = thread
+                defer { self.hereThread = nil }
+                self.typed(text, replyTo: replyTo == thread ? nil : replyTo, thread: thread, ids: id.map { [$0] } ?? [],
+                           spoken: true)
+            }
+        }
+    }
+
+    /// How long a voice note may hold what came after it: the recognizer's
+    /// own limit, and a minute to fetch it.
+    private static let hearingLimit: TimeInterval = 240
+
+    /// The voice note `mark` is done: its words (or why none) go, then what
+    /// waited behind it, in order. Nothing when another took its place.
+    private func finishHearing(_ mark: UUID, _ deliver: () -> Void) {
+        guard let done = hearing, done.mark == mark else { return }
+        hearing = nil
+        deliver()
+        done.queued.forEach { handleMessage($0) }
+    }
+
+    private static func saying(_ failure: PhoneVoiceHearing.Failure) -> String {
+        switch failure {
+        case .unreadable: return PhoneMessages.voiceUnreadable
+        case .tooLong: return PhoneMessages.voiceTooLong
+        case .notAllowed: return PhoneMessages.voiceNotAllowed
+        case .dictationOff: return PhoneMessages.voiceDictationOff
+        case .language(let name): return PhoneMessages.voiceLanguage(name)
+        case .failed: return PhoneMessages.voiceFailed
+        }
+    }
+
     /// Text the linked person typed: their own answer to a question, or a
-    /// reply into a session.
-    private func typed(_ raw: String, replyTo: Int64?, thread: Int64? = nil, pictures: [URL] = [], ids: [Int64] = []) {
-        let text = String(raw.trimmingCharacters(in: .whitespacesAndNewlines).prefix(4000))
+    /// reply into a session. A voice note's words (`spoken`) are never a command.
+    private func typed(_ raw: String, replyTo: Int64?, thread: Int64? = nil, pictures: [URL] = [], ids: [Int64] = [],
+                       spoken: Bool = false) {
+        let text = String(raw.trimmingCharacters(in: .whitespacesAndNewlines).prefix(spoken ? PhoneVoice.spokenLimit : 4000))
         guard !text.isEmpty || !pictures.isEmpty, let link else { return }
-        if pictures.isEmpty, text.hasPrefix("/") {
+        if pictures.isEmpty, !spoken, text.hasPrefix("/") {
             let command = text.dropFirst().prefix { !$0.isWhitespace && $0 != "@" }.lowercased()
             switch command {
             case "start": say(PhoneMessages.linked(computer: Self.computerName), to: link.chat)
@@ -735,6 +844,26 @@ final class TelegramBridge: ObservableObject {
                     return say(PhoneMessages.modelWhere, to: link.chat)
                 }
                 chooseModel(session)
+            case "diff":
+                // In a session's thread, or replying to one of its messages.
+                let owner = thread.flatMap { thread in topics.first(where: { $0.value.thread == thread })?.key }
+                    ?? replyTo.flatMap { messageSessions[$0] }
+                guard let session = ClaudeSessionService.shared.sessions.first(where: { $0.id == owner }) else {
+                    return say(PhoneDiff.whereTo, to: link.chat)
+                }
+                showDiff(session)
+            case "mode":
+                guard let session = owned(thread: thread, replyTo: replyTo) else {
+                    return say(PhoneMessages.modeWhere, to: link.chat)
+                }
+                chooseMode(session)
+            case "compact":
+                guard let session = owned(thread: thread, replyTo: replyTo) else {
+                    return say(PhoneMessages.compactWhere, to: link.chat)
+                }
+                compactSession(session)
+            case "usage": usage()
+            case "resume": listRecent()
             default: say(PhoneMessages.help, to: link.chat)
             }
             return
@@ -746,6 +875,12 @@ final class TelegramBridge: ObservableObject {
             starting.prompt = nil
             self.starting = nil
             return start(starting, prompt: text)
+        }
+        // The prompt a session resumed from the phone goes on with (#497).
+        if pictures.isEmpty, let resuming, let row = resuming.row, let prompt = resuming.prompt,
+           replyTo == prompt || (replyTo == nil && thread == resuming.thread && Date().timeIntervalSince(resuming.since) < 600) {
+            self.resuming = nil
+            return resume(row, background: resuming.background, prompt: text)
         }
         if pictures.isEmpty, let replyTo, let key = sent.first(where: { $0.value.message == replyTo })?.key, var entry = sent[key],
            !entry.settled, !entry.answering,
@@ -957,6 +1092,7 @@ final class TelegramBridge: ObservableObject {
                 let folders = Array(found.sorted { ($0.used ?? .distantPast) > ($1.used ?? .distantPast) }.prefix(8))
                 self.startFolders = folders
                 self.starting = nil
+                self.resuming = nil
                 guard !folders.isEmpty else { return self.say(PhoneMessages.newNoFolders, to: link.chat, thread: thread) }
                 let rows = folders.enumerated().map { [PhoneButton(title: $0.element.name, action: .newIn($0.offset))] }
                 let keyboard = self.numbered(rows, key: "new").keyboard
@@ -1216,6 +1352,238 @@ final class TelegramBridge: ObservableObject {
         }
     }
 
+    // MARK: /mode, /compact, /usage and /resume (#497)
+
+    /// The session a command is for: the thread it was written in, or the
+    /// message it replies to.
+    private func owned(thread: Int64?, replyTo: Int64?) -> ClaudeSession? {
+        let owner = thread.flatMap { thread in topics.first(where: { $0.value.thread == thread })?.key }
+            ?? replyTo.flatMap { messageSessions[$0] }
+        return ClaudeSessionService.shared.sessions.first { $0.id == owner }
+    }
+
+    /// /mode: the modes the session can take from here, as buttons. A
+    /// Claude Code session at work says so at once: it takes one between turns.
+    private func chooseMode(_ session: ClaudeSession) {
+        guard let link else { return }
+        let service = ClaudeSessionService.shared
+        let name = service.displayName(session)
+        let thread = hereThread
+        modeStep += 1
+        modeSession = nil
+        let step = modeStep
+        service.modeChange(of: session) { [weak self] change in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                guard let change else { return self.say(PhoneMessages.modeCant(name), to: link.chat, thread: thread) }
+                service.modelRefusal(of: session) { [weak self] refusal in
+                    MainActor.assumeIsolated {
+                        guard let self, self.modeStep == step else { return }
+                        if let refusal { return self.say(PhoneMessages.modeRefused(refusal, name: name), to: link.chat, thread: thread) }
+                        var cycles: Bool?
+                        if case .claude(let value) = change { cycles = value }
+                        let modes = PhoneModeSwitch.offered(claudeCycles: cycles, codex: change == .codex)
+                        guard !modes.isEmpty else { return self.say(PhoneMessages.modeCant(name), to: link.chat, thread: thread) }
+                        self.modeSession = session.id
+                        self.hereThread = thread
+                        defer { self.hereThread = nil }
+                        self.ask(PhoneMessages.whichMode(for: name),
+                                 buttons: modes.map { PhoneButton(title: $0.title(codex: change == .codex), action: .mode(step: step, mode: $0)) },
+                                 key: Self.sessionKey(session.id))
+                    }
+                }
+            }
+        }
+    }
+
+    /// /mode: the mode picked, so the session switches. False for a tap on
+    /// an older message.
+    private func choseMode(_ mode: PhoneMode, step: Int, session: ClaudeSession) -> Bool {
+        guard let link, step == modeStep, modeSession == session.id else { return false }
+        modeStep += 1
+        modeSession = nil
+        let thread = hereThread
+        let name = ClaudeSessionService.shared.displayName(session)
+        let codex = session.provider == .codex
+        ClaudeSessionService.shared.changeMode(session, to: mode) { [weak self] result in
+            MainActor.assumeIsolated {
+                let said: String
+                switch result {
+                case .switched: said = PhoneMessages.modeSet(name, to: mode, nextTurn: codex)
+                case .already: said = PhoneMessages.modeAlready(name, mode)
+                case .unchanged: said = PhoneMessages.modeUnchanged(name)
+                case .refused(let refusal): said = PhoneMessages.modeRefused(refusal, name: name)
+                case .stopped(let footer): said = PhoneMessages.modeStopped(name, at: footer, target: mode)
+                case .lost: said = PhoneMessages.modeLost(name)
+                }
+                self?.say(said, to: link.chat, thread: thread)
+            }
+        }
+        return true
+    }
+
+    /// /compact: the island's Compact, from the phone.
+    private func compactSession(_ session: ClaudeSession) {
+        guard let link else { return }
+        let service = ClaudeSessionService.shared
+        let name = service.displayName(session)
+        let thread = hereThread
+        service.modelChange(of: session) { [weak self] change in
+            MainActor.assumeIsolated {
+                guard change != nil else { self?.say(PhoneMessages.compactCant(name), to: link.chat, thread: thread); return }
+                service.phoneCompact(session) { [weak self] refusal in
+                    MainActor.assumeIsolated {
+                        self?.say(refusal.map { PhoneMessages.compactRefused($0, name: name) } ?? PhoneMessages.compacting(name),
+                                  to: link.chat, thread: thread)
+                    }
+                }
+            }
+        }
+    }
+
+    /// /usage: the plan limits the island read last, as used or as left as
+    /// the island shows them. Nothing is asked of the agents.
+    private func usage() {
+        guard let link else { return }
+        let reading = AgentUsageService.shared
+        let snapshot = reading.snapshot
+        let accounts = ClaudeSessionService.shared.accounts
+        let user = FileManager.default.homeDirectoryForCurrentUser
+        func name(of account: String) -> String {
+            accounts.first { $0.id == account }?.name ?? ClaudeAccounts.name(for: account, home: user)
+        }
+        func windows(_ limits: AgentLimits) -> [PhoneUsageWindow] {
+            limits.windows.map {
+                PhoneUsageWindow(kind: PhoneUsageWindow.Kind(rawValue: $0.kind.rawValue) ?? .other, minutes: $0.minutes,
+                                 scope: $0.scope, usedPercent: $0.usedPercent, resetsAt: $0.resetsAt ?? $0.estimatedResetsAt)
+            }
+        }
+        var entries: [PhoneUsageEntry] = []
+        let several = !reading.claudeAccounts.isEmpty
+        for (provider, agent) in [(AgentProvider.claude, "Claude"), (.codex, "Codex")] {
+            guard let limits = snapshot.limits[provider] else { continue }
+            let account = provider == .claude && several ? reading.claudeAccountID.map(name(of:)) : nil
+            entries.append(PhoneUsageEntry(agent: agent, account: account, plan: snapshot.plans[provider]?.name,
+                                           observedAt: limits.observedAt, windows: windows(limits)))
+        }
+        for (id, state) in reading.claudeAccounts.sorted(by: { name(of: $0.key) < name(of: $1.key) }) {
+            guard let limits = state.limits else { continue }
+            entries.append(PhoneUsageEntry(agent: "Claude", account: name(of: id), plan: state.plan?.name,
+                                           observedAt: limits.observedAt, windows: windows(limits)))
+        }
+        for state in CodexProfileLimitsService.shared.states {
+            guard let limits = state.limits else { continue }
+            entries.append(PhoneUsageEntry(agent: "Codex", account: state.profile.name, plan: state.plan,
+                                           observedAt: limits.observedAt, windows: windows(limits)))
+        }
+        // The rule the reading runs by: the AI section, or Sessions' plan limits, is on.
+        let reads = NotchAgentSupport.isEnabled() || NotchSessionLimitsSupport.isEnabled()
+        say(PhoneUsage.message(entries, now: Date(), used: NotchAgentSupport.limitDisplay() == .used, reads: reads),
+            to: link.chat)
+    }
+
+    /// /resume: what Recent lists, newest first, as the island shows it,
+    /// read again first: the island may not have looked since sessions ended.
+    private func listRecent() {
+        let thread = hereThread
+        ClaudeSessionService.shared.refreshRecent { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.hereThread = thread
+                defer { self.hereThread = nil }
+                self.offerRecent()
+            }
+        }
+    }
+
+    private func offerRecent() {
+        guard let link else { return }
+        let service = ClaudeSessionService.shared
+        let defaults = UserDefaults.standard
+        let enabled = defaults.object(forKey: DefaultsKey.notchSessionsRecentEnabled) as? Bool ?? true
+        let rows = enabled
+            ? Array(RecentSessions.visible(service.recent, hidden: defaults.string(forKey: DefaultsKey.notchSessionsRecentHidden) ?? "",
+                                           clearedAt: defaults.double(forKey: DefaultsKey.notchSessionsRecentClearedAt))
+                .prefix(PhoneResume.limit))
+            : []
+        resumeStep += 1
+        starting = nil
+        guard !rows.isEmpty else {
+            resuming = nil
+            return say(PhoneMessages.resumeNone, to: link.chat)
+        }
+        resuming = Resuming(rows: rows, step: resumeStep)
+        let now = Date()
+        let names = rows.map { RecentSessions.name($0, custom: nil, now: now) }
+        let lines = rows.indices.map { PhoneResume.line($0, agent: rows[$0].provider.displayName, name: names[$0], project: rows[$0].project) }
+        let step = resumeStep
+        let buttons = rows.indices.map { [PhoneButton(title: PhoneResume.button($0, name: names[$0]), action: .resume(step: step, index: $0))] }
+        let keyboard = numbered(buttons, key: "resume").keyboard
+        let text = ([PhoneMessages.resumeWhich] + lines).joined(separator: "\n")
+        let thread = hereThread
+        enqueue { [self] in
+            _ = try? await call("sendMessage", message(chat: link.chat, text: text, buttons: keyboard, thread: thread))
+        }
+    }
+
+    /// /resume: the row picked; how it comes back next. False for a tap on
+    /// an older message.
+    private func pickedResume(_ index: Int, step: Int) -> Bool {
+        guard var resuming, resuming.step == step, resuming.row == nil, resuming.rows.indices.contains(index) else { return false }
+        let row = resuming.rows[index]
+        resumeStep += 1
+        resuming.step = resumeStep
+        resuming.row = row
+        self.resuming = resuming
+        let background = row.agent == .claude ? ClaudeSessionService.shared.backgroundAvailable : row.canBackground
+        var buttons: [PhoneButton] = []
+        if background { buttons.append(PhoneButton(title: PhoneMessages.resumeBackground, action: .resumeHow(step: resumeStep, background: true))) }
+        buttons.append(PhoneButton(title: PhoneMessages.resumeTerminal, action: .resumeHow(step: resumeStep, background: false)))
+        ask(PhoneMessages.resumeHow(RecentSessions.name(row, custom: nil, now: Date())), buttons: buttons, key: "resume")
+        return true
+    }
+
+    /// /resume: how it comes back picked; the prompt next when it needs one.
+    private func pickedResumeHow(_ background: Bool, step: Int) -> Bool {
+        guard let link, var resuming, resuming.step == step, let row = resuming.row, resuming.prompt == nil else { return false }
+        resumeStep += 1
+        resuming.step = resumeStep
+        resuming.background = background
+        guard PhoneResume.needsPrompt(codex: row.agent == .codex, background: background) else {
+            self.resuming = nil
+            resume(row, background: background, prompt: nil)
+            return true
+        }
+        resuming.thread = hereThread
+        resuming.since = Date()
+        self.resuming = resuming
+        let text = PhoneMessages.resumePrompt(RecentSessions.name(row, custom: nil, now: Date()))
+        let thread = hereThread
+        let asked = resumeStep
+        enqueue { [self] in
+            var body = message(chat: link.chat, text: text, buttons: [], thread: thread)
+            body["reply_markup"] = ["force_reply": true, "input_field_placeholder": "Prompt"]
+            guard let result = try? await call("sendMessage", body) as? [String: Any], let id = Self.int(result["message_id"]),
+                  var current = self.resuming, current.step == asked else { return }
+            current.prompt = id
+            self.resuming = current
+        }
+        return true
+    }
+
+    private func resume(_ row: RecentSessions.Row, background: Bool, prompt: String?) {
+        guard let link else { return }
+        let thread = hereThread
+        let name = RecentSessions.name(row, custom: nil, now: Date())
+        ClaudeSessionService.shared.resumeRecent(row, mode: background ? .background : .terminal, place: .keep,
+                                                 prompt: prompt) { [weak self] problem in
+            MainActor.assumeIsolated {
+                self?.say(problem.map(PhoneMessages.resumeFailed) ?? PhoneMessages.resumed(name, background: background),
+                          to: link.chat, thread: thread)
+            }
+        }
+    }
+
     private func handleTap(_ query: [String: Any]) {
         guard let id = query["id"] as? String, let link,
               let from = query["from"] as? [String: Any], Self.int(from["id"]) == link.user,
@@ -1268,7 +1636,8 @@ final class TelegramBridge: ObservableObject {
         case .send:
             guard let answers = PhoneMessages.answers(ask, picked: entry.picked, typed: entry.typed) else { return }
             answer(key, .answer(answers), outcome: .answered(Self.labels(answers, ask)))
-        case .write, .stop, .deliver, .newIn, .newWith, .newModel, .newEffort, .model, .effort, .test:
+        case .write, .stop, .deliver, .newIn, .newWith, .newModel, .newEffort, .model, .effort, .mode, .resume,
+             .resumeHow, .test:
             // Not a request's: `command` took it.
             return
         }
@@ -1339,6 +1708,24 @@ final class TelegramBridge: ObservableObject {
             reply(to: query)
         case .effort(let step, let effort):
             guard let session, choseEffort(effort, step: step, session: session) else {
+                reply(to: query, PhoneMessages.settled)
+                return true
+            }
+            reply(to: query)
+        case .mode(let step, let mode):
+            guard let session, choseMode(mode, step: step, session: session) else {
+                reply(to: query, PhoneMessages.settled)
+                return true
+            }
+            reply(to: query)
+        case .resume(let step, let index):
+            guard pickedResume(index, step: step) else {
+                reply(to: query, PhoneMessages.settled)
+                return true
+            }
+            reply(to: query)
+        case .resumeHow(let step, let background):
+            guard pickedResumeHow(background, step: step) else {
                 reply(to: query, PhoneMessages.settled)
                 return true
             }
@@ -1468,7 +1855,8 @@ final class TelegramBridge: ObservableObject {
             // The turn's card gives way to the message about its end.
             if let card = cards[session.id], card.turn == Self.turn(of: session) { retire(session.id) }
             post(message, chat: chat, about: session.id, silent: delivery == .silent,
-                 pictures: settings.hideCode ? nil : PictureSource(session), final: final?.entry)
+                 // Don't send code keeps the pictures home, and every file but a PDF.
+                 pictures: PictureSource(session, hideCode: settings.hideCode), final: final?.entry)
         }
         // Continued after the limit (#511): once per reply, like an end.
         for session in sessions where session.id != ClaudeSessionSample.id {
@@ -1493,11 +1881,14 @@ final class TelegramBridge: ObservableObject {
 
     /// The words a session's turn ended on. The Stop hook tells them before
     /// the transcript is read, so the last text leads; its chat entry is
-    /// named when the chat has caught up.
+    /// named when the chat has caught up. None for a Claude Code turn that
+    /// said nothing of its own: the turn before's words aren't its answer.
     private static func finalWords(_ session: ClaudeSession) -> (text: String, entry: Int?)? {
         let last = session.chat.last(where: { $0.role == .assistant })
-        guard let text = session.lastText ?? last?.text else { return nil }
-        return (text, last?.text == text ? last?.id : nil)
+        let ownLast = last.flatMap { $0.at >= session.turnStarted ?? .distantPast ? $0 : nil }
+        guard let text = session.turnText ?? ownLast?.text else { return nil }
+        // Only this turn's entry: the same words in the turn before's aren't it.
+        return (text, ownLast?.text == text ? ownLast?.id : nil)
     }
 
     /// Whether what a session writes goes to its thread now.
@@ -2276,17 +2667,21 @@ final class TelegramBridge: ObservableObject {
         /// When the turn began: a command's pictures must be newer, and it
         /// tells this turn's pictures from the last one's.
         let since: Date?
+        /// Don't send code is on: no pictures, and of the files only a PDF.
+        var hideCode = false
 
-        init?(_ session: ClaudeSession) {
+        init?(_ session: ClaudeSession, hideCode: Bool = false) {
             // A session on another host made its files there, not here.
             guard session.host.remoteAlias == nil else { return nil }
             cwd = session.cwd
-            texts = PhoneImages.turnTexts(lastText: session.lastText, chat: session.chat, since: session.turnStarted)
+            // The turn before's words name its own pictures, sent with it.
+            texts = PhoneImages.turnTexts(lastText: session.turnText, chat: session.chat, since: session.turnStarted)
             since = session.turnStarted
             let shells: Set<String> = ["Bash", "Command", "PowerShell"]
-            commands = session.turnStarted.map { started in
+            commands = hideCode ? [] : session.turnStarted.map { started in
                 session.timeline.filter { shells.contains($0.name) && $0.started >= started }.compactMap(\.summary)
             } ?? []
+            self.hideCode = hideCode
         }
 
         init?(_ session: ClaudeSession, words: String) {
@@ -2297,10 +2692,27 @@ final class TelegramBridge: ObservableObject {
             since = session.turnStarted
         }
 
-        /// Whether it names a picture at all, before any file is looked at.
+        /// Whether it names a picture or links a file at all, before any
+        /// file is looked at.
         var namesAny: Bool {
-            (texts + commands).contains { !PhoneImages.paths(in: $0, cwd: cwd, home: "~").isEmpty }
+            texts.contains { !PhoneFiles.paths(in: $0).isEmpty }
+                || (!hideCode && (texts + commands).contains { !PhoneImages.paths(in: $0, cwd: cwd, home: "~").isEmpty })
         }
+    }
+
+    /// The files the turn's replies link that may go (#497), those in `sent`
+    /// left out, `most` at most.
+    nonisolated static func documents(_ source: PictureSource, except sent: [String] = [],
+                                      most: Int = PhoneFiles.most) -> [URL] {
+        var found: [URL] = []
+        for text in source.texts {
+            for path in PhoneFiles.paths(in: text) where found.count < most {
+                guard let url = PhoneFiles.check(path, cwd: source.cwd, hideCode: source.hideCode),
+                      !found.contains(url), !sent.contains(url.path) else { continue }
+                found.append(url)
+            }
+        }
+        return found
     }
 
     /// The turn's pictures: files its replies name, whatever their age, and
@@ -2308,6 +2720,8 @@ final class TelegramBridge: ObservableObject {
     /// left out, `most` at most.
     nonisolated static func pictures(_ source: PictureSource, except sent: [String] = [],
                                      most: Int = PhoneImages.most) -> [URL] {
+        // A picture can show code: with Don't send code on, none goes.
+        guard !source.hideCode else { return [] }
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         var found: [URL] = []
         func add(_ paths: [String], since: Date?) {
@@ -2330,17 +2744,36 @@ final class TelegramBridge: ObservableObject {
     }
 
     /// The pictures `source` points at that this turn didn't send yet, four
-    /// a turn in all.
+    /// a turn in all, then the files it links (#497), four a turn too.
     private func sendPictures(of source: PictureSource, session: String, chat: Int64, thread: Int64?, silent: Bool) async {
         let record = pictured[session] ?? PhoneTurnPictures()
-        let left = record.left(in: source.since)
-        guard left > 0 else { return }
+        let left = source.hideCode ? 0 : record.left(in: source.since)
+        let filesLeft = record.filesLeft(in: source.since)
+        guard left > 0 || filesLeft > 0 else { return }
         let sent = record.sent(in: source.since)
         // Files are checked off the main thread: a session's folder may be on a slow disk.
-        let files = await Task.detached(priority: .utility) { Self.pictures(source, except: sent, most: left) }.value
-        guard !files.isEmpty else { return }
-        pictured[session, default: PhoneTurnPictures()].add(files.map(\.path), in: source.since)
-        await sendPictures(files, chat: chat, thread: thread, silent: silent, session: session)
+        let (files, documents) = await Task.detached(priority: .utility) {
+            (left > 0 ? Self.pictures(source, except: sent, most: left) : [],
+             filesLeft > 0 ? Self.documents(source, except: sent, most: filesLeft) : [])
+        }.value
+        guard !files.isEmpty || !documents.isEmpty else { return }
+        pictured[session, default: PhoneTurnPictures()].add((files + documents).map(\.path), in: source.since)
+        if !files.isEmpty { await sendPictures(files, chat: chat, thread: thread, silent: silent, session: session) }
+        for url in documents {
+            guard let data = try? Data(contentsOf: url) else { continue }
+            await sendDocument(data, name: url.lastPathComponent, mime: PhoneFiles.mime(of: url.path), chat: chat,
+                               thread: thread, silent: silent, session: session)
+        }
+    }
+
+    /// A file as a document, never as a photo.
+    private func sendDocument(_ data: Data, name: String, mime: String, chat: Int64, thread: Int64?, silent: Bool,
+                              session: String? = nil) async {
+        guard let api else { return }
+        var fields: [String: Any] = ["chat_id": chat, "disable_notification": silent]
+        if let thread { fields["message_thread_id"] = thread }
+        let sent = try? await api.upload("sendDocument", fields, files: [.init(field: "document", name: name, mime: mime, data: data)])
+        if let session, let id = Self.int((sent as? [String: Any])?["message_id"]) { remember(id, session: session) }
     }
 
     /// One picture as a photo, several as an album; a file Telegram won't
@@ -2390,6 +2823,41 @@ final class TelegramBridge: ObservableObject {
         case "gif": return "image/gif"
         case "webp": return "image/webp"
         default: return "image/jpeg"
+        }
+    }
+
+    /// /diff (#497): a session's uncommitted changes, into the thread it was
+    /// asked in: a summary with the diff under it when it's short, else
+    /// with the diff as a file after it.
+    private func showDiff(_ session: ClaudeSession) {
+        guard let link else { return }
+        let name = ClaudeSessionService.shared.displayName(session)
+        // A diff is code: with Don't send code on, none leaves.
+        guard !settings.hideCode else { return say(PhoneDiff.hidden, to: link.chat) }
+        // A session on another host changed files there, not here.
+        guard session.host.remoteAlias == nil else { return say(PhoneDiff.remote(name), to: link.chat) }
+        let thread = hereThread
+        let cwd = session.cwd
+        Task { [weak self] in
+            // git can take a while on a big checkout: not on the main thread.
+            let result = await Task.detached(priority: .userInitiated) { PhoneDiff.collect(in: cwd) }.value
+            guard let self else { return }
+            // Don't send code turned on while git ran: nothing goes.
+            guard !self.settings.hideCode else { return self.say(PhoneDiff.hidden, to: link.chat, thread: thread) }
+            switch result {
+            case .failure(let problem):
+                self.say(PhoneDiff.said(problem, name: name), to: link.chat, thread: thread)
+            case .success(let changes):
+                let (text, file) = PhoneDiff.message(changes)
+                self.enqueue { [self] in
+                    // And again as it goes, for one turned on while it waited its turn.
+                    guard !self.settings.hideCode else { return }
+                    _ = try? await self.call("sendMessage", self.message(chat: link.chat, text: text, buttons: [], thread: thread))
+                    guard let file, !self.settings.hideCode else { return }
+                    await self.sendDocument(file, name: PhoneDiff.fileName(changes.project), mime: "text/x-diff",
+                                            chat: link.chat, thread: thread, silent: false)
+                }
+            }
         }
     }
 

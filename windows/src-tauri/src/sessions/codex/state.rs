@@ -1500,6 +1500,7 @@ fn session(
             None
         },
         last_text,
+        last_text_at: None,
         hooked: true,
         chat: if previews {
             thread.chat.iter().map(|(_, m)| m.clone()).collect()

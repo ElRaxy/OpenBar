@@ -481,6 +481,12 @@ pub enum Action {
     Model(u64, usize),
     /// /model: the session's next effort ("" for the model's own).
     Effort(u64, String),
+    /// /mode: the session's mode (#497), from the step's buttons only.
+    Mode(u64, super::control::Mode),
+    /// /resume: a row of the list the step offered.
+    Resume(u64, usize),
+    /// /resume: how the row picked comes back (true: in the background).
+    ResumeHow(u64, bool),
     /// The test message's buttons, which answer nothing.
     Test(bool),
 }
@@ -554,8 +560,9 @@ pub const PROSE_LIMIT: usize = 1500;
 pub const PLAN_TOOL: &str = "ExitPlanMode";
 
 /// An agent's Markdown in Telegram's HTML: **bold**, *italic*, `code`,
-/// ~~struck~~, [links](https://…), headings in bold, list items as •, quoted
-/// lines as plain lines and fenced code as monospace lines. A mark without its
+/// ~~struck~~, [links](https://…), a link to a file as its label, headings in
+/// bold, list items as •, quoted lines as plain lines and fenced code as
+/// monospace lines. A mark without its
 /// pair stays as typed, so every tag closes (Telegram refuses one that
 /// doesn't). Kept in step with PhoneHTML.markdown on the Mac
 /// (phone_cases.json "markdown").
@@ -670,22 +677,50 @@ fn inline_markdown(text: &str) -> String {
                 continue;
             }
         }
+        // An image of a file on the computer shows its words, as a link to
+        // one does below; the picture itself follows the reply.
+        if ch == '!'
+            && c.get(i + 1) == Some(&'[')
+            && !glued(&c, i)
+            && let Some(close) = (i + 2..c.len()).find(|&j| c[j] == ']')
+            && c.get(close + 1) == Some(&'(')
+            && worded(&c[i + 2..close])
+            && let Some(end) = local_link(&c, close + 2)
+        {
+            let alt: String = c[i + 2..close].iter().collect();
+            out.push_str(&inline_markdown(&alt));
+            i = end + 1;
+            continue;
+        }
         if ch == '['
             && let Some(close) = (i + 1..c.len()).find(|&j| c[j] == ']')
             && c.get(close + 1) == Some(&'(')
-            && let Some(end) = (close + 2..c.len()).find(|&j| c[j] == ')')
         {
             let label: String = c[i + 1..close].iter().collect();
-            let url: String = c[close + 2..end].iter().collect();
-            if !label.trim().is_empty()
-                && (url.starts_with("https://") || url.starts_with("http://"))
-                && !url.chars().any(|x| x.is_whitespace() || x == '"')
+            if let Some(end) = (close + 2..c.len()).find(|&j| c[j] == ')') {
+                let url: String = c[close + 2..end].iter().collect();
+                if !label.trim().is_empty()
+                    && (url.starts_with("https://") || url.starts_with("http://"))
+                    && !url.chars().any(|x| x.is_whitespace() || x == '"')
+                {
+                    out.push_str(&format!(
+                        "<a href=\"{}\">{}</a>",
+                        escape(&url),
+                        inline_markdown(&label)
+                    ));
+                    i = end + 1;
+                    continue;
+                }
+            }
+            // A link to a file on the computer can't be opened on the phone:
+            // its label stays, as Claude Code shows it.
+            // After a `!` it is an image the rule above left as typed.
+            if !glued(&c, i)
+                && (i == 0 || c[i - 1] != '!')
+                && worded(&c[i + 1..close])
+                && let Some(end) = local_link(&c, close + 2)
             {
-                out.push_str(&format!(
-                    "<a href=\"{}\">{}</a>",
-                    escape(&url),
-                    inline_markdown(&label)
-                ));
+                out.push_str(&inline_markdown(&label));
                 i = end + 1;
                 continue;
             }
@@ -694,6 +729,125 @@ fn inline_markdown(text: &str) -> String {
         i += 1;
     }
     out
+}
+
+/// Code written in prose (`handlers[name](args)`): a bracket right after a
+/// letter, a digit or `_` opens no link. The same as PhoneHTML.glued.
+fn glued(c: &[char], at: usize) -> bool {
+    at > 0 && (c[at - 1].is_alphanumeric() || c[at - 1] == '_')
+}
+
+/// A label with something to show: not only spaces.
+fn worded(label: &[char]) -> bool {
+    label.iter().any(|c| !c.is_whitespace())
+}
+
+/// The `)` that closes a link to a file on the computer, its target starting
+/// at `start`: `<…>` up to its `>`, or a target with no spaces, its own
+/// brackets balanced (`app/(group)/page.tsx`). None for anything else, which
+/// then stays as typed. The same as PhoneHTML.localLink on the Mac.
+fn local_link(c: &[char], start: usize) -> Option<usize> {
+    if *c.get(start)? == '<' {
+        let close = (start + 1..c.len()).find(|&j| c[j] == '>' || c[j] == '<')?;
+        if c[close] != '>' || c.get(close + 1) != Some(&')') {
+            return None;
+        }
+        let target: String = c[start..=close].iter().collect();
+        return local_target(&target).then_some(close + 1);
+    }
+    let mut depth = 0usize;
+    let mut j = start;
+    while j < c.len() {
+        let ch = c[j];
+        if ch.is_whitespace() {
+            return None;
+        }
+        if ch == '(' {
+            depth += 1;
+        }
+        if ch == ')' {
+            if depth == 0 {
+                break;
+            }
+            depth -= 1;
+        }
+        j += 1;
+    }
+    if j >= c.len() || j == start {
+        return None;
+    }
+    let target: String = c[start..j].iter().collect();
+    local_target(&target).then_some(j)
+}
+
+/// A link's target that is a file on the computer: a path (absolute, from
+/// home, relative with a folder, or a name with an extension), bare or in
+/// <angle brackets>, a file:// address or a Windows drive. Not a scheme
+/// (mailto:, javascript:, ftp:), a web address written without one (www.…,
+/// example.com/…, //cdn…), an #anchor, a bare word or a number such as v1.2.
+/// The same as PhoneHTML.localTarget on the Mac.
+fn local_target(url: &str) -> bool {
+    let mut s: Vec<char> = url.chars().collect();
+    while s.first() == Some(&' ') {
+        s.remove(0);
+    }
+    while s.last() == Some(&' ') {
+        s.pop();
+    }
+    if s.len() >= 2 && s[0] == '<' && s[s.len() - 1] == '>' {
+        s = s[1..s.len() - 1].to_vec();
+    }
+    let Some(&first) = s.first() else {
+        return false;
+    };
+    let lower: Vec<char> = s
+        .iter()
+        .collect::<String>()
+        .to_lowercase()
+        .chars()
+        .collect();
+    let starts = |prefix: &str| {
+        lower
+            .iter()
+            .copied()
+            .take(prefix.chars().count())
+            .eq(prefix.chars())
+    };
+    if starts("file://") {
+        return true;
+    }
+    // An anchor, a query, or a web address without its scheme (//cdn…).
+    if first == '#' || first == '?' || s.starts_with(&['/', '/']) {
+        return false;
+    }
+    if s.len() >= 3 && first.is_ascii_alphabetic() && s[1] == ':' && (s[2] == '\\' || s[2] == '/') {
+        return true;
+    }
+    if starts("www.") {
+        return false;
+    }
+    // A scheme is a letter, then letters, digits, + . or -, then a colon.
+    if first.is_ascii_alphabetic()
+        && let Some(colon) = s.iter().position(|&c| c == ':')
+        && s[1..colon]
+            .iter()
+            .all(|&c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'))
+    {
+        return false;
+    }
+    let folder = s
+        .iter()
+        .position(|&c| c == '/' || c == '\\')
+        .unwrap_or(s.len());
+    // example.com/page: a first part with a dot is a site, not a folder.
+    if folder < s.len() && first != '.' && s[..folder].contains(&'.') {
+        return false;
+    }
+    if matches!(first, '/' | '\\' | '~' | '.') || folder < s.len() {
+        return true;
+    }
+    // A name with an extension that has a letter: not v1.2 or 0.5.
+    matches!(s.iter().rposition(|&c| c == '.'), Some(dot) if dot > 0 && s[dot + 1..].iter().any(|c| c.is_ascii_alphabetic()))
 }
 
 /// Only &, < and > mean anything in Telegram's HTML.
@@ -1214,11 +1368,7 @@ pub fn ended(end: End, session: &Session, name: &str, hide_code: bool) -> Messag
     let mut parts = vec![header(session, name), what.to_owned()];
     if !hide_code
         && end == End::Finished
-        && let Some(last) = session
-            .last_text
-            .as_deref()
-            .map(str::trim)
-            .filter(|t| !t.is_empty())
+        && let Some(last) = session.turn_text().map(str::trim).filter(|t| !t.is_empty())
     {
         let (text, left) = clip(last, PROSE_LIMIT);
         parts.push(format!(
@@ -1327,7 +1477,7 @@ pub fn linked(computer: &str) -> String {
 }
 
 /// What the bot does, for /help and right after linking.
-pub const HELP: &str = "While you’re away from the computer, your sessions write to you here, and ask when they need you. Tap a button to answer.\n\nTo write to a session, write in its thread, or reply to one of its messages. A photo you send goes to the session too.\n/sessions lists what’s running.\n/new starts a session in a folder you used before.\n/stop stops a session’s turn, in its thread.\n/model picks a session’s model and effort, in its thread or replying to it.\n/screen sends a screenshot of the computer’s screen.";
+pub const HELP: &str = "While you’re away from the computer, your sessions write to you here, and ask when they need you. Tap a button to answer.\n\nTo write to a session, write in its thread, or reply to one of its messages. A photo or a voice note you send goes to the session too.\n/sessions lists what’s running.\n/new starts a session in a folder you used before.\n/stop stops a session’s turn, in its thread.\n/model picks a session’s model and effort, in its thread or replying to it.\n/diff shows a session’s uncommitted changes, in its thread or replying to it.\n/mode switches a session between Default, Accept edits and Plan, in its thread or replying to it.\n/compact compacts a session’s conversation, in its thread or replying to it.\n/usage shows your plan limits.\n/resume brings back a session that ended.\n/screen sends a screenshot of the computer’s screen.";
 
 /// The test message from Settings, with buttons that answer nothing.
 pub const TEST: &str = "<b>Test from Openbar.</b>\n\nThis is how a request looks. The buttons below answer nothing; requests from your sessions come here while you’re away from the computer.";
@@ -1354,6 +1504,11 @@ pub fn commands() -> Value {
         {"command": "new", "description": "Start a session"},
         {"command": "stop", "description": "Stop the session's turn (in its thread)"},
         {"command": "model", "description": "The session's model and effort (in its thread)"},
+        {"command": "diff", "description": "The session's uncommitted changes (in its thread)"},
+        {"command": "mode", "description": "The session's mode: default, accept edits, plan (in its thread)"},
+        {"command": "compact", "description": "Compact the session's conversation (in its thread)"},
+        {"command": "usage", "description": "Your plan limits"},
+        {"command": "resume", "description": "Bring back a session that ended"},
         {"command": "screen", "description": "A screenshot of the computer's screen"},
         {"command": "help", "description": "What this bot can do"},
     ])
@@ -1703,8 +1858,36 @@ pub fn sent_with_pictures(name: &str, count: usize) -> String {
 
 /// A file from the phone that isn't a picture a session can take.
 pub const NOT_PICTURE: &str =
-    "Only photos reach a session from here. That file stayed in Telegram.";
+    "Only photos and voice notes reach a session from here. That file stayed in Telegram.";
 pub const PICTURE_FAILED: &str = "Couldn’t get that picture from Telegram.";
+/// A voice note becomes words on this computer (src/phone/voice.rs), up to
+/// five minutes of it.
+pub const VOICE_TOO_LONG: &str =
+    "Voice notes up to 5 minutes reach a session. Send a shorter one, or type it.";
+/// It couldn't be fetched, isn't Ogg/Opus or wouldn't decode.
+pub const VOICE_UNREADABLE: &str = "Couldn’t read that voice note.";
+pub const VOICE_EMPTY: &str = "Couldn’t make out any words.";
+pub const VOICE_FAILED: &str = "Couldn’t turn that voice note into words.";
+/// Voice replies' speech model, which Settings downloads when asked.
+pub const VOICE_NO_MODEL: &str = "Voice notes need the speech model: turn on Voice replies in Settings on the computer and download it.";
+
+/// A voice note's words, as the answer to it: what went to the session.
+pub fn voice_echo(words: &str, cut: bool) -> String {
+    let line = format!(
+        "<i>{}</i>",
+        escape(&clipped(&super::voice::joined(&[words]), VOICE_ECHO_LIMIT))
+    );
+    if cut {
+        format!("{line}\n{VOICE_CUT}")
+    } else {
+        line
+    }
+}
+
+/// The most of a voice note's words its answer shows: one short line.
+pub const VOICE_ECHO_LIMIT: usize = 300;
+/// Under a voice note's words when only the first 4000 characters went.
+pub const VOICE_CUT: &str = "Only the first 4,000 characters went to the session.";
 pub const SCREEN_OFF: &str = "Screenshots from the phone are off. Turn on Screenshots on request in Settings on the computer.";
 /// A screen can show code: with Don't send code on, none leaves.
 pub const SCREEN_HIDDEN: &str = "Screenshots from the phone are off while Don’t send code is on.";
@@ -1725,16 +1908,25 @@ pub fn screen_caption(computer: &str, minute: u32) -> String {
 }
 
 pub fn reply_failed(refusal: &str, name: &str) -> String {
-    if refusal == "waiting" {
-        format!(
+    match refusal {
+        "waiting" => format!(
             "{} is waiting on a request. Answer that first.",
             escape(name)
-        )
-    } else {
-        format!(
+        ),
+        // The words went in, the Return didn't: a dialog opened meanwhile (#497).
+        "asked" => format!(
+            "{} started asking something before your words were sent. Answer that first; they may still be typed in its prompt.",
+            escape(name)
+        ),
+        // The words went in, the Return pressed after them failed (#497).
+        "notReturned" => format!(
+            "Couldn’t press Return for {}. Your words may be typed in its prompt; look at it on the computer.",
+            escape(name)
+        ),
+        _ => format!(
             "Couldn’t reach {}. Look at it on the computer.",
             escape(name)
-        )
+        ),
     }
 }
 
@@ -1933,7 +2125,7 @@ fn markdown_image(chars: &[char], bang: usize) -> Option<(String, usize)> {
 /// `file://localhost/…`, its `%xx` escapes decoded, a Windows drive's
 /// (`file:///C:/x`) as `C:\x`. None for a file on another computer or an
 /// address that doesn't decode.
-fn file_url_path(url: &str) -> Option<String> {
+pub(super) fn file_url_path(url: &str) -> Option<String> {
     let rest = url.get(5..)?.strip_prefix("//")?;
     let slash = rest.find('/')?;
     let host = &rest[..slash];
@@ -2198,6 +2390,14 @@ pub fn clipped(text: &str, limit: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn help_and_the_command_list_as_the_mac_has_them() {
+        let cases: Value = serde_json::from_str(include_str!("phone_cases.json")).unwrap();
+        let pinned = &cases["botCommands"];
+        assert_eq!(HELP, pinned["help"].as_str().unwrap());
+        assert_eq!(commands(), pinned["commands"]);
+    }
     use crate::sessions::file_diff::Line;
     use crate::sessions::models::{QuestionOption, TaskProgress, ToolUse};
     use serde_json::json;
@@ -2267,6 +2467,26 @@ mod tests {
         assert!(!steps.pick_effort("low", efforts), "only once");
         steps.reset();
         assert!(steps.model.is_none() && !steps.pick_effort("high", efforts));
+    }
+
+    #[test]
+    fn a_reply_that_didnt_go_says_why() {
+        assert_eq!(
+            reply_failed("waiting", "web"),
+            "web is waiting on a request. Answer that first."
+        );
+        assert_eq!(
+            reply_failed("asked", "a&b"),
+            "a&amp;b started asking something before your words were sent. Answer that first; they may still be typed in its prompt."
+        );
+        assert_eq!(
+            reply_failed("unreachable", "web"),
+            "Couldn’t reach web. Look at it on the computer."
+        );
+        assert_eq!(
+            reply_failed("notReturned", "web"),
+            "Couldn’t press Return for web. Your words may be typed in its prompt; look at it on the computer."
+        );
     }
 
     #[test]
@@ -2997,7 +3217,10 @@ mod tests {
             .collect();
         assert_eq!(
             names,
-            ["sessions", "new", "stop", "model", "screen", "help"]
+            [
+                "sessions", "new", "stop", "model", "diff", "mode", "compact", "usage", "resume",
+                "screen", "help"
+            ]
         );
         assert_eq!(
             sent_with_pictures("a&b", 1),

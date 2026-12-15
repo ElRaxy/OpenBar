@@ -260,6 +260,12 @@ enum PhoneAction: Equatable {
     case model(step: Int, index: Int)
     /// /model: the session's next effort ("" for the model's default).
     case effort(step: Int, effort: String)
+    /// /mode: the session's mode (#497), from the step's buttons only.
+    case mode(step: Int, mode: PhoneMode)
+    /// /resume: a row of the list the step offered.
+    case resume(step: Int, index: Int)
+    /// /resume: how the row picked comes back.
+    case resumeHow(step: Int, background: Bool)
     /// The test message's buttons, which answer nothing.
     case test(allow: Bool)
 }
@@ -321,8 +327,9 @@ enum PhoneHTML {
     }
 
     /// An agent's Markdown in Telegram's HTML: **bold**, *italic*, `code`,
-    /// ~~struck~~, [links](https://…), headings in bold, list items as •,
-    /// quoted lines as plain lines and fenced code as monospace lines. A mark
+    /// ~~struck~~, [links](https://…), a link to a file as its label,
+    /// headings in bold, list items as •, quoted lines as plain lines and
+    /// fenced code as monospace lines. A mark
     /// without its pair stays as typed, so every tag closes (Telegram refuses
     /// one that doesn't). Kept in step with messages::markdown on Windows and
     /// Linux (phone_cases.json "markdown"); it counts Unicode scalars as Rust
@@ -395,6 +402,78 @@ enum PhoneHTML {
         return !first.properties.isWhitespace && !last.properties.isWhitespace
     }
 
+    /// Code written in prose (`handlers[name](args)`): a bracket right
+    /// after a letter, a digit or `_` opens no link.
+    private static func glued(_ before: Unicode.Scalar?) -> Bool {
+        isWord(before) || before == "_"
+    }
+
+    /// A label with something to show: not only spaces.
+    private static func worded(_ label: ArraySlice<Unicode.Scalar>) -> Bool {
+        label.contains { !$0.properties.isWhitespace }
+    }
+
+    /// The `)` that closes a link to a file on the computer, its target
+    /// starting at `start`: `<…>` up to its `>`, or a target with no spaces,
+    /// its own brackets balanced (`app/(group)/page.tsx`). Nil for anything
+    /// else, which then stays as typed.
+    private static func localLink(_ c: [Unicode.Scalar], from start: Int) -> Int? {
+        guard start < c.count else { return nil }
+        if c[start] == "<" {
+            guard let close = (start + 1..<c.count).first(where: { c[$0] == ">" || c[$0] == "<" }), c[close] == ">",
+                  close + 1 < c.count, c[close + 1] == ")" else { return nil }
+            return localTarget(string(c[start...close])) ? close + 1 : nil
+        }
+        var depth = 0
+        var j = start
+        while j < c.count {
+            let ch = c[j]
+            if ch.properties.isWhitespace { return nil }
+            if ch == "(" { depth += 1 }
+            if ch == ")" {
+                if depth == 0 { break }
+                depth -= 1
+            }
+            j += 1
+        }
+        guard j < c.count, j > start else { return nil }
+        return localTarget(string(c[start..<j])) ? j : nil
+    }
+
+    /// A link's target that is a file on the computer: a path (absolute,
+    /// from home, relative with a folder, or a name with an extension), bare
+    /// or in <angle brackets>, a file:// address or a Windows drive. Not a
+    /// scheme (mailto:, javascript:, ftp:), a web address written without
+    /// one (www.…, example.com/…, //cdn…), an #anchor, a bare word or a
+    /// number such as v1.2. The same as
+    /// messages::local_target on Windows and Linux.
+    static func localTarget(_ url: String) -> Bool {
+        var s = Array(url.unicodeScalars)
+        while s.first == " " { s.removeFirst() }
+        while s.last == " " { s.removeLast() }
+        if s.count >= 2, s.first == "<", s.last == ">" { s = Array(s[1..<(s.count - 1)]) }
+        guard let first = s.first else { return false }
+        let lower = Array(string(s).lowercased().unicodeScalars)
+        func letter(_ c: Unicode.Scalar) -> Bool { c.isASCII && c.properties.isAlphabetic }
+        if lower.starts(with: "file://".unicodeScalars) { return true }
+        // An anchor, a query, or a web address without its scheme (//cdn…).
+        if first == "#" || first == "?" || s.starts(with: "//".unicodeScalars) { return false }
+        if s.count >= 3, letter(first), s[1] == ":", s[2] == "\\" || s[2] == "/" { return true }
+        if lower.starts(with: "www.".unicodeScalars) { return false }
+        // A scheme is a letter, then letters, digits, + . or -, then a colon.
+        if letter(first), let colon = s.firstIndex(of: ":"),
+           s[1..<colon].allSatisfy({ letter($0) || ("0"..."9").contains($0) || $0 == "+" || $0 == "." || $0 == "-" }) {
+            return false
+        }
+        let folder = s.firstIndex { $0 == "/" || $0 == "\\" } ?? s.count
+        // example.com/page: a first part with a dot is a site, not a folder.
+        if folder < s.count, first != ".", s[..<folder].contains(".") { return false }
+        if first == "/" || first == "\\" || first == "~" || first == "." || folder < s.count { return true }
+        // A name with an extension that has a letter: not v1.2 or 0.5.
+        guard let dot = s.lastIndex(of: "."), dot > 0 else { return false }
+        return s[(dot + 1)...].contains(where: letter)
+    }
+
     private static func inline(_ text: String) -> String {
         let c = Array(text.unicodeScalars)
         var out = ""
@@ -436,14 +515,32 @@ enum PhoneHTML {
                 i = end + 1
                 continue
             }
-            if ch == "[", let close = (i + 1..<c.count).first(where: { c[$0] == "]" }), at(close + 1) == "(",
-               let end = (close + 2..<c.count).first(where: { c[$0] == ")" }) {
+            // An image of a file on the computer shows its words, as a link
+            // to one does below; the picture itself follows the reply.
+            if ch == "!", next == "[", !glued(at(i - 1)), let close = (i + 2..<c.count).first(where: { c[$0] == "]" }),
+               at(close + 1) == "(", worded(c[(i + 2)..<close]), let end = localLink(c, from: close + 2) {
+                out += inline(string(c[(i + 2)..<close]))
+                i = end + 1
+                continue
+            }
+            if ch == "[", let close = (i + 1..<c.count).first(where: { c[$0] == "]" }), at(close + 1) == "(" {
                 let label = string(c[(i + 1)..<close])
-                let url = string(c[(close + 2)..<end])
-                if !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                   url.hasPrefix("https://") || url.hasPrefix("http://"),
-                   !url.unicodeScalars.contains(where: { $0.properties.isWhitespace || $0 == "\"" }) {
-                    out += "<a href=\"\(escape(url))\">\(inline(label))</a>"
+                if let end = (close + 2..<c.count).first(where: { c[$0] == ")" }) {
+                    let url = string(c[(close + 2)..<end])
+                    if !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                       url.hasPrefix("https://") || url.hasPrefix("http://"),
+                       !url.unicodeScalars.contains(where: { $0.properties.isWhitespace || $0 == "\"" }) {
+                        out += "<a href=\"\(escape(url))\">\(inline(label))</a>"
+                        i = end + 1
+                        continue
+                    }
+                }
+                // A link to a file on the computer can't be opened on the
+                // phone: its label stays, as Claude Code shows it.
+                // After a `!` it is an image the rule above left as typed.
+                if !glued(at(i - 1)), at(i - 1) != "!", worded(c[(i + 1)..<close]),
+                   let end = localLink(c, from: close + 2) {
+                    out += inline(label)
                     i = end + 1
                     continue
                 }
@@ -722,9 +819,10 @@ enum PhoneFeed {
     }
 }
 
-/// The pictures a session's turn sent already: those its words named on
-/// the way went right after them, and its end sends only the rest, four a
-/// turn in all. Kept in step with the bridge's TurnPictures.
+/// The pictures and files a session's turn sent already: those its words
+/// named on the way went right after them, and its end sends only the
+/// rest, four pictures and four files (#497) a turn in all. Kept in step
+/// with the bridge's TurnPictures.
 struct PhoneTurnPictures: Equatable {
     /// When the turn began, which tells one turn from the next.
     private(set) var turn: Date?
@@ -734,8 +832,15 @@ struct PhoneTurnPictures: Equatable {
     /// whose start isn't known, which can't be told from the next.
     func sent(in turn: Date?) -> [String] { turn != nil && self.turn == turn ? paths : [] }
 
-    /// How many more may go in turn `turn`.
-    func left(in turn: Date?) -> Int { max(0, PhoneImages.most - sent(in: turn).count) }
+    /// How many more pictures may go in turn `turn`.
+    func left(in turn: Date?) -> Int {
+        max(0, PhoneImages.most - sent(in: turn).filter { PhoneFiles.kind(of: $0) == nil }.count)
+    }
+
+    /// How many more files may go in turn `turn`.
+    func filesLeft(in turn: Date?) -> Int {
+        max(0, PhoneFiles.most - sent(in: turn).filter { PhoneFiles.kind(of: $0) != nil }.count)
+    }
 
     mutating func add(_ sent: [String], in turn: Date?) {
         guard turn != nil else { return }
@@ -1049,7 +1154,7 @@ enum PhoneMessages {
         default: what = "Finished."
         }
         var parts = [header(session, name: name), what]
-        if !hideCode, kind == .finished, let last = session.lastText?.trimmingCharacters(in: .whitespacesAndNewlines), !last.isEmpty {
+        if !hideCode, kind == .finished, let last = session.turnText?.trimmingCharacters(in: .whitespacesAndNewlines), !last.isEmpty {
             let (text, left) = PhoneHTML.clip(last, utf16: proseLimit)
             parts.append("<blockquote>\(PhoneHTML.markdown(text))\(left > 0 ? "…" : "")</blockquote>")
         }
@@ -1065,11 +1170,16 @@ enum PhoneMessages {
     static let help = """
         While you’re away from the computer, your sessions write to you here, and ask when they need you. Tap a button to answer.
 
-        To write to a session, write in its thread, or reply to one of its messages. A photo you send goes to the session too.
+        To write to a session, write in its thread, or reply to one of its messages. A photo or a voice note you send goes to the session too.
         /sessions lists what’s running.
         /new starts a session in a folder you used before.
         /stop stops a session’s turn, in its thread.
         /model picks a session’s model and effort, in its thread or replying to it.
+        /diff shows a session’s uncommitted changes, in its thread or replying to it.
+        /mode switches a session between Default, Accept edits and Plan, in its thread or replying to it.
+        /compact compacts a session’s conversation, in its thread or replying to it.
+        /usage shows your plan limits.
+        /resume brings back a session that ended.
         /screen sends a screenshot of the computer’s screen.
         """
 
@@ -1085,6 +1195,11 @@ enum PhoneMessages {
         ["command": "new", "description": "Start a session"],
         ["command": "stop", "description": "Stop the session's turn (in its thread)"],
         ["command": "model", "description": "The session's model and effort (in its thread)"],
+        ["command": "diff", "description": "The session's uncommitted changes (in its thread)"],
+        ["command": "mode", "description": "The session's mode: default, accept edits, plan (in its thread)"],
+        ["command": "compact", "description": "Compact the session's conversation (in its thread)"],
+        ["command": "usage", "description": "Your plan limits"],
+        ["command": "resume", "description": "Bring back a session that ended"],
         ["command": "screen", "description": "A screenshot of the computer's screen"],
         ["command": "help", "description": "What this bot can do"],
     ]
@@ -1164,7 +1279,21 @@ enum PhoneMessages {
     static func sentWithPictures(to name: String, count: Int) -> String {
         count == 1 ? "Sent to \(PhoneHTML.escape(name)) with a picture." : "Sent to \(PhoneHTML.escape(name)) with \(count) pictures."
     }
-    static let notPicture = "Only photos reach a session from here. That file stayed in Telegram."
+    static let notPicture = "Only photos and voice notes reach a session from here. That file stayed in Telegram."
+    /// A voice note becomes words on this Mac (PhoneVoice), up to five minutes of it.
+    static let voiceTooLong = "Voice notes up to 5 minutes reach a session. Send a shorter one, or type it."
+    /// It couldn't be fetched, isn't Ogg/Opus or wouldn't decode.
+    static let voiceUnreadable = "Couldn’t read that voice note."
+    static let voiceEmpty = "Couldn’t make out any words."
+    /// Under a voice note's words when only the first 4000 characters went.
+    static let voiceCut = "Only the first 4,000 characters went to the session."
+    static let voiceFailed = "Couldn’t turn that voice note into words."
+    /// Before macOS 26 the recognizer has to have been allowed, and no one is there to allow it.
+    static let voiceNotAllowed = "Voice notes need speech recognition allowed on this Mac: use a voice reply on the island once to allow it."
+    static let voiceDictationOff = "Voice notes need Dictation on this Mac: turn it on in Keyboard settings."
+    static func voiceLanguage(_ name: String) -> String {
+        "Voice notes in \(PhoneHTML.escape(name)) can’t be heard on this Mac. Pick another language for voice replies in Settings."
+    }
     static let screenHidden = "Screenshots from the phone are off while Don’t send code is on."
     static let pictureFailed = "Couldn’t get that picture from Telegram."
     static let screenOff = "Screenshots from the phone are off. Turn on Screenshots on request in Settings on the computer."
@@ -1179,6 +1308,11 @@ enum PhoneMessages {
     static func replyFailed(_ failure: ClaudeReplyFailure, name: String) -> String {
         switch failure {
         case .waiting: return "\(PhoneHTML.escape(name)) is waiting on a request. Answer that first."
+        case .askedFirst:
+            return "\(PhoneHTML.escape(name)) started asking something before your words were sent. "
+                + "Answer that first; they may still be typed in its prompt."
+        case .notReturned:
+            return "Couldn’t press Return for \(PhoneHTML.escape(name)). Your words may be typed in its prompt; look at it on the computer."
         case .unreachable: return "Couldn’t reach \(PhoneHTML.escape(name)). Look at it on the computer."
         case .unsure: return "Couldn’t tell which tab is \(PhoneHTML.escape(name)), so nothing was typed. Look at it on the computer."
         }

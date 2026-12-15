@@ -14,7 +14,18 @@ enum PhoneHint {
     static let text = "The user sent this from their phone through Openbar (Telegram or Discord) and reads your replies "
         + "there, away from this computer. They can't open links or files that point at this computer (file://, "
         + "localhost, local paths). To show them an image, such as a screenshot of the result, save it as a PNG or "
-        + "JPEG file and write its absolute path in your reply; Openbar sends that file to their phone."
+        + "JPEG file and write its absolute path in your reply; Openbar sends that file to their phone. To send a PDF "
+        + "or a text file (txt, log, md, csv, json, diff, patch) from the project's folder or a temp folder, link its "
+        + "absolute path in Markdown, like [report](/absolute/path/report.pdf); Openbar sends it too."
+
+    /// What the hint said before: an agent may give one back from an older
+    /// prompt, and it never shows among the person's words either.
+    static let earlier = [
+        "The user sent this from their phone through Openbar (Telegram or Discord) and reads your replies there, away "
+            + "from this computer. They can't open links or files that point at this computer (file://, localhost, local "
+            + "paths). To show them an image, such as a screenshot of the result, save it as a PNG or JPEG file and write "
+            + "its absolute path in your reply; Openbar sends that file to their phone.",
+    ]
 
     /// Whether a prompt from the phone is told the hint: only while the
     /// phone gets the pictures the agent names, which Don't send code, Show
@@ -43,7 +54,8 @@ enum PhoneHint {
     /// Whether a part of a prompt, as an agent gives it back, is the hint:
     /// it never shows among the person's words.
     static func isHint(_ text: String) -> Bool {
-        text.trimmingCharacters(in: .whitespacesAndNewlines) == self.text
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text == self.text || earlier.contains(text)
     }
 }
 

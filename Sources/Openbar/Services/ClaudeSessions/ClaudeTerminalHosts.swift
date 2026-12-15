@@ -165,6 +165,11 @@ enum ClaudeKey: Equatable {
     case tab
     /// A letter its dialog takes: Cline's `n` for Deny (#241).
     case letter(Character)
+    /// Shift+Tab: Claude Code's next permission mode (#497).
+    case shiftTab
+    /// Ctrl-U: clears a row of Claude Code's input, as wrapped on screen,
+    /// once a stop put the prompt back there (#309).
+    case clearRow
 
     /// What a terminal sends the program for it.
     var bytes: String {
@@ -175,6 +180,8 @@ enum ClaudeKey: Equatable {
         case .escape: return "\u{1B}"
         case .tab: return "\t"
         case .letter(let letter): return String(letter)
+        case .shiftTab: return "\u{1B}[Z"
+        case .clearRow: return "\u{15}"
         }
     }
 
@@ -187,11 +194,22 @@ enum ClaudeKey: Equatable {
         case .escape: return "Escape"
         case .tab: return "Tab"
         case .letter(let letter): return String(letter)
+        case .shiftTab: return "BTab"
+        case .clearRow: return "C-u"
         }
     }
 
-    /// The key's name for zellij's `send-keys`, which calls Escape `Esc`.
-    var zellijName: String { self == .escape ? "Esc" : multiplexerName }
+    /// The key's name for zellij's `send-keys`: modifiers by name before the
+    /// key (`Shift Tab`, `Ctrl u`), and Escape as `Esc`. tmux's `BTab` and
+    /// `C-u` aren't keys to zellij.
+    var zellijName: String {
+        switch self {
+        case .escape: return "Esc"
+        case .shiftTab: return "Shift Tab"
+        case .clearRow: return "Ctrl u"
+        default: return multiplexerName
+        }
+    }
 
     /// The key's name for kitty's `send-key`.
     var kittyName: String {
@@ -202,6 +220,8 @@ enum ClaudeKey: Equatable {
         case .escape: return "escape"
         case .tab: return "tab"
         case .letter(let letter): return String(letter)
+        case .shiftTab: return "shift+tab"
+        case .clearRow: return "ctrl+u"
         }
     }
 
@@ -215,6 +235,8 @@ enum ClaudeKey: Equatable {
         case .escape: return "(character id 27)"
         case .tab: return "(character id 9)"
         case .letter(let letter): return "\"\(letter)\""
+        case .shiftTab: return "(character id 27) & \"[Z\""
+        case .clearRow: return "(character id 21)"
         }
     }
 
@@ -233,6 +255,47 @@ enum ClaudeTyping {
         if !text.isEmpty { steps.append(.paste(text)) }
         steps += [.wait(delay), .enter]
         return steps
+    }
+
+    /// A reply's steps up to its return, the pause before it included, when
+    /// it ends in one: typed apart from it, so the session can be looked at
+    /// again right before the return (#497).
+    static func beforeReturn(_ steps: [ClaudeTypingStep]) -> [ClaudeTypingStep]? {
+        guard steps.last == .enter, steps.dropLast().contains(where: { if case .paste = $0 { true } else { false } })
+        else { return nil }
+        return Array(steps.dropLast())
+    }
+
+    /// Whether the session's terminal is typed into step by step, so a
+    /// reply's return can go apart from its words.
+    static func typesSteps(_ host: ClaudeSessionHost) -> Bool {
+        switch host {
+        case .iterm, .ghostty, .tmux, .zellij, .herdr, .cmux, .wezterm, .alacritty, .warp, .jetbrains: return true
+        case .kitty(_, let socket): return socket != nil
+        case .terminal, .ide, .background, .app, .remote, .unknown: return false
+        }
+    }
+
+    /// Why not to press a reply's return now, nil to press it: something
+    /// started asking since the words went in (a dialog that opened meanwhile
+    /// would take the return for its first choice, a Yes, #497), or the
+    /// session is no longer the one in that terminal.
+    static func returnRefusal(asking: Bool, registry: (session: String, waiting: Bool)?,
+                              session: String) -> ClaudeReplyFailure? {
+        guard let registry, registry.session == session else { return .unreachable }
+        return asking || registry.waiting ? .askedFirst : nil
+    }
+
+    /// A reply typed in two passes (#497): `words` (its steps up to the
+    /// return), then a look at the session, then the return on its own. A
+    /// return that fails once the words went in is `.notReturned`, whatever
+    /// the pass said: the words may sit in the prompt, not sent, so neither
+    /// "couldn't reach" nor "nothing was typed" would be true.
+    static func split(_ words: [ClaudeTypingStep], type: ([ClaudeTypingStep]) -> ClaudeReplyFailure?,
+                      beforeReturn: () -> ClaudeReplyFailure?) -> ClaudeReplyFailure? {
+        if let failure = type(words) { return failure }
+        if let refusal = beforeReturn() { return refusal }
+        return type([.enter]) == nil ? nil : .notReturned
     }
 
     /// How long an agent's prompt needs after a paste before a return sends

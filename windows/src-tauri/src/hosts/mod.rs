@@ -435,6 +435,13 @@ pub use crate::linux::hosts::locate;
 #[derive(Debug, PartialEq, Eq)]
 pub enum DeliveryError {
     Unreachable,
+    /// The words went in, but the session started asking something before
+    /// the Return: it wasn't pressed, as the dialog would take it for its
+    /// first choice, a Yes (#497). The words may still sit in its prompt.
+    Asked,
+    /// The words went in, but the Return pressed after them didn't: they may
+    /// sit in its prompt, not sent (#497).
+    NotReturned,
     /// The session's editor has no terminal bridge to reach it through.
     NoBridge,
     /// The session's tab couldn't be told apart for sure, so nothing was
@@ -460,6 +467,8 @@ impl DeliveryError {
     pub fn code(&self) -> &'static str {
         match self {
             DeliveryError::Unreachable => "unreachable",
+            DeliveryError::Asked => "asked",
+            DeliveryError::NotReturned => "notReturned",
             DeliveryError::NoBridge => "noBridge",
             DeliveryError::Unsure(doubt) => doubt.code(),
         }
@@ -484,6 +493,79 @@ pub fn deliver(
     text: &str,
     images: &[String],
 ) -> Result<(), DeliveryError> {
+    type_reply(pid, located, text, images, &|| true)
+}
+
+/// `deliver`, with `before_return` asked right before the Return in the
+/// terminals where the words and the Return go apart: an error it gives
+/// stops the Return and is what this gives, as a dialog that opened while
+/// the words went in would take the Return for its first choice, a Yes
+/// (#497). The editor bridges take the reply whole: there it isn't asked.
+pub fn deliver_checked(
+    pid: u32,
+    located: &Located,
+    text: &str,
+    images: &[String],
+    before_return: &dyn Fn() -> Result<(), DeliveryError>,
+) -> Result<(), DeliveryError> {
+    checked(
+        |may_return| type_reply(pid, located, text, images, may_return),
+        before_return,
+    )
+}
+
+/// A reply `typing` types, asking `may_return` right before its Return
+/// (#497). A refusal from `before_return` is what this gives. A reply that
+/// failed after `before_return` let the Return go (the Return itself, or the
+/// window check right before it) is `NotReturned`: its words went in and may
+/// sit in the prompt, so "couldn't reach" would not be true.
+fn checked(
+    typing: impl FnOnce(&dyn Fn() -> bool) -> Result<(), DeliveryError>,
+    before_return: &dyn Fn() -> Result<(), DeliveryError>,
+) -> Result<(), DeliveryError> {
+    let refused = std::cell::RefCell::new(None);
+    let let_go = std::cell::Cell::new(false);
+    let may_return = || match before_return() {
+        Ok(()) => {
+            let_go.set(true);
+            true
+        }
+        Err(why) => {
+            *refused.borrow_mut() = Some(why);
+            false
+        }
+    };
+    let sent = typing(&may_return);
+    match (sent, refused.into_inner()) {
+        (Err(_), Some(why)) => Err(why),
+        // Whatever the pass calls it (Warp's tab doubt too): the words went in.
+        (Err(_), None) if let_go.get() => Err(DeliveryError::NotReturned),
+        (sent, _) => sent,
+    }
+}
+
+/// The console's reply in two helper runs (#497): the words without their
+/// Return, a look at the session, then the Return as a key of its own.
+#[cfg(any(windows, test))]
+fn console_split(
+    words: impl FnOnce() -> Result<(), DeliveryError>,
+    may_return: &dyn Fn() -> bool,
+    press_return: impl FnOnce() -> Result<(), DeliveryError>,
+) -> Result<(), DeliveryError> {
+    words()?;
+    if !may_return() {
+        return Err(DeliveryError::Unreachable);
+    }
+    press_return()
+}
+
+fn type_reply(
+    pid: u32,
+    located: &Located,
+    text: &str,
+    images: &[String],
+    may_return: &dyn Fn() -> bool,
+) -> Result<(), DeliveryError> {
     match &located.host {
         Host::Vscode { ide, .. } => bridge::send(&located.ancestors, text, images).map_err(|_| {
             // Said apart, so the island can tell the person what's missing (#510).
@@ -496,14 +578,14 @@ pub fn deliver(
         Host::JetBrains { .. } => {
             bridge::send(&located.ancestors, text, images).map_err(|_| DeliveryError::Unreachable)
         }
-        Host::WindowsTerminal { .. } | Host::Conhost => console_type(pid, text, images),
+        Host::WindowsTerminal { .. } | Host::Conhost => console_type(pid, text, images, may_return),
         #[cfg(windows)]
-        Host::Alacritty { .. } | Host::Warp { .. } => console_type(pid, text, images),
+        Host::Alacritty { .. } | Host::Warp { .. } => console_type(pid, text, images, may_return),
         Host::Wezterm {
             gui_pid,
             pane,
             socket,
-        } => wezterm::send(*gui_pid, *pane, socket, text, images)
+        } => wezterm::send(*gui_pid, *pane, socket, text, images, may_return)
             .map_err(|_| DeliveryError::Unreachable),
         Host::Zellij {
             session,
@@ -519,7 +601,8 @@ pub fn deliver(
                 session,
                 server: *server,
             };
-            zellij::send(&target, *pane, text, images).map_err(|_| DeliveryError::Unreachable)
+            zellij::send(&target, *pane, text, images, may_return)
+                .map_err(|_| DeliveryError::Unreachable)
         }
         Host::Herdr {
             socket,
@@ -538,12 +621,13 @@ pub fn deliver(
                 },
                 text,
                 images,
+                may_return,
             )
             .map_err(|_| DeliveryError::Unreachable)
         }
         #[cfg(target_os = "linux")]
         Host::Tmux { .. } | Host::Kitty { .. } | Host::Alacritty { .. } | Host::Warp { .. } => {
-            crate::linux::hosts::deliver(pid, located, text, images)
+            crate::linux::hosts::deliver(pid, located, text, images, may_return)
         }
         _ => Err(DeliveryError::Unreachable),
     }
@@ -565,6 +649,11 @@ pub enum Key {
     Digit(u8),
     /// A letter its dialog takes: Cline's `n` for Deny (#241).
     Letter(char),
+    /// Shift+Tab: Claude Code's next permission mode (#497).
+    BackTab,
+    /// Ctrl-U: clears a row of Claude Code's input, as wrapped on screen,
+    /// once a stop put the prompt back there (#309).
+    ClearRow,
 }
 
 impl Key {
@@ -579,6 +668,8 @@ impl Key {
             Key::Tab => "\t".into(),
             Key::Digit(n) => n.to_string(),
             Key::Letter(c) => c.to_string(),
+            Key::BackTab => "\u{1b}[Z".into(),
+            Key::ClearRow => "\u{15}".into(),
         }
     }
 
@@ -593,13 +684,20 @@ impl Key {
             Key::Tab => "Tab".into(),
             Key::Digit(n) => n.to_string(),
             Key::Letter(c) => c.to_string(),
+            Key::BackTab => "BTab".into(),
+            Key::ClearRow => "C-u".into(),
         }
     }
 
-    /// Its name for zellij's `send-keys`, which calls Escape `Esc`.
+    /// Its name for zellij's `send-keys`: modifiers by name before the key
+    /// (`Shift Tab`, `Ctrl c`, `Ctrl u`), and Escape as `Esc`. tmux's `BTab`,
+    /// `C-c` and `C-u` aren't keys to zellij.
     pub fn zellij_name(self) -> String {
         match self {
             Key::Escape => "Esc".into(),
+            Key::BackTab => "Shift Tab".into(),
+            Key::Interrupt => "Ctrl c".into(),
+            Key::ClearRow => "Ctrl u".into(),
             _ => self.multiplexer_name(),
         }
     }
@@ -615,6 +713,8 @@ impl Key {
             Key::Tab => "tab".into(),
             Key::Digit(n) => n.to_string(),
             Key::Letter(c) => c.to_string(),
+            Key::BackTab => "shift+tab".into(),
+            Key::ClearRow => "ctrl+u".into(),
         }
     }
 
@@ -630,7 +730,25 @@ impl Key {
             Key::Tab => "tab".into(),
             Key::Digit(n) => n.to_string(),
             Key::Letter(c) => c.to_string(),
+            Key::BackTab => "shift+tab".into(),
+            Key::ClearRow => "ctrl+u".into(),
         }
+    }
+}
+
+/// The console helper's name for a key it presses (`Press`).
+#[cfg(windows)]
+fn console_name(key: Key) -> String {
+    match key {
+        Key::Down => "down".into(),
+        Key::Space => "space".into(),
+        Key::Escape => "escape".into(),
+        Key::Tab => "tab".into(),
+        Key::Digit(n) => n.to_string(),
+        Key::Letter(c) => c.to_string(),
+        Key::BackTab => "backtab".into(),
+        Key::ClearRow => "clearrow".into(),
+        Key::Enter | Key::Interrupt => unreachable!(),
     }
 }
 
@@ -659,8 +777,23 @@ pub fn takes_keys(host: &Host) -> bool {
 
 /// Presses one key in the session's terminal.
 pub fn press(pid: u32, located: &Located, key: Key) -> Result<(), DeliveryError> {
+    press_times(pid, located, key, 1)
+}
+
+/// Presses one key `times` times in a row, in one go where the terminal
+/// takes several keys at once: Ctrl-U for each row of a prompt a stop put
+/// back in Claude Code's input (#309).
+pub fn press_times(pid: u32, located: &Located, key: Key, times: u32) -> Result<(), DeliveryError> {
     if !takes_keys(&located.host) {
         return Err(DeliveryError::Unreachable);
+    }
+    let times = times.clamp(1, 400);
+    // Return and Ctrl-C go one at a time.
+    if times > 1 && matches!(key, Key::Enter | Key::Interrupt) {
+        for _ in 0..times {
+            press_times(pid, located, key, 1)?;
+        }
+        return Ok(());
     }
     match (key, &located.host) {
         #[cfg(windows)]
@@ -688,36 +821,43 @@ pub fn press(pid: u32, located: &Located, key: Key) -> Result<(), DeliveryError>
         ) => console::run_helper(
             pid,
             console::Action::Press {
-                key: match key {
-                    Key::Down => "down".into(),
-                    Key::Space => "space".into(),
-                    Key::Escape => "escape".into(),
-                    Key::Tab => "tab".into(),
-                    Key::Digit(n) => n.to_string(),
-                    Key::Letter(c) => c.to_string(),
-                    Key::Enter | Key::Interrupt => unreachable!(),
-                },
+                key: console_name(key),
+                times,
             },
         )
         .map(|_| ())
         .map_err(|_| DeliveryError::Unreachable),
         (_, Host::JetBrains { .. }) => bridge::steps(
             &located.ancestors,
-            vec![serde_json::json!({ "text": key.bytes() })],
+            vec![serde_json::json!({ "text": key.bytes().repeat(times as usize) })],
         )
         .map_err(|_| DeliveryError::Unreachable),
         (Key::Enter, _) => deliver(pid, located, "", &[]),
         (
-            Key::Down | Key::Space | Key::Escape | Key::Tab | Key::Digit(_) | Key::Letter(_),
+            Key::Down
+            | Key::Space
+            | Key::Escape
+            | Key::Tab
+            | Key::Digit(_)
+            | Key::Letter(_)
+            | Key::BackTab
+            | Key::ClearRow,
             Host::Wezterm {
                 gui_pid,
                 pane,
                 socket,
             },
-        ) => wezterm::keys(*gui_pid, *pane, socket, &key.bytes())
+        ) => wezterm::keys(*gui_pid, *pane, socket, &key.bytes().repeat(times as usize))
             .map_err(|_| DeliveryError::Unreachable),
         (
-            Key::Down | Key::Space | Key::Escape | Key::Tab | Key::Digit(_) | Key::Letter(_),
+            Key::Down
+            | Key::Space
+            | Key::Escape
+            | Key::Tab
+            | Key::Digit(_)
+            | Key::Letter(_)
+            | Key::BackTab
+            | Key::ClearRow,
             Host::Zellij {
                 session,
                 pane,
@@ -733,7 +873,8 @@ pub fn press(pid: u32, located: &Located, key: Key) -> Result<(), DeliveryError>
                 session,
                 server: *server,
             };
-            zellij::keys(&target, *pane, &key.zellij_name()).map_err(|_| DeliveryError::Unreachable)
+            zellij::keys(&target, *pane, &key.zellij_name(), times)
+                .map_err(|_| DeliveryError::Unreachable)
         }
         (
             Key::Down
@@ -742,6 +883,8 @@ pub fn press(pid: u32, located: &Located, key: Key) -> Result<(), DeliveryError>
             | Key::Tab
             | Key::Digit(_)
             | Key::Letter(_)
+            | Key::BackTab
+            | Key::ClearRow
             | Key::Interrupt,
             Host::Herdr {
                 socket,
@@ -760,14 +903,22 @@ pub fn press(pid: u32, located: &Located, key: Key) -> Result<(), DeliveryError>
                     server: *server,
                 },
                 &key.herdr_name(),
+                times,
             )
             .map_err(|_| DeliveryError::Unreachable)
         }
         #[cfg(target_os = "linux")]
         (
-            Key::Down | Key::Space | Key::Escape | Key::Tab | Key::Digit(_) | Key::Letter(_),
+            Key::Down
+            | Key::Space
+            | Key::Escape
+            | Key::Tab
+            | Key::Digit(_)
+            | Key::Letter(_)
+            | Key::BackTab
+            | Key::ClearRow,
             Host::Tmux { .. } | Host::Kitty { .. } | Host::Alacritty { .. } | Host::Warp { .. },
-        ) => crate::linux::hosts::keys(pid, located, key),
+        ) => crate::linux::hosts::keys(pid, located, key, times),
         (
             Key::Interrupt,
             Host::Wezterm {
@@ -1217,8 +1368,43 @@ fn in_front(_pid: u32) -> bool {
 }
 
 #[cfg(windows)]
-fn console_type(pid: u32, text: &str, images: &[String]) -> Result<(), DeliveryError> {
-    console_type_as(pid, text, images, false)
+fn console_type(
+    pid: u32,
+    text: &str,
+    images: &[String],
+    may_return: &dyn Fn() -> bool,
+) -> Result<(), DeliveryError> {
+    // The words and the Return go apart: the session is looked at again
+    // between them (#497).
+    let (words, key) = console_reply_actions(text, images);
+    console_split(
+        || {
+            console::run_helper(pid, words)
+                .map(|_| ())
+                .map_err(|_| DeliveryError::Unreachable)
+        },
+        may_return,
+        || {
+            console::run_helper(pid, key)
+                .map(|_| ())
+                .map_err(|_| DeliveryError::Unreachable)
+        },
+    )
+}
+
+/// The console helper's two runs for a reply: its words with no Return,
+/// then the Return as a key (#497).
+#[cfg(windows)]
+fn console_reply_actions(text: &str, images: &[String]) -> (console::Action, console::Action) {
+    (
+        console::Action::Type {
+            text: text.into(),
+            images: images.to_vec(),
+            plain: false,
+            enter: false,
+        },
+        console::Action::Key { interrupt: false },
+    )
 }
 
 /// Whether a reply can be typed into a local Codex TUI running in `host`: the
@@ -1290,6 +1476,7 @@ fn console_type_as(
             text: text.into(),
             images: images.to_vec(),
             plain,
+            enter: true,
         },
     )
     .map(|_| ())
@@ -1506,7 +1693,12 @@ fn arguments(command: &str) -> Vec<String> {
 }
 
 #[cfg(not(windows))]
-fn console_type(_pid: u32, _text: &str, _images: &[String]) -> Result<(), DeliveryError> {
+fn console_type(
+    _pid: u32,
+    _text: &str,
+    _images: &[String],
+    _may_return: &dyn Fn() -> bool,
+) -> Result<(), DeliveryError> {
     Err(DeliveryError::Unreachable)
 }
 
@@ -1530,8 +1722,151 @@ mod tests {
     use super::process::Entry;
     use super::*;
 
+    /// A reply typed by a fake terminal: its words, a look, the Return; it
+    /// fails where it's told to, and logs what went (#497).
+    fn typed_by<'a>(
+        log: &'a std::cell::RefCell<Vec<&'static str>>,
+        words: Result<(), DeliveryError>,
+        after_look: Result<(), DeliveryError>,
+    ) -> impl FnOnce(&dyn Fn() -> bool) -> Result<(), DeliveryError> + 'a {
+        move |may_return: &dyn Fn() -> bool| {
+            log.borrow_mut().push("words");
+            words?;
+            if !may_return() {
+                return Err(DeliveryError::Unreachable);
+            }
+            log.borrow_mut().push("return");
+            after_look
+        }
+    }
+
+    #[test]
+    fn a_checked_reply_says_what_happened_to_its_words() {
+        use std::cell::RefCell;
+        let log = RefCell::new(Vec::new());
+        assert_eq!(checked(typed_by(&log, Ok(()), Ok(())), &|| Ok(())), Ok(()));
+        assert_eq!(*log.borrow(), ["words", "return"]);
+        // Something started asking: no Return, and it says so.
+        let log = RefCell::new(Vec::new());
+        assert_eq!(
+            checked(typed_by(&log, Ok(()), Ok(())), &|| Err(
+                DeliveryError::Asked
+            )),
+            Err(DeliveryError::Asked)
+        );
+        assert_eq!(*log.borrow(), ["words"], "the words, no Return");
+        // Another session took the terminal: not called a question.
+        assert_eq!(
+            checked(
+                typed_by(&RefCell::new(Vec::new()), Ok(()), Ok(())),
+                &|| Err(DeliveryError::Unreachable)
+            ),
+            Err(DeliveryError::Unreachable)
+        );
+        // Words that never went: the pass's own reason, never asked.
+        let asked = std::cell::Cell::new(false);
+        let look = || {
+            asked.set(true);
+            Ok(())
+        };
+        let doubt = DeliveryError::Unsure(Doubt::Taken);
+        assert_eq!(
+            checked(
+                typed_by(&RefCell::new(Vec::new()), Err(doubt), Ok(())),
+                &look
+            ),
+            Err(DeliveryError::Unsure(Doubt::Taken))
+        );
+        assert!(!asked.get());
+        // A Return (or the window check right before it) that failed once the
+        // look let it go: the words may sit in the prompt.
+        for failed in [
+            DeliveryError::Unreachable,
+            DeliveryError::Unsure(Doubt::NotShown),
+        ] {
+            assert_eq!(
+                checked(
+                    typed_by(&RefCell::new(Vec::new()), Ok(()), Err(failed)),
+                    &|| Ok(())
+                ),
+                Err(DeliveryError::NotReturned)
+            );
+        }
+        assert_eq!(DeliveryError::NotReturned.code(), "notReturned");
+    }
+
+    #[test]
+    fn the_console_types_the_words_then_looks_then_presses_return() {
+        use std::cell::RefCell;
+        let log = RefCell::new(Vec::new());
+        let run = |look: bool, key: Result<(), DeliveryError>| {
+            log.borrow_mut().clear();
+            console_split(
+                || {
+                    log.borrow_mut().push("words");
+                    Ok(())
+                },
+                &|| {
+                    log.borrow_mut().push("look");
+                    look
+                },
+                || {
+                    log.borrow_mut().push("key");
+                    key
+                },
+            )
+        };
+        assert_eq!(run(true, Ok(())), Ok(()));
+        assert_eq!(*log.borrow(), ["words", "look", "key"]);
+        assert_eq!(run(false, Ok(())), Err(DeliveryError::Unreachable));
+        assert_eq!(*log.borrow(), ["words", "look"], "no Return key");
+        let failed = console_split(
+            || Err(DeliveryError::Unreachable),
+            &|| panic!("never looked: nothing went in"),
+            || panic!("no Return"),
+        );
+        assert_eq!(failed, Err(DeliveryError::Unreachable));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_console_reply_goes_as_its_words_then_a_return_key() {
+        let (words, key) = console_reply_actions("run it", &["C:\\a.png".to_owned()]);
+        assert!(matches!(
+            words,
+            console::Action::Type { ref text, ref images, plain: false, enter: false }
+                if text == "run it" && images.len() == 1
+        ));
+        assert!(matches!(key, console::Action::Key { interrupt: false }));
+    }
+
+    #[test]
+    fn shift_tab_by_each_hosts_name_for_it() {
+        assert_eq!(Key::BackTab.bytes(), "\u{1b}[Z");
+        assert_eq!(Key::BackTab.multiplexer_name(), "BTab", "tmux");
+        // zellij-utils' KeyWithModifier: modifiers by name, then the key.
+        assert_eq!(Key::BackTab.zellij_name(), "Shift Tab");
+        assert_eq!(Key::Interrupt.zellij_name(), "Ctrl c");
+        assert_eq!(Key::Escape.zellij_name(), "Esc");
+        assert_eq!(Key::Down.zellij_name(), "Down");
+        assert_eq!(Key::BackTab.herdr_name(), "shift+tab");
+        #[cfg(target_os = "linux")]
+        assert_eq!(Key::BackTab.kitty_name(), "shift+tab");
+    }
+
     fn tabs(list: &[(&str, bool)]) -> Vec<(String, bool)> {
         list.iter().map(|(n, s)| ((*n).to_owned(), *s)).collect()
+    }
+
+    #[test]
+    fn ctrl_u_by_each_hosts_name_for_it() {
+        assert_eq!(Key::ClearRow.bytes(), "\u{15}");
+        assert_eq!(Key::ClearRow.multiplexer_name(), "C-u", "tmux");
+        assert_eq!(Key::ClearRow.zellij_name(), "Ctrl u");
+        assert_eq!(Key::Escape.zellij_name(), "Esc");
+        assert_eq!(Key::ClearRow.herdr_name(), "ctrl+u");
+        #[cfg(target_os = "linux")]
+        assert_eq!(Key::ClearRow.kitty_name(), "ctrl+u");
     }
 
     #[cfg(any(windows, target_os = "linux"))]

@@ -60,8 +60,8 @@
       },
       {
         "name": "the words that name Telegram name Discord (a file)",
-        "html": "Only photos reach a session from here. That file stayed in Telegram.",
-        "expect": "Only photos reach a session from here. That file stayed in Discord."
+        "html": "Only photos and voice notes reach a session from here. That file stayed in Telegram.",
+        "expect": "Only photos and voice notes reach a session from here. That file stayed in Discord."
       },
       {
         "name": "the words that name Telegram name Discord (a picture)",
@@ -77,6 +77,11 @@
         "name": "a block's language tag is left out",
         "html": "<pre><code class=\"language-rust\">let x = 1;</code></pre>",
         "expect": "```\nlet x = 1;\n```"
+      },
+      {
+        "name": "a diff keeps its language, for its colors (/diff, #497)",
+        "html": "<b>web</b> · 1 file\n\n<pre><code class=\"language-diff\">--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a &lt; b\n+a &gt; b</code></pre>",
+        "expect": "**web** · 1 file\n\n```diff\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a < b\n+a > b\n```"
       },
       {
         "name": "a tag Openbar doesn't write reads as written",

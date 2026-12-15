@@ -56,6 +56,9 @@ final class CodexSessionClient {
         /// An ended thread the island brings back from Recent (#332) and
         /// the prompt it goes on with.
         case revived(input: [[String: Any]], done: (String?) -> Void)
+        /// A call whose answer the phone waits on (#497): nil once Codex
+        /// took it, else its words ("" when it said none).
+        case answered(done: (String?) -> Void)
     }
 
     /// The daemon's socket: Codex's own, or one `ssh` forwards from a host.
@@ -347,6 +350,29 @@ final class CodexSessionClient {
         }
     }
 
+    /// A thread the island runs alone takes these settings from its next
+    /// turn (#497): /mode's approval and sandbox. `done` gets nil once Codex
+    /// took them, else its words; it runs on the client's thread. False
+    /// when the thread isn't one the island runs alone.
+    func applySettings(_ session: String, _ params: [String: Any], done: @escaping (String?) -> Void) -> Bool {
+        lock.withLock {
+            guard isConnected, state.threads[session] != nil, unseen.contains(session),
+                  params["threadId"] as? String == session else { return false }
+            call("thread/settings/update", params, .answered(done: done))
+            return true
+        }
+    }
+
+    /// Compacts a thread the island runs alone (`thread/compact/start`,
+    /// #497). `done` as for `applySettings`. False when it isn't one.
+    func compact(_ session: String, done: @escaping (String?) -> Void) -> Bool {
+        lock.withLock {
+            guard isConnected, state.threads[session] != nil, unseen.contains(session) else { return false }
+            call("thread/compact/start", ["threadId": session], .answered(done: done))
+            return true
+        }
+    }
+
     /// `thread/settings/update`'s params: only what is set; nil when nothing is.
     static func settingsUpdate(thread: String, model: String?, effort: String?) -> [String: Any]? {
         var params: [String: Any] = ["threadId": thread]
@@ -496,6 +522,11 @@ final class CodexSessionClient {
             case (nil, let id?):
                 guard case .number(let number) = id, let kind = waiting.removeValue(forKey: number) else { return false }
                 let result = message["result"] as? [String: Any] ?? [:]
+                if case .answered(let done) = kind {
+                    let error = message["error"] as? [String: Any]
+                    done(error.map { $0["message"] as? String ?? "" })
+                    return false
+                }
                 if case .revived(let input, let done) = kind {
                     guard let thread = result["thread"] as? [String: Any], let id = thread["id"] as? String else {
                         let error = (message["error"] as? [String: Any])?["message"] as? String
@@ -548,7 +579,7 @@ final class CodexSessionClient {
                     if let id = thread["id"] as? String, state.threads[id] == nil { focused.remove(id) }
                     follow()
                     return true
-                case .other, .started, .revived:
+                case .other, .started, .revived, .answered:
                     return false
                 }
             default:
@@ -569,6 +600,7 @@ final class CodexSessionClient {
                     let starts = waiting.values.compactMap { kind -> ((String?) -> Void)? in
                         if case .started(_, _, _, let done) = kind { return done }
                         if case .revived(_, let done) = kind { return done }
+                        if case .answered(let done) = kind { return done }
                         return nil
                     }
                     isConnected = false

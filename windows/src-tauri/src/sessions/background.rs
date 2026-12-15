@@ -223,6 +223,7 @@ pub fn ended_session(job: &Job, ended: Time, branch: Option<String>) -> Session 
         auto_continue: None,
         title: None,
         last_text: None,
+        last_text_at: None,
         hooked: false,
         chat: vec![],
         background_label: None,
@@ -1026,6 +1027,18 @@ mod platform {
         .is_some_and(|(done, _)| done)
     }
 
+    /// Presses one key in the session, nothing pasted and no return:
+    /// Shift+Tab for its next mode (#497).
+    pub fn press(bytes: &[u8], job: &str, config_home: Option<&str>) -> bool {
+        attached(job, config_home, |send| {
+            let sent = send(bytes);
+            // Its footer repaints a moment after.
+            std::thread::sleep(Duration::from_millis(300));
+            sent
+        })
+        .is_some_and(|(done, _)| done)
+    }
+
     pub fn screen(job: &str, config_home: Option<&str>) -> Option<String> {
         attached(job, config_home, |_| true).map(|(_, screen)| super::screen_text(&screen))
     }
@@ -1066,6 +1079,9 @@ mod platform {
     pub fn reply(_: &str, _: &[String], _: &str, _: Option<&str>) -> bool {
         false
     }
+    pub fn press(_: &[u8], _: &str, _: Option<&str>) -> bool {
+        false
+    }
     pub fn screen(_: &str, _: Option<&str>) -> Option<String> {
         None
     }
@@ -1073,7 +1089,7 @@ mod platform {
 
 pub use platform::{
     agent_in_terminal, claude, codex, codex_in_terminal, codex_in_terminal_with, executable,
-    in_terminal, reply, screen,
+    in_terminal, press, reply, screen,
 };
 
 /// A model a new session can start with. `id` None keeps the agent's own

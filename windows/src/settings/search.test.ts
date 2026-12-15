@@ -44,6 +44,16 @@ describe("settings search: notifications away from the computer", () => {
     }
   });
 
+  it("finds the section by voice notes and the phone's commands (#497)", () => {
+    const title = t("windows.settings.sessions.phoneTitle");
+    for (const query of ["voice note", "/diff", "/mode", "/usage"]) {
+      const hit = searchSettings(query, pages).find((r) => r.title === title);
+      expect(hit, query).toBeDefined();
+      expect(hit?.page, query).toBe("content");
+      expect(hit?.expander, query).toBe(t("module.sessions"));
+    }
+  });
+
   it("finds Discord's bot by Discord, bot, Developer Portal and Message Content Intent (#497)", () => {
     const title = t("windows.settings.sessions.phoneDiscordTitle");
     for (const query of ["Discord", "Discord bot", "bot", "Developer Portal", "message content intent", "token"]) {

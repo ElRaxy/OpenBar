@@ -118,6 +118,8 @@ extension NotchClaudeSessionStrings {
         shortcutsHintDenyOnly: "⌘N zamietne, aj keď je vpredu iná aplikácia.",
         sendFailed: "Tento terminál sa nepodarilo zastihnúť",
         sendWhileWaiting: "Práve čaká na výzvu. Najprv na ňu odpovedzte.",
+        sendTypedAsked: "Najprv sa začala na niečo pýtať. Vaše slová sú v jej výzve, neodoslané.",
+        sendTypedNotSent: "Vaše slová sú v jej výzve, ale Enter sa nepodarilo stlačiť.",
         bridgeTitle: "Rozšírenie editora",
         bridgeHint: "Odpovede reláciám v termináli VS Code, Cursor, Windsurf alebo Antigravity idú cez malé rozšírenie, ktoré je súčasťou tejto aplikácie. Terminál zobrazí alebo doň píše, len keď o to požiadate.",
         codexHint: "Nie je čo inštalovať. Ostrov komunikuje so serverom aplikácie, ktorý Codex spúšťa, kým je otvorený, takže schválenia a odpovede idú priamo do Codexu, nie cez terminál.",
