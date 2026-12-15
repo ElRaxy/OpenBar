@@ -438,6 +438,18 @@
     {
       "text": "handlers[name](args), [docs](example.com/page), [site](www.example.com), [x](#top) and [y](README.md:12)",
       "expect": "handlers[name](args), [docs](example.com/page), [site](www.example.com), [x](#top) and [y](README.md:12)"
+    },
+    {
+      "text": "handlers[evt.type](evt.data), arr[i](x.y), a_[b](c.md) and logo![a](b.png)",
+      "expect": "handlers[evt.type](evt.data), arr[i](x.y), a_[b](c.md) and logo![a](b.png)"
+    },
+    {
+      "text": "[x](v1.2), [n](1.2.3), [h](#a.md), [q](?a.md) and ![a](//cdn.com/x.png)",
+      "expect": "[x](v1.2), [n](1.2.3), [h](#a.md), [q](?a.md) and ![a](//cdn.com/x.png)"
+    },
+    {
+      "text": "Edited [page.tsx](app/(marketing)/page.tsx), [main.c](src/main.c) and ([x](lib.h))",
+      "expect": "Edited page.tsx, main.c and (x)"
     }
   ],
   "topics": {

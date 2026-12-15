@@ -402,6 +402,12 @@ enum PhoneHTML {
         return !first.properties.isWhitespace && !last.properties.isWhitespace
     }
 
+    /// Code written in prose (`handlers[name](args)`): a bracket right
+    /// after a letter, a digit or `_` opens no link.
+    private static func glued(_ before: Unicode.Scalar?) -> Bool {
+        isWord(before) || before == "_"
+    }
+
     /// A label with something to show: not only spaces.
     private static func worded(_ label: ArraySlice<Unicode.Scalar>) -> Bool {
         label.contains { !$0.properties.isWhitespace }
@@ -438,7 +444,8 @@ enum PhoneHTML {
     /// from home, relative with a folder, or a name with an extension), bare
     /// or in <angle brackets>, a file:// address or a Windows drive. Not a
     /// scheme (mailto:, javascript:, ftp:), a web address written without
-    /// one (www.…, example.com/…) or a bare word. The same as
+    /// one (www.…, example.com/…, //cdn…), an #anchor, a bare word or a
+    /// number such as v1.2. The same as
     /// messages::local_target on Windows and Linux.
     static func localTarget(_ url: String) -> Bool {
         var s = Array(url.unicodeScalars)
@@ -449,6 +456,8 @@ enum PhoneHTML {
         let lower = Array(string(s).lowercased().unicodeScalars)
         func letter(_ c: Unicode.Scalar) -> Bool { c.isASCII && c.properties.isAlphabetic }
         if lower.starts(with: "file://".unicodeScalars) { return true }
+        // An anchor, a query, or a web address without its scheme (//cdn…).
+        if first == "#" || first == "?" || s.starts(with: "//".unicodeScalars) { return false }
         if s.count >= 3, letter(first), s[1] == ":", s[2] == "\\" || s[2] == "/" { return true }
         if lower.starts(with: "www.".unicodeScalars) { return false }
         // A scheme is a letter, then letters, digits, + . or -, then a colon.
@@ -460,8 +469,9 @@ enum PhoneHTML {
         // example.com/page: a first part with a dot is a site, not a folder.
         if folder < s.count, first != ".", s[..<folder].contains(".") { return false }
         if first == "/" || first == "\\" || first == "~" || first == "." || folder < s.count { return true }
-        guard let dot = s.lastIndex(of: ".") else { return false }
-        return dot > 0 && dot < s.count - 1
+        // A name with an extension that has a letter: not v1.2 or 0.5.
+        guard let dot = s.lastIndex(of: "."), dot > 0 else { return false }
+        return s[(dot + 1)...].contains(where: letter)
     }
 
     private static func inline(_ text: String) -> String {
@@ -507,8 +517,8 @@ enum PhoneHTML {
             }
             // An image of a file on the computer shows its words, as a link
             // to one does below; the picture itself follows the reply.
-            if ch == "!", next == "[", let close = (i + 2..<c.count).first(where: { c[$0] == "]" }), at(close + 1) == "(",
-               worded(c[(i + 2)..<close]), let end = localLink(c, from: close + 2) {
+            if ch == "!", next == "[", !glued(at(i - 1)), let close = (i + 2..<c.count).first(where: { c[$0] == "]" }),
+               at(close + 1) == "(", worded(c[(i + 2)..<close]), let end = localLink(c, from: close + 2) {
                 out += inline(string(c[(i + 2)..<close]))
                 i = end + 1
                 continue
@@ -527,7 +537,9 @@ enum PhoneHTML {
                 }
                 // A link to a file on the computer can't be opened on the
                 // phone: its label stays, as Claude Code shows it.
-                if worded(c[(i + 1)..<close]), let end = localLink(c, from: close + 2) {
+                // After a `!` it is an image the rule above left as typed.
+                if !glued(at(i - 1)), at(i - 1) != "!", worded(c[(i + 1)..<close]),
+                   let end = localLink(c, from: close + 2) {
                     out += inline(label)
                     i = end + 1
                     continue

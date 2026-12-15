@@ -681,6 +681,7 @@ fn inline_markdown(text: &str) -> String {
         // one does below; the picture itself follows the reply.
         if ch == '!'
             && c.get(i + 1) == Some(&'[')
+            && !glued(&c, i)
             && let Some(close) = (i + 2..c.len()).find(|&j| c[j] == ']')
             && c.get(close + 1) == Some(&'(')
             && worded(&c[i + 2..close])
@@ -713,7 +714,10 @@ fn inline_markdown(text: &str) -> String {
             }
             // A link to a file on the computer can't be opened on the phone:
             // its label stays, as Claude Code shows it.
-            if worded(&c[i + 1..close])
+            // After a `!` it is an image the rule above left as typed.
+            if !glued(&c, i)
+                && (i == 0 || c[i - 1] != '!')
+                && worded(&c[i + 1..close])
                 && let Some(end) = local_link(&c, close + 2)
             {
                 out.push_str(&inline_markdown(&label));
@@ -725,6 +729,12 @@ fn inline_markdown(text: &str) -> String {
         i += 1;
     }
     out
+}
+
+/// Code written in prose (`handlers[name](args)`): a bracket right after a
+/// letter, a digit or `_` opens no link. The same as PhoneHTML.glued.
+fn glued(c: &[char], at: usize) -> bool {
+    at > 0 && (c[at - 1].is_alphanumeric() || c[at - 1] == '_')
 }
 
 /// A label with something to show: not only spaces.
@@ -774,8 +784,8 @@ fn local_link(c: &[char], start: usize) -> Option<usize> {
 /// home, relative with a folder, or a name with an extension), bare or in
 /// <angle brackets>, a file:// address or a Windows drive. Not a scheme
 /// (mailto:, javascript:, ftp:), a web address written without one (www.…,
-/// example.com/…) or a bare word. The same as PhoneHTML.localTarget on the
-/// Mac.
+/// example.com/…, //cdn…), an #anchor, a bare word or a number such as v1.2.
+/// The same as PhoneHTML.localTarget on the Mac.
 fn local_target(url: &str) -> bool {
     let mut s: Vec<char> = url.chars().collect();
     while s.first() == Some(&' ') {
@@ -806,6 +816,10 @@ fn local_target(url: &str) -> bool {
     if starts("file://") {
         return true;
     }
+    // An anchor, a query, or a web address without its scheme (//cdn…).
+    if first == '#' || first == '?' || s.starts_with(&['/', '/']) {
+        return false;
+    }
     if s.len() >= 3 && first.is_ascii_alphabetic() && s[1] == ':' && (s[2] == '\\' || s[2] == '/') {
         return true;
     }
@@ -832,7 +846,8 @@ fn local_target(url: &str) -> bool {
     if matches!(first, '/' | '\\' | '~' | '.') || folder < s.len() {
         return true;
     }
-    matches!(s.iter().rposition(|&c| c == '.'), Some(dot) if dot > 0 && dot < s.len() - 1)
+    // A name with an extension that has a letter: not v1.2 or 0.5.
+    matches!(s.iter().rposition(|&c| c == '.'), Some(dot) if dot > 0 && s[dot + 1..].iter().any(|c| c.is_ascii_alphabetic()))
 }
 
 /// Only &, < and > mean anything in Telegram's HTML.
