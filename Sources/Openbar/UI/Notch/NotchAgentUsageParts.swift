@@ -145,15 +145,40 @@ final class NotchAgentSphereLayerView: NSView {
         CATransaction.setDisableActions(true)
         container.sublayers?.forEach { $0.removeFromSuperlayer() }
         let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
-        let half = size / 2
-        let radius = Double(half - 1.8)
-        let start = 0.6
-        for dot in Self.dots {
+        for turn in Self.turns(size: size) {
             let layer = CALayer()
             layer.contentsScale = scale
             layer.backgroundColor = color?.cgColor
             layer.bounds = CGRect(x: 0, y: 0, width: 2.04, height: 2.04)
             layer.cornerRadius = 1.02
+            layer.position = turn.position
+            layer.opacity = turn.opacity
+            layer.transform = CATransform3DMakeScale(turn.scale, turn.scale, 1)
+            // Core Animation copies an animation as it is added, so every sphere shares one.
+            if animated == true { layer.add(turn.animation, forKey: "turn") }
+            container.addSublayer(layer)
+        }
+        CATransaction.commit()
+    }
+
+    private struct Turn {
+        let position: CGPoint
+        let opacity: Float
+        let scale: CGFloat
+        let animation: CAAnimationGroup
+    }
+
+    /// Each dot's place and loop depend only on the sphere's size, so they are
+    /// worked out once: done for every sphere, they held the main thread for
+    /// milliseconds each time the AI page opened.
+    private static var turnsBySize: [CGFloat: [Turn]] = [:]
+
+    private static func turns(size: CGFloat) -> [Turn] {
+        if let turns = turnsBySize[size] { return turns }
+        let half = size / 2
+        let radius = Double(half - 1.8)
+        let start = 0.6
+        let turns = dots.map { dot in
             let place = { (angle: Double) -> (CGPoint, Float, CGFloat) in
                 let point = NotchAgentSphere.project(dot, angle: angle)
                 return (CGPoint(x: half + CGFloat(point.x * radius), y: half - CGFloat(point.y * radius)),
@@ -161,27 +186,22 @@ final class NotchAgentSphereLayerView: NSView {
                         CGFloat(0.4 + 0.62 * point.depth))
             }
             let first = place(start)
-            layer.position = first.0
-            layer.opacity = first.1
-            layer.transform = CATransform3DMakeScale(first.2, first.2, 1)
-            if animated == true {
-                let frames = (0...Self.keyframes).map { place(start + 2 * .pi * Double($0) / Double(Self.keyframes)) }
-                let position = CAKeyframeAnimation(keyPath: "position")
-                position.values = frames.map { NSValue(point: $0.0) }
-                let opacity = CAKeyframeAnimation(keyPath: "opacity")
-                opacity.values = frames.map(\.1)
-                let size = CAKeyframeAnimation(keyPath: "transform.scale")
-                size.values = frames.map(\.2)
-                let group = CAAnimationGroup()
-                group.animations = [position, opacity, size]
-                group.duration = Self.period
-                group.repeatCount = .infinity
-                group.isRemovedOnCompletion = false
-                layer.add(group, forKey: "turn")
-            }
-            container.addSublayer(layer)
+            let frames = (0...keyframes).map { place(start + 2 * .pi * Double($0) / Double(keyframes)) }
+            let position = CAKeyframeAnimation(keyPath: "position")
+            position.values = frames.map { NSValue(point: $0.0) }
+            let opacity = CAKeyframeAnimation(keyPath: "opacity")
+            opacity.values = frames.map(\.1)
+            let scale = CAKeyframeAnimation(keyPath: "transform.scale")
+            scale.values = frames.map(\.2)
+            let group = CAAnimationGroup()
+            group.animations = [position, opacity, scale]
+            group.duration = period
+            group.repeatCount = .infinity
+            group.isRemovedOnCompletion = false
+            return Turn(position: first.0, opacity: first.1, scale: first.2, animation: group)
         }
-        CATransaction.commit()
+        turnsBySize[size] = turns
+        return turns
     }
 }
 
