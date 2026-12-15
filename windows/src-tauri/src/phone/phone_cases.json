@@ -422,6 +422,22 @@
     {
       "text": "[mail](mailto:a@b.c), [x](javascript:alert), [](/tmp/a.txt) and [ftp](ftp://h/x)",
       "expect": "[mail](mailto:a@b.c), [x](javascript:alert), [](/tmp/a.txt) and [ftp](ftp://h/x)"
+    },
+    {
+      "text": "Here's the screenshot: ![screenshot](/tmp/shot.png) and ![](/tmp/b.png)",
+      "expect": "Here's the screenshot: screenshot and ![](/tmp/b.png)"
+    },
+    {
+      "text": "See [the readme](README.md) and [report](<My Files/report (final).pdf>)",
+      "expect": "See the readme and report"
+    },
+    {
+      "text": "[report](/Users/me/My Files/report (final).pdf) stays",
+      "expect": "[report](/Users/me/My Files/report (final).pdf) stays"
+    },
+    {
+      "text": "handlers[name](args), [docs](example.com/page), [site](www.example.com), [x](#top) and [y](README.md:12)",
+      "expect": "handlers[name](args), [docs](example.com/page), [site](www.example.com), [x](#top) and [y](README.md:12)"
     }
   ],
   "topics": {

@@ -677,28 +677,45 @@ fn inline_markdown(text: &str) -> String {
                 continue;
             }
         }
+        // An image of a file on the computer shows its words, as a link to
+        // one does below; the picture itself follows the reply.
+        if ch == '!'
+            && c.get(i + 1) == Some(&'[')
+            && let Some(close) = (i + 2..c.len()).find(|&j| c[j] == ']')
+            && c.get(close + 1) == Some(&'(')
+            && worded(&c[i + 2..close])
+            && let Some(end) = local_link(&c, close + 2)
+        {
+            let alt: String = c[i + 2..close].iter().collect();
+            out.push_str(&inline_markdown(&alt));
+            i = end + 1;
+            continue;
+        }
         if ch == '['
             && let Some(close) = (i + 1..c.len()).find(|&j| c[j] == ']')
             && c.get(close + 1) == Some(&'(')
-            && let Some(end) = (close + 2..c.len()).find(|&j| c[j] == ')')
         {
             let label: String = c[i + 1..close].iter().collect();
-            let url: String = c[close + 2..end].iter().collect();
-            if !label.trim().is_empty()
-                && (url.starts_with("https://") || url.starts_with("http://"))
-                && !url.chars().any(|x| x.is_whitespace() || x == '"')
-            {
-                out.push_str(&format!(
-                    "<a href=\"{}\">{}</a>",
-                    escape(&url),
-                    inline_markdown(&label)
-                ));
-                i = end + 1;
-                continue;
+            if let Some(end) = (close + 2..c.len()).find(|&j| c[j] == ')') {
+                let url: String = c[close + 2..end].iter().collect();
+                if !label.trim().is_empty()
+                    && (url.starts_with("https://") || url.starts_with("http://"))
+                    && !url.chars().any(|x| x.is_whitespace() || x == '"')
+                {
+                    out.push_str(&format!(
+                        "<a href=\"{}\">{}</a>",
+                        escape(&url),
+                        inline_markdown(&label)
+                    ));
+                    i = end + 1;
+                    continue;
+                }
             }
             // A link to a file on the computer can't be opened on the phone:
             // its label stays, as Claude Code shows it.
-            if !label.trim().is_empty() && local_target(&url) {
+            if worded(&c[i + 1..close])
+                && let Some(end) = local_link(&c, close + 2)
+            {
                 out.push_str(&inline_markdown(&label));
                 i = end + 1;
                 continue;
@@ -710,35 +727,112 @@ fn inline_markdown(text: &str) -> String {
     out
 }
 
-/// A link's target that is a file on the computer: a path, absolute or
-/// relative, bare or in <angle brackets>, a file:// address or a Windows
-/// drive. Any other scheme (mailto:, javascript:, ftp:) is not. The same as
-/// PhoneHTML.localTarget on the Mac.
-fn local_target(url: &str) -> bool {
-    let mut target = url.trim_matches(' ');
-    if target.len() >= 2 && target.starts_with('<') && target.ends_with('>') {
-        target = &target[1..target.len() - 1];
+/// A label with something to show: not only spaces.
+fn worded(label: &[char]) -> bool {
+    label.iter().any(|c| !c.is_whitespace())
+}
+
+/// The `)` that closes a link to a file on the computer, its target starting
+/// at `start`: `<…>` up to its `>`, or a target with no spaces, its own
+/// brackets balanced (`app/(group)/page.tsx`). None for anything else, which
+/// then stays as typed. The same as PhoneHTML.localLink on the Mac.
+fn local_link(c: &[char], start: usize) -> Option<usize> {
+    if *c.get(start)? == '<' {
+        let close = (start + 1..c.len()).find(|&j| c[j] == '>' || c[j] == '<')?;
+        if c[close] != '>' || c.get(close + 1) != Some(&')') {
+            return None;
+        }
+        let target: String = c[start..=close].iter().collect();
+        return local_target(&target).then_some(close + 1);
     }
-    let s: Vec<char> = target.chars().collect();
+    let mut depth = 0usize;
+    let mut j = start;
+    while j < c.len() {
+        let ch = c[j];
+        if ch.is_whitespace() {
+            return None;
+        }
+        if ch == '(' {
+            depth += 1;
+        }
+        if ch == ')' {
+            if depth == 0 {
+                break;
+            }
+            depth -= 1;
+        }
+        j += 1;
+    }
+    if j >= c.len() || j == start {
+        return None;
+    }
+    let target: String = c[start..j].iter().collect();
+    local_target(&target).then_some(j)
+}
+
+/// A link's target that is a file on the computer: a path (absolute, from
+/// home, relative with a folder, or a name with an extension), bare or in
+/// <angle brackets>, a file:// address or a Windows drive. Not a scheme
+/// (mailto:, javascript:, ftp:), a web address written without one (www.…,
+/// example.com/…) or a bare word. The same as PhoneHTML.localTarget on the
+/// Mac.
+fn local_target(url: &str) -> bool {
+    let mut s: Vec<char> = url.chars().collect();
+    while s.first() == Some(&' ') {
+        s.remove(0);
+    }
+    while s.last() == Some(&' ') {
+        s.pop();
+    }
+    if s.len() >= 2 && s[0] == '<' && s[s.len() - 1] == '>' {
+        s = s[1..s.len() - 1].to_vec();
+    }
     let Some(&first) = s.first() else {
         return false;
     };
-    if target.to_lowercase().starts_with("file://") {
+    let lower: Vec<char> = s
+        .iter()
+        .collect::<String>()
+        .to_lowercase()
+        .chars()
+        .collect();
+    let starts = |prefix: &str| {
+        lower
+            .iter()
+            .copied()
+            .take(prefix.chars().count())
+            .eq(prefix.chars())
+    };
+    if starts("file://") {
         return true;
     }
     if s.len() >= 3 && first.is_ascii_alphabetic() && s[1] == ':' && (s[2] == '\\' || s[2] == '/') {
         return true;
     }
-    let Some(colon) = s.iter().position(|&c| c == ':') else {
-        return true;
-    };
-    if !first.is_ascii_alphabetic() {
-        return true;
+    if starts("www.") {
+        return false;
     }
     // A scheme is a letter, then letters, digits, + . or -, then a colon.
-    !s[1..colon]
+    if first.is_ascii_alphabetic()
+        && let Some(colon) = s.iter().position(|&c| c == ':')
+        && s[1..colon]
+            .iter()
+            .all(|&c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'))
+    {
+        return false;
+    }
+    let folder = s
         .iter()
-        .all(|&c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'))
+        .position(|&c| c == '/' || c == '\\')
+        .unwrap_or(s.len());
+    // example.com/page: a first part with a dot is a site, not a folder.
+    if folder < s.len() && first != '.' && s[..folder].contains(&'.') {
+        return false;
+    }
+    if matches!(first, '/' | '\\' | '~' | '.') || folder < s.len() {
+        return true;
+    }
+    matches!(s.iter().rposition(|&c| c == '.'), Some(dot) if dot > 0 && dot < s.len() - 1)
 }
 
 /// Only &, < and > mean anything in Telegram's HTML.

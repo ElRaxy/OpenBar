@@ -402,24 +402,66 @@ enum PhoneHTML {
         return !first.properties.isWhitespace && !last.properties.isWhitespace
     }
 
-    /// A link's target that is a file on the computer: a path, absolute or
-    /// relative, bare or in <angle brackets>, a file:// address or a Windows
-    /// drive. Any other scheme (mailto:, javascript:, ftp:) is not. The same
-    /// as messages::local_target on Windows and Linux.
-    static func localTarget(_ url: String) -> Bool {
-        var target = url.trimmingCharacters(in: CharacterSet(charactersIn: " "))
-        if target.unicodeScalars.count >= 2, target.hasPrefix("<"), target.hasSuffix(">") {
-            target = String(target.unicodeScalars.dropFirst().dropLast())
+    /// A label with something to show: not only spaces.
+    private static func worded(_ label: ArraySlice<Unicode.Scalar>) -> Bool {
+        label.contains { !$0.properties.isWhitespace }
+    }
+
+    /// The `)` that closes a link to a file on the computer, its target
+    /// starting at `start`: `<…>` up to its `>`, or a target with no spaces,
+    /// its own brackets balanced (`app/(group)/page.tsx`). Nil for anything
+    /// else, which then stays as typed.
+    private static func localLink(_ c: [Unicode.Scalar], from start: Int) -> Int? {
+        guard start < c.count else { return nil }
+        if c[start] == "<" {
+            guard let close = (start + 1..<c.count).first(where: { c[$0] == ">" || c[$0] == "<" }), c[close] == ">",
+                  close + 1 < c.count, c[close + 1] == ")" else { return nil }
+            return localTarget(string(c[start...close])) ? close + 1 : nil
         }
-        let s = Array(target.unicodeScalars)
+        var depth = 0
+        var j = start
+        while j < c.count {
+            let ch = c[j]
+            if ch.properties.isWhitespace { return nil }
+            if ch == "(" { depth += 1 }
+            if ch == ")" {
+                if depth == 0 { break }
+                depth -= 1
+            }
+            j += 1
+        }
+        guard j < c.count, j > start else { return nil }
+        return localTarget(string(c[start..<j])) ? j : nil
+    }
+
+    /// A link's target that is a file on the computer: a path (absolute,
+    /// from home, relative with a folder, or a name with an extension), bare
+    /// or in <angle brackets>, a file:// address or a Windows drive. Not a
+    /// scheme (mailto:, javascript:, ftp:), a web address written without
+    /// one (www.…, example.com/…) or a bare word. The same as
+    /// messages::local_target on Windows and Linux.
+    static func localTarget(_ url: String) -> Bool {
+        var s = Array(url.unicodeScalars)
+        while s.first == " " { s.removeFirst() }
+        while s.last == " " { s.removeLast() }
+        if s.count >= 2, s.first == "<", s.last == ">" { s = Array(s[1..<(s.count - 1)]) }
         guard let first = s.first else { return false }
-        if target.lowercased().hasPrefix("file://") { return true }
+        let lower = Array(string(s).lowercased().unicodeScalars)
         func letter(_ c: Unicode.Scalar) -> Bool { c.isASCII && c.properties.isAlphabetic }
-        if s.count >= 3, letter(s[0]), s[1] == ":", s[2] == "\\" || s[2] == "/" { return true }
-        guard letter(first), let colon = s.firstIndex(of: ":") else { return true }
+        if lower.starts(with: "file://".unicodeScalars) { return true }
+        if s.count >= 3, letter(first), s[1] == ":", s[2] == "\\" || s[2] == "/" { return true }
+        if lower.starts(with: "www.".unicodeScalars) { return false }
         // A scheme is a letter, then letters, digits, + . or -, then a colon.
-        return !s[1..<colon].allSatisfy { ($0.isASCII && $0.properties.isAlphabetic) || ("0"..."9").contains($0)
-            || $0 == "+" || $0 == "." || $0 == "-" }
+        if letter(first), let colon = s.firstIndex(of: ":"),
+           s[1..<colon].allSatisfy({ letter($0) || ("0"..."9").contains($0) || $0 == "+" || $0 == "." || $0 == "-" }) {
+            return false
+        }
+        let folder = s.firstIndex { $0 == "/" || $0 == "\\" } ?? s.count
+        // example.com/page: a first part with a dot is a site, not a folder.
+        if folder < s.count, first != ".", s[..<folder].contains(".") { return false }
+        if first == "/" || first == "\\" || first == "~" || first == "." || folder < s.count { return true }
+        guard let dot = s.lastIndex(of: ".") else { return false }
+        return dot > 0 && dot < s.count - 1
     }
 
     private static func inline(_ text: String) -> String {
@@ -463,20 +505,29 @@ enum PhoneHTML {
                 i = end + 1
                 continue
             }
-            if ch == "[", let close = (i + 1..<c.count).first(where: { c[$0] == "]" }), at(close + 1) == "(",
-               let end = (close + 2..<c.count).first(where: { c[$0] == ")" }) {
+            // An image of a file on the computer shows its words, as a link
+            // to one does below; the picture itself follows the reply.
+            if ch == "!", next == "[", let close = (i + 2..<c.count).first(where: { c[$0] == "]" }), at(close + 1) == "(",
+               worded(c[(i + 2)..<close]), let end = localLink(c, from: close + 2) {
+                out += inline(string(c[(i + 2)..<close]))
+                i = end + 1
+                continue
+            }
+            if ch == "[", let close = (i + 1..<c.count).first(where: { c[$0] == "]" }), at(close + 1) == "(" {
                 let label = string(c[(i + 1)..<close])
-                let url = string(c[(close + 2)..<end])
-                if !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                   url.hasPrefix("https://") || url.hasPrefix("http://"),
-                   !url.unicodeScalars.contains(where: { $0.properties.isWhitespace || $0 == "\"" }) {
-                    out += "<a href=\"\(escape(url))\">\(inline(label))</a>"
-                    i = end + 1
-                    continue
+                if let end = (close + 2..<c.count).first(where: { c[$0] == ")" }) {
+                    let url = string(c[(close + 2)..<end])
+                    if !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                       url.hasPrefix("https://") || url.hasPrefix("http://"),
+                       !url.unicodeScalars.contains(where: { $0.properties.isWhitespace || $0 == "\"" }) {
+                        out += "<a href=\"\(escape(url))\">\(inline(label))</a>"
+                        i = end + 1
+                        continue
+                    }
                 }
                 // A link to a file on the computer can't be opened on the
                 // phone: its label stays, as Claude Code shows it.
-                if !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, localTarget(url) {
+                if worded(c[(i + 1)..<close]), let end = localLink(c, from: close + 2) {
                     out += inline(label)
                     i = end + 1
                     continue
