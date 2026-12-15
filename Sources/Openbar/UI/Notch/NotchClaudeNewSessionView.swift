@@ -409,7 +409,7 @@ struct NotchClaudeNewSessionView: View {
                                 .lineLimit(1)
                             Text(folder.path)
                                 .font(.system(size: 10))
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(NotchQuietText.color)
                                 .lineLimit(1)
                                 .truncationMode(.head)
                             Spacer(minLength: 0)

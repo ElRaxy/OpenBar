@@ -383,7 +383,7 @@ struct NotchAgentLimitsCard: View {
             Text(text.updated(observed.formatted(.relative(presentation: .named, unitsStyle: .abbreviated)
                 .locale(locale))))
                 .font(.system(size: 9.5))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(NotchQuietText.color)
                 .lineLimit(1)
         }
     }
@@ -558,7 +558,7 @@ struct NotchAgentLimitsCard: View {
                         if let rate = todayUsage.tokens.cacheHitRate, rate > 0 {
                             Text("· " + text.cached(AgentFormat.percent(rate)))
                                 .font(.system(size: 9.5))
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(NotchQuietText.color)
                         }
                         Spacer()
                         lastUsed
@@ -595,7 +595,7 @@ struct NotchAgentLimitsCard: View {
         if let last = snapshot.lastActivity[provider] {
             Text(last.formatted(.relative(presentation: .named, unitsStyle: .abbreviated).locale(locale)))
                 .font(.system(size: 9.5))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(NotchQuietText.color)
         }
     }
 }
@@ -844,7 +844,7 @@ struct NotchAgentTrendCard: View {
             }
         }
         .font(.system(size: 8.5, weight: .medium))
-        .foregroundStyle(.tertiary)
+        .foregroundStyle(NotchQuietText.color)
         .lineLimit(1)
         .frame(height: 10)
     }
