@@ -50,7 +50,8 @@ enum AwayEvent: String, CaseIterable, Codable, Hashable {
     }
 }
 
-/// What the person set for Telegram, and for when anything goes out at all.
+/// What the person set for one bot channel (Telegram or Discord, #497), and
+/// for when anything goes out at all, which every channel shares.
 struct PhoneSettings: Equatable {
     var enabled = false
     /// Minutes without keyboard or mouse input before messages go out, on every channel.
@@ -59,7 +60,7 @@ struct PhoneSettings: Equatable {
     var sendAlways = false
     /// Messages carry only the agent, the project and the kind of request.
     var hideCode = false
-    /// What Telegram is told of.
+    /// What the channel is told of.
     var events = AwayEvent.all
     /// A card per session, kept up to date with what it does.
     var feed = true
@@ -68,15 +69,15 @@ struct PhoneSettings: Equatable {
 
     static let awayChoices = [1, 2, 5, 10, 15, 30]
 
-    static func load(_ defaults: UserDefaults = .standard) -> PhoneSettings {
+    static func load(_ defaults: UserDefaults = .standard, keys: PhoneKeys = .telegram) -> PhoneSettings {
         var settings = PhoneSettings()
-        settings.enabled = defaults.object(forKey: DefaultsKey.notchSessionsPhoneEnabled) as? Bool ?? false
+        settings.enabled = defaults.object(forKey: keys.enabled) as? Bool ?? false
         settings.awayMinutes = max(1, defaults.object(forKey: DefaultsKey.notchSessionsPhoneAwayMinutes) as? Int ?? 5)
         settings.sendAlways = defaults.object(forKey: DefaultsKey.notchSessionsPhoneSendAlways) as? Bool ?? false
-        settings.hideCode = defaults.object(forKey: DefaultsKey.notchSessionsPhoneHideCode) as? Bool ?? false
-        settings.events = AwayEvent.parse(defaults.string(forKey: DefaultsKey.notchSessionsPhoneEvents)) ?? AwayEvent.all
-        settings.feed = defaults.object(forKey: DefaultsKey.notchSessionsPhoneFeed) as? Bool ?? true
-        settings.screenshots = defaults.object(forKey: DefaultsKey.notchSessionsPhoneScreenshots) as? Bool ?? true
+        settings.hideCode = defaults.object(forKey: keys.hideCode) as? Bool ?? false
+        settings.events = AwayEvent.parse(defaults.string(forKey: keys.events)) ?? AwayEvent.all
+        settings.feed = defaults.object(forKey: keys.feed) as? Bool ?? true
+        settings.screenshots = defaults.object(forKey: keys.screenshots) as? Bool ?? true
         return settings
     }
 }
@@ -92,43 +93,44 @@ struct PhoneTopicRecord: Codable, Equatable {
 
     static let most = 200
 
-    static func load(_ defaults: UserDefaults = .standard) -> [String: PhoneTopicRecord] {
-        guard let text = defaults.string(forKey: DefaultsKey.notchSessionsPhoneTopics) else { return [:] }
+    static func load(_ defaults: UserDefaults = .standard, keys: PhoneKeys = .telegram) -> [String: PhoneTopicRecord] {
+        guard let text = defaults.string(forKey: keys.topics) else { return [:] }
         return (try? JSONDecoder().decode([String: PhoneTopicRecord].self, from: Data(text.utf8))) ?? [:]
     }
 
-    static func save(_ records: [String: PhoneTopicRecord], _ defaults: UserDefaults = .standard) {
+    static func save(_ records: [String: PhoneTopicRecord], _ defaults: UserDefaults = .standard, keys: PhoneKeys = .telegram) {
         var records = records
         if records.count > most {
             for (id, _) in records.sorted(by: { $0.value.used < $1.value.used }).prefix(records.count - most) { records[id] = nil }
         }
         guard let data = try? JSONEncoder().encode(records) else { return }
-        defaults.set(String(decoding: data, as: UTF8.self), forKey: DefaultsKey.notchSessionsPhoneTopics)
+        defaults.set(String(decoding: data, as: UTF8.self), forKey: keys.topics)
     }
 }
 
-/// The Telegram chat linked to this computer: only its person, in a private
-/// chat with the bot, is listened to.
+/// The chat linked to this computer: in Telegram the private chat with the
+/// bot, in Discord a server's channel or the bot's DM (#497). Only its
+/// person, there, is listened to.
 struct PhoneLink: Codable, Equatable {
     let chat: Int64
     let user: Int64
-    /// How the person goes by in Telegram, to show in Settings.
+    /// How the person goes by on the channel, to show in Settings.
     let name: String
 
-    static func load(_ defaults: UserDefaults = .standard) -> PhoneLink? {
-        guard let text = defaults.string(forKey: DefaultsKey.notchSessionsPhoneLink) else { return nil }
+    static func load(_ defaults: UserDefaults = .standard, keys: PhoneKeys = .telegram) -> PhoneLink? {
+        guard let text = defaults.string(forKey: keys.link) else { return nil }
         return try? JSONDecoder().decode(PhoneLink.self, from: Data(text.utf8))
     }
 
-    func save(_ defaults: UserDefaults = .standard) {
+    func save(_ defaults: UserDefaults = .standard, keys: PhoneKeys = .telegram) {
         guard let data = try? JSONEncoder().encode(self) else { return }
-        defaults.set(String(decoding: data, as: UTF8.self), forKey: DefaultsKey.notchSessionsPhoneLink)
+        defaults.set(String(decoding: data, as: UTF8.self), forKey: keys.link)
     }
 
-    static func clear(_ defaults: UserDefaults = .standard) {
-        defaults.removeObject(forKey: DefaultsKey.notchSessionsPhoneLink)
-        defaults.removeObject(forKey: DefaultsKey.notchSessionsPhoneBot)
-        defaults.removeObject(forKey: DefaultsKey.notchSessionsPhoneTopics)
+    static func clear(_ defaults: UserDefaults = .standard, keys: PhoneKeys = .telegram) {
+        defaults.removeObject(forKey: keys.link)
+        defaults.removeObject(forKey: keys.bot)
+        defaults.removeObject(forKey: keys.topics)
     }
 }
 
@@ -197,6 +199,13 @@ enum PhoneLinkCode {
 
     /// The link that opens the bot in Telegram with the code filled in.
     static func link(bot: String, code: String) -> String { "https://t.me/\(bot)?start=\(code)" }
+
+    /// Whether a code someone sent is a try: always, but for a Discord
+    /// server channel's message not to the bot (#497), whose right code still
+    /// links while a wrong one is someone else's word.
+    static func counts(_ code: String, expected: String, addressed: Bool?) -> Bool {
+        code == expected || addressed != false
+    }
 }
 
 /// A button's data in Telegram (at most 64 bytes): which run of Openbar made
@@ -242,6 +251,21 @@ enum PhoneAction: Equatable {
     case newIn(Int)
     /// New session: the agent.
     case newWith(ClaudeSessionProvider)
+    /// New session: the model, by its place in the list the step offered
+    /// (#497). A step's buttons answer only while it is the latest.
+    case newModel(step: Int, index: Int)
+    /// New session: the effort ("" for the model's default).
+    case newEffort(step: Int, effort: String)
+    /// /model: the session's next model, by its place in the list offered.
+    case model(step: Int, index: Int)
+    /// /model: the session's next effort ("" for the model's default).
+    case effort(step: Int, effort: String)
+    /// /mode: the session's mode (#497), from the step's buttons only.
+    case mode(step: Int, mode: PhoneMode)
+    /// /resume: a row of the list the step offered.
+    case resume(step: Int, index: Int)
+    /// /resume: how the row picked comes back.
+    case resumeHow(step: Int, background: Bool)
     /// The test message's buttons, which answer nothing.
     case test(allow: Bool)
 }
@@ -303,8 +327,9 @@ enum PhoneHTML {
     }
 
     /// An agent's Markdown in Telegram's HTML: **bold**, *italic*, `code`,
-    /// ~~struck~~, [links](https://…), headings in bold, list items as •,
-    /// quoted lines as plain lines and fenced code as monospace lines. A mark
+    /// ~~struck~~, [links](https://…), a link to a file as its label,
+    /// headings in bold, list items as •, quoted lines as plain lines and
+    /// fenced code as monospace lines. A mark
     /// without its pair stays as typed, so every tag closes (Telegram refuses
     /// one that doesn't). Kept in step with messages::markdown on Windows and
     /// Linux (phone_cases.json "markdown"); it counts Unicode scalars as Rust
@@ -377,6 +402,78 @@ enum PhoneHTML {
         return !first.properties.isWhitespace && !last.properties.isWhitespace
     }
 
+    /// Code written in prose (`handlers[name](args)`): a bracket right
+    /// after a letter, a digit or `_` opens no link.
+    private static func glued(_ before: Unicode.Scalar?) -> Bool {
+        isWord(before) || before == "_"
+    }
+
+    /// A label with something to show: not only spaces.
+    private static func worded(_ label: ArraySlice<Unicode.Scalar>) -> Bool {
+        label.contains { !$0.properties.isWhitespace }
+    }
+
+    /// The `)` that closes a link to a file on the computer, its target
+    /// starting at `start`: `<…>` up to its `>`, or a target with no spaces,
+    /// its own brackets balanced (`app/(group)/page.tsx`). Nil for anything
+    /// else, which then stays as typed.
+    private static func localLink(_ c: [Unicode.Scalar], from start: Int) -> Int? {
+        guard start < c.count else { return nil }
+        if c[start] == "<" {
+            guard let close = (start + 1..<c.count).first(where: { c[$0] == ">" || c[$0] == "<" }), c[close] == ">",
+                  close + 1 < c.count, c[close + 1] == ")" else { return nil }
+            return localTarget(string(c[start...close])) ? close + 1 : nil
+        }
+        var depth = 0
+        var j = start
+        while j < c.count {
+            let ch = c[j]
+            if ch.properties.isWhitespace { return nil }
+            if ch == "(" { depth += 1 }
+            if ch == ")" {
+                if depth == 0 { break }
+                depth -= 1
+            }
+            j += 1
+        }
+        guard j < c.count, j > start else { return nil }
+        return localTarget(string(c[start..<j])) ? j : nil
+    }
+
+    /// A link's target that is a file on the computer: a path (absolute,
+    /// from home, relative with a folder, or a name with an extension), bare
+    /// or in <angle brackets>, a file:// address or a Windows drive. Not a
+    /// scheme (mailto:, javascript:, ftp:), a web address written without
+    /// one (www.…, example.com/…, //cdn…), an #anchor, a bare word or a
+    /// number such as v1.2. The same as
+    /// messages::local_target on Windows and Linux.
+    static func localTarget(_ url: String) -> Bool {
+        var s = Array(url.unicodeScalars)
+        while s.first == " " { s.removeFirst() }
+        while s.last == " " { s.removeLast() }
+        if s.count >= 2, s.first == "<", s.last == ">" { s = Array(s[1..<(s.count - 1)]) }
+        guard let first = s.first else { return false }
+        let lower = Array(string(s).lowercased().unicodeScalars)
+        func letter(_ c: Unicode.Scalar) -> Bool { c.isASCII && c.properties.isAlphabetic }
+        if lower.starts(with: "file://".unicodeScalars) { return true }
+        // An anchor, a query, or a web address without its scheme (//cdn…).
+        if first == "#" || first == "?" || s.starts(with: "//".unicodeScalars) { return false }
+        if s.count >= 3, letter(first), s[1] == ":", s[2] == "\\" || s[2] == "/" { return true }
+        if lower.starts(with: "www.".unicodeScalars) { return false }
+        // A scheme is a letter, then letters, digits, + . or -, then a colon.
+        if letter(first), let colon = s.firstIndex(of: ":"),
+           s[1..<colon].allSatisfy({ letter($0) || ("0"..."9").contains($0) || $0 == "+" || $0 == "." || $0 == "-" }) {
+            return false
+        }
+        let folder = s.firstIndex { $0 == "/" || $0 == "\\" } ?? s.count
+        // example.com/page: a first part with a dot is a site, not a folder.
+        if folder < s.count, first != ".", s[..<folder].contains(".") { return false }
+        if first == "/" || first == "\\" || first == "~" || first == "." || folder < s.count { return true }
+        // A name with an extension that has a letter: not v1.2 or 0.5.
+        guard let dot = s.lastIndex(of: "."), dot > 0 else { return false }
+        return s[(dot + 1)...].contains(where: letter)
+    }
+
     private static func inline(_ text: String) -> String {
         let c = Array(text.unicodeScalars)
         var out = ""
@@ -418,14 +515,32 @@ enum PhoneHTML {
                 i = end + 1
                 continue
             }
-            if ch == "[", let close = (i + 1..<c.count).first(where: { c[$0] == "]" }), at(close + 1) == "(",
-               let end = (close + 2..<c.count).first(where: { c[$0] == ")" }) {
+            // An image of a file on the computer shows its words, as a link
+            // to one does below; the picture itself follows the reply.
+            if ch == "!", next == "[", !glued(at(i - 1)), let close = (i + 2..<c.count).first(where: { c[$0] == "]" }),
+               at(close + 1) == "(", worded(c[(i + 2)..<close]), let end = localLink(c, from: close + 2) {
+                out += inline(string(c[(i + 2)..<close]))
+                i = end + 1
+                continue
+            }
+            if ch == "[", let close = (i + 1..<c.count).first(where: { c[$0] == "]" }), at(close + 1) == "(" {
                 let label = string(c[(i + 1)..<close])
-                let url = string(c[(close + 2)..<end])
-                if !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                   url.hasPrefix("https://") || url.hasPrefix("http://"),
-                   !url.unicodeScalars.contains(where: { $0.properties.isWhitespace || $0 == "\"" }) {
-                    out += "<a href=\"\(escape(url))\">\(inline(label))</a>"
+                if let end = (close + 2..<c.count).first(where: { c[$0] == ")" }) {
+                    let url = string(c[(close + 2)..<end])
+                    if !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                       url.hasPrefix("https://") || url.hasPrefix("http://"),
+                       !url.unicodeScalars.contains(where: { $0.properties.isWhitespace || $0 == "\"" }) {
+                        out += "<a href=\"\(escape(url))\">\(inline(label))</a>"
+                        i = end + 1
+                        continue
+                    }
+                }
+                // A link to a file on the computer can't be opened on the
+                // phone: its label stays, as Claude Code shows it.
+                // After a `!` it is an image the rule above left as typed.
+                if !glued(at(i - 1)), at(i - 1) != "!", worded(c[(i + 1)..<close]),
+                   let end = localLink(c, from: close + 2) {
+                    out += inline(label)
                     i = end + 1
                     continue
                 }
@@ -473,7 +588,11 @@ enum PhoneTopic {
 }
 
 /// The pictures an agent's words point at: file paths ending in an image
-/// extension, resolved against the session's folder. Kept in step with
+/// extension, resolved against the session's folder. What is between
+/// backticks is one piece, spaces and all, and so is a Markdown image's
+/// address (`![alt](path)`, `![alt](<path>)`) and a picture's path in angle
+/// brackets. A `file://` address counts as the file it names; any other
+/// address (http, https…) is no file here. Kept in step with
 /// messages::image_paths (phone_cases.json "images").
 enum PhoneImages {
     static let extensions = [".png", ".jpg", ".jpeg", ".gif", ".webp"]
@@ -482,46 +601,254 @@ enum PhoneImages {
     static let maxBytes = 10_000_000
 
     static func paths(in text: String, cwd: String, home: String) -> [String] {
+        let chars = Array(text)
         var pieces: [String] = []
         var rest = ""
-        var quoted: String?
-        for character in text {
+        var index = 0
+        while index < chars.count {
+            let character = chars[index]
             if character == "`" {
-                if let inside = quoted {
-                    pieces.append(inside.trimmingCharacters(in: .whitespacesAndNewlines))
-                    quoted = nil
+                if let close = chars[(index + 1)...].firstIndex(of: "`") {
+                    pieces.append(String(chars[(index + 1)..<close]).trimmingCharacters(in: .whitespacesAndNewlines))
+                    index = close + 1
                 } else {
-                    quoted = ""
+                    // An unpaired backtick: what follows it is ordinary text.
+                    index += 1
                 }
                 rest.append(" ")
-            } else if quoted != nil {
-                quoted?.append(character)
-            } else {
-                rest.append(character)
+                continue
             }
+            if character == "!", let (address, next) = markdownImage(chars, at: index) {
+                // The address alone: the alt text describes the picture.
+                pieces.append(address)
+                rest.append(" ")
+                index = next
+                continue
+            }
+            if character == "<", let close = bracketed(chars, at: index) {
+                let inside = String(chars[(index + 1)..<close]).trimmingCharacters(in: .whitespacesAndNewlines)
+                if isImage(inside), !inside.contains("\"") {
+                    pieces.append(inside)
+                    rest.append(" ")
+                    index = close + 1
+                    continue
+                }
+            }
+            rest.append(character)
+            index += 1
         }
-        // An unpaired backtick: what followed it is ordinary text.
-        if let inside = quoted { rest += inside }
         let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "`\"'()[]<>"))
         pieces += rest.components(separatedBy: separators)
         var found: [String] = []
         for raw in pieces {
             var piece = raw
             while let last = piece.last, ".,;:!?".contains(last) { piece.removeLast() }
-            let lower = piece.lowercased()
-            guard !piece.isEmpty, !piece.contains("://"), extensions.contains(where: { lower.hasSuffix($0) }) else { continue }
-            let path: String
-            if piece.hasPrefix("/") {
-                path = piece
-            } else if piece.hasPrefix("~/") {
-                path = home + "/" + piece.dropFirst(2)
-            } else {
-                path = cwd + "/" + (piece.hasPrefix("./") ? String(piece.dropFirst(2)) : piece)
+            if piece.prefix(5).lowercased() == "file:" {
+                guard let path = filePath(piece) else { continue }
+                piece = path
             }
+            guard !piece.isEmpty, !piece.contains("://"), isImage(piece) else { continue }
+            let path = resolve(piece, cwd: cwd, home: home)
             if !found.contains(path) { found.append(path) }
             if found.count == most { break }
         }
         return found
+    }
+
+    /// What a turn's pictures are looked for in, besides its commands: its
+    /// last reply first, then every reply of the turn (from `since`, when it
+    /// began) in order, since a picture named on the way counts too.
+    static func turnTexts(lastText: String?, chat: [ClaudeChatMessage], since: Date?) -> [String] {
+        var texts = lastText.map { [$0] } ?? []
+        if let since {
+            texts += chat.filter { $0.role == .assistant && $0.at >= since }.map(\.text)
+        }
+        return texts
+    }
+
+    static func isImage(_ path: String) -> Bool {
+        let lower = path.lowercased()
+        return extensions.contains { lower.hasSuffix($0) }
+    }
+
+    /// A path as written, from the home folder, or from the session's
+    /// folder. A Windows path (`C:\…`, `\\server\…`) is whole already.
+    private static func resolve(_ piece: String, cwd: String, home: String) -> String {
+        let bytes = Array(piece.utf8)
+        let drive = bytes.count > 2 && bytes[1] == UInt8(ascii: ":") && (bytes[2] == UInt8(ascii: "\\") || bytes[2] == UInt8(ascii: "/"))
+        if piece.hasPrefix("/") || piece.hasPrefix("\\\\") || drive { return piece }
+        if piece.hasPrefix("~/") || piece.hasPrefix("~\\") { return home + "/" + piece.dropFirst(2) }
+        let relative = piece.hasPrefix("./") || piece.hasPrefix(".\\") ? String(piece.dropFirst(2)) : piece
+        return cwd + "/" + relative
+    }
+
+    /// The closing `>` of the angle bracket at `open`, on the same line,
+    /// with no other `<` before it.
+    private static func bracketed(_ chars: [Character], at open: Int) -> Int? {
+        guard let at = chars[(open + 1)...].firstIndex(where: { $0 == ">" || $0 == "<" || $0.isNewline }),
+              chars[at] == ">" else { return nil }
+        return at
+    }
+
+    /// A Markdown image starting at `bang` (`![alt](address)`, the address
+    /// maybe in angle brackets, maybe followed by a title), on one line: its
+    /// address, and where the text after it starts.
+    private static func markdownImage(_ chars: [Character], at bang: Int) -> (String, Int)? {
+        guard bang + 1 < chars.count, chars[bang + 1] == "[",
+              let close = chars[(bang + 2)...].firstIndex(where: { $0 == "]" || $0.isNewline }),
+              chars[close] == "]", close + 1 < chars.count, chars[close + 1] == "(" else { return nil }
+        let start = close + 2
+        let address: String
+        let after: Int
+        if start < chars.count, chars[start] == "<" {
+            guard let end = bracketed(chars, at: start) else { return nil }
+            address = String(chars[(start + 1)..<end])
+            after = end + 1
+        } else {
+            let end = chars[start...].firstIndex { $0 == ")" || $0.isWhitespace } ?? chars.count
+            address = String(chars[start..<end])
+            after = end
+        }
+        // A title may follow the address; the image ends at its `)`.
+        guard let end = chars[after...].firstIndex(where: { $0 == ")" || $0.isNewline }), chars[end] == ")" else { return nil }
+        return (address.trimmingCharacters(in: .whitespacesAndNewlines), end + 1)
+    }
+
+    /// The file a `file://` address names on this computer: `file:///…` or
+    /// `file://localhost/…`, its `%xx` escapes decoded, a Windows drive's
+    /// (`file:///C:/x`) as `C:\x`. Nil for a file on another computer or an
+    /// address that doesn't decode.
+    static func filePath(_ url: String) -> String? {
+        let rest = url.dropFirst(5)
+        guard rest.hasPrefix("//") else { return nil }
+        let afterSlashes = rest.dropFirst(2)
+        guard let slash = afterSlashes.firstIndex(of: "/") else { return nil }
+        let host = afterSlashes[..<slash]
+        guard host.isEmpty || host.lowercased() == "localhost",
+              let path = percentDecoded(String(afterSlashes[slash...])) else { return nil }
+        let bytes = Array(path.utf8)
+        let letter = bytes.count > 1 && ((bytes[1] >= 65 && bytes[1] <= 90) || (bytes[1] >= 97 && bytes[1] <= 122))
+        let drive = bytes.count >= 3 && letter && bytes[2] == UInt8(ascii: ":") && (bytes.count == 3 || bytes[3] == UInt8(ascii: "/"))
+        return drive ? String(path.dropFirst()).replacingOccurrences(of: "/", with: "\\") : path
+    }
+
+    /// `%xx` escapes as the bytes they stand for; a `%` without two hex
+    /// digits after it stays as it is. Nil when the bytes aren't UTF-8.
+    private static func percentDecoded(_ text: String) -> String? {
+        let bytes = Array(text.utf8)
+        var out: [UInt8] = []
+        out.reserveCapacity(bytes.count)
+        func hex(_ byte: UInt8) -> UInt8? {
+            switch byte {
+            case 48...57: return byte - 48
+            case 65...70: return byte - 55
+            case 97...102: return byte - 87
+            default: return nil
+            }
+        }
+        var index = 0
+        while index < bytes.count {
+            if bytes[index] == UInt8(ascii: "%"), index + 2 < bytes.count,
+               let high = hex(bytes[index + 1]), let low = hex(bytes[index + 2]) {
+                out.append(high * 16 + low)
+                index += 3
+            } else {
+                out.append(bytes[index])
+                index += 1
+            }
+        }
+        return String(bytes: out, encoding: .utf8)
+    }
+}
+
+/// Which ends of turns went to the phone already, or never will: those seen
+/// on the first look after the bridge began listening, or while the person
+/// was at the computer, and any turn that ended before listening began,
+/// however many looks later its session is listed or its transcript read
+/// (right after a restart, say). Kept in step with the bridge's `ends` and
+/// `ready_at`.
+struct PhoneEnds {
+    private(set) var seen: Set<String> = []
+    private(set) var ready = false
+    /// When listening began: at the start, or when switched on, linked or
+    /// given a token later. Nothing that ended or was written before goes.
+    private(set) var since: Date
+    /// Listening stopped since: it begins again at the next look.
+    private var stopped = false
+
+    init(since: Date = Date()) { self.since = since }
+
+    /// A look begins: the first one after listening stopped marks when it
+    /// began again. A clock set back moves it back too, or nothing that
+    /// comes from here on would be news.
+    mutating func look(at now: Date) {
+        if !ready, stopped {
+            since = now
+            stopped = false
+        }
+        since = min(since, now)
+    }
+
+    /// Whether the end `id`, of a turn that ended `at`, is news.
+    func isNew(_ id: String, endedAt at: Date?) -> Bool {
+        ready && !seen.contains(id) && at.map { $0 >= since } != false
+    }
+
+    /// The look is over: the ends it saw are known from now on.
+    mutating func looked(_ current: Set<String>) {
+        seen.formUnion(current)
+        if seen.count > 2048 { seen = current }
+        ready = true
+    }
+
+    /// Listening stopped: the next look starts afresh.
+    mutating func reset() {
+        ready = false
+        stopped = true
+    }
+}
+
+/// Which of the agent's replies may still go to its session's thread.
+enum PhoneFeed {
+    /// Written since the bridge began listening (a transcript read late,
+    /// right after a restart, holds older words), not the words a turn ended
+    /// on (the end's message carries them), and not from before an end that
+    /// went already.
+    static func goes(_ entry: ClaudeChatMessage, since: Date, closedAt: Date?) -> Bool {
+        entry.role == .assistant && !entry.endsTurn && entry.at >= since && closedAt.map { entry.at > $0 } != false
+    }
+}
+
+/// The pictures and files a session's turn sent already: those its words
+/// named on the way went right after them, and its end sends only the
+/// rest, four pictures and four files (#497) a turn in all. Kept in step
+/// with the bridge's TurnPictures.
+struct PhoneTurnPictures: Equatable {
+    /// When the turn began, which tells one turn from the next.
+    private(set) var turn: Date?
+    private(set) var paths: [String] = []
+
+    /// What went in turn `turn`; nothing for another turn, or for a turn
+    /// whose start isn't known, which can't be told from the next.
+    func sent(in turn: Date?) -> [String] { turn != nil && self.turn == turn ? paths : [] }
+
+    /// How many more pictures may go in turn `turn`.
+    func left(in turn: Date?) -> Int {
+        max(0, PhoneImages.most - sent(in: turn).filter { PhoneFiles.kind(of: $0) == nil }.count)
+    }
+
+    /// How many more files may go in turn `turn`.
+    func filesLeft(in turn: Date?) -> Int {
+        max(0, PhoneFiles.most - sent(in: turn).filter { PhoneFiles.kind(of: $0) != nil }.count)
+    }
+
+    mutating func add(_ sent: [String], in turn: Date?) {
+        guard turn != nil else { return }
+        if self.turn != turn {
+            self.turn = turn
+            paths = []
+        }
+        for path in sent where !paths.contains(path) { paths.append(path) }
     }
 }
 
@@ -827,7 +1154,7 @@ enum PhoneMessages {
         default: what = "Finished."
         }
         var parts = [header(session, name: name), what]
-        if !hideCode, kind == .finished, let last = session.lastText?.trimmingCharacters(in: .whitespacesAndNewlines), !last.isEmpty {
+        if !hideCode, kind == .finished, let last = session.turnText?.trimmingCharacters(in: .whitespacesAndNewlines), !last.isEmpty {
             let (text, left) = PhoneHTML.clip(last, utf16: proseLimit)
             parts.append("<blockquote>\(PhoneHTML.markdown(text))\(left > 0 ? "…" : "")</blockquote>")
         }
@@ -843,10 +1170,16 @@ enum PhoneMessages {
     static let help = """
         While you’re away from the computer, your sessions write to you here, and ask when they need you. Tap a button to answer.
 
-        To write to a session, write in its thread, or reply to one of its messages. A photo you send goes to the session too.
+        To write to a session, write in its thread, or reply to one of its messages. A photo or a voice note you send goes to the session too.
         /sessions lists what’s running.
         /new starts a session in a folder you used before.
         /stop stops a session’s turn, in its thread.
+        /model picks a session’s model and effort, in its thread or replying to it.
+        /diff shows a session’s uncommitted changes, in its thread or replying to it.
+        /mode switches a session between Default, Accept edits and Plan, in its thread or replying to it.
+        /compact compacts a session’s conversation, in its thread or replying to it.
+        /usage shows your plan limits.
+        /resume brings back a session that ended.
         /screen sends a screenshot of the computer’s screen.
         """
 
@@ -861,6 +1194,12 @@ enum PhoneMessages {
         ["command": "sessions", "description": "What each session is doing"],
         ["command": "new", "description": "Start a session"],
         ["command": "stop", "description": "Stop the session's turn (in its thread)"],
+        ["command": "model", "description": "The session's model and effort (in its thread)"],
+        ["command": "diff", "description": "The session's uncommitted changes (in its thread)"],
+        ["command": "mode", "description": "The session's mode: default, accept edits, plan (in its thread)"],
+        ["command": "compact", "description": "Compact the session's conversation (in its thread)"],
+        ["command": "usage", "description": "Your plan limits"],
+        ["command": "resume", "description": "Bring back a session that ended"],
         ["command": "screen", "description": "A screenshot of the computer's screen"],
         ["command": "help", "description": "What this bot can do"],
     ]
@@ -906,6 +1245,30 @@ enum PhoneMessages {
         "Started <b>\(PhoneHTML.escape(agent))</b> in <b>\(PhoneHTML.escape(folder))</b>. Its card shows up here once it’s running."
     }
     static func newFailed(_ problem: String) -> String { "Couldn’t start it: \(PhoneHTML.escape(problem))" }
+    /// New session's and /model's steps (#497): the model, then the effort.
+    static func whichModel(for name: String) -> String { "Which model for <b>\(PhoneHTML.escape(name))</b>?" }
+    static func whichEffort(for model: String) -> String { "Which effort for <b>\(PhoneHTML.escape(model))</b>?" }
+    static let modelWhere = "Write /model in a session’s thread, or reply to one of its messages with it."
+    static func modelCant(_ name: String) -> String {
+        "The model of \(PhoneHTML.escape(name)) can’t be changed from the phone."
+    }
+    static func modelUnchanged(_ name: String) -> String {
+        "\(PhoneHTML.escape(name)) didn’t switch. Check it on the computer."
+    }
+    static func modelOnly(_ name: String, to model: String) -> String {
+        "\(PhoneHTML.escape(name)) goes on with <b>\(PhoneHTML.escape(model))</b>, but its effort didn’t change. Check it on the computer."
+    }
+    static func modelSet(_ name: String, to choice: String) -> String {
+        "\(PhoneHTML.escape(name)) goes on with <b>\(PhoneHTML.escape(choice))</b> from its next turn."
+    }
+    static let modelsNone = "Openbar couldn’t find the models this agent takes."
+    static func modelRefused(_ refusal: ClaudeSessionStop.Refusal, name: String) -> String {
+        switch refusal {
+        case .working: return "\(PhoneHTML.escape(name)) is working. Change its model once its turn ends."
+        case .waiting: return "\(PhoneHTML.escape(name)) is waiting on a request. Answer that first."
+        case .idle, .unreachable: return "Couldn’t reach \(PhoneHTML.escape(name)). Look at it on the computer."
+        }
+    }
     static let wrongCode = "That code doesn’t match. Check the code Openbar shows in Settings."
     static let earlierRun = "This button is from before Openbar restarted. Look at the request on the computer."
     static let settled = "Already settled."
@@ -916,7 +1279,21 @@ enum PhoneMessages {
     static func sentWithPictures(to name: String, count: Int) -> String {
         count == 1 ? "Sent to \(PhoneHTML.escape(name)) with a picture." : "Sent to \(PhoneHTML.escape(name)) with \(count) pictures."
     }
-    static let notPicture = "Only photos reach a session from here. That file stayed in Telegram."
+    static let notPicture = "Only photos and voice notes reach a session from here. That file stayed in Telegram."
+    /// A voice note becomes words on this Mac (PhoneVoice), up to five minutes of it.
+    static let voiceTooLong = "Voice notes up to 5 minutes reach a session. Send a shorter one, or type it."
+    /// It couldn't be fetched, isn't Ogg/Opus or wouldn't decode.
+    static let voiceUnreadable = "Couldn’t read that voice note."
+    static let voiceEmpty = "Couldn’t make out any words."
+    /// Under a voice note's words when only the first 4000 characters went.
+    static let voiceCut = "Only the first 4,000 characters went to the session."
+    static let voiceFailed = "Couldn’t turn that voice note into words."
+    /// Before macOS 26 the recognizer has to have been allowed, and no one is there to allow it.
+    static let voiceNotAllowed = "Voice notes need speech recognition allowed on this Mac: use a voice reply on the island once to allow it."
+    static let voiceDictationOff = "Voice notes need Dictation on this Mac: turn it on in Keyboard settings."
+    static func voiceLanguage(_ name: String) -> String {
+        "Voice notes in \(PhoneHTML.escape(name)) can’t be heard on this Mac. Pick another language for voice replies in Settings."
+    }
     static let screenHidden = "Screenshots from the phone are off while Don’t send code is on."
     static let pictureFailed = "Couldn’t get that picture from Telegram."
     static let screenOff = "Screenshots from the phone are off. Turn on Screenshots on request in Settings on the computer."
@@ -931,9 +1308,123 @@ enum PhoneMessages {
     static func replyFailed(_ failure: ClaudeReplyFailure, name: String) -> String {
         switch failure {
         case .waiting: return "\(PhoneHTML.escape(name)) is waiting on a request. Answer that first."
+        case .askedFirst:
+            return "\(PhoneHTML.escape(name)) started asking something before your words were sent. "
+                + "Answer that first; they may still be typed in its prompt."
+        case .notReturned:
+            return "Couldn’t press Return for \(PhoneHTML.escape(name)). Your words may be typed in its prompt; look at it on the computer."
         case .unreachable: return "Couldn’t reach \(PhoneHTML.escape(name)). Look at it on the computer."
         case .unsure: return "Couldn’t tell which tab is \(PhoneHTML.escape(name)), so nothing was typed. Look at it on the computer."
         }
+    }
+}
+
+/// The models and efforts New session and /model offer on the phone (#497),
+/// in the order their buttons go: the one picked last first, marked. Kept
+/// in step with messages::model_picks on Windows and Linux
+/// (phone_cases.json "picks").
+enum PhonePicks {
+    static let mark = "✓ "
+
+    /// A model as its button names it: the agent's default says what it is.
+    static func title(_ model: NewSessionModel) -> String {
+        guard model.id == nil else { return model.name }
+        return model.detail.map { "Default (\($0))" } ?? "Default"
+    }
+
+    /// Each model's place in `models` with its button's title, `last` (a
+    /// model's key, "" the default) first. Without `withDefault` the agent's
+    /// default isn't offered.
+    static func models(_ models: [NewSessionModel], last: String?, withDefault: Bool = true) -> [(index: Int, title: String)] {
+        var shown = models.indices.filter { withDefault || models[$0].id != nil }
+        if let last, let at = shown.firstIndex(where: { models[$0].key == last }) {
+            shown.insert(shown.remove(at: at), at: 0)
+        }
+        return shown.map { index in (index, (models[index].key == last ? mark : "") + title(models[index])) }
+    }
+
+    /// A model's efforts with their buttons' titles: the model's default
+    /// ("", unless left out) and then its levels, `last` first.
+    static func efforts(_ model: NewSessionModel, last: String?, withDefault: Bool = true) -> [(id: String, title: String)] {
+        var shown: [(id: String, title: String)] = []
+        if withDefault {
+            let fallback = model.defaultEffort.flatMap { level in model.efforts.first { $0.id == level }?.name }
+            shown.append(("", fallback.map { "Default (\($0))" } ?? "Default"))
+        }
+        shown += model.efforts.map { ($0.id, $0.name) }
+        if let last, let at = shown.firstIndex(where: { $0.id == last }) {
+            let picked = shown.remove(at: at)
+            shown.insert((picked.id, mark + picked.title), at: 0)
+        }
+        return shown
+    }
+
+    /// What was picked, as the phone tells it: "Opus 5.5 · High".
+    static func summary(_ model: NewSessionModel, effort: String?) -> String {
+        let level = effort.flatMap { id in model.efforts.first { $0.id == id }?.name }
+        return [title(model), level].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// The name Claude Code gives a model when it switches to it: the
+    /// listed name, or what the agent's default is.
+    static func name(_ model: NewSessionModel) -> String? {
+        model.id == nil ? model.detail : model.name
+    }
+
+    /// The listed model a session runs, for its mark on /model: the id it
+    /// reports, or the name that id reads as.
+    static func current(_ models: [NewSessionModel], running: String?, named: String?) -> String? {
+        guard let running, !running.isEmpty else { return nil }
+        return models.first { $0.id != nil && ($0.id == running || $0.name == named) }?.key
+    }
+}
+
+/// The model and effort steps of New session and /model on the phone
+/// (#497). Each step's buttons carry its number, so a tap on an older
+/// message (another agent's list, an earlier /new) answers nothing rather
+/// than pick from the list shown now.
+struct PhonePickSteps: Equatable {
+    private(set) var step = 0
+    private(set) var models: [NewSessionModel] = []
+    private(set) var model: NewSessionModel?
+    private(set) var efforts: [String] = []
+    private(set) var effort: String?
+
+    /// Every button shown so far stops answering.
+    mutating func reset() {
+        step += 1
+        models = []
+        model = nil
+        efforts = []
+        effort = nil
+    }
+
+    /// Offers these models as a new step; its number goes on their buttons.
+    mutating func offer(_ models: [NewSessionModel]) -> Int {
+        reset()
+        self.models = models
+        return step
+    }
+
+    /// The model a tap on the latest model step picks; nil for any other.
+    mutating func pickModel(_ index: Int, step tapped: Int) -> NewSessionModel? {
+        guard tapped == step, model == nil, models.indices.contains(index) else { return nil }
+        model = models[index]
+        return model
+    }
+
+    /// Offers the picked model's efforts (their ids) as a new step.
+    mutating func offerEfforts(_ ids: [String]) -> Int {
+        step += 1
+        efforts = ids
+        return step
+    }
+
+    /// Whether a tap on the latest effort step picks this effort.
+    mutating func pickEffort(_ id: String, step tapped: Int) -> Bool {
+        guard tapped == step, model != nil, effort == nil, efforts.contains(id) else { return false }
+        effort = id
+        return true
     }
 }
 

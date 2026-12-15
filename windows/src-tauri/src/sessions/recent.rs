@@ -380,13 +380,18 @@ pub fn codex_facts(head: &[u8], tail: &[u8], previews: bool) -> Facts {
                 {
                     continue;
                 }
+                // The hint about pictures (#497) is Openbar's, never the person's words.
                 let prompt = item
                     .get("content")
                     .and_then(Value::as_array)
                     .into_iter()
                     .flatten()
                     .filter_map(|c| c.get("text").and_then(Value::as_str))
-                    .find(|t| typed(t) && !t.trim_start().starts_with("# AGENTS.md"));
+                    .find(|t| {
+                        typed(t)
+                            && !t.trim_start().starts_with("# AGENTS.md")
+                            && !super::phone_hint::is_hint(t)
+                    });
                 if let Some(prompt) = prompt {
                     facts.prompted = true;
                     facts.ending = Ending::Unknown;

@@ -527,6 +527,9 @@ struct NotchClaudeSessionStrings {
     let shortcutsHintDenyOnly: String
     let sendFailed: String
     let sendWhileWaiting: String
+    /// A reply's words went in, its return didn't (#497).
+    let sendTypedAsked: String
+    let sendTypedNotSent: String
     let bridgeTitle: String
     let bridgeHint: String
     let codexHint: String
@@ -1094,6 +1097,8 @@ extension NotchClaudeSessionStrings {
         shortcutsHintDenyOnly: "⌘N denies, even while another app is in front.",
         sendFailed: "Couldn’t reach that terminal",
         sendWhileWaiting: "It’s waiting on a prompt now. Answer it first.",
+        sendTypedAsked: "It started asking something first. Your words are in its prompt, not sent.",
+        sendTypedNotSent: "Your words are in its prompt, but Return couldn’t be pressed.",
         bridgeTitle: "Editor extension",
         bridgeHint: "Replies to sessions in the terminal of VS Code, Cursor, Windsurf or Antigravity go through a small extension included with this app. It shows a terminal or types into it only when you ask.",
         codexHint: "Nothing to install. The island talks to the app server Codex runs while it’s open, so approvals and replies go to Codex itself, not through the terminal.",

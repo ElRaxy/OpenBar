@@ -118,6 +118,8 @@ extension NotchClaudeSessionStrings {
         shortcutsHintDenyOnly: "⌘N 拒绝，即使其他 App 位于前台也有效。",
         sendFailed: "无法连接到该终端",
         sendWhileWaiting: "它正在等你回答提示。请先回答。",
+        sendTypedAsked: "它先开始询问了。你的内容已在其输入框中，尚未发送。",
+        sendTypedNotSent: "你的内容已在其输入框中，但无法按下回车。",
         bridgeTitle: "编辑器扩展",
         bridgeHint: "回复 VS Code、Cursor、Windsurf 或 Antigravity 终端中的会话时，会通过此 App 附带的一个小扩展进行。它只会在你要求时显示终端或向其中输入。",
         codexHint: "无需安装任何内容。Codex 打开时会运行一个 App 服务器，Dynamic Island 直接与它通信，因此批准和回复会直接发给 Codex 本身，而不经过终端。",

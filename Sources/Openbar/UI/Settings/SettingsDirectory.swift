@@ -411,10 +411,12 @@ enum SettingsDirectory {
                                          [FeatureStrings.notchClaudeSessions(language).continueAfterLimitSetting,
                                           "limit", "continue", "resume"]),
                                         // Notifications away from the computer (#214). The Discord here
-                                        // is the webhook channel, apart from the mute above.
+                                        // is the bot (#497) and the webhook, apart from the mute above.
                                         (.notchAwayNotifications, [PhoneApprovalStrings.title, "Telegram", "BotFather", "phone",
-                                                                   "Discord webhook", PhoneApprovalStrings.screenshots,
-                                                                   "screenshot", "/screen", "thread", "Threaded Mode"]),
+                                                                   "Discord bot", "Discord webhook", "Developer Portal",
+                                                                   "Message Content Intent", PhoneApprovalStrings.screenshots,
+                                                                   "screenshot", "/screen", "thread", "Threaded Mode",
+                                                                   "voice note", "/diff", "/mode", "/usage"]),
                                         (.notchLockScreen, [FeatureStrings.notchLockScreen(language).title,
                                                             FeatureStrings.notchLockScreen(language).sounds]),
                                         (.notchIslandStyle, [FeatureStrings.notchIslandStyle(language).sectionTileStyle,

@@ -4,7 +4,7 @@
 import SwiftUI
 
 /// What was answered from the phone for a session (#214), newest first, so
-/// its page tells which answers came from Telegram.
+/// its page tells which answers came from the phone.
 struct NotchSessionPhoneAnswerList: View {
     let session: ClaudeSession
     var large = false

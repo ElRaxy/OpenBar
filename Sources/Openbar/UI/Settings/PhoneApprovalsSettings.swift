@@ -5,20 +5,13 @@ import CoreImage.CIFilterBuiltins
 import SwiftUI
 
 /// Settings › Sessions › Notifications away from the computer, #214: what
-/// leaves the Mac and where to, when messages go out, Telegram (a bot's token
-/// from BotFather and the one-time code that links the phone) and the other
-/// channels.
+/// leaves the Mac and where to, when messages go out, the two bots (Telegram,
+/// with a token from BotFather and the one-time code that links the phone,
+/// and Discord's the same way, #497) and a Discord webhook set up before.
 struct PhoneApprovalsSettings: View {
-    @ObservedObject private var bridge = TelegramBridge.shared
-    @AppStorage(DefaultsKey.notchSessionsPhoneEnabled) private var enabled = false
     @AppStorage(DefaultsKey.notchSessionsPhoneAwayMinutes) private var awayMinutes = 5
     @AppStorage(DefaultsKey.notchSessionsPhoneSendAlways) private var sendAlways = false
-    @AppStorage(DefaultsKey.notchSessionsPhoneHideCode) private var hideCode = false
-    @AppStorage(DefaultsKey.notchSessionsPhoneEvents) private var events = AwayEvent.text(AwayEvent.all)
-    @AppStorage(DefaultsKey.notchSessionsPhoneFeed) private var feed = true
-    @AppStorage(DefaultsKey.notchSessionsPhoneScreenshots) private var screenshots = true
-    @State private var draft = ""
-    @State private var confirmingUnlink = false
+    @AppStorage(DefaultsKey.notchSessionsAwayChannels) private var webhooks = "[]"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -33,46 +26,23 @@ struct PhoneApprovalsSettings: View {
                     .fixedSize(horizontal: false, vertical: true)
                 when
                 Divider()
-                HStack(alignment: .firstTextBaseline) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(PhoneApprovalStrings.telegramTitle).font(.headline)
-                        Text(PhoneApprovalStrings.telegramHint).font(.caption).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer()
-                    if bridge.link != nil {
-                        Toggle(PhoneApprovalStrings.enable, isOn: $enabled).labelsHidden().toggleStyle(.switch)
-                    }
-                }
-                if let link = bridge.link {
-                    linked(link)
-                } else if let linking = bridge.linking, let bot = bridge.bot {
-                    code(linking, bot: bot)
-                } else if let bot = bridge.bot {
-                    ready(bot)
-                } else {
-                    setup
-                }
-                if let problem = bridge.problem {
-                    Label(problem, systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                PhoneChannelSection(bridge: .shared)
                 Divider()
-                AwayChannelsSettings()
+                PhoneChannelSection(bridge: .discord)
+                // The bot took the webhook's place: a webhook shows only once one was set up.
+                if hasWebhook {
+                    Divider()
+                    AwayChannelsSettings()
+                }
             }
             .padding(.leading, settingsRowTextInset)
         }
-        .alert(PhoneApprovalStrings.unlinkConfirmTitle, isPresented: $confirmingUnlink) {
-            Button(PhoneApprovalStrings.cancel, role: .cancel) {}
-            Button(PhoneApprovalStrings.unlink, role: .destructive) { bridge.unlink() }
-        } message: {
-            Text(PhoneApprovalStrings.unlinkConfirm)
-        }
     }
 
-    // MARK: States
+    private var hasWebhook: Bool {
+        _ = webhooks
+        return !AwayChannelSettings.load().isEmpty
+    }
 
     /// When anything goes out, on every channel.
     private var when: some View {
@@ -96,20 +66,104 @@ struct PhoneApprovalsSettings: View {
         }
     }
 
+    /// The link as a QR code a phone's camera opens in Telegram.
+    static func qrCode(_ text: String) -> NSImage? {
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(text.utf8)
+        filter.correctionLevel = "M"
+        guard let output = filter.outputImage else { return nil }
+        let scaled = output.transformed(by: CGAffineTransform(scaleX: 8, y: 8))
+        guard let cgImage = CIContext().createCGImage(scaled, from: scaled.extent) else { return nil }
+        return NSImage(cgImage: cgImage, size: NSSize(width: scaled.extent.width, height: scaled.extent.height))
+    }
+}
+
+/// One bot's part of the page, Telegram's or Discord's (#214, #497): how to
+/// set the bot up, its token, the code that links a chat, and once linked
+/// its switch, what it tells of and Don't send code.
+struct PhoneChannelSection: View {
+    @ObservedObject private var bridge: TelegramBridge
+    @AppStorage private var enabled: Bool
+    @AppStorage private var hideCode: Bool
+    @AppStorage private var events: String
+    @AppStorage private var feed: Bool
+    @AppStorage private var screenshots: Bool
+    @State private var draft = ""
+    @State private var confirmingUnlink = false
+
+    init(bridge: TelegramBridge) {
+        _bridge = ObservedObject(wrappedValue: bridge)
+        let keys = bridge.channel.keys
+        _enabled = AppStorage(wrappedValue: false, keys.enabled)
+        _hideCode = AppStorage(wrappedValue: false, keys.hideCode)
+        _events = AppStorage(wrappedValue: AwayEvent.text(AwayEvent.all), keys.events)
+        _feed = AppStorage(wrappedValue: true, keys.feed)
+        _screenshots = AppStorage(wrappedValue: true, keys.screenshots)
+    }
+
+    private var discord: Bool { bridge.channel.kind == .discord }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(discord ? PhoneApprovalStrings.discordTitle : PhoneApprovalStrings.telegramTitle).font(.headline)
+                    Text(discord ? PhoneApprovalStrings.discordHint : PhoneApprovalStrings.telegramHint)
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                if bridge.link != nil {
+                    Toggle(discord ? PhoneApprovalStrings.discordEnable : PhoneApprovalStrings.enable, isOn: $enabled)
+                        .labelsHidden().toggleStyle(.switch)
+                }
+            }
+            if let link = bridge.link {
+                linked(link)
+            } else if let linking = bridge.linking, let bot = bridge.bot {
+                code(linking, bot: bot)
+            } else if let bot = bridge.bot {
+                ready(bot)
+            } else {
+                setup
+            }
+            if let problem = bridge.problem {
+                Label(problem, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .alert(discord ? PhoneApprovalStrings.discordUnlinkTitle : PhoneApprovalStrings.unlinkConfirmTitle,
+               isPresented: $confirmingUnlink) {
+            Button(PhoneApprovalStrings.cancel, role: .cancel) {}
+            Button(PhoneApprovalStrings.unlink, role: .destructive) { bridge.unlink() }
+        } message: {
+            Text(discord ? PhoneApprovalStrings.discordUnlinkConfirm : PhoneApprovalStrings.unlinkConfirm)
+        }
+    }
+
+    // MARK: States
+
     private var setup: some View {
         VStack(alignment: .leading, spacing: 6) {
-            step(1, PhoneApprovalStrings.step1)
+            step(1, discord ? PhoneApprovalStrings.discordStep1 : PhoneApprovalStrings.step1)
             // The links get a line of their own, so the step keeps its width.
             HStack(spacing: 12) {
-                Link(PhoneApprovalStrings.openBotFather, destination: URL(string: "https://t.me/BotFather")!)
-                    .buttonStyle(.link)
-                Link(PhoneApprovalStrings.howTo, destination: PhoneApprovalStrings.guide("telegram"))
+                if discord {
+                    Link(PhoneApprovalStrings.openDeveloperPortal, destination: URL(string: PhoneApprovalStrings.developerPortal)!)
+                        .buttonStyle(.link)
+                } else {
+                    Link(PhoneApprovalStrings.openBotFather, destination: URL(string: "https://t.me/BotFather")!)
+                        .buttonStyle(.link)
+                }
+                Link(PhoneApprovalStrings.howTo, destination: PhoneApprovalStrings.guide(bridge.channel.kind.rawValue))
                     .buttonStyle(.link)
             }
             .font(.callout)
             .padding(.leading, 18)
-            step(2, PhoneApprovalStrings.step2)
-            step(3, PhoneApprovalStrings.step3)
+            step(2, discord ? PhoneApprovalStrings.discordStep2 : PhoneApprovalStrings.step2)
+            step(3, discord ? PhoneApprovalStrings.discordStep3 : PhoneApprovalStrings.step3)
             HStack(spacing: 6) {
                 SecureField(PhoneApprovalStrings.tokenPlaceholder, text: $draft)
                     .textFieldStyle(.roundedBorder)
@@ -128,11 +182,20 @@ struct PhoneApprovalsSettings: View {
 
     private func ready(_ bot: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(String(format: PhoneApprovalStrings.botReady, bot)).font(.callout)
+            Text(String(format: discord ? PhoneApprovalStrings.discordBotReady : PhoneApprovalStrings.botReady, bot)).font(.callout)
             HStack(spacing: 8) {
-                Button(PhoneApprovalStrings.linkPhone) { bridge.startLinking() }.controlSize(.small)
+                addToServer
+                Button(discord ? PhoneApprovalStrings.discordLink : PhoneApprovalStrings.linkPhone) { bridge.startLinking() }
+                    .controlSize(.small)
                 Button(PhoneApprovalStrings.forgetBot) { bridge.unlink() }.controlSize(.small)
             }
+        }
+    }
+
+    /// Discord: the link that adds the bot to a server, once its application is known.
+    @ViewBuilder private var addToServer: some View {
+        if discord, let invite = bridge.inviteURL {
+            Link(PhoneApprovalStrings.addToServer, destination: invite).font(.callout).fixedSize().buttonStyle(.link)
         }
     }
 
@@ -152,8 +215,9 @@ struct PhoneApprovalsSettings: View {
         }
     }
 
+    /// Telegram's link as a QR code; Discord has no link that fills the code in.
     @ViewBuilder private var qr: some View {
-        if let url = bridge.linkURL, let image = Self.qrCode(url) {
+        if let url = bridge.linkURL, let image = PhoneApprovalsSettings.qrCode(url) {
             Image(nsImage: image)
                 .interpolation(.none)
                 .resizable()
@@ -166,7 +230,7 @@ struct PhoneApprovalsSettings: View {
 
     private func codeDetails(_ linking: TelegramBridge.Linking, bot: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(String(format: PhoneApprovalStrings.codeIntro, bot))
+            Text(String(format: discord ? PhoneApprovalStrings.discordCodeIntro : PhoneApprovalStrings.codeIntro, bot))
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
             Text(linking.code)
@@ -176,6 +240,7 @@ struct PhoneApprovalsSettings: View {
                 .textSelection(.enabled)
             Text(PhoneApprovalStrings.codeExpires).font(.caption).foregroundStyle(.secondary)
             HStack(spacing: 8) {
+                addToServer
                 if let url = bridge.linkURL.flatMap(URL.init(string:)) {
                     Link(PhoneApprovalStrings.openInTelegram, destination: url).font(.callout).fixedSize()
                         .buttonStyle(.link)
@@ -197,14 +262,22 @@ struct PhoneApprovalsSettings: View {
             // The names keep their whole width; the actions sit below them.
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Circle().fill(enabled ? Color.green : Color.secondary).frame(width: 7, height: 7).accessibilityHidden(true)
-                Text(String(format: PhoneApprovalStrings.linkedFormat, link.name, bridge.bot ?? "bot"))
+                Text(linkedText(link))
                     .font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
             }
             threadsNote
+            if discord, (bridge.members ?? 0) > 1 {
+                Label(PhoneApprovalStrings.discordShared, systemImage: "person.2")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             HStack(spacing: 8) {
                 Button(PhoneApprovalStrings.sendTest) { bridge.sendTest() }.controlSize(.small).disabled(!enabled)
-                // Unlinking works with Telegram switched off too: it is how the token leaves the keychain.
+                // A permission missing on the server is fixed by adding the bot again.
+                addToServer
+                // Unlinking works with the bot switched off too: it is how the token leaves the keychain.
                 Button(PhoneApprovalStrings.unlink) { confirmingUnlink = true }.controlSize(.small)
             }
             Group {
@@ -222,9 +295,18 @@ struct PhoneApprovalsSettings: View {
         .toggleStyle(.checkbox)
     }
 
-    /// Whether each session gets its own thread, and how to turn that on.
+    private func linkedText(_ link: PhoneLink) -> String {
+        if discord { return String(format: PhoneApprovalStrings.discordLinkedFormat, link.name, bridge.bot ?? "the bot") }
+        return String(format: PhoneApprovalStrings.linkedFormat, link.name, bridge.bot ?? "bot")
+    }
+
+    /// Whether each session gets its own thread, and how to get that.
     @ViewBuilder private var threadsNote: some View {
-        if bridge.threads {
+        if discord {
+            Text(bridge.threads ? PhoneApprovalStrings.discordThreadsOn : PhoneApprovalStrings.discordThreadsOff)
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        } else if bridge.threads {
             Text(PhoneApprovalStrings.threadsOn).font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         } else {
@@ -243,11 +325,10 @@ struct PhoneApprovalsSettings: View {
         Binding(get: { AwayEvent.parse(events) ?? [] }, set: { events = AwayEvent.text($0) })
     }
 
-    private func step(_ number: Int, _ text: String, @ViewBuilder trailing: () -> some View = { EmptyView() }) -> some View {
+    private func step(_ number: Int, _ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text("\(number).").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
             Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
-            trailing()
         }
     }
 
@@ -257,17 +338,6 @@ struct PhoneApprovalsSettings: View {
             await bridge.useToken(token)
             if bridge.bot != nil { draft = "" }
         }
-    }
-
-    /// The link as a QR code a phone's camera opens in Telegram.
-    static func qrCode(_ text: String) -> NSImage? {
-        let filter = CIFilter.qrCodeGenerator()
-        filter.message = Data(text.utf8)
-        filter.correctionLevel = "M"
-        guard let output = filter.outputImage else { return nil }
-        let scaled = output.transformed(by: CGAffineTransform(scaleX: 8, y: 8))
-        guard let cgImage = CIContext().createCGImage(scaled, from: scaled.extent) else { return nil }
-        return NSImage(cgImage: cgImage, size: NSSize(width: scaled.extent.width, height: scaled.extent.height))
     }
 }
 

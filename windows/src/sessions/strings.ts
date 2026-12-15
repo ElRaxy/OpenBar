@@ -461,6 +461,11 @@ export const S = {
     switch (failure) {
       case "waiting":
         return t("notchClaudeSessions.sendWhileWaiting");
+      // The words went in, not the Return (#497): they're in its prompt.
+      case "asked":
+        return t("windows.sessions.replyAsked");
+      case "notReturned":
+        return t("windows.sessions.replyNotSent");
       case "warpNotShown":
         return t("windows.sessions.warpNotShown");
       case "warpSeveral":

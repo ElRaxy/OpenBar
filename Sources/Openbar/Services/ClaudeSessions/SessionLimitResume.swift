@@ -229,6 +229,8 @@ struct SessionLimitResume {
     static func reason(_ failure: ClaudeReplyFailure) -> String {
         switch failure {
         case .waiting: return "waiting"
+        case .askedFirst: return "asked"
+        case .notReturned: return "notReturned"
         case .unreachable: return "unreachable"
         case .unsure: return "unsure"
         }

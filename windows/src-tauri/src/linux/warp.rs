@@ -335,7 +335,8 @@ fn in_pane_now(
     })
 }
 
-/// Types a reply into the session's pane as a paste, then Return.
+/// Types a reply into the session's pane as a paste, then Return, unless
+/// `may_return` says no right before it (#497).
 pub fn send(
     pid: u32,
     app: u32,
@@ -343,9 +344,10 @@ pub fn send(
     ancestors: &[u32],
     text: &str,
     images: &[String],
+    may_return: &dyn Fn() -> bool,
 ) -> Result<(), DeliveryError> {
     in_pane(pid, app, focus, |window, still| {
-        alacritty::send_now(window, ancestors, Some(still), text, images)
+        alacritty::send_now(window, ancestors, Some(still), text, images, may_return)
     })
 }
 
@@ -356,9 +358,10 @@ pub fn press(
     focus: &str,
     ancestors: &[u32],
     key: Key,
+    times: u32,
 ) -> Result<(), DeliveryError> {
     in_pane(pid, app, focus, |window, still| {
-        alacritty::press_now(window, ancestors, Some(still), key)
+        alacritty::press_now(window, ancestors, Some(still), key, times)
     })
 }
 
@@ -508,6 +511,7 @@ mod tests {
                 &ancestors,
                 "live warp reply\nsecond line",
                 &[],
+                &|| true,
             )
         });
         assert_eq!(sent, Ok(()));
@@ -531,7 +535,7 @@ mod tests {
         let (focus_url, app) = warp(2);
         let (pid, ancestors) = (sessions[2].1, located[2].ancestors.clone());
         assert_eq!(
-            looping(move || press(pid, app, &focus_url, &ancestors, Key::Down)),
+            looping(move || press(pid, app, &focus_url, &ancestors, Key::Down, 1)),
             Ok(())
         );
         assert!(landed(2, "\\u001b[B"), "the down arrow arrived");
@@ -543,8 +547,17 @@ mod tests {
         {
             let (focus_url, app) = warp(0);
             let ancestors = located[0].ancestors.clone();
-            let sent =
-                looping(move || send(taken, app, &focus_url, &ancestors, "never typed", &[]));
+            let sent = looping(move || {
+                send(
+                    taken,
+                    app,
+                    &focus_url,
+                    &ancestors,
+                    "never typed",
+                    &[],
+                    &|| true,
+                )
+            });
             assert_eq!(sent, Err(DeliveryError::Unsure(Doubt::Taken)));
         }
     }

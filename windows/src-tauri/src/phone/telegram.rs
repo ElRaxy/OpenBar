@@ -209,6 +209,7 @@ mod tests {
         let reply = |status: u16, body: &str| Reply {
             status,
             body: body.as_bytes().to_vec(),
+            headers: Vec::new(),
         };
         assert_eq!(
             answer(&reply(200, r#"{"ok":true,"result":{"message_id":3}}"#)),

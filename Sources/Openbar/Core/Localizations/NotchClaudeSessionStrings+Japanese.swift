@@ -118,6 +118,8 @@ extension NotchClaudeSessionStrings {
         shortcutsHintDenyOnly: "⌘N で拒否。ほかのアプリが前面にあっても使えます。",
         sendFailed: "そのターミナルに接続できませんでした",
         sendWhileWaiting: "現在プロンプトの入力待ちです。先にそれに答えてください。",
+        sendTypedAsked: "先に何かを尋ね始めました。入力した文はプロンプトにあり、まだ送信されていません。",
+        sendTypedNotSent: "入力した文はプロンプトにありますが、Return を押せませんでした。",
         bridgeTitle: "エディタ拡張機能",
         bridgeHint: "VS Code、Cursor、Windsurf、Antigravity のターミナルで動くセッションへの返信は、このアプリに含まれる小さな拡張機能を通じて送られます。拡張機能がターミナルを表示したり入力したりするのは、あなたが求めたときだけです。",
         codexHint: "インストールは不要です。アイランドは Codex が起動中に動かすアプリサーバーと通信するため、承認と返信はターミナルを経由せず Codex 本体に届きます。",

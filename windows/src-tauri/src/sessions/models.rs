@@ -827,6 +827,9 @@ pub struct Session {
     pub title: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_text: Option<String>,
+    /// When `last_text` was said, where the agent's reader tells (Claude Code).
+    #[serde(skip)]
+    pub last_text_at: Option<Time>,
     /// The hooks report this session, so permissions can be answered here.
     pub hooked: bool,
     /// What was typed and answered, oldest first; gated by content previews.
@@ -902,6 +905,17 @@ impl Session {
     /// replies through; a Codex session heard through hooks is not (#236).
     pub fn codex_server(&self) -> bool {
         self.provider == Provider::Codex && self.via.is_none()
+    }
+
+    /// The words its last turn said last: `last_text`, unless they were said
+    /// before the turn began, as when the turn only ran tools and the Stop
+    /// hook named no words (#309). Agents that don't tell when keep
+    /// `last_text`.
+    pub fn turn_text(&self) -> Option<&str> {
+        match (self.last_text_at, self.turn_started) {
+            (Some(said), Some(began)) if said < began => None,
+            _ => self.last_text.as_deref(),
+        }
     }
 }
 
@@ -1838,6 +1852,7 @@ pub(crate) mod tests {
             auto_continue: None,
             title: None,
             last_text: None,
+            last_text_at: None,
             hooked: false,
             chat: vec![],
             background_label: None,

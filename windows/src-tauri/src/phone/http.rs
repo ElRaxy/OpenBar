@@ -2,10 +2,11 @@
 // Copyright (C) 2026 MF DEV, Adrian and the Openbar contributors
 
 //! The HTTPS calls of notifications away from the computer (#214):
-//! Telegram's Bot API (with its long poll) and Discord's webhook. Windows'
-//! own TLS through reqwest, libsoup (the web view's
-//! network stack) on Linux, so no OpenSSL comes along. No cookies, no
-//! cache, no redirects.
+//! Telegram's Bot API (with its long poll), Discord's webhook and Discord's
+//! bot (#497), whose calls carry headers of their own and whose answers'
+//! headers tell its rate limits. Windows' own TLS through reqwest, libsoup
+//! (the web view's network stack) on Linux, so no OpenSSL comes along. No
+//! cookies, no cache, no redirects.
 
 use std::time::Duration;
 
@@ -17,6 +18,8 @@ use super::notifier::Web;
 pub struct Reply {
     pub status: u16,
     pub body: Vec<u8>,
+    /// The answer's headers, their names in lower case.
+    pub headers: Vec<(String, String)>,
 }
 
 /// How long a call may take; Telegram's long poll asks for more.
@@ -38,7 +41,20 @@ pub fn send(
     body: &[u8],
     timeout: Duration,
 ) -> Option<Reply> {
-    imp::send(method, url, kind, body, timeout)
+    imp::send(method, url, &[], kind, body, timeout)
+}
+
+/// The same with headers of its own (Discord's `Authorization`, and its
+/// `User-Agent` in place of Openbar's).
+pub fn send_with(
+    method: &str,
+    url: &str,
+    headers: &[(&str, &str)],
+    kind: Option<&str>,
+    body: &[u8],
+    timeout: Duration,
+) -> Option<Reply> {
+    imp::send(method, url, headers, kind, body, timeout)
 }
 
 /// The channels' network.
@@ -79,6 +95,7 @@ mod imp {
     pub fn send(
         method: &str,
         url: &str,
+        headers: &[(&str, &str)],
         kind: Option<&str>,
         body: &[u8],
         timeout: Duration,
@@ -88,13 +105,31 @@ mod imp {
             .request(method, url)
             .timeout(timeout)
             .header("Cache-Control", "no-store");
+        // A request's own headers win over the client's (its User-Agent too).
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
         if let Some(kind) = kind {
             request = request.header("Content-Type", kind).body(body.to_vec());
         }
         let response = request.send().ok()?;
         let status = response.status().as_u16();
+        let headers = response
+            .headers()
+            .iter()
+            .filter_map(|(name, value)| {
+                Some((
+                    name.as_str().to_ascii_lowercase(),
+                    value.to_str().ok()?.to_owned(),
+                ))
+            })
+            .collect();
         let body = response.bytes().ok()?.to_vec();
-        Some(Reply { status, body })
+        Some(Reply {
+            status,
+            body,
+            headers,
+        })
     }
 }
 
@@ -112,20 +147,31 @@ mod imp {
     pub fn send(
         method: &str,
         url: &str,
+        headers: &[(&str, &str)],
         kind: Option<&str>,
         body: &[u8],
         timeout: Duration,
     ) -> Option<Reply> {
         let seconds = timeout.as_secs().clamp(1, 600) as u32;
+        // libsoup puts the session's User-Agent over a request's own.
+        let user_agent = headers
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case("user-agent"))
+            .map_or_else(agent, |(_, value)| (*value).to_owned());
         let session = soup::Session::builder()
             .timeout(seconds)
             .idle_timeout(seconds)
-            .user_agent(agent())
+            .user_agent(user_agent.as_str())
             .build();
         let message = soup::Message::new(method, url).ok()?;
         message.set_flags(soup::MessageFlags::NO_REDIRECT);
-        if let Some(headers) = message.request_headers() {
-            headers.append("Cache-Control", "no-store");
+        if let Some(request_headers) = message.request_headers() {
+            request_headers.append("Cache-Control", "no-store");
+            for (name, value) in headers {
+                if !name.eq_ignore_ascii_case("user-agent") {
+                    request_headers.replace(name, value);
+                }
+            }
         }
         // A GET goes without a body: libsoup would send one, and a server may refuse it.
         if let Some(kind) = kind {
@@ -139,9 +185,16 @@ mod imp {
         let status = u16::try_from(message.status_code())
             .ok()
             .filter(|s| *s > 0)?;
+        let mut headers = Vec::new();
+        if let Some(response_headers) = message.response_headers() {
+            response_headers.foreach(|name, value| {
+                headers.push((name.to_ascii_lowercase(), value.to_owned()));
+            });
+        }
         Some(Reply {
             status,
             body: reply.to_vec(),
+            headers,
         })
     }
 }
@@ -151,7 +204,14 @@ mod imp {
 mod imp {
     use super::*;
 
-    pub fn send(_: &str, _: &str, _: Option<&str>, _: &[u8], _: Duration) -> Option<Reply> {
+    pub fn send(
+        _: &str,
+        _: &str,
+        _: &[(&str, &str)],
+        _: Option<&str>,
+        _: &[u8],
+        _: Duration,
+    ) -> Option<Reply> {
         let _ = agent();
         None
     }
@@ -316,6 +376,55 @@ mod tests {
             "{head}"
         );
         assert_eq!(body, b"--b0--\r\n");
+    }
+
+    #[test]
+    fn a_calls_own_headers_go_and_the_answers_come_back() {
+        let (port, seen) = serve(
+            "HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nX-RateLimit-Bucket: abc123\r\nX-RateLimit-Reset-After: 1.5\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+            Duration::ZERO,
+        );
+        let reply = send_with(
+            "PATCH",
+            &format!("http://127.0.0.1:{port}/api/v10/channels/1/messages/2"),
+            &[
+                ("Authorization", "Bot secret"),
+                ("User-Agent", "DiscordBot (https://openbar.run, 1.0)"),
+            ],
+            Some(JSON),
+            b"{}",
+            STEP,
+        )
+        .unwrap();
+        assert_eq!(reply.status, 429);
+        let header = |name: &str| {
+            reply
+                .headers
+                .iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, v)| v.as_str())
+        };
+        assert_eq!(header("x-ratelimit-bucket"), Some("abc123"));
+        assert_eq!(header("x-ratelimit-reset-after"), Some("1.5"));
+        assert_eq!(header("x-missing"), None);
+        let (head, _) = seen.recv_timeout(Duration::from_secs(5)).unwrap();
+        let lower = head.to_ascii_lowercase();
+        assert!(lower.contains("authorization: bot secret"), "{head}");
+        assert!(
+            lower.contains("user-agent: discordbot (https://openbar.run, 1.0)"),
+            "its own agent, not Openbar's: {head}"
+        );
+        assert_eq!(lower.matches("user-agent:").count(), 1, "{head}");
+        // Without headers of its own, a call goes as before.
+        let (port, seen) = serve(
+            "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+            Duration::ZERO,
+        );
+        send("GET", &format!("http://127.0.0.1:{port}/"), None, &[], STEP).unwrap();
+        let (head, _) = seen.recv_timeout(Duration::from_secs(5)).unwrap();
+        let lower = head.to_ascii_lowercase();
+        assert!(lower.contains("user-agent: openbar/"), "{head}");
+        assert!(!lower.contains("authorization"), "{head}");
     }
 
     /// Away for good, at no particular time of day.

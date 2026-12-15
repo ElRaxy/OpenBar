@@ -223,6 +223,7 @@ pub fn ended_session(job: &Job, ended: Time, branch: Option<String>) -> Session 
         auto_continue: None,
         title: None,
         last_text: None,
+        last_text_at: None,
         hooked: false,
         chat: vec![],
         background_label: None,
@@ -1026,6 +1027,18 @@ mod platform {
         .is_some_and(|(done, _)| done)
     }
 
+    /// Presses one key in the session, nothing pasted and no return:
+    /// Shift+Tab for its next mode (#497).
+    pub fn press(bytes: &[u8], job: &str, config_home: Option<&str>) -> bool {
+        attached(job, config_home, |send| {
+            let sent = send(bytes);
+            // Its footer repaints a moment after.
+            std::thread::sleep(Duration::from_millis(300));
+            sent
+        })
+        .is_some_and(|(done, _)| done)
+    }
+
     pub fn screen(job: &str, config_home: Option<&str>) -> Option<String> {
         attached(job, config_home, |_| true).map(|(_, screen)| super::screen_text(&screen))
     }
@@ -1066,6 +1079,9 @@ mod platform {
     pub fn reply(_: &str, _: &[String], _: &str, _: Option<&str>) -> bool {
         false
     }
+    pub fn press(_: &[u8], _: &str, _: Option<&str>) -> bool {
+        false
+    }
     pub fn screen(_: &str, _: Option<&str>) -> Option<String> {
         None
     }
@@ -1073,7 +1089,7 @@ mod platform {
 
 pub use platform::{
     agent_in_terminal, claude, codex, codex_in_terminal, codex_in_terminal_with, executable,
-    in_terminal, reply, screen,
+    in_terminal, press, reply, screen,
 };
 
 /// A model a new session can start with. `id` None keeps the agent's own
@@ -1145,6 +1161,222 @@ pub fn effort_name(id: &str) -> String {
         .next()
         .map(|first| first.to_uppercase().chain(chars).collect())
         .unwrap_or_default()
+}
+
+/// What the phone types into Claude Code to switch a session's model and
+/// effort (#497): Claude Code's own `/model <model>` and `/effort <level>`,
+/// which hold from its next turn. `model` None is the account's default
+/// (`/model default`); `effort` "" is the model's own (`/effort auto`) and
+/// None leaves it. None when either isn't a plain word. As
+/// `ClaudeModelCommands` on the Mac (phone_cases.json "picks").
+pub fn model_commands(model: Option<&str>, effort: Option<&str>) -> Option<Vec<String>> {
+    let model = model.unwrap_or("default");
+    if !is_model(model) {
+        return None;
+    }
+    let mut commands = vec![format!("/model {model}")];
+    if let Some(effort) = effort {
+        let level = if effort.is_empty() { "auto" } else { effort };
+        if !is_effort(level) {
+            return None;
+        }
+        commands.push(format!("/effort {level}"));
+    }
+    Some(commands)
+}
+
+/// A model goes typed into a terminal, so only an alias or an id passes:
+/// `opus`, `claude-opus-5-5[1m]`, a provider's `us.anthropic.…:0`.
+pub fn is_model(id: &str) -> bool {
+    !id.is_empty()
+        && id.chars().count() <= 100
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-._[]:@".contains(c))
+}
+
+/// How Claude Code took a `/model` or `/effort` the phone typed (#497):
+/// what it wrote back, and when Return may answer the question it asks
+/// first. As `ClaudeModelSwitch` on the Mac (phone_cases.json "picks").
+pub mod model_switch {
+    use std::path::{Path, PathBuf};
+
+    use serde_json::Value;
+
+    use crate::sessions::models::SessionRecord;
+
+    #[derive(Clone, Debug, PartialEq)]
+    pub enum Outcome {
+        Switched,
+        /// Anything else Claude Code said: kept the model, a consent or a
+        /// hook said no, an unknown model.
+        Kept(String),
+    }
+
+    /// What Claude Code answered `command` ("model" or "effort") with, in
+    /// the transcript lines written since it was typed; None while it
+    /// hasn't. It records the command, then its output
+    /// (`<local-command-stdout>`): "Set model to `Sonnet 5.5`…", "Set effort
+    /// level to low…" or "Effort level set to auto…" when it switched, "Kept
+    /// model as `Opus 5.5`" when its question was declined. Kept as
+    /// `expected` (the model's name) is that model too.
+    pub fn outcome(text: &str, command: &str, expected: Option<&str>) -> Option<Outcome> {
+        let asked_for = format!("<command-name>/{command}</command-name>");
+        let mut asked = false;
+        for line in text.lines() {
+            let Ok(json) = serde_json::from_str::<Value>(line) else {
+                continue;
+            };
+            if !matches!(json["type"].as_str(), Some("user" | "system")) {
+                continue;
+            }
+            let content = content(&json);
+            if content.contains(&asked_for) {
+                asked = true;
+            } else if asked
+                && let Some(said) = between(
+                    &content,
+                    "<local-command-stdout>",
+                    "</local-command-stdout>",
+                )
+            {
+                return Some(verdict(said, command, expected));
+            }
+        }
+        None
+    }
+
+    pub fn verdict(said: &str, command: &str, expected: Option<&str>) -> Outcome {
+        let said = said.trim();
+        let switched = if command == "model" {
+            said.starts_with("Set model to ")
+                || said.starts_with("Model set to ")
+                || (said.starts_with("Kept model as ")
+                    && expected.is_some_and(|name| {
+                        between(said, "`", "`").is_some_and(|kept| kept.eq_ignore_ascii_case(name))
+                    }))
+        } else {
+            said.starts_with("Set effort level to ") || said.starts_with("Effort level set to ")
+        };
+        if switched {
+            Outcome::Switched
+        } else {
+            Outcome::Kept(said.to_owned())
+        }
+    }
+
+    /// Whether Return may take the question the session waits on: Claude
+    /// Code's own dialog ("dialog open", never a permission prompt), while
+    /// Openbar holds no request of the session's and no PreModelSwitch hook
+    /// may have asked, which is the person's to answer. The session took
+    /// input before the command, so a dialog now opened after it.
+    pub fn confirms(waiting_for: Option<&str>, open_ask: bool, hook_asks: bool) -> bool {
+        waiting_for == Some(SessionRecord::DIALOG_OPEN) && !open_ask && !hook_asks
+    }
+
+    /// Whether `ready` comes true within `tries` looks, `pause` apart.
+    /// Claude Code's dialog takes a moment to close after Return, and its
+    /// registry, and the island's look, a moment more to say so: the next
+    /// command waits for that rather than meet the dialog as a request.
+    pub fn wait_until(
+        tries: u32,
+        pause: std::time::Duration,
+        mut ready: impl FnMut() -> bool,
+    ) -> bool {
+        for attempt in 0..tries.max(1) {
+            if ready() {
+                return true;
+            }
+            if attempt + 1 < tries {
+                std::thread::sleep(pause);
+            }
+        }
+        false
+    }
+
+    /// A background job's screen asking to switch, its Yes first.
+    pub fn asks_to_switch(screen: &str) -> bool {
+        (screen.contains("Switch model?") || screen.contains("Change effort level?"))
+            && screen.contains("Yes, switch to")
+            && !screen.contains("PreModelSwitch")
+    }
+
+    /// Whether any of these settings sets a PreModelSwitch hook.
+    pub fn hook_asks(settings: &[Vec<u8>]) -> bool {
+        settings.iter().any(|data| {
+            serde_json::from_slice::<Value>(data).is_ok_and(|json| {
+                json["hooks"]["PreModelSwitch"]
+                    .as_array()
+                    .is_some_and(|hooks| !hooks.is_empty())
+            })
+        })
+    }
+
+    /// The settings that could set one for a session: its account's, the
+    /// project's, and the managed ones in `managed`: `managed-settings.json`
+    /// and the `.json` drop-ins of `managed-settings.d`.
+    pub fn settings_files(
+        config_home: Option<&str>,
+        cwd: &str,
+        home: &Path,
+        managed: &Path,
+    ) -> Vec<PathBuf> {
+        let account = config_home
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join(".claude"));
+        let project = Path::new(cwd).join(".claude");
+        let mut added: Vec<PathBuf> = std::fs::read_dir(managed.join("managed-settings.d"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|e| e == "json"))
+            .collect();
+        added.sort();
+        let mut files = vec![
+            account.join("settings.json"),
+            project.join("settings.json"),
+            project.join("settings.local.json"),
+            managed.join("managed-settings.json"),
+        ];
+        files.extend(added);
+        files
+    }
+
+    /// Where Claude Code reads its managed settings (2.1.318): Program Files
+    /// on Windows, `/etc/claude-code` on Linux.
+    pub fn managed_folder() -> PathBuf {
+        if cfg!(windows) {
+            PathBuf::from(r"C:\Program Files\ClaudeCode")
+        } else if cfg!(target_os = "macos") {
+            PathBuf::from("/Library/Application Support/ClaudeCode")
+        } else {
+            PathBuf::from("/etc/claude-code")
+        }
+    }
+
+    fn content(json: &Value) -> String {
+        let value = if json["content"].is_null() {
+            &json["message"]["content"]
+        } else {
+            &json["content"]
+        };
+        match value {
+            Value::String(text) => text.clone(),
+            Value::Array(blocks) => blocks
+                .iter()
+                .filter_map(|b| b["text"].as_str())
+                .collect::<Vec<_>>()
+                .join("\n"),
+            _ => String::new(),
+        }
+    }
+
+    fn between<'a>(text: &'a str, open: &str, close: &str) -> Option<&'a str> {
+        let start = text.find(open)? + open.len();
+        let end = text[start..].find(close)? + start;
+        Some(&text[start..end])
+    }
 }
 
 /// Claude Code's aliases for its latest models (`claude --help`), so the
@@ -1624,6 +1856,141 @@ pub const CODEX_DAEMON_START: [&str; 3] = ["app-server", "daemon", "start"];
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hook_in_managed_settings_or_their_drop_ins_counts() {
+        let managed = std::env::temp_dir().join(format!("phone-managed-{}", std::process::id()));
+        let drop_ins = managed.join("managed-settings.d");
+        std::fs::create_dir_all(&drop_ins).unwrap();
+        let hook =
+            r#"{"hooks":{"PreModelSwitch":[{"hooks":[{"type":"command","command":"check"}]}]}}"#;
+        std::fs::write(drop_ins.join("20-models.json"), hook).unwrap();
+        std::fs::write(drop_ins.join("notes.txt"), hook).unwrap();
+        let files = model_switch::settings_files(
+            Some("/home/me/.claude-work"),
+            "/w/app",
+            std::path::Path::new("/home/me"),
+            &managed,
+        );
+        let names: Vec<_> = files
+            .iter()
+            .map(|f| f.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "settings.json",
+                "settings.json",
+                "settings.local.json",
+                "managed-settings.json",
+                "20-models.json"
+            ]
+        );
+        let read: Vec<Vec<u8>> = files.iter().filter_map(|f| std::fs::read(f).ok()).collect();
+        assert!(model_switch::hook_asks(&read), "a hook in a drop-in counts");
+        let _ = std::fs::remove_dir_all(&managed);
+        let folder = model_switch::managed_folder();
+        if cfg!(windows) {
+            assert_eq!(
+                folder,
+                std::path::PathBuf::from(r"C:\Program Files\ClaudeCode")
+            );
+        } else if cfg!(target_os = "linux") {
+            assert_eq!(folder, std::path::PathBuf::from("/etc/claude-code"));
+        }
+    }
+
+    #[test]
+    fn the_next_command_waits_for_the_dialog_to_close() {
+        let zero = std::time::Duration::ZERO;
+        let mut looks = 0;
+        assert!(model_switch::wait_until(5, zero, || {
+            looks += 1;
+            looks == 3
+        }));
+        assert_eq!(looks, 3, "it looks again until the dialog has closed");
+        let mut looks = 0;
+        assert!(!model_switch::wait_until(4, zero, || {
+            looks += 1;
+            false
+        }));
+        assert_eq!(looks, 4, "and gives up after its looks");
+    }
+
+    #[test]
+    fn claude_codes_answer_to_a_switch_reads_as_on_the_mac() {
+        let cases: serde_json::Value =
+            serde_json::from_str(include_str!("../phone/phone_cases.json")).unwrap();
+        let picks = &cases["picks"];
+        assert!(!picks["outcomes"].as_array().unwrap().is_empty());
+        for item in picks["outcomes"].as_array().unwrap() {
+            let text = item["lines"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|l| l.as_str().unwrap())
+                .collect::<Vec<_>>()
+                .join("\n");
+            let got = model_switch::outcome(
+                &text,
+                item["command"].as_str().unwrap(),
+                item["expected"].as_str(),
+            )
+            .map(|o| match o {
+                model_switch::Outcome::Switched => "switched",
+                model_switch::Outcome::Kept(_) => "kept",
+            });
+            assert_eq!(got, item["expect"].as_str(), "{}", item["name"]);
+        }
+        for item in picks["confirms"].as_array().unwrap() {
+            assert_eq!(
+                model_switch::confirms(
+                    item["waitingFor"].as_str(),
+                    item["openAsk"].as_bool().unwrap(),
+                    item["hookAsks"].as_bool().unwrap()
+                ),
+                item["expect"].as_bool().unwrap(),
+                "{item}"
+            );
+        }
+        for item in picks["screens"].as_array().unwrap() {
+            assert_eq!(
+                model_switch::asks_to_switch(item["screen"].as_str().unwrap()),
+                item["expect"].as_bool().unwrap(),
+                "{item}"
+            );
+        }
+        for item in picks["hooks"].as_array().unwrap() {
+            let settings: Vec<Vec<u8>> = item["settings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| serde_json::to_vec(s).unwrap())
+                .collect();
+            assert_eq!(
+                model_switch::hook_asks(&settings),
+                item["expect"].as_bool().unwrap(),
+                "{item}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_phone_types_claude_codes_own_model_commands() {
+        let cases: serde_json::Value =
+            serde_json::from_str(include_str!("../phone/phone_cases.json")).unwrap();
+        let items = cases["picks"]["commands"].as_array().unwrap();
+        assert!(!items.is_empty());
+        for item in items {
+            let expected: Option<Vec<String>> =
+                serde_json::from_value(item["expect"].clone()).unwrap();
+            assert_eq!(
+                model_commands(item["model"].as_str(), item["effort"].as_str()),
+                expected,
+                "{item}"
+            );
+        }
+    }
 
     fn job(
         id: &str,

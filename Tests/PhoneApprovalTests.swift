@@ -63,6 +63,14 @@ enum PhoneApprovalTests {
     }
 
     static func run(_ suite: TestSuite) {
+        suite.run("phone approvals: a reply's words that went in but weren't sent (#497)") {
+            suite.expect(PhoneMessages.replyFailed(.askedFirst, name: "a&b")
+                         == "a&amp;b started asking something before your words were sent. Answer that first; they may still be typed in its prompt.",
+                         "a dialog opened before the return")
+            suite.expect(PhoneMessages.replyFailed(.notReturned, name: "web")
+                         == "Couldn’t press Return for web. Your words may be typed in its prompt; look at it on the computer.",
+                         "the return failed once the words went in: never 'nothing was typed'")
+        }
         guard let data = FileManager.default.contents(atPath: casesPath),
               let cases = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
             suite.run("phone approvals: shared cases") { suite.expect(false, "phone cases readable at \(casesPath)") }
@@ -172,6 +180,35 @@ enum PhoneApprovalTests {
                                             home: item["home"] as? String ?? "")
                 suite.expect(got == item["expect"] as? [String], "image paths \(item) -> \(got)")
             }
+            // A turn's pictures are looked for in its last reply, then in every reply of the turn.
+            let began = Date(timeIntervalSince1970: 1000)
+            let chat = [
+                ClaudeChatMessage(id: 1, role: .assistant, text: "old.png", at: began.addingTimeInterval(-10)),
+                ClaudeChatMessage(id: 2, role: .user, text: "mine.png", at: began),
+                ClaudeChatMessage(id: 3, role: .assistant, text: "a.png", at: began),
+                ClaudeChatMessage(id: 4, role: .assistant, text: "b.png", at: began.addingTimeInterval(5), endsTurn: true),
+            ]
+            suite.expect(PhoneImages.turnTexts(lastText: "last.png", chat: chat, since: began) == ["last.png", "a.png", "b.png"],
+                         "a turn's replies after its last one")
+            suite.expect(PhoneImages.turnTexts(lastText: "last.png", chat: chat, since: nil) == ["last.png"],
+                         "a turn whose start isn't known: its last reply alone")
+            suite.expect(PhoneImages.turnTexts(lastText: nil, chat: [], since: began).isEmpty, "nothing said, nothing looked in")
+            // What a turn sent on the way doesn't go again, four a turn in all; the next turn starts afresh.
+            var pictured = PhoneTurnPictures()
+            suite.expect(pictured.left(in: began) == PhoneImages.most, "nothing sent yet")
+            pictured.add(["/a.png", "/b.png", "/a.png"], in: began)
+            suite.expect(pictured.sent(in: began) == ["/a.png", "/b.png"] && pictured.left(in: began) == 2, "sent once each")
+            suite.expect(pictured.sent(in: nil).isEmpty && pictured.left(in: began.addingTimeInterval(60)) == 4,
+                         "another turn's count is its own")
+            pictured.add(["/c.png", "/d.png"], in: began)
+            suite.expect(pictured.left(in: began) == 0, "four a turn")
+            pictured.add(["/e.png"], in: began.addingTimeInterval(60))
+            suite.expect(pictured.sent(in: began.addingTimeInterval(60)) == ["/e.png"] && pictured.sent(in: began).isEmpty,
+                         "the next turn starts afresh")
+            pictured.add(["/f.png"], in: nil)
+            suite.expect(pictured.sent(in: nil).isEmpty && pictured.left(in: nil) == PhoneImages.most
+                             && pictured.sent(in: began.addingTimeInterval(60)) == ["/e.png"],
+                         "a turn whose start isn't known keeps nothing, so no later one loses a picture")
         }
 
         suite.run("phone approvals: messages and buttons") {
@@ -310,6 +347,249 @@ enum PhoneApprovalTests {
                     suite.expect(titles == buttons, "card \(name): buttons \(titles)")
                 }
             }
+        }
+
+        suite.run("phone approvals: nothing from before the start") {
+            // Right after a restart the island may list a session, or read its
+            // transcript, only some looks later: its old end and old words are
+            // still no news.
+            let began = start
+            var ends = PhoneEnds(since: began)
+            ends.look(at: began.addingTimeInterval(2))
+            suite.expect(!ends.isNew("s1\u{1}t1", endedAt: began.addingTimeInterval(-600)), "nothing is news on the first look")
+            ends.looked([])
+            ends.look(at: began.addingTimeInterval(15))
+            suite.expect(!ends.isNew("s1\u{1}t1", endedAt: began.addingTimeInterval(-600)),
+                         "an end from before the start, listed late, isn't news")
+            suite.expect(ends.isNew("s2\u{1}t9", endedAt: began.addingTimeInterval(5)),
+                         "a turn that began and ended between two looks after the start is")
+            suite.expect(ends.isNew("s3\u{2}continued", endedAt: nil), "an end without a time is news once")
+            ends.looked(["s2\u{1}t9", "s3\u{2}continued"])
+            suite.expect(!ends.isNew("s2\u{1}t9", endedAt: began.addingTimeInterval(5)), "once")
+            suite.expect(ends.since == began, "listening began at the start, not at the first look")
+            // Listening again (relinked, switched back on): from then on.
+            ends.reset()
+            ends.look(at: began.addingTimeInterval(100))
+            ends.looked([])
+            suite.expect(!ends.isNew("s4\u{1}t1", endedAt: began.addingTimeInterval(50))
+                             && ends.isNew("s4\u{1}t2", endedAt: began.addingTimeInterval(101)),
+                         "what ended while no one listened stays unsaid")
+            suite.expect(ends.since == began.addingTimeInterval(100), "listening began again at the first look after")
+            // The clock set back an hour: what comes after it is news all the same.
+            let back = began.addingTimeInterval(-3600)
+            ends.look(at: back)
+            suite.expect(ends.since == back && ends.isNew("s5\u{1}t1", endedAt: back.addingTimeInterval(10)),
+                         "a clock set back moves the start back with it")
+            func reply(_ id: Int, at offset: TimeInterval, endsTurn: Bool = false,
+                       role: ClaudeChatMessage.Role = .assistant) -> ClaudeChatMessage {
+                ClaudeChatMessage(id: id, role: role, text: "words \(id)", at: began.addingTimeInterval(offset), endsTurn: endsTurn)
+            }
+            suite.expect(!PhoneFeed.goes(reply(1, at: -600), since: began, closedAt: nil),
+                         "words written before the start never go, however late the transcript is read")
+            suite.expect(PhoneFeed.goes(reply(2, at: 1), since: began, closedAt: nil),
+                         "words written since do, before the first look too")
+            suite.expect(!PhoneFeed.goes(reply(3, at: 5, endsTurn: true), since: began, closedAt: nil),
+                         "the words a turn ends on are its end's")
+            suite.expect(!PhoneFeed.goes(reply(4, at: 5), since: began, closedAt: began.addingTimeInterval(6))
+                             && PhoneFeed.goes(reply(5, at: 7), since: began, closedAt: began.addingTimeInterval(6)),
+                         "what came before an end that went is the end's")
+            suite.expect(!PhoneFeed.goes(reply(6, at: 5, role: .user), since: began, closedAt: nil), "the person's own words never")
+        }
+
+        suite.run("phone approvals: the hint about pictures") {
+            let origins = PhoneOrigins()
+            func hook(_ session: String, _ prompt: String, event: String = "UserPromptSubmit") -> Data {
+                (try? JSONSerialization.data(withJSONObject: ["hook_event_name": event, "session_id": session, "prompt": prompt,
+                                                              "cwd": "/w"])) ?? Data()
+            }
+            let at = start
+            suite.expect(PhoneHint.reply(to: hook("s1", "hi"), origins: origins, now: at) == nil, "nothing from the phone, no hint")
+            origins.note(session: "s1", text: "  Show me\n\nthe  result ", at: at)
+            suite.expect(PhoneHint.reply(to: hook("s2", "Show me the result"), origins: origins, now: at) == nil,
+                         "another session's prompt isn't the one")
+            suite.expect(PhoneHint.reply(to: hook("s1", "Show me the result", event: "Stop"), origins: origins, now: at) == nil,
+                         "only the prompt hook")
+            suite.expect(PhoneHint.reply(to: hook("s1", "Show me something else"), origins: origins, now: at) == nil,
+                         "other words aren't the phone's")
+            let reply = PhoneHint.reply(to: hook("s1", "Show me the\nresult"), origins: origins, now: at.addingTimeInterval(59))
+            let answer = reply.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
+            let output = answer?["hookSpecificOutput"] as? [String: Any]
+            suite.expect(answer?.count == 1 && output?.count == 2 && output?["hookEventName"] as? String == "UserPromptSubmit"
+                             && output?["additionalContext"] as? String == PhoneHint.text,
+                         "the phone's prompt gets the hint as context: \(String(decoding: reply ?? Data(), as: UTF8.self))")
+            suite.expect(PhoneHint.reply(to: hook("s1", "Show me the result"), origins: origins, now: at) == nil, "told once")
+            origins.note(session: "s1", text: "late", at: at)
+            suite.expect(!origins.take(session: "s1", prompt: "late", at: at.addingTimeInterval(61)) && origins.isEmpty,
+                         "a minute on, it's forgotten")
+            origins.note(session: "s1", text: "Look at this", at: at)
+            suite.expect(origins.take(session: "s1", prompt: "[Image #1] Look at this [image #2]", at: at),
+                         "pasted pictures' labels")
+            origins.note(session: "s1", text: "Look", at: at)
+            suite.expect(origins.take(session: "s1", prompt: "Look\n\n[Image: /tmp/a b.png]\n/tmp/c.png C:\\x\\d.png", at: at),
+                         "pictures' paths after the words")
+            origins.note(session: "s1", text: "Look", at: at)
+            suite.expect(!origins.take(session: "s1", prompt: "Looks fine", at: at)
+                             && !origins.take(session: "s1", prompt: "Look here /tmp/a.png", at: at),
+                         "only paths may follow")
+            origins.note(session: "s1", text: "Again  please", at: at)
+            origins.note(session: "s2", text: "Again please", at: at)
+            origins.forget(session: "s1", text: "Again please")
+            suite.expect(!origins.take(session: "s1", prompt: "Again please", at: at)
+                             && origins.take(session: "s2", prompt: "Again please", at: at),
+                         "not typed after all: forgotten, the other session's kept")
+            origins.note(session: "s1", text: "", at: at)
+            suite.expect(origins.take(session: "s1", prompt: "[Image #1]", at: at), "pictures alone")
+            suite.expect(PhoneOrigins.normalized(" a \t b\n") == "a b" && PhoneOrigins.withoutImageLabels("[Image #x] [Imag #1]")
+                             == "[Image #x] [Imag #1]", "only whole labels go")
+            for index in 0..<(PhoneOrigins.most + 5) { origins.note(session: "s\(index)", text: "x", at: at) }
+            suite.expect(!origins.take(session: "s0", prompt: "x", at: at)
+                             && origins.take(session: "s\(PhoneOrigins.most + 4)", prompt: "x", at: at),
+                         "the oldest go past the limit")
+            suite.expect(PhoneHint.isHint("\n" + PhoneHint.text + " ") && !PhoneHint.isHint("hi"), "the hint is known when it comes back")
+            suite.expect(PhoneHint.text == cases["hint"] as? String, "the hint reads as on Windows and Linux (phone_cases.json)")
+            // Told only while the phone gets the pictures the agent names.
+            suite.expect(PhoneHint.goes(hideCode: false, previews: true, remote: false), "pictures go: the hint goes")
+            suite.expect(!PhoneHint.goes(hideCode: true, previews: true, remote: false), "not with Don't send code on")
+            suite.expect(!PhoneHint.goes(hideCode: false, previews: false, remote: false), "not with Show previews off")
+            suite.expect(!PhoneHint.goes(hideCode: false, previews: true, remote: true), "not to a session on another host")
+        }
+
+        suite.run("phone approvals: model and effort picks (#497)") {
+            let picks = cases["picks"] as? [String: Any] ?? [:]
+            // A model is [id, name, detail, efforts, default effort]; an effort [id, name].
+            func model(_ json: Any?) -> NewSessionModel {
+                let row = json as? [Any] ?? []
+                func at(_ index: Int) -> Any? { row.indices.contains(index) ? row[index] : nil }
+                var model = NewSessionModel(id: at(0) as? String, name: at(1) as? String ?? "", detail: at(2) as? String)
+                model.efforts = (at(3) as? [[String]] ?? []).map { NewSessionEffort(id: $0[0], name: $0[1]) }
+                model.defaultEffort = at(4) as? String
+                return model
+            }
+            let lists = (picks["lists"] as? [String: [Any]] ?? [:]).mapValues { $0.map(model) }
+            func list(_ item: [String: Any]) -> [NewSessionModel] { lists[item["list"] as? String ?? ""] ?? [] }
+            func picked(_ item: [String: Any]) -> NewSessionModel {
+                let models = list(item)
+                let index = item["model"] as? Int ?? -1
+                return models.indices.contains(index) ? models[index] : NewSessionModel(id: "?", name: "?")
+            }
+            let modelCases = picks["models"] as? [[String: Any]] ?? []
+            suite.expect(!modelCases.isEmpty && !lists.isEmpty, "phone_cases.json has model picks")
+            for item in modelCases {
+                let got = PhonePicks.models(list(item), last: item["last"] as? String,
+                                            withDefault: item["withDefault"] as? Bool ?? true)
+                let expected = (item["expect"] as? [[Any]] ?? []).map { "\($0[0] as? Int ?? -1)|\($0[1] as? String ?? "")" }
+                suite.expect(got.map { "\($0.index)|\($0.title)" } == expected, "models: \(item["name"] ?? "")")
+            }
+            for item in picks["efforts"] as? [[String: Any]] ?? [] {
+                let got = PhonePicks.efforts(picked(item), last: item["last"] as? String,
+                                             withDefault: item["withDefault"] as? Bool ?? true)
+                let expected = (item["expect"] as? [[String]] ?? []).map { "\($0[0])|\($0[1])" }
+                suite.expect(got.map { "\($0.id)|\($0.title)" } == expected, "efforts: \(item["name"] ?? "")")
+            }
+            for item in picks["summaries"] as? [[String: Any]] ?? [] {
+                suite.expect(PhonePicks.summary(picked(item), effort: item["effort"] as? String) == item["expect"] as? String,
+                             "summary: \(item["expect"] ?? "")")
+            }
+            for item in picks["current"] as? [[String: Any]] ?? [] {
+                let got = PhonePicks.current(list(item), running: item["running"] as? String, named: item["named"] as? String)
+                suite.expect(got == item["expect"] as? String, "current: \(item["running"] ?? "none")")
+            }
+            for item in picks["commands"] as? [[String: Any]] ?? [] {
+                let got = ClaudeModelCommands.typed(model: item["model"] as? String, effort: item["effort"] as? String)
+                suite.expect(got == item["expect"] as? [String], "commands: \(item["model"] ?? "default") \(item["effort"] ?? "-")")
+            }
+            // Codex's thread settings carry only what was picked.
+            let update = CodexSessionClient.settingsUpdate(thread: "t1", model: "gpt-5.5", effort: "high")
+            suite.expect(update?["threadId"] as? String == "t1" && update?["model"] as? String == "gpt-5.5"
+                             && update?["effort"] as? String == "high", "settings: model and effort")
+            let effortOnly = CodexSessionClient.settingsUpdate(thread: "t1", model: nil, effort: "low")
+            suite.expect(effortOnly != nil && effortOnly?["model"] == nil && effortOnly?["effort"] as? String == "low"
+                             && effortOnly?["threadId"] as? String == "t1",
+                         "settings: the effort alone")
+            suite.expect(CodexSessionClient.settingsUpdate(thread: "t1", model: nil, effort: "no way") == nil,
+                         "settings: nothing to set")
+            // How Claude Code took a typed /model or /effort, read from its transcript.
+            for item in picks["outcomes"] as? [[String: Any]] ?? [] {
+                let text = (item["lines"] as? [String] ?? []).joined(separator: "\n")
+                let got = ClaudeModelSwitch.outcome(text, command: item["command"] as? String ?? "",
+                                                    expected: item["expected"] as? String)
+                let word: String? = got.map { if case .switched = $0 { return "switched" } else { return "kept" } }
+                suite.expect(word == item["expect"] as? String, "outcome: \(item["name"] ?? "")")
+            }
+            for item in picks["confirms"] as? [[String: Any]] ?? [] {
+                suite.expect(ClaudeModelSwitch.confirms(waitingFor: item["waitingFor"] as? String,
+                                                        openAsk: item["openAsk"] as? Bool ?? true,
+                                                        hookAsks: item["hookAsks"] as? Bool ?? true) == item["expect"] as? Bool,
+                             "confirms: \(item)")
+            }
+            for item in picks["screens"] as? [[String: Any]] ?? [] {
+                suite.expect(ClaudeModelSwitch.asksToSwitch(screen: item["screen"] as? String ?? "") == item["expect"] as? Bool,
+                             "screen: \(item["screen"] ?? "")")
+            }
+            for item in picks["hooks"] as? [[String: Any]] ?? [] {
+                let settings = (item["settings"] as? [Any] ?? []).compactMap { try? JSONSerialization.data(withJSONObject: $0) }
+                suite.expect(ClaudeModelSwitch.hookAsks(settings) == item["expect"] as? Bool, "hooks: \(item)")
+            }
+            suite.expect(!(picks["outcomes"] as? [Any] ?? []).isEmpty && !(picks["confirms"] as? [Any] ?? []).isEmpty,
+                         "phone_cases.json has switch outcomes")
+            // A PreModelSwitch hook may be set where Claude Code reads managed
+            // settings too: the file and the .json drop-ins beside it.
+            let managed = FileManager.default.temporaryDirectory.appending(path: "phone-managed-\(UUID().uuidString)")
+            let dropIns = managed.appending(path: "managed-settings.d")
+            try? FileManager.default.createDirectory(at: dropIns, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: managed) }
+            let hook = #"{"hooks":{"PreModelSwitch":[{"hooks":[{"type":"command","command":"check"}]}]}}"#
+            try? Data(hook.utf8).write(to: dropIns.appending(path: "20-models.json"))
+            try? Data(hook.utf8).write(to: dropIns.appending(path: "notes.txt"))
+            let files = ClaudeModelSwitch.settingsFiles(configHome: "/Users/me/.claude-work", cwd: "/w/app",
+                                                        home: URL(fileURLWithPath: "/Users/me"), managed: managed)
+            suite.expect(files.map(\.lastPathComponent) == ["settings.json", "settings.json", "settings.local.json",
+                                                            "managed-settings.json", "20-models.json"],
+                         "the account's, the project's, the managed file and its .json drop-ins: \(files.map(\.path))")
+            suite.expect(ClaudeModelSwitch.hookAsks(files.compactMap { try? Data(contentsOf: $0) }),
+                         "a hook in a drop-in counts")
+            suite.expect(ClaudeModelSwitch.managedFolder.path == "/Library/Application Support/ClaudeCode",
+                         "where Claude Code 2.1.318 reads managed settings on a Mac")
+            // The next command waits for the dialog to close, never longer than it may take.
+            var looks = 0
+            suite.expect(ClaudeModelSwitch.waitUntil(tries: 5, pause: 0) { looks += 1; return looks == 3 } && looks == 3,
+                         "a dialog still closing: the next command waits for it")
+            looks = 0
+            suite.expect(!ClaudeModelSwitch.waitUntil(tries: 4, pause: 0) { looks += 1; return false } && looks == 4,
+                         "one that stays: it gives up after its looks")
+            // A tap on an older step's button picks nothing (#497).
+            var steps = PhonePickSteps()
+            let claude = lists["claude"] ?? []
+            let first = steps.offer(claude)
+            let second = steps.offer(lists["codex"] ?? [])
+            suite.expect(steps.pickModel(1, step: first) == nil, "another agent's model button answers nothing")
+            suite.expect(steps.pickModel(1, step: second)?.id == "gpt-5.5", "the latest list's button picks from it")
+            suite.expect(steps.pickModel(2, step: second) == nil, "a second tap on the same step answers nothing")
+            let efforts = steps.offerEfforts(["low", "high"])
+            suite.expect(!steps.pickEffort("low", step: second), "an effort tap needs the effort step")
+            suite.expect(!steps.pickEffort("max", step: efforts), "an effort not offered answers nothing")
+            suite.expect(steps.pickEffort("high", step: efforts) && steps.effort == "high", "the effort offered is picked")
+            suite.expect(!steps.pickEffort("low", step: efforts), "and only once")
+            steps.reset()
+            suite.expect(steps.model == nil && !steps.pickEffort("high", step: efforts), "a new /new or an unlink drops it all")
+            // What the phone started a session with is kept as New session keeps it.
+            let suiteName = "com.openbar.tests.phone-picks"
+            let defaults = UserDefaults(suiteName: suiteName)!
+            defaults.removePersistentDomain(forName: suiteName)
+            defer { defaults.removePersistentDomain(forName: suiteName) }
+            NewSessionChoiceStore.save(NewSessionChoices(agent: "claude", background: true), for: "/w/app", defaults)
+            NewSessionChoiceStore.remember(agent: "codex", model: "gpt-5.5", effort: "high", for: "/w/app", defaults)
+            let kept = NewSessionChoiceStore.load("/w/app", defaults)
+            suite.expect(kept?.agent == "codex" && kept?.models?["codex"] == "gpt-5.5"
+                             && kept?.efforts?["codex|gpt-5.5"] == "high" && kept?.background == true,
+                         "the folder keeps the pick and its other choices")
+            suite.expect(NewSessionChoiceStore.lastModel(agent: "codex", path: "/w/other", defaults) == "gpt-5.5"
+                             && NewSessionChoiceStore.lastEffort(agent: "codex", model: "gpt-5.5", path: "/w/other", defaults) == "high",
+                         "another folder offers the last of all first")
+            NewSessionChoiceStore.remember(agent: "claude", model: "", effort: nil, for: "/w/app", defaults)
+            suite.expect(NewSessionChoiceStore.lastModel(agent: "claude", path: "/w/app", defaults) == ""
+                             && NewSessionChoiceStore.load("/w/app", defaults)?.efforts?["claude|"] == nil,
+                         "a model with no effort keeps none")
         }
 
         suite.run("away notifications: channel payloads") {

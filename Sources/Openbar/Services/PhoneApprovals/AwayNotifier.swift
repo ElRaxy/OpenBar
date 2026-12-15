@@ -6,10 +6,12 @@ import Combine
 import CoreGraphics
 import os
 
-/// Notifications away from the computer through Discord (#214), next to
-/// Telegram's own bridge. While the person is away, each request and end of
-/// turn a channel is set to hear of goes out there. It only tells: answers
-/// come from the computer or from Telegram.
+/// Notifications away from the computer through Discord's webhook (#214),
+/// next to the Telegram and Discord bots' own bridges. While the person is
+/// away, each request and end of turn a channel is set to hear of goes out
+/// there. It only tells: answers come from the computer or from a bot. While
+/// Discord's bot is linked and on (#497), it takes the webhook's place, so
+/// nothing comes twice.
 @MainActor
 final class AwayNotifier: ObservableObject {
     static let shared = AwayNotifier()
@@ -19,10 +21,15 @@ final class AwayNotifier: ObservableObject {
     @Published private(set) var channels: [AwayChannelSettings] = []
     /// Each channel's secret, once read from the keychain.
     @Published private(set) var secrets: [AwayChannelKind: AwayChannelSecret] = [:]
+    /// The keychain was read: a secret missing now is missing for good.
+    @Published private(set) var secretsRead = false
     /// What went wrong last, by channel, for Settings.
     @Published private(set) var problems: [AwayChannelKind: String] = [:]
-    /// A test or a save under way.
+    /// A test under way.
     @Published private(set) var busy: Set<AwayChannelKind> = []
+    /// Discord's bot reaches the person: the webhook stays quiet, and
+    /// Settings says so.
+    @Published private(set) var discordBot = false
 
     /// A request told of, and Discord's message about it, so the message
     /// can say how it ended.
@@ -48,6 +55,11 @@ final class AwayNotifier: ObservableObject {
     private static let retryLimit = 3
     private var ends: Set<String> = []
     private var endsReady = false
+    /// The Discord webhook held at the last look (its bot speaks, #497).
+    private var held = false
+    /// Requests that waited while the webhook was held: once it is let go,
+    /// they are the bot's, not news for the webhook.
+    private var skipped: Set<String> = []
     private lazy var http = AwayHTTP()
 
     // MARK: Lifecycle
@@ -58,6 +70,7 @@ final class AwayNotifier: ObservableObject {
         running = true
         channels = AwayChannelSettings.load()
         settings = PhoneSettings.load()
+        discordBot = discordBotSends()
         loadSecrets()
         ClaudeSessionService.shared.$sessions
             .receive(on: DispatchQueue.main)
@@ -94,10 +107,12 @@ final class AwayNotifier: ObservableObject {
     private func settingsChanged() {
         let next = AwayChannelSettings.load()
         let nextSettings = PhoneSettings.load()
-        guard next != channels || nextSettings != settings else { return }
+        let bot = discordBotSends()
+        guard next != channels || nextSettings != settings || bot != discordBot else { return }
         let wasOn = Set(channels.filter(\.enabled).map(\.kind))
         channels = next
         settings = nextSettings
+        discordBot = bot
         // A channel switched on starts from now: nothing seen before goes out later.
         if !Set(next.filter(\.enabled).map(\.kind)).subtracting(wasOn).isEmpty { endsReady = false }
         sync()
@@ -116,6 +131,7 @@ final class AwayNotifier: ObservableObject {
                 found[kind] = secret
             }
             secrets = found
+            secretsRead = true
             return
         }
         #endif
@@ -127,41 +143,13 @@ final class AwayNotifier: ObservableObject {
             await MainActor.run {
                 let notifier = AwayNotifier.shared
                 notifier.secrets = found
+                notifier.secretsRead = true
                 notifier.sync()
             }
         }
     }
 
     // MARK: Settings actions
-
-    /// Adds a channel, or turns it back on, with what reaches it.
-    func save(_ kind: AwayChannelKind, secret: AwayChannelSecret) async -> Bool {
-        guard secret.complete(kind) else {
-            problems[kind] = PhoneApprovalStrings.channelIncomplete(kind)
-            return false
-        }
-        busy.insert(kind)
-        defer { busy.remove(kind) }
-        let text = secret.text
-        let saved = await Task.detached(priority: .userInitiated) {
-            KeychainSecret.write(text, kind.secretName, label: "Openbar \(kind.title)")
-        }.value
-        guard saved else {
-            problems[kind] = PhoneApprovalStrings.keychainFailed
-            return false
-        }
-        secrets[kind] = secret
-        problems[kind] = nil
-        var list = AwayChannelSettings.load()
-        if let at = list.firstIndex(where: { $0.kind == kind }) {
-            list[at].enabled = true
-        } else {
-            list.append(AwayChannelSettings(kind: kind))
-        }
-        AwayChannelSettings.save(list)
-        settingsChanged()
-        return true
-    }
 
     /// Takes a channel out: it stops at once and its secret is deleted.
     func remove(_ kind: AwayChannelKind) {
@@ -197,9 +185,18 @@ final class AwayNotifier: ObservableObject {
     /// Looks at what waits and what ended, and tells the channels.
     func sync() {
         guard running else { return }
-        let targets = channels.filter { $0.enabled && secrets[$0.kind]?.complete($0.kind) == true }
+        let targets = channels.filter {
+            $0.enabled && secrets[$0.kind]?.complete($0.kind) == true && !($0.kind == .discord && discordBot)
+        }
+        // Only held (the bot speaks): what went out before keeps its place,
+        // so it still gets its edit and nothing goes twice when the bot can't
+        // send for a moment.
+        let heldOnly = discordBot && channels.contains {
+            $0.kind == .discord && $0.enabled && secrets[$0.kind]?.complete($0.kind) == true
+        }
         guard !targets.isEmpty else {
-            open = [:]
+            if !heldOnly { open = [:] }
+            if heldOnly { held = true }
             endsReady = false
             return
         }
@@ -211,6 +208,14 @@ final class AwayNotifier: ObservableObject {
             for ask in session.asks { live[Self.key(session.id, ask.requestID)] = (session, ask) }
         }
         retries = retries.filter { live[$0.key] != nil }
+        // Let go since the last look: it starts from now, as when switched on.
+        if held && !discordBot {
+            skipped = Set(live.keys)
+            endsReady = false
+        } else {
+            skipped = skipped.filter { live[$0] != nil }
+        }
+        held = discordBot
         for (key, entry) in open {
             if let now = live[key], !entry.settled, Self.revision(now.ask) == entry.revision { continue }
             if !entry.settled {
@@ -224,7 +229,7 @@ final class AwayNotifier: ObservableObject {
         if away {
             var fresh = false
             var retry: Date?
-            for (key, item) in live where open[key] == nil {
+            for (key, item) in live where open[key] == nil && !skipped.contains(key) {
                 // A post that failed goes again once its wait is over.
                 if let due = retries[key]?.at, due > Date() {
                     retry = min(retry ?? due, due)
@@ -351,6 +356,17 @@ final class AwayNotifier: ObservableObject {
 
 
     // MARK: Helpers
+
+    /// Discord's bot is linked and switched on (#497).
+    static func discordBotOn(_ defaults: UserDefaults = .standard) -> Bool {
+        PhoneSettings.load(defaults, keys: .discord).enabled && PhoneLink.load(defaults, keys: .discord) != nil
+    }
+
+    /// Discord's bot speaks in the webhook's place: on, and able to send.
+    /// Kept in step with the bridge's `sends` on Windows and Linux.
+    private func discordBotSends() -> Bool {
+        Self.discordBotOn() && !TelegramBridge.discord.cannotSend
+    }
 
     private static func key(_ session: String, _ request: String) -> String { session + "\u{1}" + request }
 

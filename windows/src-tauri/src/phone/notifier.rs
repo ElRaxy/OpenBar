@@ -61,6 +61,9 @@ pub struct AwayChannelStatus {
     pub problem: Option<String>,
     /// A save or a test under way.
     pub busy: bool,
+    /// Its bot took over (Discord's, on and linked): the webhook stays quiet.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub held: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -80,6 +83,7 @@ impl AwayStatus {
                     has_secret: false,
                     problem: None,
                     busy: false,
+                    held: false,
                 })
                 .collect(),
         }
@@ -120,13 +124,11 @@ struct State {
     channels: Vec<ChannelSettings>,
     settings: Settings,
     secrets: HashMap<Kind, Secret>,
-    /// Saved or removed since the start: what the store held then no longer counts.
+    /// Removed since the start: what the store held then no longer counts.
     touched: HashSet<Kind>,
     problems: HashMap<Kind, String>,
     busy: HashSet<Kind>,
     generations: HashMap<Kind, u64>,
-    /// Removes so far, by kind: a save that outlives one doesn't undo it.
-    removals: HashMap<Kind, u64>,
     open: HashMap<String, Open>,
     /// The message Discord made for each request, by request, until its edit.
     discord: HashMap<String, String>,
@@ -138,6 +140,11 @@ struct State {
     resync_at: Option<f64>,
     /// Requests whose post failed, by request: the tries so far and when the next may go.
     retries: HashMap<String, (u32, f64)>,
+    /// Kinds whose bot took over (#497): nothing goes to their webhook.
+    held: HashSet<Kind>,
+    /// Requests that waited while a channel was held: once it is let go,
+    /// they are its bot's, not news for the webhook.
+    skipped: HashSet<String>,
     shown: Option<AwayStatus>,
 }
 
@@ -148,6 +155,7 @@ impl State {
             .iter()
             .filter(|c| {
                 c.enabled
+                    && !self.held.contains(&c.kind)
                     && self
                         .secrets
                         .get(&c.kind)
@@ -199,7 +207,6 @@ impl Notifier {
                 problems: HashMap::new(),
                 busy: HashSet::new(),
                 generations: HashMap::new(),
-                removals: HashMap::new(),
                 open: HashMap::new(),
                 discord: HashMap::new(),
                 ends: HashSet::new(),
@@ -208,6 +215,8 @@ impl Notifier {
                 snapshot: false,
                 resync_at: None,
                 retries: HashMap::new(),
+                held: HashSet::new(),
+                skipped: HashSet::new(),
                 shown: None,
             }),
             outbox: Mutex::new(VecDeque::new()),
@@ -288,7 +297,7 @@ impl Notifier {
         self.wake_look();
     }
 
-    /// The secrets the store held at the start; any saved or removed since win.
+    /// The secrets the store held at the start; any removed since stays removed.
     pub fn secrets_loaded(&self, found: HashMap<Kind, Secret>) {
         let mut state = self.state.lock().unwrap();
         for (kind, secret) in found {
@@ -306,6 +315,40 @@ impl Notifier {
         status_of(&state)
     }
 
+    /// The kind's own bot reaches the person (Discord's, on, linked and
+    /// able to send, #497): its webhook keeps quiet meanwhile, so nothing
+    /// comes twice; what waited to go there doesn't.
+    pub fn hold(&self, kind: Kind, held: bool) {
+        let mut state = self.state.lock().unwrap();
+        let changed = if held {
+            state.held.insert(kind)
+        } else {
+            state.held.remove(&kind)
+        };
+        if !changed {
+            return;
+        }
+        *state.generations.entry(kind).or_default() += 1;
+        // Back from being held, it starts from now, as when switched on:
+        // neither the ends nor the requests that came meanwhile go out.
+        if !held {
+            state.ends_ready = false;
+            state.skipped = state
+                .sessions
+                .iter()
+                .flat_map(|s| {
+                    s.permission
+                        .iter()
+                        .chain(&s.later_asks)
+                        .map(move |ask| key(&s.id, &ask.request_id))
+                })
+                .collect();
+        }
+        self.refresh(&mut state);
+        drop(state);
+        self.wake_look();
+    }
+
     /// The messages Discord made that wait for their edit, for http.rs's
     /// test against a real server.
     #[cfg(all(test, target_os = "linux"))]
@@ -319,57 +362,11 @@ impl Notifier {
             .collect()
     }
 
-    /// Adds a channel's secret, or replaces it, once it has all the kind
-    /// needs; Settings puts the channel in the prefs.
-    pub fn save(&self, kind: Kind, secret: Secret) -> Result<AwayStatus, String> {
-        if !secret.complete(kind) {
-            let problem = channels::INCOMPLETE.to_owned();
-            let mut state = self.state.lock().unwrap();
-            state.problems.insert(kind, problem.clone());
-            self.changed(&mut state);
-            return Err(problem);
-        }
-        let removals = {
-            let mut state = self.state.lock().unwrap();
-            state.busy.insert(kind);
-            self.changed(&mut state);
-            state.removals.get(&kind).copied()
-        };
-        let kept = self.host.keep_secret(kind, Some(&secret.text()));
-        let mut state = self.state.lock().unwrap();
-        state.busy.remove(&kind);
-        // Removed while the store took its time: it stays removed.
-        if state.removals.get(&kind).copied() != removals {
-            let status = status_of(&state);
-            self.changed(&mut state);
-            drop(state);
-            if kept.is_ok() {
-                let _ = self.host.keep_secret(kind, None);
-            }
-            return Ok(status);
-        }
-        if let Err(problem) = kept {
-            state.problems.insert(kind, problem.clone());
-            self.changed(&mut state);
-            return Err(problem);
-        }
-        state.touched.insert(kind);
-        state.secrets.insert(kind, secret);
-        state.problems.remove(&kind);
-        *state.generations.entry(kind).or_default() += 1;
-        self.refresh(&mut state);
-        let status = status_of(&state);
-        drop(state);
-        self.wake_look();
-        Ok(status)
-    }
-
     /// Takes a channel out: it stops at once and its secret is deleted.
     pub fn remove(&self, kind: Kind) -> AwayStatus {
         let status = {
             let mut state = self.state.lock().unwrap();
             state.touched.insert(kind);
-            *state.removals.entry(kind).or_default() += 1;
             state.secrets.remove(&kind);
             state.problems.remove(&kind);
             state.busy.remove(&kind);
@@ -486,8 +483,21 @@ impl Notifier {
         }
         let targets = state.targets();
         if targets.is_empty() {
-            state.open.clear();
-            state.discord.clear();
+            // Only held (its bot speaks): what went out before keeps its
+            // place, so it still gets its edit and nothing goes twice when
+            // the bot can't send for a moment.
+            let held_only = state.channels.iter().any(|c| {
+                c.enabled
+                    && state.held.contains(&c.kind)
+                    && state
+                        .secrets
+                        .get(&c.kind)
+                        .is_some_and(|s| s.complete(c.kind))
+            });
+            if !held_only {
+                state.open.clear();
+                state.discord.clear();
+            }
             state.ends_ready = false;
             return;
         }
@@ -502,6 +512,7 @@ impl Notifier {
             }
         }
         state.retries.retain(|k, _| live.contains_key(k));
+        state.skipped.retain(|k| live.contains_key(k));
         let keys: Vec<String> = state.open.keys().cloned().collect();
         for k in keys {
             let entry = &state.open[&k];
@@ -531,7 +542,7 @@ impl Notifier {
             let mut waiting: Vec<(&String, &(&Session, &Permission))> = live.iter().collect();
             waiting.sort_by(|a, b| a.1.1.since.total_cmp(&b.1.1.since).then(a.0.cmp(b.0)));
             for (k, (session, ask)) in waiting {
-                if state.open.contains_key(k) {
+                if state.open.contains_key(k) || state.skipped.contains(k) {
                     continue;
                 }
                 // A post that failed goes again once its wait is over.
@@ -822,6 +833,7 @@ fn status_of(state: &State) -> AwayStatus {
                 has_secret: state.secrets.contains_key(&kind),
                 problem: state.problems.get(&kind).cloned(),
                 busy: state.busy.contains(&kind),
+                held: state.held.contains(&kind),
             })
             .collect(),
     }
@@ -864,8 +876,6 @@ mod tests {
         minute: StdMutex<u32>,
         later: StdMutex<f64>,
         kept: StdMutex<Vec<(Kind, Option<String>)>>,
-        refuse: StdMutex<Option<String>>,
-        statuses: StdMutex<Vec<AwayStatus>>,
     }
 
     impl Host for FakeHost {
@@ -888,15 +898,10 @@ mod tests {
             1000.0 + *self.later.lock().unwrap()
         }
         fn keep_secret(&self, kind: Kind, text: Option<&str>) -> Result<(), String> {
-            if let Some(problem) = self.refuse.lock().unwrap().clone() {
-                return Err(problem);
-            }
             self.kept.lock().unwrap().push((kind, text.map(Into::into)));
             Ok(())
         }
-        fn changed(&self, status: &AwayStatus) {
-            self.statuses.lock().unwrap().push(status.clone());
-        }
+        fn changed(&self, _: &AwayStatus) {}
     }
 
     fn discord_on(events: &[Event], hide_code: bool) -> Vec<ChannelSettings> {
@@ -1269,49 +1274,16 @@ mod tests {
     }
 
     #[test]
-    fn save_checks_and_keeps_the_secret_and_settings_hear_of_it() {
-        let (notifier, _, host) = notifier_with(400.0, Settings::default(), Vec::new());
+    fn a_late_read_of_the_store_doesnt_undo_a_remove() {
+        let (notifier, _, _) = notifier_with(400.0, Settings::default(), Vec::new());
         notifier.remove(Kind::Discord);
-        host.kept.lock().unwrap().clear();
-        assert_eq!(
-            notifier.save(Kind::Discord, Secret::default()),
-            Err(channels::INCOMPLETE.to_owned())
-        );
-        assert!(host.kept.lock().unwrap().is_empty());
-        let mine = Secret {
-            url: Some(HOOK.into()),
-        };
-        let status = notifier.save(Kind::Discord, mine.clone()).unwrap();
-        assert_eq!(status.channels.len(), 1);
-        let discord = &status.channels[0];
-        assert!(discord.has_secret && discord.problem.is_none() && !discord.busy);
-        assert_eq!(
-            host.kept.lock().unwrap().last(),
-            Some(&(Kind::Discord, Some(mine.text())))
-        );
-        // Settings heard of the save while it ran, then of its end.
-        let shown = host.statuses.lock().unwrap().clone();
-        assert!(shown.iter().any(|s| s.channels[0].busy));
-        assert_eq!(shown.last(), Some(&status));
-        // The store refuses: the problem says so, and the address kept before stays.
-        *host.refuse.lock().unwrap() = Some(channels::NO_KEYRING.into());
-        assert_eq!(
-            notifier.save(Kind::Discord, mine),
-            Err(channels::NO_KEYRING.to_owned())
-        );
-        let status = notifier.status();
-        assert_eq!(
-            status.channels[0].problem.as_deref(),
-            Some(channels::NO_KEYRING)
-        );
-        assert!(status.channels[0].has_secret && !status.channels[0].busy);
-        // A late read of the store doesn't undo the save.
-        notifier.secrets_loaded(HashMap::from([(Kind::Discord, Secret::default())]));
-        assert!(
-            notifier.state.lock().unwrap().secrets[&Kind::Discord]
-                .url
-                .is_some()
-        );
+        notifier.secrets_loaded(HashMap::from([(
+            Kind::Discord,
+            Secret {
+                url: Some(HOOK.into()),
+            },
+        )]));
+        assert!(!notifier.status().channels[0].has_secret);
         assert_eq!(
             serde_json::to_value(AwayStatus::none()).unwrap(),
             json!({"channels": [{"kind": "discord", "hasSecret": false, "problem": null, "busy": false}]})
@@ -1391,5 +1363,53 @@ mod tests {
         assert!(!notifier.state.lock().unwrap().ends_ready);
         look(&notifier, &[finished(900.0)]);
         assert!(sent(&web).is_empty(), "an old end is not news");
+    }
+
+    #[test]
+    fn a_linked_discord_bot_keeps_the_webhook_quiet() {
+        let (notifier, web, _) = self::notifier(400.0, Settings::default());
+        notifier.hold(Kind::Discord, true);
+        assert!(notifier.status().channels[0].held);
+        look(&notifier, &[waiting()]);
+        assert!(
+            sent(&web).is_empty(),
+            "the bot says it, not the webhook too"
+        );
+        // Unlinked: the webhook speaks again, from now.
+        notifier.hold(Kind::Discord, false);
+        assert!(!notifier.status().channels[0].held);
+        let mut next = waiting();
+        next.permission.as_mut().unwrap().request_id = "r2".into();
+        look(&notifier, &[next]);
+        assert_eq!(sent(&web).len(), 1);
+        let json = serde_json::to_value(notifier.status()).unwrap();
+        assert!(json["channels"][0].get("held").is_none(), "{json}");
+    }
+
+    #[test]
+    fn a_hold_that_comes_and_goes_posts_nothing_twice() {
+        let (notifier, web, _) = self::notifier(400.0, Settings::default());
+        look(&notifier, &[waiting()]);
+        assert_eq!(sent(&web).len(), 1, "the webhook tells of the request");
+        // The bot can send again, then can't, then can: the hold flaps.
+        notifier.hold(Kind::Discord, true);
+        look(&notifier, &[waiting()]);
+        notifier.hold(Kind::Discord, false);
+        look(&notifier, &[waiting()]);
+        notifier.hold(Kind::Discord, true);
+        let mut later = waiting();
+        later.permission.as_mut().unwrap().request_id = "r2".into();
+        look(&notifier, &[waiting(), later.clone()]);
+        notifier.hold(Kind::Discord, false);
+        look(&notifier, &[waiting(), later]);
+        assert!(
+            sent(&web).is_empty(),
+            "neither the first request nor one that came while held goes again"
+        );
+        // Answered: the first post still gets its edit.
+        look(&notifier, &[]);
+        let calls = sent(&web);
+        assert_eq!(calls.len(), 1, "{calls:?}");
+        assert_eq!(calls[0].0, "PATCH");
     }
 }

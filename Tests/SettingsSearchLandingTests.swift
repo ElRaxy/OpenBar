@@ -64,6 +64,17 @@ enum SettingsSearchLandingTests {
                 && discord["Discord webhook"]
                     == FeatureSettingsDestination(.notch, sectionAnchor: .notchAwayNotifications),
                "Discord's mute and Discord's webhook are two rows, each landing on its own section")
+        let bot = SettingsSearchItem(
+            id: .page(.notch), destination: FeatureSettingsDestination(.notch),
+            title: "Dynamic Island", icon: "macbook",
+            keywords: ["Discord", "Discord bot"], keywordFeatures: [nil, nil],
+            keywordAnchors: [.notchFeedback, .notchAwayNotifications], feature: .notch)
+        let botRows = SettingsSearchSupport.groupedMatchingItems(query: "discord bot", items: [bot], isAvailable: all)
+            .flatMap(\.suggestions)
+        suite.expect(botRows.first { $0.title == "Discord bot" }.map {
+            SettingsSearchSupport.route(for: $0, isAvailable: all).destination
+        } == FeatureSettingsDestination(.notch, sectionAnchor: .notchAwayNotifications),
+               "Discord's bot opens the away notifications section, not Discord's mute")
         suite.expect(destinations("webhook")["Discord webhook"]
                 == FeatureSettingsDestination(.notch, sectionAnchor: .notchAwayNotifications),
                "webhook finds the away notifications too")
@@ -170,6 +181,12 @@ enum SettingsSearchLandingTests {
                 && group("notchAwayNotifications").contains("\"BotFather\"")
                 && group("notchAwayNotifications").contains("\"Discord webhook\""),
                "Telegram, BotFather and the Discord webhook land on away notifications")
+        suite.expect(group("notchAwayNotifications").contains("\"Discord bot\"")
+                && group("notchAwayNotifications").contains("\"Developer Portal\"")
+                && group("notchAwayNotifications").contains("\"Message Content Intent\""),
+               "Discord's bot and where it's set up land on away notifications (#497)")
+        suite.expect(["voice note", "/diff", "/mode", "/usage"].allSatisfy { group("notchAwayNotifications").contains("\"\($0)\"") },
+               "voice notes and the phone's commands land on away notifications (#497)")
         suite.expect(group("notchFeedback").contains("\"Discord\"")
                 && group("notchSessionHooks").contains("\"hooks\"")
                 && group("notchSessionBridge").contains("\"VS Code\"")

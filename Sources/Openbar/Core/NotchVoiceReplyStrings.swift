@@ -55,7 +55,7 @@ struct NotchVoiceReplyStrings {
 extension NotchVoiceReplyStrings {
     static let enUS = NotchVoiceReplyStrings(
         settingTitle: "Voice replies",
-        settingHint: "A microphone in a session’s reply field: speak, and the words fill in as you go. Speech is recognized on this Mac only, never on a server.",
+        settingHint: "A microphone in a session’s reply field: speak, and the words fill in as you go. Speech is recognized on this Mac only, never on a server. Voice notes you send a phone bot are also recognized on this Mac.",
         language: "Language",
         followAppFormat: "Same as the app (%@)",
         notOnDeviceTag: "not on this Mac",
@@ -78,7 +78,7 @@ extension NotchVoiceReplyStrings {
 
     static let ptBR = NotchVoiceReplyStrings(
         settingTitle: "Respostas por voz",
-        settingHint: "Um microfone no campo de resposta da sessão: fale e as palavras aparecem enquanto você fala. A fala é reconhecida só neste Mac, nunca em um servidor.",
+        settingHint: "Um microfone no campo de resposta da sessão: fale e as palavras aparecem enquanto você fala. A fala é reconhecida só neste Mac, nunca em um servidor. As mensagens de voz que você envia a um bot no celular também são reconhecidas neste Mac.",
         language: "Idioma",
         followAppFormat: "Igual ao app (%@)",
         notOnDeviceTag: "indisponível neste Mac",
@@ -101,7 +101,7 @@ extension NotchVoiceReplyStrings {
 
     static let tr = NotchVoiceReplyStrings(
         settingTitle: "Sesli yanıtlar",
-        settingHint: "Oturumun yanıt alanında bir mikrofon: konuşun, sözcükler siz konuştukça yazılsın. Konuşma yalnızca bu Mac’te tanınır, hiçbir zaman bir sunucuda değil.",
+        settingHint: "Oturumun yanıt alanında bir mikrofon: konuşun, sözcükler siz konuştukça yazılsın. Konuşma yalnızca bu Mac’te tanınır, hiçbir zaman bir sunucuda değil. Telefondaki bota gönderdiğiniz sesli mesajlar da bu Mac’te tanınır.",
         language: "Dil",
         followAppFormat: "Uygulamayla aynı (%@)",
         notOnDeviceTag: "bu Mac’te yok",
@@ -124,7 +124,7 @@ extension NotchVoiceReplyStrings {
 
     static let ru = NotchVoiceReplyStrings(
         settingTitle: "Голосовые ответы",
-        settingHint: "Микрофон в поле ответа сессии: говорите, и слова появляются по ходу речи. Речь распознаётся только на этом Mac, никогда на сервере.",
+        settingHint: "Микрофон в поле ответа сессии: говорите, и слова появляются по ходу речи. Речь распознаётся только на этом Mac, никогда на сервере. Голосовые сообщения, которые вы отправляете боту с телефона, тоже распознаются на этом Mac.",
         language: "Язык",
         followAppFormat: "Как в приложении (%@)",
         notOnDeviceTag: "нет на этом Mac",
@@ -147,7 +147,7 @@ extension NotchVoiceReplyStrings {
 
     static let es = NotchVoiceReplyStrings(
         settingTitle: "Respuestas por voz",
-        settingHint: "Un micrófono en el campo de respuesta de la sesión: habla y las palabras aparecen mientras hablas. La voz se reconoce solo en este Mac, nunca en un servidor.",
+        settingHint: "Un micrófono en el campo de respuesta de la sesión: habla y las palabras aparecen mientras hablas. La voz se reconoce solo en este Mac, nunca en un servidor. Las notas de voz que envías a un bot del teléfono también se reconocen en este Mac.",
         language: "Idioma",
         followAppFormat: "Como la app (%@)",
         notOnDeviceTag: "no disponible en este Mac",
@@ -170,7 +170,7 @@ extension NotchVoiceReplyStrings {
 
     static let sk = NotchVoiceReplyStrings(
         settingTitle: "Hlasové odpovede",
-        settingHint: "Mikrofón v poli odpovede relácie: hovorte a slová sa dopĺňajú priebežne. Reč sa rozpoznáva len na tomto Macu, nikdy na serveri.",
+        settingHint: "Mikrofón v poli odpovede relácie: hovorte a slová sa dopĺňajú priebežne. Reč sa rozpoznáva len na tomto Macu, nikdy na serveri. Hlasové správy, ktoré pošlete botovi z telefónu, sa tiež rozpoznávajú na tomto Macu.",
         language: "Jazyk",
         followAppFormat: "Ako aplikácia (%@)",
         notOnDeviceTag: "nie je na tomto Macu",
@@ -193,7 +193,7 @@ extension NotchVoiceReplyStrings {
 
     static let de = NotchVoiceReplyStrings(
         settingTitle: "Sprachantworten",
-        settingHint: "Ein Mikrofon im Antwortfeld einer Sitzung: Sprich, und die Wörter erscheinen beim Sprechen. Die Sprache wird nur auf diesem Mac erkannt, nie auf einem Server.",
+        settingHint: "Ein Mikrofon im Antwortfeld einer Sitzung: Sprich, und die Wörter erscheinen beim Sprechen. Die Sprache wird nur auf diesem Mac erkannt, nie auf einem Server. Sprachnachrichten, die du einem Telefon-Bot schickst, werden ebenfalls auf diesem Mac erkannt.",
         language: "Sprache",
         followAppFormat: "Wie die App (%@)",
         notOnDeviceTag: "nicht auf diesem Mac",
@@ -216,7 +216,7 @@ extension NotchVoiceReplyStrings {
 
     static let fr = NotchVoiceReplyStrings(
         settingTitle: "Réponses vocales",
-        settingHint: "Un micro dans le champ de réponse d’une session\u{00A0}: parlez, les mots s’écrivent au fur et à mesure. La parole est reconnue sur ce Mac uniquement, jamais sur un serveur.",
+        settingHint: "Un micro dans le champ de réponse d’une session\u{00A0}: parlez, les mots s’écrivent au fur et à mesure. La parole est reconnue sur ce Mac uniquement, jamais sur un serveur. Les messages vocaux que vous envoyez à un bot sur votre téléphone sont aussi reconnus sur ce Mac.",
         language: "Langue",
         followAppFormat: "Comme l’app (%@)",
         notOnDeviceTag: "absente de ce Mac",
@@ -239,7 +239,7 @@ extension NotchVoiceReplyStrings {
 
     static let it = NotchVoiceReplyStrings(
         settingTitle: "Risposte vocali",
-        settingHint: "Un microfono nel campo di risposta della sessione: parla e le parole compaiono mentre parli. La voce è riconosciuta solo su questo Mac, mai su un server.",
+        settingHint: "Un microfono nel campo di risposta della sessione: parla e le parole compaiono mentre parli. La voce è riconosciuta solo su questo Mac, mai su un server. Anche i messaggi vocali che invii a un bot dal telefono vengono riconosciuti su questo Mac.",
         language: "Lingua",
         followAppFormat: "Come l’app (%@)",
         notOnDeviceTag: "non su questo Mac",
@@ -262,7 +262,7 @@ extension NotchVoiceReplyStrings {
 
     static let ja = NotchVoiceReplyStrings(
         settingTitle: "音声で返信",
-        settingHint: "セッションの返信欄にマイクを表示します。話すとその場で文字になります。音声認識はこのMac上だけで行い、サーバーには送りません。",
+        settingHint: "セッションの返信欄にマイクを表示します。話すとその場で文字になります。音声認識はこのMac上だけで行い、サーバーには送りません。スマホのボットに送ったボイスメッセージも、このMac上で認識されます。",
         language: "言語",
         followAppFormat: "アプリと同じ（%@）",
         notOnDeviceTag: "このMacでは使用不可",
@@ -285,7 +285,7 @@ extension NotchVoiceReplyStrings {
 
     static let ko = NotchVoiceReplyStrings(
         settingTitle: "음성 답장",
-        settingHint: "세션 답장 칸에 마이크가 생깁니다. 말하면 바로 글자로 채워집니다. 음성은 이 Mac에서만 인식되며 서버로 보내지 않습니다.",
+        settingHint: "세션 답장 칸에 마이크가 생깁니다. 말하면 바로 글자로 채워집니다. 음성은 이 Mac에서만 인식되며 서버로 보내지 않습니다. 휴대폰 봇에 보낸 음성 메시지도 이 Mac에서 인식됩니다.",
         language: "언어",
         followAppFormat: "앱과 같게 (%@)",
         notOnDeviceTag: "이 Mac에서 사용 불가",
@@ -308,7 +308,7 @@ extension NotchVoiceReplyStrings {
 
     static let uk = NotchVoiceReplyStrings(
         settingTitle: "Голосові відповіді",
-        settingHint: "Мікрофон у полі відповіді сесії: говоріть, і слова з’являються під час мовлення. Мова розпізнається лише на цьому Mac, ніколи на сервері.",
+        settingHint: "Мікрофон у полі відповіді сесії: говоріть, і слова з’являються під час мовлення. Мова розпізнається лише на цьому Mac, ніколи на сервері. Голосові повідомлення, які ви надсилаєте боту з телефона, теж розпізнаються на цьому Mac.",
         language: "Мова",
         followAppFormat: "Як у застосунку (%@)",
         notOnDeviceTag: "немає на цьому Mac",
@@ -331,7 +331,7 @@ extension NotchVoiceReplyStrings {
 
     static let zhHans = NotchVoiceReplyStrings(
         settingTitle: "语音回复",
-        settingHint: "在会话的回复栏里放一个麦克风：开口说话，文字随说随出。语音只在这台 Mac 上识别，从不发送到服务器。",
+        settingHint: "在会话的回复栏里放一个麦克风：开口说话，文字随说随出。语音只在这台 Mac 上识别，从不发送到服务器。你发给手机机器人的语音消息也在这台 Mac 上识别。",
         language: "语言",
         followAppFormat: "与应用相同（%@）",
         notOnDeviceTag: "此 Mac 不支持",
@@ -354,7 +354,7 @@ extension NotchVoiceReplyStrings {
 
     static let zhTW = NotchVoiceReplyStrings(
         settingTitle: "語音回覆",
-        settingHint: "在工作階段的回覆欄放一個麥克風：開口說話，文字隨說隨出。語音只在這台 Mac 上辨識，絕不傳到伺服器。",
+        settingHint: "在工作階段的回覆欄放一個麥克風：開口說話，文字隨說隨出。語音只在這台 Mac 上辨識，絕不傳到伺服器。你傳給手機機器人的語音訊息，也會在這台 Mac 上辨識。",
         language: "語言",
         followAppFormat: "與 App 相同（%@）",
         notOnDeviceTag: "此 Mac 不支援",
@@ -377,7 +377,7 @@ extension NotchVoiceReplyStrings {
 
     static let zhHK = NotchVoiceReplyStrings(
         settingTitle: "語音回覆",
-        settingHint: "喺工作階段嘅回覆欄放一個咪：開口講嘢，文字一路講一路出。語音只會喺呢部 Mac 上辨識，唔會傳去伺服器。",
+        settingHint: "喺工作階段嘅回覆欄放一個咪：開口講嘢，文字一路講一路出。語音只會喺呢部 Mac 上辨識，唔會傳去伺服器。你傳畀手機機械人嘅語音訊息，都會喺呢部 Mac 上辨識。",
         language: "語言",
         followAppFormat: "同 App 一樣（%@）",
         notOnDeviceTag: "呢部 Mac 不支援",

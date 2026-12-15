@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 MF DEV, Adrian and the Openbar contributors
 
-// The channels besides Telegram (#214): Discord, which only tells. The same
-// as the Mac's AwayChannelsSettings.swift; its webhook address goes to the
-// system's credential store through phone/ in Rust, never into the prefs.
+// Discord's old webhook (#214), which only tells. Discord's bot (#497,
+// BotChannel.tsx) took its place: one set up before keeps working and shows
+// here with Remove, but a new one can't be added, and while the bot is linked
+// it stays quiet. The same as the Mac's AwayChannelsSettings.swift; its
+// address lives in the system's credential store through phone/ in Rust,
+// never in the prefs.
 
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
@@ -19,38 +22,17 @@ export interface AwayChannelStatus {
   hasSecret: boolean;
   problem: string | null;
   busy: boolean;
+  /** Its bot took over (Discord's, on, linked and able to send): the webhook stays quiet. */
+  held?: boolean;
 }
 
 export interface AwayStatus {
   channels: AwayChannelStatus[];
 }
 
-/** What reaches a channel, as it is saved. */
-export interface AwaySecret {
-  url?: string;
-}
-
 export const KIND_TITLES: Record<AwayKind, string> = {
   discord: "Discord",
 };
-
-/** An http or https address with a host. */
-export function webAddress(text: string): boolean {
-  try {
-    const url = new URL(text.trim());
-    return (url.protocol === "https:" || url.protocol === "http:") && url.host.length > 0;
-  } catch {
-    return false;
-  }
-}
-
-/** Everything the kind needs is there and reads, as phone/ checks it too. */
-export function complete(kind: AwayKind, secret: AwaySecret): boolean {
-  switch (kind) {
-    case "discord":
-      return webAddress(secret.url ?? "");
-  }
-}
 
 export function hintText(kind: AwayKind): string {
   switch (kind) {
@@ -96,11 +78,6 @@ export function AwayChannels() {
   const channels = useSettings((s) => s.prefs.sessions.awayChannels);
   const set = useSettings((s) => s.sessions);
   const [status, setStatus] = useState<AwayStatus>(EMPTY);
-  const [adding, setAdding] = useState<AwayKind | null>(null);
-  const [draft, setDraft] = useState<AwaySecret>({});
-  const [problem, setProblem] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [removing, setRemoving] = useState<AwayKind | null>(null);
 
   useEffect(() => {
     if (!inTauri) return;
@@ -119,171 +96,112 @@ export function AwayChannels() {
     };
   }, []);
 
-  const of = (kind: AwayKind) => status.channels.find((c) => c.kind === kind);
+  // The bot took the webhook's place: a webhook shows only once one was set up.
+  if (channels.length === 0) return null;
+
   const change = (kind: AwayKind, next: Partial<AwayChannel>) =>
     set(
       "awayChannels",
       channels.map((c) => (c.kind === kind ? { ...c, ...next } : c)),
     );
-  const left = AWAY_KINDS.filter((kind) => !channels.some((c) => c.kind === kind));
-
-  const startAdding = (kind: AwayKind) => {
-    setAdding(kind);
-    setProblem(null);
-    setDraft({});
-  };
-  const save = async () => {
-    if (!adding) return;
-    if (!complete(adding, draft)) {
-      setProblem(incompleteText(adding));
-      return;
-    }
-    setSaving(true);
-    try {
-      if (inTauri) setStatus(await invoke<AwayStatus>("away_save", { kind: adding, secret: draft }));
-      const existing = channels.find((c) => c.kind === adding);
-      set(
-        "awayChannels",
-        existing
-          ? channels.map((c) => (c.kind === adding ? { ...c, enabled: true } : c))
-          : [...channels, { kind: adding, enabled: true, events: ["permission", "question"], hideCode: false }],
-      );
-      setAdding(null);
-      setDraft({});
-    } catch (error) {
-      setProblem(problemText(adding, String(error)));
-    } finally {
-      setSaving(false);
-    }
-  };
   const remove = async (kind: AwayKind) => {
-    setRemoving(null);
     if (inTauri) setStatus(await invoke<AwayStatus>("away_remove", { kind }));
     set(
       "awayChannels",
       channels.filter((c) => c.kind !== kind),
     );
   };
-
-  const field = (label: string, key: keyof AwaySecret, secret: boolean) => (
-    <label className="st-away-field">
-      <span>{label}</span>
-      <input
-        className="ag-st-input"
-        type={secret ? "password" : "text"}
-        value={draft[key] ?? ""}
-        placeholder={label}
-        aria-label={label}
-        spellCheck={false}
-        autoComplete="off"
-        onChange={(e) => setDraft({ ...draft, [key]: e.target.value || undefined })}
-        onKeyDown={(e) => e.key === "Enter" && void save()}
-      />
-    </label>
-  );
+  const test = (kind: AwayKind) => void (inTauri ? invoke<AwayStatus>("away_test", { kind }).then(setStatus) : null);
 
   return (
     <div className="st-away" role="group" aria-label={t("windows.settings.sessions.awayChannelsTitle")}>
       <h4 className="st-phone-subtitle">{t("windows.settings.sessions.awayChannelsTitle")}</h4>
-      {channels.map((channel) => {
-        const live = of(channel.kind);
-        return (
-          <div key={channel.kind} className="st-away-channel">
-            <SubRow title={KIND_TITLES[channel.kind]} caption={hintText(channel.kind)}>
-              <Toggle
-                label={KIND_TITLES[channel.kind]}
-                checked={channel.enabled}
-                onChange={(on) => change(channel.kind, { enabled: on })}
-              />
-            </SubRow>
-            {live && !live.hasSecret && inTauri ? (
-              // Added, but its address isn't in the store (another computer's settings, a keyring that said no):
-              // it can be pasted again here.
-              <div className="st-error st-away-missing">
-                {incompleteText(channel.kind)}{" "}
-                {adding !== channel.kind ? (
-                  <button type="button" className="st-link" onClick={() => startAdding(channel.kind)}>
-                    {t("windows.settings.sessions.awayPasteAddress")}
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
-            {live?.problem ? <div className="st-error">{problemText(channel.kind, live.problem)}</div> : null}
-            <AwayEventPicker
-              events={channel.events}
-              disabled={!channel.enabled}
-              onChange={(events) => change(channel.kind, { events })}
-            />
-            <SubRow title={t("windows.settings.sessions.phoneHideCode")} disabled={!channel.enabled}>
-              <Toggle
-                label={t("windows.settings.sessions.phoneHideCode")}
-                checked={channel.hideCode}
-                disabled={!channel.enabled}
-                onChange={(on) => change(channel.kind, { hideCode: on })}
-              />
-            </SubRow>
-            {removing === channel.kind ? (
-              <div
-                className="st-confirm"
-                role="alertdialog"
-                aria-label={tf("windows.settings.sessions.awayRemoveTitle", KIND_TITLES[channel.kind])}
-              >
-                <div className="st-card-title">
-                  {tf("windows.settings.sessions.awayRemoveTitle", KIND_TITLES[channel.kind])}
-                </div>
-                <p className="st-card-caption">{t("windows.settings.sessions.awayRemoveMessage")}</p>
-                <div className="st-confirm-buttons">
-                  <Button onClick={() => setRemoving(null)}>{t("windows.settings.sessions.remoteCancel")}</Button>
-                  <Button accent onClick={() => void remove(channel.kind)}>
-                    {t("windows.settings.sessions.awayRemove")}
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <div className="st-phone-actions">
-                <Button
-                  busy={live?.busy}
-                  disabled={!channel.enabled || (inTauri && !live?.hasSecret)}
-                  onClick={() =>
-                    void (inTauri ? invoke<AwayStatus>("away_test", { kind: channel.kind }).then(setStatus) : null)
-                  }
-                >
-                  {t("windows.settings.sessions.phoneSendTest")}
-                </Button>
-                <Button onClick={() => setRemoving(channel.kind)}>{t("windows.settings.sessions.awayRemove")}</Button>
-                <button type="button" className="st-link" onClick={() => void open(`${GUIDE}#${channel.kind}`)}>
-                  {t("windows.settings.sessions.phoneHowTo")}
-                </button>
-              </div>
-            )}
-          </div>
-        );
-      })}
-      {adding ? (
-        <div className="st-away-editor" role="group" aria-label={KIND_TITLES[adding]}>
-          <div className="st-card-title">{KIND_TITLES[adding]}</div>
-          <p className="st-card-caption">{hintText(adding)}</p>
-          {field(t("windows.settings.sessions.awayWebhook"), "url", true)}
-          {problem ? <div className="st-error">{problem}</div> : null}
-          <div className="st-phone-actions">
-            <Button accent busy={saving} onClick={() => void save()}>
-              {t("windows.settings.sessions.awaySave")}
+      {channels.map((channel) => (
+        <WebhookChannel
+          key={channel.kind}
+          channel={channel}
+          live={status.channels.find((c) => c.kind === channel.kind)}
+          onChange={(next) => change(channel.kind, next)}
+          onRemove={() => void remove(channel.kind)}
+          onTest={() => test(channel.kind)}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** One webhook: its switch, whether the bot holds it, what it hears of, Don't send code, a test and Remove. */
+export function WebhookChannel(props: {
+  channel: AwayChannel;
+  /** How it stands in the app; none until the app answers. */
+  live?: AwayChannelStatus;
+  onChange: (next: Partial<AwayChannel>) => void;
+  onRemove: () => void;
+  onTest: () => void;
+}) {
+  useLocale();
+  const { channel, live } = props;
+  const [removing, setRemoving] = useState(false);
+  const title = KIND_TITLES[channel.kind];
+  return (
+    <div className="st-away-channel">
+      <SubRow title={title} caption={hintText(channel.kind)}>
+        <Toggle label={title} checked={channel.enabled} onChange={(on) => props.onChange({ enabled: on })} />
+      </SubRow>
+      {live?.held ? (
+        // Nothing comes twice: the bot speaks instead.
+        <p className="st-card-caption st-away-held">{t("windows.settings.sessions.awayWebhookReplaced")}</p>
+      ) : null}
+      {live && !live.hasSecret && inTauri ? (
+        // Added, but its address isn't in the store (another computer's settings, a keyring that said no).
+        <div className="st-error st-away-missing">{incompleteText(channel.kind)}</div>
+      ) : null}
+      {live?.problem ? <div className="st-error">{problemText(channel.kind, live.problem)}</div> : null}
+      <AwayEventPicker
+        events={channel.events}
+        disabled={!channel.enabled}
+        onChange={(events) => props.onChange({ events })}
+      />
+      <SubRow title={t("windows.settings.sessions.phoneHideCode")} disabled={!channel.enabled}>
+        <Toggle
+          label={t("windows.settings.sessions.phoneHideCode")}
+          checked={channel.hideCode}
+          disabled={!channel.enabled}
+          onChange={(on) => props.onChange({ hideCode: on })}
+        />
+      </SubRow>
+      {removing ? (
+        <div
+          className="st-confirm"
+          role="alertdialog"
+          aria-label={tf("windows.settings.sessions.awayRemoveTitle", title)}
+        >
+          <div className="st-card-title">{tf("windows.settings.sessions.awayRemoveTitle", title)}</div>
+          <p className="st-card-caption">{t("windows.settings.sessions.awayRemoveMessage")}</p>
+          <div className="st-confirm-buttons">
+            <Button onClick={() => setRemoving(false)}>{t("windows.settings.sessions.remoteCancel")}</Button>
+            <Button
+              accent
+              onClick={() => {
+                setRemoving(false);
+                props.onRemove();
+              }}
+            >
+              {t("windows.settings.sessions.awayRemove")}
             </Button>
-            <Button onClick={() => setAdding(null)}>{t("windows.settings.sessions.remoteCancel")}</Button>
-            <button type="button" className="st-link" onClick={() => void open(`${GUIDE}#${adding}`)}>
-              {t("windows.settings.sessions.phoneHowTo")}
-            </button>
           </div>
         </div>
-      ) : left.length > 0 ? (
-        <SubRow title={t("windows.settings.sessions.awayAdd")}>
-          {left.map((kind) => (
-            <Button key={kind} onClick={() => startAdding(kind)}>
-              {KIND_TITLES[kind]}
-            </Button>
-          ))}
-        </SubRow>
-      ) : null}
+      ) : (
+        <div className="st-phone-actions">
+          <Button busy={live?.busy} disabled={!channel.enabled || (inTauri && !live?.hasSecret)} onClick={props.onTest}>
+            {t("windows.settings.sessions.phoneSendTest")}
+          </Button>
+          <Button onClick={() => setRemoving(true)}>{t("windows.settings.sessions.awayRemove")}</Button>
+          <button type="button" className="st-link" onClick={() => void open(`${GUIDE}#${channel.kind}`)}>
+            {t("windows.settings.sessions.phoneHowTo")}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

@@ -15,7 +15,7 @@
 mod capture;
 pub mod model;
 #[cfg(any(windows, target_os = "linux"))]
-mod whisper;
+pub(crate) mod whisper;
 
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};

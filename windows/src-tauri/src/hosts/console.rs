@@ -31,7 +31,17 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{BOOL, w};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// A `Type` action names no `enter`: Return follows the words, as before.
+fn returns() -> bool {
+    true
+}
 const ESC: char = '\u{1b}';
+
+/// A key pressed once, unless the action says how many times.
+fn once() -> u32 {
+    1
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "camelCase")]
@@ -45,13 +55,24 @@ pub enum Action {
         /// follows typing closely as part of a paste.
         #[serde(default)]
         plain: bool,
+        /// Whether Return follows the words. Without it the words wait, so
+        /// the session can be looked at again before a later `Key` sends
+        /// them: a dialog that opened meanwhile would take the Return (#497).
+        #[serde(default = "returns")]
+        enter: bool,
     },
     /// Presses Return or Ctrl-C as keys, nothing pasted: Grok CLI's
     /// prompt takes them for yes and no (#243).
     Key { interrupt: bool },
     /// Presses the down arrow (`down`) as a key, for Hermes's menu (#244),
     /// or Space (`space`) or Escape (`escape`) for Qwen Code's (#239).
-    Press { key: String },
+    Press {
+        key: String,
+        /// That many times in one write: Ctrl-U for each row of Claude
+        /// Code's input a stop put the prompt back in (#309).
+        #[serde(default = "once")]
+        times: u32,
+    },
     /// Prints the window that shows the console, then the console's title
     /// on the next line (#210).
     Tab,
@@ -64,7 +85,14 @@ pub enum Action {
     /// Prints whether the console reads keys one by one (line input off, as
     /// a program's prompt sets it) and its last `rows` lines up to the
     /// cursor, as JSON: Aider's questions are read off the screen (#314).
-    Screen { rows: u16 },
+    /// With `window`, the lines go down to the window's bottom instead:
+    /// Claude Code keeps its cursor in the prompt box, above the box's lower
+    /// edge and the footer that names its mode (#497).
+    Screen {
+        rows: u16,
+        #[serde(default)]
+        window: bool,
+    },
 }
 
 /// Runs the helper for claude process `pid` and returns what it printed.
@@ -150,16 +178,17 @@ fn helper(pid: u32, action: Action) -> windows::core::Result<String> {
                 Ok(String::new())
             }
             Action::Key { interrupt } => press(interrupt).map(|_| String::new()),
-            Action::Press { key } => press_key(&key).map(|_| String::new()),
-            Action::Screen { rows } => screen(rows),
+            Action::Press { key, times } => press_key(&key, times).map(|_| String::new()),
+            Action::Screen { rows, window } => screen(rows, window),
             Action::Type {
                 text,
                 images,
                 plain,
+                enter,
             } => if plain {
                 type_plain(&text, &images)
             } else {
-                type_reply(&text, &images)
+                type_reply(&text, &images, enter)
             }
             .map(|_| String::new()),
         };
@@ -176,13 +205,55 @@ pub struct Screen {
     pub lines: Vec<String>,
 }
 
-/// The console's mode and last lines, through the helper.
+/// The console's mode and last lines up to its cursor, through the helper.
 pub fn screen_of(pid: u32, rows: u16) -> Option<Screen> {
-    let out = run_helper(pid, Action::Screen { rows }).ok()?;
+    let out = run_helper(
+        pid,
+        Action::Screen {
+            rows,
+            window: false,
+        },
+    )
+    .ok()?;
     serde_json::from_str(&out).ok()
 }
 
-unsafe fn screen(rows: u16) -> windows::core::Result<String> {
+/// The console's last lines down to its window's bottom, through the helper:
+/// what shows below the cursor too, as Claude Code's mode footer does.
+pub fn window_of(pid: u32, rows: u16) -> Option<Screen> {
+    let out = run_helper(pid, Action::Screen { rows, window: true }).ok()?;
+    serde_json::from_str(&out).ok()
+}
+
+/// The last row a screen read takes: the cursor's, or with `window` the
+/// window's bottom when that is lower.
+fn last_row(cursor: i16, window_bottom: i16, window: bool) -> i16 {
+    if window {
+        cursor.max(window_bottom)
+    } else {
+        cursor
+    }
+}
+
+/// The most rows a window read takes, however tall the window.
+const WINDOW_ROWS: i32 = 400;
+
+/// The first row a screen read takes: `rows` above `last`, or with `window`
+/// the whole window. In a tall window Claude Code's prompt and the mode
+/// footer under it sit near the top right after it starts (or after
+/// /clear), more than `rows` above the window's bottom.
+fn first_row(last: i16, rows: u16, window_top: i16, window: bool) -> i16 {
+    let from_last = |count: i32| (i32::from(last) - count + 1).max(0);
+    if window {
+        i32::from(window_top)
+            .max(from_last(WINDOW_ROWS))
+            .min(from_last(i32::from(rows))) as i16
+    } else {
+        from_last(i32::from(rows)) as i16
+    }
+}
+
+unsafe fn screen(rows: u16, window: bool) -> windows::core::Result<String> {
     use windows::Win32::System::Console::{
         CONSOLE_MODE, CONSOLE_SCREEN_BUFFER_INFO, COORD, ENABLE_LINE_INPUT, GetConsoleMode,
         GetConsoleScreenBufferInfo, ReadConsoleOutputCharacterW,
@@ -206,8 +277,8 @@ unsafe fn screen(rows: u16) -> windows::core::Result<String> {
         let mut lines = Vec::new();
         if GetConsoleScreenBufferInfo(output, &mut info).is_ok() {
             let width = info.dwSize.X.max(1) as usize;
-            let last = info.dwCursorPosition.Y;
-            let first = (i32::from(last) - i32::from(rows) + 1).max(0) as i16;
+            let last = last_row(info.dwCursorPosition.Y, info.srWindow.Bottom, window);
+            let first = first_row(last, rows, info.srWindow.Top, window);
             for y in first..=last {
                 let mut units = vec![0u16; width];
                 let mut read = 0u32;
@@ -722,7 +793,7 @@ unsafe fn type_plain(text: &str, images: &[String]) -> windows::core::Result<()>
     result
 }
 
-unsafe fn type_reply(text: &str, images: &[String]) -> windows::core::Result<()> {
+unsafe fn type_reply(text: &str, images: &[String], enter: bool) -> windows::core::Result<()> {
     let input = unsafe {
         CreateFileW(
             w!("CONIN$"),
@@ -760,7 +831,10 @@ unsafe fn type_reply(text: &str, images: &[String]) -> windows::core::Result<()>
             paste(text)?;
         }
         std::thread::sleep(Duration::from_millis(80));
-        write(&key(VK_RETURN.0, '\r'))
+        if enter {
+            write(&key(VK_RETURN.0, '\r'))?;
+        }
+        Ok(())
     })();
     unsafe {
         let _ = CloseHandle(input);
@@ -791,7 +865,7 @@ unsafe fn press(interrupt: bool) -> windows::core::Result<()> {
 
 /// An arrow or a character as a key event, for a program that reads raw
 /// keys (Hermes's menu, #244).
-unsafe fn press_key(name: &str) -> windows::core::Result<()> {
+unsafe fn press_key(name: &str, times: u32) -> windows::core::Result<()> {
     let records = match name {
         "down" => key(VK_DOWN.0, '\0'),
         // Qwen Code's dialogs (#239).
@@ -799,6 +873,14 @@ unsafe fn press_key(name: &str) -> windows::core::Result<()> {
         "escape" => key(VK_ESCAPE.0, '\u{1b}'),
         // Factory Droid's dialogs (#242): Tab moves on, a number picks.
         "tab" => key(VK_TAB.0, '\t'),
+        // Claude Code's next permission mode (#497). Node reads the console
+        // in raw mode and turns a key record into its character alone, so
+        // Tab with Shift held reaches it as a plain Tab; the terminal
+        // sequence for Shift+Tab, as characters, is what Windows Terminal
+        // itself hands over for the key.
+        "backtab" => records("\u{1b}[Z"),
+        // Ctrl-U, a row of Claude Code's input cleared (#309).
+        "clearrow" => ctrl_key(b'U', 0x15),
         digit if digit.len() == 1 && ('1'..='9').contains(&digit.chars().next().unwrap_or('0')) => {
             let ch = digit.chars().next().unwrap_or('1');
             key(ch as u16, ch)
@@ -810,6 +892,7 @@ unsafe fn press_key(name: &str) -> windows::core::Result<()> {
         }
         _ => return Ok(()),
     };
+    let records = records.repeat(times.clamp(1, 400) as usize);
     let input = unsafe { console_input()? };
     let result = write_records(input, &records);
     unsafe {
@@ -830,7 +913,16 @@ fn key(virtual_key: u16, ch: char) -> Vec<INPUT_RECORD> {
 }
 
 fn ctrl_j() -> [INPUT_RECORD; 2] {
-    let mut keys = key_unit(u16::from(b'J'), 0x0a);
+    ctrl_unit(b'J', 0x0a)
+}
+
+/// A letter with Ctrl held, as the character it makes.
+fn ctrl_key(letter: u8, unit: u16) -> Vec<INPUT_RECORD> {
+    ctrl_unit(letter, unit).to_vec()
+}
+
+fn ctrl_unit(letter: u8, unit: u16) -> [INPUT_RECORD; 2] {
+    let mut keys = key_unit(u16::from(letter), unit);
     for key in &mut keys {
         // LEFT_CTRL_PRESSED
         key.Event.KeyEvent.dwControlKeyState = 0x0008;
@@ -988,4 +1080,76 @@ pub fn select_terminal_tab(pids: &[u32], title: &str) -> bool {
         }
     })();
     result.unwrap_or(false)
+}
+
+#[cfg(test)]
+mod shift_tab_tests {
+    use super::*;
+
+    #[test]
+    fn a_cursor_read_ends_at_the_cursor_and_a_window_read_at_the_bottom() {
+        // Claude Code in Windows Terminal: the cursor on the prompt's row
+        // (23), the box's lower edge and the mode footer below it (24, 25).
+        assert_eq!(
+            last_row(23, 25, false),
+            23,
+            "Aider's reads keep the cursor's row"
+        );
+        assert_eq!(last_row(23, 25, true), 25);
+        // A buffer scrolled past its window never reads above the cursor.
+        assert_eq!(last_row(30, 25, true), 30);
+    }
+
+    #[test]
+    fn a_window_read_takes_the_whole_window_however_tall() {
+        // Aider's cursor reads keep their rows.
+        assert_eq!(first_row(23, 40, 0, false), 0);
+        assert_eq!(first_row(100, 40, 0, false), 61);
+        // A 26-row window: all of it.
+        assert_eq!(first_row(25, 40, 0, true), 0);
+        // A maximized window, 70 rows, just after Claude Code starts: the
+        // prompt and its footer near the top (rows 3 to 7) are read too.
+        let (top, bottom) = (0, 69);
+        let first = first_row(last_row(4, bottom, true), 40, top, true);
+        assert!(first <= 3, "the footer's rows are read: from {first}");
+        // A buffer scrolled far down: only its window, not the scrollback.
+        assert_eq!(first_row(last_row(5010, 5029, true), 40, 4960, true), 4960);
+        // An absurd window is capped.
+        assert_eq!(first_row(9999, 40, 0, true), 9999 - 400 + 1);
+    }
+
+    #[test]
+    fn a_screen_action_without_window_reads_to_the_cursor() {
+        let old: Action = serde_json::from_str(r#"{"action":"screen","rows":1}"#).unwrap();
+        assert!(matches!(
+            old,
+            Action::Screen {
+                rows: 1,
+                window: false
+            }
+        ));
+        let sent = serde_json::to_string(&Action::Screen {
+            rows: 40,
+            window: true,
+        })
+        .unwrap();
+        let back: Action = serde_json::from_str(&sent).unwrap();
+        assert!(matches!(
+            back,
+            Action::Screen {
+                rows: 40,
+                window: true
+            }
+        ));
+    }
+
+    #[test]
+    fn shift_tab_goes_as_its_terminal_sequence() {
+        let units: Vec<u16> = records("\u{1b}[Z")
+            .iter()
+            .filter(|record| unsafe { record.Event.KeyEvent }.bKeyDown.as_bool())
+            .map(|record| unsafe { record.Event.KeyEvent.uChar.UnicodeChar })
+            .collect();
+        assert_eq!(units, [0x1b, u16::from(b'['), u16::from(b'Z')]);
+    }
 }

@@ -203,6 +203,15 @@ export interface SessionPrefs extends SessionSoundPrefs {
   phoneEvents: AwayEvent[];
   phoneFeed: boolean;
   phoneScreenshots: boolean;
+  /** Discord's bot (#497; phone/discord in Rust), Telegram's sibling: on
+   * once linked, and its own messages without code, events, feed and
+   * screenshots. When anything goes out (away minutes, always, quiet
+   * hours) is the phone* choices above, shared. */
+  discordEnabled: boolean;
+  discordHideCode: boolean;
+  discordEvents: AwayEvent[];
+  discordFeed: boolean;
+  discordScreenshots: boolean;
   /** The other channels (Discord), one of each kind; their webhook
    * addresses are in the system's credential store, never here. */
   awayChannels: AwayChannel[];
@@ -342,6 +351,11 @@ export const DEFAULT_SESSION_PREFS: SessionPrefs = {
   phoneEvents: [...AWAY_EVENTS],
   phoneFeed: true,
   phoneScreenshots: true,
+  discordEnabled: false,
+  discordHideCode: false,
+  discordEvents: [...AWAY_EVENTS],
+  discordFeed: true,
+  discordScreenshots: true,
   awayChannels: [],
 };
 
@@ -655,6 +669,7 @@ function sessionPrefs(stored: unknown): SessionPrefs {
   sessions.approvalRules = approvalRules(sessions.approvalRules);
   sessions.quietDays = [...new Set(sessions.quietDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort();
   sessions.phoneEvents = awayEvents(sessions.phoneEvents) ?? [...AWAY_EVENTS];
+  sessions.discordEvents = awayEvents(sessions.discordEvents) ?? [...AWAY_EVENTS];
   if (!CONTINUE_AFTER_LIMIT.includes(sessions.continueAfterLimit)) sessions.continueAfterLimit = "off";
   sessions.continueAfterLimitText = sessions.continueAfterLimitText.slice(0, 4000);
   sessions.awayChannels = awayChannels(sessions.awayChannels);

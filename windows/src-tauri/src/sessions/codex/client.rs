@@ -79,6 +79,9 @@ enum Waiting {
     /// An ended thread the island brings back from Recent (#332), the prompt
     /// it goes on with, and who waits: None once Codex has it.
     Revived(Value, Sender<Option<String>>),
+    /// A call whose answer the phone waits on (#497): None once Codex took
+    /// it, else its words ("" when it said none).
+    Answered(Sender<Option<String>>),
     Other,
 }
 
@@ -116,6 +119,10 @@ struct Shared {
     version: Option<String>,
     /// The safe commands of threads New session started (#270).
     grants: crate::sessions::safe_commands::Grants,
+    /// Threads the island runs with no terminal: started from New session
+    /// or brought back from Recent. Only these take the hint about pictures
+    /// (#497); a terminal's Codex shows it as part of the prompt.
+    unseen: HashSet<String>,
 }
 
 impl Shared {
@@ -131,6 +138,7 @@ impl Shared {
             connected: false,
             version: None,
             grants: Default::default(),
+            unseen: HashSet::new(),
         }
     }
 
@@ -140,7 +148,10 @@ impl Shared {
         self.outbox = None;
         // A start the daemon never answered failed.
         for (_, waiting) in self.waiting.drain() {
-            if let Waiting::Started(_, _, _, done) | Waiting::Revived(_, done) = waiting {
+            if let Waiting::Started(_, _, _, done)
+            | Waiting::Revived(_, done)
+            | Waiting::Answered(done) = waiting
+            {
                 let _ = done.send(Some(String::new()));
             }
         }
@@ -411,7 +422,76 @@ impl CodexClient {
 
     /// A prompt for an idle thread, or one queued after the current turn of a working one.
     pub fn reply(&self, session: &str, text: &str, images: &[String]) -> bool {
-        self.shared.lock().unwrap().reply(session, text, images)
+        self.reply_with(session, text, images, None)
+    }
+
+    /// Whether the island runs the thread with no terminal (New session or
+    /// Recent started it this run): only such a thread takes another model
+    /// from the phone, which a terminal's Codex wouldn't show (#497).
+    pub fn runs_alone(&self, session: &str) -> bool {
+        self.shared.lock().unwrap().runs_alone(session)
+    }
+
+    /// The model and effort for the thread's turns from the next one on, as
+    /// Codex's own picker sets them (`thread/settings/update`). False when
+    /// the thread isn't one the island runs alone.
+    pub fn change_settings(
+        &self,
+        session: &str,
+        model: Option<&str>,
+        effort: Option<&str>,
+    ) -> bool {
+        self.shared
+            .lock()
+            .unwrap()
+            .change_settings(session, model, effort)
+    }
+
+    /// A thread the island runs alone takes these settings from its next
+    /// turn (#497): /mode's approval and sandbox. The receiver gets None
+    /// once Codex took them, else its words. None when the thread isn't one
+    /// the island runs alone.
+    pub fn apply_settings(&self, session: &str, params: Value) -> Option<Receiver<Option<String>>> {
+        let mut s = self.shared.lock().unwrap();
+        if !s.runs_alone(session) || params.get("threadId").and_then(Value::as_str) != Some(session)
+        {
+            return None;
+        }
+        let (done, receiver) = channel();
+        s.call("thread/settings/update", params, Waiting::Answered(done));
+        Some(receiver)
+    }
+
+    /// Compacts a thread the island runs alone (`thread/compact/start`,
+    /// #497). The receiver as for `apply_settings`.
+    pub fn compact(&self, session: &str) -> Option<Receiver<Option<String>>> {
+        let mut s = self.shared.lock().unwrap();
+        if !s.runs_alone(session) {
+            return None;
+        }
+        let (done, receiver) = channel();
+        s.call(
+            "thread/compact/start",
+            json!({"threadId": session}),
+            Waiting::Answered(done),
+        );
+        Some(receiver)
+    }
+
+    /// `reply`, with `hint` as a text of its own after the prompt, which the
+    /// island never shows (#497), to a thread the island runs with no
+    /// terminal only: Codex's terminal UI shows it as part of the prompt.
+    pub fn reply_with(
+        &self,
+        session: &str,
+        text: &str,
+        images: &[String],
+        hint: Option<&str>,
+    ) -> bool {
+        self.shared
+            .lock()
+            .unwrap()
+            .reply(session, text, images, hint)
     }
 
     /// Starts a thread in a folder with no terminal, and its first turn. The
@@ -651,7 +731,27 @@ impl Shared {
         );
     }
 
-    fn reply(&mut self, session: &str, text: &str, images: &[String]) -> bool {
+    fn runs_alone(&self, session: &str) -> bool {
+        self.connected && self.state.threads.contains_key(session) && self.unseen.contains(session)
+    }
+
+    fn change_settings(
+        &mut self,
+        session: &str,
+        model: Option<&str>,
+        effort: Option<&str>,
+    ) -> bool {
+        if !self.runs_alone(session) {
+            return false;
+        }
+        let Some(params) = settings_update(session, model, effort) else {
+            return false;
+        };
+        self.call("thread/settings/update", params, Waiting::Other);
+        true
+    }
+
+    fn reply(&mut self, session: &str, text: &str, images: &[String], hint: Option<&str>) -> bool {
         if !self.connected || !self.state.pending(session).is_empty() {
             return false;
         }
@@ -678,6 +778,11 @@ impl Shared {
         if input.is_empty() {
             return false;
         }
+        // A host's Codex makes its files there: the hint about pictures isn't for it.
+        if let Some(hint) = hint.filter(|_| self.remote.is_none() && self.unseen.contains(session))
+        {
+            input.push(json!({"type": "text", "text": hint, "text_elements": []}));
+        }
         if active {
             let id = uuid_v7();
             self.call(
@@ -694,6 +799,19 @@ impl Shared {
         }
         true
     }
+}
+
+/// `thread/settings/update`'s params: only what is set; None when nothing is.
+pub fn settings_update(thread: &str, model: Option<&str>, effort: Option<&str>) -> Option<Value> {
+    let mut params = serde_json::Map::new();
+    params.insert("threadId".into(), json!(thread));
+    if let Some(model) = model.filter(|m| !m.is_empty()) {
+        params.insert("model".into(), json!(model));
+    }
+    if let Some(effort) = effort.filter(|e| crate::sessions::background::is_effort(e)) {
+        params.insert("effort".into(), json!(effort));
+    }
+    (params.len() > 1).then_some(Value::Object(params))
 }
 
 /// One connection, from handshake to the daemon going away.
@@ -818,6 +936,16 @@ fn handle_at(text: &str, s: &mut Shared, now: Time) -> bool {
         (None, Some(id)) => {
             let waiting = id.as_i64().and_then(|id| s.waiting.remove(&id));
             let result = message.get("result").cloned().unwrap_or(Value::Null);
+            if let Some(Waiting::Answered(done)) = &waiting {
+                let words = message.get("error").map(|e| {
+                    e.get("message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned()
+                });
+                let _ = done.send(words);
+                return false;
+            }
             if let Some(Waiting::Revived(input, done)) = &waiting {
                 let thread = result.get("thread").filter(|t| t.is_object());
                 let id = thread
@@ -831,6 +959,7 @@ fn handle_at(text: &str, s: &mut Shared, now: Time) -> bool {
                     if let Some(t) = s.state.threads.get_mut(&id) {
                         t.subscribed = true;
                     }
+                    s.unseen.insert(id.clone());
                     s.call(
                         "turn/start",
                         first_turn_params(&id, input, None),
@@ -850,6 +979,7 @@ fn handle_at(text: &str, s: &mut Shared, now: Time) -> bool {
                 let thread = result.pointer("/thread/id").and_then(Value::as_str);
                 if let Some(thread) = thread {
                     s.grants.grant(thread, safe.clone());
+                    s.unseen.insert(thread.to_owned());
                     let params = first_turn_params(thread, input, effort.as_deref());
                     s.call("turn/start", params, Waiting::Other);
                     let _ = done.send(None);
@@ -1428,7 +1558,7 @@ mod tests {
             json!({"id": "t1", "cwd": "C:\\code", "status": {"type": "idle"}}),
         );
         let paths = vec!["C:\\Temp\\photo.png".to_string()];
-        assert!(s.reply("t1", "", &paths));
+        assert!(s.reply("t1", "", &paths, None));
         let messages = sent(&rx);
         assert_eq!(messages[0]["method"], "turn/start");
         assert_eq!(
@@ -1437,7 +1567,7 @@ mod tests {
         );
         s.state
             .upsert_thread(&json!({"id": "t1", "status": {"type": "active", "activeFlags": []}}));
-        assert!(s.reply("t1", "Look at this", &paths));
+        assert!(s.reply("t1", "Look at this", &paths, None));
         let messages = sent(&rx);
         assert_eq!(messages[0]["method"], "thread/queue/add");
         assert_eq!(
@@ -1447,7 +1577,162 @@ mod tests {
                 {"type": "localImage", "path": paths[0]}
             ])
         );
-        assert!(!s.reply("t1", "", &[]));
+        assert!(!s.reply("t1", "", &[], None));
+        // A reply from the phone carries the hint as a text of its own (#497),
+        // in a thread the island runs with no terminal only.
+        let hint = crate::sessions::phone_hint::HINT;
+        assert!(s.reply("t1", "Show me", &paths, Some(hint)));
+        assert_eq!(
+            sent(&rx)[0]["params"]["input"],
+            json!([
+                {"type": "text", "text": "Show me", "text_elements": []},
+                {"type": "localImage", "path": paths[0]}
+            ]),
+            "a terminal's thread would show it as part of the prompt"
+        );
+        s.unseen.insert("t1".into());
+        assert!(s.reply("t1", "Show me", &paths, Some(hint)));
+        assert_eq!(
+            sent(&rx)[0]["params"]["input"],
+            json!([
+                {"type": "text", "text": "Show me", "text_elements": []},
+                {"type": "localImage", "path": paths[0]},
+                {"type": "text", "text": hint, "text_elements": []}
+            ])
+        );
+        assert!(
+            !s.reply("t1", " ", &[], Some(hint)),
+            "the hint alone is no reply"
+        );
+        // A host's Codex makes its files there: no hint about pictures for it.
+        s.remote = Some("box".into());
+        assert!(s.reply("t1", "Show me", &[], Some(hint)));
+        assert_eq!(
+            sent(&rx)[0]["params"]["input"],
+            json!([{"type": "text", "text": "Show me", "text_elements": []}])
+        );
+    }
+
+    /// The phone switches the model of a thread the island runs (#497),
+    /// never a terminal's, through Codex's own thread settings.
+    #[test]
+    fn the_phone_switches_the_model_of_threads_the_island_runs() {
+        let (mut s, rx) = joined();
+        s.state
+            .upsert_thread(&json!({"id": "t1", "status": {"type": "idle"}}));
+        assert!(!s.runs_alone("t1"));
+        assert!(
+            !s.change_settings("t1", Some("gpt-5.5"), Some("high")),
+            "a terminal's thread"
+        );
+        assert!(sent(&rx).is_empty());
+        s.unseen.insert("t1".into());
+        assert!(s.runs_alone("t1"));
+        assert!(s.change_settings("t1", Some("gpt-5.5"), Some("high")));
+        let messages = sent(&rx);
+        assert_eq!(messages[0]["method"], "thread/settings/update");
+        assert_eq!(
+            messages[0]["params"],
+            json!({"threadId": "t1", "model": "gpt-5.5", "effort": "high"})
+        );
+        assert!(s.change_settings("t1", None, Some("low")));
+        assert_eq!(
+            sent(&rx)[0]["params"],
+            json!({"threadId": "t1", "effort": "low"})
+        );
+        assert!(
+            !s.change_settings("t1", None, Some("no way")),
+            "nothing to set"
+        );
+        assert!(
+            !s.change_settings("t2", Some("gpt-5.5"), None),
+            "no such thread"
+        );
+    }
+
+    /// /mode's and /compact's calls hear back once (#497): None when Codex
+    /// took it, its words when it refused, and a word when it went away.
+    #[test]
+    fn a_phone_calls_answer_comes_back_once() {
+        let (s, rx) = joined();
+        let shared = Arc::new(Mutex::new(s));
+        let ask = |method: &str| {
+            let (done, answer) = channel();
+            shared
+                .lock()
+                .unwrap()
+                .call(method, json!({"threadId": "t1"}), Waiting::Answered(done));
+            let id = sent(&rx).last().unwrap()["id"].clone();
+            (id, answer)
+        };
+        let (id, took) = ask("thread/compact/start");
+        handle(&json!({"id": id, "result": {}}).to_string(), &shared);
+        assert_eq!(took.recv().unwrap(), None);
+        let (id, refused) = ask("thread/settings/update");
+        handle(
+            &json!({"id": id, "error": {"code": -32600, "message": "no such thread"}}).to_string(),
+            &shared,
+        );
+        assert_eq!(refused.recv().unwrap().as_deref(), Some("no such thread"));
+        // Codex went away before it answered: the wait ends, not with a yes.
+        let (_, gone) = ask("thread/compact/start");
+        shared.lock().unwrap().reset();
+        assert!(gone.recv().unwrap().is_some());
+        // Nothing waits any more: a late answer for it is no one's.
+        assert!(shared.lock().unwrap().waiting.is_empty());
+    }
+
+    /// Only threads the island runs with no terminal take the hint (#497):
+    /// one New session started, one Recent brought back, never one a
+    /// terminal shows.
+    #[test]
+    fn the_threads_the_island_runs_take_the_hint() {
+        let (mut s, rx) = joined();
+        for id in ["tui", "bg"] {
+            read_thread(
+                &mut s,
+                &rx,
+                json!({"id": id, "cwd": "C:\\code", "status": {"type": "idle"}}),
+            );
+        }
+        let prompt = json!([{"type": "text", "text": "go", "text_elements": []}]);
+        let (done, started) = channel();
+        s.call(
+            "thread/start",
+            json!({"cwd": "C:\\code"}),
+            Waiting::Started(prompt.clone(), Vec::new(), None, done),
+        );
+        respond(
+            &mut s,
+            &sent(&rx),
+            "thread/start",
+            json!({"thread": {"id": "bg"}}),
+        );
+        assert_eq!(started.try_recv(), Ok(None));
+        let (done, revived) = channel();
+        s.call(
+            "thread/resume",
+            json!({"threadId": "old"}),
+            Waiting::Revived(prompt, done),
+        );
+        respond(
+            &mut s,
+            &sent(&rx),
+            "thread/resume",
+            json!({"thread": {"id": "old", "cwd": "C:\\code", "status": {"type": "idle"}}}),
+        );
+        assert_eq!(revived.try_recv(), Ok(None));
+        let _ = sent(&rx);
+        let hint = crate::sessions::phone_hint::HINT;
+        for (thread, told) in [("bg", true), ("old", true), ("tui", false)] {
+            assert!(s.reply(thread, "and now?", &[], Some(hint)), "{thread}");
+            let input = sent(&rx)[0]["params"]["input"].clone();
+            assert_eq!(
+                input.as_array().unwrap().len(),
+                if told { 2 } else { 1 },
+                "{thread}: {input}"
+            );
+        }
     }
 
     #[test]
@@ -1469,7 +1754,10 @@ mod tests {
             json!({"id": 21, "method": "item/fileChange/requestApproval", "params": {"threadId": "c1"}})
         ));
         sent(&rx);
-        assert!(!s.reply("t1", "go on", &[]), "no reply while the row waits");
+        assert!(
+            !s.reply("t1", "go on", &[], None),
+            "no reply while the row waits"
+        );
         assert!(sent(&rx).is_empty());
         assert!(
             !s.answer(
@@ -1520,10 +1808,13 @@ mod tests {
             ),
             "answered once"
         );
-        assert!(s.reply("t1", "go on", &[]), "the row takes replies again");
+        assert!(
+            s.reply("t1", "go on", &[], None),
+            "the row takes replies again"
+        );
         assert_eq!(methods(&sent(&rx)), ["thread/queue/add"]);
         s.connected = false;
-        assert!(!s.reply("t1", "go on", &[]), "not while disconnected");
+        assert!(!s.reply("t1", "go on", &[], None), "not while disconnected");
     }
 
     #[test]

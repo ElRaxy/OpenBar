@@ -330,7 +330,13 @@ if (( TEST )); then
         Sources/Openbar/Services/ClaudeSessions/ClaudeSessionModels.swift
         Sources/Openbar/Services/ClaudeSessions/SessionRunning.swift
         Sources/Openbar/Services/ClaudeSessions/SessionLimitResume.swift
+        Sources/Openbar/Services/PhoneApprovals/PhoneTransport.swift
+        Sources/Openbar/Services/PhoneApprovals/PhoneChannel.swift
+        Sources/Openbar/Services/PhoneApprovals/DiscordDialect.swift
         Sources/Openbar/Services/PhoneApprovals/PhoneApprovalsSupport.swift
+        Sources/Openbar/Services/PhoneApprovals/PhoneVoice.swift
+        Sources/Openbar/Services/PhoneApprovals/PhoneControlSupport.swift
+        Sources/Openbar/Services/PhoneApprovals/PhoneFiles.swift
         Sources/Openbar/Services/PhoneApprovals/AwayChannels.swift
         Sources/Openbar/Services/ClaudeSessions/SessionAutoMode.swift
         Sources/Openbar/Services/ClaudeSessions/SessionQuiet.swift
@@ -365,6 +371,7 @@ if (( TEST )); then
         Sources/Openbar/Services/ClaudeSessions/ClaudeImageAttachments.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeChatImages.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeHookMessage.swift
+        Sources/Openbar/Services/ClaudeSessions/PhoneHint.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudePlanModes.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeHookServer.swift
         Sources/IslandProtocol/IslandProtocol.swift

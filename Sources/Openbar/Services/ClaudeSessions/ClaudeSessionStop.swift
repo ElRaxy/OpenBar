@@ -33,6 +33,16 @@ enum ClaudeSessionStop {
         return asking || session.permission != nil ? .waiting : nil
     }
 
+    /// Why the phone can't type a command (`/compact`, `/model`, `/plan`)
+    /// into a session now (#497): Compact's rules, but a session waiting on
+    /// the person says so, where the island would just grey the button.
+    static func phoneRefusal(_ session: ClaudeSession, asking: Bool) -> Refusal? {
+        let refusal = compactRefusal(session, asking: asking)
+        guard refusal == .unreachable, session.provider == .claude, session.host.remoteAlias == nil, session.origin == nil,
+              session.phase.isWaiting || session.waitingFor != nil || session.permission != nil || asking else { return refusal }
+        return .waiting
+    }
+
     enum Refusal: Equatable {
         case unreachable, waiting, idle, working
     }
@@ -44,6 +54,39 @@ enum ClaudeSessionStop {
     static func takesEscape(_ host: ClaudeSessionHost) -> Bool {
         if case .terminal = host { return false }
         return ClaudeTyping.takesKeys(host)
+    }
+
+    /// What clears the prompt Escape put back in Claude Code's input when the
+    /// turn it stopped was never answered (#309), so the next reply isn't
+    /// typed after it: Ctrl-U clears a row a press, as wrapped on screen, a
+    /// line break takes a press of its own, and a press with nothing left
+    /// clears nothing. Rows are counted 20 columns wide, narrower than a pane
+    /// Claude Code is usable in, with two presses to spare; words not read
+    /// count as 40.
+    static func clearRestored(_ prompt: String) -> [ClaudeKey] {
+        let lines = prompt.split(separator: "\n", omittingEmptySubsequences: false)
+        let presses = prompt.isEmpty ? 40 : lines.reduce(2 + lines.count - 1) { $0 + max(1, ($1.count + 19) / 20) }
+        return Array(repeating: .clearRow, count: min(presses, 400))
+    }
+
+    /// Whether a stop's wait for the session to rest goes on (nil), or ends
+    /// with its input free (true) or not to be touched (false): a dialog that
+    /// opened, another session in its place, or a status not known. A record
+    /// not read, as one caught mid-rewrite, is waited for.
+    static func rests(found: Bool, sameSession: Bool, status: ClaudeRegistryStatus?) -> Bool? {
+        guard found else { return nil }
+        guard sameSession else { return false }
+        switch status {
+        case .busy: return nil
+        case .idle, .shell: return true
+        case .waiting, nil: return false
+        }
+    }
+
+    /// Whether what Claude Code wrote after a stop shows it took the turn
+    /// back as interrupted: then the prompt didn't go back to its input.
+    static func interrupted(_ written: String) -> Bool {
+        written.contains("[Request interrupted by user")
     }
 
     /// What Compact types: `/compact`, and the person's note on one line.
