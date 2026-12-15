@@ -351,6 +351,7 @@ if (( TEST )); then
         Sources/Openbar/Services/ClaudeSessions/ClaudeAccounts.swift
         Sources/Openbar/Core/ClaudeAccountStrings.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeTranscriptReader.swift
+        Sources/Openbar/Services/ClaudeSessions/PrimeraLectura.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeSessionHosts.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeTerminalHosts.swift
         Sources/Openbar/Services/ClaudeSessions/ClaudeJetBrains.swift

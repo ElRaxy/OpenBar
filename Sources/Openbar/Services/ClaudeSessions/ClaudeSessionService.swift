@@ -3459,6 +3459,9 @@ final class ClaudeSessionService: ObservableObject {
         let sideFiles = ticks % Self.sideFilesEvery == 1
         let ids = Set(records.map(\.sessionID))
         readers = readers.filter { ids.contains(sessionID(ofReader: $0.key)) }
+        // Transcripts read for the first time go side by side: the list waits for the longest, not for their sum
+        // (VanguardIA fork, `PrimeraLectura`).
+        leerPrimeras(records.filter { $0.host.remoteAlias == nil }, now: now)
         for record in records where record.host.remoteAlias == nil {
             // The team it leads, every tick while it has one (#311).
             if sideFiles || teamStamps[record.sessionID].map({ $0 != nil }) == true { readTeam(record.sessionID, now: now) }
@@ -3649,6 +3652,19 @@ final class ClaudeSessionService: ObservableObject {
         }
         readers[path] = entry
         engine.ingest(sessionID: session, facts: facts, now: now)
+    }
+
+    /// The first read of every new transcript, at once (VanguardIA fork). With one alone there is nothing to share.
+    private func leerPrimeras(_ locales: [ClaudeSessionRecord], now: Date) {
+        var vistas = Set<String>()
+        let nuevas = locales.compactMap { record in transcript(for: record).map { (ruta: $0, sesion: record.sessionID) } }
+            .filter { readers[$0.ruta] == nil && vistas.insert($0.ruta).inserted }
+        guard nuevas.count > 1 else { return }
+        let leidas = PrimeraLectura.leer(nuevas.map(\.ruta), policy: engine.policy, now: now)
+        for (nueva, leida) in zip(nuevas, leidas) {
+            readers[nueva.ruta] = (leida.cursor, leida.lector)
+            engine.ingest(sessionID: nueva.sesion, facts: leida.hechos, now: now)
+        }
     }
 
     private func readSubagents(of transcript: String, session: String, now: Date) {
