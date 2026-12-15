@@ -752,6 +752,33 @@ enum ClaudeSessionReaderTests {
                                     .wait(ClaudeTerminalScripts.imageSettle(2)), .paste("look"), .wait(0.08), .enter]
                      && ClaudeTyping.steps("", images: ["/a.png"]).filter { $0 == .paste("") }.isEmpty,
                      "images go first, each a paste of its path, and the text waits for them")
+        // #497: the return goes apart, after the session is looked at again.
+        suite.expect(ClaudeTyping.beforeReturn(ClaudeTyping.steps("hi")) == [.paste("hi"), .wait(0.08)]
+                     && ClaudeTyping.beforeReturn(ClaudeTyping.steps("look", images: ["/a.png"]))?.last == .wait(0.08)
+                     && ClaudeTyping.beforeReturn(ClaudeTyping.steps("hi", enterAfter: 0.5)) == [.paste("hi"), .wait(0.5)],
+                     "a reply's words go in up to its return, the pause before it included")
+        suite.expect(ClaudeTyping.beforeReturn([.keys([.escape])]) == nil && ClaudeTyping.beforeReturn([.enter]) == nil
+                     && ClaudeTyping.beforeReturn([.paste("x")]) == nil,
+                     "keys alone, or a paste with no return, aren't split")
+        let mine = (session: "s1", waiting: false)
+        suite.expect(ClaudeTyping.returnRefusal(asking: false, registry: mine, session: "s1") == nil,
+                     "nothing started asking: the return goes")
+        suite.expect(ClaudeTyping.returnRefusal(asking: false, registry: (session: "s1", waiting: true), session: "s1") == .askedFirst,
+                     "a dialog opened since the words went in: no return, it would answer it")
+        suite.expect(ClaudeTyping.returnRefusal(asking: true, registry: mine, session: "s1") == .askedFirst,
+                     "a request the hooks hold, before the registry says so: no return")
+        suite.expect(ClaudeTyping.returnRefusal(asking: false, registry: (session: "s2", waiting: false), session: "s1") == .unreachable
+                     && ClaudeTyping.returnRefusal(asking: false, registry: nil, session: "s1") == .unreachable,
+                     "another session in that terminal, or none: no return, and not called a question")
+        for host: ClaudeSessionHost in [.tmux(ClaudeTmuxPane(tmux: "/tmp/tmux-501/default,100,0", pane: "%1")!), .iterm(tty: "/dev/ttys1"),
+                                        .wezterm(pane: 1, socket: nil), .kitty(window: 1, socket: "/k"),
+                                        .jetbrains(bundle: "x", ide: nil)] {
+            suite.expect(ClaudeTyping.typesSteps(host), "\(host): the return can go apart")
+        }
+        for host: ClaudeSessionHost in [.terminal(tty: "/dev/ttys1"), .kitty(window: 1, socket: nil),
+                                        .ide(bundle: "x", port: nil), .background(job: "j"), .unknown] {
+            suite.expect(!ClaudeTyping.typesSteps(host), "\(host): the reply goes whole")
+        }
         let iterm = ClaudeTTYTerminalScripts.itermType(ClaudeTyping.steps("say \"hi\""), tty: "/dev/ttys011")
         suite.expect(iterm.contains(#"{"/dev/ttys011", "ttys011"}"#) && iterm.contains(#"\"hi\""#)
                      && iterm.contains("newline no") && iterm.contains("character id 13"),

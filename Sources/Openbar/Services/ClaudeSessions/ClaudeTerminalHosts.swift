@@ -249,6 +249,35 @@ enum ClaudeTyping {
         return steps
     }
 
+    /// A reply's steps up to its return, the pause before it included, when
+    /// it ends in one: typed apart from it, so the session can be looked at
+    /// again right before the return (#497).
+    static func beforeReturn(_ steps: [ClaudeTypingStep]) -> [ClaudeTypingStep]? {
+        guard steps.last == .enter, steps.dropLast().contains(where: { if case .paste = $0 { true } else { false } })
+        else { return nil }
+        return Array(steps.dropLast())
+    }
+
+    /// Whether the session's terminal is typed into step by step, so a
+    /// reply's return can go apart from its words.
+    static func typesSteps(_ host: ClaudeSessionHost) -> Bool {
+        switch host {
+        case .iterm, .ghostty, .tmux, .zellij, .herdr, .cmux, .wezterm, .alacritty, .warp, .jetbrains: return true
+        case .kitty(_, let socket): return socket != nil
+        case .terminal, .ide, .background, .app, .remote, .unknown: return false
+        }
+    }
+
+    /// Why not to press a reply's return now, nil to press it: something
+    /// started asking since the words went in (a dialog that opened meanwhile
+    /// would take the return for its first choice, a Yes, #497), or the
+    /// session is no longer the one in that terminal.
+    static func returnRefusal(asking: Bool, registry: (session: String, waiting: Bool)?,
+                              session: String) -> ClaudeReplyFailure? {
+        guard let registry, registry.session == session else { return .unreachable }
+        return asking || registry.waiting ? .askedFirst : nil
+    }
+
     /// How long an agent's prompt needs after a paste before a return sends
     /// it rather than breaking the line: Gemini CLI's and the other hook
     /// agents' take a quick one as part of the paste. Qwen Code's sends on

@@ -97,6 +97,10 @@ struct ClaudeSessionRecord: Equatable {
 enum ClaudeReplyFailure: Error, Equatable {
     /// A dialog waits in that terminal, and the keys would answer it.
     case waiting
+    /// The words went in, but the session started asking something before
+    /// the return: it wasn't pressed, as the dialog would take it for its
+    /// first choice (#497). The words may still sit in its prompt.
+    case askedFirst
     case unreachable
     /// The terminal's tab couldn't be told apart for sure, so nothing was
     /// typed; the reason says why (Warp, #325).

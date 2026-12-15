@@ -1217,6 +1217,9 @@ enum PhoneMessages {
     static func replyFailed(_ failure: ClaudeReplyFailure, name: String) -> String {
         switch failure {
         case .waiting: return "\(PhoneHTML.escape(name)) is waiting on a request. Answer that first."
+        case .askedFirst:
+            return "\(PhoneHTML.escape(name)) started asking something before your words were sent. "
+                + "Answer that first; they may still be typed in its prompt."
         case .unreachable: return "Couldn’t reach \(PhoneHTML.escape(name)). Look at it on the computer."
         case .unsure: return "Couldn’t tell which tab is \(PhoneHTML.escape(name)), so nothing was typed. Look at it on the computer."
         }

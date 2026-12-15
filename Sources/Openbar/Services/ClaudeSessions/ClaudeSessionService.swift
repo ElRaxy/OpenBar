@@ -1271,11 +1271,25 @@ final class ClaudeSessionService: ObservableObject {
                     // has to name its images instead of attaching them.
                     let folder = transcript.flatMap { ClaudeImageAttachments.sessionFolder(transcript: $0, session: session.id) }
                     let named = images.isEmpty ? [] : ClaudeImageAttachments.copies(images, in: folder)
-                    failure = ClaudeTerminalReply.send(reply, images: images, named: named, to: session, bridge: bridge)
+                    // A dialog can open while the words go in: looked at again
+                    // right before the return, which would answer it (#497).
+                    failure = ClaudeTerminalReply.send(reply, images: images, named: named, to: session, bridge: bridge,
+                                                       beforeReturn: { [self] in returnRefusal(session, folders: folders) })
                 }
                 finishSend(failure, session: session, keep: keep, completion: typed)
             }
         }
+    }
+
+    /// Why a reply's return mustn't go now, nil when it may: a request the
+    /// hooks hold for the session, or its registry saying it waits or that
+    /// another session took its terminal. Read fresh, off `queue`, which this
+    /// waits on: nothing on `queue` waits on `actions`.
+    private func returnRefusal(_ session: ClaudeSession, folders: [URL]) -> SendFailure? {
+        let asking = queue.sync { engine.permission(of: session.id) != nil || pending.values.contains { $0.session == session.id } }
+        let now = ClaudeSessionRegistryReader.read(folders).first { $0.pid == session.pid }
+        return ClaudeTyping.returnRefusal(asking: asking, registry: now.map { ($0.sessionID, $0.status == .waiting) },
+                                          session: session.id)
     }
 
     // MARK: Stop and Compact (#309)
@@ -4810,10 +4824,21 @@ enum ClaudeHostFocus {
 enum ClaudeTerminalReply {
     typealias Failure = ClaudeReplyFailure
 
-    static func send(_ text: String, images: [URL] = [], named: [URL] = [], to session: ClaudeSession, bridge: URL) -> Failure? {
+    /// `beforeReturn`: asked right before the return, in terminals where the
+    /// words and the return go apart; a failure it gives stops the return,
+    /// as a dialog that opened meanwhile would take it for a Yes (#497).
+    /// Terminal.app sends the return with the words, the IDE bridge and
+    /// background jobs take the reply whole: there it isn't asked.
+    static func send(_ text: String, images: [URL] = [], named: [URL] = [], to session: ClaudeSession, bridge: URL,
+                     beforeReturn: (() -> Failure?)? = nil) -> Failure? {
         let paths = images.map(\.path)
         let delay = ClaudeTyping.enterDelay(session.provider)
         let steps = delay.map { ClaudeTyping.steps(text, images: paths, enterAfter: $0) } ?? ClaudeTyping.steps(text, images: paths)
+        if let beforeReturn, ClaudeTyping.typesSteps(session.host), let typing = ClaudeTyping.beforeReturn(steps) {
+            if let failure = typed(typing, to: session, bridge: bridge) { return failure }
+            if let refusal = beforeReturn() { return refusal }
+            return typed([.enter], to: session, bridge: bridge)
+        }
         switch session.host {
         case .terminal(let tty):
             // Kimi Code sends on the return that comes with the paste there; a
@@ -4854,6 +4879,37 @@ enum ClaudeTerminalReply {
         case .background(let job):
             return ClaudeBackgroundReply.send(text, images: paths, job: job, configHome: session.background?.configHome)
         case .kitty, .app, .remote, .unknown:
+            return .unreachable
+        }
+    }
+
+    /// Types steps into a terminal `ClaudeTyping.typesSteps` takes.
+    private static func typed(_ steps: [ClaudeTypingStep], to session: ClaudeSession, bridge: URL) -> Failure? {
+        switch session.host {
+        case .iterm(let tty):
+            return run(ClaudeTTYTerminalScripts.itermType(steps, tty: tty), in: ClaudeTerminalApps.iterm)
+        case .ghostty(let tty):
+            return run(ClaudeTTYTerminalScripts.ghosttyType(steps, tty: tty), in: ClaudeTerminalApps.ghostty)
+        case .tmux(let target):
+            return ClaudeTmux.send(steps, to: target, tty: ClaudeSessionHosts.tty(of: session.pid))
+        case .zellij(let target):
+            return ClaudeZellij.send(steps, to: target, pid: session.pid)
+        case .herdr(let target):
+            return ClaudeHerdr.send(steps, to: target, pid: session.pid)
+        case .cmux(let target):
+            return ClaudeCmux.send(steps, to: target, pid: session.pid)
+        case .wezterm(let pane, let socket):
+            return ClaudeWezTerm.send(steps, pane: pane, socket: socket, tty: ClaudeSessionHosts.tty(of: session.pid))
+        case .kitty(let window, let socket?):
+            return ClaudeKitty.send(steps, window: window, pid: session.pid, socket: socket)
+        case .alacritty(let tty):
+            return ClaudeAlacritty.send(steps, pid: session.pid, tty: tty)
+        case .warp(let pane):
+            return ClaudeWarp.send(steps, to: pane, pid: session.pid)
+        case .jetbrains:
+            guard let shell = ClaudeTerminalBridge.shell(of: session.pid) else { return .unreachable }
+            return ClaudeTerminalBridge.steps(steps, shell: shell, folder: bridge) ? nil : .unreachable
+        default:
             return .unreachable
         }
     }

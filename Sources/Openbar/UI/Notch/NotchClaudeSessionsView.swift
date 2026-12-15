@@ -637,7 +637,7 @@ enum NotchClaudeSessionFormat {
     /// Why a reply did not go.
     static func problem(_ failure: ClaudeSessionService.SendFailure, text: NotchClaudeSessionStrings) -> String {
         switch failure {
-        case .waiting: return text.sendWhileWaiting
+        case .waiting, .askedFirst: return text.sendWhileWaiting
         case .unreachable: return text.sendFailed
         case .unsure(let doubt): return text.unsure(doubt)
         }
