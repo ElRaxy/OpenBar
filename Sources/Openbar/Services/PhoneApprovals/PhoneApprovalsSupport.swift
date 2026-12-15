@@ -327,8 +327,9 @@ enum PhoneHTML {
     }
 
     /// An agent's Markdown in Telegram's HTML: **bold**, *italic*, `code`,
-    /// ~~struck~~, [links](https://…), headings in bold, list items as •,
-    /// quoted lines as plain lines and fenced code as monospace lines. A mark
+    /// ~~struck~~, [links](https://…), a link to a file as its label,
+    /// headings in bold, list items as •, quoted lines as plain lines and
+    /// fenced code as monospace lines. A mark
     /// without its pair stays as typed, so every tag closes (Telegram refuses
     /// one that doesn't). Kept in step with messages::markdown on Windows and
     /// Linux (phone_cases.json "markdown"); it counts Unicode scalars as Rust
@@ -401,6 +402,26 @@ enum PhoneHTML {
         return !first.properties.isWhitespace && !last.properties.isWhitespace
     }
 
+    /// A link's target that is a file on the computer: a path, absolute or
+    /// relative, bare or in <angle brackets>, a file:// address or a Windows
+    /// drive. Any other scheme (mailto:, javascript:, ftp:) is not. The same
+    /// as messages::local_target on Windows and Linux.
+    static func localTarget(_ url: String) -> Bool {
+        var target = url.trimmingCharacters(in: CharacterSet(charactersIn: " "))
+        if target.unicodeScalars.count >= 2, target.hasPrefix("<"), target.hasSuffix(">") {
+            target = String(target.unicodeScalars.dropFirst().dropLast())
+        }
+        let s = Array(target.unicodeScalars)
+        guard let first = s.first else { return false }
+        if target.lowercased().hasPrefix("file://") { return true }
+        func letter(_ c: Unicode.Scalar) -> Bool { c.isASCII && c.properties.isAlphabetic }
+        if s.count >= 3, letter(s[0]), s[1] == ":", s[2] == "\\" || s[2] == "/" { return true }
+        guard letter(first), let colon = s.firstIndex(of: ":") else { return true }
+        // A scheme is a letter, then letters, digits, + . or -, then a colon.
+        return !s[1..<colon].allSatisfy { ($0.isASCII && $0.properties.isAlphabetic) || ("0"..."9").contains($0)
+            || $0 == "+" || $0 == "." || $0 == "-" }
+    }
+
     private static func inline(_ text: String) -> String {
         let c = Array(text.unicodeScalars)
         var out = ""
@@ -450,6 +471,13 @@ enum PhoneHTML {
                    url.hasPrefix("https://") || url.hasPrefix("http://"),
                    !url.unicodeScalars.contains(where: { $0.properties.isWhitespace || $0 == "\"" }) {
                     out += "<a href=\"\(escape(url))\">\(inline(label))</a>"
+                    i = end + 1
+                    continue
+                }
+                // A link to a file on the computer can't be opened on the
+                // phone: its label stays, as Claude Code shows it.
+                if !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, localTarget(url) {
+                    out += inline(label)
                     i = end + 1
                     continue
                 }

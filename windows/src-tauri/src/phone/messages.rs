@@ -560,8 +560,9 @@ pub const PROSE_LIMIT: usize = 1500;
 pub const PLAN_TOOL: &str = "ExitPlanMode";
 
 /// An agent's Markdown in Telegram's HTML: **bold**, *italic*, `code`,
-/// ~~struck~~, [links](https://…), headings in bold, list items as •, quoted
-/// lines as plain lines and fenced code as monospace lines. A mark without its
+/// ~~struck~~, [links](https://…), a link to a file as its label, headings in
+/// bold, list items as •, quoted lines as plain lines and fenced code as
+/// monospace lines. A mark without its
 /// pair stays as typed, so every tag closes (Telegram refuses one that
 /// doesn't). Kept in step with PhoneHTML.markdown on the Mac
 /// (phone_cases.json "markdown").
@@ -695,11 +696,49 @@ fn inline_markdown(text: &str) -> String {
                 i = end + 1;
                 continue;
             }
+            // A link to a file on the computer can't be opened on the phone:
+            // its label stays, as Claude Code shows it.
+            if !label.trim().is_empty() && local_target(&url) {
+                out.push_str(&inline_markdown(&label));
+                i = end + 1;
+                continue;
+            }
         }
         escape_char(ch, &mut out);
         i += 1;
     }
     out
+}
+
+/// A link's target that is a file on the computer: a path, absolute or
+/// relative, bare or in <angle brackets>, a file:// address or a Windows
+/// drive. Any other scheme (mailto:, javascript:, ftp:) is not. The same as
+/// PhoneHTML.localTarget on the Mac.
+fn local_target(url: &str) -> bool {
+    let mut target = url.trim_matches(' ');
+    if target.len() >= 2 && target.starts_with('<') && target.ends_with('>') {
+        target = &target[1..target.len() - 1];
+    }
+    let s: Vec<char> = target.chars().collect();
+    let Some(&first) = s.first() else {
+        return false;
+    };
+    if target.to_lowercase().starts_with("file://") {
+        return true;
+    }
+    if s.len() >= 3 && first.is_ascii_alphabetic() && s[1] == ':' && (s[2] == '\\' || s[2] == '/') {
+        return true;
+    }
+    let Some(colon) = s.iter().position(|&c| c == ':') else {
+        return true;
+    };
+    if !first.is_ascii_alphabetic() {
+        return true;
+    }
+    // A scheme is a letter, then letters, digits, + . or -, then a colon.
+    !s[1..colon]
+        .iter()
+        .all(|&c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'))
 }
 
 /// Only &, < and > mean anything in Telegram's HTML.

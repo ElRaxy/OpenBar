@@ -406,6 +406,22 @@
     {
       "text": "**bold with `code` and *it***",
       "expect": "<b>bold with <code>code</code> and *it</b>*"
+    },
+    {
+      "text": "Here's the test report: [test-report.pdf](/private/tmp/demo/test-report.pdf)",
+      "expect": "Here's the test report: test-report.pdf"
+    },
+    {
+      "text": "See [**the log**](<C:\\work\\build log.txt>) and [a.ts:4](src/a.ts#L4)",
+      "expect": "See <b>the log</b> and a.ts:4"
+    },
+    {
+      "text": "[notes](./notes.md), [home](~/x.md), [up](../x.md) and [file](file:///tmp/a%20b.txt)",
+      "expect": "notes, home, up and file"
+    },
+    {
+      "text": "[mail](mailto:a@b.c), [x](javascript:alert), [](/tmp/a.txt) and [ftp](ftp://h/x)",
+      "expect": "[mail](mailto:a@b.c), [x](javascript:alert), [](/tmp/a.txt) and [ftp](ftp://h/x)"
     }
   ],
   "topics": {

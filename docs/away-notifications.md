@@ -284,7 +284,8 @@ thread, the next message about that session starts a new one.
   Spectacle.
 
 An agent's Markdown shows as Telegram formatting: bold, italics, inline
-code, code blocks, lists and links.
+code, code blocks, lists and links. A link to a file on the computer, which
+the phone can't open, shows as its label alone, as Claude Code shows it.
 
 ## Discord
 
