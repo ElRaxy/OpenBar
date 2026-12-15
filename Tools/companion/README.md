@@ -18,7 +18,7 @@ The island's companion is a bean made of plush, knit, gummy or clay, with a head
    python3 Tools/companion/build_assets.py ~/companion-renders
    ```
 
-   This writes `Resources/Companion/*.webp`, which the Mac and Windows/Linux apps share. It also generates `Sources/Openbar/Services/Notch/NotchMascotArt.swift` and `windows/src/mascot/art.ts`, which hold the sprite frame, the eyes' place for each turn of the head and each item's headroom. Both apps' tests check that every sprite a look needs exists and that the two tables agree.
+   This writes `Resources/Companion/*.webp`, which the Mac and Windows/Linux apps share. It also generates `Sources/Openbar/Services/Notch/NotchMascotArt.swift` and `windows/src/mascot/art.ts`, which hold the sprite frame, the eyes' place for each turn of the head and each item's headroom. The Windows and Linux tests check that every sprite a look needs exists and that the two tables agree. The Mac app now draws the pixel figure in the Openbar mask instead (`NotchMascotPixel.swift`) and no longer bundles these sprites.
 
 ## Files
 

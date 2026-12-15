@@ -248,7 +248,7 @@ final class MicMuteService: ObservableObject {
         // With Dynamic Island on, the switch reports there like the volume,
         // and the companion hushes or perks up, in its notice or where it is.
         let shownInIsland = NotchService.shared.showMicrophone(muted: muted)
-        NotchService.shared.reactMascot(muted ? .hush : .perk)
+        NotchService.shared.reactMascot(muted ? .hush : .perk, sign: muted ? .micOff : .mic)
         guard !shownInIsland else { return }
         QuickToolHUD.show(icon: muted ? "mic.slash.fill" : "mic.fill",
                           message: muted ? L10n.shared.s.micMutedHUD : L10n.shared.s.micUnmutedHUD)

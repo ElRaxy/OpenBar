@@ -504,7 +504,7 @@ The page refreshes every minute (`TimelineView(.everyMinute)`). On day change it
 **Running / paused / completed** (:186-244):
 - Band, left: phase title, 13 pt semibold orange ("Timer", "Focus", "Short break", "Long break", "Stopwatch", "Finished", or "Pomodoro finished"), plus "Session n of N" (12 pt secondary monospaced) on one line, or two when needed.
 - Band, right: `xmark`. Cancel, or Done when completed.
-- Body: a round button, 52 pt circle at orange 0.28 with a 23 pt semibold orange glyph: pause / resume, or "Start <next phase>" when a Pomodoro phase completed. On the right, the **clock 62 pt thin monospaced orange**, min scale 0.5, rolling digits each second.
+- Body: a round button, 52 pt circle at orange 0.28 with a 23 pt semibold orange glyph: pause / resume, or "Start <next phase>" when a Pomodoro phase completed. The button sits 6 pt inside a 64 pt slot; while a countdown runs or is paused, a 3 pt orange ring on an orange 0.18 track fills the slot's edge with the share of the countdown that is left, draining clockwise from twelve o'clock (`ringFraction`). A stopwatch and a finished phase have no ring. On the right, the **clock 62 pt thin monospaced orange**, min scale 0.5, rolling digits each second.
 - Clock format: `MM:SS`, or `H:MM:SS` at ≥ 1 h. Countdowns round **up**; the stopwatch rounds **down** and saturates at 99:59:59 (TimerSupport:249-264).
 - Ticks align to whole-second boundaries (`tickScheduleOffset`, :303-320). On Windows, schedule the next tick at the boundary, not every 1000 ms from an arbitrary start.
 

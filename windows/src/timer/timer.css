@@ -121,6 +121,35 @@
   gap: 16px;
 }
 
+/* The button sits 6 px inside its slot, where a countdown's ring goes. */
+.tm-round-slot {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+}
+
+.tm-countdown {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.tm-countdown circle {
+  fill: none;
+}
+
+.tm-countdown-track {
+  stroke: rgba(255, 159, 10, 0.18);
+}
+
+.tm-countdown-left {
+  stroke: var(--tm-orange);
+  stroke-linecap: round;
+}
+
 .tm-round {
   flex: none;
   display: grid;
@@ -300,6 +329,11 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   line-height: 1;
+}
+
+/* A countdown's ring sits where the focus outline would, and the page clips past it: the outline rims the button inside. */
+.tm-round-slot .tm-round:focus-visible {
+  outline-offset: -2px;
 }
 
 @media (prefers-reduced-motion: reduce) {

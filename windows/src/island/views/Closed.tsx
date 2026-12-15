@@ -61,7 +61,8 @@ export function Resting(props: { size: Size; geometry: Geometry; idleContent: Id
   const island = useIsland();
   const showsMascot = mascotShows(island, geometry, mascot);
   const rests = mascotAtRest(island, mascot);
-  const track = restingTrack(geometry, props.size.width, mascot.side);
+  // Upright on a side edge, it stands across the strip's middle with its whole length around it.
+  const track = restingTrack(geometry, props.size.width, mascot.side, props.vertical ? props.size.height : undefined);
   // What it walks over steps aside; reacting beside a camera, it takes only its own wing.
   const ownWing = mascot.visit !== null && takesOnlyItsWing(mascot.visit.kind) && track.hidden !== null;
   const aside = (leading: boolean) =>
@@ -184,7 +185,7 @@ function noticeMetrics(geometry: Geometry, size: Size) {
   const padding = body
     ? Math.max(20, body.x + 10 + capsuleRadius(height) * 0.3)
     : Math.max(20, edgeInset(size, imageSize, 4, 8, geometry.input) + 4);
-  return { imageSize, fontSize, padding };
+  return { imageSize, fontSize, padding, bodyHeight: height };
 }
 
 /** One line of text either side of the camera: title left, detail right. */
@@ -222,6 +223,7 @@ export function NoticeView(props: { notice: Notice; geometry: Geometry; size: Si
             size={Math.min(NOTICE_SIZE, metrics.imageSize)}
             mood={restingMood({ keepAwake })}
             reaction={reactsOn(settings) ? mascot : undefined}
+            room={metrics.bodyHeight}
           />
         ) : null}
         {notice.audio && !mascot ? <AudioIcons muted={notice.audio.muted} deafened={notice.audio.deafened} /> : null}

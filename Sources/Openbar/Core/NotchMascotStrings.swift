@@ -8,6 +8,10 @@ struct NotchMascotStrings {
     let hint: String
     let visits: String
     let visitsHint: String
+    /// The bean's material, head item and colour, and the Appearance
+    /// heading over them. The Mac no longer shows them, as the companion has
+    /// one look, but the Windows and Linux strings are extracted from this
+    /// file (windows/scripts/i18n-extract.mjs) and still name them.
     /// What it is made of.
     let material: String
     let plush: String
@@ -142,7 +146,7 @@ struct NotchMascotStrings {
 
     /// What a search finds its page by, besides its name.
     var searchKeywords: [String] {
-        [hint, visits, reactions, hidesWhenIdle, material, headwear, color, side, frequency, commandBar, keywords]
+        [hint, visits, reactions, hidesWhenIdle, side, frequency, commandBar, keywords]
     }
 
     func frequency(_ frequency: NotchMascotVisitFrequency) -> String {

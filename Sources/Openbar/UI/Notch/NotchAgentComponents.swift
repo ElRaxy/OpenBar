@@ -125,16 +125,19 @@ struct NotchAgentMeter: View {
     }
 }
 
-/// A small ring for the closed island, filled by what is left.
+/// A ring filled by `value` over a faint track, from twelve o'clock
+/// clockwise: an agent's limit in the closed island, a countdown around
+/// the timer's button.
 struct NotchAgentRing: View {
     let value: Double
     var tint: Color = .white
     var lineWidth: CGFloat = 2.5
+    var track: Color = .white.opacity(0.18)
 
     var body: some View {
         let fraction = value.isFinite ? min(1, max(0, value)) : 0
         ZStack {
-            Circle().stroke(.white.opacity(0.18), lineWidth: lineWidth)
+            Circle().stroke(track, lineWidth: lineWidth)
             Circle()
                 .trim(from: 0, to: fraction)
                 .stroke(tint, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))

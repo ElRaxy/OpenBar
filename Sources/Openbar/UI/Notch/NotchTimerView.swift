@@ -195,8 +195,8 @@ struct NotchTimerView: View {
         .frame(height: NotchLayout.timer(mode: service.session.mode, hasSession: true, height: size.height))
     }
 
-    /// A countdown's button wears a ring of how much has gone, so the time
-    /// left reads at a glance before the digits do.
+    /// A countdown's button wears a ring of what is left, so the time left
+    /// reads at a glance before the digits do.
     private var activeRow: some View {
         HStack(spacing: 16) {
             if !service.session.completed || service.session.canStartNext {
@@ -212,8 +212,9 @@ struct NotchTimerView: View {
                 }
                 .padding(Self.ringGap)
                 .background {
-                    if let progress = NotchTimerSupport.progress(for: service.session, at: service.now) {
-                        NotchProgressRing(value: progress, lineWidth: Self.ringWidth, tint: .orange)
+                    if let left = NotchTimerSupport.ringFraction(for: service.session, at: service.now) {
+                        NotchAgentRing(value: left, tint: .orange, lineWidth: Self.ringWidth, track: .orange.opacity(0.18))
+                            .padding(Self.ringWidth / 2)
                     }
                 }
             }
@@ -293,7 +294,7 @@ struct NotchTimerView: View {
         }) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
-                    .font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+                    .font(.system(size: 9.5, weight: .medium)).foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.tail)
                 HStack(spacing: 3) {
                     Text(display(option, current))

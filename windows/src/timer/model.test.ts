@@ -186,6 +186,38 @@ describe("clock text", () => {
   });
 });
 
+describe("the ring around the button", () => {
+  it("holds the share of a countdown that is left, held while paused", () => {
+    expect(m.ringFraction(m.IDLE, 0)).toBeNull();
+    const s = m.start(m.IDLE, "timer", 10, 1000);
+    expect(m.ringFraction(s, 1000)).toBe(1);
+    expect(m.ringFraction(s, 1300)).toBe(0.5);
+    expect(m.ringFraction(s, 900)).toBe(1);
+    expect(m.ringFraction(s, 1599)).toBeGreaterThan(0);
+    const paused = m.pause(s, 1150);
+    expect(m.ringFraction(paused, 9000)).toBe(0.75);
+    expect(m.ringFraction(m.resume(paused, 9000), 9225)).toBe(0.375);
+  });
+
+  it("has no ring once finished, and the next phase starts full over its own length", () => {
+    const focus = m.start(m.IDLE, "pomodoro", 25, 0, config({ focusMinutes: 20 }));
+    expect(m.ringFraction(focus, 300)).toBe(0.75);
+    const done = m.finishIfDue(focus, 1200)!;
+    expect(m.ringFraction(done, 1200)).toBeNull();
+    const rest = m.startNext(done, 1200);
+    expect(m.ringFraction(rest, 1200)).toBe(1);
+    expect(m.ringFraction(rest, 1350)).toBe(0.5);
+  });
+
+  it("empties rather than fills on a clock reading it can't use, as the Mac does", () => {
+    expect(m.ringFraction(m.start(m.IDLE, "timer", 10, 0), NaN)).toBe(0);
+  });
+
+  it("draws none for a stopwatch, which has no end", () => {
+    expect(m.ringFraction(m.start(m.IDLE, "stopwatch", 1, 0), 30)).toBeNull();
+  });
+});
+
 describe("the closed island", () => {
   it("hides a running countdown when asked but always shows a finished one", () => {
     const running = m.start(m.IDLE, "timer", 1, 0);

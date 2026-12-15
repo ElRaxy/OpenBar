@@ -17,6 +17,7 @@ import {
   notchPath,
   peekSize,
   restingSize,
+  restingWingWidth,
   SIDE_ACROSS,
   SIDE_FIGURE_COLUMNS,
   SIDE_MAX_THICKNESS,
@@ -154,7 +155,10 @@ describe("custom island shape", () => {
   it("resizes the closed notch and preserves room for live activity wings", () => {
     const custom = makeGeometry({ ...notch.input, notchWidth: 260, notchHeight: 40 });
     expect(restingSize(custom)).toEqual({ width: 260, height: 40 });
-    expect(restingSize(custom, true)).toEqual({ width: 348, height: 40 });
+    // The wings are as wide as the companion needs at this height, never narrower than a cover's.
+    const wing = restingWingWidth(custom);
+    expect(wing).toBeGreaterThanOrEqual(44);
+    expect(restingSize(custom, true)).toEqual({ width: 260 + 2 * wing, height: 40 });
   });
 
   it("keeps the drawn contour and pointer area in sync", () => {

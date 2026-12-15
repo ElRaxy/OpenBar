@@ -2460,8 +2460,12 @@ struct NotchGeometry: Equatable {
     /// is as seen from that edge for the top; on a side edge the closed
     /// island stands upright and opens out of the edge (NotchSideLayout).
     private(set) var edge: NotchEdge = .top
-    /// The display's backing scale, for figures drawn in whole pixels on a side edge.
+    /// The display's backing scale, for figures drawn in whole pixels: the
+    /// companion's cells, and the figures on a side edge.
     private(set) var scale: CGFloat = 2
+    /// How far a physical camera reaches past the island's camera region
+    /// into each wing, when Camera fit draws the island narrower than it.
+    private(set) var cameraOverhang: CGFloat = 0
     /// On a side edge: the room the island may stand in (the display without
     /// the menu bar and the Dock) and where in it, from its top (0) to its bottom (1).
     private(set) var sideArea: CGRect = .zero
@@ -2509,8 +2513,9 @@ struct NotchGeometry: Equatable {
          customWidth: Double = NotchSize.defaultWidth, customHeight: Double = NotchSize.defaultHeight,
          cameraFit: NotchCameraFit = .zero, silhouette: NotchSilhouette = .notch, capsuleFit: NotchCapsuleFit = .zero,
          hideMenuBarGap: Bool = false, outline: Bool = false, barEdge: CGFloat = 0,
-         shapeFit: NotchShapeFit = .standard) {
+         shapeFit: NotchShapeFit = .standard, scale: CGFloat = 2) {
         self.screen = screen
+        self.scale = scale.isFinite ? max(1, scale) : 2
         self.layout = layout
         self.customWidth = NotchSize.clamped(customWidth, to: NotchSize.widthRange, fallback: NotchSize.defaultWidth)
         self.customHeight = NotchSize.clamped(customHeight, to: NotchSize.heightRange, fallback: NotchSize.defaultHeight)
@@ -2545,6 +2550,7 @@ struct NotchGeometry: Equatable {
         self.cameraWidth = min(isNotched ? max(0, cameraWidth + fit.width + room * 2)
                                : gap == nil ? (shapeFit.width ?? simulated) : (simulated + capsuleFit.width).rounded(),
                                screen.width * 0.7)
+        cameraOverhang = isNotched ? max(0, -(fit.width + room * 2) / 2) : 0
         if isNotched {
             // The menu bar can extend slightly below the camera's safe area.
             // Optionally cover its full height before applying a manual fit.
@@ -2672,9 +2678,17 @@ struct NotchGeometry: Equatable {
         return CGRect(x: (size.width - width) / 2, y: 0, width: width, height: height)
     }
 
+    /// The wing beside the camera the closed island opens for what rests
+    /// there: as wide as the companion needs to stand there at full size
+    /// with its sign, clear of the ear, the rounded corner and the camera,
+    /// and never narrower than a battery or a cover needs. None when the
+    /// menus leave no room.
     var restingWingWidth: CGFloat {
-        let available = min(44, max(0, compactSideRoom ?? 0)).rounded(.down)
-        return available >= 44 ? available : 0
+        let room = max(0, compactSideRoom ?? 0)
+        guard room >= 44 else { return 0 }
+        guard !floats, !edge.isSide else { return 44 }
+        return min(NotchMascotSupport.restingWing(for: self), room.isFinite ? room : .greatestFiniteMagnitude)
+            .rounded(.down)
     }
     var collapsed: CGSize {
         CGSize(width: min(screen.width - 24, cameraWidth + restingWingWidth * 2), height: stripHeight)

@@ -265,6 +265,7 @@ enum NotchCompactTests {
         service.isEmbeddedPresented = false
         service.stops = 0
         service.previewMenu = nil
+        buttonActions = [:]
         let host = NSHostingView(rootView: AnyView(VStack {
             NotchCameraView(size: CGSize(width: 424, height: 180))
         }))
@@ -275,7 +276,10 @@ enum NotchCompactTests {
         defer { window.contentView = nil; service.isEmbeddedPresented = false }
         host.frame = NSRect(x: 0, y: 0, width: 424, height: 180)
         settle(host)
-        service.showEmbedded()
+        // The start card's one step is the island's pill, and it starts the mirror.
+        let startTitle = FeatureStrings.notchActivities(L10n.shared.language).startCamera
+        suite.expect(buttonActions[startTitle] != nil, "the camera's start card offers its one step on the island's pill")
+        buttonActions[startTitle]?()
         settle(host)
         suite.expect(service.isEmbeddedPresented && service.stops == 0,
                      "starting the embedded camera does not dismiss it when the start card disappears")
