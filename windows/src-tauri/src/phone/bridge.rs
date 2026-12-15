@@ -1221,7 +1221,8 @@ fn turn_pictures(session: &Session, home: &str, hide_code: bool) -> Vec<Picture>
     if session.remote.is_some() {
         return pictures;
     }
-    let mut replies: Vec<&str> = session.last_text.as_deref().into_iter().collect();
+    // The turn before's words name its own files and pictures, sent with it.
+    let mut replies: Vec<&str> = session.turn_text().into_iter().collect();
     if let Some(began) = session.turn_started {
         replies.extend(
             session
@@ -3713,12 +3714,16 @@ impl Bridge {
                     });
                 (!reacted).then_some(sent)
             }),
-            Effect::Stop { session, name, to } => self.aside(to, move |host, _| {
-                Some(match host.stop(&session) {
-                    None => messages::stopped(&name),
-                    Some(why) => messages::stop_refused(why, &name),
+            // In the session's turn, as its replies: a message sent right after
+            // /stop goes in after the stop has cleared what it put back.
+            Effect::Stop { session, name, to } => {
+                self.in_turn(&session.clone(), to, move |host, _| {
+                    Some(match host.stop(&session) {
+                        None => messages::stopped(&name),
+                        Some(why) => messages::stop_refused(why, &name),
+                    })
                 })
-            }),
+            }
             Effect::Start {
                 folder,
                 agent,
@@ -9769,6 +9774,34 @@ mod tests {
         assert_eq!(calls(&transport, "sendMessage").len(), 1);
         assert_eq!(transport.uploads.lock().unwrap().len(), 1);
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_turn_sends_only_the_files_its_own_words_name() {
+        let dir = picture_folder("own-words", &[("report.pdf", 9)]);
+        let d = dir.to_string_lossy().into_owned();
+        let mut s = working("s1", "web");
+        s.cwd = d.clone();
+        s.turn_started = Some(10.0);
+        s.last_text = Some(format!("Done: [report]({d}/report.pdf)"));
+        // Said in the turn before: this turn only ran a command.
+        s.last_text_at = Some(2.0);
+        let names = |s: &Session| -> Vec<String> {
+            turn_pictures(s, &home(), false)
+                .iter()
+                .map(|p| p.path.rsplit('/').next().unwrap_or_default().to_owned())
+                .collect()
+        };
+        assert!(
+            names(&s).is_empty(),
+            "the turn before's file doesn't go again"
+        );
+        s.last_text_at = Some(12.0);
+        assert_eq!(
+            names(&s),
+            vec!["report.pdf".to_owned()],
+            "its own words' file goes"
+        );
     }
 
     #[test]
