@@ -4275,9 +4275,13 @@ impl Service {
     }
 
     /// Never types while the session waits on a prompt: the registry is read
-    /// again right before, as a dialog may be open before it says so.
+    /// again right before, as a dialog may be open before it says so. A
+    /// dialog that opened while the words went in is said as that wait is.
     fn reply(&self, session: &str, text: &str, images: &[String]) -> Option<&'static str> {
-        self.reply_from(session, text, images, false)
+        match self.reply_from(session, text, images, false) {
+            Some("asked") => Some("waiting"),
+            refusal => refusal,
+        }
     }
 
     /// `reply`, with the hint about pictures when `phone` (#497): Codex's
@@ -4399,7 +4403,31 @@ impl Service {
         // back to the window the island took it from (#326).
         #[cfg(target_os = "linux")]
         crate::linux::alacritty::remember_previous(crate::island::previous_foreground(&self.app));
-        let delivered = hosts::deliver(pid as u32, &located, text, images);
+        // A dialog can open while the words go in: looked at again right
+        // before the Return, which would answer it for a Yes (#497).
+        let before_return = || {
+            let asking = {
+                let inner = self.inner.lock().unwrap();
+                inner.engine.permission(session).is_some()
+                    || inner.pending.values().any(|p| p.session == session)
+            };
+            let record = hooks::installer::home_dir().and_then(|home| {
+                registry::scan(&registry_files(&home), pid_domains(), process_start)
+                    .records
+                    .into_iter()
+                    .find(|r| r.pid == pid)
+                    .map(|r| {
+                        let waiting = r.status == Some(models::RegistryStatus::Waiting);
+                        (r.session_id, waiting)
+                    })
+            });
+            return_refusal(
+                asking,
+                record.as_ref().map(|(id, waiting)| (id.as_str(), *waiting)),
+                session,
+            )
+        };
+        let delivered = hosts::deliver_checked(pid as u32, &located, text, images, &before_return);
         // Only Alacritty and Warp give that window the keyboard back; for any
         // other terminal it is forgotten here, so it never outlives the reply.
         #[cfg(target_os = "linux")]
@@ -7817,6 +7845,58 @@ fn codex_compact(
     match asked.recv_timeout(patience) {
         Ok(None) => None,
         _ => Some("unreachable"),
+    }
+}
+
+/// Why a reply's Return mustn't go now, Ok when it may (#497): a request the
+/// hooks hold for the session, its registry saying it waits (a dialog that
+/// opened while the words went in, which would take the Return for its first
+/// choice, a Yes), or another session in its terminal. No registry record
+/// says nothing, as the look before typing takes it.
+fn return_refusal(
+    asking: bool,
+    record: Option<(&str, bool)>,
+    session: &str,
+) -> Result<(), hosts::DeliveryError> {
+    match record {
+        Some((id, _)) if id != session => Err(hosts::DeliveryError::Unreachable),
+        Some((_, true)) => Err(hosts::DeliveryError::Asked),
+        _ if asking => Err(hosts::DeliveryError::Asked),
+        _ => Ok(()),
+    }
+}
+#[cfg(test)]
+mod return_tests {
+    use super::*;
+
+    #[test]
+    fn the_return_goes_only_when_nothing_started_asking() {
+        assert_eq!(return_refusal(false, Some(("s1", false)), "s1"), Ok(()));
+        assert_eq!(
+            return_refusal(false, None, "s1"),
+            Ok(()),
+            "no record: as the look before typing"
+        );
+        // A dialog opened while the words went in: its first choice is a Yes.
+        assert_eq!(
+            return_refusal(false, Some(("s1", true)), "s1"),
+            Err(hosts::DeliveryError::Asked)
+        );
+        // The hooks hold a request before the registry says so.
+        assert_eq!(
+            return_refusal(true, Some(("s1", false)), "s1"),
+            Err(hosts::DeliveryError::Asked)
+        );
+        assert_eq!(
+            return_refusal(true, None, "s1"),
+            Err(hosts::DeliveryError::Asked)
+        );
+        // Another session took the terminal: not called a question.
+        assert_eq!(
+            return_refusal(false, Some(("s2", true)), "s1"),
+            Err(hosts::DeliveryError::Unreachable)
+        );
+        assert_eq!(hosts::DeliveryError::Asked.code(), "asked");
     }
 }
 

@@ -256,12 +256,14 @@ fn kitty_host(environment: &HashMap<String, String>) -> Option<Host> {
     })
 }
 
-/// Types `text` into the tmux pane or kitty window `located` names, as a paste, then Return.
+/// Types `text` into the tmux pane or kitty window `located` names, as a
+/// paste, then Return, unless `may_return` says no right before it (#497).
 pub fn deliver(
     pid: u32,
     located: &Located,
     text: &str,
     images: &[String],
+    may_return: &dyn Fn() -> bool,
 ) -> Result<(), DeliveryError> {
     match &located.host {
         Host::Tmux { socket, pane } => tmux::send(
@@ -270,16 +272,26 @@ pub fn deliver(
             process::terminal_of(pid).as_deref(),
             text,
             images,
+            may_return,
         )
         .map_err(|_| DeliveryError::Unreachable),
         Host::Kitty { window, listen } => {
-            kitty::send(listen, *window, pid, text, images).map_err(|_| DeliveryError::Unreachable)
+            kitty::send(listen, *window, pid, text, images, may_return)
+                .map_err(|_| DeliveryError::Unreachable)
         }
-        Host::Alacritty { window } => alacritty::send(*window, &located.ancestors, text, images)
-            .map_err(|_| DeliveryError::Unreachable),
-        Host::Warp { focus, app_pid } => {
-            warp::send(pid, *app_pid, focus, &located.ancestors, text, images)
+        Host::Alacritty { window } => {
+            alacritty::send(*window, &located.ancestors, text, images, may_return)
+                .map_err(|_| DeliveryError::Unreachable)
         }
+        Host::Warp { focus, app_pid } => warp::send(
+            pid,
+            *app_pid,
+            focus,
+            &located.ancestors,
+            text,
+            images,
+            may_return,
+        ),
         _ => Err(DeliveryError::Unreachable),
     }
 }

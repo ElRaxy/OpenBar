@@ -253,15 +253,16 @@ trait Typist {
 }
 
 /// Plays the steps of a reply, and stops at the first one that finds the
-/// window no longer in front: what is not sure is not typed.
-fn play(steps: &[Step], typist: &mut impl Typist) -> Result<(), ()> {
+/// window no longer in front: what is not sure is not typed. The Return
+/// waits for `may_return` too (#497).
+fn play(steps: &[Step], typist: &mut impl Typist, may_return: &dyn Fn() -> bool) -> Result<(), ()> {
     for step in steps {
         if !typist.in_front() {
             return Err(());
         }
         let done = match step {
             Step::Paste(content) => typist.paste(content),
-            Step::Enter => typist.enter(),
+            Step::Enter => may_return() && typist.enter(),
             Step::Wait(millis) => {
                 typist.wait(*millis);
                 true
@@ -361,10 +362,16 @@ fn in_window_now<T>(
 
 /// Types a reply into the window as a paste, then Return, and leaves the
 /// clipboard and the keyboard as they were. A clipboard that held nothing is
-/// emptied again.
-pub fn send(window: u32, ancestors: &[u32], text: &str, images: &[String]) -> Result<(), ()> {
+/// emptied again. No Return when `may_return` says no right before it (#497).
+pub fn send(
+    window: u32,
+    ancestors: &[u32],
+    text: &str,
+    images: &[String],
+    may_return: &dyn Fn() -> bool,
+) -> Result<(), ()> {
     let _one_at_a_time = turn();
-    send_now(window, ancestors, None, text, images)
+    send_now(window, ancestors, None, text, images, may_return)
 }
 
 /// `send` for one who already holds the typing turn, with `also` asked
@@ -375,11 +382,12 @@ pub(super) fn send_now(
     also: Also<'_>,
     text: &str,
     images: &[String],
+    may_return: &dyn Fn() -> bool,
 ) -> Result<(), ()> {
     let saved = native::read(true);
     let was_empty = saved.is_none() && native::empty() == Some(true);
     in_window_now(window, ancestors, also, |keyboard| {
-        let result = play(&wezterm::steps(text, images), keyboard);
+        let result = play(&wezterm::steps(text, images), keyboard, may_return);
         match saved {
             Some(content) => {
                 let _ = native::write(&payload_of(content), true);
@@ -509,8 +517,19 @@ mod tests {
     #[test]
     fn a_reply_pastes_then_presses_return() {
         let mut fake = Fake::default();
-        assert!(play(&wezterm::steps("run the tests", &[]), &mut fake).is_ok());
+        assert!(play(&wezterm::steps("run the tests", &[]), &mut fake, &|| true).is_ok());
         assert_eq!(fake.log, ["paste run the tests", "wait 80", "enter"]);
+    }
+
+    #[test]
+    fn no_return_when_the_session_started_asking_meanwhile() {
+        let mut fake = Fake::default();
+        assert!(play(&wezterm::steps("run the tests", &[]), &mut fake, &|| false).is_err());
+        assert_eq!(
+            fake.log,
+            ["paste run the tests", "wait 80"],
+            "the words, no Return"
+        );
     }
 
     #[test]
@@ -519,7 +538,7 @@ mod tests {
             lose_after: Some(1),
             ..Fake::default()
         };
-        assert!(play(&wezterm::steps("run the tests", &[]), &mut fake).is_err());
+        assert!(play(&wezterm::steps("run the tests", &[]), &mut fake, &|| true).is_err());
         assert_eq!(
             fake.log,
             ["paste run the tests"],
@@ -531,7 +550,7 @@ mod tests {
     fn an_image_is_pasted_as_its_path_before_the_text() {
         let mut fake = Fake::default();
         let steps = wezterm::steps("look", &["/tmp/a.png".to_owned()]);
-        assert!(play(&steps, &mut fake).is_ok());
+        assert!(play(&steps, &mut fake, &|| true).is_ok());
         assert_eq!(
             fake.log.first().map(String::as_str),
             Some("paste /tmp/a.png")
@@ -566,7 +585,7 @@ mod tests {
         }
         let reply = |text: &'static str| {
             let ancestors = ancestors.clone();
-            looping(move || send(window, &ancestors, text, &[]))
+            looping(move || send(window, &ancestors, text, &[], &|| true))
         };
         let landed = |text: &str| {
             let deadline = Instant::now() + Duration::from_secs(3);

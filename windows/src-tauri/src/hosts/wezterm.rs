@@ -138,13 +138,15 @@ fn listed(cli: &PathBuf, socket: &str, pane: u32) -> bool {
         .is_some_and(|json| lists_pane(&json, pane))
 }
 
-/// Types the reply into the pane. Err when WezTerm or the pane is gone.
+/// Types the reply into the pane. Err when WezTerm or the pane is gone, or
+/// when `may_return` says no right before the Return (#497).
 pub fn send(
     gui_pid: u32,
     pane: u32,
     socket: &str,
     text: &str,
     images: &[String],
+    may_return: &dyn Fn() -> bool,
 ) -> Result<(), ()> {
     let cli = cli(gui_pid).ok_or(())?;
     if !listed(&cli, socket, pane) {
@@ -165,6 +167,9 @@ pub fn send(
             }
             Step::Wait(ms) => std::thread::sleep(std::time::Duration::from_millis(ms)),
             Step::Enter => {
+                if !may_return() {
+                    return Err(());
+                }
                 run(
                     &cli,
                     socket,

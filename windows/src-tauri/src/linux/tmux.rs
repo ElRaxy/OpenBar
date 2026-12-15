@@ -49,15 +49,18 @@ pub(super) fn holds_with(program: &str, socket: &str, pane: &str, terminal: Opti
     .is_some_and(|device| device.trim() == terminal)
 }
 
-/// Types the reply into the pane. Err when tmux or the pane is gone, or the pane is not on `terminal`.
+/// Types the reply into the pane. Err when tmux or the pane is gone, the
+/// pane is not on `terminal`, or `may_return` says no right before the
+/// Return (#497).
 pub fn send(
     socket: &str,
     pane: &str,
     terminal: Option<&str>,
     text: &str,
     images: &[String],
+    may_return: &dyn Fn() -> bool,
 ) -> Result<(), ()> {
-    send_with("tmux", socket, pane, terminal, text, images)
+    send_with("tmux", socket, pane, terminal, text, images, may_return)
 }
 
 fn send_with(
@@ -67,6 +70,7 @@ fn send_with(
     terminal: Option<&str>,
     text: &str,
     images: &[String],
+    may_return: &dyn Fn() -> bool,
 ) -> Result<(), ()> {
     if !holds_with(program, socket, pane, terminal) {
         return Err(());
@@ -103,6 +107,9 @@ fn send_with(
             }
             Step::Wait(ms) => std::thread::sleep(std::time::Duration::from_millis(ms)),
             Step::Enter => {
+                if !may_return() {
+                    return Err(());
+                }
                 tmux_with(program, socket, &["send-keys", "-t", pane, "Enter"], None).ok_or(())?;
             }
         }
@@ -366,6 +373,7 @@ mod tests {
             Some(DEVICE),
             "hello\nthere",
             &[],
+            &|| true,
         )
         .unwrap();
         let log = fake.log();
@@ -389,7 +397,18 @@ mod tests {
     #[test]
     fn a_paste_that_fails_takes_its_buffer_back() {
         let fake = Fake::with("pastefail", "*paste-buffer*) exit 1;;\n");
-        assert!(send_with(&fake.program(), "/s", "%3", Some(DEVICE), "the words", &[]).is_err());
+        assert!(
+            send_with(
+                &fake.program(),
+                "/s",
+                "%3",
+                Some(DEVICE),
+                "the words",
+                &[],
+                &|| true
+            )
+            .is_err()
+        );
         let log = fake.log();
         let buffer = log
             .lines()
@@ -404,6 +423,32 @@ mod tests {
     }
 
     #[test]
+    fn no_return_when_the_session_started_asking_meanwhile() {
+        let fake = Fake::new("asked");
+        let looked = std::cell::Cell::new(0);
+        let asked = || {
+            looked.set(looked.get() + 1);
+            false
+        };
+        assert!(
+            send_with(
+                &fake.program(),
+                "/s",
+                "%3",
+                Some(DEVICE),
+                "the words",
+                &[],
+                &asked
+            )
+            .is_err()
+        );
+        let log = fake.log();
+        assert!(log.contains("paste-buffer"), "the words went in: {log}");
+        assert!(!log.contains("send-keys"), "but no Return: {log}");
+        assert_eq!(looked.get(), 1, "looked at once, right before the Return");
+    }
+
+    #[test]
     fn two_pastes_never_share_a_buffer() {
         let names: std::collections::HashSet<String> = (0..50).map(|_| buffer_name()).collect();
         assert_eq!(names.len(), 50);
@@ -412,7 +457,12 @@ mod tests {
     #[test]
     fn a_pane_that_is_gone_is_not_typed_into() {
         let fake = Fake::new("gone");
-        assert!(send_with(&fake.program(), "/s", "%9", Some(DEVICE), "x", &[]).is_err());
+        assert!(
+            send_with(&fake.program(), "/s", "%9", Some(DEVICE), "x", &[], &|| {
+                true
+            })
+            .is_err()
+        );
         assert!(!fake.log().contains("load-buffer"));
     }
 
@@ -420,8 +470,19 @@ mod tests {
     fn a_pane_on_another_terminal_is_not_typed_into() {
         // An editor started from a pane keeps TMUX_PANE, but not the pane's terminal.
         let fake = Fake::new("other");
-        assert!(send_with(&fake.program(), "/s", "%3", Some("/dev/pts/9"), "x", &[]).is_err());
-        assert!(send_with(&fake.program(), "/s", "%3", None, "x", &[]).is_err());
+        assert!(
+            send_with(
+                &fake.program(),
+                "/s",
+                "%3",
+                Some("/dev/pts/9"),
+                "x",
+                &[],
+                &|| true
+            )
+            .is_err()
+        );
+        assert!(send_with(&fake.program(), "/s", "%3", None, "x", &[], &|| true).is_err());
         assert!(!fake.log().contains("load-buffer") && !fake.log().contains("send-keys"));
         assert!(focus_with(&fake.program(), "/s", "%3", Some("/dev/pts/9")).is_empty());
         assert!(!fake.log().contains("select-"));

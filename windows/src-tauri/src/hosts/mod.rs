@@ -435,6 +435,10 @@ pub use crate::linux::hosts::locate;
 #[derive(Debug, PartialEq, Eq)]
 pub enum DeliveryError {
     Unreachable,
+    /// The words went in, but the session started asking something before
+    /// the Return: it wasn't pressed, as the dialog would take it for its
+    /// first choice, a Yes (#497). The words may still sit in its prompt.
+    Asked,
     /// The session's editor has no terminal bridge to reach it through.
     NoBridge,
     /// The session's tab couldn't be told apart for sure, so nothing was
@@ -460,6 +464,7 @@ impl DeliveryError {
     pub fn code(&self) -> &'static str {
         match self {
             DeliveryError::Unreachable => "unreachable",
+            DeliveryError::Asked => "asked",
             DeliveryError::NoBridge => "noBridge",
             DeliveryError::Unsure(doubt) => doubt.code(),
         }
@@ -484,6 +489,43 @@ pub fn deliver(
     text: &str,
     images: &[String],
 ) -> Result<(), DeliveryError> {
+    deliver_checked(pid, located, text, images, &|| Ok(()))
+}
+
+/// `deliver`, with `before_return` asked right before the Return in the
+/// terminals where the words and the Return go apart: an error it gives
+/// stops the Return and is what this gives, as a dialog that opened while
+/// the words went in would take the Return for its first choice, a Yes
+/// (#497). The editor bridges take the reply whole: there it isn't asked.
+pub fn deliver_checked(
+    pid: u32,
+    located: &Located,
+    text: &str,
+    images: &[String],
+    before_return: &dyn Fn() -> Result<(), DeliveryError>,
+) -> Result<(), DeliveryError> {
+    let refused = std::cell::RefCell::new(None);
+    let may_return = || match before_return() {
+        Ok(()) => true,
+        Err(why) => {
+            *refused.borrow_mut() = Some(why);
+            false
+        }
+    };
+    let sent = type_reply(pid, located, text, images, &may_return);
+    match (sent, refused.into_inner()) {
+        (Err(_), Some(why)) => Err(why),
+        (sent, _) => sent,
+    }
+}
+
+fn type_reply(
+    pid: u32,
+    located: &Located,
+    text: &str,
+    images: &[String],
+    may_return: &dyn Fn() -> bool,
+) -> Result<(), DeliveryError> {
     match &located.host {
         Host::Vscode { ide, .. } => bridge::send(&located.ancestors, text, images).map_err(|_| {
             // Said apart, so the island can tell the person what's missing (#510).
@@ -496,14 +538,14 @@ pub fn deliver(
         Host::JetBrains { .. } => {
             bridge::send(&located.ancestors, text, images).map_err(|_| DeliveryError::Unreachable)
         }
-        Host::WindowsTerminal { .. } | Host::Conhost => console_type(pid, text, images),
+        Host::WindowsTerminal { .. } | Host::Conhost => console_type(pid, text, images, may_return),
         #[cfg(windows)]
-        Host::Alacritty { .. } | Host::Warp { .. } => console_type(pid, text, images),
+        Host::Alacritty { .. } | Host::Warp { .. } => console_type(pid, text, images, may_return),
         Host::Wezterm {
             gui_pid,
             pane,
             socket,
-        } => wezterm::send(*gui_pid, *pane, socket, text, images)
+        } => wezterm::send(*gui_pid, *pane, socket, text, images, may_return)
             .map_err(|_| DeliveryError::Unreachable),
         Host::Zellij {
             session,
@@ -519,7 +561,8 @@ pub fn deliver(
                 session,
                 server: *server,
             };
-            zellij::send(&target, *pane, text, images).map_err(|_| DeliveryError::Unreachable)
+            zellij::send(&target, *pane, text, images, may_return)
+                .map_err(|_| DeliveryError::Unreachable)
         }
         Host::Herdr {
             socket,
@@ -538,12 +581,13 @@ pub fn deliver(
                 },
                 text,
                 images,
+                may_return,
             )
             .map_err(|_| DeliveryError::Unreachable)
         }
         #[cfg(target_os = "linux")]
         Host::Tmux { .. } | Host::Kitty { .. } | Host::Alacritty { .. } | Host::Warp { .. } => {
-            crate::linux::hosts::deliver(pid, located, text, images)
+            crate::linux::hosts::deliver(pid, located, text, images, may_return)
         }
         _ => Err(DeliveryError::Unreachable),
     }
@@ -1247,8 +1291,30 @@ fn in_front(_pid: u32) -> bool {
 }
 
 #[cfg(windows)]
-fn console_type(pid: u32, text: &str, images: &[String]) -> Result<(), DeliveryError> {
-    console_type_as(pid, text, images, false)
+fn console_type(
+    pid: u32,
+    text: &str,
+    images: &[String],
+    may_return: &dyn Fn() -> bool,
+) -> Result<(), DeliveryError> {
+    // The words and the Return go apart: the session is looked at again
+    // between them (#497).
+    console::run_helper(
+        pid,
+        console::Action::Type {
+            text: text.into(),
+            images: images.to_vec(),
+            plain: false,
+            enter: false,
+        },
+    )
+    .map_err(|_| DeliveryError::Unreachable)?;
+    if !may_return() {
+        return Err(DeliveryError::Unreachable);
+    }
+    console::run_helper(pid, console::Action::Key { interrupt: false })
+        .map(|_| ())
+        .map_err(|_| DeliveryError::Unreachable)
 }
 
 /// Whether a reply can be typed into a local Codex TUI running in `host`: the
@@ -1320,6 +1386,7 @@ fn console_type_as(
             text: text.into(),
             images: images.to_vec(),
             plain,
+            enter: true,
         },
     )
     .map(|_| ())
@@ -1536,7 +1603,12 @@ fn arguments(command: &str) -> Vec<String> {
 }
 
 #[cfg(not(windows))]
-fn console_type(_pid: u32, _text: &str, _images: &[String]) -> Result<(), DeliveryError> {
+fn console_type(
+    _pid: u32,
+    _text: &str,
+    _images: &[String],
+    _may_return: &dyn Fn() -> bool,
+) -> Result<(), DeliveryError> {
     Err(DeliveryError::Unreachable)
 }
 

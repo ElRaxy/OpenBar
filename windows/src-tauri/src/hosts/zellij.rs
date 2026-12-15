@@ -122,8 +122,15 @@ fn pane_id(pane: u32) -> String {
 }
 
 /// Types the reply into the pane, whichever pane is in front. Err when
-/// zellij or the pane is gone.
-pub fn send(target: &Target, pane: u32, text: &str, images: &[String]) -> Result<(), ()> {
+/// zellij or the pane is gone, or when `may_return` says no right before the
+/// Return (#497).
+pub fn send(
+    target: &Target,
+    pane: u32,
+    text: &str,
+    images: &[String],
+    may_return: &dyn Fn() -> bool,
+) -> Result<(), ()> {
     let id = pane_id(pane);
     for step in crate::hosts::wezterm::steps(text, images) {
         match step {
@@ -133,6 +140,9 @@ pub fn send(target: &Target, pane: u32, text: &str, images: &[String]) -> Result
             }
             Step::Wait(ms) => std::thread::sleep(std::time::Duration::from_millis(ms)),
             Step::Enter => {
+                if !may_return() {
+                    return Err(());
+                }
                 act(target, &["send-keys", "--pane-id", &id, "Enter"]).ok_or(())?;
             }
         }

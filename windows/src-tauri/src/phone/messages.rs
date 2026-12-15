@@ -1764,16 +1764,20 @@ pub fn screen_caption(computer: &str, minute: u32) -> String {
 }
 
 pub fn reply_failed(refusal: &str, name: &str) -> String {
-    if refusal == "waiting" {
-        format!(
+    match refusal {
+        "waiting" => format!(
             "{} is waiting on a request. Answer that first.",
             escape(name)
-        )
-    } else {
-        format!(
+        ),
+        // The words went in, the Return didn't: a dialog opened meanwhile (#497).
+        "asked" => format!(
+            "{} started asking something before your words were sent. Answer that first; they may still be typed in its prompt.",
+            escape(name)
+        ),
+        _ => format!(
             "Couldn’t reach {}. Look at it on the computer.",
             escape(name)
-        )
+        ),
     }
 }
 
@@ -2314,6 +2318,22 @@ mod tests {
         assert!(!steps.pick_effort("low", efforts), "only once");
         steps.reset();
         assert!(steps.model.is_none() && !steps.pick_effort("high", efforts));
+    }
+
+    #[test]
+    fn a_reply_that_didnt_go_says_why() {
+        assert_eq!(
+            reply_failed("waiting", "web"),
+            "web is waiting on a request. Answer that first."
+        );
+        assert_eq!(
+            reply_failed("asked", "a&b"),
+            "a&amp;b started asking something before your words were sent. Answer that first; they may still be typed in its prompt."
+        );
+        assert_eq!(
+            reply_failed("unreachable", "web"),
+            "Couldn’t reach web. Look at it on the computer."
+        );
     }
 
     #[test]

@@ -31,6 +31,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{BOOL, w};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// A `Type` action names no `enter`: Return follows the words, as before.
+fn returns() -> bool {
+    true
+}
 const ESC: char = '\u{1b}';
 
 #[derive(Serialize, Deserialize)]
@@ -45,6 +50,11 @@ pub enum Action {
         /// follows typing closely as part of a paste.
         #[serde(default)]
         plain: bool,
+        /// Whether Return follows the words. Without it the words wait, so
+        /// the session can be looked at again before a later `Key` sends
+        /// them: a dialog that opened meanwhile would take the Return (#497).
+        #[serde(default = "returns")]
+        enter: bool,
     },
     /// Presses Return or Ctrl-C as keys, nothing pasted: Grok CLI's
     /// prompt takes them for yes and no (#243).
@@ -163,10 +173,11 @@ fn helper(pid: u32, action: Action) -> windows::core::Result<String> {
                 text,
                 images,
                 plain,
+                enter,
             } => if plain {
                 type_plain(&text, &images)
             } else {
-                type_reply(&text, &images)
+                type_reply(&text, &images, enter)
             }
             .map(|_| String::new()),
         };
@@ -771,7 +782,7 @@ unsafe fn type_plain(text: &str, images: &[String]) -> windows::core::Result<()>
     result
 }
 
-unsafe fn type_reply(text: &str, images: &[String]) -> windows::core::Result<()> {
+unsafe fn type_reply(text: &str, images: &[String], enter: bool) -> windows::core::Result<()> {
     let input = unsafe {
         CreateFileW(
             w!("CONIN$"),
@@ -809,7 +820,10 @@ unsafe fn type_reply(text: &str, images: &[String]) -> windows::core::Result<()>
             paste(text)?;
         }
         std::thread::sleep(Duration::from_millis(80));
-        write(&key(VK_RETURN.0, '\r'))
+        if enter {
+            write(&key(VK_RETURN.0, '\r'))?;
+        }
+        Ok(())
     })();
     unsafe {
         let _ = CloseHandle(input);
