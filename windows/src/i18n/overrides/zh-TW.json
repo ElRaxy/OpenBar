@@ -1094,6 +1094,8 @@
   "windows.settings.sessions.trayOpensPanelCaption": "僅在你位於桌面或 Openbar 時開啟，與島嶼相同。否則圖示會閃爍，請求會繼續等待。",
   "windows.sessions.replyJetBrainsBridge": "安裝 JetBrains 橋接即可回覆",
   "windows.sessions.replyNoBridge": "在 %@ 中安裝終端橋接",
+  "windows.sessions.replyAsked": "它先開始詢問了。你的內容已在其輸入框中，尚未送出。",
+  "windows.sessions.replyNotSent": "你的內容已在其輸入框中，但無法按下 Return。",
   "windows.sessions.replyWarpMultiplexer": "工作階段在 tmux 或 zellij 內執行時，回覆才能送到 Warp",
   "windows.sessions.warpNotShown": "無法確認這個工作階段的 Warp 分頁在前面，所以沒有輸入任何內容",
   "windows.sessions.warpSeveral": "有不只一個 Warp 分頁像是這個工作階段，所以沒有輸入任何內容",

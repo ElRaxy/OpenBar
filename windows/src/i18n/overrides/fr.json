@@ -1094,6 +1094,8 @@
   "windows.settings.sessions.trayOpensPanelCaption": "Seulement quand vous êtes sur le bureau ou dans Openbar, comme pour l’île. Sinon, l’icône pulse et la demande attend.",
   "windows.sessions.replyJetBrainsBridge": "Installez le pont JetBrains pour répondre",
   "windows.sessions.replyNoBridge": "Installez le pont de terminal dans %@",
+  "windows.sessions.replyAsked": "Elle a d’abord demandé quelque chose. Vos mots sont dans sa saisie, non envoyés.",
+  "windows.sessions.replyNotSent": "Vos mots sont dans sa saisie, mais Retour n’a pas pu être pressé.",
   "windows.sessions.replyWarpMultiplexer": "Les réponses atteignent Warp quand la session tourne dans tmux ou zellij",
   "windows.sessions.warpNotShown": "Impossible de vérifier que l’onglet Warp de cette session est au premier plan, rien n’a donc été saisi",
   "windows.sessions.warpSeveral": "Plusieurs onglets Warp ressemblaient à cette session, rien n’a donc été saisi",

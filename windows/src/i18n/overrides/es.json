@@ -1094,6 +1094,8 @@
   "windows.settings.sessions.trayOpensPanelCaption": "Solo cuando estés en el escritorio o en Openbar, como hace la isla. Si no, el icono late y la solicitud espera.",
   "windows.sessions.replyJetBrainsBridge": "Instala el puente de JetBrains para responder",
   "windows.sessions.replyNoBridge": "Instala el puente de terminal en %@",
+  "windows.sessions.replyAsked": "Empezó a preguntar algo antes. Tus palabras están en su entrada, sin enviar.",
+  "windows.sessions.replyNotSent": "Tus palabras están en su entrada, pero no se pudo pulsar Retorno.",
   "windows.sessions.replyWarpMultiplexer": "Las respuestas llegan a Warp cuando la sesión se ejecuta dentro de tmux o zellij",
   "windows.sessions.warpNotShown": "No se pudo comprobar que la pestaña de Warp de esta sesión está delante, así que no se escribió nada",
   "windows.sessions.warpSeveral": "Más de una pestaña de Warp parecía de esta sesión, así que no se escribió nada",

@@ -181,7 +181,9 @@ kitty, Alacritty, Warp, zellij, Herdr and WezTerm on Linux), the session is
 looked at again right before the Return: if it started asking something
 while the words went in, the Return isn't pressed, as Claude Code's dialog
 would take it for its first choice, a Yes. The bot says so, and the words
-may still be typed in its prompt. Terminal.app sends the Return with the
+may still be typed in its prompt; the island empties its reply field for
+the same reason. A Return that fails once the words went in is said as
+that too. Terminal.app sends the Return with the
 words, so there only the look before typing guards it.
 
 ### A thread per session

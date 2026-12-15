@@ -4368,6 +4368,8 @@ export type CatalogKey =
   | "windows.sessions.replyJetBrainsBridge"
   | "windows.sessions.replyNeedsTmux"
   | "windows.sessions.replyNoBridge"
+  | "windows.sessions.replyAsked"
+  | "windows.sessions.replyNotSent"
   | "windows.sessions.replyToAgent"
   | "windows.sessions.replyUnavailable"
   | "windows.sessions.replyWarpMultiplexer"

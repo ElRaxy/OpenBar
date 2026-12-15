@@ -1094,6 +1094,8 @@
   "windows.settings.sessions.trayOpensPanelCaption": "Только когда вы на рабочем столе или в Openbar, как и остров. Иначе значок пульсирует, а запрос ждёт.",
   "windows.sessions.replyJetBrainsBridge": "Установите мост JetBrains, чтобы отвечать",
   "windows.sessions.replyNoBridge": "Установите мост терминала в %@",
+  "windows.sessions.replyAsked": "Сессия сначала начала что-то спрашивать. Ваши слова в её поле ввода и не отправлены.",
+  "windows.sessions.replyNotSent": "Ваши слова в её поле ввода, но нажать Return не удалось.",
   "windows.sessions.replyWarpMultiplexer": "Ответы доходят до Warp, когда сессия работает внутри tmux или zellij",
   "windows.sessions.warpNotShown": "Не удалось убедиться, что вкладка Warp этой сессии на переднем плане, поэтому ничего не введено",
   "windows.sessions.warpSeveral": "Этой сессии подошла не одна вкладка Warp, поэтому ничего не введено",

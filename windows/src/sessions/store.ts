@@ -10,7 +10,7 @@ import { create } from "zustand";
 import { bridge } from "../shared/bridge";
 import { localCostumeStore } from "./clawd/costume";
 import { autoAllowConsent } from "./autoAllowConsent";
-import { codexServer } from "./types";
+import { codexServer, leftTyped } from "./types";
 import type {
   BatchClick,
   Decision,
@@ -325,7 +325,8 @@ export const useSessions = create<SessionsState>()((set, get) => ({
     // undefined means no app answered at all (a plain browser).
     const result = await bridge.sessions.reply(session.id, body, images);
     const failure = result === undefined ? "unreachable" : result;
-    if (failure === null)
+    // Words left typed in its prompt (#497) empty the field too: sent again, they'd go in twice.
+    if (failure === null || leftTyped(failure))
       set((s) => ({ drafts: { ...s.drafts, [session.id]: "" }, attachments: { ...s.attachments, [session.id]: [] } }));
     return failure;
   },
