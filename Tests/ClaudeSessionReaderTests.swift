@@ -770,6 +770,32 @@ enum ClaudeSessionReaderTests {
         suite.expect(ClaudeTyping.returnRefusal(asking: false, registry: (session: "s2", waiting: false), session: "s1") == .unreachable
                      && ClaudeTyping.returnRefusal(asking: false, registry: nil, session: "s1") == .unreachable,
                      "another session in that terminal, or none: no return, and not called a question")
+        // The two passes, with a terminal that fails where it's told to.
+        func split(failWords: ClaudeReplyFailure? = nil, refusal: ClaudeReplyFailure? = nil,
+                   failReturn: ClaudeReplyFailure? = nil) -> (ClaudeReplyFailure?, [String]) {
+            var log: [String] = []
+            let words: [ClaudeTypingStep] = [.paste("hi"), .wait(0.08)]
+            let result = ClaudeTyping.split(words, type: { steps in
+                if steps == [.enter] { log.append("return"); return failReturn }
+                log.append("words")
+                return failWords
+            }, beforeReturn: { log.append("look"); return refusal })
+            return (result, log)
+        }
+        suite.expect(split() == (nil, ["words", "look", "return"]),
+                     "the words, a look at the session, then the return on its own")
+        suite.expect(split(refusal: .askedFirst) == (.askedFirst, ["words", "look"]),
+                     "something started asking: no return")
+        let warpTaken = ClaudeReplyFailure.unsure(ClaudeTabDoubt(reason: .taken, terminal: "Warp"))
+        suite.expect(split(failWords: warpTaken) == (warpTaken, ["words"]),
+                     "words that didn't go: no look, no return, the pass's own reason")
+        suite.expect(split(failReturn: warpTaken) == (.notReturned, ["words", "look", "return"])
+                     && split(failReturn: .unreachable).0 == .notReturned,
+                     "a return that failed once the words went in: not 'nothing was typed', not 'couldn't reach'")
+        suite.expect(ClaudeReplyFailure.askedFirst.leftTyped && ClaudeReplyFailure.notReturned.leftTyped
+                     && !ClaudeReplyFailure.waiting.leftTyped && !ClaudeReplyFailure.unreachable.leftTyped
+                     && !warpTaken.leftTyped,
+                     "only words left typed in the prompt empty the island's reply field")
         for host: ClaudeSessionHost in [.tmux(ClaudeTmuxPane(tmux: "/tmp/tmux-501/default,100,0", pane: "%1")!), .iterm(tty: "/dev/ttys1"),
                                         .wezterm(pane: 1, socket: nil), .kitty(window: 1, socket: "/k"),
                                         .jetbrains(bundle: "x", ide: nil)] {

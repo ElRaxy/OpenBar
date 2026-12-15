@@ -278,6 +278,18 @@ enum ClaudeTyping {
         return asking || registry.waiting ? .askedFirst : nil
     }
 
+    /// A reply typed in two passes (#497): `words` (its steps up to the
+    /// return), then a look at the session, then the return on its own. A
+    /// return that fails once the words went in is `.notReturned`, whatever
+    /// the pass said: the words may sit in the prompt, not sent, so neither
+    /// "couldn't reach" nor "nothing was typed" would be true.
+    static func split(_ words: [ClaudeTypingStep], type: ([ClaudeTypingStep]) -> ClaudeReplyFailure?,
+                      beforeReturn: () -> ClaudeReplyFailure?) -> ClaudeReplyFailure? {
+        if let failure = type(words) { return failure }
+        if let refusal = beforeReturn() { return refusal }
+        return type([.enter]) == nil ? nil : .notReturned
+    }
+
     /// How long an agent's prompt needs after a paste before a return sends
     /// it rather than breaking the line: Gemini CLI's and the other hook
     /// agents' take a quick one as part of the paste. Qwen Code's sends on

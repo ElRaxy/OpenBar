@@ -1382,14 +1382,14 @@ final class ClaudeSessionService: ObservableObject {
     private func finishSend(_ failure: SendFailure?, session: ClaudeSession, keep: Bool = false,
                             completion: @escaping (SendFailure?) -> Void) {
         DispatchQueue.main.async {
-            if failure == nil {
+            // Words left typed in its prompt (#497) leave the reply field too:
+            // sent again, they would go in twice.
+            if failure == nil || failure?.leftTyped == true, !keep {
                 // A reply from the phone leaves what waits in the island's reply field.
-                if !keep {
-                    self.drafts[session.id] = nil
-                    self.attachments[session.id] = nil
-                }
-                self.acknowledge(session.id)
+                self.drafts[session.id] = nil
+                self.attachments[session.id] = nil
             }
+            if failure == nil { self.acknowledge(session.id) }
             completion(failure)
         }
     }
@@ -4835,9 +4835,10 @@ enum ClaudeTerminalReply {
         let delay = ClaudeTyping.enterDelay(session.provider)
         let steps = delay.map { ClaudeTyping.steps(text, images: paths, enterAfter: $0) } ?? ClaudeTyping.steps(text, images: paths)
         if let beforeReturn, ClaudeTyping.typesSteps(session.host), let typing = ClaudeTyping.beforeReturn(steps) {
-            if let failure = typed(typing, to: session, bridge: bridge) { return failure }
-            if let refusal = beforeReturn() { return refusal }
-            return typed([.enter], to: session, bridge: bridge)
+            // Each pass makes sure of the window again (Alacritty, Warp), so
+            // that look sits right before the return, after the session's.
+            return ClaudeTyping.split(typing, type: { typed($0, to: session, bridge: bridge) },
+                                      beforeReturn: beforeReturn)
         }
         switch session.host {
         case .terminal(let tty):

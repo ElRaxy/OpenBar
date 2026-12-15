@@ -230,6 +230,7 @@ struct SessionLimitResume {
         switch failure {
         case .waiting: return "waiting"
         case .askedFirst: return "asked"
+        case .notReturned: return "notReturned"
         case .unreachable: return "unreachable"
         case .unsure: return "unsure"
         }

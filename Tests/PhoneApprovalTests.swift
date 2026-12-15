@@ -63,6 +63,14 @@ enum PhoneApprovalTests {
     }
 
     static func run(_ suite: TestSuite) {
+        suite.run("phone approvals: a reply's words that went in but weren't sent (#497)") {
+            suite.expect(PhoneMessages.replyFailed(.askedFirst, name: "a&b")
+                         == "a&amp;b started asking something before your words were sent. Answer that first; they may still be typed in its prompt.",
+                         "a dialog opened before the return")
+            suite.expect(PhoneMessages.replyFailed(.notReturned, name: "web")
+                         == "Couldn’t press Return for web. Your words may be typed in its prompt; look at it on the computer.",
+                         "the return failed once the words went in: never 'nothing was typed'")
+        }
         guard let data = FileManager.default.contents(atPath: casesPath),
               let cases = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
             suite.run("phone approvals: shared cases") { suite.expect(false, "phone cases readable at \(casesPath)") }
