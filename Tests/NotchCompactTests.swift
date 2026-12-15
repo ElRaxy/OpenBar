@@ -83,10 +83,11 @@ enum NotchCompactTests {
         func show(allowsIsland: Bool = true) {}
         func exportText(suggestedName: String, from window: NSWindow? = nil) {}
     }
-    struct NotchEmptyView: View {
+    struct NotchEmptyView<Actions: View>: View {
         let symbol: String
         let message: String
-        var body: some View { Text(message) }
+        @ViewBuilder var actions: () -> Actions
+        var body: some View { VStack { Text(message); actions() } }
     }
     struct NotchControlSurface: ViewModifier {
         let cornerRadius: CGFloat
@@ -264,6 +265,7 @@ enum NotchCompactTests {
         service.isEmbeddedPresented = false
         service.stops = 0
         service.previewMenu = nil
+        buttonActions = [:]
         let host = NSHostingView(rootView: AnyView(VStack {
             NotchCameraView(size: CGSize(width: 424, height: 180))
         }))
@@ -274,7 +276,10 @@ enum NotchCompactTests {
         defer { window.contentView = nil; service.isEmbeddedPresented = false }
         host.frame = NSRect(x: 0, y: 0, width: 424, height: 180)
         settle(host)
-        service.showEmbedded()
+        // The start card's one step is the island's pill, and it starts the mirror.
+        let startTitle = FeatureStrings.notchActivities(L10n.shared.language).startCamera
+        suite.expect(buttonActions[startTitle] != nil, "the camera's start card offers its one step on the island's pill")
+        buttonActions[startTitle]?()
         settle(host)
         suite.expect(service.isEmbeddedPresented && service.stops == 0,
                      "starting the embedded camera does not dismiss it when the start card disappears")
@@ -851,4 +856,10 @@ struct NotchBandMenuLabel: View {
     var truncation: Text.TruncationMode = .tail
 
     var body: some View { Text(title).lineLimit(1).truncationMode(truncation) }
+}
+
+extension NotchCompactTests.NotchEmptyView where Actions == EmptyView {
+    init(symbol: String, message: String) {
+        self.init(symbol: symbol, message: message) { EmptyView() }
+    }
 }
