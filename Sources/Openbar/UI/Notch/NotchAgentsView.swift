@@ -385,7 +385,7 @@ struct NotchAgentLimitsCard: View {
             Text(text.updated(observed.formatted(.relative(presentation: .named, unitsStyle: .abbreviated)
                 .locale(locale))))
                 .font(.system(size: 11))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(NotchAgentQuietText.color)
                 .lineLimit(1)
         }
     }
@@ -409,6 +409,10 @@ struct NotchAgentLimitsCard: View {
                 .lineLimit(1)
         }
         .help(help(window))
+        // VoiceOver reads the window whole, with the date it renews on,
+        // rather than a bare clock time and a share.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(help(window))
     }
 
     /// The window's name, and when it renews: with the clock and weekday
@@ -457,7 +461,10 @@ struct NotchAgentLimitsCard: View {
         var calendar = Calendar.current
         calendar.locale = locale
         let style = Date.FormatStyle(date: .omitted, time: .shortened).locale(locale)
-        if short || calendar.isDate(date, inSameDayAs: now) { return date.formatted(style) }
+        if calendar.isDate(date, inSameDayAs: now) { return date.formatted(style) }
+        // A renewal on another day keeps its day: the time alone reads as
+        // today's, or as a countdown.
+        if short { return date.formatted(Date.FormatStyle().weekday(.abbreviated).locale(locale)) }
         return date.formatted(style.weekday(.abbreviated))
     }
 
@@ -560,7 +567,7 @@ struct NotchAgentLimitsCard: View {
                         if let rate = todayUsage.tokens.cacheHitRate, rate > 0 {
                             Text("· " + text.cached(AgentFormat.percent(rate)))
                                 .font(.system(size: 11))
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(NotchAgentQuietText.color)
                         }
                         Spacer()
                         lastUsed
@@ -597,7 +604,7 @@ struct NotchAgentLimitsCard: View {
         if let last = snapshot.lastActivity[provider] {
             Text(last.formatted(.relative(presentation: .named, unitsStyle: .abbreviated).locale(locale)))
                 .font(.system(size: 11))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(NotchAgentQuietText.color)
         }
     }
 }
@@ -846,7 +853,7 @@ struct NotchAgentTrendCard: View {
             }
         }
         .font(.system(size: 8.5, weight: .medium))
-        .foregroundStyle(.tertiary)
+        .foregroundStyle(NotchAgentQuietText.color)
         .lineLimit(1)
         .frame(height: 10)
     }

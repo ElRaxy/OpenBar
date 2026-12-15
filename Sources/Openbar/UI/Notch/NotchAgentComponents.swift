@@ -24,6 +24,14 @@ func agentLimitTint(_ provider: AgentProvider, usedFraction: Double) -> Color {
     return provider.tint
 }
 
+/// The quietest text on the AI page: how old a reading is, the cache's share,
+/// the chart's dates. The system's tertiary label is a quarter-white, under
+/// 3:1 on the island's black; this keeps 4.5:1 on a card, hovered or not.
+enum NotchAgentQuietText {
+    static let opacity = 0.5
+    static var color: Color { .white.opacity(opacity) }
+}
+
 /// A card on the AI page: a faint fill inside a hairline that brightens on
 /// hover, or the island's glass surface while Liquid Glass is on.
 struct NotchAgentCardChrome<Content: View>: View {
