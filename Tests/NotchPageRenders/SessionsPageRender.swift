@@ -91,13 +91,19 @@ enum SessionsPageRender {
                                                   old, older])
     }()
 
-    /// The Map with its orchestrator at work and six Codex delegates, from the fixture.
+    /// The Map with six Codex delegates and no central orchestrator (its lead is «suelta»), from the fixture.
     static let tarjeta: MapaTarjeta? = {
         let url = URL(fileURLWithPath: "Tests/Fixtures/mapa/estado-orquestador-6codex.json")
         guard let data = try? Data(contentsOf: url) else { return nil }
         var conexion = MapaConexion()
         return MapaTarjeta.componer(conexion.registrar(MapaLectura.de(hayToken: true, codigo: 200, cuerpo: data)), ahora: now)
     }()
+
+    static func card(_ file: String) -> MapaTarjeta? {
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: "Tests/Fixtures/mapa/\(file).json")) else { return nil }
+        var conexion = MapaConexion()
+        return MapaTarjeta.componer(conexion.registrar(MapaLectura.de(hayToken: true, codigo: 200, cuerpo: data)), ahora: now)
+    }
 
     static func render() {
         let text = FeatureStrings.notchClaudeSessions(L10n.shared.language)
@@ -107,15 +113,30 @@ enum SessionsPageRender {
         // As Alex sees it without scrolling, and the whole list.
         PageRender.render("sessions", settings: settings) { page }
         PageRender.render("sessions-entera", height: page.height, settings: settings) { page.fixedSize(horizontal: false, vertical: true) }
+        // The Map and «Olvidadas» unfolded: the orchestrator, its delegates and the forgotten rows.
+        let open = Page(sessions: sessions, tarjeta: tarjeta, text: text, unfolded: true)
+        PageRender.render("sessions-abiertas", height: open.height, settings: settings) { open.fixedSize(horizontal: false, vertical: true) }
+        // The Map's group alone, unfolded, from the fixtures with a central orchestrator and with bypass and OKs.
+        for (name, file) in [("mapa-central", "estado-f2"), ("mapa-bypass", "estado-oks-bypass")] {
+            let card = card(file)
+            PageRender.expect(card != nil, "sessions: \(file) composes a card")
+            guard let card else { continue }
+            PageRender.render(name, height: 260, settings: settings) {
+                NotchMapaGroupView(tarjeta: card, sesion: nil, collapsed: false, now: now, text: text, toggle: {},
+                                   abrirSesion: { _ in }, abrirMapa: { _ in })
+                    .frame(maxHeight: .infinity, alignment: .top)
+            }
+        }
     }
 
     struct Page: View {
         let sessions: [ClaudeSession]
         let tarjeta: MapaTarjeta?
         let text: NotchClaudeSessionStrings
+        var unfolded = false
 
         /// Tall enough for every row: the Map, two group headers, ten rows and «Olvidadas».
-        var height: CGFloat { 740 }
+        var height: CGFloat { unfolded ? 1000 : 740 }
 
         private func row(_ session: ClaudeSession, inProject: Bool = false, atenuada: Bool = false) -> some View {
             VStack(alignment: .leading, spacing: 0) {
@@ -131,7 +152,7 @@ enum SessionsPageRender {
             let groups = NotchSessionGroups.groups(reparto.resto, by: .agent)
             VStack(spacing: FilaSesion.entreGrupos) {
                 if let tarjeta {
-                    NotchMapaGroupView(tarjeta: tarjeta, sesion: tarjeta.sesionDelOrquestador(sessions), collapsed: true,
+                    NotchMapaGroupView(tarjeta: tarjeta, sesion: tarjeta.sesionDelOrquestador(sessions), collapsed: !unfolded,
                                        now: SessionsPageRender.now, text: text, toggle: {}, abrirSesion: { _ in },
                                        abrirMapa: { _ in })
                 }
@@ -150,7 +171,7 @@ enum SessionsPageRender {
                     }
                 }
                 if !reparto.olvidadas.isEmpty {
-                    NotchOlvidadasGroupView(sesiones: reparto.olvidadas, collapsed: true, text: text, toggle: {},
+                    NotchOlvidadasGroupView(sesiones: reparto.olvidadas, collapsed: !unfolded, text: text, toggle: {},
                                             fila: { row($0, atenuada: true) })
                 }
             }

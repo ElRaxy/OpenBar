@@ -70,7 +70,8 @@ struct NotchMapaGroupView: View {
                             fila
                         }
                     }
-                    NotchTeamRows(session: MapaTarjeta.conDelegadas(lider, tarjeta), text: text, open: abrir)
+                    NotchTeamRows(session: MapaTarjeta.conDelegadas(lider, tarjeta), text: text, open: abrir,
+                                  rail: tarjeta.orquestador != nil)
                     if let lineaMas = tarjeta.lineaMas {
                         Button {
                             abrirMapa("arbol")

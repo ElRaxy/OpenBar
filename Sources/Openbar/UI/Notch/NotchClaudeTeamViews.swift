@@ -129,6 +129,8 @@ struct NotchTeamRows: View {
     let session: ClaudeSession
     let text: NotchClaudeSessionStrings
     let open: () -> Void
+    /// Without a lead row above (the Map with no orchestrator), the rail would hang from nothing.
+    var rail = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var drawn = false
 
@@ -145,10 +147,12 @@ struct NotchTeamRows: View {
             .padding(.leading, 27)
             // The rail runs down from under the lead's Clawd to the last teammate.
             .background(alignment: .topLeading) {
-                Rectangle().fill(.white.opacity(0.14)).frame(width: 1)
-                    .padding(.top, -3).padding(.bottom, 14)
-                    .offset(x: 26.5)
-                    .scaleEffect(x: 1, y: drawn || reduceMotion ? 1 : 0, anchor: .top)
+                if rail {
+                    Rectangle().fill(.white.opacity(0.14)).frame(width: 1)
+                        .padding(.top, -3).padding(.bottom, 14)
+                        .offset(x: 26.5)
+                        .scaleEffect(x: 1, y: drawn || reduceMotion ? 1 : 0, anchor: .top)
+                }
             }
             .padding(.top, 3)
             .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.85),
@@ -161,7 +165,7 @@ struct NotchTeamRows: View {
     }
 
     private func row(_ mate: ClaudeTeammate) -> some View {
-        NotchTeammateRow(mate: mate, session: session, text: text, open: open)
+        NotchTeammateRow(mate: mate, session: session, text: text, open: open, rail: rail)
     }
 }
 
@@ -170,6 +174,7 @@ private struct NotchTeammateRow: View {
     let session: ClaudeSession
     let text: NotchClaudeSessionStrings
     let open: () -> Void
+    let rail: Bool
     @State private var hovered = false
     @FocusState private var focused: Bool
 
@@ -203,7 +208,7 @@ private struct NotchTeammateRow: View {
         .frame(height: 28)
         .background(alignment: .leading) {
             // The elbow from the rail to the teammate's Clawd.
-            Rectangle().fill(.white.opacity(0.14)).frame(width: 9, height: 1).offset(x: -0.5)
+            if rail { Rectangle().fill(.white.opacity(0.14)).frame(width: 9, height: 1).offset(x: -0.5) }
         }
         .background(background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay {
