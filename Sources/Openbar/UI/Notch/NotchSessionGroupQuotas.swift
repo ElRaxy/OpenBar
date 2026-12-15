@@ -51,7 +51,8 @@ struct NotchSessionGroupQuotas: View {
                 .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(.white.opacity(0.55))
             NotchAgentRing(value: ventana.remainingFraction,
-                           tint: agentLimitTint(quota.provider, usedFraction: ventana.usedFraction), lineWidth: 2.2)
+                           tint: agentLimitTint(quota.provider, usedFraction: ventana.usedFraction), lineWidth: 2.2,
+                           mark: AgentLimitSupport.pace(for: ventana, now: now).map { 1 - $0.elapsed })
                 .frame(width: 13, height: 13)
             ZStack(alignment: .leading) {
                 Text(verbatim: AgentFormat.percent(1, locale: locale)).hidden()
@@ -59,10 +60,13 @@ struct NotchSessionGroupQuotas: View {
             }
             .font(.system(size: 10.5, weight: .semibold))
             .monospacedDigit()
-            .foregroundStyle(.white.opacity(0.9))
+            .foregroundStyle(NotchSessionLimitsSupport.seAcaba(ventana, now: now) == nil ? Color.white.opacity(0.9) : Self.ambar)
         }
         .fixedSize()
     }
+
+    static let ambar = Color(red: 1.0, green: 0.78, blue: 0.28)
+
 
     private func capsulaReinicios(_ reinicios: Int) -> some View {
         HStack(spacing: 3) {
@@ -82,6 +86,9 @@ struct NotchSessionGroupQuotas: View {
     private static func lecturaVentana(_ ventana: AgentLimitWindow, etiqueta: String,
                                        now: Date, locale: Locale) -> String {
         var texto = "\(etiqueta): \(AgentFormat.percent(ventana.remainingFraction, locale: locale)) libre"
+        if let ritmo = NotchSessionLimitsSupport.textoRitmo(ventana, now: now, locale: locale) {
+            texto += ", " + ritmo
+        }
         if let fecha = AgentLimitSupport.displayedReset(ventana, now: now) {
             texto += ", se renueva \(NotchSessionLimitsSupport.resetText(fecha, now: now, locale: locale))"
         }

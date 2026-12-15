@@ -133,6 +133,8 @@ struct NotchAgentRing: View {
     var tint: Color = .white
     var lineWidth: CGFloat = 2.5
     var track: Color = .white.opacity(0.18)
+    /// Where the ring would stand at an even pace, 0...1, as a notch across it (VanguardIA fork).
+    var mark: Double? = nil
 
     var body: some View {
         let fraction = value.isFinite ? min(1, max(0, value)) : 0
@@ -142,6 +144,13 @@ struct NotchAgentRing: View {
                 .trim(from: 0, to: fraction)
                 .stroke(tint, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
+            if let mark, mark.isFinite {
+                let at = min(1, max(0, mark))
+                Circle()
+                    .trim(from: max(0, at - 0.025), to: min(1, at + 0.025))
+                    .stroke(Color.white, style: StrokeStyle(lineWidth: lineWidth + 1.2, lineCap: .butt))
+                    .rotationEffect(.degrees(-90))
+            }
         }
         .accessibilityHidden(true)
     }

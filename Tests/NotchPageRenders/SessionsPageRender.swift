@@ -116,6 +116,20 @@ enum SessionsPageRender {
         // The Map and «Olvidadas» unfolded: the orchestrator, its delegates and the forgotten rows.
         let open = Page(sessions: sessions, tarjeta: tarjeta, text: text, unfolded: true)
         PageRender.render("sessions-abiertas", height: open.height, settings: settings) { open.fixedSize(horizontal: false, vertical: true) }
+        // The quota rings in a group header: the 5 h window at 80 % halfway (runs out first, amber) and the week at
+        // 30 % halfway, each with the even-pace notch.
+        let quota = NotchSessionLimitsSupport.GroupQuota(
+            provider: .claude,
+            session: AgentLimitWindow(id: "5h", kind: .session, minutes: 300, scope: nil, usedPercent: 80,
+                                      resetsAt: now.addingTimeInterval(9000)),
+            weekly: AgentLimitWindow(id: "sem", kind: .weekly, minutes: 10080, scope: nil, usedPercent: 30,
+                                     resetsAt: now.addingTimeInterval(302_400)),
+            resets: nil)
+        PageRender.expect(NotchSessionGroupQuotas.lectura(quota, now: now, locale: Locale(identifier: "es_ES"))
+            .contains("a este ritmo se acaba"), "sessions: the fast 5 h window says when it runs out")
+        PageRender.render("cuotas-ritmo", height: 60, settings: settings) {
+            NotchSessionGroupQuotas(quota: quota, now: now).scaleEffect(2.5).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
         // The Map's group alone, unfolded, from the fixtures with a central orchestrator and with bypass and OKs.
         for (name, file) in [("mapa-central", "estado-f2"), ("mapa-bypass", "estado-oks-bypass")] {
             let card = card(file)

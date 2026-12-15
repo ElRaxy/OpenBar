@@ -154,6 +154,7 @@ struct MetricsTests {
                 SesionesOlvidadasTests.run(suite)
                 PrimeraLecturaTests.run(suite)
                 FilaSesionTests.run(suite)
+                RitmoCuotaTests.run(suite)
                 ClaudeBackgroundSessionTests.run(suite)
                 ClaudeSessionStopTests.run(suite)
                 SessionQuietTests.run(suite)

@@ -122,6 +122,24 @@ enum NotchSessionLimitsSupport {
 
     /// A reset time as short as it can be told: the time today, the weekday
     /// and time within the week, the date and time after that.
+    /// Al gasto medio desde que empezó la ventana, cuándo se acabaría; nil si llega al reinicio, si no se sabe la
+    /// duración o el reinicio, o si ha pasado menos del 5 % de la ventana y la media aún no dice nada.
+    static func seAcaba(_ ventana: AgentLimitWindow, now: Date) -> Date? {
+        let usado = ventana.usedFraction
+        guard usado > 0, usado < 1, let minutos = ventana.minutes,
+              let ritmo = AgentLimitSupport.pace(for: ventana, now: now), ritmo.elapsed >= 0.05,
+              let reinicio = AgentLimitSupport.displayedReset(ventana, now: now) else { return nil }
+        let transcurrido = ritmo.elapsed * TimeInterval(minutos) * 60
+        let fin = now.addingTimeInterval((1 - usado) * transcurrido / usado)
+        // Cinco minutos de margen: rozar el reinicio no es acabarse antes.
+        return fin.addingTimeInterval(300) < reinicio ? fin : nil
+    }
+
+    /// «a este ritmo se acaba 17:20», para el tooltip y VoiceOver; nil si llega al reinicio.
+    static func textoRitmo(_ ventana: AgentLimitWindow, now: Date, locale: Locale) -> String? {
+        seAcaba(ventana, now: now).map { "a este ritmo se acaba " + resetText($0, now: now, locale: locale) }
+    }
+
     static func resetText(_ date: Date, now: Date, locale: Locale, calendar: Calendar = .autoupdatingCurrent) -> String {
         var calendar = calendar
         calendar.locale = locale
