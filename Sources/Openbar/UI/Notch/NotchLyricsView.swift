@@ -33,7 +33,9 @@ struct NotchLyricsView: View {
                             Image(systemName: "minus")
                                 .frame(width: 24, height: 18)
                                 .contentShape(Rectangle())
+                                .notchHitMargin(NotchHitArea(width: 24, height: 18))
                         }
+                            .notchHitMarginGivenBack(NotchHitArea(width: 24, height: 18))
                             .help(text.earlier).accessibilityLabel(text.earlier)
                         Button { service.resetOffset() } label: {
                             Text(service.offset, format: .number.sign(strategy: .always()).precision(.fractionLength(2)))
@@ -43,7 +45,9 @@ struct NotchLyricsView: View {
                             Image(systemName: "plus")
                                 .frame(width: 24, height: 18)
                                 .contentShape(Rectangle())
+                                .notchHitMargin(NotchHitArea(width: 24, height: 18))
                         }
+                            .notchHitMarginGivenBack(NotchHitArea(width: 24, height: 18))
                             .help(text.later).accessibilityLabel(text.later)
                     }
                     .font(.caption).buttonStyle(.borderless)

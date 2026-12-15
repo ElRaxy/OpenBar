@@ -277,8 +277,10 @@ struct NotchScratchpadView: View {
                         .foregroundStyle(.white.opacity(0.6))
                         .frame(width: 14, height: 14)
                         .contentShape(Rectangle())
+                        .notchHitMargin(NotchHitArea(width: 14, height: 14))
                 }
                 .buttonStyle(.plain)
+                .notchHitMarginGivenBack(NotchHitArea(width: 14, height: 14))
                 .help(text.closePad)
                 .accessibilityLabel(text.closePad)
             }

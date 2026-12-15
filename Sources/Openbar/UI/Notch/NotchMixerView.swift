@@ -428,8 +428,10 @@ private struct NotchMixerOptions: View {
                             .foregroundStyle(micMute.isMuted ? Color.red : Color.white)
                             .frame(width: 18, height: 18)
                             .contentShape(Rectangle())
+                            .notchHitMargin(NotchHitArea(width: 18, height: 18))
                     }
-                    .buttonStyle(NotchButtonStyle(cornerRadius: 6))
+                    .buttonStyle(NotchButtonStyle(cornerRadius: 6, hitArea: NotchHitArea(width: 18, height: 18)))
+                    .notchHitMarginGivenBack(NotchHitArea(width: 18, height: 18))
                     .accessibilityLabel(micMute.isMuted ? l10n.s.micUnmuteName : l10n.s.micMuteName)
                 } else {
                     Image(systemName: volume <= 0.001 ? "mic.slash.fill" : "mic.fill")

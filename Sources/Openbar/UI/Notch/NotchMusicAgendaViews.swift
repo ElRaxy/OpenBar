@@ -384,8 +384,10 @@ struct NotchMusicVolumeRow: View {
                     .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: muted)
                     .frame(width: 22, height: 22)
                     .contentShape(Rectangle())
+                    .notchHitMargin(NotchHitArea(width: 22, height: 22))
             }
-            .buttonStyle(NotchButtonStyle(cornerRadius: 6))
+            .buttonStyle(NotchButtonStyle(cornerRadius: 6, hitArea: NotchHitArea(width: 22, height: 22)))
+            .notchHitMarginGivenBack(NotchHitArea(width: 22, height: 22))
             .disabled(muted == nil)
             .accessibilityLabel(muted == true ? l10n.s.actionUnmute : l10n.s.actionMute)
             if let shown {

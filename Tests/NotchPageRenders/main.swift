@@ -17,6 +17,7 @@ MainActor.assumeIsolated {
     SectionGalleryRender.run()
     AppIconChecks.run()
     AgentsTextChecks.run()
+    HitAreaChecks.run()
 }
 print("notch-page-renders: \(PageRender.checks) checks, \(PageRender.failures) failed")
 exit(PageRender.failures == 0 ? 0 : 1)
