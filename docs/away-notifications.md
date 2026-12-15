@@ -174,7 +174,15 @@ answer the new one.
 
 A typed message goes into the session like one typed in the island. A reply
 can't reach a session that is waiting on a request (answer that first) or one
-in an app the island can't type into.
+in an app the island can't type into. Where the words and their Return go
+apart (iTerm2, Ghostty, tmux, zellij, Herdr, cmux, WezTerm, kitty, Alacritty,
+Warp, JetBrains on the Mac; the Windows console and Windows Terminal; tmux,
+kitty, Alacritty, Warp, zellij, Herdr and WezTerm on Linux), the session is
+looked at again right before the Return: if it started asking something
+while the words went in, the Return isn't pressed, as Claude Code's dialog
+would take it for its first choice, a Yes. The bot says so, and the words
+may still be typed in its prompt. Terminal.app sends the Return with the
+words, so there only the look before typing guards it.
 
 ### A thread per session
 
