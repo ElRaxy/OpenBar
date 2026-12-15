@@ -31,10 +31,13 @@ enum AgentUsageArchive {
     static var build: String { build(info: Bundle.main.infoDictionary) }
 
     /// A Developer build keeps the version of the release it comes from, so
-    /// its build stamp tells two of them apart.
+    /// its build stamp tells two of them apart. One stamped with a hash of
+    /// the code that reads the logs keeps the last one's progress while that
+    /// code is the same: otherwise each rebuild reads every log again.
     static func build(info: [String: Any]?) -> String {
         let version = "\(info?["CFBundleShortVersionString"] as? String ?? "")-\(info?["CFBundleVersion"] as? String ?? "")"
         guard let stamp = info?["OpenbarBuildCommit"] as? String else { return version }
+        if let code = info?["OpenbarUsageCode"] as? String, !code.isEmpty { return "\(version) usage \(code)" }
         return "\(version) \(stamp)"
     }
 

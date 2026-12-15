@@ -905,6 +905,13 @@ if (( DEV )); then
     [[ -n "$(git status --porcelain 2>/dev/null)" ]] && SHA="$SHA-dirty"
     /usr/libexec/PlistBuddy -c "Add :OpenbarBuildCommit string '$SHA · $(date '+%Y-%m-%d %H:%M')'" "$STAGE/Contents/Info.plist"
     echo "  stamped dev build: $SHA"
+    # The AI usage page keeps what it read from the agents' logs between launches
+    # only while the code that reads them is the same (AgentUsageArchive.build).
+    # Keyed on that code rather than on the commit, a rebuild that leaves it alone
+    # does not read three months of logs again.
+    USAGE_CODE="$(LC_ALL=C find Sources/Openbar/Services/AgentUsage Sources/Openbar/Services/Notch/NotchAgentSupport.swift \
+        -name '*.swift' | LC_ALL=C sort | xargs cat | /usr/bin/shasum -a 256 | /usr/bin/awk '{print substr($1, 1, 16)}')"
+    /usr/libexec/PlistBuddy -c "Add :OpenbarUsageCode string '$USAGE_CODE'" "$STAGE/Contents/Info.plist"
 fi
 FAN_HELPER_VERSION="$(
     export LC_ALL=C

@@ -249,6 +249,22 @@ enum AgentUsageArchiveTests {
                         && AgentUsageArchive.build(info: developer) != AgentUsageArchive.build(info: rebuilt),
                      "a developer build keeps its progress apart from its release's and from another developer build's")
 
+        // Stamped with the code that reads the logs, a rebuild that leaves
+        // that code alone keeps the progress; one that changes it does not.
+        var stamped = developer
+        stamped["OpenbarUsageCode"] = "0123456789abcdef"
+        var restamped = rebuilt
+        restamped["OpenbarUsageCode"] = "0123456789abcdef"
+        var reparsed = rebuilt
+        reparsed["OpenbarUsageCode"] = "fedcba9876543210"
+        var nextRelease = restamped
+        nextRelease["CFBundleShortVersionString"] = "3.6"
+        suite.expect(AgentUsageArchive.build(info: stamped) == AgentUsageArchive.build(info: restamped)
+                        && AgentUsageArchive.build(info: stamped) != AgentUsageArchive.build(info: reparsed)
+                        && AgentUsageArchive.build(info: stamped) != AgentUsageArchive.build(info: nextRelease)
+                        && AgentUsageArchive.build(info: stamped) != AgentUsageArchive.build(info: release),
+                     "a developer build keeps its progress across rebuilds that leave the log reading code alone")
+
         // Opening a FIFO for reading waits for a writer, and a stop waits for
         // the usage queue: a FIFO named like a log must never be opened that way.
         let fifo = folder.appending(path: "pipe.jsonl")
