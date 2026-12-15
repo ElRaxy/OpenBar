@@ -101,19 +101,14 @@ pub fn text(listen: &str, window: u32, pid: u32) -> Option<String> {
     kitten("kitten", listen, &["get-text", "--match", &matched], None)
 }
 
-pub fn keys(listen: &str, window: u32, pid: u32, name: &str) -> Result<(), ()> {
+pub fn keys(listen: &str, window: u32, pid: u32, name: &str, times: u32) -> Result<(), ()> {
     if !holds_with("kitten", listen, window, pid) {
         return Err(());
     }
     let target = format!("id:{window}");
-    kitten(
-        "kitten",
-        listen,
-        &["send-key", "--match", &target, name],
-        None,
-    )
-    .map(|_| ())
-    .ok_or(())
+    let mut args = vec!["send-key", "--match", &target];
+    args.extend(std::iter::repeat_n(name, times.max(1) as usize));
+    kitten("kitten", listen, &args, None).map(|_| ()).ok_or(())
 }
 
 pub fn interrupt(listen: &str, window: u32, pid: u32) -> Result<(), ()> {

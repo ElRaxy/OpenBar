@@ -358,9 +358,10 @@ pub fn press(
     focus: &str,
     ancestors: &[u32],
     key: Key,
+    times: u32,
 ) -> Result<(), DeliveryError> {
     in_pane(pid, app, focus, |window, still| {
-        alacritty::press_now(window, ancestors, Some(still), key)
+        alacritty::press_now(window, ancestors, Some(still), key, times)
     })
 }
 
@@ -534,7 +535,7 @@ mod tests {
         let (focus_url, app) = warp(2);
         let (pid, ancestors) = (sessions[2].1, located[2].ancestors.clone());
         assert_eq!(
-            looping(move || press(pid, app, &focus_url, &ancestors, Key::Down)),
+            looping(move || press(pid, app, &focus_url, &ancestors, Key::Down, 1)),
             Ok(())
         );
         assert!(landed(2, "\\u001b[B"), "the down arrow arrived");

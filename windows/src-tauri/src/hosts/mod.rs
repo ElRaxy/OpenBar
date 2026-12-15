@@ -651,6 +651,9 @@ pub enum Key {
     Letter(char),
     /// Shift+Tab: Claude Code's next permission mode (#497).
     BackTab,
+    /// Ctrl-U: clears a row of Claude Code's input, as wrapped on screen,
+    /// once a stop put the prompt back there (#309).
+    ClearRow,
 }
 
 impl Key {
@@ -666,6 +669,7 @@ impl Key {
             Key::Digit(n) => n.to_string(),
             Key::Letter(c) => c.to_string(),
             Key::BackTab => "\u{1b}[Z".into(),
+            Key::ClearRow => "\u{15}".into(),
         }
     }
 
@@ -681,17 +685,19 @@ impl Key {
             Key::Digit(n) => n.to_string(),
             Key::Letter(c) => c.to_string(),
             Key::BackTab => "BTab".into(),
+            Key::ClearRow => "C-u".into(),
         }
     }
 
     /// Its name for zellij's `send-keys`: modifiers by name before the key
-    /// (`Shift Tab`, `Ctrl c`), and Escape as `Esc`. tmux's `BTab` and
-    /// `C-c` aren't keys to zellij.
+    /// (`Shift Tab`, `Ctrl c`, `Ctrl u`), and Escape as `Esc`. tmux's `BTab`,
+    /// `C-c` and `C-u` aren't keys to zellij.
     pub fn zellij_name(self) -> String {
         match self {
             Key::Escape => "Esc".into(),
             Key::BackTab => "Shift Tab".into(),
             Key::Interrupt => "Ctrl c".into(),
+            Key::ClearRow => "Ctrl u".into(),
             _ => self.multiplexer_name(),
         }
     }
@@ -708,6 +714,7 @@ impl Key {
             Key::Digit(n) => n.to_string(),
             Key::Letter(c) => c.to_string(),
             Key::BackTab => "shift+tab".into(),
+            Key::ClearRow => "ctrl+u".into(),
         }
     }
 
@@ -724,7 +731,24 @@ impl Key {
             Key::Digit(n) => n.to_string(),
             Key::Letter(c) => c.to_string(),
             Key::BackTab => "shift+tab".into(),
+            Key::ClearRow => "ctrl+u".into(),
         }
+    }
+}
+
+/// The console helper's name for a key it presses (`Press`).
+#[cfg(windows)]
+fn console_name(key: Key) -> String {
+    match key {
+        Key::Down => "down".into(),
+        Key::Space => "space".into(),
+        Key::Escape => "escape".into(),
+        Key::Tab => "tab".into(),
+        Key::Digit(n) => n.to_string(),
+        Key::Letter(c) => c.to_string(),
+        Key::BackTab => "backtab".into(),
+        Key::ClearRow => "clearrow".into(),
+        Key::Enter | Key::Interrupt => unreachable!(),
     }
 }
 
@@ -753,8 +777,23 @@ pub fn takes_keys(host: &Host) -> bool {
 
 /// Presses one key in the session's terminal.
 pub fn press(pid: u32, located: &Located, key: Key) -> Result<(), DeliveryError> {
+    press_times(pid, located, key, 1)
+}
+
+/// Presses one key `times` times in a row, in one go where the terminal
+/// takes several keys at once: Ctrl-U for each row of a prompt a stop put
+/// back in Claude Code's input (#309).
+pub fn press_times(pid: u32, located: &Located, key: Key, times: u32) -> Result<(), DeliveryError> {
     if !takes_keys(&located.host) {
         return Err(DeliveryError::Unreachable);
+    }
+    let times = times.clamp(1, 400);
+    // Return and Ctrl-C go one at a time.
+    if times > 1 && matches!(key, Key::Enter | Key::Interrupt) {
+        for _ in 0..times {
+            press_times(pid, located, key, 1)?;
+        }
+        return Ok(());
     }
     match (key, &located.host) {
         #[cfg(windows)]
@@ -782,23 +821,15 @@ pub fn press(pid: u32, located: &Located, key: Key) -> Result<(), DeliveryError>
         ) => console::run_helper(
             pid,
             console::Action::Press {
-                key: match key {
-                    Key::Down => "down".into(),
-                    Key::Space => "space".into(),
-                    Key::Escape => "escape".into(),
-                    Key::Tab => "tab".into(),
-                    Key::Digit(n) => n.to_string(),
-                    Key::Letter(c) => c.to_string(),
-                    Key::BackTab => "backtab".into(),
-                    Key::Enter | Key::Interrupt => unreachable!(),
-                },
+                key: console_name(key),
+                times,
             },
         )
         .map(|_| ())
         .map_err(|_| DeliveryError::Unreachable),
         (_, Host::JetBrains { .. }) => bridge::steps(
             &located.ancestors,
-            vec![serde_json::json!({ "text": key.bytes() })],
+            vec![serde_json::json!({ "text": key.bytes().repeat(times as usize) })],
         )
         .map_err(|_| DeliveryError::Unreachable),
         (Key::Enter, _) => deliver(pid, located, "", &[]),
@@ -809,13 +840,14 @@ pub fn press(pid: u32, located: &Located, key: Key) -> Result<(), DeliveryError>
             | Key::Tab
             | Key::Digit(_)
             | Key::Letter(_)
-            | Key::BackTab,
+            | Key::BackTab
+            | Key::ClearRow,
             Host::Wezterm {
                 gui_pid,
                 pane,
                 socket,
             },
-        ) => wezterm::keys(*gui_pid, *pane, socket, &key.bytes())
+        ) => wezterm::keys(*gui_pid, *pane, socket, &key.bytes().repeat(times as usize))
             .map_err(|_| DeliveryError::Unreachable),
         (
             Key::Down
@@ -824,7 +856,8 @@ pub fn press(pid: u32, located: &Located, key: Key) -> Result<(), DeliveryError>
             | Key::Tab
             | Key::Digit(_)
             | Key::Letter(_)
-            | Key::BackTab,
+            | Key::BackTab
+            | Key::ClearRow,
             Host::Zellij {
                 session,
                 pane,
@@ -840,7 +873,8 @@ pub fn press(pid: u32, located: &Located, key: Key) -> Result<(), DeliveryError>
                 session,
                 server: *server,
             };
-            zellij::keys(&target, *pane, &key.zellij_name()).map_err(|_| DeliveryError::Unreachable)
+            zellij::keys(&target, *pane, &key.zellij_name(), times)
+                .map_err(|_| DeliveryError::Unreachable)
         }
         (
             Key::Down
@@ -850,6 +884,7 @@ pub fn press(pid: u32, located: &Located, key: Key) -> Result<(), DeliveryError>
             | Key::Digit(_)
             | Key::Letter(_)
             | Key::BackTab
+            | Key::ClearRow
             | Key::Interrupt,
             Host::Herdr {
                 socket,
@@ -868,6 +903,7 @@ pub fn press(pid: u32, located: &Located, key: Key) -> Result<(), DeliveryError>
                     server: *server,
                 },
                 &key.herdr_name(),
+                times,
             )
             .map_err(|_| DeliveryError::Unreachable)
         }
@@ -879,9 +915,10 @@ pub fn press(pid: u32, located: &Located, key: Key) -> Result<(), DeliveryError>
             | Key::Tab
             | Key::Digit(_)
             | Key::Letter(_)
-            | Key::BackTab,
+            | Key::BackTab
+            | Key::ClearRow,
             Host::Tmux { .. } | Host::Kitty { .. } | Host::Alacritty { .. } | Host::Warp { .. },
-        ) => crate::linux::hosts::keys(pid, located, key),
+        ) => crate::linux::hosts::keys(pid, located, key, times),
         (
             Key::Interrupt,
             Host::Wezterm {
@@ -1819,6 +1856,17 @@ mod tests {
 
     fn tabs(list: &[(&str, bool)]) -> Vec<(String, bool)> {
         list.iter().map(|(n, s)| ((*n).to_owned(), *s)).collect()
+    }
+
+    #[test]
+    fn ctrl_u_by_each_hosts_name_for_it() {
+        assert_eq!(Key::ClearRow.bytes(), "\u{15}");
+        assert_eq!(Key::ClearRow.multiplexer_name(), "C-u", "tmux");
+        assert_eq!(Key::ClearRow.zellij_name(), "Ctrl u");
+        assert_eq!(Key::Escape.zellij_name(), "Esc");
+        assert_eq!(Key::ClearRow.herdr_name(), "ctrl+u");
+        #[cfg(target_os = "linux")]
+        assert_eq!(Key::ClearRow.kitty_name(), "ctrl+u");
     }
 
     #[cfg(any(windows, target_os = "linux"))]

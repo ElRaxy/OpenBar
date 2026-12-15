@@ -374,7 +374,7 @@ pub fn send(
                 if !may_return() {
                     return Err(());
                 }
-                keys(target, "enter")?
+                keys(target, "enter", 1)?
             }
         }
     }
@@ -382,11 +382,12 @@ pub fn send(
 }
 
 /// Presses a key in the pane by Herdr's name for it (`down`, `esc`, `2`).
-pub fn keys(target: &Target, name: &str) -> Result<(), ()> {
+pub fn keys(target: &Target, name: &str, times: u32) -> Result<(), ()> {
+    let keys = vec![name; times.max(1) as usize];
     ask(
         target,
         "pane.send_keys",
-        serde_json::json!({ "pane_id": target.pane, "keys": [name] }),
+        serde_json::json!({ "pane_id": target.pane, "keys": keys }),
     )
     .map(|_| ())
     .ok_or(())

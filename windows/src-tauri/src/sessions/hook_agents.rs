@@ -4910,6 +4910,7 @@ fn session(
         auto_continue: None,
         title: entry.title.clone().filter(|_| previews),
         last_text: entry.last_text.clone().filter(|_| previews),
+        last_text_at: None,
         hooked: true,
         chat: if previews {
             entry.chat.clone()

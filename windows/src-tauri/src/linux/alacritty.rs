@@ -421,13 +421,14 @@ pub fn keysyms(key: crate::hosts::Key) -> Vec<u32> {
         Key::Letter(c) => vec![u32::from(c)],
         // ISO_Left_Tab with Shift, as X sends Shift+Tab.
         Key::BackTab => vec![SHIFT, 0xfe20],
+        Key::ClearRow => vec![CONTROL, 0x75],
     }
 }
 
 /// Presses one key in the window, the way a reply is typed (#243, #244).
-pub fn press(window: u32, ancestors: &[u32], key: crate::hosts::Key) -> Result<(), ()> {
+pub fn press(window: u32, ancestors: &[u32], key: crate::hosts::Key, times: u32) -> Result<(), ()> {
     let _one_at_a_time = turn();
-    press_now(window, ancestors, None, key)
+    press_now(window, ancestors, None, key, times)
 }
 
 /// `press` for one who already holds the typing turn, with `also` asked too.
@@ -436,9 +437,13 @@ pub(super) fn press_now(
     ancestors: &[u32],
     also: Also<'_>,
     key: crate::hosts::Key,
+    times: u32,
 ) -> Result<(), ()> {
+    // All of them while the window is in front once, each only while it still is.
     in_window_now(window, ancestors, also, |keyboard| {
-        if keyboard.in_front() && chord(keyboard.connection, keyboard.root, &keysyms(key)) {
+        if (0..times.max(1)).all(|_| {
+            keyboard.in_front() && chord(keyboard.connection, keyboard.root, &keysyms(key))
+        }) {
             Ok(())
         } else {
             Err(())
@@ -662,7 +667,7 @@ mod tests {
         let _log = parts.next().unwrap();
         let ancestors: Vec<u32> = parts.map(|p| p.parse().unwrap()).collect();
         for key in [Key::Down, Key::Digit(2), Key::Letter('n'), Key::Interrupt] {
-            assert!(press(window, &ancestors, key).is_ok(), "{key:?}");
+            assert!(press(window, &ancestors, key, 1).is_ok(), "{key:?}");
         }
     }
 }

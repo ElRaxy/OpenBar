@@ -223,6 +223,7 @@ pub fn ended_session(job: &Job, ended: Time, branch: Option<String>) -> Session 
         auto_continue: None,
         title: None,
         last_text: None,
+        last_text_at: None,
         hooked: false,
         chat: vec![],
         background_label: None,

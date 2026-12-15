@@ -1368,11 +1368,7 @@ pub fn ended(end: End, session: &Session, name: &str, hide_code: bool) -> Messag
     let mut parts = vec![header(session, name), what.to_owned()];
     if !hide_code
         && end == End::Finished
-        && let Some(last) = session
-            .last_text
-            .as_deref()
-            .map(str::trim)
-            .filter(|t| !t.is_empty())
+        && let Some(last) = session.turn_text().map(str::trim).filter(|t| !t.is_empty())
     {
         let (text, left) = clip(last, PROSE_LIMIT);
         parts.push(format!(

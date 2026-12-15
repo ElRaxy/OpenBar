@@ -167,6 +167,9 @@ enum ClaudeKey: Equatable {
     case letter(Character)
     /// Shift+Tab: Claude Code's next permission mode (#497).
     case shiftTab
+    /// Ctrl-U: clears a row of Claude Code's input, as wrapped on screen,
+    /// once a stop put the prompt back there (#309).
+    case clearRow
 
     /// What a terminal sends the program for it.
     var bytes: String {
@@ -178,6 +181,7 @@ enum ClaudeKey: Equatable {
         case .tab: return "\t"
         case .letter(let letter): return String(letter)
         case .shiftTab: return "\u{1B}[Z"
+        case .clearRow: return "\u{15}"
         }
     }
 
@@ -191,16 +195,18 @@ enum ClaudeKey: Equatable {
         case .tab: return "Tab"
         case .letter(let letter): return String(letter)
         case .shiftTab: return "BTab"
+        case .clearRow: return "C-u"
         }
     }
 
     /// The key's name for zellij's `send-keys`: modifiers by name before the
-    /// key (`Shift Tab`), and Escape as `Esc`. tmux's `BTab` isn't a key to
-    /// zellij.
+    /// key (`Shift Tab`, `Ctrl u`), and Escape as `Esc`. tmux's `BTab` and
+    /// `C-u` aren't keys to zellij.
     var zellijName: String {
         switch self {
         case .escape: return "Esc"
         case .shiftTab: return "Shift Tab"
+        case .clearRow: return "Ctrl u"
         default: return multiplexerName
         }
     }
@@ -215,6 +221,7 @@ enum ClaudeKey: Equatable {
         case .tab: return "tab"
         case .letter(let letter): return String(letter)
         case .shiftTab: return "shift+tab"
+        case .clearRow: return "ctrl+u"
         }
     }
 
@@ -229,6 +236,7 @@ enum ClaudeKey: Equatable {
         case .tab: return "(character id 9)"
         case .letter(let letter): return "\"\(letter)\""
         case .shiftTab: return "(character id 27) & \"[Z\""
+        case .clearRow: return "(character id 21)"
         }
     }
 

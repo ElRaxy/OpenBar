@@ -38,6 +38,11 @@ fn returns() -> bool {
 }
 const ESC: char = '\u{1b}';
 
+/// A key pressed once, unless the action says how many times.
+fn once() -> u32 {
+    1
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "camelCase")]
 pub enum Action {
@@ -61,7 +66,13 @@ pub enum Action {
     Key { interrupt: bool },
     /// Presses the down arrow (`down`) as a key, for Hermes's menu (#244),
     /// or Space (`space`) or Escape (`escape`) for Qwen Code's (#239).
-    Press { key: String },
+    Press {
+        key: String,
+        /// That many times in one write: Ctrl-U for each row of Claude
+        /// Code's input a stop put the prompt back in (#309).
+        #[serde(default = "once")]
+        times: u32,
+    },
     /// Prints the window that shows the console, then the console's title
     /// on the next line (#210).
     Tab,
@@ -167,7 +178,7 @@ fn helper(pid: u32, action: Action) -> windows::core::Result<String> {
                 Ok(String::new())
             }
             Action::Key { interrupt } => press(interrupt).map(|_| String::new()),
-            Action::Press { key } => press_key(&key).map(|_| String::new()),
+            Action::Press { key, times } => press_key(&key, times).map(|_| String::new()),
             Action::Screen { rows, window } => screen(rows, window),
             Action::Type {
                 text,
@@ -854,7 +865,7 @@ unsafe fn press(interrupt: bool) -> windows::core::Result<()> {
 
 /// An arrow or a character as a key event, for a program that reads raw
 /// keys (Hermes's menu, #244).
-unsafe fn press_key(name: &str) -> windows::core::Result<()> {
+unsafe fn press_key(name: &str, times: u32) -> windows::core::Result<()> {
     let records = match name {
         "down" => key(VK_DOWN.0, '\0'),
         // Qwen Code's dialogs (#239).
@@ -868,6 +879,8 @@ unsafe fn press_key(name: &str) -> windows::core::Result<()> {
         // sequence for Shift+Tab, as characters, is what Windows Terminal
         // itself hands over for the key.
         "backtab" => records("\u{1b}[Z"),
+        // Ctrl-U, a row of Claude Code's input cleared (#309).
+        "clearrow" => ctrl_key(b'U', 0x15),
         digit if digit.len() == 1 && ('1'..='9').contains(&digit.chars().next().unwrap_or('0')) => {
             let ch = digit.chars().next().unwrap_or('1');
             key(ch as u16, ch)
@@ -879,6 +892,7 @@ unsafe fn press_key(name: &str) -> windows::core::Result<()> {
         }
         _ => return Ok(()),
     };
+    let records = records.repeat(times.clamp(1, 400) as usize);
     let input = unsafe { console_input()? };
     let result = write_records(input, &records);
     unsafe {
@@ -899,7 +913,16 @@ fn key(virtual_key: u16, ch: char) -> Vec<INPUT_RECORD> {
 }
 
 fn ctrl_j() -> [INPUT_RECORD; 2] {
-    let mut keys = key_unit(u16::from(b'J'), 0x0a);
+    ctrl_unit(b'J', 0x0a)
+}
+
+/// A letter with Ctrl held, as the character it makes.
+fn ctrl_key(letter: u8, unit: u16) -> Vec<INPUT_RECORD> {
+    ctrl_unit(letter, unit).to_vec()
+}
+
+fn ctrl_unit(letter: u8, unit: u16) -> [INPUT_RECORD; 2] {
+    let mut keys = key_unit(u16::from(letter), unit);
     for key in &mut keys {
         // LEFT_CTRL_PRESSED
         key.Event.KeyEvent.dwControlKeyState = 0x0008;

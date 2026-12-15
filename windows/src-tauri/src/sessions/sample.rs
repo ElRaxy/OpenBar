@@ -66,6 +66,7 @@ pub fn waiting(round: u64, home: &str, t: Time) -> Session {
         auto_continue: None,
         title: None,
         last_text: None,
+        last_text_at: None,
         hooked: true,
         chat: Vec::new(),
         background_label: None,

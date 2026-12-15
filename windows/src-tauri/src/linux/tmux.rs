@@ -143,13 +143,19 @@ pub fn text(socket: &str, pane: &str, terminal: Option<&str>) -> Option<String> 
     )
 }
 
-pub fn keys(socket: &str, pane: &str, terminal: Option<&str>, name: &str) -> Result<(), ()> {
+pub fn keys(
+    socket: &str,
+    pane: &str,
+    terminal: Option<&str>,
+    name: &str,
+    times: u32,
+) -> Result<(), ()> {
     if !holds_with("tmux", socket, pane, terminal) {
         return Err(());
     }
-    tmux_with("tmux", socket, &["send-keys", "-t", pane, name], None)
-        .map(|_| ())
-        .ok_or(())
+    let mut args = vec!["send-keys", "-t", pane];
+    args.extend(std::iter::repeat_n(name, times.max(1) as usize));
+    tmux_with("tmux", socket, &args, None).map(|_| ()).ok_or(())
 }
 
 pub fn interrupt(socket: &str, pane: &str, terminal: Option<&str>) -> Result<(), ()> {

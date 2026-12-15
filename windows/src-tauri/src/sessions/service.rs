@@ -397,6 +397,9 @@ pub struct Service {
     remote_codex: Mutex<HashMap<String, Arc<CodexClient>>>,
     /// Wakes the ticker for an early publish (Codex says something changed).
     wake: Mutex<Option<std::sync::mpsc::Sender<()>>>,
+    /// One turn at a time at each session's keyboard: a stop, from its
+    /// Escape to the prompt it clears, then a reply (#309).
+    keyboards: Mutex<HashMap<String, Arc<Mutex<()>>>>,
 }
 
 /// The most of a reply that reaches a session, from the island or the
@@ -501,6 +504,7 @@ impl Service {
             codex: Mutex::new(None),
             remote_codex: Mutex::new(HashMap::new()),
             wake: Mutex::new(None),
+            keyboards: Mutex::new(HashMap::new()),
         });
         let (wake_tx, wake_rx) = std::sync::mpsc::channel::<()>();
         *service.wake.lock().unwrap() = Some(wake_tx.clone());
@@ -2874,6 +2878,16 @@ impl Service {
         claude
     }
 
+    /// The lock a session's keyboard is taken by in turn (#309).
+    fn keyboard(&self, session: &str) -> Arc<Mutex<()>> {
+        let mut keyboards = self.keyboards.lock().unwrap_or_else(|e| e.into_inner());
+        // Sessions come and go: the locks no one holds go with them.
+        if keyboards.len() > 64 {
+            keyboards.retain(|_, lock| Arc::strong_count(lock) > 1);
+        }
+        keyboards.entry(session.to_owned()).or_default().clone()
+    }
+
     /// Stops a session's turn from the phone, as the island's Stop does.
     pub(crate) fn phone_stop(&self, session: &str) -> Option<&'static str> {
         self.stop(session)
@@ -3157,6 +3171,9 @@ impl Service {
 
     /// Shift+Tab, alone, in the session.
     fn press_back_tab(&self, session: &str) -> bool {
+        // After a stop still clearing the prompt it put back, as a reply waits.
+        let keyboard = self.keyboard(session);
+        let _turn = keyboard.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(details) = self.background_of(session) {
             return background::press(
                 hosts::Key::BackTab.bytes().as_bytes(),
@@ -4292,6 +4309,9 @@ impl Service {
         images: &[String],
         phone: bool,
     ) -> Option<&'static str> {
+        // After a stop still clearing the prompt it put back, never into it.
+        let keyboard = self.keyboard(session);
+        let _turn = keyboard.lock().unwrap_or_else(|e| e.into_inner());
         // A host's Codex takes replies through its own server too, before
         // the host's tmux is looked at.
         if let Some(codex) = self.codex_owner(session) {
@@ -4444,16 +4464,29 @@ impl Service {
     /// key does; the session stays alive and waits for the next prompt (#309).
     /// None when it was sent, else why not.
     fn stop(&self, session: &str) -> Option<&'static str> {
-        let (pid, located) = {
+        let keyboard = self.keyboard(session);
+        let _turn = keyboard.lock().unwrap_or_else(|e| e.into_inner());
+        let (pid, located, restored, transcript) = {
             let inner = self.inner.lock().unwrap();
             let Some(current) = inner.sessions.iter().find(|s| s.id == session) else {
                 return Some("unreachable");
             };
             match stop_target(&inner, current) {
-                Ok(target) => target,
+                Ok((pid, located)) => (
+                    pid,
+                    located,
+                    inner.engine.unanswered_prompt(session),
+                    inner.transcripts.get(session).cloned(),
+                ),
                 Err(why) => return Some(why),
             }
         };
+        // Where its transcript ends now: what Claude Code writes after the
+        // stop tells how it took it.
+        let written = transcript
+            .as_deref()
+            .and_then(|p| std::fs::metadata(p).ok())
+            .map(|m| m.len());
         // A dialog the registry already knows of is never answered with Escape.
         if let Some(home) = hooks::installer::home_dir() {
             let files = registry_files(&home);
@@ -4468,6 +4501,21 @@ impl Service {
         }
         match hosts::press(pid as u32, &located, hosts::Key::Escape) {
             Ok(()) => {
+                // Stopped before the model answered, the prompt goes back to
+                // the input: cleared once Claude Code rests, before anything
+                // else is typed there.
+                if let Some(prompt) = restored
+                    && rests(pid, session)
+                    && !interrupted(&written_since(transcript.as_deref(), written))
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(300));
+                    let _ = hosts::press_times(
+                        pid as u32,
+                        &located,
+                        hosts::Key::ClearRow,
+                        clear_restored(&prompt),
+                    );
+                }
                 let t = now();
                 let mut inner = self.inner.lock().unwrap();
                 inner.stopped.insert(session.to_owned(), t);
@@ -6201,6 +6249,98 @@ fn mode_cycles(host: &hosts::Host) -> bool {
     // the rule the Mac's PhoneModeSwitch.cycles follows too. Linux's
     // Alacritty and Warp take keys, but their screens aren't read.
     hosts::takes_keys(host) && super::aider::reads_screen(host)
+}
+
+/// Waits up to 3 s for the registry to show the session at rest after a
+/// stop, its input free: never into a dialog that opened meanwhile.
+fn rests(pid: i32, session: &str) -> bool {
+    let Some(home) = hooks::installer::home_dir() else {
+        return false;
+    };
+    for _ in 0..20 {
+        let fresh = registry::scan(&registry_files(&home), pid_domains(), process_start);
+        let record = fresh.records.iter().find(|r| r.pid == pid);
+        // Gone from the registry, rather than caught mid-rewrite: nothing to wait for.
+        if record.is_none() && !fresh.unreadable.contains(&pid) {
+            return false;
+        }
+        if let Some(rests) = rest_of(
+            record.is_some(),
+            record.is_some_and(|r| r.session_id == session),
+            record.and_then(|r| r.status),
+        ) {
+            return rests;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(150));
+    }
+    false
+}
+
+/// Whether a stop's wait for the session to rest goes on (None), or ends
+/// with its input free (true) or not to be touched (false): a dialog that
+/// opened, another session in its place, or a status not known. A record
+/// not read, as one caught mid-rewrite, is waited for. As the Mac's
+/// `ClaudeSessionStop.rests`.
+fn rest_of(
+    found: bool,
+    same_session: bool,
+    status: Option<models::RegistryStatus>,
+) -> Option<bool> {
+    if !found {
+        return None;
+    }
+    if !same_session {
+        return Some(false);
+    }
+    match status {
+        Some(models::RegistryStatus::Busy) => None,
+        Some(models::RegistryStatus::Idle | models::RegistryStatus::Shell) => Some(true),
+        _ => Some(false),
+    }
+}
+
+/// What a transcript gained since it was `since` bytes long, at most 64 KB;
+/// nothing when its length before wasn't known.
+fn written_since(path: Option<&Path>, since: Option<u64>) -> String {
+    let (Some(since), Some(mut file)) = (since, path.and_then(|p| File::open(p).ok())) else {
+        return String::new();
+    };
+    let mut bytes = Vec::new();
+    if file.seek(SeekFrom::Start(since)).is_err()
+        || file.take(64 * 1024).read_to_end(&mut bytes).is_err()
+    {
+        return String::new();
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+/// Whether what Claude Code wrote after a stop shows it took the turn back
+/// as interrupted: then the prompt didn't go back to its input.
+fn interrupted(written: &str) -> bool {
+    written.contains("[Request interrupted by user")
+}
+
+/// How many times Ctrl-U clears the prompt Escape put back in Claude Code's
+/// input when the turn it stopped was never answered, so the next reply
+/// isn't typed after it: a press clears a row, as wrapped on screen, a line
+/// break takes a press of its own, and a press with nothing left clears
+/// nothing. Rows are counted 20 columns wide, narrower than a pane Claude
+/// Code is usable in, with two presses to spare; words not known count as
+/// 40. As `ClaudeSessionStop.clearRestored`.
+fn clear_restored(prompt: &str) -> u32 {
+    let presses = if prompt.is_empty() {
+        40
+    } else {
+        let lines = prompt.split('\n');
+        // A line break takes a press of its own.
+        let breaks = lines.clone().count() as u32 - 1;
+        lines
+            .map(|line| (line.chars().count() as u32).div_ceil(20).max(1))
+            .sum::<u32>()
+            + breaks
+            + 2
+    };
+    presses.min(400)
 }
 
 /// Why `/compact` can't be typed into a session: the ways a reply reaches
@@ -7969,6 +8109,92 @@ mod tests {
             codex_compact(Some((false, true)), || None, quick),
             Some("waiting")
         );
+    }
+
+    #[test]
+    fn a_prompt_put_back_by_a_stop_is_cleared_row_by_row() {
+        assert_eq!(
+            clear_restored("Run the tests"),
+            3,
+            "a short prompt: its row and two to spare"
+        );
+        assert_eq!(
+            clear_restored("Run the whole suite\nthen the linter\nand the build"),
+            7,
+            "a row a line, and a press for each line break"
+        );
+        assert_eq!(
+            clear_restored("fix a\nfix b\nfix c\nfix d"),
+            9,
+            "four lines: four rows, three breaks, two to spare"
+        );
+        assert_eq!(
+            clear_restored(&"a".repeat(41)),
+            5,
+            "a long line counts its rows 20 wide"
+        );
+        assert_eq!(
+            clear_restored("one\n\ntwo"),
+            7,
+            "an empty line is a row too"
+        );
+        assert_eq!(clear_restored(""), 40, "words not read: 40 rows");
+        assert_eq!(
+            clear_restored(&"word ".repeat(2000)),
+            400,
+            "never more than 400 presses"
+        );
+    }
+
+    #[test]
+    fn a_stop_clears_only_once_the_session_rests_and_took_the_prompt_back() {
+        use models::RegistryStatus::{Busy, Idle, Shell, Waiting};
+        assert_eq!(rest_of(true, true, Some(Idle)), Some(true), "at rest");
+        assert_eq!(
+            rest_of(true, true, Some(Shell)),
+            Some(true),
+            "at rest, a shell running"
+        );
+        assert_eq!(rest_of(true, true, Some(Busy)), None, "still busy: wait");
+        assert_eq!(rest_of(false, false, None), None, "a record not read: wait");
+        assert_eq!(
+            rest_of(true, true, Some(Waiting)),
+            Some(false),
+            "never into a dialog"
+        );
+        assert_eq!(
+            rest_of(true, false, Some(Idle)),
+            Some(false),
+            "another session in its place"
+        );
+        assert_eq!(rest_of(true, true, None), Some(false), "a status not known");
+        assert!(interrupted(
+            r#"{"type":"user","message":{"content":[{"type":"text","text":"[Request interrupted by user]"}]}}"#
+        ));
+        assert!(!interrupted(r#"{"type":"last-prompt"}"#));
+        let dir = std::env::temp_dir().join(format!("ob-written-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("t.jsonl");
+        std::fs::write(&path, "before\n").unwrap();
+        let len = std::fs::metadata(&path).unwrap().len();
+        std::fs::write(&path, "before\nafter\n").unwrap();
+        assert_eq!(
+            written_since(Some(&path), Some(len)),
+            "after\n",
+            "only what came after"
+        );
+        assert_eq!(
+            written_since(Some(&path), Some(999)),
+            "",
+            "past its end: nothing"
+        );
+        assert_eq!(
+            written_since(Some(&path), None),
+            "",
+            "its length before not known: nothing"
+        );
+        assert_eq!(written_since(None, Some(0)), "");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

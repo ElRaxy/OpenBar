@@ -1154,7 +1154,7 @@ enum PhoneMessages {
         default: what = "Finished."
         }
         var parts = [header(session, name: name), what]
-        if !hideCode, kind == .finished, let last = session.lastText?.trimmingCharacters(in: .whitespacesAndNewlines), !last.isEmpty {
+        if !hideCode, kind == .finished, let last = session.turnText?.trimmingCharacters(in: .whitespacesAndNewlines), !last.isEmpty {
             let (text, left) = PhoneHTML.clip(last, utf16: proseLimit)
             parts.append("<blockquote>\(PhoneHTML.markdown(text))\(left > 0 ? "…" : "")</blockquote>")
         }

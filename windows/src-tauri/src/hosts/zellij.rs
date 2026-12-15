@@ -151,10 +151,11 @@ pub fn send(
 }
 
 /// Presses a key in the pane by its name (`Down`, `2`), for Hermes's menu (#244).
-pub fn keys(target: &Target, pane: u32, name: &str) -> Result<(), ()> {
-    act(target, &["send-keys", "--pane-id", &pane_id(pane), name])
-        .map(|_| ())
-        .ok_or(())
+pub fn keys(target: &Target, pane: u32, name: &str, times: u32) -> Result<(), ()> {
+    let pane = pane_id(pane);
+    let mut args = vec!["send-keys", "--pane-id", &pane];
+    args.extend(std::iter::repeat_n(name, times.max(1) as usize));
+    act(target, &args).map(|_| ()).ok_or(())
 }
 
 /// Presses Ctrl-C in the pane (#243).

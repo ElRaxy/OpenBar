@@ -260,7 +260,7 @@ pub fn ended(end: End, session: &Session, name: &str, hide_code: bool, silent: b
         End::Limit => "Stopped at its usage limit.",
         End::Finished => "Finished.",
     };
-    let last = session.last_text.as_deref().unwrap_or("").trim();
+    let last = session.turn_text().unwrap_or("").trim();
     Notice {
         event: Some(Event::of_end(end)),
         agent: messages::agent_name(session.provider).to_owned(),

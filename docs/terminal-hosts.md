@@ -629,6 +629,16 @@ compacted without finding its terminal.
   answer it, which is Deny's job. Where it can't be shown, a working Claude
   Code session says "Stop it in its terminal". The row then says "Stopped by
   you" until its next turn.
+- **A turn stopped before Claude wrote anything** leaves no answer in the
+  transcript, and Claude Code puts its prompt back in the input. Openbar counts
+  such a turn as stopped, not finished, and clears the prompt once the
+  registry shows the session at rest, waiting up to 3 s for it and clearing
+  nothing after that. Ctrl-U clears one row as wrapped on screen and a line
+  break takes a press of its own, so it presses once for each row, counted
+  20 columns wide, and each break, with two to spare: 40 when the prompt's
+  words aren't read, 400 at most. It never presses into a dialog, and skips
+  the clearing when Claude Code writes that it took the turn as interrupted
+  (then it put nothing back). A reply sent meanwhile waits for it.
 - **Terminal on the Mac** gets no Stop: its `do script` always sends a return
   after the text, and Escape with a return in one write reaches Claude Code as
   Option-Return, which breaks the line in the prompt and leaves the turn
