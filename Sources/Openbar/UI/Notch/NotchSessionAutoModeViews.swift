@@ -9,6 +9,8 @@ struct NotchSessionAutoBadge: View {
     let provider: ClaudeSessionProvider
     let text: NotchClaudeSessionStrings
     var size: CGFloat = 9.5
+    /// The capsule behind it; the list's rows go without (VanguardIA fork, 15-12).
+    var filled = true
 
     var body: some View {
         Label(text.autoMark, systemImage: "forward.fill")
@@ -19,7 +21,8 @@ struct NotchSessionAutoBadge: View {
             .fixedSize()
             .padding(.horizontal, 5)
             .padding(.vertical, 1)
-            .background(provider.tint.opacity(0.16), in: Capsule())
+            .background(provider.tint.opacity(filled ? 0.16 : 0), in: Capsule())
+            .padding(.horizontal, filled ? 0 : -5)
             .help(text.autoMarkHelp(provider))
             .accessibilityLabel(text.autoMarkHelp(provider))
     }

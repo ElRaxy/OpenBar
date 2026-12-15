@@ -9,6 +9,35 @@ enum FilaSesionTests {
     static func run(_ suite: TestSuite) {
         suite.run("fila: menos piezas") { fila(suite) }
         suite.run("fila: cableado") { cableado(suite) }
+        suite.run("fila: jerarquía") { jerarquia(suite) }
+    }
+
+    /// Lo que te necesita se ve sin leer y lo repetido se dice una vez (15-12).
+    static func jerarquia(_ suite: TestSuite) {
+        let vanguardia = Array(repeating: "VanguardIA", count: 6)
+        suite.expect(FilaSesion.proyectoComun(vanguardia + ["brumly", "kairo"]) == "VanguardIA",
+                     "seis de ocho en VanguardIA: la cabecera lo dice una vez")
+        suite.expect(FilaSesion.proyectoComun(["VanguardIA"]) == nil, "con una fila no hay nada que repetir")
+        suite.expect(FilaSesion.proyectoComun(["a", "b", "c"]) == nil, "sin mayoría, cada fila lleva el suyo")
+        suite.expect(FilaSesion.proyectoComun(["a", "b"]) == "a", "empate a la mitad: el de más arriba")
+        suite.expect(FilaSesion.proyectoComun(["b", "a", "a", "b"]) == "b", "empate: el primero de la lista")
+        suite.expect(FilaSesion.lavado(.waitingPermission) > 0 && FilaSesion.lavado(.waitingInput) > 0,
+                     "un permiso y una pregunta tiñen la fila")
+        suite.expect(FilaSesion.lavado(.limited) > 0 && FilaSesion.lavado(.limited) < FilaSesion.lavado(.waitingInput),
+                     "la parada por el límite, más suave que lo que te espera")
+        for fase in [ClaudeSessionPhase.generating, .runningTool, .background, .finished, .idle] {
+            suite.expect(FilaSesion.lavado(fase) == 0, "\(fase) no tiñe la fila")
+        }
+        suite.expect([FilaSesion.nombre, FilaSesion.linea, FilaSesion.marca, FilaSesion.reloj].allSatisfy { $0 >= 11 },
+                     "nada de la fila por debajo de 11 pt")
+        let lista = (try? String(contentsOfFile: "Sources/Openbar/UI/Notch/NotchClaudeSessionsView.swift", encoding: .utf8)) ?? ""
+        suite.expect(lista.contains("FilaSesion.lavado(session.phase)"), "la fila pinta su lavado")
+        suite.expect(lista.contains("FilaSesion.proyectoComun(group.sessions.map(\\.project))")
+                     && lista.contains("session.project == comun"), "la cabecera nombra el proyecto común y sus filas no")
+        suite.expect(lista.contains(".font(.system(size: FilaSesion.linea))") && !lista.contains(".font(.system(size: 10.5))"),
+                     "la segunda línea a 11,5 pt")
+        let cabecera = (try? String(contentsOfFile: "Sources/Openbar/UI/Notch/NotchSessionGroupViews.swift", encoding: .utf8)) ?? ""
+        suite.expect(!cabecera.contains(".font(.system(size: 9"), "la cabecera sin letra de 9 o 9,5 pt")
     }
 
     /// Texto, como el «cableado» del Mapa: la lista de Sesiones no entra en el binario de tests.

@@ -171,9 +171,10 @@ struct NotchRecentToggle: View {
                 }
             } label: {
                 Image(systemName: "clock.arrow.circlepath")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.white.opacity(model.open ? 1 : 0.5))
-                    .frame(width: 24, height: 22)
+                    // The grouping switch's cell, beside it (VanguardIA fork, 15-12).
+                    .frame(width: NotchSessionGroupingSwitch.cell.width, height: NotchSessionGroupingSwitch.cell.height)
                     .background(.white.opacity(model.open ? 0.18 : 0), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                     .animation(PanelMotion.tab, value: model.open)
                     .padding(2)

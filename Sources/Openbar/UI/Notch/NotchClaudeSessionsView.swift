@@ -322,24 +322,31 @@ struct NotchClaudeSessionsView: View {
         return LazyVStack(alignment: .leading, spacing: FilaSesion.entreGrupos) {
             ForEach(groups) { group in
                 let folded = collapsed.contains(group.key)
+                // The project most of an agent's rows share, named once in its header (VanguardIA fork).
+                let comun = group.kind == .project ? nil : FilaSesion.proyectoComun(group.sessions.map(\.project))
                 VStack(spacing: FilaSesion.bajoCabecera) {
                     let quota = cuota(group, now: now)
                     NotchSessionGroupHeader(group: group, collapsed: folded, text: text,
                                             detail: quota.map { NotchSessionGroupQuotas.lectura($0, now: now,
-                                                                                                 locale: l10n.language.formattingLocale()) }) {
+                                                                                                 locale: l10n.language.formattingLocale()) },
+                                            toggle: {
                         withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.34, dampingFraction: 0.86)) {
                             collapsedRaw = NotchSessionGroupStore.raw(
                                 NotchSessionGroups.toggled(NotchSessionGroupStore.keys(collapsedRaw), key: group.key))
                         }
-                    } accessory: {
+                    }, inline: {
+                        if let comun { NotchClaudeProjectTag(project: comun, size: FilaSesion.marca) }
+                    }, accessory: {
                         if let quota { NotchSessionGroupQuotas(quota: quota, now: now) }
-                    }
+                    }, actions: { EmptyView() })
                     if !folded {
                         VStack(spacing: FilaSesion.entreFilas) {
                             if !preview, let filed = notices[group.key], !filed.isEmpty {
                                 NotchIslandNoticeStack(notices: filed, now: now, text: text, inProject: true)
                             }
-                            ForEach(group.sessions) { session in row(session, now: now, inProject: group.kind == .project) }
+                            ForEach(group.sessions) { session in
+                                row(session, now: now, inProject: group.kind == .project || session.project == comun)
+                            }
                         }
                         .transition(reduceMotion ? .opacity
                                     : .asymmetric(insertion: .opacity.combined(with: .move(edge: .top)), removal: .opacity))
@@ -367,13 +374,15 @@ struct NotchNewSessionButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 4) {
-                Image(systemName: "plus").font(.system(size: 11, weight: .semibold))
-                Text(text.newSession).font(.system(size: 12, weight: .medium)).lineLimit(1)
+            // A tile, as the island's other actions (15-12): the page's one primary action.
+            HStack(spacing: 5) {
+                Image(systemName: "plus").font(.system(size: 12, weight: .bold))
+                Text(text.newSession).font(.system(size: 13, weight: .semibold)).lineLimit(1)
             }
-            .foregroundStyle(.white.opacity(0.9))
-            .padding(.horizontal, 9)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 11)
             .frame(height: 28)
+            .background(.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
         .buttonStyle(NotchButtonStyle(cornerRadius: 9))
@@ -440,7 +449,7 @@ struct NotchClaudeSessionRow: View {
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: dimmed)
                 .padding(.leading, 11)
                 .padding(.trailing, quickDecision ? 0 : 11)
-                .frame(maxWidth: .infinity, minHeight: 46, maxHeight: 46)
+                .frame(maxWidth: .infinity, minHeight: FilaSesion.alto, maxHeight: FilaSesion.alto)
                 .contentShape(Rectangle())
             }
             .buttonStyle(NotchButtonStyle(cornerRadius: 14, lifts: false, highlights: false))
@@ -469,6 +478,12 @@ struct NotchClaudeSessionRow: View {
             }
         }
         .modifier(NotchControlSurface(cornerRadius: 14))
+        // What needs you is seen without reading: the row takes its phase's color (VanguardIA fork, 15-12).
+        .background {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(session.tint.opacity(FilaSesion.lavado(session.phase) * (atenuada && dimmed ? NotchClaudeSessionsSupport.dozingOpacity : 1)))
+                .allowsHitTesting(false)
+        }
         .overlay(alignment: .bottom) {
             if let tasks, progressStyle == .bar { NotchTaskBar(tasks: tasks, tint: session.provider.tint) }
         }
@@ -506,8 +521,8 @@ struct NotchClaudeSessionRow: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 5) {
                 Text(name)
-                    // 13 pt: the name leads the row (VanguardIA fork, 12-12).
-                    .font(.system(size: 13, weight: .semibold))
+                    // The name leads the row (VanguardIA fork: 13 pt on 12-12, 14 pt on 15-12).
+                    .font(.system(size: FilaSesion.nombre, weight: .semibold))
                     .foregroundStyle(.white.opacity(session.quiet == nil ? 0.95 : 0.78))
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -519,7 +534,8 @@ struct NotchClaudeSessionRow: View {
                 if let multiplexer = session.host.multiplexer { NotchMultiplexerBadge(name: multiplexer, text: text) }
                 if let editor = session.editor { NotchEditorBadge(agent: session.provider.displayName, editor: editor, text: text) }
                 if let account { NotchClaudeAccountBadge(name: account) }
-                if session.autoMode { NotchSessionAutoBadge(provider: session.provider, text: text) }
+                // Without its capsule: it says how the session runs, not what needs you (VanguardIA fork).
+                if session.autoMode { NotchSessionAutoBadge(provider: session.provider, text: text, size: FilaSesion.marca, filled: false) }
                 // Will continue by itself when the limit resets, and how soon (#511).
                 if let resume = NotchSessionContinueMark.shows(session) { NotchSessionContinueMark(resume: resume, now: now, text: text) }
                 Spacer(minLength: 4)
@@ -532,7 +548,7 @@ struct NotchClaudeSessionRow: View {
                 NotchSessionRunningMark(session: session, text: text)
                 if let clock = NotchClaudeSessionFormat.clock(session, now: now) {
                     Text(clock)
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.system(size: FilaSesion.reloj, weight: .semibold))
                         .monospacedDigit()
                         .foregroundStyle(session.tint)
                 }
@@ -542,14 +558,14 @@ struct NotchClaudeSessionRow: View {
                 // project are found together at a glance; in a project's
                 // group the header names it.
                 if !inProject {
-                    NotchClaudeProjectTag(project: session.project)
+                    NotchClaudeProjectTag(project: session.project, size: FilaSesion.marca)
                         .layoutPriority(3)
                 }
                 // Then where it works: the branch, and a worktree's name (#233). A bare «main» says nothing
                 // (VanguardIA fork).
                 if let label = NotchSessionGroups.branchLabel(session),
                    FilaSesion.ramaVisible(rama: label.branch, worktree: label.worktree) {
-                    NotchSessionBranchChip(session: session)
+                    NotchSessionBranchChip(session: session, size: FilaSesion.marca)
                         .layoutPriority(2)
                 }
                 activityLine
@@ -558,7 +574,7 @@ struct NotchClaudeSessionRow: View {
                     .truncationMode(.tail)
                     .layoutPriority(1)
             }
-            .font(.system(size: 10.5))
+            .font(.system(size: FilaSesion.linea))
         }
     }
 }

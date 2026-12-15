@@ -115,12 +115,12 @@ enum SessionsPageRender {
         let text: NotchClaudeSessionStrings
 
         /// Tall enough for every row: the Map, two group headers, ten rows and «Olvidadas».
-        var height: CGFloat { 980 }
+        var height: CGFloat { 740 }
 
-        private func row(_ session: ClaudeSession, atenuada: Bool = false) -> some View {
+        private func row(_ session: ClaudeSession, inProject: Bool = false, atenuada: Bool = false) -> some View {
             VStack(alignment: .leading, spacing: 0) {
                 NotchClaudeSessionRow(session: session, name: session.name, now: SessionsPageRender.now, text: text,
-                                      atenuada: atenuada, open: {})
+                                      inProject: inProject, atenuada: atenuada, open: {})
                 NotchTeamRows(session: session, text: text, open: {})
             }
         }
@@ -137,10 +137,14 @@ enum SessionsPageRender {
                 }
                 LazyVStack(alignment: .leading, spacing: FilaSesion.entreGrupos) {
                     ForEach(groups) { group in
+                        // As the list's `grouped`: the project most rows share goes once in the header.
+                        let comun = FilaSesion.proyectoComun(group.sessions.map(\.project))
                         VStack(spacing: FilaSesion.bajoCabecera) {
-                            NotchSessionGroupHeader(group: group, collapsed: false, text: text, toggle: {})
+                            NotchSessionGroupHeader(group: group, collapsed: false, text: text, toggle: {}, inline: {
+                                if let comun { NotchClaudeProjectTag(project: comun, size: FilaSesion.marca) }
+                            }, accessory: { EmptyView() }, actions: { EmptyView() })
                             VStack(spacing: FilaSesion.entreFilas) {
-                                ForEach(group.sessions) { session in row(session) }
+                                ForEach(group.sessions) { session in row(session, inProject: session.project == comun) }
                             }
                         }
                     }

@@ -84,12 +84,14 @@ struct NotchSessionRunningMark: View {
                 .accessibilityHidden(true)
             Text(verbatim: title)
         }
-        .font(.system(size: 9.5, weight: .semibold, design: port ? .monospaced : .default))
+        // 11 pt, as every mark in the row (VanguardIA fork, 15-12; it was 9.5).
+        .font(.system(size: FilaSesion.marca, weight: .semibold, design: port ? .monospaced : .default))
         .monospacedDigit()
         .foregroundStyle(port ? NotchSessionRunningSection.portTint : .white.opacity(0.72))
         .padding(.horizontal, 6)
         .padding(.vertical, 1)
-        .background(Capsule().fill(port && hovered ? NotchSessionRunningSection.portTint.opacity(0.18) : .white.opacity(0.08)))
+        // No capsule at rest: it says what the session left running, not what needs you (VanguardIA fork, 15-12).
+        .background(Capsule().fill(port && hovered ? NotchSessionRunningSection.portTint.opacity(0.18) : .clear))
         .contentShape(Capsule())
         .fixedSize()
     }

@@ -97,17 +97,18 @@ struct NotchTaskCount: View {
                 dots
             } else if tasks.finished {
                 Image(systemName: "checkmark")
-                    .font(.system(size: 9, weight: .bold))
+                    .font(.system(size: FilaSesion.marca, weight: .bold))
                     .foregroundStyle(NotchSessionProgress.finishedTint)
                     .transition(.scale.combined(with: .opacity))
             } else {
+                // 11 pt and «/total» at 0.6, past 4.5:1 on the row (VanguardIA fork, 15-12; 10.5 pt and 0.4 before).
                 HStack(spacing: 0) {
                     Text("\(tasks.done)")
                         .foregroundStyle(.white.opacity(0.82))
                         .contentTransition(reduceMotion ? .identity : .numericText(value: Double(tasks.done)))
-                    Text("/\(tasks.total)").foregroundStyle(.white.opacity(0.4))
+                    Text("/\(tasks.total)").foregroundStyle(.white.opacity(0.6))
                 }
-                .font(.system(size: 10.5, weight: .semibold))
+                .font(.system(size: FilaSesion.marca, weight: .semibold))
                 .monospacedDigit()
             }
         }
