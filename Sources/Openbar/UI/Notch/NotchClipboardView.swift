@@ -409,9 +409,9 @@ struct NotchClipboardView: View {
                     if entry.isPinned { Image(systemName: "pin.fill").font(.system(size: 9)).foregroundStyle(.secondary) }
                     if place < 9, service.panelIsKey {
                         Text("⌘\(place + 1)").font(.system(size: 9.5, weight: .medium)).monospacedDigit()
-                            .foregroundStyle(.tertiary).accessibilityHidden(true)
+                            .foregroundStyle(NotchQuietText.color).accessibilityHidden(true)
                     }
-                    Text(entry.copiedAt, style: .time).font(.system(size: 9.5)).foregroundStyle(.tertiary).lineLimit(1)
+                    Text(entry.copiedAt, style: .time).font(.system(size: 9.5)).foregroundStyle(NotchQuietText.color).lineLimit(1)
                 }
             }
         }
@@ -449,12 +449,12 @@ struct NotchClipboardView: View {
                 sourceBadge(entry)
                 Text(entry.copiedAt, format: .dateTime.month(.abbreviated).day().hour().minute())
                     .environment(\.locale, l10n.language.formattingLocale())
-                    .font(.system(size: 9.5)).foregroundStyle(.tertiary).lineLimit(1)
+                    .font(.system(size: 9.5)).foregroundStyle(NotchQuietText.color).lineLimit(1)
                 Spacer(minLength: 0)
                 if place < 9, service.panelIsKey {
                     Text("⌘\(place + 1)")
                         .font(.system(size: 9.5, weight: .medium)).monospacedDigit()
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(NotchQuietText.color)
                         .accessibilityHidden(true)
                 }
                 if entry.kind == .image, AppFeature.screenshot.isAvailable {

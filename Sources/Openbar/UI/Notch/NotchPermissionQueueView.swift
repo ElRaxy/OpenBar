@@ -64,7 +64,7 @@ struct NotchPermissionQueueView: View {
             if queue.heldBack > 0, !allowAll.isEmpty {
                 Text(text.queueHeldBack(queue.heldBack))
                     .font(.system(size: 10))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(NotchQuietText.color)
                     .padding(.leading, 2)
             }
         }
