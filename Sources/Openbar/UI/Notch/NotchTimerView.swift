@@ -184,25 +184,48 @@ struct NotchTimerView: View {
     /// The primary button and the clock; the phase and the way out are in
     /// the top row.
     private var activeTimer: some View {
-        HStack(spacing: 16) {
-            if !service.session.completed {
-                roundButton(symbol: service.session.isPaused ? "play.fill" : "pause.fill",
-                            title: service.session.isPaused ? text.resume : l10n.s.actionPause,
-                            action: service.pauseOrResume)
-            } else if service.session.canStartNext {
-                roundButton(symbol: "play.fill", title: text.start + " " + text.phase(service.session.nextPhase),
-                            action: service.startNext)
-            }
-            Spacer(minLength: 0)
+        Group {
             if service.session.isRunning {
                 TimelineView(.periodic(from: Date(timeIntervalSinceNow: NotchTimerSupport.tickScheduleOffset(
-                    for: service.session, at: service.now)), by: 1)) { _ in reading }
+                    for: service.session, at: service.now)), by: 1)) { _ in activeRow }
             } else {
-                reading
+                activeRow
             }
         }
         .frame(height: NotchLayout.timer(mode: service.session.mode, hasSession: true, height: size.height))
     }
+
+    /// A countdown's button wears a ring of what is left, so the time left
+    /// reads at a glance before the digits do.
+    private var activeRow: some View {
+        HStack(spacing: 16) {
+            if !service.session.completed || service.session.canStartNext {
+                Group {
+                    if !service.session.completed {
+                        roundButton(symbol: service.session.isPaused ? "play.fill" : "pause.fill",
+                                    title: service.session.isPaused ? text.resume : l10n.s.actionPause,
+                                    action: service.pauseOrResume)
+                    } else {
+                        roundButton(symbol: "play.fill", title: text.start + " " + text.phase(service.session.nextPhase),
+                                    action: service.startNext)
+                    }
+                }
+                .padding(Self.ringGap)
+                .background {
+                    if let left = NotchTimerSupport.ringFraction(for: service.session, at: service.now) {
+                        NotchAgentRing(value: left, tint: .orange, lineWidth: Self.ringWidth, track: .orange.opacity(0.18))
+                            .padding(Self.ringWidth / 2)
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+            reading
+        }
+    }
+
+    /// The ring sits just outside the 52-point button: 3 points of air, 3 of ring.
+    private static let ringGap: CGFloat = 6
+    private static let ringWidth: CGFloat = 3
 
     private var phaseTitle: String {
         service.session.cycleFinished ? text.pomodoroFinished
