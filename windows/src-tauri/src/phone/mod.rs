@@ -2,16 +2,25 @@
 // Copyright (C) 2026 MF DEV, Adrian and the Openbar contributors
 
 //! Notifications away from the computer (#214): Settings › Sessions.
-//! Telegram's bot, and Discord, on Windows
-//! and Linux; elsewhere the section says it is not available and nothing
-//! here runs.
+//! Telegram's bot and Discord's (#497), each a bridge of its own, and
+//! Discord's webhook, on Windows and Linux; elsewhere the section says it
+//! is not available and nothing here runs.
 
 pub mod answers;
 // Runs on Windows and Linux; elsewhere it is built for its tests.
 #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 pub mod bridge;
 #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+pub mod channel;
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 pub mod channels;
+pub mod control;
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+pub mod diff;
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+pub mod discord;
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+pub mod files;
 #[cfg(any(windows, target_os = "linux"))]
 mod http;
 #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
@@ -22,6 +31,8 @@ pub mod notifier;
 mod secret;
 #[cfg(any(windows, target_os = "linux"))]
 mod telegram;
+/// Voice notes from the phone, as sound for the speech model.
+pub mod voice;
 
 use std::collections::HashMap;
 use std::sync::mpsc::Sender;
@@ -32,14 +43,24 @@ use tauri::{AppHandle, Wry};
 
 use crate::sessions::models::Session;
 use bridge::{Bridge, Status};
+use channel::Channel;
 use channels::{ChannelSettings, Kind, Secret};
-use messages::Settings;
 use notifier::{AwayStatus, Notifier};
 
+/// Telegram's bridge.
 static BRIDGE: OnceLock<Arc<Bridge>> = OnceLock::new();
+/// Discord's bot's bridge (#497).
+static DISCORD: OnceLock<Arc<Bridge>> = OnceLock::new();
 static NOTIFIER: OnceLock<Arc<Notifier>> = OnceLock::new();
-/// The choices as the prefs last said, also before the bridges start.
-static PREFS: Mutex<Option<(Settings, Vec<ChannelSettings>)>> = Mutex::new(None);
+/// The prefs as they last were, also before the bridges start.
+static PREFS: Mutex<Option<Value>> = Mutex::new(None);
+
+fn bridge_of(channel: Channel) -> Option<&'static Arc<Bridge>> {
+    match channel {
+        Channel::Telegram => BRIDGE.get(),
+        Channel::Discord => DISCORD.get(),
+    }
+}
 
 /// The sessions' figures asked of the island, by number, waiting for its drawing.
 fn figures() -> &'static Mutex<HashMap<u64, Sender<Vec<u8>>>> {
@@ -57,7 +78,7 @@ pub fn phone_figure(id: u64, png: Vec<u8>) {
 
 /// The sessions as the island now shows them.
 pub fn publish(sessions: &[Session]) {
-    if let Some(bridge) = BRIDGE.get() {
+    for bridge in [BRIDGE.get(), DISCORD.get()].into_iter().flatten() {
         bridge.publish(sessions);
     }
     if let Some(notifier) = NOTIFIER.get() {
@@ -65,16 +86,20 @@ pub fn publish(sessions: &[Session]) {
     }
 }
 
-/// Prefs changed (`/sessions/phone*`, `/sessions/awayChannels`, quiet hours).
+/// Prefs changed (`/sessions/phone*`, `/sessions/discord*`,
+/// `/sessions/awayChannels`, quiet hours).
 pub fn apply(value: &Value) {
-    let settings = Settings::from_prefs(value);
-    let channels = ChannelSettings::from_prefs(value);
-    *PREFS.lock().unwrap() = Some((settings.clone(), channels.clone()));
-    if let Some(bridge) = BRIDGE.get() {
-        bridge.set_settings(settings.clone());
+    *PREFS.lock().unwrap() = Some(value.clone());
+    for channel in Channel::ALL {
+        if let Some(bridge) = bridge_of(channel) {
+            bridge.set_settings(channel.settings(value));
+        }
     }
     if let Some(notifier) = NOTIFIER.get() {
-        notifier.set_prefs(channels, settings);
+        notifier.set_prefs(
+            ChannelSettings::from_prefs(value),
+            Channel::Telegram.settings(value),
+        );
     }
 }
 
@@ -87,11 +112,18 @@ mod host {
 
     use tauri::{AppHandle, Emitter, Manager, Wry};
 
-    use super::bridge::{Host, ShotFailure, Status, Stored};
+    use serde_json::json;
+
+    use super::bridge::{
+        Host, ModeChange, ModeSwitch, ModelChange, ModelSwitch, ShotFailure, Status, Stored,
+        VoiceFailure,
+    };
+    use super::channel::Channel;
     use super::channels::{self, Kind};
+    use super::control;
     use super::notifier::{self, AwayStatus};
     use super::secret;
-    use crate::sessions::background::RecentFolder;
+    use crate::sessions::background::{NewSessionModel, RecentFolder};
     use crate::sessions::hook_message::Decision;
     use crate::sessions::models::{Provider, Session};
     use crate::sessions::service::Shared;
@@ -104,6 +136,8 @@ mod host {
     pub struct AppHost {
         pub app: AppHandle<Wry>,
         pub identifier: String,
+        /// The bot this host's bridge speaks through.
+        pub channel: Channel,
         pub store: Option<PathBuf>,
         #[cfg(target_os = "linux")]
         pub seen: system::Seen,
@@ -284,14 +318,38 @@ mod host {
         ) -> bool {
             self.answer(session, request, decision, revision)
         }
-        fn reply(&self, session: &str, text: &str, images: &[String]) -> Option<&'static str> {
+        fn reply(
+            &self,
+            session: &str,
+            text: &str,
+            images: &[String],
+            hide_code: bool,
+        ) -> Option<&'static str> {
             match self.app.try_state::<Shared>() {
-                Some(s) => s.phone_reply(session, text, images),
+                Some(s) => s.phone_reply(session, text, images, hide_code),
                 None => Some("unreachable"),
             }
         }
         fn keep_image(&self, bytes: &[u8]) -> Option<String> {
             crate::sessions::attachments::keep(bytes).ok()
+        }
+        /// Voice replies' speech model on this PC (src/voice), in their language.
+        fn transcribe(&self, sound: &[f32]) -> Result<String, VoiceFailure> {
+            let model = crate::voice::model::path(&self.app)
+                .filter(|path| crate::voice::model::is_ready(path))
+                .ok_or(VoiceFailure::NoModel)?;
+            let prefs = super::PREFS
+                .lock()
+                .unwrap()
+                .clone()
+                .unwrap_or(serde_json::Value::Null);
+            crate::voice::whisper::transcribe_within(
+                &model,
+                super::voice::language(&prefs),
+                sound,
+                super::voice::HEARING_PATIENCE,
+            )
+            .map_err(|_| VoiceFailure::Failed)
         }
         /// The island draws it, as the session's row shows it (phoneFigure.ts).
         fn figure(&self, session: &Session) -> Option<Vec<u8>> {
@@ -355,7 +413,16 @@ mod host {
             computer_name()
         }
         fn changed(&self, status: &Status) {
-            let _ = self.app.emit("phone://status", status);
+            let _ = self.app.emit(self.channel.status_event(), status);
+        }
+        /// Discord's bot on, linked and able to send: its webhook keeps
+        /// quiet, so nothing comes twice.
+        fn sends(&self, on: bool) {
+            if self.channel == Channel::Discord
+                && let Some(notifier) = super::NOTIFIER.get()
+            {
+                notifier.hold(Kind::Discord, on);
+            }
         }
         fn save(&self, stored: &Stored) {
             let Some(path) = &self.store else { return };
@@ -372,18 +439,17 @@ mod host {
             }
         }
         fn save_token(&self, token: Option<&str>) -> bool {
+            let item = super::token_item(self.channel);
             match token {
-                Some(token) => secret::write(&self.identifier, &secret::TELEGRAM, token).is_ok(),
-                None => secret::delete(&self.identifier, &secret::TELEGRAM),
+                Some(token) => secret::write(&self.identifier, &item, token).is_ok(),
+                None => secret::delete(&self.identifier, &item),
             }
         }
         fn set_enabled(&self, on: bool) {
             let app = self.app.clone();
+            let patch = self.channel.enabled_patch(on);
             std::thread::spawn(move || {
-                let _ = crate::prefs::save_patch(
-                    &app,
-                    serde_json::json!({"sessions": {"phoneEnabled": on}}),
-                );
+                let _ = crate::prefs::save_patch(&app, patch);
             });
         }
         fn qr(&self, text: &str) -> Option<String> {
@@ -412,8 +478,16 @@ mod host {
         }
         /// New session's per-folder choices live in the island's web
         /// storage, out of reach here, so the phone starts the agent with
-        /// its own defaults: in a terminal, the folder's Claude account.
-        fn start(&self, folder: &RecentFolder, agent: Provider, prompt: &str) -> Option<String> {
+        /// what was picked on the phone (#497), else its own defaults: in a
+        /// terminal, the folder's Claude account.
+        fn start(
+            &self,
+            folder: &RecentFolder,
+            agent: Provider,
+            prompt: &str,
+            model: Option<&str>,
+            effort: Option<&str>,
+        ) -> Option<String> {
             let Some(service) = self.app.try_state::<Shared>() else {
                 return Some("unavailable".into());
             };
@@ -424,11 +498,115 @@ mod host {
                 prompt.to_owned(),
                 false,
                 Some(agent.key().to_owned()),
+                model.map(str::to_owned),
+                effort.map(str::to_owned),
                 None,
                 None,
                 None,
+            ))
+            .unwrap_or_else(|_| Some("unavailable".into()))
+        }
+        fn models(&self, agent: Provider, config_home: Option<&str>) -> Vec<NewSessionModel> {
+            crate::sessions::service::phone_models(agent, config_home.map(str::to_owned))
+        }
+        fn model_change(&self, session: &str) -> Option<ModelChange> {
+            self.app
+                .try_state::<Shared>()
+                .and_then(|s| s.phone_model_change(session))
+        }
+        fn model_refusal(&self, session: &str) -> Option<&'static str> {
+            self.app
+                .try_state::<Shared>()
+                .and_then(|s| s.phone_model_refusal(session))
+        }
+        fn change_model(
+            &self,
+            session: &str,
+            model: Option<&str>,
+            effort: Option<&str>,
+            expected: Option<&str>,
+        ) -> ModelSwitch {
+            match self.app.try_state::<Shared>() {
+                Some(s) => s.phone_change_model(session, model, effort, expected),
+                None => ModelSwitch::Refused("unreachable"),
+            }
+        }
+        fn mode_change(&self, session: &str) -> Option<ModeChange> {
+            self.app
+                .try_state::<Shared>()
+                .and_then(|s| s.phone_mode_change(session))
+        }
+        fn change_mode(&self, session: &str, mode: control::Mode) -> ModeSwitch {
+            match self.app.try_state::<Shared>() {
+                Some(s) => s.phone_change_mode(session, mode),
+                None => ModeSwitch::Refused("unreachable"),
+            }
+        }
+        fn compact(&self, session: &str) -> Option<&'static str> {
+            match self.app.try_state::<Shared>() {
+                Some(s) => s.phone_compact(session),
+                None => Some("unreachable"),
+            }
+        }
+        /// The AI section's last reading, as used or as left as it shows them.
+        fn usage(&self) -> (Vec<control::UsageEntry>, bool) {
+            let snapshot = self
+                .app
+                .try_state::<crate::agent_usage::State>()
+                .map(crate::agent_usage::agents_snapshot)
+                .unwrap_or_default();
+            let used = self
+                .app
+                .try_state::<crate::prefs::Prefs>()
+                .is_some_and(|p| {
+                    p.get().pointer("/island/agentsLimitDisplay") == Some(&json!("used"))
+                });
+            (control::usage_entries(&snapshot), used)
+        }
+        fn reads_limits(&self) -> bool {
+            self.app
+                .try_state::<crate::prefs::Prefs>()
+                .is_none_or(|p| crate::agent_usage::reads_limits(&p.get()))
+        }
+        fn utc_offset(&self) -> i64 {
+            use chrono::Offset;
+            i64::from(chrono::Local::now().offset().fix().local_minus_utc())
+        }
+        /// What Recent lists, after what the person hid or cleared there.
+        fn recent(&self) -> Vec<control::RecentRow> {
+            let (Some(service), Some(prefs)) = (
+                self.app.try_state::<Shared>(),
+                self.app.try_state::<crate::prefs::Prefs>(),
+            ) else {
+                return Vec::new();
+            };
+            let saved = prefs.get();
+            let sessions = &saved["sessions"];
+            if sessions["recentEnabled"] == json!(false) {
+                return Vec::new();
+            }
+            let days = sessions["recentDays"].as_f64();
+            let rows = tauri::async_runtime::block_on(crate::sessions::service::sessions_recent(
+                service, prefs, days,
+            ))
+            .unwrap_or_default();
+            control::visible_recent(
+                rows,
+                &sessions["recentHidden"],
+                sessions["recentClearedAt"].as_f64(),
+            )
+        }
+        fn resume(&self, key: &str, background: bool, prompt: Option<&str>) -> Option<String> {
+            let Some(service) = self.app.try_state::<Shared>() else {
+                return Some("unavailable".into());
+            };
+            let mode = if background { "background" } else { "terminal" };
+            tauri::async_runtime::block_on(crate::sessions::service::sessions_recent_resume(
+                service,
+                key.to_owned(),
+                mode.to_owned(),
                 None,
-                None,
+                prompt.map(str::to_owned),
             ))
             .unwrap_or_else(|_| Some("unavailable".into()))
         }
@@ -498,16 +676,34 @@ mod tests {
     }
 }
 
-/// Development builds only: a stand-in bot's token for tests against a
-/// stand-in Bot API, which never reaches the secret store.
+/// A bot's token in the secret store.
 #[cfg(any(windows, target_os = "linux"))]
-fn stand_in_token() -> Option<String> {
+fn token_item(channel: Channel) -> secret::Item<'static> {
+    match channel {
+        Channel::Telegram => secret::TELEGRAM,
+        Channel::Discord => secret::Item {
+            name: channel.secret_name(),
+            label: channel.secret_label(),
+        },
+    }
+}
+
+/// Development builds only: a stand-in bot's token for tests against a
+/// stand-in Bot API (`OPENBAR_TELEGRAM_TEST_TOKEN`) or Discord
+/// (`OPENBAR_DISCORD_TEST_TOKEN`), which never reaches the secret store.
+#[cfg(any(windows, target_os = "linux"))]
+fn stand_in_token(channel: Channel) -> Option<String> {
     if !cfg!(debug_assertions) {
         return None;
     }
-    std::env::var("OPENBAR_TELEGRAM_TEST_TOKEN")
+    let name = match channel {
+        Channel::Telegram => "OPENBAR_TELEGRAM_TEST_TOKEN",
+        Channel::Discord => "OPENBAR_DISCORD_TEST_TOKEN",
+    };
+    std::env::var(name)
         .ok()
-        .filter(|t| bridge::valid_token(t))
+        .map(|t| t.trim().to_owned())
+        .filter(|t| channel.valid_token(t))
 }
 
 /// Development builds only: stand-in channels for tests, keyed by kind,
@@ -539,46 +735,77 @@ pub fn start(app: AppHandle<Wry>) {
     {
         use tauri::Manager;
         let identifier = app.config().identifier.clone();
-        let store = app.path().app_data_dir().ok().map(|d| d.join("phone.json"));
-        let stored: bridge::Stored = store
-            .as_ref()
-            .and_then(|p| std::fs::read_to_string(p).ok())
-            .and_then(|t| serde_json::from_str(&t).ok())
-            .unwrap_or_default();
-        let (settings, channels) = PREFS.lock().unwrap().clone().unwrap_or_default();
-        let host = Arc::new(host::AppHost {
-            app,
-            identifier: identifier.clone(),
-            store,
-            #[cfg(target_os = "linux")]
-            seen: Default::default(),
-        });
-        let bridge = Bridge::new(
-            host.clone(),
-            Arc::new(telegram::Telegram),
-            stored,
-            None,
-            settings.clone(),
+        let data = app.path().app_data_dir().ok();
+        let prefs = PREFS.lock().unwrap().clone().unwrap_or(Value::Null);
+        let channels = ChannelSettings::from_prefs(&prefs);
+        // A bridge for each bot, each with its own file, token, prefs and status.
+        let made: Vec<(Channel, Arc<host::AppHost>, Arc<Bridge>)> = Channel::ALL
+            .into_iter()
+            .map(|channel| {
+                let store = data.as_ref().map(|d| d.join(channel.store()));
+                let stored: bridge::Stored = store
+                    .as_ref()
+                    .and_then(|p| std::fs::read_to_string(p).ok())
+                    .and_then(|t| serde_json::from_str(&t).ok())
+                    .unwrap_or_default();
+                let host = Arc::new(host::AppHost {
+                    app: app.clone(),
+                    identifier: identifier.clone(),
+                    channel,
+                    store,
+                    #[cfg(target_os = "linux")]
+                    seen: Default::default(),
+                });
+                let api: Arc<dyn bridge::Api> = match channel {
+                    Channel::Telegram => Arc::new(telegram::Telegram),
+                    Channel::Discord => Arc::new(discord::Discord::live()),
+                };
+                let bridge = Bridge::for_channel(
+                    channel,
+                    host.clone(),
+                    api,
+                    stored,
+                    None,
+                    channel.settings(&prefs),
+                );
+                (channel, host, bridge)
+            })
+            .collect();
+        let telegram_host = made[0].1.clone();
+        let notifier = Notifier::new(
+            telegram_host,
+            Arc::new(http::Live),
+            Channel::Telegram.settings(&prefs),
+            channels,
         );
-        let notifier = Notifier::new(host, Arc::new(http::Live), settings, channels);
-        if BRIDGE.set(bridge.clone()).is_err() || NOTIFIER.set(notifier.clone()).is_err() {
+        if NOTIFIER.set(notifier.clone()).is_err()
+            || BRIDGE.set(made[0].2.clone()).is_err()
+            || DISCORD.set(made[1].2.clone()).is_err()
+        {
             return;
         }
-        bridge.start();
         notifier.start();
+        for (_, _, bridge) in &made {
+            bridge.start();
+        }
+        let bridges: Vec<(Channel, Arc<Bridge>)> =
+            made.into_iter().map(|(c, _, b)| (c, b)).collect();
         std::thread::Builder::new()
             .name("phone-secrets".into())
             .spawn(move || {
-                let token = stand_in_token();
+                let tokens: Vec<Option<String>> =
+                    bridges.iter().map(|(c, _)| stand_in_token(*c)).collect();
                 let secrets = stand_in_secrets();
-                // What the store is asked for, in one go: the token, then the channels.
+                // What the store is asked for, in one go: the bots' tokens, then the channels.
                 let names: Vec<(Kind, String, String)> = Kind::ALL
                     .into_iter()
                     .map(|kind| (kind, kind.secret_name(), kind.secret_label()))
                     .collect();
                 let mut items = Vec::new();
-                if token.is_none() {
-                    items.push(secret::TELEGRAM);
+                for ((channel, _), token) in bridges.iter().zip(&tokens) {
+                    if token.is_none() {
+                        items.push(token_item(*channel));
+                    }
                 }
                 if secrets.is_none() {
                     items.extend(
@@ -588,11 +815,13 @@ pub fn start(app: AppHandle<Wry>) {
                     );
                 }
                 let mut read = secret::read_all(&identifier, &items).into_iter();
-                let token = match token {
-                    Some(token) => Some(token),
-                    None => read.next().flatten(),
-                };
-                bridge.token_loaded(token);
+                for ((_, bridge), token) in bridges.iter().zip(tokens) {
+                    let token = match token {
+                        Some(token) => Some(token),
+                        None => read.next().flatten(),
+                    };
+                    bridge.token_loaded(token);
+                }
                 let secrets = secrets.unwrap_or_else(|| {
                     names
                         .iter()
@@ -608,10 +837,19 @@ pub fn start(app: AppHandle<Wry>) {
     let _ = app;
 }
 
+/// The bridge a command names (`channel`: "telegram", the default an
+/// older Settings sends, or "discord").
+fn named(channel: Option<String>) -> Option<Arc<Bridge>> {
+    bridge_of(Channel::from_name(channel.as_deref())?).cloned()
+}
+
 /// Runs a step that calls the network or the secret store off the async
 /// runtime, where blocking calls must not run.
-async fn blocking(step: impl FnOnce(&Bridge) -> Status + Send + 'static) -> Status {
-    let Some(bridge) = BRIDGE.get().cloned() else {
+async fn blocking(
+    channel: Option<String>,
+    step: impl FnOnce(&Bridge) -> Status + Send + 'static,
+) -> Status {
+    let Some(bridge) = named(channel) else {
         return Status::default();
     };
     tauri::async_runtime::spawn_blocking(move || step(&bridge))
@@ -620,33 +858,33 @@ async fn blocking(step: impl FnOnce(&Bridge) -> Status + Send + 'static) -> Stat
 }
 
 #[tauri::command]
-pub fn phone_status() -> Status {
-    BRIDGE.get().map(|b| b.status()).unwrap_or_default()
+pub fn phone_status(channel: Option<String>) -> Status {
+    named(channel).map(|b| b.status()).unwrap_or_default()
 }
 
 #[tauri::command]
-pub async fn phone_use_token(token: String) -> Status {
-    blocking(move |b| b.use_token(&token)).await
+pub async fn phone_use_token(token: String, channel: Option<String>) -> Status {
+    blocking(channel, move |b| b.use_token(&token)).await
 }
 
 #[tauri::command]
-pub async fn phone_start_link() -> Status {
-    blocking(|b| b.start_linking()).await
+pub async fn phone_start_link(channel: Option<String>) -> Status {
+    blocking(channel, |b| b.start_linking()).await
 }
 
 #[tauri::command]
-pub async fn phone_cancel_link() -> Status {
-    blocking(|b| b.cancel_linking()).await
+pub async fn phone_cancel_link(channel: Option<String>) -> Status {
+    blocking(channel, |b| b.cancel_linking()).await
 }
 
 #[tauri::command]
-pub async fn phone_unlink() -> Status {
-    blocking(|b| b.unlink()).await
+pub async fn phone_unlink(channel: Option<String>) -> Status {
+    blocking(channel, |b| b.unlink()).await
 }
 
 #[tauri::command]
-pub fn phone_test() {
-    if let Some(bridge) = BRIDGE.get() {
+pub fn phone_test(channel: Option<String>) {
+    if let Some(bridge) = named(channel) {
         bridge.send_test();
     }
 }
@@ -658,23 +896,6 @@ pub fn phone_test() {
 #[tauri::command]
 pub fn away_status() -> AwayStatus {
     NOTIFIER.get().map_or_else(AwayStatus::none, |n| n.status())
-}
-
-/// Checks a channel's secret (`{url}`, the webhook's address) and
-/// keeps it in the secret store; the error is the problem to show. Settings
-/// adds the channel to `/sessions/awayChannels` itself.
-#[tauri::command]
-pub async fn away_save(kind: String, secret: Value) -> Result<AwayStatus, String> {
-    let Some(kind) = Kind::from_name(&kind) else {
-        return Err(format!("Openbar doesn’t know the channel {kind}."));
-    };
-    let Some(notifier) = NOTIFIER.get().cloned() else {
-        return Err("Notifications away from the computer aren’t available here.".into());
-    };
-    let secret = Secret::from_value(&secret);
-    tauri::async_runtime::spawn_blocking(move || notifier.save(kind, secret))
-        .await
-        .unwrap_or_else(|_| Err(channels::STORE_FAILED.into()))
 }
 
 /// Deletes a channel's secret and stops it at once; Settings takes it out

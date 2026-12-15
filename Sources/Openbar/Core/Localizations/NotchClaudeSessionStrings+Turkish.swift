@@ -118,6 +118,8 @@ extension NotchClaudeSessionStrings {
         shortcutsHintDenyOnly: "⌘N reddeder; başka bir uygulama öndeyken bile.",
         sendFailed: "O terminale ulaşılamadı",
         sendWhileWaiting: "Şu anda bir istemde bekliyor. Önce onu yanıtlayın.",
+        sendTypedAsked: "Önce bir şey sormaya başladı. Yazdıklarınız isteminde, gönderilmedi.",
+        sendTypedNotSent: "Yazdıklarınız isteminde, ancak Return’e basılamadı.",
         bridgeTitle: "Düzenleyici uzantısı",
         bridgeHint: "VS Code, Cursor, Windsurf veya Antigravity terminalindeki oturumlara verilen yanıtlar, bu uygulamayla gelen küçük bir uzantı üzerinden gider. Uzantı yalnızca siz istediğinizde bir terminal gösterir veya içine yazar.",
         codexHint: "Yüklenecek bir şey yok. Ada, Codex açıkken çalıştırdığı uygulama sunucusuyla konuşur; böylece onaylar ve yanıtlar terminal üzerinden değil, doğrudan Codex’e gider.",

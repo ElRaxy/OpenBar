@@ -281,6 +281,16 @@ pub fn git_executable() -> Option<std::path::PathBuf> {
 
 /// One `git -C <folder>` command with no window and nothing to ask.
 pub fn git(arguments: &[&str], folder: &str, timeout: Duration) -> Option<Output> {
+    git_with(arguments, folder, timeout, &[])
+}
+
+/// The same with more of the environment, such as another index to use.
+pub fn git_with(
+    arguments: &[&str],
+    folder: &str,
+    timeout: Duration,
+    extra: &[(&str, &str)],
+) -> Option<Output> {
     let executable = git_executable()?;
     let mut command = Command::new(executable);
     command
@@ -289,6 +299,7 @@ pub fn git(arguments: &[&str], folder: &str, timeout: Duration) -> Option<Output
         .args(arguments)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0")
+        .envs(extra.iter().copied())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

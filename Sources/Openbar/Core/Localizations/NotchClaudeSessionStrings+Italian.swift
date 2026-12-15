@@ -118,6 +118,8 @@ extension NotchClaudeSessionStrings {
         shortcutsHintDenyOnly: "⌘N nega, anche quando un’altra app è in primo piano.",
         sendFailed: "Impossibile raggiungere quel terminale",
         sendWhileWaiting: "Ora aspetta una risposta a una richiesta. Prima rispondi a quella.",
+        sendTypedAsked: "Ha iniziato a chiedere qualcosa prima. Le tue parole sono nel suo prompt, non inviate.",
+        sendTypedNotSent: "Le tue parole sono nel suo prompt, ma non è stato possibile premere Invio.",
         bridgeTitle: "Estensione per editor",
         bridgeHint: "Le risposte alle sessioni nel terminale di VS Code, Cursor, Windsurf o Antigravity passano da una piccola estensione inclusa in questa app. Mostra un terminale o ci scrive solo quando lo chiedi tu.",
         codexHint: "Niente da installare. L’isola comunica con l’app server che Codex esegue mentre è aperto, quindi approvazioni e risposte vanno direttamente a Codex, senza passare dal terminale.",

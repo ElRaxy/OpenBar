@@ -118,6 +118,8 @@ extension NotchClaudeSessionStrings {
         shortcutsHintDenyOnly: "按 ⌘N 拒絕，即使其他 App 在前景也有效。",
         sendFailed: "無法連到該終端機",
         sendWhileWaiting: "它正在等待提示回應，請先回答。",
+        sendTypedAsked: "它先開始詢問了。你的內容已在其輸入框中，尚未送出。",
+        sendTypedNotSent: "你的內容已在其輸入框中，但無法按下 Return。",
         bridgeTitle: "編輯器擴充功能",
         bridgeHint: "回覆 VS Code、Cursor、Windsurf 或 Antigravity 終端機中的工作階段時，會透過這個 App 內附的小型擴充功能。它只會在你要求時顯示終端機或在其中輸入。",
         codexHint: "不需要安裝任何東西。Codex 開啟時，動態島會直接與它執行的 App 伺服器通訊，因此核准和回覆會直接傳給 Codex 本身，而不是透過終端機。",

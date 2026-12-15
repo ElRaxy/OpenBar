@@ -434,7 +434,6 @@ pub fn run() {
             phone::phone_test,
             phone::phone_figure,
             phone::away_status,
-            phone::away_save,
             phone::away_remove,
             phone::away_test,
             sessions::service::sessions_inspect_command,

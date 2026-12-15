@@ -6,18 +6,10 @@ import Foundation
 /// The few calls of Telegram's Bot API that phone approvals make (#214):
 /// HTTPS without cookies, cache or redirects. The bot's token is part of
 /// every address, so neither the address nor the token is ever logged.
-final class TelegramAPI: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-    enum Failure: Error, Equatable {
-        /// The token was revoked or never was one.
-        case unauthorized
-        /// Something else reads this bot's updates: a webhook, or Openbar on
-        /// another computer with the same bot.
-        case conflict
-        /// Too many messages; Telegram says how long to wait.
-        case tooMany(TimeInterval)
-        case refused(Int, String)
-        case network
-    }
+final class TelegramAPI: NSObject, URLSessionTaskDelegate, PhoneTransport, @unchecked Sendable {
+    /// Every channel fails the same few ways (PhoneTransport.swift).
+    typealias Failure = PhoneFailure
+    typealias Upload = PhoneUpload
 
     static let defaultBase = "https://api.telegram.org"
 
@@ -31,9 +23,7 @@ final class TelegramAPI: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     }
 
     /// A token as BotFather hands it out: the bot's number, a colon, a secret.
-    static func validToken(_ token: String) -> Bool {
-        token.range(of: #"^[0-9]{3,20}:[A-Za-z0-9_-]{30,100}$"#, options: .regularExpression) != nil
-    }
+    static func validToken(_ token: String) -> Bool { PhoneChannel.telegramToken(token) }
 
     private let token: String
     private lazy var session: URLSession = {
@@ -50,16 +40,8 @@ final class TelegramAPI: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
         self.token = token
     }
 
-    /// A file sent along with a method's fields (multipart/form-data).
-    struct Upload {
-        let field: String
-        let name: String
-        let mime: String
-        let data: Data
-    }
-
     /// Calls one method; the result on success, else why it failed.
-    func call(_ method: String, _ body: [String: Any] = [:], timeout: TimeInterval = 20) async throws -> Any {
+    func call(_ method: String, _ body: [String: Any], timeout: TimeInterval) async throws -> Any {
         guard let url = URL(string: "\(Self.base)/bot\(token)/\(method)") else { throw Failure.unauthorized }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         request.httpMethod = "POST"
@@ -70,7 +52,7 @@ final class TelegramAPI: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
 
     /// Calls one method with files: a photo, a document or an album's parts.
     /// Non-string fields (a keyboard, an album's media) go as their JSON.
-    func upload(_ method: String, _ fields: [String: Any], files: [Upload], timeout: TimeInterval = 60) async throws -> Any {
+    func upload(_ method: String, _ fields: [String: Any], files: [Upload], timeout: TimeInterval) async throws -> Any {
         guard let url = URL(string: "\(Self.base)/bot\(token)/\(method)") else { throw Failure.unauthorized }
         let boundary = "openbar-\(UUID().uuidString)"
         var body = Data()
@@ -110,7 +92,7 @@ final class TelegramAPI: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
 
     /// A file the person sent, by the path getFile gave (Telegram keeps the
     /// link for an hour; bots can fetch up to 20 MB).
-    func download(_ filePath: String, timeout: TimeInterval = 60) async throws -> Data {
+    func download(_ filePath: String, timeout: TimeInterval) async throws -> Data {
         let path = filePath.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? filePath
         guard let url = URL(string: "\(Self.base)/file/bot\(token)/\(path)") else { throw Failure.network }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)

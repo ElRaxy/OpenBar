@@ -789,6 +789,9 @@ enum NotchClaudeSessionFormat {
     static func problem(_ failure: ClaudeSessionService.SendFailure, text: NotchClaudeSessionStrings) -> String {
         switch failure {
         case .waiting: return text.sendWhileWaiting
+        // The words went in, not the return (#497): the field is emptied, they're in its prompt.
+        case .askedFirst: return text.sendTypedAsked
+        case .notReturned: return text.sendTypedNotSent
         case .unreachable: return text.sendFailed
         case .unsure(let doubt): return text.unsure(doubt)
         }

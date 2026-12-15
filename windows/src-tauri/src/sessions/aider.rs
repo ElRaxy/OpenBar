@@ -558,6 +558,26 @@ pub fn screen(_pid: u32, _located: &crate::hosts::Located) -> Option<Vec<String>
     None
 }
 
+/// A screen as Claude Code's mode footer needs it: below the cursor too.
+/// A Windows console is read down to its window's bottom (the cursor stays
+/// in the prompt box, above the footer); a terminal elsewhere is read whole.
+#[cfg(windows)]
+pub fn screen_with_footer(pid: u32, located: &crate::hosts::Located) -> Option<Vec<String>> {
+    use crate::hosts::Host;
+    match &located.host {
+        Host::WindowsTerminal { .. }
+        | Host::Conhost
+        | Host::Alacritty { .. }
+        | Host::Warp { .. } => crate::hosts::console::window_of(pid, 40).map(|s| s.lines),
+        _ => screen(pid, located),
+    }
+}
+
+#[cfg(not(windows))]
+pub fn screen_with_footer(pid: u32, located: &crate::hosts::Located) -> Option<Vec<String>> {
+    screen(pid, located)
+}
+
 /// What the island sees of a running Aider: on Linux its terminal's mode,
 /// on Windows its console's.
 #[cfg(target_os = "linux")]

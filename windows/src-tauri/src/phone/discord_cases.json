@@ -1,0 +1,2687 @@
+{
+  "about": "Telegram's Bot API as Discord speaks it (#497): what the bridge's calls become on Discord's REST API, what its Gateway events become, its markdown, buttons and errors. Shared by the Rust tests (phone/discord/dialect.rs) and the Mac tests (DiscordDialect.swift). Snowflakes are numbers on the Telegram side and strings on Discord's. Each section says what its cases hold; new fields only ever get added.",
+  "html": {
+    "about": "Telegram HTML (what the bridge writes) as Discord markdown: \"html\" in, \"expect\" out.",
+    "cases": [
+      {
+        "name": "a request with its header and command",
+        "html": "<b>Claude Code</b> · web\n\nWants to run a command.\n\n<pre>rm -rf build</pre>",
+        "expect": "**Claude Code** · web\n\nWants to run a command.\n\n```\nrm -rf build\n```"
+      },
+      {
+        "name": "entities read, marks escaped",
+        "html": "a &lt;b&gt; &amp; *star* _under_ ~x~ |p| [k]",
+        "expect": "a \\<b\\> & \\*star\\* \\_under\\_ \\~x\\~ \\|p\\| \\[k\\]"
+      },
+      {
+        "name": "an outcome in italics",
+        "html": "Allowed\n\n<i>✓ Allowed</i>",
+        "expect": "Allowed\n\n*✓ Allowed*"
+      },
+      {
+        "name": "inline code, one with a backtick",
+        "html": "Run <code>a`b</code> and <code>ls</code>",
+        "expect": "Run `` a`b `` and `ls`"
+      },
+      {
+        "name": "fenced code goes back into one block",
+        "html": "Here:\n<code>fn main() {</code>\n\n<code>}</code>\nDone",
+        "expect": "Here:\n```\nfn main() {\n\n}\n```\nDone"
+      },
+      {
+        "name": "one line of code stays inline",
+        "html": "<code>npm test</code>",
+        "expect": "`npm test`"
+      },
+      {
+        "name": "a quote, a line at a time",
+        "html": "Finished.\n\n<blockquote>All done.\nSee <b>notes</b></blockquote>\n\n<i>Reply to this message.</i>",
+        "expect": "Finished.\n\n> All done.\n> See **notes**\n\n*Reply to this message.*"
+      },
+      {
+        "name": "a link without its preview",
+        "html": "See <a href=\"https://example.com/a_b\">the docs</a>.",
+        "expect": "See [the docs](<https://example.com/a_b>)."
+      },
+      {
+        "name": "a link to something that isn't a web page shows its words",
+        "html": "<a href=\"tg://user?id=1\">me</a>",
+        "expect": "me"
+      },
+      {
+        "name": "an address in the words stays as written",
+        "html": "Open https://example.com/a_b*c now",
+        "expect": "Open https://example.com/a_b*c now"
+      },
+      {
+        "name": "headings at a line's start are escaped",
+        "html": "# not a heading\n-# nor this\nmid # fine",
+        "expect": "\\# not a heading\n\\-# nor this\nmid # fine"
+      },
+      {
+        "name": "the words that name Telegram name Discord (a file)",
+        "html": "Only photos and voice notes reach a session from here. That file stayed in Telegram.",
+        "expect": "Only photos and voice notes reach a session from here. That file stayed in Discord."
+      },
+      {
+        "name": "the words that name Telegram name Discord (a picture)",
+        "html": "Couldn’t get that picture from Telegram.",
+        "expect": "Couldn’t get that picture from Discord."
+      },
+      {
+        "name": "a code block in a quote",
+        "html": "<blockquote><code>a</code>\n<code>b</code></blockquote>",
+        "expect": "> ```\n> a\n> b\n> ```"
+      },
+      {
+        "name": "a block's language tag is left out",
+        "html": "<pre><code class=\"language-rust\">let x = 1;</code></pre>",
+        "expect": "```\nlet x = 1;\n```"
+      },
+      {
+        "name": "a diff keeps its language, for its colors (/diff, #497)",
+        "html": "<b>web</b> · 1 file\n\n<pre><code class=\"language-diff\">--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a &lt; b\n+a &gt; b</code></pre>",
+        "expect": "**web** · 1 file\n\n```diff\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a < b\n+a > b\n```"
+      },
+      {
+        "name": "a tag Openbar doesn't write reads as written",
+        "html": "a <tag> b",
+        "expect": "a \\<tag\\> b"
+      },
+      {
+        "name": "a card",
+        "html": "<b>Claude Code</b> · web\n\n<b>Working</b> · since 00:16\n\n<i>Live · updated 00:16</i>",
+        "expect": "**Claude Code** · web\n\n**Working** · since 00:16\n\n*Live · updated 00:16*"
+      },
+      {
+        "name": "struck and underlined",
+        "html": "<s>old</s> <u>new</u>",
+        "expect": "~~old~~ __new__"
+      },
+      {
+        "name": "three backticks can't end a block early",
+        "html": "<pre>a ``` b</pre>",
+        "expect": "```\na `\u200b`` b\n```"
+      },
+      {
+        "name": "words after a block start on their own line",
+        "html": "<pre>ls</pre><i>The rest is on the computer.</i>",
+        "expect": "```\nls\n```\n*The rest is on the computer.*"
+      },
+      {
+        "name": "a mention can't be made from text",
+        "html": "Hi &lt;@123&gt; and @everyone",
+        "expect": "Hi \\<@123\\> and @everyone"
+      }
+    ]
+  },
+  "keyboards": {
+    "about": "A Telegram inline_keyboard (\"keyboard\") as Discord components (\"expect\"): rows kept while they fit 5x5, else 5 to a row, past 25 string selects (custom_id menu:<n>, option values the buttons' callback_data).",
+    "cases": [
+      {
+        "name": "a request's row",
+        "keyboard": [
+          [
+            {
+              "text": "Deny",
+              "callback_data": "k3x9ab:1"
+            },
+            {
+              "text": "Always",
+              "callback_data": "k3x9ab:2"
+            },
+            {
+              "text": "Allow",
+              "callback_data": "k3x9ab:3"
+            }
+          ]
+        ],
+        "expect": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 2,
+                "label": "Deny",
+                "custom_id": "k3x9ab:1"
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "Always",
+                "custom_id": "k3x9ab:2"
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "Allow",
+                "custom_id": "k3x9ab:3"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "rows that fit stay as they are",
+        "keyboard": [
+          [
+            {
+              "text": "Claude Code",
+              "callback_data": "k3x9ab:4"
+            }
+          ],
+          [
+            {
+              "text": "Codex",
+              "callback_data": "k3x9ab:5"
+            },
+            {
+              "text": "Gemini",
+              "callback_data": "k3x9ab:6"
+            }
+          ]
+        ],
+        "expect": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 2,
+                "label": "Claude Code",
+                "custom_id": "k3x9ab:4"
+              }
+            ]
+          },
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 2,
+                "label": "Codex",
+                "custom_id": "k3x9ab:5"
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "Gemini",
+                "custom_id": "k3x9ab:6"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "a row of seven goes five to a row",
+        "keyboard": [
+          [
+            {
+              "text": "1",
+              "callback_data": "k3x9ab:1"
+            },
+            {
+              "text": "2",
+              "callback_data": "k3x9ab:2"
+            },
+            {
+              "text": "3",
+              "callback_data": "k3x9ab:3"
+            },
+            {
+              "text": "4",
+              "callback_data": "k3x9ab:4"
+            },
+            {
+              "text": "5",
+              "callback_data": "k3x9ab:5"
+            },
+            {
+              "text": "6",
+              "callback_data": "k3x9ab:6"
+            },
+            {
+              "text": "7",
+              "callback_data": "k3x9ab:7"
+            }
+          ]
+        ],
+        "expect": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 2,
+                "label": "1",
+                "custom_id": "k3x9ab:1"
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "2",
+                "custom_id": "k3x9ab:2"
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "3",
+                "custom_id": "k3x9ab:3"
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "4",
+                "custom_id": "k3x9ab:4"
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "5",
+                "custom_id": "k3x9ab:5"
+              }
+            ]
+          },
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 2,
+                "label": "6",
+                "custom_id": "k3x9ab:6"
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "7",
+                "custom_id": "k3x9ab:7"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "six rows of one go five to a row",
+        "keyboard": [
+          [
+            {
+              "text": "1",
+              "callback_data": "k3x9ab:1"
+            }
+          ],
+          [
+            {
+              "text": "2",
+              "callback_data": "k3x9ab:2"
+            }
+          ],
+          [
+            {
+              "text": "3",
+              "callback_data": "k3x9ab:3"
+            }
+          ],
+          [
+            {
+              "text": "4",
+              "callback_data": "k3x9ab:4"
+            }
+          ],
+          [
+            {
+              "text": "5",
+              "callback_data": "k3x9ab:5"
+            }
+          ],
+          [
+            {
+              "text": "6",
+              "callback_data": "k3x9ab:6"
+            }
+          ]
+        ],
+        "expect": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 2,
+                "label": "1",
+                "custom_id": "k3x9ab:1"
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "2",
+                "custom_id": "k3x9ab:2"
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "3",
+                "custom_id": "k3x9ab:3"
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "4",
+                "custom_id": "k3x9ab:4"
+              },
+              {
+                "type": 2,
+                "style": 2,
+                "label": "5",
+                "custom_id": "k3x9ab:5"
+              }
+            ]
+          },
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 2,
+                "label": "6",
+                "custom_id": "k3x9ab:6"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "past twenty-five buttons, menus to pick from",
+        "keyboard": [
+          [
+            {
+              "text": "Folder 1",
+              "callback_data": "k3x9ab:1"
+            }
+          ],
+          [
+            {
+              "text": "Folder 2",
+              "callback_data": "k3x9ab:2"
+            }
+          ],
+          [
+            {
+              "text": "Folder 3",
+              "callback_data": "k3x9ab:3"
+            }
+          ],
+          [
+            {
+              "text": "Folder 4",
+              "callback_data": "k3x9ab:4"
+            }
+          ],
+          [
+            {
+              "text": "Folder 5",
+              "callback_data": "k3x9ab:5"
+            }
+          ],
+          [
+            {
+              "text": "Folder 6",
+              "callback_data": "k3x9ab:6"
+            }
+          ],
+          [
+            {
+              "text": "Folder 7",
+              "callback_data": "k3x9ab:7"
+            }
+          ],
+          [
+            {
+              "text": "Folder 8",
+              "callback_data": "k3x9ab:8"
+            }
+          ],
+          [
+            {
+              "text": "Folder 9",
+              "callback_data": "k3x9ab:9"
+            }
+          ],
+          [
+            {
+              "text": "Folder 10",
+              "callback_data": "k3x9ab:10"
+            }
+          ],
+          [
+            {
+              "text": "Folder 11",
+              "callback_data": "k3x9ab:11"
+            }
+          ],
+          [
+            {
+              "text": "Folder 12",
+              "callback_data": "k3x9ab:12"
+            }
+          ],
+          [
+            {
+              "text": "Folder 13",
+              "callback_data": "k3x9ab:13"
+            }
+          ],
+          [
+            {
+              "text": "Folder 14",
+              "callback_data": "k3x9ab:14"
+            }
+          ],
+          [
+            {
+              "text": "Folder 15",
+              "callback_data": "k3x9ab:15"
+            }
+          ],
+          [
+            {
+              "text": "Folder 16",
+              "callback_data": "k3x9ab:16"
+            }
+          ],
+          [
+            {
+              "text": "Folder 17",
+              "callback_data": "k3x9ab:17"
+            }
+          ],
+          [
+            {
+              "text": "Folder 18",
+              "callback_data": "k3x9ab:18"
+            }
+          ],
+          [
+            {
+              "text": "Folder 19",
+              "callback_data": "k3x9ab:19"
+            }
+          ],
+          [
+            {
+              "text": "Folder 20",
+              "callback_data": "k3x9ab:20"
+            }
+          ],
+          [
+            {
+              "text": "Folder 21",
+              "callback_data": "k3x9ab:21"
+            }
+          ],
+          [
+            {
+              "text": "Folder 22",
+              "callback_data": "k3x9ab:22"
+            }
+          ],
+          [
+            {
+              "text": "Folder 23",
+              "callback_data": "k3x9ab:23"
+            }
+          ],
+          [
+            {
+              "text": "Folder 24",
+              "callback_data": "k3x9ab:24"
+            }
+          ],
+          [
+            {
+              "text": "Folder 25",
+              "callback_data": "k3x9ab:25"
+            }
+          ],
+          [
+            {
+              "text": "Folder 26",
+              "callback_data": "k3x9ab:26"
+            }
+          ],
+          [
+            {
+              "text": "Folder 27",
+              "callback_data": "k3x9ab:27"
+            }
+          ]
+        ],
+        "expect": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 3,
+                "custom_id": "menu:0",
+                "placeholder": "Choose…",
+                "options": [
+                  {
+                    "label": "Folder 1",
+                    "value": "k3x9ab:1"
+                  },
+                  {
+                    "label": "Folder 2",
+                    "value": "k3x9ab:2"
+                  },
+                  {
+                    "label": "Folder 3",
+                    "value": "k3x9ab:3"
+                  },
+                  {
+                    "label": "Folder 4",
+                    "value": "k3x9ab:4"
+                  },
+                  {
+                    "label": "Folder 5",
+                    "value": "k3x9ab:5"
+                  },
+                  {
+                    "label": "Folder 6",
+                    "value": "k3x9ab:6"
+                  },
+                  {
+                    "label": "Folder 7",
+                    "value": "k3x9ab:7"
+                  },
+                  {
+                    "label": "Folder 8",
+                    "value": "k3x9ab:8"
+                  },
+                  {
+                    "label": "Folder 9",
+                    "value": "k3x9ab:9"
+                  },
+                  {
+                    "label": "Folder 10",
+                    "value": "k3x9ab:10"
+                  },
+                  {
+                    "label": "Folder 11",
+                    "value": "k3x9ab:11"
+                  },
+                  {
+                    "label": "Folder 12",
+                    "value": "k3x9ab:12"
+                  },
+                  {
+                    "label": "Folder 13",
+                    "value": "k3x9ab:13"
+                  },
+                  {
+                    "label": "Folder 14",
+                    "value": "k3x9ab:14"
+                  },
+                  {
+                    "label": "Folder 15",
+                    "value": "k3x9ab:15"
+                  },
+                  {
+                    "label": "Folder 16",
+                    "value": "k3x9ab:16"
+                  },
+                  {
+                    "label": "Folder 17",
+                    "value": "k3x9ab:17"
+                  },
+                  {
+                    "label": "Folder 18",
+                    "value": "k3x9ab:18"
+                  },
+                  {
+                    "label": "Folder 19",
+                    "value": "k3x9ab:19"
+                  },
+                  {
+                    "label": "Folder 20",
+                    "value": "k3x9ab:20"
+                  },
+                  {
+                    "label": "Folder 21",
+                    "value": "k3x9ab:21"
+                  },
+                  {
+                    "label": "Folder 22",
+                    "value": "k3x9ab:22"
+                  },
+                  {
+                    "label": "Folder 23",
+                    "value": "k3x9ab:23"
+                  },
+                  {
+                    "label": "Folder 24",
+                    "value": "k3x9ab:24"
+                  },
+                  {
+                    "label": "Folder 25",
+                    "value": "k3x9ab:25"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 3,
+                "custom_id": "menu:1",
+                "placeholder": "Choose…",
+                "options": [
+                  {
+                    "label": "Folder 26",
+                    "value": "k3x9ab:26"
+                  },
+                  {
+                    "label": "Folder 27",
+                    "value": "k3x9ab:27"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "a long label is cut",
+        "keyboard": [
+          [
+            {
+              "text": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              "callback_data": "k3x9ab:1"
+            }
+          ]
+        ],
+        "expect": [
+          {
+            "type": 1,
+            "components": [
+              {
+                "type": 2,
+                "style": 2,
+                "label": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA…",
+                "custom_id": "k3x9ab:1"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "no buttons",
+        "keyboard": [],
+        "expect": []
+      }
+    ]
+  },
+  "requests": {
+    "about": "A Bot API call (\"method\", \"body\") as a REST request: \"expect\" is {verb, path, json} (json null for none), or null for a call that needs no request. \"context\" is what the transport knows: channel (where the message is, for edits/deletes/reactions), nonce, app (the application id), token (the interaction's).",
+    "cases": [
+      {
+        "name": "a message to the linked channel",
+        "method": "sendMessage",
+        "body": {
+          "chat_id": 1311111111111111100,
+          "text": "<b>Connected to PC.</b>",
+          "parse_mode": "HTML",
+          "link_preview_options": {
+            "is_disabled": true
+          },
+          "reply_markup": {
+            "inline_keyboard": []
+          }
+        },
+        "context": {
+          "nonce": "n1"
+        },
+        "expect": {
+          "verb": "POST",
+          "path": "/channels/1311111111111111100/messages",
+          "json": {
+            "allowed_mentions": {
+              "parse": []
+            },
+            "content": "**Connected to PC.**",
+            "flags": 4,
+            "nonce": "n1"
+          }
+        }
+      },
+      {
+        "name": "a silent message with buttons in a session's thread",
+        "method": "sendMessage",
+        "body": {
+          "chat_id": 1311111111111111100,
+          "message_thread_id": 1311111111111111300,
+          "text": "Can I run this?",
+          "parse_mode": "HTML",
+          "link_preview_options": {
+            "is_disabled": true
+          },
+          "disable_notification": true,
+          "reply_markup": {
+            "inline_keyboard": [
+              [
+                {
+                  "text": "Deny",
+                  "callback_data": "k3x9ab:1"
+                },
+                {
+                  "text": "Allow",
+                  "callback_data": "k3x9ab:2"
+                }
+              ]
+            ]
+          }
+        },
+        "context": {
+          "nonce": "n2"
+        },
+        "expect": {
+          "verb": "POST",
+          "path": "/channels/1311111111111111300/messages",
+          "json": {
+            "allowed_mentions": {
+              "parse": []
+            },
+            "content": "Can I run this?",
+            "flags": 4100,
+            "components": [
+              {
+                "type": 1,
+                "components": [
+                  {
+                    "type": 2,
+                    "style": 2,
+                    "label": "Deny",
+                    "custom_id": "k3x9ab:1"
+                  },
+                  {
+                    "type": 2,
+                    "style": 2,
+                    "label": "Allow",
+                    "custom_id": "k3x9ab:2"
+                  }
+                ]
+              }
+            ],
+            "nonce": "n2"
+          }
+        }
+      },
+      {
+        "name": "buttons under a code block keep a line between them, as the question above it does",
+        "method": "sendMessage",
+        "body": {
+          "chat_id": 1311111111111111100,
+          "message_thread_id": 1311111111111111300,
+          "text": "<b>Can I run this?</b>\n\n<pre>git push</pre>",
+          "parse_mode": "HTML",
+          "reply_markup": {
+            "inline_keyboard": [
+              [
+                {
+                  "text": "Allow",
+                  "callback_data": "k3x9ab:2"
+                }
+              ]
+            ]
+          }
+        },
+        "context": {
+          "nonce": "n2"
+        },
+        "expect": {
+          "verb": "POST",
+          "path": "/channels/1311111111111111300/messages",
+          "json": {
+            "allowed_mentions": {
+              "parse": []
+            },
+            "content": "**Can I run this?**\n\n```\ngit push\n```\n​",
+            "components": [
+              {
+                "type": 1,
+                "components": [
+                  {
+                    "type": 2,
+                    "style": 2,
+                    "label": "Allow",
+                    "custom_id": "k3x9ab:2"
+                  }
+                ]
+              }
+            ],
+            "nonce": "n2"
+          }
+        }
+      },
+      {
+        "name": "a code block with no buttons under it ends the message",
+        "method": "editMessageText",
+        "body": {
+          "chat_id": 1311111111111111100,
+          "message_id": 1311111111111111500,
+          "text": "<b>Can I run this?</b>\n\n<pre>git push</pre>",
+          "parse_mode": "HTML",
+          "reply_markup": {
+            "inline_keyboard": []
+          }
+        },
+        "context": {
+          "channel": 1311111111111111300
+        },
+        "expect": {
+          "verb": "PATCH",
+          "path": "/channels/1311111111111111300/messages/1311111111111111500",
+          "json": {
+            "allowed_mentions": {
+              "parse": []
+            },
+            "content": "**Can I run this?**\n\n```\ngit push\n```",
+            "embeds": [],
+            "flags": 0,
+            "components": []
+          }
+        }
+      },
+      {
+        "name": "a message that asks for a reply has no buttons",
+        "method": "sendMessage",
+        "body": {
+          "chat_id": 1311111111111111100,
+          "text": "Writing to <b>api</b>.",
+          "parse_mode": "HTML",
+          "link_preview_options": {
+            "is_disabled": true
+          },
+          "reply_markup": {
+            "force_reply": true,
+            "input_field_placeholder": "Message"
+          }
+        },
+        "context": {
+          "nonce": "n3"
+        },
+        "expect": {
+          "verb": "POST",
+          "path": "/channels/1311111111111111100/messages",
+          "json": {
+            "allowed_mentions": {
+              "parse": []
+            },
+            "content": "Writing to **api**.",
+            "flags": 4,
+            "nonce": "n3"
+          }
+        }
+      },
+      {
+        "name": "a message that rings",
+        "method": "sendMessage",
+        "body": {
+          "chat_id": 1311111111111111400,
+          "text": "Hi",
+          "parse_mode": "HTML",
+          "link_preview_options": {
+            "is_disabled": true
+          },
+          "disable_notification": false
+        },
+        "context": {},
+        "expect": {
+          "verb": "POST",
+          "path": "/channels/1311111111111111400/messages",
+          "json": {
+            "allowed_mentions": {
+              "parse": []
+            },
+            "content": "Hi",
+            "flags": 4
+          }
+        }
+      },
+      {
+        "name": "plain text is escaped",
+        "method": "sendMessage",
+        "body": {
+          "chat_id": 1311111111111111400,
+          "text": "a*b"
+        },
+        "context": {},
+        "expect": {
+          "verb": "POST",
+          "path": "/channels/1311111111111111400/messages",
+          "json": {
+            "allowed_mentions": {
+              "parse": []
+            },
+            "content": "a\\*b"
+          }
+        }
+      },
+      {
+        "name": "an edit in the thread the message is in, its buttons taken away",
+        "method": "editMessageText",
+        "body": {
+          "chat_id": 1311111111111111100,
+          "message_id": 1311111111111111501,
+          "text": "Can I run this?\n\n<i>✓ Allowed</i>",
+          "parse_mode": "HTML",
+          "link_preview_options": {
+            "is_disabled": true
+          },
+          "reply_markup": {
+            "inline_keyboard": []
+          }
+        },
+        "context": {
+          "channel": 1311111111111111300
+        },
+        "expect": {
+          "verb": "PATCH",
+          "path": "/channels/1311111111111111300/messages/1311111111111111501",
+          "json": {
+            "allowed_mentions": {
+              "parse": []
+            },
+            "content": "Can I run this?\n\n*✓ Allowed*",
+            "embeds": [],
+            "flags": 4,
+            "components": []
+          }
+        }
+      },
+      {
+        "name": "an edit of a message whose channel isn't known goes to the chat",
+        "method": "editMessageText",
+        "body": {
+          "chat_id": 1311111111111111100,
+          "message_id": 1311111111111111502,
+          "text": "Card",
+          "parse_mode": "HTML",
+          "reply_markup": {
+            "inline_keyboard": [
+              [
+                {
+                  "text": "Deny",
+                  "callback_data": "k3x9ab:1"
+                },
+                {
+                  "text": "Allow",
+                  "callback_data": "k3x9ab:2"
+                }
+              ]
+            ]
+          }
+        },
+        "context": {},
+        "expect": {
+          "verb": "PATCH",
+          "path": "/channels/1311111111111111100/messages/1311111111111111502",
+          "json": {
+            "allowed_mentions": {
+              "parse": []
+            },
+            "content": "Card",
+            "embeds": [],
+            "flags": 0,
+            "components": [
+              {
+                "type": 1,
+                "components": [
+                  {
+                    "type": 2,
+                    "style": 2,
+                    "label": "Deny",
+                    "custom_id": "k3x9ab:1"
+                  },
+                  {
+                    "type": 2,
+                    "style": 2,
+                    "label": "Allow",
+                    "custom_id": "k3x9ab:2"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "new buttons on a message",
+        "method": "editMessageReplyMarkup",
+        "body": {
+          "chat_id": 1311111111111111100,
+          "message_id": 1311111111111111503,
+          "reply_markup": {
+            "inline_keyboard": [
+              [
+                {
+                  "text": "Deny",
+                  "callback_data": "k3x9ab:1"
+                },
+                {
+                  "text": "Allow",
+                  "callback_data": "k3x9ab:2"
+                }
+              ]
+            ]
+          }
+        },
+        "context": {
+          "channel": 1311111111111111300
+        },
+        "expect": {
+          "verb": "PATCH",
+          "path": "/channels/1311111111111111300/messages/1311111111111111503",
+          "json": {
+            "components": [
+              {
+                "type": 1,
+                "components": [
+                  {
+                    "type": 2,
+                    "style": 2,
+                    "label": "Deny",
+                    "custom_id": "k3x9ab:1"
+                  },
+                  {
+                    "type": 2,
+                    "style": 2,
+                    "label": "Allow",
+                    "custom_id": "k3x9ab:2"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "a message taken back",
+        "method": "deleteMessage",
+        "body": {
+          "chat_id": 1311111111111111100,
+          "message_id": 1311111111111111504
+        },
+        "context": {
+          "channel": 1311111111111111300
+        },
+        "expect": {
+          "verb": "DELETE",
+          "path": "/channels/1311111111111111300/messages/1311111111111111504",
+          "json": null
+        }
+      },
+      {
+        "name": "typing in a session's thread",
+        "method": "sendChatAction",
+        "body": {
+          "chat_id": 1311111111111111100,
+          "message_thread_id": 1311111111111111300,
+          "action": "typing"
+        },
+        "context": {},
+        "expect": {
+          "verb": "POST",
+          "path": "/channels/1311111111111111300/typing",
+          "json": null
+        }
+      },
+      {
+        "name": "a thumbs-up on the person's message",
+        "method": "setMessageReaction",
+        "body": {
+          "chat_id": 1311111111111111100,
+          "message_id": 1311111111111111505,
+          "reaction": [
+            {
+              "type": "emoji",
+              "emoji": "👍"
+            }
+          ]
+        },
+        "context": {
+          "channel": 1311111111111111300
+        },
+        "expect": {
+          "verb": "PUT",
+          "path": "/channels/1311111111111111300/messages/1311111111111111505/reactions/%F0%9F%91%8D/@me",
+          "json": null
+        }
+      },
+      {
+        "name": "a session's thread, private, its name cut to 100",
+        "method": "createForumTopic",
+        "body": {
+          "chat_id": 1311111111111111100,
+          "name": "openbar · xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "icon_color": 7322096
+        },
+        "context": {},
+        "expect": {
+          "verb": "POST",
+          "path": "/channels/1311111111111111100/threads",
+          "json": {
+            "name": "openbar · xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "type": 12,
+            "auto_archive_duration": 10080,
+            "invitable": true
+          }
+        }
+      },
+      {
+        "name": "a thread renamed",
+        "method": "editForumTopic",
+        "body": {
+          "chat_id": 1311111111111111100,
+          "message_thread_id": 1311111111111111300,
+          "name": "web · fix login"
+        },
+        "context": {},
+        "expect": {
+          "verb": "PATCH",
+          "path": "/channels/1311111111111111300",
+          "json": {
+            "name": "web · fix login"
+          }
+        }
+      },
+      {
+        "name": "a tap answered with words only its person sees",
+        "method": "answerCallbackQuery",
+        "body": {
+          "callback_query_id": "1311111111111111600",
+          "text": "Already settled."
+        },
+        "context": {
+          "app": "1311111111111110999",
+          "token": "aW50ZXJhY3Rpb24"
+        },
+        "expect": {
+          "verb": "POST",
+          "path": "/webhooks/1311111111111110999/aW50ZXJhY3Rpb24",
+          "json": {
+            "content": "Already settled.",
+            "flags": 64,
+            "allowed_mentions": {
+              "parse": []
+            }
+          }
+        }
+      },
+      {
+        "name": "a tap answered without words needs no call (Discord heard back at once)",
+        "method": "answerCallbackQuery",
+        "body": {
+          "callback_query_id": "1311111111111111601"
+        },
+        "context": {
+          "app": "1311111111111110999",
+          "token": "aW50ZXJhY3Rpb24"
+        },
+        "expect": null
+      },
+      {
+        "name": "the commands as slash commands",
+        "method": "setMyCommands",
+        "body": {
+          "commands": [
+            {
+              "command": "sessions",
+              "description": "What each session is doing"
+            },
+            {
+              "command": "new",
+              "description": "Start a session"
+            }
+          ],
+          "scope": {
+            "type": "all_private_chats"
+          }
+        },
+        "context": {
+          "app": "1311111111111110999"
+        },
+        "expect": {
+          "verb": "PUT",
+          "path": "/applications/1311111111111110999/commands",
+          "json": [
+            {
+              "name": "sessions",
+              "description": "What each session is doing",
+              "type": 1,
+              "contexts": [0, 1],
+              "integration_types": [0]
+            },
+            {
+              "name": "new",
+              "description": "Start a session",
+              "type": 1,
+              "contexts": [0, 1],
+              "integration_types": [0]
+            }
+          ]
+        }
+      },
+      {
+        "name": "who the bot is",
+        "method": "getMe",
+        "body": {
+          "chat_id": 1311111111111111100,
+          "user_id": 1311111111111111050
+        },
+        "context": {},
+        "expect": {
+          "verb": "GET",
+          "path": "/users/@me",
+          "json": null
+        }
+      },
+      {
+        "name": "updates come from the Gateway, not a call",
+        "method": "getUpdates",
+        "body": {
+          "offset": 5,
+          "timeout": 50
+        },
+        "context": {},
+        "expect": null
+      }
+    ]
+  },
+  "uploads": {
+    "about": "A call with files (form \"fields\" as [name, value] pairs and \"files\") as one multipart message: \"expect\" is its channel, payload_json and the parts' names.",
+    "cases": [
+      {
+        "name": "a session's figure, quietly, in its thread",
+        "fields": [
+          ["chat_id", "1311111111111111100"],
+          ["message_thread_id", "1311111111111111300"],
+          ["caption", "<b>Claude Code</b> · web"],
+          ["parse_mode", "HTML"],
+          ["disable_notification", "true"]
+        ],
+        "files": [
+          {
+            "field": "photo",
+            "name": "figure.png",
+            "mime": "image/png"
+          }
+        ],
+        "context": {
+          "nonce": "n4"
+        },
+        "expect": {
+          "channel": 1311111111111111300,
+          "payload": {
+            "attachments": [
+              {
+                "id": 0,
+                "filename": "figure.png"
+              }
+            ],
+            "allowed_mentions": {
+              "parse": []
+            },
+            "content": "**Claude Code** · web",
+            "flags": 4096,
+            "nonce": "n4"
+          },
+          "parts": ["files[0]"]
+        }
+      },
+      {
+        "name": "an album as one message",
+        "fields": [
+          ["chat_id", "1311111111111111100"],
+          ["media", "[{\"type\":\"photo\",\"media\":\"attach://f0\"},{\"type\":\"photo\",\"media\":\"attach://f1\"}]"],
+          ["disable_notification", "false"]
+        ],
+        "files": [
+          {
+            "field": "f0",
+            "name": "before.png",
+            "mime": "image/png"
+          },
+          {
+            "field": "f1",
+            "name": "after.jpg",
+            "mime": "image/jpeg"
+          }
+        ],
+        "context": {
+          "nonce": "n5"
+        },
+        "expect": {
+          "channel": 1311111111111111100,
+          "payload": {
+            "attachments": [
+              {
+                "id": 0,
+                "filename": "before.png"
+              },
+              {
+                "id": 1,
+                "filename": "after.jpg"
+              }
+            ],
+            "allowed_mentions": {
+              "parse": []
+            },
+            "nonce": "n5"
+          },
+          "parts": ["files[0]", "files[1]"]
+        }
+      },
+      {
+        "name": "a screenshot as a file",
+        "fields": [
+          ["chat_id", "1311111111111111400"],
+          ["caption", "Screen of <b>PC</b> · 10:00"],
+          ["parse_mode", "HTML"]
+        ],
+        "files": [
+          {
+            "field": "document",
+            "name": "screen.png",
+            "mime": "image/png"
+          }
+        ],
+        "context": {},
+        "expect": {
+          "channel": 1311111111111111400,
+          "payload": {
+            "attachments": [
+              {
+                "id": 0,
+                "filename": "screen.png"
+              }
+            ],
+            "allowed_mentions": {
+              "parse": []
+            },
+            "content": "Screen of **PC** · 10:00"
+          },
+          "parts": ["files[0]"]
+        }
+      }
+    ]
+  },
+  "events": {
+    "about": "A Gateway dispatch (\"type\", \"d\") as the updates the bridge reads, without update_id (\"expect\": a list, maybe empty). \"context\": bot (its user id), parent (the event's channel is a thread of this chat), sticky (the prompt the person's next message answers).",
+    "cases": [
+      {
+        "name": "words in the linked channel",
+        "type": "MESSAGE_CREATE",
+        "d": {
+          "id": "1311111111111111201",
+          "channel_id": "1311111111111111100",
+          "type": 0,
+          "author": {
+            "id": "1311111111111111050",
+            "username": "dawid",
+            "global_name": "Dawid"
+          },
+          "content": "run the tests",
+          "attachments": []
+        },
+        "context": {
+          "bot": "1311111111111110999"
+        },
+        "expect": [
+          {
+            "message": {
+              "message_id": 1311111111111111201,
+              "date": 1732663648,
+              "from": {
+                "id": 1311111111111111050,
+                "is_bot": false,
+                "username": "dawid",
+                "first_name": "Dawid"
+              },
+              "chat": {
+                "id": 1311111111111111100,
+                "type": "private"
+              },
+              "text": "run the tests"
+            }
+          }
+        ]
+      },
+      {
+        "name": "words in a thread of the chat",
+        "type": "MESSAGE_CREATE",
+        "d": {
+          "id": "1311111111111111201",
+          "channel_id": "1311111111111111300",
+          "type": 0,
+          "author": {
+            "id": "1311111111111111050",
+            "username": "dawid",
+            "global_name": "Dawid"
+          },
+          "content": "and lint",
+          "attachments": []
+        },
+        "context": {
+          "bot": "1311111111111110999",
+          "parent": "1311111111111111100"
+        },
+        "expect": [
+          {
+            "message": {
+              "message_id": 1311111111111111201,
+              "date": 1732663648,
+              "from": {
+                "id": 1311111111111111050,
+                "is_bot": false,
+                "username": "dawid",
+                "first_name": "Dawid"
+              },
+              "chat": {
+                "id": 1311111111111111100,
+                "type": "private"
+              },
+              "message_thread_id": 1311111111111111300,
+              "is_topic_message": true,
+              "text": "and lint"
+            }
+          }
+        ]
+      },
+      {
+        "name": "a reply",
+        "type": "MESSAGE_CREATE",
+        "d": {
+          "id": "1311111111111111201",
+          "channel_id": "1311111111111111100",
+          "type": 19,
+          "author": {
+            "id": "1311111111111111050",
+            "username": "dawid",
+            "global_name": "Dawid"
+          },
+          "content": "yes",
+          "attachments": [],
+          "message_reference": {
+            "type": 0,
+            "message_id": "1311111111111111150",
+            "channel_id": "1311111111111111100"
+          }
+        },
+        "context": {},
+        "expect": [
+          {
+            "message": {
+              "message_id": 1311111111111111201,
+              "date": 1732663648,
+              "from": {
+                "id": 1311111111111111050,
+                "is_bot": false,
+                "username": "dawid",
+                "first_name": "Dawid"
+              },
+              "chat": {
+                "id": 1311111111111111100,
+                "type": "private"
+              },
+              "text": "yes",
+              "reply_to_message": {
+                "message_id": 1311111111111111150
+              }
+            }
+          }
+        ]
+      },
+      {
+        "name": "a forward is no reply",
+        "type": "MESSAGE_CREATE",
+        "d": {
+          "id": "1311111111111111201",
+          "channel_id": "1311111111111111100",
+          "type": 0,
+          "author": {
+            "id": "1311111111111111050",
+            "username": "dawid",
+            "global_name": "Dawid"
+          },
+          "content": "fwd",
+          "attachments": [],
+          "message_reference": {
+            "type": 1,
+            "message_id": "1311111111111111150"
+          }
+        },
+        "context": {},
+        "expect": [
+          {
+            "message": {
+              "message_id": 1311111111111111201,
+              "date": 1732663648,
+              "from": {
+                "id": 1311111111111111050,
+                "is_bot": false,
+                "username": "dawid",
+                "first_name": "Dawid"
+              },
+              "chat": {
+                "id": 1311111111111111100,
+                "type": "private"
+              },
+              "text": "fwd"
+            }
+          }
+        ]
+      },
+      {
+        "name": "the next message after a prompt answers it",
+        "type": "MESSAGE_CREATE",
+        "d": {
+          "id": "1311111111111111201",
+          "channel_id": "1311111111111111100",
+          "type": 0,
+          "author": {
+            "id": "1311111111111111050",
+            "username": "dawid",
+            "global_name": "Dawid"
+          },
+          "content": "fix the login test",
+          "attachments": []
+        },
+        "context": {
+          "sticky": "1311111111111111160"
+        },
+        "expect": [
+          {
+            "message": {
+              "message_id": 1311111111111111201,
+              "date": 1732663648,
+              "from": {
+                "id": 1311111111111111050,
+                "is_bot": false,
+                "username": "dawid",
+                "first_name": "Dawid"
+              },
+              "chat": {
+                "id": 1311111111111111100,
+                "type": "private"
+              },
+              "text": "fix the login test",
+              "reply_to_message": {
+                "message_id": 1311111111111111160
+              }
+            }
+          }
+        ]
+      },
+      {
+        "name": "a reply says what it answers, a prompt or not",
+        "type": "MESSAGE_CREATE",
+        "d": {
+          "id": "1311111111111111201",
+          "channel_id": "1311111111111111100",
+          "type": 0,
+          "author": {
+            "id": "1311111111111111050",
+            "username": "dawid",
+            "global_name": "Dawid"
+          },
+          "content": "no",
+          "attachments": [],
+          "message_reference": {
+            "message_id": "1311111111111111150"
+          }
+        },
+        "context": {
+          "sticky": "1311111111111111160"
+        },
+        "expect": [
+          {
+            "message": {
+              "message_id": 1311111111111111201,
+              "date": 1732663648,
+              "from": {
+                "id": 1311111111111111050,
+                "is_bot": false,
+                "username": "dawid",
+                "first_name": "Dawid"
+              },
+              "chat": {
+                "id": 1311111111111111100,
+                "type": "private"
+              },
+              "text": "no",
+              "reply_to_message": {
+                "message_id": 1311111111111111150
+              }
+            }
+          }
+        ]
+      },
+      {
+        "name": "the bot's mention is left out of a code",
+        "type": "MESSAGE_CREATE",
+        "d": {
+          "id": "1311111111111111201",
+          "channel_id": "1311111111111111100",
+          "type": 0,
+          "author": {
+            "id": "1311111111111111050",
+            "username": "dawid",
+            "global_name": "Dawid"
+          },
+          "content": "<@1311111111111110999> ABCD2345",
+          "attachments": []
+        },
+        "context": {
+          "bot": "1311111111111110999"
+        },
+        "expect": [
+          {
+            "message": {
+              "message_id": 1311111111111111201,
+              "date": 1732663648,
+              "from": {
+                "id": 1311111111111111050,
+                "is_bot": false,
+                "username": "dawid",
+                "first_name": "Dawid"
+              },
+              "chat": {
+                "id": 1311111111111111100,
+                "type": "private"
+              },
+              "text": "ABCD2345"
+            }
+          }
+        ]
+      },
+      {
+        "name": "a bot's own message says so",
+        "type": "MESSAGE_CREATE",
+        "d": {
+          "id": "1311111111111111201",
+          "channel_id": "1311111111111111100",
+          "type": 0,
+          "author": {
+            "id": "1311111111111110999",
+            "username": "openbar",
+            "bot": true
+          },
+          "content": "Done.",
+          "attachments": []
+        },
+        "context": {
+          "bot": "1311111111111110999"
+        },
+        "expect": [
+          {
+            "message": {
+              "message_id": 1311111111111111201,
+              "date": 1732663648,
+              "from": {
+                "id": 1311111111111110999,
+                "is_bot": true,
+                "username": "openbar",
+                "first_name": "openbar"
+              },
+              "chat": {
+                "id": 1311111111111111100,
+                "type": "private"
+              },
+              "text": "Done."
+            }
+          }
+        ]
+      },
+      {
+        "name": "a webhook's message is a bot's",
+        "type": "MESSAGE_CREATE",
+        "d": {
+          "id": "1311111111111111201",
+          "channel_id": "1311111111111111100",
+          "type": 0,
+          "author": {
+            "id": "99",
+            "username": "Openbar"
+          },
+          "content": "Wants to run a command.",
+          "attachments": [],
+          "webhook_id": "99"
+        },
+        "context": {},
+        "expect": [
+          {
+            "message": {
+              "message_id": 1311111111111111201,
+              "date": 1732663648,
+              "from": {
+                "id": 99,
+                "is_bot": true,
+                "username": "Openbar",
+                "first_name": "Openbar"
+              },
+              "chat": {
+                "id": 1311111111111111100,
+                "type": "private"
+              },
+              "text": "Wants to run a command."
+            }
+          }
+        ]
+      },
+      {
+        "name": "a system message is nothing",
+        "type": "MESSAGE_CREATE",
+        "d": {
+          "id": "1311111111111111201",
+          "channel_id": "1311111111111111100",
+          "type": 7,
+          "author": {
+            "id": "1311111111111111050",
+            "username": "dawid",
+            "global_name": "Dawid"
+          },
+          "content": "",
+          "attachments": []
+        },
+        "context": {},
+        "expect": []
+      },
+      {
+        "name": "a picture with words",
+        "type": "MESSAGE_CREATE",
+        "d": {
+          "id": "1311111111111111201",
+          "channel_id": "1311111111111111100",
+          "type": 0,
+          "author": {
+            "id": "1311111111111111050",
+            "username": "dawid",
+            "global_name": "Dawid"
+          },
+          "content": "look at this",
+          "attachments": [
+            {
+              "id": "1311111111111111700",
+              "filename": "shot.png",
+              "content_type": "image/png",
+              "size": 2048,
+              "url": "https://cdn.discordapp.com/attachments/1/2/shot.png?ex=1",
+              "width": 800,
+              "height": 600
+            }
+          ]
+        },
+        "context": {},
+        "expect": [
+          {
+            "message": {
+              "message_id": 1311111111111111201,
+              "date": 1732663648,
+              "from": {
+                "id": 1311111111111111050,
+                "is_bot": false,
+                "username": "dawid",
+                "first_name": "Dawid"
+              },
+              "chat": {
+                "id": 1311111111111111100,
+                "type": "private"
+              },
+              "photo": [
+                {
+                  "file_id": "https://cdn.discordapp.com/attachments/1/2/shot.png?ex=1",
+                  "file_unique_id": "1311111111111111700",
+                  "width": 800,
+                  "height": 600,
+                  "file_size": 2048
+                }
+              ],
+              "caption": "look at this"
+            }
+          }
+        ]
+      },
+      {
+        "name": "an album of two: its words and its id with the first",
+        "type": "MESSAGE_CREATE",
+        "d": {
+          "id": "1311111111111111201",
+          "channel_id": "1311111111111111100",
+          "type": 0,
+          "author": {
+            "id": "1311111111111111050",
+            "username": "dawid",
+            "global_name": "Dawid"
+          },
+          "content": "both",
+          "attachments": [
+            {
+              "id": "1311111111111111700",
+              "filename": "shot.png",
+              "content_type": "image/png",
+              "size": 2048,
+              "url": "https://cdn.discordapp.com/attachments/1/2/shot.png?ex=1",
+              "width": 800,
+              "height": 600
+            },
+            {
+              "id": "1311111111111111701",
+              "filename": "b.jpg",
+              "content_type": "image/jpeg",
+              "size": 4096,
+              "url": "https://cdn.discordapp.com/attachments/1/3/b.jpg",
+              "width": 10,
+              "height": 20
+            }
+          ],
+          "message_reference": {
+            "message_id": "1311111111111111150"
+          }
+        },
+        "context": {},
+        "expect": [
+          {
+            "message": {
+              "message_id": 1311111111111111201,
+              "date": 1732663648,
+              "from": {
+                "id": 1311111111111111050,
+                "is_bot": false,
+                "username": "dawid",
+                "first_name": "Dawid"
+              },
+              "chat": {
+                "id": 1311111111111111100,
+                "type": "private"
+              },
+              "photo": [
+                {
+                  "file_id": "https://cdn.discordapp.com/attachments/1/2/shot.png?ex=1",
+                  "file_unique_id": "1311111111111111700",
+                  "width": 800,
+                  "height": 600,
+                  "file_size": 2048
+                }
+              ],
+              "caption": "both",
+              "media_group_id": "1311111111111111201",
+              "reply_to_message": {
+                "message_id": 1311111111111111150
+              }
+            }
+          },
+          {
+            "message": {
+              "date": 1732663648,
+              "from": {
+                "id": 1311111111111111050,
+                "is_bot": false,
+                "username": "dawid",
+                "first_name": "Dawid"
+              },
+              "chat": {
+                "id": 1311111111111111100,
+                "type": "private"
+              },
+              "photo": [
+                {
+                  "file_id": "https://cdn.discordapp.com/attachments/1/3/b.jpg",
+                  "file_unique_id": "1311111111111111701",
+                  "width": 10,
+                  "height": 20,
+                  "file_size": 4096
+                }
+              ],
+              "media_group_id": "1311111111111111201"
+            }
+          }
+        ]
+      },
+      {
+        "name": "a voice message",
+        "type": "MESSAGE_CREATE",
+        "d": {
+          "id": "1311111111111111201",
+          "channel_id": "1311111111111111100",
+          "type": 0,
+          "author": {
+            "id": "1311111111111111050",
+            "username": "dawid",
+            "global_name": "Dawid"
+          },
+          "content": "",
+          "attachments": [
+            {
+              "id": "1311111111111111702",
+              "filename": "voice-message.ogg",
+              "content_type": "audio/ogg",
+              "size": 9000,
+              "duration_secs": 3.2,
+              "url": "https://cdn.discordapp.com/attachments/1/4/voice-message.ogg"
+            }
+          ],
+          "flags": 8192
+        },
+        "context": {},
+        "expect": [
+          {
+            "message": {
+              "message_id": 1311111111111111201,
+              "date": 1732663648,
+              "from": {
+                "id": 1311111111111111050,
+                "is_bot": false,
+                "username": "dawid",
+                "first_name": "Dawid"
+              },
+              "chat": {
+                "id": 1311111111111111100,
+                "type": "private"
+              },
+              "voice": {
+                "file_id": "https://cdn.discordapp.com/attachments/1/4/voice-message.ogg",
+                "duration": 3,
+                "mime_type": "audio/ogg",
+                "file_size": 9000
+              }
+            }
+          }
+        ]
+      },
+      {
+        "name": "a file",
+        "type": "MESSAGE_CREATE",
+        "d": {
+          "id": "1311111111111111201",
+          "channel_id": "1311111111111111100",
+          "type": 0,
+          "author": {
+            "id": "1311111111111111050",
+            "username": "dawid",
+            "global_name": "Dawid"
+          },
+          "content": "",
+          "attachments": [
+            {
+              "id": "1311111111111111703",
+              "filename": "notes.pdf",
+              "content_type": "application/pdf",
+              "size": 100,
+              "url": "https://cdn.discordapp.com/attachments/1/5/notes.pdf"
+            }
+          ]
+        },
+        "context": {},
+        "expect": [
+          {
+            "message": {
+              "message_id": 1311111111111111201,
+              "date": 1732663648,
+              "from": {
+                "id": 1311111111111111050,
+                "is_bot": false,
+                "username": "dawid",
+                "first_name": "Dawid"
+              },
+              "chat": {
+                "id": 1311111111111111100,
+                "type": "private"
+              },
+              "document": {
+                "file_id": "https://cdn.discordapp.com/attachments/1/5/notes.pdf",
+                "file_name": "notes.pdf",
+                "mime_type": "application/pdf",
+                "file_size": 100
+              }
+            }
+          }
+        ]
+      },
+      {
+        "name": "a picture a session can't take is a file",
+        "type": "MESSAGE_CREATE",
+        "d": {
+          "id": "1311111111111111201",
+          "channel_id": "1311111111111111100",
+          "type": 0,
+          "author": {
+            "id": "1311111111111111050",
+            "username": "dawid",
+            "global_name": "Dawid"
+          },
+          "content": "",
+          "attachments": [
+            {
+              "id": "1311111111111111704",
+              "filename": "p.heic",
+              "content_type": "image/heic",
+              "size": 5,
+              "url": "https://cdn.discordapp.com/attachments/1/6/p.heic"
+            }
+          ]
+        },
+        "context": {},
+        "expect": [
+          {
+            "message": {
+              "message_id": 1311111111111111201,
+              "date": 1732663648,
+              "from": {
+                "id": 1311111111111111050,
+                "is_bot": false,
+                "username": "dawid",
+                "first_name": "Dawid"
+              },
+              "chat": {
+                "id": 1311111111111111100,
+                "type": "private"
+              },
+              "document": {
+                "file_id": "https://cdn.discordapp.com/attachments/1/6/p.heic",
+                "file_name": "p.heic",
+                "mime_type": "image/heic",
+                "file_size": 5
+              }
+            }
+          }
+        ]
+      },
+      {
+        "name": "a tap on a button in a session's thread",
+        "type": "INTERACTION_CREATE",
+        "d": {
+          "id": "1311111111111111800",
+          "application_id": "1311111111111110999",
+          "type": 3,
+          "token": "dG9rZW4",
+          "channel_id": "1311111111111111300",
+          "member": {
+            "user": {
+              "id": "1311111111111111050",
+              "username": "dawid",
+              "global_name": "Dawid"
+            }
+          },
+          "message": {
+            "id": "1311111111111111501",
+            "channel_id": "1311111111111111300"
+          },
+          "data": {
+            "custom_id": "k3x9ab:7",
+            "component_type": 2
+          }
+        },
+        "context": {
+          "parent": "1311111111111111100"
+        },
+        "expect": [
+          {
+            "callback_query": {
+              "id": "1311111111111111800",
+              "from": {
+                "id": 1311111111111111050,
+                "is_bot": false,
+                "username": "dawid",
+                "first_name": "Dawid"
+              },
+              "message": {
+                "message_id": 1311111111111111501,
+                "chat": {
+                  "id": 1311111111111111100,
+                  "type": "private"
+                },
+                "message_thread_id": 1311111111111111300,
+                "is_topic_message": true
+              },
+              "data": "k3x9ab:7",
+              "chat_instance": ""
+            }
+          }
+        ]
+      },
+      {
+        "name": "a pick in a menu, in a DM",
+        "type": "INTERACTION_CREATE",
+        "d": {
+          "id": "1311111111111111801",
+          "application_id": "1311111111111110999",
+          "type": 3,
+          "token": "dG9rZW4",
+          "channel_id": "1311111111111111400",
+          "user": {
+            "id": "1311111111111111050",
+            "username": "dawid",
+            "global_name": "Dawid"
+          },
+          "message": {
+            "id": "1311111111111111506",
+            "channel_id": "1311111111111111400"
+          },
+          "data": {
+            "custom_id": "menu:1",
+            "component_type": 3,
+            "values": ["k3x9ab:26"]
+          }
+        },
+        "context": {},
+        "expect": [
+          {
+            "callback_query": {
+              "id": "1311111111111111801",
+              "from": {
+                "id": 1311111111111111050,
+                "is_bot": false,
+                "username": "dawid",
+                "first_name": "Dawid"
+              },
+              "message": {
+                "message_id": 1311111111111111506,
+                "chat": {
+                  "id": 1311111111111111400,
+                  "type": "private"
+                }
+              },
+              "data": "k3x9ab:26",
+              "chat_instance": ""
+            }
+          }
+        ]
+      },
+      {
+        "name": "a slash command is the command written",
+        "type": "INTERACTION_CREATE",
+        "d": {
+          "id": "1311111111111111802",
+          "application_id": "1311111111111110999",
+          "type": 2,
+          "token": "dG9rZW4",
+          "channel_id": "1311111111111111300",
+          "member": {
+            "user": {
+              "id": "1311111111111111050",
+              "username": "dawid",
+              "global_name": "Dawid"
+            }
+          },
+          "data": {
+            "name": "stop",
+            "type": 1
+          }
+        },
+        "context": {
+          "parent": "1311111111111111100"
+        },
+        "expect": [
+          {
+            "message": {
+              "message_id": 1311111111111111802,
+              "date": 1732663648,
+              "from": {
+                "id": 1311111111111111050,
+                "is_bot": false,
+                "username": "dawid",
+                "first_name": "Dawid"
+              },
+              "text": "/stop",
+              "chat": {
+                "id": 1311111111111111100,
+                "type": "private"
+              },
+              "message_thread_id": 1311111111111111300,
+              "is_topic_message": true
+            }
+          }
+        ]
+      },
+      {
+        "name": "a ping is nothing",
+        "type": "INTERACTION_CREATE",
+        "d": {
+          "id": "1311111111111111803",
+          "application_id": "1311111111111110999",
+          "type": 1,
+          "token": "dG9rZW4",
+          "channel_id": "1311111111111111100"
+        },
+        "context": {},
+        "expect": []
+      }
+    ]
+  },
+  "errors": {
+    "about": "A failed REST call (\"status\", \"body\", the optional \"retryAfterHeader\") about a \"scope\" (chat, thread, message, other) as a bridge failure: unauthorized, tooMany (with \"wait\" seconds), network, refused (with fixed \"words\"), problem (with its code as \"words\"); and whether the bridge reads it as a lost thread or a blocked bot.",
+    "cases": [
+      {
+        "name": "a revoked token",
+        "status": 401,
+        "body": {
+          "code": 0,
+          "message": "401: Unauthorized"
+        },
+        "scope": "chat",
+        "expect": {
+          "failure": "unauthorized",
+          "lostThread": false,
+          "blocked": false
+        }
+      },
+      {
+        "name": "a deleted thread",
+        "status": 404,
+        "body": {
+          "code": 10003,
+          "message": "Unknown Channel"
+        },
+        "scope": "thread",
+        "expect": {
+          "failure": "refused",
+          "lostThread": true,
+          "blocked": false,
+          "words": "Bad Request: message thread not found"
+        }
+      },
+      {
+        "name": "a deleted channel",
+        "status": 404,
+        "body": {
+          "code": 10003,
+          "message": "Unknown Channel"
+        },
+        "scope": "chat",
+        "expect": {
+          "failure": "refused",
+          "lostThread": false,
+          "blocked": true,
+          "words": "Bad Request: chat not found"
+        }
+      },
+      {
+        "name": "the channel out of reach",
+        "status": 403,
+        "body": {
+          "code": 50001,
+          "message": "Missing Access"
+        },
+        "scope": "chat",
+        "expect": {
+          "failure": "refused",
+          "lostThread": false,
+          "blocked": true,
+          "words": "Bad Request: chat not found"
+        }
+      },
+      {
+        "name": "a thread out of reach",
+        "status": 403,
+        "body": {
+          "code": 50001,
+          "message": "Missing Access"
+        },
+        "scope": "thread",
+        "expect": {
+          "failure": "refused",
+          "lostThread": true,
+          "blocked": false,
+          "words": "Bad Request: message thread not found"
+        }
+      },
+      {
+        "name": "something else out of reach",
+        "status": 403,
+        "body": {
+          "code": 50001,
+          "message": "Missing Access"
+        },
+        "scope": "other",
+        "expect": {
+          "failure": "problem",
+          "lostThread": false,
+          "blocked": false,
+          "words": "missingAccess"
+        }
+      },
+      {
+        "name": "a permission missing",
+        "status": 403,
+        "body": {
+          "code": 50013,
+          "message": "Missing Permissions"
+        },
+        "scope": "chat",
+        "expect": {
+          "failure": "problem",
+          "lostThread": false,
+          "blocked": false,
+          "words": "missingAccess"
+        }
+      },
+      {
+        "name": "a permission missing in a thread",
+        "status": 403,
+        "body": {
+          "code": 50013,
+          "message": "Missing Permissions"
+        },
+        "scope": "thread",
+        "expect": {
+          "failure": "problem",
+          "lostThread": false,
+          "blocked": false,
+          "words": "missingAccess"
+        }
+      },
+      {
+        "name": "DMs closed",
+        "status": 403,
+        "body": {
+          "code": 50007,
+          "message": "Cannot send messages to this user"
+        },
+        "scope": "chat",
+        "expect": {
+          "failure": "refused",
+          "lostThread": false,
+          "blocked": true,
+          "words": "Forbidden: bot was blocked by the user"
+        }
+      },
+      {
+        "name": "a message gone is not a revoked token",
+        "status": 404,
+        "body": {
+          "code": 10008,
+          "message": "Unknown Message"
+        },
+        "scope": "message",
+        "expect": {
+          "failure": "refused",
+          "lostThread": false,
+          "blocked": false,
+          "words": "Bad Request: message not found"
+        }
+      },
+      {
+        "name": "an archived thread",
+        "status": 400,
+        "body": {
+          "code": 50083,
+          "message": "Thread is archived"
+        },
+        "scope": "thread",
+        "expect": {
+          "failure": "refused",
+          "lostThread": true,
+          "blocked": false,
+          "words": "Bad Request: thread is archived"
+        }
+      },
+      {
+        "name": "a locked thread",
+        "status": 403,
+        "body": {
+          "code": 160005,
+          "message": "Thread is locked"
+        },
+        "scope": "thread",
+        "expect": {
+          "failure": "refused",
+          "lostThread": true,
+          "blocked": false,
+          "words": "Bad Request: thread is locked"
+        }
+      },
+      {
+        "name": "a short wait",
+        "status": 429,
+        "body": {
+          "message": "You are being rate limited.",
+          "retry_after": 1.5,
+          "global": false
+        },
+        "scope": "chat",
+        "expect": {
+          "failure": "tooMany",
+          "lostThread": false,
+          "blocked": false,
+          "wait": 2
+        }
+      },
+      {
+        "name": "a long wait isn't waited on",
+        "status": 429,
+        "body": {
+          "message": "You are being rate limited.",
+          "retry_after": 30.0,
+          "global": false
+        },
+        "scope": "chat",
+        "expect": {
+          "failure": "network",
+          "lostThread": false,
+          "blocked": false
+        }
+      },
+      {
+        "name": "a wait from the header",
+        "status": 429,
+        "body": {},
+        "scope": "chat",
+        "expect": {
+          "failure": "tooMany",
+          "lostThread": false,
+          "blocked": false,
+          "wait": 3
+        },
+        "retryAfterHeader": "3"
+      },
+      {
+        "name": "a slow channel",
+        "status": 400,
+        "body": {
+          "code": 20028,
+          "message": "rate limited",
+          "retry_after": 2
+        },
+        "scope": "thread",
+        "expect": {
+          "failure": "tooMany",
+          "lostThread": false,
+          "blocked": false,
+          "wait": 2
+        }
+      },
+      {
+        "name": "Discord down",
+        "status": 502,
+        "body": {},
+        "scope": "chat",
+        "expect": {
+          "failure": "network",
+          "lostThread": false,
+          "blocked": false
+        }
+      },
+      {
+        "name": "a file too big",
+        "status": 413,
+        "body": {},
+        "scope": "chat",
+        "expect": {
+          "failure": "refused",
+          "lostThread": false,
+          "blocked": false,
+          "words": "Bad Request: file is too big"
+        }
+      },
+      {
+        "name": "a file too big, said in the body",
+        "status": 400,
+        "body": {
+          "code": 40005,
+          "message": "Request entity too large"
+        },
+        "scope": "thread",
+        "expect": {
+          "failure": "refused",
+          "lostThread": false,
+          "blocked": false,
+          "words": "Bad Request: file is too big"
+        }
+      },
+      {
+        "name": "an invalid body",
+        "status": 400,
+        "body": {
+          "code": 50035,
+          "message": "Invalid Form Body",
+          "errors": {
+            "content": {
+              "_errors": [
+                {
+                  "code": "BASE_TYPE_MAX_LENGTH",
+                  "message": "Must be 2000 or fewer in length."
+                }
+              ]
+            }
+          }
+        },
+        "scope": "thread",
+        "expect": {
+          "failure": "refused",
+          "lostThread": false,
+          "blocked": false,
+          "words": "Bad Request: invalid form body"
+        }
+      },
+      {
+        "name": "no threads in a DM",
+        "status": 400,
+        "body": {
+          "code": 50024,
+          "message": "Cannot execute action on this channel type"
+        },
+        "scope": "chat",
+        "expect": {
+          "failure": "refused",
+          "lostThread": false,
+          "blocked": false,
+          "words": "Bad Request: not a forum"
+        }
+      },
+      {
+        "name": "an empty message",
+        "status": 400,
+        "body": {
+          "code": 50006,
+          "message": "Cannot send an empty message"
+        },
+        "scope": "chat",
+        "expect": {
+          "failure": "refused",
+          "lostThread": false,
+          "blocked": false,
+          "words": "Bad Request: message text is empty"
+        }
+      },
+      {
+        "name": "a tap too old to answer",
+        "status": 404,
+        "body": {
+          "code": 10062,
+          "message": "Unknown interaction"
+        },
+        "scope": "other",
+        "expect": {
+          "failure": "refused",
+          "lostThread": false,
+          "blocked": false,
+          "words": "Bad Request: query is too old"
+        }
+      },
+      {
+        "name": "Discord's own words are never passed on",
+        "status": 400,
+        "body": {
+          "code": 12345,
+          "message": "The thread topic chat not found blocked"
+        },
+        "scope": "thread",
+        "expect": {
+          "failure": "refused",
+          "lostThread": false,
+          "blocked": false,
+          "words": "Bad Request: refused"
+        }
+      }
+    ]
+  },
+  "long": {
+    "about": "A sendMessage (or an edit with \"edit\": true) of \"repeat\" written \"times\": the UTF-16 length of the content and of the embed it ends up in (null for none), and the message's flags (null for none).",
+    "cases": [
+      {
+        "name": "2000 characters fit",
+        "repeat": "a",
+        "times": 2000,
+        "expect": {
+          "contentLength": 2000,
+          "embedLength": null,
+          "flags": 4
+        }
+      },
+      {
+        "name": "2001 go in an embed, its preview flag left off",
+        "repeat": "a",
+        "times": 2001,
+        "expect": {
+          "contentLength": null,
+          "embedLength": 2001,
+          "flags": null
+        }
+      },
+      {
+        "name": "past the embed's 4096 it is cut",
+        "repeat": "a",
+        "times": 5000,
+        "expect": {
+          "contentLength": null,
+          "embedLength": 4096,
+          "flags": null
+        }
+      },
+      {
+        "name": "measured after the markdown (escapes count)",
+        "repeat": "*",
+        "times": 1500,
+        "expect": {
+          "contentLength": null,
+          "embedLength": 3000,
+          "flags": null
+        }
+      },
+      {
+        "name": "an edit to a long message empties its content",
+        "repeat": "a",
+        "times": 3000,
+        "edit": true,
+        "expect": {
+          "contentLength": 0,
+          "embedLength": 3000,
+          "flags": 0
+        }
+      }
+    ]
+  }
+}

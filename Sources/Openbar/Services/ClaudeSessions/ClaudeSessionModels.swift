@@ -97,10 +97,20 @@ struct ClaudeSessionRecord: Equatable {
 enum ClaudeReplyFailure: Error, Equatable {
     /// A dialog waits in that terminal, and the keys would answer it.
     case waiting
+    /// The words went in, but the session started asking something before
+    /// the return: it wasn't pressed, as the dialog would take it for its
+    /// first choice (#497). The words may still sit in its prompt.
+    case askedFirst
+    /// The words went in, but the return pressed after them didn't: they
+    /// may sit in its prompt, not sent (#497).
+    case notReturned
     case unreachable
     /// The terminal's tab couldn't be told apart for sure, so nothing was
     /// typed; the reason says why (Warp, #325).
     case unsure(ClaudeTabDoubt)
+
+    /// The words went in but weren't sent: they sit in the session's prompt.
+    var leftTyped: Bool { self == .askedFirst || self == .notReturned }
 }
 
 /// The agent behind a session: each has its own figure, color and channel.
@@ -826,6 +836,15 @@ struct ClaudeSession: Equatable, Identifiable {
     /// Gated by content previews.
     var title: String?
     var lastText: String?
+    /// When `lastText` was said, where the agent's reader tells (Claude Code).
+    var lastTextAt: Date? = nil
+    /// The words its last turn said last: `lastText`, unless they were said
+    /// before the turn began, as when the turn only ran tools and the Stop
+    /// hook named no words (#309). Agents that don't tell when keep `lastText`.
+    var turnText: String? {
+        guard let said = lastTextAt, let started = turnStarted, said < started else { return lastText }
+        return nil
+    }
     /// The hooks report this session, so permissions can be answered here.
     var hooked: Bool
     /// What was typed and answered, oldest first; gated by content previews.

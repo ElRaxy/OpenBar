@@ -135,6 +135,8 @@ enum ClaudeAlacritty {
 
     enum Key: Equatable {
         case enter, interrupt, down, space, escape, tab
+        /// Ctrl-U, with the Control key held (#309).
+        case clearRow
         case text(String)
     }
 
@@ -169,6 +171,8 @@ enum ClaudeAlacritty {
         case .tab: return .tab
         case .digit(let number): return .text(String(number))
         case .letter(let letter): return .text(String(letter))
+        case .shiftTab: return .text(ClaudeKey.shiftTab.bytes)
+        case .clearRow: return .clearRow
         }
     }
 }

@@ -1080,6 +1080,20 @@ enum DefaultsKey {
     /// the bot's @name; this Mac's, never exported.
     static let notchSessionsPhoneLink = "notchSessionsPhoneLink"
     static let notchSessionsPhoneBot = "notchSessionsPhoneBot"
+    /// Discord's bot (#497), a second channel like Telegram's with its own
+    /// switch, events, feed, screenshots and Don't send code; off until the
+    /// person links a bot, whose token is in the keychain, never here. When
+    /// to send is Telegram's keys above, shared by both.
+    static let notchSessionsDiscordEnabled = "notchSessionsDiscordEnabled"
+    static let notchSessionsDiscordEvents = "notchSessionsDiscordEvents"
+    static let notchSessionsDiscordFeed = "notchSessionsDiscordFeed"
+    static let notchSessionsDiscordScreenshots = "notchSessionsDiscordScreenshots"
+    static let notchSessionsDiscordHideCode = "notchSessionsDiscordHideCode"
+    /// The linked channel (or DM) and person as JSON (PhoneLink), the bot's
+    /// name and each session's thread (PhoneTopicRecord); this Mac's, never exported.
+    static let notchSessionsDiscordLink = "notchSessionsDiscordLink"
+    static let notchSessionsDiscordBot = "notchSessionsDiscordBot"
+    static let notchSessionsDiscordTopics = "notchSessionsDiscordTopics"
     /// Sessions on machines reached over SSH (issue #189); off until turned on.
     static let notchSessionsRemoteHostsEnabled = "notchSessionsRemoteHostsEnabled"
     /// The hosts, as JSON: `[{"alias": "<ssh config alias>"}]`.
@@ -1820,6 +1834,11 @@ enum Defaults {
         DefaultsKey.notchSessionsPhoneEvents: "permission,question,finished,error,limit,continued",
         DefaultsKey.notchSessionsPhoneFeed: true,
         DefaultsKey.notchSessionsPhoneScreenshots: true,
+        DefaultsKey.notchSessionsDiscordEnabled: false,
+        DefaultsKey.notchSessionsDiscordHideCode: false,
+        DefaultsKey.notchSessionsDiscordEvents: "permission,question,finished,error,limit,continued",
+        DefaultsKey.notchSessionsDiscordFeed: true,
+        DefaultsKey.notchSessionsDiscordScreenshots: true,
         DefaultsKey.notchSessionsAwayChannels: "[]",
         DefaultsKey.notchSessionsRemindPermission: false,
         DefaultsKey.notchSessionsRemindQuestion: false,

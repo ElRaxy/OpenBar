@@ -116,7 +116,14 @@ function settingsByPage(): Record<SettingsPageId, Setting[]> {
       // names too, and by its threads (BotFather's Threaded Mode).
       [
         t("windows.settings.sessions.phoneTitle"),
-        `Telegram BotFather bot phone Discord webhook thread Threaded Mode ${t("windows.settings.sessions.phoneCaption")}`,
+        `Telegram BotFather bot phone Discord webhook thread Threaded Mode voice note /diff /mode /usage ${t("windows.settings.sessions.phoneCaption")}`,
+        moduleTitle("sessions"),
+      ],
+      // Discord's bot (#497): found by the names its setup uses too, the Developer Portal and
+      // Message Content Intent among them. It lands on its own part of the section.
+      [
+        t("windows.settings.sessions.phoneDiscordTitle"),
+        `Discord bot token Developer Portal Message Content Intent server channel thread ${t("windows.settings.sessions.phoneDiscordHint")}`,
         moduleTitle("sessions"),
       ],
       // /screen from the phone (#214): found by "screenshot" and "Telegram" too.

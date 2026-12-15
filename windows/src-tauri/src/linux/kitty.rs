@@ -101,19 +101,14 @@ pub fn text(listen: &str, window: u32, pid: u32) -> Option<String> {
     kitten("kitten", listen, &["get-text", "--match", &matched], None)
 }
 
-pub fn keys(listen: &str, window: u32, pid: u32, name: &str) -> Result<(), ()> {
+pub fn keys(listen: &str, window: u32, pid: u32, name: &str, times: u32) -> Result<(), ()> {
     if !holds_with("kitten", listen, window, pid) {
         return Err(());
     }
     let target = format!("id:{window}");
-    kitten(
-        "kitten",
-        listen,
-        &["send-key", "--match", &target, name],
-        None,
-    )
-    .map(|_| ())
-    .ok_or(())
+    let mut args = vec!["send-key", "--match", &target];
+    args.extend(std::iter::repeat_n(name, times.max(1) as usize));
+    kitten("kitten", listen, &args, None).map(|_| ()).ok_or(())
 }
 
 pub fn interrupt(listen: &str, window: u32, pid: u32) -> Result<(), ()> {
@@ -131,8 +126,17 @@ pub fn interrupt(listen: &str, window: u32, pid: u32) -> Result<(), ()> {
     .ok_or(())
 }
 
-pub fn send(listen: &str, window: u32, pid: u32, text: &str, images: &[String]) -> Result<(), ()> {
-    send_with("kitten", listen, window, pid, text, images)
+/// Types the reply into the window. Err when kitty or the window is gone,
+/// or when `may_return` says no right before the Return (#497).
+pub fn send(
+    listen: &str,
+    window: u32,
+    pid: u32,
+    text: &str,
+    images: &[String],
+    may_return: &dyn Fn() -> bool,
+) -> Result<(), ()> {
+    send_with("kitten", listen, window, pid, text, images, may_return)
 }
 
 fn send_with(
@@ -142,6 +146,7 @@ fn send_with(
     pid: u32,
     text: &str,
     images: &[String],
+    may_return: &dyn Fn() -> bool,
 ) -> Result<(), ()> {
     if !holds_with(program, listen, window, pid) {
         return Err(());
@@ -166,6 +171,9 @@ fn send_with(
             }
             Step::Wait(ms) => std::thread::sleep(std::time::Duration::from_millis(ms)),
             Step::Enter => {
+                if !may_return() {
+                    return Err(());
+                }
                 kitten(
                     program,
                     listen,
@@ -234,7 +242,16 @@ mod tests {
     #[test]
     fn a_reply_is_pasted_and_returned_through_the_listening_address() {
         let (dir, program) = fake("send");
-        send_with(program.to_str().unwrap(), "unix:/k", 5, 501, "hi", &[]).unwrap();
+        send_with(
+            program.to_str().unwrap(),
+            "unix:/k",
+            5,
+            501,
+            "hi",
+            &[],
+            &|| true,
+        )
+        .unwrap();
         let text = std::fs::read_to_string(dir.join("log")).unwrap();
         let lines: Vec<_> = text.lines().collect();
         assert_eq!(lines[0], "@ --to unix:/k ls");
@@ -253,7 +270,7 @@ mod tests {
         let (dir, program) = fake("other");
         let program = program.to_str().unwrap();
         assert!(holds_with(program, "unix:/k", 5, 502));
-        assert!(send_with(program, "unix:/k", 5, 777, "hi", &[]).is_err());
+        assert!(send_with(program, "unix:/k", 5, 777, "hi", &[], &|| true).is_err());
         let text = std::fs::read_to_string(dir.join("log")).unwrap();
         assert!(!text.contains("send-text") && !text.contains("send-key"));
         let _ = std::fs::remove_dir_all(&dir);

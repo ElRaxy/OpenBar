@@ -487,6 +487,18 @@ enum ClaudeBackgroundReply {
         return attached?.done == true ? nil : .unreachable
     }
 
+    /// Presses one key in the session, nothing pasted and no return: Shift+Tab
+    /// for its next mode (#497).
+    static func press(_ key: ClaudeKey, job: String, configHome: String?) -> Bool {
+        let attached = attach(job: job, configHome: configHome) { terminal, isRunning in
+            guard isRunning(), write(terminal, Data(key.bytes.utf8)) else { return false }
+            // Its footer repaints a moment after.
+            Thread.sleep(forTimeInterval: 0.3)
+            return true
+        }
+        return attached?.done == true
+    }
+
     /// The session's whole screen, which it paints anew for whoever attaches.
     static func screen(job: String, configHome: String?) -> String? {
         attach(job: job, configHome: configHome) { _, _ in true }.map { ClaudeTerminalScreen.text($0.output) }
@@ -690,6 +702,143 @@ struct NewSessionEffort: Equatable, Identifiable {
         case "xhigh": return "Extra high"
         default: return id.prefix(1).uppercased() + id.dropFirst()
         }
+    }
+}
+
+/// What the phone types into Claude Code to switch a session's model and
+/// effort (#497): Claude Code's own `/model <model>` and `/effort <level>`,
+/// which hold from its next turn. `model` nil is the account's default
+/// (`/model default`); `effort` "" is the model's own (`/effort auto`) and
+/// nil leaves it. Nil when either isn't a plain word. Kept in step with
+/// background::model_commands on Windows and Linux (phone_cases.json "picks").
+enum ClaudeModelCommands {
+    static func typed(model: String?, effort: String?) -> [String]? {
+        let name = model ?? "default"
+        guard isModel(name) else { return nil }
+        var commands = ["/model \(name)"]
+        if let effort {
+            let level = effort.isEmpty ? "auto" : effort
+            guard NewSessionEffort.isValid(level) else { return nil }
+            commands.append("/effort \(level)")
+        }
+        return commands
+    }
+
+    /// A model goes typed into a terminal, so only an alias or an id passes:
+    /// `opus`, `claude-opus-5-5[1m]`, a provider's `us.anthropic.…:0`.
+    static func isModel(_ id: String) -> Bool {
+        !id.isEmpty && id.count <= 100 && id.unicodeScalars.allSatisfy { scalar in
+            scalar.isASCII && (CharacterSet.alphanumerics.contains(scalar) || "-._[]:@".unicodeScalars.contains(scalar))
+        }
+    }
+}
+
+/// How Claude Code took a `/model` or `/effort` the phone typed (#497):
+/// what it wrote back, and when Return may answer the question it asks
+/// first. Kept in step with background::model_switch on Windows and Linux
+/// (phone_cases.json "picks").
+enum ClaudeModelSwitch {
+    enum Outcome: Equatable {
+        case switched
+        /// Anything else Claude Code said: kept the model, a consent or a
+        /// hook said no, an unknown model.
+        case kept(String)
+    }
+
+    /// What Claude Code answered `command` ("model" or "effort") with, in
+    /// the transcript lines written since it was typed; nil while it hasn't.
+    /// It records the command, then its output (`<local-command-stdout>`):
+    /// "Set model to `Sonnet 5.5`…", "Set effort level to low…" or "Effort
+    /// level set to auto…" when it switched, "Kept model as `Opus 5.5`" when
+    /// its question was declined. Kept as `expected` (the model's name) is
+    /// that model too.
+    static func outcome(_ text: String, command: String, expected: String?) -> Outcome? {
+        var asked = false
+        for line in text.split(whereSeparator: \.isNewline) {
+            guard let json = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any],
+                  let kind = json["type"] as? String, kind == "user" || kind == "system" else { continue }
+            let content = Self.content(json)
+            if content.contains("<command-name>/\(command)</command-name>") {
+                asked = true
+            } else if asked, let said = between(content, "<local-command-stdout>", "</local-command-stdout>") {
+                return verdict(said, command: command, expected: expected)
+            }
+        }
+        return nil
+    }
+
+    static func verdict(_ said: String, command: String, expected: String?) -> Outcome {
+        let said = said.trimmingCharacters(in: .whitespacesAndNewlines)
+        let switched = command == "model"
+            ? said.hasPrefix("Set model to ") || said.hasPrefix("Model set to ")
+                || (said.hasPrefix("Kept model as ") && expected.map { name in
+                    between(said, "`", "`")?.caseInsensitiveCompare(name) == .orderedSame } == true)
+            : said.hasPrefix("Set effort level to ") || said.hasPrefix("Effort level set to ")
+        return switched ? .switched : .kept(said)
+    }
+
+    /// Whether Return may take the question the session waits on: Claude
+    /// Code's own dialog ("dialog open", never a permission prompt), while
+    /// Openbar holds no request of the session's and no PreModelSwitch hook
+    /// may have asked, which is the person's to answer. The session took
+    /// input before the command, so a dialog now opened after it.
+    static func confirms(waitingFor: String?, openAsk: Bool, hookAsks: Bool) -> Bool {
+        waitingFor == ClaudeSessionRecord.dialogOpen && !openAsk && !hookAsks
+    }
+
+    /// Whether `ready` comes true within `tries` looks, `pause` apart.
+    /// Claude Code's dialog takes a moment to close after Return, and its
+    /// registry, and the island's look, a moment more to say so: the next
+    /// command waits for that rather than meet the dialog as a request.
+    static func waitUntil(tries: Int = 16, pause: TimeInterval = 0.25, _ ready: () -> Bool) -> Bool {
+        for attempt in 0..<max(tries, 1) {
+            if ready() { return true }
+            if attempt < tries - 1 { Thread.sleep(forTimeInterval: pause) }
+        }
+        return false
+    }
+
+    /// A background job's screen asking to switch, its Yes first.
+    static func asksToSwitch(screen: String) -> Bool {
+        (screen.contains("Switch model?") || screen.contains("Change effort level?"))
+            && screen.contains("Yes, switch to") && !screen.contains("PreModelSwitch")
+    }
+
+    /// Whether any of these settings sets a PreModelSwitch hook.
+    static func hookAsks(_ settings: [Data]) -> Bool {
+        settings.contains { data in
+            let hooks = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["hooks"] as? [String: Any]
+            return (hooks?["PreModelSwitch"] as? [Any])?.isEmpty == false
+        }
+    }
+
+    /// The settings that could set one for a session: its account's, the
+    /// project's, and the managed ones.
+    static func settingsFiles(configHome: String?, cwd: String, home: URL, managed: URL = managedFolder) -> [URL] {
+        let account = configHome.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? home.appending(path: ".claude")
+        let project = URL(fileURLWithPath: cwd, isDirectory: true).appending(path: ".claude")
+        let dropIns = managed.appending(path: "managed-settings.d", directoryHint: .isDirectory)
+        let added = ((try? FileManager.default.contentsOfDirectory(at: dropIns, includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.pathExtension == "json" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        return [account.appending(path: "settings.json"), project.appending(path: "settings.json"),
+                project.appending(path: "settings.local.json"), managed.appending(path: "managed-settings.json")] + added
+    }
+
+    /// Where Claude Code reads its managed settings on a Mac (2.1.318):
+    /// `managed-settings.json` and the `.json` drop-ins of `managed-settings.d`.
+    static let managedFolder = URL(fileURLWithPath: "/Library/Application Support/ClaudeCode", isDirectory: true)
+
+    private static func content(_ json: [String: Any]) -> String {
+        let value = json["content"] ?? (json["message"] as? [String: Any])?["content"]
+        if let text = value as? String { return text }
+        return (value as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }.joined(separator: "\n")
+    }
+
+    private static func between(_ text: String, _ open: String, _ close: String) -> String? {
+        guard let start = text.range(of: open), let end = text.range(of: close, range: start.upperBound..<text.endIndex)
+        else { return nil }
+        return String(text[start.upperBound..<end.lowerBound])
     }
 }
 

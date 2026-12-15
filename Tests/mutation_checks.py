@@ -1601,6 +1601,35 @@ SESSION_MUTATIONS = [
      '            let code = yesNo && answer.lowercased() == "no" ? Exit.no : Exit.done\n',
      "            let code = Exit.done\n",
      "no: printed, 1"),
+    # #497: the hint about pictures goes with the phone's prompt once, never
+    # with a later one the person typed at the computer.
+    ("the hint about pictures goes with every matching prompt", "phone-approvals",
+     S + "PhoneHint.swift",
+     "            notes.remove(at: index)\n            return true\n", "            return true\n",
+     "told once"),
+    # #497: a model the phone types into Claude Code is a plain word, never
+    # anything a terminal would run.
+    ("a typed model takes any text", "phone-approvals",
+     S + "ClaudeBackgroundSessions.swift",
+     '            scalar.isASCII && (CharacterSet.alphanumerics.contains(scalar) || "-._[]:@".unicodeScalars.contains(scalar))\n',
+     "            true\n",
+     "commands: opus; rm -rf ~ high"),
+    # #497: a file the agent links never goes from a hidden folder, and /diff
+    # never touches the checkout's own index.
+    ("a hidden file goes to the phone", "phone-files",
+     "Sources/Openbar/Services/PhoneApprovals/PhoneFiles.swift",
+     '        if (inside + written).contains(where: { $0.hasPrefix(".") }) { return .hidden }\n', "",
+     "in a hidden folder"),
+    ("/diff writes the checkout's own index", "phone-files",
+     "Sources/Openbar/Services/PhoneApprovals/PhoneFiles.swift",
+     '            let adding = index.merging(["GIT_LITERAL_PATHSPECS": "1"]) { _, new in new }\n',
+     '            let adding = ["GIT_LITERAL_PATHSPECS": "1"]\n',
+     "the real index is never touched"),
+    ("/diff sends a new .env", "phone-files",
+     "Sources/Openbar/Services/PhoneApprovals/PhoneFiles.swift",
+     '        let joining = untracked.filter { !PhoneFiles.isPrivate($0) }\n',
+     '        let joining = untracked\n',
+     "new hidden and secret-looking files stay on the computer"),
     ("Deny on a Codex request accepts it", "codex-sessions",
      S + "CodexSessionState.swift",
      '            return ["decision": "decline"]\n', '            return ["decision": "accept"]\n',

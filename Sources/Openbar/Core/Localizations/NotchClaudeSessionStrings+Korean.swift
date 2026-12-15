@@ -118,6 +118,8 @@ extension NotchClaudeSessionStrings {
         shortcutsHintDenyOnly: "다른 앱이 앞에 있어도 ⌘N으로 거부합니다.",
         sendFailed: "해당 터미널에 연결할 수 없습니다",
         sendWhileWaiting: "지금 프롬프트를 기다리고 있습니다. 먼저 답하세요.",
+        sendTypedAsked: "먼저 무언가를 묻기 시작했습니다. 입력한 내용은 프롬프트에 있고 아직 보내지 않았습니다.",
+        sendTypedNotSent: "입력한 내용은 프롬프트에 있지만 Return을 누르지 못했습니다.",
         bridgeTitle: "편집기 확장 프로그램",
         bridgeHint: "VS Code, Cursor, Windsurf 또는 Antigravity 터미널의 세션에 보내는 답장은 이 앱에 포함된 작은 확장 프로그램을 거칩니다. 이 확장 프로그램은 요청할 때만 터미널을 표시하거나 터미널에 입력합니다.",
         codexHint: "설치할 것이 없습니다. 아일랜드는 Codex가 열려 있는 동안 실행하는 앱 서버와 통신하므로, 승인과 답장이 터미널을 거치지 않고 Codex로 직접 전달됩니다.",

@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{Value, json};
 
 use super::answers::Verdict;
+use crate::sessions::background::NewSessionModel;
 use crate::sessions::file_diff::{Change, FileDiff, LineKind};
 use crate::sessions::models::{Permission, Provider, Question, Session, SessionPhase, Time};
 use crate::sessions::plan_modes::PlanMode;
@@ -470,6 +471,22 @@ pub enum Action {
     NewIn(usize),
     /// New session: the agent.
     NewWith(Provider),
+    /// New session: the model, by the step that offered it and its place
+    /// in that step's list (#497). A step's buttons answer only while it
+    /// is the latest.
+    NewModel(u64, usize),
+    /// New session: the effort ("" for the model's own), by its step.
+    NewEffort(u64, String),
+    /// /model: the session's next model, by its step and place.
+    Model(u64, usize),
+    /// /model: the session's next effort ("" for the model's own).
+    Effort(u64, String),
+    /// /mode: the session's mode (#497), from the step's buttons only.
+    Mode(u64, super::control::Mode),
+    /// /resume: a row of the list the step offered.
+    Resume(u64, usize),
+    /// /resume: how the row picked comes back (true: in the background).
+    ResumeHow(u64, bool),
     /// The test message's buttons, which answer nothing.
     Test(bool),
 }
@@ -543,8 +560,9 @@ pub const PROSE_LIMIT: usize = 1500;
 pub const PLAN_TOOL: &str = "ExitPlanMode";
 
 /// An agent's Markdown in Telegram's HTML: **bold**, *italic*, `code`,
-/// ~~struck~~, [links](https://…), headings in bold, list items as •, quoted
-/// lines as plain lines and fenced code as monospace lines. A mark without its
+/// ~~struck~~, [links](https://…), a link to a file as its label, headings in
+/// bold, list items as •, quoted lines as plain lines and fenced code as
+/// monospace lines. A mark without its
 /// pair stays as typed, so every tag closes (Telegram refuses one that
 /// doesn't). Kept in step with PhoneHTML.markdown on the Mac
 /// (phone_cases.json "markdown").
@@ -659,22 +677,50 @@ fn inline_markdown(text: &str) -> String {
                 continue;
             }
         }
+        // An image of a file on the computer shows its words, as a link to
+        // one does below; the picture itself follows the reply.
+        if ch == '!'
+            && c.get(i + 1) == Some(&'[')
+            && !glued(&c, i)
+            && let Some(close) = (i + 2..c.len()).find(|&j| c[j] == ']')
+            && c.get(close + 1) == Some(&'(')
+            && worded(&c[i + 2..close])
+            && let Some(end) = local_link(&c, close + 2)
+        {
+            let alt: String = c[i + 2..close].iter().collect();
+            out.push_str(&inline_markdown(&alt));
+            i = end + 1;
+            continue;
+        }
         if ch == '['
             && let Some(close) = (i + 1..c.len()).find(|&j| c[j] == ']')
             && c.get(close + 1) == Some(&'(')
-            && let Some(end) = (close + 2..c.len()).find(|&j| c[j] == ')')
         {
             let label: String = c[i + 1..close].iter().collect();
-            let url: String = c[close + 2..end].iter().collect();
-            if !label.trim().is_empty()
-                && (url.starts_with("https://") || url.starts_with("http://"))
-                && !url.chars().any(|x| x.is_whitespace() || x == '"')
+            if let Some(end) = (close + 2..c.len()).find(|&j| c[j] == ')') {
+                let url: String = c[close + 2..end].iter().collect();
+                if !label.trim().is_empty()
+                    && (url.starts_with("https://") || url.starts_with("http://"))
+                    && !url.chars().any(|x| x.is_whitespace() || x == '"')
+                {
+                    out.push_str(&format!(
+                        "<a href=\"{}\">{}</a>",
+                        escape(&url),
+                        inline_markdown(&label)
+                    ));
+                    i = end + 1;
+                    continue;
+                }
+            }
+            // A link to a file on the computer can't be opened on the phone:
+            // its label stays, as Claude Code shows it.
+            // After a `!` it is an image the rule above left as typed.
+            if !glued(&c, i)
+                && (i == 0 || c[i - 1] != '!')
+                && worded(&c[i + 1..close])
+                && let Some(end) = local_link(&c, close + 2)
             {
-                out.push_str(&format!(
-                    "<a href=\"{}\">{}</a>",
-                    escape(&url),
-                    inline_markdown(&label)
-                ));
+                out.push_str(&inline_markdown(&label));
                 i = end + 1;
                 continue;
             }
@@ -683,6 +729,125 @@ fn inline_markdown(text: &str) -> String {
         i += 1;
     }
     out
+}
+
+/// Code written in prose (`handlers[name](args)`): a bracket right after a
+/// letter, a digit or `_` opens no link. The same as PhoneHTML.glued.
+fn glued(c: &[char], at: usize) -> bool {
+    at > 0 && (c[at - 1].is_alphanumeric() || c[at - 1] == '_')
+}
+
+/// A label with something to show: not only spaces.
+fn worded(label: &[char]) -> bool {
+    label.iter().any(|c| !c.is_whitespace())
+}
+
+/// The `)` that closes a link to a file on the computer, its target starting
+/// at `start`: `<…>` up to its `>`, or a target with no spaces, its own
+/// brackets balanced (`app/(group)/page.tsx`). None for anything else, which
+/// then stays as typed. The same as PhoneHTML.localLink on the Mac.
+fn local_link(c: &[char], start: usize) -> Option<usize> {
+    if *c.get(start)? == '<' {
+        let close = (start + 1..c.len()).find(|&j| c[j] == '>' || c[j] == '<')?;
+        if c[close] != '>' || c.get(close + 1) != Some(&')') {
+            return None;
+        }
+        let target: String = c[start..=close].iter().collect();
+        return local_target(&target).then_some(close + 1);
+    }
+    let mut depth = 0usize;
+    let mut j = start;
+    while j < c.len() {
+        let ch = c[j];
+        if ch.is_whitespace() {
+            return None;
+        }
+        if ch == '(' {
+            depth += 1;
+        }
+        if ch == ')' {
+            if depth == 0 {
+                break;
+            }
+            depth -= 1;
+        }
+        j += 1;
+    }
+    if j >= c.len() || j == start {
+        return None;
+    }
+    let target: String = c[start..j].iter().collect();
+    local_target(&target).then_some(j)
+}
+
+/// A link's target that is a file on the computer: a path (absolute, from
+/// home, relative with a folder, or a name with an extension), bare or in
+/// <angle brackets>, a file:// address or a Windows drive. Not a scheme
+/// (mailto:, javascript:, ftp:), a web address written without one (www.…,
+/// example.com/…, //cdn…), an #anchor, a bare word or a number such as v1.2.
+/// The same as PhoneHTML.localTarget on the Mac.
+fn local_target(url: &str) -> bool {
+    let mut s: Vec<char> = url.chars().collect();
+    while s.first() == Some(&' ') {
+        s.remove(0);
+    }
+    while s.last() == Some(&' ') {
+        s.pop();
+    }
+    if s.len() >= 2 && s[0] == '<' && s[s.len() - 1] == '>' {
+        s = s[1..s.len() - 1].to_vec();
+    }
+    let Some(&first) = s.first() else {
+        return false;
+    };
+    let lower: Vec<char> = s
+        .iter()
+        .collect::<String>()
+        .to_lowercase()
+        .chars()
+        .collect();
+    let starts = |prefix: &str| {
+        lower
+            .iter()
+            .copied()
+            .take(prefix.chars().count())
+            .eq(prefix.chars())
+    };
+    if starts("file://") {
+        return true;
+    }
+    // An anchor, a query, or a web address without its scheme (//cdn…).
+    if first == '#' || first == '?' || s.starts_with(&['/', '/']) {
+        return false;
+    }
+    if s.len() >= 3 && first.is_ascii_alphabetic() && s[1] == ':' && (s[2] == '\\' || s[2] == '/') {
+        return true;
+    }
+    if starts("www.") {
+        return false;
+    }
+    // A scheme is a letter, then letters, digits, + . or -, then a colon.
+    if first.is_ascii_alphabetic()
+        && let Some(colon) = s.iter().position(|&c| c == ':')
+        && s[1..colon]
+            .iter()
+            .all(|&c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'))
+    {
+        return false;
+    }
+    let folder = s
+        .iter()
+        .position(|&c| c == '/' || c == '\\')
+        .unwrap_or(s.len());
+    // example.com/page: a first part with a dot is a site, not a folder.
+    if folder < s.len() && first != '.' && s[..folder].contains(&'.') {
+        return false;
+    }
+    if matches!(first, '/' | '\\' | '~' | '.') || folder < s.len() {
+        return true;
+    }
+    // A name with an extension that has a letter: not v1.2 or 0.5.
+    matches!(s.iter().rposition(|&c| c == '.'), Some(dot) if dot > 0 && s[dot + 1..].iter().any(|c| c.is_ascii_alphabetic()))
 }
 
 /// Only &, < and > mean anything in Telegram's HTML.
@@ -1203,11 +1368,7 @@ pub fn ended(end: End, session: &Session, name: &str, hide_code: bool) -> Messag
     let mut parts = vec![header(session, name), what.to_owned()];
     if !hide_code
         && end == End::Finished
-        && let Some(last) = session
-            .last_text
-            .as_deref()
-            .map(str::trim)
-            .filter(|t| !t.is_empty())
+        && let Some(last) = session.turn_text().map(str::trim).filter(|t| !t.is_empty())
     {
         let (text, left) = clip(last, PROSE_LIMIT);
         parts.push(format!(
@@ -1316,7 +1477,7 @@ pub fn linked(computer: &str) -> String {
 }
 
 /// What the bot does, for /help and right after linking.
-pub const HELP: &str = "While you’re away from the computer, your sessions write to you here, and ask when they need you. Tap a button to answer.\n\nTo write to a session, write in its thread, or reply to one of its messages. A photo you send goes to the session too.\n/sessions lists what’s running.\n/new starts a session in a folder you used before.\n/stop stops a session’s turn, in its thread.\n/screen sends a screenshot of the computer’s screen.";
+pub const HELP: &str = "While you’re away from the computer, your sessions write to you here, and ask when they need you. Tap a button to answer.\n\nTo write to a session, write in its thread, or reply to one of its messages. A photo or a voice note you send goes to the session too.\n/sessions lists what’s running.\n/new starts a session in a folder you used before.\n/stop stops a session’s turn, in its thread.\n/model picks a session’s model and effort, in its thread or replying to it.\n/diff shows a session’s uncommitted changes, in its thread or replying to it.\n/mode switches a session between Default, Accept edits and Plan, in its thread or replying to it.\n/compact compacts a session’s conversation, in its thread or replying to it.\n/usage shows your plan limits.\n/resume brings back a session that ended.\n/screen sends a screenshot of the computer’s screen.";
 
 /// The test message from Settings, with buttons that answer nothing.
 pub const TEST: &str = "<b>Test from Openbar.</b>\n\nThis is how a request looks. The buttons below answer nothing; requests from your sessions come here while you’re away from the computer.";
@@ -1342,6 +1503,12 @@ pub fn commands() -> Value {
         {"command": "sessions", "description": "What each session is doing"},
         {"command": "new", "description": "Start a session"},
         {"command": "stop", "description": "Stop the session's turn (in its thread)"},
+        {"command": "model", "description": "The session's model and effort (in its thread)"},
+        {"command": "diff", "description": "The session's uncommitted changes (in its thread)"},
+        {"command": "mode", "description": "The session's mode: default, accept edits, plan (in its thread)"},
+        {"command": "compact", "description": "Compact the session's conversation (in its thread)"},
+        {"command": "usage", "description": "Your plan limits"},
+        {"command": "resume", "description": "Bring back a session that ended"},
         {"command": "screen", "description": "A screenshot of the computer's screen"},
         {"command": "help", "description": "What this bot can do"},
     ])
@@ -1433,6 +1600,223 @@ pub fn new_failed(problem: &str) -> String {
     format!("Couldn’t start it: {}", escape(problem))
 }
 
+/// New session's and /model's steps (#497): the model, then the effort.
+pub fn which_model(name: &str) -> String {
+    format!("Which model for <b>{}</b>?", escape(name))
+}
+
+pub fn which_effort(model: &str) -> String {
+    format!("Which effort for <b>{}</b>?", escape(model))
+}
+
+/// /model outside a session's thread.
+pub const MODEL_WHERE: &str =
+    "Write /model in a session’s thread, or reply to one of its messages with it.";
+pub const MODELS_NONE: &str = "Openbar couldn’t find the models this agent takes.";
+
+pub fn model_cant(name: &str) -> String {
+    format!(
+        "The model of {} can’t be changed from the phone.",
+        escape(name)
+    )
+}
+
+/// Why a session's model didn't change: Claude Code takes it between turns.
+pub fn model_refused(refusal: &str, name: &str) -> String {
+    match refusal {
+        "working" => format!(
+            "{} is working. Change its model once its turn ends.",
+            escape(name)
+        ),
+        other => reply_failed(other, name),
+    }
+}
+
+pub fn model_unchanged(name: &str) -> String {
+    format!("{} didn’t switch. Check it on the computer.", escape(name))
+}
+
+pub fn model_only(name: &str, model: &str) -> String {
+    format!(
+        "{} goes on with <b>{}</b>, but its effort didn’t change. Check it on the computer.",
+        escape(name),
+        escape(model)
+    )
+}
+
+/// The name Claude Code gives a model when it switches to it: the listed
+/// name, or what the agent's default is.
+pub fn model_name(model: &NewSessionModel) -> Option<String> {
+    match &model.id {
+        Some(_) => Some(model.name.clone()),
+        None => model.detail.clone(),
+    }
+}
+
+/// The model and effort steps of New session and /model on the phone
+/// (#497). Each step's buttons carry its number, so a tap on an older
+/// message (another agent's list, an earlier /new) answers nothing rather
+/// than pick from the list shown now. As `PhonePickSteps` on the Mac.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PickSteps {
+    pub step: u64,
+    pub models: Vec<NewSessionModel>,
+    pub model: Option<NewSessionModel>,
+    pub efforts: Vec<String>,
+    pub effort: Option<String>,
+}
+
+impl PickSteps {
+    /// Every button shown so far stops answering.
+    pub fn reset(&mut self) {
+        self.step += 1;
+        self.models.clear();
+        self.model = None;
+        self.efforts.clear();
+        self.effort = None;
+    }
+
+    /// Offers these models as a new step; its number goes on their buttons.
+    pub fn offer(&mut self, models: Vec<NewSessionModel>) -> u64 {
+        self.reset();
+        self.models = models;
+        self.step
+    }
+
+    /// The model a tap on the latest model step picks; None for any other.
+    pub fn pick_model(&mut self, index: usize, step: u64) -> Option<NewSessionModel> {
+        if step != self.step || self.model.is_some() {
+            return None;
+        }
+        self.model = Some(self.models.get(index)?.clone());
+        self.model.clone()
+    }
+
+    /// Offers the picked model's efforts (their ids) as a new step.
+    pub fn offer_efforts(&mut self, ids: Vec<String>) -> u64 {
+        self.step += 1;
+        self.efforts = ids;
+        self.step
+    }
+
+    /// Whether a tap on the latest effort step picks this effort.
+    pub fn pick_effort(&mut self, id: &str, step: u64) -> bool {
+        if step != self.step
+            || self.model.is_none()
+            || self.effort.is_some()
+            || !self.efforts.iter().any(|e| e == id)
+        {
+            return false;
+        }
+        self.effort = Some(id.to_owned());
+        true
+    }
+}
+
+pub fn model_set(name: &str, choice: &str) -> String {
+    format!(
+        "{} goes on with <b>{}</b> from its next turn.",
+        escape(name),
+        escape(choice)
+    )
+}
+
+/// The mark on the model or effort picked last.
+const PICKED: &str = "✓ ";
+
+/// A model as its button names it: the agent's default says what it is.
+pub fn model_title(model: &NewSessionModel) -> String {
+    match (&model.id, &model.detail) {
+        (Some(_), _) => model.name.clone(),
+        (None, Some(detail)) => format!("Default ({detail})"),
+        (None, None) => "Default".into(),
+    }
+}
+
+/// The models New session and /model offer (#497): each one's place in
+/// `models` with its button's title, `last` (a model's key, "" the default)
+/// first and marked. Without `with_default` the agent's default isn't
+/// offered. As `PhonePicks.models` on the Mac (phone_cases.json "picks").
+pub fn model_picks(
+    models: &[NewSessionModel],
+    last: Option<&str>,
+    with_default: bool,
+) -> Vec<(usize, String)> {
+    let key = |m: &NewSessionModel| m.id.clone().unwrap_or_default();
+    let mut shown: Vec<usize> = (0..models.len())
+        .filter(|&i| with_default || models[i].id.is_some())
+        .collect();
+    if let Some(last) = last
+        && let Some(at) = shown.iter().position(|&i| key(&models[i]) == last)
+    {
+        let picked = shown.remove(at);
+        shown.insert(0, picked);
+    }
+    shown
+        .into_iter()
+        .map(|i| {
+            let mark = if last == Some(key(&models[i]).as_str()) {
+                PICKED
+            } else {
+                ""
+            };
+            (i, format!("{mark}{}", model_title(&models[i])))
+        })
+        .collect()
+}
+
+/// A model's efforts with their buttons' titles: its own ("", unless left
+/// out) and then its levels, `last` first and marked.
+pub fn effort_picks(
+    model: &NewSessionModel,
+    last: Option<&str>,
+    with_default: bool,
+) -> Vec<(String, String)> {
+    let mut shown: Vec<(String, String)> = Vec::new();
+    if with_default {
+        let own = model
+            .default_effort
+            .as_deref()
+            .and_then(|level| model.efforts.iter().find(|e| e.id == level));
+        let title = own.map_or_else(|| "Default".to_owned(), |e| format!("Default ({})", e.name));
+        shown.push((String::new(), title));
+    }
+    shown.extend(model.efforts.iter().map(|e| (e.id.clone(), e.name.clone())));
+    if let Some(last) = last
+        && let Some(at) = shown.iter().position(|(id, _)| id == last)
+    {
+        let (id, title) = shown.remove(at);
+        shown.insert(0, (id, format!("{PICKED}{title}")));
+    }
+    shown
+}
+
+/// What was picked, as the phone tells it: "Opus 5.5 · High".
+pub fn pick_summary(model: &NewSessionModel, effort: Option<&str>) -> String {
+    let level = effort.and_then(|id| model.efforts.iter().find(|e| e.id == id));
+    match level {
+        Some(level) => format!("{} · {}", model_title(model), level.name),
+        None => model_title(model),
+    }
+}
+
+/// The listed model a session runs, for its mark on /model: the id it
+/// reports, or the name that id reads as.
+pub fn current_model(
+    models: &[NewSessionModel],
+    running: Option<&str>,
+    named: Option<&str>,
+) -> Option<String> {
+    let running = running.filter(|r| !r.is_empty())?;
+    models
+        .iter()
+        .find(|m| {
+            m.id.as_deref()
+                .is_some_and(|id| id == running || named == Some(m.name.as_str()))
+        })
+        .and_then(|m| m.id.clone())
+}
+
 /// What a code New session's start gives back means, as the island words
 /// it (`problemText` in sessions/format.ts); the agent's own words pass as
 /// they are.
@@ -1474,8 +1858,36 @@ pub fn sent_with_pictures(name: &str, count: usize) -> String {
 
 /// A file from the phone that isn't a picture a session can take.
 pub const NOT_PICTURE: &str =
-    "Only photos reach a session from here. That file stayed in Telegram.";
+    "Only photos and voice notes reach a session from here. That file stayed in Telegram.";
 pub const PICTURE_FAILED: &str = "Couldn’t get that picture from Telegram.";
+/// A voice note becomes words on this computer (src/phone/voice.rs), up to
+/// five minutes of it.
+pub const VOICE_TOO_LONG: &str =
+    "Voice notes up to 5 minutes reach a session. Send a shorter one, or type it.";
+/// It couldn't be fetched, isn't Ogg/Opus or wouldn't decode.
+pub const VOICE_UNREADABLE: &str = "Couldn’t read that voice note.";
+pub const VOICE_EMPTY: &str = "Couldn’t make out any words.";
+pub const VOICE_FAILED: &str = "Couldn’t turn that voice note into words.";
+/// Voice replies' speech model, which Settings downloads when asked.
+pub const VOICE_NO_MODEL: &str = "Voice notes need the speech model: turn on Voice replies in Settings on the computer and download it.";
+
+/// A voice note's words, as the answer to it: what went to the session.
+pub fn voice_echo(words: &str, cut: bool) -> String {
+    let line = format!(
+        "<i>{}</i>",
+        escape(&clipped(&super::voice::joined(&[words]), VOICE_ECHO_LIMIT))
+    );
+    if cut {
+        format!("{line}\n{VOICE_CUT}")
+    } else {
+        line
+    }
+}
+
+/// The most of a voice note's words its answer shows: one short line.
+pub const VOICE_ECHO_LIMIT: usize = 300;
+/// Under a voice note's words when only the first 4000 characters went.
+pub const VOICE_CUT: &str = "Only the first 4,000 characters went to the session.";
 pub const SCREEN_OFF: &str = "Screenshots from the phone are off. Turn on Screenshots on request in Settings on the computer.";
 /// A screen can show code: with Don't send code on, none leaves.
 pub const SCREEN_HIDDEN: &str = "Screenshots from the phone are off while Don’t send code is on.";
@@ -1496,16 +1908,25 @@ pub fn screen_caption(computer: &str, minute: u32) -> String {
 }
 
 pub fn reply_failed(refusal: &str, name: &str) -> String {
-    if refusal == "waiting" {
-        format!(
+    match refusal {
+        "waiting" => format!(
             "{} is waiting on a request. Answer that first.",
             escape(name)
-        )
-    } else {
-        format!(
+        ),
+        // The words went in, the Return didn't: a dialog opened meanwhile (#497).
+        "asked" => format!(
+            "{} started asking something before your words were sent. Answer that first; they may still be typed in its prompt.",
+            escape(name)
+        ),
+        // The words went in, the Return pressed after them failed (#497).
+        "notReturned" => format!(
+            "Couldn’t press Return for {}. Your words may be typed in its prompt; look at it on the computer.",
+            escape(name)
+        ),
+        _ => format!(
             "Couldn’t reach {}. Look at it on the computer.",
             escape(name)
-        )
+        ),
     }
 }
 
@@ -1562,27 +1983,57 @@ const IMAGE_EXTENSIONS: [&str; 5] = [".png", ".jpg", ".jpeg", ".gif", ".webp"];
 
 /// The pictures an agent's words point at: file paths ending in an image
 /// extension, resolved against the session's folder, each once, at most
-/// four. What is between backticks is one piece, spaces and all.
+/// four. What is between backticks is one piece, spaces and all, and so is
+/// a Markdown image's address (`![alt](path)`, `![alt](<path>)`) and a
+/// picture's path in angle brackets. A `file://` address counts as the file
+/// it names; any other address (http, https…) is no file here.
+/// Kept in step with PhoneImages.paths (phone_cases.json "images").
 pub fn image_paths(text: &str, cwd: &str, home: &str) -> Vec<String> {
+    let chars: Vec<char> = text.chars().collect();
     let mut pieces = Vec::new();
     let mut rest = String::new();
-    let mut quoted: Option<String> = None;
-    for c in text.chars() {
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
         if c == '`' {
-            match quoted.take() {
-                Some(inside) => pieces.push(inside.trim().to_owned()),
-                None => quoted = Some(String::new()),
+            match chars[i + 1..].iter().position(|&c| c == '`') {
+                Some(at) => {
+                    let inside: String = chars[i + 1..i + 1 + at].iter().collect();
+                    pieces.push(inside.trim().to_owned());
+                    rest.push(' ');
+                    i += at + 2;
+                }
+                // An unpaired backtick: what follows it is ordinary text.
+                None => {
+                    rest.push(' ');
+                    i += 1;
+                }
             }
-            rest.push(' ');
-        } else if let Some(inside) = quoted.as_mut() {
-            inside.push(c);
-        } else {
-            rest.push(c);
+            continue;
         }
-    }
-    // An unpaired backtick: what followed it is ordinary text.
-    if let Some(inside) = quoted {
-        rest.push_str(&inside);
+        if c == '!'
+            && let Some((address, next)) = markdown_image(&chars, i)
+        {
+            // The address alone: the alt text describes the picture.
+            pieces.push(address);
+            rest.push(' ');
+            i = next;
+            continue;
+        }
+        if c == '<'
+            && let Some(at) = bracketed(&chars, i)
+        {
+            let inside: String = chars[i + 1..at].iter().collect();
+            let inside = inside.trim();
+            if is_image(inside) && !inside.contains('"') {
+                pieces.push(inside.to_owned());
+                rest.push(' ');
+                i = at + 1;
+                continue;
+            }
+        }
+        rest.push(c);
+        i += 1;
     }
     pieces.extend(
         rest.split(|c: char| c.is_whitespace() || "`\"'()[]<>".contains(c))
@@ -1591,11 +2042,22 @@ pub fn image_paths(text: &str, cwd: &str, home: &str) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     for piece in &pieces {
         let piece = piece.trim_end_matches(['.', ',', ';', ':', '!', '?']);
-        let lower = piece.to_lowercase();
-        if piece.is_empty()
-            || piece.contains("://")
-            || !IMAGE_EXTENSIONS.iter().any(|e| lower.ends_with(e))
+        let file;
+        let piece = if piece
+            .get(..5)
+            .is_some_and(|scheme| scheme.eq_ignore_ascii_case("file:"))
         {
+            match file_url_path(piece) {
+                Some(path) => {
+                    file = path;
+                    file.as_str()
+                }
+                None => continue,
+            }
+        } else {
+            piece
+        };
+        if piece.is_empty() || piece.contains("://") || !is_image(piece) {
             continue;
         }
         let path = resolve_path(piece, cwd, home);
@@ -1607,6 +2069,104 @@ pub fn image_paths(text: &str, cwd: &str, home: &str) -> Vec<String> {
         }
     }
     found
+}
+
+/// Whether a path ends in a picture's extension.
+fn is_image(path: &str) -> bool {
+    let lower = path.to_lowercase();
+    IMAGE_EXTENSIONS.iter().any(|e| lower.ends_with(e))
+}
+
+/// The closing `>` of the angle bracket at `open`, on the same line, with
+/// no other `<` before it.
+fn bracketed(chars: &[char], open: usize) -> Option<usize> {
+    let at = chars[open + 1..]
+        .iter()
+        .position(|&c| matches!(c, '>' | '<' | '\n' | '\r'))?;
+    (chars[open + 1 + at] == '>').then_some(open + 1 + at)
+}
+
+/// A Markdown image starting at `bang` (`![alt](address)`, the address
+/// maybe in angle brackets, maybe followed by a title), on one line: its
+/// address, and where the text after it starts.
+fn markdown_image(chars: &[char], bang: usize) -> Option<(String, usize)> {
+    if chars.get(bang + 1) != Some(&'[') {
+        return None;
+    }
+    let close = bang
+        + 2
+        + chars[bang + 2..]
+            .iter()
+            .position(|&c| matches!(c, ']' | '\n' | '\r'))?;
+    if chars[close] != ']' || chars.get(close + 1) != Some(&'(') {
+        return None;
+    }
+    let start = close + 2;
+    let (address, after) = if chars.get(start) == Some(&'<') {
+        let end = bracketed(chars, start)?;
+        (chars[start + 1..end].iter().collect::<String>(), end + 1)
+    } else {
+        let end = start
+            + chars[start..]
+                .iter()
+                .position(|&c| c == ')' || c.is_whitespace())
+                .unwrap_or(chars.len() - start);
+        (chars[start..end].iter().collect::<String>(), end)
+    };
+    // A title may follow the address; the image ends at its `)`.
+    let end = after
+        + chars[after..]
+            .iter()
+            .position(|&c| matches!(c, ')' | '\n' | '\r'))?;
+    (chars[end] == ')').then(|| (address.trim().to_owned(), end + 1))
+}
+
+/// The file a `file://` address names on this computer: `file:///…` or
+/// `file://localhost/…`, its `%xx` escapes decoded, a Windows drive's
+/// (`file:///C:/x`) as `C:\x`. None for a file on another computer or an
+/// address that doesn't decode.
+pub(super) fn file_url_path(url: &str) -> Option<String> {
+    let rest = url.get(5..)?.strip_prefix("//")?;
+    let slash = rest.find('/')?;
+    let host = &rest[..slash];
+    if !host.is_empty() && !host.eq_ignore_ascii_case("localhost") {
+        return None;
+    }
+    let path = percent_decoded(&rest[slash..])?;
+    let bytes = path.as_bytes();
+    let drive = bytes.len() >= 3
+        && bytes[1].is_ascii_alphabetic()
+        && bytes[2] == b':'
+        && bytes.get(3).is_none_or(|&b| b == b'/');
+    Some(if drive {
+        path[1..].replace('/', "\\")
+    } else {
+        path
+    })
+}
+
+/// `%xx` escapes as the bytes they stand for; a `%` without two hex digits
+/// after it stays as it is. None when the bytes aren't UTF-8.
+fn percent_decoded(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = |b: u8| (b as char).to_digit(16);
+        if bytes[i] == b'%'
+            && let (Some(high), Some(low)) = (
+                bytes.get(i + 1).and_then(|&b| hex(b)),
+                bytes.get(i + 2).and_then(|&b| hex(b)),
+            )
+        {
+            out.push((high * 16 + low) as u8);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
 }
 
 /// A path as written, from the home folder, or from the session's folder.
@@ -1830,12 +2390,174 @@ pub fn clipped(text: &str, limit: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn help_and_the_command_list_as_the_mac_has_them() {
+        let cases: Value = serde_json::from_str(include_str!("phone_cases.json")).unwrap();
+        let pinned = &cases["botCommands"];
+        assert_eq!(HELP, pinned["help"].as_str().unwrap());
+        assert_eq!(commands(), pinned["commands"]);
+    }
     use crate::sessions::file_diff::Line;
     use crate::sessions::models::{QuestionOption, TaskProgress, ToolUse};
     use serde_json::json;
 
     fn cases() -> Value {
         serde_json::from_str(include_str!("phone_cases.json")).unwrap()
+    }
+
+    /// A model in phone_cases.json "picks": [id, name, detail, efforts,
+    /// default effort], an effort [id, name].
+    fn picked_model(row: &Value) -> NewSessionModel {
+        NewSessionModel {
+            id: row[0].as_str().map(str::to_owned),
+            // The island words its default; the phone doesn't show the name.
+            name: if row[0].is_null() {
+                String::new()
+            } else {
+                row[1].as_str().unwrap_or_default().to_owned()
+            },
+            detail: row[2].as_str().map(str::to_owned),
+            efforts: row[3]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|e| crate::sessions::background::NewSessionEffort {
+                    id: e[0].as_str().unwrap().to_owned(),
+                    name: e[1].as_str().unwrap().to_owned(),
+                    detail: None,
+                })
+                .collect(),
+            default_effort: row[4].as_str().map(str::to_owned),
+        }
+    }
+
+    fn picked_list(cases: &Value, item: &Value) -> Vec<NewSessionModel> {
+        cases["picks"]["lists"][item["list"].as_str().unwrap()]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(picked_model)
+            .collect()
+    }
+
+    fn picked_one(cases: &Value, item: &Value) -> NewSessionModel {
+        picked_list(cases, item)[item["model"].as_u64().unwrap() as usize].clone()
+    }
+
+    #[test]
+    fn a_tap_on_an_older_step_picks_nothing() {
+        let cases = cases();
+        let claude = picked_list(&cases, &json!({"list": "claude"}));
+        let codex = picked_list(&cases, &json!({"list": "codex"}));
+        let mut steps = PickSteps::default();
+        let first = steps.offer(claude);
+        let second = steps.offer(codex);
+        assert!(steps.pick_model(1, first).is_none(), "another agent's list");
+        assert_eq!(
+            steps.pick_model(1, second).and_then(|m| m.id).as_deref(),
+            Some("gpt-5.5")
+        );
+        assert!(steps.pick_model(2, second).is_none(), "the same step twice");
+        let efforts = steps.offer_efforts(vec!["low".into(), "high".into()]);
+        assert!(!steps.pick_effort("low", second), "not the effort step");
+        assert!(!steps.pick_effort("max", efforts), "not offered");
+        assert!(steps.pick_effort("high", efforts));
+        assert_eq!(steps.effort.as_deref(), Some("high"));
+        assert!(!steps.pick_effort("low", efforts), "only once");
+        steps.reset();
+        assert!(steps.model.is_none() && !steps.pick_effort("high", efforts));
+    }
+
+    #[test]
+    fn a_reply_that_didnt_go_says_why() {
+        assert_eq!(
+            reply_failed("waiting", "web"),
+            "web is waiting on a request. Answer that first."
+        );
+        assert_eq!(
+            reply_failed("asked", "a&b"),
+            "a&amp;b started asking something before your words were sent. Answer that first; they may still be typed in its prompt."
+        );
+        assert_eq!(
+            reply_failed("unreachable", "web"),
+            "Couldn’t reach web. Look at it on the computer."
+        );
+        assert_eq!(
+            reply_failed("notReturned", "web"),
+            "Couldn’t press Return for web. Your words may be typed in its prompt; look at it on the computer."
+        );
+    }
+
+    #[test]
+    fn a_model_change_refused_says_why() {
+        assert_eq!(
+            model_refused("working", "a&b"),
+            "a&amp;b is working. Change its model once its turn ends."
+        );
+        assert_eq!(
+            model_refused("waiting", "web"),
+            "web is waiting on a request. Answer that first."
+        );
+        assert_eq!(
+            model_refused("unreachable", "web"),
+            "Couldn’t reach web. Look at it on the computer."
+        );
+    }
+
+    #[test]
+    fn model_and_effort_picks_read_as_on_the_mac() {
+        let cases = cases();
+        let picks = &cases["picks"];
+        assert!(!picks["models"].as_array().unwrap().is_empty());
+        for item in picks["models"].as_array().unwrap() {
+            let got = model_picks(
+                &picked_list(&cases, item),
+                item["last"].as_str(),
+                item["withDefault"].as_bool().unwrap(),
+            );
+            let expected: Vec<(usize, String)> = item["expect"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|p| {
+                    (
+                        p[0].as_u64().unwrap() as usize,
+                        p[1].as_str().unwrap().to_owned(),
+                    )
+                })
+                .collect();
+            assert_eq!(got, expected, "{}", item["name"]);
+        }
+        for item in picks["efforts"].as_array().unwrap() {
+            let got = effort_picks(
+                &picked_one(&cases, item),
+                item["last"].as_str(),
+                item["withDefault"].as_bool().unwrap(),
+            );
+            let expected: Vec<(String, String)> =
+                serde_json::from_value(item["expect"].clone()).unwrap();
+            assert_eq!(got, expected, "{}", item["name"]);
+        }
+        for item in picks["summaries"].as_array().unwrap() {
+            assert_eq!(
+                pick_summary(&picked_one(&cases, item), item["effort"].as_str()),
+                item["expect"].as_str().unwrap(),
+                "{item}"
+            );
+        }
+        for item in picks["current"].as_array().unwrap() {
+            assert_eq!(
+                current_model(
+                    &picked_list(&cases, item),
+                    item["running"].as_str(),
+                    item["named"].as_str()
+                )
+                .as_deref(),
+                item["expect"].as_str(),
+                "{item}"
+            );
+        }
     }
 
     fn session(json: &Value, asks: Vec<Permission>, last_text: Option<String>) -> Session {
@@ -2493,7 +3215,13 @@ mod tests {
             .iter()
             .map(|c| c["command"].as_str().unwrap())
             .collect();
-        assert_eq!(names, ["sessions", "new", "stop", "screen", "help"]);
+        assert_eq!(
+            names,
+            [
+                "sessions", "new", "stop", "model", "diff", "mode", "compact", "usage", "resume",
+                "screen", "help"
+            ]
+        );
         assert_eq!(
             sent_with_pictures("a&b", 1),
             "Sent to a&amp;b with a picture."

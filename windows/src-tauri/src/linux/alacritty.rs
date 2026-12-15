@@ -253,9 +253,15 @@ trait Typist {
 }
 
 /// Plays the steps of a reply, and stops at the first one that finds the
-/// window no longer in front: what is not sure is not typed.
-fn play(steps: &[Step], typist: &mut impl Typist) -> Result<(), ()> {
+/// window no longer in front: what is not sure is not typed. The Return
+/// waits for `may_return` too (#497), asked before the window is: the look
+/// at the session takes a moment, and the window may lose the keyboard
+/// meanwhile, so its check sits right before the key.
+fn play(steps: &[Step], typist: &mut impl Typist, may_return: &dyn Fn() -> bool) -> Result<(), ()> {
     for step in steps {
+        if matches!(step, Step::Enter) && !may_return() {
+            return Err(());
+        }
         if !typist.in_front() {
             return Err(());
         }
@@ -361,10 +367,16 @@ fn in_window_now<T>(
 
 /// Types a reply into the window as a paste, then Return, and leaves the
 /// clipboard and the keyboard as they were. A clipboard that held nothing is
-/// emptied again.
-pub fn send(window: u32, ancestors: &[u32], text: &str, images: &[String]) -> Result<(), ()> {
+/// emptied again. No Return when `may_return` says no right before it (#497).
+pub fn send(
+    window: u32,
+    ancestors: &[u32],
+    text: &str,
+    images: &[String],
+    may_return: &dyn Fn() -> bool,
+) -> Result<(), ()> {
     let _one_at_a_time = turn();
-    send_now(window, ancestors, None, text, images)
+    send_now(window, ancestors, None, text, images, may_return)
 }
 
 /// `send` for one who already holds the typing turn, with `also` asked
@@ -375,11 +387,12 @@ pub(super) fn send_now(
     also: Also<'_>,
     text: &str,
     images: &[String],
+    may_return: &dyn Fn() -> bool,
 ) -> Result<(), ()> {
     let saved = native::read(true);
     let was_empty = saved.is_none() && native::empty() == Some(true);
     in_window_now(window, ancestors, also, |keyboard| {
-        let result = play(&wezterm::steps(text, images), keyboard);
+        let result = play(&wezterm::steps(text, images), keyboard, may_return);
         match saved {
             Some(content) => {
                 let _ = native::write(&payload_of(content), true);
@@ -406,13 +419,16 @@ pub fn keysyms(key: crate::hosts::Key) -> Vec<u32> {
         Key::Digit(n) => vec![0x30 + u32::from(n.min(9))],
         Key::Letter(c) if c.is_ascii_uppercase() => vec![SHIFT, u32::from(c.to_ascii_lowercase())],
         Key::Letter(c) => vec![u32::from(c)],
+        // ISO_Left_Tab with Shift, as X sends Shift+Tab.
+        Key::BackTab => vec![SHIFT, 0xfe20],
+        Key::ClearRow => vec![CONTROL, 0x75],
     }
 }
 
 /// Presses one key in the window, the way a reply is typed (#243, #244).
-pub fn press(window: u32, ancestors: &[u32], key: crate::hosts::Key) -> Result<(), ()> {
+pub fn press(window: u32, ancestors: &[u32], key: crate::hosts::Key, times: u32) -> Result<(), ()> {
     let _one_at_a_time = turn();
-    press_now(window, ancestors, None, key)
+    press_now(window, ancestors, None, key, times)
 }
 
 /// `press` for one who already holds the typing turn, with `also` asked too.
@@ -421,9 +437,13 @@ pub(super) fn press_now(
     ancestors: &[u32],
     also: Also<'_>,
     key: crate::hosts::Key,
+    times: u32,
 ) -> Result<(), ()> {
+    // All of them while the window is in front once, each only while it still is.
     in_window_now(window, ancestors, also, |keyboard| {
-        if keyboard.in_front() && chord(keyboard.connection, keyboard.root, &keysyms(key)) {
+        if (0..times.max(1)).all(|_| {
+            keyboard.in_front() && chord(keyboard.connection, keyboard.root, &keysyms(key))
+        }) {
             Ok(())
         } else {
             Err(())
@@ -433,6 +453,15 @@ pub(super) fn press_now(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn shift_tab_is_iso_left_tab_with_shift() {
+        assert_eq!(
+            super::keysyms(crate::hosts::Key::BackTab),
+            vec![super::SHIFT, 0xfe20]
+        );
+        assert_eq!(super::keysyms(crate::hosts::Key::Tab), vec![0xff09]);
+    }
+
     use super::*;
 
     #[derive(Default)]
@@ -440,6 +469,8 @@ mod tests {
         log: Vec<String>,
         /// The step after which the window loses the keyboard.
         lose_after: Option<usize>,
+        /// Set when the window loses the keyboard at some other moment.
+        gone: std::rc::Rc<std::cell::Cell<bool>>,
     }
 
     impl Typist for Fake {
@@ -455,7 +486,7 @@ mod tests {
             self.log.push(format!("wait {millis}"));
         }
         fn in_front(&mut self) -> bool {
-            self.lose_after.is_none_or(|n| self.log.len() < n)
+            !self.gone.get() && self.lose_after.is_none_or(|n| self.log.len() < n)
         }
     }
 
@@ -498,8 +529,40 @@ mod tests {
     #[test]
     fn a_reply_pastes_then_presses_return() {
         let mut fake = Fake::default();
-        assert!(play(&wezterm::steps("run the tests", &[]), &mut fake).is_ok());
+        assert!(play(&wezterm::steps("run the tests", &[]), &mut fake, &|| true).is_ok());
         assert_eq!(fake.log, ["paste run the tests", "wait 80", "enter"]);
+    }
+
+    #[test]
+    fn no_return_when_the_session_started_asking_meanwhile() {
+        let mut fake = Fake::default();
+        assert!(play(&wezterm::steps("run the tests", &[]), &mut fake, &|| false).is_err());
+        assert_eq!(
+            fake.log,
+            ["paste run the tests", "wait 80"],
+            "the words, no Return"
+        );
+    }
+
+    #[test]
+    fn the_window_is_checked_after_the_look_right_before_return() {
+        // The window loses the keyboard while the session is looked at: the
+        // Return must not go to whatever window has it now.
+        let gone = std::rc::Rc::new(std::cell::Cell::new(false));
+        let mut fake = Fake {
+            gone: gone.clone(),
+            ..Fake::default()
+        };
+        let look = || {
+            gone.set(true);
+            true
+        };
+        assert!(play(&wezterm::steps("run the tests", &[]), &mut fake, &look).is_err());
+        assert_eq!(
+            fake.log,
+            ["paste run the tests", "wait 80"],
+            "no Return into another window"
+        );
     }
 
     #[test]
@@ -508,7 +571,7 @@ mod tests {
             lose_after: Some(1),
             ..Fake::default()
         };
-        assert!(play(&wezterm::steps("run the tests", &[]), &mut fake).is_err());
+        assert!(play(&wezterm::steps("run the tests", &[]), &mut fake, &|| true).is_err());
         assert_eq!(
             fake.log,
             ["paste run the tests"],
@@ -520,7 +583,7 @@ mod tests {
     fn an_image_is_pasted_as_its_path_before_the_text() {
         let mut fake = Fake::default();
         let steps = wezterm::steps("look", &["/tmp/a.png".to_owned()]);
-        assert!(play(&steps, &mut fake).is_ok());
+        assert!(play(&steps, &mut fake, &|| true).is_ok());
         assert_eq!(
             fake.log.first().map(String::as_str),
             Some("paste /tmp/a.png")
@@ -555,7 +618,7 @@ mod tests {
         }
         let reply = |text: &'static str| {
             let ancestors = ancestors.clone();
-            looping(move || send(window, &ancestors, text, &[]))
+            looping(move || send(window, &ancestors, text, &[], &|| true))
         };
         let landed = |text: &str| {
             let deadline = Instant::now() + Duration::from_secs(3);
@@ -604,7 +667,7 @@ mod tests {
         let _log = parts.next().unwrap();
         let ancestors: Vec<u32> = parts.map(|p| p.parse().unwrap()).collect();
         for key in [Key::Down, Key::Digit(2), Key::Letter('n'), Key::Interrupt] {
-            assert!(press(window, &ancestors, key).is_ok(), "{key:?}");
+            assert!(press(window, &ancestors, key, 1).is_ok(), "{key:?}");
         }
     }
 }

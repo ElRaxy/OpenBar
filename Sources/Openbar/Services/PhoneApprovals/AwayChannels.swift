@@ -158,7 +158,7 @@ enum AwayNotices {
         case .limit: summary = "Stopped at its usage limit."
         default: summary = "Finished."
         }
-        let last = session.lastText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let last = session.turnText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let detail = !hideCode && kind == .finished && !last.isEmpty ? cut(last, more: "The rest is on the computer.") : nil
         return AwayNotice(kind: .ended, event: AwayEvent.of(kind), agent: session.provider.displayName,
                           project: session.project, session: name, summary: summary, detail: detail, silent: silent)

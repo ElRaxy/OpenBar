@@ -56,6 +56,9 @@ final class CodexSessionClient {
         /// An ended thread the island brings back from Recent (#332) and
         /// the prompt it goes on with.
         case revived(input: [[String: Any]], done: (String?) -> Void)
+        /// A call whose answer the phone waits on (#497): nil once Codex
+        /// took it, else its words ("" when it said none).
+        case answered(done: (String?) -> Void)
     }
 
     /// The daemon's socket: Codex's own, or one `ssh` forwards from a host.
@@ -80,6 +83,10 @@ final class CodexSessionClient {
     var letThroughLog: SessionAutoMode.Log = SessionAutoMode.log
     /// The safe commands of threads New session started (#270).
     private var grants = SafeCommandGrants()
+    /// Threads the island runs with no terminal: started from New session or
+    /// brought back from Recent. Only these take the hint about pictures
+    /// (#497); a terminal's Codex shows it as part of the prompt.
+    private var unseen: Set<String> = []
     private var nextID = 0
     private var waiting: [Int: Waiting] = [:]
     /// Text frames queued for the daemon; nil while not connected.
@@ -303,12 +310,16 @@ final class CodexSessionClient {
         lock.withLock { state.pending(session: session).contains { $0.requestID == requestID } }
     }
 
-    /// A prompt for an idle thread, or one queued after the current turn of a working one.
-    func reply(_ session: String, text: String, images: [URL] = []) -> Bool {
+    /// A prompt for an idle thread, or one queued after the current turn of
+    /// a working one. `hint` goes with it as a part of its own, which the
+    /// island never shows (#497), to a thread the island runs with no
+    /// terminal only: Codex's terminal UI shows it as part of the prompt.
+    func reply(_ session: String, text: String, images: [URL] = [], hint: String? = nil) -> Bool {
         lock.withLock {
             // Images are files on this Mac, which a host's Codex can't open.
             guard isConnected, let thread = state.threads[session], state.pending(session: session).isEmpty,
-                  let input = Self.input(text: text, images: remoteAlias == nil ? images : [])
+                  let input = Self.input(text: text, images: remoteAlias == nil ? images : [],
+                                         hint: unseen.contains(session) ? hint : nil)
             else { return false }
             if thread.isActive {
                 call("thread/queue/add", ["threadId": session, "input": input, "clientUserMessageId": Self.uuidV7()],
@@ -318,6 +329,56 @@ final class CodexSessionClient {
             }
             return true
         }
+    }
+
+    /// Whether the island runs the thread with no terminal (New session or
+    /// Recent started it this run): only such a thread takes another model
+    /// from the phone, which a terminal's Codex wouldn't show (#497).
+    func runsAlone(_ session: String) -> Bool {
+        lock.withLock { isConnected && state.threads[session] != nil && unseen.contains(session) }
+    }
+
+    /// The model and effort for the thread's turns from the next one on,
+    /// as Codex's own picker sets them (`thread/settings/update`). False
+    /// when the thread isn't one the island runs alone.
+    func changeSettings(_ session: String, model: String?, effort: String?) -> Bool {
+        lock.withLock {
+            guard isConnected, state.threads[session] != nil, unseen.contains(session),
+                  let params = Self.settingsUpdate(thread: session, model: model, effort: effort) else { return false }
+            call("thread/settings/update", params, .other)
+            return true
+        }
+    }
+
+    /// A thread the island runs alone takes these settings from its next
+    /// turn (#497): /mode's approval and sandbox. `done` gets nil once Codex
+    /// took them, else its words; it runs on the client's thread. False
+    /// when the thread isn't one the island runs alone.
+    func applySettings(_ session: String, _ params: [String: Any], done: @escaping (String?) -> Void) -> Bool {
+        lock.withLock {
+            guard isConnected, state.threads[session] != nil, unseen.contains(session),
+                  params["threadId"] as? String == session else { return false }
+            call("thread/settings/update", params, .answered(done: done))
+            return true
+        }
+    }
+
+    /// Compacts a thread the island runs alone (`thread/compact/start`,
+    /// #497). `done` as for `applySettings`. False when it isn't one.
+    func compact(_ session: String, done: @escaping (String?) -> Void) -> Bool {
+        lock.withLock {
+            guard isConnected, state.threads[session] != nil, unseen.contains(session) else { return false }
+            call("thread/compact/start", ["threadId": session], .answered(done: done))
+            return true
+        }
+    }
+
+    /// `thread/settings/update`'s params: only what is set; nil when nothing is.
+    static func settingsUpdate(thread: String, model: String?, effort: String?) -> [String: Any]? {
+        var params: [String: Any] = ["threadId": thread]
+        if let model, !model.isEmpty { params["model"] = model }
+        if let effort, NewSessionEffort.isValid(effort) { params["effort"] = effort }
+        return params.count > 1 ? params : nil
     }
 
     /// Starts a thread in a folder with no terminal, and its first turn.
@@ -361,8 +422,9 @@ final class CodexSessionClient {
     }
 
     /// What a reply gives Codex: its text, unless there is none, then each
-    /// image as the file Codex reads it from. Nil when there is neither.
-    static func input(text: String, images: [URL]) -> [[String: Any]]? {
+    /// image as the file Codex reads it from, then the hint as a text of its
+    /// own. Nil when there is neither text nor image.
+    static func input(text: String, images: [URL], hint: String? = nil) -> [[String: Any]]? {
         var input: [[String: Any]] = []
         if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             input.append(["type": "text", "text": text, "text_elements": [Any]()])
@@ -370,7 +432,9 @@ final class CodexSessionClient {
         for image in images.prefix(ClaudeImageAttachments.limit) where image.isFileURL {
             input.append(["type": "localImage", "path": image.path])
         }
-        return input.isEmpty ? nil : input
+        guard !input.isEmpty else { return nil }
+        if let hint { input.append(["type": "text", "text": hint, "text_elements": [Any]()]) }
+        return input
     }
 
     /// Joined to Codex's app-server right now.
@@ -458,6 +522,11 @@ final class CodexSessionClient {
             case (nil, let id?):
                 guard case .number(let number) = id, let kind = waiting.removeValue(forKey: number) else { return false }
                 let result = message["result"] as? [String: Any] ?? [:]
+                if case .answered(let done) = kind {
+                    let error = message["error"] as? [String: Any]
+                    done(error.map { $0["message"] as? String ?? "" })
+                    return false
+                }
                 if case .revived(let input, let done) = kind {
                     guard let thread = result["thread"] as? [String: Any], let id = thread["id"] as? String else {
                         let error = (message["error"] as? [String: Any])?["message"] as? String
@@ -467,6 +536,7 @@ final class CodexSessionClient {
                     state.upsertThread(thread, historyRevision: state.chatRevision, historyOrder: number)
                     state.setApprovalPolicy(id, result["approvalPolicy"])
                     state.setSubscribed(id, true)
+                    unseen.insert(id)
                     call("turn/start", Self.firstTurn(thread: id, input: input, effort: nil), .other)
                     done(nil)
                     return true
@@ -478,6 +548,7 @@ final class CodexSessionClient {
                         return false
                     }
                     grants.grant(thread, safe)
+                    unseen.insert(thread)
                     call("turn/start", Self.firstTurn(thread: thread, input: input, effort: effort), .other)
                     done(nil)
                     return false
@@ -508,7 +579,7 @@ final class CodexSessionClient {
                     if let id = thread["id"] as? String, state.threads[id] == nil { focused.remove(id) }
                     follow()
                     return true
-                case .other, .started, .revived:
+                case .other, .started, .revived, .answered:
                     return false
                 }
             default:
@@ -529,6 +600,7 @@ final class CodexSessionClient {
                     let starts = waiting.values.compactMap { kind -> ((String?) -> Void)? in
                         if case .started(_, _, _, let done) = kind { return done }
                         if case .revived(_, let done) = kind { return done }
+                        if case .answered(let done) = kind { return done }
                         return nil
                     }
                     isConnected = false

@@ -26,8 +26,11 @@ use std::time::{Duration, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::channel::Channel;
+use super::control::{self, RecentRow, UsageEntry};
 use super::messages::{self, Action, Button, Footer, Message, Outcome, Picked, Settings};
-use crate::sessions::background::RecentFolder;
+use super::voice;
+use crate::sessions::background::{NewSessionModel, RecentFolder};
 use crate::sessions::hook_message::Decision;
 use crate::sessions::models::{ChatRole, Permission, Provider, Session};
 
@@ -42,6 +45,9 @@ pub enum Failure {
     /// Too many calls; Telegram says how many seconds to wait.
     TooMany(u64),
     Refused(String),
+    /// Something in the bot's setup to fix, a code Settings shows
+    /// (Discord's `intentOff`, `missingAccess`, `sharedChannel`).
+    Problem(String),
     Network,
 }
 
@@ -87,6 +93,15 @@ pub trait Api: Send + Sync {
 }
 
 /// What the bridge needs from the app and the system.
+/// Why a voice note gave no words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VoiceFailure {
+    /// Voice replies' speech model isn't on this computer yet.
+    NoModel,
+    /// The model wouldn't load, or recognition failed.
+    Failed,
+}
+
 pub trait Host: Send + Sync {
     /// Answers a request as the island would, from the phone.
     fn decide(
@@ -97,10 +112,23 @@ pub trait Host: Send + Sync {
         revision: Option<&str>,
     ) -> bool;
     /// Types a reply into a session, with pictures (their files): None when
-    /// it went, else why not.
-    fn reply(&self, session: &str, text: &str, images: &[String]) -> Option<&'static str>;
+    /// it went, else why not. `hide_code`: Don't send code is on where it
+    /// was written, so no pictures go back and the agent isn't told they
+    /// would (#497).
+    fn reply(
+        &self,
+        session: &str,
+        text: &str,
+        images: &[String],
+        hide_code: bool,
+    ) -> Option<&'static str>;
     /// Keeps a picture from the phone as a private file for a reply: its path.
     fn keep_image(&self, bytes: &[u8]) -> Option<String>;
+    /// A voice note's words, from its sound at 16 kHz, mono, through voice
+    /// replies' speech model. Where there is none, none.
+    fn transcribe(&self, _sound: &[f32]) -> Result<String, VoiceFailure> {
+        Err(VoiceFailure::Failed)
+    }
     /// The session's figure as the island draws it, a PNG; none when the
     /// island doesn't answer in time.
     fn figure(&self, session: &Session) -> Option<Vec<u8>>;
@@ -123,6 +151,10 @@ pub trait Host: Send + Sync {
     fn computer(&self) -> String;
     /// Settings shows what changed.
     fn changed(&self, status: &Status);
+    /// Whether the bot reaches the person now: switched on, linked, its
+    /// token good, and the chat takes its messages. Discord's webhook keeps
+    /// quiet meanwhile (#497).
+    fn sends(&self, _on: bool) {}
     fn save(&self, stored: &Stored);
     fn save_token(&self, token: Option<&str>) -> bool;
     fn qr(&self, text: &str) -> Option<String>;
@@ -136,9 +168,173 @@ pub trait Host: Send + Sync {
     fn recent_folders(&self) -> Vec<RecentFolder>;
     /// The agents New session can start on this computer, in its order.
     fn startable(&self) -> Vec<Provider>;
-    /// Starts a session in a folder with a prompt, as New session would:
-    /// None when it started, else the problem's code or the agent's words.
-    fn start(&self, folder: &RecentFolder, agent: Provider, prompt: &str) -> Option<String>;
+    /// Starts a session in a folder with a prompt, as New session would,
+    /// with the model and effort picked on the phone (#497; None for the
+    /// agent's and the model's own): None when it started, else the
+    /// problem's code or the agent's words.
+    fn start(
+        &self,
+        folder: &RecentFolder,
+        agent: Provider,
+        prompt: &str,
+        model: Option<&str>,
+        effort: Option<&str>,
+    ) -> Option<String>;
+    /// The models an agent can start with, as New session lists them
+    /// (#497); none for an agent it offers no models for.
+    fn models(&self, agent: Provider, config_home: Option<&str>) -> Vec<NewSessionModel>;
+    /// Whether, and how, a session's model can change from the phone.
+    fn model_change(&self, session: &str) -> Option<ModelChange>;
+    /// Why a session can't take a model now ("working", "waiting"): Claude
+    /// Code takes one between turns. None when it can.
+    fn model_refusal(&self, session: &str) -> Option<&'static str>;
+    /// Switches a session's model and effort from its next turn (`model`
+    /// None the agent's default, `effort` "" the model's own, None left as
+    /// it is), counting it switched once the agent says so. `expected` is
+    /// the model's name, as Claude Code says it.
+    fn change_model(
+        &self,
+        session: &str,
+        model: Option<&str>,
+        effort: Option<&str>,
+        expected: Option<&str>,
+    ) -> ModelSwitch;
+    /// Whether, and how, a session's mode can change from the phone (#497).
+    fn mode_change(&self, _session: &str) -> Option<ModeChange> {
+        None
+    }
+    /// Puts a session in a mode from the phone (#497): Claude Code between
+    /// its turns, a Codex thread the island runs from its next turn.
+    fn change_mode(&self, _session: &str, _mode: control::Mode) -> ModeSwitch {
+        ModeSwitch::Refused("unreachable")
+    }
+    /// Compacts a session's conversation, as the island's Compact does
+    /// (#497): None once it began, else why not.
+    fn compact(&self, _session: &str) -> Option<&'static str> {
+        Some("unreachable")
+    }
+    /// The plan limits the island read last, and whether it shows them as
+    /// used (#497). Nothing is asked of the agents.
+    fn usage(&self) -> (Vec<UsageEntry>, bool) {
+        (Vec::new(), false)
+    }
+    /// Whether plan limits are read at all: the AI section, or Sessions'
+    /// plan limits, is on (#497).
+    fn reads_limits(&self) -> bool {
+        true
+    }
+    /// The local time's distance from UTC, in seconds.
+    fn utc_offset(&self) -> i64 {
+        0
+    }
+    /// What Recent lists, newest first, after what the person hid or
+    /// cleared (#497).
+    fn recent(&self) -> Vec<RecentRow> {
+        Vec::new()
+    }
+    /// Brings back a row Recent listed (#497), in the background or in a
+    /// terminal: None once it did, else the problem's code or the agent's words.
+    fn resume(&self, _key: &str, _background: bool, _prompt: Option<&str>) -> Option<String> {
+        Some("unavailable".into())
+    }
+}
+
+/// How a session's mode changes from the phone (#497).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ModeChange {
+    /// Claude Code on this computer: `/plan` typed, and with `cycles` the
+    /// other modes by Shift+Tab, its footer read after every press.
+    Claude { cycles: bool },
+    /// A Codex thread the island runs with no terminal: its settings.
+    Codex,
+}
+
+/// How a mode change from the phone went (#497).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ModeSwitch {
+    Switched,
+    /// It was in that mode already: nothing was pressed or typed.
+    Already,
+    /// Nothing said it switched in time, or its footer never showed it.
+    Unchanged,
+    /// Why it couldn't go: "working", "waiting", "unreachable".
+    Refused(&'static str),
+    /// Shift+Tab was pressed but the run was cut short: the mode it shows.
+    Stopped(control::Footer),
+    /// Shift+Tab was pressed and then the screen couldn't be read.
+    Lost,
+}
+
+/// How a switch from the phone went (#497).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ModelSwitch {
+    Switched,
+    /// The model changed; its effort didn't.
+    ModelOnly,
+    /// Claude Code kept what it had, or said nothing in time.
+    Unchanged,
+    /// Why it couldn't go: "working", "waiting", "unreachable".
+    Refused(&'static str),
+}
+
+/// How a session takes another model from the phone (#497).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ModelChange {
+    /// Claude Code on this computer: its own /model and /effort, typed.
+    Claude,
+    /// A Codex thread the island runs with no terminal: its settings.
+    Codex,
+}
+
+/// The models and efforts sessions were last started with from the phone
+/// (#497), by agent and folder, and by agent alone for a folder with none.
+/// New session's own choices live in the island's web storage, out of
+/// reach here.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Picks {
+    /// `agent|folder` (and `agent|`) → the model's key ("" the default).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub models: BTreeMap<String, String>,
+    /// `agent|model|folder` (and `agent|model|`) → the effort ("" the model's own).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub efforts: BTreeMap<String, String>,
+}
+
+impl Picks {
+    /// How many folders' picks are kept; past it only the last of all stay.
+    const MOST: usize = 400;
+
+    fn model(&self, agent: Provider, folder: &str) -> Option<&str> {
+        let agent = agent.key();
+        self.models
+            .get(&format!("{agent}|{folder}"))
+            .or_else(|| self.models.get(&format!("{agent}|")))
+            .map(String::as_str)
+    }
+
+    fn effort(&self, agent: Provider, model: &str, folder: &str) -> Option<&str> {
+        let agent = agent.key();
+        self.efforts
+            .get(&format!("{agent}|{model}|{folder}"))
+            .or_else(|| self.efforts.get(&format!("{agent}|{model}|")))
+            .map(String::as_str)
+    }
+
+    fn remember(&mut self, agent: Provider, folder: &str, model: &str, effort: Option<&str>) {
+        if self.models.len() + self.efforts.len() > Self::MOST {
+            self.models.retain(|k, _| k.ends_with('|'));
+            self.efforts.retain(|k, _| k.ends_with('|'));
+        }
+        let agent = agent.key();
+        for place in [folder, ""] {
+            self.models
+                .insert(format!("{agent}|{place}"), model.to_owned());
+            if let Some(effort) = effort {
+                self.efforts
+                    .insert(format!("{agent}|{model}|{place}"), effort.to_owned());
+            }
+        }
+    }
 }
 
 /// The linked chat: only its person, in a private chat with the bot.
@@ -179,6 +375,16 @@ pub struct Stored {
     /// Each session's place in the chat, by session.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub topics: BTreeMap<String, Topic>,
+    /// Discord's application, for the link that adds the bot to a server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
+    /// What sessions were last started with from the phone (#497).
+    #[serde(default, skip_serializing_if = "is_unpicked")]
+    pub picks: Picks,
+}
+
+fn is_unpicked(picks: &Picks) -> bool {
+    picks.models.is_empty() && picks.efforts.is_empty()
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -200,11 +406,19 @@ pub struct Status {
     pub linked: Option<String>,
     pub linking: Option<LinkingStatus>,
     /// invalidToken, credentialFailed, tokenUnreadable, offline, conflict,
-    /// revoked, blocked, codeExpired or tooManyTries.
+    /// revoked, blocked, codeExpired or tooManyTries; Discord's intentOff,
+    /// missingAccess or sharedChannel too.
     pub problem: Option<String>,
     pub checking: bool,
     /// The bot has threads on: each session gets its own thread in the chat.
     pub threads: bool,
+    /// Discord: the link that adds the bot to a server, once its token is known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub invite: Option<String>,
+    /// Discord: how many people the linked channel's server has, the bot
+    /// left out, so Settings can say (above one) that others may see it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub members: Option<u64>,
 }
 
 struct Linking {
@@ -263,6 +477,28 @@ struct Starting {
     since: f64,
     /// The thread /new was asked in: a message there, not a reply, is the prompt too.
     thread: Option<i64>,
+    /// The model and effort were offered (#497, in `new_steps`): they
+    /// start it. An agent that offers none starts with its own.
+    picked: bool,
+}
+
+/// /resume (#497): the rows offered, the one picked, how it comes back,
+/// and the prompt asked for when it needs one.
+struct Resuming {
+    rows: Vec<RecentRow>,
+    step: u64,
+    row: Option<RecentRow>,
+    background: bool,
+    prompt: Option<i64>,
+    thread: Option<i64>,
+    since: f64,
+}
+
+/// /model (#497): the session whose model is being picked, and how it
+/// takes one; `model_steps` holds what was offered and picked.
+struct Choosing {
+    session: String,
+    change: ModelChange,
 }
 
 /// Where an answer goes: the linked chat, in the thread it was asked in.
@@ -328,6 +564,17 @@ const NOT_PICTURES: [&str; 6] = [
 struct Picture {
     path: String,
     since: Option<f64>,
+    /// A file the agent linked instead (#497), sent as a document when the
+    /// rules let it.
+    file: Option<FileRule>,
+}
+
+/// What a linked file is checked against (#497): its session's folder, and
+/// whether Don't send code is on (then only a PDF goes).
+#[derive(Clone, Debug, PartialEq)]
+struct FileRule {
+    cwd: String,
+    hide_code: bool,
 }
 
 enum Job {
@@ -343,11 +590,14 @@ enum Job {
         /// The turn's last words it carries: sent before on their own, they give way.
         replaces: Option<i64>,
     },
-    /// What a session wrote, into its thread (nowhere without one).
+    /// What a session wrote, into its thread (nowhere without one), and
+    /// the pictures it names right after it.
     Words {
         session: String,
         text: String,
         entry: Option<i64>,
+        pictures: Vec<Picture>,
+        turn: Option<f64>,
     },
     /// A session's thread and figure, made before anything goes there.
     Place {
@@ -356,6 +606,11 @@ enum Job {
     Call {
         method: &'static str,
         body: Value,
+    },
+    /// A settled request's message, ended with how it went; `tries` so far.
+    Settle {
+        body: Value,
+        tries: u32,
     },
     /// A session's card; its message is kept for the edits that follow.
     Card {
@@ -368,11 +623,20 @@ enum Job {
         body: Value,
         agent: Provider,
     },
-    /// The pictures a turn pointed at, after the message about its end.
+    /// /resume's question for the prompt (#497), asked at its step.
+    ResumePrompt {
+        body: Value,
+        step: u64,
+    },
+    /// The pictures a turn pointed at, after the message about its end,
+    /// those of turn `turn` that went already left out. With `own`, only
+    /// into the session's thread, as its words go.
     Pictures {
         session: String,
         pictures: Vec<Picture>,
         silent: bool,
+        turn: Option<f64>,
+        own: bool,
     },
 }
 
@@ -400,6 +664,8 @@ enum Effect {
         /// in the session's own thread.
         ids: Vec<i64>,
         own: bool,
+        /// Don't send code, as it was when the reply came.
+        hide_code: bool,
     },
     /// A card's or the list's Stop.
     Stop {
@@ -416,15 +682,88 @@ enum Effect {
         folder: usize,
         to: To,
     },
-    /// New session, with its prompt.
+    /// New session: the models to offer once the agent is picked (#497).
+    Models {
+        agent: Provider,
+        /// The step it was asked in: another agent or /new since drops it.
+        step: u64,
+        to: To,
+    },
+    /// New session, with its prompt, and the model's key and effort picked
+    /// on the phone (None: the agent's own).
     Start {
         folder: RecentFolder,
         agent: Provider,
         prompt: String,
+        pick: Option<(String, Option<String>)>,
+        to: To,
+    },
+    /// /model: the models to offer for a session (#497).
+    SessionModels {
+        session: Box<Session>,
+        to: To,
+    },
+    /// /model: the session switches.
+    ChangeModel {
+        session: String,
+        name: String,
+        model: NewSessionModel,
+        effort: Option<String>,
         to: To,
     },
     /// /screen: a screenshot of this computer's screen.
     Screen {
+        to: To,
+    },
+    /// A voice note: fetched, heard on this computer, its words on their way.
+    Voice {
+        /// The file on Telegram (Discord's attachment address).
+        file: String,
+        reply_to: Option<i64>,
+        to: To,
+        /// The person's message it came in, for the 👍.
+        ids: Vec<i64>,
+        /// Which voice note holds what comes after it (`State::hearing`).
+        mark: u64,
+    },
+    /// /mode: the modes to offer for a session (#497).
+    SessionModes {
+        session: Box<Session>,
+        to: To,
+    },
+    /// /mode: the session switches.
+    ChangeMode {
+        session: String,
+        name: String,
+        mode: control::Mode,
+        codex: bool,
+        to: To,
+    },
+    /// /compact.
+    Compact {
+        session: String,
+        name: String,
+        to: To,
+    },
+    /// /usage.
+    Usage {
+        to: To,
+    },
+    /// /resume: the rows to offer.
+    Recent {
+        to: To,
+    },
+    /// /resume: the row picked comes back.
+    Resume {
+        row: RecentRow,
+        background: bool,
+        prompt: Option<String>,
+        to: To,
+    },
+    /// /diff: a session's uncommitted changes (#497).
+    Diff {
+        cwd: String,
+        name: String,
         to: To,
     },
 }
@@ -450,10 +789,20 @@ struct State {
     serial: u64,
     /// How a request went, for its message once it's sent.
     owed: HashMap<u64, String>,
+    /// Settled requests' edits that failed for a reason that may pass: the
+    /// edit, the tries so far, and when to try again.
+    settle_retries: Vec<(Value, u32, f64)>,
     message_sessions: HashMap<i64, String>,
     order: VecDeque<i64>,
     ends: HashSet<String>,
     ends_ready: bool,
+    /// When listening began, at the start or when switched on, linked or
+    /// given a token later: nothing that ended or was written before then
+    /// goes, however many looks later its session is listed or its
+    /// transcript read (right after a restart, say).
+    ready_at: f64,
+    /// Listening began once already: when it begins again, `ready_at` moves.
+    listened: bool,
     sessions: Arc<Vec<Session>>,
     resync_at: Option<f64>,
     running: bool,
@@ -499,14 +848,36 @@ struct State {
     not_picture_group: Option<String>,
     /// What each session wrote that went to its thread, by session.
     spoken: HashMap<String, Spoken>,
+    /// The pictures each session's turn sent already, by session.
+    pictured: HashMap<String, TurnPictures>,
     /// Sessions shown "typing…" in their threads, and when it was last said.
     typing: HashMap<String, f64>,
     /// Sessions at work whose thread is being made, for "typing…".
     placing: HashSet<String>,
     /// A photo sent without words, waiting a moment for them.
     held: Option<Held>,
+    /// A voice note being fetched and heard: what came after it waits, in
+    /// order, so nothing overtakes its words. Commands don't wait.
+    hearing: Option<Hearing>,
     /// Ends waiting for the transcript to catch up, since when.
     end_waits: HashMap<String, f64>,
+    /// Discord's application, and its server's people (`getMe` says both).
+    app: Option<String>,
+    members: Option<u64>,
+    /// /model's pick under way (#497).
+    choosing: Option<Choosing>,
+    /// New session's and /model's steps, kept across them so an older
+    /// message's buttons never pick from a newer list.
+    new_steps: messages::PickSteps,
+    model_steps: messages::PickSteps,
+    /// What sessions were last started with from the phone (#497).
+    picks: Picks,
+    /// /mode's latest buttons: their step and the session (#497).
+    mode_step: u64,
+    mode_session: Option<String>,
+    /// /resume under way (#497), and its latest step.
+    resuming: Option<Resuming>,
+    resume_step: u64,
 }
 
 /// Where a session's words in its thread have got to.
@@ -529,6 +900,57 @@ struct Spoken {
 
 /// The sessions' places in their threads kept at most.
 const SPOKEN_KEPT: usize = 500;
+
+/// The pictures and files a session's turn sent already: those its words
+/// named on the way went right after them, and its end sends only the
+/// rest, four pictures and four files (#497) a turn in all.
+#[derive(Default)]
+struct TurnPictures {
+    /// When the turn began, which tells one turn from the next.
+    turn: Option<f64>,
+    sent: Vec<String>,
+}
+
+impl TurnPictures {
+    /// What went in turn `turn`; nothing for another turn, or for a turn
+    /// whose start isn't known, which can't be told from the next.
+    fn sent(&self, turn: Option<f64>) -> &[String] {
+        if turn.is_some() && self.turn == turn {
+            &self.sent
+        } else {
+            &[]
+        }
+    }
+
+    fn add(&mut self, paths: impl IntoIterator<Item = String>, turn: Option<f64>) {
+        if turn.is_none() {
+            return;
+        }
+        if self.turn != turn {
+            self.turn = turn;
+            self.sent.clear();
+        }
+        for path in paths {
+            if !self.sent.contains(&path) {
+                self.sent.push(path);
+            }
+        }
+    }
+}
+
+/// A voice note on its way to words, and what came after it meanwhile.
+struct Hearing {
+    mark: u64,
+    queued: Vec<Value>,
+}
+
+/// How long a voice note may hold what came after it: the recognizer's own
+/// limit, and a minute to fetch it.
+const HEARING_LIMIT: Duration = if cfg!(test) {
+    Duration::from_millis(1500)
+} else {
+    Duration::from_secs(240)
+};
 
 /// A photo sent without words: the words that follow it within a moment go with it.
 struct Held {
@@ -567,6 +989,8 @@ impl State {
 pub struct Bridge {
     /// Itself, for the wait that sends an album.
     me: Weak<Bridge>,
+    /// The bot it speaks through.
+    channel: Channel,
     host: Arc<dyn Host>,
     api: Arc<dyn Api>,
     state: Mutex<State>,
@@ -576,7 +1000,13 @@ pub struct Bridge {
     look: Mutex<bool>,
     look_wake: Condvar,
     copies: AtomicBool,
+    /// Replies on their way, by session: one session's go one after another,
+    /// in the order they came, on a thread of their own while any wait.
+    lanes: Mutex<HashMap<String, VecDeque<Lane>>>,
 }
+
+/// A reply's work, waiting its turn in its session's lane.
+type Lane = Box<dyn FnOnce() + Send>;
 
 pub(super) fn key(session: &str, request: &str) -> String {
     format!("{session}\u{1}{request}")
@@ -669,7 +1099,7 @@ fn thread_name(session: &Session) -> String {
 
 /// Telegram's word that a message's thread is gone or closed (the person
 /// deleted it): "message thread not found", TOPIC_DELETED, TOPIC_CLOSED.
-fn lost_thread(reason: &str) -> bool {
+pub(super) fn lost_thread(reason: &str) -> bool {
     let reason = reason.to_ascii_lowercase();
     reason.contains("thread") || reason.contains("topic")
 }
@@ -761,6 +1191,9 @@ fn patient<T>(attempt: impl Fn() -> Result<T, Failure>) -> Result<T, Failure> {
 
 /// How long a call may take.
 const STEP: Duration = Duration::from_secs(20);
+/// Tries again of a settled request's edit, and the wait before the first.
+const SETTLE_TRIES: u32 = 3;
+const SETTLE_RETRY: f64 = 5.0;
 /// Telegram takes photos up to this size; a bigger picture goes as a file.
 const PHOTO_LIMIT: u64 = 10_000_000;
 /// Telegram hands bots files up to this size.
@@ -777,24 +1210,56 @@ const PICTURE_TYPES: [&str; 5] = [
 /// The tools that run commands: Claude Code's Bash and PowerShell, Codex's Command.
 const SHELLS: [&str; 3] = ["Bash", "Command", "PowerShell"];
 
-/// What a turn pointed at: the files its last reply names, whatever their
-/// date, then those its commands name, if they changed during the turn;
-/// nothing for a session on another host.
-fn turn_pictures(session: &Session, home: &str) -> Vec<Picture> {
+/// What a turn pointed at: the files its replies name (the last one's
+/// first), whatever their date, then those its commands name, if they
+/// changed during the turn, then the files its replies link (#497);
+/// nothing for a session on another host. With Don't send code on, no
+/// pictures, and of the files only a PDF.
+fn turn_pictures(session: &Session, home: &str, hide_code: bool) -> Vec<Picture> {
     let mut pictures: Vec<Picture> = Vec::new();
     // A session on another host names its files, not this computer's.
     if session.remote.is_some() {
         return pictures;
     }
+    // The turn before's words name its own files and pictures, sent with it.
+    let mut replies: Vec<&str> = session.turn_text().into_iter().collect();
+    if let Some(began) = session.turn_started {
+        replies.extend(
+            session
+                .chat
+                .iter()
+                .filter(|m| m.role == ChatRole::Assistant && m.at >= began)
+                .map(|m| m.text.as_str()),
+        );
+    }
+    let files = linked_files(session, &replies, hide_code);
+    if hide_code {
+        return files;
+    }
     let mut add = |text: &str, since: Option<f64>| {
         for path in messages::image_paths(text, &session.cwd, home) {
             if !pictures.iter().any(|p| p.path == path) {
-                pictures.push(Picture { path, since });
+                pictures.push(Picture {
+                    path,
+                    since,
+                    file: None,
+                });
             }
         }
     };
-    if let Some(text) = session.last_text.as_deref() {
+    // The turn before's words name its own pictures, sent with it.
+    if let Some(text) = session.turn_text() {
         add(text, None);
+    }
+    // Every reply of the turn, not only the last: a picture named on the way counts too.
+    if let Some(began) = session.turn_started {
+        for reply in session
+            .chat
+            .iter()
+            .filter(|m| m.role == ChatRole::Assistant && m.at >= began)
+        {
+            add(&reply.text, None);
+        }
     }
     if let Some(began) = session.turn_started {
         for tool in session
@@ -808,7 +1273,53 @@ fn turn_pictures(session: &Session, home: &str) -> Vec<Picture> {
             }
         }
     }
+    pictures.extend(files);
     pictures
+}
+
+/// The files replies link (#497), each once, to be checked as they go.
+fn linked_files(session: &Session, replies: &[&str], hide_code: bool) -> Vec<Picture> {
+    let mut files: Vec<Picture> = Vec::new();
+    for text in replies {
+        for path in super::files::paths(text) {
+            if !files.iter().any(|f| f.path == path) {
+                files.push(Picture {
+                    path,
+                    since: None,
+                    file: Some(FileRule {
+                        cwd: session.cwd.clone(),
+                        hide_code,
+                    }),
+                });
+            }
+        }
+    }
+    files
+}
+
+/// The pictures one of a session's replies names, to go right after it.
+fn reply_pictures(session: &Session, text: &str) -> Vec<Picture> {
+    // A session on another host names its files, not this computer's.
+    if session.remote.is_some() {
+        return Vec::new();
+    }
+    let mut pictures: Vec<Picture> = messages::image_paths(text, &session.cwd, &home())
+        .into_iter()
+        .map(|path| Picture {
+            path,
+            since: None,
+            file: None,
+        })
+        .collect();
+    pictures.extend(linked_files(session, &[text], false));
+    pictures
+}
+
+/// This computer's home folder, for the paths an agent writes from it (`~/…`).
+fn home() -> String {
+    crate::hooks::installer::home_dir()
+        .map(|h| h.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 /// What came of making a session's thread.
@@ -862,6 +1373,25 @@ fn readable(picture: &Picture) -> Option<Upload> {
         name,
         data,
     })
+}
+
+/// A file the agent linked (#497), as it goes: where it really is, and the
+/// document, when the file rules let it.
+fn readable_file(picture: &Picture) -> Option<(String, Upload)> {
+    let rule = picture.file.as_ref()?;
+    let real = super::files::check(&picture.path, &rule.cwd, rule.hide_code, None, None)?;
+    let data = std::fs::read(&real).ok()?;
+    let name = std::path::Path::new(&real)
+        .file_name()?
+        .to_string_lossy()
+        .into_owned();
+    let upload = Upload {
+        field: "document".into(),
+        mime: super::files::mime(&real).into(),
+        name,
+        data,
+    };
+    Some((real, upload))
 }
 
 /// A picture the person sent, from Telegram: where it is, then the file.
@@ -968,11 +1498,15 @@ fn final_words(session: &Session) -> Option<(String, Option<i64>)> {
         .iter()
         .rev()
         .find(|m| m.role == ChatRole::Assistant);
+    // A Claude Code turn that said nothing of its own has no words: the turn
+    // before's aren't its answer.
+    let own = last.filter(|m| session.turn_started.is_none_or(|began| m.at >= began));
     let text = session
-        .last_text
-        .clone()
-        .or_else(|| last.map(|m| m.text.clone()))?;
-    let entry = last.filter(|m| m.text == text).map(|m| m.id);
+        .turn_text()
+        .map(str::to_owned)
+        .or_else(|| own.map(|m| m.text.clone()))?;
+    // Only this turn's entry: the same words in the turn before's aren't it.
+    let entry = own.filter(|m| m.text == text).map(|m| m.id);
     Some((text, entry))
 }
 
@@ -1034,6 +1568,8 @@ fn stored(state: &State) -> Stored {
         bot: state.bot.clone(),
         link: state.link.clone(),
         topics: state.topics.clone(),
+        app: state.app.clone(),
+        picks: state.picks.clone(),
     }
 }
 
@@ -1045,7 +1581,20 @@ fn asking(to: To, text: &str, placeholder: &str) -> Value {
 }
 
 impl Bridge {
+    /// Telegram's bridge, as the tests make it.
+    #[cfg(test)]
     pub fn new(
+        host: Arc<dyn Host>,
+        api: Arc<dyn Api>,
+        stored: Stored,
+        token: Option<String>,
+        settings: Settings,
+    ) -> Arc<Self> {
+        Self::for_channel(Channel::Telegram, host, api, stored, token, settings)
+    }
+
+    pub fn for_channel(
+        channel: Channel,
         host: Arc<dyn Host>,
         api: Arc<dyn Api>,
         stored: Stored,
@@ -1056,6 +1605,7 @@ impl Bridge {
         let transport = token.as_deref().map(|t| api.connect(t));
         Arc::new_cyclic(|me| Bridge {
             me: me.clone(),
+            channel,
             host,
             api,
             state: Mutex::new(State {
@@ -1078,10 +1628,13 @@ impl Bridge {
                 next: 0,
                 serial: 0,
                 owed: HashMap::new(),
+                settle_retries: Vec::new(),
                 message_sessions: HashMap::new(),
                 order: VecDeque::new(),
                 ends: HashSet::new(),
                 ends_ready: false,
+                ready_at: started,
+                listened: false,
                 sessions: Arc::new(Vec::new()),
                 resync_at: None,
                 running: false,
@@ -1106,10 +1659,22 @@ impl Bridge {
                 next_photo: 0,
                 not_picture_group: None,
                 spoken: HashMap::new(),
+                pictured: HashMap::new(),
                 typing: HashMap::new(),
                 placing: HashSet::new(),
                 held: None,
+                hearing: None,
                 end_waits: HashMap::new(),
+                app: stored.app,
+                members: None,
+                choosing: None,
+                new_steps: messages::PickSteps::default(),
+                model_steps: messages::PickSteps::default(),
+                picks: stored.picks,
+                mode_step: 0,
+                mode_session: None,
+                resuming: None,
+                resume_step: 0,
             }),
             poll_wake: Condvar::new(),
             outbox: Mutex::new(VecDeque::new()),
@@ -1117,6 +1682,7 @@ impl Bridge {
             look: Mutex::new(false),
             look_wake: Condvar::new(),
             copies: AtomicBool::new(false),
+            lanes: Mutex::new(HashMap::new()),
         })
     }
 
@@ -1190,10 +1756,21 @@ impl Bridge {
         thread::spawn(move || me.ask_threads(transport.as_ref()));
     }
 
-    /// Asks Telegram whether the bot has threads on (BotFather's Threaded Mode).
+    /// Asks Telegram whether the bot has threads on (BotFather's Threaded
+    /// Mode). Discord answers by the linked chat (a server's channel has
+    /// threads, a DM doesn't), so it is told the chat and its person.
     fn ask_threads(&self, transport: &dyn Transport) {
-        let token = self.state.lock().unwrap().token.clone();
-        match transport.call("getMe", &json!({}), STEP) {
+        let (token, body) = {
+            let state = self.state.lock().unwrap();
+            let body = match &state.link {
+                Some(link) if self.channel.threads_by_chat() => {
+                    json!({"chat_id": link.chat, "user_id": link.user})
+                }
+                _ => json!({}),
+            };
+            (state.token.clone(), body)
+        };
+        match transport.call("getMe", &body, STEP) {
             Ok(me) => self.saw_bot(&me, token.as_deref()),
             Err(_) => self.state.lock().unwrap().threads_failed = Some(self.host.now()),
         }
@@ -1236,11 +1813,23 @@ impl Bridge {
         }
         state.threads_seen = Some(self.host.now());
         state.threads_failed = None;
+        let members = me["member_count"].as_u64();
+        let app = me["application_id"].as_str().map(str::to_owned);
+        let mut changed = state.members != members;
+        state.members = members;
+        if app.is_some() && state.app != app {
+            state.app = app;
+            self.host.save(&stored(&state));
+            changed = true;
+        }
         if state.threads != on || (on && state.threads_refused) {
             state.threads = on;
             if on {
                 state.threads_refused = false;
             }
+            changed = true;
+        }
+        if changed {
             self.refresh(&mut state);
         }
     }
@@ -1287,10 +1876,13 @@ impl Bridge {
             linked: state.link.as_ref().map(|l| l.name.clone()),
             linking: state.linking.as_ref().and_then(|l| {
                 let bot = state.bot.as_deref()?;
-                let link = messages::link(bot, &l.code);
+                let link = self.channel.link(bot, state.app.as_deref(), &l.code)?;
                 Some(LinkingStatus {
                     code: l.code.clone(),
-                    qr: self.host.qr(&link),
+                    // Telegram's opens the bot on the phone; Discord's is for this computer.
+                    qr: (self.channel == Channel::Telegram)
+                        .then(|| self.host.qr(&link))
+                        .flatten(),
                     link,
                     expires: l.expires,
                 })
@@ -1298,6 +1890,11 @@ impl Bridge {
             problem: state.problem.clone(),
             checking: state.checking,
             threads: state.threads && !state.threads_refused,
+            invite: state
+                .bot
+                .as_ref()
+                .and_then(|_| self.channel.invite(state.app.as_deref())),
+            members: state.members.filter(|_| state.link.is_some()),
         }
     }
 
@@ -1312,15 +1909,29 @@ impl Bridge {
         let copies = state.running && state.active();
         if self.copies.swap(copies, Ordering::Relaxed) != copies {
             state.snapshot = false;
+            if copies {
+                // Listening begins again: what came while no one listened stays unsaid.
+                if state.listened {
+                    state.ready_at = self.host.now();
+                }
+                state.listened = true;
+            }
         }
         self.poll_wake.notify_all();
         self.host.changed(&self.status_of(state));
+        // A chat that won't take the bot's messages (blocked, a permission
+        // missing) leaves Discord's webhook to speak; with Message Content
+        // Intent off the bot still sends. As AwayNotifier.discordBotSends.
+        self.host.sends(
+            state.active()
+                && !matches!(state.problem.as_deref(), Some("blocked" | "missingAccess")),
+        );
     }
 
     /// Checks a token BotFather gave and keeps it in the secret store.
     pub fn use_token(&self, raw: &str) -> Status {
-        let token = raw.trim().to_owned();
-        if !valid_token(&token) {
+        let token = self.channel.clean_token(raw);
+        if !self.channel.valid_token(&token) {
             let mut state = self.state.lock().unwrap();
             state.problem = Some("invalidToken".into());
             self.refresh(&mut state);
@@ -1352,6 +1963,8 @@ impl Bridge {
                         state.topics.clear();
                     }
                     state.bot = Some(name.to_owned());
+                    state.app = me["application_id"].as_str().map(str::to_owned);
+                    state.members = None;
                     state.threads = me["has_topics_enabled"].as_bool().unwrap_or(false);
                     state.threads_refused = false;
                     state.threads_seen = Some(self.host.now());
@@ -1423,6 +2036,7 @@ impl Bridge {
         state.sent.clear();
         state.actions.clear();
         state.owed.clear();
+        state.settle_retries.clear();
         state.message_sessions.clear();
         state.order.clear();
         state.ends_ready = false;
@@ -1431,6 +2045,10 @@ impl Bridge {
         state.waiting_texts.clear();
         state.starting = None;
         state.start_folders.clear();
+        state.new_steps.reset();
+        state.choosing = None;
+        state.model_steps.reset();
+        state.picks = Picks::default();
         state.commands_set = false;
         state.topics.clear();
         state.threads = false;
@@ -1441,10 +2059,14 @@ impl Bridge {
         state.albums.clear();
         state.not_picture_group = None;
         state.spoken.clear();
+        state.pictured.clear();
         state.typing.clear();
         state.placing.clear();
         state.held = None;
+        state.hearing = None;
         state.end_waits.clear();
+        state.app = None;
+        state.members = None;
         state.token_settled = true;
         state.settings.enabled = false;
         self.refresh(&mut state);
@@ -1540,7 +2162,10 @@ impl Bridge {
                     backoff = 2;
                     {
                         let mut state = self.state.lock().unwrap();
-                        if matches!(state.problem.as_deref(), Some("offline" | "conflict")) {
+                        if matches!(
+                            state.problem.as_deref(),
+                            Some("offline" | "conflict" | "intentOff")
+                        ) {
                             state.problem = None;
                             self.refresh(&mut state);
                         }
@@ -1555,6 +2180,15 @@ impl Bridge {
                 }
                 Err(failure) => self.failed(failure, &mut backoff),
             }
+        }
+    }
+
+    /// A problem in the bot's setup (Discord's), shown while linked.
+    fn set_problem(&self, code: &str) {
+        let mut state = self.state.lock().unwrap();
+        if state.link.is_some() && state.problem.as_deref() != Some(code) {
+            state.problem = Some(code.to_owned());
+            self.refresh(&mut state);
         }
     }
 
@@ -1574,11 +2208,19 @@ impl Bridge {
                 30
             }
             Failure::TooMany(wait) => *wait,
-            Failure::Network | Failure::Refused(_) => {
+            Failure::Network | Failure::Refused(_) | Failure::Problem(_) => {
                 if failure == Failure::Network {
                     let mut state = self.state.lock().unwrap();
                     if state.problem.is_none() {
                         state.problem = Some("offline".into());
+                        self.refresh(&mut state);
+                    }
+                }
+                // Reading is how a code links too: shown linked or not.
+                if let Failure::Problem(code) = &failure {
+                    let mut state = self.state.lock().unwrap();
+                    if state.problem.as_deref() != Some(code) {
+                        state.problem = Some(code.clone());
                         self.refresh(&mut state);
                     }
                 }
@@ -1635,6 +2277,12 @@ impl Bridge {
                 .as_ref()
                 .map(|l| (l.code.clone(), l.expires))
                 .unwrap();
+            // A server channel's message not to the bot (Discord marks it):
+            // the right code still links, any other word that looks like a
+            // code is someone else's and no try at all.
+            if code != expected && message["addressed"].as_bool() == Some(false) {
+                return Vec::new();
+            }
             if now > expires {
                 state.linking = None;
                 state.problem = Some("codeExpired".into());
@@ -1649,6 +2297,11 @@ impl Bridge {
                 state.problem = None;
                 state.settings.enabled = true;
                 state.ends_ready = false;
+                // Discord's threads depend on where it was linked: asked again.
+                if self.channel.threads_by_chat() {
+                    state.threads_seen = None;
+                    state.threads_failed = None;
+                }
                 self.host.save(&stored(state));
                 self.say(to, &messages::linked(&self.host.computer()));
                 self.set_commands(state);
@@ -1684,6 +2337,15 @@ impl Bridge {
         if message["date"].as_f64().unwrap_or(0.0) < state.started - 120.0 {
             return Vec::new();
         }
+        // A voice note still being heard: this waits behind it, in order. A
+        // command carries nothing for a session and doesn't wait; a photo
+        // does, whatever its caption starts with.
+        if let Some(hearing) = state.hearing.as_mut()
+            && (!text.trim_start().starts_with('/') || picture_in(message).is_some())
+        {
+            hearing.queued.push(message.clone());
+            return Vec::new();
+        }
         // In a thread every message answers the thread's first one (the
         // service message that made it, whose number isn't the thread's):
         // that is the thread itself, not a reply.
@@ -1715,6 +2377,30 @@ impl Bridge {
                 vec![held.picture],
                 held.ids,
             );
+        }
+        // A voice note: its words go as if typed, once heard on this computer.
+        if picture.is_none() && message["voice"].is_object() {
+            let note = &message["voice"];
+            match (voice::gate(note), note["file_id"].as_str()) {
+                (voice::Gate::TooLong, _) => self.say(to, messages::VOICE_TOO_LONG),
+                (voice::Gate::Fetch, Some(file)) => {
+                    state.next_photo += 1;
+                    let mark = state.next_photo;
+                    state.hearing = Some(Hearing {
+                        mark,
+                        queued: Vec::new(),
+                    });
+                    effects.push(Effect::Voice {
+                        file: file.to_owned(),
+                        reply_to,
+                        to,
+                        ids,
+                        mark,
+                    });
+                }
+                _ => self.say(to, messages::VOICE_UNREADABLE),
+            }
+            return effects;
         }
         if picture.is_none() && NOT_PICTURES.iter().any(|kind| !message[*kind].is_null()) {
             // Its caption doesn't go on its own either: it was about the file.
@@ -1872,6 +2558,95 @@ impl Bridge {
         }
     }
 
+    /// /resume: Recent's rows, read off the thread that reads updates, as
+    /// numbered buttons.
+    fn offer_recent(&self, rows: Vec<RecentRow>, to: To) {
+        let mut state = self.state.lock().unwrap();
+        state.starting = None;
+        state.resume_step += 1;
+        let step = state.resume_step;
+        if rows.is_empty() {
+            state.resuming = None;
+            drop(state);
+            return self.say(to, control::RESUME_NONE);
+        }
+        let lines: Vec<String> = rows
+            .iter()
+            .enumerate()
+            .map(|(i, r)| {
+                control::resume_line(i, messages::agent_name(r.agent), &r.name, &r.project)
+            })
+            .collect();
+        let buttons: Vec<Vec<Button>> = rows
+            .iter()
+            .enumerate()
+            .map(|(i, r)| {
+                vec![Button {
+                    title: control::resume_button(i, &r.name),
+                    action: Action::Resume(step, i),
+                }]
+            })
+            .collect();
+        state.resuming = Some(Resuming {
+            rows,
+            step,
+            row: None,
+            background: false,
+            prompt: None,
+            thread: None,
+            since: 0.0,
+        });
+        let (keyboard, _) = self.numbered(&mut state, &buttons, "resume");
+        let text = std::iter::once(control::RESUME_WHICH.to_owned())
+            .chain(lines)
+            .collect::<Vec<_>>()
+            .join("\n");
+        self.enqueue(Job::Call {
+            method: "sendMessage",
+            body: to.body(&text, json!(keyboard)),
+        });
+    }
+
+    /// The voice note `mark` is done: its words, shown back where it was sent
+    /// and on their way as if typed there (or why there are none), then what
+    /// waited behind it, in order. Nothing when another took its place.
+    fn heard(
+        &self,
+        mark: u64,
+        heard: Result<String, &'static str>,
+        reply_to: Option<i64>,
+        to: To,
+        ids: Vec<i64>,
+    ) {
+        let effects = {
+            let mut state = self.state.lock().unwrap();
+            if !state.hearing.as_ref().is_some_and(|h| h.mark == mark) {
+                return;
+            }
+            let queued = state.hearing.take().map(|h| h.queued).unwrap_or_default();
+            let mut effects = Vec::new();
+            // Unlinked, or linked elsewhere, meanwhile: nothing goes.
+            if state.active() && state.link.as_ref().is_some_and(|link| link.chat == to.chat) {
+                match heard.map(|words| voice::spoken(&words)) {
+                    Ok((words, _)) if words.is_empty() => self.say(to, messages::VOICE_EMPTY),
+                    Ok((words, cut)) => {
+                        self.say(to, &messages::voice_echo(&words, cut));
+                        effects =
+                            self.typed_as(&mut state, &words, reply_to, to, Vec::new(), ids, true);
+                    }
+                    Err(said) => self.say(to, said),
+                }
+            }
+            for message in &queued {
+                effects.extend(self.handle_message(&mut state, message));
+            }
+            effects
+        };
+        for effect in effects {
+            self.perform(effect);
+        }
+    }
+
     fn deliver_album(&self, state: &mut State, album: Album) -> Vec<Effect> {
         self.typed(
             state,
@@ -1894,11 +2669,28 @@ impl Bridge {
         pictures: Vec<String>,
         ids: Vec<i64>,
     ) -> Vec<Effect> {
-        let text: String = raw.trim().chars().take(4000).collect();
+        self.typed_as(state, raw, reply_to, to, pictures, ids, false)
+    }
+
+    /// The same for a voice note's words (`spoken`): they're never a command.
+    #[allow(clippy::too_many_arguments)]
+    fn typed_as(
+        &self,
+        state: &mut State,
+        raw: &str,
+        reply_to: Option<i64>,
+        to: To,
+        pictures: Vec<String>,
+        ids: Vec<i64>,
+        spoken: bool,
+    ) -> Vec<Effect> {
+        // What reaches a session: a voice note's words were cut to it already.
+        let text = crate::sessions::service::reply_text(raw);
         if text.is_empty() && pictures.is_empty() {
             return Vec::new();
         }
         if pictures.is_empty()
+            && !spoken
             && let Some(rest) = text.strip_prefix('/')
         {
             let command = rest
@@ -1924,6 +2716,54 @@ impl Bridge {
                     }
                     None => self.say(to, messages::STOP_WHERE),
                 },
+                // In a session's thread, or replying to one of its messages.
+                "model" => match owner_of(state, to.thread)
+                    .or_else(|| reply_to.and_then(|id| state.message_sessions.get(&id).cloned()))
+                    .and_then(|id| state.sessions.iter().find(|s| s.id == id))
+                {
+                    Some(session) => {
+                        return vec![Effect::SessionModels {
+                            session: Box::new(session.clone()),
+                            to,
+                        }];
+                    }
+                    None => self.say(to, messages::MODEL_WHERE),
+                },
+                // In a session's thread, or replying to one of its messages (#497).
+                "diff" => match owner_of(state, to.thread)
+                    .or_else(|| reply_to.and_then(|id| state.message_sessions.get(&id).cloned()))
+                    .and_then(|id| state.sessions.iter().find(|s| s.id == id))
+                {
+                    Some(session) => return self.diff(state, session, to),
+                    None => self.say(to, super::diff::WHERE),
+                },
+                "mode" | "compact" => {
+                    let session = owner_of(state, to.thread)
+                        .or_else(|| {
+                            reply_to.and_then(|id| state.message_sessions.get(&id).cloned())
+                        })
+                        .and_then(|id| state.sessions.iter().find(|s| s.id == id))
+                        .cloned();
+                    match (command.as_str(), session) {
+                        ("mode", Some(session)) => {
+                            return vec![Effect::SessionModes {
+                                session: Box::new(session),
+                                to,
+                            }];
+                        }
+                        ("mode", None) => self.say(to, control::MODE_WHERE),
+                        (_, Some(session)) => {
+                            return vec![Effect::Compact {
+                                name: display_name(&session),
+                                session: session.id,
+                                to,
+                            }];
+                        }
+                        (_, None) => self.say(to, control::COMPACT_WHERE),
+                    }
+                }
+                "usage" => return vec![Effect::Usage { to }],
+                "resume" => return vec![Effect::Recent { to }],
                 _ => self.say(to, messages::HELP),
             }
             return Vec::new();
@@ -1937,11 +2777,40 @@ impl Bridge {
                     && to.thread == starting.thread
                     && self.host.now() - starting.since < 600.0))
         {
-            let folder = state.starting.take().map(|s| s.folder).unwrap();
+            let starting = state.starting.take().unwrap();
+            // What was picked on the phone (#497), kept once it started.
+            let pick = starting
+                .picked
+                .then(|| state.new_steps.model.clone())
+                .flatten()
+                .map(|model| {
+                    let effort = (!model.efforts.is_empty())
+                        .then(|| state.new_steps.effort.clone().unwrap_or_default());
+                    (model.id.clone().unwrap_or_default(), effort)
+                });
+            state.new_steps.reset();
             return vec![Effect::Start {
-                folder,
+                folder: starting.folder,
                 agent,
                 prompt: text,
+                pick,
+                to,
+            }];
+        }
+        // The prompt a session resumed from the phone goes on with (#497).
+        if pictures.is_empty()
+            && let Some(resuming) = &state.resuming
+            && let (Some(_), Some(prompt)) = (&resuming.row, resuming.prompt)
+            && (reply_to == Some(prompt)
+                || (reply_to.is_none()
+                    && to.thread == resuming.thread
+                    && self.host.now() - resuming.since < 600.0))
+        {
+            let resuming = state.resuming.take().unwrap();
+            return vec![Effect::Resume {
+                row: resuming.row.unwrap(),
+                background: resuming.background,
+                prompt: Some(text),
                 to,
             }];
         }
@@ -2032,6 +2901,7 @@ impl Bridge {
             pictures,
             ids,
             own,
+            hide_code: state.settings.hide_code,
         }]
     }
 
@@ -2076,6 +2946,58 @@ impl Bridge {
             return Vec::new();
         }
         vec![Effect::Screen { to }]
+    }
+
+    /// /diff (#497): a session's uncommitted changes, unless Don't send code
+    /// is on or the session works on another host.
+    fn diff(&self, state: &State, session: &Session, to: To) -> Vec<Effect> {
+        let name = display_name(session);
+        // A diff is code: with Don't send code on, none leaves.
+        if state.settings.hide_code {
+            self.say(to, super::diff::HIDDEN);
+            return Vec::new();
+        }
+        // A session on another host changed files there, not here.
+        if session.remote.is_some() {
+            self.say(to, &super::diff::remote(&name));
+            return Vec::new();
+        }
+        vec![Effect::Diff {
+            cwd: session.cwd.clone(),
+            name,
+            to,
+        }]
+    }
+
+    /// /diff's summary, and the diff as a file when it's long. Don't send
+    /// code is read again here, as on the Mac: one turned on while git ran
+    /// keeps the diff on the computer.
+    fn send_diff(
+        &self,
+        transport: &dyn Transport,
+        to: To,
+        changes: &super::diff::Changes,
+    ) -> Option<String> {
+        let hidden = || self.state.lock().unwrap().settings.hide_code;
+        if hidden() {
+            return Some(super::diff::HIDDEN.to_owned());
+        }
+        let (text, file) = super::diff::message(changes);
+        let _ = patient(|| transport.call("sendMessage", &to.body(&text, json!([])), STEP));
+        // And again before the file, for one turned on while the summary went.
+        if let Some(data) = file.filter(|_| !hidden()) {
+            let fields = fields(to.chat, to.thread, &[]);
+            let upload = Upload {
+                field: "document".into(),
+                name: super::diff::file_name(&changes.project),
+                mime: "text/x-diff".into(),
+                data,
+            };
+            let _ = patient(|| {
+                transport.upload("sendDocument", &fields, std::slice::from_ref(&upload))
+            });
+        }
+        None
     }
 
     /// Asks where a message goes, one button a session; the message waits.
@@ -2224,6 +3146,7 @@ impl Bridge {
                     pictures: waiting.pictures,
                     ids: Vec::new(),
                     own: false,
+                    hide_code: state.settings.hide_code,
                 }]);
             }
             Action::NewIn(folder) => {
@@ -2235,7 +3158,159 @@ impl Bridge {
             }
             Action::NewWith(agent) => {
                 self.answer_tap(state, query, None);
-                self.picked_agent(state, *agent, to);
+                let Some(starting) = state.starting.as_mut() else {
+                    return Some(Vec::new());
+                };
+                starting.agent = Some(*agent);
+                starting.thread = to.thread;
+                starting.picked = false;
+                // The buttons of the agent picked before stop answering.
+                state.new_steps.reset();
+                return Some(vec![Effect::Models {
+                    agent: *agent,
+                    step: state.new_steps.step,
+                    to,
+                }]);
+            }
+            Action::NewModel(step, index) => {
+                if !self.picked_model(state, *step, *index, to) {
+                    self.answer_tap(state, query, Some(messages::SETTLED));
+                    return Some(Vec::new());
+                }
+                self.answer_tap(state, query, None);
+            }
+            Action::NewEffort(step, effort) => {
+                let picked = state.starting.as_ref().is_some_and(|s| s.picked)
+                    && state.new_steps.pick_effort(effort, *step);
+                if !picked {
+                    self.answer_tap(state, query, Some(messages::SETTLED));
+                    return Some(Vec::new());
+                }
+                self.answer_tap(state, query, None);
+                self.ask_prompt(state, to);
+            }
+            Action::Model(step, index) => {
+                let Some(session) = session else {
+                    self.answer_tap(state, query, Some(messages::SETTLED));
+                    return Some(Vec::new());
+                };
+                let Some(effects) = self.chose_model(state, &session, *step, *index, to) else {
+                    self.answer_tap(state, query, Some(messages::SETTLED));
+                    return Some(Vec::new());
+                };
+                self.answer_tap(state, query, None);
+                return Some(effects);
+            }
+            Action::Effort(step, effort) => {
+                let picked = session.filter(|session| {
+                    state
+                        .choosing
+                        .as_ref()
+                        .is_some_and(|c| c.session == session.id)
+                        && state.model_steps.pick_effort(effort, *step)
+                });
+                let (Some(session), Some(model)) = (picked, state.model_steps.model.clone()) else {
+                    self.answer_tap(state, query, Some(messages::SETTLED));
+                    return Some(Vec::new());
+                };
+                self.answer_tap(state, query, None);
+                state.choosing = None;
+                state.model_steps.reset();
+                return Some(vec![Effect::ChangeModel {
+                    name: display_name(&session),
+                    session: session.id,
+                    model,
+                    effort: Some(effort.clone()),
+                    to,
+                }]);
+            }
+            Action::Mode(step, mode) => {
+                let Some(session) = session.filter(|s| {
+                    state.mode_step == *step && state.mode_session.as_deref() == Some(s.id.as_str())
+                }) else {
+                    self.answer_tap(state, query, Some(messages::SETTLED));
+                    return Some(Vec::new());
+                };
+                self.answer_tap(state, query, None);
+                state.mode_step += 1;
+                state.mode_session = None;
+                return Some(vec![Effect::ChangeMode {
+                    name: display_name(&session),
+                    codex: session.provider == Provider::Codex,
+                    session: session.id,
+                    mode: *mode,
+                    to,
+                }]);
+            }
+            Action::Resume(step, index) => {
+                let picked = state
+                    .resuming
+                    .as_ref()
+                    .filter(|r| r.step == *step && r.row.is_none())
+                    .and_then(|r| r.rows.get(*index).cloned());
+                let Some(row) = picked else {
+                    self.answer_tap(state, query, Some(messages::SETTLED));
+                    return Some(Vec::new());
+                };
+                self.answer_tap(state, query, None);
+                state.resume_step += 1;
+                let step = state.resume_step;
+                if let Some(resuming) = state.resuming.as_mut() {
+                    resuming.step = step;
+                    resuming.row = Some(row.clone());
+                }
+                let mut buttons = Vec::new();
+                if row.background {
+                    buttons.push(Button {
+                        title: control::RESUME_BACKGROUND.into(),
+                        action: Action::ResumeHow(step, true),
+                    });
+                }
+                buttons.push(Button {
+                    title: control::RESUME_TERMINAL.into(),
+                    action: Action::ResumeHow(step, false),
+                });
+                self.ask(
+                    state,
+                    to,
+                    &control::resume_how(&row.name),
+                    buttons,
+                    "resume",
+                );
+            }
+            Action::ResumeHow(step, background) => {
+                let picked = state
+                    .resuming
+                    .as_ref()
+                    .filter(|r| r.step == *step && r.prompt.is_none())
+                    .and_then(|r| r.row.clone());
+                let Some(row) = picked else {
+                    self.answer_tap(state, query, Some(messages::SETTLED));
+                    return Some(Vec::new());
+                };
+                self.answer_tap(state, query, None);
+                state.resume_step += 1;
+                let step = state.resume_step;
+                if !control::needs_prompt(row.agent == Provider::Codex, *background) {
+                    state.resuming = None;
+                    return Some(vec![Effect::Resume {
+                        row,
+                        background: *background,
+                        prompt: None,
+                        to,
+                    }]);
+                }
+                let now = self.host.now();
+                if let Some(resuming) = state.resuming.as_mut() {
+                    resuming.step = step;
+                    resuming.background = *background;
+                    resuming.thread = to.thread;
+                    resuming.since = now;
+                }
+                self.enqueue(Job::ResumePrompt {
+                    body: asking(to, &control::resume_prompt(&row.name), "Prompt"),
+                    step,
+                });
             }
             Action::Test(allow) => {
                 self.answer_tap(state, query, Some(messages::test_answered(*allow)));
@@ -2245,17 +3320,119 @@ impl Bridge {
         Some(Vec::new())
     }
 
-    /// New session: the agent picked, so the prompt is asked for.
-    fn picked_agent(&self, state: &mut State, agent: Provider, to: To) {
-        let Some(starting) = state.starting.as_mut() else {
+    /// New session: the model picked, so its effort is asked for, when it
+    /// takes one, else the prompt (#497). False for a tap on an older
+    /// step's button.
+    fn picked_model(&self, state: &mut State, step: u64, index: usize, to: To) -> bool {
+        let Some((agent, folder)) = state
+            .starting
+            .as_ref()
+            .filter(|s| s.picked)
+            .and_then(|s| Some((s.agent?, s.folder.path.clone())))
+        else {
+            return false;
+        };
+        let Some(model) = state.new_steps.pick_model(index, step) else {
+            return false;
+        };
+        if model.efforts.is_empty() {
+            self.ask_prompt(state, to);
+            return true;
+        }
+        let key = model.id.clone().unwrap_or_default();
+        let last = state.picks.effort(agent, &key, &folder).map(str::to_owned);
+        let efforts = messages::effort_picks(&model, last.as_deref(), true);
+        let next = state
+            .new_steps
+            .offer_efforts(efforts.iter().map(|(id, _)| id.clone()).collect());
+        let buttons = efforts
+            .into_iter()
+            .map(|(id, title)| Button {
+                title,
+                action: Action::NewEffort(next, id),
+            })
+            .collect();
+        let text = messages::which_effort(&messages::model_title(&model));
+        self.ask(state, to, &text, buttons, "new");
+        true
+    }
+
+    /// New session's last step: the prompt, as a reply.
+    fn ask_prompt(&self, state: &mut State, to: To) {
+        let Some(starting) = state.starting.as_ref() else {
             return;
         };
-        starting.agent = Some(agent);
-        let text = messages::new_prompt(messages::agent_name(agent), &starting.folder.name);
+        let Some(agent) = starting.agent else {
+            return;
+        };
+        let mut name = messages::agent_name(agent).to_owned();
+        if starting.picked
+            && let Some(model) = &state.new_steps.model
+        {
+            name = format!(
+                "{name} · {}",
+                messages::pick_summary(model, state.new_steps.effort.as_deref())
+            );
+        }
+        let text = messages::new_prompt(&name, &starting.folder.name);
         self.enqueue(Job::Prompt {
             body: asking(to, &text, "Prompt"),
             agent,
         });
+    }
+
+    /// A question with buttons, two a row, where it was asked.
+    fn ask(&self, state: &mut State, to: To, text: &str, buttons: Vec<Button>, key: &str) {
+        let rows: Vec<Vec<Button>> = buttons.chunks(2).map(<[Button]>::to_vec).collect();
+        let (keyboard, _) = self.numbered(state, &rows, key);
+        self.enqueue(Job::Call {
+            method: "sendMessage",
+            body: to.body(text, json!(keyboard)),
+        });
+    }
+
+    /// /model: the model picked; its effort next, when it takes one. None
+    /// for a tap on an older message.
+    fn chose_model(
+        &self,
+        state: &mut State,
+        session: &Session,
+        step: u64,
+        index: usize,
+        to: To,
+    ) -> Option<Vec<Effect>> {
+        let change = state
+            .choosing
+            .as_ref()
+            .filter(|c| c.session == session.id)?
+            .change;
+        let model = state.model_steps.pick_model(index, step)?;
+        let with_default = change == ModelChange::Claude;
+        let efforts = messages::effort_picks(&model, session.effort.as_deref(), with_default);
+        if model.efforts.is_empty() || efforts.is_empty() {
+            state.choosing = None;
+            state.model_steps.reset();
+            return Some(vec![Effect::ChangeModel {
+                name: display_name(session),
+                session: session.id.clone(),
+                model,
+                effort: None,
+                to,
+            }]);
+        }
+        let next = state
+            .model_steps
+            .offer_efforts(efforts.iter().map(|(id, _)| id.clone()).collect());
+        let buttons = efforts
+            .into_iter()
+            .map(|(id, title)| Button {
+                title,
+                action: Action::Effort(next, id),
+            })
+            .collect();
+        let text = messages::which_effort(&messages::model_title(&model));
+        self.ask(state, to, &text, buttons, &session_key(&session.id));
+        Some(Vec::new())
     }
 
     fn handle_tap(&self, state: &mut State, query: &Value) -> Vec<Effect> {
@@ -2400,6 +3577,13 @@ impl Bridge {
             | Action::Deliver(_)
             | Action::NewIn(_)
             | Action::NewWith(_)
+            | Action::NewModel(..)
+            | Action::NewEffort(..)
+            | Action::Model(..)
+            | Action::Effort(..)
+            | Action::Mode(..)
+            | Action::Resume(..)
+            | Action::ResumeHow(..)
             | Action::Test(_) => Vec::new(),
         }
     }
@@ -2489,7 +3673,8 @@ impl Bridge {
                 pictures,
                 ids,
                 own,
-            } => self.aside(to, move |host, transport| {
+                hide_code,
+            } => self.in_turn(&session.clone(), to, move |host, transport| {
                 // The pictures that came: one that didn't stays out.
                 let images: Vec<String> = pictures
                     .iter()
@@ -2508,7 +3693,7 @@ impl Bridge {
                         let _ = transport.call("sendMessage", &failed, STEP);
                     }
                 }
-                let sent = match host.reply(&session, &text, &images) {
+                let sent = match host.reply(&session, &text, &images, hide_code) {
                     None if images.is_empty() => messages::sent_to(&name),
                     None => messages::sent_with_pictures(&name, images.len()),
                     Some(why) => return Some(messages::reply_failed(why, &name)),
@@ -2529,23 +3714,187 @@ impl Bridge {
                     });
                 (!reacted).then_some(sent)
             }),
-            Effect::Stop { session, name, to } => self.aside(to, move |host, _| {
-                Some(match host.stop(&session) {
-                    None => messages::stopped(&name),
-                    Some(why) => messages::stop_refused(why, &name),
+            // In the session's turn, as its replies: a message sent right after
+            // /stop goes in after the stop has cleared what it put back.
+            Effect::Stop { session, name, to } => {
+                self.in_turn(&session.clone(), to, move |host, _| {
+                    Some(match host.stop(&session) {
+                        None => messages::stopped(&name),
+                        Some(why) => messages::stop_refused(why, &name),
+                    })
                 })
-            }),
+            }
             Effect::Start {
                 folder,
                 agent,
                 prompt,
+                pick,
+                to,
+            } => {
+                let me = self.me.clone();
+                // The link it was asked from: an Unlink meanwhile keeps nothing.
+                let link = self.state.lock().unwrap().link.clone();
+                self.aside(to, move |host, _| {
+                    let model = pick
+                        .as_ref()
+                        .map(|(key, _)| key.as_str())
+                        .filter(|k| !k.is_empty());
+                    let effort = pick
+                        .as_ref()
+                        .and_then(|(_, effort)| effort.as_deref())
+                        .filter(|e| !e.is_empty());
+                    Some(match host.start(&folder, agent, &prompt, model, effort) {
+                        None => {
+                            // What was picked on the phone is offered first next time.
+                            if let (Some((key, effort)), Some(bridge)) = (&pick, me.upgrade()) {
+                                let mut state = bridge.state.lock().unwrap();
+                                if link.is_some() && state.link == link {
+                                    state.picks.remember(
+                                        agent,
+                                        &folder.path,
+                                        key,
+                                        effort.as_deref(),
+                                    );
+                                    bridge.host.save(&stored(&state));
+                                }
+                            }
+                            messages::new_started(messages::agent_name(agent), &folder.name)
+                        }
+                        Some(problem) => messages::new_failed(&messages::start_problem(&problem)),
+                    })
+                });
+            }
+            Effect::Models { agent, step, to } => {
+                let Some(folder) = self
+                    .state
+                    .lock()
+                    .unwrap()
+                    .starting
+                    .as_ref()
+                    .map(|s| s.folder.clone())
+                else {
+                    return;
+                };
+                let config_home = (agent == Provider::Claude)
+                    .then_some(folder.config_home.as_deref())
+                    .flatten();
+                let models = self.host.models(agent, config_home);
+                let mut state = self.state.lock().unwrap();
+                // Another agent, or another /new, came meanwhile.
+                if state.new_steps.step != step
+                    || state.starting.as_ref().and_then(|s| s.agent) != Some(agent)
+                {
+                    return;
+                }
+                // One model, or none, is no choice: the prompt comes next.
+                if models.len() < 2 {
+                    return self.ask_prompt(&mut state, to);
+                }
+                if let Some(starting) = state.starting.as_mut() {
+                    starting.picked = true;
+                }
+                let last = state.picks.model(agent, &folder.path).map(str::to_owned);
+                let picks = messages::model_picks(&models, last.as_deref(), true);
+                let step = state.new_steps.offer(models);
+                let buttons = picks
+                    .into_iter()
+                    .map(|(index, title)| Button {
+                        title,
+                        action: Action::NewModel(step, index),
+                    })
+                    .collect();
+                let text = messages::which_model(messages::agent_name(agent));
+                self.ask(&mut state, to, &text, buttons, "new");
+            }
+            Effect::SessionModels { session, to } => {
+                let name = display_name(&session);
+                let asked = {
+                    let mut state = self.state.lock().unwrap();
+                    // A /model shown before stops answering.
+                    state.choosing = None;
+                    state.model_steps.reset();
+                    state.model_steps.step
+                };
+                let Some(change) = self.host.model_change(&session.id) else {
+                    return self.say(to, &messages::model_cant(&name));
+                };
+                // Claude Code takes a model between turns: a session at work says so at once.
+                if let Some(why) = self.host.model_refusal(&session.id) {
+                    return self.say(to, &messages::model_refused(why, &name));
+                }
+                let config_home = (change == ModelChange::Claude)
+                    .then_some(session.account.as_deref())
+                    .flatten();
+                let models = self.host.models(session.provider, config_home);
+                // Codex's thread settings keep a model and a level, never "the default".
+                let with_default = change == ModelChange::Claude;
+                let named = session
+                    .model
+                    .as_deref()
+                    .map(|m| crate::sessions::background::claude_name(m, None));
+                let current =
+                    messages::current_model(&models, session.model.as_deref(), named.as_deref());
+                let picks = messages::model_picks(&models, current.as_deref(), with_default);
+                if picks.is_empty() {
+                    return self.say(to, messages::MODELS_NONE);
+                }
+                let mut state = self.state.lock().unwrap();
+                if state.model_steps.step != asked {
+                    return;
+                }
+                state.choosing = Some(Choosing {
+                    session: session.id.clone(),
+                    change,
+                });
+                let step = state.model_steps.offer(models);
+                let buttons = picks
+                    .into_iter()
+                    .map(|(index, title)| Button {
+                        title,
+                        action: Action::Model(step, index),
+                    })
+                    .collect();
+                let text = messages::which_model(&name);
+                self.ask(&mut state, to, &text, buttons, &session_key(&session.id));
+            }
+            Effect::ChangeModel {
+                session,
+                name,
+                model,
+                effort,
                 to,
             } => self.aside(to, move |host, _| {
-                Some(match host.start(&folder, agent, &prompt) {
-                    None => messages::new_started(messages::agent_name(agent), &folder.name),
-                    Some(problem) => messages::new_failed(&messages::start_problem(&problem)),
-                })
+                let expected = messages::model_name(&model);
+                Some(
+                    match host.change_model(
+                        &session,
+                        model.id.as_deref(),
+                        effort.as_deref(),
+                        expected.as_deref(),
+                    ) {
+                        ModelSwitch::Switched => messages::model_set(
+                            &name,
+                            &messages::pick_summary(&model, effort.as_deref()),
+                        ),
+                        ModelSwitch::ModelOnly => {
+                            messages::model_only(&name, &messages::model_title(&model))
+                        }
+                        ModelSwitch::Unchanged => messages::model_unchanged(&name),
+                        ModelSwitch::Refused(why) => messages::model_refused(why, &name),
+                    },
+                )
             }),
+            Effect::Diff { cwd, name, to } => {
+                let me = self.me.clone();
+                self.aside(to, move |_, transport| {
+                    // git can take a while on a big checkout: not on the thread that reads updates.
+                    let changes = match super::diff::collect(&cwd) {
+                        Ok(changes) => changes,
+                        Err(problem) => return Some(super::diff::said(problem, &name)),
+                    };
+                    me.upgrade()?.send_diff(transport?, to, &changes)
+                })
+            }
             Effect::Screen { to } => {
                 let host = self.host.clone();
                 let Some(transport) = self.state.lock().unwrap().transport.clone() else {
@@ -2566,6 +3915,154 @@ impl Bridge {
                     }
                 });
             }
+            Effect::Voice {
+                file,
+                reply_to,
+                to,
+                ids,
+                mark,
+            } => {
+                let host = self.host.clone();
+                let me = self.me.clone();
+                let Some(transport) = self.state.lock().unwrap().transport.clone() else {
+                    return;
+                };
+                // Should fetching hang past the recognizer's own limit, what
+                // waits behind it goes anyway.
+                let watch = self.me.clone();
+                thread::spawn(move || {
+                    thread::sleep(HEARING_LIMIT);
+                    if let Some(bridge) = watch.upgrade() {
+                        bridge.heard(mark, Err(messages::VOICE_FAILED), None, to, Vec::new());
+                    }
+                });
+                // Fetching and hearing it take a while: not on the thread that reads updates.
+                thread::spawn(move || {
+                    let heard = fetch(transport.as_ref(), &file)
+                        .ok_or(messages::VOICE_UNREADABLE)
+                        .and_then(|bytes| {
+                            voice::decode(&bytes).map_err(|why| match why {
+                                voice::Unreadable::TooLong => messages::VOICE_TOO_LONG,
+                                _ => messages::VOICE_UNREADABLE,
+                            })
+                        })
+                        .and_then(|sound| {
+                            if !voice::heard_speech(&sound) {
+                                return Err(messages::VOICE_EMPTY);
+                            }
+                            host.transcribe(&sound).map_err(|why| match why {
+                                VoiceFailure::NoModel => messages::VOICE_NO_MODEL,
+                                VoiceFailure::Failed => messages::VOICE_FAILED,
+                            })
+                        });
+                    if let Some(bridge) = me.upgrade() {
+                        bridge.heard(mark, heard, reply_to, to, ids);
+                    }
+                });
+            }
+            Effect::SessionModes { session, to } => {
+                let name = display_name(&session);
+                let step = {
+                    let mut state = self.state.lock().unwrap();
+                    state.mode_step += 1;
+                    state.mode_session = None;
+                    state.mode_step
+                };
+                let Some(change) = self.host.mode_change(&session.id) else {
+                    return self.say(to, &control::mode_cant(&name));
+                };
+                // Claude Code takes a mode between turns: a session at work says so at once.
+                if let Some(why) = self.host.model_refusal(&session.id) {
+                    return self.say(to, &control::mode_refused(why, &name));
+                }
+                let modes = match change {
+                    ModeChange::Claude { cycles } => control::offered(Some(cycles), false),
+                    ModeChange::Codex => control::offered(None, true),
+                };
+                if modes.is_empty() {
+                    return self.say(to, &control::mode_cant(&name));
+                }
+                let mut state = self.state.lock().unwrap();
+                if state.mode_step != step {
+                    return;
+                }
+                state.mode_session = Some(session.id.clone());
+                let codex = matches!(change, ModeChange::Codex);
+                let buttons = modes
+                    .into_iter()
+                    .map(|mode| Button {
+                        title: mode.title_for(codex).into(),
+                        action: Action::Mode(step, mode),
+                    })
+                    .collect();
+                self.ask(
+                    &mut state,
+                    to,
+                    &control::which_mode(&name),
+                    buttons,
+                    &session_key(&session.id),
+                );
+            }
+            Effect::ChangeMode {
+                session,
+                name,
+                mode,
+                codex,
+                to,
+            } => self.aside(to, move |host, _| {
+                Some(match host.change_mode(&session, mode) {
+                    ModeSwitch::Switched => control::mode_set(&name, mode, codex),
+                    ModeSwitch::Already => control::mode_already(&name, mode),
+                    ModeSwitch::Unchanged => control::mode_unchanged(&name),
+                    ModeSwitch::Refused(why) => control::mode_refused(why, &name),
+                    ModeSwitch::Stopped(at) => control::mode_stopped(&name, at, mode),
+                    ModeSwitch::Lost => control::mode_lost(&name),
+                })
+            }),
+            Effect::Compact { session, name, to } => {
+                if self.host.model_change(&session).is_none() {
+                    return self.say(to, &control::compact_cant(&name));
+                }
+                self.aside(to, move |host, _| {
+                    Some(match host.compact(&session) {
+                        None => control::compacting(&name),
+                        Some(why) => control::compact_refused(why, &name),
+                    })
+                });
+            }
+            Effect::Usage { to } => self.aside(to, move |host, _| {
+                let (entries, used) = host.usage();
+                Some(control::usage_message(
+                    &entries,
+                    host.now(),
+                    used,
+                    host.utc_offset(),
+                    host.reads_limits(),
+                ))
+            }),
+            Effect::Recent { to } => {
+                // Recent reads every transcript: not on the thread that reads updates.
+                let host = self.host.clone();
+                let me = self.me.clone();
+                thread::spawn(move || {
+                    let mut rows = host.recent();
+                    rows.truncate(control::RESUME_LIMIT);
+                    if let Some(bridge) = me.upgrade() {
+                        bridge.offer_recent(rows, to);
+                    }
+                });
+            }
+            Effect::Resume {
+                row,
+                background,
+                prompt,
+                to,
+            } => self.aside(to, move |host, _| {
+                Some(match host.resume(&row.key, background, prompt.as_deref()) {
+                    None => control::resumed(&row.name, background),
+                    Some(problem) => control::resume_failed(&control::resume_problem(&problem)),
+                })
+            }),
             Effect::Folders { to } => {
                 let mut folders = self.host.recent_folders();
                 folders.sort_by(|a, b| {
@@ -2576,6 +4073,7 @@ impl Bridge {
                 folders.truncate(8);
                 let mut state = self.state.lock().unwrap();
                 state.starting = None;
+                state.resuming = None;
                 state.start_folders = folders;
                 if state.start_folders.is_empty() {
                     self.say(to, messages::NEW_NO_FOLDERS);
@@ -2634,7 +4132,10 @@ impl Bridge {
                     prompt: None,
                     since: self.host.now(),
                     thread: to.thread,
+                    picked: false,
                 });
+                // An earlier /new's buttons stop answering.
+                state.new_steps.reset();
                 self.enqueue(Job::Call {
                     method: "sendMessage",
                     body: to.body(&text, json!(keyboard)),
@@ -2645,6 +4146,65 @@ impl Bridge {
 
     /// Runs what may take a while off the thread that reads updates, then
     /// says on the phone how it went (unless a reaction said it).
+    /// As `aside`, but after the work already on its way to `session`:
+    /// what is written to a session reaches it in the order it was written,
+    /// and a slow session holds up no other.
+    fn in_turn(
+        &self,
+        session: &str,
+        to: To,
+        work: impl FnOnce(&dyn Host, Option<&dyn Transport>) -> Option<String> + Send + 'static,
+    ) {
+        let host = self.host.clone();
+        let me = self.state.lock().unwrap().transport.clone();
+        let job: Lane = Box::new(move || {
+            let words = work(host.as_ref(), me.as_deref());
+            if let (Some(transport), Some(words)) = (me, words) {
+                let _ = transport.call("sendMessage", &to.body(&words, json!([])), STEP);
+            }
+        });
+        // A lane in the map has a thread working through it; a new one gets one.
+        let first = {
+            let mut lanes = self.lanes.lock().unwrap();
+            match lanes.get_mut(session) {
+                Some(waiting) => {
+                    waiting.push_back(job);
+                    false
+                }
+                None => {
+                    lanes.insert(session.to_owned(), VecDeque::from([job]));
+                    true
+                }
+            }
+        };
+        if !first {
+            return;
+        }
+        let bridge = self.me.clone();
+        let session = session.to_owned();
+        thread::spawn(move || {
+            loop {
+                let Some(me) = bridge.upgrade() else {
+                    return;
+                };
+                let next = {
+                    let mut lanes = me.lanes.lock().unwrap();
+                    let next = lanes.get_mut(&session).and_then(VecDeque::pop_front);
+                    if next.is_none() {
+                        // Emptied under the lock: the next reply starts a new thread.
+                        lanes.remove(&session);
+                    }
+                    next
+                };
+                drop(me);
+                match next {
+                    Some(job) => job(),
+                    None => return,
+                }
+            }
+        });
+    }
+
     fn aside(
         &self,
         to: To,
@@ -2751,6 +4311,25 @@ impl Bridge {
         }
         let away = messages::sends(&state.settings, moment.locked, moment.idle);
         let now = self.host.now();
+        // A clock set back: listening began no later than now, or nothing
+        // that comes from here on would be news.
+        state.ready_at = state.ready_at.min(now);
+        // Settled requests' edits that failed go again once due.
+        let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut state.settle_retries)
+            .into_iter()
+            .partition(|(_, _, at)| *at <= now);
+        state.settle_retries = later;
+        for (body, tries, _) in due {
+            self.enqueue(Job::Settle { body, tries });
+        }
+        if let Some(next) = state
+            .settle_retries
+            .iter()
+            .map(|(_, _, at)| *at)
+            .min_by(f64::total_cmp)
+        {
+            resync_by(&mut state, next);
+        }
         if away {
             let mut fresh = false;
             let mut waiting: Vec<(&String, &(&Session, &Permission))> = live.iter().collect();
@@ -2798,13 +4377,14 @@ impl Bridge {
             let turn = session.turn_started.unwrap_or(at);
             let id = format!("{}\u{1}{turn}", session.id);
             let event = messages::Event::of_end(end);
-            if state.ends_ready && away && !state.ends.contains(&id) {
+            // Nor any that ended before listening began, listed only now.
+            if state.ends_ready && away && !state.ends.contains(&id) && at >= state.ready_at {
                 let last = final_words(session);
                 // The Stop hook told the last words before the transcript has
                 // them: a moment for it to catch up, so the words written on
                 // the way come first. Tried again until it has, 2 s at most.
                 if mirrors(&state, session)
-                    && session.last_text.is_some()
+                    && session.turn_text().is_some()
                     && last.as_ref().is_some_and(|l| l.1.is_none())
                 {
                     let since = *state.end_waits.entry(id.clone()).or_insert(now);
@@ -2826,6 +4406,7 @@ impl Bridge {
                             m.role == ChatRole::Assistant
                                 && m.id > spoken.last
                                 && !m.ends_turn
+                                && m.at >= state.ready_at
                                 && spoken.closed_at.is_none_or(|closed| m.at > closed)
                                 && last
                                     .as_ref()
@@ -2834,7 +4415,8 @@ impl Bridge {
                         .map(|m| (m.text.clone(), m.id))
                         .collect();
                     for (text, entry) in pending {
-                        self.speak(&mut state, &session.id, &text, Some(entry));
+                        let pictures = reply_pictures(session, &text);
+                        self.speak(&mut state, session, &text, Some(entry), pictures);
                     }
                 }
                 // Those words went already on their own (they stayed the same
@@ -2856,12 +4438,23 @@ impl Bridge {
                 }
                 let delivery = moment.delivery(session, event, &state.settings.hours);
                 if !state.settings.events.contains(&event) || delivery == messages::Delivery::Skip {
-                    // Ends not wanted: in the session's thread its last words still come, quietly.
-                    if let Some((text, entry)) = last
-                        && mirrors(&state, session)
-                        && !went
-                    {
-                        self.speak(&mut state, &session.id, &text, entry);
+                    // Ends not wanted: in the session's thread its last words
+                    // still come, quietly, and the turn's pictures after them.
+                    if mirrors(&state, session) {
+                        let pictures = turn_pictures(session, &home(), false);
+                        match last {
+                            Some((text, entry)) if !went => {
+                                self.speak(&mut state, session, &text, entry, pictures);
+                            }
+                            _ if !pictures.is_empty() => self.enqueue(Job::Pictures {
+                                session: session.id.clone(),
+                                pictures,
+                                silent: true,
+                                turn: session.turn_started,
+                                own: true,
+                            }),
+                            _ => {}
+                        }
                     }
                 } else {
                     let hide = state.settings.hide_code;
@@ -2878,9 +4471,8 @@ impl Bridge {
                     let silent = delivery == messages::Delivery::Silent;
                     let carries = last.and_then(|l| l.1);
                     self.post(&state, message, chat, &session.id, silent, carries);
-                    if !hide {
-                        self.post_pictures(session, silent);
-                    }
+                    // Don't send code keeps the pictures home, and every file but a PDF.
+                    self.post_pictures(session, silent, hide);
                 }
             }
             current.insert(id);
@@ -2931,12 +4523,12 @@ impl Bridge {
         for session in sessions {
             let newest = session.chat.last().map_or(0, |m| m.id);
             if away && mirrors(state, session) && !state.spoken.contains_key(&session.id) {
-                // First seen while away: what it wrote before Openbar started never comes.
+                // First seen while away: what it wrote before listening began never comes.
                 let before = session
                     .chat
                     .iter()
                     .rev()
-                    .find(|m| m.at < state.started)
+                    .find(|m| m.at < state.ready_at)
                     .map_or(0, |m| m.id);
                 state.spoken.insert(
                     session.id.clone(),
@@ -2956,6 +4548,7 @@ impl Bridge {
             }
             let going = session.phase.is_active() || session.phase.is_waiting();
             let mut said = Vec::new();
+            let ready_at = state.ready_at;
             let spoken = state.spoken.get_mut(&session.id).unwrap();
             // A chat that started over (its numbers did): from its newest.
             if newest < spoken.last {
@@ -2966,8 +4559,12 @@ impl Bridge {
                     continue;
                 }
                 // A turn's last words are its end's to carry, and so is what
-                // came before an end already sent.
-                if entry.ends_turn || spoken.closed_at.is_some_and(|closed| entry.at <= closed) {
+                // came before an end already sent; what came before listening
+                // began (a transcript read late) never goes.
+                if entry.ends_turn
+                    || entry.at < ready_at
+                    || spoken.closed_at.is_some_and(|closed| entry.at <= closed)
+                {
                     spoken.last = entry.id;
                     continue;
                 }
@@ -3005,7 +4602,8 @@ impl Bridge {
                 said.push((entry.text.clone(), entry.id));
             }
             for (text, entry) in said {
-                self.speak(state, &session.id, &text, Some(entry));
+                let pictures = reply_pictures(session, &text);
+                self.speak(state, session, &text, Some(entry), pictures);
             }
         }
         for session in sessions {
@@ -3023,6 +4621,10 @@ impl Bridge {
                 break;
             };
             state.spoken.remove(&oldest);
+        }
+        // A session's pictures go with its place.
+        if state.pictured.len() > state.spoken.len() {
+            state.pictured.retain(|id, _| state.spoken.contains_key(id));
         }
         if let Some(check) = check {
             resync_by(state, now + check.max(0.3) + 0.1);
@@ -3121,16 +4723,15 @@ impl Bridge {
     }
 
     /// The pictures the turn pointed at, after the message about its end.
-    fn post_pictures(&self, session: &Session, silent: bool) {
-        let home = crate::hooks::installer::home_dir()
-            .map(|h| h.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let pictures = turn_pictures(session, &home);
+    fn post_pictures(&self, session: &Session, silent: bool, hide_code: bool) {
+        let pictures = turn_pictures(session, &home(), hide_code);
         if !pictures.is_empty() {
             self.enqueue(Job::Pictures {
                 session: session.id.clone(),
                 pictures,
                 silent,
+                turn: session.turn_started,
+                own: false,
             });
         }
     }
@@ -3274,6 +4875,8 @@ impl Bridge {
                 None => Made::Later,
             }),
             Err(Failure::Refused(reason)) if blocked(&reason) => Err(Failure::Refused(reason)),
+            // Something to fix in the bot's setup: the message fails with it.
+            Err(Failure::Problem(code)) => Err(Failure::Problem(code)),
             Err(Failure::Refused(reason)) => {
                 eprintln!("openbar: Telegram made no thread ({reason}); sessions share the chat");
                 let mut state = self.state.lock().unwrap();
@@ -3335,6 +4938,7 @@ impl Bridge {
             Err(Failure::Refused(reason)) if lost_thread(&reason) || blocked(&reason) => {
                 return Err(Failure::Refused(reason));
             }
+            Err(Failure::Problem(code)) => return Err(Failure::Problem(code)),
             // Won't take the picture: the session goes on without it.
             Err(Failure::Refused(_)) => true,
             Err(Failure::Unauthorized) => return Err(Failure::Unauthorized),
@@ -3367,16 +4971,89 @@ impl Bridge {
         session: &str,
         pictures: &[Picture],
         silent: bool,
+        turn: Option<f64>,
+        own: bool,
     ) {
-        let files: Vec<Upload> = pictures
-            .iter()
-            .filter_map(readable)
-            .take(messages::IMAGE_LIMIT)
-            .collect();
-        let Some(chat) = self.state.lock().unwrap().link.as_ref().map(|l| l.chat) else {
-            return;
+        let (chat, sent) = {
+            let state = self.state.lock().unwrap();
+            let Some(chat) = state.link.as_ref().map(|l| l.chat) else {
+                return;
+            };
+            let sent = state
+                .pictured
+                .get(session)
+                .map(|p| p.sent(turn).to_vec())
+                .unwrap_or_default();
+            (chat, sent)
         };
+        // Those that went already this turn don't come again, and four a turn
+        // at most: four pictures, and four files the agent linked (#497).
+        let pictures_sent = sent
+            .iter()
+            .filter(|p| super::files::kind(p).is_none())
+            .count();
+        let files_sent = sent.len() - pictures_sent;
+        let files: Vec<(String, Upload)> = pictures
+            .iter()
+            .filter(|p| p.file.is_none() && !sent.contains(&p.path))
+            .filter_map(|p| readable(p).map(|file| (p.path.clone(), file)))
+            .take(messages::IMAGE_LIMIT.saturating_sub(pictures_sent))
+            .collect();
+        let mut documents: Vec<(String, Upload)> = Vec::new();
+        for picture in pictures.iter().filter(|p| p.file.is_some()) {
+            if documents.len() >= super::files::MOST.saturating_sub(files_sent) {
+                break;
+            }
+            if let Some((real, upload)) = readable_file(picture)
+                && !sent.contains(&real)
+                && !documents.iter().any(|(path, _)| *path == real)
+            {
+                documents.push((real, upload));
+            }
+        }
+        if files.is_empty() && documents.is_empty() {
+            return;
+        }
+        self.state
+            .lock()
+            .unwrap()
+            .pictured
+            .entry(session.to_owned())
+            .or_default()
+            .add(
+                files
+                    .iter()
+                    .chain(documents.iter())
+                    .map(|(path, _)| path.clone()),
+                turn,
+            );
         let quiet = silent.to_string();
+        let files: Vec<Upload> = files.into_iter().map(|(_, file)| file).collect();
+        if self.send_photos(transport, session, chat, files, &quiet, own) {
+            for (_, document) in documents {
+                if !self.send_document(transport, session, chat, document, &quiet, own) {
+                    return;
+                }
+            }
+        }
+    }
+
+    /// The pictures: one as a photo, more as an album; one Telegram won't
+    /// take as a photo goes as a file. Whether to go on with what follows.
+    fn send_photos(
+        &self,
+        transport: &dyn Transport,
+        session: &str,
+        chat: i64,
+        files: Vec<Upload>,
+        quiet: &str,
+        own: bool,
+    ) -> bool {
+        if files.is_empty() {
+            return true;
+        }
+        // Only into the session's thread, as its words go: none, nowhere.
+        let place = |thread: Option<i64>| (own && thread.is_none()).then_some(Value::Null);
         if files.len() > 1 {
             let media: Vec<Value> = (0..files.len())
                 .map(|i| json!({"type": "photo", "media": format!("attach://f{i}")}))
@@ -3391,10 +5068,13 @@ impl Bridge {
                 })
                 .collect();
             let sent = self.about(transport, session, |thread| {
+                if let Some(nowhere) = place(thread) {
+                    return Ok(nowhere);
+                }
                 let fields = fields(
                     chat,
                     thread,
-                    &[("media", &media), ("disable_notification", &quiet)],
+                    &[("media", &media), ("disable_notification", quiet)],
                 );
                 patient(|| transport.upload("sendMediaGroup", &fields, &album))
             });
@@ -3409,17 +5089,49 @@ impl Bridge {
                     {
                         remember(&mut state, id, session.to_owned());
                     }
-                    return;
+                    return true;
                 }
                 // Telegram won't take one of them as a photo: each goes on its own.
                 Err(Failure::Refused(reason)) if !blocked(&reason) => {}
-                Err(_) => return,
+                Err(_) => return false,
             }
         }
         for file in files {
-            if !self.send_picture(transport, session, chat, file, &quiet) {
-                return;
+            if !self.send_picture(transport, session, chat, file, quiet, own) {
+                return false;
             }
+        }
+        true
+    }
+
+    /// A file the agent linked (#497), as a document: whether to go on with the next.
+    fn send_document(
+        &self,
+        transport: &dyn Transport,
+        session: &str,
+        chat: i64,
+        file: Upload,
+        quiet: &str,
+        own: bool,
+    ) -> bool {
+        let upload = [file];
+        let sent = self.about(transport, session, |thread| {
+            if own && thread.is_none() {
+                return Ok(Value::Null);
+            }
+            let fields = fields(chat, thread, &[("disable_notification", quiet)]);
+            patient(|| transport.upload("sendDocument", &fields, &upload))
+        });
+        match sent {
+            Ok(sent) => {
+                if let Some(id) = int(&sent["message_id"]) {
+                    remember(&mut self.state.lock().unwrap(), id, session.to_owned());
+                }
+                true
+            }
+            // The bot blocked: none of the others goes either.
+            Err(Failure::Refused(reason)) if blocked(&reason) => false,
+            Err(_) => true,
         }
     }
 
@@ -3431,6 +5143,7 @@ impl Bridge {
         chat: i64,
         file: Upload,
         quiet: &str,
+        own: bool,
     ) -> bool {
         for (method, field) in [("sendPhoto", "photo"), ("sendDocument", "document")] {
             let upload = [Upload {
@@ -3438,6 +5151,9 @@ impl Bridge {
                 ..file.clone()
             }];
             let sent = self.about(transport, session, |thread| {
+                if own && thread.is_none() {
+                    return Ok(Value::Null);
+                }
                 let fields = fields(chat, thread, &[("disable_notification", quiet)]);
                 patient(|| transport.upload(method, &fields, &upload))
             });
@@ -3799,23 +5515,43 @@ impl Bridge {
         }
     }
 
-    /// One of the agent's replies, quietly into its session's thread.
-    fn speak(&self, state: &mut State, session: &str, text: &str, entry: Option<i64>) {
-        // Words that come to nothing (a lone code fence): Telegram takes no empty message.
+    /// One of the agent's replies, quietly into its session's thread, and
+    /// the pictures it names right after it.
+    fn speak(
+        &self,
+        state: &mut State,
+        session: &Session,
+        text: &str,
+        entry: Option<i64>,
+        pictures: Vec<Picture>,
+    ) {
+        // Words that come to nothing (a lone code fence): Telegram takes no
+        // empty message, so only its pictures go.
         let words = messages::agent_words(text);
         if words.trim().is_empty() {
+            if !pictures.is_empty() {
+                self.enqueue(Job::Pictures {
+                    session: session.id.clone(),
+                    pictures,
+                    silent: true,
+                    turn: session.turn_started,
+                    own: true,
+                });
+            }
             return;
         }
         if let Some(entry) = entry
-            && let Some(spoken) = state.spoken.get_mut(session)
+            && let Some(spoken) = state.spoken.get_mut(&session.id)
         {
             spoken.sent_entry = Some(entry);
             spoken.sent_message = None;
         }
         self.enqueue(Job::Words {
-            session: session.to_owned(),
+            session: session.id.clone(),
             text: words,
             entry,
+            pictures,
+            turn: session.turn_started,
         });
     }
 
@@ -3847,10 +5583,7 @@ impl Bridge {
             Some(id) => {
                 let mut body = message_body(chat, &text, json!([]));
                 body["message_id"] = json!(id);
-                self.enqueue(Job::Call {
-                    method: "editMessageText",
-                    body,
-                });
+                self.enqueue(Job::Settle { body, tries: 0 });
             }
             None => {
                 state.owed.insert(serial, messages::outcome(&outcome));
@@ -3917,6 +5650,36 @@ impl Bridge {
         self.outbox_wake.notify_all();
     }
 
+    /// What a call's failure tells of the bot: its token refused, or a
+    /// problem in its setup.
+    fn call_failed(&self, failure: Failure) {
+        match failure {
+            Failure::Unauthorized => {
+                let mut state = self.state.lock().unwrap();
+                state.revoked = true;
+                state.problem = Some("revoked".into());
+                self.refresh(&mut state);
+            }
+            Failure::Problem(code) => self.set_problem(&code),
+            _ => {}
+        }
+    }
+
+    /// A settled request's edit that didn't go. One that may pass (the
+    /// network, a wait the channel asked for) is tried again on a look a
+    /// little later, a few times at most, so the message doesn't keep
+    /// offering buttons that do nothing. As TelegramBridge.editSettled.
+    fn settle_failed(&self, body: Value, tries: u32, failure: Failure) {
+        if matches!(failure, Failure::Network | Failure::TooMany(_)) && tries < SETTLE_TRIES {
+            let mut state = self.state.lock().unwrap();
+            let at = self.host.now() + SETTLE_RETRY * f64::from(tries + 1);
+            state.settle_retries.push((body, tries + 1, at));
+            resync_by(&mut state, at);
+            return;
+        }
+        self.call_failed(failure);
+    }
+
     /// One call at a time, a moment apart, as Telegram asks of bots.
     fn send_jobs(self: Arc<Self>) {
         loop {
@@ -3940,11 +5703,13 @@ impl Bridge {
         let call = |method: &str, body: &Value| patient(|| transport.call(method, body, STEP));
         match job {
             Job::Call { method, body } => {
-                if call(method, &body) == Err(Failure::Unauthorized) {
-                    let mut state = self.state.lock().unwrap();
-                    state.revoked = true;
-                    state.problem = Some("revoked".into());
-                    self.refresh(&mut state);
+                if let Err(failure) = call(method, &body) {
+                    self.call_failed(failure);
+                }
+            }
+            Job::Settle { body, tries } => {
+                if let Err(failure) = call("editMessageText", &body) {
+                    self.settle_failed(body, tries, failure);
                 }
             }
             Job::Send {
@@ -3978,8 +5743,8 @@ impl Bridge {
                         // Refused for good (the bot blocked, say) stays sent, so it
                         // isn't sent again at every look; anything else is tried
                         // again, a lost thread too (in a new one).
-                        let refused =
-                            matches!(&failure, Failure::Refused(reason) if !lost_thread(reason));
+                        let refused = matches!(&failure, Failure::Refused(reason) if !lost_thread(reason))
+                            || matches!(failure, Failure::Problem(_));
                         if let (Some(serial), Some(k)) = (serial, key) {
                             state.owed.remove(&serial);
                             let open = state
@@ -3996,17 +5761,16 @@ impl Bridge {
                             }
                         }
                         // Only while linked: an answer that comes after Unlink says nothing.
-                        if let Failure::Refused(reason) = &failure
-                            && blocked(reason)
+                        if let Some(problem) = send_problem(&failure)
                             && state.link.is_some()
                         {
-                            state.problem = Some("blocked".into());
+                            state.problem = Some(problem);
                             self.refresh(&mut state);
                         }
                         return;
                     }
                 };
-                if state.problem.as_deref() == Some("blocked") {
+                if matches!(state.problem.as_deref(), Some("blocked" | "missingAccess")) {
                     state.problem = None;
                     self.refresh(&mut state);
                 }
@@ -4037,13 +5801,17 @@ impl Bridge {
                     let mut body = message_body(chat, &format!("{said}\n\n{outcome}"), json!([]));
                     body["message_id"] = json!(id);
                     drop(state);
-                    let _ = call("editMessageText", &body);
+                    if let Err(failure) = call("editMessageText", &body) {
+                        self.settle_failed(body, 0, failure);
+                    }
                 }
             }
             Job::Words {
                 session,
                 text,
                 entry,
+                pictures,
+                turn,
             } => {
                 let Some(chat) = self.state.lock().unwrap().link.as_ref().map(|l| l.chat) else {
                     return;
@@ -4060,13 +5828,20 @@ impl Bridge {
                 let Some(id) = sent.ok().and_then(|sent| int(&sent["message_id"])) else {
                     return;
                 };
-                let mut state = self.state.lock().unwrap();
-                remember(&mut state, id, session.clone());
-                if let Some(spoken) = state.spoken.get_mut(&session)
-                    && entry.is_some()
-                    && spoken.sent_entry == entry
                 {
-                    spoken.sent_message = Some(id);
+                    let mut state = self.state.lock().unwrap();
+                    remember(&mut state, id, session.clone());
+                    if let Some(spoken) = state.spoken.get_mut(&session)
+                        && entry.is_some()
+                        && spoken.sent_entry == entry
+                    {
+                        spoken.sent_message = Some(id);
+                    }
+                }
+                // The pictures these words name come right after them; not
+                // sent, they wait for the turn's end.
+                if !pictures.is_empty() {
+                    self.send_pictures(transport, &session, &pictures, true, turn, true);
                 }
             }
             Job::Place { session } => {
@@ -4084,8 +5859,8 @@ impl Bridge {
                 let sent = match result {
                     Ok(sent) => sent,
                     Err(failure) => {
-                        let refused =
-                            matches!(&failure, Failure::Refused(reason) if !lost_thread(reason));
+                        let refused = matches!(&failure, Failure::Refused(reason) if !lost_thread(reason))
+                            || matches!(failure, Failure::Problem(_));
                         let numbers = match state.cards.get_mut(&session) {
                             Some(card) if card.serial == serial && refused => {
                                 // Refused for good (the bot blocked, say): no card this
@@ -4104,11 +5879,10 @@ impl Bridge {
                         };
                         forget(&mut state, numbers);
                         // Only while linked: an answer that comes after Unlink says nothing.
-                        if let Failure::Refused(reason) = &failure
-                            && blocked(reason)
+                        if let Some(problem) = send_problem(&failure)
                             && state.link.is_some()
                         {
-                            state.problem = Some("blocked".into());
+                            state.problem = Some(problem);
                             self.refresh(&mut state);
                         }
                         return;
@@ -4126,7 +5900,7 @@ impl Bridge {
                     }
                     return;
                 };
-                if state.problem.as_deref() == Some("blocked") {
+                if matches!(state.problem.as_deref(), Some("blocked" | "missingAccess")) {
                     state.problem = None;
                     self.refresh(&mut state);
                 }
@@ -4164,12 +5938,36 @@ impl Bridge {
                     starting.prompt = Some(id);
                 }
             }
+            Job::ResumePrompt { body, step } => {
+                let Some(id) = call("sendMessage", &body)
+                    .ok()
+                    .and_then(|sent| int(&sent["message_id"]))
+                else {
+                    return;
+                };
+                let mut state = self.state.lock().unwrap();
+                if let Some(resuming) = state.resuming.as_mut().filter(|r| r.step == step) {
+                    resuming.prompt = Some(id);
+                }
+            }
             Job::Pictures {
                 session,
                 pictures,
                 silent,
-            } => self.send_pictures(transport, &session, &pictures, silent),
+                turn,
+                own,
+            } => self.send_pictures(transport, &session, &pictures, silent, turn, own),
         }
+    }
+}
+
+/// What a message refused for good says in Settings: the bot blocked, or
+/// a problem in its setup.
+fn send_problem(failure: &Failure) -> Option<String> {
+    match failure {
+        Failure::Refused(reason) if blocked(reason) => Some("blocked".into()),
+        Failure::Problem(code) => Some(code.clone()),
+        _ => None,
     }
 }
 
@@ -4179,7 +5977,7 @@ fn revision_of(ask: &Permission) -> Option<String> {
 
 /// A token as BotFather hands it out: the bot's number, a colon, a secret.
 /// Telegram's word that the person stopped or blocked the bot.
-fn blocked(reason: &str) -> bool {
+pub(super) fn blocked(reason: &str) -> bool {
     let reason = reason.to_ascii_lowercase();
     reason.contains("blocked")
         || reason.contains("deactivated")
@@ -4230,10 +6028,18 @@ mod tests {
         me_offline: StdMutex<bool>,
         /// Files the phone sent that can't be fetched.
         missing: StdMutex<HashSet<String>>,
+        /// What a file holds, by its id, for voice notes.
+        voices: StdMutex<HashMap<String, Vec<u8>>>,
         /// Telegram won't put a reaction on a message.
         no_reactions: StdMutex<bool>,
         /// Telegram's words for a thread that is gone, if not the usual ones.
         gone_reason: StdMutex<Option<String>>,
+        /// sendMessage fails this way (before `refuse`).
+        fail: StdMutex<Option<Failure>>,
+        /// More that getMe says (Discord's application, its server's people).
+        me_extra: StdMutex<Value>,
+        /// The next edits fail these ways, one each.
+        edit_fail: StdMutex<VecDeque<Failure>>,
     }
 
     impl FakeTransport {
@@ -4263,11 +6069,25 @@ mod tests {
                 .lock()
                 .unwrap()
                 .push((method.to_owned(), body.clone()));
+            if method == "editMessageText"
+                && let Some(failure) = self.edit_fail.lock().unwrap().pop_front()
+            {
+                return Err(failure);
+            }
             match method {
                 "getMe" if *self.me_offline.lock().unwrap() => Err(Failure::Network),
-                "getMe" => Ok(
-                    json!({"username": "openbar_test_bot", "has_topics_enabled": *self.topics.lock().unwrap()}),
-                ),
+                "getMe" => {
+                    let mut me = json!({"username": "openbar_test_bot", "has_topics_enabled": *self.topics.lock().unwrap()});
+                    if let Some(extra) = self.me_extra.lock().unwrap().as_object() {
+                        for (k, v) in extra {
+                            me[k] = v.clone();
+                        }
+                    }
+                    Ok(me)
+                }
+                "sendMessage" if self.fail.lock().unwrap().is_some() => {
+                    Err(self.fail.lock().unwrap().clone().unwrap())
+                }
                 "sendMessage" if self.gone(int(&body["message_thread_id"])) => {
                     Err(Failure::Refused(self.gone_reason()))
                 }
@@ -4349,6 +6169,15 @@ mod tests {
             {
                 return Err(Failure::Network);
             }
+            if let Some((_, bytes)) = self
+                .voices
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|(file, _)| file_path == format!("photos/{file}.jpg"))
+            {
+                return Ok(bytes.clone());
+            }
             Ok(b"\xff\xd8\xff\xe0".to_vec())
         }
     }
@@ -4364,7 +6193,9 @@ mod tests {
     type Decided = (String, String, Decision, Option<String>);
 
     /// A session started from the phone: its folder, agent and prompt.
-    type Started = (String, Provider, String);
+    type Started = (String, Provider, String, Option<String>, Option<String>);
+    /// A session switched from the phone: its model and effort.
+    type Switched = (String, Option<String>, Option<String>);
 
     #[derive(Default)]
     struct FakeHost {
@@ -4375,6 +6206,8 @@ mod tests {
         /// Seconds since the test began.
         later: StdMutex<f64>,
         replied: StdMutex<Vec<(String, String)>>,
+        /// Don't send code, as each reply went with it.
+        hid_code: StdMutex<Vec<bool>>,
         /// The pictures each reply carried.
         pictures: StdMutex<Vec<Vec<String>>>,
         /// The pictures from the phone kept, by size.
@@ -4392,6 +6225,46 @@ mod tests {
         started: StdMutex<Vec<Started>>,
         folders: StdMutex<Vec<RecentFolder>>,
         agents: StdMutex<Vec<Provider>>,
+        /// Whether the bot reaches the person, as last said.
+        sending: StdMutex<Option<bool>>,
+        /// The models New session lists, by agent (#497).
+        models: StdMutex<HashMap<Provider, Vec<NewSessionModel>>>,
+        /// How each session takes another model.
+        changes: StdMutex<HashMap<String, ModelChange>>,
+        switched: StdMutex<Vec<Switched>>,
+        /// Why a session can't take a model now, by session.
+        model_refusals: StdMutex<HashMap<String, &'static str>>,
+        /// How a switch goes; Switched when unset.
+        switch_result: StdMutex<Option<ModelSwitch>>,
+        /// Why New session doesn't start, when it doesn't.
+        start_fails: StdMutex<Option<String>>,
+        /// How long New session takes to start.
+        start_takes: StdMutex<Duration>,
+        /// What a voice note's sound is heard as; Failed when unset.
+        heard: StdMutex<Option<Result<String, VoiceFailure>>>,
+        /// How long hearing a voice note takes.
+        hear_takes: StdMutex<Duration>,
+        /// How long a reply with these words takes to reach its session.
+        reply_takes: StdMutex<HashMap<String, Duration>>,
+        /// Refuses a reply to a session another is still being typed into,
+        /// as two pastes at once into one tmux did (one buffer for both).
+        one_at_a_time: StdMutex<bool>,
+        typing: StdMutex<HashSet<String>>,
+        /// The sounds heard, by their length in samples.
+        sounds: StdMutex<Vec<usize>>,
+        /// How each session's mode changes (#497).
+        mode_changes: StdMutex<HashMap<String, ModeChange>>,
+        modes_set: StdMutex<Vec<(String, control::Mode)>>,
+        /// How a mode change goes; Switched when unset.
+        mode_result: StdMutex<Option<ModeSwitch>>,
+        compacted: StdMutex<Vec<String>>,
+        compact_refusal: StdMutex<Option<&'static str>>,
+        usage: StdMutex<(Vec<UsageEntry>, bool)>,
+        /// Neither the AI section nor Sessions' plan limits are on.
+        limits_off: StdMutex<bool>,
+        recent: StdMutex<Vec<RecentRow>>,
+        resumed: StdMutex<Vec<(String, bool, Option<String>)>>,
+        resume_fails: StdMutex<Option<String>>,
     }
 
     impl Host for FakeHost {
@@ -4410,13 +6283,41 @@ mod tests {
             ));
             true
         }
-        fn reply(&self, session: &str, text: &str, images: &[String]) -> Option<&'static str> {
+        fn reply(
+            &self,
+            session: &str,
+            text: &str,
+            images: &[String],
+            hide_code: bool,
+        ) -> Option<&'static str> {
+            let alone = *self.one_at_a_time.lock().unwrap();
+            if alone && !self.typing.lock().unwrap().insert(session.to_owned()) {
+                return Some("unreachable");
+            }
+            let takes = self.reply_takes.lock().unwrap().get(text).copied();
+            if let Some(takes) = takes {
+                thread::sleep(takes);
+            }
             self.replied
                 .lock()
                 .unwrap()
                 .push((session.into(), text.into()));
+            if alone {
+                self.typing.lock().unwrap().remove(session);
+            }
             self.pictures.lock().unwrap().push(images.to_vec());
+            self.hid_code.lock().unwrap().push(hide_code);
             None
+        }
+        fn transcribe(&self, sound: &[f32]) -> Result<String, VoiceFailure> {
+            let takes = *self.hear_takes.lock().unwrap();
+            thread::sleep(takes);
+            self.sounds.lock().unwrap().push(sound.len());
+            self.heard
+                .lock()
+                .unwrap()
+                .clone()
+                .unwrap_or(Err(VoiceFailure::Failed))
         }
         fn keep_image(&self, bytes: &[u8]) -> Option<String> {
             let mut kept = self.kept.lock().unwrap();
@@ -4465,6 +6366,9 @@ mod tests {
             "PC".into()
         }
         fn changed(&self, _: &Status) {}
+        fn sends(&self, on: bool) {
+            *self.sending.lock().unwrap() = Some(on);
+        }
         fn save(&self, stored: &Stored) {
             *self.saved.lock().unwrap() = Some(stored.clone());
         }
@@ -4487,12 +6391,87 @@ mod tests {
         fn startable(&self) -> Vec<Provider> {
             self.agents.lock().unwrap().clone()
         }
-        fn start(&self, folder: &RecentFolder, agent: Provider, prompt: &str) -> Option<String> {
-            self.started
+        fn start(
+            &self,
+            folder: &RecentFolder,
+            agent: Provider,
+            prompt: &str,
+            model: Option<&str>,
+            effort: Option<&str>,
+        ) -> Option<String> {
+            self.started.lock().unwrap().push((
+                folder.path.clone(),
+                agent,
+                prompt.into(),
+                model.map(str::to_owned),
+                effort.map(str::to_owned),
+            ));
+            thread::sleep(*self.start_takes.lock().unwrap());
+            self.start_fails.lock().unwrap().clone()
+        }
+        fn models(&self, agent: Provider, _config_home: Option<&str>) -> Vec<NewSessionModel> {
+            self.models
                 .lock()
                 .unwrap()
-                .push((folder.path.clone(), agent, prompt.into()));
-            None
+                .get(&agent)
+                .cloned()
+                .unwrap_or_default()
+        }
+        fn model_change(&self, session: &str) -> Option<ModelChange> {
+            self.changes.lock().unwrap().get(session).copied()
+        }
+        fn model_refusal(&self, session: &str) -> Option<&'static str> {
+            self.model_refusals.lock().unwrap().get(session).copied()
+        }
+        fn change_model(
+            &self,
+            session: &str,
+            model: Option<&str>,
+            effort: Option<&str>,
+            _expected: Option<&str>,
+        ) -> ModelSwitch {
+            self.switched.lock().unwrap().push((
+                session.into(),
+                model.map(str::to_owned),
+                effort.map(str::to_owned),
+            ));
+            self.switch_result
+                .lock()
+                .unwrap()
+                .unwrap_or(ModelSwitch::Switched)
+        }
+        fn mode_change(&self, session: &str) -> Option<ModeChange> {
+            self.mode_changes.lock().unwrap().get(session).copied()
+        }
+        fn change_mode(&self, session: &str, mode: control::Mode) -> ModeSwitch {
+            self.modes_set.lock().unwrap().push((session.into(), mode));
+            self.mode_result
+                .lock()
+                .unwrap()
+                .unwrap_or(ModeSwitch::Switched)
+        }
+        fn compact(&self, session: &str) -> Option<&'static str> {
+            let refusal = *self.compact_refusal.lock().unwrap();
+            if refusal.is_none() {
+                self.compacted.lock().unwrap().push(session.into());
+            }
+            refusal
+        }
+        fn usage(&self) -> (Vec<UsageEntry>, bool) {
+            self.usage.lock().unwrap().clone()
+        }
+        fn reads_limits(&self) -> bool {
+            !*self.limits_off.lock().unwrap()
+        }
+        fn recent(&self) -> Vec<RecentRow> {
+            self.recent.lock().unwrap().clone()
+        }
+        fn resume(&self, key: &str, background: bool, prompt: Option<&str>) -> Option<String> {
+            self.resumed
+                .lock()
+                .unwrap()
+                .push((key.into(), background, prompt.map(str::to_owned)));
+            self.resume_fails.lock().unwrap().clone()
         }
     }
 
@@ -4531,6 +6510,8 @@ mod tests {
             let mut state = bridge.state.lock().unwrap();
             state.running = true;
             state.threads_seen = Some(1000.0);
+            // Listening since the start.
+            state.listened = true;
         }
         bridge.copies.store(true, Ordering::Relaxed);
         (bridge, transport, host)
@@ -4726,6 +6707,65 @@ mod tests {
     }
 
     #[test]
+    fn a_settled_message_that_missed_its_edit_gets_it_later() {
+        let (bridge, transport, host) = bridge(400.0);
+        let look = |seconds: f64, ask: &Session| {
+            later(&host, seconds);
+            bridge.publish(std::slice::from_ref(ask));
+            bridge.sync();
+            flush(&bridge);
+        };
+        let allowed = || {
+            calls(&transport, "editMessageText")
+                .iter()
+                .filter(|b| b["text"].as_str().unwrap().ends_with("<i>✓ Allowed</i>"))
+                .count()
+        };
+        let first = waiting(false);
+        look(0.0, &first);
+        // The network drops as the tap is answered: the request is, its
+        // message isn't edited yet.
+        transport
+            .edit_fail
+            .lock()
+            .unwrap()
+            .extend([Failure::Network, Failure::Network]);
+        tap(&bridge, 555, "Allow", &transport);
+        flush(&bridge);
+        assert_eq!(host.decided.lock().unwrap().len(), 1);
+        assert_eq!(allowed(), 1, "tried once");
+        look(1.0, &first);
+        assert_eq!(allowed(), 1, "not due yet");
+        look(5.0, &first);
+        assert_eq!(allowed(), 2, "tried again a little later");
+        look(10.0, &first);
+        assert_eq!(allowed(), 3, "and once more, when it went");
+        assert!(bridge.state.lock().unwrap().settle_retries.is_empty());
+        look(60.0, &first);
+        assert_eq!(allowed(), 3, "nothing more once it went");
+        // A message that never takes its edit is tried a few times, then let be.
+        let mut second = waiting(false);
+        second.permission.as_mut().unwrap().request_id = "r2".into();
+        look(0.0, &second);
+        let before = calls(&transport, "editMessageText").len();
+        transport
+            .edit_fail
+            .lock()
+            .unwrap()
+            .extend(std::iter::repeat_n(Failure::Network, 10));
+        tap(&bridge, 555, "Allow", &transport);
+        flush(&bridge);
+        for _ in 0..6 {
+            look(60.0, &second);
+        }
+        assert_eq!(
+            calls(&transport, "editMessageText").len() - before,
+            1 + SETTLE_TRIES as usize
+        );
+        assert!(bridge.state.lock().unwrap().settle_retries.is_empty());
+    }
+
+    #[test]
     fn codex_always_allows_the_turn() {
         let (bridge, transport, host) = bridge(400.0);
         bridge.publish(&[waiting(true)]);
@@ -4788,6 +6828,36 @@ mod tests {
             "{}",
             text(&edits[0])
         );
+    }
+
+    #[test]
+    fn a_turns_last_words_are_only_its_own() {
+        use crate::sessions::models::ChatMessage;
+        let said = |id: i64, text: &str, at: f64| ChatMessage {
+            id,
+            role: ChatRole::Assistant,
+            text: text.into(),
+            images: Vec::new(),
+            at,
+            ends_turn: true,
+        };
+        let mut s = working("s1", "web");
+        s.chat.push(said(1, "All tests pass.", 2.0));
+        s.turn_started = Some(10.0);
+        // The turn only ran a command: the words are the turn before's.
+        s.last_text = Some("All tests pass.".into());
+        s.last_text_at = Some(2.0);
+        assert_eq!(final_words(&s), None, "no words of its own");
+        // The Stop hook names the same words again before the transcript has them.
+        s.last_text_at = Some(12.0);
+        assert_eq!(
+            final_words(&s),
+            Some(("All tests pass.".into(), None)),
+            "its own words, not the turn before's entry"
+        );
+        // Then the transcript catches up.
+        s.chat.push(said(2, "All tests pass.", 11.0));
+        assert_eq!(final_words(&s), Some(("All tests pass.".into(), Some(2))));
     }
 
     #[test]
@@ -5437,6 +7507,8 @@ mod tests {
                     "C:\\p\\web".to_owned(),
                     Provider::Codex,
                     "add a readme".to_owned(),
+                    None,
+                    None,
                 )]
         });
         eventually("told so", || {
@@ -5454,6 +7526,780 @@ mod tests {
             text(sent_messages(&transport).last().unwrap()),
             messages::NEW_NO_FOLDERS
         );
+    }
+
+    fn listed(id: Option<&str>, name: &str, levels: &[&str], own: Option<&str>) -> NewSessionModel {
+        NewSessionModel {
+            id: id.map(str::to_owned),
+            name: name.into(),
+            detail: id.is_none().then(|| "Opus 5.5".to_owned()),
+            efforts: levels
+                .iter()
+                .map(|l| crate::sessions::background::NewSessionEffort {
+                    id: (*l).into(),
+                    name: crate::sessions::background::effort_name(l),
+                    detail: None,
+                })
+                .collect(),
+            default_effort: own.map(str::to_owned),
+        }
+    }
+
+    fn claude_listed() -> Vec<NewSessionModel> {
+        vec![
+            listed(None, "", &["low", "high"], Some("high")),
+            listed(
+                Some("opus"),
+                "Opus 5.5",
+                &["low", "high", "max"],
+                Some("high"),
+            ),
+            listed(Some("haiku"), "Haiku 5.5", &[], None),
+        ]
+    }
+
+    /// New session asks for the model and its effort (#497), starts with
+    /// them, and offers them first the next time.
+    #[test]
+    fn new_asks_for_the_model_and_its_effort() {
+        let (bridge, transport, host) = bridge(10.0);
+        *host.folders.lock().unwrap() = vec![RecentFolder {
+            path: "C:\\p\\web".into(),
+            name: "web".into(),
+            config_home: None,
+            used: Some(5.0),
+        }];
+        *host.agents.lock().unwrap() = vec![Provider::Claude, Provider::Gemini];
+        host.models
+            .lock()
+            .unwrap()
+            .insert(Provider::Claude, claude_listed());
+        let last = || sent_messages(&transport).last().cloned().unwrap();
+        type_text(&bridge, "/new", None);
+        flush(&bridge);
+        press(&bridge, &transport, "web");
+        flush(&bridge);
+        press(&bridge, &transport, "Claude Code");
+        flush(&bridge);
+        assert_eq!(text(&last()), "Which model for <b>Claude Code</b>?");
+        assert_eq!(
+            titles(&last()),
+            [vec!["Default (Opus 5.5)", "Opus 5.5"], vec!["Haiku 5.5"]]
+        );
+        press(&bridge, &transport, "Opus 5.5");
+        flush(&bridge);
+        assert_eq!(text(&last()), "Which effort for <b>Opus 5.5</b>?");
+        assert_eq!(
+            titles(&last()),
+            [vec!["Default (High)", "Low"], vec!["High", "Max"]]
+        );
+        press(&bridge, &transport, "Max");
+        flush(&bridge);
+        assert_eq!(
+            text(&last()),
+            "Send the prompt for <b>Claude Code · Opus 5.5 · Max</b> in <b>web</b>."
+        );
+        let prompt = || {
+            bridge
+                .state
+                .lock()
+                .unwrap()
+                .starting
+                .as_ref()
+                .and_then(|s| s.prompt)
+                .unwrap()
+        };
+        type_text(&bridge, "fix the build", Some(prompt()));
+        eventually("started with the picks", || {
+            host.started.lock().unwrap().last()
+                == Some(&(
+                    "C:\\p\\web".to_owned(),
+                    Provider::Claude,
+                    "fix the build".to_owned(),
+                    Some("opus".to_owned()),
+                    Some("max".to_owned()),
+                ))
+        });
+        // Kept once it started, as the Mac keeps them.
+        eventually("the picks kept", || {
+            host.saved.lock().unwrap().as_ref().is_some_and(|saved| {
+                saved
+                    .picks
+                    .models
+                    .get("claude|C:\\p\\web")
+                    .map(String::as_str)
+                    == Some("opus")
+                    && saved.picks.efforts.get("claude|opus|").map(String::as_str) == Some("max")
+            })
+        });
+        // The next time, the picks come first, marked.
+        type_text(&bridge, "/new", None);
+        flush(&bridge);
+        press(&bridge, &transport, "web");
+        flush(&bridge);
+        press(&bridge, &transport, "Claude Code");
+        flush(&bridge);
+        assert_eq!(
+            titles(&last()),
+            [vec!["✓ Opus 5.5", "Default (Opus 5.5)"], vec!["Haiku 5.5"]]
+        );
+        press(&bridge, &transport, "✓ Opus 5.5");
+        flush(&bridge);
+        assert_eq!(titles(&last())[0][0], "✓ Max");
+        // A model that takes no effort goes straight to the prompt.
+        type_text(&bridge, "/new", None);
+        flush(&bridge);
+        press(&bridge, &transport, "web");
+        flush(&bridge);
+        press(&bridge, &transport, "Claude Code");
+        flush(&bridge);
+        press(&bridge, &transport, "Haiku 5.5");
+        flush(&bridge);
+        assert_eq!(
+            text(&last()),
+            "Send the prompt for <b>Claude Code · Haiku 5.5</b> in <b>web</b>."
+        );
+        type_text(&bridge, "tidy up", Some(prompt()));
+        eventually("started with no effort", || {
+            host.started
+                .lock()
+                .unwrap()
+                .last()
+                .map(|s| (s.3.clone(), s.4.clone()))
+                == Some((Some("haiku".to_owned()), None))
+        });
+        // The default model is no id: the agent's own.
+        type_text(&bridge, "/new", None);
+        flush(&bridge);
+        press(&bridge, &transport, "web");
+        flush(&bridge);
+        press(&bridge, &transport, "Claude Code");
+        flush(&bridge);
+        press(&bridge, &transport, "Default (Opus 5.5)");
+        flush(&bridge);
+        press(&bridge, &transport, "Default (High)");
+        flush(&bridge);
+        type_text(&bridge, "go", Some(prompt()));
+        eventually("started with the defaults", || {
+            host.started
+                .lock()
+                .unwrap()
+                .last()
+                .map(|s| (s.3.clone(), s.4.clone()))
+                == Some((None, None))
+        });
+        // An agent with no models asks for the prompt at once.
+        type_text(&bridge, "/new", None);
+        flush(&bridge);
+        press(&bridge, &transport, "web");
+        flush(&bridge);
+        press(&bridge, &transport, "Gemini CLI");
+        flush(&bridge);
+        assert_eq!(
+            text(&last()),
+            "Send the prompt for <b>Gemini CLI</b> in <b>web</b>."
+        );
+        // A start that fails keeps nothing.
+        *host.start_fails.lock().unwrap() = Some("notTrusted".into());
+        *host.saved.lock().unwrap() = None;
+        type_text(&bridge, "/new", None);
+        flush(&bridge);
+        press(&bridge, &transport, "web");
+        flush(&bridge);
+        press(&bridge, &transport, "Claude Code");
+        flush(&bridge);
+        press(&bridge, &transport, "Haiku 5.5");
+        flush(&bridge);
+        type_text(&bridge, "try", Some(prompt()));
+        eventually("refused", || {
+            sent_messages(&transport)
+                .iter()
+                .any(|m| text(m).starts_with("Couldn’t start it"))
+        });
+        assert!(
+            host.saved.lock().unwrap().is_none(),
+            "no picks kept for a start that failed"
+        );
+        // Unlinking forgets them: a link made again starts with none.
+        bridge.unlink();
+        let state = bridge.state.lock().unwrap();
+        assert_eq!(state.picks, Picks::default());
+        assert!(state.choosing.is_none() && state.new_steps.model.is_none());
+    }
+
+    /// An Unlink while New session starts keeps none of its picks (#497).
+    #[test]
+    fn an_unlink_during_a_start_keeps_no_picks() {
+        let (bridge, transport, host) = bridge(10.0);
+        *host.folders.lock().unwrap() = vec![RecentFolder {
+            path: "/p/web".into(),
+            name: "web".into(),
+            config_home: None,
+            used: Some(5.0),
+        }];
+        *host.agents.lock().unwrap() = vec![Provider::Claude];
+        host.models
+            .lock()
+            .unwrap()
+            .insert(Provider::Claude, claude_listed());
+        *host.start_takes.lock().unwrap() = Duration::from_millis(300);
+        type_text(&bridge, "/new", None);
+        flush(&bridge);
+        press(&bridge, &transport, "web");
+        flush(&bridge);
+        press(&bridge, &transport, "Claude Code");
+        flush(&bridge);
+        press(&bridge, &transport, "Haiku 5.5");
+        flush(&bridge);
+        let prompt = bridge
+            .state
+            .lock()
+            .unwrap()
+            .starting
+            .as_ref()
+            .and_then(|s| s.prompt)
+            .unwrap();
+        type_text(&bridge, "go", Some(prompt));
+        eventually("starting", || host.started.lock().unwrap().len() == 1);
+        bridge.unlink();
+        thread::sleep(Duration::from_millis(600));
+        assert_eq!(bridge.state.lock().unwrap().picks, Picks::default());
+        assert_eq!(
+            host.saved.lock().unwrap().as_ref().map(|s| s.picks.clone()),
+            Some(Picks::default()),
+            "nothing written back after the Unlink"
+        );
+    }
+
+    /// A tap on an older step's button (another agent's list, an earlier
+    /// /new) picks nothing (#497).
+    #[test]
+    fn a_new_sessions_older_buttons_pick_nothing() {
+        let (bridge, transport, host) = bridge(10.0);
+        *host.folders.lock().unwrap() = vec![RecentFolder {
+            path: "/p/web".into(),
+            name: "web".into(),
+            config_home: None,
+            used: Some(5.0),
+        }];
+        *host.agents.lock().unwrap() = vec![Provider::Claude, Provider::Codex];
+        host.models
+            .lock()
+            .unwrap()
+            .insert(Provider::Claude, claude_listed());
+        host.models.lock().unwrap().insert(
+            Provider::Codex,
+            vec![
+                listed(None, "", &[], None),
+                listed(Some("gpt-5.5"), "GPT-5.5", &[], None),
+            ],
+        );
+        let last = || sent_messages(&transport).last().cloned().unwrap();
+        type_text(&bridge, "/new", None);
+        flush(&bridge);
+        press(&bridge, &transport, "web");
+        flush(&bridge);
+        press(&bridge, &transport, "Claude Code");
+        flush(&bridge);
+        let claude = last();
+        press(&bridge, &transport, "Codex");
+        flush(&bridge);
+        assert_eq!(text(&last()), "Which model for <b>Codex</b>?");
+        press_on(&bridge, &claude, "Haiku 5.5");
+        eventually("settled", || tap_answered(&transport, messages::SETTLED));
+        flush(&bridge);
+        assert_eq!(
+            text(&last()),
+            "Which model for <b>Codex</b>?",
+            "nothing picked from the other agent's list"
+        );
+        press(&bridge, &transport, "GPT-5.5");
+        flush(&bridge);
+        assert_eq!(
+            text(&last()),
+            "Send the prompt for <b>Codex · GPT-5.5</b> in <b>web</b>."
+        );
+        // A second tap on the same step, and an earlier /new's buttons, pick nothing.
+        let codex = sent_messages(&transport)
+            .iter()
+            .rev()
+            .find(|m| text(m) == "Which model for <b>Codex</b>?")
+            .cloned()
+            .unwrap();
+        let settled = || {
+            calls(&transport, "answerCallbackQuery")
+                .iter()
+                .filter(|b| b["text"] == messages::SETTLED)
+                .count()
+        };
+        press_on(&bridge, &codex, "Default (Opus 5.5)");
+        eventually("settled again", || settled() == 2);
+        type_text(&bridge, "/new", None);
+        flush(&bridge);
+        press_on(&bridge, &codex, "GPT-5.5");
+        eventually("an earlier /new's", || settled() == 3);
+    }
+
+    /// /mode in a session's thread (#497): the modes it can take as buttons,
+    /// the pick switches it, an older message's buttons answer nothing, a
+    /// session at work or one that can't says so, and outside a thread it
+    /// says where to write it.
+    #[test]
+    fn mode_switches_the_session_of_its_thread() {
+        let (bridge, transport, host) = threaded(false);
+        let mut codex = working("s2", "api");
+        codex.provider = Provider::Codex;
+        bridge.publish(&[
+            working("s1", "web"),
+            codex,
+            working("s3", "cli"),
+            working("s4", "ide"),
+        ]);
+        {
+            let mut state = bridge.state.lock().unwrap();
+            state.topics.insert("s1".into(), topic(71, "web"));
+            state.topics.insert("s2".into(), topic(72, "api"));
+            state.topics.insert("s3".into(), topic(73, "cli"));
+            state.topics.insert("s4".into(), topic(74, "ide"));
+        }
+        {
+            let mut changes = host.mode_changes.lock().unwrap();
+            changes.insert("s1".into(), ModeChange::Claude { cycles: true });
+            changes.insert("s2".into(), ModeChange::Codex);
+            changes.insert("s4".into(), ModeChange::Claude { cycles: false });
+        }
+        let last = || sent_messages(&transport).last().cloned().unwrap();
+        bridge.handle(&in_thread("/mode", 71));
+        flush(&bridge);
+        assert_eq!(text(&last()), "Which mode for <b>web</b>?");
+        assert_eq!(thread_in(&last()), Some(71));
+        assert_eq!(
+            titles(&last()),
+            [vec!["Default", "Accept edits"], vec!["Plan"]]
+        );
+        press(&bridge, &transport, "Accept edits");
+        eventually("switched", || {
+            host.modes_set.lock().unwrap().as_slice()
+                == [("s1".to_owned(), control::Mode::AcceptEdits)]
+        });
+        eventually("told so", || {
+            sent_messages(&transport)
+                .iter()
+                .any(|m| text(m) == "web is in <b>Accept edits</b> mode now.")
+        });
+        // The same buttons, once picked, answer nothing.
+        press(&bridge, &transport, "Plan");
+        eventually("settled", || tap_answered(&transport, messages::SETTLED));
+        assert_eq!(host.modes_set.lock().unwrap().len(), 1);
+        // Codex: its two, from its next turn.
+        bridge.handle(&in_thread("/mode", 72));
+        flush(&bridge);
+        assert_eq!(titles(&last()), [vec!["Default", "Auto-accept"]]);
+        // A newer /mode makes the older buttons answer nothing.
+        let older = last();
+        bridge.handle(&in_thread("/mode", 71));
+        flush(&bridge);
+        press_on(&bridge, &older, "Default");
+        eventually("an older /mode's", || {
+            tap_answered(&transport, messages::SETTLED)
+        });
+        assert_eq!(host.modes_set.lock().unwrap().len(), 1);
+        bridge.handle(&in_thread("/mode", 72));
+        flush(&bridge);
+        press(&bridge, &transport, "Default");
+        eventually("Codex told so", || {
+            sent_messages(&transport)
+                .iter()
+                .any(|m| text(m) == "api goes on in <b>Default</b> mode from its next turn.")
+        });
+        // A terminal that takes no Shift+Tab: Plan alone.
+        bridge.handle(&in_thread("/mode", 74));
+        flush(&bridge);
+        assert_eq!(titles(&last()), [vec!["Plan"]]);
+        // A session whose mode can't change.
+        bridge.handle(&in_thread("/mode", 73));
+        flush(&bridge);
+        assert_eq!(
+            text(&last()),
+            "The mode of cli can’t be changed from the phone."
+        );
+        assert!(titles(&last()).is_empty());
+        // At work, Claude Code says so before any button.
+        host.model_refusals
+            .lock()
+            .unwrap()
+            .insert("s1".into(), "working");
+        bridge.handle(&in_thread("/mode", 71));
+        flush(&bridge);
+        assert_eq!(
+            text(&last()),
+            "web is working. Change its mode once its turn ends."
+        );
+        assert!(titles(&last()).is_empty());
+        host.model_refusals.lock().unwrap().clear();
+        // What the session says back.
+        for (result, said) in [
+            (ModeSwitch::Already, "web is already in <b>Plan</b> mode."),
+            (
+                ModeSwitch::Unchanged,
+                "web didn’t switch. Check its mode on the computer.",
+            ),
+            (
+                ModeSwitch::Refused("waiting"),
+                "web is waiting on a request. Answer that first.",
+            ),
+        ] {
+            *host.mode_result.lock().unwrap() = Some(result);
+            bridge.handle(&in_thread("/mode", 71));
+            flush(&bridge);
+            press(&bridge, &transport, "Plan");
+            eventually(said, || {
+                sent_messages(&transport).iter().any(|m| text(m) == said)
+            });
+        }
+        // Outside a session's thread, and replying to a session's message.
+        type_text(&bridge, "/mode", None);
+        flush(&bridge);
+        assert_eq!(text(&last()), control::MODE_WHERE);
+    }
+
+    /// /compact in a session's thread (#497): the island's Compact; one
+    /// that can't, or is at work, says so.
+    #[test]
+    fn compact_goes_to_the_session_of_its_thread() {
+        let (bridge, transport, host) = threaded(false);
+        bridge.publish(&[working("s1", "web"), working("s3", "cli")]);
+        {
+            let mut state = bridge.state.lock().unwrap();
+            state.topics.insert("s1".into(), topic(71, "web"));
+            state.topics.insert("s3".into(), topic(73, "cli"));
+        }
+        host.changes
+            .lock()
+            .unwrap()
+            .insert("s1".into(), ModelChange::Claude);
+        let said = |words: &str| sent_messages(&transport).iter().any(|m| text(m) == words);
+        bridge.handle(&in_thread("/compact", 71));
+        eventually("compacted", || {
+            host.compacted.lock().unwrap().as_slice() == ["s1"]
+        });
+        eventually("told so", || said("Compacting web’s conversation."));
+        *host.compact_refusal.lock().unwrap() = Some("working");
+        bridge.handle(&in_thread("/compact", 71));
+        eventually("refused", || {
+            said("web is working. Compact it once its turn ends.")
+        });
+        assert_eq!(host.compacted.lock().unwrap().len(), 1);
+        bridge.handle(&in_thread("/compact", 73));
+        flush(&bridge);
+        assert!(said(
+            "cli’s conversation can’t be compacted from the phone."
+        ));
+        type_text(&bridge, "/compact", None);
+        flush(&bridge);
+        assert!(said(control::COMPACT_WHERE));
+    }
+
+    /// /usage (#497): the island's last reading, as the island shows it.
+    #[test]
+    fn usage_reads_back_the_islands_limits() {
+        let (bridge, transport, host) = threaded(false);
+        let now = host.now();
+        *host.usage.lock().unwrap() = (
+            vec![UsageEntry {
+                agent: "Claude".into(),
+                account: None,
+                plan: Some("Max".into()),
+                observed_at: now - 120.0,
+                windows: vec![control::UsageWindow {
+                    kind: "session".into(),
+                    minutes: Some(300),
+                    scope: None,
+                    used_percent: 30.0,
+                    resets_at: None,
+                }],
+            }],
+            true,
+        );
+        type_text(&bridge, "/usage", None);
+        eventually("read back", || {
+            sent_messages(&transport)
+                .iter()
+                .any(|m| text(m) == "<b>Claude</b> · Max · checked 2 min ago\n5 h 30% used")
+        });
+        *host.usage.lock().unwrap() = (Vec::new(), false);
+        type_text(&bridge, "/usage", None);
+        eventually("nothing read", || {
+            sent_messages(&transport)
+                .iter()
+                .any(|m| text(m) == control::USAGE_NONE)
+        });
+        // Nothing reads them: the AI section and Sessions' plan limits are off.
+        *host.limits_off.lock().unwrap() = true;
+        type_text(&bridge, "/usage", None);
+        eventually("not read at all", || {
+            sent_messages(&transport)
+                .iter()
+                .any(|m| text(m) == control::USAGE_OFF)
+        });
+    }
+
+    fn row(key: &str, name: &str, agent: Provider, background: bool) -> RecentRow {
+        RecentRow {
+            key: key.into(),
+            name: name.into(),
+            agent,
+            project: "web".into(),
+            background,
+        }
+    }
+
+    /// /resume (#497): what Recent lists, then how it comes back, and the
+    /// prompt Codex goes on with in the background; older buttons answer
+    /// nothing, and /new in between drops the prompt it waited for.
+    /// /resume, and its rows once Recent was read on a thread of its own.
+    fn ask_resume(bridge: &Bridge, transport: &FakeTransport) {
+        let before = sent_messages(transport).len();
+        type_text(bridge, "/resume", None);
+        eventually("Recent's rows", || {
+            flush(bridge);
+            sent_messages(transport)[before..].iter().any(|m| {
+                text(m).starts_with(control::RESUME_WHICH) || text(m) == control::RESUME_NONE
+            })
+        });
+    }
+
+    #[test]
+    fn resume_brings_back_what_recent_lists() {
+        let (bridge, transport, host) = threaded(false);
+        let last = || sent_messages(&transport).last().cloned().unwrap();
+        ask_resume(&bridge, &transport);
+        assert_eq!(text(&last()), control::RESUME_NONE);
+        *host.recent.lock().unwrap() = vec![
+            row("c1", "Fix the login test", Provider::Claude, true),
+            row("x1", "api", Provider::Codex, true),
+            row("c2", "Old one", Provider::Claude, false),
+        ];
+        ask_resume(&bridge, &transport);
+        assert!(text(&last()).starts_with(
+            "Resume which session?\n1. <b>Claude Code</b> · Fix the login test · web"
+        ));
+        assert_eq!(
+            titles(&last()),
+            [
+                vec!["1. Fix the login test"],
+                vec!["2. api"],
+                vec!["3. Old one"]
+            ]
+        );
+        let list = last();
+        press(&bridge, &transport, "1. Fix the login test");
+        flush(&bridge);
+        assert_eq!(text(&last()), "Resume <b>Fix the login test</b> how?");
+        assert_eq!(
+            titles(&last()),
+            [vec![control::RESUME_BACKGROUND, control::RESUME_TERMINAL]]
+        );
+        // Another row of the same list, once one was picked, answers nothing.
+        press_on(&bridge, &list, "2. api");
+        eventually("settled", || tap_answered(&transport, messages::SETTLED));
+        press(&bridge, &transport, control::RESUME_BACKGROUND);
+        eventually("resumed", || {
+            host.resumed.lock().unwrap().as_slice() == [("c1".to_owned(), true, None)]
+        });
+        eventually("told so", || {
+            sent_messages(&transport).iter().any(|m| {
+                text(m) == "Resumed <b>Fix the login test</b> in the background. Its thread shows up here once it’s running."
+            })
+        });
+        // A row that can't go in the background: a terminal only.
+        ask_resume(&bridge, &transport);
+        press(&bridge, &transport, "3. Old one");
+        flush(&bridge);
+        assert_eq!(titles(&last()), [vec![control::RESUME_TERMINAL]]);
+        press(&bridge, &transport, control::RESUME_TERMINAL);
+        eventually("in a terminal", || {
+            host.resumed.lock().unwrap().last() == Some(&("c2".to_owned(), false, None))
+        });
+        // Codex in the background asks for its prompt first; a reply is it.
+        ask_resume(&bridge, &transport);
+        press(&bridge, &transport, "2. api");
+        flush(&bridge);
+        press(&bridge, &transport, control::RESUME_BACKGROUND);
+        flush(&bridge);
+        assert_eq!(text(&last()), "Send the prompt <b>api</b> goes on with.");
+        let asked = bridge
+            .state
+            .lock()
+            .unwrap()
+            .resuming
+            .as_ref()
+            .and_then(|r| r.prompt)
+            .unwrap();
+        let resumed_before = host.resumed.lock().unwrap().len();
+        type_text(&bridge, "go on with the tests", Some(asked));
+        eventually("resumed with its prompt", || {
+            host.resumed.lock().unwrap().last()
+                == Some(&(
+                    "x1".to_owned(),
+                    true,
+                    Some("go on with the tests".to_owned()),
+                ))
+        });
+        assert_eq!(host.resumed.lock().unwrap().len(), resumed_before + 1);
+        // /new in between drops a prompt still asked for.
+        ask_resume(&bridge, &transport);
+        press(&bridge, &transport, "2. api");
+        flush(&bridge);
+        press(&bridge, &transport, control::RESUME_BACKGROUND);
+        flush(&bridge);
+        type_text(&bridge, "/new", None);
+        flush(&bridge);
+        assert!(bridge.state.lock().unwrap().resuming.is_none());
+        // Recent's own problem, in words.
+        *host.resume_fails.lock().unwrap() = Some("folderGone".into());
+        ask_resume(&bridge, &transport);
+        press(&bridge, &transport, "3. Old one");
+        flush(&bridge);
+        press(&bridge, &transport, control::RESUME_TERMINAL);
+        eventually("failed", || {
+            sent_messages(&transport)
+                .iter()
+                .any(|m| text(m) == "Couldn’t resume it: Its folder is gone.")
+        });
+    }
+
+    /// /model in a session's thread switches its model and effort from its
+    /// next turn (#497); a session that can't says so, and outside a
+    /// thread it says where to write it.
+    #[test]
+    fn model_switches_the_session_of_its_thread() {
+        let (bridge, transport, host) = threaded(false);
+        let mut claude = working("s1", "web");
+        claude.model = Some("claude-opus-5-5".into());
+        claude.effort = Some("high".into());
+        let mut codex = working("s2", "api");
+        codex.provider = Provider::Codex;
+        let tui = working("s3", "cli");
+        bridge.publish(&[claude, codex, tui]);
+        {
+            let mut state = bridge.state.lock().unwrap();
+            state.topics.insert("s1".into(), topic(71, "web"));
+            state.topics.insert("s2".into(), topic(72, "api"));
+            state.topics.insert("s3".into(), topic(73, "cli"));
+        }
+        host.models
+            .lock()
+            .unwrap()
+            .insert(Provider::Claude, claude_listed());
+        host.models.lock().unwrap().insert(
+            Provider::Codex,
+            vec![
+                listed(None, "", &["low", "high"], Some("low")),
+                listed(Some("gpt-5.5"), "GPT-5.5", &["low", "high"], Some("low")),
+                listed(Some("gpt-5.4-mini"), "GPT-5.4 mini", &[], None),
+            ],
+        );
+        host.changes
+            .lock()
+            .unwrap()
+            .insert("s1".into(), ModelChange::Claude);
+        host.changes
+            .lock()
+            .unwrap()
+            .insert("s2".into(), ModelChange::Codex);
+        let last = || sent_messages(&transport).last().cloned().unwrap();
+        bridge.handle(&in_thread("/model", 71));
+        flush(&bridge);
+        assert_eq!(text(&last()), "Which model for <b>web</b>?");
+        assert_eq!(thread_in(&last()), Some(71));
+        assert_eq!(
+            titles(&last()),
+            [vec!["✓ Opus 5.5", "Default (Opus 5.5)"], vec!["Haiku 5.5"]],
+            "the model it runs first"
+        );
+        press(&bridge, &transport, "✓ Opus 5.5");
+        flush(&bridge);
+        assert_eq!(text(&last()), "Which effort for <b>Opus 5.5</b>?");
+        assert_eq!(titles(&last())[0], ["✓ High", "Default (High)"]);
+        press(&bridge, &transport, "Max");
+        eventually("switched", || {
+            host.switched.lock().unwrap().as_slice()
+                == [(
+                    "s1".to_owned(),
+                    Some("opus".to_owned()),
+                    Some("max".to_owned()),
+                )]
+        });
+        eventually("told so", || {
+            sent_messages(&transport)
+                .iter()
+                .any(|m| text(m) == "web goes on with <b>Opus 5.5 · Max</b> from its next turn.")
+        });
+        // An effort from a /model already done does nothing.
+        press(&bridge, &transport, "Low");
+        eventually("settled", || tap_answered(&transport, messages::SETTLED));
+        assert_eq!(host.switched.lock().unwrap().len(), 1);
+        // Codex: listed models and levels only, no "default".
+        bridge.handle(&in_thread("/model", 72));
+        flush(&bridge);
+        assert_eq!(titles(&last()), [vec!["GPT-5.5", "GPT-5.4 mini"]]);
+        press(&bridge, &transport, "GPT-5.4 mini");
+        eventually("switched with no effort", || {
+            host.switched.lock().unwrap().last()
+                == Some(&("s2".to_owned(), Some("gpt-5.4-mini".to_owned()), None))
+        });
+        bridge.handle(&in_thread("/model", 72));
+        flush(&bridge);
+        press(&bridge, &transport, "GPT-5.5");
+        flush(&bridge);
+        assert_eq!(titles(&last()), [vec!["Low", "High"]]);
+        // A session that can't take another model.
+        bridge.handle(&in_thread("/model", 73));
+        flush(&bridge);
+        assert_eq!(
+            text(&last()),
+            "The model of cli can’t be changed from the phone."
+        );
+        // Outside a session's thread.
+        type_text(&bridge, "/model", None);
+        flush(&bridge);
+        assert_eq!(text(&last()), messages::MODEL_WHERE);
+        // At work, Claude Code says so before any button.
+        host.model_refusals
+            .lock()
+            .unwrap()
+            .insert("s1".into(), "working");
+        bridge.handle(&in_thread("/model", 71));
+        flush(&bridge);
+        assert_eq!(
+            text(&last()),
+            "web is working. Change its model once its turn ends."
+        );
+        assert!(titles(&last()).is_empty());
+        host.model_refusals.lock().unwrap().clear();
+        // A switch Claude Code didn't take says so.
+        *host.switch_result.lock().unwrap() = Some(ModelSwitch::Unchanged);
+        bridge.handle(&in_thread("/model", 71));
+        flush(&bridge);
+        press(&bridge, &transport, "Haiku 5.5");
+        eventually("didn't switch", || {
+            sent_messages(&transport)
+                .iter()
+                .any(|m| text(m) == "web didn’t switch. Check it on the computer.")
+        });
+        *host.switch_result.lock().unwrap() = Some(ModelSwitch::ModelOnly);
+        bridge.handle(&in_thread("/model", 71));
+        flush(&bridge);
+        press(&bridge, &transport, "✓ Opus 5.5");
+        flush(&bridge);
+        press(&bridge, &transport, "Low");
+        eventually("its effort didn't", || {
+            sent_messages(&transport).iter().any(|m| {
+                text(m)
+                    == "web goes on with <b>Opus 5.5</b>, but its effort didn’t change. Check it on the computer."
+            })
+        });
     }
 
     #[test]
@@ -5806,6 +8652,545 @@ mod tests {
         assert_eq!(thread_in(sent_messages(&transport).last().unwrap()), made);
     }
 
+    const VOICE_EN: &[u8] = include_bytes!("voice_fixtures/en-20ms.ogg");
+    const VOICE_QUIET: &[u8] = include_bytes!("voice_fixtures/silence.ogg");
+    const HEARD: &str = "Run the tests and tell me which ones fail.";
+
+    /// A voice note from the phone, in a thread or the chat, maybe a reply.
+    fn voice_note(file: &str, duration: u64, thread: Option<i64>, reply_to: Option<i64>) -> Value {
+        let mut message = json!({"message_id": 9, "date": 1000,
+            "chat": {"id": 555, "type": "private"}, "from": {"id": 555},
+            "voice": {"file_id": file, "file_unique_id": "u", "duration": duration,
+                      "mime_type": "audio/ogg", "file_size": 4886}});
+        if let Some(thread) = thread {
+            message["message_thread_id"] = json!(thread);
+            message["is_topic_message"] = json!(true);
+            message["reply_to_message"] = json!({"message_id": thread});
+        } else if let Some(id) = reply_to {
+            message["reply_to_message"] = json!({"message_id": id});
+        }
+        json!({"update_id": 30, "message": message})
+    }
+
+    fn said_in(transport: &FakeTransport, words: &str, thread: Option<i64>) -> bool {
+        sent_messages(transport)
+            .iter()
+            .any(|m| text(m) == words && thread_in(m) == thread)
+    }
+
+    #[test]
+    fn a_voice_note_in_a_sessions_thread_goes_there_as_its_words() {
+        let (bridge, transport, host) = threaded(false);
+        bridge.publish(&[working("s1", "web"), working("s2", "api")]);
+        bridge
+            .state
+            .lock()
+            .unwrap()
+            .topics
+            .insert("s2".into(), topic(77, "api"));
+        transport
+            .voices
+            .lock()
+            .unwrap()
+            .insert("v1".into(), VOICE_EN.to_vec());
+        *host.heard.lock().unwrap() = Some(Ok(format!("  {HEARD}  ")));
+        bridge.handle(&voice_note("v1", 2, Some(77), None));
+        eventually("reaches api, as words", || {
+            host.replied.lock().unwrap().as_slice() == [("s2".to_owned(), HEARD.to_owned())]
+        });
+        // Heard on this computer: the note's 2.14 s, at 16 kHz.
+        let sounds = host.sounds.lock().unwrap().clone();
+        assert_eq!(sounds.len(), 1);
+        assert!((33_500..34_700).contains(&sounds[0]), "{sounds:?}");
+        // Its words are shown back where it was sent, in italics; a 👍 on it.
+        eventually("shown back", || {
+            flush(&bridge);
+            said_in(&transport, &format!("<i>{HEARD}</i>"), Some(77))
+        });
+        eventually("a 👍 on the note", || reacted(&transport) == [9]);
+        assert_eq!(calls(&transport, "getFile").len(), 1);
+        assert!(
+            !sent_messages(&transport)
+                .iter()
+                .any(|m| text(m) == messages::NOT_PICTURE),
+            "a voice note is no longer turned away"
+        );
+    }
+
+    /// The linked person writes in a session's thread.
+    fn type_in_thread(bridge: &Bridge, text: &str, thread: i64) {
+        bridge.handle(
+            &json!({"update_id": 31, "message": {"message_id": 10, "date": 1000,
+            "chat": {"id": 555, "type": "private"}, "from": {"id": 555}, "text": text,
+            "message_thread_id": thread, "is_topic_message": true,
+            "reply_to_message": {"message_id": thread}}}),
+        );
+    }
+
+    #[test]
+    fn what_comes_after_a_voice_note_waits_for_its_words() {
+        let (bridge, transport, host) = threaded(false);
+        bridge.publish(&[working("s2", "api")]);
+        bridge
+            .state
+            .lock()
+            .unwrap()
+            .topics
+            .insert("s2".into(), topic(77, "api"));
+        transport
+            .voices
+            .lock()
+            .unwrap()
+            .insert("v1".into(), VOICE_EN.to_vec());
+        *host.heard.lock().unwrap() = Some(Ok(HEARD.into()));
+        *host.hear_takes.lock().unwrap() = Duration::from_millis(400);
+        bridge.handle(&voice_note("v1", 2, Some(77), None));
+        // Typed while the note is still being heard: it waits behind it.
+        type_in_thread(&bridge, "and then this", 77);
+        assert!(
+            host.replied.lock().unwrap().is_empty(),
+            "nothing overtakes it"
+        );
+        // A command carries nothing for a session: it doesn't wait.
+        type_text(&bridge, "/help", None);
+        flush(&bridge);
+        assert!(said_in(&transport, messages::HELP, None));
+        eventually("both, in the order sent", || {
+            host.replied.lock().unwrap().as_slice()
+                == [
+                    ("s2".to_owned(), HEARD.to_owned()),
+                    ("s2".to_owned(), "and then this".to_owned()),
+                ]
+        });
+    }
+
+    #[test]
+    fn a_voice_note_that_never_finishes_doesnt_hold_the_rest() {
+        let (bridge, transport, host) = threaded(false);
+        bridge.publish(&[working("s2", "api")]);
+        bridge
+            .state
+            .lock()
+            .unwrap()
+            .topics
+            .insert("s2".into(), topic(77, "api"));
+        transport
+            .voices
+            .lock()
+            .unwrap()
+            .insert("v1".into(), VOICE_EN.to_vec());
+        *host.heard.lock().unwrap() = Some(Ok(HEARD.into()));
+        // Longer than HEARING_LIMIT (1.5 s in tests).
+        *host.hear_takes.lock().unwrap() = Duration::from_millis(2200);
+        bridge.handle(&voice_note("v1", 2, Some(77), None));
+        type_in_thread(&bridge, "and then this", 77);
+        eventually("what waited goes once the limit passes", || {
+            flush(&bridge);
+            host.replied.lock().unwrap().as_slice()
+                == [("s2".to_owned(), "and then this".to_owned())]
+                && said_in(&transport, messages::VOICE_FAILED, Some(77))
+        });
+        // The late words go nowhere.
+        thread::sleep(Duration::from_millis(1200));
+        flush(&bridge);
+        assert_eq!(host.replied.lock().unwrap().len(), 1);
+        assert!(!said_in(&transport, &format!("<i>{HEARD}</i>"), Some(77)));
+    }
+
+    /// The linked person writes `text` in a session's thread, as message `id`.
+    fn write_in_thread(bridge: &Bridge, text: &str, thread: i64, id: i64) {
+        bridge.handle(
+            &json!({"update_id": 100 + id, "message": {"message_id": id, "date": 1000,
+            "chat": {"id": 555, "type": "private"}, "from": {"id": 555}, "text": text,
+            "message_thread_id": thread, "is_topic_message": true,
+            "reply_to_message": {"message_id": thread}}}),
+        );
+    }
+
+    #[test]
+    fn replies_reach_a_session_in_order_and_a_slow_one_holds_no_other_up() {
+        let (bridge, _transport, host) = threaded(false);
+        bridge.publish(&[working("s1", "web"), working("s2", "api")]);
+        {
+            let mut state = bridge.state.lock().unwrap();
+            state.topics.insert("s1".into(), topic(71, "web"));
+            state.topics.insert("s2".into(), topic(77, "api"));
+        }
+        host.reply_takes
+            .lock()
+            .unwrap()
+            .insert("slow first".into(), Duration::from_millis(500));
+        write_in_thread(&bridge, "slow first", 77, 41);
+        write_in_thread(&bridge, "then this", 77, 42);
+        write_in_thread(&bridge, "elsewhere", 71, 43);
+        // Another session's reply doesn't wait behind a slow one.
+        eventually("web's goes at once", || {
+            host.replied
+                .lock()
+                .unwrap()
+                .contains(&("s1".to_owned(), "elsewhere".to_owned()))
+        });
+        assert!(
+            !host
+                .replied
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|(session, _)| session == "s2"),
+            "api's first is still on its way"
+        );
+        // One session's replies land in the order they were written.
+        eventually("api's, in order", || {
+            host.replied
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|(session, _)| session == "s2")
+                .map(|(_, text)| text.as_str())
+                .collect::<Vec<_>>()
+                == ["slow first", "then this"]
+        });
+    }
+
+    #[test]
+    fn what_a_voice_note_held_back_reaches_its_session_in_order() {
+        let (bridge, transport, host) = threaded(false);
+        bridge.publish(&[working("s2", "api")]);
+        bridge
+            .state
+            .lock()
+            .unwrap()
+            .topics
+            .insert("s2".into(), topic(77, "api"));
+        transport
+            .voices
+            .lock()
+            .unwrap()
+            .insert("v1".into(), VOICE_EN.to_vec());
+        *host.heard.lock().unwrap() = Some(Ok(HEARD.into()));
+        *host.hear_takes.lock().unwrap() = Duration::from_millis(300);
+        // The note's words take long to land; what waited behind them must not pass them.
+        host.reply_takes
+            .lock()
+            .unwrap()
+            .insert(HEARD.into(), Duration::from_millis(500));
+        bridge.handle(&voice_note("v1", 2, Some(77), None));
+        write_in_thread(&bridge, "and then this", 77, 44);
+        eventually("both, in the order sent", || {
+            host.replied.lock().unwrap().len() == 2
+        });
+        assert_eq!(
+            host.replied.lock().unwrap().as_slice(),
+            [
+                ("s2".to_owned(), HEARD.to_owned()),
+                ("s2".to_owned(), "and then this".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn what_waited_behind_a_voice_note_isnt_typed_over_its_words() {
+        // Linux, two runs of two: a note, a line, a note; the line got
+        // "Couldn't reach" as it was typed while the note's words still were.
+        let (bridge, transport, host) = threaded(false);
+        bridge.publish(&[working("s2", "api")]);
+        bridge
+            .state
+            .lock()
+            .unwrap()
+            .topics
+            .insert("s2".into(), topic(77, "api"));
+        transport
+            .voices
+            .lock()
+            .unwrap()
+            .insert("v1".into(), VOICE_EN.to_vec());
+        *host.heard.lock().unwrap() = Some(Ok(HEARD.into()));
+        *host.hear_takes.lock().unwrap() = Duration::from_millis(300);
+        *host.one_at_a_time.lock().unwrap() = true;
+        host.reply_takes
+            .lock()
+            .unwrap()
+            .insert(HEARD.into(), Duration::from_millis(300));
+        bridge.handle(&voice_note("v1", 20, Some(77), None));
+        write_in_thread(&bridge, "and then this", 77, 46);
+        eventually("both reach it", || host.replied.lock().unwrap().len() == 2);
+        flush(&bridge);
+        assert!(
+            !sent_messages(&transport)
+                .iter()
+                .any(|m| text(m).starts_with("Couldn’t reach")),
+            "nothing was refused"
+        );
+        assert_eq!(
+            host.replied.lock().unwrap().as_slice(),
+            [
+                ("s2".to_owned(), HEARD.to_owned()),
+                ("s2".to_owned(), "and then this".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_photo_captioned_like_a_command_waits_behind_a_voice_note() {
+        let (bridge, transport, host) = threaded(false);
+        bridge.publish(&[working("s2", "api")]);
+        bridge
+            .state
+            .lock()
+            .unwrap()
+            .topics
+            .insert("s2".into(), topic(77, "api"));
+        transport
+            .voices
+            .lock()
+            .unwrap()
+            .insert("v1".into(), VOICE_EN.to_vec());
+        *host.heard.lock().unwrap() = Some(Ok(HEARD.into()));
+        *host.hear_takes.lock().unwrap() = Duration::from_millis(400);
+        bridge.handle(&voice_note("v1", 2, Some(77), None));
+        // A photo is for a session, whatever its caption starts with.
+        bridge.handle(
+            &json!({"update_id": 45, "message": {"message_id": 45, "date": 1000,
+            "chat": {"id": 555, "type": "private"}, "from": {"id": 555},
+            "caption": "/tmp/shot.png looks off",
+            "message_thread_id": 77, "is_topic_message": true,
+            "reply_to_message": {"message_id": 77},
+            "photo": [{"file_id": "big", "width": 1280, "height": 853}]}}),
+        );
+        thread::sleep(Duration::from_millis(150));
+        assert!(
+            host.replied.lock().unwrap().is_empty(),
+            "nothing overtakes the voice note"
+        );
+        eventually("both, in the order sent", || {
+            host.replied.lock().unwrap().len() == 2
+        });
+        assert_eq!(
+            host.replied.lock().unwrap().as_slice(),
+            [
+                ("s2".to_owned(), HEARD.to_owned()),
+                ("s2".to_owned(), "/tmp/shot.png looks off".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_voice_note_replying_to_a_sessions_message_goes_to_that_session() {
+        let (bridge, transport, host) = bridge(10.0);
+        bridge.publish(&[working("s1", "web"), working("s2", "api")]);
+        bridge
+            .state
+            .lock()
+            .unwrap()
+            .message_sessions
+            .insert(500, "s1".into());
+        transport
+            .voices
+            .lock()
+            .unwrap()
+            .insert("v2".into(), VOICE_EN.to_vec());
+        *host.heard.lock().unwrap() = Some(Ok(HEARD.into()));
+        bridge.handle(&voice_note("v2", 2, None, Some(500)));
+        eventually("reaches web", || {
+            host.replied.lock().unwrap().as_slice() == [("s1".to_owned(), HEARD.to_owned())]
+        });
+        eventually("shown back in the chat", || {
+            flush(&bridge);
+            said_in(&transport, &format!("<i>{HEARD}</i>"), None)
+        });
+    }
+
+    #[test]
+    fn a_voice_note_can_be_a_new_sessions_prompt() {
+        let (bridge, transport, host) = bridge(10.0);
+        *host.folders.lock().unwrap() = vec![RecentFolder {
+            path: "/p/web".into(),
+            name: "web".into(),
+            config_home: None,
+            used: Some(1.0),
+        }];
+        *host.agents.lock().unwrap() = vec![Provider::Claude];
+        type_text(&bridge, "/new", None);
+        flush(&bridge);
+        press(&bridge, &transport, "web");
+        flush(&bridge);
+        press(&bridge, &transport, "Claude Code");
+        flush(&bridge);
+        transport
+            .voices
+            .lock()
+            .unwrap()
+            .insert("v3".into(), VOICE_EN.to_vec());
+        *host.heard.lock().unwrap() = Some(Ok("add a readme".into()));
+        bridge.handle(&voice_note("v3", 2, None, None));
+        eventually("started with its words", || {
+            host.started.lock().unwrap().as_slice()
+                == [(
+                    "/p/web".to_owned(),
+                    Provider::Claude,
+                    "add a readme".to_owned(),
+                    None,
+                    None,
+                )]
+        });
+    }
+
+    #[test]
+    fn a_voice_notes_words_are_never_a_command() {
+        let (bridge, transport, host) = bridge(10.0);
+        bridge.publish(&[working("s1", "web")]);
+        *host.folders.lock().unwrap() = vec![RecentFolder {
+            path: "/p/web".into(),
+            name: "web".into(),
+            config_home: None,
+            used: Some(1.0),
+        }];
+        transport
+            .voices
+            .lock()
+            .unwrap()
+            .insert("v4".into(), VOICE_EN.to_vec());
+        *host.heard.lock().unwrap() = Some(Ok("/new please".into()));
+        bridge.handle(&voice_note("v4", 2, None, None));
+        eventually("the words reach web", || {
+            host.replied.lock().unwrap().as_slice() == [("s1".to_owned(), "/new please".to_owned())]
+        });
+        flush(&bridge);
+        assert!(
+            !said_in(&transport, messages::NEW_WHERE, None),
+            "/new wasn't run"
+        );
+    }
+
+    #[test]
+    fn a_voice_note_that_cant_be_heard_says_why_and_goes_nowhere() {
+        let (bridge, transport, host) = bridge(10.0);
+        bridge.publish(&[working("s1", "web")]);
+        {
+            let mut voices = transport.voices.lock().unwrap();
+            voices.insert("good".into(), VOICE_EN.to_vec());
+            voices.insert("quiet".into(), VOICE_QUIET.to_vec());
+            voices.insert("bad".into(), b"ID3 not an ogg file".to_vec());
+        }
+        transport.missing.lock().unwrap().insert("gone".into());
+        // Too long, or not Ogg: not even fetched.
+        bridge.handle(&voice_note("good", 301, None, None));
+        let mut mp3 = voice_note("good", 3, None, None);
+        mp3["message"]["voice"]["mime_type"] = json!("audio/mpeg");
+        bridge.handle(&mp3);
+        flush(&bridge);
+        assert!(said_in(&transport, messages::VOICE_TOO_LONG, None));
+        assert!(said_in(&transport, messages::VOICE_UNREADABLE, None));
+        assert!(calls(&transport, "getFile").is_empty());
+        // Fetched, but not sound, or not there.
+        for (file, why) in [
+            ("bad", messages::VOICE_UNREADABLE),
+            ("gone", messages::VOICE_UNREADABLE),
+            // Silence isn't handed to the model, which would make words up.
+            ("quiet", messages::VOICE_EMPTY),
+        ] {
+            let before = sent_messages(&transport).len();
+            bridge.handle(&voice_note(file, 2, None, None));
+            eventually(why, || {
+                flush(&bridge);
+                sent_messages(&transport)[before..]
+                    .iter()
+                    .any(|m| text(m) == why)
+            });
+        }
+        assert!(host.sounds.lock().unwrap().is_empty(), "nothing heard yet");
+        // Heard, but the model isn't there, fails, or hears nothing.
+        for (heard, why) in [
+            (Err(VoiceFailure::NoModel), messages::VOICE_NO_MODEL),
+            (Err(VoiceFailure::Failed), messages::VOICE_FAILED),
+            (Ok("  ".to_owned()), messages::VOICE_EMPTY),
+        ] {
+            *host.heard.lock().unwrap() = Some(heard);
+            let before = sent_messages(&transport).len();
+            bridge.handle(&voice_note("good", 2, None, None));
+            eventually(why, || {
+                flush(&bridge);
+                sent_messages(&transport)[before..]
+                    .iter()
+                    .any(|m| text(m) == why)
+            });
+        }
+        assert_eq!(host.sounds.lock().unwrap().len(), 3);
+        thread::sleep(Duration::from_millis(50));
+        assert!(host.replied.lock().unwrap().is_empty(), "nothing went");
+        // Unlinked while it was heard: its words go nowhere.
+        *host.heard.lock().unwrap() = Some(Ok(HEARD.into()));
+        bridge.state.lock().unwrap().link = None;
+        bridge.handle(&voice_note("good", 2, None, None));
+        thread::sleep(Duration::from_millis(300));
+        assert!(host.replied.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn voice_echoes_match_the_mac() {
+        let cases: Value = serde_json::from_str(include_str!("phone_cases.json")).unwrap();
+        for item in cases["voice"]["echo"].as_array().unwrap() {
+            assert_eq!(
+                messages::voice_echo(
+                    item["words"].as_str().unwrap(),
+                    item["cut"].as_bool().unwrap_or(false)
+                ),
+                item["expect"].as_str().unwrap()
+            );
+        }
+        // A long one shows one short line of its start.
+        let long = &cases["voice"]["echoLong"];
+        let words = long["repeat"]
+            .as_str()
+            .unwrap()
+            .repeat(long["times"].as_u64().unwrap() as usize);
+        let echo = messages::voice_echo(&words, false);
+        let ending = long["endsWith"].as_str().unwrap();
+        let shown = &echo["<i>".len()..echo.len() - ending.len()];
+        assert!(echo.ends_with(ending) && !echo.contains('\n'));
+        assert!(shown.encode_utf16().count() <= long["shows"].as_u64().unwrap() as usize);
+        for item in cases["voice"]["joined"].as_array().unwrap() {
+            let pieces: Vec<&str> = item["pieces"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|p| p.as_str().unwrap())
+                .collect();
+            assert_eq!(voice::joined(&pieces), item["expect"].as_str().unwrap());
+        }
+        for item in cases["voice"]["spoken"].as_array().unwrap() {
+            let words = match item["words"].as_str() {
+                Some(words) => words.to_owned(),
+                None => item["repeat"]
+                    .as_str()
+                    .unwrap()
+                    .repeat(item["times"].as_u64().unwrap() as usize),
+            };
+            let (text, cut) = voice::spoken(&words);
+            match item["text"].as_str() {
+                Some(expected) => assert_eq!(text, expected),
+                None => assert_eq!(
+                    text.encode_utf16().count() as u64,
+                    item["length"].as_u64().unwrap()
+                ),
+            }
+            assert_eq!(cut, item["cut"].as_bool().unwrap(), "{item}");
+            // What reaches the session is all the echo says went: no more is cut
+            // on the way, and the cut notice shows exactly when some was left out.
+            assert_eq!(
+                crate::sessions::service::reply_text(&text),
+                text,
+                "delivered as heard: {item}"
+            );
+            assert_eq!(
+                messages::voice_echo(&text, cut).contains(messages::VOICE_CUT),
+                cut,
+                "{item}"
+            );
+        }
+    }
+
     #[test]
     fn a_new_sessions_prompt_comes_from_where_new_was_asked() {
         let (bridge, transport, host) = bridge(10.0);
@@ -5844,6 +9229,8 @@ mod tests {
                     "/p/web".to_owned(),
                     Provider::Claude,
                     "add a readme".to_owned(),
+                    None,
+                    None,
                 )]
         });
     }
@@ -5895,6 +9282,14 @@ mod tests {
         bridge.handle(&in_thread("and the docs", 77));
         eventually("reaches api", || host.replied.lock().unwrap().len() == 2);
         assert_eq!(host.replied.lock().unwrap()[1].0, "s2");
+        // With Don't send code on, no pictures go back: the agent isn't told
+        // they would (#497).
+        bridge.state.lock().unwrap().settings.hide_code = true;
+        bridge.handle(&in_thread("and the tests", 77));
+        eventually("reaches api again", || {
+            host.replied.lock().unwrap().len() == 3
+        });
+        assert_eq!(*host.hid_code.lock().unwrap(), [false, false, true]);
     }
 
     #[test]
@@ -6097,7 +9492,7 @@ mod tests {
         assert_eq!(text(&said), messages::NOT_PICTURE);
         assert_eq!(
             text(&said),
-            "Only photos reach a session from here. That file stayed in Telegram."
+            "Only photos and voice notes reach a session from here. That file stayed in Telegram."
         );
         assert_eq!(thread_in(&said), Some(77));
         thread::sleep(Duration::from_millis(50));
@@ -6237,6 +9632,255 @@ mod tests {
         assert_eq!(transport.uploads.lock().unwrap().len(), uploads);
     }
 
+    /// git in a test's checkout, with someone to commit as.
+    fn git_in(folder: &std::path::Path, args: &[&str]) {
+        let git = crate::sessions::worktree::git_executable().expect("git for the test");
+        let done = std::process::Command::new(git)
+            .arg("-C")
+            .arg(folder)
+            .args(args)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_AUTHOR_NAME", "t")
+            .env("GIT_AUTHOR_EMAIL", "t@t")
+            .env("GIT_COMMITTER_NAME", "t")
+            .env("GIT_COMMITTER_EMAIL", "t@t")
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "git {args:?}");
+    }
+
+    #[test]
+    fn diff_sends_a_sessions_changes_in_its_thread() {
+        let base = picture_folder("diff", &[]);
+        let repo = base.join("web");
+        std::fs::create_dir_all(&repo).unwrap();
+        std::fs::write(repo.join("a.txt"), "one\n").unwrap();
+        git_in(&repo, &["init", "-q"]);
+        git_in(&repo, &["add", "-A"]);
+        git_in(&repo, &["commit", "-q", "-m", "first"]);
+        let (bridge, transport, _host) = threaded(false);
+        let mut web = working("s1", "web");
+        web.cwd = repo.to_string_lossy().into_owned();
+        let mut far = working("s2", "far");
+        far.remote = Some("build-box".into());
+        let mut loose = working("s3", "loose");
+        loose.cwd = base.to_string_lossy().into_owned();
+        bridge.publish(&[web, far, loose]);
+        {
+            let mut state = bridge.state.lock().unwrap();
+            state.topics.insert("s1".into(), topic(71, "web"));
+            state.topics.insert("s2".into(), topic(72, "far"));
+            state.topics.insert("s3".into(), topic(73, "loose"));
+        }
+        let last = || sent_messages(&transport).last().cloned().unwrap();
+        // Not in a session's thread: where to write it.
+        type_text(&bridge, "/diff", None);
+        flush(&bridge);
+        assert_eq!(text(&last()), super::super::diff::WHERE);
+        // Nothing changed yet.
+        bridge.handle(&in_thread("/diff", 71));
+        eventually("no changes", || {
+            text(&last()) == "web has no uncommitted changes."
+        });
+        assert_eq!(thread_in(&last()), Some(71));
+        // A short change: under its summary, colored as a diff.
+        std::fs::write(repo.join("a.txt"), "one\ntwo <b>\n").unwrap();
+        bridge.handle(&in_thread("/diff", 71));
+        eventually("the diff", || text(&last()).contains("language-diff"));
+        assert!(
+            text(&last()).starts_with(
+                "<b>web</b> · 1 file · +1 −0\n+1 −0 a.txt\n\n<pre><code class=\"language-diff\">"
+            ),
+            "{}",
+            text(&last())
+        );
+        assert!(text(&last()).contains("+two &lt;b&gt;"), "escaped");
+        assert_eq!(thread_in(&last()), Some(71));
+        assert!(
+            transport.uploads.lock().unwrap().is_empty(),
+            "no file for a short one"
+        );
+        // Four files: the summary, then the diff as a file in the same thread.
+        for name in ["b.txt", "c.txt", "d.txt"] {
+            std::fs::write(repo.join(name), "new\n").unwrap();
+        }
+        bridge.handle(&in_thread("/diff", 71));
+        eventually("the file", || !transport.uploads.lock().unwrap().is_empty());
+        assert!(
+            text(&last()).starts_with("<b>web</b> · 4 files · +4 −0"),
+            "{}",
+            text(&last())
+        );
+        let (method, fields, files) = transport.uploads.lock().unwrap()[0].clone();
+        assert_eq!(method, "sendDocument");
+        assert_eq!(files[0].field, "document");
+        assert_eq!(files[0].name, "web.diff");
+        assert_eq!(files[0].mime, "text/x-diff");
+        assert!(String::from_utf8_lossy(&files[0].data).contains("+new"));
+        assert!(fields.contains(&("message_thread_id".into(), "71".into())));
+        // Another host's session, a folder outside git, and Don't send code.
+        bridge.handle(&in_thread("/diff", 72));
+        flush(&bridge);
+        assert_eq!(
+            text(&last()),
+            "far runs on another computer. Look at its changes there."
+        );
+        bridge.handle(&in_thread("/diff", 73));
+        eventually("not a repo", || {
+            text(&last()) == "loose’s folder isn’t a git repository."
+        });
+        bridge.state.lock().unwrap().settings.hide_code = true;
+        bridge.handle(&in_thread("/diff", 71));
+        flush(&bridge);
+        assert_eq!(text(&last()), super::super::diff::HIDDEN);
+        assert_eq!(
+            transport.uploads.lock().unwrap().len(),
+            1,
+            "nothing more went"
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_diff_doesnt_go_when_dont_send_code_came_on_while_git_ran() {
+        let base = picture_folder("diff-late", &[]);
+        let repo = base.join("web");
+        std::fs::create_dir_all(&repo).unwrap();
+        std::fs::write(repo.join("a.txt"), "one\n").unwrap();
+        git_in(&repo, &["init", "-q"]);
+        git_in(&repo, &["add", "-A"]);
+        git_in(&repo, &["commit", "-q", "-m", "first"]);
+        for name in ["a.txt", "b.txt", "c.txt", "d.txt"] {
+            std::fs::write(repo.join(name), "changed\n").unwrap();
+        }
+        let changes = super::super::diff::collect(&repo.to_string_lossy()).unwrap();
+        let (bridge, transport, _host) = threaded(false);
+        let to = To {
+            chat: 555,
+            thread: Some(71),
+        };
+        // Collected while it was off; on by the time the diff would go.
+        bridge.state.lock().unwrap().settings.hide_code = true;
+        let said = bridge.send_diff(transport.as_ref(), to, &changes);
+        assert_eq!(said.as_deref(), Some(super::super::diff::HIDDEN));
+        assert!(
+            calls(&transport, "sendMessage").is_empty(),
+            "no summary went"
+        );
+        assert!(transport.uploads.lock().unwrap().is_empty(), "no file went");
+        // Off again: the summary and the file go.
+        bridge.state.lock().unwrap().settings.hide_code = false;
+        assert_eq!(bridge.send_diff(transport.as_ref(), to, &changes), None);
+        assert_eq!(calls(&transport, "sendMessage").len(), 1);
+        assert_eq!(transport.uploads.lock().unwrap().len(), 1);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_turn_sends_only_the_files_its_own_words_name() {
+        let dir = picture_folder("own-words", &[("report.pdf", 9)]);
+        let d = dir.to_string_lossy().into_owned();
+        let mut s = working("s1", "web");
+        s.cwd = d.clone();
+        s.turn_started = Some(10.0);
+        s.last_text = Some(format!("Done: [report]({d}/report.pdf)"));
+        // Said in the turn before: this turn only ran a command.
+        s.last_text_at = Some(2.0);
+        let names = |s: &Session| -> Vec<String> {
+            turn_pictures(s, &home(), false)
+                .iter()
+                .map(|p| p.path.rsplit('/').next().unwrap_or_default().to_owned())
+                .collect()
+        };
+        assert!(
+            names(&s).is_empty(),
+            "the turn before's file doesn't go again"
+        );
+        s.last_text_at = Some(12.0);
+        assert_eq!(
+            names(&s),
+            vec!["report.pdf".to_owned()],
+            "its own words' file goes"
+        );
+    }
+
+    #[test]
+    fn files_a_turn_links_go_as_documents_after_its_pictures() {
+        let dir = picture_folder(
+            "linked",
+            &[
+                ("report.pdf", 9),
+                ("build.log", 9),
+                ("a.png", 9),
+                ("credentials.json", 9),
+                ("v.txt", 9),
+                ("w.txt", 9),
+                ("x.txt", 9),
+                ("y.txt", 9),
+                ("z.txt", 9),
+            ],
+        );
+        std::fs::create_dir_all(dir.join(".cache")).unwrap();
+        std::fs::write(dir.join(".cache").join("r.pdf"), [7u8; 9]).unwrap();
+        let d = dir.to_string_lossy().into_owned();
+        let (bridge, transport, host) = bridge(400.0);
+        let mut s = working("s1", "web");
+        s.cwd = d.clone();
+        let said = format!(
+            "Done: [report]({d}/report.pdf), [log](<{d}/build.log>), see a.png, \
+             [hidden]({d}/.cache/r.pdf), [secret]({d}/credentials.json) and `[not this]({d}/v.txt)`."
+        );
+        turn(&bridge, &host, &mut s, 990.0, &said);
+        let pairs = |from: usize| uploaded(&transport, from);
+        let owned = |list: &[(&str, &str)]| -> Vec<(String, Vec<String>)> {
+            list.iter()
+                .map(|(m, n)| ((*m).to_owned(), vec![(*n).to_owned()]))
+                .collect()
+        };
+        assert_eq!(
+            pairs(0),
+            owned(&[
+                ("sendPhoto", "a.png"),
+                ("sendDocument", "report.pdf"),
+                ("sendDocument", "build.log")
+            ]),
+            "the picture, then the files; nothing hidden, secret or shown as code"
+        );
+        {
+            let uploads = transport.uploads.lock().unwrap();
+            assert_eq!(uploads[1].2[0].field, "document");
+            assert_eq!(uploads[1].2[0].mime, "application/pdf");
+            assert_eq!(uploads[2].2[0].mime, "text/plain");
+        }
+        // Don't send code: no pictures, and of the files only the PDF.
+        bridge.state.lock().unwrap().settings.hide_code = true;
+        turn(&bridge, &host, &mut s, 1010.0, &said);
+        assert_eq!(pairs(3), owned(&[("sendDocument", "report.pdf")]));
+        bridge.state.lock().unwrap().settings.hide_code = false;
+        // Four files a turn.
+        turn(
+            &bridge,
+            &host,
+            &mut s,
+            1030.0,
+            &format!("[v]({d}/v.txt) [w]({d}/w.txt) [x]({d}/x.txt) [y]({d}/y.txt) [z]({d}/z.txt)"),
+        );
+        assert_eq!(
+            pairs(4),
+            owned(&[
+                ("sendDocument", "v.txt"),
+                ("sendDocument", "w.txt"),
+                ("sendDocument", "x.txt"),
+                ("sendDocument", "y.txt")
+            ])
+        );
+        // A session on another host links its own files, not this computer's.
+        s.remote = Some("build-box".into());
+        turn(&bridge, &host, &mut s, 1050.0, &said);
+        assert_eq!(transport.uploads.lock().unwrap().len(), 8);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// A folder of pictures for a turn to name, made fresh.
     fn picture_folder(name: &str, files: &[(&str, usize)]) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("openbar-phone-{name}-{}", std::process::id()));
@@ -6269,7 +9913,8 @@ mod tests {
         flush(bridge);
         s.phase = crate::sessions::models::SessionPhase::Finished;
         s.turn_completed = true;
-        s.turn_ended_at = Some(began + 8.0);
+        // Ended now, after the bridge started, however early it began.
+        s.turn_ended_at = Some((began + 8.0).max(host.now()));
         s.last_text = Some(said.into());
         bridge.publish(std::slice::from_ref(s));
         later(host, 1.0);
@@ -7448,6 +11093,416 @@ mod tests {
         assert_eq!(sent[0]["disable_notification"], true);
     }
 
+    /// What went out from call `from` on: each message's words, each
+    /// upload's files.
+    fn sends(transport: &FakeTransport, from: usize) -> Vec<String> {
+        let calls = transport.calls.lock().unwrap().clone();
+        let uploads = transport.uploads.lock().unwrap().clone();
+        let is_upload = |m: &str| matches!(m, "sendPhoto" | "sendMediaGroup" | "sendDocument");
+        let mut next = calls[..from].iter().filter(|(m, _)| is_upload(m)).count();
+        let mut out = Vec::new();
+        for (method, body) in &calls[from..] {
+            if method == "sendMessage" {
+                out.push(format!("sendMessage {}", text(body)));
+            } else if is_upload(method) {
+                let names: Vec<String> = uploads[next].2.iter().map(|f| f.name.clone()).collect();
+                next += 1;
+                out.push(format!("{method} {}", names.join(",")));
+            }
+        }
+        out
+    }
+
+    fn words(text: &str) -> String {
+        format!("sendMessage {}", messages::agent_words(text))
+    }
+
+    #[test]
+    fn pictures_named_on_the_way_follow_their_words_and_dont_come_again_at_the_end() {
+        let dir = picture_folder(
+            "on-the-way",
+            &[
+                ("a.png", 9),
+                ("b.png", 9),
+                ("c.png", 9),
+                ("d.png", 9),
+                ("e.png", 9),
+            ],
+        );
+        let (bridge, transport, host) = threaded(true);
+        let mut s = working("s1", "web");
+        s.cwd = dir.to_string_lossy().into_owned();
+        look(&bridge, &host, &s, 0.0);
+        let thread = bridge.state.lock().unwrap().topics["s1"].thread.unwrap();
+        let from = transport.calls.lock().unwrap().len();
+        let uploads_from = transport.uploads.lock().unwrap().len();
+        let first = "First try: file://localhost/a.png? No, `a.png`.";
+        let second = "Then ![both](b.png) and c.png.";
+        say(&mut s, &host, 1, first, false);
+        say(&mut s, &host, 2, second, false);
+        say(&mut s, &host, 3, "Checking.", false);
+        look(&bridge, &host, &s, 1.0);
+        assert_eq!(
+            sends(&transport, from),
+            [
+                words(first),
+                "sendPhoto a.png".into(),
+                words(second),
+                "sendMediaGroup b.png,c.png".into(),
+            ]
+        );
+        for (_, fields, _) in &transport.uploads.lock().unwrap()[uploads_from..] {
+            assert!(fields.contains(&("disable_notification".into(), "true".into())));
+            assert!(fields.contains(&("message_thread_id".into(), thread.to_string())));
+        }
+        // The end names them again and two more: one more goes, four a turn in all.
+        let last = "Done: a.png, b.png, d.png and e.png.";
+        say(&mut s, &host, 4, last, true);
+        finish(&mut s);
+        s.last_text = Some(last.into());
+        look(&bridge, &host, &s, 1.0);
+        let end = format!(
+            "sendMessage {}",
+            messages::chat_ended(messages::End::Finished, Some(last), false)
+        );
+        assert_eq!(
+            sends(&transport, from)[4..],
+            [words("Checking."), end, "sendPhoto d.png".into()]
+        );
+        // The next turn starts afresh.
+        let from = transport.calls.lock().unwrap().len();
+        s.phase = crate::sessions::models::SessionPhase::Generating;
+        s.turn_completed = false;
+        s.turn_started = Some(host.now());
+        later(&host, 1.0);
+        let again = "Again `a.png`.";
+        say(&mut s, &host, 5, again, true);
+        finish(&mut s);
+        s.turn_ended_at = Some(host.now());
+        s.last_text = Some(again.into());
+        look(&bridge, &host, &s, 1.0);
+        let end = format!(
+            "sendMessage {}",
+            messages::chat_ended(messages::End::Finished, Some(again), false)
+        );
+        assert_eq!(sends(&transport, from), [end, "sendPhoto a.png".into()]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_picture_any_reply_of_the_turn_named_goes_with_its_end() {
+        let dir = picture_folder(
+            "any-reply",
+            &[("early.png", 9), ("shot.png", 9), ("old.png", 9)],
+        );
+        // Without threads nothing goes on the way: the end brings them all.
+        let (bridge, transport, host) = bridge_with(400.0, true);
+        let mut s = working("s1", "web");
+        s.cwd = dir.to_string_lossy().into_owned();
+        say(&mut s, &host, 1, "Before this turn: old.png", false);
+        s.chat[0].at = 980.0;
+        look(&bridge, &host, &s, 0.0);
+        say(&mut s, &host, 2, "Saved ![the result](<shot.png>)", false);
+        say(&mut s, &host, 3, "And `early.png`.", false);
+        look(&bridge, &host, &s, 5.0);
+        assert!(
+            transport.uploads.lock().unwrap().is_empty(),
+            "the card tells it instead"
+        );
+        finish(&mut s);
+        s.last_text = Some("All done.".into());
+        look(&bridge, &host, &s, 1.0);
+        let order = methods(&transport);
+        let end = order.iter().rposition(|m| m == "sendMessage").unwrap();
+        let album = order.iter().position(|m| m == "sendMediaGroup").unwrap();
+        assert!(end < album, "after the end: {order:?}");
+        assert_eq!(
+            uploaded(&transport, 0),
+            [(
+                "sendMediaGroup".to_owned(),
+                vec!["shot.png".to_owned(), "early.png".to_owned()]
+            )]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn with_its_end_unwanted_the_turns_pictures_still_come_quietly() {
+        let dir = picture_folder("unwanted", &[("shot.png", 9)]);
+        let unwanted = |bridge: &Bridge| {
+            bridge
+                .state
+                .lock()
+                .unwrap()
+                .settings
+                .events
+                .remove(&messages::Event::of_end(messages::End::Finished));
+        };
+        let (bridge, transport, host) = threaded(true);
+        unwanted(&bridge);
+        let mut s = working("s1", "web");
+        s.cwd = dir.to_string_lossy().into_owned();
+        look(&bridge, &host, &s, 0.0);
+        let from = transport.calls.lock().unwrap().len();
+        let here = "Here: ![result](<shot.png>)";
+        say(&mut s, &host, 1, here, true);
+        finish(&mut s);
+        look(&bridge, &host, &s, 1.0);
+        assert_eq!(
+            sends(&transport, from),
+            [words(here), "sendPhoto shot.png".into()]
+        );
+        let (_, fields, _) = transport.uploads.lock().unwrap().last().cloned().unwrap();
+        assert!(fields.contains(&("disable_notification".into(), "true".into())));
+        // Its last words went on their own already, before the picture they
+        // named was made: the picture still comes, alone.
+        let from = transport.calls.lock().unwrap().len();
+        s.phase = crate::sessions::models::SessionPhase::Generating;
+        s.turn_completed = false;
+        s.turn_started = Some(host.now());
+        later(&host, 1.0);
+        say(&mut s, &host, 2, "I'll save it as later.png", false);
+        say(&mut s, &host, 3, "Saved.", false);
+        look(&bridge, &host, &s, 1.0);
+        look(&bridge, &host, &s, 5.0);
+        std::fs::write(dir.join("later.png"), [7u8; 9]).unwrap();
+        finish(&mut s);
+        s.turn_ended_at = Some(host.now());
+        look(&bridge, &host, &s, 1.0);
+        assert_eq!(
+            sends(&transport, from),
+            [
+                words("I'll save it as later.png"),
+                words("Saved."),
+                "sendPhoto later.png".into()
+            ]
+        );
+        // Without threads, or with Don't send code, nothing comes.
+        for threads in [false, true] {
+            let (bridge, transport, host) = if threads {
+                threaded(true)
+            } else {
+                bridge_with(400.0, true)
+            };
+            unwanted(&bridge);
+            bridge.state.lock().unwrap().settings.hide_code = threads;
+            let mut s = working("s1", "web");
+            s.cwd = dir.to_string_lossy().into_owned();
+            look(&bridge, &host, &s, 0.0);
+            say(&mut s, &host, 1, "Here: shot.png", true);
+            finish(&mut s);
+            look(&bridge, &host, &s, 1.0);
+            assert!(
+                transport
+                    .uploads
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .all(|(_, _, files)| files.iter().all(|f| f.name != "shot.png")),
+                "threads {threads}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The agent's entry `id` in `s`'s chat, written at `at`.
+    fn said_at(s: &mut Session, id: i64, at: f64, text: &str, ends_turn: bool) {
+        s.chat.push(crate::sessions::models::ChatMessage {
+            id,
+            role: ChatRole::Assistant,
+            text: text.into(),
+            images: Vec::new(),
+            at,
+            ends_turn,
+        });
+    }
+
+    #[test]
+    fn a_clock_set_back_leaves_what_comes_after_it_news() {
+        for threads in [false, true] {
+            let (bridge, transport, host) = if threads {
+                threaded(true)
+            } else {
+                bridge(400.0)
+            };
+            bridge.publish(&[]);
+            bridge.sync();
+            flush(&bridge);
+            // The clock goes back an hour.
+            later(&host, -3600.0);
+            let mut s = working("s1", "web");
+            s.turn_started = Some(host.now());
+            look(&bridge, &host, &s, 0.0);
+            // What it writes now goes to its thread...
+            say(&mut s, &host, 1, "Looking at login.ts.", false);
+            say(&mut s, &host, 2, "Still", false);
+            look(&bridge, &host, &s, 1.0);
+            if threads {
+                assert!(
+                    sent_messages(&transport)
+                        .iter()
+                        .any(|m| text(m) == "Looking at login.ts."),
+                    "{:?}",
+                    sent_messages(&transport)
+                );
+            }
+            // ...and the end of its turn goes.
+            later(&host, 2.0);
+            s.phase = crate::sessions::models::SessionPhase::Finished;
+            s.turn_completed = true;
+            s.turn_ended_at = Some(host.now());
+            s.last_text = Some("Fixed the build.".into());
+            say(&mut s, &host, 3, "Fixed the build.", true);
+            look(&bridge, &host, &s, 1.0);
+            assert!(
+                sent_messages(&transport)
+                    .iter()
+                    .any(|m| text(m).contains("Fixed the build")),
+                "threads {threads}: {:?}",
+                sent_messages(&transport)
+            );
+        }
+    }
+
+    #[test]
+    fn an_end_from_before_the_start_never_goes_however_late_its_session_shows() {
+        // Right after a restart the island may list a session only some looks
+        // after the first, which saw nothing to mark as old.
+        for threads in [false, true] {
+            let (bridge, transport, host) = if threads {
+                threaded(true)
+            } else {
+                bridge(400.0)
+            };
+            bridge.publish(&[]);
+            bridge.sync();
+            flush(&bridge);
+            later(&host, 15.0);
+            let mut old = working("s1", "web");
+            old.phase = crate::sessions::models::SessionPhase::Finished;
+            old.turn_completed = true;
+            old.turn_started = Some(900.0);
+            old.turn_ended_at = Some(950.0);
+            old.last_text = Some("Done, approved-3.txt is there.".into());
+            said_at(&mut old, 1, 950.0, "Done, approved-3.txt is there.", true);
+            look(&bridge, &host, &old, 1.0);
+            look(&bridge, &host, &old, 5.0);
+            assert!(
+                sent_messages(&transport)
+                    .iter()
+                    .all(|m| !text(m).contains("approved-3")),
+                "threads {threads}: {:?}",
+                sent_messages(&transport)
+            );
+            // A turn that begins and ends between two looks after the start still goes.
+            let mut new = working("s2", "api");
+            new.turn_started = Some(host.now());
+            later(&host, 2.0);
+            new.phase = crate::sessions::models::SessionPhase::Finished;
+            new.turn_completed = true;
+            new.turn_ended_at = Some(host.now());
+            new.last_text = Some("Fixed the build.".into());
+            said_at(&mut new, 1, host.now(), "Fixed the build.", true);
+            bridge.publish(&[old.clone(), new]);
+            later(&host, 1.0);
+            bridge.sync();
+            flush(&bridge);
+            let ends: Vec<Value> = sent_messages(&transport)
+                .into_iter()
+                .filter(|m| text(m).contains("Fixed the build") || text(m).contains("approved-3"))
+                .collect();
+            assert_eq!(ends.len(), 1, "threads {threads}: {ends:?}");
+            assert!(text(&ends[0]).contains("Fixed the build"));
+        }
+        // Switched off and on again: what ended meanwhile stays unsaid, listed late or not.
+        let (bridge, transport, host) = bridge(400.0);
+        bridge.publish(&[]);
+        bridge.sync();
+        flush(&bridge);
+        let on = bridge.state.lock().unwrap().settings.clone();
+        bridge.set_settings(Settings {
+            enabled: false,
+            ..on.clone()
+        });
+        later(&host, 30.0);
+        let ended_at = host.now();
+        later(&host, 30.0);
+        bridge.set_settings(on);
+        bridge.publish(&[]);
+        bridge.sync();
+        flush(&bridge);
+        later(&host, 5.0);
+        let mut off = working("s3", "docs");
+        off.phase = crate::sessions::models::SessionPhase::Finished;
+        off.turn_completed = true;
+        off.turn_started = Some(ended_at - 10.0);
+        off.turn_ended_at = Some(ended_at);
+        off.last_text = Some("Wrote the docs.".into());
+        look(&bridge, &host, &off, 1.0);
+        assert!(
+            sent_messages(&transport)
+                .iter()
+                .all(|m| !text(m).contains("Wrote the docs")),
+            "{:?}",
+            sent_messages(&transport)
+        );
+    }
+
+    #[test]
+    fn words_from_before_the_start_never_go_however_late_the_transcript_is_read() {
+        let (bridge, transport, host) = threaded(true);
+        // Listed at the first look before its transcript was read: no words yet.
+        let mut s = working("s1", "web");
+        s.phase = crate::sessions::models::SessionPhase::Idle;
+        s.turn_started = Some(900.0);
+        look(&bridge, &host, &s, 0.0);
+        later(&host, 15.0);
+        said_at(
+            &mut s,
+            1,
+            900.0,
+            "Taking a screenshot of the result.",
+            false,
+        );
+        said_at(&mut s, 2, 905.0, "Here it is.", true);
+        said_at(&mut s, 3, 930.0, "I'll create the file.", false);
+        said_at(&mut s, 4, 935.0, "Done, approved-3.txt is there.", true);
+        look(&bridge, &host, &s, 1.0);
+        look(&bridge, &host, &s, 5.0);
+        assert!(
+            sent_messages(&transport).is_empty(),
+            "{:?}",
+            sent_messages(&transport)
+        );
+        // The next turn's words go, and only they.
+        s.phase = crate::sessions::models::SessionPhase::Generating;
+        s.turn_started = Some(host.now());
+        say(&mut s, &host, 5, "Looking at it now.", false);
+        say(&mut s, &host, 6, "Still looking.", false);
+        look(&bridge, &host, &s, 1.0);
+        let sent: Vec<String> = sent_messages(&transport)
+            .iter()
+            .map(|m| text(m).to_owned())
+            .collect();
+        assert_eq!(sent, ["Looking at it now."]);
+    }
+
+    #[test]
+    fn turn_pictures_tell_one_turn_from_the_next() {
+        let mut pictured = TurnPictures::default();
+        pictured.add(["a".to_owned(), "b".to_owned(), "a".to_owned()], Some(1.0));
+        assert_eq!(pictured.sent(Some(1.0)), ["a", "b"]);
+        assert!(pictured.sent(Some(2.0)).is_empty());
+        assert!(pictured.sent(None).is_empty());
+        pictured.add(["c".to_owned()], Some(2.0));
+        assert_eq!(pictured.sent(Some(2.0)), ["c"]);
+        assert!(pictured.sent(Some(1.0)).is_empty());
+        // A turn whose start isn't known keeps nothing, so no later one loses a picture.
+        pictured.add(["d".to_owned()], None);
+        assert!(pictured.sent(None).is_empty());
+        assert_eq!(pictured.sent(Some(2.0)), ["c"]);
+    }
+
     #[test]
     fn without_threads_a_sessions_words_stay_out_of_the_chat() {
         let (bridge, transport, host) = bridge_with(400.0, true);
@@ -7850,5 +11905,684 @@ mod tests {
         assert!(!valid_token(
             "123456789:AAtest token with spaces and more text"
         ));
+    }
+
+    // MARK: Discord's seams
+
+    const DISCORD_TOKEN: &str =
+        "MTMxMTExMTExMTExMTExMDk5OQ.GaBcD.abcdefghijklmnopqrstuvwxyz0123456789AB";
+
+    fn discord_bridge(stored: Stored) -> (Arc<Bridge>, Arc<FakeTransport>, Arc<FakeHost>) {
+        let transport = Arc::new(FakeTransport::default());
+        *transport.me_extra.lock().unwrap() =
+            json!({"application_id": "1311111111111110999", "member_count": 3});
+        let host = Arc::new(FakeHost::default());
+        let bridge = Bridge::for_channel(
+            Channel::Discord,
+            host.clone(),
+            Arc::new(FakeApi(transport.clone())),
+            stored,
+            None,
+            Settings::default(),
+        );
+        bridge.state.lock().unwrap().running = true;
+        (bridge, transport, host)
+    }
+
+    #[test]
+    fn a_discord_bridge_takes_a_bots_token_and_offers_its_invite() {
+        let (bridge, transport, host) = discord_bridge(Stored::default());
+        // Telegram's token isn't Discord's.
+        assert_eq!(
+            bridge.use_token(TOKEN).problem.as_deref(),
+            Some("invalidToken")
+        );
+        // Pasted with the `Bot ` of Discord's header, it is the token all the same.
+        let status = bridge.use_token(&format!(" Bot {DISCORD_TOKEN}\n"));
+        assert_eq!(status.problem, None);
+        assert_eq!(
+            bridge.state.lock().unwrap().token.as_deref(),
+            Some(DISCORD_TOKEN)
+        );
+        let invite = "https://discord.com/oauth2/authorize?client_id=1311111111111110999&scope=bot%20applications.commands&permissions=377957239872";
+        assert_eq!(status.invite.as_deref(), Some(invite));
+        let linking = status.linking.unwrap();
+        assert_eq!(linking.link, invite, "the code is written in the channel");
+        assert_eq!(linking.qr, None);
+        assert_eq!(status.members, None, "not linked yet");
+        assert_eq!(
+            host.saved.lock().unwrap().as_ref().unwrap().app.as_deref(),
+            Some("1311111111111110999")
+        );
+        // Linked in a channel: getMe is asked again with it, and says threads and people.
+        let code = linking.code;
+        bridge.handle(
+            &json!({"update_id": 2, "message": {"message_id": 1, "date": 1000,
+            "chat": {"id": 777, "type": "private"}, "from": {"id": 778, "username": "dawid"},
+            "text": code}}),
+        );
+        assert_eq!(bridge.status().linked.as_deref(), Some("@dawid"));
+        assert!(bridge.state.lock().unwrap().threads_seen.is_none());
+        *transport.topics.lock().unwrap() = true;
+        bridge.ask_threads(transport.as_ref());
+        assert_eq!(
+            calls(&transport, "getMe").last().unwrap(),
+            &json!({"chat_id": 777, "user_id": 778})
+        );
+        let status = bridge.status();
+        assert!(status.threads);
+        assert_eq!(status.members, Some(3));
+        assert_eq!(*host.enabled.lock().unwrap(), Some(true));
+        assert_eq!(*host.sending.lock().unwrap(), Some(true));
+        // Switched off in Settings: it no longer reaches the person.
+        bridge.set_settings(Settings::default());
+        assert_eq!(*host.sending.lock().unwrap(), Some(false));
+        bridge.set_settings(Settings {
+            enabled: true,
+            ..Default::default()
+        });
+        assert_eq!(*host.sending.lock().unwrap(), Some(true));
+        // Telegram's getMe asks nothing more, linked or not.
+        let (telegram, transport, _) = bridge_with(400.0, false);
+        telegram.ask_threads(transport.as_ref());
+        assert_eq!(calls(&transport, "getMe"), [json!({})]);
+        assert_eq!(telegram.status().invite, None);
+        // Unlinked: the application goes too.
+        bridge.unlink();
+        assert_eq!(bridge.status().invite, None);
+        assert_eq!(*host.saved.lock().unwrap(), Some(Stored::default()));
+    }
+
+    #[test]
+    fn on_discord_a_word_not_to_the_bot_is_no_try_but_the_right_code_links() {
+        let (bridge, transport, _) = discord_bridge(Stored::default());
+        let code = bridge.use_token(DISCORD_TOKEN).linking.unwrap().code;
+        let word = |text: &str, addressed: Option<bool>| {
+            let mut message = json!({"message_id": 1, "date": 1000,
+                "chat": {"id": 777, "type": "private"}, "from": {"id": 900, "username": "someone"},
+                "text": text});
+            if let Some(addressed) = addressed {
+                message["addressed"] = json!(addressed);
+            }
+            json!({"update_id": 2, "message": message})
+        };
+        // Someone else's words that look like codes, in a server channel: nothing.
+        for _ in 0..(messages::CODE_TRIES + 1) {
+            bridge.handle(&word("HAHAHAHA", Some(false)));
+        }
+        flush(&bridge);
+        assert!(
+            sent_messages(&transport).is_empty(),
+            "no answer in their channel"
+        );
+        assert_eq!(
+            bridge.state.lock().unwrap().linking.as_ref().unwrap().tries,
+            0
+        );
+        // A wrong code to the bot is a try, answered.
+        bridge.handle(&word("ZZZZ2345", None));
+        flush(&bridge);
+        assert_eq!(
+            bridge.state.lock().unwrap().linking.as_ref().unwrap().tries,
+            1
+        );
+        assert_eq!(text(&sent_messages(&transport)[0]), messages::WRONG_CODE);
+        // The right code links, mentioned or not.
+        bridge.handle(&word(&code, Some(false)));
+        assert_eq!(bridge.status().linked.as_deref(), Some("@someone"));
+    }
+
+    #[test]
+    fn a_problem_in_the_bots_setup_shows_and_clears_once_a_message_goes() {
+        let (bridge, transport, host) = bridge(400.0);
+        *transport.fail.lock().unwrap() = Some(Failure::Problem("missingAccess".into()));
+        for _ in 0..3 {
+            bridge.publish(&[waiting(false)]);
+            bridge.sync();
+            flush(&bridge);
+        }
+        assert_eq!(
+            sent_messages(&transport).len(),
+            1,
+            "refused for good, not sent again"
+        );
+        assert_eq!(bridge.status().problem.as_deref(), Some("missingAccess"));
+        assert_eq!(
+            *host.sending.lock().unwrap(),
+            Some(false),
+            "the bot reaches no one: Discord's webhook speaks"
+        );
+        *transport.fail.lock().unwrap() = None;
+        let mut next = waiting(false);
+        next.permission.as_mut().unwrap().request_id = "r2".into();
+        bridge.publish(&[next]);
+        bridge.sync();
+        flush(&bridge);
+        assert_eq!(bridge.status().problem, None);
+        assert_eq!(*host.sending.lock().unwrap(), Some(true));
+        // Blocked, likewise; with Message Content Intent off it still sends.
+        bridge.set_problem("blocked");
+        assert_eq!(*host.sending.lock().unwrap(), Some(false));
+        bridge.set_problem("intentOff");
+        assert_eq!(*host.sending.lock().unwrap(), Some(true));
+        // A call's problem shows too; reading's shows even while linking.
+        let (bridge, _, _) = bridge_with(400.0, false);
+        bridge.set_problem("intentOff");
+        assert_eq!(bridge.status().problem.as_deref(), Some("intentOff"));
+        let (bridge, _, _) = discord_bridge(Stored::default());
+        bridge.failed(Failure::Problem("intentOff".into()), &mut 0);
+        assert_eq!(bridge.status().problem.as_deref(), Some("intentOff"));
+    }
+
+    // MARK: The bridge over Discord's transport, on a stand-in Discord
+
+    mod discord_shim {
+        use super::*;
+        use crate::phone::discord::fake::{self, BOT, CHAT, FakeDiscord, PERSON};
+        use std::sync::atomic::Ordering::Relaxed;
+
+        /// Waits up to ten seconds for what the bridge's threads do.
+        fn wait(what: &str, done: impl Fn() -> bool) {
+            for _ in 0..1000 {
+                if done() {
+                    return;
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+            panic!("never happened: {what}");
+        }
+
+        fn running(discord: &Arc<FakeDiscord>) -> (Arc<Bridge>, Arc<FakeHost>) {
+            let host = Arc::new(FakeHost::default());
+            *host.idle.lock().unwrap() = 400.0;
+            *host.figure.lock().unwrap() = Some(FIGURE.to_vec());
+            let bridge = Bridge::for_channel(
+                Channel::Discord,
+                host.clone(),
+                Arc::new(fake::api(discord)),
+                Stored::default(),
+                None,
+                Settings::default(),
+            );
+            bridge.start();
+            (bridge, host)
+        }
+
+        /// A Discord bridge running on the stand-in, linked by its code in
+        /// the server's channel.
+        fn linked(discord: &Arc<FakeDiscord>) -> (Arc<Bridge>, Arc<FakeHost>) {
+            let (bridge, host) = running(discord);
+            let status = bridge.use_token(fake::TOKEN);
+            let code = status.linking.expect("a code to link with").code;
+            wait("the Gateway identifies", || {
+                discord.identifies.load(Relaxed) >= 1
+            });
+            discord.dispatch(
+                "MESSAGE_CREATE",
+                discord.message(CHAT, &format!("<@{BOT}> {code}")),
+            );
+            wait("linked", || bridge.status().linked.is_some());
+            wait("threads, in a server's channel", || bridge.status().threads);
+            (bridge, host)
+        }
+
+        fn request_in(discord: &FakeDiscord, channel: i64) -> Option<fake::Request> {
+            discord
+                .posted(channel)
+                .into_iter()
+                .find(|r| !r.buttons().is_empty())
+        }
+
+        #[test]
+        fn a_bare_code_links_and_others_words_burn_no_tries() {
+            let discord = FakeDiscord::new();
+            let (bridge, _) = running(&discord);
+            let code = bridge.use_token(fake::TOKEN).linking.unwrap().code;
+            wait("the Gateway identifies", || {
+                discord.identifies.load(Relaxed) >= 1
+            });
+            // Someone in another channel of the server writes words like codes.
+            let other = 1311111111111111999i64;
+            for _ in 0..(messages::CODE_TRIES + 1) {
+                let mut word = discord.message(other, "HAHAHAHA");
+                word["author"]["id"] = json!("1311111111111111998");
+                discord.dispatch("MESSAGE_CREATE", word);
+            }
+            // A wrong code to the bot is a try, answered where it was written.
+            discord.dispatch(
+                "MESSAGE_CREATE",
+                discord.message(CHAT, &format!("<@{BOT}> ZZZZ2345")),
+            );
+            wait("told it doesn't match", || {
+                discord
+                    .posted(CHAT)
+                    .iter()
+                    .any(|r| r.content().starts_with("That code doesn’t match."))
+            });
+            // The code, as typed in the channel, no mention: linked.
+            discord.dispatch("MESSAGE_CREATE", discord.message(CHAT, &code));
+            wait("linked", || bridge.status().linked.is_some());
+            assert_eq!(bridge.status().problem, None, "the words burnt no tries");
+            assert!(
+                discord.posted(other).is_empty(),
+                "nothing said in their channel"
+            );
+            wait("threads, in the channel it was linked in", || {
+                bridge.status().threads
+            });
+        }
+
+        #[test]
+        fn a_code_links_and_a_tap_answers_a_request_in_its_private_thread() {
+            let discord = FakeDiscord::new();
+            let (bridge, host) = linked(&discord);
+            let status = bridge.status();
+            assert_eq!(status.linked.as_deref(), Some("@dawid"));
+            assert_eq!(status.bot.as_deref(), Some("openbar"));
+            assert_eq!(status.members, Some(1), "the person, the bot left out");
+            assert!(
+                status
+                    .invite
+                    .unwrap()
+                    .contains("client_id=1311111111111110999")
+            );
+            wait("Connected, said in the channel", || {
+                discord
+                    .posted(CHAT)
+                    .iter()
+                    .any(|r| r.content().starts_with("**Connected to PC.**"))
+            });
+            wait("its slash commands", || {
+                !discord
+                    .commands
+                    .lock()
+                    .unwrap()
+                    .as_array()
+                    .unwrap()
+                    .is_empty()
+            });
+            let names: Vec<String> = discord
+                .commands
+                .lock()
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|c| c["name"].as_str().unwrap().to_owned())
+                .collect();
+            assert_eq!(
+                names,
+                [
+                    "sessions", "new", "stop", "model", "diff", "mode", "compact", "usage",
+                    "resume", "screen", "help"
+                ]
+            );
+            // A request while away: the session's own private thread, the
+            // person in it, its figure first, then the request.
+            bridge.publish(&[waiting(false)]);
+            wait("the request in a thread", || {
+                discord
+                    .threads()
+                    .first()
+                    .is_some_and(|t| request_in(&discord, *t).is_some())
+            });
+            let thread = discord.threads()[0];
+            let made = discord.requests("POST", &format!("/channels/{CHAT}/threads"));
+            assert_eq!(made[0].json["type"], 12);
+            assert_eq!(made[0].json["name"], "web");
+            assert_eq!(
+                discord
+                    .requests(
+                        "PUT",
+                        &format!("/channels/{thread}/thread-members/{PERSON}")
+                    )
+                    .len(),
+                1
+            );
+            let posted = discord.posted(thread);
+            assert_eq!(posted[0].files, ["figure.png"], "its figure first");
+            assert_eq!(posted[0].json["flags"], 4096, "quietly");
+            let request = request_in(&discord, thread).unwrap();
+            assert_eq!(
+                request.content(),
+                "**Can I run this?**\n\n```\nls\n```\n\u{200B}",
+                "a line between the code and the buttons"
+            );
+            let buttons = request.buttons();
+            let labels: Vec<&str> = buttons.iter().map(|(l, _)| l.as_str()).collect();
+            assert_eq!(labels, ["Deny", "Always", "Allow"]);
+            assert!(
+                discord.posted(CHAT).iter().all(|r| r.buttons().is_empty()),
+                "nothing about it in the channel itself"
+            );
+            // Allow, tapped: Discord hears back at once, the session gets
+            // it, and the request says so with its buttons gone.
+            let message = request.made();
+            discord.dispatch(
+                "INTERACTION_CREATE",
+                discord.tap(thread, message, &buttons[2].1),
+            );
+            wait("decided", || host.decided.lock().unwrap().len() == 1);
+            assert_eq!(host.decided.lock().unwrap()[0].2, Decision::Allow);
+            assert!(
+                discord
+                    .requests("POST", "/interactions/")
+                    .iter()
+                    .any(|r| r.json == json!({"type": 6}))
+            );
+            wait("settled", || {
+                discord
+                    .requests("PATCH", &format!("/channels/{thread}/messages/{message}"))
+                    .iter()
+                    .any(|r| {
+                        r.content().ends_with("*✓ Allowed*") && r.json["components"] == json!([])
+                    })
+            });
+            assert_eq!(
+                bridge.status().problem,
+                None,
+                "its own messages aren't another computer's"
+            );
+        }
+
+        #[test]
+        fn a_sessions_thread_reads_like_a_chat_with_a_thumbs_up_and_an_album() {
+            let discord = FakeDiscord::new();
+            let (bridge, host) = linked(&discord);
+            bridge.publish(&[working("s1", "web")]);
+            wait("its thread", || discord.threads().len() == 1);
+            let thread = discord.threads()[0];
+            wait("kept", || {
+                bridge
+                    .state
+                    .lock()
+                    .unwrap()
+                    .topics
+                    .get("s1")
+                    .is_some_and(|t| t.thread == Some(thread))
+            });
+            // The next look (the session changed) says "typing…" there.
+            bridge.publish(&[working("s1", "web")]);
+            wait("typing… in it", || {
+                !discord
+                    .requests("POST", &format!("/channels/{thread}/typing"))
+                    .is_empty()
+            });
+            let words = discord.message(thread, "run the tests");
+            let id = words["id"].as_str().unwrap().to_owned();
+            discord.dispatch("MESSAGE_CREATE", words);
+            wait("the session gets it", || {
+                host.replied.lock().unwrap().as_slice()
+                    == [("s1".to_owned(), "run the tests".to_owned())]
+            });
+            wait("a 👍 on it, in its thread", || {
+                !discord
+                    .requests(
+                        "PUT",
+                        &format!("/channels/{thread}/messages/{id}/reactions/%F0%9F%91%8D/@me"),
+                    )
+                    .is_empty()
+            });
+            // Two pictures in one message: one reply with both, one 👍.
+            let album = discord.pictures(thread, "both of these", 2);
+            let album_id = album["id"].as_str().unwrap().to_owned();
+            discord.dispatch("MESSAGE_CREATE", album);
+            wait("both pictures reach it", || {
+                host.pictures
+                    .lock()
+                    .unwrap()
+                    .last()
+                    .is_some_and(|p| p.len() == 2)
+            });
+            assert_eq!(
+                host.replied.lock().unwrap().last().unwrap(),
+                &("s1".to_owned(), "both of these".to_owned())
+            );
+            assert_eq!(
+                *host.kept.lock().unwrap(),
+                [fake::PICTURE.len(), fake::PICTURE.len()]
+            );
+            wait("a 👍 on the album", || {
+                !discord
+                    .requests(
+                        "PUT",
+                        &format!("/channels/{thread}/messages/{album_id}/reactions"),
+                    )
+                    .is_empty()
+            });
+            thread::sleep(Duration::from_millis(400));
+            assert_eq!(
+                discord
+                    .requests(
+                        "PUT",
+                        &format!("/channels/{thread}/messages/{album_id}/reactions")
+                    )
+                    .len(),
+                1,
+                "once for the album"
+            );
+            assert!(
+                discord
+                    .posted(thread)
+                    .iter()
+                    .all(|r| !r.content().starts_with("Sent to")),
+                "no words about it: the 👍 says it"
+            );
+        }
+
+        #[test]
+        fn a_voice_message_in_a_sessions_thread_becomes_its_words() {
+            let discord = FakeDiscord::new();
+            let (bridge, host) = linked(&discord);
+            bridge.publish(&[working("s1", "web")]);
+            wait("its thread", || discord.threads().len() == 1);
+            let thread = discord.threads()[0];
+            wait("kept", || {
+                bridge
+                    .state
+                    .lock()
+                    .unwrap()
+                    .topics
+                    .get("s1")
+                    .is_some_and(|t| t.thread == Some(thread))
+            });
+            *host.heard.lock().unwrap() = Some(Ok(HEARD.into()));
+            let note = discord.voice(thread, VOICE_EN, 2.138);
+            let id = note["id"].as_str().unwrap().to_owned();
+            discord.dispatch("MESSAGE_CREATE", note);
+            wait("the session gets its words", || {
+                host.replied.lock().unwrap().as_slice() == [("s1".to_owned(), HEARD.to_owned())]
+            });
+            // The Ogg file came from the CDN and was heard whole.
+            assert!((33_500..34_700).contains(&host.sounds.lock().unwrap()[0]));
+            wait("its words shown back in the thread", || {
+                discord
+                    .posted(thread)
+                    .iter()
+                    .any(|r| r.content() == format!("*{HEARD}*"))
+            });
+            wait("a 👍 on it", || {
+                !discord
+                    .requests(
+                        "PUT",
+                        &format!("/channels/{thread}/messages/{id}/reactions/%F0%9F%91%8D/@me"),
+                    )
+                    .is_empty()
+            });
+            // Over five minutes: said so, and the CDN not asked.
+            let asked = discord.requests("GET", "https://cdn.discordapp.com").len();
+            discord.dispatch("MESSAGE_CREATE", discord.voice(thread, VOICE_EN, 301.0));
+            wait("too long, said in the thread", || {
+                discord
+                    .posted(thread)
+                    .iter()
+                    .any(|r| r.content().starts_with("Voice notes up to 5 minutes"))
+            });
+            assert_eq!(
+                discord.requests("GET", "https://cdn.discordapp.com").len(),
+                asked
+            );
+            assert_eq!(host.replied.lock().unwrap().len(), 1);
+        }
+
+        #[test]
+        fn a_thread_deleted_on_discord_is_made_again() {
+            let discord = FakeDiscord::new();
+            let (bridge, _) = linked(&discord);
+            bridge.publish(&[waiting(false)]);
+            wait("the first thread's request", || {
+                discord
+                    .threads()
+                    .first()
+                    .is_some_and(|t| request_in(&discord, *t).is_some())
+            });
+            let first = discord.threads()[0];
+            discord.gone.lock().unwrap().insert(first);
+            let mut next = waiting(false);
+            next.permission.as_mut().unwrap().request_id = "r2".into();
+            bridge.publish(&[next]);
+            wait("the request in a new thread", || {
+                discord.threads().len() == 2 && request_in(&discord, discord.threads()[1]).is_some()
+            });
+            let second = discord.threads()[1];
+            assert_eq!(discord.posted(second)[0].files, ["figure.png"]);
+            assert_eq!(
+                bridge.state.lock().unwrap().topics["s1"].thread,
+                Some(second)
+            );
+            assert_eq!(bridge.status().problem, None);
+        }
+
+        #[test]
+        fn write_from_sessions_in_another_sessions_thread_goes_to_the_one_picked() {
+            let discord = FakeDiscord::new();
+            let (bridge, host) = linked(&discord);
+            bridge.publish(&[working("s1", "web"), working("s2", "api")]);
+            wait("two threads", || discord.threads().len() == 2);
+            wait("both kept", || {
+                bridge.state.lock().unwrap().topics.len() == 2
+            });
+            let web = bridge.state.lock().unwrap().topics["s1"].thread.unwrap();
+            discord.dispatch("MESSAGE_CREATE", discord.message(web, "/sessions"));
+            wait("the list, in web's thread", || {
+                discord
+                    .posted(web)
+                    .iter()
+                    .any(|r| r.content().starts_with("**Sessions on PC**"))
+            });
+            let list = discord
+                .posted(web)
+                .into_iter()
+                .find(|r| r.content().starts_with("**Sessions on PC**"))
+                .unwrap();
+            let write = list
+                .buttons()
+                .into_iter()
+                .find(|(label, _)| label == "2. Write")
+                .unwrap()
+                .1;
+            discord.dispatch("INTERACTION_CREATE", discord.tap(web, list.made(), &write));
+            wait("asked for the message, in web's thread", || {
+                discord
+                    .posted(web)
+                    .iter()
+                    .any(|r| r.content().starts_with("Writing to **api**."))
+            });
+            // Written there, not as a reply: it still goes to api.
+            discord.dispatch("MESSAGE_CREATE", discord.message(web, "deploy it"));
+            wait("api takes it", || {
+                host.replied.lock().unwrap().last()
+                    == Some(&("s2".to_owned(), "deploy it".to_owned()))
+            });
+            // The next one written there is web's own again.
+            discord.dispatch("MESSAGE_CREATE", discord.message(web, "and run the tests"));
+            wait("web takes it", || {
+                host.replied.lock().unwrap().last()
+                    == Some(&("s1".to_owned(), "and run the tests".to_owned()))
+            });
+        }
+
+        #[test]
+        fn a_slash_command_is_answered_in_place_of_thinking() {
+            let discord = FakeDiscord::new();
+            let (_bridge, _) = linked(&discord);
+            discord.dispatch("INTERACTION_CREATE", discord.command(CHAT, "sessions"));
+            wait("thinking…, at once", || {
+                discord
+                    .requests("POST", "/interactions/")
+                    .iter()
+                    .any(|r| r.json == json!({"type": 5}))
+            });
+            wait("the list in its place", || {
+                discord
+                    .requests("PATCH", &format!("/webhooks/{}/", fake::APP))
+                    .iter()
+                    .any(|r| {
+                        r.path.ends_with("/messages/@original")
+                            && r.content() == "No sessions are running on PC."
+                    })
+            });
+            assert!(
+                discord
+                    .posted(CHAT)
+                    .iter()
+                    .all(|r| r.content() != "No sessions are running on PC."),
+                "not a second message"
+            );
+        }
+
+        #[test]
+        fn the_same_bot_on_another_computer_says_so() {
+            let discord = FakeDiscord::new();
+            let (bridge, _) = linked(&discord);
+            wait("Connected, said and seen", || {
+                !discord.posted(CHAT).is_empty()
+            });
+            thread::sleep(Duration::from_millis(300));
+            assert_eq!(bridge.status().problem, None);
+            discord.dispatch(
+                "MESSAGE_CREATE",
+                json!({"id": discord.id().to_string(), "channel_id": CHAT.to_string(),
+                       "guild_id": fake::GUILD.to_string(), "type": 0, "content": "Hi",
+                       "author": {"id": BOT.to_string(), "username": "openbar", "bot": true},
+                       "nonce": "another-computer"}),
+            );
+            wait("shared", || {
+                bridge.status().problem.as_deref() == Some("sharedChannel")
+            });
+        }
+
+        #[test]
+        fn the_message_content_intent_off_says_so_while_linking() {
+            let discord = FakeDiscord::new();
+            *discord.refuse_identify.lock().unwrap() = Some(4014);
+            let (bridge, _) = running(&discord);
+            assert!(bridge.use_token(fake::TOKEN).linking.is_some());
+            wait("intentOff", || {
+                bridge.status().problem.as_deref() == Some("intentOff")
+            });
+            // Not tried again and again: Discord counts new sessions.
+            thread::sleep(Duration::from_millis(500));
+            assert_eq!(discord.identifies.load(Relaxed), 1);
+        }
+
+        #[test]
+        fn a_dropped_gateway_resumes_and_what_comes_after_still_arrives() {
+            let discord = FakeDiscord::new();
+            let (bridge, host) = linked(&discord);
+            bridge.publish(&[working("s1", "web")]);
+            wait("its thread", || discord.threads().len() == 1);
+            let thread = discord.threads()[0];
+            discord.drop_connection();
+            wait("resumed", || discord.resumes.load(Relaxed) == 1);
+            assert_eq!(discord.identifies.load(Relaxed), 1, "not identified again");
+            assert_eq!(discord.gateway_sent()[0]["d"]["session_id"], "session");
+            discord.dispatch("MESSAGE_CREATE", discord.message(thread, "still there?"));
+            wait("the session gets it", || {
+                host.replied.lock().unwrap().last()
+                    == Some(&("s1".to_owned(), "still there?".to_owned()))
+            });
+            assert_eq!(bridge.status().problem, None);
+        }
     }
 }
