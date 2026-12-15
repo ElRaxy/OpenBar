@@ -846,8 +846,10 @@ struct NotchClaudeNewSessionView: View {
                     .frame(width: 26, height: 22)
                     .background(.white.opacity(0.06), in: Capsule(style: .continuous))
                     .contentShape(Capsule(style: .continuous))
+                    .notchHitMargin(NotchHitArea(width: 26, height: 22))
             }
-            .buttonStyle(NotchButtonStyle(cornerRadius: 11))
+            .buttonStyle(NotchButtonStyle(cornerRadius: 11, hitArea: NotchHitArea(width: 26, height: 22)))
+            .notchHitMarginGivenBack(NotchHitArea(width: 26, height: 22))
             .help(text.addCommand)
             .accessibilityLabel(text.addCommand)
         }
@@ -911,8 +913,10 @@ struct NotchClaudeNewSessionView: View {
                 .frame(width: 34, height: 22)
                 .background(.white.opacity(selected ? 0.16 : 0), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .notchHitMargin(NotchHitArea(width: 34, height: 22))
         }
-        .buttonStyle(NotchButtonStyle(cornerRadius: 6))
+        .buttonStyle(NotchButtonStyle(cornerRadius: 6, hitArea: NotchHitArea(width: 34, height: 22)))
+        .notchHitMarginGivenBack(NotchHitArea(width: 34, height: 22))
         .help(title)
         .accessibilityLabel(title)
         .accessibilityAddTraits(selected ? .isSelected : [])

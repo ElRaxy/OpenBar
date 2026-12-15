@@ -953,6 +953,8 @@ def main():
           + "".join(declaration(scratchpad_reading, prefix) for prefix in [
               "struct MarkdownPreview:", "final class TaskBoxAttachment:", "final class TaskPreviewTextView:"])
           + "}\n"
+          + "".join(declaration("Sources/Openbar/UI/Notch/NotchHitArea.swift", prefix)
+                    for prefix in ["struct NotchHitArea:", "extension View {"])
           + declaration("Sources/Openbar/UI/Notch/NotchCalendarView.swift", "extension NotchCalendarColor {")
           + declaration("Sources/Openbar/UI/PlainTextLineMover.swift", "enum PlainTextLineMover")
           + "extension NotchCompactTests.ScratchpadService {\n"
@@ -1505,6 +1507,7 @@ def main():
           + declaration(preview, "private struct ScreenshotQuickPreviewView:").replace("private struct", "struct", 1)
           + declaration(preview, "private struct ScreenshotPreviewActionStyle:").replace("private struct", "struct", 1)
           + declaration("Sources/Openbar/UI/Notch/NotchComponents.swift", "struct NotchButtonStyle:")
+          + declaration("Sources/Openbar/UI/Notch/NotchHitArea.swift", "struct NotchHitArea:")
           + "enum ScreenshotQuickPreviewController {\n"
           + declaration(preview, "    enum Action {")
           + declaration(preview, "    fileprivate static func size(").replace("fileprivate", "", 1)

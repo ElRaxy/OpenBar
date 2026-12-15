@@ -238,8 +238,10 @@ private struct NotchAwayClose: View {
             }
             .frame(width: 22, height: 22)
             .contentShape(Circle())
+            .notchHitMargin(NotchHitArea(width: 22, height: 22))
         }
-        .buttonStyle(NotchButtonStyle(cornerRadius: 11))
+        .buttonStyle(NotchButtonStyle(cornerRadius: 11, hitArea: NotchHitArea(width: 22, height: 22)))
+        .notchHitMarginGivenBack(NotchHitArea(width: 22, height: 22))
         .help(text.awayClose)
         .accessibilityLabel(text.awayClose)
     }

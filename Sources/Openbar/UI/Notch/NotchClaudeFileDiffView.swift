@@ -269,8 +269,10 @@ struct NotchClaudeDiffGapRow: View {
                 .foregroundStyle(.white.opacity(0.75))
                 .frame(width: 22, height: 15)
                 .contentShape(Rectangle())
+                .notchHitMargin(NotchHitArea(width: 22, height: 15))
         }
-        .buttonStyle(NotchButtonStyle(cornerRadius: 4, lifts: false))
+        .buttonStyle(NotchButtonStyle(cornerRadius: 4, lifts: false, hitArea: NotchHitArea(width: 22, height: 15)))
+        .notchHitMarginGivenBack(NotchHitArea(width: 22, height: 15))
         .help(help)
         .accessibilityLabel(help)
     }
