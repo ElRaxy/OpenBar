@@ -1774,6 +1774,11 @@ pub fn reply_failed(refusal: &str, name: &str) -> String {
             "{} started asking something before your words were sent. Answer that first; they may still be typed in its prompt.",
             escape(name)
         ),
+        // The words went in, the Return pressed after them failed (#497).
+        "notReturned" => format!(
+            "Couldn’t press Return for {}. Your words may be typed in its prompt; look at it on the computer.",
+            escape(name)
+        ),
         _ => format!(
             "Couldn’t reach {}. Look at it on the computer.",
             escape(name)
@@ -2333,6 +2338,10 @@ mod tests {
         assert_eq!(
             reply_failed("unreachable", "web"),
             "Couldn’t reach web. Look at it on the computer."
+        );
+        assert_eq!(
+            reply_failed("notReturned", "web"),
+            "Couldn’t press Return for web. Your words may be typed in its prompt; look at it on the computer."
         );
     }
 

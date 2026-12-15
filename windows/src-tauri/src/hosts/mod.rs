@@ -439,6 +439,9 @@ pub enum DeliveryError {
     /// the Return: it wasn't pressed, as the dialog would take it for its
     /// first choice, a Yes (#497). The words may still sit in its prompt.
     Asked,
+    /// The words went in, but the Return pressed after them didn't: they may
+    /// sit in its prompt, not sent (#497).
+    NotReturned,
     /// The session's editor has no terminal bridge to reach it through.
     NoBridge,
     /// The session's tab couldn't be told apart for sure, so nothing was
@@ -465,6 +468,7 @@ impl DeliveryError {
         match self {
             DeliveryError::Unreachable => "unreachable",
             DeliveryError::Asked => "asked",
+            DeliveryError::NotReturned => "notReturned",
             DeliveryError::NoBridge => "noBridge",
             DeliveryError::Unsure(doubt) => doubt.code(),
         }
@@ -489,7 +493,7 @@ pub fn deliver(
     text: &str,
     images: &[String],
 ) -> Result<(), DeliveryError> {
-    deliver_checked(pid, located, text, images, &|| Ok(()))
+    type_reply(pid, located, text, images, &|| true)
 }
 
 /// `deliver`, with `before_return` asked right before the Return in the
@@ -504,19 +508,55 @@ pub fn deliver_checked(
     images: &[String],
     before_return: &dyn Fn() -> Result<(), DeliveryError>,
 ) -> Result<(), DeliveryError> {
+    checked(
+        |may_return| type_reply(pid, located, text, images, may_return),
+        before_return,
+    )
+}
+
+/// A reply `typing` types, asking `may_return` right before its Return
+/// (#497). A refusal from `before_return` is what this gives. A reply that
+/// failed after `before_return` let the Return go (the Return itself, or the
+/// window check right before it) is `NotReturned`: its words went in and may
+/// sit in the prompt, so "couldn't reach" would not be true.
+fn checked(
+    typing: impl FnOnce(&dyn Fn() -> bool) -> Result<(), DeliveryError>,
+    before_return: &dyn Fn() -> Result<(), DeliveryError>,
+) -> Result<(), DeliveryError> {
     let refused = std::cell::RefCell::new(None);
+    let let_go = std::cell::Cell::new(false);
     let may_return = || match before_return() {
-        Ok(()) => true,
+        Ok(()) => {
+            let_go.set(true);
+            true
+        }
         Err(why) => {
             *refused.borrow_mut() = Some(why);
             false
         }
     };
-    let sent = type_reply(pid, located, text, images, &may_return);
+    let sent = typing(&may_return);
     match (sent, refused.into_inner()) {
         (Err(_), Some(why)) => Err(why),
+        // Whatever the pass calls it (Warp's tab doubt too): the words went in.
+        (Err(_), None) if let_go.get() => Err(DeliveryError::NotReturned),
         (sent, _) => sent,
     }
+}
+
+/// The console's reply in two helper runs (#497): the words without their
+/// Return, a look at the session, then the Return as a key of its own.
+#[cfg(any(windows, test))]
+fn console_split(
+    words: impl FnOnce() -> Result<(), DeliveryError>,
+    may_return: &dyn Fn() -> bool,
+    press_return: impl FnOnce() -> Result<(), DeliveryError>,
+) -> Result<(), DeliveryError> {
+    words()?;
+    if !may_return() {
+        return Err(DeliveryError::Unreachable);
+    }
+    press_return()
 }
 
 fn type_reply(
@@ -1299,22 +1339,35 @@ fn console_type(
 ) -> Result<(), DeliveryError> {
     // The words and the Return go apart: the session is looked at again
     // between them (#497).
-    console::run_helper(
-        pid,
+    let (words, key) = console_reply_actions(text, images);
+    console_split(
+        || {
+            console::run_helper(pid, words)
+                .map(|_| ())
+                .map_err(|_| DeliveryError::Unreachable)
+        },
+        may_return,
+        || {
+            console::run_helper(pid, key)
+                .map(|_| ())
+                .map_err(|_| DeliveryError::Unreachable)
+        },
+    )
+}
+
+/// The console helper's two runs for a reply: its words with no Return,
+/// then the Return as a key (#497).
+#[cfg(windows)]
+fn console_reply_actions(text: &str, images: &[String]) -> (console::Action, console::Action) {
+    (
         console::Action::Type {
             text: text.into(),
             images: images.to_vec(),
             plain: false,
             enter: false,
         },
+        console::Action::Key { interrupt: false },
     )
-    .map_err(|_| DeliveryError::Unreachable)?;
-    if !may_return() {
-        return Err(DeliveryError::Unreachable);
-    }
-    console::run_helper(pid, console::Action::Key { interrupt: false })
-        .map(|_| ())
-        .map_err(|_| DeliveryError::Unreachable)
 }
 
 /// Whether a reply can be typed into a local Codex TUI running in `host`: the
@@ -1631,6 +1684,124 @@ fn platform_raise_host(_pids: &[u32], _cwd: &str) -> bool {
 mod tests {
     use super::process::Entry;
     use super::*;
+
+    /// A reply typed by a fake terminal: its words, a look, the Return; it
+    /// fails where it's told to, and logs what went (#497).
+    fn typed_by<'a>(
+        log: &'a std::cell::RefCell<Vec<&'static str>>,
+        words: Result<(), DeliveryError>,
+        after_look: Result<(), DeliveryError>,
+    ) -> impl FnOnce(&dyn Fn() -> bool) -> Result<(), DeliveryError> + 'a {
+        move |may_return: &dyn Fn() -> bool| {
+            log.borrow_mut().push("words");
+            words?;
+            if !may_return() {
+                return Err(DeliveryError::Unreachable);
+            }
+            log.borrow_mut().push("return");
+            after_look
+        }
+    }
+
+    #[test]
+    fn a_checked_reply_says_what_happened_to_its_words() {
+        use std::cell::RefCell;
+        let log = RefCell::new(Vec::new());
+        assert_eq!(checked(typed_by(&log, Ok(()), Ok(())), &|| Ok(())), Ok(()));
+        assert_eq!(*log.borrow(), ["words", "return"]);
+        // Something started asking: no Return, and it says so.
+        let log = RefCell::new(Vec::new());
+        assert_eq!(
+            checked(typed_by(&log, Ok(()), Ok(())), &|| Err(
+                DeliveryError::Asked
+            )),
+            Err(DeliveryError::Asked)
+        );
+        assert_eq!(*log.borrow(), ["words"], "the words, no Return");
+        // Another session took the terminal: not called a question.
+        assert_eq!(
+            checked(
+                typed_by(&RefCell::new(Vec::new()), Ok(()), Ok(())),
+                &|| Err(DeliveryError::Unreachable)
+            ),
+            Err(DeliveryError::Unreachable)
+        );
+        // Words that never went: the pass's own reason, never asked.
+        let asked = std::cell::Cell::new(false);
+        let look = || {
+            asked.set(true);
+            Ok(())
+        };
+        let doubt = DeliveryError::Unsure(Doubt::Taken);
+        assert_eq!(
+            checked(
+                typed_by(&RefCell::new(Vec::new()), Err(doubt), Ok(())),
+                &look
+            ),
+            Err(DeliveryError::Unsure(Doubt::Taken))
+        );
+        assert!(!asked.get());
+        // A Return (or the window check right before it) that failed once the
+        // look let it go: the words may sit in the prompt.
+        for failed in [
+            DeliveryError::Unreachable,
+            DeliveryError::Unsure(Doubt::NotShown),
+        ] {
+            assert_eq!(
+                checked(
+                    typed_by(&RefCell::new(Vec::new()), Ok(()), Err(failed)),
+                    &|| Ok(())
+                ),
+                Err(DeliveryError::NotReturned)
+            );
+        }
+        assert_eq!(DeliveryError::NotReturned.code(), "notReturned");
+    }
+
+    #[test]
+    fn the_console_types_the_words_then_looks_then_presses_return() {
+        use std::cell::RefCell;
+        let log = RefCell::new(Vec::new());
+        let run = |look: bool, key: Result<(), DeliveryError>| {
+            log.borrow_mut().clear();
+            console_split(
+                || {
+                    log.borrow_mut().push("words");
+                    Ok(())
+                },
+                &|| {
+                    log.borrow_mut().push("look");
+                    look
+                },
+                || {
+                    log.borrow_mut().push("key");
+                    key
+                },
+            )
+        };
+        assert_eq!(run(true, Ok(())), Ok(()));
+        assert_eq!(*log.borrow(), ["words", "look", "key"]);
+        assert_eq!(run(false, Ok(())), Err(DeliveryError::Unreachable));
+        assert_eq!(*log.borrow(), ["words", "look"], "no Return key");
+        let failed = console_split(
+            || Err(DeliveryError::Unreachable),
+            &|| panic!("never looked: nothing went in"),
+            || panic!("no Return"),
+        );
+        assert_eq!(failed, Err(DeliveryError::Unreachable));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_console_reply_goes_as_its_words_then_a_return_key() {
+        let (words, key) = console_reply_actions("run it", &["C:\\a.png".to_owned()]);
+        assert!(matches!(
+            words,
+            console::Action::Type { ref text, ref images, plain: false, enter: false }
+                if text == "run it" && images.len() == 1
+        ));
+        assert!(matches!(key, console::Action::Key { interrupt: false }));
+    }
 
     #[test]
     fn shift_tab_by_each_hosts_name_for_it() {

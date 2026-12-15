@@ -4276,12 +4276,10 @@ impl Service {
 
     /// Never types while the session waits on a prompt: the registry is read
     /// again right before, as a dialog may be open before it says so. A
-    /// dialog that opened while the words went in is said as that wait is.
+    /// dialog that opened while the words went in is said as it is ("asked"):
+    /// the island empties its reply field, as the words sit in the prompt.
     fn reply(&self, session: &str, text: &str, images: &[String]) -> Option<&'static str> {
-        match self.reply_from(session, text, images, false) {
-            Some("asked") => Some("waiting"),
-            refusal => refusal,
-        }
+        self.reply_from(session, text, images, false)
     }
 
     /// `reply`, with the hint about pictures when `phone` (#497): Codex's

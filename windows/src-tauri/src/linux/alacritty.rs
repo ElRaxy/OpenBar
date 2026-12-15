@@ -254,15 +254,20 @@ trait Typist {
 
 /// Plays the steps of a reply, and stops at the first one that finds the
 /// window no longer in front: what is not sure is not typed. The Return
-/// waits for `may_return` too (#497).
+/// waits for `may_return` too (#497), asked before the window is: the look
+/// at the session takes a moment, and the window may lose the keyboard
+/// meanwhile, so its check sits right before the key.
 fn play(steps: &[Step], typist: &mut impl Typist, may_return: &dyn Fn() -> bool) -> Result<(), ()> {
     for step in steps {
+        if matches!(step, Step::Enter) && !may_return() {
+            return Err(());
+        }
         if !typist.in_front() {
             return Err(());
         }
         let done = match step {
             Step::Paste(content) => typist.paste(content),
-            Step::Enter => may_return() && typist.enter(),
+            Step::Enter => typist.enter(),
             Step::Wait(millis) => {
                 typist.wait(*millis);
                 true
@@ -459,6 +464,8 @@ mod tests {
         log: Vec<String>,
         /// The step after which the window loses the keyboard.
         lose_after: Option<usize>,
+        /// Set when the window loses the keyboard at some other moment.
+        gone: std::rc::Rc<std::cell::Cell<bool>>,
     }
 
     impl Typist for Fake {
@@ -474,7 +481,7 @@ mod tests {
             self.log.push(format!("wait {millis}"));
         }
         fn in_front(&mut self) -> bool {
-            self.lose_after.is_none_or(|n| self.log.len() < n)
+            !self.gone.get() && self.lose_after.is_none_or(|n| self.log.len() < n)
         }
     }
 
@@ -529,6 +536,27 @@ mod tests {
             fake.log,
             ["paste run the tests", "wait 80"],
             "the words, no Return"
+        );
+    }
+
+    #[test]
+    fn the_window_is_checked_after_the_look_right_before_return() {
+        // The window loses the keyboard while the session is looked at: the
+        // Return must not go to whatever window has it now.
+        let gone = std::rc::Rc::new(std::cell::Cell::new(false));
+        let mut fake = Fake {
+            gone: gone.clone(),
+            ..Fake::default()
+        };
+        let look = || {
+            gone.set(true);
+            true
+        };
+        assert!(play(&wezterm::steps("run the tests", &[]), &mut fake, &look).is_err());
+        assert_eq!(
+            fake.log,
+            ["paste run the tests", "wait 80"],
+            "no Return into another window"
         );
     }
 

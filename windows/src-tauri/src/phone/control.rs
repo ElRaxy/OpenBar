@@ -647,6 +647,9 @@ pub fn mode_refused(why: &str, name: &str) -> String {
             "{} is waiting on a request. Answer that first.",
             escape(name)
         ),
+        // A reply's words that went in but weren't sent (#497): the same
+        // words as any reply's.
+        "asked" | "notReturned" => crate::phone::messages::reply_failed(why, name),
         _ => format!(
             "Couldn’t reach {}. Look at it on the computer.",
             escape(name)
@@ -675,6 +678,9 @@ pub fn compact_refused(why: &str, name: &str) -> String {
             "{} is waiting on a request. Answer that first.",
             escape(name)
         ),
+        // A reply's words that went in but weren't sent (#497): the same
+        // words as any reply's.
+        "asked" | "notReturned" => crate::phone::messages::reply_failed(why, name),
         _ => format!(
             "Couldn’t reach {}. Look at it on the computer.",
             escape(name)
@@ -1144,6 +1150,31 @@ mod tests {
         assert!(needs_prompt(true, true));
         assert!(!needs_prompt(false, true));
         assert!(!needs_prompt(true, false));
+    }
+
+    #[test]
+    fn a_typed_command_that_wasnt_sent_says_so_not_couldnt_reach() {
+        // /plan, and Claude's /compact, go as typed replies: a dialog that
+        // opened while they went in keeps their Return back (#497).
+        for refused in [
+            mode_refused("asked", "web"),
+            compact_refused("asked", "web"),
+        ] {
+            assert!(
+                refused.starts_with("web started asking something"),
+                "{refused}"
+            );
+        }
+        for refused in [
+            mode_refused("notReturned", "web"),
+            compact_refused("notReturned", "web"),
+        ] {
+            assert!(
+                refused.starts_with("Couldn’t press Return for web"),
+                "{refused}"
+            );
+        }
+        assert!(mode_refused("unreachable", "web").starts_with("Couldn’t reach web"));
     }
 
     #[test]
