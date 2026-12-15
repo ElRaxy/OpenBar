@@ -218,6 +218,17 @@ export function durationText(remaining: number): string {
   return seconds >= 60 ? `${Math.floor(seconds / 60)}m` : `${seconds}s`;
 }
 
+/**
+ * What is left of a countdown, 1 down to 0, for the ring around its button
+ * (NotchTimerSupport.ringFraction). A stopwatch has no end and a finished
+ * countdown has nothing left, so neither has a ring.
+ */
+export function ringFraction(s: TimerSession, now: number): number | null {
+  if (!hasSession(s) || countsUp(s) || s.completed || !(s.duration > 0)) return null;
+  const left = reading(s, now) / s.duration;
+  return Number.isFinite(left) ? Math.min(1, Math.max(0, left)) : 0;
+}
+
 /** The clock a session shows on its page. */
 export const clockTextFor = (s: TimerSession, now: number) =>
   countsUp(s) ? stopwatchText(reading(s, now)) : clockText(reading(s, now));

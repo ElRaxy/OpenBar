@@ -9,10 +9,14 @@ import Foundation
 enum NotchMascotTests {
     static func run(_ suite: TestSuite) {
         preferenceContracts(suite)
-        artContracts(suite)
+        pixelContracts(suite)
+        signContracts(suite)
         faceContracts(suite)
-        outlineContracts(suite)
+        eyeContracts(suite)
+        sizeContracts(suite)
         trackContracts(suite)
+        clearanceContracts(suite)
+        noticeContracts(suite)
         strollContracts(suite)
         homecomingContracts(suite)
         cameoContracts(suite)
@@ -29,25 +33,6 @@ enum NotchMascotTests {
         commandBarContracts(suite)
         dropletContracts(suite)
         calendarContracts(suite)
-        centeringContracts(suite)
-    }
-
-    /// Placed by its box, the body sat below the middle it was given: the
-    /// box keeps room above it for what it wears. Every look meets the line
-    /// it is centred on.
-    private static func centeringContracts(_ suite: TestSuite) {
-        for item in NotchMascotItem.allCases {
-            let look = NotchMascotLook(texture: .plush, palette: .pearl, item: item)
-            for size: CGFloat in [10, 16, 18, 20] {
-                let middle: CGFloat = 15
-                let boxTop = middle - NotchMascotGeometry.figureOffset(look) * size - size / 2
-                let body = NotchMascotArt.bodyBounds
-                suite.expect(abs(boxTop + body.midY * size - middle) < 0.001,
-                             "a companion of \(size) points wearing \(item.rawValue) is centred on its line")
-            }
-        }
-        suite.expect(NotchMascotGeometry.figureOffset(.standard) > 0.03,
-                     "the body sits low in its box, which the placement makes up for")
     }
 
     private static func calendarContracts(_ suite: TestSuite) {
@@ -102,7 +87,7 @@ enum NotchMascotTests {
                      "installed, it still waits for its switch")
         suite.expect(NotchMascotSupport.look(in: defaults) == .standard
                      && NotchMascotLook.standard == NotchMascotLook(texture: .plush, palette: .pearl, item: .helmet),
-                     "it starts as pearl felt in the helmet from the logo")
+                     "older preferences start as the bean's standard look")
         defaults.set(true, forKey: DefaultsKey.notchMascotEnabled)
         suite.expect(NotchMascotSupport.isEnabled(in: defaults) && NotchMascotSupport.visits(in: defaults)
                      && NotchMascotSupport.reacts(in: defaults)
@@ -142,27 +127,21 @@ enum NotchMascotTests {
         defaults.set(NotchMascotItem.crown.rawValue, forKey: DefaultsKey.notchMascotItem)
         defaults.set(NotchMascotPalette.lilac.rawValue, forKey: DefaultsKey.notchMascotPalette)
         suite.expect(NotchMascotSupport.look(in: defaults) == NotchMascotLook(texture: .knit, palette: .lilac, item: .crown),
-                     "what it is made of, its color and what it wears are read as chosen")
+                     "an older choice of material, color and head item is still read, harmlessly")
         defaults.set("cube", forKey: DefaultsKey.notchMascotTexture)
         defaults.set("neon", forKey: DefaultsKey.notchMascotPalette)
         defaults.set("dragon", forKey: DefaultsKey.notchMascotItem)
         suite.expect(NotchMascotSupport.look(in: defaults) == .standard, "unknown values from a newer backup fall back")
 
         let keys = [DefaultsKey.notchMascotEnabled, DefaultsKey.notchMascotVisits, DefaultsKey.notchMascotReactions,
-                    DefaultsKey.notchMascotTexture, DefaultsKey.notchMascotItem,
-                    DefaultsKey.notchMascotPalette, DefaultsKey.notchCommandBar,
+                    DefaultsKey.notchCommandBar,
                     DefaultsKey.notchCommandBarStyle, DefaultsKey.notchMascotSide, DefaultsKey.notchMascotVisitFrequency,
                     DefaultsKey.notchMascotHidesWhenIdle]
         suite.expect(keys.allSatisfy { Defaults.registeredDefaults[$0] != nil && $0.hasPrefix("notch") }
                      && SettingsBackupSupport.exportKeys().isSuperset(of: keys),
                      "every companion preference travels in a settings backup with the island's")
-        suite.expect(Set(NotchMascotPalette.allCases.map(\.rawValue)).count == 10
-                     && Set(NotchMascotPalette.allCases.map { "\($0.swatch)" }).count == 10
-                     && NotchMascotPalette.allCases.allSatisfy { NotchMascotArt.swatches[$0] != nil },
-                     "ten distinct colors, each with its felt")
-        suite.expect(NotchMascotPalette.allCases.first == .pearl
-                     && ["pearl", "mint", "peach", "lilac", "lemon", "rose", "sky"].allSatisfy { NotchMascotPalette(rawValue: $0) != nil },
-                     "every color saved before keeps its name, white first")
+        suite.expect(["pearl", "mint", "peach", "lilac", "lemon", "rose", "sky"].allSatisfy { NotchMascotPalette(rawValue: $0) != nil },
+                     "every color saved before is still read by its name")
         migrationContracts(suite)
         let normal = NotchMascotVisitFrequency.normal.delay
         suite.expect(NotchMascotSupport.nextVisitDelay(.normal, random: 0) == normal.lowerBound
@@ -233,63 +212,15 @@ enum NotchMascotTests {
                      "a look picked after the change is left alone")
     }
 
-    /// The art tables and the sprites on disk agree: every look has a body
-    /// for every turn of its head, what it wears, eyes and their window.
-    private static func artContracts(_ suite: TestSuite) {
-        let folder = ((#filePath as NSString).deletingLastPathComponent as NSString)
-            .appendingPathComponent("../Resources/Companion")
-        func exists(_ name: String) -> Bool {
-            FileManager.default.fileExists(atPath: (folder as NSString).appendingPathComponent(name + ".webp"))
-        }
-        var missing: [String] = []
-        for texture in NotchMascotTexture.allCases {
-            for palette in NotchMascotPalette.allCases {
-                for item in NotchMascotItem.allCases {
-                    let look = NotchMascotLook(texture: texture, palette: palette, item: item)
-                    for yaw in NotchMascotArt.yaws.indices {
-                        let names = [look.bodySprite(yaw: yaw), look.itemSprite(yaw: yaw), look.eyeWindow(yaw: yaw)]
-                        missing += names.compactMap { $0 }.filter { !exists($0) }
-                    }
-                    if !exists(look.eyeSprite) { missing.append(look.eyeSprite) }
-                }
-            }
-        }
-        suite.expect(missing.isEmpty, "every sprite a look needs is in Resources/Companion (missing: \(Set(missing).sorted().prefix(5)))")
-        suite.expect(NotchMascotArt.eyes.count == NotchMascotArt.yaws.count
-                     && NotchMascotArt.yaws[NotchMascotArt.frontYaw] == 0,
-                     "every turn of the head has its eyes, the front in the middle")
-        let front = NotchMascotArt.eyes[NotchMascotArt.frontYaw]
-        suite.expect(abs(front.left.x + front.right.x - 1) < 0.02 && abs(front.left.y - front.right.y) < 0.01
-                     && NotchMascotArt.bodyBounds.contains(front.left) && NotchMascotArt.bodyBounds.contains(front.right),
-                     "facing front, its eyes sit level on the body, either side of its middle")
-        suite.expect(NotchMascotArt.spriteRect.contains(NotchMascotArt.bodyBounds)
-                     && NotchMascotItem.allCases.allSatisfy { NotchMascotArt.spriteRect.minY <= -NotchMascotArt.headroom[$0, default: 0] },
-                     "the sprites hold the body and whatever it wears")
-        suite.expect(NotchMascotGeometry.yaw(forGaze: 0) == NotchMascotArt.frontYaw
-                     && NotchMascotGeometry.yaw(forGaze: 0.08) > NotchMascotGeometry.yaw(forGaze: 0.05)
-                     && NotchMascotGeometry.yaw(forGaze: 0.05) > NotchMascotArt.frontYaw
-                     && NotchMascotGeometry.yaw(forGaze: -0.08) == 0
-                     && NotchMascotGeometry.yaw(forGaze: 5) == NotchMascotArt.yaws.count - 1,
-                     "the head turns the way the eyes look, further for a longer look, and no further than drawn")
-        suite.expect(NotchMascotGeometry.turnOffset(yaw: NotchMascotArt.frontYaw) == .zero
-                     && NotchMascotGeometry.turnOffset(yaw: NotchMascotArt.yaws.count - 1).x > 0
-                     && NotchMascotGeometry.turnOffset(yaw: 0).x < 0,
-                     "the eyes move with the head as it turns")
-        suite.expect(NotchMascotLook(texture: .plush, palette: .pearl, item: .none).itemSprite(yaw: 0) == nil
-                     && NotchMascotLook(texture: .plush, palette: .pearl, item: .none).eyeWindow(yaw: 0) == nil
-                     && NotchMascotLook(texture: .plush, palette: .navy, item: .none).eyeSprite == "eye-plush-cream"
-                     && NotchMascotLook.standard.eyeSprite == "eye-plush-ink",
-                     "with nothing on its head nothing covers its eyes, and dark felt gets cream eyes")
-    }
-
     private static func faceContracts(_ suite: TestSuite) {
         suite.expect(NotchMascotMood.idle.expression.blinks && NotchMascotMood.searching.expression.blinks
                      && !NotchMascotMood.happy.expression.blinks && !NotchMascotMood.love.expression.blinks
                      && !NotchMascotMood.sleepy.expression.blinks && !NotchMascotMood.wink.expression.blinks,
                      "open eyes blink now and then; smiling, heart and sleepy eyes do not")
         suite.expect(NotchMascotMood.wink.expression.left != NotchMascotMood.wink.expression.right
-                     && NotchMascotMood.confused.expression.tilt != 0 && NotchMascotMood.thinking.expression.gaze.y < 0,
-                     "a wink closes one eye, confusion tilts the head and thinking looks up")
+                     && NotchMascotMood.confused.expression.left != NotchMascotMood.confused.expression.right
+                     && NotchMascotMood.thinking.expression.gaze.y < 0,
+                     "a wink closes one eye, confusion squints one and thinking looks up")
         var expressions: [NotchMascotExpression] = []
         for mood in NotchMascotMood.allCases where !expressions.contains(mood.expression) {
             expressions.append(mood.expression)
@@ -297,54 +228,387 @@ enum NotchMascotTests {
         suite.expect(expressions.count == NotchMascotMood.allCases.count, "every face is its own")
     }
 
-    private static func outlineContracts(_ suite: TestSuite) {
-        let eyes: [NotchMascotEye] = [.open, .closed, .happy, .heart, .sleepy, .wide, .squint, .determined]
-        let size = CGSize(width: 2, height: 4)
-        let structure = elements(NotchMascotGeometry.eye(.open, size: size, center: .zero, right: false))
-        var shared = true, bounded = true, starts = true
-        for eye in eyes {
-            for right in [false, true] {
-                let path = NotchMascotGeometry.eye(eye, size: size, center: CGPoint(x: 10, y: 10), right: right)
-                shared = shared && elements(path) == structure
-                let box = path.boundingBoxOfPath
-                bounded = bounded && box.minX > 10 - size.width * 1.4 && box.maxX < 10 + size.width * 1.4
-                    && box.minY > 10 - size.height && box.maxY < 10 + size.height
-                let points = NotchMascotGeometry.eyePoints(eye, size: size, right: right)
-                starts = starts && points.count == NotchMascotGeometry.eyeCurveCount && abs(points[0].x) < 0.05
-                    && points[0].y <= (points.map(\.y).min() ?? 0) + size.height * 0.35
-            }
-        }
-        suite.expect(structure.count == NotchMascotGeometry.eyeCurveCount + 2 && shared,
-                     "every eye is drawn with the same curves, so any face can turn into any other")
-        suite.expect(bounded, "every eye stays around its own place on the face")
-        suite.expect(starts, "every outline starts at the top of its middle and runs the same way round")
-        let open = NotchMascotGeometry.eyePoints(.open, size: size, right: false)
-        let mirrored = NotchMascotGeometry.eyePoints(.determined, size: size, right: true)
-        let left = NotchMascotGeometry.eyePoints(.determined, size: size, right: false)
-        suite.expect(abs((open.map(\.x).max() ?? 0) + (open.map(\.x).min() ?? 0)) < 0.05
-                     && abs((left.map(\.x).max() ?? 0) + (mirrored.map(\.x).min() ?? 0)) < 0.05,
-                     "the right eye mirrors the left")
-
-        let face = NotchMascotLook.standard.face
-        suite.expect(face.eyeSize.width > 0.06 && face.eyeSize.height > face.eyeSize.width
-                     && face.leftEye.x < 0.5 && face.rightEye.x > 0.5,
-                     "the eyes are taller than wide, one either side of its middle")
-    }
-
     private static func trackContracts(_ suite: TestSuite) {
         for height: CGFloat in [24, 32, 38] {
             let track = NotchMascotSupport.track(stripWidth: 180 + 88, stripHeight: height, wing: 44, cameraWidth: 180,
                                                  floats: false, bodyHeight: height)
-            suite.expect(track.rest - track.size / 2 >= 0 && track.rest + track.size / 2 <= 44 - 4
-                         && track.hidden == 44...224 && abs(track.farSpot - (224 + 44 - track.rest)) < 0.01
-                         && track.size <= height - 8,
+            suite.expect(track.rest - track.size / 2 >= 0 && track.rest + track.size / 2 <= 44 - 2
+                         && track.hidden == 44...224 && (track.farSpot - 224) > 0 && track.farSpot < 268
+                         && CGFloat(NotchMascotPixel.figureRows) * track.cell <= height - 3 + 0.001,
                          "at \(Int(height)) points it rests whole inside the wing, beside the camera and never under it")
         }
         let capsule = NotchMascotSupport.track(stripWidth: 76, stripHeight: 24, wing: 0, cameraWidth: 0,
                                                floats: true, bodyHeight: 20)
-        suite.expect(capsule.hidden == nil && capsule.rest == 38 && capsule.size <= 16 && capsule.baseline == 12
+        let middle = NotchMascotPixel.boxMiddle(forFigureAt: 38, cell: capsule.cell)
+        suite.expect(capsule.hidden == nil && abs(capsule.rest - middle) < 0.01 && capsule.signSide == 1
+                     && CGFloat(NotchMascotPixel.figureRows) * capsule.cell <= 16 + 0.001
                      && capsule.farSpot > capsule.rest && capsule.farSpot + capsule.size / 2 <= 76,
-                     "in a capsule it rests in the middle, with no camera to hide behind")
+                     "in a capsule its figure rests in the middle, with no camera to hide behind and its sign on the right")
+        let left = NotchMascotSupport.track(stripWidth: 268, stripHeight: 32, wing: 44, cameraWidth: 180,
+                                            floats: false, bodyHeight: 32)
+        let right = NotchMascotSupport.track(stripWidth: 268, stripHeight: 32, wing: 44, cameraWidth: 180,
+                                             floats: false, bodyHeight: 32, side: .right)
+        suite.expect(left.signSide == -1 && right.signSide == 1,
+                     "its sign shows away from the camera: left of it in the left wing, right of it in the right")
+        suite.expect(abs(left.hop(0.22) - min(left.size * 0.22, left.headroom)) < 0.001 && left.hop(5) == left.headroom
+                     && left.headroom == (29 - CGFloat(NotchMascotPixel.figureRows) * left.cell) / 2,
+                     "a hop lifts it no higher than the room left over its figure")
+        let tight = NotchMascotSupport.track(stripWidth: 268, stripHeight: 24, wing: 44, cameraWidth: 180,
+                                             floats: false, bodyHeight: 24)
+        suite.expect(tight.headroom == 0 && tight.hop(0.3) == 0,
+                     "a strip its figure fills leaves it no room to hop, and it keeps still")
+        suite.expect(NotchMascotSupport.fitTrack(stripWidth: 200, stripHeight: 32, wing: 6, cameraWidth: 188, floats: false,
+                                                 bodyHeight: 32) == nil,
+                     "a wing too narrow for it gives it no place at all")
+    }
+
+    /// The figure's top at a track's resting height, lifted `lift`.
+    private static func figureTop(_ track: NotchMascotTrack, lift: CGFloat = 0) -> CGFloat {
+        track.baseline - lift + CGFloat(NotchMascotPixel.figureTopRow - NotchMascotPixel.frameCells - 9) * track.cell
+    }
+
+    /// The pixel figure: built from the same rows of letters as Windows and
+    /// Linux, the same size in every pose, and its own mirror image.
+    private static func pixelContracts(_ suite: TestSuite) {
+        let grid = NotchMascotPixel.grid
+        suite.expect(NotchMascotPixel.figureTopRow == 1 && NotchMascotPixel.figureEndRow == 22
+                     && NotchMascotPixel.figureRows == 21 && NotchMascotPixel.figureMiddleRowOffset == -0.5
+                     && NotchMascotPixel.figureMiddleColumnOffset == -0.5 && NotchMascotPixel.footLineOffset == 10,
+                     "the figure stands 21 rows tall, tip to toe, half a cell up and left of its square's middle")
+        var drawn = true, inside = true
+        for pose in NotchMascotPose.allCases {
+            let cells = NotchMascotPixel.figureCells(pose)
+            drawn = drawn && cells.count > 150 && Set(cells.map { [$0.x, $0.y] }).count == cells.count
+            inside = inside && cells.allSatisfy { $0.x >= 0 && $0.y >= 0 && $0.x < grid && $0.y < grid }
+                && cells.allSatisfy { $0.color == NotchMascotPixel.shadow || $0.y < NotchMascotPixel.figureEndRow }
+        }
+        suite.expect(drawn && inside, "every pose draws a whole figure, one colour a cell, inside its grid")
+        func shape(_ pose: NotchMascotPose) -> Set<[Int]> { Set(NotchMascotPixel.figureCells(pose).map { [$0.x, $0.y] }) }
+        func mirrored(_ cells: Set<[Int]>) -> Set<[Int]> { Set(cells.map { [grid - 1 - $0[0], $0[1]] }) }
+        suite.expect([NotchMascotPose.rest, .cheer, .flex, .phones].allSatisfy { mirrored(shape($0)) == shape($0) },
+                     "at rest, cheering, flexing or in its headphones it is its own mirror image")
+        suite.expect(mirrored(shape(.stepLeft)) == shape(.stepRight) && shape(.stepLeft) != shape(.stepRight)
+                     && NotchMascotPose.walk == [.stepLeft, .stepRight],
+                     "its two steps are each other's mirror image, a foot up at a time")
+        let rest = NotchMascotPixel.figureCells(.rest)
+        let mask = rest.filter { $0.y <= 14 }
+        suite.expect(!mask.isEmpty && rest.contains { $0.color == NotchMascotPixel.mask }
+                     && rest.filter { $0.y == NotchMascotPixel.figureTopRow }.map(\.x) == [11],
+                     "it wears the mask from the logo, its tip a single cell in its middle")
+        suite.expect(NotchMascotPixel.figureRowSpans.count == NotchMascotPixel.figureEndRow
+                     && NotchMascotPixel.figureRowSpans.prefix(NotchMascotPixel.figureTopRow).allSatisfy { $0 == nil },
+                     "the rows it may draw in start at the tip of its mask and end at its shoes, its shadow left out")
+        suite.expect(NotchMascotColor(hex: "#7FE7FF") == NotchMascotColor(red: 127 / 255, green: 231 / 255, blue: 1)
+                     && NotchMascotColor(hex: "#000000") == NotchMascotColor(red: 0, green: 0, blue: 0),
+                     "its colours are read as written")
+    }
+
+    /// Its signs: one for every reaction but waking up, a picture for each
+    /// but those its pose says, and a pose and a light for each.
+    private static func signContracts(_ suite: TestSuite) {
+        suite.expect(NotchMascotReaction.allCases.allSatisfy { ($0.sign == nil) == ($0 == .wakeUp) }
+                     && NotchMascotMoment.allCases.allSatisfy { ($0.sign == nil) == ($0 == .visit) },
+                     "every reaction shows a sign but waking up, and every moment in Settings but a visit")
+        suite.expect(NotchMascotMoment.micMuted.sign == .micOff && NotchMascotMoment.keepAwake.sign == .mug
+                     && NotchMascotMoment.charging.sign == .bolt && NotchMascotMoment.lowBattery.sign == .battery
+                     && NotchMascotMoment.unlocked.sign == .unlock && NotchMascotMoment.agents.sign == .sparkles
+                     && NotchMascotMoment.screenshot.sign == .camera && NotchMascotMoment.music.sign == .note,
+                     "each moment shows its own sign: a crossed-out microphone, a mug, a bolt, an open lock...")
+        var pictures = true
+        for sign in NotchMascotSign.allCases {
+            let look = NotchMascotPixel.look(sign)
+            guard let icon = NotchMascotPixel.icon(sign) else {
+                pictures = pictures && (sign == .hourglass || sign == .mug) && look.pose != .rest
+                continue
+            }
+            pictures = pictures && !icon.cells.isEmpty && icon.width <= 8 && icon.height <= 9
+                && icon.cells.allSatisfy { $0.x >= 0 && $0.y >= 0 && $0.x < icon.width && $0.y < icon.height }
+            for side in [-1, 1] {
+                let place = NotchMascotPixel.signPlace(width: icon.width, height: icon.height, side: side)
+                pictures = pictures && place.y >= NotchMascotPixel.figureTopRow
+                    && (side > 0 ? place.x >= 21 : place.x + icon.width <= 2)
+            }
+        }
+        suite.expect(pictures, "every sign draws beside its head, never above the tip of its mask; an hourglass and a mug are held")
+        suite.expect(NotchMascotPixel.look(.note).pose == .phones && NotchMascotPixel.look(.camera).pose == .camera
+                     && NotchMascotPixel.look(.sparkles).pose == .laptop && NotchMascotPixel.look(.check).tint != nil,
+                     "a song puts its headphones on, a screenshot its camera in its hand, an agent its laptop")
+        let event = NotchMascotReactionEvent(id: UUID(), reaction: .perk, start: 0)
+        let asked = NotchMascotReactionEvent(id: UUID(), reaction: .perk, start: 0, sign: .some(.mug))
+        let none = NotchMascotReactionEvent(id: UUID(), reaction: .perk, start: 0, sign: .some(nil))
+        suite.expect(event.sign == .bang && asked.sign == .mug && none.sign == nil,
+                     "a reaction shows its own sign unless what happened asks for another, or for none")
+        let reach = NotchMascotPixel.companionReach(signSide: 0)
+        let signed = NotchMascotPixel.companionReach(signSide: -1)
+        suite.expect(reach.count == NotchMascotPixel.figureEndRow
+                     && zip(reach, signed).allSatisfy { plain, with in
+                         guard let plain else { return true }
+                         guard let with else { return false }
+                         return with.from <= plain.from && with.to == plain.to
+                     }
+                     && signed.compactMap { $0 }.map(\.from).min()! < reach.compactMap { $0 }.map(\.from).min()!,
+                     "a sign on its left widens the room it takes on that side only")
+    }
+
+    /// Its eyes are cells too, mirrored, and blink by dropping to their bottom row.
+    private static func eyeContracts(_ suite: TestSuite) {
+        let eyes: [NotchMascotEye] = [.open, .closed, .happy, .heart, .sleepy, .wide, .squint, .determined]
+        var mirrored = true, near = true, blinks = true
+        for eye in eyes {
+            let left = NotchMascotPixel.eyeCells(eye, right: false), right = NotchMascotPixel.eyeCells(eye, right: true)
+            mirrored = mirrored && Set(left.map { [NotchMascotPixel.grid - 1 - $0.x, $0.y] }) == Set(right.map { [$0.x, $0.y] })
+            near = near && left.allSatisfy { abs($0.x - NotchMascotPixel.leftEye.x) <= NotchMascotPixel.eyeReach
+                && abs($0.y - NotchMascotPixel.leftEye.y) <= NotchMascotPixel.eyeReach }
+            let blink = NotchMascotPixel.blinkCells(eye, right: false)
+            let bottom = left.map(\.y).max()
+            blinks = blinks && !blink.isEmpty && blink.allSatisfy { $0.y == bottom }
+        }
+        suite.expect(mirrored, "the right eye is the left one in a mirror")
+        suite.expect(near, "every eye stays within a few cells of its place")
+        suite.expect(blinks, "a blink drops each eye to its bottom row, where it stands")
+        suite.expect(!NotchMascotPixel.glintCells(.open, right: false).isEmpty
+                     && NotchMascotPixel.glintCells(.heart, right: false).isEmpty,
+                     "open eyes have a light in them; hearts and smiles do not")
+        let cells = Set(eyes.map { NotchMascotPixel.eyeCells($0, right: false).map { [$0.x, $0.y] } })
+        suite.expect(cells.count == eyes.count, "every eye is its own shape")
+    }
+
+    /// The size of a cell: whole device pixels where it can.
+    private static func sizeContracts(_ suite: TestSuite) {
+        suite.expect(NotchMascotPixel.crispCell(26.0 / 21, scale: 2) == 1 && NotchMascotPixel.crispCell(1.5, scale: 2) == 1.5
+                     && NotchMascotPixel.crispCell(1.2, scale: 1) == 1,
+                     "a cell takes whole device pixels when that keeps most of its size")
+        suite.expect(abs(NotchMascotPixel.crispCell(16.0 / 21, scale: 2) - 16.0 / 21) < 1e-9
+                     && NotchMascotPixel.sharpCell(16.0 / 21, scale: 2),
+                     "a fraction of a pixel more stays, sharp, where whole pixels would make it much smaller")
+        suite.expect(NotchMascotPixel.crispCell(0.4, scale: 2) == 0.4 && !NotchMascotPixel.sharpCell(0.4, scale: 2)
+                     && NotchMascotPixel.crispCell(0, scale: 2) == 0,
+                     "below a pixel a cell it is drawn smoothed, as large as asked")
+        let steps = NotchMascotPixel.cellsDown(from: 1.3, scale: 2)
+        suite.expect(steps.first == 1 && steps.contains(0.5) && zip(steps, steps.dropFirst()).allSatisfy { $0 > $1 }
+                     && steps.last! > 0,
+                     "stepping down it tries whole pixels first, then less, never the same size twice")
+        suite.expect(NotchMascotSupport.faceSize(slot: 22, scale: 2) == 18 && NotchMascotSupport.faceSize(slot: 18, scale: 2) == 18
+                     && NotchMascotSupport.faceSize(slot: 12, scale: 2) == 9,
+                     "on its own it draws as large as whole pixels a cell allow, no larger than its slot")
+    }
+
+    /// The island's outline hanging from the top, as NotchShape draws it.
+    private static func hangingOutline(width: CGFloat, height: CGFloat, fit: NotchShapeFit) -> CGPath {
+        let shoulder = fit.shoulder(height: height, width: width)
+        let rise = fit.rise(height: height)
+        let bottom = min(fit.radius(height: height), height / 2, (width - shoulder * 2) / 2)
+        let tangent: CGFloat = 0.55228475
+        let path = CGMutablePath()
+        path.move(to: .zero)
+        path.addLine(to: CGPoint(x: width, y: 0))
+        path.addCurve(to: CGPoint(x: width - shoulder, y: rise), control1: CGPoint(x: width - shoulder * tangent, y: 0),
+                      control2: CGPoint(x: width - shoulder, y: rise * (1 - tangent)))
+        path.addLine(to: CGPoint(x: width - shoulder, y: height - bottom))
+        path.addCurve(to: CGPoint(x: width - shoulder - bottom, y: height),
+                      control1: CGPoint(x: width - shoulder, y: height - bottom * (1 - tangent)),
+                      control2: CGPoint(x: width - shoulder - bottom * (1 - tangent), y: height))
+        path.addLine(to: CGPoint(x: shoulder + bottom, y: height))
+        path.addCurve(to: CGPoint(x: shoulder, y: height - bottom),
+                      control1: CGPoint(x: shoulder + bottom * (1 - tangent), y: height),
+                      control2: CGPoint(x: shoulder, y: height - bottom * (1 - tangent)))
+        path.addLine(to: CGPoint(x: shoulder, y: rise))
+        path.addCurve(to: .zero, control1: CGPoint(x: shoulder, y: rise * (1 - tangent)),
+                      control2: CGPoint(x: shoulder * tangent, y: 0))
+        path.closeSubpath()
+        return path
+    }
+
+    /// Where every row it may draw in on `track` falls short of the room it
+    /// keeps, at rest and as high as it hops: nothing two points from
+    /// `outline`, from the camera with `overhang`, nor one from the
+    /// screen's top when it hangs from it. Empty when it keeps clear.
+    private static func crowding(_ track: NotchMascotTrack, outline: CGPath, overhang: CGFloat = 0,
+                                 hangs: Bool) -> [String] {
+        let cell = track.cell
+        let reach = NotchMascotPixel.companionReach(signSide: track.signSide)
+        let clear = NotchMascotPixel.outlineClear
+        var problems: [String] = []
+        for lift in [0, track.headroom] {
+            let boxTop = track.baseline - lift - 9 * cell
+            for (row, span) in reach.enumerated() {
+                guard let span else { continue }
+                let top = boxTop + CGFloat(row - NotchMascotPixel.frameCells) * cell
+                let left = track.rest - 9 * cell + CGFloat(span.from - NotchMascotPixel.frameCells) * cell
+                let right = track.rest - 9 * cell + CGFloat(span.to - NotchMascotPixel.frameCells) * cell
+                // Every point as far from the row as it keeps clear, round its
+                // corners too, a hair inside so a row exactly that far counts as clear.
+                let above = (hangs ? NotchMascotPixel.edgeClear : clear) - 0.002, around = clear - 0.002
+                let bottom = top + cell
+                var points: [CGPoint] = []
+                for step in 0...40 {
+                    let share = CGFloat(step) / 40
+                    let x = left + (right - left) * share, y = top + cell * share
+                    points += [CGPoint(x: x, y: top - above), CGPoint(x: x, y: bottom + around),
+                               CGPoint(x: left - around, y: y), CGPoint(x: right + around, y: y)]
+                    let angle = share * .pi / 2
+                    points += [CGPoint(x: left - around * cos(angle), y: top - above * sin(angle)),
+                               CGPoint(x: right + around * cos(angle), y: top - above * sin(angle)),
+                               CGPoint(x: left - around * cos(angle), y: bottom + around * sin(angle)),
+                               CGPoint(x: right + around * cos(angle), y: bottom + around * sin(angle))]
+                }
+                if let outside = points.first(where: { !outline.contains($0) }) {
+                    problems.append("row \(row) at \(outside) lifted \(lift)")
+                }
+                if let hidden = track.hidden, right + clear > hidden.lowerBound - overhang,
+                   left - clear < hidden.upperBound + overhang {
+                    problems.append("row \(row) by the camera lifted \(lift)")
+                }
+            }
+        }
+        return problems
+    }
+
+    /// Wherever the island lets it stand, nothing it draws comes near the
+    /// island's outline, its camera or the screen's edge: at every notch
+    /// height, camera and shape fit, capsule and scale, on either side, with
+    /// its sign, as high as it hops.
+    private static func clearanceContracts(_ suite: TestSuite) {
+        let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        var islands: [(String, NotchGeometry)] = []
+        for top: CGFloat in [24, 25, 28, 32, 33, 37, 38, 43] {
+            for camera: CGFloat in [150, 185, 220] {
+                islands.append(("notch \(top)/\(camera)", NotchGeometry(screen: screen, safeAreaTop: top, cameraWidth: camera,
+                                                                       menuBarHeight: top, compactSideRoom: 400)))
+            }
+        }
+        for (width, height): (Double, Double) in [(-10, -6), (10, 6), (-10, 6), (10, -6)] {
+            islands.append(("fit \(width)/\(height)", NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 185,
+                                                                    menuBarHeight: 37, compactSideRoom: 400,
+                                                                    cameraFit: NotchCameraFit(width: width, height: height),
+                                                                    hideMenuBarGap: true, outline: height > 0)))
+        }
+        let wide = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        for scale: CGFloat in [1, 2] {
+            for fit in [NotchShapeFit.standard, NotchShapeFit(roundness: 200, shoulderWidth: 300, shoulderHeight: 300),
+                        NotchShapeFit(width: 200, height: 40, roundness: 150), NotchShapeFit(height: 20, roundness: 0),
+                        NotchShapeFit(width: 100, height: 64, roundness: 200, shoulderWidth: 0, shoulderHeight: 0)] {
+                islands.append(("drawn \(fit) at \(scale)x", NotchGeometry(screen: wide, safeAreaTop: 0, cameraWidth: 0,
+                                                                            menuBarHeight: 24, compactSideRoom: 400,
+                                                                            silhouette: .notch, shapeFit: fit, scale: scale)))
+            }
+        }
+        var crowded: [String] = []
+        var placed = 0
+        for (name, geometry) in islands {
+            for side in NotchMascotSide.allCases {
+                let track = NotchMascotSupport.restingTrack(on: geometry, side: side)
+                let outline = hangingOutline(width: track.width, height: geometry.stripHeight, fit: geometry.shapeFit)
+                placed += 1
+                crowded += crowding(track, outline: outline, overhang: geometry.cameraOverhang, hangs: true)
+                    .prefix(2).map { "\(name) \(side): \($0)" }
+                if track.signSide == 0 || track.cell < NotchMascotPixel.tallestCell(
+                    in: NotchMascotPixel.hangingBand(height: geometry.stripHeight), scale: geometry.scale) - 1e-9 {
+                    crowded.append("\(name) \(side): rests smaller than it stands, or without its sign")
+                }
+                // Over an activity's strip, in the wing it has there.
+                for strip in [geometry.compactMusicGeometry, geometry.compactTimerGeometry(showsDownloads: false),
+                              geometry.compactAgentGeometry(wing: 57)] {
+                    let size = strip.compactActivitySize
+                    guard let over = NotchMascotSupport.track(overActivity: strip, size: size, side: side) else { continue }
+                    placed += 1
+                    crowded += crowding(over, outline: hangingOutline(width: size.width, height: strip.stripHeight,
+                                                                      fit: strip.shapeFit),
+                                        overhang: strip.cameraOverhang, hangs: true)
+                        .prefix(2).map { "\(name) \(side) over an activity: \($0)" }
+                }
+            }
+            let wing = geometry.restingWingWidth
+            if wing > NotchMascotSupport.minimumRestingWing {
+                var narrower = geometry
+                narrower.compactSideRoom = wing - 1
+                let squeezed = NotchMascotSupport.restingTrack(on: narrower, side: .left)
+                if squeezed.signSide != 0, squeezed.cell >= NotchMascotSupport.restingTrack(on: geometry, side: .left).cell {
+                    crowded.append("\(name): its wing is wider than it needs")
+                }
+            }
+        }
+        for bar: CGFloat in [22, 24, 30, 37] {
+            for scale: CGFloat in [1, 2] {
+                for fit in [NotchCapsuleFit.zero, NotchCapsuleFit(width: 40, height: 4, drop: 0),
+                            NotchCapsuleFit(width: -40, height: -4, drop: 0)] {
+                    for shape in [NotchShapeFit.standard, NotchShapeFit(roundness: 40), NotchShapeFit(roundness: 200)] {
+                        let geometry = NotchGeometry(screen: wide, safeAreaTop: 0, cameraWidth: 0, menuBarHeight: bar,
+                                                     compactSideRoom: 400, silhouette: .capsule, capsuleFit: fit,
+                                                     shapeFit: shape, scale: scale)
+                        for width in [geometry.restingSize(showsContent: false).width, geometry.collapsed.width, 140] {
+                            let track = NotchMascotSupport.restingTrack(on: geometry, capsuleWidth: width)
+                            let outline = NotchLayout.capsulePath(in: CGRect(x: 0, y: 0, width: width, height: geometry.stripHeight),
+                                                                  gap: geometry.floatingGap ?? 0,
+                                                                  roundness: geometry.shapeFit.roundness)
+                            placed += 1
+                            crowded += crowding(track, outline: outline, hangs: false).prefix(2)
+                                .map { "capsule \(bar) \(fit) \(shape.roundness) \(width) at \(scale)x: \($0)" }
+                        }
+                    }
+                }
+            }
+        }
+        suite.expect(placed > 300 && crowded.isEmpty,
+                     "in \(placed) places nothing it draws comes near the outline, the camera or the screen's edge: "
+                     + crowded.prefix(4).joined(separator: "; "))
+        let notch = NotchGeometry(screen: screen, safeAreaTop: 32, cameraWidth: 185, menuBarHeight: 32, compactSideRoom: 400)
+        suite.expect(notch.restingWingWidth == NotchMascotSupport.minimumRestingWing,
+                     "beside a MacBook's camera the usual wing has room for it and its sign")
+        let round = NotchGeometry(screen: wide, safeAreaTop: 0, cameraWidth: 0, menuBarHeight: 24, compactSideRoom: 400,
+                                  silhouette: .notch, shapeFit: NotchShapeFit(roundness: 200, shoulderWidth: 300, shoulderHeight: 300))
+        suite.expect(round.restingWingWidth > NotchMascotSupport.minimumRestingWing && round.restingWingWidth < 70,
+                     "big ears and round corners open the wing wider, just enough for it and its sign")
+        var crammed = round
+        crammed.compactSideRoom = 46
+        let squeezed = NotchMascotSupport.restingTrack(on: crammed)
+        suite.expect(crammed.restingWingWidth == 46 && squeezed.cell > 0
+                     && crowding(squeezed, outline: hangingOutline(width: squeezed.width, height: crammed.stripHeight,
+                                                                   fit: crammed.shapeFit), hangs: true).isEmpty,
+                     "menus that leave less room keep the wing to it, and it stands there smaller or without its sign")
+        crammed.compactSideRoom = 30
+        suite.expect(crammed.restingWingWidth == 0, "menus that leave no room for a wing leave none")
+    }
+
+    /// In a notice it stands in place of the symbol, its whole figure and its
+    /// hops in the rows the strip leaves it.
+    private static func noticeContracts(_ suite: TestSuite) {
+        var inside = true, sharp = true
+        for height in stride(from: CGFloat(20), through: 46, by: 1) {
+            for scale: CGFloat in [1, 2] {
+                let face = NotchMascotSupport.noticeFace(stripHeight: height, scale: scale)
+                let cell = face.size / 18
+                let middle = height / 2 + face.offset
+                let top = middle + CGFloat(NotchMascotPixel.figureTopRow - 12) * cell
+                let bottom = middle + CGFloat(NotchMascotPixel.figureEndRow - 12) * cell
+                inside = inside && top - face.headroom >= NotchMascotPixel.edgeClear - 0.001
+                    && bottom <= height - NotchMascotPixel.outlineClear + 0.001 && face.size <= NotchMascotSupport.noticeSize
+                sharp = sharp && NotchMascotPixel.sharpCell(cell, scale: scale) == (height - 3 >= 21 / scale)
+            }
+            let rest = NotchMascotSupport.restingTrack(
+                on: NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1512, height: 982), safeAreaTop: height,
+                                  cameraWidth: 185, menuBarHeight: height, compactSideRoom: 400), side: .left)
+            let face = NotchMascotSupport.noticeFace(stripHeight: height, scale: 2)
+            if face.size == rest.size {
+                inside = inside && abs(height / 2 + face.offset - rest.baseline) < 0.001
+            }
+        }
+        suite.expect(inside, "in a notice its figure and its hops stay in the rows the strip leaves it, level with where it rests")
+        suite.expect(sharp, "its cells stay sharp in a notice wherever a pixel a cell fits")
+        for bar: CGFloat in [22, 24, 30, 37] {
+            let geometry = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1920, height: 1080), safeAreaTop: 0, cameraWidth: 0,
+                                         menuBarHeight: bar, silhouette: .capsule)
+            let slot = min(NotchCapsuleLayout.symbolWidth, NotchCapsuleLayout.artworkSide(geometry))
+            let face = NotchMascotSupport.capsuleNoticeFace(slot: slot, geometry: geometry)
+            let cell = face.size / 18
+            let middle = geometry.stripHeight / 2 + face.offset
+            let gap = (geometry.stripHeight - geometry.stripBodyHeight) / 2
+            suite.expect(middle + CGFloat(NotchMascotPixel.figureTopRow - 12) * cell - face.headroom
+                         >= gap + NotchMascotPixel.outlineClear - 0.001
+                         && middle + CGFloat(NotchMascotPixel.figureEndRow - 12) * cell
+                         <= geometry.stripHeight - gap - NotchMascotPixel.outlineClear + 0.001,
+                         "in a \(Int(bar))-point capsule's notice its figure and hops stay clear of its top and bottom")
+        }
     }
 
     private static func strollContracts(_ suite: TestSuite) {
@@ -366,7 +630,7 @@ enum NotchMascotTests {
                 suite.expect(path.lift.allSatisfy { $0 >= 0 && $0 <= track.size * 0.4 }
                              && path.squash.allSatisfy { abs($0) <= 0.15 },
                              "the \(label) hops stay low and its squashes small")
-                suite.expect(path.lift.allSatisfy { track.baseline - $0 - track.size / 2 >= track.ceiling + 1 },
+                suite.expect(path.lift.allSatisfy { figureTop(track, lift: $0) >= track.ceiling + 1 - 0.001 },
                              "the \(label) never hops into the island's top edge")
                 if kind == .lap {
                     suite.expect(abs((path.x.first ?? 0) - track.rest) < 0.01 && abs((path.x.last ?? 0) - track.rest) < 0.01,
@@ -437,9 +701,9 @@ enum NotchMascotTests {
                                              floats: false, bodyHeight: 32, side: .right)
         let capsule = NotchMascotSupport.track(stripWidth: 76, stripHeight: 24, wing: 0, cameraWidth: 0,
                                                floats: true, bodyHeight: 20)
-        suite.expect(NotchMascotVisit.Kind.cameo(.groove).takesOnlyItsWing && NotchMascotVisit.Kind.countdown(5).takesOnlyItsWing
-                     && NotchMascotVisit.Kind.retreat.takesOnlyItsWing && NotchMascotVisit.Kind.linger(.perk).takesOnlyItsWing
-                     && NotchMascotVisit.Kind.cameo(.celebrate).takesOnlyItsWing
+        suite.expect(NotchMascotVisit.Kind.cameo(.groove, sign: nil).takesOnlyItsWing && NotchMascotVisit.Kind.countdown(5).takesOnlyItsWing
+                     && NotchMascotVisit.Kind.retreat.takesOnlyItsWing && NotchMascotVisit.Kind.linger(.perk, sign: nil).takesOnlyItsWing
+                     && NotchMascotVisit.Kind.cameo(.celebrate, sign: nil).takesOnlyItsWing
                      && !NotchMascotVisit.Kind.pass.takesOnlyItsWing,
                      "reacting or watching a countdown it takes only its wing, and only a stroll the whole strip")
         suite.expect(NotchMascotVisit.Kind.farewell.endsOutOfSight && !NotchMascotVisit.Kind.farewell.watchesTimer
@@ -454,7 +718,7 @@ enum NotchMascotTests {
                          "saying goodbye in a \(name), it smiles at once in one even run of frames")
             suite.expect(abs((path.x.first ?? 0) - track.rest) < 0.01 && (path.lift.first ?? 1) == 0,
                          "in a \(name) it starts where it rests, so nothing jumps as it turns to go")
-            suite.expect(path.lift.allSatisfy { track.baseline - $0 - track.size / 2 >= track.ceiling + 1 },
+            suite.expect(path.lift.allSatisfy { figureTop(track, lift: $0) >= track.ceiling + 1 - 0.001 },
                          "saying goodbye in a \(name), it never hops into the island's top edge")
             if let hidden = track.hidden {
                 let end = path.x.last ?? 0
@@ -532,14 +796,14 @@ enum NotchMascotTests {
                                              floats: false, bodyHeight: 32, side: .right)
         let capsule = NotchMascotSupport.track(stripWidth: 76, stripHeight: 24, wing: 0, cameraWidth: 0,
                                                floats: true, bodyHeight: 20)
-        suite.expect(NotchMascotVisit.Kind.linger(.ready).endsOutOfSight
-                     && NotchMascotVisit.Kind.linger(.ready).reaction == .ready
-                     && NotchMascotVisit.Kind.cameo(.love).reaction == .love && NotchMascotVisit.Kind.lap.reaction == nil
-                     && NotchMascotMotion.duration(of: .linger(.ready))
-                        == NotchMascotMotion.duration(of: .cameo(.ready)) - NotchMascotMotion.cameoArrival,
+        suite.expect(NotchMascotVisit.Kind.linger(.ready, sign: nil).endsOutOfSight
+                     && NotchMascotVisit.Kind.linger(.ready, sign: nil).reaction == .ready
+                     && NotchMascotVisit.Kind.cameo(.love, sign: nil).reaction == .love && NotchMascotVisit.Kind.lap.reaction == nil
+                     && NotchMascotMotion.duration(of: .linger(.ready, sign: nil))
+                        == NotchMascotMotion.duration(of: .cameo(.ready, sign: nil)) - NotchMascotMotion.cameoArrival,
                      "lingering it skips the way out from behind the camera and keeps the rest of a cameo")
         for (name, track) in [("right wing", right), ("capsule", capsule)] {
-            let path = NotchMascotMotion.path(for: .linger(.ready), on: track)
+            let path = NotchMascotMotion.path(for: .linger(.ready, sign: nil), on: track)
             let hold = NotchMascotMotion.cameoHold(.ready)
             let held = path.keyTimes.indices.filter { path.keyTimes[$0] * path.duration <= hold }
             suite.expect(!held.isEmpty && held.allSatisfy { abs(path.x[$0] - track.rest) < 0.01 && path.lift[$0] == 0 },
@@ -555,7 +819,7 @@ enum NotchMascotTests {
         // What a reaction covered comes back as it sets off home beside a
         // camera, which hides it before it is halfway there, and a quarter of
         // the way out of a capsule, which it walks out of past the end.
-        for kind in [NotchMascotVisit.Kind.cameo(.love), .linger(.perk), .cameo(.groove), .linger(.groove)] {
+        for kind in [NotchMascotVisit.Kind.cameo(.love, sign: nil), .linger(.perk, sign: nil), .cameo(.groove, sign: nil), .linger(.groove, sign: nil)] {
             let duration = NotchMascotMotion.duration(of: kind)
             let camera = NotchMascotMotion.handBack(of: kind, floats: false) ?? 0
             let capsule = NotchMascotMotion.handBack(of: kind, floats: true) ?? 0
@@ -584,7 +848,7 @@ enum NotchMascotTests {
         suite.expect((path.x.first ?? 0) <= -capsule.size / 2 && abs((path.x.last ?? 0) - capsule.rest) < 0.01
                      && path.greeting.lowerBound == 0,
                      "switched on in a capsule, it hops in at the near end instead of appearing in its middle")
-        suite.expect(path.lift.allSatisfy { capsule.baseline - $0 - capsule.size / 2 >= capsule.ceiling + 1 },
+        suite.expect(path.lift.allSatisfy { figureTop(capsule, lift: $0) >= capsule.ceiling + 1 - 0.001 },
                      "hopping into a capsule, it never touches the capsule's top")
     }
 
@@ -607,7 +871,7 @@ enum NotchMascotTests {
                 let behind = path.x.contains { $0 - track.size / 2 >= hidden.lowerBound && $0 + track.size / 2 <= hidden.upperBound }
                 suite.expect(behind, "crossing \(name), it passes behind the camera")
             }
-            suite.expect(path.lift.allSatisfy { track.baseline - $0 - track.size / 2 >= track.ceiling + 1 },
+            suite.expect(path.lift.allSatisfy { figureTop(track, lift: $0) >= track.ceiling + 1 - 0.001 },
                          "crossing \(name), it never hops into the island's top edge")
         }
     }
@@ -642,9 +906,8 @@ enum NotchMascotTests {
             let text = FeatureStrings.notchMascot(language)
             let names = NotchMascotMoment.allCases.map { text.moment($0, language: language) }
             suite.expect(names.allSatisfy { !$0.isEmpty } && Set(names).count == names.count
-                         && !text.searchKeywords.contains(where: \.isEmpty)
-                         && NotchMascotPalette.allCases.allSatisfy { !text.palette($0).isEmpty },
-                         "\(language.rawValue) names every moment once, every color, and words for search")
+                         && !text.searchKeywords.contains(where: \.isEmpty),
+                         "\(language.rawValue) names every moment once, and words for search")
         }
     }
 
@@ -655,11 +918,11 @@ enum NotchMascotTests {
                                              floats: false, bodyHeight: 32, side: .right)
         let capsule = NotchMascotSupport.track(stripWidth: 76, stripHeight: 24, wing: 0, cameraWidth: 0,
                                                floats: true, bodyHeight: 20)
-        suite.expect(NotchMascotVisit.Kind.pass.endsOutOfSight && NotchMascotVisit.Kind.cameo(.love).endsOutOfSight
+        suite.expect(NotchMascotVisit.Kind.pass.endsOutOfSight && NotchMascotVisit.Kind.cameo(.love, sign: nil).endsOutOfSight
                      && !NotchMascotVisit.Kind.lap.endsOutOfSight && !NotchMascotVisit.Kind.home.endsOutOfSight,
                      "only a pass and a cameo end out of sight, so only they cross an activity's strip")
         for reaction in NotchMascotReaction.allCases {
-            let kind = NotchMascotVisit.Kind.cameo(reaction)
+            let kind = NotchMascotVisit.Kind.cameo(reaction, sign: reaction.sign)
             suite.expect(NotchMascotMotion.cameoHold(reaction) > reaction.length
                          && NotchMascotMotion.duration(of: kind) <= 3,
                          "coming out for \(reaction.rawValue), it stays for all of it and is soon gone")
@@ -678,7 +941,7 @@ enum NotchMascotTests {
                 }
                 suite.expect(!landed.isEmpty && landed.allSatisfy { abs(path.x[$0] - track.rest) < 0.01 && path.lift[$0] == 0 },
                              "in a \(name) it plays its \(reaction.rawValue) standing where it would rest")
-                suite.expect(path.lift.allSatisfy { track.baseline - $0 - track.size / 2 >= track.ceiling + 1 },
+                suite.expect(path.lift.allSatisfy { figureTop(track, lift: $0) >= track.ceiling + 1 - 0.001 },
                              "out for \(reaction.rawValue) in a \(name), it never hops into the island's top edge")
                 if let hidden = track.hidden {
                     func behind(_ x: CGFloat) -> Bool {
@@ -705,7 +968,7 @@ enum NotchMascotTests {
         let behind = { (x: CGFloat) in x - left.size / 2 >= hidden.lowerBound && x + left.size / 2 <= hidden.upperBound }
         suite.expect(NotchMascotVisit.Kind.countdown(5).endsOutOfSight && NotchMascotVisit.Kind.retreat.endsOutOfSight
                      && NotchMascotVisit.Kind.countdown(5).watchesTimer && NotchMascotVisit.Kind.retreat.watchesTimer
-                     && !NotchMascotVisit.Kind.cameo(.perk).watchesTimer,
+                     && !NotchMascotVisit.Kind.cameo(.perk, sign: nil).watchesTimer,
                      "watching a countdown, and going back from it, end out of sight over the timer's mark alone")
         for total in [5.0, 4.6] {
             let kind = NotchMascotVisit.Kind.countdown(total)
@@ -752,10 +1015,10 @@ enum NotchMascotTests {
         let right = NotchMascotSupport.track(overActivity: agents, size: agents.compactActivitySize, side: .right)
         suite.expect(left.map {
             $0.width == agents.compactActivitySize.width && $0.hidden == wing...(wing + 185)
-                && $0.rest - $0.size / 2 >= 4 && $0.rest + $0.size / 2 <= wing - 4
+                && $0.rest - $0.size / 2 >= 2 && $0.rest + $0.size / 2 <= wing - 2
         } == true, "over an activity's strip it comes out whole in the wing on its side of the camera")
-        suite.expect(right.map { $0.mirrored && abs($0.rest - ($0.width - (left?.rest ?? 0))) < 0.01 } == true,
-                     "on the right it comes out in the right wing")
+        suite.expect(right.map { $0.mirrored && $0.rest - $0.size / 2 >= wing + 185 + 2 && $0.rest + $0.size / 2 <= $0.width }
+                     == true, "on the right it comes out in the right wing")
         var crowded = roomy
         crowded.compactSideRoom = 30
         let cutout = crowded.compactAgentGeometry(wing: 57)
@@ -765,8 +1028,9 @@ enum NotchMascotTests {
                                     cameraWidth: 0, silhouette: .capsule)
         let through = NotchMascotSupport.track(overActivity: capsule,
                                                size: CGSize(width: 140, height: capsule.stripHeight))
-        suite.expect(capsule.floats && through?.hidden == nil && through?.rest == 70 && through?.mirrored == false,
-                     "over a capsule's activity it comes out in the middle")
+        suite.expect(capsule.floats && through?.hidden == nil && through?.mirrored == false
+                     && through.map { abs($0.rest - NotchMascotPixel.boxMiddle(forFigureAt: 70, cell: $0.cell)) < 0.01 } == true,
+                     "over a capsule's activity its figure comes out in the middle")
     }
 
     private static func reactionContracts(_ suite: TestSuite) {
@@ -793,17 +1057,26 @@ enum NotchMascotTests {
                                             floats: false, bodyHeight: 32)
         let right = NotchMascotSupport.track(stripWidth: 268, stripHeight: 32, wing: 44, cameraWidth: 180,
                                              floats: false, bodyHeight: 32, side: .right)
-        suite.expect(right.mirrored && abs(right.rest - (268 - left.rest)) < 0.01 && right.hidden == left.hidden
-                     && right.rest - right.size / 2 >= 224 + 4 && right.rest + right.size / 2 <= 268,
-                     "on the right it rests whole inside the right wing, as far from the camera as on the left")
+        suite.expect(right.mirrored && right.hidden == left.hidden && right.cell == left.cell
+                     && right.rest - right.size / 2 >= 224 + 2 && right.rest + right.size / 2 <= 268
+                     && abs(left.mirror(left.rest) - right.rest) <= 2 * left.cell,
+                     "on the right it rests whole inside the right wing, about as far from the camera as on the left")
+        suite.expect(left.other.map { abs($0.rest - right.rest) < 0.001 && $0.signSide == 1 } == true
+                     && right.other.map { abs($0.rest - left.rest) < 0.001 && $0.signSide == -1 } == true
+                     && abs(right.leftSide.rest - left.rest) < 0.001 && right.leftSide.signSide == -1,
+                     "each side knows where it would stand on the other, as the island places it there")
         let capsule = NotchMascotSupport.track(stripWidth: 76, stripHeight: 24, wing: 0, cameraWidth: 0,
                                                floats: true, bodyHeight: 20, side: .right)
-        suite.expect(!capsule.mirrored && capsule.rest == 38, "a capsule keeps it in the middle on either side")
-        for kind in [NotchMascotVisit.Kind.lap, .pass, .home, .cameo(.love)] {
+        suite.expect(!capsule.mirrored && abs(capsule.rest - NotchMascotPixel.boxMiddle(forFigureAt: 38, cell: capsule.cell)) < 0.01,
+                     "a capsule keeps its figure in the middle on either side")
+        for kind in [NotchMascotVisit.Kind.lap, .pass, .home, .cameo(.love, sign: nil)] {
             let plain = NotchMascotMotion.path(for: kind, on: left)
             let mirrored = NotchMascotMotion.path(for: kind, on: right)
+            // Its figure seen in a mirror: its square a cell over, as the
+            // figure stands half a cell left of its middle, and each wing's
+            // own resting place at the ends.
             suite.expect(mirrored.keyTimes == plain.keyTimes && mirrored.lift == plain.lift
-                         && zip(mirrored.x, plain.x).allSatisfy { abs($0 + $1 - 268) < 0.01 }
+                         && zip(mirrored.x, plain.x).allSatisfy { abs($0 - left.mirror($1)) <= 2 * left.cell + 0.01 }
                          && zip(mirrored.gaze, plain.gaze).allSatisfy { abs($0 + $1) < 0.0001 },
                          "on the right every stroll is the left one in a mirror")
         }

@@ -236,7 +236,9 @@ final class CommandBarDroplet {
         neck.frame = stage.bounds
         neck.contentsScale = scale
         bead.contentsScale = scale
-        mascot.configure(look: look, size: CommandBarDropletMotion.mascotSize, contentsScale: scale)
+        // The same square the bar's face draws, on the same pixels.
+        mascot.configure(look: look, size: NotchMascotSupport.faceSize(slot: CommandBarDropletMotion.mascotSize, scale: scale),
+                         contentsScale: scale)
         mascot.reset(to: mood)
         mascot.root.opacity = 1
         CATransaction.commit()
@@ -270,12 +272,9 @@ final class CommandBarDroplet {
         bead.add(animation("position", motion.frames.map { NSValue(point: CGPoint(x: $0.bead.midX, y: $0.bead.midY)) }),
                  forKey: "dropPosition")
         bead.add(animation("cornerRadius", motion.frames.map { NSNumber(value: Double($0.radius)) }), forKey: "dropRadius")
-        // The island and the bar centre the companion's figure, not its box,
-        // so each point the drop carries it to is the figure's own middle.
-        let shift = NotchMascotGeometry.figureOffset(mascot.look) * mascot.size
-        func figure(_ frame: CommandBarDropletFrame) -> CGPoint {
-            CGPoint(x: frame.mascot.x, y: frame.mascot.y - shift * frame.mascotScale)
-        }
+        // The island and the bar centre the companion's square, so each point
+        // the drop carries it to is its square's middle.
+        func figure(_ frame: CommandBarDropletFrame) -> CGPoint { frame.mascot }
         mascot.root.add(animation("position", motion.frames.map { NSValue(point: figure($0)) }), forKey: "dropPosition")
         mascot.root.add(animation("transform", motion.frames.map {
             NSValue(caTransform3D: CATransform3DMakeScale($0.mascotScale, $0.mascotScale, 1))

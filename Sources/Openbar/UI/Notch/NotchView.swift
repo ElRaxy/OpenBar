@@ -778,12 +778,7 @@ struct NotchRestingStrip: View {
             }
             if service.mascotShows(on: geometry) {
                 NotchMascotTrackView(look: NotchMascotSupport.look(),
-                                     track: NotchMascotSupport.track(stripWidth: geometry.collapsed.width,
-                                                                     stripHeight: geometry.stripHeight,
-                                                                     wing: geometry.restingWingWidth,
-                                                                     cameraWidth: geometry.cameraWidth, floats: false,
-                                                                     bodyHeight: geometry.stripBodyHeight,
-                                                                     side: service.mascotSide),
+                                     track: NotchMascotSupport.restingTrack(on: geometry, side: service.mascotSide),
                                      rests: service.mascotAtRest, visit: service.mascotVisit,
                                      mood: service.mascotRestingMood, reaction: service.mascotReaction,
                                      yieldsToActivities: true)

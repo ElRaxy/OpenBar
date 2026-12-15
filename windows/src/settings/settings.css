@@ -1780,7 +1780,8 @@ select {
   align-items: center;
   width: 92px;
   height: 20px;
-  padding-inline: 8px;
+  /* Clear of the rounded corners, as it rests in the island. */
+  padding-inline: 16px;
   border-radius: 0 0 8px 8px;
   background: #000;
 }

@@ -23,6 +23,7 @@ import {
   type MascotMood,
   type MascotReaction,
   type MascotReactionEvent,
+  type MascotSign,
   nextVisitDelay,
   randomGreeting,
   ReactionGate,
@@ -155,7 +156,7 @@ let restedInView = false;
 let leftRest = -Infinity;
 let backAtRest = -Infinity;
 let gate = new ReactionGate();
-let pending: { reaction: MascotReaction; deadline: number; notBefore: number } | null = null;
+let pending: { reaction: MascotReaction; deadline: number; notBefore: number; sign?: MascotSign | null } | null = null;
 let lastGroove = -Infinity;
 let lastAgentStart = -Infinity;
 let sawAgents: boolean | null = null;
@@ -420,7 +421,12 @@ function untuck() {
 // MARK: Reactions
 
 /** It comes out for what happens. `patience` is how long it may wait for the island to show it. */
-export function reactMascot(reaction: MascotReaction, patience = ReactionGate.PATIENCE, after = 0) {
+export function reactMascot(
+  reaction: MascotReaction,
+  patience = ReactionGate.PATIENCE,
+  after = 0,
+  sign?: MascotSign | null,
+) {
   const s = useIsland.getState();
   if (!reactsOn(s.settings)) return;
   // A notice on screen that shows the companion plays it there already.
@@ -429,7 +435,7 @@ export function reactMascot(reaction: MascotReaction, patience = ReactionGate.PA
     return;
   }
   const at = now();
-  pending = { reaction, deadline: at + after + patience, notBefore: at + after };
+  pending = { reaction, deadline: at + after + patience, notBefore: at + after, sign };
   flush();
 }
 
@@ -460,21 +466,21 @@ function flush() {
       return;
     }
   }
-  const { reaction } = pending;
+  const { reaction, sign } = pending;
   pending = null;
   if (!gate.admits(reaction, at)) return;
   // Its wait for the next song counts from a groove it played, not one that never came.
   if (reaction === "groove") lastGroove = at;
   if (resting) {
     stirred = at;
-    useMascot.setState({ reaction: { id: nextId++, reaction, start: at } });
+    useMascot.setState({ reaction: { id: nextId++, reaction, start: at, sign } });
   } else {
-    beginCameo(reaction, at - leftRest < 0.35 && visibleActivity(s) !== null);
+    beginCameo(reaction, at - leftRest < 0.35 && visibleActivity(s) !== null, sign);
   }
 }
 
-function beginCameo(reaction: MascotReaction, lingering = false) {
-  const cameo = makeVisit({ type: lingering ? "linger" : "cameo", reaction }, "idle");
+function beginCameo(reaction: MascotReaction, lingering = false, sign?: MascotSign | null) {
+  const cameo = makeVisit({ type: lingering ? "linger" : "cameo", reaction, sign }, "idle");
   setVisit(cameo);
   // Its last frame puts it behind the camera, and what it covered comes back.
   endVisitAfter(visitDuration(cameo.kind));
@@ -524,7 +530,7 @@ export function mascotSeesAgents(working: boolean) {
   const at = now();
   if (at - lastAgentStart <= AGENT_START_INTERVAL) return;
   lastAgentStart = at;
-  reactMascot("ready", 1);
+  reactMascot("ready", 1, 0, "sparkles");
 }
 
 export function setMascotKeepAwake(active: boolean) {
@@ -533,7 +539,7 @@ export function setMascotKeepAwake(active: boolean) {
   useMascot.setState({ keepAwake: active });
   // The value it starts with is no news.
   if (saw === null || saw === active) return;
-  reactMascot(active ? "perk" : "yawn");
+  reactMascot(active ? "perk" : "yawn", undefined, 0, active ? "mug" : "zzz");
 }
 
 export function setMascotLowPower(lowPower: boolean) {

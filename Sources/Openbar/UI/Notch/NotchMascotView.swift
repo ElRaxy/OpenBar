@@ -2,7 +2,6 @@
 // Copyright (C) 2026 Vorssaint
 
 import AppKit
-import ImageIO
 import QuartzCore
 import SwiftUI
 
@@ -11,24 +10,6 @@ extension Notification.Name {
     static let notchMascotDragMoved = Notification.Name("NotchMascotDragMoved")
     /// An activity takes the place of the companion resting in the closed island.
     static let notchMascotRestYields = Notification.Name("NotchMascotRestYields")
-}
-
-/// The companion's sprites, read once each from the app's Companion folder
-/// (Resources/Companion, rendered by Tools/companion). Only the main thread
-/// draws the companion, so the cache needs no lock of its own.
-enum NotchMascotSprites {
-    private static let cache = NSCache<NSString, CGImage>()
-
-    static func image(_ name: String) -> CGImage? {
-        if let hit = cache.object(forKey: name as NSString) { return hit }
-        guard let url = Bundle.main.url(forResource: name, withExtension: "webp", subdirectory: "Companion"),
-              let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let image = CGImageSourceCreateImageAtIndex(source, 0,
-                                                          [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
-        else { return nil }
-        cache.setObject(image, forKey: name as NSString)
-        return image
-    }
 }
 
 /// A one-off motion the companion plays over its face.
@@ -42,14 +23,96 @@ enum NotchMascotCue: Equatable {
     case look(CGPoint?)
 }
 
-/// The companion: its body and what it wears are sprites rendered in Blender,
-/// one per turn of its head, and its eyes are shape layers filled with the
-/// fabric they are stitched from. Every motion is a Core Animation
-/// animation: the app says where it goes once and the render server draws
-/// the way there, with no timer or redraw in the app. Even the blinks chain
-/// through Core Animation, each one starting from the end of the last.
-/// `root` is its square, and its parent must lay out from the top, as a
-/// flipped view does.
+/// The pixel art at one size on one display. Every picture is drawn at the
+/// display's own pixels, each cell's edges on whole pixels, so Core
+/// Animation shows it as it is and every cell stays sharp. A cell smaller
+/// than a pixel is drawn a pixel a cell and smoothed down instead, so none
+/// is ever dropped.
+struct NotchMascotPixelArt: Equatable {
+    /// Points a cell takes.
+    let cell: CGFloat
+    /// Pixels a point takes on the display it shows on.
+    let scale: CGFloat
+
+    /// Whether its cells are a pixel or more, drawn with hard edges.
+    var sharp: Bool { NotchMascotPixel.sharpCell(cell, scale: scale) }
+
+    /// Where the edge before column or row `index` falls, in points from the
+    /// corner of what it draws: on a whole pixel when its cells are sharp,
+    /// as nearest-neighbour scaling would put it.
+    func edge(_ index: Int) -> CGFloat {
+        let device = CGFloat(index) * cell * scale
+        return (sharp ? device.rounded() : device) / max(1, scale)
+    }
+
+    /// `cells` whole cells, in points, on whole pixels.
+    func offset(cells: CGFloat) -> CGFloat {
+        let device = cells * cell * scale
+        return (sharp ? device.rounded() : device) / max(1, scale)
+    }
+
+    /// `points`, to the nearest whole cell: its eyes move a cell at a time.
+    func wholeCells(_ points: CGFloat) -> CGFloat {
+        cell > 0 ? offset(cells: (points / cell).rounded()) : 0
+    }
+
+    /// The frame of a picture `columns` by `rows` cells whose corner is the
+    /// grid's cell (`x`, `y`), in points from the grid's corner.
+    func frame(x: Int, y: Int, columns: Int, rows: Int) -> CGRect {
+        CGRect(x: edge(x), y: edge(y), width: edge(x + columns) - edge(x), height: edge(y + rows) - edge(y))
+    }
+
+    /// `cells` as a picture `columns` by `rows` cells, from its own corner,
+    /// which is the grid's cell (`x`, `y`): its cells' edges fall on the
+    /// same pixels as the grid's do there, so it matches its `frame`.
+    func image(_ cells: [NotchMascotCell], columns: Int, rows: Int, x: Int = 0, y: Int = 0) -> CGImage? {
+        let sharp = self.sharp
+        let width = sharp ? Int(((edge(x + columns) - edge(x)) * scale).rounded()) : columns
+        let height = sharp ? Int(((edge(y + rows) - edge(y)) * scale).rounded()) : rows
+        guard width > 0, height > 0, let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        context.setShouldAntialias(false)
+        context.interpolationQuality = .none
+        func device(_ index: Int, from origin: Int) -> CGFloat {
+            sharp ? ((edge(origin + index) - edge(origin)) * scale).rounded() : CGFloat(index)
+        }
+        for cell in cells {
+            let left = device(cell.x, from: x), right = device(cell.x + 1, from: x)
+            let top = device(cell.y, from: y), bottom = device(cell.y + 1, from: y)
+            context.setFillColor(NotchMascotColor(hex: cell.color).cgColor)
+            // Core Graphics counts rows from the bottom.
+            context.fill(CGRect(x: left, y: CGFloat(height) - bottom, width: right - left, height: bottom - top))
+        }
+        return context.makeImage()
+    }
+
+    /// Grid cells as one outline, each cell's edges on whole pixels, in
+    /// points from the grid's corner.
+    func path(_ cells: [(x: Int, y: Int)]) -> CGPath {
+        let path = CGMutablePath()
+        for cell in cells {
+            path.addRect(CGRect(x: edge(cell.x), y: edge(cell.y), width: edge(cell.x + 1) - edge(cell.x),
+                                height: edge(cell.y + 1) - edge(cell.y)))
+        }
+        return path
+    }
+}
+
+/// The companion: a pixel-art figure in the Openbar mask (NotchMascotPixel),
+/// one picture a pose drawn at the display's pixels, its eyes drawn apart
+/// so they blink and change shape, and a sign beside its head for what it
+/// reacts to. It stays upright and faces you: poses swap, eyes swap and
+/// move a whole cell at a time, nothing tilts or turns.
+///
+/// Every motion is a Core Animation animation: the app says where it goes
+/// once and the render server draws the way there, with no timer or redraw
+/// in the app. Even the blinks chain through Core Animation, each one
+/// starting from the end of the last. `root` is its square, 18 cells of its
+/// grid, and its parent must lay out from the top, as a flipped view does.
+/// The grid's corner sits three whole cells up and left of the square, so
+/// with that corner on a pixel every cell is.
 final class NotchMascotRig: NSObject {
     let root = CALayer()
     private(set) var look = NotchMascotLook.standard
@@ -58,35 +121,44 @@ final class NotchMascotRig: NSObject {
     /// Whether it blinks now and then and, after a long rest, grows sleepy.
     private(set) var idles = false
     var reduceMotion = false
+    /// Room over its figure for hops and stretches before it would come near
+    /// the island's top: what its place leaves, infinity where nothing is above it.
+    var headroom: CGFloat = .infinity
+    /// Which side of its head a sign shows on: away from the camera.
+    var signSide = 1
+    /// Only where its place has room beside it: not in a notice's symbol slot.
+    var showsSigns = false
 
     private let hopper = CALayer()
     private let squasher = CALayer()
+    /// Sways it from side to side, a cell at a time.
     private let tilter = CALayer()
+    /// The figure in the pose it takes.
+    private let figure = CALayer()
     /// Where the eyes are drawn to beyond the face it keeps: the text being
     /// typed, or the pointer over the island.
     private let attention = CALayer()
-    /// The body and what it wears, as sprites for the way its head is turned.
-    private let body = CALayer()
-    private let item = CALayer()
-    /// Where the eyes may show: what it wears covers them as the head turns.
-    private let faceWindow = CALayer()
-    private let faceMask = CALayer()
-    /// Moves the eyes with the head as it turns.
-    private let turner = CALayer()
+    /// The look its face keeps.
     private let face = CALayer()
-    /// The eyes: outlines that mask the fabric they are stitched from.
     private let leftEye = CAShapeLayer()
     private let rightEye = CAShapeLayer()
-    private let leftEyeFill = CALayer()
-    private let rightEyeFill = CALayer()
-    /// Which way its head is turned, an index into `NotchMascotArt.yaws`.
-    private(set) var yaw = NotchMascotArt.frontYaw
+    private let leftGlint = CAShapeLayer()
+    private let rightGlint = CAShapeLayer()
+    /// A sign beside its head for what it reacts to.
+    private let sign = CALayer()
+    /// The z's drifting up beside its head while it sleeps.
+    private let zees = CALayer()
+    private var art = NotchMascotPixelArt(cell: 0, scale: 2)
+    private var poses: [NotchMascotPose: CGImage] = [:]
+    /// Each sign's picture for where it shows, drawn when first shown there.
+    private var signs: [String: CGImage] = [:]
     /// Where the eyes look beyond the face it keeps, held until told otherwise.
-    private var heldAttention: CGFloat = 0
     private var blinks = 0
     /// It grew sleepy on its own after a long rest, rather than being shown
     /// so, and anything that happens wakes it.
     private var dozed = false
+    /// Its z's drift up for as long as it sleeps, as switched off in Settings.
+    private var snoring = false
     /// When its eyes last went after something: a pointer, a drag or typing.
     private var attended: CFTimeInterval = -.infinity
     /// When the visit it plays is over, on the media clock.
@@ -100,29 +172,28 @@ final class NotchMascotRig: NSObject {
         super.init()
         root.addSublayer(hopper)
         hopper.addSublayer(squasher)
+        hopper.addSublayer(sign)
+        hopper.addSublayer(zees)
         squasher.addSublayer(tilter)
-        tilter.addSublayer(body)
-        tilter.addSublayer(item)
-        tilter.addSublayer(faceWindow)
-        faceWindow.addSublayer(attention)
-        attention.addSublayer(turner)
-        turner.addSublayer(face)
-        face.addSublayer(leftEyeFill)
-        face.addSublayer(rightEyeFill)
-        leftEyeFill.mask = leftEye
-        rightEyeFill.mask = rightEye
-        for layer in [root, hopper, squasher, tilter, body, item, faceWindow, faceMask, attention, turner, face,
-                      leftEye, rightEye, leftEyeFill, rightEyeFill] {
+        tilter.addSublayer(figure)
+        tilter.addSublayer(attention)
+        attention.addSublayer(face)
+        for layer in [leftEye, rightEye, leftGlint, rightGlint] { face.addSublayer(layer) }
+        for layer in [root, hopper, squasher, tilter, figure, attention, face, leftEye, rightEye, leftGlint, rightGlint,
+                      sign, zees] {
             layer.actions = Self.noActions
         }
-        for layer in [body, item, faceMask, leftEyeFill, rightEyeFill] {
-            layer.contentsGravity = .resize
-            layer.minificationFilter = .trilinear
-            layer.magnificationFilter = .linear
-        }
-        leftEye.fillColor = CGColor(gray: 0, alpha: 1)
-        rightEye.fillColor = CGColor(gray: 0, alpha: 1)
+        for layer in [figure, sign, zees] { layer.contentsGravity = .resize }
+        sign.opacity = 0
+        zees.opacity = 0
+        leftEye.fillColor = NotchMascotColor(hex: NotchMascotPixel.eyeColor).cgColor
+        rightEye.fillColor = leftEye.fillColor
+        leftGlint.fillColor = NotchMascotColor(hex: NotchMascotPixel.glintColor).cgColor
+        rightGlint.fillColor = leftGlint.fillColor
     }
+
+    /// The least a sign shows for, in seconds, so it can be read.
+    private static let signLeast: TimeInterval = 1.4
 
     private static let noActions: [String: CAAction] = [
         "position": NSNull(), "bounds": NSNull(), "transform": NSNull(), "path": NSNull(),
@@ -131,134 +202,61 @@ final class NotchMascotRig: NSObject {
         "shadowOpacity": NSNull(),
     ]
 
+    private var cell: CGFloat { art.cell }
+
+    /// How far up and left of its square its grid's corner sits: three whole
+    /// cells, on whole pixels.
+    var gridInset: CGFloat { art.edge(NotchMascotPixel.frameCells) }
+
     // MARK: Look
 
-    /// Draws the companion at `size` points with `look`. Nothing moves, and a
-    /// new look at the same size cross-fades in, as a choice in Settings does.
+    /// Draws the companion with its square `size` points, 18 of its cells,
+    /// on a display of `scale` pixels a point. Nothing moves. `look` is kept
+    /// for older preferences: the figure looks the same whatever it says.
     func configure(look: NotchMascotLook, size: CGFloat, contentsScale scale: CGFloat) {
-        guard !configured || look != self.look || size != self.size || scale != root.contentsScale else { return }
-        let restyled = configured && look != self.look && size == self.size && !reduceMotion
+        guard !configured || size != self.size || scale != root.contentsScale else {
+            self.look = look
+            return
+        }
         configured = true
         self.look = look
         self.size = size
+        art = NotchMascotPixelArt(cell: size / 18, scale: scale)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        if restyled {
-            let fade = CATransition()
-            fade.type = .fade
-            fade.duration = 0.24
-            fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            tilter.add(fade, forKey: "look")
-        }
         let box = CGRect(x: 0, y: 0, width: size, height: size)
         root.bounds = box
-        for layer in [hopper, squasher, tilter, faceWindow, attention, turner, face] {
+        root.contentsScale = scale
+        for layer in [hopper, squasher, tilter, attention, face] {
             layer.frame = box
             layer.contentsScale = scale
         }
-        let sprite = NotchMascotGeometry.spriteFrame(size: size)
-        for layer in [body, item, faceMask] {
-            layer.frame = sprite
+        // The grid, whose corner is three whole cells up and left of the square.
+        let corner = art.edge(NotchMascotPixel.frameCells)
+        let grid = NotchMascotPixel.grid
+        let gridFrame = art.frame(x: 0, y: 0, columns: grid, rows: grid).offsetBy(dx: -corner, dy: -corner)
+        figure.frame = gridFrame
+        for layer in [leftEye, rightEye, leftGlint, rightGlint] {
+            layer.frame = gridFrame
             layer.contentsScale = scale
         }
-        root.contentsScale = scale
-        let fabric = NotchMascotSprites.image(look.eyeSprite)
-        let side = size * 0.4
-        let face = look.face
-        leftEyeFill.frame = CGRect(x: face.leftEye.x * size - side / 2, y: face.leftEye.y * size - side / 2,
-                                   width: side, height: side)
-        rightEyeFill.frame = CGRect(x: face.rightEye.x * size - side / 2, y: face.rightEye.y * size - side / 2,
-                                    width: side, height: side)
-        for (fill, eye) in [(leftEyeFill, leftEye), (rightEyeFill, rightEye)] {
-            fill.contents = fabric
-            fill.contentsScale = scale
-            // The mask may grow past the fill as a heart or a smile does.
-            eye.frame = fill.bounds
-            eye.contentsScale = scale
+        let filter: CALayerContentsFilter = art.sharp ? .nearest : .linear
+        for layer in [figure, sign, zees] {
+            layer.contentsScale = scale
+            layer.magnificationFilter = filter
+            layer.minificationFilter = art.sharp ? .nearest : .trilinear
         }
-        if fabric == nil {
-            // Without its sprites, as in a build missing them, it still has eyes.
-            leftEyeFill.backgroundColor = eyeColor(look).cgColor
-            rightEyeFill.backgroundColor = eyeColor(look).cgColor
-        } else {
-            leftEyeFill.backgroundColor = nil
-            rightEyeFill.backgroundColor = nil
-        }
-        showYaw(yaw)
-        apply(mood.expression, animated: false)
-    }
-
-    private func eyeColor(_ look: NotchMascotLook) -> NotchMascotColor {
-        look.palette.creamEyes ? .cream : .ink
-    }
-
-    // MARK: Turning
-
-    /// The sprites and the eyes for the head turned to `yaw`, at once.
-    func showYaw(_ yaw: Int) {
-        self.yaw = yaw
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        body.contents = NotchMascotSprites.image(look.bodySprite(yaw: yaw))
-        item.contents = look.itemSprite(yaw: yaw).flatMap(NotchMascotSprites.image)
-        if let window = look.eyeWindow(yaw: yaw).flatMap(NotchMascotSprites.image) {
-            faceMask.contents = window
-            faceWindow.mask = faceMask
-        } else {
-            faceWindow.mask = nil
-        }
-        turner.transform = turnTransform(yaw)
-        CATransaction.commit()
-    }
-
-    private func turnTransform(_ yaw: Int) -> CATransform3D {
-        let shift = NotchMascotGeometry.turnOffset(yaw: yaw)
-        return CATransform3DMakeTranslation(shift.x * size, shift.y * size, 0)
-    }
-
-    /// Turns the head through `yaws` over `duration`, the sprites fading
-    /// from one turn into the next as the eyes move with it. A single turn
-    /// is where it stays; a run of them plays and leaves it where it was.
-    private func turnHead(_ yaws: [Int], keyTimes: [NSNumber]? = nil, duration: CFTimeInterval,
-                          beginTime: CFTimeInterval? = nil, timing: [CAMediaTimingFunction]? = nil,
-                          key: String = "turn") {
-        guard size > 0, let last = yaws.last else { return }
-        let from = yaw
-        let steady = keyTimes == nil
-        let values = steady ? [from, last] : yaws
-        if steady, from == last { return }
-        func contents(_ sprite: (Int) -> String?) -> [Any] {
-            values.map { sprite($0).flatMap(NotchMascotSprites.image) as Any? ?? NSNull() }
-        }
-        let times = keyTimes ?? [0, 1]
-        let layers: [(CALayer, (Int) -> String?)] = [
-            (body, { self.look.bodySprite(yaw: $0) }),
-            (item, { self.look.itemSprite(yaw: $0) }),
-            (faceMask, { self.look.eyeWindow(yaw: $0) }),
-        ]
-        for (layer, sprite) in layers {
-            let fade = CAKeyframeAnimation(keyPath: "contents")
-            fade.values = contents(sprite)
-            fade.keyTimes = times
-            fade.duration = duration
-            if let beginTime { fade.beginTime = beginTime; fade.fillMode = .backwards }
-            layer.add(fade, forKey: key)
-        }
-        let move = CAKeyframeAnimation(keyPath: "transform")
-        move.values = values.map { NSValue(caTransform3D: turnTransform($0)) }
-        move.keyTimes = times
-        if let timing { move.timingFunctions = timing }
-        move.duration = duration
-        if let beginTime { move.beginTime = beginTime; move.fillMode = .backwards }
-        turner.add(move, forKey: key)
-        // Where it ends is where it stays once the motion is over.
-        showYaw(last)
-    }
-
-    /// Where the head turns for the face it keeps and what holds its eyes.
-    private func restingYaw() -> Int {
-        NotchMascotGeometry.yaw(forGaze: mood.expression.gaze.x + heldAttention)
+        poses = Dictionary(uniqueKeysWithValues: NotchMascotPose.allCases.compactMap { pose in
+            art.image(NotchMascotPixel.figureCells(pose), columns: grid, rows: grid).map { (pose, $0) }
+        })
+        signs = [:]
+        figure.contents = poses[.rest]
+        apply(mood.expression)
+        // A blink or a doze on its way was drawn at the old size.
+        stopBlinking()
+        syncBlinking()
+        if snoring || dozed { snore() }
     }
 
     // MARK: Faces
@@ -267,9 +265,12 @@ final class NotchMascotRig: NSObject {
         guard mood != self.mood else { return }
         let previous = self.mood
         self.mood = mood
+        if dozed, !snoring { stopSnoring() }
         dozed = false
         if mood != .sleepy { blinks = 0 }
-        apply(mood.expression, animated: animated && !reduceMotion)
+        // A blink on its way was drawn for the old eyes.
+        stopBlinking()
+        apply(mood.expression)
         guard animated, !reduceMotion, size > 0 else { syncBlinking(); return }
         switch mood {
         case .surprised: pop()
@@ -282,55 +283,52 @@ final class NotchMascotRig: NSObject {
     }
 
     private func eyePath(_ eye: NotchMascotEye, right: Bool) -> CGPath {
-        let face = look.face
-        let side = size * 0.4
-        return NotchMascotGeometry.eye(eye, size: CGSize(width: face.eyeSize.width * size, height: face.eyeSize.height * size),
-                                       center: CGPoint(x: side / 2, y: side / 2), right: right)
+        art.path(NotchMascotPixel.eyeCells(eye, right: right))
+    }
+
+    private func glintPath(_ eye: NotchMascotEye, right: Bool) -> CGPath {
+        art.path(NotchMascotPixel.glintCells(eye, right: right))
+    }
+
+    /// The eye shut for a blink: its bottom row.
+    private func blinkPath(_ eye: NotchMascotEye, right: Bool) -> CGPath {
+        art.path(NotchMascotPixel.blinkCells(eye, right: right))
     }
 
     private func gazeTransform(_ gaze: CGPoint) -> CATransform3D {
-        CATransform3DMakeTranslation(gaze.x * size, gaze.y * size, 0)
+        CATransform3DMakeTranslation(art.wholeCells(gaze.x * size), art.wholeCells(gaze.y * size), 0)
     }
 
-    private func apply(_ expression: NotchMascotExpression, animated: Bool) {
+    /// The eyes of `expression`, at once: pixel eyes swap, they never morph.
+    private func apply(_ expression: NotchMascotExpression) {
         guard size > 0 else { return }
-        let left = eyePath(expression.left, right: false)
-        let right = eyePath(expression.right, right: true)
-        let gaze = gazeTransform(expression.gaze)
-        let tilt = CATransform3DMakeRotation(expression.tilt, 0, 0, 1)
-        if animated {
-            for (layer, path) in [(leftEye, left), (rightEye, right)] {
-                let morph = CABasicAnimation(keyPath: "path")
-                morph.fromValue = layer.presentation()?.path ?? layer.path
-                morph.toValue = path
-                morph.duration = 0.22
-                morph.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.3, 1)
-                layer.add(morph, forKey: "morph")
-            }
-            let glance = CASpringAnimation(keyPath: "transform")
-            glance.fromValue = face.presentation()?.transform ?? face.transform
-            glance.toValue = gaze
-            glance.damping = 16
-            glance.stiffness = 260
-            glance.duration = glance.settlingDuration
-            face.add(glance, forKey: "gaze")
-            let lean = CASpringAnimation(keyPath: "transform")
-            lean.fromValue = tilter.presentation()?.transform ?? tilter.transform
-            lean.toValue = tilt
-            lean.damping = 12
-            lean.stiffness = 200
-            lean.duration = lean.settlingDuration
-            tilter.add(lean, forKey: "tilt")
-        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        leftEye.path = left
-        rightEye.path = right
-        face.transform = gaze
-        tilter.transform = tilt
+        leftEye.path = eyePath(expression.left, right: false)
+        rightEye.path = eyePath(expression.right, right: true)
+        leftGlint.path = glintPath(expression.left, right: false)
+        rightGlint.path = glintPath(expression.right, right: true)
+        face.transform = gazeTransform(expression.gaze)
         CATransaction.commit()
-        let turn = NotchMascotGeometry.yaw(forGaze: expression.gaze.x + heldAttention)
-        if animated { turnHead([turn], duration: 0.22) } else { showYaw(turn) }
+    }
+
+    /// Eyes, glints and their shapes for both sides: the left eye, then the right.
+    private var eyes: [(eye: CAShapeLayer, glint: CAShapeLayer, right: Bool)] {
+        [(leftEye, leftGlint, false), (rightEye, rightGlint, true)]
+    }
+
+    /// `values` in turn, each from its share of `duration` in `keyTimes`
+    /// until the next one's, with nothing in between: pixel art swaps.
+    private func discrete(_ keyPath: String, _ values: [Any], _ keyTimes: [Double], duration: CFTimeInterval,
+                          beginTime: CFTimeInterval? = nil) -> CAKeyframeAnimation {
+        let animation = CAKeyframeAnimation(keyPath: keyPath)
+        animation.values = values
+        // A discrete animation takes one key time more than values: where the last one ends.
+        animation.keyTimes = (keyTimes + [1]).map { NSNumber(value: $0) }
+        animation.calculationMode = .discrete
+        animation.duration = duration
+        if let beginTime { animation.beginTime = beginTime }
+        return animation
     }
 
     /// Turns to `mood` at `time` on the media clock and keeps it there, for
@@ -339,42 +337,37 @@ final class NotchMascotRig: NSObject {
     func turn(to mood: NotchMascotMood, at time: CFTimeInterval) {
         guard size > 0 else { return }
         let from = self.mood.expression, to = mood.expression
-        for (layer, eyes, right) in [(leftEye, (from.left, to.left), false), (rightEye, (from.right, to.right), true)] {
-            let morph = CABasicAnimation(keyPath: "path")
-            morph.fromValue = eyePath(eyes.0, right: right)
-            morph.toValue = eyePath(eyes.1, right: right)
-            morph.beginTime = time
-            morph.duration = reduceMotion ? 0.01 : 0.22
-            morph.fillMode = .both
-            morph.isRemovedOnCompletion = false
-            layer.add(morph, forKey: "turn")
+        for (eye, glint, right) in eyes {
+            let shapes = right ? (from.right, to.right) : (from.left, to.left)
+            for (layer, path) in [(eye, self.eyePath), (glint, self.glintPath)] {
+                let swap = discrete("path", [path(shapes.0, right), path(shapes.1, right)], [0, 0.5],
+                                    duration: 0.02, beginTime: time - 0.01)
+                swap.fillMode = .both
+                swap.isRemovedOnCompletion = false
+                layer.add(swap, forKey: "turn")
+            }
         }
-        for (layer, from, to) in [(face, gazeTransform(from.gaze), gazeTransform(to.gaze)),
-                                  (tilter, CATransform3DMakeRotation(from.tilt, 0, 0, 1),
-                                   CATransform3DMakeRotation(to.tilt, 0, 0, 1))] {
-            let move = CABasicAnimation(keyPath: "transform")
-            move.fromValue = NSValue(caTransform3D: from)
-            move.toValue = NSValue(caTransform3D: to)
-            move.beginTime = time
-            move.duration = reduceMotion ? 0.01 : 0.22
-            move.fillMode = .both
-            move.isRemovedOnCompletion = false
-            layer.add(move, forKey: "turn")
-        }
+        let move = discrete("transform", [gazeTransform(from.gaze), gazeTransform(to.gaze)].map { NSValue(caTransform3D: $0) },
+                            [0, 0.5], duration: 0.02, beginTime: time - 0.01)
+        move.fillMode = .both
+        move.isRemovedOnCompletion = false
+        face.add(move, forKey: "turn")
     }
 
     /// Back to its own face at rest, with every motion taken off.
     func reset(to mood: NotchMascotMood) {
         stopBlinking()
-        for layer in [root, hopper, squasher, tilter, attention, turner, face, body, item, faceMask, leftEye, rightEye] {
+        for layer in [root, hopper, squasher, tilter, figure, attention, face, leftEye, rightEye, leftGlint, rightGlint,
+                      sign, zees] {
             layer.removeAllAnimations()
         }
         attention.transform = CATransform3DIdentity
-        heldAttention = 0
         self.mood = mood
         blinks = 0
         dozed = false
-        apply(mood.expression, animated: false)
+        snoring = false
+        stopSnoring()
+        apply(mood.expression)
     }
 
     // MARK: Attention
@@ -383,15 +376,19 @@ final class NotchMascotRig: NSObject {
     var isVisiting: Bool { root.animation(forKey: "visit") != nil && CACurrentMediaTime() < visitEnds }
 
     /// Whether a visit under way has it standing at `stand` just now, where
-    /// ending the visit leaves it without a jump.
-    func stands(at stand: CGPoint) -> Bool {
+    /// ending the visit leaves it without a jump. `shift` is what the visit
+    /// added to put it on the screen's pixels there.
+    func stands(at stand: CGPoint, shift: CGPoint = .zero) -> Bool {
         guard let position = root.presentation()?.position else { return false }
-        return abs(position.x - stand.x) < 0.5 && abs(position.y - stand.y) < 0.5
+        return abs(position.x - shift.x - stand.x) < 0.5 && abs(position.y - shift.y - stand.y) < 0.5
     }
+
+    /// The layers a visit animates.
+    private var visitLayers: [CALayer] { [root, squasher, face, figure] }
 
     /// Ends a visit under way where it stands, and it blinks again.
     func endVisit() {
-        for layer in [root, squasher, face, turner, body, item, faceMask] { layer.removeAnimation(forKey: "visit") }
+        for layer in visitLayers { layer.removeAnimation(forKey: "visit") }
         root.removeAnimation(forKey: "visitFade")
         blinksResume = CACurrentMediaTime()
         stopBlinking()
@@ -402,53 +399,33 @@ final class NotchMascotRig: NSObject {
     /// the island has nothing more for it.
     func clearFinishedVisit() {
         guard root.animation(forKey: "visit") != nil, CACurrentMediaTime() >= visitEnds else { return }
-        for layer in [root, squasher, face, turner, body, item, faceMask] { layer.removeAnimation(forKey: "visit") }
+        for layer in visitLayers { layer.removeAnimation(forKey: "visit") }
         root.removeAnimation(forKey: "visitFade")
     }
+
     /// It grew sleepy on its own after a long rest.
     var isDozing: Bool { dozed }
 
     /// Turns its eyes toward `target`, in shares of its size, on top of the
-    /// face it keeps. With `hold`, they stay that long and come back, so
-    /// keys typed in a row keep them there. Without it, they stay. Each turn
-    /// starts where the eyes are, never where the last one meant to go.
+    /// face it keeps, a whole cell at a time. With `hold`, they stay that
+    /// long and come back, so keys typed in a row keep them there. Without
+    /// it, they stay.
     func attend(to target: CGPoint, hold: TimeInterval? = nil) {
         guard size > 0, !reduceMotion else { return }
         attended = CACurrentMediaTime()
-        let from = attention.presentation()?.transform ?? attention.transform
-        let to = CATransform3DMakeTranslation(target.x * size, target.y * size, 0)
-        let look = CAKeyframeAnimation(keyPath: "transform")
-        let settle = CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.3, 1)
-        if let hold {
-            let move = 0.16, back = 0.34
-            let total = move + max(0, hold) + back
-            look.values = [from, to, to, CATransform3DIdentity].map { NSValue(caTransform3D: $0) }
-            look.keyTimes = [0, move / total, (total - back) / total, 1].map { NSNumber(value: $0) }
-            look.timingFunctions = [settle, CAMediaTimingFunction(name: .linear),
-                                    CAMediaTimingFunction(name: .easeInEaseOut)]
-            look.duration = total
-        } else {
-            look.values = [from, to].map { NSValue(caTransform3D: $0) }
-            look.timingFunction = settle
-            look.duration = 0.2
-        }
+        let to = CATransform3DMakeTranslation(art.wholeCells(target.x * size), art.wholeCells(target.y * size), 0)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        attention.transform = hold == nil ? to : CATransform3DIdentity
-        attention.add(look, forKey: "attention")
-        CATransaction.commit()
-        // The head turns with the eyes, toward what they look at.
-        let own = mood.expression.gaze.x
-        let toward = NotchMascotGeometry.yaw(forGaze: own + target.x)
         if let hold {
-            heldAttention = 0
-            let back = NotchMascotGeometry.yaw(forGaze: own)
-            turnHead([yaw, toward, toward, back], keyTimes: look.keyTimes, duration: look.duration,
-                     key: "turnAttention")
+            let total = max(0, hold) + 0.34
+            attention.transform = CATransform3DIdentity
+            attention.add(discrete("transform", [to, CATransform3DIdentity].map { NSValue(caTransform3D: $0) },
+                                   [0, max(0, hold) / total], duration: total), forKey: "attention")
         } else {
-            heldAttention = target.x
-            turnHead([toward], duration: 0.2)
+            attention.removeAnimation(forKey: "attention")
+            attention.transform = to
         }
+        CATransaction.commit()
     }
 
     /// Its eyes come back to the face it keeps, after `delay`.
@@ -458,31 +435,13 @@ final class NotchMascotRig: NSObject {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         attention.transform = CATransform3DIdentity
-        if !reduceMotion, !CATransform3DIsIdentity(from) {
-            let back = CAKeyframeAnimation(keyPath: "transform")
-            let total = max(0, delay) + 0.34
-            back.values = [from, from, CATransform3DIdentity].map { NSValue(caTransform3D: $0) }
-            back.keyTimes = [0, NSNumber(value: max(0, delay) / total), 1]
-            back.timingFunctions = [CAMediaTimingFunction(name: .linear), CAMediaTimingFunction(name: .easeInEaseOut)]
-            back.duration = total
-            attention.add(back, forKey: "attention")
+        if !reduceMotion, delay > 0, !CATransform3DIsIdentity(from) {
+            attention.add(discrete("transform", [from, CATransform3DIdentity].map { NSValue(caTransform3D: $0) },
+                                   [0, 0.99], duration: delay / 0.99), forKey: "attention")
         } else {
             attention.removeAnimation(forKey: "attention")
         }
         CATransaction.commit()
-        heldAttention = 0
-        let rest = restingYaw()
-        if reduceMotion || rest == yaw {
-            showYaw(rest)
-        } else if delay > 0 {
-            let total = delay + 0.34
-            let from = yaw
-            showYaw(rest)
-            turnHead([from, from, rest], keyTimes: [0, NSNumber(value: delay / total), 1], duration: total,
-                     key: "turnAttention")
-        } else {
-            turnHead([rest], duration: 0.34)
-        }
     }
 
     // MARK: Cues
@@ -497,96 +456,121 @@ final class NotchMascotRig: NSObject {
             hop(height: size * 0.28)
             flashFace(.happy, duration: 1)
         case .glance:
-            let dart = CAKeyframeAnimation(keyPath: "transform.translation.x")
-            dart.values = [0, size * 0.07, -size * 0.06, 0]
-            dart.keyTimes = [0, 0.3, 0.7, 1]
-            dart.duration = 0.42
+            let dart = discrete("transform.translation.x",
+                                [0, art.wholeCells(size * 0.07), art.wholeCells(-size * 0.06), 0], [0, 0.3, 0.7, 1],
+                                duration: 0.42)
             dart.isAdditive = true
-            dart.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             face.add(dart, forKey: "glance")
         case .look(let target):
             if let target { attend(to: target, hold: 0.9) } else { lookAhead() }
         }
     }
 
-    private func hop(height: CGFloat) {
-        let lift = CAKeyframeAnimation(keyPath: "transform.translation.y")
-        lift.values = [0, -height, 0, -height * 0.3, 0]
-        lift.keyTimes = [0, 0.32, 0.6, 0.78, 1]
-        lift.timingFunctions = [CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .easeIn),
-                                CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .easeIn)]
-        lift.duration = 0.62
-        lift.isAdditive = true
-        hopper.add(lift, forKey: "hop")
-        let squash = CAKeyframeAnimation(keyPath: "transform")
-        squash.values = [squashed(0), squashed(-0.12), squashed(0), squashed(0.14), squashed(0), squashed(0.06), squashed(0)]
-            .map { NSValue(caTransform3D: $0) }
-        squash.keyTimes = [0, 0.12, 0.3, 0.62, 0.72, 0.84, 1]
-        squash.duration = 0.62
-        squasher.add(squash, forKey: "squash")
+    private func hop(height lift: CGFloat) {
+        let height = max(0, min(lift, headroom))
+        let up = CAKeyframeAnimation(keyPath: "transform.translation.y")
+        up.values = [0, -height, 0, -height * 0.3, 0]
+        up.keyTimes = [0, 0.32, 0.6, 0.78, 1]
+        up.timingFunctions = [CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .easeIn),
+                              CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .easeIn)]
+        up.duration = 0.62
+        up.isAdditive = true
+        hopper.add(up, forKey: "hop")
+        squasher.add(squash([0, -0.12, 0, 0.14, 0, 0.06, 0], [0, 0.12, 0.3, 0.62, 0.72, 0.84, 1], lift: height,
+                            duration: 0.62), forKey: "squash")
     }
 
     /// Positive flattens it on the ground, negative stretches it up, and its
-    /// bottom stays where it was.
-    private func squashed(_ amount: CGFloat) -> CATransform3D {
-        let scaleX = 1 + amount * 0.8, scaleY = 1 - amount
-        let bottom = size * 0.42
+    /// feet stay where they were. A stretch reaches no higher than the room
+    /// over it, less `lift` where a hop takes some of that room meanwhile.
+    private func squashed(_ amount: CGFloat, lift: CGFloat = 0) -> CATransform3D {
+        let most = cell > 0 ? max(0, headroom - lift) / (CGFloat(NotchMascotPixel.figureRows) * cell) : 0
+        let clamped = amount < 0 ? max(amount, -most) : amount
+        let scaleX = 1 + clamped * 0.8, scaleY = 1 - clamped
+        let feet = NotchMascotPixel.footLineOffset * cell
         return CATransform3DConcat(CATransform3DMakeScale(scaleX, scaleY, 1),
-                                   CATransform3DMakeTranslation(0, bottom * (1 - scaleY), 0))
+                                   CATransform3DMakeTranslation(0, feet * (1 - scaleY), 0))
+    }
+
+    private func squash(_ amounts: [CGFloat], _ keyTimes: [Double], lift: CGFloat = 0,
+                        duration: CFTimeInterval) -> CAKeyframeAnimation {
+        let squash = CAKeyframeAnimation(keyPath: "transform")
+        squash.values = amounts.map { NSValue(caTransform3D: squashed($0, lift: lift)) }
+        squash.keyTimes = keyTimes.map { NSNumber(value: $0) }
+        squash.duration = duration
+        return squash
     }
 
     private func pop() {
-        let pop = CAKeyframeAnimation(keyPath: "transform")
-        pop.values = [squashed(0), squashed(-0.14), squashed(0.06), squashed(0)].map { NSValue(caTransform3D: $0) }
-        pop.keyTimes = [0, 0.35, 0.7, 1]
-        pop.duration = 0.34
-        squasher.add(pop, forKey: "pop")
+        squasher.add(squash([0, -0.14, 0.06, 0], [0, 0.35, 0.7, 1], duration: 0.34), forKey: "pop")
     }
 
+    /// A shake from side to side, upright, a cell at a time.
     private func wobble() {
-        let shake = CAKeyframeAnimation(keyPath: "transform.rotation.z")
-        shake.values = [0, 0.12, -0.1, 0.06, 0]
-        shake.keyTimes = [0, 0.25, 0.5, 0.75, 1]
-        shake.duration = 0.5
+        let shake = discrete("transform.translation.x", [0, art.offset(cells: 1), art.offset(cells: -1), 0],
+                             [0, 0.25, 0.5, 0.75], duration: 0.5)
         shake.isAdditive = true
         tilter.add(shake, forKey: "wobble")
     }
 
+    /// Two quick beats of its heart: it puffs up and settles twice.
     private func heartbeat(beginTime: CFTimeInterval? = nil) {
-        for eye in [leftEye, rightEye] {
-            let beat = CAKeyframeAnimation(keyPath: "transform.scale")
-            beat.values = [1, 1.3, 1, 1.22, 1]
-            beat.keyTimes = [0, 0.2, 0.45, 0.65, 1]
-            beat.duration = 0.7
-            if let beginTime { beat.beginTime = beginTime }
-            eye.add(beat, forKey: "heartbeat")
-        }
+        let beat = squash([0, -0.06, 0, -0.05, 0], [0, 0.2, 0.45, 0.65, 1], duration: 0.7)
+        if let beginTime { beat.beginTime = beginTime }
+        squasher.add(beat, forKey: "heartbeat")
     }
 
     /// A slow stretch up and back, as a yawn or waking up.
     private func stretch(beginTime: CFTimeInterval, duration: TimeInterval) {
-        let stretch = CAKeyframeAnimation(keyPath: "transform")
-        stretch.values = [squashed(0), squashed(-0.12), squashed(-0.12), squashed(0.05), squashed(0)]
-            .map { NSValue(caTransform3D: $0) }
-        stretch.keyTimes = [0, 0.35, 0.6, 0.82, 1]
+        let stretch = squash([0, -0.12, -0.12, 0.05, 0], [0, 0.35, 0.6, 0.82, 1], duration: duration)
         stretch.timingFunctions = [CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .linear),
                                    CAMediaTimingFunction(name: .easeIn), CAMediaTimingFunction(name: .easeOut)]
         stretch.beginTime = beginTime
-        stretch.duration = duration
         squasher.add(stretch, forKey: "stretch")
+    }
+
+    private enum EyeShape { case own, shut, wide }
+
+    /// Its eyes through `shapes` in turn, a frame each: its own, shut (their
+    /// bottom row) or wide open.
+    private func eyes(through shapes: [EyeShape], keyTimes: [Double], duration: CFTimeInterval, key: String) {
+        let own = mood.expression
+        for (eye, glint, right) in eyes {
+            let base = right ? own.right : own.left
+            let paths: [CGPath] = shapes.map {
+                switch $0 {
+                case .own: return eyePath(base, right: right)
+                case .shut: return blinkPath(base, right: right)
+                case .wide: return eyePath(.wide, right: right)
+                }
+            }
+            let glints: [CGPath] = shapes.map {
+                switch $0 {
+                case .own: return glintPath(base, right: right)
+                case .shut: return CGMutablePath()
+                case .wide: return glintPath(.wide, right: right)
+                }
+            }
+            eye.add(discrete("path", paths, keyTimes, duration: duration), forKey: key)
+            glint.add(discrete("path", glints, keyTimes, duration: duration), forKey: key)
+        }
     }
 
     // MARK: Reactions
 
     /// A short reaction to something the island saw happen, over the face it
-    /// keeps. `lift` is how high a hop may take it where it stands. With
-    /// Reduce Motion it only changes face.
-    func react(_ reaction: NotchMascotReaction, lift: CGFloat) {
+    /// keeps. `lift` is how high a hop may take it where it stands; `sign`
+    /// what it shows beside its head, the reaction's own unless given. With
+    /// Reduce Motion it only changes face, pose and sign.
+    func react(_ reaction: NotchMascotReaction, lift: CGFloat, sign: NotchMascotSign?? = .none) {
         guard size > 0 else { return }
-        // Whatever it is, it wakes up for it.
-        if dozed, reaction != .wakeUp { setMood(.idle, animated: !reduceMotion) }
+        // Whatever it is, it wakes up for it, before it shows anything for
+        // it. Waking up is the reaction itself, its stretch shown below.
+        if dozed { setMood(.idle, animated: reaction != .wakeUp && !reduceMotion) }
         blinks = 0
         let now = CACurrentMediaTime()
+        // Long enough to read, however short the reaction.
+        if let shown = sign ?? reaction.sign { showSign(shown, duration: max(Self.signLeast, reaction.length + 0.2)) }
         guard !reduceMotion else {
             switch reaction {
             case .celebrate, .wakeUp: flashFace(.happy, duration: 1)
@@ -612,11 +596,8 @@ final class NotchMascotRig: NSObject {
             hop(height: lift * 0.7)
         case .flash:
             // Squeezed shut, then wide open, as a camera's flash goes off.
-            let blink = CAKeyframeAnimation(keyPath: "transform.scale.y")
-            blink.values = [1, 0.06, 0.06, 1.18, 1]
-            blink.keyTimes = [0, 0.18, 0.42, 0.7, 1]
-            blink.duration = 0.45
-            for eye in [leftEye, rightEye] { eye.add(blink, forKey: "flashBlink") }
+            eyes(through: [.own, .shut, .shut, .wide, .own], keyTimes: [0, 0.18, 0.42, 0.7, 0.95], duration: 0.45,
+                 key: "flashBlink")
             pop()
             pauseBlinking(for: 0.5, from: nil)
         case .confused:
@@ -624,7 +605,6 @@ final class NotchMascotRig: NSObject {
             wobble()
         case .wakeUp:
             // Heavy eyes, a stretch, and a glad face.
-            if dozed { setMood(.idle, animated: false) }
             flashFace(.sleepy, duration: 0.7)
             stretch(beginTime: now + 0.35, duration: 0.6)
             flashFace(.happy, duration: 0.9, beginTime: now + 0.7, key: "flashAfter")
@@ -638,7 +618,7 @@ final class NotchMascotRig: NSObject {
             // Time to go: two quick hops, the second lower, and a small
             // rebound, squashing as it lands and stretching to leave again.
             flashFace(.alert, duration: reaction.length)
-            let height = max(1, lift * 0.6)
+            let height = max(0, min(lift * 0.6, headroom))
             let bounce = CAKeyframeAnimation(keyPath: "transform.translation.y")
             bounce.values = [0, -height, 0, -height * 0.7, 0, -height * 0.15, 0]
             bounce.keyTimes = [0, 0.14, 0.32, 0.46, 0.63, 0.75, 0.88]
@@ -646,72 +626,48 @@ final class NotchMascotRig: NSObject {
             bounce.duration = 0.95
             bounce.isAdditive = true
             hopper.add(bounce, forKey: "hop")
-            let squash = CAKeyframeAnimation(keyPath: "transform")
-            squash.values = [squashed(0), squashed(-0.12), squashed(0), squashed(0.14), squashed(-0.1), squashed(0),
-                             squashed(0.12), squashed(0), squashed(0.04), squashed(0)]
-                .map { NSValue(caTransform3D: $0) }
-            squash.keyTimes = [0, 0.04, 0.14, 0.32, 0.36, 0.46, 0.63, 0.7, 0.8, 0.88]
-            squash.duration = 0.95
-            squasher.add(squash, forKey: "squash")
+            squasher.add(squash([0, -0.12, 0, 0.14, -0.1, 0, 0.12, 0, 0.04, 0],
+                                [0, 0.04, 0.14, 0.32, 0.36, 0.46, 0.63, 0.7, 0.8, 0.88], lift: height, duration: 0.95),
+                         forKey: "squash")
         case .hush:
             // Eyes shut for a moment as it ducks, then back.
-            let shut = CAKeyframeAnimation(keyPath: "transform.scale.y")
-            shut.values = [1, 0.1, 0.1, 1]
-            shut.keyTimes = [0, 0.22, 0.78, 1]
-            shut.duration = 0.95
-            for eye in [leftEye, rightEye] { eye.add(shut, forKey: "hush") }
-            let duck = CAKeyframeAnimation(keyPath: "transform")
-            duck.values = [squashed(0), squashed(0.1), squashed(0.1), squashed(-0.03), squashed(0)]
-                .map { NSValue(caTransform3D: $0) }
-            duck.keyTimes = [0, 0.25, 0.7, 0.88, 1]
-            duck.duration = 0.95
-            squasher.add(duck, forKey: "duck")
+            eyes(through: [.own, .shut, .own], keyTimes: [0, 0.22, 0.78], duration: 0.95, key: "hush")
+            squasher.add(squash([0, 0.1, 0.1, -0.03, 0], [0, 0.25, 0.7, 0.88, 1], duration: 0.95), forKey: "duck")
             pauseBlinking(for: 1, from: nil)
         case .ready:
             flashFace(.determined, duration: 1)
             // A nod: down a little, up past where it was, and settled.
-            let nod = CAKeyframeAnimation(keyPath: "transform")
-            nod.values = [squashed(0), squashed(0.1), squashed(-0.06), squashed(0)].map { NSValue(caTransform3D: $0) }
-            nod.keyTimes = [0, 0.3, 0.65, 1]
-            nod.duration = 0.5
+            let nod = squash([0, 0.1, -0.06, 0], [0, 0.3, 0.65, 1], duration: 0.5)
             nod.beginTime = now + 0.12
             squasher.add(nod, forKey: "nod")
         case .groove:
             // It hears the music: smiling eyes, a bob on every beat and a
-            // lean one way and the other, landing a little squashed.
+            // step one way and the other, landing a little squashed.
             flashFace(.happy, duration: reaction.length)
             let beats = 4
-            let height = max(1, lift * 0.45)
-            var heights: [CGFloat] = [], leans: [CGFloat] = [], squashes: [CATransform3D] = []
-            var times: [NSNumber] = []
+            let height = max(0, min(lift * 0.45, headroom))
+            var heights: [CGFloat] = [], sways: [CGFloat] = [], squashes: [CGFloat] = []
+            var times: [Double] = []
             for step in 0...(beats * 2) {
-                times.append(NSNumber(value: Double(step) / Double(beats * 2)))
+                times.append(Double(step) / Double(beats * 2))
                 let up = step % 2 == 1
                 heights.append(up ? -height : 0)
-                leans.append(up ? (step % 4 == 1 ? 0.11 : -0.11) : 0)
-                squashes.append(squashed(up ? -0.05 : step == 0 || step == beats * 2 ? 0 : 0.07))
+                sways.append(up ? art.offset(cells: step % 4 == 1 ? 1 : -1) : 0)
+                squashes.append(up ? -0.05 : step == 0 || step == beats * 2 ? 0 : 0.07)
             }
             let bob = CAKeyframeAnimation(keyPath: "transform.translation.y")
             bob.values = heights
-            bob.keyTimes = times
+            bob.keyTimes = times.map { NSNumber(value: $0) }
             bob.timingFunctions = (0..<(beats * 2)).map {
                 CAMediaTimingFunction(name: $0 % 2 == 0 ? .easeOut : .easeIn)
             }
             bob.duration = reaction.length
             bob.isAdditive = true
             hopper.add(bob, forKey: "hop")
-            let sway = CAKeyframeAnimation(keyPath: "transform.rotation.z")
-            sway.values = leans
-            sway.keyTimes = times
-            sway.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            sway.duration = reaction.length
+            let sway = discrete("transform.translation.x", sways, times, duration: reaction.length)
             sway.isAdditive = true
             tilter.add(sway, forKey: "wobble")
-            let land = CAKeyframeAnimation(keyPath: "transform")
-            land.values = squashes.map { NSValue(caTransform3D: $0) }
-            land.keyTimes = times
-            land.duration = reaction.length
-            squasher.add(land, forKey: "squash")
+            squasher.add(squash(squashes, times, lift: height, duration: reaction.length), forKey: "squash")
         }
     }
 
@@ -721,46 +677,178 @@ final class NotchMascotRig: NSObject {
                            key: String = "flash") {
         let expression = mood.expression
         let own = self.mood.expression
-        for (layer, eye, base, right) in [(leftEye, expression.left, own.left, false), (rightEye, expression.right, own.right, true)] {
-            let face = CAKeyframeAnimation(keyPath: "path")
-            let back = eyePath(base, right: right), to = eyePath(eye, right: right)
-            // One shown now leaves from the eyes on screen, heavy from a doze
-            // or shut mid-blink, rather than from its own face for a frame.
-            let from = beginTime == nil ? layer.presentation()?.path ?? back : back
-            face.values = [from, to, to, back]
-            face.keyTimes = [0, 0.15, 0.85, 1]
-            face.duration = duration
-            if let beginTime { face.beginTime = beginTime }
-            if reduceMotion { face.calculationMode = .discrete }
-            layer.add(face, forKey: key)
+        for (eye, glint, right) in eyes {
+            let shape = right ? expression.right : expression.left
+            let base = right ? own.right : own.left
+            eye.add(discrete("path", [eyePath(shape, right: right), eyePath(base, right: right)], [0, 0.85],
+                             duration: duration, beginTime: beginTime), forKey: key)
+            glint.add(discrete("path", [glintPath(shape, right: right), glintPath(base, right: right)], [0, 0.85],
+                               duration: duration, beginTime: beginTime), forKey: key)
         }
         pauseBlinking(for: duration, from: beginTime)
     }
 
+    // MARK: Poses and signs
+
+    /// The figure in `pose` for `duration`, in place of the one at rest, and back.
+    private func showPose(_ pose: NotchMascotPose, duration: TimeInterval, beginTime: CFTimeInterval? = nil) {
+        guard let image = poses[pose], duration > 0 else { return }
+        figure.add(discrete("contents", [image], [0], duration: duration, beginTime: beginTime), forKey: "pose")
+    }
+
+    /// Takes the pose `sign` asks for, lights its eyes up in its colour and
+    /// shows its picture beside its head.
+    private func showSign(_ shown: NotchMascotSign, duration: TimeInterval) {
+        let look = NotchMascotPixel.look(shown)
+        if look.pose != .rest { showPose(look.pose, duration: duration) }
+        if let tint = look.tint {
+            let base = NotchMascotColor(hex: NotchMascotPixel.eyeColor).cgColor
+            let lit = NotchMascotColor(hex: tint).cgColor
+            for eye in [leftEye, rightEye] {
+                let light = CAKeyframeAnimation(keyPath: "fillColor")
+                light.values = [base, lit, lit, base]
+                light.keyTimes = [0, 0.08, 0.88, 1]
+                light.duration = duration
+                eye.add(light, forKey: "tint")
+            }
+        }
+        guard showsSigns, let icon = NotchMascotPixel.icon(shown), place(shown, icon, in: sign) else { return }
+        // Its z's, if it sleeps on, give way to the sign and come back after it.
+        if zees.animation(forKey: "snore") != nil {
+            let away = CABasicAnimation(keyPath: "opacity")
+            away.fromValue = 0
+            away.toValue = 0
+            away.duration = duration
+            zees.add(away, forKey: "giveWay")
+        }
+        // It pops up beside its head from two cells lower, a cell at a time
+        // as pixel art moves, stays, and fades where it is: never above the
+        // tip of its mask, so never nearer the island's top than the figure.
+        let fade = CAKeyframeAnimation(keyPath: "opacity")
+        fade.values = reduceMotion ? [0, 1, 1, 0] : [0, 0, 1, 1, 0]
+        fade.keyTimes = reduceMotion ? [0, 0.06, 0.85, 1] : [0, 0.039, 0.04, 0.82, 1]
+        fade.duration = duration
+        sign.add(fade, forKey: "sign")
+        if !reduceMotion {
+            let rise = discrete("transform.translation.y", [art.offset(cells: 2), art.offset(cells: 1), 0],
+                                [0, 0.08, 0.12], duration: duration)
+            rise.isAdditive = true
+            sign.add(rise, forKey: "signRise")
+        }
+    }
+
+    /// Puts `icon` in `layer` beside its head, on the side it shows signs,
+    /// whole cells from the grid's corner.
+    @discardableResult
+    private func place(_ shown: NotchMascotSign, _ icon: NotchMascotSignIcon, in layer: CALayer) -> Bool {
+        guard size > 0 else { return false }
+        let place = NotchMascotPixel.signPlace(width: icon.width, height: icon.height, side: signSide)
+        let key = "\(shown.rawValue) \(place.x) \(place.y)"
+        if signs[key] == nil {
+            signs[key] = art.image(icon.cells, columns: icon.width, rows: icon.height, x: place.x, y: place.y)
+        }
+        guard let image = signs[key] else { return false }
+        let corner = art.edge(NotchMascotPixel.frameCells)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.frame = art.frame(x: place.x, y: place.y, columns: icon.width, rows: icon.height)
+            .offsetBy(dx: -corner, dy: -corner)
+        layer.contents = image
+        CATransaction.commit()
+        return true
+    }
+
+    /// Asleep, z's drift up beside its head, a cell at a time, and fade, for
+    /// as long as it sleeps: dozing off on its own, or switched off in the
+    /// Settings preview.
+    private func snore() {
+        guard showsSigns, !reduceMotion || snoring, let icon = NotchMascotPixel.icon(.zzz),
+              place(.zzz, icon, in: zees) else { return }
+        let period: CFTimeInterval = 2.6
+        let fade = CAKeyframeAnimation(keyPath: "opacity")
+        fade.values = reduceMotion ? [0.9, 0.9] : [0, 0, 0.9, 0.9, 0]
+        fade.keyTimes = reduceMotion ? [0, 1] : [0, 0.079, 0.08, 0.8, 1]
+        fade.duration = period
+        fade.repeatCount = .infinity
+        zees.add(fade, forKey: "snore")
+        zees.removeAnimation(forKey: "snoreRise")
+        guard !reduceMotion else { return }
+        let rise = discrete("transform.translation.y",
+                            [3, 2, 1, 0].map { art.offset(cells: $0) }, [0, 0.32, 0.56, 0.8], duration: period)
+        rise.isAdditive = true
+        rise.repeatCount = .infinity
+        zees.add(rise, forKey: "snoreRise")
+    }
+
+    private func stopSnoring() {
+        for key in ["snore", "snoreRise", "giveWay"] { zees.removeAnimation(forKey: key) }
+    }
+
+    /// Sleeping where it can be seen, as the Settings preview shows it
+    /// switched off: its z's drift up until it wakes.
+    func setSnoring(_ snoring: Bool) {
+        guard snoring != self.snoring else { return }
+        self.snoring = snoring
+        if snoring { snore() } else if !dozed { stopSnoring() }
+    }
+
+    #if OPENBAR_DEVELOPMENT
+    /// Holds it still in one frame of what it does, for the offscreen probe:
+    /// in `pose`, its eyes lit for `shown` and that sign at its place,
+    /// `signDrop` cells lower as it pops in, lifted `lift` points (no higher
+    /// than its headroom), squashed by `squash` and swayed `sway` cells.
+    /// Without `shadow`, its shadow on the ground is left out, which may
+    /// reach into the room kept around it.
+    func hold(pose: NotchMascotPose, sign shown: NotchMascotSign?, signDrop: Int = 0, lift: CGFloat = 0,
+              squash amount: CGFloat = 0, sway: Int = 0, shadow: Bool = true) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let cells = NotchMascotPixel.figureCells(pose).filter { shadow || $0.color != NotchMascotPixel.shadow }
+        figure.contents = shadow ? poses[pose]
+            : art.image(cells, columns: NotchMascotPixel.grid, rows: NotchMascotPixel.grid)
+        let tint = shown.flatMap { NotchMascotPixel.look($0).tint } ?? NotchMascotPixel.eyeColor
+        leftEye.fillColor = NotchMascotColor(hex: tint).cgColor
+        rightEye.fillColor = leftEye.fillColor
+        sign.opacity = 0
+        if showsSigns, let shown, let icon = NotchMascotPixel.icon(shown), place(shown, icon, in: sign) {
+            sign.opacity = 1
+            sign.transform = CATransform3DMakeTranslation(0, art.offset(cells: CGFloat(signDrop)), 0)
+        }
+        let height = max(0, min(lift, headroom))
+        hopper.transform = CATransform3DMakeTranslation(0, -height, 0)
+        squasher.transform = squashed(amount, lift: height)
+        tilter.transform = CATransform3DMakeTranslation(art.offset(cells: CGFloat(sway)), 0, 0)
+        CATransaction.commit()
+    }
+    #endif
+
     // MARK: Visits
 
     /// Plays a stroll that began at `start` on the media clock, from where it
-    /// should be now. `baseline` is the height of its center in its parent.
-    /// With Reduce Motion it does not walk, and greets at `stand` instead.
-    /// `holdsEnd` keeps it where the visit ends, out of sight, until what
-    /// comes next takes over: the timer that ends a visit can fire a frame
-    /// late, and it stood in its place for that frame.
+    /// should be now. `baseline` is the height of its square's center in its
+    /// parent. With Reduce Motion it does not walk, and greets at `stand`
+    /// instead. `holdsEnd` keeps it where the visit ends, out of sight, until
+    /// what comes next takes over: the timer that ends a visit can fire a
+    /// frame late, and it stood in its place for that frame. `shift`, added
+    /// everywhere, puts its cells on the screen's pixels where it stands still.
     func playVisit(_ path: NotchMascotPath, greeting: NotchMascotMood, baseline: CGFloat, stand: CGPoint,
-                   start: CFTimeInterval, holdsEnd: Bool = false) {
+                   start: CFTimeInterval, holdsEnd: Bool = false, shift: CGPoint = .zero) {
         guard size > 0, path.duration > 0, path.x.count == path.keyTimes.count else { return }
         let now = CACurrentMediaTime()
         // One that already ended out of sight still holds its last frame
         // for a strip drawn after it, until the island moves on.
         guard now < start + path.duration || (holdsEnd && !reduceMotion) else { return }
         visitEnds = start + path.duration
+        let standing = CGPoint(x: stand.x + shift.x, y: stand.y + shift.y)
+        let greet = path.greeting.upperBound - path.greeting.lowerBound
         if reduceMotion {
             // No stroll: it fades in where it would greet, says hello and fades out.
             let still = CAKeyframeAnimation(keyPath: "position")
-            still.values = [NSValue(point: stand), NSValue(point: stand)]
+            still.values = [NSValue(point: standing), NSValue(point: standing)]
             still.duration = path.duration
             still.beginTime = start
             root.add(still, forKey: "visit")
-            if root.position != stand {
+            if root.position != standing {
                 // Staying on from where it stood, as to react over an
                 // activity, it only fades out at the end.
                 let inPlace = abs((path.x.first ?? .infinity) - stand.x) < 0.5
@@ -771,14 +859,14 @@ final class NotchMascotRig: NSObject {
                 fade.beginTime = start
                 root.add(fade, forKey: "visitFade")
             }
-            if path.greeting.upperBound > path.greeting.lowerBound {
-                flashFace(greeting, duration: path.greeting.upperBound - path.greeting.lowerBound,
-                          beginTime: start + path.greeting.lowerBound)
+            if greet > 0 {
+                flashFace(greeting, duration: greet, beginTime: start + path.greeting.lowerBound)
+                showPose(.wave, duration: greet, beginTime: start + path.greeting.lowerBound)
             }
             return
         }
         let walk = CAKeyframeAnimation(keyPath: "position")
-        walk.values = zip(path.x, path.lift).map { NSValue(point: CGPoint(x: $0, y: baseline - $1)) }
+        walk.values = zip(path.x, path.lift).map { NSValue(point: CGPoint(x: $0 + shift.x, y: baseline - $1 + shift.y)) }
         walk.keyTimes = path.keyTimes.map { NSNumber(value: $0) }
         walk.duration = path.duration
         walk.beginTime = start
@@ -789,31 +877,53 @@ final class NotchMascotRig: NSObject {
         }
         root.add(walk, forKey: "visit")
         let squash = CAKeyframeAnimation(keyPath: "transform")
-        squash.values = path.squash.map { NSValue(caTransform3D: squashed($0)) }
+        squash.values = zip(path.squash, path.lift).map { NSValue(caTransform3D: squashed($0, lift: $1)) }
         squash.keyTimes = walk.keyTimes
         squash.duration = path.duration
         squash.beginTime = start
         squasher.add(squash, forKey: "visit")
-        let look = CAKeyframeAnimation(keyPath: "transform.translation.x")
-        look.values = path.gaze.map { $0 * size }
-        look.keyTimes = walk.keyTimes
-        look.duration = path.duration
-        look.beginTime = start
+        steps(path, start: start)
+        // Its eyes are for the way ahead while it walks, a whole cell over.
+        let look = discrete("transform.translation.x", path.gaze.map { art.wholeCells($0 * size) }, path.keyTimes,
+                            duration: path.duration, beginTime: start)
         look.isAdditive = true
         face.add(look, forKey: "visit")
-        // The head turns the way it walks.
-        let resting = yaw
-        turnHead(path.gaze.map { NotchMascotGeometry.yaw(forGaze: $0) }, keyTimes: walk.keyTimes,
-                 duration: path.duration, beginTime: start, key: "visit")
-        showYaw(resting)
-        // Its eyes are for the way ahead while it walks.
         lookAhead()
-        if path.greeting.upperBound > path.greeting.lowerBound {
-            flashFace(greeting, duration: path.greeting.upperBound - path.greeting.lowerBound,
-                      beginTime: start + path.greeting.lowerBound)
+        if greet > 0 {
+            flashFace(greeting, duration: greet, beginTime: start + path.greeting.lowerBound)
+            showPose(.wave, duration: greet, beginTime: start + path.greeting.lowerBound)
         }
         // No blink while it walks, as the face it shows is the greeting's.
         pauseBlinking(for: start + path.duration - now, from: nil)
+    }
+
+    /// Its legs walk while a stroll moves it along the ground: a foot up,
+    /// then the other, a step every 0.14 seconds, standing still in between
+    /// and while it hops through the air or says hello.
+    private func steps(_ path: NotchMascotPath, start: CFTimeInterval) {
+        let step: TimeInterval = 0.14
+        let count = path.keyTimes.count
+        guard count >= 2, let rest = poses[.rest] else { return }
+        var states: [NotchMascotPose?] = []
+        for index in 0..<count {
+            let time = path.keyTimes[index] * path.duration
+            let before = max(0, index - 1), after = min(count - 1, index + 1)
+            let span = (path.keyTimes[after] - path.keyTimes[before]) * path.duration
+            let speed = span > 0 ? abs(path.x[after] - path.x[before]) / CGFloat(span) : 0
+            let greeting = path.greeting.upperBound > path.greeting.lowerBound && path.greeting.contains(time)
+            let aloft = path.lift[index] > max(1, cell)
+            let walking = speed > size * 0.5 && !greeting && !aloft
+            states.append(walking ? NotchMascotPose.walk[Int(time / step) % 2] : nil)
+        }
+        guard states.contains(where: { $0 != nil }) else { return }
+        var values: [Any] = [], times: [Double] = []
+        var last: NotchMascotPose?? = .none
+        for (index, state) in states.enumerated() where last != .some(state) {
+            last = .some(state)
+            values.append(state.flatMap { poses[$0] } ?? rest)
+            times.append(index == 0 ? 0 : path.keyTimes[index])
+        }
+        figure.add(discrete("contents", values, times, duration: path.duration, beginTime: start), forKey: "visit")
     }
 
     // MARK: Blinking
@@ -844,8 +954,7 @@ final class NotchMascotRig: NSObject {
     private func stopBlinking() {
         blinkRelay?.target = nil
         blinkRelay = nil
-        leftEye.removeAnimation(forKey: "blink")
-        rightEye.removeAnimation(forKey: "blink")
+        for layer in [leftEye, rightEye, leftGlint, rightGlint] { layer.removeAnimation(forKey: "blink") }
         // A glance on its way goes with the blink it led to; one under way
         // finishes, so the eyes never jump.
         if let glance = attention.animation(forKey: "idleGlance"), glance.beginTime > CACurrentMediaTime() {
@@ -862,46 +971,42 @@ final class NotchMascotRig: NSObject {
     }
 
     /// One blink, a few seconds from now. It starts the next one when it ends,
-    /// so blinking costs a short animation every few seconds and nothing in between.
+    /// so blinking costs a short animation every few seconds and nothing in
+    /// between. Pixel eyes don't squash shut: they drop to their bottom row
+    /// for a frame or two and open again.
     private func scheduleBlink() {
         let now = CACurrentMediaTime()
         let interval = NotchMascotSupport.blinkInterval(lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled)
         let delay = max(0, blinksResume - now) + Double.random(in: interval)
         let twice = Double.random(in: 0...1) < 0.18
-        let blink = CAKeyframeAnimation(keyPath: "transform.scale.y")
-        blink.values = twice ? [1, 0.1, 1, 1, 0.1, 1] : [1, 0.1, 1]
-        blink.keyTimes = twice ? [0, 0.2, 0.4, 0.58, 0.78, 1] : [0, 0.45, 1]
-        blink.duration = twice ? 0.44 : 0.17
-        blink.beginTime = now + delay
-        // Reduce Motion: the eyes close and open without a motion between.
-        if reduceMotion { blink.calculationMode = .discrete }
+        let shapes: [EyeShape] = twice ? [.own, .shut, .own, .own, .shut, .own] : [.own, .shut, .own]
+        let keyTimes: [Double] = twice ? [0, 0.16, 0.38, 0.56, 0.72, 0.94] : [0, 0.2, 0.75]
+        let duration: CFTimeInterval = twice ? 0.48 : 0.2
+        let begin = now + delay
         // Now and then its eyes wander to one side, and the blink comes as
         // they find their way back, as eyes do. Not while they follow
         // something, which would pull them apart.
         if !twice, !reduceMotion, now - attended > 3, Double.random(in: 0...1) < NotchMascotSupport.glanceChance {
-            let away = CATransform3DMakeTranslation((Bool.random() ? 1 : -1) * size * 0.12, 0, 0)
-            let glance = CAKeyframeAnimation(keyPath: "transform")
-            glance.values = [CATransform3DIdentity, away, away, CATransform3DIdentity].map { NSValue(caTransform3D: $0) }
-            glance.keyTimes = [0, 0.2, 0.8, 1]
-            glance.timingFunctions = [CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.3, 1),
-                                      CAMediaTimingFunction(name: .linear), CAMediaTimingFunction(name: .easeInEaseOut)]
-            glance.duration = 1.3
+            let away = (Bool.random() ? 1 : -1) * art.wholeCells(size * 0.12)
+            let glance = discrete("transform.translation.x", [0, away, 0], [0, 0.2, 0.8], duration: 1.3,
+                                  beginTime: begin - 1.1)
             // On top of wherever the eyes look, so nothing else is undone.
             glance.isAdditive = true
-            glance.beginTime = blink.beginTime - 1.1
             attention.add(glance, forKey: "idleGlance")
-            let rest = yaw
-            let aside = NotchMascotGeometry.yaw(forGaze: mood.expression.gaze.x + away.m41 / max(1, size))
-            turnHead([rest, aside, aside, rest], keyTimes: glance.keyTimes, duration: glance.duration,
-                     beginTime: glance.beginTime, timing: glance.timingFunctions, key: "turnGlance")
         }
+        let own = mood.expression
         let relay = NotchMascotAnimationRelay(target: self)
         blinkRelay = relay
-        blink.delegate = relay
-        leftEye.add(blink, forKey: "blink")
-        let pair = blink.copy() as? CAKeyframeAnimation ?? blink
-        pair.delegate = nil
-        rightEye.add(pair, forKey: "blink")
+        for (eye, glint, right) in eyes {
+            let base = right ? own.right : own.left
+            let blink = discrete("path", shapes.map { $0 == .shut ? blinkPath(base, right: right) : eyePath(base, right: right) },
+                                 keyTimes, duration: duration, beginTime: begin)
+            if !right { blink.delegate = relay }
+            eye.add(blink, forKey: "blink")
+            let light = discrete("path", shapes.map { $0 == .shut ? CGMutablePath() : glintPath(base, right: right) },
+                                 keyTimes, duration: duration, beginTime: begin)
+            glint.add(light, forKey: "blink")
+        }
     }
 
     fileprivate func blinkDidStop(finished: Bool, relay: NotchMascotAnimationRelay) {
@@ -912,6 +1017,7 @@ final class NotchMascotRig: NSObject {
         if mood == .idle, blinks >= NotchMascotSupport.blinksBeforeSleep(hour: Calendar.current.component(.hour, from: Date())) {
             setMood(.sleepy, animated: true)
             dozed = true
+            snore()
             return
         }
         syncBlinking()
@@ -940,11 +1046,15 @@ final class NotchMascotHostView: NSView {
     private var idlesWhenVisible = false
     private var playedVisit: UUID?
     private var lastCueID = 0
+    /// The height of the slot it stands in on its own, as a notice's mark or
+    /// the Command Bar's face, kept to size it again on another display.
+    private var faceSlot: CGFloat?
     /// The face last asked for. Asked again, it changes nothing: a companion
     /// grown sleepy on its own stays so until something new happens.
     private var requestedMood: NotchMascotMood?
-    /// Where it stands, its center, or nil for the middle of the view, and
-    /// where it can be seen, nil everywhere. Kept for when the view is resized.
+    /// Where it stands, its square's center, or nil for the middle of the
+    /// view, and where it can be seen, nil everywhere. Kept for when the view
+    /// is resized.
     private var placement: (center: CGPoint?, visible: [CGRect]?) = (nil, nil)
     /// A resting companion's eyes follow the pointer over the island, and
     /// the pointer wakes it from a long rest.
@@ -1133,7 +1243,7 @@ final class NotchMascotHostView: NSView {
 
     private func playReaction(_ event: NotchMascotReactionEvent, lift: CGFloat) {
         guard CACurrentMediaTime() - event.start < 1.5, !mascot.isVisiting else { return }
-        mascot.react(event.reaction, lift: lift)
+        mascot.react(event.reaction, lift: lift, sign: .some(event.sign))
     }
 
     /// Moves come only while the pointer moves over it: nothing runs while
@@ -1146,10 +1256,13 @@ final class NotchMascotHostView: NSView {
 
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
-        mascot.configure(look: mascot.look, size: mascot.size, contentsScale: backingScale)
+        let size = faceSlot.map { NotchMascotSupport.faceSize(slot: $0, scale: backingScale) } ?? mascot.size
+        mascot.configure(look: mascot.look, size: size, contentsScale: backingScale)
+        applyPlacement()
     }
 
-    private var backingScale: CGFloat { window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2 }
+    /// Pixels a point takes on the display it shows on.
+    var backingScale: CGFloat { window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2 }
 
     private var isOnScreen: Bool {
         !isHiddenOrHasHiddenAncestor && window?.isVisible == true
@@ -1160,12 +1273,13 @@ final class NotchMascotHostView: NSView {
         mascot.setIdles(idlesWhenVisible, visible: isOnScreen)
     }
 
+    /// Draws it with its square `size` points.
     func configure(look: NotchMascotLook, size: CGFloat, mood: NotchMascotMood, idles: Bool,
                    reduceMotion: Bool, animated: Bool) {
         mascot.reduceMotion = reduceMotion
-        let shift = figureShift
+        let drawn = mascot.size
         mascot.configure(look: look, size: size, contentsScale: backingScale)
-        if figureShift != shift { applyPlacement() }
+        if mascot.size != drawn { applyPlacement() }
         if mood != requestedMood {
             requestedMood = mood
             mascot.setMood(mood, animated: animated && window != nil)
@@ -1174,8 +1288,22 @@ final class NotchMascotHostView: NSView {
         syncIdling()
     }
 
+    /// Draws it on its own in a slot `slot` points tall: its square as large
+    /// as whole pixels a cell allow, its cells on whole pixels.
+    func configure(look: NotchMascotLook, slot: CGFloat, mood: NotchMascotMood, idles: Bool,
+                   reduceMotion: Bool, animated: Bool) {
+        faceSlot = slot
+        configure(look: look, size: NotchMascotSupport.faceSize(slot: slot, scale: backingScale), mood: mood,
+                  idles: idles, reduceMotion: reduceMotion, animated: animated)
+    }
+
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
+        applyPlacement()
+    }
+
+    override func setFrameOrigin(_ newOrigin: NSPoint) {
+        super.setFrameOrigin(newOrigin)
         applyPlacement()
     }
 
@@ -1198,20 +1326,31 @@ final class NotchMascotHostView: NSView {
         CATransaction.commit()
     }
 
-    /// Where it stands, its center in this view or nil for the middle, and
-    /// where it can be seen: nil everywhere, or only inside `visible`.
+    /// Where it stands, its square's center in this view or nil for the
+    /// middle, and where it can be seen: nil everywhere, or only inside `visible`.
     func place(at center: CGPoint?, visible: [CGRect]?) {
         placement = (center, visible)
         applyPlacement()
     }
 
-    /// Its box's offset from the figure's own middle, so that what a caller
-    /// centres, at rest or on a visit, is the body that shows.
-    private var figureShift: CGFloat { NotchMascotGeometry.figureOffset(mascot.look) * mascot.size }
+    /// What to add to where it stands so the corner of its grid, and so every
+    /// cell, lands on the display's own pixels wherever the island has put
+    /// this view: less than a pixel either way.
+    private func pixelShift(for center: CGPoint) -> CGPoint {
+        guard window != nil, mascot.size > 0 else { return .zero }
+        let corner = mascot.gridInset + mascot.size / 2
+        let grid = CGRect(x: center.x - corner, y: center.y - corner, width: 1, height: 1)
+        let aligned = backingAlignedRect(grid, options: [.alignMinXNearest, .alignMinYNearest,
+                                                         .alignWidthNearest, .alignHeightNearest])
+        let shift = CGPoint(x: aligned.minX - grid.minX, y: aligned.minY - grid.minY)
+        // A view out of step with the display, mid-animation, is nudged no further.
+        return abs(shift.x) <= 1 && abs(shift.y) <= 1 ? shift : .zero
+    }
 
     private func applyPlacement() {
         let placed = placement.center ?? CGPoint(x: bounds.midX, y: bounds.midY)
-        let center = CGPoint(x: placed.x, y: placed.y - figureShift)
+        let shift = pixelShift(for: placed)
+        let center = CGPoint(x: placed.x + shift.x, y: placed.y + shift.y)
         let visible = placement.visible
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -1241,13 +1380,12 @@ final class NotchMascotHostView: NSView {
     /// being how high a hop may take it there.
     func playVisit(_ visit: NotchMascotVisit?, path: @autoclosure () -> NotchMascotPath, baseline: CGFloat,
                    stand: CGPoint, lift: CGFloat) {
-        let shift = figureShift
-        let baseline = baseline - shift
-        let stand = CGPoint(x: stand.x, y: stand.y - shift)
+        // Where it stands still on the way, its cells land on the screen's pixels too.
+        let shift = pixelShift(for: stand)
         guard let visit else {
             // Ended early while it stands in its place, as when what it
             // reacted over went away: it stays there rather than leave.
-            if mascot.isVisiting, mascot.stands(at: stand) { mascot.endVisit() }
+            if mascot.isVisiting, mascot.stands(at: stand, shift: shift) { mascot.endVisit() }
             else if !mascot.isVisiting { mascot.clearFinishedVisit() }
             return
         }
@@ -1256,24 +1394,26 @@ final class NotchMascotHostView: NSView {
         cameoWork?.cancel(); cameoWork = nil
         mascot.wake(animated: false)
         mascot.playVisit(path(), greeting: visit.greeting, baseline: baseline, stand: stand, start: visit.start,
-                         holdsEnd: visit.kind.endsOutOfSight)
+                         holdsEnd: visit.kind.endsOutOfSight, shift: shift)
         guard let reaction = visit.kind.reaction else { return }
         // A strip drawn again after it landed picks the visit up there, and
         // does not play the reaction late. Lingering, it is already there.
-        let arrival = visit.kind == .linger(reaction) ? 0 : NotchMascotMotion.cameoArrival
+        let arrival = visit.kind.lingers ? 0 : NotchMascotMotion.cameoArrival
         let wait = visit.start + arrival - CACurrentMediaTime()
         guard wait > -0.2 else { return }
+        let sign = visit.kind.sign
         let work = DispatchWorkItem { [weak self] in
             self?.cameoWork = nil
-            self?.mascot.react(reaction, lift: lift)
+            self?.mascot.react(reaction, lift: lift, sign: .some(sign))
         }
         cameoWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + max(0, wait), execute: work)
     }
 }
 
-/// The companion on its own, centred in its frame: the Command Bar's face
-/// and the Settings preview.
+/// The companion on its own, its square centred in its frame: a notice's
+/// mark, the Command Bar's face and the pictures in Settings. `size` is the
+/// square it may take; it draws as large as whole pixels a cell allow.
 struct NotchMascotView: NSViewRepresentable {
     var look: NotchMascotLook
     var mood: NotchMascotMood = .idle
@@ -1286,12 +1426,16 @@ struct NotchMascotView: NSViewRepresentable {
     var followsDrag = false
     /// A reaction it plays once, as it first shows: a notice's.
     var reaction: NotchMascotReaction? = nil
+    /// Room over its figure in what holds it, for its hops: nil where
+    /// nothing is above it.
+    var headroom: CGFloat? = nil
 
     func makeNSView(context: Context) -> NotchMascotHostView {
         let view = NotchMascotHostView(frame: CGRect(x: 0, y: 0, width: size, height: size))
         view.followsDrag = followsDrag
-        view.configure(look: look, size: size, mood: mood, idles: idles,
+        view.configure(look: look, slot: size, mood: mood, idles: idles,
                        reduceMotion: context.environment.accessibilityReduceMotion, animated: false)
+        view.mascot.headroom = headroom ?? .infinity
         if let reaction {
             // Small in a notice, it hops a little higher for its size to read.
             view.react(NotchMascotReactionEvent(id: UUID(), reaction: reaction, start: CACurrentMediaTime()),
@@ -1301,8 +1445,9 @@ struct NotchMascotView: NSViewRepresentable {
     }
 
     func updateNSView(_ view: NotchMascotHostView, context: Context) {
-        view.configure(look: look, size: size, mood: mood, idles: idles,
+        view.configure(look: look, slot: size, mood: mood, idles: idles,
                        reduceMotion: context.environment.accessibilityReduceMotion, animated: true)
+        view.mascot.headroom = headroom ?? .infinity
         view.place(at: nil, visible: nil)
         if let cue { view.play(cue, id: cueID) }
     }
@@ -1334,8 +1479,14 @@ struct NotchMascotTrackView: NSViewRepresentable {
     }
 
     func updateNSView(_ view: NotchMascotHostView, context: Context) {
+        view.mascot.headroom = track.headroom
+        // Signs show beside its head away from the camera, where its place has room for them.
+        view.mascot.showsSigns = track.signSide != 0
+        view.mascot.signSide = track.signSide == 0 ? 1 : track.signSide
         view.configure(look: look, size: track.size, mood: awake ? mood : .sleepy, idles: rests && awake,
                        reduceMotion: context.environment.accessibilityReduceMotion, animated: true)
+        // Switched off in the Settings preview, it sleeps with its z's drifting up.
+        view.mascot.setSnoring(!awake && rests)
         // Off stage at the far end once a visit is over, so nothing jumps
         // when its last frame hands back to where it stands.
         let x = rests ? track.rest : track.mirrored ? -track.size * 2 : track.width + track.size * 2

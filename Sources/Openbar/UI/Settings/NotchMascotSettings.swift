@@ -5,7 +5,8 @@ import SwiftUI
 
 /// The companion's own page. It lives at the top in a slice of the island,
 /// bigger than life, and acts out what it does on request; below are how it
-/// looks, how it behaves and whether the Command Bar comes out with it.
+/// behaves and whether the Command Bar comes out with it. It has one look:
+/// the figure in the mask from the Openbar logo.
 struct NotchMascotSettings: View {
     /// Shown as a tab of the Dynamic Island page, which keeps its own margins.
     var embedded = false
@@ -18,9 +19,6 @@ struct NotchMascotSettings: View {
     @AppStorage(DefaultsKey.notchMascotVisits) private var visits = true
     @AppStorage(DefaultsKey.notchMascotReactions) private var reactions = true
     @AppStorage(DefaultsKey.notchMascotHidesWhenIdle) private var hidesWhenIdle = true
-    @AppStorage(DefaultsKey.notchMascotTexture) private var texture = NotchMascotLook.standard.texture.rawValue
-    @AppStorage(DefaultsKey.notchMascotItem) private var headwear = NotchMascotLook.standard.item.rawValue
-    @AppStorage(DefaultsKey.notchMascotPalette) private var palette = NotchMascotLook.standard.palette.rawValue
     @AppStorage(DefaultsKey.notchMascotSide) private var side = NotchMascotSide.left.rawValue
     @AppStorage(DefaultsKey.notchMascotVisitFrequency) private var frequency = NotchMascotVisitFrequency.normal.rawValue
     @AppStorage(DefaultsKey.notchCommandBar) private var commandBar = true
@@ -30,11 +28,7 @@ struct NotchMascotSettings: View {
     private var text: NotchMascotStrings { FeatureStrings.notchMascot(l10n.language) }
     private var editor: NotchEditorStrings { FeatureStrings.notchEditor(l10n.language) }
 
-    private var look: NotchMascotLook {
-        NotchMascotLook(texture: NotchMascotTexture(rawValue: texture) ?? NotchMascotLook.standard.texture,
-                        palette: NotchMascotPalette(rawValue: palette) ?? NotchMascotLook.standard.palette,
-                        item: NotchMascotItem(rawValue: headwear) ?? NotchMascotLook.standard.item)
-    }
+    private let look = NotchMascotLook.standard
 
     private var restingSide: NotchMascotSide { NotchMascotSide(rawValue: side) ?? .left }
 
@@ -57,7 +51,6 @@ struct NotchMascotSettings: View {
                 NotchMascotStageCard(look: look, side: restingSide, awake: enabled, canGreet: enabled && islandOn,
                                      visits: visits, reactions: reactions, hides: hidesWhenIdle, text: text,
                                      language: l10n.language)
-                appearance
                 behavior
                 commandBarCard
             }
@@ -107,88 +100,6 @@ struct NotchMascotSettings: View {
         }
         .padding(12)
         .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-    }
-
-    // MARK: Appearance
-
-    private var appearance: some View {
-        SettingsCard(title: text.appearance) {
-            SettingsRow(symbol: "hand.raised.fingers.spread", title: text.material) {
-                Text(text.texture(look.texture)).foregroundStyle(.secondary)
-            }
-            HStack(spacing: 10) {
-                ForEach(NotchMascotTexture.allCases) { item in
-                    NotchMascotChoiceTile(title: text.texture(item), selected: look.texture == item) {
-                        texture = item.rawValue
-                    } preview: {
-                        NotchMascotView(look: NotchMascotLook(texture: item, palette: look.palette, item: look.item),
-                                        size: 30, idles: false)
-                            .frame(width: 30, height: 30)
-                            .frame(width: 64, height: 46)
-                            .background(Color.black, in: Capsule())
-                    }
-                }
-            }
-            .padding(.leading, settingsRowTextInset)
-            SettingsRow(symbol: "crown", title: text.headwear) {
-                Text(text.item(look.item)).foregroundStyle(.secondary)
-            }
-            headwearTiles
-            SettingsRow(symbol: "swatchpalette", title: text.color) {
-                Text(text.palette(look.palette)).foregroundStyle(.secondary)
-            }
-            swatches
-        }
-    }
-
-    /// What it wears, each tried on it.
-    private var headwearTiles: some View {
-        HStack(spacing: 8) {
-            ForEach(NotchMascotItem.allCases) { item in
-                let selected = look.item == item
-                Button { headwear = item.rawValue } label: {
-                    NotchMascotView(look: NotchMascotLook(texture: look.texture, palette: look.palette, item: item),
-                                    size: 24, idles: false)
-                        .frame(width: 24, height: 24)
-                        .offset(y: 2)
-                        .frame(width: 50, height: 42)
-                        .background(Color.black, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .padding(2)
-                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .strokeBorder(selected ? Color.brandAccent : .clear, lineWidth: 2))
-                        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .help(text.item(item))
-                .accessibilityLabel(text.item(item))
-                .accessibilityAddTraits(selected ? .isSelected : [])
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: selected)
-            }
-        }
-        .padding(.leading, settingsRowTextInset)
-    }
-
-    private var swatches: some View {
-        HStack(spacing: 6) {
-            ForEach(NotchMascotPalette.allCases) { item in
-                let selected = look.palette == item
-                Button { palette = item.rawValue } label: {
-                    Circle()
-                        .fill(Color(cgColor: item.swatch.cgColor))
-                        .frame(width: 22, height: 22)
-                        .overlay(Circle().strokeBorder(Color.primary.opacity(0.15), lineWidth: 0.5))
-                        .padding(3)
-                        .overlay(Circle().strokeBorder(selected ? Color.brandAccent : .clear, lineWidth: 2))
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .help(text.palette(item))
-                .accessibilityLabel(text.palette(item))
-                .accessibilityAddTraits(selected ? .isSelected : [])
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: selected)
-            }
-        }
-        .padding(.leading, settingsRowTextInset)
     }
 
     // MARK: Behavior
@@ -280,7 +191,6 @@ private struct NotchMascotStageCard: View {
     @State private var reaction: NotchMascotReactionEvent?
     @State private var playing: NotchMascotMoment?
     @State private var playingWork: DispatchWorkItem?
-    @State private var lookWork: DispatchWorkItem?
     /// The next moment a click on the companion acts out.
     @State private var nextMoment = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -374,17 +284,8 @@ private struct NotchMascotStageCard: View {
             playingWork = work
             DispatchQueue.main.asyncAfter(deadline: .now() + away.duration + 0.8, execute: work)
         }
-        .onChange(of: look) { _, _ in
-            // A new look, and it is glad of it, once the choosing settles.
-            lookWork?.cancel()
-            guard awake else { return }
-            let work = DispatchWorkItem { if visit == nil { react(.celebrate) } }
-            lookWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
-        }
         .onDisappear {
             playingWork?.cancel()
-            lookWork?.cancel()
             // Never left hidden for the next time the page shows.
             if visit?.kind == NotchMascotSupport.hideAway { visit = nil }
         }
@@ -403,7 +304,7 @@ private struct NotchMascotStageCard: View {
         playing = moment
         let length: TimeInterval
         if let reaction = moment.reaction {
-            react(reaction)
+            react(reaction, sign: moment.sign)
             length = reaction.length + 0.15
         } else {
             length = startVisit(.lap, greeting: .wink)
@@ -426,8 +327,9 @@ private struct NotchMascotStageCard: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + length + 0.2, execute: work)
     }
 
-    private func react(_ reaction: NotchMascotReaction) {
-        self.reaction = NotchMascotReactionEvent(id: UUID(), reaction: reaction, start: CACurrentMediaTime())
+    private func react(_ reaction: NotchMascotReaction, sign: NotchMascotSign? = nil) {
+        self.reaction = NotchMascotReactionEvent(id: UUID(), reaction: reaction, start: CACurrentMediaTime(),
+                                                 sign: .some(sign ?? reaction.sign))
     }
 
     /// Starts a stroll and clears it once it is over, returning how long it takes.
@@ -456,12 +358,13 @@ private struct NotchMascotStage: View {
     let width: CGFloat
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
 
     static let height: CGFloat = 104
 
     var body: some View {
         let model = NotchMascotStageModel(side: side)
-        let scale = model.scale(toFit: width)
+        let scale = model.scale(toFit: width, displayScale: displayScale)
         let island = CGSize(width: model.strip.width * scale, height: model.strip.height * scale)
         let bar = model.menuBarHeight * scale
         let track = model.track.scaled(by: scale)
@@ -490,13 +393,6 @@ private struct NotchMascotStage: View {
                                          reaction: reaction, awake: awake)
                         .frame(width: track.width, height: track.height)
                         .allowsHitTesting(false)
-                }
-                .overlay(alignment: .topLeading) {
-                    if !awake {
-                        NotchMascotSleepZs(origin: CGPoint(x: track.rest, y: track.baseline - track.size * 0.05),
-                                           size: track.size, toward: track.mirrored ? -1 : 1)
-                            .transition(.opacity)
-                    }
                 }
                 .clipShape(model.shape(height: island.height))
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.4), value: awake)
@@ -559,7 +455,8 @@ private struct NotchMascotStage: View {
 
 /// The island the stage draws, at its real size: the closed island at rest
 /// with the companion, its wings beside the camera or a floating capsule,
-/// taken from this Mac's island when it has one to go by.
+/// taken from this Mac's island when it has one to go by, and the companion
+/// in it where and as large as the island itself has it.
 struct NotchMascotStageModel {
     let strip: CGSize
     let menuBarHeight: CGFloat
@@ -581,17 +478,16 @@ struct NotchMascotStageModel {
             let size = geometry.restingSize(showsContent: false)
             strip = size
             menuBarHeight = max(geometry.menuBarHeight, size.height)
-            track = NotchMascotSupport.track(stripWidth: size.width, stripHeight: geometry.stripHeight, wing: 0,
-                                             cameraWidth: 0, floats: true, bodyHeight: geometry.stripBodyHeight)
+            track = NotchMascotSupport.restingTrack(on: geometry, capsuleWidth: size.width)
         } else {
             // A crowded menu bar can leave the closed island no wings, but
-            // the preview always shows where it would rest.
-            let wing: CGFloat = 44
-            strip = CGSize(width: geometry.cameraWidth + wing * 2, height: geometry.stripHeight)
+            // the preview always shows where it would rest, in the wings it
+            // opens with room to spare.
+            var roomy = geometry
+            roomy.compactSideRoom = .greatestFiniteMagnitude
+            strip = CGSize(width: geometry.cameraWidth + roomy.restingWingWidth * 2, height: geometry.stripHeight)
             menuBarHeight = geometry.menuBarHeight
-            track = NotchMascotSupport.track(stripWidth: strip.width, stripHeight: strip.height, wing: wing,
-                                             cameraWidth: geometry.cameraWidth, floats: false,
-                                             bodyHeight: geometry.stripBodyHeight, side: side)
+            track = NotchMascotSupport.restingTrack(on: roomy, side: side)
         }
     }
 
@@ -604,68 +500,21 @@ struct NotchMascotStageModel {
                             menuBarHeight: 24, silhouette: .capsule)
     }
 
-    /// As large as leaves the menu bar room on both sides, at most twice its size.
-    func scale(toFit width: CGFloat) -> CGFloat {
+    /// As large as leaves the menu bar room on both sides, at most twice its
+    /// size, and a little smaller than that if need be so the companion's
+    /// cells are whole pixels on a display of `displayScale` pixels a point.
+    func scale(toFit width: CGFloat, displayScale: CGFloat = 2) -> CGFloat {
         guard strip.width > 0, strip.height > 0 else { return 1 }
         let byWidth = width * 0.66 / strip.width
         let byHeight = (NotchMascotStage.height - 36) / menuBarHeight
-        return max(1, min(2, byWidth, byHeight))
+        let wanted = max(1, min(2, byWidth, byHeight))
+        let device = track.cell * wanted * max(1, displayScale)
+        return device >= 1 ? wanted * (device + 1e-6).rounded(.down) / device : wanted
     }
 
     func shape(height: CGFloat) -> NotchShape {
         NotchShape(attached: true, radius: shapeFit.radius(height: height),
                    floatingGap: floatingGap.map { $0 * height / max(1, strip.height) }, shapeFit: shapeFit)
-    }
-}
-
-/// Asleep, little z's drift up from its head and fade. Each one rises on
-/// its own share of the same beat, so they never bunch up; with Reduce
-/// Motion two of them stay still.
-private struct NotchMascotSleepZs: View {
-    /// Where they start, in the island's points.
-    let origin: CGPoint
-    let size: CGFloat
-    /// Toward the camera, where the island has black to spare.
-    let toward: CGFloat
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ObservedObject private var settingsWindow = SettingsWindowVisibility.shared
-
-    private static let period: TimeInterval = 2.7
-
-    var body: some View {
-        Group {
-            if reduceMotion {
-                ZStack(alignment: .topLeading) {
-                    z(phase: 0.35)
-                    z(phase: 0.7)
-                }
-            } else {
-                // Drifting slowly, they need no more than 30 frames a second,
-                // and none while Settings is closed or out of sight.
-                TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !settingsWindow.isVisible)) { timeline in
-                    let time = timeline.date.timeIntervalSinceReferenceDate / Self.period
-                    ZStack(alignment: .topLeading) {
-                        ForEach(0..<3, id: \.self) { index in
-                            z(phase: (time + Double(index) / 3).truncatingRemainder(dividingBy: 1))
-                        }
-                    }
-                }
-            }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-
-    /// One z, `phase` of the way through its rise.
-    private func z(phase: Double) -> some View {
-        let share = CGFloat(phase)
-        return Text(verbatim: "z")
-            .font(.system(size: size * 0.42, weight: .heavy, design: .rounded))
-            .foregroundStyle(.white)
-            .scaleEffect(0.5 + 0.6 * share)
-            .opacity(0.8 * sin(Double.pi * phase))
-            .position(x: origin.x + toward * size * (0.6 + 0.9 * share),
-                      y: origin.y - size * 0.62 * share)
     }
 }
 
@@ -761,22 +610,33 @@ private extension Shape {
     }
 }
 
-/// A small island with the companion resting on one side of the camera.
+/// A small island with the companion resting on one side of the camera,
+/// placed as the island places it: clear of the rounded corners and the camera.
 private struct NotchMascotSideSample: View {
     let look: NotchMascotLook
     let side: NotchMascotSide
+    @Environment(\.displayScale) private var displayScale
+
+    private static let size = CGSize(width: 92, height: 20)
+    private static let camera: CGFloat = 28
 
     var body: some View {
-        let size = CGSize(width: 92, height: 20)
-        let wing: CGFloat = 22
-        NotchShape(attached: true, radius: NotchLayout.surfaceRadius(height: size.height))
+        let size = Self.size
+        let shoulder = NotchLayout.shoulder(height: size.height)
+        let radius = min(NotchLayout.surfaceRadius(height: size.height), size.height / 2)
+        let outline = NotchMascotHangingOutline(width: size.width, height: size.height, shoulder: shoulder, rise: shoulder,
+                                                bottom: radius)
+        let wing = (size.width - Self.camera) / 2
+        let track = NotchMascotSupport.track(stripWidth: size.width, stripHeight: size.height, wing: wing,
+                                             cameraWidth: Self.camera, floats: false, bodyHeight: size.height, side: side,
+                                             outline: outline, scale: displayScale)
+        NotchShape(attached: true, radius: radius)
             .islandSample()
             .frame(width: size.width, height: size.height)
-            .overlay(alignment: side == .left ? .leading : .trailing) {
-                NotchMascotView(look: look, size: 13, idles: false)
-                    .frame(width: 13, height: 13)
-                    .frame(width: wing, height: size.height)
-                    .padding(side == .left ? .leading : .trailing, 4)
+            .overlay(alignment: .topLeading) {
+                NotchMascotView(look: look, size: track.size, idles: false)
+                    .frame(width: track.size, height: track.size)
+                    .position(x: track.rest, y: track.baseline)
             }
             .frame(height: 30)
             .accessibilityHidden(true)
