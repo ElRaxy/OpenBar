@@ -863,7 +863,7 @@ struct NotchAgentTrendCard: View {
 
 // MARK: Models and projects
 
-private struct NotchAgentShareCard: View {
+struct NotchAgentShareCard: View {
     let title: String
     let symbol: String
     let shares: [AgentShare]
@@ -914,7 +914,7 @@ private struct NotchAgentShareCard: View {
 
 // MARK: Activity
 
-private struct NotchAgentActivityCard: View {
+struct NotchAgentActivityCard: View {
     let snapshot: AgentUsageSnapshot
     let text: NotchAgentStrings
     @State private var hovered: Date?

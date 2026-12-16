@@ -232,6 +232,7 @@ struct MetricsTests {
                 AssistantHandsWiringTests.run(suite)
                 AssistantZoneTests.run(suite)
                 PistaVozTests.run(suite)
+                LineaCortaTests.run(suite)
                 AssistantSpeedTests.run(suite)
                 AssistantMoreRoutesTests.run(suite)
                 AssistantDelicateTests.run(suite)

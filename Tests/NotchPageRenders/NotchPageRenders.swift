@@ -165,6 +165,26 @@ enum NotchPageRenders {
             }
             .notchScrollEdgeFade()
         }
+        // Below the fold (VanguardIA fork, 16-12): the trend with its heatmap, models, projects and hours.
+        let week = snapshot.usage(.week)
+        PageRender.expect(!week.models.isEmpty && !week.projects.isEmpty && !snapshot.days.isEmpty,
+                          "agents: the probe's week has models, projects and days to draw")
+        PageRender.render("agents-resto") {
+            VStack(spacing: NotchAgentSupport.spacing) {
+                // Both span the row, as NotchAgentCard.fullWidth says.
+                NotchAgentTrendCard(snapshot: snapshot, providers: [.claude, .codex], period: .week, text: text)
+                    .frame(height: NotchAgentSupport.cardHeight)
+                NotchAgentActivityCard(snapshot: snapshot, text: text)
+                    .frame(height: NotchAgentSupport.cardHeight)
+                HStack(spacing: NotchAgentSupport.spacing) {
+                    NotchAgentShareCard(title: text.modelsCard, symbol: NotchAgentCard.models.symbol,
+                                        shares: week.models, byCost: week.fullyPriced, text: text)
+                    NotchAgentShareCard(title: text.projectsCard, symbol: NotchAgentCard.projects.symbol,
+                                        shares: week.projects, byCost: week.fullyPriced, text: text)
+                }
+                .frame(height: NotchAgentSupport.cardHeight)
+            }
+        }
     }
 
     /// The whole list with ten sessions, the Map and «Olvidadas» (`SessionsPageRender`).
