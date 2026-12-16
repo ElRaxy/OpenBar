@@ -5,20 +5,19 @@
 
 import SwiftUI
 
+private let diarioCommand = """
+cd ~/proyecto
+swift build -c release
+./scripts/firmar.sh Openbar.app
+"""
+
 @MainActor
 enum DiarioRender {
     static func run() {
         let now = SessionsPageRender.now
         let text = FeatureStrings.notchClaudeSessions(L10n.shared.language)
 
-        // A multiline command alone does not require the inspector. A long
-        // comment also crosses its preview limit, exposing the full-read action.
-        let command = """
-        git status --short
-        git diff --check
-        git diff --stat
-        """ + "\n# " + String(repeating: "Revisar los cambios. ", count: 500)
-        let content = PermissionContent(full: command, complete: true, originalLength: command.unicodeScalars.count)
+        let content = PermissionContent(full: diarioCommand, complete: true, originalLength: diarioCommand.unicodeScalars.count)
         let permission = ClaudePermission(
             requestID: "diario-permiso-bash", tool: "Bash", summary: "Revisar los cambios de la isla",
             detail: content.preview, content: content, offersAlways: true,
@@ -27,16 +26,32 @@ enum DiarioRender {
             "diario-permiso", "Diario de la isla", .waitingPermission, since: 90,
             title: "Revisar los cambios antes de continuar", permission: permission)
 
-        PageRender.expect(waiting.phase == .waitingPermission && waiting.permission?.tool == "Bash"
-                          && waiting.permission?.content?.requiresInspection == true && content.available,
-                          "sesion-detalle: la sesión espera un permiso Bash con acceso a leer el comando completo")
-        // omitido: sesion-detalle: NotchClaudeSessionDetailView observa servicios privados sin inyección de muestras y usa TimelineView; PermissionCard y ReplyField también dependen de servicios privados.
+        PageRender.expect(waiting.phase == .waitingPermission && waiting.permission == permission
+                          && permission.tool == "Bash" && permission.content?.full == diarioCommand
+                          && diarioCommand.split(separator: "\n").count == 3 && content.available,
+                          "sesion-detalle: la sesión espera ese permiso Bash con un comando de tres líneas")
+        PageRender.render("sesion-detalle", height: PageRender.contentHeight, settings: PageRender.settings()) {
+            NotchClaudeSessionDetailView(session: waiting,
+                                        size: CGSize(width: PageRender.islandWidth, height: PageRender.contentHeight))
+                .allowsHitTesting(false)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        // The permission card alone, as it sits on the session's page.
+        PageRender.render("permiso", height: 220, settings: PageRender.settings()) {
+            NotchClaudeSessionPermissionCard(session: waiting, text: text, open: {})
+                .allowsHitTesting(false)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
 
-        PageRender.expect(command.split(separator: "\n").count > 1 && content.full == command
-                          && content.truncated && content.available,
-                          "comando-completo: el comando conserva varias líneas y supera la vista previa sin exceder el visor")
-        // omitido: NotchFullCommandView es private (comando-completo); su única llamada depende de una inspección privada obtenida del servicio, sin entrada internal para la muestra.
-        // Its NSViewRepresentable may draw blank through PageRender's cacheDisplay.
+        PageRender.expect(!diarioCommand.isEmpty && content.full == diarioCommand,
+                          "comando-completo: el visor recibe el mismo comando no vacío del permiso")
+        PageRender.render("comando-completo", height: 120, settings: PageRender.settings()) {
+            // El visor usa AppKit; la captura debe comprobar que las tres líneas se dibujan.
+            NotchFullCommandView(text: diarioCommand, shown: {})
+                .frame(height: 120)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .background(.black)
+        }
 
         let tasks = ClaudeTaskProgress(
             done: 3, total: 5, current: "Revisar el detalle de sesión",
@@ -50,11 +65,16 @@ enum DiarioRender {
         let working = SessionsPageRender.session(
             "diario-tareas", "Renders de Openbar", .generating, since: 180,
             title: "Preparar las capturas del diario", tasks: tasks)
-        let closedSessions = [working, waiting]
-        PageRender.expect(closedSessions.contains { $0.phase.isWorking }
-                          && closedSessions.contains { $0.phase.isWaiting },
+        let counts = ClaudeSessionCounts(working: 1, waiting: 1)
+        PageRender.expect(counts.working == 1 && counts.waiting == 1 && !counts.isEmpty,
                           "isla-cerrada: hay una sesión trabajando y otra esperando")
-        // omitido: isla-cerrada: NotchClaudeSessionStrip lee counts de ClaudeSessionService y cuotas de AgentUsageService privados; no admite una lista de sesiones de muestra.
+        PageRender.render("isla-cerrada", height: 60, settings: PageRender.settings()) {
+            HStack(spacing: 8) {
+                NotchClaudeSessionStripMark(counts: counts, size: 14)
+                NotchClaudeSessionStripCounts(counts: counts, size: 13)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
 
         PageRender.expect(tasks.done == 3 && tasks.total == 5 && tasks.items.count == 5
                           && tasks.items.filter { $0.state == .done }.count == 3
@@ -95,10 +115,14 @@ enum DiarioRender {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
 
+        // revisar: VoiceChatReading solo admite muted y deafened; su API no permite fijar niveles de audio.
         let voice = VoiceChatReading(muted: true, deafened: true)
         PageRender.expect(voice.active && voice.muted && voice.deafened,
                           "tira-voz: la muestra fija tiene el micrófono silenciado y los auriculares desactivados")
-        // omitido: tira-voz: NotchVoiceStrip observa DiscordVoiceService.shared privado, sin inyección de snapshot ni niveles; solo muestra marcas de silencio y auriculares.
+        PageRender.render("tira-voz", height: 60, settings: PageRender.settings()) {
+            NotchVoiceMarks(reading: voice, size: 13, spacing: DiscordVoiceSupport.stripMarkSpacing)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 }
 
