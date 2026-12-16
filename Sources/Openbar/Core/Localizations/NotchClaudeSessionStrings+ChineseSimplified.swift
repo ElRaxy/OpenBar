@@ -425,6 +425,10 @@ extension NotchClaudeSessionStrings {
         $0.groupWaitingFormat = "等你处理：%d"
         $0.forgottenGroup = "已搁置"
         $0.forgottenDetail = "等你回复已超过 2 小时"
+        $0.voiceHintTitle = "按住右侧 ⌥ 键并说%@"
+        $0.voiceHintDetail = "它会在 Mac 上执行操作，不会将你说的话输入为文字"
+        $0.voiceHintExamples = ["“打开 Safari”", "“把这个窗口放到左边”", "“告诉协调器…”"]
+        $0.voiceHintDismiss = "知道了"
         $0.remindersSetting = "提醒我"
         $0.remindersSettingHint = "会话在等待而无人回应时，Dynamic Island 会再次打开该会话并播放其提示音。该会话自己的终端标签页位于前台或屏幕已锁定时不会提醒。"
         $0.remindPermission = "未回应的权限请求"

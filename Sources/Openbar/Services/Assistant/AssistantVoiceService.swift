@@ -238,6 +238,7 @@ import IslandProtocol
                 if let medida = proceso.ultimaMedida {
                     DiagnosticsLog.info("assistant", medida.registro(soltarATextoMs: soltarATexto, audioMs: audioMs))
                 }
+                UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: DefaultsKey.notchAssistantVoiceUltimoUso)
                 self.mostrar((self.caja ?? .escuchando).oido(texto))
                 await self.atender(texto, turno: este)
             } catch {

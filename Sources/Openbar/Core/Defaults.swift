@@ -1050,6 +1050,8 @@ enum DefaultsKey {
     /// The voice assistant brought from muster (VanguardIA fork): hold the right Option key, speak, and
     /// what was said opens a web or an app, or goes to `claude -p`. Off by default.
     static let notchAssistantVoice = "notchAssistantVoice"
+    static let notchAssistantVoiceUltimoUso = "notchAssistantVoiceUltimoUso"
+    static let notchAssistantVoicePistaDescartada = "notchAssistantVoicePistaDescartada"
     /// The agents Map card brought from muster (VanguardIA fork): over the Sessions list, what only the Map knows
     /// (the orchestrator, sessions it delegated to, pending OKs), read from 127.0.0.1:8765. Off by default.
     static let notchMapaAgentes = "notchMapaAgentes"
@@ -1860,6 +1862,8 @@ enum Defaults {
         DefaultsKey.notchSessionsAlwaysProceedVibe: false,
         DefaultsKey.notchSessionsVoiceReplies: true,
         DefaultsKey.notchAssistantVoice: false,
+        DefaultsKey.notchAssistantVoiceUltimoUso: 0.0,
+        DefaultsKey.notchAssistantVoicePistaDescartada: false,
         DefaultsKey.notchMapaAgentes: false,
         DefaultsKey.hooksAutoRepair: true,
         DefaultsKey.notchSessionsVoiceLanguage: "",

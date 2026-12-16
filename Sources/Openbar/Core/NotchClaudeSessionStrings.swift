@@ -234,6 +234,10 @@ struct NotchClaudeSessionStrings {
     // VanguardIA fork: the sessions waiting hours on your reply, set apart at the end of the list.
     var forgottenGroup = "Forgotten"
     var forgottenDetail = "Waiting for your reply for over 2 hours"
+    var voiceHintTitle = "Hold right ⌥ and say %@"
+    var voiceHintDetail = "It does things on your Mac; it doesn’t type what you say"
+    var voiceHintExamples = ["“open Safari”", "“put this window on the left”", "“tell the orchestrator…”"]
+    var voiceHintDismiss = "Got it"
     func groupCount(_ n: Int) -> String { String(format: groupCountFormat, n) }
     func groupWaiting(_ n: Int) -> String { String(format: groupWaitingFormat, n) }
     // #231: reminders of a session nobody reacted to.

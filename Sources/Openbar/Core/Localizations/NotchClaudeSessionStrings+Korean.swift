@@ -425,6 +425,10 @@ extension NotchClaudeSessionStrings {
         $0.groupWaitingFormat = "응답 대기: %d"
         $0.forgottenGroup = "잊힌 세션"
         $0.forgottenDetail = "2시간 넘게 답장을 기다리는 중"
+        $0.voiceHintTitle = "오른쪽 ⌥ 키를 누른 채 %@라고 말하세요"
+        $0.voiceHintDetail = "Mac에서 작업을 실행하며, 말한 내용을 글자로 입력하지는 않습니다"
+        $0.voiceHintExamples = ["“Safari 열어 줘”", "“이 창을 왼쪽으로 옮겨 줘”", "“오케스트레이터에게 전해 줘…”"]
+        $0.voiceHintDismiss = "알겠어요"
         $0.remindersSetting = "리마인더 받기"
         $0.remindersSettingHint = "세션이 기다리는데 아무도 반응하지 않으면 아일랜드가 해당 세션을 다시 열고 소리를 재생합니다. 해당 터미널 탭이 앞에 있거나 화면이 잠겨 있을 때는 제외됩니다."
         $0.remindPermission = "응답하지 않은 권한 요청"

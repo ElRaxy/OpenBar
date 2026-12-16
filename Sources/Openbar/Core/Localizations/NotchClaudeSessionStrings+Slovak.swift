@@ -425,6 +425,10 @@ extension NotchClaudeSessionStrings {
         $0.groupWaitingFormat = "Čaká na vás: %d"
         $0.forgottenGroup = "Zabudnuté"
         $0.forgottenDetail = "Čakajú na vašu odpoveď viac ako 2 hodiny"
+        $0.voiceHintTitle = "Podržte pravý kláves ⌥ a povedzte %@"
+        $0.voiceHintDetail = "Vykonáva akcie na Macu; nepíše to, čo hovoríte"
+        $0.voiceHintExamples = ["„otvor Safari“", "„presuň toto okno doľava“", "„povedz orchestrátoru…“"]
+        $0.voiceHintDismiss = "Rozumiem"
         $0.remindersSetting = "Pripomínať"
         $0.remindersSettingHint = "Keď relácia čaká a nikto nereaguje, ostrov sa na nej znova otvorí a prehrá jej zvuk. Nie však vtedy, keď je vpredu jej vlastná karta terminálu alebo je obrazovka zamknutá."
         $0.remindPermission = "Nezodpovedané povolenie"

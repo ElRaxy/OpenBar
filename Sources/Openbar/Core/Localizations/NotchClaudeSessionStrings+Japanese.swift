@@ -425,6 +425,10 @@ extension NotchClaudeSessionStrings {
         $0.groupWaitingFormat = "あなたの対応待ち：%d"
         $0.forgottenGroup = "放置中"
         $0.forgottenDetail = "2時間以上あなたの返信を待っています"
+        $0.voiceHintTitle = "右の ⌥ キーを押したまま%@と言ってください"
+        $0.voiceHintDetail = "Mac 上で操作を実行します。話した内容を文字入力する機能ではありません"
+        $0.voiceHintExamples = ["「Safari を開いて」", "「このウインドウを左に移動して」", "「オーケストレーターに伝えて…」"]
+        $0.voiceHintDismiss = "了解"
         $0.remindersSetting = "リマインド"
         $0.remindersSettingHint = "セッションが待機中で誰も反応しないとき、アイランドがそのセッションを再び開いてサウンドを鳴らします。そのセッションのターミナルタブが前面にあるときや、画面がロックされているときは除きます。"
         $0.remindPermission = "未回答の許可"

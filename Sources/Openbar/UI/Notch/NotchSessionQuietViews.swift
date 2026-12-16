@@ -130,3 +130,46 @@ struct NotchHiddenSessionsFooter: View {
         }
     }
 }
+
+struct NotchVoiceHintFooter: View {
+    let text: NotchClaudeSessionStrings
+    let now: Date
+    @AppStorage(DefaultsKey.notchAssistantVoice) private var vozActiva: Bool = false
+    @AppStorage(DefaultsKey.notchAssistantVoiceUltimoUso) private var uso: Double = 0
+    @AppStorage(DefaultsKey.notchAssistantVoicePistaDescartada) private var descartada: Bool = false
+
+    var body: some View {
+        if PistaVoz.mostrar(vozActiva: vozActiva,
+                           ultimoUso: uso > 0 ? Date(timeIntervalSince1970: uso) : nil,
+                           descartada: descartada, ahora: now) {
+            HStack(spacing: 6) {
+                Image(systemName: "mic").font(.system(size: 10, weight: .semibold)).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(String(format: text.voiceHintTitle,
+                                PistaVoz.ejemplo(text.voiceHintExamples, ahora: now, calendario: .current)))
+                    Text(text.voiceHintDetail)
+                        .foregroundStyle(NotchQuietText.color)
+                        .lineLimit(2)
+                }
+                .accessibilityElement(children: .combine)
+                Spacer(minLength: 8)
+                Button {
+                    descartada = true
+                } label: {
+                    Text(text.voiceHintDismiss)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .padding(.horizontal, 9)
+                        .frame(height: 22)
+                        .background(.white.opacity(0.1), in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(NotchButtonStyle(cornerRadius: 11))
+            }
+            .font(.system(size: 11))
+            .foregroundStyle(.white.opacity(0.55))
+            .padding(.horizontal, 12)
+            .padding(.top, 4)
+        }
+    }
+}

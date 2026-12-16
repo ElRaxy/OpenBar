@@ -425,6 +425,10 @@ extension NotchClaudeSessionStrings {
         $0.groupWaitingFormat = "Warten auf dich: %d"
         $0.forgottenGroup = "Vergessen"
         $0.forgottenDetail = "Warten seit über 2 Stunden auf deine Antwort"
+        $0.voiceHintTitle = "Halte die rechte ⌥-Taste gedrückt und sage %@"
+        $0.voiceHintDetail = "Er führt Aktionen auf deinem Mac aus; er tippt nicht mit, was du sagst"
+        $0.voiceHintExamples = ["„öffne Safari“", "„verschiebe dieses Fenster nach links“", "„sag dem Orchestrator…“"]
+        $0.voiceHintDismiss = "Verstanden"
         $0.remindersSetting = "Erinnern"
         $0.remindersSettingHint = "Wenn eine Sitzung wartet und niemand reagiert, öffnet sich die Insel erneut bei ihr und spielt ihren Ton. Nicht, solange ihr eigener Terminal-Tab vorne ist oder der Bildschirm gesperrt ist."
         $0.remindPermission = "Unbeantwortete Berechtigungsanfrage"

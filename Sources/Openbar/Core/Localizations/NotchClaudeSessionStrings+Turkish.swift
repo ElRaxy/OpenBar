@@ -425,6 +425,10 @@ extension NotchClaudeSessionStrings {
         $0.groupWaitingFormat = "Sizi bekleyen: %d"
         $0.forgottenGroup = "Unutulanlar"
         $0.forgottenDetail = "2 saatten uzun süredir yanıtınızı bekliyor"
+        $0.voiceHintTitle = "Sağ ⌥ tuşunu basılı tutup %@ deyin"
+        $0.voiceHintDetail = "Mac’inizde işlemler yapar; söylediklerinizi yazıya dökmez"
+        $0.voiceHintExamples = ["“Safari’yi aç”", "“bu pencereyi sola taşı”", "“orkestratöre söyle…”"]
+        $0.voiceHintDismiss = "Anladım"
         $0.remindersSetting = "Hatırlat"
         $0.remindersSettingHint = "Bir oturum beklerken kimse ilgilenmezse ada yeniden onu açar ve sesini çalar. Kendi terminal sekmesi öndeyken veya ekran kilitliyken hatırlatmaz."
         $0.remindPermission = "Yanıtlanmamış izin"

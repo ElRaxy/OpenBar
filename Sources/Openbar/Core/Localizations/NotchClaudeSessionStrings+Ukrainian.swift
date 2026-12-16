@@ -425,6 +425,10 @@ extension NotchClaudeSessionStrings {
         $0.groupWaitingFormat = "Чекають на вас: %d"
         $0.forgottenGroup = "Забуті"
         $0.forgottenDetail = "Чекають на вашу відповідь понад 2 години"
+        $0.voiceHintTitle = "Утримуйте праву клавішу ⌥ і скажіть %@"
+        $0.voiceHintDetail = "Він виконує дії на Mac, а не друкує те, що ви кажете"
+        $0.voiceHintExamples = ["«відкрий Safari»", "«перемісти це вікно ліворуч»", "«скажи оркестратору…»"]
+        $0.voiceHintDismiss = "Зрозуміло"
         $0.remindersSetting = "Нагадувати"
         $0.remindersSettingHint = "Коли сеанс чекає, а ніхто не реагує, острівець знову відкривається на ньому й відтворює його звук. Не нагадує, поки вкладка термінала цього сеансу на передньому плані або екран заблоковано."
         $0.remindPermission = "Дозвіл без відповіді"

@@ -214,6 +214,7 @@ struct NotchClaudeSessionsView: View {
                     }
                     // "3 hidden" and Show (#310).
                     if !preview { NotchHiddenSessionsFooter(text: text) }
+                    if !preview { NotchVoiceHintFooter(text: text, now: context.date) }
                 }
                 .padding(.bottom, 4)
                 // The menu bar's panel fits itself to the list (#331).

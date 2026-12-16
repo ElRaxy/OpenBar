@@ -425,6 +425,10 @@ extension NotchClaudeSessionStrings {
         $0.groupWaitingFormat = "等你處理：%d"
         $0.forgottenGroup = "已擱置"
         $0.forgottenDetail = "等你回覆已超過 2 小時"
+        $0.voiceHintTitle = "按住右側 ⌥ 鍵並說%@"
+        $0.voiceHintDetail = "它會在 Mac 上執行操作，不會將你說的話輸入為文字"
+        $0.voiceHintExamples = ["「開啟 Safari」", "「把這個視窗放到左邊」", "「告訴協調器…」"]
+        $0.voiceHintDismiss = "知道了"
         $0.remindersSetting = "提醒我"
         $0.remindersSettingHint = "工作階段在等待而沒人回應時，動態島會再次在該工作階段上開啟並播放其提示音。其終端機分頁位於前景或螢幕鎖定時不會提醒。"
         $0.remindPermission = "未回應的權限要求"

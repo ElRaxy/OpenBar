@@ -141,6 +141,13 @@ enum SessionsPageRender {
                     .frame(maxHeight: .infinity, alignment: .top)
             }
         }
+        // The voice hint at the list's foot, with the voice on and never used. The registration is the process's,
+        // so the voice goes back off for the pages after this one.
+        let voz = PageRender.settings([DefaultsKey.notchAssistantVoice: true])
+        PageRender.render("pista-voz", height: 70, settings: voz) {
+            NotchVoiceHintFooter(text: text, now: now).frame(maxHeight: .infinity, alignment: .top)
+        }
+        _ = PageRender.settings([DefaultsKey.notchAssistantVoice: false])
     }
 
     struct Page: View {
