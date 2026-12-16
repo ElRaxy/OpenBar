@@ -147,13 +147,19 @@ class Listener:
                 f.write(json.dumps(e) + "\n")
 
 
-def in_order(names: list[str], expected: list[str]) -> str | None:
+def in_order(names: list[str], expected: list[str | tuple[str, ...]]) -> str | None:
     """None when `expected` appears in `names` in that order (others may come
-    between); otherwise the first one missing."""
+    between); otherwise the first one missing. A tuple in `expected` is a group
+    heard in any order among themselves, all before what follows it: events sent
+    on their own connections in the same moment can land either way round."""
     at = 0
     for want in expected:
-        try:
-            at = names.index(want, at) + 1
-        except ValueError:
-            return want
+        group = want if isinstance(want, tuple) else (want,)
+        end = at
+        for name in group:
+            try:
+                end = max(end, names.index(name, at) + 1)
+            except ValueError:
+                return name
+        at = end
     return None
