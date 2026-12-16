@@ -19,7 +19,8 @@ enum NotchSessionLimitResume {
     static func note(_ resume: SessionAutoContinue, now: Date, text: NotchClaudeSessionStrings) -> String? {
         switch resume.state {
         case .scheduled:
-            return resume.on ? text.continueIn(countdown(resume.dueAt.timeIntervalSince(now))) : nil
+            return resume.on ? text.continueIn(SessionLimitResume.minutesLeft(resume.dueAt.timeIntervalSince(now),
+                                                                    locale: L10n.shared.language.formattingLocale())) : nil
         case .sending:
             return text.continueSending
         case .continued:

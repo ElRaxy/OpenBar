@@ -676,7 +676,7 @@ struct NotchClaudeSessionPermissionCard: View {
 
 /// The whole command in the card: read-only, selectable, wrapped, scrolled.
 /// A text view, not a SwiftUI Text, so a command of up to a megabyte stays smooth.
-private struct NotchFullCommandView: NSViewRepresentable {
+struct NotchFullCommandView: NSViewRepresentable {
     let text: String
     let shown: () -> Void
 

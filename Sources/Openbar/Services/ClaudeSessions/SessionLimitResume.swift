@@ -225,6 +225,19 @@ struct SessionLimitResume {
         return h > 0 ? String(format: "%d:%02d:%02d", h, m, sec) : String(format: "%d:%02d", m, sec)
     }
 
+    /// Time left in whole minutes, rounded up: «16 min», «1 h, 5 min». Under the card's «Continue at 15:55» a clock
+    /// like 16:00 read as another time (VanguardIA fork, 16-12).
+    static func minutesLeft(_ seconds: TimeInterval, locale: Locale) -> String {
+        let minutes = seconds.isFinite ? max(1, Int((seconds / 60).rounded(.up))) : 1
+        let formatter = DateComponentsFormatter()
+        formatter.allowedUnits = [.hour, .minute]
+        formatter.unitsStyle = .short
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = locale
+        formatter.calendar = calendar
+        return formatter.string(from: TimeInterval(minutes * 60)) ?? "\(minutes) min"
+    }
+
     /// What the reply path's refusal is called, as on Windows and Linux.
     static func reason(_ failure: ClaudeReplyFailure) -> String {
         switch failure {

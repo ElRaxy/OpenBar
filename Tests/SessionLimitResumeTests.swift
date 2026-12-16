@@ -198,6 +198,16 @@ enum SessionLimitResumeTests {
             suite.expect(R.countdown(3729) == "1:02:09", "h:mm:ss past an hour")
             suite.expect(R.countdown(-5) == "0:00", "never below zero")
             suite.expect(R.countdown(0.2) == "0:01", "a part of a second rounds up")
+            // The card's note says minutes, never a clock that reads as a time (VanguardIA fork).
+            let es = Locale(identifier: "es_ES")
+            print("hecho minutos-restantes 960=\(R.minutesLeft(960, locale: es)) 3900=\(R.minutesLeft(3900, locale: es)) 959.2=\(R.minutesLeft(959.2, locale: es)) 10=\(R.minutesLeft(10, locale: es)) -5=\(R.minutesLeft(-5, locale: es))")
+            suite.expect(R.minutesLeft(960, locale: es) == "16 min", "16 minutes left read «16 min»")
+            suite.expect(R.minutesLeft(959.2, locale: es) == "16 min", "part of a minute rounds up")
+            suite.expect(R.minutesLeft(10, locale: es) == "1 min" && R.minutesLeft(-5, locale: es) == "1 min",
+                         "under a minute, or past due, still says 1 min")
+            suite.expect(R.minutesLeft(3900, locale: es).contains("1 h") && R.minutesLeft(3900, locale: es).contains("5 min"),
+                         "past an hour, hours and minutes")
+            suite.expect(!R.minutesLeft(960, locale: es).contains(":"), "never a clock")
             suite.expect(AwayEvent.parse("limit,continued") == [.limit, .continued], "the away event reads back")
             suite.expect(AwayEvent.all.contains(.continued), "Telegram hears of it at first")
         }
