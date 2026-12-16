@@ -113,6 +113,7 @@ struct MetricsTests {
             ("discord-voice", { DiscordVoiceTests.run(suite) }),
             ("notch", {
                 NotchTests.run(suite)
+                AvisoPaginaTests.run(suite)
                 NotchShapeParityTests.run(suite)
                 NotchCompactTests.run(suite)
                 NotchCapsuleTests.run(suite)

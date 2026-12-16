@@ -42,6 +42,16 @@ enum DiarioRender {
                 .allowsHitTesting(false)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
+        // The notice a denying rule brings, built as IslandNoticeService.ruleDenied builds it (#513).
+        let regla = IslandNotice(id: "regla", kind: .notice(.error), source: "Openbar", title: waiting.name,
+                                 text: text.deniedByRule("Bash(rm -rf *)"), project: waiting.cwd, date: now)
+        PageRender.expect(regla.text?.contains("Bash(rm -rf *)") == true && regla.kind == .notice(.error),
+                          "aviso-regla: the notice names the rule and reads as an error")
+        PageRender.render("aviso-regla", height: 120, settings: PageRender.settings()) {
+            NotchIslandNoticeStack(notices: [regla], now: now, text: text)
+                .allowsHitTesting(false)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
 
         PageRender.expect(!diarioCommand.isEmpty && content.full == diarioCommand,
                           "comando-completo: el visor recibe el mismo comando no vacío del permiso")

@@ -2590,12 +2590,7 @@ final class NotchService: ObservableObject {
             }
             return
         }
-        open(selectedNotice.event == .download ? .downloads : selectedNotice.event == .timer ? .timer
-             : selectedNotice.event == .accessory ? .system : selectedNotice.event == .systemNotification ? .notifications
-             : selectedNotice.event == .clipboard ? .clipboard : selectedNotice.event == .agents ? .agents
-             : selectedNotice.event == .track ? .music : selectedNotice.event == .microphone ? .mixer
-             : selectedNotice.event == .watch ? .watch : selectedNotice.event == .sessions ? .sessions
-             : selectedNotice.event == .github ? .github : .controls)
+        open(selectedNotice.event.page)
         if selectedNotice.event == .sessions { ClaudeSessionService.shared.focus(selectedNotice.sessionID) }
     }
 

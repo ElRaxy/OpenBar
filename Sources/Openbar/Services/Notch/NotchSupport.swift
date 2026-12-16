@@ -1834,6 +1834,24 @@ enum NotchEvent: String, CaseIterable {
         case .capture: return 12
         }
     }
+
+    /// The page a click on this notice opens; the rest open Controls.
+    var page: NotchModule {
+        switch self {
+        case .download: return .downloads
+        case .timer: return .timer
+        case .accessory: return .system
+        case .systemNotification: return .notifications
+        case .clipboard: return .clipboard
+        case .agents: return .agents
+        case .track: return .music
+        case .microphone: return .mixer
+        case .watch: return .watch
+        case .sessions: return .sessions
+        case .github: return .github
+        case .volume, .brightness, .battery, .capture, .keyboardLight, .voiceChat, .inputSource: return .controls
+        }
+    }
 }
 
 enum NotchSupport {
