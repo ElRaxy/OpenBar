@@ -15,6 +15,7 @@ UserDefaults.standard.register(defaults: Defaults.registeredDefaults.merging(Pag
 MainActor.assumeIsolated {
     NotchPageRenders.run()
     SectionGalleryRender.run()
+    SelectorVariantsRender.run()
     AppIconChecks.run()
     AgentsTextChecks.run()
     HitAreaChecks.run()
