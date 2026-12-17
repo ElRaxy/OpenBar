@@ -84,7 +84,8 @@
 .n-tile-mark {
   position: absolute;
   left: calc(50% - 7px);
-  bottom: 5px;
+  /* 5 px above the glass's bottom edge, which sits 3 px inside the face. */
+  bottom: 8px;
   width: 14px;
   height: 3px;
   border-radius: 2px;
@@ -105,7 +106,7 @@
   /* Room under the shortcut for the open section's bar, even when a name
      takes two lines; the tighter gap keeps the icon as far from the top as
      before. */
-  padding-bottom: 10px;
+  padding-bottom: 13px;
   border-radius: 22px;
 }
 

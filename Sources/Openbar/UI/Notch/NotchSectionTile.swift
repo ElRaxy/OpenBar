@@ -79,8 +79,11 @@ struct NotchSectionTileFace: View {
                 icon(size: 28).frame(width: 32, height: 32)
             }
         }
-        // Six points clear of the pane's edge on every side.
-        .padding(6)
+        // Six points clear of the pane's edge on every side, nine under a
+        // shortcut so the open section's bar has room below it.
+        .padding(.horizontal, 6)
+        .padding(.top, 6)
+        .padding(.bottom, showsLabels ? 9 : 6)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
             ZStack {
@@ -102,7 +105,7 @@ struct NotchSectionTileFace: View {
         // The open section's mark sits on the pane's bottom edge, under the
         // icon or the shortcut: the corners curve away, and a badge at the
         // icon's corner runs into strokes such as Agents' sparkles.
-        .overlay(alignment: .bottom) { currentBar.padding(.bottom, 2) }
+        .overlay(alignment: .bottom) { currentBar.padding(.bottom, 5) }
         // Names take the cell's full height, so the icon keeps its distance
         // from the top edge; the tiles still read apart across the gaps.
         .padding(showsLabels ? NotchGlass.labeledTileInset : NotchGlass.tileInset)
