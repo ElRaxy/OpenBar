@@ -134,7 +134,8 @@ struct NotchSectionGallery: View {
             .frame(height: NotchLayout.sectionTileHeight, alignment: .top)
             .contentShape(Rectangle())
         }
-        .buttonStyle(NotchButtonStyle(cornerRadius: 14, lifts: false))
+        // The square answers the pointer itself; a wash would frame the frame.
+        .buttonStyle(NotchButtonStyle(cornerRadius: 14, lifts: false, highlights: false))
         .accessibilityLabel(title)
         .accessibilityAddTraits(open ? .isSelected : [])
         .accessibilityIdentifier("notch.module.\(module.rawValue)")
@@ -144,34 +145,49 @@ struct NotchSectionGallery: View {
     }
 }
 
-/// A page's icon, as Raycast draws its modes: the same dark grey square for
-/// every page with a hairline edge and a grey line glyph, never an app's icon
-/// or a colour. The keyboard's choice is lit: a lighter square, a white glyph
-/// and a soft glow.
+/// A page's icon, as Raycast draws its modes (measured on raycast.com): the
+/// same dark square for every page, lit from above along its edge, with a
+/// grey glyph of one weight, never an app's icon or a colour. The keyboard's
+/// choice is lit and grows upward, as Raycast's chosen mode does; the pointer
+/// only warms a square a little.
 struct NotchSectionIcon: View {
     let module: NotchModule
     var ringed = false
+    @State private var hovered = false
     @Environment(\.colorSchemeContrast) private var contrast
 
-    static let tile = [Color(white: 0.13), Color(white: 0.09)]
-    static let litTile = [Color(white: 0.30), Color(white: 0.19)]
+    // Raycast: 0.11 to 0.075 at rest; the chosen one 0.49 to 0.17 with a 0.54 rim.
+    static let tile = [Color(white: 0.115), Color(white: 0.075)]
+    static let warmTile = [Color(white: 0.16), Color(white: 0.10)]
+    static let litTile = [Color(white: 0.47), Color(white: 0.17)]
+    static let rim = [Color.white.opacity(0.16), Color.white.opacity(0.06)]
+    static let litRim = [Color.white.opacity(0.55), Color.white.opacity(0.12)]
+    static let litScale: CGFloat = 1.1
+
+    /// Drawn a little inside its cell, so each square reads with its name and not as one block.
+    static let drawnSide: CGFloat = 50
 
     var body: some View {
-        let side = NotchLayout.sectionIconSide
-        let shape = RoundedRectangle(cornerRadius: NotchIconTile.radius(side: side), style: .continuous)
-        let glyph = Color.white.opacity(ringed || contrast == .increased ? 1 : 0.72)
+        let side = Self.drawnSide
+        let shape = RoundedRectangle(cornerRadius: side * 0.24, style: .continuous)
+        let glyph = Color.white.opacity(ringed || contrast == .increased ? 1 : hovered ? 0.85 : 0.62)
         Group {
             if case .github? = module.realIcon {
-                NotchGitHubMark().fill(glyph).frame(width: side * 0.4, height: side * 0.4)
+                NotchGitHubMark().fill(glyph).frame(width: side * 0.34, height: side * 0.34)
             } else {
-                SymbolImage(module.symbol).font(.system(size: 22, weight: .regular)).foregroundStyle(glyph)
+                SymbolImage(module.symbol).font(.system(size: 19, weight: .medium))
+                    .foregroundStyle(glyph)
             }
         }
         .frame(width: side, height: side)
-        .background(LinearGradient(colors: ringed ? Self.litTile : Self.tile, startPoint: .top, endPoint: .bottom),
-                    in: shape)
-        .overlay(shape.strokeBorder(.white.opacity(ringed ? 0.28 : 0.11), lineWidth: 1))
-        .shadow(color: .white.opacity(ringed ? 0.22 : 0), radius: 8)
+        .background(LinearGradient(colors: ringed ? Self.litTile : hovered ? Self.warmTile : Self.tile,
+                                   startPoint: .top, endPoint: .bottom), in: shape)
+        .overlay(shape.strokeBorder(LinearGradient(colors: ringed ? Self.litRim : Self.rim,
+                                                   startPoint: .top, endPoint: .bottom), lineWidth: 1))
+        .shadow(color: .white.opacity(ringed ? 0.14 : 0), radius: 10)
+        .scaleEffect(ringed ? Self.litScale : 1, anchor: .bottom)
+        .onHover { hovered = $0 }
+        .frame(width: NotchLayout.sectionIconSide, height: NotchLayout.sectionIconSide)
         .accessibilityHidden(true)
     }
 }
@@ -187,7 +203,7 @@ struct NotchSectionName: View {
     var body: some View {
         Text(name)
             .font(.system(size: 12, weight: open ? .semibold : .medium))
-            .foregroundStyle(.white.opacity(open || contrast == .increased ? 1 : 0.7))
+            .foregroundStyle(.white.opacity(open || contrast == .increased ? 1 : 0.62))
             .lineLimit(1)
             .minimumScaleFactor(NotchLayout.sectionNameLeastSize / 12)
             .allowsTightening(true)
