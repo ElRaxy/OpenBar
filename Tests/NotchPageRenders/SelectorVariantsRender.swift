@@ -21,12 +21,15 @@ import SwiftUI
         let cellWidth = (width - CGFloat(columns - 1) * spacing) / CGFloat(columns)
         let height = geometry.contentSize(for: geometry.sectionPickerSize(count: modules.count)).height
         // Variant B: Control Center's round glass buttons (macOS 26 and the iOS controls gallery).
-        PageRender.render("selector-b-centro-de-control", height: height, page: {
-            page(SelectorGrid(modules: modules, columns: columns, cellWidth: cellWidth,
-                              columnSpacing: spacing, rowSpacing: NotchLayout.sectionSpacing) { module in
-                SelectorRoundCell(module: module, open: module == current)
+        // Liquid Glass does not draw off screen (it renders flat grey), so only the drawn glass is shown.
+        for (name, glass) in [("selector-b-vidrio-dibujado", false)] {
+            PageRender.render(name, height: height, page: {
+                page(SelectorGrid(modules: modules, columns: columns, cellWidth: cellWidth,
+                                  columnSpacing: spacing, rowSpacing: NotchLayout.sectionSpacing) { module in
+                    SelectorRoundCell(module: module, open: module == current, realGlass: glass)
+                })
             })
-        })
+        }
         PageRender.expect(columns == 7 && cellsPerRow(count: modules.count, columns: columns) == [7, 6],
                           "selector-b-centro-de-control: dos filas de 7 y 6")
     }
@@ -72,31 +75,55 @@ private struct SelectorGrid<Cell: View>: View {
 }
 
 
-/// Control Center's button: a glass circle with a white glyph; the chosen one
-/// is a white circle with a blue glyph. The name sits under it in grey.
+/// Control Center's button, as in macOS 26 and the iOS controls gallery: a
+/// glass circle lit along its edge with a bold white glyph; the chosen one is
+/// a white circle with a blue glyph. The name sits under it, small and grey.
 private struct SelectorRoundCell: View {
     let module: NotchModule
     let open: Bool
+    /// The system's Liquid Glass; otherwise the glass is drawn.
+    var realGlass = false
 
     var body: some View {
         let side: CGFloat = 50
+        let ink = open ? Color.accentColor : .white
         VStack(spacing: 5) {
             Group {
                 if case .github? = module.realIcon {
-                    NotchGitHubMark().fill(open ? Color.accentColor : .white).frame(width: 18, height: 18)
+                    NotchGitHubMark().fill(ink).frame(width: 21, height: 21)
                 } else {
-                    SymbolImage(module.symbol).font(.system(size: 19, weight: .medium))
-                        .foregroundStyle(open ? Color.accentColor : .white)
+                    SymbolImage(module.symbol).font(.system(size: 21, weight: .semibold)).foregroundStyle(ink)
                 }
             }
             .frame(width: side, height: side)
-            .background(open ? Color.white : Color.white.opacity(0.14), in: Circle())
-            .overlay(Circle().strokeBorder(.white.opacity(open ? 0 : 0.12), lineWidth: 1))
+            .background { circle }
             .frame(width: NotchLayout.sectionIconSide, height: NotchLayout.sectionIconSide)
             .padding(.top, NotchLayout.sectionIconTop)
-            NotchSectionName(name: module.galleryTitle(SelectorVariantsRender.language), open: open)
+            Text(module.galleryTitle(SelectorVariantsRender.language))
+                .font(.system(size: 11, weight: open ? .semibold : .regular))
+                .foregroundStyle(.white.opacity(open ? 1 : 0.66))
+                .lineLimit(1)
+                .minimumScaleFactor(10 / 11)
+                .allowsTightening(true)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, -NotchLayout.sectionColumnSpacing / 2)
                 .frame(height: NotchLayout.sectionTileHeight - NotchLayout.sectionIconTop - NotchLayout.sectionIconSide - 5)
         }
         .frame(height: NotchLayout.sectionTileHeight, alignment: .top)
+    }
+
+    @ViewBuilder private var circle: some View {
+        if open {
+            Circle().fill(.white)
+        } else if realGlass, #available(macOS 26, *) {
+            Circle().fill(.white.opacity(0.08)).glassEffect(.regular, in: .circle)
+        } else {
+            // Light catches the top edge and, fainter, the bottom one.
+            Circle().fill(LinearGradient(colors: [.white.opacity(0.2), .white.opacity(0.1)], startPoint: .top, endPoint: .bottom))
+                .overlay(Circle().strokeBorder(LinearGradient(stops: [.init(color: .white.opacity(0.42), location: 0),
+                                                                      .init(color: .white.opacity(0.06), location: 0.5),
+                                                                      .init(color: .white.opacity(0.2), location: 1)],
+                                                              startPoint: .top, endPoint: .bottom), lineWidth: 1))
+        }
     }
 }
