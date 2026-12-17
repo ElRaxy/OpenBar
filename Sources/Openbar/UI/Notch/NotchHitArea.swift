@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 MF DEV, Adrian and the Openbar contributors
 
 import SwiftUI
 
@@ -6,7 +7,7 @@ import SwiftUI
 /// Its label takes a margin that answers clicks, and outside the button the
 /// layout gives the margin back, so nothing drawn moves. SwiftUI on macOS
 /// takes no click outside a button's own frame, so a wider `contentShape` or
-/// a larger background alone would not do it (Tests/NotchPageRenders/HitAreaChecks).
+/// a larger background alone would not do it.
 struct NotchHitArea: Equatable {
     static let minimum: CGFloat = 24
     static let none = NotchHitArea(horizontal: 0, vertical: 0)
