@@ -20,6 +20,7 @@ mod calendar;
 mod capture;
 mod clipboard;
 mod com;
+mod desktop_look;
 mod diagnostics;
 mod discord_keys;
 mod discord_reply;
@@ -339,6 +340,7 @@ pub fn run() {
             recorder::recorder_running,
             recorder::recorder_reveal,
             locale::locale_settings,
+            desktop_look::desktop_look,
             tray::tray_battery_warning,
             tray::tray_sessions_update,
             tray::tray_sessions_icon,
