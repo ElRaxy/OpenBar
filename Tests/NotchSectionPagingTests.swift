@@ -66,7 +66,49 @@ enum NotchSectionPagingTests {
                "an unreadable delta resets the sequence and the next gesture begins cleanly")
         suite.expect(feed(-10, began: true) == 0 && feed(-10, began: true) == 0 && feed(-10) == 0 && feed(-5) == 1,
                "a new beginning discards the previous gesture's distance")
+        cells(suite)
         routing(suite)
+    }
+
+    private static func cells(_ suite: TestSuite) {
+        let sections: [NotchModule] = [.watch, .music, .files, .controls, .timer, .github]
+        func shown(_ open: NotchModule, columns: Int = 4, collapsed: Bool = true,
+                   searching: Bool = false) -> [NotchSectionCell] {
+            NotchSectionCell.cells(sections: sections, open: open, columns: columns,
+                                   collapsed: collapsed, searching: searching)
+        }
+        let pages = sections.map(NotchSectionCell.section)
+        suite.expect(shown(.music) == [.section(.watch), .section(.music), .section(.files), .more],
+                     "the folded row preserves the chosen order and reserves the final slot for More")
+        suite.expect(shown(.github) == [.section(.watch), .section(.music), .section(.github), .more],
+                     "a later open page replaces only the last page in the folded row")
+        suite.expect(shown(.controls) == [.section(.watch), .section(.music), .section(.controls), .more],
+                     "the page under More is also promoted")
+        suite.expect(shown(.github, collapsed: false) == pages + [.less],
+                     "expanding restores the original order and ends with Less")
+        suite.expect(shown(.music, searching: true) == pages
+                     && shown(.music, collapsed: false, searching: true) == pages,
+                     "search always shows all matches without a fold button")
+        suite.expect(shown(.music, columns: 6) == pages && shown(.music, columns: 7) == pages
+                     && shown(.music, columns: 6, collapsed: false) == pages,
+                     "a single row needs neither More nor Less")
+        suite.expect(NotchSectionCell.cells(sections: [], open: .music, columns: 4,
+                                            collapsed: true, searching: true).isEmpty,
+                     "a search with no matches leaves the empty state visible")
+
+        let geometry = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1512, height: 982),
+                                     safeAreaTop: 32, cameraWidth: 185, layout: .spacious)
+        let columns = geometry.sectionColumns
+        let full = Array(NotchModule.allCases.prefix(columns * 2))
+        for collapsed in [true, false] {
+            let cells = NotchSectionCell.cells(sections: full, open: .music, columns: columns,
+                                               collapsed: collapsed, searching: false)
+            let rows = collapsed ? 1 : 3
+            let height: CGFloat = collapsed ? 86 : 206
+            suite.expect(geometry.sectionRows(count: cells.count) == rows
+                         && geometry.contentSize(for: geometry.sectionPickerSize(count: cells.count)).height == height,
+                         "Less can start a row of its own and the name pill is counted just once")
+        }
     }
 
     // The generated Service uses the production scroll handlers verbatim.

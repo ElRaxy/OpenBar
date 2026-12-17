@@ -8,81 +8,79 @@ import SwiftUI
 struct NotchSectionsView: View {
     @ObservedObject var service: NotchService
     @ObservedObject private var l10n = L10n.shared
-    private var sections: [NotchModule] { service.filteredSections }
 
     var body: some View {
+        let sections = service.filteredSections
+        let cells = service.sectionCells
         Group {
-            if sections.isEmpty {
+            if cells.isEmpty {
                 NotchEmptyView(symbol: "magnifyingglass", message: FeatureStrings.clipboard(l10n.language).noResults)
             } else {
-                NotchSectionGallery(sections: sections, columns: service.geometry.sectionColumns,
-                                    visibleRows: service.geometry.sectionRows(count: sections.count),
+                NotchSectionGallery(cells: cells, count: sections.count, columns: service.geometry.sectionColumns,
+                                    visibleRows: service.geometry.sectionRows(count: cells.count),
                                     firstRow: service.sectionRow, current: service.selected,
-                                    highlighted: service.highlightedSection, language: l10n.language,
-                                    select: service.select, showRow: service.showSectionRow,
-                                    scroll: service.scrollSections(by:))
+                                    highlighted: service.highlightedCell, language: l10n.language,
+                                    highlight: service.highlightSectionCell, activate: service.activateSectionCell,
+                                    showRow: service.showSectionRow, scroll: service.scrollSections(by:))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .onChange(of: sections) { _, visible in
-            if !visible.contains(where: { $0 == service.highlightedSection }) {
-                service.highlightedSection = visible.first
-            }
+        .onChange(of: cells) { _, visible in
+            if let choice = service.highlightedCell, visible.contains(choice) { return }
+            if let first = visible.first { service.highlightSectionCell(first) }
         }
     }
 }
 
-/// The gallery's tiles: each page's colour square with its name under it.
-/// The open page's name sits on a white pill; the keyboard's choice wears a
-/// white ring around its square.
-///
-/// Rows step in whole, so the grid always rests on a row boundary; a dot per
-/// resting position shows where it is and that more rows follow. Rows that
-/// have stepped away keep their place for the motion but take no clicks.
 struct NotchSectionGallery: View {
-    let sections: [NotchModule]
+    let cells: [NotchSectionCell]
+    let count: Int
     let columns: Int
     let visibleRows: Int
     let firstRow: Int
     let current: NotchModule
-    let highlighted: NotchModule?
+    let highlighted: NotchSectionCell?
     let language: AppLanguage
-    let select: (NotchModule) -> Void
+    let highlight: (NotchSectionCell) -> Void
+    let activate: (NotchSectionCell) -> Void
     let showRow: (Int) -> Void
     let scroll: (Int) -> Void
+    var animateEntrance = true
+    @Namespace private var selection
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var text: NotchStrings { FeatureStrings.notch(language) }
-    private static let pitch = NotchLayout.sectionTileHeight + NotchLayout.sectionSpacing
 
     var body: some View {
-        let rows = NotchSectionPaging.rows(count: sections.count, columns: columns)
+        let rows = NotchSectionPaging.rows(count: cells.count, columns: columns)
         let positions = NotchSectionPaging.positions(rows: rows, visible: visibleRows)
         let first = NotchSectionPaging.clamped(firstRow, rows: rows, visible: visibleRows)
         let shown = first..<(first + visibleRows)
-        return VStack(spacing: NotchLayout.sectionSpacing) {
-            ForEach(0..<rows, id: \.self) { row in
-                HStack(spacing: NotchLayout.sectionColumnSpacing) {
-                    ForEach(0..<columns, id: \.self) { column in
-                        let index = row * columns + column
-                        if index < sections.count {
-                            tile(sections[index], visible: shown.contains(row))
-                        } else {
-                            Color.clear.frame(maxWidth: .infinity).frame(height: NotchLayout.sectionTileHeight)
-                        }
+        let height = CGFloat(visibleRows) * NotchLayout.sectionPitch
+        return GeometryReader { proxy in
+            let width = proxy.size.width
+            VStack(spacing: NotchLayout.sectionNameGap - NotchLayout.sectionSpacing) {
+                ZStack(alignment: .topLeading) {
+                    ForEach(Array(cells.enumerated()), id: \.element) { index, cell in
+                        let row = index / columns
+                        tile(cell, index: index, visible: shown.contains(row))
+                            .position(x: center(index, width: width),
+                                      y: CGFloat(row) * NotchLayout.sectionPitch + NotchLayout.sectionIconSide / 2)
+                            .allowsHitTesting(shown.contains(row))
+                            .accessibilityHidden(!shown.contains(row))
                     }
                 }
-                .allowsHitTesting(shown.contains(row))
-                .accessibilityHidden(!shown.contains(row))
+                .offset(y: -CGFloat(first) * NotchLayout.sectionPitch)
+                .frame(width: width, height: height, alignment: .top)
+                .clipped()
+                .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0), value: first)
+                if let highlighted, let index = cells.firstIndex(of: highlighted) {
+                    NotchSectionName(name: name(highlighted), center: center(index, width: width), width: width)
+                }
             }
+            .animation(reduceMotion ? nil : .spring(duration: 0.22, bounce: 0), value: highlighted)
         }
-        .offset(y: -CGFloat(first) * Self.pitch)
-        .frame(height: NotchLayout.railHeight(rows: visibleRows, rowHeight: NotchLayout.sectionTileHeight,
-                                              spacing: NotchLayout.sectionSpacing), alignment: .top)
-        // Rows that stepped away hide above and below; names keep the gap
-        // beside the outer columns, as they do between columns.
-        .mask { Rectangle().padding(.horizontal, -NotchLayout.sectionColumnSpacing / 2) }
-        .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0), value: first)
+        .frame(height: NotchLayout.sectionTileHeight + CGFloat(visibleRows - 1) * NotchLayout.sectionPitch)
         .accessibilityScrollAction { edge in
             if edge == .bottom { scroll(1) }
             else if edge == .top { scroll(-1) }
@@ -95,6 +93,20 @@ struct NotchSectionGallery: View {
                 .offset(x: NotchLayout.sectionIndicatorWidth + 2)
         }
         .accessibilityHint(text.sectionKeyboardHint)
+    }
+
+    private func center(_ index: Int, width: CGFloat) -> CGFloat {
+        let gap = NotchLayout.sectionColumnSpacing
+        let step = (width + gap) / CGFloat(columns)
+        return (CGFloat(index % columns) + 0.5) * step - gap / 2
+    }
+
+    private func name(_ cell: NotchSectionCell) -> String {
+        switch cell {
+        case .section(let module): return module.galleryTitle(language)
+        case .more: return FeatureStrings.notchClaudeSessions(language).showAll(count)
+        case .less: return FeatureStrings.notchClaudeSessions(language).showLess
+        }
     }
 
     /// One dot per resting position, the current one lit. Clicking a dot
@@ -118,97 +130,146 @@ struct NotchSectionGallery: View {
         }
     }
 
-    private func tile(_ module: NotchModule, visible: Bool) -> some View {
-        let open = current == module
-        let title = module.title(language)
-        let shortcut = "⌥⌘" + module.shortcutKey.uppercased()
-        return Button { select(module) } label: {
-            VStack(spacing: 5) {
-                NotchSectionIcon(module: module, ringed: highlighted == module)
-                    .padding(.top, NotchLayout.sectionIconTop)
-                NotchSectionName(name: module.galleryTitle(language), open: open)
-                    .frame(height: NotchLayout.sectionTileHeight - NotchLayout.sectionIconTop
-                           - NotchLayout.sectionIconSide - 5)
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: NotchLayout.sectionTileHeight, alignment: .top)
-            .contentShape(Rectangle())
+    @ViewBuilder private func tile(_ cell: NotchSectionCell, index: Int, visible: Bool) -> some View {
+        let button = Button { activate(cell) } label: {
+            NotchSectionIcon(cell: cell, chosen: cell == highlighted, selection: selection)
         }
-        // The square answers the pointer itself; a wash would frame the frame.
-        .buttonStyle(NotchButtonStyle(cornerRadius: 14, lifts: false, highlights: false))
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(open ? .isSelected : [])
-        .accessibilityIdentifier("notch.module.\(module.rawValue)")
-        // A stepped-away row sits under the header, clipped; it keeps no
-        // tooltip there.
-        .help(visible ? title + "  " + shortcut : "")
+        .buttonStyle(SectionCircleStyle(index: index, animateEntrance: animateEntrance) {
+            if visible, cell != highlighted { highlight(cell) }
+        })
+
+        if case .section(let module) = cell {
+            let title = module.title(language)
+            let shortcut = "⌥⌘" + module.shortcutKey.uppercased()
+            let open = current == module
+            button
+                .overlay(alignment: .bottom) {
+                    if open {
+                        Circle().fill(.white).frame(width: 4, height: 4).offset(y: 4)
+                            .allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                }
+                .accessibilityLabel(title)
+                .accessibilityAddTraits(open ? .isSelected : [])
+                .accessibilityIdentifier("notch.module.\(module.rawValue)")
+                .help(visible ? title + "  " + shortcut : "")
+        } else {
+            button.accessibilityLabel(name(cell))
+        }
     }
 }
 
-/// A page's icon, as Raycast draws its modes (measured on raycast.com): the
-/// same dark square for every page, lit from above along its edge, with a
-/// grey glyph of one weight, never an app's icon or a colour. The keyboard's
-/// choice is lit and grows upward, as Raycast's chosen mode does; the pointer
-/// only warms a square a little.
-struct NotchSectionIcon: View {
-    let module: NotchModule
-    var ringed = false
+private struct SectionCircleStyle: ButtonStyle {
+    let index: Int
+    let animateEntrance: Bool
+    let hover: () -> Void
     @State private var hovered = false
-    @Environment(\.colorSchemeContrast) private var contrast
+    @State private var appeared = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    // Raycast: 0.11 to 0.075 at rest; the chosen one 0.49 to 0.17 with a 0.54 rim.
-    static let tile = [Color(white: 0.115), Color(white: 0.075)]
-    static let warmTile = [Color(white: 0.16), Color(white: 0.10)]
-    static let litTile = [Color(white: 0.47), Color(white: 0.17)]
-    static let rim = [Color.white.opacity(0.16), Color.white.opacity(0.06)]
-    static let litRim = [Color.white.opacity(0.55), Color.white.opacity(0.12)]
-    static let litScale: CGFloat = 1.1
+    private var entrance: Animation {
+        reduceMotion ? .easeOut(duration: 0.15)
+            : .timingCurve(0.23, 1, 0.32, 1, duration: 0.26).delay(Double(index) * 0.025)
+    }
 
-    /// Drawn a little inside its cell, so each square reads with its name and not as one block.
+    func makeBody(configuration: Configuration) -> some View {
+        let shown = appeared || !animateEntrance
+        let scale: CGFloat = configuration.isPressed ? 0.94 : hovered ? 1.06 : 1
+        let response = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.16)
+        return configuration.label
+            .background {
+                Circle()
+                    .fill(LinearGradient(colors: [.white.opacity(hovered ? 0.28 : 0.20),
+                                                  .white.opacity(hovered ? 0.16 : 0.10)],
+                                         startPoint: .top, endPoint: .bottom))
+                    .overlay {
+                        Circle().strokeBorder(LinearGradient(colors: [.white.opacity(0.42), .white.opacity(0.06),
+                                                                       .white.opacity(0.20)],
+                                                             startPoint: .top, endPoint: .bottom), lineWidth: 1)
+                    }
+                    .animation(response, value: hovered)
+            }
+            .animation(reduceMotion ? nil : response) { content in
+                content.scaleEffect(reduceMotion ? 1 : scale)
+            }
+            .frame(width: NotchLayout.sectionIconSide, height: NotchLayout.sectionIconSide)
+            .contentShape(Circle())
+            .onHover { inside in
+                hovered = inside
+                if inside { hover() }
+            }
+            .opacity(shown ? 1 : 0)
+            .scaleEffect(shown || reduceMotion ? 1 : 0.9)
+            .animation(entrance, value: appeared)
+            .onAppear { appeared = true }
+    }
+}
+
+struct NotchSectionIcon: View {
+    let cell: NotchSectionCell
+    let chosen: Bool
+    let selection: Namespace.ID
     static let drawnSide: CGFloat = 50
 
-    var body: some View {
-        let side = Self.drawnSide
-        let shape = RoundedRectangle(cornerRadius: side * 0.24, style: .continuous)
-        let glyph = Color.white.opacity(ringed || contrast == .increased ? 1 : hovered ? 0.85 : 0.62)
-        Group {
-            if case .github? = module.realIcon {
-                NotchGitHubMark().fill(glyph).frame(width: side * 0.34, height: side * 0.34)
-            } else {
-                SymbolImage(module.symbol).font(.system(size: 19, weight: .medium))
-                    .foregroundStyle(glyph)
+    private var symbol: String {
+        switch cell {
+        case .more: return "ellipsis"
+        case .less: return "chevron.up"
+        case .section(let module):
+            switch module {
+            case .controls: return "switch.2"
+            case .mixer: return "speaker.wave.2.fill"
+            case .files: return "folder.fill"
+            case .notifications: return "bell.fill"
+            case .camera: return "web.camera.fill"
+            case .downloads: return "arrow.down.circle.fill"
+            case .watch: return "eye.fill"
+            default: return module.symbol
             }
         }
-        .frame(width: side, height: side)
-        .background(LinearGradient(colors: ringed ? Self.litTile : hovered ? Self.warmTile : Self.tile,
-                                   startPoint: .top, endPoint: .bottom), in: shape)
-        .overlay(shape.strokeBorder(LinearGradient(colors: ringed ? Self.litRim : Self.rim,
-                                                   startPoint: .top, endPoint: .bottom), lineWidth: 1))
-        .shadow(color: .white.opacity(ringed ? 0.14 : 0), radius: 10)
-        .scaleEffect(ringed ? Self.litScale : 1, anchor: .bottom)
-        .onHover { hovered = $0 }
-        .frame(width: NotchLayout.sectionIconSide, height: NotchLayout.sectionIconSide)
+    }
+
+    var body: some View {
+        Group {
+            if cell == .section(.github) {
+                NotchGitHubMark().fill(.foreground).frame(width: 22, height: 22)
+            } else {
+                SymbolImage(symbol).font(.system(size: 22, weight: .semibold))
+            }
+        }
+        .foregroundStyle(chosen ? Color.accentColor : .white)
+        .frame(width: Self.drawnSide, height: Self.drawnSide)
+        .background {
+            if chosen {
+                Circle().fill(.white)
+                    .matchedGeometryEffect(id: "disc", in: selection)
+                    .transition(.identity)
+            }
+        }
         .accessibilityHidden(true)
     }
 }
 
-/// A page's name under its square, light grey. It may use the gap beside its
-/// column and shrinks to 11 points before it would be cut. The open page's
-/// name is white and semibold.
 struct NotchSectionName: View {
     let name: String
-    let open: Bool
-    @Environment(\.colorSchemeContrast) private var contrast
+    let center: CGFloat
+    let width: CGFloat
 
     var body: some View {
-        Text(name)
-            .font(.system(size: 12, weight: open ? .semibold : .medium))
-            .foregroundStyle(.white.opacity(open || contrast == .increased ? 1 : 0.62))
+        let font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+        let measured = (name as NSString).size(withAttributes: [.font: font]).width
+        let pill = min(width, ceil(measured) + 24)
+        let x = min(max(center, pill / 2), width - pill / 2)
+        return Text(name)
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(.white)
             .lineLimit(1)
-            .minimumScaleFactor(NotchLayout.sectionNameLeastSize / 12)
-            .allowsTightening(true)
-            .frame(maxWidth: .infinity)
-        .padding(.horizontal, -NotchLayout.sectionColumnSpacing / 2)
+            .contentTransition(.opacity)
+            .frame(width: pill, height: NotchLayout.sectionNameHeight)
+            .background(.white.opacity(0.14), in: Capsule())
+            .position(x: x, y: NotchLayout.sectionNameHeight / 2)
+            .frame(width: width, height: NotchLayout.sectionNameHeight)
+            .accessibilityHidden(true)
     }
 }
 

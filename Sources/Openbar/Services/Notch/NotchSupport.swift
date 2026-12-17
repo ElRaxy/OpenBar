@@ -6,6 +6,25 @@ import Combine
 import Foundation
 import CoreGraphics
 
+enum NotchSectionCell: Hashable {
+    case section(NotchModule)
+    case more
+    case less
+
+    static func cells(sections: [NotchModule], open: NotchModule, columns: Int,
+                      collapsed: Bool, searching: Bool) -> [Self] {
+        let columns = max(1, columns)
+        guard !searching, sections.count > columns else { return sections.map(Self.section) }
+        guard collapsed else { return sections.map(Self.section) + [.less] }
+
+        var row = Array(sections.prefix(columns - 1))
+        if !row.isEmpty, sections.contains(open), !row.contains(open) {
+            row[row.count - 1] = open
+        }
+        return row.map(Self.section) + [.more]
+    }
+}
+
 enum NotchModule: String, CaseIterable, Identifiable {
     case controls, mixer, music, clipboard, captures, files, system, tools, calendar, notifications, timer, camera, downloads, scratchpad, agents, sessions, watch, rss, weather, github
     var id: String { rawValue }
@@ -382,22 +401,19 @@ enum NotchLayout {
     /// to none, before their rail scrolls, so the narrowest island holds
     /// four across, as the home page's shortcuts do.
     static let toolLeastSpacing: CGFloat = 0
-    /// The gallery: a page's colour square with its name under it, seven
-    /// across a spacious island. Three rows fit the gallery's page; two
-    /// still fill a compact strip.
-    static let sectionTileHeight: CGFloat = 80
-    /// A column is at least this wide; its name also takes the gap beside
-    /// it, so a name has `sectionNameWidth` points before two would touch.
+    /// One row includes the shared name pill. Further rows only add icons.
+    static let sectionIconSide: CGFloat = 56
+    static let sectionNameHeight: CGFloat = 22
+    static let sectionSpacing: CGFloat = 4
+    static let sectionPitch = sectionIconSide + sectionSpacing
+    static let sectionNameGap: CGFloat = 8
+    static let sectionTileHeight = sectionIconSide + sectionNameGap + sectionNameHeight
     static let sectionTileWidth: CGFloat = 58
-    /// Between rows.
-    static let sectionSpacing: CGFloat = 10
     /// Between columns.
     static let sectionColumnSpacing: CGFloat = 16
     static let sectionNameWidth: CGFloat = sectionTileWidth + sectionColumnSpacing
     /// The smallest a name shrinks to before it would be cut.
     static let sectionNameLeastSize: CGFloat = 11
-    static let sectionIconSide: CGFloat = 56
-    /// Room above the square for the keyboard's ring around it.
     static let sectionIconTop: CGFloat = 4
     /// The row indicator, drawn in the island's margin beside the tiles so
     /// the columns keep the page's whole width.
@@ -3109,14 +3125,17 @@ struct NotchGeometry: Equatable {
     /// Visible rows. The gallery is a page like the app panel, so a preset
     /// shows three rows before any row has to step in; the rest step in whole.
     func sectionRows(count: Int) -> Int {
-        NotchLayout.railRows(count: count,
-                             perRow: sectionColumns,
-                             rowHeight: NotchLayout.sectionTileHeight, spacing: NotchLayout.sectionSpacing, height: pageBudget)
+        let available = pageBudget - NotchLayout.sectionNameHeight - NotchLayout.sectionNameGap
+        let rows = NotchLayout.railRows(count: count, perRow: sectionColumns,
+                                         rowHeight: NotchLayout.sectionIconSide,
+                                         spacing: NotchLayout.sectionSpacing, height: available)
+        return layout == .custom ? rows : min(3, rows)
     }
 
     func sectionPickerSize(count: Int) -> CGSize {
-        let content = min(pageBudget, count == 0 ? NotchLayout.emptyHeight
-            : NotchLayout.railHeight(rows: sectionRows(count: count), rowHeight: NotchLayout.sectionTileHeight, spacing: NotchLayout.sectionSpacing))
+        let rows = sectionRows(count: count)
+        let height = NotchLayout.sectionTileHeight + CGFloat(rows - 1) * NotchLayout.sectionPitch
+        let content = min(pageBudget, count == 0 ? NotchLayout.emptyHeight : height)
         let desiredHeight = headerTopInset + headerChromeHeight + content
         return CGSize(width: expandedWidth, height: min(desiredHeight, screen.height - 48 - quickAccessBottomInset))
     }

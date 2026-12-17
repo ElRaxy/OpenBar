@@ -1,14 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// The section gallery (⌘K) as the island draws it: NotchSectionGallery, the
-// view NotchSectionsView mounts, with the header the island puts over it
-// ("‹ Go to…" and the search). Thirteen sections, Sessions open and chosen by
-// the keyboard, in Spanish, on a spacious island beside a 14-inch MacBook
-// Pro's camera, as on the 14-12 screenshot. The service keeps its list of
-// sections private, so the gallery is given them as NotchSectionsView would.
-//
-// Besides the picture, the checks read its pixels: only the open page's name
-// is white, only the keyboard's choice has a lit square, and no square has a colour.
+// Keep Sessions open in both pictures. A different keyboard choice in the
+// second picture distinguishes the moving disc from the open page's dot.
 
 import AppKit
 import SwiftUI
@@ -26,50 +19,89 @@ enum SectionGalleryRender {
     static let pageTop = NotchLayout.headerHeight + NotchLayout.spacing
 
     static func run() {
-        let columns = geometry.sectionColumns
-        let visible = geometry.sectionRows(count: modules.count)
-        let height = geometry.contentSize(for: geometry.sectionPickerSize(count: modules.count)).height
-        PageRender.expect(geometry.contentWidth == PageRender.contentWidth,
-                          "gallery: the geometry's page is the rendered one (\(geometry.contentWidth) pt)")
-        PageRender.expect(columns == 7 && visible == 2, "gallery: seven columns and two rows on a spacious island")
-        guard let image = PageRender.render("selector", height: height, page: { gallery(columns: columns, visible: visible) })
-        else { return }
-        print("hecho selector alto_isla_pt=\(image.height / 2) alto_pagina_pt=\(Int(height)) columnas=\(columns) filas=\(visible)")
-        let pixels = Pixels(image)
-        let cell = (PageRender.contentWidth - CGFloat(columns - 1) * NotchLayout.sectionColumnSpacing) / CGFloat(columns)
-        var whites: [NotchModule] = [], lits: [NotchModule] = [], coloured: [NotchModule] = []
-        let side = NotchLayout.sectionIconSide
-        for (index, module) in modules.enumerated() {
-            let left = NotchLayout.horizontalInset + CGFloat(index % columns) * (cell + NotchLayout.sectionColumnSpacing)
-            let top = pageTop + CGFloat(index / columns) * (NotchLayout.sectionTileHeight + NotchLayout.sectionSpacing)
-            let middle = left + cell / 2
-            let iconTop = top + NotchLayout.sectionIconTop
-            let nameTop = iconTop + side + 5
-            // The name's letters: white ones reach full white; grey ones stay near 70 %.
-            let semibold = NSFont.systemFont(ofSize: 12, weight: .semibold)
-            let nameWidth = (module.galleryTitle(language) as NSString).size(withAttributes: [.font: semibold]).width
-            let name = CGRect(x: middle - nameWidth / 2, y: nameTop + 1, width: nameWidth, height: 12)
-            let white = pixels.share(in: name) { $0.min() ?? 0 >= 235 }
-            // A band at the top of the square, above the glyph: the lit square is lighter there.
-            let band = CGRect(x: middle - 8, y: iconTop + 4, width: 16, height: 6)
-            let lit = pixels.share(in: band) { $0.min() ?? 0 >= 55 }
-            let square = CGRect(x: middle - side / 2, y: iconTop, width: side, height: side)
-            let grey = pixels.share(in: square) { ($0.max() ?? 0) - ($0.min() ?? 0) <= 10 }
-            print("hecho celda \(module.rawValue) «\(module.galleryTitle(language))» blanco_nombre=\(String(format: "%.3f", white)) "
-                  + "iluminada=\(String(format: "%.2f", lit)) gris=\(String(format: "%.3f", grey))")
-            if white > 0.02 { whites.append(module) }
-            if lit >= 0.5 { lits.append(module) }
-            if grey < 0.99 { coloured.append(module) }
-        }
-        PageRender.expect(whites == [current], "gallery: only the open page's name is white: \(whites)")
-        PageRender.expect(lits == [current], "gallery: only the keyboard's choice has a lit square: \(lits)")
-        PageRender.expect(coloured.isEmpty, "gallery: every square is grey, none has a colour: \(coloured)")
+        render("selector", collapsed: true, highlighted: current)
+        render("selector-abierta", collapsed: false, highlighted: .camera)
     }
 
-    static func gallery(columns: Int, visible: Int) -> some View {
-        NotchSectionGallery(sections: modules, columns: columns, visibleRows: visible, firstRow: 0,
-                            current: current, highlighted: current, language: language,
-                            select: { _ in }, showRow: { _ in }, scroll: { _ in })
+    private static func render(_ name: String, collapsed: Bool, highlighted: NotchModule) {
+        let columns = geometry.sectionColumns
+        let cells = NotchSectionCell.cells(sections: modules, open: current, columns: columns,
+                                           collapsed: collapsed, searching: false)
+        let visible = geometry.sectionRows(count: cells.count)
+        let height = geometry.contentSize(for: geometry.sectionPickerSize(count: cells.count)).height
+        PageRender.expect(geometry.contentWidth == PageRender.contentWidth,
+                          "gallery: the geometry's page is the rendered one (\(geometry.contentWidth) pt)")
+        PageRender.expect(columns == 7 && visible == (collapsed ? 1 : 2), "\(name): seven columns and complete rows")
+        PageRender.expect(cells.last == (collapsed ? .more : .less), "\(name): ends with the fold button")
+        guard let image = PageRender.render(name, height: height, page: {
+            gallery(cells: cells, columns: columns, visible: visible, highlighted: highlighted)
+        }) else { return }
+        print("hecho \(name) alto_isla_pt=\(image.height / 2) alto_pagina_pt=\(Int(height)) columnas=\(columns) filas=\(visible)")
+        let pixels = Pixels(image)
+        let gap = NotchLayout.sectionColumnSpacing
+        let step = (PageRender.contentWidth + gap) / CGFloat(columns)
+        let pitch = NotchLayout.sectionPitch
+        var discs: [NotchSectionCell] = [], dots: [NotchSectionCell] = [], coloured: [NotchSectionCell] = []
+        for (index, cell) in cells.enumerated() {
+            let x = NotchLayout.horizontalInset + (CGFloat(index % columns) + 0.5) * step - gap / 2
+            let y = pageTop + CGFloat(index / columns) * pitch + NotchLayout.sectionIconSide / 2
+            let band = CGRect(x: x - 8, y: y - 21, width: 16, height: 5)
+            if pixels.share(in: band, { ($0.min() ?? 0) >= 235 }) >= 0.95 {
+                discs.append(cell)
+            } else {
+                let glass = pixels.share(in: band) { ($0.min() ?? 0) >= 20 && ($0.max() ?? 0) < 150 }
+                PageRender.expect(glass > 0.95, "\(name): unselected circles have visible glass")
+            }
+            let dot = CGRect(x: x - 1, y: y + 29, width: 2, height: 2)
+            if pixels.share(in: dot, { ($0.min() ?? 0) >= 235 }) >= 0.5 { dots.append(cell) }
+            // Only the chosen glyph may carry the accent, never its glass.
+            let box = CGRect(x: x - 25, y: y - 25, width: 50, height: 50)
+            let regions = cell == .section(highlighted) ? [
+                CGRect(x: x - 25, y: y - 25, width: 50, height: 8),
+                CGRect(x: x - 25, y: y + 17, width: 50, height: 8),
+                CGRect(x: x - 25, y: y - 17, width: 8, height: 34),
+                CGRect(x: x + 17, y: y - 17, width: 8, height: 34)
+            ] : [box]
+            for region in regions {
+                let grey = pixels.share(in: region) { ($0.max() ?? 0) - ($0.min() ?? 0) <= 10 }
+                if grey < 0.99 { coloured.append(cell) }
+            }
+            if cell == .section(highlighted) {
+                checkPill(pixels, module: highlighted, center: x, top: pageTop + height - NotchLayout.sectionNameHeight)
+            }
+        }
+        PageRender.expect(discs == [.section(highlighted)], "\(name): only the highlighted circle is white: \(discs)")
+        PageRender.expect(dots == [.section(current)], "\(name): only the open page has a dot: \(dots)")
+        PageRender.expect(coloured.isEmpty, "\(name): every circle is neutral: \(coloured)")
+    }
+
+    private static func checkPill(_ pixels: Pixels, module: NotchModule, center: CGFloat, top: CGFloat) {
+        let font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+        let title = module.galleryTitle(language) as NSString
+        let width = ceil(title.size(withAttributes: [.font: font]).width) + 24
+        let left = NotchLayout.horizontalInset
+        let right = left + PageRender.contentWidth
+        let x = min(max(center - width / 2, left), right - width)
+        let letters = CGRect(x: x + 12, y: top + 5, width: width - 24, height: 12)
+        let white = pixels.share(in: letters) { ($0.min() ?? 0) >= 235 }
+        PageRender.expect(white > 0.02, "gallery: the highlighted name is white")
+        for edge in [x + 4, x + width - 9] {
+            let inset = CGRect(x: edge, y: top + 8, width: 5, height: 6)
+            let fill = pixels.share(in: inset) { ($0.min() ?? 0) >= 20 && ($0.max() ?? 0) < 120 }
+            PageRender.expect(fill > 0.95, "gallery: the name sits on a translucent pill")
+        }
+        for area in [CGRect(x: left, y: top, width: x - left, height: 22),
+                     CGRect(x: x + width, y: top, width: max(0, right - x - width), height: 22)] {
+            let extra = pixels.share(in: area) { ($0.min() ?? 0) >= 235 }
+            PageRender.expect(extra == 0, "gallery: only the highlighted name is white")
+        }
+    }
+
+    static func gallery(cells: [NotchSectionCell], columns: Int, visible: Int, highlighted: NotchModule) -> some View {
+        NotchSectionGallery(cells: cells, count: modules.count, columns: columns, visibleRows: visible, firstRow: 0,
+                            current: current, highlighted: .section(highlighted), language: language,
+                            highlight: { _ in }, activate: { _ in }, showRow: { _ in }, scroll: { _ in },
+                            animateEntrance: false)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .notchBand(leading: {
                 NotchBandBackButton(title: FeatureStrings.notchGallery(language).goTo) {}

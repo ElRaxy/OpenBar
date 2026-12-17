@@ -176,6 +176,7 @@ final class NotchService: ObservableObject {
     @Published private(set) var showingAppPanel = false
     @Published private(set) var showingSections = false
     @Published private(set) var sectionQuery = ""
+    @Published private(set) var sectionsCollapsed = true
     @Published var highlightedSection: NotchModule? { didSet { revealHighlightedSection() } }
     /// The gallery's first visible row; the rows above it have stepped away.
     @Published private(set) var sectionRow = 0
@@ -881,7 +882,7 @@ final class NotchService: ObservableObject {
 
     var expandedSize: CGSize {
         if showingSections {
-            return geometry.sectionPickerSize(count: filteredSections.count)
+            return geometry.sectionPickerSize(count: sectionCells.count)
         }
         let musicExtras = NotchLyricsSupport.isEnabled() || NotchQueueSupport.isEnabled()
         let launcher = QuickLauncherService.shared
@@ -1579,6 +1580,7 @@ final class NotchService: ObservableObject {
         let sections = sections || (useReopeningSurface && reopening.sections)
         if useReopeningSurface && reopening.appPanel { MenuPanelFocus.shared.showNormalPanel() }
         if useReopeningSurface && reopening.sections {
+            sectionsCollapsed = true
             sectionQuery = ""
             sectionRow = 0
             highlightedSection = destination
@@ -1919,6 +1921,36 @@ final class NotchService: ObservableObject {
         return NotchSupport.filteredModules(modules, query: sectionQuery) { $0.gallerySearchText(language) }
     }
 
+    var sectionCells: [NotchSectionCell] {
+        NotchSectionCell.cells(sections: filteredSections, open: selected, columns: geometry.sectionColumns,
+                               collapsed: sectionsCollapsed, searching: !sectionQuery.isEmpty)
+    }
+
+    // With pages to choose from, nil lets the fold button take the highlight.
+    var highlightedCell: NotchSectionCell? {
+        if let highlightedSection { return .section(highlightedSection) }
+        let last = sectionCells.last
+        return last == .more || last == .less ? last : nil
+    }
+
+    func highlightSectionCell(_ cell: NotchSectionCell) {
+        switch cell {
+        case .section(let module): highlightedSection = module
+        case .more, .less: highlightedSection = nil
+        }
+    }
+
+    func activateSectionCell(_ cell: NotchSectionCell) {
+        switch cell {
+        case .section(let module): select(module)
+        case .more, .less:
+            sectionsCollapsed = cell == .less
+            sectionRow = 0
+            highlightedSection = selected
+            refreshPresentation()
+        }
+    }
+
     func searchSections(_ query: String) {
         guard sectionQuery != query else { return }
         mutatePresentation {
@@ -1933,8 +1965,7 @@ final class NotchService: ObservableObject {
             open(appPanel: showingAppPanel, metric: selectedMetric)
         } else {
             sectionQuery = ""
-            // The gallery opens from its top, stepping only as far as the
-            // current section's row.
+            sectionsCollapsed = true
             sectionRow = 0
             highlightedSection = selected
             open(appPanel: showingAppPanel, metric: selectedMetric, sections: true)
@@ -1942,14 +1973,20 @@ final class NotchService: ObservableObject {
     }
 
     private var sectionRowLimits: (rows: Int, visible: Int) {
-        let count = filteredSections.count
+        let count = sectionCells.count
         return (NotchSectionPaging.rows(count: count, columns: geometry.sectionColumns), geometry.sectionRows(count: count))
     }
 
     /// Keyboard moves and search results keep the highlighted tile's row in
     /// view, moving the gallery no further than that row needs.
     private func revealHighlightedSection() {
-        guard let target = highlightedSection, let index = filteredSections.firstIndex(of: target) else { return }
+        guard showingSections, let target = highlightedCell else { return }
+        if sectionsCollapsed, case .section(let module) = target,
+           !sectionCells.contains(target), filteredSections.contains(module) {
+            sectionsCollapsed = false
+            refreshPresentation()
+        }
+        guard let index = sectionCells.firstIndex(of: target) else { return }
         let limits = sectionRowLimits
         let row = NotchSectionPaging.revealing(row: index / max(1, geometry.sectionColumns), first: sectionRow,
                                                rows: limits.rows, visible: limits.visible)
@@ -1972,13 +2009,21 @@ final class NotchService: ObservableObject {
               (panel?.firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
         if event.keyCode == 48, modifiers.isEmpty || modifiers == .shift {
-            highlightedSection = NotchSupport.adjacentModule(to: highlightedSection, modules: filteredSections,
-                                                             backwards: modifiers == .shift)
+            let cells = sectionCells
+            if highlightedCell == .more, modifiers.isEmpty {
+                highlightedSection = filteredSections.first { !cells.contains(.section($0)) }
+            } else if highlightedSection == nil, modifiers == .shift, let previous = cells.dropLast().last {
+                highlightSectionCell(previous)
+            } else {
+                // Tab follows the user's full order, including folded pages.
+                highlightedSection = NotchSupport.adjacentModule(to: highlightedSection, modules: filteredSections,
+                                                                 backwards: modifiers == .shift)
+            }
             return true
         }
         guard modifiers.isEmpty else { return false }
         if event.keyCode == 36 || event.keyCode == 76 {
-            if let target = highlightedSection, filteredSections.contains(target) { select(target) }
+            if let target = highlightedCell, sectionCells.contains(target) { activateSectionCell(target) }
             return true
         }
         let direction: QuickToolsSupport.GridDirection
@@ -1998,10 +2043,19 @@ final class NotchService: ObservableObject {
                                                              backwards: direction == .up)
             return true
         }
-        let index = highlightedSection.flatMap { sections.firstIndex(of: $0) } ?? 0
-        highlightedSection = sections[QuickToolsSupport.gridIndex(after: index, count: sections.count,
-                                                                   flow: .rows(columns: geometry.sectionColumns),
-                                                                   direction: direction)]
+        let cells = sectionCells
+        let index = highlightedCell.flatMap { cells.firstIndex(of: $0) } ?? 0
+        // Down can reach the next row before it is shown. Side arrows follow
+        // the actual first row, including a page promoted into its last slot.
+        let targets = direction == .down && cells.last == .more
+            ? NotchSectionCell.cells(sections: sections, open: selected, columns: geometry.sectionColumns,
+                                     collapsed: false, searching: false)
+            : cells
+        let next = QuickToolsSupport.gridIndex(after: index, count: targets.count,
+                                               flow: .rows(columns: geometry.sectionColumns), direction: direction)
+        if next != index, targets[next] != .less || cells.last == .less {
+            highlightSectionCell(targets[next])
+        }
         return true
     }
 

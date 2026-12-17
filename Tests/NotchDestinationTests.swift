@@ -105,6 +105,7 @@ enum NotchDestinationContract {
         var showingCommandBar = false
         var commandBarClosings = 0
         func commandBarDidClose() { commandBarClosings += 1 }
+        var sectionsCollapsed = false
         var sectionQuery = ""
         var sectionRow = 0
         var highlightedSection: NotchModule?
@@ -378,6 +379,7 @@ enum NotchDestinationContract {
         gallery.open(.system)
         gallery.open(.system, metric: .cpu)
         gallery.toggleSections()
+        suite.expect(gallery.sectionsCollapsed, "the gallery opens on one row over a detail")
         gallery.toggleSections()
         gallery.stepBack()
         suite.expect(gallery.expanded && gallery.selected == .system && gallery.selectedMetric == nil,
@@ -585,6 +587,7 @@ enum NotchDestinationContract {
                    && service.showingSections == (destination == .explore),
                    "reopening shows the selected app panel or Explore destination")
             if destination == .explore {
+                suite.expect(service.sectionsCollapsed, "reopening Explore starts on one row")
                 suite.expect(service.highlightedSection == .files && service.sectionQuery.isEmpty,
                        "reopening Explore highlights its current page for keyboard navigation")
             }
