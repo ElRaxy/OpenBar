@@ -767,14 +767,6 @@ enum NotchQuietText {
 /// the black island a card reads #070707, #0c0c0c under the pointer and
 /// #151515 when chosen, and a control inside a card still sits a step above it.
 /// Windows and Linux use the same values (windows/src/shared/panel-colors.css).
-/// The quietest text on the island: a time, a hint, a path, a share. The
-/// system's tertiary label is about a quarter-white, near 2:1 on the
-/// island's black; this keeps 4.5:1 on a card, hovered or not.
-enum NotchQuietText {
-    static let opacity = 0.5
-    static var color: Color { .white.opacity(opacity) }
-}
-
 enum NotchCardTone {
     static let fill = 0.028
     static let hover = 0.047
