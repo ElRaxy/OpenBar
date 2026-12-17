@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Keep Sessions open in both pictures. A different keyboard choice in the
-// second picture distinguishes the moving disc from the open page's dot.
+// second picture distinguishes the moving disc from the open page's ring.
 
 import AppKit
 import SwiftUI
@@ -41,7 +41,7 @@ enum SectionGalleryRender {
         let gap = NotchLayout.sectionColumnSpacing
         let step = (PageRender.contentWidth + gap) / CGFloat(columns)
         let pitch = NotchLayout.sectionPitch
-        var discs: [NotchSectionCell] = [], dots: [NotchSectionCell] = [], coloured: [NotchSectionCell] = []
+        var discs: [NotchSectionCell] = [], rings: [NotchSectionCell] = [], coloured: [NotchSectionCell] = []
         for (index, cell) in cells.enumerated() {
             let x = NotchLayout.horizontalInset + (CGFloat(index % columns) + 0.5) * step - gap / 2
             let y = pageTop + CGFloat(index / columns) * pitch + NotchLayout.sectionIconSide / 2
@@ -52,8 +52,9 @@ enum SectionGalleryRender {
                 let glass = pixels.share(in: band) { ($0.min() ?? 0) >= 20 && ($0.max() ?? 0) < 150 }
                 PageRender.expect(glass > 0.95, "\(name): unselected circles have visible glass")
             }
-            let dot = CGRect(x: x - 1, y: y + 29, width: 2, height: 2)
-            if pixels.share(in: dot, { ($0.min() ?? 0) >= 235 }) >= 0.5 { dots.append(cell) }
+            // The ring's left side, 26.5 to 28 pt out, past the circle's 25 pt edge; a column may sit half a point off.
+            let ring = CGRect(x: x - 28.5, y: y - 4, width: 2.5, height: 8)
+            if pixels.share(in: ring, { ($0.min() ?? 0) >= 180 }) >= 0.3 { rings.append(cell) }
             // Only the chosen glyph may carry the accent, never its glass.
             let box = CGRect(x: x - 25, y: y - 25, width: 50, height: 50)
             let regions = cell == .section(highlighted) ? [
@@ -71,7 +72,7 @@ enum SectionGalleryRender {
             }
         }
         PageRender.expect(discs == [.section(highlighted)], "\(name): only the highlighted circle is white: \(discs)")
-        PageRender.expect(dots == [.section(current)], "\(name): only the open page has a dot: \(dots)")
+        PageRender.expect(rings == [.section(current)], "\(name): only the open page wears the ring: \(rings)")
         PageRender.expect(coloured.isEmpty, "\(name): every circle is neutral: \(coloured)")
     }
 

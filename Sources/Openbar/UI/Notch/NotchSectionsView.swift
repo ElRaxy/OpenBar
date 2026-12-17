@@ -143,9 +143,12 @@ struct NotchSectionGallery: View {
             let shortcut = "⌥⌘" + module.shortcutKey.uppercased()
             let open = current == module
             button
-                .overlay(alignment: .bottom) {
+                // The open page wears a thin ring just outside its circle: one
+                // mark fewer than a dot beside the pill and the white disc.
+                .overlay {
                     if open {
-                        Circle().fill(.white).frame(width: 4, height: 4).offset(y: 4)
+                        Circle().strokeBorder(.white.opacity(0.85), lineWidth: 1.5)
+                            .frame(width: NotchSectionIcon.drawnSide + 6, height: NotchSectionIcon.drawnSide + 6)
                             .allowsHitTesting(false).accessibilityHidden(true)
                     }
                 }
@@ -166,6 +169,7 @@ private struct SectionCircleStyle: ButtonStyle {
     @State private var hovered = false
     @State private var appeared = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private var entrance: Animation {
         reduceMotion ? .easeOut(duration: 0.15)
@@ -177,18 +181,7 @@ private struct SectionCircleStyle: ButtonStyle {
         let scale: CGFloat = configuration.isPressed ? 0.94 : hovered ? 1.06 : 1
         let response = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.16)
         return configuration.label
-            .background {
-                Circle()
-                    .fill(LinearGradient(colors: [.white.opacity(hovered ? 0.28 : 0.20),
-                                                  .white.opacity(hovered ? 0.16 : 0.10)],
-                                         startPoint: .top, endPoint: .bottom))
-                    .overlay {
-                        Circle().strokeBorder(LinearGradient(colors: [.white.opacity(0.42), .white.opacity(0.06),
-                                                                       .white.opacity(0.20)],
-                                                             startPoint: .top, endPoint: .bottom), lineWidth: 1)
-                    }
-                    .animation(response, value: hovered)
-            }
+            .background { glass.animation(response, value: hovered) }
             .animation(reduceMotion ? nil : response) { content in
                 content.scaleEffect(reduceMotion ? 1 : scale)
             }
@@ -203,12 +196,40 @@ private struct SectionCircleStyle: ButtonStyle {
             .animation(entrance, value: appeared)
             .onAppear { appeared = true }
     }
+
+    @ViewBuilder private var glass: some View {
+#if compiler(>=6.2)
+        if #available(macOS 26, *), !reduceTransparency {
+            Circle().fill(.white.opacity(hovered ? 0.16 : 0.08))
+                .glassEffect(.regular.interactive(), in: .circle)
+        } else {
+            drawnGlass
+        }
+#else
+        drawnGlass
+#endif
+    }
+
+    /// Light catches the top edge and, fainter, the bottom one.
+    private var drawnGlass: some View {
+        Circle()
+            .fill(LinearGradient(colors: [.white.opacity(hovered ? 0.28 : 0.20),
+                                          .white.opacity(hovered ? 0.16 : 0.10)],
+                                 startPoint: .top, endPoint: .bottom))
+            .overlay {
+                Circle().strokeBorder(LinearGradient(colors: [.white.opacity(0.42), .white.opacity(0.06),
+                                                               .white.opacity(0.20)],
+                                                     startPoint: .top, endPoint: .bottom), lineWidth: 1)
+            }
+    }
 }
 
 struct NotchSectionIcon: View {
     let cell: NotchSectionCell
     let chosen: Bool
     let selection: Namespace.ID
+    @State private var bounces = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     static let drawnSide: CGFloat = 50
 
     private var symbol: String {
@@ -235,8 +256,11 @@ struct NotchSectionIcon: View {
                 NotchGitHubMark().fill(.foreground).frame(width: 22, height: 22)
             } else {
                 SymbolImage(symbol).font(.system(size: 22, weight: .semibold))
+                    .symbolEffect(.bounce, options: .speed(1.3), value: bounces)
+                    .symbolEffectsRemoved(reduceMotion)
             }
         }
+        .onChange(of: chosen) { _, now in if now { bounces += 1 } }
         .foregroundStyle(chosen ? Color.accentColor : .white)
         .frame(width: Self.drawnSide, height: Self.drawnSide)
         .background {
