@@ -350,8 +350,10 @@ struct NotchAgentLimitsCard: View {
                 } else {
                     Button(action: account.refresh) {
                         Image(systemName: "arrow.clockwise").font(.system(size: 10))
+                            .notchHitMargin(NotchHitArea(width: 10, height: 10))
                     }
                     .buttonStyle(.plain)
+                    .notchHitMarginGivenBack(NotchHitArea(width: 10, height: 10))
                     .help(account.checkLabel)
                     .accessibilityLabel(account.checkLabel)
                 }

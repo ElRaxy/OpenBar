@@ -12,6 +12,8 @@ struct NotchButtonStyle: ButtonStyle {
     var lifts = true
     /// A light wash under the pointer.
     var highlights = true
+    /// A label grown to the pointer's minimum keeps its wash at the size drawn.
+    var hitArea = NotchHitArea.none
     @State private var hovered = false
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -22,6 +24,8 @@ struct NotchButtonStyle: ButtonStyle {
             .overlay {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .fill(.white.opacity(active && highlights ? 0.09 : 0))
+                    .padding(.horizontal, hitArea.horizontal)
+                    .padding(.vertical, hitArea.vertical)
                     .allowsHitTesting(false)
             }
             .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.4)

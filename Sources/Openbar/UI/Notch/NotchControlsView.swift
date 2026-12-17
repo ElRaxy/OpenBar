@@ -178,8 +178,10 @@ struct NotchAudioControls: View {
                 .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: mixer.systemOutputMuted)
                 .frame(width: 18, height: 18)
                 .contentShape(Rectangle())
+                .notchHitMargin(NotchHitArea(width: 18, height: 18))
         }
-        .buttonStyle(NotchButtonStyle(cornerRadius: 6))
+        .buttonStyle(NotchButtonStyle(cornerRadius: 6, hitArea: NotchHitArea(width: 18, height: 18)))
+        .notchHitMarginGivenBack(NotchHitArea(width: 18, height: 18))
         .disabled(mixer.systemOutputMuted == nil)
         .accessibilityLabel(mixer.systemOutputMuted == true ? l10n.s.actionUnmute : l10n.s.actionMute)
     }
@@ -362,8 +364,10 @@ private struct NotchKeyboardLightControls: View {
                 .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: service.keyboardLightEnabled)
                 .frame(width: 18, height: 18)
                 .contentShape(Rectangle())
+                .notchHitMargin(NotchHitArea(width: 18, height: 18))
         }
-        .buttonStyle(NotchButtonStyle(cornerRadius: 6))
+        .buttonStyle(NotchButtonStyle(cornerRadius: 6, hitArea: NotchHitArea(width: 18, height: 18)))
+        .notchHitMarginGivenBack(NotchHitArea(width: 18, height: 18))
         .disabled(service.keyboardLightEnabled == nil)
         .accessibilityLabel(title)
     }

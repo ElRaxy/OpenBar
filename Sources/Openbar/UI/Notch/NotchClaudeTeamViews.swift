@@ -401,8 +401,10 @@ private struct NotchTeamMember: View {
                     .foregroundStyle(Color(red: 0.07, green: 0.07, blue: 0.07))
                     .background(sent == true ? Color(red: 0.36, green: 0.84, blue: 0.52) : Color(white: 0.95), in: Circle())
                     .contentTransition(.symbolEffect(.replace))
+                    .notchHitMargin(NotchHitArea(width: 22, height: 22))
             }
             .buttonStyle(.plain)
+            .notchHitMarginGivenBack(NotchHitArea(width: 22, height: 22))
             .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty && sent != true)
             .opacity(draft.trimmingCharacters(in: .whitespaces).isEmpty && sent != true ? 0.35 : 1)
             .accessibilityLabel(text.teamSend)

@@ -176,8 +176,10 @@ struct NotchIslandNoticeRow: View {
                 .foregroundStyle(.white.opacity(hovered ? 0.75 : 0.45))
                 .frame(width: 18, height: 18)
                 .contentShape(Circle())
+                .notchHitMargin(NotchHitArea(width: 18, height: 18))
         }
-        .buttonStyle(NotchButtonStyle(cornerRadius: 9))
+        .buttonStyle(NotchButtonStyle(cornerRadius: 9, hitArea: NotchHitArea(width: 18, height: 18)))
+        .notchHitMarginGivenBack(NotchHitArea(width: 18, height: 18))
         .focused($focused)
         .opacity(shown ? 1 : 0)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: shown)

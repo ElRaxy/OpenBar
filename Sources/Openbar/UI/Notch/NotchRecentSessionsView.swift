@@ -904,8 +904,10 @@ private struct NotchRecentSearch: View {
                         .foregroundStyle(.white.opacity(0.85))
                         .frame(width: 16, height: 16)
                         .background(Circle().fill(.white.opacity(0.16)))
+                        .notchHitMargin(NotchHitArea(width: 16, height: 16))
                 }
                 .buttonStyle(.plain)
+                .notchHitMarginGivenBack(NotchHitArea(width: 16, height: 16))
                 .transition(.scale(scale: 0.6).combined(with: .opacity))
                 .accessibilityLabel(text.recentSearch)
             }

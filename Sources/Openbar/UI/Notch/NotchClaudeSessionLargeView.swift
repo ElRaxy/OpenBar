@@ -787,8 +787,10 @@ struct NotchClaudeAttachmentStrip: View {
                                 .font(.system(size: 14))
                                 .symbolRenderingMode(.palette)
                                 .foregroundStyle(.white, .black.opacity(0.75))
+                                .notchHitMargin(NotchHitArea(width: 14, height: 14))
                         }
                         .buttonStyle(.plain)
+                        .notchHitMarginGivenBack(NotchHitArea(width: 14, height: 14))
                         .offset(x: 5, y: -5)
                         .help(text.removeImage)
                         .accessibilityLabel(text.removeImage)
