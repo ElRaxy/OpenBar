@@ -396,7 +396,7 @@ struct NotchClaudeSessionDetailView: View {
             }
         } else if !previews {
             VStack(alignment: .leading, spacing: 6) {
-                Text(text.previewsOff(for: session.provider)).font(.system(size: 10)).foregroundStyle(.tertiary)
+                Text(text.previewsOff(for: session.provider)).font(.system(size: 10)).foregroundStyle(NotchQuietText.color)
                 Button(text.contentPreview) {
                     previews = true
                     service.syncWithPreferences()
@@ -609,7 +609,7 @@ struct NotchClaudeSessionPermissionCard: View {
             Text(restricted ? (permission.content?.available == true ? text.shortcutsHintInspect : text.shortcutsHintDenyOnly)
                  : permission.planModes.first.map { String(format: text.shortcutsHintPlanFormat, text.planMode($0)) }
                  ?? (session.codexServer || permission.offersAlways ? text.shortcutsHintAlways : text.shortcutsHint))
-                .font(.system(size: 9.5)).foregroundStyle(.tertiary)
+                .font(.system(size: 9.5)).foregroundStyle(NotchQuietText.color)
         }
     }
 
@@ -753,7 +753,7 @@ struct NotchClaudeQuestionForm: View {
                     .disabled(answers == nil)
             }
             .disabled(settling || sent)
-            Text(text.questionHint(for: session.provider)).font(.system(size: 9.5)).foregroundStyle(.tertiary)
+            Text(text.questionHint(for: session.provider)).font(.system(size: 9.5)).foregroundStyle(NotchQuietText.color)
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: picked)
     }

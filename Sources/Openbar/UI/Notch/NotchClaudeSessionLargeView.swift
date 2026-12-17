@@ -268,7 +268,7 @@ struct NotchClaudeSessionLargeView: View {
             VStack(alignment: .leading, spacing: 8) {
                 // The turn's handoff counts files and checks without previews too (#404).
                 turnHandoff.padding(.bottom, 6)
-                Text(text.previewsOff(for: session.provider)).font(.system(size: size - 1)).foregroundStyle(.tertiary)
+                Text(text.previewsOff(for: session.provider)).font(.system(size: size - 1)).foregroundStyle(NotchQuietText.color)
                 Button(text.contentPreview) {
                     previews = true
                     ClaudeSessionService.shared.syncWithPreferences()
@@ -279,7 +279,7 @@ struct NotchClaudeSessionLargeView: View {
         } else if session.chat.isEmpty && !session.phase.isWorking {
             VStack(alignment: .leading, spacing: 8) {
                 turnHandoff
-                Text(text.noMessages).font(.system(size: size - 1)).foregroundStyle(.tertiary)
+                Text(text.noMessages).font(.system(size: size - 1)).foregroundStyle(NotchQuietText.color)
             }
         } else {
             let marks = NotchClaudeSessionsSupport.answers(in: session.chat)
@@ -349,7 +349,7 @@ struct NotchClaudeSessionLargeView: View {
                         .padding(.vertical, 9)
                         .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
-                Text(message.at, style: .time).font(.system(size: 10)).foregroundStyle(.tertiary)
+                Text(message.at, style: .time).font(.system(size: 10)).foregroundStyle(NotchQuietText.color)
             }
             .padding(.leading, 60)
             .frame(maxWidth: .infinity, alignment: .trailing)
@@ -380,7 +380,7 @@ struct NotchClaudeSessionLargeView: View {
                 .foregroundStyle(session.provider.tint)
             Text(message.at, style: .time)
                 .font(.system(size: max(10, size - 4)))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(NotchQuietText.color)
             Rectangle()
                 .fill(session.provider.tint.opacity(0.35))
                 .frame(height: 1)
@@ -561,7 +561,7 @@ struct NotchClaudeThinkingRow: View {
                 Text(shimmer(at: time))
                     .font(.system(size: size, weight: .medium))
                 if let clock = NotchClaudeSessionFormat.clock(session, now: context.date) {
-                    Text(clock).font(.system(size: size - 3)).monospacedDigit().foregroundStyle(.tertiary)
+                    Text(clock).font(.system(size: size - 3)).monospacedDigit().foregroundStyle(NotchQuietText.color)
                 }
                 if session.phase == .runningTool, let tool = session.currentTool {
                     Text(tool.name).font(.system(size: size - 3, weight: .medium)).foregroundStyle(.secondary)
@@ -714,7 +714,7 @@ struct NotchClaudeSessionComposer: View {
                 NotchVoiceReplyProblemLabel(session: session, text: text, fontSize: 11)
                 NotchJetBrainsBridgeLink(session: session, text: text, fontSize: 11)
                 Spacer()
-                Text(text.pasteImages + " · " + text.sendShortcut).foregroundStyle(.tertiary)
+                Text(text.pasteImages + " · " + text.sendShortcut).foregroundStyle(NotchQuietText.color)
             }
             .font(.system(size: 11))
         }
