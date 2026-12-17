@@ -144,60 +144,54 @@ struct NotchSectionGallery: View {
     }
 }
 
-/// A page's icon: its app's own where it stands for one, otherwise a dark
-/// tile with its glyph in the page's colour. The keyboard's choice wears a
-/// white ring a little outside it.
+/// A page's icon, as Raycast draws its modes: the same dark grey square for
+/// every page with a hairline edge and a grey line glyph, never an app's icon
+/// or a colour. The keyboard's choice is lit: a lighter square, a white glyph
+/// and a soft glow.
 struct NotchSectionIcon: View {
     let module: NotchModule
     var ringed = false
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    static let tile = [Color(white: 0.13), Color(white: 0.09)]
+    static let litTile = [Color(white: 0.30), Color(white: 0.19)]
 
     var body: some View {
         let side = NotchLayout.sectionIconSide
-        let radius = NotchIconTile.radius(side: side)
-        let tint = module.galleryTint
-        NotchIconTile(symbol: module.symbol,
-                      tint: Color(.sRGB, red: tint.red, green: tint.green, blue: tint.blue, opacity: 1),
-                      realIcon: module.realIcon, side: side, glyph: 24)
-            .overlay {
-                if ringed {
-                    RoundedRectangle(cornerRadius: radius + 3.5, style: .continuous)
-                        .strokeBorder(.white, lineWidth: 2.5)
-                        .padding(-3.5)
-                }
+        let shape = RoundedRectangle(cornerRadius: NotchIconTile.radius(side: side), style: .continuous)
+        let glyph = Color.white.opacity(ringed || contrast == .increased ? 1 : 0.72)
+        Group {
+            if case .github? = module.realIcon {
+                NotchGitHubMark().fill(glyph).frame(width: side * 0.4, height: side * 0.4)
+            } else {
+                SymbolImage(module.symbol).font(.system(size: 22, weight: .regular)).foregroundStyle(glyph)
             }
-            .accessibilityHidden(true)
+        }
+        .frame(width: side, height: side)
+        .background(LinearGradient(colors: ringed ? Self.litTile : Self.tile, startPoint: .top, endPoint: .bottom),
+                    in: shape)
+        .overlay(shape.strokeBorder(.white.opacity(ringed ? 0.28 : 0.11), lineWidth: 1))
+        .shadow(color: .white.opacity(ringed ? 0.22 : 0), radius: 8)
+        .accessibilityHidden(true)
     }
 }
 
-/// A page's name under its square. It may use the gap beside its column and
-/// shrinks to 11 points before it would be cut. The open page's name is
-/// black on a white pill and keeps its size, reaching further if it must.
+/// A page's name under its square, light grey. It may use the gap beside its
+/// column and shrinks to 11 points before it would be cut. The open page's
+/// name is white and semibold.
 struct NotchSectionName: View {
     let name: String
     let open: Bool
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        Group {
-            if open {
-                Text(name)
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(.black)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 0.5)
-                    .background(.white, in: Capsule())
-            } else {
-                Text(name)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.white.opacity(contrast == .increased ? 1 : 0.92))
-                    .lineLimit(1)
-                    .minimumScaleFactor(NotchLayout.sectionNameLeastSize / 12)
-                    .allowsTightening(true)
-            }
-        }
-        .frame(maxWidth: .infinity)
+        Text(name)
+            .font(.system(size: 12, weight: open ? .semibold : .medium))
+            .foregroundStyle(.white.opacity(open || contrast == .increased ? 1 : 0.7))
+            .lineLimit(1)
+            .minimumScaleFactor(NotchLayout.sectionNameLeastSize / 12)
+            .allowsTightening(true)
+            .frame(maxWidth: .infinity)
         .padding(.horizontal, -NotchLayout.sectionColumnSpacing / 2)
     }
 }

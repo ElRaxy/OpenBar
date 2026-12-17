@@ -7,8 +7,8 @@
 // Pro's camera, as on the 14-12 screenshot. The service keeps its list of
 // sections private, so the gallery is given them as NotchSectionsView would.
 //
-// Besides the picture, the checks read its pixels: the open page's name sits
-// on a white pill and its square wears the white ring, and no other does.
+// Besides the picture, the checks read its pixels: only the open page's name
+// is white, only the keyboard's choice has a lit square, and no square has a colour.
 
 import AppKit
 import SwiftUI
@@ -37,29 +37,33 @@ enum SectionGalleryRender {
         print("hecho selector alto_isla_pt=\(image.height / 2) alto_pagina_pt=\(Int(height)) columnas=\(columns) filas=\(visible)")
         let pixels = Pixels(image)
         let cell = (PageRender.contentWidth - CGFloat(columns - 1) * NotchLayout.sectionColumnSpacing) / CGFloat(columns)
-        var pills: [NotchModule] = [], rings: [NotchModule] = []
+        var whites: [NotchModule] = [], lits: [NotchModule] = [], coloured: [NotchModule] = []
+        let side = NotchLayout.sectionIconSide
         for (index, module) in modules.enumerated() {
             let left = NotchLayout.horizontalInset + CGFloat(index % columns) * (cell + NotchLayout.sectionColumnSpacing)
             let top = pageTop + CGFloat(index / columns) * (NotchLayout.sectionTileHeight + NotchLayout.sectionSpacing)
             let middle = left + cell / 2
             let iconTop = top + NotchLayout.sectionIconTop
-            let nameTop = iconTop + NotchLayout.sectionIconSide + 5
-            // Just left of where the bold name would start: a pill's padding
-            // fills it with white; elsewhere it is the island's black.
-            let bold = NSFont.systemFont(ofSize: 12, weight: .bold)
-            let nameWidth = (module.galleryTitle(language) as NSString).size(withAttributes: [.font: bold]).width
-            let band = CGRect(x: middle - nameWidth / 2 - 5.5, y: nameTop + 4, width: 4, height: 7)
-            let white = pixels.share(in: band) { $0.min() ?? 0 >= 245 }
-            // The ring's left side, between the square and the column's edge.
-            let ringSide = CGRect(x: middle - NotchLayout.sectionIconSide / 2 - 3, y: iconTop + 20, width: 1.5, height: 16)
-            let ring = pixels.share(in: ringSide) { $0.min() ?? 0 >= 200 }
-            print("hecho celda \(module.rawValue) «\(module.galleryTitle(language))» blanco_nombre=\(String(format: "%.2f", white)) "
-                  + "aro=\(String(format: "%.2f", ring))")
-            if white >= 0.5 { pills.append(module) }
-            if ring >= 0.5 { rings.append(module) }
+            let nameTop = iconTop + side + 5
+            // The name's letters: white ones reach full white; grey ones stay near 70 %.
+            let semibold = NSFont.systemFont(ofSize: 12, weight: .semibold)
+            let nameWidth = (module.galleryTitle(language) as NSString).size(withAttributes: [.font: semibold]).width
+            let name = CGRect(x: middle - nameWidth / 2, y: nameTop + 1, width: nameWidth, height: 12)
+            let white = pixels.share(in: name) { $0.min() ?? 0 >= 235 }
+            // A band at the top of the square, above the glyph: the lit square is lighter there.
+            let band = CGRect(x: middle - 8, y: iconTop + 4, width: 16, height: 6)
+            let lit = pixels.share(in: band) { $0.min() ?? 0 >= 55 }
+            let square = CGRect(x: middle - side / 2, y: iconTop, width: side, height: side)
+            let grey = pixels.share(in: square) { ($0.max() ?? 0) - ($0.min() ?? 0) <= 10 }
+            print("hecho celda \(module.rawValue) «\(module.galleryTitle(language))» blanco_nombre=\(String(format: "%.3f", white)) "
+                  + "iluminada=\(String(format: "%.2f", lit)) gris=\(String(format: "%.3f", grey))")
+            if white > 0.02 { whites.append(module) }
+            if lit >= 0.5 { lits.append(module) }
+            if grey < 0.99 { coloured.append(module) }
         }
-        PageRender.expect(pills == [current], "gallery: only the open page's name is on a white pill: \(pills)")
-        PageRender.expect(rings == [current], "gallery: only the keyboard's choice wears the white ring: \(rings)")
+        PageRender.expect(whites == [current], "gallery: only the open page's name is white: \(whites)")
+        PageRender.expect(lits == [current], "gallery: only the keyboard's choice has a lit square: \(lits)")
+        PageRender.expect(coloured.isEmpty, "gallery: every square is grey, none has a colour: \(coloured)")
     }
 
     static func gallery(columns: Int, visible: Int) -> some View {
