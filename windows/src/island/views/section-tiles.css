@@ -4,6 +4,9 @@
 .n-tile {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  /* Older WebView2 (131 and earlier) gives buttons align-items: flex-start,
+     which shrinks the face to its content and turns Glass tiles into pills. */
+  align-items: stretch;
   /* 36% of the shorter side on both axes, as the Mac rounds its tiles, so a
      wide tile keeps round corners instead of flattened ones. */
   container-type: size;
