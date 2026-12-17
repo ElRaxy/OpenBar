@@ -89,10 +89,14 @@ export function Expanded(props: { geometry: Geometry; size: Size; hasRow: boolea
         },
         { width: contentWidth, height: layoutHeight },
       );
-  // Lay out the gallery at its display size so WebView paints the SVG icons
-  // at that size, including at fractional Windows display scales.
-  const galleryZoom = showingSections && fit.scale > 0 ? fit.scale : undefined;
-  const layoutZoom = galleryZoom ?? 1;
+  // Fit by zoom, not a scale transform: WebView lays the page out at its display
+  // size and paints text and icons there. Under a scale (even 0.994) every
+  // animated card was redrawn from a stretched bitmap and stayed soft until its
+  // animation ended.
+  const layoutZoom = responsivePage || fit.scale <= 0 ? 1 : fit.scale;
+  // A page's fixed-position parts are placed against the layout, as they were
+  // under the scale; an identity transform keeps it their containing block.
+  const layoutTransform = responsivePage ? undefined : fit.scale <= 0 ? "scale(0)" : "translate(0px)";
 
   let leading: ReactNode = null;
   if (showingSections) {
@@ -124,8 +128,8 @@ export function Expanded(props: { geometry: Geometry; size: Size; hasRow: boolea
           height: layoutHeight,
           left: (insets.horizontal + fit.x) / layoutZoom,
           top: (header.headerTopInset + fit.y) / layoutZoom,
-          zoom: galleryZoom,
-          transform: !responsivePage && galleryZoom === undefined ? `scale(${fit.scale})` : undefined,
+          zoom: layoutZoom === 1 ? undefined : layoutZoom,
+          transform: layoutTransform,
         }}
       >
         {header.headerRowHeight > 0 ? (
